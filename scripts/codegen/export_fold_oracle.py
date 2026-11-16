@@ -502,7 +502,7 @@ def migration_sql() -> str:
     # The offline renderer escapes every ``%`` for the driver's pyformat style; the revision writes
     # none doubled, so un-doubling restores the text PostgreSQL receives when the revision runs.
     sql = buffer.getvalue().replace('%%', '%')
-    return f'-- alembic upgrade {FROM_REVISION}:{TO_REVISION} --sql (offline, postgresql)\n{sql}'
+    return f'-- alembic upgrade {FROM_REVISION}:{TO_REVISION} --sql (offline, postgresql)\n{sql.rstrip()}\n'
 
 
 # ----- files --------------------------------------------------------------------------------------
