@@ -23,7 +23,9 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     import pytest
+    from _content_fake import PhotoFront
 
+    from src.domain.content_ref import ContentRef, PhotoFile
     from src.services.curation.ingest_finish import PhotoJob
 
 
@@ -44,8 +46,8 @@ class _Service:
         self.detector = SimpleNamespace(secondary_profile=None)
         self.config = SimpleNamespace(ingest_gpu_decode=False)
 
-    async def resolve_contents(self, entries: list[tuple[str, bytes]]) -> list[Resolved]:
-        return [Resolved(None, h) for h, _ in entries]
+    async def resolve_contents(self, entries: list[ContentRef]) -> list[Resolved]:
+        return [Resolved(None, c.imohash) for c in entries]
 
     async def ingest_photos(self, jobs: Sequence[PhotoJob]) -> list[IngestResult]:
         self.in_flight += len(jobs)
@@ -58,19 +60,20 @@ class _Service:
         ]
 
 
-def _ingest(service: _Service, images: list[bytes], paths: list[str]):
-    return ingest_batch.run_ingest_batch(cast('Any', service), images, paths)
+def _ingest(service: _Service, files: list[PhotoFile], paths: list[str]):
+    return ingest_batch.run_ingest_batch(cast('Any', service), files, paths)
 
 
-def _run_two_requests(monkeypatch: pytest.MonkeyPatch, capacity: int) -> int:
+def _run_two_requests(monkeypatch: pytest.MonkeyPatch, front: PhotoFront, capacity: int) -> int:
     gate = InflightGate(capacity)
     monkeypatch.setattr(ingest_batch, 'ingest_gate', lambda: gate)
     service = _Service()
+    a, b, c, d = (front.file(f'{n}.jpg', _jpeg(n)) for n in range(1, 5))
 
     async def main() -> None:
         await asyncio.gather(
-            _ingest(service, [_jpeg(1), _jpeg(2)], ['a', 'b']),
-            _ingest(service, [_jpeg(3), _jpeg(4)], ['c', 'd']),
+            _ingest(service, [a, b], ['a', 'b']),
+            _ingest(service, [c, d], ['c', 'd']),
         )
 
     asyncio.run(main())
@@ -78,16 +81,20 @@ def _run_two_requests(monkeypatch: pytest.MonkeyPatch, capacity: int) -> int:
 
 
 def test_requests_past_the_cap_queue_instead_of_working_together(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront
 ) -> None:
-    assert _run_two_requests(monkeypatch, capacity=2) == 2
+    assert _run_two_requests(monkeypatch, photo_front, capacity=2) == 2
 
 
-def test_without_a_cap_every_request_works_at_once(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert _run_two_requests(monkeypatch, capacity=8) == 4
+def test_without_a_cap_every_request_works_at_once(
+    monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront
+) -> None:
+    assert _run_two_requests(monkeypatch, photo_front, capacity=8) == 4
 
 
-def test_waiting_for_the_gate_is_recorded_as_a_stage(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_waiting_for_the_gate_is_recorded_as_a_stage(
+    monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront
+) -> None:
     from prometheus_client import REGISTRY
 
     def count() -> float:
@@ -99,7 +106,7 @@ def test_waiting_for_the_gate_is_recorded_as_a_stage(monkeypatch: pytest.MonkeyP
         )
 
     before = count()
-    _run_two_requests(monkeypatch, capacity=2)
+    _run_two_requests(monkeypatch, photo_front, capacity=2)
     assert count() - before == 2
 
 
@@ -157,11 +164,22 @@ def _big_jpeg() -> bytes:
     return buf.getvalue()
 
 
-def _peak_for_two_big_images(monkeypatch: pytest.MonkeyPatch, capacity_mib: int) -> int:
+def _peak_for_two_big_images(
+    monkeypatch: pytest.MonkeyPatch, front: PhotoFront, capacity_mib: int
+) -> tuple[int, list[int]]:
+    """The most photos in flight at once, and the units each request asked the gate for."""
     gate = InflightGate(capacity_mib)
+    held: list[int] = []
+    real_hold = gate.hold
+
+    def hold(units: int) -> Any:
+        held.append(units)
+        return real_hold(units)
+
+    monkeypatch.setattr(gate, 'hold', hold)
     monkeypatch.setattr(ingest_batch, 'ingest_gate', lambda: gate)
     service = _Service()
-    big = _big_jpeg()
+    big = front.file('big.jpg', _big_jpeg())
 
     async def main() -> None:
         await asyncio.gather(
@@ -170,26 +188,27 @@ def _peak_for_two_big_images(monkeypatch: pytest.MonkeyPatch, capacity_mib: int)
         )
 
     asyncio.run(main())
-    return service.peak_in_flight
+    return service.peak_in_flight, held
 
 
 def test_the_gate_counts_decoded_megabytes_not_images_in_the_host_stage(
-    monkeypatch: pytest.MonkeyPatch,
+    monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront
 ) -> None:
-    assert _peak_for_two_big_images(monkeypatch, capacity_mib=8) == 1  # 6 + 6 does not fit
-    assert _peak_for_two_big_images(monkeypatch, capacity_mib=12) == 2
+    # 6 + 6 does not fit in 8; the header of the file says 6 decoded MiB
+    assert _peak_for_two_big_images(monkeypatch, photo_front, capacity_mib=8) == (1, [6, 6])
+    assert _peak_for_two_big_images(monkeypatch, photo_front, capacity_mib=12) == (2, [6, 6])
 
 
-def test_the_gate_counts_only_the_encoded_bytes_of_an_engine_stage_photo(
-    monkeypatch: pytest.MonkeyPatch,
+def test_an_engine_stage_photo_holds_nothing_in_the_gate(
+    monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront
 ) -> None:
     async def ready(_service: object) -> bool:
         return True
 
     monkeypatch.setattr(ingest_batch, 'engine_stage_applies', lambda _service: True)
     monkeypatch.setattr(ingest_batch, 'engine_ready', ready)
-    # the API never decodes this photo, so 6 decoded MiB each do not count: 1 + 1 fit in 2
-    assert _peak_for_two_big_images(monkeypatch, capacity_mib=2) == 2
+    # the API never reads or decodes this photo: no request takes a unit, both run at once
+    assert _peak_for_two_big_images(monkeypatch, photo_front, capacity_mib=1) == (2, [])
 
 
 def test_mib_rounds_up_and_an_unknown_size_counts_one() -> None:

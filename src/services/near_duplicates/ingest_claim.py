@@ -85,10 +85,7 @@ async def claim_and_mark_each(photos: Sequence[PhotoWrite]) -> list[ClaimOutcome
         try:
             if photo.claim is not None:
                 holder = await content_key.claim_bound(
-                    photo.claim.imohash,
-                    photo.claim.image_id,
-                    photo.claim.image_path,
-                    photo.claim.data,
+                    photo.claim.image_id, photo.claim.image_path, photo.claim.content
                 )
                 if holder is not None:
                     outcomes.append(ClaimOutcome(holder=holder))

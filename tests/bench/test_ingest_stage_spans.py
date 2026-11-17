@@ -165,6 +165,7 @@ def index_service(tmp_path):
 
 
 def test_index_items_times_blur_and_document_build(index_service) -> None:
+    from src.domain.content_ref import ContentRef
     from src.services.curation.ingest_index import ImageContext, index_items
     from src.services.curation.item_doc import DetectedItem
     from src.services.near_duplicates.content_key import content_image_id
@@ -178,7 +179,7 @@ def test_index_items_times_blur_and_document_build(index_service) -> None:
         width=128,
         height=96,
         imohash='h',
-        content=b'x',
+        content=ContentRef(1, 'h', 'f' * 64),
         source='t',
     )
     items = [DetectedItem(bbox_pixel=(10.0, 10.0, 60.0, 50.0), score=0.9)]

@@ -74,6 +74,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.capture_metadata import CaptureMetadata
+    from src.domain.content_ref import ContentRef
     from src.services.clustering.assign import Placement
     from src.services.curation.ingest import CurationIngestService
 
@@ -99,8 +100,9 @@ class ImageContext:
     width: int
     height: int
     imohash: str
-    content: bytes
-    """The file's bytes: the claim compares them with a stored file on an ``imohash`` match."""
+    content: ContentRef
+    """The file's content: the claim compares its SHA-256 with a stored file's on an ``imohash``
+    match."""
     source: str
     source_identifier: str | None = None
     ingest_run_id: str | None = None
@@ -635,8 +637,8 @@ async def commit_group(
 
     The caller resolved the group's classes first (the documents are built after this call from
     the stamped items) and reads :func:`doc_context` before it, outside the transaction. The
-    transaction awaits nothing but PostgreSQL (the claim reads a stored file on an ``imohash``
-    match), never OpenSearch or the engine. A transaction that fails as a whole after the
+    transaction awaits nothing but PostgreSQL (and, on an ``imohash`` match with a stored row that
+    has no SHA-256, the front's ``fingerprint`` of that file), never OpenSearch or the engine. A transaction that fails as a whole after the
     placement was read is rolled back and the group's claims run photo by photo
     (:func:`~src.services.near_duplicates.ingest_claim.claim_and_mark_each`; counted in
     ``op_ingest_batch_fallback_total{stage="claim"}``). A pool timeout and a failed placement
@@ -649,7 +651,7 @@ async def commit_group(
     photos = [
         PhotoWrite(
             item_ids=p.cids,
-            claim=ContentClaim(p.ctx.imohash, p.ctx.image_id, p.ctx.image_path, p.ctx.content)
+            claim=ContentClaim(p.ctx.image_id, p.ctx.image_path, p.ctx.content)
             if p.ctx.created
             else None,
         )

@@ -1,17 +1,20 @@
-"""One photo's stage of an ingest: from its bytes to a prepared image, alone.
+"""One photo's stage of an ingest: from its file to a prepared image, alone.
 
 A stage worker (:func:`~src.services.curation.ingest_finish.finish_photos`) takes one photo at a
 time and runs :func:`stage_photo` on it, so the photos of a request overlap: while one waits for
 the frame engine another is being written. There are two implementations, picked per project and
 deployment by :func:`~src.services.curation.ingest_gpu_decode.engine_stage_applies`:
 
-* **engine stage**, the rule: the frame engine decodes the photo (nvJPEG for a baseline JPEG, a
-  CPU decode inside the engine for every other image), runs the detector and the PE encoder on
-  it, and returns boxes, vectors, blur sums and crop JPEGs. The API never touches the pixels. The
-  engine call and the capture read (ExifTool, new photos only) run together.
+* **engine stage**, the rule: the frame engine reads the photo's file by its key, decodes it
+  (nvJPEG for a baseline JPEG, a CPU decode inside the engine for every other image), runs the
+  detector and the PE encoder on it, and returns boxes, vectors, blur sums and crop JPEGs. The API
+  never holds the bytes. The engine call and the capture read (the Rust front's ``capture``, new
+  photos only) run together.
 * **host stage**, only for a project with a secondary detector or a letterbox fill that is not
-  one grey, and for ``OP_INGEST_GPU_DECODE=0``: the API decodes, detects (one Triton call per
-  photo; the model server's dynamic batcher groups the concurrent ones) and embeds.
+  one grey, and for ``OP_INGEST_GPU_DECODE=0``: the API reads the file
+  (:func:`~src.services.curation.ingest_helpers.read_photo_bytes`), decodes, reads the capture
+  (``service.capture_reader``), detects (one Triton call per photo; the model server's dynamic
+  batcher groups the concurrent ones) and embeds.
 
 Both end in the same place: the detect filter applied, the embedding states stamped, blur sums and
 ids computed (:func:`~src.services.curation.ingest_index.prepare_image`). Classes are not resolved
@@ -25,10 +28,14 @@ never an exception: it must not cancel the photos around it.
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from src.clients import photo_path
+from src.clients.storage.roots import RootNotConfiguredError
 from src.core.logging import get_logger
+from src.domain.capture_metadata import CaptureMetadata, unknown_capture
 from src.services.curation.ingest_gpu_decode import (
     EngineFailure,
     EngineStaged,
@@ -36,8 +43,10 @@ from src.services.curation.ingest_gpu_decode import (
     engine_failure_kind,
     run_engine_stage,
 )
+from src.services.curation.ingest_helpers import read_photo_bytes
 from src.services.curation.ingest_index import IndexOutcome, PreparedImage, prepare_image
 from src.services.curation.ingest_models import (
+    ERROR_KIND_DECODE_FAILED,
     ERROR_KIND_DETECTOR_INFER,
     ERROR_KIND_ENGINE_UNAVAILABLE,
     IngestResult,
@@ -47,7 +56,6 @@ from src.utils.task_group import run_all
 
 
 if TYPE_CHECKING:
-    from src.domain.capture_metadata import CaptureMetadata
     from src.services.curation.ingest import CurationIngestService
     from src.services.curation.ingest_finish import PhotoJob
     from src.services.curation.ingest_index import ImageContext
@@ -87,13 +95,31 @@ def _prepared_or_result(
     return StagedPhoto(prepared, n_filtered)
 
 
-async def _capture(
-    service: CurationIngestService, data: bytes, *, new_photo: bool
-) -> CaptureMetadata | None:
+#: The front's item error for a read that failed for a reason of its own (ExifTool down, a
+#: store error), not the file's: the capture is unknown, as an ExifTool outage leaves it.
+_CAPTURE_OUTAGE = 'failed'
+
+
+async def _capture(job: PhotoJob, *, new_photo: bool) -> CaptureMetadata | IngestResult | None:
+    """The capture metadata of a new photo from the front (``None`` for a stored one). An outage
+    (the front unreachable, or its item error ``failed``) is an unknown capture, which the capture
+    backfill reads again; any other item error says the file cannot be read: the photo fails."""
     if not new_photo:
         return None
     with stage_timer('capture'):
-        return await service.read_capture(data)
+        try:
+            [answer] = await photo_path.get_photo_path_client().capture([job.file.key])
+        except photo_path.PhotoPathUnavailableError as exc:
+            logger.warning('ingest_capture_unavailable', path=job.image_path, error=str(exc))
+            return unknown_capture()
+    if not isinstance(answer, photo_path.PhotoPathError):
+        return answer
+    if answer.kind == _CAPTURE_OUTAGE:
+        logger.warning('ingest_capture_failed', path=job.image_path, detail=answer.detail)
+        return unknown_capture()
+    return failed_result(
+        job, ERROR_KIND_DECODE_FAILED, f'the capture read refused the file: {answer.kind}'
+    )
 
 
 async def stage_engine(
@@ -103,7 +129,7 @@ async def stage_engine(
     the preparation. ``engine_ready`` False answers ``engine_unavailable`` for a photo that needs
     the engine (a duplicate is still answered as one)."""
     identity = await service.identify(
-        job.image_bytes, job.image_path, job.source_identifier, resolved=job.resolved
+        job.file.content, job.image_path, job.source_identifier, resolved=job.resolved
     )
     if isinstance(identity, IngestResult):
         return identity
@@ -113,25 +139,28 @@ async def stage_engine(
         )
     produced, capture = await run_all(
         [
-            run_engine_stage(service, job.image_bytes),
-            _capture(service, job.image_bytes, new_photo=identity.resolved.existing is None),
+            run_engine_stage(service, job.file),
+            _capture(job, new_photo=identity.resolved.existing is None),
         ]
     )
     assert isinstance(produced, EngineStaged | EngineFailure)
     if isinstance(produced, EngineFailure):
         logger.warning('ingest_engine_stage_failed', path=job.image_path, reason=produced.reason)
         return failed_result(job, engine_failure_kind(produced), produced.detail)
+    if isinstance(capture, IngestResult):
+        return capture
+    assert capture is None or isinstance(capture, CaptureMetadata)
     count_route(produced.decode_route)
     ctx = service.context_for(
         identity,
-        job.image_bytes,
+        job.file.content,
         job.image_path,
         job.source,
         width=produced.frame.width,
         height=produced.frame.height,
         gpu_frame=produced.frame,
         decode_route=produced.decode_route,
-        capture=capture,  # type: ignore[arg-type]
+        capture=capture,
         source_identifier=job.source_identifier,
         ingest_run_id=job.ingest_run_id,
     )
@@ -141,9 +170,14 @@ async def stage_engine(
 
 
 async def stage_host(service: CurationIngestService, job: PhotoJob) -> StagedPhoto | IngestResult:
-    """The host stage: decode, identity and capture, the detectors, then the preparation."""
+    """The host stage: the file read, decode, identity and capture, the detectors, then the
+    preparation."""
+    try:
+        data = await asyncio.to_thread(read_photo_bytes, job.file)
+    except (OSError, photo_path.UnservablePathError, RootNotConfiguredError) as exc:
+        return failed_result(job, ERROR_KIND_DECODE_FAILED, f'cannot read the photo: {exc}')
     ctx = await service.ingest_image(
-        job.image_bytes,
+        data,
         job.image_path,
         job.source,
         source_identifier=job.source_identifier,

@@ -20,6 +20,7 @@ from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from curation.ingest_session_fakes import Sessions, count_sessions
+from src.domain.content_ref import ContentRef
 from src.services.clustering.assign import Placement
 from src.services.curation import ingest_index
 from src.services.curation.ingest_index import IndexOutcome
@@ -48,7 +49,7 @@ def _photo(n: int, *, created: bool = True, embedded: bool = True) -> Any:
         imohash=imohash,
         image_id=content_image_id(imohash),
         image_path=f'/p/{n}.jpg',
-        content=data,
+        content=ContentRef.of_bytes(data),
         created=created,
     )
     return SimpleNamespace(ctx=ctx, items=items, cids=[f'{n}-a', f'{n}-b'])

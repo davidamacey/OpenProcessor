@@ -16,6 +16,8 @@ from src.services.near_duplicates.content_key import content_image_id, content_i
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from src.domain.content_ref import ContentRef
+
 
 pytestmark = pytest.mark.db
 
@@ -37,8 +39,8 @@ async def test_import_lands_on_the_copy_stored_after_its_lookup(
     }
     h.os.docs(h.cfg.images_index)[image_id] = dict(stored)
 
-    async def unrefreshed_lookup(imohash: str, _data: bytes) -> Resolved:
-        return Resolved(None, imohash)
+    async def unrefreshed_lookup(content: ContentRef) -> Resolved:
+        return Resolved(None, content.imohash)
 
     monkeypatch.setattr(h.service, '_lookup_image', unrefreshed_lookup)
 

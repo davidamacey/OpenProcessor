@@ -1,7 +1,7 @@
 """The frame engine as ingest's decoder (#217): decode once on the GPU, derive every input there.
 
 Every photo of a curation ingest goes to the frame engine (``frame_engine/``, the ``frame-engine``
-service) with one plan: the engine decodes it once (nvJPEG for a baseline JPEG, a CPU decode
+service) by its file's key, with one plan: the engine reads the file, decodes it once (nvJPEG for a baseline JPEG, a CPU decode
 inside the engine for every other image), runs the detector on the letterbox, embeds the
 whole-frame square and every detection's square with PE, computes the blur sums and encodes the
 crop JPEGs; only boxes, vectors, sums and JPEGs come back (:mod:`src.clients.frame_engine`, one
@@ -51,6 +51,7 @@ from src.utils.retry import TRITON_CALL_ERRORS
 
 
 if TYPE_CHECKING:
+    from src.domain.content_ref import PhotoFile
     from src.services.curation.ingest import CurationIngestService
     from src.services.curation.item_doc import DetectedItem
 
@@ -224,12 +225,17 @@ async def engine_ready(service: CurationIngestService) -> bool:
 
 
 async def call_engine(
-    pool: Any, data: bytes, plan: wire.EnginePlan, boxes: np.ndarray | None = None, *, caller: str
+    pool: Any,
+    photo: bytes | PhotoFile,
+    plan: wire.EnginePlan,
+    boxes: np.ndarray | None = None,
+    *,
+    caller: str,
 ) -> frame_engine.EngineAnswer | EngineFailure:
-    """One frame-engine request for the encoded image ``data``: the answer when the image was
-    decoded and every branch ran, else why not."""
+    """One frame-engine request for ``photo`` (encoded bytes, or a file the engine reads by its
+    key): the answer when the image was decoded and every branch ran, else why not."""
     try:
-        answer = await frame_engine.process(pool, data, plan, boxes)
+        answer = await frame_engine.process(pool, photo, plan, boxes)
     except frame_engine.EngineCallError as exc:
         _READY.clear()  # the next batch asks the engine again
         logger.warning(
@@ -250,11 +256,16 @@ async def call_engine(
 
 
 async def call_frame_engine(
-    pool: Any, data: bytes, plan: wire.EnginePlan, boxes: np.ndarray | None = None, *, caller: str
+    pool: Any,
+    photo: bytes | PhotoFile,
+    plan: wire.EnginePlan,
+    boxes: np.ndarray | None = None,
+    *,
+    caller: str,
 ) -> frame_engine.EngineAnswer | str:
     """:func:`call_engine` for the callers that fall back to the host on a failure (the embed
     reprocess pass): the answer, else the reason as a string."""
-    out = await call_engine(pool, data, plan, boxes, caller=caller)
+    out = await call_engine(pool, photo, plan, boxes, caller=caller)
     if isinstance(out, EngineFailure):
         return CALL_FAILED if out.reason == BRANCH_FAILED else out.reason
     return out
@@ -328,11 +339,12 @@ def _crop_rows(out: dict[str, Any], n: int) -> tuple[np.ndarray, np.ndarray | No
 
 
 async def run_engine_stage(
-    service: CurationIngestService, data: bytes
+    service: CurationIngestService, photo: PhotoFile
 ) -> EngineStaged | EngineFailure:
-    """The engine's products and the detected items for one image, or why it has none."""
+    """The engine's products and the detected items for one photo, which the engine reads by its
+    key, or why it has none."""
     answer = await call_engine(
-        service.frame_engine, data, ingest_engine_plan(service), caller='ingest'
+        service.frame_engine, photo, ingest_engine_plan(service), caller='ingest'
     )
     if isinstance(answer, EngineFailure):
         return answer

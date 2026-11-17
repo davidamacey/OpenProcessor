@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import struct
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ from tritonclient.utils import InferenceServerException
 from src.clients import frame_engine, triton_pool_core
 from src.clients.triton_pool_core import AsyncTritonPool
 from src.domain import frame_engine_wire as wire
+from src.domain.content_ref import ContentRef, PhotoFile
 
 
 #: The engine's settings reader on an empty environment, recorded (native/frame_engine/tests/golden/).
@@ -118,6 +120,39 @@ async def test_one_unary_call_per_image_with_the_image_and_the_plan() -> None:
     assert answer.decode_route == 'gpu'
     assert answer.outputs['crop_jpegs'] == [b'\xff\xd8x']
     assert set(answer.outputs) == {'size', *wire.expected_outputs(PLAN)}
+
+
+SOURCE_CASES = json.loads(
+    (Path(__file__).parents[2] / 'contracts/json/frame_engine_source_cases.json').read_text()
+)['cases']
+
+
+def _one_text(inp: Any) -> str:
+    """The one element of a BYTES input (KServe: a 4-byte length, then the bytes)."""
+    raw = inp._raw_content
+    (n,) = struct.unpack_from('<I', raw)
+    return bytes(raw[4 : 4 + n]).decode()
+
+
+@pytest.mark.parametrize('case', [c for c in SOURCE_CASES if 'built' in c], ids=lambda c: c['id'])
+@pytest.mark.asyncio
+async def test_a_photo_file_is_sent_as_the_pinned_source_document(case: dict[str, Any]) -> None:
+    client = _Client([], _ok_result())
+    photo = PhotoFile(case['key'], ContentRef(case['size'], case['imohash'], 'f' * 64))
+    answer = await frame_engine.process(_pool(client), photo, PLAN)
+    [(_, inputs)] = client.calls
+    assert [i.name() for i in inputs] == ['source', 'plan']
+    assert [i.datatype() for i in inputs] == ['BYTES', 'BYTES']
+    assert _one_text(inputs[0]) == case['built']
+    assert answer.ok
+
+
+def test_a_kept_original_is_sent_under_its_rust_key() -> None:
+    sha = 'ab' + '0' * 62
+    photo = PhotoFile(f'store/projects/12/originals/ab/{sha}', ContentRef(5, '1' * 32, sha))
+    assert json.loads(frame_engine.source_document(photo))['key'] == (
+        f'projects/12/originals/ab/{sha}'
+    )
 
 
 @pytest.mark.asyncio

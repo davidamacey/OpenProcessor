@@ -13,7 +13,7 @@ import asyncio
 import copy
 import dataclasses
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from opensearchpy.exceptions import TransportError
@@ -28,6 +28,10 @@ from src.services.curation import ingest_writer
 from src.services.curation.ingest_writer import REPAIR_AFTER_S, IngestWriter, RepairTarget
 from src.services.curation.item_delete import delete_items
 from src.services.near_duplicates.content_key import content_imohash
+
+
+if TYPE_CHECKING:
+    from src.domain.content_ref import ContentRef
 
 
 def _shifted(boxes: list[tuple[float, ...]], by: float) -> list[tuple[float, ...]]:
@@ -311,8 +315,8 @@ async def test_a_holder_found_at_claim_time_is_a_duplicate_only_when_it_is_whole
     }
     content_rows.rows[content_imohash(data)] = image_id
 
-    async def lookup_that_missed(imohash: str, _data: bytes) -> Resolved:
-        return Resolved(None, imohash)
+    async def lookup_that_missed(content: ContentRef) -> Resolved:
+        return Resolved(None, content.imohash)
 
     monkeypatch.setattr(svc, '_lookup_image', lookup_that_missed)
 
@@ -526,8 +530,8 @@ async def test_a_holder_that_claimed_and_died_without_writing_is_stored_by_the_r
     content_rows.rows[content_imohash(data)] = image_id  # claimed; no images doc, ever
     real_lookup = svc._lookup_image
 
-    async def lookup_that_missed(imohash: str, _data: bytes) -> Resolved:
-        return Resolved(None, imohash)
+    async def lookup_that_missed(content: ContentRef) -> Resolved:
+        return Resolved(None, content.imohash)
 
     monkeypatch.setattr(svc, '_lookup_image', lookup_that_missed)
     held = await svc.ingest_one(data, PATH)

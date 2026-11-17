@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from src.config import CurationConfig
+    from src.domain.content_ref import ContentRef
 
 
 logger = get_logger(__name__)
@@ -56,9 +57,9 @@ class IngestDedupMixin:
     opensearch: Any
     config: CurationConfig
 
-    async def _lookup_image(self, imohash: str, data: bytes) -> Resolved:
-        """The stored image that holds these exact bytes (if any) and the key a new one uses."""
-        return (await self.resolve_contents([(imohash, data)]))[0]
+    async def _lookup_image(self, content: ContentRef) -> Resolved:
+        """The stored image that holds this exact content (if any) and the key a new one uses."""
+        return (await self.resolve_contents([content]))[0]
 
     async def stored_image(self, image_id: str) -> dict[str, Any] | None:
         """The images doc ``image_id`` (``image_id``, ``image_path``, ``dataset_split``)
@@ -68,8 +69,8 @@ class IngestDedupMixin:
             return None
         return _stored_view(image_id, resp['_source'])
 
-    async def resolve_contents(self, entries: Sequence[tuple[str, bytes]]) -> list[Resolved]:
-        """Each ``(imohash, bytes)`` file against the stored contents.
+    async def resolve_contents(self, entries: Sequence[ContentRef]) -> list[Resolved]:
+        """Each file's content against the stored contents.
 
         One query finds the imohashes the project stores; only those files are compared by
         SHA-256 (:mod:`~src.services.near_duplicates.content_key`), and one ``mget`` confirms the

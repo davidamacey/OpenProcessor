@@ -10,6 +10,7 @@ from curation.ingest_fakes import _jpeg_bytes, _make_service
 from curation.occ_fakes import FakeIngestOpenSearch
 
 from src.db.repos import image_contents as repo
+from src.domain.content_ref import ContentRef
 from src.services.near_duplicates import content_key
 from src.services.near_duplicates.content_key import content_imohash
 from src.services.source_backfill import job
@@ -104,9 +105,7 @@ async def test_an_upgraded_image_is_refused_after_the_backfill(
         images={'old-image': {'image_id': 'old-image', 'image_path': str(stored)}}
     )
     svc, _, _ = _make_service(opensearch=svc_os)
-    assert [r.existing for r in await svc.resolve_contents([(content_imohash(data), data)])] == [
-        None
-    ]
+    assert [r.existing for r in await svc.resolve_contents([ContentRef.of_bytes(data)])] == [None]
 
     ctx = _Ctx(project, _Search({'old-image': str(stored)}))
     outcome = await job.run(ctx)  # type: ignore[arg-type]

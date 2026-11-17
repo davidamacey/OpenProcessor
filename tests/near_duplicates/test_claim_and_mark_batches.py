@@ -18,6 +18,7 @@ from sqlalchemy import func, select, text
 from src.db.models.near_dup import ImageContent, NearDupPending
 from src.db.repos import image_contents as repo
 from src.db.session import async_session_factory, project_tx
+from src.domain.content_ref import ContentRef
 from src.services.near_duplicates import content_key, ingest_claim
 from src.services.near_duplicates.content_key import ContentClaim, content_image_id
 
@@ -26,7 +27,8 @@ from .conftest import make_project
 
 if TYPE_CHECKING:
     import uuid
-    from pathlib import Path
+
+    from _content_fake import PhotoFront
 
 pytestmark = [pytest.mark.db]
 
@@ -45,16 +47,17 @@ def bound(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     return state
 
 
-def _photo(directory: Path, tag: str, n: int) -> ingest_claim.PhotoWrite:
-    """A photo whose file is on disk: a second claim of the content confirms it against that file."""
+def _photo(front: PhotoFront, tag: str, n: int) -> ingest_claim.PhotoWrite:
+    """A photo whose file is on disk: a second claim of the content confirms it against that file
+    (the front hashes it)."""
     data = f'{tag}-{n}'.encode().ljust(64, b'\0')
-    path = directory / f'{tag}-{n}.jpg'
-    path.write_bytes(data)
+    path = front.put(f'{tag}-{n}.jpg', data)
     imohash = hashlib.md5(f'{tag}-{n}'.encode(), usedforsecurity=False).hexdigest()
     image_id = content_image_id(imohash)
+    content = ContentRef(len(data), imohash, hashlib.sha256(data).hexdigest())
     return ingest_claim.PhotoWrite(
         item_ids=[f'{image_id}-item-{k}' for k in range(2)],
-        claim=ContentClaim(imohash, image_id, str(path), data),
+        claim=ContentClaim(image_id, path, content),
     )
 
 
@@ -73,14 +76,14 @@ async def _count(project: uuid.UUID, model: Any, *where: Any) -> int:
 
 @pytest.mark.asyncio
 async def test_a_batch_marks_pending_rows_for_the_stored_photos_only(
-    pg_registry: Any, bound: dict[str, Any], tmp_path: Path
+    pg_registry: Any, bound: dict[str, Any], photo_front: PhotoFront
 ) -> None:
     bound['project'] = project = await make_project()
-    first = [_photo(tmp_path, 'a', n) for n in range(3)]
+    first = [_photo(photo_front, 'a', n) for n in range(3)]
     assert [o.holder for o in await _claim_and_mark(project, first)] == [None] * 3
 
     # the same three contents again plus two new ones, and an image that already has its document
-    again = [*first, _photo(tmp_path, 'b', 0), _photo(tmp_path, 'b', 1)]
+    again = [*first, _photo(photo_front, 'b', 0), _photo(photo_front, 'b', 1)]
     existing = ingest_claim.PhotoWrite(item_ids=['kept-item'], claim=None)
     outcomes = await _claim_and_mark(project, [*again, existing])
 
@@ -94,11 +97,11 @@ async def test_a_batch_marks_pending_rows_for_the_stored_photos_only(
 
 @pytest.mark.asyncio
 async def test_two_batches_of_the_same_contents_in_opposite_order_do_not_deadlock(
-    pg_registry: Any, bound: dict[str, Any], tmp_path: Path
+    pg_registry: Any, bound: dict[str, Any], photo_front: PhotoFront
 ) -> None:
     for round_ in range(ROUNDS):
         bound['project'] = project = await make_project()
-        photos = [_photo(tmp_path, f'r{round_}', n) for n in range(CONTENTS)]
+        photos = [_photo(photo_front, f'r{round_}', n) for n in range(CONTENTS)]
         forward, backward = photos, list(reversed(photos))
         got_forward, got_backward = await asyncio.wait_for(
             asyncio.gather(
@@ -125,17 +128,15 @@ async def test_two_batches_of_the_same_contents_in_opposite_order_do_not_deadloc
 
 @pytest.mark.asyncio
 async def test_a_batch_and_a_claim_of_one_of_its_contents_store_it_once(
-    pg_registry: Any, bound: dict[str, Any], tmp_path: Path
+    pg_registry: Any, bound: dict[str, Any], photo_front: PhotoFront
 ) -> None:
     bound['project'] = project = await make_project()
-    photos = [_photo(tmp_path, 'm', n) for n in range(10)]
+    photos = [_photo(photo_front, 'm', n) for n in range(10)]
     single = photos[3].claim
     assert single is not None
     stored_alone, batch = await asyncio.wait_for(
         asyncio.gather(
-            content_key.claim_bound(
-                single.imohash, single.image_id, single.image_path, single.data
-            ),
+            content_key.claim_bound(single.image_id, single.image_path, single.content),
             _claim_and_mark(project, photos),
         ),
         timeout=60,
@@ -178,17 +179,17 @@ async def _is_held(project: uuid.UUID, imohash: str) -> bool:
     return not free
 
 
-def _sorted_hashes(directory: Path, tag: str, count: int) -> list[ingest_claim.PhotoWrite]:
-    photos = [_photo(directory, tag, n) for n in range(count)]
+def _sorted_hashes(front: PhotoFront, tag: str, count: int) -> list[ingest_claim.PhotoWrite]:
+    photos = [_photo(front, tag, n) for n in range(count)]
     return sorted(photos, key=lambda p: p.claim.imohash if p.claim else '')
 
 
 @pytest.mark.asyncio
 async def test_lock_imohashes_takes_the_locks_in_the_order_given(
-    pg_registry: Any, bound: dict[str, Any], tmp_path: Path
+    pg_registry: Any, bound: dict[str, Any], photo_front: PhotoFront
 ) -> None:
     bound['project'] = project = await make_project()
-    keys = [p.claim.imohash for p in _sorted_hashes(tmp_path, 'o', 4) if p.claim]
+    keys = [p.claim.imohash for p in _sorted_hashes(photo_front, 'o', 4) if p.claim]
     k1, k2, k3, k4 = keys
     async with async_session_factory()() as holder, project_tx(holder, project):
         await repo.lock_imohash(holder, project, k2)
@@ -208,10 +209,10 @@ async def test_lock_imohashes_takes_the_locks_in_the_order_given(
 
 @pytest.mark.asyncio
 async def test_a_batch_takes_its_content_locks_in_sorted_order_whatever_its_own_order(
-    pg_registry: Any, bound: dict[str, Any], tmp_path: Path
+    pg_registry: Any, bound: dict[str, Any], photo_front: PhotoFront
 ) -> None:
     bound['project'] = project = await make_project()
-    by_hash = _sorted_hashes(tmp_path, 's', 4)
+    by_hash = _sorted_hashes(photo_front, 's', 4)
     keys = [p.claim.imohash for p in by_hash if p.claim]
     batch = [by_hash[3], by_hash[0], by_hash[2], by_hash[1]]  # not sorted
     async with async_session_factory()() as holder, project_tx(holder, project):

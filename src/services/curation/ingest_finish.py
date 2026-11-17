@@ -94,6 +94,7 @@ from src.utils.task_group import finish_despite_cancel, run_all
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from src.domain.content_ref import PhotoFile
     from src.services.curation.ingest import CurationIngestService
     from src.services.curation.ingest_dedup import Resolved
 
@@ -112,7 +113,8 @@ _DATABASE_BUSY = (PoolTimeoutError, OperationalError)
 class PhotoJob:
     """One photo of a request and what the request already knows about it."""
 
-    image_bytes: bytes
+    file: PhotoFile
+    """The photo's file (its key and content); the engine reads it by the key."""
     image_path: str
     source: str = 'unknown'
     source_identifier: str | None = None

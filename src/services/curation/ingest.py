@@ -11,7 +11,9 @@ that needs it builds its own overlay on top of
 
 Pipeline, per image:
 
-1. Decode (EXIF-transposed) + exact-content dedup (``imohash`` against ``image_contents``, confirmed by SHA-256).
+1. Exact-content dedup of the file's :class:`~src.domain.content_ref.ContentRef` (``imohash``
+   against ``image_contents``, confirmed by SHA-256; the Rust front hashed the file), then the
+   decode: by the frame engine, which reads the file by its key, or in the API (host stage).
 2. Run the primary detector (:class:`~src.config.DetectionProfile`,
    a fused model whose ``[300, 6]`` Triton output is already NMS'd) over the
    full image.
@@ -67,15 +69,18 @@ Sibling modules, split out of this one to keep each to one concern:
 
 from __future__ import annotations
 
+import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from opensearchpy.exceptions import OpenSearchException
 
+from src.clients.photo_path import file_key
 from src.config import get_curation_config
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.domain.capture_metadata import unknown_capture
+from src.domain.content_ref import PhotoFile
 from src.domain.decode_route import CPU_HOST
 from src.services.curation.ingest_dedup import IngestDedupMixin, Resolved, held_back_result
 from src.services.curation.ingest_detect import SECONDARY_IOU_MATCH, WholeImageDetector
@@ -95,7 +100,7 @@ from src.services.curation.ingest_policy import IngestPolicy
 from src.services.curation.ingest_writer import RepairTarget
 from src.services.curation.item_doc import DetectedItem, region_seed_status
 from src.services.events.publish import apublish_crops_created
-from src.services.near_duplicates.content_key import content_image_id, content_imohash
+from src.services.near_duplicates.content_key import content_image_id, content_ref_of
 from src.utils.cpu_pool import encoded_nbytes, run_cpu
 from src.utils.image_decode import IMAGE_DECODE_ERRORS
 from src.utils.stage_timing import stage_timer
@@ -111,6 +116,7 @@ if TYPE_CHECKING:
     from src.clients.triton_pool_core import AsyncTritonPool
     from src.config import CurationConfig, DetectionProfile
     from src.domain.capture_metadata import CaptureMetadata
+    from src.domain.content_ref import ContentRef
     from src.services.curation.ingest_gpu_decode import GpuDecodeFrame
     from src.services.curation.ingest_items import ClassEnsurer
     from src.utils.image_decode import DecodedImage
@@ -184,7 +190,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
 
     async def identify(
         self,
-        image_bytes: bytes,
+        content: ContentRef,
         image_path: str,
         source_identifier: str | None,
         *,
@@ -192,10 +198,10 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         known_existing: dict[str, Any] | None = None,
         resolved: Resolved | None = None,
     ) -> ImageIdentity | IngestResult:
-        """Fingerprint and dedup one file, without touching its pixels.
+        """Dedup one file by its content, without touching its bytes.
 
         Returns the :class:`ImageIdentity` the context is built from, or a terminal
-        :class:`IngestResult`: ``failed`` for empty bytes, ``duplicate`` for an image the index
+        :class:`IngestResult`: ``failed`` for an empty file, ``duplicate`` for an image the index
         holds whole, ``incomplete_write`` for one a writer may still be writing. ``known_existing``
         is a lookup result the caller already has (an image it indexed moments ago that search
         cannot see yet); ``resolved`` is the whole lookup of this file the caller already made (a
@@ -203,7 +209,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         must attach labels to an already-indexed image) never answers a duplicate and never
         repairs.
         """
-        if not image_bytes:
+        if content.size == 0:
             return IngestResult(
                 status='failed',
                 image_path=image_path,
@@ -211,12 +217,12 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
                 error='empty image bytes',
                 error_kind=ERROR_KIND_EMPTY,
             )
-        image_hash = content_imohash(image_bytes)
+        image_hash = content.imohash
         if resolved is None:
             resolved = (
                 Resolved(known_existing, image_hash)
                 if known_existing is not None
-                else await self._lookup_image(image_hash, image_bytes)
+                else await self._lookup_image(content)
             )
         existing = resolved.existing
         if existing is not None and not adopt_existing:
@@ -235,7 +241,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
     def context_for(
         self,
         identity: ImageIdentity,
-        image_bytes: bytes,
+        content: ContentRef,
         image_path: str,
         source: str,
         *,
@@ -274,7 +280,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
             width=width,
             height=height,
             imohash=identity.image_hash,
-            content=image_bytes,
+            content=content,
             source=source,
             source_identifier=source_identifier,
             ingest_run_id=ingest_run_id,
@@ -284,7 +290,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
 
     async def ingest_image(
         self,
-        image_bytes: bytes,
+        data: bytes,
         image_path: str,
         source: str = 'unknown',
         *,
@@ -294,8 +300,8 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         known_existing: dict[str, Any] | None = None,
         resolved: Resolved | None = None,
     ) -> ImageContext | IngestResult:
-        """Decode (in the API), fingerprint and dedup one image: the host stage's first step, and
-        the first step of a dataset import and the reprocess scopes.
+        """Decode (in the API), hash and dedup one image held as bytes: the host stage's first
+        step, and the first step of a dataset import and the reprocess scopes.
 
         Returns the :class:`ImageContext` :func:`index_items` consumes, or a terminal
         :class:`IngestResult` (see :meth:`identify`; ``decode_failed`` for undecodable bytes).
@@ -305,11 +311,9 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         False and ``repair`` set: the ingest completes the image.
         """
         decoded: DecodedImage | None = None
-        if image_bytes:
+        if data:
             try:
-                decoded = await run_cpu(
-                    _decode_image, image_bytes, nbytes=encoded_nbytes(image_bytes)
-                )
+                decoded = await run_cpu(_decode_image, data, nbytes=encoded_nbytes(data))
             except IMAGE_DECODE_ERRORS as exc:
                 return IngestResult(
                     status='failed',
@@ -318,8 +322,9 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
                     error=str(exc),
                     error_kind=ERROR_KIND_DECODE_FAILED,
                 )
+        content = await asyncio.to_thread(content_ref_of, data)
         identity = await self.identify(
-            image_bytes,
+            content,
             image_path,
             source_identifier,
             adopt_existing=adopt_existing,
@@ -332,11 +337,11 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         capture: CaptureMetadata | None = None
         if identity.resolved.existing is None:
             with stage_timer('capture'):
-                capture = await self.read_capture(image_bytes)
+                capture = await self.read_capture(data)
         width, height = decoded.pil.size
         return self.context_for(
             identity,
-            image_bytes,
+            content,
             image_path,
             source,
             width=width,
@@ -348,11 +353,12 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
             ingest_run_id=ingest_run_id,
         )
 
-    async def read_capture(self, image_bytes: bytes) -> CaptureMetadata:
-        """The capture metadata of a new image's file (unknown when no reader is wired)."""
+    async def read_capture(self, data: bytes) -> CaptureMetadata:
+        """The capture metadata of a new image's bytes, for the host stage (unknown when no
+        reader is wired); the engine stage asks the front instead."""
         if self._capture_reader is None:
             return unknown_capture()
-        return await self._capture_reader(image_bytes)
+        return await self._capture_reader(data)
 
     async def location_policy(self) -> str:
         """The location policy a new image is stored under (``drop`` when none is wired)."""
@@ -371,7 +377,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
 
     async def ingest_one(
         self,
-        image_bytes: bytes,
+        photo: bytes | PhotoFile,
         image_path: str,
         source: str = 'unknown',
         *,
@@ -382,7 +388,8 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         as a batch (:func:`~src.services.curation.ingest_finish.finish_photos`).
 
         Args:
-            image_bytes: Raw image bytes.
+            photo: The photo's file; or its bytes, read from ``image_path`` (the bridge for the
+                callers that still hold bytes).
             image_path: Source path, persisted verbatim on the images doc.
             source: Free-form provenance tag.
 
@@ -390,10 +397,11 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
             EngineUnavailableError: the frame engine could not take the photo and nothing was
                 stored (a person is waiting: the route answers 503 with ``Retry-After``).
         """
+        [file] = await photo_files([photo], [image_path])
         [result] = await self.ingest_photos(
             [
                 PhotoJob(
-                    image_bytes,
+                    file,
                     image_path,
                     source,
                     source_identifier=source_identifier,
@@ -450,8 +458,8 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
 
     async def ingest_batch(
         self,
-        images: list[bytes],
-        image_paths: list[str],
+        photos: Sequence[bytes | PhotoFile],
+        image_paths: Sequence[str],
         source: str = 'batch',
         source_identifiers: list[str | None] | None = None,
         ingest_run_id: str | None = None,
@@ -464,24 +472,43 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         already-labeled dataset, use ``POST /datasets/imports``.
 
         Args:
-            images: Raw image bytes, one per entry.
-            image_paths: Source paths, index-aligned with ``images``.
+            photos: The photos' files, or their bytes (as for :meth:`ingest_one`), one per entry.
+            image_paths: Source paths, index-aligned with ``photos``.
             source: Provenance tag stamped on every document.
 
         Raises:
-            ValueError: If ``image_paths`` is not the same length as
-                ``images``.
+            ValueError: If ``image_paths`` is not the same length as ``photos``.
+            UnservablePathError: A photo given as bytes whose path is under no photo root.
         """
         from src.services.curation.ingest_batch import run_ingest_batch
 
         return await run_ingest_batch(
             self,
-            images,
-            image_paths,
+            await photo_files(photos, image_paths),
+            list(image_paths),
             source=source,
             source_identifiers=source_identifiers,
             ingest_run_id=ingest_run_id,
         )
+
+
+async def photo_files(
+    photos: Sequence[bytes | PhotoFile], image_paths: Sequence[str]
+) -> list[PhotoFile]:
+    """Each photo as a :class:`PhotoFile`. The byte case is the bridge for the callers that still
+    hold bytes (lane B4 removes it): the file is the one at ``image_path``, which the caller read,
+    and its content is hashed from the bytes in hand. Raises
+    :class:`~src.clients.photo_path.UnservablePathError` for a path under no photo root."""
+
+    def files() -> list[PhotoFile]:
+        return [
+            photo
+            if isinstance(photo, PhotoFile)
+            else PhotoFile(file_key(path), content_ref_of(photo))
+            for photo, path in zip(photos, image_paths, strict=True)
+        ]
+
+    return await asyncio.to_thread(files)
 
 
 __all__ = [

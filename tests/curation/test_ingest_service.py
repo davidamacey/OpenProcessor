@@ -2,17 +2,34 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from curation.engine_fakes import engine_service, register
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from curation.occ_fakes import FakeIngestOpenSearch
+from src.clients.photo_path import PhotoPathError
+from src.domain import frame_engine_wire as wire
+from src.domain.capture_metadata import CaptureMetadata
+from src.domain.content_ref import ContentRef, PhotoFile
+from src.services.curation import ingest_stage, upload_ingest
 from src.services.curation.ingest_helpers import MAX_INGEST_CONCURRENCY
+from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
 from src.services.near_duplicates.content_key import content_imohash
 
 
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from _content_fake import PhotoFront
+
+
 del MAX_INGEST_CONCURRENCY  # imported only to confirm the module exports it
+
+
+def _ref(imohash: str) -> ContentRef:
+    return ContentRef(1, imohash, 'f' * 64)
 
 
 class TestDuplicateDetection:
@@ -23,7 +40,7 @@ class TestDuplicateDetection:
         os_fake = FakeIngestOpenSearch(images={'img1': {'image_id': 'img1'}})
         content_rows.rows['H1'] = 'img1'
         svc, _, _ = _make_service(opensearch=os_fake)
-        resolved = await svc.resolve_contents([('H1', b'a'), ('H2', b'b')])
+        resolved = await svc.resolve_contents([_ref('H1'), _ref('H2')])
         assert [r.existing['image_id'] if r.existing else None for r in resolved] == ['img1', None]
 
     @pytest.mark.asyncio
@@ -34,7 +51,7 @@ class TestDuplicateDetection:
         undeliverable: the lookup drops the row and answers as if it were new."""
         content_rows.rows['H1'] = 'img1'
         svc, _, _ = _make_service(opensearch=FakeIngestOpenSearch())
-        assert [r.existing for r in await svc.resolve_contents([('H1', b'a')])] == [None]
+        assert [r.existing for r in await svc.resolve_contents([_ref('H1')])] == [None]
         assert content_rows.rows == {}
 
     @pytest.mark.asyncio
@@ -312,3 +329,205 @@ class TestBatchIngest:
         assert only.status == 'duplicate'
         assert only.image_id == 'existing'
         assert only.source_identifier == 'req-c'
+
+
+def _engine_photo(
+    tmp_path: Path, front: PhotoFront, name: str, seed: int
+) -> tuple[Any, Any, Any, PhotoFile, list[str]]:
+    """``(service, opensearch, engine, file, input names)``: the engine stage on, one photo file
+    under the front's root, and the names of the inputs of every engine call."""
+    svc, os_fake, _triton, engine, sizes = engine_service(tmp_path)
+    data = register(sizes, _jpeg_bytes((64, 48), seed=seed), (64, 48))
+    names: list[str] = []
+    answer = engine.infer
+
+    async def infer(model: str, inputs: list[Any], outputs: list[Any], **kw: Any) -> Any:
+        names.extend(i.name() for i in inputs)
+        return await answer(model, inputs, outputs, **kw)
+
+    engine.infer = infer
+    return svc, os_fake, engine, front.file(name, data), names
+
+
+def _no_byte_reads(monkeypatch: pytest.MonkeyPatch) -> None:
+    def refuse(_photo: PhotoFile) -> bytes:
+        raise AssertionError('the engine stage read the photo in the API')
+
+    monkeypatch.setattr(ingest_stage, 'read_photo_bytes', refuse)
+
+
+class TestEngineStageByKey:
+    """The engine stage holds no bytes: the engine reads the file by its key, the front reads
+    the capture, the content arrives hashed."""
+
+    @pytest.mark.asyncio
+    async def test_a_new_photo_goes_to_the_engine_by_key_and_its_capture_to_the_front(
+        self, tmp_path: Path, photo_front: PhotoFront, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        _no_byte_reads(monkeypatch)
+        svc, os_fake, engine, photo, names = _engine_photo(tmp_path, photo_front, 'a.jpg', 1)
+        result = await svc.ingest_one(photo, '/library/a.jpg')
+        assert result.status == 'success'
+        assert result.imohash == photo.content.imohash
+        assert names == [wire.SOURCE, wire.PLAN]
+        assert len(engine.calls) == 1
+        assert photo_front.calls == [('capture', [photo.key])]
+        assert os_fake.images[result.image_id]['capture']['exif_status'] == 'unknown'
+
+    @pytest.mark.asyncio
+    async def test_a_duplicate_is_answered_without_the_engine_or_a_capture_read(
+        self,
+        tmp_path: Path,
+        photo_front: PhotoFront,
+        monkeypatch: pytest.MonkeyPatch,
+        content_rows: Any,
+    ) -> None:
+        _no_byte_reads(monkeypatch)
+        svc, os_fake, engine, photo, _names = _engine_photo(tmp_path, photo_front, 'a.jpg', 2)
+        os_fake.images['img1'] = {'image_id': 'img1'}
+        content_rows.rows[photo.content.imohash] = 'img1'
+        result = await svc.ingest_one(photo, '/library/a.jpg')
+        assert (result.status, result.image_id) == ('duplicate', 'img1')
+        assert engine.calls == []
+        assert photo_front.calls == []
+
+    @pytest.mark.asyncio
+    async def test_a_capture_the_front_reads_is_stored_with_the_photo(
+        self, tmp_path: Path, photo_front: PhotoFront
+    ) -> None:
+        svc, os_fake, _engine, photo, _names = _engine_photo(tmp_path, photo_front, 'a.jpg', 3)
+        photo_front.captures[photo.key] = CaptureMetadata(
+            exif_status='ok', taken_local='2024-03-05T14:22:11', camera_make='Acme'
+        )
+        result = await svc.ingest_one(photo, '/library/a.jpg')
+        stored = os_fake.images[result.image_id]['capture']
+        assert (stored['exif_status'], stored['camera_make']) == ('ok', 'Acme')
+
+    @pytest.mark.asyncio
+    async def test_a_failed_capture_read_is_an_unknown_capture_like_an_exiftool_outage(
+        self, tmp_path: Path, photo_front: PhotoFront
+    ) -> None:
+        svc, os_fake, _engine, photo, _names = _engine_photo(tmp_path, photo_front, 'a.jpg', 4)
+        photo_front.captures[photo.key] = PhotoPathError(photo.key, 'failed', 'exiftool down')
+        result = await svc.ingest_one(photo, '/library/a.jpg')
+        assert result.status == 'success'
+        assert os_fake.images[result.image_id]['capture']['exif_status'] == 'unknown'
+
+    @pytest.mark.asyncio
+    async def test_a_file_the_front_cannot_read_fails_the_photo(
+        self, tmp_path: Path, photo_front: PhotoFront
+    ) -> None:
+        svc, os_fake, _engine, photo, _names = _engine_photo(tmp_path, photo_front, 'a.jpg', 5)
+        photo_front.captures[photo.key] = PhotoPathError(photo.key, 'not_readable', 'denied')
+        result = await svc.ingest_one(photo, '/library/a.jpg')
+        assert (result.status, result.error_kind) == ('failed', 'decode_failed')
+        assert os_fake.images == {}
+
+
+class TestByteBridge:
+    """Lane B4 removes it: bytes given with the path they were read from are that file."""
+
+    @pytest.mark.asyncio
+    async def test_bytes_and_their_file_give_the_same_result(
+        self, tmp_path: Path, photo_front: PhotoFront
+    ) -> None:
+        def run(seed: int) -> Any:
+            svc, _os, _triton, engine, sizes = engine_service(tmp_path / str(seed))
+            return svc, engine, register(sizes, _jpeg_bytes((64, 48), seed=seed), (64, 48))
+
+        svc, engine, data = run(6)
+        as_bytes = await svc.ingest_one(data, photo_front.put('b.jpg', data))
+        svc2, engine2, _ = run(6)
+        photo = photo_front.file('f.jpg', data)
+        as_file = await svc2.ingest_one(photo, str(photo_front.root / 'f.jpg'))
+
+        def view(r: IngestResult) -> tuple[Any, ...]:
+            return (r.status, r.image_id, r.imohash, r.n_crops, r.n_embedded)
+
+        assert view(as_bytes) == view(as_file)
+        assert (len(engine.calls), len(engine2.calls)) == (1, 1)
+
+    @pytest.mark.asyncio
+    async def test_a_batch_of_bytes_is_the_batch_of_their_files(
+        self, tmp_path: Path, photo_front: PhotoFront
+    ) -> None:
+        a, b = _jpeg_bytes(seed=11), _jpeg_bytes(seed=12)
+        paths = [photo_front.put('a.jpg', a), photo_front.put('b.jpg', b)]
+        svc, _os, _ = _make_service()
+        by_bytes = await svc.ingest_batch([a, b, a], [*paths, paths[0]])
+        svc2, _os2, _ = _make_service()
+        files = [photo_front.file('a.jpg', a), photo_front.file('b.jpg', b)]
+        by_files = await svc2.ingest_batch([*files, files[0]], [*paths, paths[0]])
+        assert [(r.status, r.image_id) for r in by_bytes.results] == [
+            (r.status, r.image_id) for r in by_files.results
+        ]
+        assert [r.status for r in by_files.results] == ['success', 'success', 'duplicate']
+
+    @pytest.mark.asyncio
+    async def test_bytes_under_a_path_no_root_holds_are_refused(
+        self, photo_front: PhotoFront, offline_photos: Any, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from src.clients.photo_path import UnservablePathError
+        from src.services.curation import ingest
+
+        monkeypatch.setattr(ingest, 'photo_files', offline_photos.real_photo_files)
+        svc, _os, _ = _make_service()
+        with pytest.raises(UnservablePathError):
+            await svc.ingest_one(_jpeg_bytes(seed=13), '/nowhere/a.jpg')
+
+
+class _Batch:
+    """The service as ``ingest_landed`` sees it: one batch call, the refresh, the opensearch."""
+
+    def __init__(self) -> None:
+        self.opensearch = object()
+        self.batches: list[tuple[list[Any], list[str], dict[str, Any]]] = []
+        self.refreshed = 0
+
+    async def ingest_batch(self, files: Any, paths: Any, **kw: Any) -> BatchIngestResult:
+        self.batches.append((list(files), list(paths), kw))
+        results = [
+            IngestResult(status='success', image_id=f'id-{i}', image_path=p)
+            for i, p in enumerate(paths)
+        ]
+        results[1] = IngestResult(status='duplicate', image_id='id-0', image_path=paths[1])
+        return BatchIngestResult(results=results, summary=IngestSummary())
+
+    async def refresh_indexes(self) -> None:
+        self.refreshed += 1
+
+
+class TestIngestLanded:
+    @pytest.mark.asyncio
+    async def test_files_in_results_in_order_one_refresh_one_open_vocab_schedule(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        scheduled: list[tuple[object, list[str]]] = []
+
+        async def schedule(opensearch: object, image_ids: list[str]) -> bool:
+            scheduled.append((opensearch, image_ids))
+            return True
+
+        monkeypatch.setattr(upload_ingest, 'schedule_open_vocab_after_ingest', schedule)
+        service = _Batch()
+        files = [
+            PhotoFile(f'store/projects/12/originals/{c}{c}/{c * 64}', _ref(c * 32)) for c in 'abc'
+        ]
+        result = await upload_ingest.ingest_landed(
+            service,  # type: ignore[arg-type]
+            files,
+            image_paths=['/s/a', '/s/b', '/s/c'],
+            source='upload',
+            identifiers=['IMG_1.jpg', None, 'IMG_3.jpg'],
+            run_id='run-1',
+        )
+        [(sent, paths, kw)] = service.batches
+        assert (sent, paths) == (files, ['/s/a', '/s/b', '/s/c'])
+        assert kw == {
+            'source': 'upload',
+            'source_identifiers': ['IMG_1.jpg', None, 'IMG_3.jpg'],
+            'ingest_run_id': 'run-1',
+        }
+        assert [r.image_path for r in result.results] == ['/s/a', '/s/b', '/s/c']
+        assert service.refreshed == 1
+        assert scheduled == [(service.opensearch, ['id-0', 'id-2'])]

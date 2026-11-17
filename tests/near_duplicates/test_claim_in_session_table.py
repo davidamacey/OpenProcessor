@@ -16,13 +16,15 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from src.db.repos import image_contents as repo
+from src.domain.content_ref import ContentRef
 from src.services.near_duplicates import content_key
 from src.services.near_duplicates.content_key import ClaimOutcome, ContentClaim, content_image_id
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable
-    from pathlib import Path
+
+    from _content_fake import PhotoFront
 
 
 class Table:
@@ -97,23 +99,22 @@ def _install(monkeypatch: pytest.MonkeyPatch, table: Table) -> None:
         monkeypatch.setattr(repo, name, getattr(table, name))
 
 
-def _file(directory: Path, name: str, data: bytes) -> str:
-    path = directory / name
-    path.write_bytes(data)
-    return str(path)
+def _claim(imohash: str, image_id: str, path: str, data: bytes) -> ContentClaim:
+    """A claim of ``data`` under a made-up ``imohash`` (the table keys rows by it)."""
+    return ContentClaim(image_id, path, ContentRef(len(data), imohash, _sha(data)))
 
 
-def _cases(directory: Path) -> tuple[Callable[[], Table], list[ContentClaim], list[str]]:
+def _cases(front: PhotoFront) -> tuple[Callable[[], Table], list[ContentClaim], list[str]]:
     """``(a fresh table, the claims, what each should answer)``: the stored state and the claims
     are built so every imohash occurs once among the claims."""
     stored = b'stored-file' + b'\0' * 64
     other_bytes = b'other-file' + b'\0' * 64  # an imohash collision with `stored`
     new = b'new-file' + b'\1' * 64
     held_unhashed = b'held-unhashed' + b'\2' * 64
-    taken_path = _file(directory, 'stored.bin', stored)
-    held_path = _file(directory, 'held.bin', held_unhashed)
+    taken_path = front.put('stored.bin', stored)
+    held_path = front.put('held.bin', held_unhashed)
     retried = b'retried' + b'\3' * 64
-    retry_path = _file(directory, 'retried.bin', retried)
+    retry_path = front.put('retried.bin', retried)
 
     def table() -> Table:
         t = Table()
@@ -125,14 +126,14 @@ def _cases(directory: Path) -> tuple[Callable[[], Table], list[ContentClaim], li
         return t
 
     claims = [
-        ContentClaim('H-new', content_image_id('H-new'), '/p/new.jpg', new),
-        ContentClaim('H-stored', 'img-x', '/p/dup.jpg', stored),  # the same bytes as a stored image
-        ContentClaim('H-held', 'img-y', '/p/dup2.jpg', held_unhashed),  # holder has no SHA-256 yet
-        ContentClaim('H-stored2', content_image_id('H-stored2'), '/p/c.jpg', new + b'x'),
-        ContentClaim('H-stale', content_image_id('H-stale'), '/p/stale.jpg', other_bytes),
-        ContentClaim('H-bound', 'img-bound', '/p/bound.jpg', b'z'),  # not the id of these bytes
-        ContentClaim('H-conflict', content_image_id('H-conflict'), '/p/c2.jpg', b'y' * 64),
-        ContentClaim('H-retry', content_image_id('H-retry'), '/p/retry.jpg', retried),
+        _claim('H-new', content_image_id('H-new'), '/p/new.jpg', new),
+        _claim('H-stored', 'img-x', '/p/dup.jpg', stored),  # the same bytes as a stored image
+        _claim('H-held', 'img-y', '/p/dup2.jpg', held_unhashed),  # holder has no SHA-256 yet
+        _claim('H-stored2', content_image_id('H-stored2'), '/p/c.jpg', new + b'x'),
+        _claim('H-stale', content_image_id('H-stale'), '/p/stale.jpg', other_bytes),
+        _claim('H-bound', 'img-bound', '/p/bound.jpg', b'z'),  # not the id of these bytes
+        _claim('H-conflict', content_image_id('H-conflict'), '/p/c2.jpg', b'y' * 64),
+        _claim('H-retry', content_image_id('H-retry'), '/p/retry.jpg', retried),
     ]
     retry_id = content_image_id('H-retry')
     expected = ['stored', 'img-stored', 'img-held', 'stored', 'stored', 'error', 'error', retry_id]
@@ -147,9 +148,9 @@ def _kind(outcome: ClaimOutcome) -> str:
 
 @pytest.mark.asyncio
 async def test_a_batch_answers_each_claim_as_a_claim_of_its_own_does(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    photo_front: PhotoFront, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fresh, claims, expected = _cases(tmp_path)
+    fresh, claims, expected = _cases(photo_front)
     alone: list[ClaimOutcome] = []
     for claim in claims:
         _install(monkeypatch, fresh())
@@ -170,17 +171,17 @@ async def test_a_batch_answers_each_claim_as_a_claim_of_its_own_does(
 
 @pytest.mark.asyncio
 async def test_a_key_changed_claim_is_refused_with_the_error_of_the_per_photo_claim(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    photo_front: PhotoFront, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     stored = b'stored-file' + b'\0' * 64
     other = b'other-file' + b'\0' * 64
     table = Table()
-    table.add('H', 'img-stored', _file(tmp_path, 's.bin', stored), len(stored), _sha(stored))
+    table.add('H', 'img-stored', photo_front.put('s.bin', stored), len(stored), _sha(stored))
     _install(monkeypatch, table)
     [outcome] = await content_key.claim_in_session(
         object(),  # type: ignore[arg-type]
         uuid.uuid4(),
-        [ContentClaim('H', content_image_id('H'), '/p/o.jpg', other)],
+        [_claim('H', content_image_id('H'), '/p/o.jpg', other)],
     )
     assert isinstance(outcome.error, content_key.ContentKeyChangedError)
     assert outcome.holder is None
@@ -193,6 +194,29 @@ async def test_two_claims_of_one_imohash_are_not_decided_together(
 ) -> None:
     _install(monkeypatch, Table())
     data = b'x' * 64
-    claims = [ContentClaim('H', 'a', '/a', data), ContentClaim('H', 'b', '/b', data)]
+    claims = [_claim('H', 'a', '/a', data), _claim('H', 'b', '/b', data)]
     with pytest.raises(ValueError, match='once'):
         await content_key.claim_in_session(object(), uuid.uuid4(), claims)  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_a_stored_file_is_confirmed_by_the_fronts_hash_and_never_read_here(
+    photo_front: PhotoFront, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    data = b'held-file' + b'\5' * 64
+    table = Table()
+    table.add('H', 'img-held', photo_front.put('held.bin', data), len(data), None)
+    _install(monkeypatch, table)
+
+    def refuse(_path: str) -> bytes:
+        raise AssertionError('the API read a stored file')
+
+    monkeypatch.setattr(content_key, 'read_stored_file', refuse)
+    [outcome] = await content_key.claim_in_session(
+        object(),  # type: ignore[arg-type]
+        uuid.uuid4(),
+        [_claim('H', 'img-new', '/p/new.jpg', data)],
+    )
+    assert outcome.holder == 'img-held'
+    assert photo_front.calls == [('fingerprint', ['source/source_root/held.bin'])]
+    assert table.rows[0].content_sha256 == _sha(data)

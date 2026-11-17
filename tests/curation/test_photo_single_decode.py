@@ -13,6 +13,7 @@ import pytest
 from PIL import Image, ImageOps
 
 from src.config.curation import CurationConfig
+from src.domain.content_ref import ContentRef
 from src.utils.pe_preprocess import PE_SIZE
 
 
@@ -156,7 +157,7 @@ def test_index_items_embeds_the_whole_frame_from_the_decoded_frame(tmp_path) -> 
         width=128,
         height=96,
         imohash='h',
-        content=b'x',
+        content=ContentRef(1, 'h', 'f' * 64),
         source='t',
     )
     items = [DetectedItem(bbox_pixel=(10.0, 10.0, 60.0, 50.0), score=0.9)]
