@@ -235,13 +235,16 @@ def _stub_face_counts(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(health_module, '_face_data_counts', _stub)
 
 
-def _triton_index_without_face_models(monkeypatch: pytest.MonkeyPatch) -> None:
+def _triton_index_without_face_models(
+    monkeypatch: pytest.MonkeyPatch,
+    core_models: tuple[str, ...] = ('pe_text_encoder',),
+    clip_data_type: str | None = None,
+) -> None:
     from src.services.models import triton_control
 
     names = [
         'yolov11_small_trt_end2end',
-        'mobileclip2_s2_image_encoder',
-        'mobileclip2_s2_text_encoder',
+        *core_models,
         'pe_image_encoder',
         'pe_crop_encoder',
     ]
@@ -249,8 +252,11 @@ def _triton_index_without_face_models(monkeypatch: pytest.MonkeyPatch) -> None:
     async def _index(_self: object) -> list[dict[str, str]]:
         return [{'name': n, 'version': '1', 'state': 'READY', 'reason': ''} for n in names]
 
-    async def _config(_self: object, _name: str) -> dict[str, object]:
-        return {'input': [{'name': 'images', 'dims': ['3', '224', '224']}]}
+    async def _config(_self: object, name: str) -> dict[str, object]:
+        image: dict[str, object] = {'name': 'images', 'dims': ['3', '224', '224']}
+        if name == 'mobileclip2_s2_image_encoder' and clip_data_type:
+            image['data_type'] = clip_data_type
+        return {'input': [image]}
 
     monkeypatch.setattr(triton_control.TritonControlService, 'get_repository_index', _index)
     monkeypatch.setattr(triton_control.TritonControlService, 'get_model_config', _config)
@@ -287,6 +293,49 @@ def test_ready_ignores_face_models_and_reports_stored_data_when_faces_off(
     assert faces['enabled'] is False
     assert faces['stored']['face_docs'] == 3
     assert 'faces purge' in faces['detail']
+
+
+_MOBILECLIP_MODELS = ('mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encoder')
+
+
+def test_ready_names_an_fp32_mobileclip_build_when_mobileclip_is_the_core_encoder(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.config.settings import TritonModelConfig
+
+    monkeypatch.delenv('OP_REQUIRED_MODELS', raising=False)
+    monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    _patch_infra_only(monkeypatch)
+    _triton_index_without_face_models(monkeypatch, _MOBILECLIP_MODELS, 'TYPE_FP32')
+    response = client.get('/ready')
+    assert response.status_code == 503
+    detail = response.json()['services']['models']['detail']
+    assert 'mobileclip2_s2_image_encoder' in detail
+    assert 'make export-mobileclip' in detail
+
+
+def test_ready_accepts_a_uint8_mobileclip_build(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.config.settings import TritonModelConfig
+
+    monkeypatch.delenv('OP_REQUIRED_MODELS', raising=False)
+    monkeypatch.setenv('OP_FACES_ENABLED', 'false')
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', 'mobileclip')
+    _patch_infra_only(monkeypatch)
+    _triton_index_without_face_models(monkeypatch, _MOBILECLIP_MODELS, 'TYPE_UINT8')
+    _stub_face_counts(monkeypatch)
+    assert client.get('/ready').status_code == 200
+
+
+def test_service_information_names_the_core_encoder(client: TestClient) -> None:
+    models = client.get('/').json()['models']
+    assert models['core_encoder'] == 'pe'
+    assert models['core_image_encoder'] == 'pe_image_encoder'
+    assert models['core_text_encoder'] == 'pe_text_encoder'
+    assert 'clip_image' not in models
+    assert 'clip_text' not in models
 
 
 def test_ready_is_not_ready_when_the_repository_index_is_unreachable(

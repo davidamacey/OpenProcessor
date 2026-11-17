@@ -16,7 +16,7 @@ Ultralytics code is vendored or modified here.
 
 ## Apple MobileCLIP
 
-MobileCLIP2-S2 is used for generating image and text embeddings for visual search.
+MobileCLIP2-S2 generates the image and text embeddings of the core routes only when `OP_CORE_ENCODER=mobileclip` is set; the default is PE-Core (Apache-2.0), so a default install downloads and uses no `apple-amlr` weights.
 
 ### Repository Information
 - **Repository:** https://github.com/apple/ml-mobileclip
