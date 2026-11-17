@@ -65,7 +65,6 @@ BYTE_READER_MODULES: dict[str, str] = {
     'src/core/upload_limits.py': 'client_bytes',
     'src/routers/analyze.py': 'client_bytes',
     'src/routers/curation/datasets.py': 'not_a_picture_upload',
-    'src/routers/curation/ingest_upload.py': 'temporary:public_upload:B4',
     'src/routers/curation/search_image.py': 'client_bytes',
     'src/routers/detect.py': 'client_bytes',
     'src/routers/embed.py': 'client_bytes',
@@ -83,17 +82,14 @@ BYTE_READER_MODULES: dict[str, str] = {
     'src/services/curation/dataset_import/chunk.py': 'temporary:dataset_import:D6',
     'src/services/curation/dataset_import/image_load.py': 'temporary:dataset_import:D6',
     'src/services/curation/export_support.py': 'temporary:read_time:D4c',
-    'src/services/curation/image_serving.py': 'temporary:public_upload:B4',
     'src/services/curation/ingest_helpers.py': 'temporary:host_stage:D7b',
     'src/services/curation/reprocess_embed.py': 'temporary:reprocess:D7b',
-    'src/services/curation/upload_ingest.py': 'temporary:public_upload:B4',
     'src/services/near_duplicates/content_key.py': 'temporary:core_ingest:D3d',
     'src/services/training/preflight_scan.py': 'not_a_picture_read',
     'src/services/upgrade/from_060/export.py': 'deleted_by:ch2-P1',
     'src/services/upgrade/from_060/rollback.py': 'deleted_by:ch2-P1',
     'src/services/visual_search/directory_ingest.py': 'temporary:core_ingest:D3d',
     'src/services/visual_search/ingest_single.py': 'temporary:core_ingest:D3d',
-    'src/utils/file_read.py': 'temporary:public_upload:B4',
 }
 
 PICTURE_LIBRARY_MODULES: dict[str, str] = {
