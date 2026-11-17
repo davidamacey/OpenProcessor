@@ -131,3 +131,19 @@ def test_the_image_makes_the_store_folder_and_owns_it_before_the_user_line(
     assert user_line in lines
     assert lines.index(run) < lines.index(user_line)
     assert re.fullmatch(r'USER \w+', next(ln for ln in lines if ln.startswith('USER ')))
+
+
+def test_the_api_image_owns_the_store_and_the_projects_folder_for_a_first_mount() -> None:
+    """Whichever container mounts an empty named volume first, Docker copies the image folder's
+    contents into it, so the root Dockerfile (the api image) makes both folders, owned by appuser
+    (uid 1000, as the front's and the engine's users), in its base stage."""
+    text = (REPO_ROOT / 'Dockerfile').read_text()
+    base = text[text.index('AS base') : text.index('AS builder\n')]
+    assert 'mkdir -p /var/lib/openprocessor/projects /data/store/landing' in base
+    assert 'chown -R appuser:appuser /var/lib/openprocessor /data/store' in base
+
+
+def test_the_engine_starts_after_python_has_populated_the_state_volume() -> None:
+    depends = _services()['frame-engine']['depends_on']
+    assert depends['api-py'] == {'condition': 'service_started'}
+    assert depends['triton-server'] == {'condition': 'service_started'}

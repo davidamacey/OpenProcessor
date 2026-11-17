@@ -221,6 +221,9 @@ services:
     depends_on:
       triton-server:
         condition: service_started
+      # Python populates the state volume (its `projects` folder) before the engine's subpath mount.
+      api-py:
+        condition: service_started
     networks:
       - triton_net
 
