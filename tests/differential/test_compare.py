@@ -323,6 +323,25 @@ def test_the_request_id_of_an_error_may_differ_but_not_be_missing() -> None:
     assert diffs(answer(not_found, 404), answer(other, 404))  # not a default
 
 
+def prometheus(text: str, media: str = 'text/plain') -> cmp.Observed:
+    return answer(text.encode(), media=media)
+
+
+def test_the_metrics_text_may_differ_only_under_the_rule_and_only_as_text() -> None:
+    health = cmp.load_normalisation('core_health')
+    a = prometheus('op_requests_total 10\nop_up 1\n')
+    b = prometheus('op_requests_total 99\nop_up 1\n')
+    assert diffs(a, b)  # not a default: exact bytes
+    assert diffs(a, b, health) == []
+    assert diffs(
+        a, prometheus('x', media='application/octet-stream'), health
+    )  # content type still compared
+    assert diffs(a, answer(b'oops', 500, media='text/plain'), health)  # status still compared
+    assert diffs(
+        answer({'status': 'ok'}), answer({'status': 'degraded'}), health
+    )  # JSON never ignored
+
+
 def test_every_committed_family_file_loads_and_every_rule_in_it_has_a_reason() -> None:
     for family in ('core_health', 'core_store'):
         merged = cmp.load_normalisation(family)
