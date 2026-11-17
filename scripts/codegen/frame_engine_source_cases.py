@@ -10,7 +10,9 @@ a size and a hash, the way ``json.dumps(..., sort_keys=True)`` writes it).
 The checks run in this order, and the first that fails answers: the text is JSON with no repeated
 key and is an object (``bad_source_json``); a field other than the three is present, a field is
 missing or has the wrong type (``bad_source_field``, the field named); the key breaks the key
-rule (``bad_key``); its root is not the landing zone or a source root (``unknown_root``); the size
+rule (``bad_key``); its root is not the landing zone, a source root or the folder of kept originals,
+``projects/<project key>/originals/<xx>/<sha256>`` with ``<xx>`` the first two characters of the 64 lowercase
+hex ``<sha256>`` (``unknown_root``); the size
 is not an integer from 0 to 2**53 - 1 or the hash is not 32 lowercase hex characters
 (``bad_claim``, the field named). The status details are ``<fault>: <repr of the subject>``
 (``bad_source_json`` carries no subject: the text of a malformed document is the JSON decoder's).
@@ -26,6 +28,7 @@ SHA = '0123456789abcdef' * 4
 UPLOAD = '00000000-0000-4000-8000-000000000abc'
 HASH = '8e0124d8a93f5a1b7c6d2e3f40516273'
 LANDING = f'landing/7/{SHA}.{UPLOAD}.3'
+ORIGINAL = f'projects/7/originals/{SHA[:2]}/{SHA}'
 MAX_SIZE = 2**53 - 1
 
 #: Faults in the order the checks run.
@@ -58,6 +61,7 @@ def _valid() -> list[dict]:
     return [
         _ok('landing_key', LANDING, 6_812_345),
         _ok('source_key', 'source/trip/IMG_1.jpg', 6_812_345),
+        _ok('original_key', ORIGINAL, 6_812_345),
         _ok('empty_file', 'source/empty.jpg', 0),
         _ok('largest_size', 'source/big.jpg', MAX_SIZE),
         _ok('non_ascii_key_escaped', 'source/café/é 1.jpg', 1234),
@@ -129,6 +133,7 @@ def _key_faults() -> list[dict]:
         bad('dot_dot_segment', 'source/../a.jpg'),
         bad('dot_segment', 'source/./a.jpg'),
         bad('landing_traversal', 'landing/7/../../etc/passwd'),
+        bad('original_traversal', f'projects/7/originals/{SHA[:2]}/../{SHA}'),
         bad('backslash', 'source/a\\b.jpg'),
         bad('nul_byte', 'source/a\u0000b.jpg'),
         bad('newline', 'source/a\nb.jpg'),
@@ -136,6 +141,10 @@ def _key_faults() -> list[dict]:
         root('unknown_root', 'upload/a.jpg'),
         root('miscased_root', 'Source/a.jpg'),
         root('object_store_root', 'projects/1/originals/ab/' + SHA),
+        root('derived_root', 'projects/7/derived/crops/x.jpg'),
+        root('original_project_with_a_leading_zero', f'projects/07/originals/{SHA[:2]}/{SHA}'),
+        root('original_hash_uppercase', f'projects/7/originals/{SHA[:2].upper()}/{SHA.upper()}'),
+        root('original_one_segment_too_deep', f'projects/7/originals/{SHA[:2]}/{SHA}/x'),
         root('models_root', 'models/a.onnx'),
         root('cache_root', 'cache/a'),
         # the key rule is checked before the root, the root before the claim

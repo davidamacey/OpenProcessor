@@ -1,12 +1,13 @@
 //! The `source` input of the read-by-key extension (`read_by_key` in
 //! `contracts/json/frame_engine_v1.json`): one JSON object naming a file and the claim made for
-//! it, `{"key": "landing/...", "size": N, "imohash": "<32 hex>"}`. Every refusal is
+//! it, `{"key": "landing/...", "size": N, "imohash": "<32 hex>"}`; the key is a landing, source or
+//! kept-original key (`projects/<project>/originals/<xx>/<sha256>`). Every refusal is
 //! `INVALID_ARGUMENT` with `<fault>: <repr of the subject>` as its details, the first fault in
 //! the contract's order winning; `contracts/json/frame_engine_source_cases.json` holds this parser
 //! to the cases of `scripts/codegen/frame_engine_source_cases.py`.
 
 use op_local_file::imohash::ImoHash;
-use op_local_file::{FileClaim, FileRef, KeyError, validate_key};
+use op_local_file::{FileClaim, FileRef, KeyError, check_original, validate_key};
 
 use super::json::{self, Json};
 use super::request::RequestError;
@@ -60,7 +61,9 @@ pub fn parse_source(raw: &[u8]) -> Result<FileRef, RequestError> {
     match validate_key(key) {
         Err(KeyError::Invalid { .. }) => return Err(fault("bad_key", key)),
         Err(_) => return Err(fault("unknown_root", key)),
-        Ok(root) if !root.is_local() => return Err(fault("unknown_root", key)),
+        Ok(root) if !root.is_local() && check_original(key).is_err() => {
+            return Err(fault("unknown_root", key));
+        }
         Ok(_) => {}
     }
     let size = field(&fields, "size")

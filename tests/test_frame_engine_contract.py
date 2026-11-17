@@ -90,8 +90,9 @@ def test_the_model_version_is_the_protocol_version() -> None:
 # reference below is a second, independent reading of the rules written out in the generator's
 # docstring, so a wrong row of the table fails here before it can mislead the Rust sides.
 
-_LOCAL_ROOTS = frozenset(READ_BY_KEY['local_roots'])
+_LOCAL_ROOTS = frozenset(READ_BY_KEY['local_roots']) - {'projects/<project key>/originals'}
 _OBJECT_STORE_ROOTS = frozenset({'projects', 'models', 'bakeoff_results', 'cache'})
+_LOWER_HEX = frozenset('0123456789abcdef')
 _FIELDS = ('key', 'size', 'imohash')
 _MAX_SIZE = 2**53 - 1
 
@@ -122,7 +123,23 @@ def _key_fault(key: str) -> str | None:
         return 'unknown_root'
     if len(parts) == 1:
         return 'bad_key'
-    return None if parts[0] in _LOCAL_ROOTS else 'unknown_root'
+    return None if parts[0] in _LOCAL_ROOTS or _is_original(parts) else 'unknown_root'
+
+
+def _is_original(parts: list[str]) -> bool:
+    """``projects/<project key>/originals/<xx>/<sha256>``: a project key with no sign and no
+    leading zero that fits 63 bits, 64 lowercase hex characters, ``<xx>`` their first two."""
+    if len(parts) != 5 or parts[0] != 'projects' or parts[2] != 'originals':
+        return False
+    _, project, _, prefix, digest = parts
+    plain = project.isascii() and project.isdigit() and (project == '0' or project[0] != '0')
+    return (
+        plain
+        and int(project) < 2**63
+        and len(digest) == 64
+        and set(digest) <= _LOWER_HEX
+        and digest.startswith(prefix)
+    )
 
 
 def _field_fault(doc: dict[str, Any]) -> str | None:

@@ -121,7 +121,7 @@ READ_BY_KEY: dict[str, Any] = {
         {'name': 'size', 'type': 'integer', 'min': 0, 'max': 2**53 - 1},
         {'name': 'imohash', 'type': 'string', 'form': '32 lowercase hexadecimal characters'},
     ],
-    'local_roots': ['landing', 'source'],
+    'local_roots': ['landing', 'source', 'projects/<project key>/originals'],
     'size_limit': 'OP_FRAME_ENGINE_MAX_MESSAGE_MIB',
     'request_rules': [
         {'id': 'image_and_source', 'message': 'image and source are exclusive: send one'},
