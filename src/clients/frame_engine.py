@@ -17,6 +17,7 @@ overload status.
 from __future__ import annotations
 
 import asyncio
+import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -35,6 +36,8 @@ from tenacity import (
 
 from src.config.env import env_str
 from src.domain import frame_engine_wire as wire
+from src.domain.content_ref import PhotoFile
+from src.domain.storage_keys import rust_key
 from src.utils.retry import TRITON_CALL_ERRORS
 
 
@@ -224,6 +227,23 @@ def _bytes_input(name: str, value: bytes) -> Any:
     return inp
 
 
+def source_document(photo: PhotoFile) -> str:
+    """The text of the ``source`` input: the photo's key (the Rust form) and the size and
+    ``imohash`` the engine checks the file against (``contracts/json/frame_engine_source_cases.json``)."""
+    content = photo.content
+    return json.dumps(
+        {'imohash': content.imohash, 'key': rust_key(photo.key), 'size': content.size},
+        sort_keys=True,
+    )
+
+
+def _photo_input(photo: bytes | PhotoFile) -> Any:
+    """The encoded image as ``image``, or a file reference as ``source`` (the engine reads it)."""
+    if isinstance(photo, PhotoFile):
+        return _bytes_input(wire.SOURCE, source_document(photo).encode())
+    return _bytes_input(wire.IMAGE, photo)
+
+
 def _boxes_input(boxes: np.ndarray) -> Any:
     from tritonclient.grpc import InferInput
 
@@ -306,15 +326,19 @@ def _retry_again(state: RetryCallState) -> bool:
 
 
 async def process(
-    pool: AsyncTritonPool, data: bytes, plan: wire.EnginePlan, boxes: np.ndarray | None = None
+    pool: AsyncTritonPool,
+    photo: bytes | PhotoFile,
+    plan: wire.EnginePlan,
+    boxes: np.ndarray | None = None,
 ) -> EngineAnswer:
-    """The engine's answer for the encoded image ``data`` under ``plan``.
+    """The engine's answer for ``photo`` under ``plan``: the encoded image's bytes, or a file the
+    engine reads by its key (:func:`source_document`).
 
     Raises:
         EngineCallError: no answer after the retries (``overloaded`` when the last one was the
             overload status).
     """
-    inputs = [_bytes_input(wire.IMAGE, data), _bytes_input(wire.PLAN, plan.to_json().encode())]
+    inputs = [_photo_input(photo), _bytes_input(wire.PLAN, plan.to_json().encode())]
     if boxes is not None:
         inputs.append(_boxes_input(boxes))
     attempts = 0
@@ -362,4 +386,5 @@ __all__ = [
     'open_pool',
     'probe_ready',
     'process',
+    'source_document',
 ]

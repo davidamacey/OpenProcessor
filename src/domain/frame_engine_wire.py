@@ -41,6 +41,7 @@ PROTOCOL_VERSION = 1
 
 # Inputs
 IMAGE = 'image'
+SOURCE = 'source'
 PLAN = 'plan'
 BOXES = 'boxes'
 
