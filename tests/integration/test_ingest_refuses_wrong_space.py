@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from _embedding_registry_fake import new_space
 from _fake_object_store import FakeObjectStore
+from _object_front_fake import install_object_front
 
 from integration.ingest_fakes import (
     FakeOpenSearch,
@@ -55,12 +56,14 @@ def client(
     opensearch: FakeOpenSearch,
     store: FakeObjectStore,
     embedding_registry: Any,
+    tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[TestClient]:
     embedding_registry.add(new_space(Target.ITEM, 'older_encoder'), primary=True)
     PHOTO.write_bytes(jpeg_bytes(1))
     monkeypatch.setenv('OP_S3_ALLOWED', 'imgs/in/')
     monkeypatch.setattr(ingest_objects, 'get_object_store', lambda: store)
+    install_object_front(store, tmp_path, monkeypatch)
     with curation_app(
         opensearch, FakeTritonPool(), monkeypatch, pe_encoder=FakePEEncoder(), engine=file_engine()
     ) as c:
