@@ -298,3 +298,33 @@ def test_the_number_of_reported_differences_is_bounded() -> None:
     a = answer({'rows': list(range(500))})
     b = answer({'rows': list(range(1, 501))})
     assert len(diffs(a, b)) == cmp.MAX_DIFFERENCES
+
+
+# --- the committed family files (the fields that differ on every call) -----------------------------
+
+
+def test_the_resident_memory_of_the_health_answers_may_differ_but_must_still_be_a_number() -> None:
+    health = cmp.load_normalisation('core_health')
+    a = answer({'status': 'ok', 'resources': {'memory_mb': 1052.06}})
+    assert diffs(a, answer({'status': 'ok', 'resources': {'memory_mb': 1053.45}}), health) == []
+    assert diffs(a, answer({'status': 'ok', 'resources': {'memory_mb': 'lots'}}), health)
+    assert diffs(a, answer({'status': 'ok', 'resources': {}}), health)
+    assert diffs(a, answer({'status': 'degraded', 'resources': {'memory_mb': 1052.06}}), health)
+    assert diffs(a, answer({'status': 'ok', 'resources': {'memory_mb': 1053.45}}))  # not a default
+
+
+def test_the_request_id_of_an_error_may_differ_but_not_be_missing() -> None:
+    store = cmp.load_normalisation('core_store')
+    not_found = {'detail': 'Job not found', 'request_id': '853e36a3576f4442950cdcdea2680132'}
+    other = {'detail': 'Job not found', 'request_id': '35ef7151b06a42c19d86f8444860be3f'}
+    assert diffs(answer(not_found, 404), answer(other, 404), store) == []
+    assert diffs(answer(not_found, 404), answer({'detail': 'Job not found'}, 404), store)
+    assert diffs(answer(not_found, 404), answer({**other, 'detail': 'Other'}, 404), store)
+    assert diffs(answer(not_found, 404), answer(other, 404))  # not a default
+
+
+def test_every_committed_family_file_loads_and_every_rule_in_it_has_a_reason() -> None:
+    for family in ('core_health', 'core_store'):
+        merged = cmp.load_normalisation(family)
+        assert len(merged.rules) > len(DEFAULTS.rules)
+        assert all(r.reason for r in merged.rules)
