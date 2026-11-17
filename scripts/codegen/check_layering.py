@@ -107,7 +107,8 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
     'gpu_frame': frozenset(),
     # `op_storage` for the store directory of the engine's reads (`local_store_dir`,
     # `original_path`, `prepare_landing`): a kept original is read in place under its key.
-    'frame_engine': frozenset({'gpu_frame', 'op_local_file', 'op_storage'}),
+    # `op_config` for the environment snapshot the durable store is built from (`OP_STORAGE_URL`).
+    'frame_engine': frozenset({'gpu_frame', 'op_config', 'op_local_file', 'op_storage'}),
     'frame_engine_loadgen': frozenset({'gpu_frame', 'op_engine_client', 'op_local_file'}),
     'op_config': frozenset(),
     # The key rule, the canonical-prefix resolve and the content claim the server and the engine

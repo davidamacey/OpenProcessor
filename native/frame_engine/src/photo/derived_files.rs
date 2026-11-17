@@ -5,9 +5,14 @@
 //! This module only names things: it holds the store handle and the pure naming functions. The
 //! writes are the photo flow's.
 
+use std::path::Path;
+use std::sync::Arc;
+
+use op_config::Env;
 use op_storage::derived::Derived;
-use op_storage::durable::Durable;
+use op_storage::durable::{Durable, STORAGE_URL_KEY};
 use op_storage::keys::{ImageId, ProjectId};
+use op_storage::local::LocalRoots;
 use sha2::{Digest, Sha256};
 
 use crate::pyfmt::repr_float;
@@ -59,6 +64,10 @@ pub struct DerivedStore {
     pub durable: Durable,
 }
 
+/// The settings that name the engine's two read roots, which the store is built beside.
+const LANDING_ROOT: &str = "OP_FRAME_ENGINE_LANDING_ROOT";
+const SOURCE_ROOT: &str = "OP_FRAME_ENGINE_SOURCE_ROOT";
+
 impl DerivedStore {
     /// The store over `durable`.
     #[must_use]
@@ -67,6 +76,33 @@ impl DerivedStore {
             derived: Derived::new(durable.clone(), None),
             durable,
         }
+    }
+
+    /// The store `OP_STORAGE_URL` names, built once at the start; `None` when it is unset (the
+    /// engine then refuses every request that carries `derived`). `Durable` takes the landing and
+    /// source roots only to tell whether a landed photo can be linked, which the engine never
+    /// asks, but it needs both, so a set URL with either root unset is refused.
+    ///
+    /// # Errors
+    ///
+    /// The text naming the setting: a root that is unset or not a directory, or a URL the store
+    /// cannot be built from (a missing directory, another scheme).
+    pub fn from_settings(
+        env: &Env,
+        landing: Option<&Path>,
+        sources: Option<&Path>,
+    ) -> Result<Option<Arc<Self>>, String> {
+        if !env.is_set(STORAGE_URL_KEY) {
+            return Ok(None);
+        }
+        let (Some(landing), Some(sources)) = (landing, sources) else {
+            return Err(format!(
+                "{STORAGE_URL_KEY} is set, so {LANDING_ROOT} and {SOURCE_ROOT} must be set too"
+            ));
+        };
+        let roots = LocalRoots::new(landing, sources).map_err(|e| e.to_string())?;
+        let durable = Durable::from_settings(env, &roots).map_err(|e| e.to_string())?;
+        Ok(Some(Arc::new(Self::new(durable))))
     }
 }
 
@@ -165,4 +201,85 @@ pub fn crop_name(bbox: [f64; 4], pad: f64, min_side: u32, max_side: u32) -> Stri
 #[must_use]
 pub fn rendition_file_name(rendition: &Rendition) -> String {
     format!("{}.jpg", rendition.name)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    struct Dirs {
+        _root: tempfile::TempDir,
+        store: std::path::PathBuf,
+        landing: std::path::PathBuf,
+        sources: std::path::PathBuf,
+    }
+
+    fn dirs() -> Dirs {
+        let root = tempfile::tempdir().expect("a directory");
+        let make = |name: &str| {
+            let dir = root.path().join(name);
+            std::fs::create_dir(&dir).expect("made");
+            dir
+        };
+        Dirs {
+            store: make("store"),
+            landing: make("landing"),
+            sources: make("sources"),
+            _root: root,
+        }
+    }
+
+    fn env_of(store: &Path) -> Env {
+        Env::from_pairs([(STORAGE_URL_KEY, format!("file://{}", store.display()))])
+    }
+
+    #[test]
+    fn with_no_storage_url_the_engine_has_no_store() {
+        let d = dirs();
+        let built =
+            DerivedStore::from_settings(&Env::default(), Some(&d.landing), Some(&d.sources));
+        assert!(matches!(built, Ok(None)));
+    }
+
+    #[test]
+    fn a_storage_url_with_a_root_unset_is_refused_naming_both_variables() {
+        let d = dirs();
+        for (landing, sources) in [
+            (None, Some(d.sources.as_path())),
+            (Some(d.landing.as_path()), None),
+            (None, None),
+        ] {
+            let err = DerivedStore::from_settings(&env_of(&d.store), landing, sources)
+                .expect_err("refused");
+            assert!(
+                err.contains(LANDING_ROOT) && err.contains(SOURCE_ROOT),
+                "{err}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_missing_store_directory_or_root_refuses_the_start() {
+        let d = dirs();
+        let gone = d.store.join("not_here");
+        let err = DerivedStore::from_settings(&env_of(&gone), Some(&d.landing), Some(&d.sources))
+            .expect_err("refused");
+        assert!(err.contains("not_here"), "{err}");
+        let err = DerivedStore::from_settings(
+            &env_of(&d.store),
+            Some(&d.landing.join("nope")),
+            Some(&d.sources),
+        )
+        .expect_err("refused");
+        assert!(err.contains("nope"), "{err}");
+    }
+
+    #[test]
+    fn a_good_url_builds_the_store_once() {
+        let d = dirs();
+        let built =
+            DerivedStore::from_settings(&env_of(&d.store), Some(&d.landing), Some(&d.sources))
+                .expect("built");
+        assert!(built.is_some());
+    }
 }
