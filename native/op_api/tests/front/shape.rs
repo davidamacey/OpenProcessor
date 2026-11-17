@@ -1,10 +1,43 @@
-//! The two listeners of the front: the internal one is the photo-path router, and a front that
-//! cannot keep an upload by link does not start.
+//! The two listeners of the front: the public one refuses `/internal/`, the internal one is the
+//! photo-path router, and a front that cannot keep an upload by link does not start.
 
 use http::StatusCode;
 use std::sync::atomic::Ordering;
 
-use crate::support::{bounded, get_path, settings, shared_folders, start_both, start_stub};
+use crate::support::{
+    bounded, get_path, settings, shared_folders, start_both, start_front, start_stub,
+};
+
+#[tokio::test]
+async fn the_public_listener_answers_404_for_internal_paths_and_forwards_nothing() {
+    bounded("public_refuses_internal", async {
+        let (stub, control) = start_stub().await;
+        let front = start_front(stub, &[]).await;
+        for path in [
+            "/internal/photo-path/v1/x",
+            "/internal/ingest/v1/uploaded",
+            "/%69nternal/photo-path/v1/x",
+            "/internal%2Fingest/v1/uploaded",
+        ] {
+            let answer = get_path(&front, path).await;
+            assert_eq!(answer.status, StatusCode::NOT_FOUND, "{path}");
+            assert_eq!(
+                answer.json(),
+                serde_json::json!({"detail": "Not Found"}),
+                "{path}"
+            );
+        }
+        assert_eq!(
+            control.requests.load(Ordering::SeqCst),
+            0,
+            "the stub saw a request"
+        );
+        get_path(&front, "/internals/x").await;
+        assert_eq!(control.requests.load(Ordering::SeqCst), 1);
+        front.stop().await;
+    })
+    .await;
+}
 
 #[tokio::test]
 async fn the_internal_listener_answers_and_a_call_no_lane_has_added_is_404_not_forwarded() {
