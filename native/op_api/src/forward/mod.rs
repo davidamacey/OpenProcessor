@@ -17,6 +17,7 @@
 //! the front does not understand reaches the Python API as a plain request and is answered as
 //! one.
 
+mod connect;
 pub mod headers;
 
 use std::net::SocketAddr;
@@ -33,6 +34,7 @@ use hyper_util::client::legacy::Client;
 use hyper_util::client::legacy::connect::HttpConnector;
 use hyper_util::rt::{TokioExecutor, TokioTimer};
 
+use self::connect::PatientConnector;
 use crate::errors::ApiError;
 use crate::metrics::{ForwardFailure, Metrics};
 use crate::middleware::request_id;
@@ -45,13 +47,18 @@ const POOL_MAX_IDLE: usize = 256;
 /// An idle pooled connection is dropped after this long: shorter than the 75 s uvicorn keeps an
 /// idle connection, so a reused connection is not one the upstream has already closed.
 const POOL_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
+/// How long a request waits for the Python API to come back after it was reachable (a restart
+/// of it: graceful stop, then start; the live harness allows its boot up to two minutes).
+const RESTART_WAIT: Duration = Duration::from_secs(60);
+/// Pause between two connection attempts during that wait.
+const RESTART_RETRY_EVERY: Duration = Duration::from_millis(250);
 /// Seconds a client is told to wait when the Python API cannot be reached.
 const UNAVAILABLE_RETRY_AFTER_S: u32 = 5;
 
 /// Sends requests to the Python API.
 #[derive(Clone)]
 pub struct Forwarder {
-    client: Client<HttpConnector, Body>,
+    client: Client<PatientConnector, Body>,
     upstream: Upstream,
     metrics: Arc<Metrics>,
 }
@@ -60,6 +67,22 @@ impl Forwarder {
     /// A forwarder to `upstream`, giving up on a connection after `connect_timeout`.
     #[must_use]
     pub fn new(upstream: Upstream, connect_timeout: Duration, metrics: Arc<Metrics>) -> Self {
+        Self::build(
+            upstream,
+            connect_timeout,
+            RESTART_WAIT,
+            RESTART_RETRY_EVERY,
+            metrics,
+        )
+    }
+
+    fn build(
+        upstream: Upstream,
+        connect_timeout: Duration,
+        restart_wait: Duration,
+        retry_every: Duration,
+        metrics: Arc<Metrics>,
+    ) -> Self {
         let mut connector = HttpConnector::new();
         connector.set_connect_timeout(Some(connect_timeout));
         connector.set_nodelay(true);
@@ -68,7 +91,7 @@ impl Forwarder {
             .pool_timer(TokioTimer::new())
             .pool_idle_timeout(POOL_IDLE_TIMEOUT)
             .pool_max_idle_per_host(POOL_MAX_IDLE)
-            .build(connector);
+            .build(PatientConnector::new(connector, restart_wait, retry_every));
         Self {
             client,
             upstream,
@@ -173,3 +196,6 @@ pub async fn handler(
 ) -> Response {
     state.forwarder.forward(peer, request).await
 }
+
+#[cfg(test)]
+mod tests;
