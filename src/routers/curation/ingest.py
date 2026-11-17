@@ -25,6 +25,7 @@ from fastapi import HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.clients import photo_path
+from src.config.storage import configured_source_roots
 from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
 from src.core.exceptions import EngineUnavailableError
@@ -312,7 +313,6 @@ async def ingest_config() -> IngestConfigResponse:
     stability verdict uses.
     """
     from src.config import get_curation_config
-    from src.services.curation.image_serving import _configured_roots
     from src.services.curation.region_drain import (
         region_drain_poll_interval_s,
         region_drain_stable_polls,
@@ -333,7 +333,7 @@ async def ingest_config() -> IngestConfigResponse:
         ),
         batch=IngestBatchConfig(
             max_items=cfg.batch_max_items_per_request,
-            source_roots=[str(r) for r in _configured_roots(cfg)],
+            source_roots=[str(r) for r in configured_source_roots(cfg)],
         ),
         region_drain=IngestRegionDrainConfig(
             poll_interval_s=region_drain_poll_interval_s(),
