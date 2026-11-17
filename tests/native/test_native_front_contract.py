@@ -1,11 +1,9 @@
-"""The native engine's front is the Python engine's, on the wire (plan 17 section 5 N0).
+"""The engine's front on the wire (protocol version 1, ``contracts/json/frame_engine_v1.json``).
 
-Each case runs against the release binary (``op-frame-engine --pipeline stub``, no GPU) and, where
-the Python front can be started the same way (its real ``FrontService`` over a stand-in that
-answers as the stub does: ``engines.py``), against the Python engine too: one parametrized case,
-the same assertions. The API's client (``src/clients/frame_engine.py``) and ``tritonclient`` drive
-both, so what the API relies on is what is checked: every status and message, the order of the
-checks, the outputs filter, readiness while draining, and the engine's error prefix.
+Each case runs against the release binary (``op-frame-engine --pipeline stub``, no GPU). The API's
+client (``src/clients/frame_engine.py``) and ``tritonclient`` drive it, so what the API relies on
+is what is checked: every status and message, the order of the checks, the outputs filter,
+readiness while draining, and the engine's error prefix.
 
 Run with ``pytest -m native tests/native`` (CI builds the release binary first; locally the fixture
 runs ``cargo build --release``).
@@ -34,7 +32,7 @@ from .engines import (
     FRAME,
     INGEST,
     PHOTO,
-    Engine,
+    RustEngine,
     inputs,
     plan_text,
     raw_of,
@@ -60,7 +58,7 @@ READ_BY_KEY = PROTOCOL['read_by_key']
 class Triton:
     """``tritonclient``'s asyncio client on an engine, for the cases that go through it."""
 
-    def __init__(self, engine: Engine) -> None:
+    def __init__(self, engine: RustEngine) -> None:
         self.client = aio.InferenceServerClient(engine.target)
 
     async def infer(self, image: bytes, plan: str, *, boxes: np.ndarray | None = None,
@@ -76,7 +74,7 @@ class Triton:
 async def triton() -> Any:
     opened: list[Triton] = []
 
-    def open_(engine: Engine) -> Triton:
+    def open_(engine: RustEngine) -> Triton:
         opened.append(Triton(engine))
         return opened[-1]
 
@@ -92,12 +90,10 @@ def code_of(err: pytest.ExceptionInfo[InferenceServerException]) -> str:
 # ------------------------------------------------------------------------------ what is answered
 
 
-async def test_bytes_round_trip_in_both_directions(
-    kind: str, start: StartEngine, triton: Any
-) -> None:
+async def test_bytes_round_trip_in_both_directions(start: StartEngine, triton: Any) -> None:
     """BYTES elements keep their lengths and bytes in a request and in the answers (a rendition
     name with non-ASCII text comes back in a JPEG, the OCR text 'café' as UTF-8)."""
-    engine = await start(kind)
+    engine = await start()
     plan = plan_text(
         ['ocr'], derivatives=[{'name': 'thümb-é', 'side': 64}, {'name': 'b', 'side': 128}]
     )
@@ -126,9 +122,9 @@ async def test_bytes_round_trip_in_both_directions(
     ],
 )
 async def test_each_branch_combination_answers_its_tensors(
-    kind: str, start: StartEngine, triton: Any, branches: list[str], extra: dict[str, Any]
+    start: StartEngine, triton: Any, branches: list[str], extra: dict[str, Any]
 ) -> None:
-    engine = await start(kind)
+    engine = await start()
     text = plan_text(branches, **extra)
     result = await triton(engine).infer(PHOTO, text)
     plan = wire.parse_plan(text, has_boxes=False)
@@ -152,9 +148,9 @@ async def test_each_branch_combination_answers_its_tensors(
 
 
 async def test_branch_status_is_written_as_json_dumps_with_sorted_keys(
-    kind: str, start: StartEngine, triton: Any
+    start: StartEngine, triton: Any
 ) -> None:
-    engine = await start(kind)
+    engine = await start()
     result = await triton(engine).infer(PHOTO, INGEST)
     assert (
         bytes(result.as_numpy('branch_status')[0])
@@ -171,10 +167,8 @@ async def test_branch_status_is_written_as_json_dumps_with_sorted_keys(
     )
 
 
-async def test_stored_boxes_reach_the_engine_as_fp64_rows(
-    kind: str, start: StartEngine, triton: Any
-) -> None:
-    engine = await start(kind)
+async def test_stored_boxes_reach_the_engine_as_fp64_rows(start: StartEngine, triton: Any) -> None:
+    engine = await start()
     text = plan_text(['embed_frame', 'embed_crops'])
     boxes = np.array([[0.1, 0.2, 0.3, 0.4], [0.2, 0.2, 0.9, 0.9], [0.0, 0.0, 1.0, 1.0]], np.float64)
     result = await triton(engine).infer(PHOTO, text, boxes=boxes)
@@ -186,10 +180,8 @@ async def test_stored_boxes_reach_the_engine_as_fp64_rows(
     assert zero.as_numpy('crop_jpegs').shape == (0,), 'a reprocess sends no rows and gets none'
 
 
-async def test_the_outputs_filter_applies_to_every_output(
-    kind: str, start: StartEngine, triton: Any
-) -> None:
-    engine = await start(kind)
+async def test_the_outputs_filter_applies_to_every_output(start: StartEngine, triton: Any) -> None:
+    engine = await start()
     t = triton(engine)
     only = await t.infer(PHOTO, INGEST, outputs=['det_scores', 'status', 'branch_status'])
     names = {o.name for o in only.get_response().outputs}
@@ -207,10 +199,8 @@ async def test_the_outputs_filter_applies_to_every_output(
     }
 
 
-async def test_the_request_id_and_the_model_version_are_echoed(
-    kind: str, start: StartEngine
-) -> None:
-    engine = await start(kind)
+async def test_the_request_id_and_the_model_version_are_echoed(start: StartEngine) -> None:
+    engine = await start()
     request = service_pb2.ModelInferRequest(model_name='frame_engine', id='photo-7')
     for tensor in inputs(PHOTO, INGEST):
         request.inputs.append(tensor._get_tensor())
@@ -222,7 +212,7 @@ async def test_the_request_id_and_the_model_version_are_echoed(
 # ------------------------------------------------------------------------------ what is refused
 
 
-async def raw_call(engine: Engine, request: Any) -> tuple[grpc.StatusCode, str]:
+async def raw_call(engine: RustEngine, request: Any) -> tuple[grpc.StatusCode, str]:
     try:
         await engine.stub().ModelInfer(request)
     except grpc.aio.AioRpcError as exc:
@@ -278,9 +268,9 @@ def _violations() -> dict[str, tuple[Any, str]]:
 
 @pytest.mark.parametrize('rule', PROTOCOL['request_rules'], ids=lambda r: r['id'])
 async def test_each_request_rule_is_invalid_argument_with_the_contracts_text(
-    kind: str, start: StartEngine, rule: dict[str, str]
+    start: StartEngine, rule: dict[str, str]
 ) -> None:
-    engine = await start(kind)
+    engine = await start()
     request, name = _violations()[rule['id']]
     code, details = await raw_call(engine, request)
     assert code == grpc.StatusCode.INVALID_ARGUMENT
@@ -298,9 +288,9 @@ async def test_each_request_rule_is_invalid_argument_with_the_contracts_text(
     ],
 )
 async def test_a_bad_request_or_plan_is_invalid_argument(
-    kind: str, start: StartEngine, triton: Any, text: str, boxes: np.ndarray | None
+    start: StartEngine, triton: Any, text: str, boxes: np.ndarray | None
 ) -> None:
-    engine = await start(kind)
+    engine = await start()
     t = triton(engine)
     tensors = inputs(PHOTO, text)
     if boxes is not None:
@@ -314,20 +304,18 @@ async def test_a_bad_request_or_plan_is_invalid_argument(
     assert code_of(err) == 'StatusCode.INVALID_ARGUMENT'
 
 
-async def test_an_unknown_model_is_not_found(kind: str, start: StartEngine, triton: Any) -> None:
-    engine = await start(kind)
+async def test_an_unknown_model_is_not_found(start: StartEngine, triton: Any) -> None:
+    engine = await start()
     with pytest.raises(InferenceServerException) as err:
         await triton(engine).infer(PHOTO, FRAME, model='some_other_model')
     assert code_of(err) == 'StatusCode.NOT_FOUND'
     assert err.value.message() == "unknown model 'some_other_model'"
 
 
-async def test_a_call_the_engine_does_not_answer_is_unimplemented(
-    kind: str, start: StartEngine
-) -> None:
+async def test_a_call_the_engine_does_not_answer_is_unimplemented(start: StartEngine) -> None:
     """``LoadModel``, which the API's pool sends when the engine is not ready under the ingest
     load profile, and the model server's other calls."""
-    engine = await start(kind)
+    engine = await start()
     calls = [
         engine.stub().RepositoryModelLoad(
             service_pb2.RepositoryModelLoadRequest(model_name='frame_engine')
@@ -356,7 +344,7 @@ def _plan_request(case: dict[str, Any]) -> Any:
     return request
 
 
-async def _answer(engine: Engine, request: Any) -> tuple[Any, ...]:
+async def _answer(engine: RustEngine, request: Any) -> tuple[Any, ...]:
     try:
         reply = await engine.stub().ModelInfer(request)
     except grpc.aio.AioRpcError as exc:
@@ -371,35 +359,31 @@ async def _answer(engine: Engine, request: Any) -> tuple[Any, ...]:
     )
 
 
-async def test_every_plan_case_is_answered_alike_by_both_engines(start: StartEngine) -> None:
-    """The generated plan cases through the wire: the same status, the same message, and for an
-    accepted plan the same tensors to the byte, from the native binary and the Python front."""
-    rust, python = await start('rust'), await start('python')
+async def test_every_plan_case_is_answered_as_the_generated_cases_say(start: StartEngine) -> None:
+    """The generated plan cases through the wire: a refused plan answers its status and message, an
+    accepted plan answers OK."""
+    engine = await start()
     differ: list[str] = []
     for case in CASES:
-        request = _plan_request(case)
-        a, b = await _answer(rust, request), await _answer(python, request)
+        answer = await _answer(engine, _plan_request(case))
         if 'fault' in case:
-            want = (grpc.StatusCode.INVALID_ARGUMENT, case.get('message'))
             same_text = (
-                a[1] == b[1] == want[1]
+                answer[1] == case.get('message')
                 if case['fault'] != 'bad_json'
-                else a[1].startswith('bad_json')
+                else answer[1].startswith('bad_json')
             )
-            if not (a[0] == b[0] == want[0] and same_text):
-                differ.append(f'{case["id"]}: native {a} python {b}')
-        elif a != b or a[0] != grpc.StatusCode.OK:
-            differ.append(f'{case["id"]}: native {a[:2]} python {b[:2]}')
+            if not (answer[0] == grpc.StatusCode.INVALID_ARGUMENT and same_text):
+                differ.append(f'{case["id"]}: {answer}')
+        elif answer[0] != grpc.StatusCode.OK:
+            differ.append(f'{case["id"]}: {answer[:2]}')
     assert not differ, f'{len(differ)} of {len(CASES)} cases differ:\n' + '\n'.join(differ)
 
 
 # ------------------------------------------------------------------------------ readiness
 
 
-async def test_readiness_follows_the_pipeline_and_draining(
-    kind: str, start: StartEngine, triton: Any
-) -> None:
-    engine = await start(kind, request_deadline=10.0)
+async def test_readiness_follows_the_pipeline_and_draining(start: StartEngine, triton: Any) -> None:
+    engine = await start(request_deadline=10.0)
     t = triton(engine)
     assert await t.client.is_server_live()
     assert await t.client.is_server_ready()
@@ -443,10 +427,8 @@ async def _wait_for(check: Any, what: str, *, timeout: float = 10.0) -> None:
     raise AssertionError(f'{what}: not within {timeout} s')
 
 
-async def test_the_checks_run_in_the_contract_order(
-    kind: str, start: StartEngine, triton: Any
-) -> None:
-    engine = await start(kind, max_in_flight=1, request_deadline=20.0)
+async def test_the_checks_run_in_the_contract_order(start: StartEngine, triton: Any) -> None:
+    engine = await start(max_in_flight=1, request_deadline=20.0)
     t = triton(engine)
     held = asyncio.create_task(t.infer(script(hold_ms=4000), FRAME))
     await _wait_for(lambda: _full(engine), 'the cap is full')
@@ -468,14 +450,14 @@ async def test_the_checks_run_in_the_contract_order(
     held.cancel()
 
 
-async def _full(engine: Engine, cap: int = 1) -> bool:
+async def _full(engine: RustEngine, cap: int = 1) -> bool:
     return await engine.in_flight() >= cap
 
 
 async def test_metadata_is_the_contracts_tensors_and_platform(
-    kind: str, start: StartEngine, triton: Any
+    start: StartEngine, triton: Any
 ) -> None:
-    engine = await start(kind)
+    engine = await start()
     meta = await triton(engine).client.get_model_metadata('frame_engine', as_json=True)
     model = PROTOCOL['model']
     assert (meta['name'], meta['versions'], meta['platform']) == (
@@ -487,10 +469,9 @@ async def test_metadata_is_the_contracts_tensors_and_platform(
     def table(side: list[dict[str, Any]]) -> list[tuple[str, str, list[int]]]:
         return [(t['name'], t['datatype'], [int(d) for d in t.get('shape', [])]) for t in side]
 
-    # the native engine alone has the read-by-key input, listed after the protocol's own
-    extension = [READ_BY_KEY['input']] if kind == 'rust' else []
+    # the read-by-key input is listed after the protocol's own
     assert table(meta['inputs']) == [
-        (t['name'], t['datatype'], t['shape']) for t in [*PROTOCOL['inputs'], *extension]
+        (t['name'], t['datatype'], t['shape']) for t in [*PROTOCOL['inputs'], READ_BY_KEY['input']]
     ]
     assert table(meta['outputs']) == [
         (t['name'], t['datatype'], t['shape']) for t in PROTOCOL['outputs']
@@ -513,9 +494,9 @@ async def test_metadata_is_the_contracts_tensors_and_platform(
     ],
 )
 async def test_engine_failures_map_to_their_status_codes(
-    kind: str, start: StartEngine, triton: Any, word: str, code: str, message: str
+    start: StartEngine, triton: Any, word: str, code: str, message: str
 ) -> None:
-    engine = await start(kind)
+    engine = await start()
     with pytest.raises(InferenceServerException) as err:
         await triton(engine).infer(script(fail=word), FRAME)
     assert code_of(err) == f'StatusCode.{code}'
@@ -525,11 +506,11 @@ async def test_engine_failures_map_to_their_status_codes(
 
 
 async def test_the_engine_error_prefix_survives_grpc_message_encoding(
-    kind: str, start: StartEngine, triton: Any
+    start: StartEngine, triton: Any
 ) -> None:
     """The text after the prefix holds a space, a colon, a percent sign, the characters percent
     encoding is written for, and non-ASCII text (grpc-message is percent-encoded on the wire)."""
-    engine = await start(kind)
+    engine = await start()
     with pytest.raises(InferenceServerException) as err:
         await triton(engine).infer(script(stage='café%25 100%'), FRAME)
     assert code_of(err) == 'StatusCode.INTERNAL'
@@ -539,9 +520,9 @@ async def test_the_engine_error_prefix_survives_grpc_message_encoding(
 
 
 async def test_requests_above_the_in_flight_cap_are_an_overload(
-    kind: str, start: StartEngine, triton: Any
+    start: StartEngine, triton: Any
 ) -> None:
-    engine = await start(kind, max_in_flight=1, request_deadline=10.0)
+    engine = await start(max_in_flight=1, request_deadline=10.0)
     t = triton(engine)
     first = asyncio.create_task(t.infer(script(hold_ms=1000), FRAME))
     await _wait_for(lambda: _full(engine), 'the cap is full')
@@ -555,9 +536,9 @@ async def test_requests_above_the_in_flight_cap_are_an_overload(
 
 
 async def test_a_request_past_its_deadline_is_answered_with_the_stage_it_was_in(
-    kind: str, start: StartEngine, triton: Any
+    start: StartEngine, triton: Any
 ) -> None:
-    engine = await start(kind, request_deadline=1.0)
+    engine = await start(request_deadline=1.0)
     t = triton(engine)
     started = time.monotonic()
     with pytest.raises(InferenceServerException) as err:
@@ -573,9 +554,9 @@ async def test_a_request_past_its_deadline_is_answered_with_the_stage_it_was_in(
 
 
 async def test_a_message_above_the_limit_answers_resource_exhausted(
-    kind: str, start: StartEngine, triton: Any
+    start: StartEngine, triton: Any
 ) -> None:
-    engine = await start(kind, max_message_mib=1)
+    engine = await start(max_message_mib=1)
     request = service_pb2.ModelInferRequest(model_name='frame_engine')
     for name, value in ((wire.IMAGE, b'\x00' * (2 * 1024 * 1024)), (wire.PLAN, FRAME.encode())):
         t = request.inputs.add()
@@ -588,10 +569,8 @@ async def test_a_message_above_the_limit_answers_resource_exhausted(
     assert small.as_numpy('status')[0] == b'ok'
 
 
-async def test_ten_megabyte_photos_go_through_both_ways(
-    kind: str, start: StartEngine, triton: Any
-) -> None:
-    engine = await start(kind, max_message_mib=64)
+async def test_ten_megabyte_photos_go_through_both_ways(start: StartEngine, triton: Any) -> None:
+    engine = await start(max_message_mib=64)
     image = np.random.default_rng(7).integers(0, 256, 10 * 1000 * 1000, np.uint8).tobytes()
     t = triton(engine)
     results = await asyncio.gather(*[t.infer(image, INGEST) for _ in range(4)])
@@ -607,7 +586,7 @@ async def pool(monkeypatch: pytest.MonkeyPatch) -> Any:
     """The API's pool on an engine's address with the API's production channel options."""
     opened: list[Any] = []
 
-    async def open_(engine: Engine) -> Any:
+    async def open_(engine: RustEngine) -> Any:
         monkeypatch.setenv(client.FRAME_ENGINE_URL_ENV, engine.target)
         made = await client.open_pool(pool_size=2, max_concurrent=4)
         opened.append(made)
@@ -622,9 +601,9 @@ PLAN_OBJ = wire.parse_plan(INGEST, has_boxes=False)
 
 
 async def test_the_api_client_gets_the_answer_of_an_ingest_plan(
-    kind: str, start: StartEngine, pool: Any
+    start: StartEngine, pool: Any
 ) -> None:
-    engine = await start(kind)
+    engine = await start()
     answer = await client.process(await pool(engine), PHOTO, PLAN_OBJ)
     assert answer.ok
     assert answer.decode_route == 'gpu'
@@ -642,14 +621,14 @@ async def test_the_api_client_gets_the_answer_of_an_ingest_plan(
     ],
 )
 async def test_the_api_client_retries_what_it_should_and_nothing_else(
-    kind: str, start: StartEngine, pool: Any, monkeypatch: pytest.MonkeyPatch,
+    start: StartEngine, pool: Any, monkeypatch: pytest.MonkeyPatch,
     word: str, attempts: int, code: str, overloaded: bool,
 ) -> None:  # fmt: skip
     async def instant(_s: float) -> None:
         return None
 
     monkeypatch.setattr(client, 'RETRY_SLEEP', instant)
-    engine = await start(kind)
+    engine = await start()
     with pytest.raises(client.EngineCallError) as err:
         await client.process(await pool(engine), script(fail=word), PLAN_OBJ)
     assert (err.value.attempts, err.value.code, err.value.overloaded) == (
@@ -660,10 +639,10 @@ async def test_the_api_client_retries_what_it_should_and_nothing_else(
 
 
 async def test_the_api_client_keeps_retrying_an_overload_until_the_photos_deadline(
-    kind: str, start: StartEngine, pool: Any, monkeypatch: pytest.MonkeyPatch
+    start: StartEngine, pool: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(client, 'DEADLINE_SECONDS', 0.6)
-    engine = await start(kind)
+    engine = await start()
     with pytest.raises(client.EngineCallError) as err:
         await client.process(await pool(engine), script(fail='overload'), PLAN_OBJ)
     assert err.value.overloaded
@@ -671,19 +650,19 @@ async def test_the_api_client_keeps_retrying_an_overload_until_the_photos_deadli
 
 
 async def test_the_api_client_does_not_retry_a_request_that_ran_out_of_time(
-    kind: str, start: StartEngine, pool: Any
+    start: StartEngine, pool: Any
 ) -> None:
-    engine = await start(kind, request_deadline=1.0)
+    engine = await start(request_deadline=1.0)
     with pytest.raises(client.EngineCallError) as err:
         await client.process(await pool(engine), script(hold_ms=4000), PLAN_OBJ)
     assert (err.value.attempts, err.value.code) == (1, 'DEADLINE_EXCEEDED')
 
 
 async def test_the_api_client_retries_an_over_limit_message_as_an_overload(
-    kind: str, start: StartEngine, pool: Any, monkeypatch: pytest.MonkeyPatch
+    start: StartEngine, pool: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(client, 'DEADLINE_SECONDS', 0.5)
-    engine = await start(kind, max_message_mib=1)
+    engine = await start(max_message_mib=1)
     with pytest.raises(client.EngineCallError) as err:
         await client.process(await pool(engine), b'\x00' * (2 * 1024 * 1024), PLAN_OBJ)
     assert err.value.overloaded
@@ -691,9 +670,9 @@ async def test_the_api_client_retries_an_over_limit_message_as_an_overload(
 
 
 async def test_the_readiness_probe_asks_once_and_believes_the_answer(
-    kind: str, start: StartEngine, pool: Any
+    start: StartEngine, pool: Any
 ) -> None:
-    engine = await start(kind)
+    engine = await start()
     made = await pool(engine)
     ready = await client.probe_ready(made)
     assert (ready.outcome, ready.attempts, ready.ready) == (client.PROBE_READY, 1, True)
@@ -725,9 +704,8 @@ async def test_an_engine_that_refuses_connections_is_judged_undelivered_within_t
     assert elapsed < 2.0
 
 
-# ----------------------------------------------------------------------- read by key (native only)
-# The Python engine does not have the ``source`` input (``tests/test_frame_engine_contract.py``
-# pins that), so these run against the native binary alone, on a landing and a source directory.
+# ----------------------------------------------------------------------- read by key
+# These run on a landing and a source directory.
 
 
 def _source_request(image: bytes | None, source: dict[str, Any] | str | None) -> Any:
@@ -759,7 +737,7 @@ def _claim(key: str, content: bytes) -> dict[str, Any]:
     }
 
 
-async def _answer_status(engine: Engine, request: Any) -> str:
+async def _answer_status(engine: RustEngine, request: Any) -> str:
     answer = await engine.stub().ModelInfer(request)
     at = [o.name for o in answer.outputs].index('status')
     return answer.raw_output_contents[at][4:].decode()
@@ -819,7 +797,7 @@ async def test_a_photo_named_by_key_is_read_from_the_root_and_a_bad_file_is_a_st
 async def test_a_source_the_engine_cannot_accept_is_invalid_argument_with_its_own_text(
     start: StartEngine, image: bytes | None, source: Any, message: str | None
 ) -> None:
-    engine = await start('rust')
+    engine = await start()
     code, details = await raw_call(engine, _source_request(image, source))
     assert code == grpc.StatusCode.INVALID_ARGUMENT
     if message is not None:
@@ -831,7 +809,7 @@ async def test_a_source_the_engine_cannot_accept_is_invalid_argument_with_its_ow
 async def test_the_source_faults_the_contract_names_are_the_ones_the_engine_answers(
     start: StartEngine,
 ) -> None:
-    engine = await start('rust')
+    engine = await start()
     for case in json.loads((CONTRACTS / 'frame_engine_source_cases.json').read_text())['cases']:
         if 'fault' not in case:
             continue

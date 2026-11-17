@@ -1,14 +1,9 @@
-"""The two engines the contract test drives with one set of cases, and what the stub answers.
+"""The engine the contract tests drive, and what its stub pipeline answers.
 
-* :class:`RustEngine` starts the release binary ``op-frame-engine --pipeline stub`` on free ports.
-* :class:`PythonEngine` serves the Python engine's real front (``frame_engine/front.py``) in this
-  process, over a stand-in engine that answers as the stub does (:class:`StubEngine`: the
-  Python engine's own tests use the same kind of stand-in). The front is the Python engine's;
-  what stands in is the photo work, which needs a GPU.
-
-Both read the same script out of the image: a photo whose bytes start with ``stub:`` is a list of
-``key=value`` words (``fail=``, ``hold_ms=``, ``stage=``, ``status=``; ``native/frame_engine/src/stub.rs``),
-so one case makes either engine fail, hold a request or refuse a photo.
+:class:`RustEngine` starts the release binary ``op-frame-engine --pipeline stub`` on free ports.
+A photo whose bytes start with ``stub:`` is a list of ``key=value`` words (``fail=``, ``hold_ms=``,
+``stage=``, ``status=``; ``native/frame_engine/src/stub.rs``), so one case makes the engine fail,
+hold a request or refuse a photo.
 """
 
 from __future__ import annotations
@@ -20,9 +15,7 @@ import shutil
 import signal
 import socket
 import subprocess
-import threading
 import time
-from concurrent.futures import Future
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -30,14 +23,9 @@ from typing import Any
 import grpc
 import httpx
 import numpy as np
-from prometheus_client import CollectorRegistry
 from tritonclient.grpc import InferInput, service_pb2, service_pb2_grpc
+from tritonclient.utils import serialize_byte_tensor
 
-from frame_engine.cuda_fault import ContextLostError
-from frame_engine.front import FrontService, make_server, pack_bytes
-from frame_engine.messages import EngineRequest, EngineResult
-from frame_engine.stage_metrics import EngineMetrics
-from frame_engine.transport import OverloadError, TritonUnavailableError
 from src.domain import frame_engine_wire as wire
 from src.domain.image_geometry import letterbox_geometry, undo_letterbox
 
@@ -45,15 +33,9 @@ from src.domain.image_geometry import letterbox_geometry, undo_letterbox
 ROOT = Path(__file__).resolve().parents[2]
 TARGET = Path(os.environ.get('CARGO_TARGET_DIR', ROOT / 'native' / 'target'))
 BINARY = TARGET / 'release' / 'op-frame-engine'
-MIB = 1024 * 1024
 START_TIMEOUT_S = 30.0
 STOP_TIMEOUT_S = 15.0
 DETECTIONS = 2
-STAGES = tuple(
-    json.loads((ROOT / 'contracts' / 'json' / 'frame_engine_v1.json').read_text(encoding='utf-8'))[
-        'stages'
-    ]
-)
 
 
 def build_binary() -> Path:
@@ -186,7 +168,7 @@ def stub_outputs(plan: wire.EnginePlan, rows: int) -> dict[str, Any]:
 def raw_of(name: str, value: Any) -> bytes:
     """The ``raw_output_contents`` element of a tensor."""
     if wire.OUTPUT_DATATYPES[name] == 'BYTES':
-        return pack_bytes(list(value))
+        return bytes(serialize_byte_tensor(np.array(list(value), dtype=np.object_)).item())
     return np.ascontiguousarray(value, dtype=_NUMPY[wire.OUTPUT_DATATYPES[name]]).tobytes()
 
 
@@ -205,75 +187,7 @@ _NUMPY = {
 }
 
 
-def _words(image: bytes | memoryview) -> dict[str, str]:
-    data = bytes(image)
-    if not data.startswith(b'stub:'):
-        return {}
-    out: dict[str, str] = {}
-    for word in data[5:].decode().split(','):
-        if not word:
-            continue
-        key, sep, value = word.partition('=')
-        if not sep or key not in ('fail', 'hold_ms', 'stage', 'status'):
-            raise RuntimeError(f'stub photo: unknown word {word!r}')
-        if key == 'stage' and value not in STAGES:
-            raise RuntimeError(f'stub photo: stage={value!r}')
-        if key == 'hold_ms' and not value.isdigit():
-            raise RuntimeError(f'stub photo: hold_ms={value!r}')
-        out[key] = value
-    return out
-
-
-class StubEngine:
-    """The Python front's engine stand-in: answers as ``native/frame_engine/src/stub.rs`` does."""
-
-    def __init__(self) -> None:
-        self.stopped = threading.Event()
-
-    def submit(self, request: EngineRequest) -> Future[EngineResult]:
-        fut: Future[EngineResult] = Future()
-        threading.Thread(target=self._work, args=(request, fut), daemon=True).start()
-        return fut
-
-    def _work(self, request: EngineRequest, fut: Future[EngineResult]) -> None:
-        if not fut.set_running_or_notify_cancel():
-            return
-        try:
-            fut.set_result(self._answer(request))
-        except Exception as exc:  # the front maps each class
-            fut.set_exception(exc)
-
-    def _answer(self, request: EngineRequest) -> EngineResult:
-        words = _words(request.data)
-        if 'hold_ms' in words:
-            request.enter(words.get('stage', 'detect'))
-            self.stopped.wait(int(words['hold_ms']) / 1000)
-        match words.get('fail'):
-            case None:
-                pass
-            case 'overload':
-                raise OverloadError('budget', 'stub')
-            case 'unavailable':
-                raise TritonUnavailableError('stub: down')
-            case 'context_lost':
-                raise ContextLostError('stub: lost')
-            case 'internal':
-                raise RuntimeError('stub failure')
-            case other:
-                raise RuntimeError(f'stub photo: fail={other!r}')
-        plan = request.plan
-        if 'status' in words:
-            return EngineResult(
-                words['status'], 'none',
-                dict.fromkeys(plan.reported(), ('error', wire.IMAGE_FAILED)), {},
-            )  # fmt: skip
-        rows = len(request.boxes) if request.boxes is not None else DETECTIONS
-        return EngineResult(
-            'ok', 'gpu', dict.fromkeys(plan.reported(), ('ok', '')), stub_outputs(plan, rows)
-        )
-
-
-# ----------------------------------------------------------------------------- the two engines
+# ----------------------------------------------------------------------------- the engine
 
 
 @dataclass
@@ -282,61 +196,6 @@ class Settings:
     request_deadline: float = 1.0
     max_message_mib: int = 64
     drain_seconds: float = 5.0
-
-
-class Engine:
-    kind: str
-    target: str
-
-    def __init__(self) -> None:
-        self.channel: grpc.aio.Channel | None = None
-
-    def stub(self) -> service_pb2_grpc.GRPCInferenceServiceStub:
-        """A raw KServe stub on its own channel, unlimited message sizes."""
-        if self.channel is None:
-            self.channel = grpc.aio.insecure_channel(
-                self.target,
-                options=[
-                    ('grpc.max_send_message_length', -1),
-                    ('grpc.max_receive_message_length', -1),
-                ],
-            )
-        return service_pb2_grpc.GRPCInferenceServiceStub(self.channel)
-
-    async def close_channel(self) -> None:
-        if self.channel is not None:
-            await self.channel.close()
-            self.channel = None
-
-    async def set_ready(self, ready: bool) -> None:
-        raise NotImplementedError
-
-    async def begin_drain(self) -> None:
-        raise NotImplementedError
-
-    async def deadlines(self) -> dict[str, float]:
-        raise NotImplementedError
-
-    async def in_flight(self) -> int:
-        raise NotImplementedError
-
-    async def overloads(self) -> dict[str, float]:
-        raise NotImplementedError
-
-    async def stop(self) -> None:
-        await self.close_channel()
-
-    async def wait_model_ready(self, want: bool, *, timeout: float = 10.0) -> None:
-        """Until ``ModelReady`` answers ``want`` (the health tick has probed), bounded."""
-        end = time.monotonic() + timeout
-        while time.monotonic() < end:
-            reply = await self.stub().ModelReady(
-                service_pb2.ModelReadyRequest(name=wire.MODEL_NAME)
-            )
-            if reply.ready == want:
-                return
-            await asyncio.sleep(0.05)
-        raise AssertionError(f'ModelReady did not turn {want} within {timeout} s')
 
 
 def _sample_map(text: str, family: str, label: str) -> dict[str, float]:
@@ -348,13 +207,15 @@ def _sample_map(text: str, family: str, label: str) -> dict[str, float]:
     return out
 
 
-class RustEngine(Engine):
-    kind = 'rust'
+class RustEngine:
+    """The release binary in stub mode on free ports, stopped by the exact process it started."""
+
+    target: str
 
     def __init__(
         self, binary: Path, tmp: Path, settings: Settings, extra_env: dict[str, str] | None = None
     ) -> None:
-        super().__init__()
+        self.channel: grpc.aio.Channel | None = None
         port, metrics = free_ports(2)
         self.target = f'127.0.0.1:{port}'
         self.metrics_url = f'http://127.0.0.1:{metrics}/metrics'
@@ -378,6 +239,23 @@ class RustEngine(Engine):
             env=env, stdout=self._log, stderr=subprocess.STDOUT,
         )  # fmt: skip
 
+    def stub(self) -> service_pb2_grpc.GRPCInferenceServiceStub:
+        """A raw KServe stub on its own channel, unlimited message sizes."""
+        if self.channel is None:
+            self.channel = grpc.aio.insecure_channel(
+                self.target,
+                options=[
+                    ('grpc.max_send_message_length', -1),
+                    ('grpc.max_receive_message_length', -1),
+                ],
+            )
+        return service_pb2_grpc.GRPCInferenceServiceStub(self.channel)
+
+    async def close_channel(self) -> None:
+        if self.channel is not None:
+            await self.channel.close()
+            self.channel = None
+
     def output(self) -> str:
         return self.log.read_text(errors='replace')
 
@@ -398,6 +276,18 @@ class RustEngine(Engine):
         raise AssertionError(
             f'the engine did not start within {START_TIMEOUT_S} s:\n{self.output()}'
         )
+
+    async def wait_model_ready(self, want: bool, *, timeout: float = 10.0) -> None:
+        """Until ``ModelReady`` answers ``want`` (the health tick has probed), bounded."""
+        end = time.monotonic() + timeout
+        while time.monotonic() < end:
+            reply = await self.stub().ModelReady(
+                service_pb2.ModelReadyRequest(name=wire.MODEL_NAME)
+            )
+            if reply.ready == want:
+                return
+            await asyncio.sleep(0.05)
+        raise AssertionError(f'ModelReady did not turn {want} within {timeout} s')
 
     async def set_ready(self, ready: bool) -> None:
         if ready:
@@ -426,7 +316,7 @@ class RustEngine(Engine):
         raise AssertionError('the metrics hold no op_frame_engine_in_flight')
 
     async def stop(self) -> None:
-        await super().stop()
+        await self.close_channel()
         if self.proc.poll() is None:
             self.proc.terminate()
             try:
@@ -435,57 +325,6 @@ class RustEngine(Engine):
                 self.proc.kill()  # this Popen's own pid
                 await asyncio.to_thread(self.proc.wait, STOP_TIMEOUT_S)
         self._log.close()
-
-
-class PythonEngine(Engine):
-    kind = 'python'
-
-    def __init__(self, settings: Settings) -> None:
-        super().__init__()
-        self.settings = settings
-        self.ready = True
-        self.engine = StubEngine()
-        self.service = FrontService(
-            self.engine, lambda: self.ready, EngineMetrics(CollectorRegistry()),
-            max_in_flight=settings.max_in_flight, request_deadline=settings.request_deadline,
-        )  # fmt: skip
-        self.server: Any = None
-
-    async def start(self) -> None:
-        self.server, port = make_server(
-            self.service,
-            address='127.0.0.1:0',
-            max_message_bytes=self.settings.max_message_mib * MIB,
-        )
-        self.target = f'127.0.0.1:{port}'
-        await self.server.start()
-
-    async def set_ready(self, ready: bool) -> None:
-        self.ready = ready
-
-    async def begin_drain(self) -> None:
-        self.service.draining = True
-
-    def _counts(self, counter: Any, label: str) -> dict[str, float]:
-        return {
-            s.labels[label]: s.value
-            for m in counter.collect() for s in m.samples if s.name.endswith('_total')
-        }  # fmt: skip
-
-    async def deadlines(self) -> dict[str, float]:
-        return self._counts(self.service.metrics.deadlines, 'stage')
-
-    async def overloads(self) -> dict[str, float]:
-        return self._counts(self.service.metrics.overloads, 'cause')
-
-    async def in_flight(self) -> int:
-        return int(self.service.in_flight)
-
-    async def stop(self) -> None:
-        await super().stop()
-        self.engine.stopped.set()
-        if self.server is not None:
-            await self.server.stop(None)
 
 
 # ----------------------------------------------------------------------------- requests

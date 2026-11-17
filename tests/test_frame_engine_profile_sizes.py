@@ -21,14 +21,19 @@ from pathlib import Path
 
 import pytest
 
-from frame_engine.settings import EngineSettings
-
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'scripts' / 'codegen'))
 import frame_engine_lane_budget as lane_budget
 
 
 ROOT = Path(__file__).resolve().parent.parent
+#: The engine's setting ranges, recorded from its settings reader (native/frame_engine/tests/golden/).
+SETTING_RANGES = {
+    r['field']: r
+    for r in json.loads(
+        (ROOT / 'native/frame_engine/tests/golden/settings_cases.json').read_text()
+    )['ranges']
+}
 PROFILES = ROOT / 'config_templates' / 'profiles'
 NAMES = ('minimal', 'small', 'standard', 'full')
 KEYS = (
@@ -100,13 +105,12 @@ def test_every_profile_sizes_the_engine_and_has_no_prep_instances(name: str) -> 
 
 
 @pytest.mark.parametrize('name', NAMES)
-def test_the_engine_starts_with_the_profile_sizes(
-    name: str, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    for key, value in zip(KEYS, _sizes(name), strict=True):
-        monkeypatch.setenv('OP_' + key.upper(), str(value))
-    s = EngineSettings.from_env()
-    assert tuple(getattr(s, field) for field in SETTINGS) == _sizes(name)
+def test_the_engine_starts_with_the_profile_sizes(name: str) -> None:
+    """Each size is a value the engine's settings accept (its range, an integer)."""
+    for field, value in zip(SETTINGS, _sizes(name), strict=True):
+        limits = SETTING_RANGES[field]
+        assert limits['kind'] == 'int'
+        assert limits['lo'] <= value <= limits['hi'], f'{field}={value}'
 
 
 @pytest.mark.parametrize('name', NAMES)

@@ -4,7 +4,7 @@ converts tagged photos by the same rule as the frame engine.
 ``decode_image`` (``src/utils/image_decode.py``) is the route every photo the engine does not decode
 takes. Ground truth: littleCMS through Pillow (``ImageCms.profileToProfile``) on the decoded
 samples. The engine's half of the agreement is the table of ``icc_srgb.classify`` applied per
-pixel, emulated here on the host exactly as ``frame_engine/colour.py`` indexes it.
+pixel, emulated here on the host exactly as the engine's colour tables (``native/frame_engine/src/colour/``) index it.
 """
 
 from __future__ import annotations
