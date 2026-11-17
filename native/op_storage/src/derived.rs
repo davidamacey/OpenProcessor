@@ -170,6 +170,23 @@ impl Derived {
         }
     }
 
+    /// Delete one derived file. A file that is already gone is not an error. This host's cached
+    /// copy is removed at once. Use it for a file's key: [`Derived::delete_prefix`] lists a prefix
+    /// as a folder and deletes nothing for a file key.
+    ///
+    /// # Errors
+    ///
+    /// [`StorageError::Refused`] when `key` is not under a project's `derived` folder,
+    /// [`StorageError::Store`] when the store fails.
+    pub async fn delete_file(&self, key: &StorageKey) -> Result<(), StorageError> {
+        check_derived(key, PREFIX_SEGMENTS)?;
+        erase::delete(&self.durable, key).await?;
+        if let Some(cache) = &self.cache {
+            cache.remove(key).await;
+        }
+        Ok(())
+    }
+
     /// Delete every derived file under `prefix`, for example
     /// [`StorageKey::derived_prefix`] (one kind of one photo) or `projects/<id>/derived` (all of a
     /// project's). Idempotent. Returns how many objects were deleted. After erase, no process serves
