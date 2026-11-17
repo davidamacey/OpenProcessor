@@ -183,54 +183,49 @@ class PhotoFront(FrontCalls):
         return PhotoFile(file_key(self.put(name, data)), ContentRef.of_bytes(data))
 
 
+def _content_of(data: bytes) -> ContentRef:
+    """What the service itself would hash the bytes to (a test may replace ``content_ref_of`` there)."""
+    from src.services.curation import ingest
+
+    return ingest.content_ref_of(data)
+
+
 #: The root name of the keys :class:`OfflinePhotos` makes (no deployment has a root of that name).
 OFFLINE_ROOT = 'offline'
 
 
 class OfflinePhotos(FrontCalls):
-    """The offline tier has no mounted photo roots. A test that gives the ingest service a photo's
-    bytes under a path no root holds (``/tmp/a.jpg``, ``a``) gets the file the byte bridge needs:
-    the bytes are written to a temporary folder and named ``source/offline/<n>``, a key only this
-    fake resolves; the recorded ``image_path`` stays the test's. Paths under a configured root,
-    and photos given as files, take the real bridge. A stored absolute path no root holds (a
-    test's ``tmp_path`` file) gets an ``offline`` key too, so the front can read it. It is also
-    the front's client."""
+    """The offline tier has no mounted photo roots. Most ingest tests hand the service a photo's
+    bytes and a path (``/tmp/a.jpg``, ``a``); the service takes files, so :meth:`install` makes
+    ``ingest_one`` and ``ingest_batch`` of the test's service accept bytes too: the bytes are written
+    to a temporary folder and named ``source/offline/<n>``, a key only this fake resolves; the
+    recorded ``image_path`` stays the test's. Bytes under a path a root holds are that file's
+    key. A stored absolute path no root holds (a test's ``tmp_path`` file) gets an ``offline``
+    key too, so the front can read it. It is also the front's client."""
 
     def __init__(self, make_root: Callable[[], Path]) -> None:
         super().__init__()
         self._make_root = make_root
         self._root: Path | None = None  # made on the first photo
         self.paths: dict[str, Path] = {}
-        self.real_photo_files: Callable[..., Any] | None = None
-        """The byte bridge without this fake (set by :meth:`install`)."""
 
     def _offline_key(self, path: Path) -> str:
         key = f'source/{OFFLINE_ROOT}/{len(self.paths)}'
         self.paths[key] = path
         return key
 
-    def _offline_file(self, data: bytes) -> PhotoFile:
-        from src.services.curation import ingest
-
+    def file(self, data: bytes) -> PhotoFile:
         if self._root is None:
             self._root = self._make_root()
         path = self._root / str(len(self.paths))
         path.write_bytes(data)
-        return PhotoFile(self._offline_key(path), ingest.content_ref_of(data))  # as the bridge
+        return PhotoFile(self._offline_key(path), _content_of(data))
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from src.services.curation import ingest
+        from src.services.curation.ingest import CurationIngestService
 
-        real_files, real_key_path = ingest.photo_files, photo_path.key_path
-        real_file_key = photo_path.file_key
-        self.real_photo_files = real_files
-
-        def servable(path: str) -> bool:
-            try:
-                real_file_key(path)
-            except photo_path.UnservablePathError:
-                return False
-            return True
+        real_key_path, real_file_key = photo_path.key_path, photo_path.file_key
+        real_one, real_batch = CurationIngestService.ingest_one, CurationIngestService.ingest_batch
 
         def any_file_key(path: str, config: Any = None) -> str:
             try:
@@ -240,21 +235,34 @@ class OfflinePhotos(FrontCalls):
                     raise
                 return self._offline_key(Path(path))
 
-        async def photo_files(
-            photos: Sequence[bytes | PhotoFile], image_paths: Sequence[str]
-        ) -> list[PhotoFile]:
-            given = [
-                self._offline_file(photo)
-                if isinstance(photo, bytes) and not servable(path)
-                else photo
-                for photo, path in zip(photos, image_paths, strict=True)
-            ]
-            return await real_files(given, image_paths)
+        def as_file(photo: bytes | PhotoFile, path: str) -> PhotoFile:
+            if isinstance(photo, PhotoFile):
+                return photo
+            try:
+                return PhotoFile(real_file_key(path), _content_of(photo))
+            except photo_path.UnservablePathError:
+                return self.file(photo)
+
+        async def ingest_one(
+            service: Any, photo: bytes | PhotoFile, image_path: str, *args: Any, **kwargs: Any
+        ) -> Any:
+            return await real_one(service, as_file(photo, image_path), image_path, *args, **kwargs)
+
+        async def ingest_batch(
+            service: Any,
+            photos: Sequence[bytes | PhotoFile],
+            image_paths: Sequence[str],
+            *args: Any,
+            **kwargs: Any,
+        ) -> Any:
+            files = [as_file(p, path) for p, path in zip(photos, image_paths, strict=True)]
+            return await real_batch(service, files, image_paths, *args, **kwargs)
 
         def key_path(key: str) -> Path:
             return self.paths[key] if key in self.paths else real_key_path(key)
 
-        monkeypatch.setattr(ingest, 'photo_files', photo_files)
+        monkeypatch.setattr(CurationIngestService, 'ingest_one', ingest_one)
+        monkeypatch.setattr(CurationIngestService, 'ingest_batch', ingest_batch)
         monkeypatch.setattr(photo_path, 'key_path', key_path)
         monkeypatch.setattr(photo_path, 'file_key', any_file_key)
         monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: self)

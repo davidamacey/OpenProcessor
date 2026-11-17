@@ -7,7 +7,6 @@ nothing. The writers' services are covered one by one in
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
@@ -79,14 +78,6 @@ def _image(c: TestClient) -> Any:
     return c.post(f'{PREFIX}/ingest/image', json={'path': str(PHOTO), 'source': 's'})
 
 
-def _upload(c: TestClient) -> Any:
-    return c.post(
-        f'{PREFIX}/ingest/upload',
-        files=[('images', ('a.jpg', jpeg_bytes(2), 'image/jpeg'))],
-        data={'image_paths': json.dumps(['remote://a.jpg'])},
-    )
-
-
 def _objects(c: TestClient) -> Any:
     ref = {'bucket': 'imgs', 'key': 'in/a0.jpg'}
     return c.post(f'{PREFIX}/ingest/objects', json={'items': [ref]})
@@ -95,7 +86,6 @@ def _objects(c: TestClient) -> Any:
 ROUTES: list[tuple[str, Callable[[TestClient], Any]]] = [
     ('ingest/batch', _batch),
     ('ingest/image', _image),
-    ('ingest/upload', _upload),
     ('ingest/objects', _objects),
 ]
 

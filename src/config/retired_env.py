@@ -157,6 +157,9 @@ RETIRED_ENV: dict[str, str] = {
     'OP_FRAME_ENGINE_SWITCH_INTERVAL_MS': (
         f'{_REMOVED} the engine is native and has no interpreter lock to tune'
     ),
+    'OP_INGEST_READ_THREADS': (
+        f'{_REMOVED} the front hashes a photo and the engine reads it by key; the API reads no photo file'
+    ),
 }
 
 

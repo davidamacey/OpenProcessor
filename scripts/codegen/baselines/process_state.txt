@@ -18,7 +18,6 @@ src/services/config_store/store.py (module container)	1	per-process config-store
 src/services/config_store/store.py (module lock)	1	per-process config-store handles with a revision check on read; the lock only guards handle creation in this process
 src/services/config_store/store_poll.py (create_task)	1	per-process poll loop that refreshes this process cache from the stored revision
 src/services/curation/assist_loop/driver.py (create_task)	2	the assist-loop worker container drives its own runs; the tasks are kept in a dict and awaited, not spawned for a request
-src/services/curation/bulk_ingest/object_fetch.py (module container)	2	per-process fetch gates and semaphores that cap this process concurrency; a local throttle by definition
 src/services/curation/bulk_ingest/object_store.py (module container)	1	per-process object-store client handles keyed by event loop; connection pools are process-local
 src/services/curation/clustering/pit_pages.py (create_task)	1	a page prefetcher scoped to one async generator, cancelled in its finally
 src/services/curation/config_test_limits.py (module container)	1	per-process counter of concurrent config-test calls; a local throttle, not a shared quota
@@ -49,7 +48,5 @@ src/utils/class_names.py (module container)	1	per-process class-name cache valid
 src/utils/class_names.py (module lock)	1	per-process class-name cache validated by the registry revision; the lock guards this process cache only
 src/utils/cpu_pool.py (module container)	2	per-process CPU thread pool and in-flight gate; pools are sized per process from totals (src/config/api_pools.py)
 src/utils/cpu_pool.py (module lock)	1	per-process CPU thread pool and in-flight gate; pools are sized per process from totals (src/config/api_pools.py)
-src/utils/file_read.py (module container)	1	per-process file-read thread pool; sized per process
-src/utils/file_read.py (module lock)	1	per-process file-read thread pool; sized per process
 src/utils/icc_srgb.py (module container)	1	per-process memo of an embedded profile's class keyed by the profile bytes; a pure function of them, so never stale
 src/utils/icc_srgb.py (module lock)	1	guards only the memo's bookkeeping in this process; a profile is classified outside it, once per profile (single flight)

@@ -424,58 +424,6 @@ class TestEngineStageByKey:
         assert os_fake.images == {}
 
 
-class TestByteBridge:
-    """Lane B4 removes it: bytes given with the path they were read from are that file."""
-
-    @pytest.mark.asyncio
-    async def test_bytes_and_their_file_give_the_same_result(
-        self, tmp_path: Path, photo_front: PhotoFront
-    ) -> None:
-        def run(seed: int) -> Any:
-            svc, _os, _triton, engine, sizes = engine_service(tmp_path / str(seed))
-            return svc, engine, register(sizes, _jpeg_bytes((64, 48), seed=seed), (64, 48))
-
-        svc, engine, data = run(6)
-        as_bytes = await svc.ingest_one(data, photo_front.put('b.jpg', data))
-        svc2, engine2, _ = run(6)
-        photo = photo_front.file('f.jpg', data)
-        as_file = await svc2.ingest_one(photo, str(photo_front.root / 'f.jpg'))
-
-        def view(r: IngestResult) -> tuple[Any, ...]:
-            return (r.status, r.image_id, r.imohash, r.n_crops, r.n_embedded)
-
-        assert view(as_bytes) == view(as_file)
-        assert (len(engine.calls), len(engine2.calls)) == (1, 1)
-
-    @pytest.mark.asyncio
-    async def test_a_batch_of_bytes_is_the_batch_of_their_files(
-        self, tmp_path: Path, photo_front: PhotoFront
-    ) -> None:
-        a, b = _jpeg_bytes(seed=11), _jpeg_bytes(seed=12)
-        paths = [photo_front.put('a.jpg', a), photo_front.put('b.jpg', b)]
-        svc, _os, _ = _make_service()
-        by_bytes = await svc.ingest_batch([a, b, a], [*paths, paths[0]])
-        svc2, _os2, _ = _make_service()
-        files = [photo_front.file('a.jpg', a), photo_front.file('b.jpg', b)]
-        by_files = await svc2.ingest_batch([*files, files[0]], [*paths, paths[0]])
-        assert [(r.status, r.image_id) for r in by_bytes.results] == [
-            (r.status, r.image_id) for r in by_files.results
-        ]
-        assert [r.status for r in by_files.results] == ['success', 'success', 'duplicate']
-
-    @pytest.mark.asyncio
-    async def test_bytes_under_a_path_no_root_holds_are_refused(
-        self, photo_front: PhotoFront, offline_photos: Any, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from src.clients.photo_path import UnservablePathError
-        from src.services.curation import ingest
-
-        monkeypatch.setattr(ingest, 'photo_files', offline_photos.real_photo_files)
-        svc, _os, _ = _make_service()
-        with pytest.raises(UnservablePathError):
-            await svc.ingest_one(_jpeg_bytes(seed=13), '/nowhere/a.jpg')
-
-
 class _Batch:
     """The service as ``ingest_landed`` sees it: one batch call, the refresh, the opensearch."""
 

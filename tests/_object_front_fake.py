@@ -43,7 +43,7 @@ class ObjectFront(FrontCalls):
         self, project_key: int, objects: Sequence[ObjectLike]
     ) -> list[LandedObject | PhotoPathError]:
         self.calls.append(('land', [f'{o.bucket}/{o.key}' for o in objects]))
-        limit = S3Config.from_env().max_object_bytes
+        limit = S3Config.from_env().max_object_mb * 1024 * 1024
         out: list[LandedObject | PhotoPathError] = []
         for index, obj in enumerate(objects):
             subject = f's3://{obj.bucket}/{obj.key}'

@@ -31,7 +31,6 @@ GUARDED = [
     ('src.routers.ingest.directory', '/directory', 'POST'),
     ('src.routers.curation.ingest', '/ingest/image', 'POST'),
     ('src.routers.curation.ingest', '/ingest/batch', 'POST'),
-    ('src.routers.curation.ingest_upload', '/ingest/upload', 'POST'),
     ('src.routers.curation.ingest_bulk', '/ingest/bulk', 'POST'),
     ('src.routers.curation.ingest_objects', '/ingest/objects', 'POST'),
     ('src.routers.curation.ingest_sources', '/ingest/sources/{source_id}/run', 'POST'),
