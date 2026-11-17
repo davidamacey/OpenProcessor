@@ -14,11 +14,17 @@ if TYPE_CHECKING:
 
     from src.config.storage import StorageRootPaths
 
-READ_ONLY_ROOTS = frozenset({'source'})
+READ_ONLY_ROOTS = frozenset({'source', 'store'})
+# Roots that exist only when a setting names a directory for them: the setting a message points at.
+_ROOT_SETTINGS = {'store': 'OP_STORAGE_URL (a file:// URL)'}
 # A project's bake-off results stay where 0.6.0 put them: ``<slug>/bakeoff_jobs/out/<job_id>``.
 BAKEOFF_RESULTS_LAYOUT = ('bakeoff_jobs', 'out')
 # Uploaded weights live on their own mount, not under the Triton model repository.
 PYTORCH_MODELS_PART = 'pytorch_models'
+
+
+class RootNotConfiguredError(RuntimeError):
+    """A key named a root that has no directory in this deployment."""
 
 
 class RootedStore:
@@ -48,7 +54,12 @@ class RootedStore:
             and len(parts) > 1
         ):
             return self._pytorch_models, '/'.join(parts[1:])
-        return self._stores[parsed.root], '/'.join(parts)
+        store = self._stores.get(parsed.root)
+        if store is None:
+            setting = _ROOT_SETTINGS.get(parsed.root, 'its setting')
+            msg = f'storage root {parsed.root!r} has no directory here: set {setting}'
+            raise RootNotConfiguredError(msg)
+        return store, '/'.join(parts)
 
     def open_read(self, key: str) -> BinaryIO:
         store, rel = self._route(key)
@@ -90,14 +101,15 @@ class RootedStore:
 
 
 def build_rooted_store(paths: StorageRootPaths) -> RootedStore:
-    return RootedStore(
-        {
-            'source': paths.source,
-            'projects': paths.projects,
-            'models': paths.models,
-            'cache': paths.cache,
-            'upgrade': paths.upgrade,
-            'bakeoff_results': paths.bakeoff_results,
-            PYTORCH_MODELS_PART: paths.pytorch_models,
-        }
-    )
+    roots = {
+        'source': paths.source,
+        'projects': paths.projects,
+        'models': paths.models,
+        'cache': paths.cache,
+        'upgrade': paths.upgrade,
+        'bakeoff_results': paths.bakeoff_results,
+        PYTORCH_MODELS_PART: paths.pytorch_models,
+    }
+    if paths.store is not None:
+        roots['store'] = paths.store
+    return RootedStore(roots)

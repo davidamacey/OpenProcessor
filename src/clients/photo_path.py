@@ -1,0 +1,420 @@
+"""Photo keys and the client of the Rust front's internal photo calls.
+
+A photo is a file under a mounted folder, named by a key (the interface of chapter 1, section 2).
+:func:`file_key` and :func:`key_path` turn a stored absolute path into its key and back;
+:class:`PhotoPathClient` asks the front for hashes, capture metadata, the durable copy of an upload
+and the object-store fetch. Python never writes or deletes a file in the store: the front does.
+
+Every key sent to the front goes through :func:`rust_key` and every key received through
+:func:`python_key`. An item that fails is a :class:`PhotoPathError` value in the answer list; a call
+the front cannot take at all raises :class:`PhotoPathUnavailableError`.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import re
+from dataclasses import dataclass
+from functools import lru_cache
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Protocol
+
+import httpx
+from tenacity import (
+    AsyncRetrying,
+    retry_if_exception_type,
+    stop_after_attempt,
+    wait_exponential_jitter,
+)
+
+from src.clients.storage.roots import RootNotConfiguredError
+from src.config.curation_accessors import base_curation_config, get_curation_config
+from src.config.env import EnvError
+from src.config.storage import store_local_dir
+from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
+from src.domain.content_ref import ContentRef
+from src.domain.storage_keys import STORE_ROOT, make_key, parse_key, python_key, rust_key
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+
+    from src.config.curation import CurationConfig
+
+PROJECT_STATE_ROOT = 'project_state'
+SOURCE_ROOT_NAME = 'source_root'
+PHOTO_PATH_URL_VAR = 'OP_PHOTO_PATH_URL'
+API_PREFIX = '/internal/photo-path/v1'
+#: The front refuses a call of more items (422); longer lists are sent in several calls.
+MAX_ITEMS = 512
+CONNECT_TIMEOUT_SECONDS = 5.0
+#: Hashing or reading 512 photos; a fetch of objects (``land``) gets its own, longer bound.
+READ_TIMEOUT_SECONDS = 120.0
+LAND_READ_TIMEOUT_SECONDS = 600.0
+#: Retries after the first try, for a refused connection or a 503 (the front is starting or full).
+RETRIES = 3
+MAX_CONNECTIONS = 16
+RETRY_WAIT = wait_exponential_jitter(multiplier=0.2, max=2.0)
+
+_ORIGINAL = re.compile(
+    r'projects/(?P<project>\d+)/originals/(?P<xx>[0-9a-f]{2})/(?P<sha>[0-9a-f]{64})'
+)
+
+
+class UnservablePathError(ValueError):
+    """A path or key that fits no root a photo can live under."""
+
+
+class PhotoPathCallError(RuntimeError):
+    """The front answered a call in a way this client cannot use (a refused or malformed call)."""
+
+
+class PhotoPathUnavailableError(RuntimeError):
+    """The front could not take the call: unreachable, a timeout, or a 503 after the bounded retries."""
+
+
+class ObjectLike(Protocol):
+    """The fields of one object version that ``land`` sends (``ObjectRef`` of the bulk ingest)."""
+
+    @property
+    def bucket(self) -> str: ...
+    @property
+    def key(self) -> str: ...
+    @property
+    def etag(self) -> str: ...
+    @property
+    def version_id(self) -> str | None: ...
+    @property
+    def size(self) -> int | None: ...
+
+
+@dataclass(frozen=True)
+class PhotoPathError:
+    """What went wrong for one item of a call: the front's ``kind`` and ``detail``."""
+
+    key: str
+    kind: str
+    detail: str
+
+
+@dataclass(frozen=True)
+class KeptFile:
+    """One file kept in the durable store; ``key`` is in the Python form ``store/projects/...``."""
+
+    key: str
+    size: int
+    created: bool
+
+
+@dataclass(frozen=True)
+class LandedObject:
+    """One object fetched into the landing folder."""
+
+    bucket: str
+    key: str
+    etag: str
+    version_id: str | None
+    landing_key: str
+    extension: str
+    content: ContentRef
+
+
+# ---------------------------------------------------------------- keys
+
+
+def originals_dir(project_key: int) -> Path | None:
+    """``<store dir>/projects/<project key>/originals``; ``None`` when the store has no local directory."""
+    store = store_local_dir()
+    return None if store is None else store / 'projects' / str(project_key) / 'originals'
+
+
+def _original_key(path: Path, store: Path) -> str | None:
+    try:
+        relative = path.relative_to(store.resolve()).as_posix()
+    except ValueError:
+        return None
+    found = _ORIGINAL.fullmatch(relative)
+    if found is None or found['sha'][:2] != found['xx']:
+        return None
+    return f'{STORE_ROOT}/{relative}'
+
+
+def _named_roots(cfg: CurationConfig) -> list[tuple[str, Path]]:
+    """Root names in the order of ``source_root_name``: aliases first, then the others."""
+    return [
+        *cfg.source_path_aliases.items(),
+        (SOURCE_ROOT_NAME, cfg.source_root),
+        (PROJECT_STATE_ROOT, cfg.state_dir / 'projects'),
+    ]
+
+
+def file_key(path: str, config: CurationConfig | None = None) -> str:
+    """The key of a stored absolute path.
+
+    ``source/<root name>/<relative path>`` for a path under ``source_root`` or an alias;
+    ``source/project_state/<relative path>`` for a path under ``<state_dir>/projects``;
+    ``store/projects/<key>/originals/<xx>/<sha256>`` for a kept original of any project.
+    Raises :class:`UnservablePathError` for any other path (the guard of ``is_servable_image_path``).
+    """
+    if not path.startswith('/'):
+        raise UnservablePathError(f'not an absolute path: {path!r}')
+    cfg = config or get_curation_config()
+    try:
+        candidate = Path(path).resolve()
+    except OSError as exc:
+        raise UnservablePathError(f'cannot resolve {path!r}: {exc}') from exc
+    store = store_local_dir()
+    if store is not None and (kept := _original_key(candidate, store)) is not None:
+        return kept
+    best: tuple[str, Path, Path] | None = None
+    for name, root in _named_roots(cfg):
+        resolved = root.resolve()
+        if candidate.is_relative_to(resolved) and (
+            best is None or len(resolved.parts) > len(best[1].parts)
+        ):
+            best = (name, resolved, candidate.relative_to(resolved))
+    if best is None:
+        raise UnservablePathError(f'{path!r} is not under a configured photo root')
+    name, _, relative = best
+    try:
+        return make_key('source', name, *relative.parts)
+    except ValueError as exc:
+        raise UnservablePathError(f'{path!r} has no key: {exc}') from exc
+
+
+def key_path(key: str) -> Path:
+    """The absolute path of a ``source/...`` or ``store/...`` key; the inverse of :func:`file_key`."""
+    try:
+        parsed = parse_key(key)
+    except ValueError as exc:
+        raise UnservablePathError(f'not a photo key: {key!r}: {exc}') from exc
+    if parsed.root == STORE_ROOT:
+        store = store_local_dir()
+        if store is None:
+            raise RootNotConfiguredError(
+                f'{key!r} needs a local store directory: set OP_STORAGE_URL to a file:// URL'
+            )
+        return store.joinpath(*parsed.parts)
+    if parsed.root != 'source' or len(parsed.parts) < 2:
+        raise UnservablePathError(f'not a photo key: {key!r}')
+    name, *relative = parsed.parts
+    cfg = get_curation_config()
+    roots = dict(_named_roots(cfg))
+    if name not in roots:
+        raise UnservablePathError(f'{key!r} names no configured root {name!r}')
+    return roots[name].joinpath(*relative)
+
+
+# ---------------------------------------------------------------- wire parsing
+
+
+def _capture_from_document(document: Mapping[str, Any]) -> CaptureMetadata:
+    fields = dict(document)
+    location = fields.pop('location', None)
+    try:
+        return CaptureMetadata(
+            **fields, location=None if location is None else CaptureLocation(**location)
+        )
+    except TypeError as exc:
+        raise PhotoPathCallError(
+            f'the capture document does not fit CaptureMetadata: {exc}'
+        ) from exc
+
+
+def _error_of(entry: Mapping[str, Any], subject: str) -> PhotoPathError | None:
+    error = entry.get('error')
+    if error is None:
+        return None
+    return PhotoPathError(
+        key=subject, kind=str(error.get('kind', 'failed')), detail=str(error.get('detail', ''))
+    )
+
+
+def _content_of(entry: Mapping[str, Any]) -> ContentRef:
+    return ContentRef(size=entry['size'], imohash=entry['imohash'], sha256=entry['sha256'])
+
+
+def _batches[T](items: Sequence[T]) -> list[Sequence[T]]:
+    return [items[start : start + MAX_ITEMS] for start in range(0, len(items), MAX_ITEMS)]
+
+
+# ---------------------------------------------------------------- client
+
+
+class _BusyError(Exception):
+    """The front answered 503."""
+
+
+class PhotoPathClient:
+    """One async client of the front's internal photo calls (``OP_PHOTO_PATH_URL``)."""
+
+    def __init__(self, base_url: str, *, transport: httpx.AsyncBaseTransport | None = None) -> None:
+        self.base_url = base_url
+        self._transport = transport
+        self._http: httpx.AsyncClient | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+
+    def _client(self) -> httpx.AsyncClient:
+        """The httpx client of the running event loop; a connection pool is not shared across loops."""
+        loop = asyncio.get_running_loop()
+        if self._http is None or self._loop is not loop:
+            self._http = httpx.AsyncClient(
+                base_url=self.base_url,
+                transport=self._transport,
+                timeout=httpx.Timeout(READ_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS),
+                limits=httpx.Limits(max_connections=MAX_CONNECTIONS),
+            )
+            self._loop = loop
+        return self._http
+
+    async def aclose(self) -> None:
+        """Close the connection pool of the current loop."""
+        if self._http is not None and self._loop is asyncio.get_running_loop():
+            await self._http.aclose()
+        self._http = None
+        self._loop = None
+
+    async def _post(
+        self, call: str, body: dict[str, Any], *, read_timeout: float | None = None
+    ) -> dict[str, Any]:
+        """One call: refused connections and a 503 are retried (jittered backoff, ``RETRIES`` times)."""
+        timeout = httpx.Timeout(
+            read_timeout or READ_TIMEOUT_SECONDS, connect=CONNECT_TIMEOUT_SECONDS
+        )
+        try:
+            async for attempt in AsyncRetrying(
+                retry=retry_if_exception_type(
+                    (httpx.ConnectError, httpx.ConnectTimeout, _BusyError)
+                ),
+                stop=stop_after_attempt(RETRIES + 1),
+                wait=RETRY_WAIT,
+                reraise=True,
+            ):
+                with attempt:
+                    response = await self._client().post(
+                        f'{API_PREFIX}/{call}', json=body, timeout=timeout
+                    )
+                    if response.status_code == httpx.codes.SERVICE_UNAVAILABLE:
+                        raise _BusyError
+        except (httpx.TransportError, _BusyError) as exc:
+            raise PhotoPathUnavailableError(
+                f'photo-path {call}: {type(exc).__name__} {exc}'
+            ) from exc
+        if response.status_code != httpx.codes.OK:
+            raise PhotoPathCallError(
+                f'photo-path {call} answered {response.status_code}: {response.text[:200]}'
+            )
+        answer: dict[str, Any] = response.json()
+        return answer
+
+    async def _results(
+        self,
+        call: str,
+        extra: dict[str, Any],
+        field: str,
+        items: Sequence[Any],
+        *,
+        read_timeout: float | None = None,
+    ) -> list[dict[str, Any]]:
+        """The entries of ``call`` for ``items`` (several calls of at most ``MAX_ITEMS``), in input order."""
+        entries: list[dict[str, Any]] = []
+        for batch in _batches(items):
+            answer = await self._post(
+                call, {**extra, field: list(batch)}, read_timeout=read_timeout
+            )
+            results = answer['results']
+            if len(results) != len(batch):
+                raise PhotoPathCallError(
+                    f'photo-path {call}: {len(results)} results for {len(batch)} items'
+                )
+            entries.extend(results)
+        return entries
+
+    async def fingerprint(self, keys: Sequence[str]) -> list[ContentRef | PhotoPathError]:
+        """Size, ``imohash`` and SHA-256 of each file, in input order."""
+        entries = await self._results('fingerprint', {}, 'keys', [rust_key(k) for k in keys])
+        return [_error_of(e, k) or _content_of(e) for e, k in zip(entries, keys, strict=True)]
+
+    async def capture(self, keys: Sequence[str]) -> list[CaptureMetadata | PhotoPathError]:
+        """The capture metadata of each file, before the location policy."""
+        entries = await self._results('capture', {}, 'keys', [rust_key(k) for k in keys])
+        return [
+            _error_of(e, k) or _capture_from_document(e['capture'])
+            for e, k in zip(entries, keys, strict=True)
+        ]
+
+    async def keep(self, project_key: int, keys: Sequence[str]) -> list[KeptFile | PhotoPathError]:
+        """Keep each file in the project's part of the durable store under its content key."""
+        entries = await self._results(
+            'keep', {'project_key': project_key}, 'keys', [rust_key(k) for k in keys]
+        )
+        return [
+            _error_of(e, k)
+            or KeptFile(key=python_key(e['key']), size=e['size'], created=e['created'])
+            for e, k in zip(entries, keys, strict=True)
+        ]
+
+    async def forget_originals(self, project_key: int, keys: Sequence[str] | None = None) -> int:
+        """Remove kept originals; ``None`` removes every original of the project. Returns the count."""
+        if keys is None:
+            answer = await self._post('forget_originals', {'project_key': project_key, 'all': True})
+            return int(answer['deleted'])
+        if not keys:
+            raise ValueError(
+                'forget_originals needs keys, or None for every original of the project'
+            )
+        deleted = 0
+        for batch in _batches([rust_key(k) for k in keys]):
+            answer = await self._post(
+                'forget_originals', {'project_key': project_key, 'keys': list(batch)}
+            )
+            deleted += int(answer['deleted'])
+        return deleted
+
+    async def land(
+        self, project_key: int, objects: Sequence[ObjectLike]
+    ) -> list[LandedObject | PhotoPathError]:
+        """Fetch objects of the object store into the landing folder."""
+        wire = [
+            {
+                'bucket': o.bucket,
+                'key': o.key,
+                'etag': o.etag,
+                'version_id': o.version_id,
+                'size': o.size,
+            }
+            for o in objects
+        ]
+        entries = await self._results(
+            'land',
+            {'project_key': project_key},
+            'objects',
+            wire,
+            read_timeout=LAND_READ_TIMEOUT_SECONDS,
+        )
+        return [
+            _error_of(e, f's3://{o.bucket}/{o.key}')
+            or LandedObject(
+                bucket=e['bucket'],
+                key=e['key'],
+                etag=e['etag'],
+                version_id=e['version_id'],
+                landing_key=e['landing_key'],
+                extension=e['extension'],
+                content=_content_of(e),
+            )
+            for e, o in zip(entries, objects, strict=True)
+        ]
+
+
+@lru_cache(maxsize=4)
+def _client_for(url: str) -> PhotoPathClient:
+    return PhotoPathClient(url)
+
+
+def get_photo_path_client() -> PhotoPathClient:
+    """The process's client. Raises :class:`EnvError` naming ``OP_PHOTO_PATH_URL`` when it is not set."""
+    url = base_curation_config().photo_path_url
+    if not url:
+        raise EnvError(PHOTO_PATH_URL_VAR, '', "not set: the URL of the front's internal listener")
+    return _client_for(url)

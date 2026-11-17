@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING
 
 import pytest
 
 from src.clients.storage.base import BlobStore, ReadOnlyRootError
-from src.clients.storage.roots import build_rooted_store
+from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.config import curation_accessors
-from src.config.storage import StorageRootPaths, storage_root_paths
+from src.config.env import EnvError
+from src.config.storage import StorageRootPaths, storage_root_paths, store_local_dir
 
 
 if TYPE_CHECKING:
@@ -109,3 +111,70 @@ def test_list_prefix_returns_keys_of_the_remapped_roots(paths: StorageRootPaths)
     ]
     assert store.list_prefix('bakeoff_results/cats') == ['bakeoff_results/cats/job1/status.json']
     assert store.list_prefix('models/pytorch_models/sub') == ['models/pytorch_models/sub/car.pt']
+
+
+SHA = 'ab' + '0' * 62
+ORIGINAL = f'projects/12/originals/ab/{SHA}'
+
+
+def _store_paths(paths: StorageRootPaths, store: Path) -> StorageRootPaths:
+    return dataclasses.replace(paths, store=store)
+
+
+def test_a_kept_original_is_read_through_the_store_root(
+    paths: StorageRootPaths, tmp_path: Path
+) -> None:
+    store_dir = tmp_path / 'store'
+    (store_dir / 'projects/12/originals/ab').mkdir(parents=True)
+    (store_dir / ORIGINAL).write_bytes(b'photo')
+    rooted = build_rooted_store(_store_paths(paths, store_dir))
+    with rooted.open_read(f'store/{ORIGINAL}') as handle:
+        assert handle.read() == b'photo'
+    assert rooted.local_path(f'store/{ORIGINAL}') == store_dir / ORIGINAL
+
+
+def test_the_store_root_is_read_only(paths: StorageRootPaths, tmp_path: Path) -> None:
+    store_dir = tmp_path / 'store'
+    (store_dir / 'projects/12/originals/ab').mkdir(parents=True)
+    (store_dir / ORIGINAL).write_bytes(b'photo')
+    rooted = build_rooted_store(_store_paths(paths, store_dir))
+    with pytest.raises(ReadOnlyRootError):
+        rooted.write_atomic(f'store/{ORIGINAL}', b'x')
+    with pytest.raises(ReadOnlyRootError):
+        rooted.delete_prefix('store/projects/12')
+    assert (store_dir / ORIGINAL).read_bytes() == b'photo'
+
+
+def test_a_store_key_without_a_directory_names_the_setting(paths: StorageRootPaths) -> None:
+    assert paths.store is None
+    with pytest.raises(RootNotConfiguredError, match='OP_STORAGE_URL'):
+        build_rooted_store(paths).exists(f'store/{ORIGINAL}')
+
+
+def test_the_store_directory_is_the_file_url_of_the_setting(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    monkeypatch.setenv('OP_STORAGE_URL', f'file://{tmp_path}/store')
+    assert store_local_dir() == tmp_path / 'store'
+    assert storage_root_paths().store == tmp_path / 'store'
+
+
+@pytest.mark.parametrize('url', [None, '', '  ', 's3://a-bucket'])
+def test_no_local_store_directory_for_an_unset_or_bucket_setting(
+    monkeypatch: pytest.MonkeyPatch, url: str | None
+) -> None:
+    if url is None:
+        monkeypatch.delenv('OP_STORAGE_URL', raising=False)
+    else:
+        monkeypatch.setenv('OP_STORAGE_URL', url)
+    assert store_local_dir() is None
+
+
+@pytest.mark.parametrize('url', ['/data/store', 'file://relative/dir', 'ftp://host/x', 'http://h'])
+def test_any_other_store_setting_is_an_error_naming_it(
+    monkeypatch: pytest.MonkeyPatch, url: str
+) -> None:
+    monkeypatch.setenv('OP_STORAGE_URL', url)
+    with pytest.raises(EnvError, match='OP_STORAGE_URL'):
+        store_local_dir()

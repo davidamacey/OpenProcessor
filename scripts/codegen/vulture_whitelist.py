@@ -160,3 +160,9 @@ _.import_item  # import and combine claim builders: wired by storage steps 2 to 
 _.DEFAULT_PRECEDENCE  # the machine class precedence order: wired by storage steps 2 to 4; entry removed by that lane
 _.current_project_key  # the bound project's integer key for the Rust services: first caller lane B4 (chapter 1); entry removed by that lane
 _.of_bytes  # ContentRef built from bytes at the edge of a byte path: first caller lane B3a-2 (chapter 1); entry removed by that lane
+_.configured_source_roots  # the one list of roots a photo path may sit under: first caller lane B4 (chapter 1); entry removed by that lane
+_.get_photo_path_client  # the process's client of the front's internal photo calls: first caller lane B3a-2 (chapter 1); entry removed by that lane
+_.key_path  # the absolute path of a photo key (image_path of a kept file): first caller lane B3a-2 (chapter 1); entry removed by that lane
+_.originals_dir  # the store folder of one project's originals: first caller lane B4 (chapter 1); entry removed by that lane
+_.forget_originals  # PhotoPathClient call that removes kept originals: first caller lane B6 (chapter 1); entry removed by that lane
+_.land  # PhotoPathClient call that fetches objects into the landing folder: first caller lane B4 (chapter 1); entry removed by that lane
