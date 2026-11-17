@@ -114,7 +114,7 @@ jobs:
               - 'docker/segmenter/requirements.txt'
             frame_engine:
               - 'docker/frame-engine/Dockerfile'
-              - 'docker/frame-engine/requirements.txt'
+              - 'docker/frame-engine/cuda-pins.txt'
             cropwright:
               - 'frontend/Dockerfile'
               - 'frontend/package.json'

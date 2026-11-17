@@ -320,7 +320,7 @@ def test_the_default_plan_command_mounts_the_stand_in_directory_writable(
 
 
 def test_serving_still_mounts_the_stand_in_directory_read_only() -> None:
-    compose = (REPO / 'docker' / 'frame-engine-native' / 'compose.n0.yml').read_text()
+    compose = (REPO / 'docker' / 'frame-engine' / 'compose.n0.yml').read_text()
     lines = [ln.strip() for ln in compose.splitlines() if ':/stand_in' in ln and 'N0_STAND' in ln]
     assert lines
     assert all(ln.endswith(':/stand_in:ro') for ln in lines)

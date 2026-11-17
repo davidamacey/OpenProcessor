@@ -3,9 +3,9 @@
 # N0 "Inputs" and "The holds"): one model server on one card, the native engine and the Python
 # engine beside it, both protocol version 1, so one client measures either.
 #
-#   docker compose -p op-n0 -f docker/frame-engine-native/compose.n0.yml build
-#   docker compose -p op-n0 -f docker/frame-engine-native/compose.n0.yml up -d
-#   docker compose -p op-n0 -f docker/frame-engine-native/compose.n0.yml down
+#   docker compose -p op-n0 -f docker/frame-engine/compose.n0.yml build
+#   docker compose -p op-n0 -f docker/frame-engine/compose.n0.yml up -d
+#   docker compose -p op-n0 -f docker/frame-engine/compose.n0.yml down
 #
 # The project name is op-n0 and never the default one (the default project is the live stack).
 # Thrown away after N0 (plan 17, "Thrown away after N0"). Run by the coordinator, never by a lane.
@@ -106,7 +106,7 @@ services:
     container_name: op-n0-engine-native
     build:
       context: ../..
-      dockerfile: docker/frame-engine-native/Dockerfile
+      dockerfile: docker/frame-engine/Dockerfile
       # the wire contract the engine embeds; the root .dockerignore keeps contracts/ out of the
       # main context, so it comes as a named one (https://docs.docker.com/reference/compose-file/build/)
       additional_contexts:

@@ -6,7 +6,7 @@
     "component": {
       "type": "container",
       "name": "openprocessor-frame-engine-native",
-      "description": "C code and CUDA libraries in the native frame engine image that no package manager lists: Trivy cannot see them in the image. Scanned with `trivy sbom` (see docker/frame-engine-native/Dockerfile)."
+      "description": "C code and CUDA libraries in the native frame engine image that no package manager lists: Trivy cannot see them in the image. Scanned with `trivy sbom` (see docker/frame-engine/Dockerfile)."
     }
   },
   "components": [
@@ -31,7 +31,7 @@
       "name": "nvjpeg",
       "version": "13.2.3.58",
       "purl": "pkg:pypi/nvidia-nvjpeg@13.2.3.58",
-      "description": "libnvjpeg.so from NVIDIA's wheel, copied to /opt/nvidia/lib (pin in docker/frame-engine/requirements.txt)"
+      "description": "libnvjpeg.so from NVIDIA's wheel, copied to /opt/nvidia/lib (pin in docker/frame-engine/cuda-pins.txt)"
     },
     {
       "type": "library",
