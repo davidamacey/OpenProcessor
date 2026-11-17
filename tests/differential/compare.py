@@ -16,7 +16,9 @@ Rule kinds (``pointer`` is a JSON pointer whose segments may be ``*`` for any ke
                     appearance, so the ids may differ but the pattern of reuse may not
 * ``timestamp``     both sides are ISO-8601 strings or numbers; their value is not compared
 * ``ignore_value``  only presence and JSON type are compared (durations, counters); on an object or
-                    array the whole subtree is left out
+                    array the whole subtree is left out; at the pointer ``""`` on a body that is not
+                    JSON (Prometheus text) the whole body is left out, only when the rule's ``media_type`` option
+                    names the answer's media type; such a rule is not applied to parsed JSON
 * ``approx``        numbers within ``abs`` or ``rel`` tolerance
 * ``unordered``     an array compared as a set, sorted by the element's ``key`` (a relative pointer,
                     default the whole element); the key must not itself be an ``opaque_id``
@@ -196,8 +198,19 @@ def compare_bodies(
         try:
             a, b = json.loads(reference.body or b'null'), json.loads(candidate.body or b'null')
         except ValueError:
-            return exact_body(reference, candidate)
-        return compare_json(a, b, norm.for_status(reference.status))
+            return text_body(reference, candidate, norm)
+        rules = tuple(
+            r for r in norm.for_status(reference.status) if r.option('media_type') is None
+        )
+        return compare_json(a, b, rules)
+    return text_body(reference, candidate, norm)
+
+
+def text_body(reference: Observed, candidate: Observed, norm: Normalisation) -> list[Difference]:
+    """A body that is not parsed JSON: bytes, unless a root ``ignore_value`` rule leaves it out."""
+    rule = _matching(norm.for_status(reference.status), 'ignore_value', ())
+    if rule and rule.option('media_type') == reference.media_type == candidate.media_type:
+        return []
     return exact_body(reference, candidate)
 
 
