@@ -24,8 +24,11 @@ from typing import TYPE_CHECKING, Annotated, Any
 from fastapi import HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.clients import photo_path
 from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
+from src.core.exceptions import EngineUnavailableError
+from src.domain.content_ref import PhotoFile
 from src.routers._errors import server_error
 from src.routers.curation._common import OpenSearchDep, RegistryDep, router
 from src.routers.curation._common_models import (
@@ -58,11 +61,26 @@ from src.services.curation.ingest_policy_store import get_ingest_policy
 from src.services.curation.ingest_reads import ingest_summary, known_image_paths
 from src.services.curation.ingest_service_factory import get_ingest_service
 from src.services.curation.open_vocab_ingest import schedule_open_vocab_after_ingest
-from src.utils.file_read import read_files
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from src.config import DetectionProfile
+
+
+async def _fingerprints(paths: Sequence[str]) -> list[PhotoFile | photo_path.PhotoPathError]:
+    """The file of each servable path, described by the front (one ``fingerprint`` call); an item
+    the front cannot read is its :class:`~src.clients.photo_path.PhotoPathError`."""
+    keys = [photo_path.file_key(p) for p in paths]
+    try:
+        answers = await photo_path.get_photo_path_client().fingerprint(keys)
+    except photo_path.PhotoPathUnavailableError as exc:
+        raise EngineUnavailableError(str(exc)) from exc
+    return [
+        a if isinstance(a, photo_path.PhotoPathError) else PhotoFile(k, a)
+        for a, k in zip(answers, keys, strict=True)
+    ]
 
 
 class IngestBatchItem(IngestImageRequest):
@@ -92,14 +110,12 @@ async def curation_ingest_image(
     """Ingest a single image from a path already reachable inside the container."""
     if not is_servable_image_path(body.path):
         raise HTTPException(status_code=422, detail=f'{body.path}: {UNSERVABLE_PATH_ERROR}')
-    [image_bytes] = await read_files([body.path])
-    if isinstance(image_bytes, OSError):
-        raise HTTPException(
-            status_code=404, detail=f'cannot read {body.path}: {image_bytes}'
-        ) from None
+    [file] = await _fingerprints([body.path])
+    if isinstance(file, photo_path.PhotoPathError):
+        raise HTTPException(status_code=404, detail=f'cannot read {body.path}: {file.detail}')
 
     service = await get_ingest_service(opensearch, registry)
-    result = await service.ingest_one(image_bytes, body.path, source=body.source)
+    result = await service.ingest_one(file, body.path, source=body.source)
     await service.refresh_indexes()
     if result.status == 'success' and result.image_id:
         await schedule_open_vocab_after_ingest(opensearch, [result.image_id])
@@ -148,7 +164,7 @@ async def curation_ingest_batch(
         )
     service = await get_ingest_service(opensearch, registry)
 
-    images: list[bytes] = []
+    files: list[PhotoFile] = []
     paths: list[str] = []
     failed_early: list[IngestImageResponse] = []
     servable = []
@@ -164,18 +180,19 @@ async def curation_ingest_batch(
                     error_kind=ERROR_KIND_UNSERVABLE_PATH,
                 )
             )
-    for item, data in zip(servable, await read_files([i.path for i in servable]), strict=True):
-        if isinstance(data, OSError):
+    answers = await _fingerprints([i.path for i in servable]) if servable else []
+    for item, file in zip(servable, answers, strict=True):
+        if isinstance(file, photo_path.PhotoPathError):
             failed_early.append(
                 IngestImageResponse(
                     status='failed',
                     image_path=item.path,
-                    error=str(data),
+                    error=f'cannot read {item.path}: {file.detail}',
                     error_kind=ERROR_KIND_DECODE_FAILED,
                 )
             )
         else:
-            images.append(data)
+            files.append(file)
             paths.append(item.path)
 
     # The service stamps one source per call; honour the per-item tag when
@@ -183,12 +200,12 @@ async def curation_ingest_batch(
     sources = {item.source for item in body.items}
     batch_result = (
         await service.ingest_batch(
-            images,
+            files,
             paths,
             source=sources.pop() if len(sources) == 1 else 'batch',
             ingest_run_id=body.ingest_run_id,
         )
-        if images
+        if files
         else None
     )
     if batch_result is not None:
