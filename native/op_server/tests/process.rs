@@ -6,8 +6,10 @@
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
 use std::process::{Command, Output, Stdio};
 use std::thread;
+use std::time::Duration;
 
 use libtest_mimic::{Arguments, Failed, Trial};
 use serde_json::Value;
@@ -63,6 +65,55 @@ fn refuses_a_bad_value() -> Result<(), Failed> {
     let text = stderr(&output);
     if output.status.success() || !text.contains("OP_API_LISTEN") {
         return Err(format!("expected a refusal naming OP_API_LISTEN, got {text}").into());
+    }
+    Ok(())
+}
+
+/// A free loopback address (bound and dropped, so another process could take it: a test that
+/// loses that race fails and is run again).
+fn free_addr() -> Result<SocketAddr, Failed> {
+    let probe = TcpListener::bind("127.0.0.1:0")?;
+    Ok(probe.local_addr()?)
+}
+
+/// The settings the front requires besides its upstream and listener: a store with its landing
+/// folder inside, a sources folder, an internal listener and ExifTool (found on this process's
+/// `PATH`, because the role runs with a cleared one).
+fn front_settings(internal: SocketAddr) -> Result<Vec<(&'static str, String)>, Failed> {
+    let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("process-front");
+    let (store, sources) = (base.join("store"), base.join("sources"));
+    std::fs::create_dir_all(&store)?;
+    std::fs::create_dir_all(&sources)?;
+    let store = std::fs::canonicalize(store)?;
+    let exiftool = std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default())
+        .map(|dir| dir.join("exiftool"))
+        .find(|candidate| candidate.is_file())
+        .ok_or("exiftool is not on PATH")?;
+    Ok(vec![
+        ("OP_API_INTERNAL_LISTEN", internal.to_string()),
+        ("OP_STORAGE_URL", format!("file://{}", store.display())),
+        (
+            "OP_LANDING_ROOT",
+            store.join("landing").display().to_string(),
+        ),
+        (
+            "OP_SOURCE_ROOT",
+            std::fs::canonicalize(sources)?.display().to_string(),
+        ),
+        ("OP_EXIFTOOL_BIN", exiftool.display().to_string()),
+        ("OP_EXIFTOOL_POOL_SIZE", "1".to_owned()),
+    ])
+}
+
+fn refuses_without_an_internal_listener() -> Result<(), Failed> {
+    let mut settings = front_settings(free_addr()?)?;
+    settings.retain(|(key, _)| *key != "OP_API_INTERNAL_LISTEN");
+    settings.push(("OP_PY_API_URL", "http://127.0.0.1:9".to_owned()));
+    let pairs: Vec<(&str, &str)> = settings.iter().map(|(k, v)| (*k, v.as_str())).collect();
+    let output = run(&["api"], &pairs);
+    let text = stderr(&output);
+    if output.status.success() || !text.contains("OP_API_INTERNAL_LISTEN") {
+        return Err(format!("expected a refusal naming OP_API_INTERNAL_LISTEN, got {text}").into());
     }
     Ok(())
 }
@@ -136,39 +187,62 @@ fn health_fails_when_nothing_listens() -> Result<(), Failed> {
     Ok(())
 }
 
+/// A child that is killed when the test ends early, so a failed assertion leaves no server.
+struct KillOnDrop(std::process::Child);
+
+impl Drop for KillOnDrop {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
 /// Run the `api` role on a free port, ask it for `/live`, stop it with SIGTERM and read what it
 /// logged. The wait for the start is a read of its log, which is written when it is ready.
 fn serves_logs_with_the_request_id_and_stops_on_sigterm() -> Result<(), Failed> {
-    let probe = TcpListener::bind("127.0.0.1:0")?;
-    let addr = probe.local_addr()?;
-    drop(probe);
-    let mut child = Command::new(BIN)
-        .arg("api")
-        .env_clear()
-        .env("OP_PY_API_URL", "http://127.0.0.1:9")
-        .env("OP_API_LISTEN", addr.to_string())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let stderr = child.stderr.take().ok_or("no stderr pipe")?;
+    let addr = free_addr()?;
+    let internal = free_addr()?;
+    let mut child = KillOnDrop(
+        Command::new(BIN)
+            .arg("api")
+            .env_clear()
+            .env("OP_PY_API_URL", "http://127.0.0.1:9")
+            .env("OP_API_LISTEN", addr.to_string())
+            .envs(front_settings(internal)?)
+            .stderr(Stdio::piped())
+            .spawn()?,
+    );
+    let stderr = child.0.stderr.take().ok_or("no stderr pipe")?;
     let mut lines = BufReader::new(stderr).lines();
     let started = lines.next().ok_or("the role logged nothing")??;
     if !started.contains("the front is serving") {
         return Err(format!("expected the ready line first, got {started}").into());
     }
     let mut connection = TcpStream::connect(addr)?;
+    connection.set_read_timeout(Some(Duration::from_secs(10)))?;
     connection.write_all(b"GET /live HTTP/1.1\r\nhost: t\r\nx-request-id: from-the-client\r\nconnection: close\r\n\r\n")?;
     let mut answer = String::new();
     connection.read_to_string(&mut answer)?;
+    let mut inner = TcpStream::connect(internal)?;
+    inner.set_read_timeout(Some(Duration::from_secs(10)))?;
+    inner.write_all(
+        b"GET /internal/photo-path/v1/x HTTP/1.1\r\nhost: t\r\nconnection: close\r\n\r\n",
+    )?;
+    let mut inner_answer = String::new();
+    inner.read_to_string(&mut inner_answer)?;
     let terminated = Command::new("kill")
-        .args(["-TERM", &child.id().to_string()])
+        .args(["-TERM", &child.0.id().to_string()])
         .status()?;
-    let status = child.wait()?;
+    let status = child.0.wait()?;
     let rest: Vec<String> = lines.map_while(Result::ok).collect();
     if !terminated.success() || !status.success() {
         return Err(format!("SIGTERM did not end the role cleanly: {status}").into());
     }
     if !answer.starts_with("HTTP/1.1 200") || !answer.contains("x-request-id: from-the-client") {
         return Err(format!("unexpected answer: {answer}").into());
+    }
+    if !inner_answer.starts_with("HTTP/1.1 404") {
+        return Err(format!("the internal listener did not answer 404: {inner_answer}").into());
     }
     let log = rest.join("\n");
     if !log.contains("\"request_id\":\"from-the-client\"") || !log.contains("stopped") {
@@ -198,6 +272,10 @@ fn main() {
     trials.push(Trial::test(
         "a_missing_upstream_is_refused_by_name",
         refuses_without_an_upstream,
+    ));
+    trials.push(Trial::test(
+        "a_missing_internal_listener_is_refused_by_name",
+        refuses_without_an_internal_listener,
     ));
     trials.push(Trial::test(
         "a_bad_setting_is_refused_by_name",

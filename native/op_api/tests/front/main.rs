@@ -17,9 +17,13 @@ mod forwarding;
 #[cfg(test)]
 mod framing;
 #[cfg(test)]
+mod items;
+#[cfg(test)]
 mod lifecycle;
 #[cfg(test)]
 mod serving;
+#[cfg(test)]
+mod shape;
 #[cfg(test)]
 mod streaming;
 #[cfg(test)]

@@ -11,7 +11,7 @@
 //! system OpenSSL is linked. The provider is installed once per process by
 //! [`op_config::install_tls_provider`], which `op_db` uses too.
 
-use std::path::Path as FsPath;
+use std::path::{Path as FsPath, PathBuf};
 use std::sync::Arc;
 
 use object_store::aws::{AmazonS3Builder, Checksum, S3ConditionalPut};
@@ -70,6 +70,7 @@ pub struct Durable {
     store: Arc<dyn ObjectStore>,
     backend: Backend,
     remote: bool,
+    local_root: Option<PathBuf>,
 }
 
 enum Outcome {
@@ -92,21 +93,13 @@ impl Durable {
         let url: String = env
             .require(STORAGE_URL_KEY)
             .map_err(StorageError::Setting)?;
-        if let Some(dir) = url.strip_prefix("file://") {
-            Self::local(dir, roots)
-        } else if let Some(bucket) = url.strip_prefix("s3://") {
-            Self::s3(env, bucket)
-        } else {
-            Err(config("expected file:///absolute/dir or s3://bucket"))
+        match local_store_dir(&url)? {
+            Some(root) => Self::local(root, roots),
+            None => Self::s3(env, url.strip_prefix("s3://").unwrap_or_default()),
         }
     }
 
-    fn local(dir: &str, roots: &LocalRoots) -> Result<Self, StorageError> {
-        if !dir.starts_with('/') {
-            return Err(config("a file:// URL needs an absolute path"));
-        }
-        let root =
-            std::fs::canonicalize(dir).map_err(|e| config(&format!("{dir} is not usable: {e}")))?;
+    fn local(root: PathBuf, roots: &LocalRoots) -> Result<Self, StorageError> {
         let store = LocalFileSystem::new_with_prefix(&root)
             .map_err(|e| config(&e.to_string()))?
             .with_fsync(true);
@@ -115,7 +108,9 @@ impl Durable {
         } else {
             Backend::Streamed
         };
-        Ok(Self::from_store(Arc::new(store), backend, false))
+        let mut durable = Self::from_store(Arc::new(store), backend, false);
+        durable.local_root = Some(root);
+        Ok(durable)
     }
 
     fn s3(env: &Env, bucket: &str) -> Result<Self, StorageError> {
@@ -142,14 +137,29 @@ impl Durable {
     }
 
     /// Wrap a store that is already built (tests, and callers that build their own). `remote` says
-    /// whether it is a network store, which decides whether derived files get a local cache.
+    /// whether it is a network store, which decides whether derived files get a local cache. The
+    /// wrapped store has no local directory ([`Durable::local_root`] answers `None`).
     #[must_use]
     pub fn from_store(store: Arc<dyn ObjectStore>, backend: Backend, remote: bool) -> Self {
         Self {
             store,
             backend,
             remote,
+            local_root: None,
         }
+    }
+
+    /// The canonical directory of a store built from a `file://` URL, `None` for any other store.
+    /// A kept original's file is found under it with [`crate::local::original_path`].
+    #[must_use]
+    pub fn local_root(&self) -> Option<&FsPath> {
+        self.local_root.as_deref()
+    }
+
+    /// How a landed photo is moved into this store.
+    #[must_use]
+    pub fn backend(&self) -> Backend {
+        self.backend
     }
 
     /// The store, for the derived, erase and reconcile modules.
@@ -326,6 +336,29 @@ impl Durable {
             }
         }
         writer.finish().await.map(|_| ())
+    }
+}
+
+/// The canonical directory of the store `url` names: `Some` for `file:///absolute/dir` (the
+/// directory must exist), `None` for `s3://bucket`. [`Durable::from_settings`] reads the URL
+/// through this one parser.
+///
+/// # Errors
+///
+/// [`StorageError::Config`] (naming `OP_STORAGE_URL`) for a URL that is neither form, a
+/// `file://` path that is not absolute, or a directory that cannot be used.
+pub fn local_store_dir(url: &str) -> Result<Option<PathBuf>, StorageError> {
+    if let Some(dir) = url.strip_prefix("file://") {
+        if !dir.starts_with('/') {
+            return Err(config("a file:// URL needs an absolute path"));
+        }
+        std::fs::canonicalize(dir)
+            .map(Some)
+            .map_err(|e| config(&format!("{dir} is not usable: {e}")))
+    } else if url.starts_with("s3://") {
+        Ok(None)
+    } else {
+        Err(config("expected file:///absolute/dir or s3://bucket"))
     }
 }
 

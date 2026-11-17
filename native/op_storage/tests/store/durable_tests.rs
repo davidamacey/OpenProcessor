@@ -4,7 +4,7 @@ use std::sync::Arc;
 use object_store::memory::InMemory;
 use object_store::{ObjectStore, ObjectStoreExt};
 use op_config::Env;
-use op_storage::durable::{Backend, Durable, STORAGE_URL_KEY};
+use op_storage::durable::{Backend, Durable, STORAGE_URL_KEY, local_store_dir};
 use op_storage::error::StorageError;
 use op_storage::keys::{ProjectId, StorageKey};
 use op_storage::local::{LANDING_ROOT_KEY, SOURCE_ROOT_KEY};
@@ -264,4 +264,48 @@ fn a_local_store_syncs_files_and_directories_on_every_write() {
         let shown = format!("{:?}", local_store(&w, in_store).store());
         assert!(shown.contains("fsync: true"), "{shown}");
     }
+}
+
+#[test]
+fn local_store_dir_reads_a_file_url_and_an_s3_url_and_refuses_the_rest_by_name() {
+    let w = world();
+    let url = format!("file://{}", w.base.display());
+    assert_eq!(local_store_dir(&url).unwrap(), Some(w.base.clone()));
+    assert_eq!(local_store_dir("s3://a-bucket").unwrap(), None);
+
+    let link = w.base.join("link");
+    std::os::unix::fs::symlink(&w.base, &link).unwrap();
+    let through_link = format!("file://{}", link.display());
+    assert_eq!(
+        local_store_dir(&through_link).unwrap(),
+        Some(w.base.clone())
+    );
+
+    for bad in [
+        "file://relative/dir".to_owned(),
+        "ftp://host/dir".to_owned(),
+        String::new(),
+        format!("file://{}/absent", w.base.display()),
+    ] {
+        let err = local_store_dir(&bad).unwrap_err();
+        assert!(
+            matches!(err, StorageError::Config { .. }) && err.to_string().contains(STORAGE_URL_KEY),
+            "{bad:?}: {err}"
+        );
+    }
+}
+
+#[test]
+fn a_local_store_tells_its_directory_and_its_backend() {
+    let w = world();
+    let linked = local_store(&w, true);
+    assert_eq!(linked.local_root(), Some(w.base.as_path()));
+    assert_eq!(linked.backend(), Backend::LocalWithLanding);
+
+    let streamed = local_store(&w, false);
+    assert_eq!(streamed.local_root(), Some(w.base.join("store").as_path()));
+    assert_eq!(streamed.backend(), Backend::Streamed);
+
+    let (_, in_memory) = memory();
+    assert_eq!(in_memory.local_root(), None);
 }

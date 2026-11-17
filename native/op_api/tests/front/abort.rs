@@ -19,7 +19,7 @@ async fn a_client_that_aborts_its_upload_is_counted_as_that_and_not_as_an_upstre
         "a_client_that_aborts_its_upload_is_counted_as_that_and_not_as_an_upstream_failure",
         async {
             let (stub, _control) = start_stub().await;
-            let state = AppState::new(&settings(stub, &[]));
+            let state = AppState::new(&settings(stub, &[])).await.unwrap();
             let pieces: Vec<Result<Bytes, io::Error>> = vec![
                 Ok(Bytes::from_static(b"abc")),
                 Err(io::Error::new(
@@ -57,7 +57,7 @@ async fn an_upstream_that_breaks_is_still_an_upstream_failure() {
                     drop(stream);
                 }
             });
-            let state = AppState::new(&settings(addr, &[]));
+            let state = AppState::new(&settings(addr, &[])).await.unwrap();
             let request = Request::get("/echo").body(Body::empty()).unwrap();
             let response = state
                 .forwarder
