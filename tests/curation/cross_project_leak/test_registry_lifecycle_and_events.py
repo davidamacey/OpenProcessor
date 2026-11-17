@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from typing import TYPE_CHECKING, Any, cast
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi.testclient import TestClient
@@ -59,11 +60,18 @@ def test_lifecycle_mutations_really_write_the_seeded_registry(leak_env: LeakEnv)
 
 
 @pytest.mark.usefixtures('producer')
-def test_create_then_real_delete_leaves_other_projects_untouched(leak_env: LeakEnv) -> None:
+def test_create_then_real_delete_leaves_other_projects_untouched(
+    leak_env: LeakEnv, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """M6: create and a real (non-dry-run) delete, neither of which the
     sweep reaches (they're not under {SCOPED}), must not leak into
     alpha's or beta's indexes, dirs or events."""
     from src.config.curation_roles import IndexRole
+    from src.services.projects import delete as delete_mod
+
+    photo_path = MagicMock()
+    photo_path.forget_originals = AsyncMock(return_value=0)
+    monkeypatch.setattr(delete_mod, 'get_photo_path_client', lambda: photo_path)
 
     client = TestClient(leak_env.app, raise_server_exceptions=False)
     before_alpha_dirs = _dir_digest(leak_env.own_dirs['alpha'])
@@ -94,7 +102,7 @@ def test_create_then_real_delete_leaves_other_projects_untouched(leak_env: LeakE
 
     asyncio.run(b4_project.project_create(cast('Any', _Ctx())))
 
-    from src.services.projects import delete as delete_mod, registry as registry_mod
+    from src.services.projects import registry as registry_mod
 
     registry = registry_mod.get_project_registry()
     asyncio.run(registry.refresh_strict())
@@ -105,7 +113,10 @@ def test_create_then_real_delete_leaves_other_projects_untouched(leak_env: LeakE
 
     assert app_state._opensearch_client is not None
     raw_client = app_state._opensearch_client.client
+    gamma = registry.get('gamma')
+    assert gamma is not None
     asyncio.run(delete_mod.delete_project_finish(raw_client, slug='gamma'))
+    photo_path.forget_originals.assert_awaited_once_with(gamma.lock_key)
 
     assert _dir_digest(leak_env.own_dirs['alpha']) == before_alpha_dirs
     assert _dir_digest(leak_env.own_dirs['beta']) == before_beta_dirs

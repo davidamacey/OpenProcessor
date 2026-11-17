@@ -20,7 +20,7 @@ from .conftest import (
 )
 
 
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'fake_photo_path')]
 
 
 @pytest.fixture(autouse=True)

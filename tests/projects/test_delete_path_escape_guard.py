@@ -32,7 +32,10 @@ from src.services.projects.registry import ProjectRegistry, set_project_registry
 from .conftest import FakeLifecycleOpenSearch, seed_default_project
 
 
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
+pytestmark = [
+    pytest.mark.db,
+    pytest.mark.usefixtures('projects_state_env', 'pg_registry', 'fake_photo_path'),
+]
 
 
 def _registry_for(client: FakeLifecycleOpenSearch) -> ProjectRegistry:

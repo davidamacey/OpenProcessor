@@ -22,8 +22,13 @@ from typing import TYPE_CHECKING, Any
 from opensearchpy.exceptions import OpenSearchException
 from sqlalchemy import text
 
+from src.clients.photo_path import (
+    PhotoPathCallError,
+    PhotoPathUnavailableError,
+    get_photo_path_client,
+)
 from src.config.curation_accessors import base_curation_config
-from src.config.project_context import bind_project
+from src.config.project_context import ProjectHasNoKeyError, bind_project
 from src.config.projects import DEFAULT_SLUG, new_project_record
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
@@ -516,11 +521,28 @@ async def purge_project_rows(
     return totals
 
 
+async def _forget_originals(record: ProjectRecord) -> None:
+    """Remove every kept original of the project through the front (Python never deletes in the
+    store). A failed call leaves the row ``deleting``; the call is repeatable."""
+    if record.lock_key is None:
+        raise ProjectHasNoKeyError(f"project '{record.slug}' has no lock_key")
+    try:
+        await get_photo_path_client().forget_originals(record.lock_key)
+    except (PhotoPathCallError, PhotoPathUnavailableError) as exc:
+        raise rejection(
+            409,
+            'project_busy',
+            f"'{record.slug}' delete failed to remove the kept originals ({exc}); retry the delete",
+            project=record.slug,
+        ) from exc
+
+
 async def delete_project_finish(
     client: Any, *, slug: str, on_rows_deleted: RowsDeleted | None = None
 ) -> DeleteFinished:
     """Steps 3-9 of the guarded delete (§4): validate every dir path, drain the project's jobs,
-    unload its own promoted models, delete the exact indexes, remove the dirs, soft-delete the
+    unload its own promoted models, delete the exact indexes, remove the kept originals through the
+    front, remove the dirs, soft-delete the
     MLflow experiment over REST (outcome reported in :class:`DeleteFinished`), delete the control
     rows table by table (:func:`purge_project_rows`), then in one transaction retire the slug and
     delete the row.
@@ -599,6 +621,7 @@ async def delete_project_finish(
             project=slug,
         )
 
+    await _forget_originals(record)
     await _delete_dirs(record)
     mlflow_cleanup = await delete_experiment(record.resources.mlflow_experiment)
     if record.id is not None:
