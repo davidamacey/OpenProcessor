@@ -315,6 +315,17 @@ and in `.env`:
 OP_SOURCE_PATH_ALIASES=archive=/data/archive
 ```
 
+The front (`api`) and the frame engine also read a source folder added through
+`OP_SOURCE_PATH_ALIASES`, so a source alias is mounted in three places: the front and the engine
+under `/data/keys/<alias>` (read-only, the alias is the folder name), and Python (`api-py` and the
+workers) at its own path, the one `OP_SOURCE_PATH_ALIASES` names. For the alias above, add
+`/srv/nas/archive:/data/keys/archive:ro` to the `volumes:` of `api` and `frame-engine` too.
+
+The upload store is the named volume `openprocessor-store` at `/data/store` (the landing folder is
+`/data/store/landing`, inside it). Mounting `project_state` from the state volume needs Docker
+Engine 26 or newer with a current Compose v2 (`volume.subpath`; the stack was checked with Compose 5.7). With `OP_DATA_DIR` set, the store is
+the folder `${OP_DATA_DIR}/store`, which must be owned by uid 1000 (the front and the engine run as it).
+
 Then `./openprocessor start` (or `make up`) recreates the services. Check the merged result with
 `docker compose -p <project> -f docker-compose.yml -f docker-compose.local.yml config`.
 

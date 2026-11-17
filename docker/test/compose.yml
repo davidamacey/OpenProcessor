@@ -63,8 +63,12 @@ x-process-env: &process-env
   OP_VLM_URL: http://fake-vlm:8000/v1
   OP_VLM_MODEL: fake-vlm
   OP_VLM_API_KEY: EMPTY
-  # The frame engine every photo of an ingest goes to (plan 13a): the CPU stand-in below.
-  OP_FRAME_ENGINE_URL: fake-frame-engine:8001
+  # The frame engine every photo of an ingest goes to: the native engine's stub pipeline below.
+  OP_FRAME_ENGINE_URL: frame-engine:8001
+  # The durable store (a folder; the landing folder is inside it) and the Rust front's internal
+  # listener, which Python calls for photo paths. In the harness the Python API is `api`.
+  OP_STORAGE_URL: file:///verify-data/store
+  OP_PHOTO_PATH_URL: http://front:8001
   # The deployment's secondary classifier. It is what makes `secondary_model` a classifier
   # class_source (the seeded cls* rows carry it) and what a project WITHOUT an active ingest
   # profile (`default`) uses, which then takes the host stage (`engine_stage_applies`). A project
@@ -111,7 +115,7 @@ services:
       - sh
       - -c
       - |
-        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/source /verify-data/secrets/postgres /verify-data/secrets/valkey
+        mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey
         for n in super owner app; do printf 'verify-%s-password' "$$n" > /verify-data/secrets/postgres/$${n}_password; done
         printf 'verify-queue-password' > /verify-data/secrets/valkey/password
         printf 'requirepass verify-queue-password\n' > /verify-data/secrets/valkey/valkey.conf
@@ -238,29 +242,35 @@ services:
     networks:
       - verify_net
 
-  # The frame engine (frame_engine/) as a CPU process, on the engine's real gRPC front: the API's
-  # client, the 503 `engine_unavailable` mapping, the bulk run's retries and the whole-photo writes
-  # run against it. Detections and vectors are fake-triton's (fake_frame_engine.py says what it
-  # proves and what it does not). A test makes it refuse by writing a mode into
-  # verify-data/fake_engine_mode (tests/live/_engine.py); no file is normal operation.
-  fake-frame-engine:
-    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-api:latest
-    command: ["python", "-u", "/fake/fake_frame_engine.py"]
+  # The native frame engine on its stub pipeline (no GPU, no model server): the API's client, the
+  # 503 `engine_unavailable` mapping, the bulk run's retries and the whole-photo writes run
+  # against the engine's real gRPC front. The stub's answers follow native/frame_engine/src/stub.rs.
+  # A test makes it refuse by writing a mode into verify-data/fake_engine_mode
+  # (tests/live/_engine.py); no file is normal operation. It reads photos by key from the same
+  # folders as production: the store (read-write: it writes derived files from stage D) and the
+  # sources parent /data/keys.
+  frame-engine:
+    build:
+      context: ../..
+      dockerfile: docker/frame-engine/Dockerfile
+      additional_contexts:
+        contracts_json: ../../contracts/json
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-frame-engine:latest
+    command: ["--pipeline", "stub", "--stub-decode", "--stub-mode-file", "/verify-data/fake_engine_mode"]
     environment:
-      PYTHONPATH: /app:/fake
+      OP_FRAME_ENGINE_LANDING_ROOT: /verify-data/store/landing
+      OP_FRAME_ENGINE_SOURCE_ROOT: /data/keys
+      OP_STORAGE_URL: file:///verify-data/store
     volumes:
-      - ./fake_frame_engine.py:/fake/fake_frame_engine.py:ro
-      - ./fake_triton.py:/fake/fake_triton.py:ro
-      - ../../tests/curation/engine_answer.py:/fake/engine_answer.py:ro
-      - ../../frame_engine:/app/frame_engine:ro
-      - ../../src:/app/src:ro
+      # The whole data folder read-only, so the mode file the live tests write and delete is seen
+      # (a single-file mount would pin a deleted inode); the store inside it is read-write.
       - ${VERIFY_DATA_DIR:-./verify-data}:/verify-data:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/store:/verify-data/store
+      - ${VERIFY_DATA_DIR:-./verify-data}/images:/data/keys/source_root:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/archive:/data/keys/archive:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/state/projects:/data/keys/project_state:ro
     healthcheck:
-      test:
-        - CMD
-        - python
-        - -c
-        - "import tritonclient.grpc as g; assert g.InferenceServerClient('localhost:8001').is_server_live()"
+      test: ["CMD", "op-frame-engine", "health"]
       interval: 5s
       timeout: 5s
       retries: 20
@@ -327,8 +337,6 @@ services:
       # ONE worker — see the header comment.
       - --workers=1
       - --log-level=info
-    ports:
-      - ${VERIFY_API_PORT:-14701}:8000
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8000/live || exit 1"]
       interval: 5s
@@ -342,13 +350,54 @@ services:
         condition: service_healthy
       fake-triton:
         condition: service_healthy
-      fake-frame-engine:
+      frame-engine:
         condition: service_healthy
       verify-data-init:
         condition: service_completed_successfully
       db-migrate:
         condition: service_completed_successfully
       valkey:
+        condition: service_healthy
+    networks:
+      - verify_net
+
+  # The Rust front (`op-server api`) in front of the Python API: the live tests reach it on
+  # VERIFY_API_PORT, so every request crosses the forwarder. The internal listener (8001, the
+  # photo-path calls of Python) is never published. The front writes the store and reads the
+  # sources parent like the engine.
+  front:
+    build:
+      context: ../..
+      dockerfile: docker/op-server/Dockerfile
+      additional_contexts:
+        contracts_json: ../../contracts/json
+    image: ${VERIFY_CONTAINER_PREFIX:-op-verify}-front:latest
+    command: ["api"]
+    environment:
+      OP_PY_API_URL: http://api:8000
+      OP_API_LISTEN: 0.0.0.0:8000
+      OP_API_INTERNAL_LISTEN: 0.0.0.0:8001
+      OP_LANDING_ROOT: /verify-data/store/landing
+      OP_STORAGE_URL: file:///verify-data/store
+      # The sources parent (each source folder under it); in Python the same name is one folder.
+      OP_SOURCE_ROOT: /data/keys
+    volumes:
+      - ${VERIFY_DATA_DIR:-./verify-data}/store:/verify-data/store
+      - ${VERIFY_DATA_DIR:-./verify-data}/images:/data/keys/source_root:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/archive:/data/keys/archive:ro
+      - ${VERIFY_DATA_DIR:-./verify-data}/state/projects:/data/keys/project_state:ro
+    tmpfs:
+      - /tmp
+    ports:
+      - ${VERIFY_API_PORT:-14701}:8000
+    healthcheck:
+      test: ["CMD", "op-server", "health", "--path", "/health"]
+      interval: 5s
+      timeout: 10s
+      retries: 60
+      start_period: 10s
+    depends_on:
+      api:
         condition: service_healthy
     networks:
       - verify_net

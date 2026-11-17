@@ -54,6 +54,10 @@ RUN apt-get update && apt-get upgrade -y \
 
 COPY --from=build /out/op-server /usr/local/bin/op-server
 
+# The store folder (compose mounts the volume openprocessor-store here): a new named volume copies
+# this folder's owner and mode on first use, so the first upload is not refused.
+RUN mkdir -p /data/store/landing && chown -R opserver:opserver /data/store
+
 USER opserver
 
 EXPOSE 8000

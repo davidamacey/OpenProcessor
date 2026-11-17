@@ -107,6 +107,10 @@ COPY models/paddleocr_rec_trt/ppocrv6_dict.txt /app/ocr/ppocrv6_dict.txt
 ENV LD_LIBRARY_PATH=/opt/nvidia/lib \
     NVIDIA_DRIVER_CAPABILITIES=compute,utility
 
+# The store folder (compose mounts the volume openprocessor-store here): a new named volume copies
+# this folder's owner and mode on first use, so the first upload is not refused.
+RUN mkdir -p /data/store/landing && chown -R engine:engine /data/store
+
 USER engine
 
 EXPOSE 8001 8002
