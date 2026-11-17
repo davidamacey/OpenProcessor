@@ -3,6 +3,7 @@
 //! its own route to [`router`]. [`items`] holds what every call shares and [`wire`] the item error.
 
 pub mod items;
+pub mod keep;
 pub mod land;
 pub mod wire;
 
@@ -12,5 +13,7 @@ use crate::state::AppState;
 
 /// The routes of the internal listener. Each call adds one `.merge(...)` line here.
 pub fn router(state: &AppState) -> Router {
-    Router::<AppState>::new().with_state(state.clone())
+    Router::<AppState>::new()
+        .merge(keep::route())
+        .with_state(state.clone())
 }
