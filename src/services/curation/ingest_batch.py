@@ -7,15 +7,18 @@ photos are brought to the flow.
 ``CurationIngestService.ingest_batch`` is a thin delegate to
 :func:`run_ingest_batch` here:
 
-1. **Dedup once, for everyone**: a single query resolves every image's ``imohash`` against
-   ``image_contents`` (only files on a match are compared by SHA-256). This resolves against
+1. **Dedup once, for everyone**: a single query resolves every file's ``imohash`` against
+   ``image_contents`` (only files on a match are compared by SHA-256; every file arrives with its
+   :class:`~src.domain.content_ref.ContentRef`, so nothing is hashed here). This resolves against
    what was stored before the request started; byte-identical repeats *within* one request
    collapse onto a single representative (``batch_dup_of``). Copies in *concurrent* requests are
    kept apart at write time: the images doc is created under a content-derived id, and the copy
    that loses the create is a ``duplicate``.
-2. **Admission**: the encoded megabytes the request will hold are charged against the process's
-   in-flight cap, so more clients queue here. When the project uses the frame engine and the
-   request has a new photo but the engine is not ready, the request answers 503 before any work.
+2. **Admission**: a request of the host stage charges the decoded megabytes of its new photos
+   against the process's in-flight cap, so more clients queue here; a photo of the engine stage
+   holds nothing in the API (the engine reads and decodes the file) and is not charged. When the
+   project uses the frame engine and the request has a new photo but the engine is not ready, the
+   request answers 503 before any work.
 3. **One flow per wave**: every new photo moves on its own from the engine's answer to its write
    (:mod:`~src.services.curation.ingest_finish`): the API never decodes it (the engine does), and
    the database work is at most three commit groups. Photos of one ``imohash`` that cannot be
@@ -34,9 +37,13 @@ and the caller resends.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import time
 from typing import TYPE_CHECKING, Literal
 
+from src.clients import photo_path
+from src.clients.storage.roots import RootNotConfiguredError
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.services.curation.ingest_dedup import held_back_result
@@ -55,6 +62,9 @@ from src.utils.stage_timing import observe_stage
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from src.domain.content_ref import PhotoFile
     from src.services.curation.ingest import CurationIngestService
     from src.services.curation.ingest_dedup import Resolved
 
@@ -63,7 +73,7 @@ logger = get_logger(__name__)
 
 
 def _group_batch(
-    hashes: list[str], images: list[bytes], existing_ids: list[str | None]
+    hashes: list[str], files: Sequence[PhotoFile], existing_ids: list[str | None]
 ) -> tuple[dict[int, int], list[int]]:
     """``(batch_dup_of, non_dup)`` for one batch.
 
@@ -72,7 +82,8 @@ def _group_batch(
     both would otherwise land as separate 'success' items with 0 duplicates reported.
     Same-batch repeats collapse onto one representative index per content (the first
     occurrence) before deciding what needs detection/inference at all (``batch_dup_of``). The
-    imohash is only the candidate key: a repeat is a duplicate when its bytes are equal, and a
+    imohash is only the candidate key: a repeat is a duplicate when its content is equal (size,
+    ``imohash`` and SHA-256), and a
     same-imohash file with other bytes (an imohash collision) is its own image, which
     :func:`_rounds` finishes after the earlier one is stored, so the content key sees the
     collision instead of two writers racing it.
@@ -84,7 +95,7 @@ def _group_batch(
         if existing_ids[i] is not None:
             continue
         peers = by_hash.setdefault(h, [])
-        same = next((p for p in peers if images[p] == images[i]), None)
+        same = next((p for p in peers if files[p].content == files[i].content), None)
         if same is not None:
             batch_dup_of[i] = same
             continue
@@ -161,6 +172,20 @@ def _copies_to_retry(
     return retry
 
 
+def _decoded_mib(files: Sequence[PhotoFile], indices: list[int]) -> int:
+    """The decoded megabytes the host stage will hold for ``indices``, from each file's header
+    (a file whose header cannot be read counts 1; the host stage fails it)."""
+    total = 0
+    for i in indices:
+        try:
+            path = str(photo_path.key_path(files[i].key))
+        except (photo_path.UnservablePathError, RootNotConfiguredError):
+            total += mib(None)
+            continue
+        total += mib(encoded_nbytes(path))
+    return total
+
+
 def _summarize(results: list[IngestResult]) -> IngestSummary:
     summary = IngestSummary()
     for res in results:
@@ -190,7 +215,7 @@ def _summarize(results: list[IngestResult]) -> IngestSummary:
 
 async def run_ingest_batch(
     service: CurationIngestService,
-    images: list[bytes],
+    files: list[PhotoFile],
     image_paths: list[str],
     source: str = 'batch',
     source_identifiers: list[str | None] | None = None,
@@ -200,15 +225,13 @@ async def run_ingest_batch(
 
     See that method's docstring for the argument contract.
     """
-    from src.services.near_duplicates.content_key import content_imohash
+    if len(files) != len(image_paths):
+        raise ValueError('files and image_paths must be the same length')
+    if source_identifiers is not None and len(source_identifiers) != len(files):
+        raise ValueError('source_identifiers must match the files')
 
-    if len(images) != len(image_paths):
-        raise ValueError('images and image_paths must be same length')
-    if source_identifiers is not None and len(source_identifiers) != len(images):
-        raise ValueError('source_identifiers must match images length')
-
-    hashes = [content_imohash(b) for b in images]
-    resolved = await service.resolve_contents(list(zip(hashes, images, strict=True)))
+    hashes = [f.content.imohash for f in files]
+    resolved = await service.resolve_contents([f.content for f in files])
     # A stored image that misses items is no duplicate: one nobody is writing is ingested again
     # (it completes the image), one a writer may still be writing is answered at once.
     existing_ids = [
@@ -225,25 +248,25 @@ async def run_ingest_batch(
         if r.completeness == 'in_flight'
     }
 
-    batch_dup_of, non_dup = _group_batch(hashes, images, existing_ids)
+    batch_dup_of, non_dup = _group_batch(hashes, files, existing_ids)
 
-    # Hold the megabytes this request will bring against the process's in-flight cap, so more
-    # clients queue here instead of all working at once (#241). A photo of the engine stage is
-    # never decoded in the API, so it holds only its encoded bytes.
+    # A host-stage request holds the decoded megabytes it will bring against the process's
+    # in-flight cap, so more clients queue here instead of all working at once (#241). A photo
+    # of the engine stage is never read or decoded in the API: it holds nothing.
     use_engine = engine_stage_applies(service)
     if use_engine and non_dup and not await engine_ready(service):
         msg = 'the image engine is not ready'
         raise EngineUnavailableError(msg)
-    held = sum(mib(len(images[i]) if use_engine else encoded_nbytes(images[i])) for i in non_dup)
+    held = 0 if use_engine or not non_dup else await asyncio.to_thread(_decoded_mib, files, non_dup)
     wait_start = time.perf_counter()
-    async with ingest_gate().hold(held):
+    async with ingest_gate().hold(held) if held else contextlib.nullcontext():
         observe_stage('admission_wait', time.perf_counter() - wait_start)
 
         def job(i: int, looked_up: Resolved | None = None) -> PhotoJob:
             # Clients match results to request entries by source_identifier, so
             # every duplicate carries its own, even though image_id is shared.
             return PhotoJob(
-                images[i],
+                files[i],
                 image_paths[i],
                 source,
                 source_identifier=source_identifiers[i] if source_identifiers else None,
@@ -257,7 +280,7 @@ async def run_ingest_batch(
             looked_up = (
                 [resolved[i] for i in wave]
                 if n == 0
-                else await service.resolve_contents([(hashes[i], images[i]) for i in wave])
+                else await service.resolve_contents([files[i].content for i in wave])
             )
             jobs = [job(i, r) for i, r in zip(wave, looked_up, strict=True)]
             stored.update(zip(wave, await service.ingest_photos(jobs), strict=True))
@@ -271,7 +294,7 @@ async def run_ingest_batch(
 
     results = [
         _result_of(i, image_paths, hashes, source_identifiers, existing_ids, batch_dup_of, stored)
-        for i in range(len(images))
+        for i in range(len(files))
     ]
 
     summary = _summarize(results)

@@ -37,6 +37,8 @@ from src.services.near_duplicates.content_key import content_image_id, content_i
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from src.domain.content_ref import ContentRef
+
 
 @pytest.fixture
 def sessions(monkeypatch: pytest.MonkeyPatch) -> Sessions:
@@ -170,11 +172,11 @@ async def test_a_failed_batch_claim_falls_back_to_one_transaction_per_photo(
     real_claim = content_key.claim_bound
     seen: list[str] = []
 
-    async def claim(imohash: str, image_id: str, path: str, data: bytes) -> str | None:
+    async def claim(image_id: str, path: str, content: ContentRef) -> str | None:
         seen.append(path)
         if path == '/p/2.jpg':
             raise refused
-        return await real_claim(imohash, image_id, path, data)
+        return await real_claim(image_id, path, content)
 
     monkeypatch.setattr(content_key, 'claim_bound', claim)
     svc, os_fake = _service(tmp_path)

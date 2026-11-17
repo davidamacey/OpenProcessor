@@ -1,0 +1,2 @@
+# Lane B3a-2 (chapter 1): an engine-stage photo holds nothing in the in-flight gate now (it held its encoded MiB); the test was renamed for what it proves.
+tests/test_ingest_offload.py::test_the_gate_counts_only_the_encoded_bytes_of_an_engine_stage_photo	python: tests/test_ingest_offload.py::test_an_engine_stage_photo_holds_nothing_in_the_gate

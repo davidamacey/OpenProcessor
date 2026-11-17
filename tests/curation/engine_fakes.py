@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import dataclasses
 import io
+import json
 import struct
 from typing import TYPE_CHECKING, Any
 
@@ -17,7 +18,9 @@ from PIL import Image
 
 from curation.engine_answer import engine_answer, failed_answer
 from curation.ingest_fakes import _make_service
+from src.clients import photo_path
 from src.domain import frame_engine_wire as wire
+from src.domain.storage_keys import python_key
 
 
 if TYPE_CHECKING:
@@ -37,6 +40,15 @@ def _one_bytes(inp: Any) -> bytes:
     raw = inp._raw_content
     (n,) = struct.unpack_from('<I', raw)
     return bytes(raw[4 : 4 + n])
+
+
+def _photo_bytes(inp: Any) -> bytes:
+    """The photo of the request: the ``image`` bytes, or the file a ``source`` input names (the
+    engine reads it by its key)."""
+    if inp.name() == wire.SOURCE:
+        key = json.loads(_one_bytes(inp))['key']
+        return photo_path.key_path(python_key(key)).read_bytes()
+    return _one_bytes(inp)
 
 
 def _decoded_size(data: bytes) -> tuple[int, int] | None:
@@ -124,7 +136,7 @@ class Engine:
 
     async def infer(self, model: str, inputs: list, outputs: list, **_k: Any) -> _Result:
         assert model == wire.MODEL_NAME
-        data = _one_bytes(inputs[0])
+        data = _photo_bytes(inputs[0])
         plan = wire.parse_plan(_one_bytes(inputs[1]), has_boxes=len(inputs) > 2)
         self.calls.append({'nbytes': len(data), 'plan': plan})
         if self.raises is not None:

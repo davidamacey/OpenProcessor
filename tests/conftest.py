@@ -291,6 +291,43 @@ def content_rows(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 
 
 @pytest.fixture(autouse=True)
+def offline_photos(
+    request: pytest.FixtureRequest,
+    tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch: pytest.MonkeyPatch,
+) -> object:
+    """No Rust front and no mounted photo roots outside the live harness
+    (``_content_fake.OfflinePhotos``): the front's photo calls answer from real files, and a photo
+    given as bytes under a path no root holds is written where the byte bridge can name it."""
+    if request.node.get_closest_marker('live') is not None:
+        return None
+    from _content_fake import OfflinePhotos
+
+    offline = OfflinePhotos(lambda: tmp_path_factory.mktemp('offline-photos'))
+    offline.install(monkeypatch)
+    return offline
+
+
+@pytest.fixture
+def photo_front(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> object:
+    """The Rust front's photo calls over real files (``_content_fake.PhotoFront``): the source
+    root is a temporary folder (``.root``; ``.file(name, data)`` writes a photo there) and every
+    caller of ``get_photo_path_client`` gets the fake."""
+    from _content_fake import PhotoFront
+
+    from src.clients import photo_path
+    from src.config import curation_accessors
+
+    root = tmp_path / 'photos'
+    root.mkdir()
+    monkeypatch.setenv('OP_SOURCE_ROOT', str(root))
+    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    front = PhotoFront(root)
+    monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: front)
+    return front
+
+
+@pytest.fixture(autouse=True)
 def _no_group_transaction_offline(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> None:

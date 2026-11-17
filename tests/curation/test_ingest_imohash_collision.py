@@ -8,20 +8,33 @@ image id, and a re-upload of either must find its own image.
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING, Any
+
 import pytest
 
+from curation.engine_fakes import engine_service, register
 from curation.ingest_fakes import _jpeg_bytes, _make_service
-from src.services.near_duplicates import content_key
+from src.clients.photo_path import file_key
+from src.domain.content_ref import ContentRef, PhotoFile
 from src.services.near_duplicates.content_key import content_image_id, content_sha256
 
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+    from _content_fake import PhotoFront
 
 SHARED = 'c' * 32
 
 
+def _shared(data: bytes) -> ContentRef:
+    return ContentRef(len(data), SHARED, content_sha256(data))
+
+
 @pytest.fixture(autouse=True)
 def _every_file_has_one_imohash(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(content_key, 'content_imohash', lambda _data: SHARED)
-    monkeypatch.setattr('src.services.curation.ingest.content_imohash', lambda _data: SHARED)
+    """The bytes a test gives are hashed by the service (the byte bridge and the host stage)."""
+    monkeypatch.setattr('src.services.curation.ingest.content_ref_of', _shared)
 
 
 @pytest.mark.asyncio
@@ -53,4 +66,36 @@ async def test_colliding_files_in_one_batch_are_stored_and_a_repeat_is_a_duplica
     assert [r.status for r in batch.results] == ['success', 'success', 'duplicate']
     assert batch.results[2].image_id == batch.results[0].image_id
     assert len({r.image_id for r in batch.results}) == 2
+    assert len(os_fake.images) == 2
+
+
+@pytest.mark.asyncio
+async def test_colliding_files_go_to_the_engine_in_separate_waves_and_a_copy_is_a_duplicate(
+    tmp_path: Path, photo_front: PhotoFront
+) -> None:
+    """The front's content of two files with one ``imohash``: the second file is decided once
+    the first is stored, so it is its own image; the copy of the first never reaches the engine."""
+    svc, os_fake, _triton, engine, sizes = engine_service(tmp_path)
+    first = register(sizes, _jpeg_bytes((64, 48), seed=1), (64, 48))
+    second = register(sizes, _jpeg_bytes((64, 48), seed=2), (64, 48))
+
+    def photo(name: str, data: bytes) -> PhotoFile:
+        return PhotoFile(file_key(photo_front.put(name, data)), _shared(data))
+
+    files = [photo('a.jpg', first), photo('b.jpg', second), photo('a-copy.jpg', first)]
+    waves: list[int] = []
+    real = svc.ingest_photos
+
+    async def ingest_photos(jobs: Any) -> Any:
+        waves.append(len(jobs))
+        return await real(jobs)
+
+    svc.ingest_photos = ingest_photos
+    batch = await svc.ingest_batch(files, ['/a.jpg', '/b.jpg', '/a-copy.jpg'])
+
+    assert [r.status for r in batch.results] == ['success', 'success', 'duplicate']
+    assert batch.results[1].image_id == content_image_id(content_sha256(second))
+    assert batch.results[2].image_id == batch.results[0].image_id
+    assert waves == [1, 1]
+    assert len(engine.calls) == 2
     assert len(os_fake.images) == 2

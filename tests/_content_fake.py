@@ -1,9 +1,15 @@
-"""An in-memory stand-in for the exact-content table, for the offline tier."""
+"""Stand-ins for the exact-content table (in memory, for the offline tier), for the Rust front's
+photo calls (over real files) and for the mounted photo roots of a deployment (``OfflinePhotos``)."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from pathlib import Path
+from typing import TYPE_CHECKING, Any
 
+from src.clients import photo_path
+from src.clients.photo_path import PhotoPathError, file_key
+from src.domain.capture_metadata import unknown_capture
+from src.domain.content_ref import ContentRef, PhotoFile
 from src.services.near_duplicates.content_key import (
     ClaimOutcome,
     ContentKeyChangedError,
@@ -15,8 +21,11 @@ from src.services.near_duplicates.content_key import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
+    import pytest
+
+    from src.domain.capture_metadata import CaptureMetadata
     from src.services.near_duplicates.content_key import CoreEntry
     from src.services.near_duplicates.ingest_claim import PhotoWrite
 
@@ -26,40 +35,38 @@ class ContentRows:
 
     ``rows`` maps a key to an image id: the ``imohash`` of the first image with it, and the
     SHA-256 of a file that collided with a stored ``imohash``. A row seeded by a test has no
-    bytes, so a file with its ``imohash`` is a duplicate of it; a row a claim wrote keeps the
-    bytes, so the comparison the real key makes by SHA-256 happens here too.
+    content, so a file with its ``imohash`` is a duplicate of it; a row a claim wrote keeps the
+    file's content, so the comparison the real key makes by SHA-256 happens here too.
     """
 
     def __init__(self) -> None:
         self.rows: dict[str, str] = {}
-        self.files: dict[str, bytes] = {}
+        self.files: dict[str, ContentRef] = {}
         self.core_rows: dict[str, tuple[str, str, bytes | None]] = {}
         """The core index's rows: key to ``(image id, path, bytes)``; a row a test seeds has no
         bytes, so a file with its ``imohash`` is a duplicate of it."""
 
-    def _decide(self, imohash: str, data: bytes) -> Verdict:
-        holder = self.rows.get(imohash)
+    def _decide(self, content: ContentRef) -> Verdict:
+        holder = self.rows.get(content.imohash)
         if holder is None:
-            return Verdict(None, imohash, None)
+            return Verdict(None, content.imohash, None)
         stored = self.files.get(holder)
-        sha = content_sha256(data)
-        if stored is None or content_sha256(stored) == sha:
-            return Verdict(holder, imohash, sha)
+        sha = content.sha256
+        if stored is None or stored.sha256 == sha:
+            return Verdict(holder, content.imohash, sha)
         return Verdict(self.rows.get(sha), sha, sha)
 
-    async def resolve_many_bound(self, entries: Sequence[tuple[str, bytes]]) -> list[Verdict]:
-        return [self._decide(h, data) for h, data in entries]
+    async def resolve_many_bound(self, entries: Sequence[ContentRef]) -> list[Verdict]:
+        return [self._decide(content) for content in entries]
 
-    async def claim_bound(
-        self, imohash: str, image_id: str, _image_path: str, data: bytes
-    ) -> str | None:
-        verdict = self._decide(imohash, data)
+    async def claim_bound(self, image_id: str, _image_path: str, content: ContentRef) -> str | None:
+        verdict = self._decide(content)
         if verdict.holder is not None:
             return verdict.holder
         if content_image_id(verdict.key) != image_id:
             raise ContentKeyChangedError(image_id)
         self.rows[verdict.key] = image_id
-        self.files[image_id] = data
+        self.files[image_id] = content
         return None
 
     async def claim_and_mark_in_session(
@@ -75,9 +82,7 @@ class ContentRows:
             if photo.claim is not None:
                 claim = photo.claim
                 try:
-                    holder = await self.claim_bound(
-                        claim.imohash, claim.image_id, claim.image_path, claim.data
-                    )
+                    holder = await self.claim_bound(claim.image_id, claim.image_path, claim.content)
                 except ValueError as exc:
                     outcome = ClaimOutcome(error=exc)
                 else:
@@ -133,3 +138,123 @@ class ContentRows:
         before = len(self.core_rows)
         self.core_rows = {k: v for k, v in self.core_rows.items() if v[0] not in gone}
         return before - len(self.core_rows)
+
+
+class FrontCalls:
+    """The front's ``fingerprint`` and ``capture``: a key is read where ``key_path`` puts it and
+    hashed, as the front does. ``captures`` answers a key's capture (a document, or an item
+    error); any other key answers the unknown capture. ``calls`` records ``(call, keys)``."""
+
+    def __init__(self) -> None:
+        self.captures: dict[str, CaptureMetadata | PhotoPathError] = {}
+        self.calls: list[tuple[str, list[str]]] = []
+
+    async def fingerprint(self, keys: Sequence[str]) -> list[ContentRef | PhotoPathError]:
+        self.calls.append(('fingerprint', list(keys)))
+        out: list[ContentRef | PhotoPathError] = []
+        for key in keys:
+            try:
+                out.append(ContentRef.of_bytes(photo_path.key_path(key).read_bytes()))
+            except OSError as exc:
+                out.append(PhotoPathError(key, 'not_found', str(exc)))
+        return out
+
+    async def capture(self, keys: Sequence[str]) -> list[CaptureMetadata | PhotoPathError]:
+        self.calls.append(('capture', list(keys)))
+        return [self.captures.get(key, unknown_capture()) for key in keys]
+
+
+class PhotoFront(FrontCalls):
+    """The front over the files under ``root``, the configured source root."""
+
+    def __init__(self, root: Path) -> None:
+        super().__init__()
+        self.root = root
+
+    def put(self, name: str, data: bytes) -> str:
+        """Write a photo under the root; its absolute path."""
+        path = self.root / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return str(path)
+
+    def file(self, name: str, data: bytes) -> PhotoFile:
+        """Write a photo under the root; its :class:`PhotoFile`, as the front would describe it."""
+        return PhotoFile(file_key(self.put(name, data)), ContentRef.of_bytes(data))
+
+
+#: The root name of the keys :class:`OfflinePhotos` makes (no deployment has a root of that name).
+OFFLINE_ROOT = 'offline'
+
+
+class OfflinePhotos(FrontCalls):
+    """The offline tier has no mounted photo roots. A test that gives the ingest service a photo's
+    bytes under a path no root holds (``/tmp/a.jpg``, ``a``) gets the file the byte bridge needs:
+    the bytes are written to a temporary folder and named ``source/offline/<n>``, a key only this
+    fake resolves; the recorded ``image_path`` stays the test's. Paths under a configured root,
+    and photos given as files, take the real bridge. A stored absolute path no root holds (a
+    test's ``tmp_path`` file) gets an ``offline`` key too, so the front can read it. It is also
+    the front's client."""
+
+    def __init__(self, make_root: Callable[[], Path]) -> None:
+        super().__init__()
+        self._make_root = make_root
+        self._root: Path | None = None  # made on the first photo
+        self.paths: dict[str, Path] = {}
+        self.real_photo_files: Callable[..., Any] | None = None
+        """The byte bridge without this fake (set by :meth:`install`)."""
+
+    def _offline_key(self, path: Path) -> str:
+        key = f'source/{OFFLINE_ROOT}/{len(self.paths)}'
+        self.paths[key] = path
+        return key
+
+    def _offline_file(self, data: bytes) -> PhotoFile:
+        from src.services.curation import ingest
+
+        if self._root is None:
+            self._root = self._make_root()
+        path = self._root / str(len(self.paths))
+        path.write_bytes(data)
+        return PhotoFile(self._offline_key(path), ingest.content_ref_of(data))  # as the bridge
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        from src.services.curation import ingest
+
+        real_files, real_key_path = ingest.photo_files, photo_path.key_path
+        real_file_key = photo_path.file_key
+        self.real_photo_files = real_files
+
+        def servable(path: str) -> bool:
+            try:
+                real_file_key(path)
+            except photo_path.UnservablePathError:
+                return False
+            return True
+
+        def any_file_key(path: str, config: Any = None) -> str:
+            try:
+                return real_file_key(path, config)
+            except photo_path.UnservablePathError:
+                if not path.startswith('/'):
+                    raise
+                return self._offline_key(Path(path))
+
+        async def photo_files(
+            photos: Sequence[bytes | PhotoFile], image_paths: Sequence[str]
+        ) -> list[PhotoFile]:
+            given = [
+                self._offline_file(photo)
+                if isinstance(photo, bytes) and not servable(path)
+                else photo
+                for photo, path in zip(photos, image_paths, strict=True)
+            ]
+            return await real_files(given, image_paths)
+
+        def key_path(key: str) -> Path:
+            return self.paths[key] if key in self.paths else real_key_path(key)
+
+        monkeypatch.setattr(ingest, 'photo_files', photo_files)
+        monkeypatch.setattr(photo_path, 'key_path', key_path)
+        monkeypatch.setattr(photo_path, 'file_key', any_file_key)
+        monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: self)

@@ -17,6 +17,7 @@ import numpy as np
 from PIL import Image
 
 from src.config.curation import CurationConfig
+from src.domain.content_ref import ContentRef
 from src.domain.embedding_state import DEFERRED
 from src.services.curation.ingest_index import ImageContext, index_items
 from src.services.curation.ingest_policy import (
@@ -93,7 +94,7 @@ def _index(policy: IngestPolicy, tmp_path: Any) -> tuple[_Encoder, list[dict[str
         width=128,
         height=96,
         imohash='h',
-        content=b'x',
+        content=ContentRef(1, 'h', 'f' * 64),
         source='t',
     )
     items = [DetectedItem(bbox_pixel=(10.0, 10.0, 60.0, 50.0), score=0.9)]
