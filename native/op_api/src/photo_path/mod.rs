@@ -12,5 +12,7 @@ use crate::state::AppState;
 
 /// The routes of the internal listener. Each call adds one `.merge(...)` line here.
 pub fn router(state: &AppState) -> Router {
-    Router::<AppState>::new().with_state(state.clone())
+    Router::<AppState>::new()
+        .merge(land::route())
+        .with_state(state.clone())
 }
