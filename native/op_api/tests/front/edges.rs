@@ -435,7 +435,7 @@ async fn a_handler_that_panics_is_a_500_with_the_error_body_and_the_server_goes_
         async {
             let (stub, _control) = start_stub().await;
             let settings = settings(stub, &[]);
-            let state = AppState::new(&settings);
+            let state = AppState::new(&settings).await.unwrap();
             let router = middleware::common(
                 Router::new()
                     .route("/boom", get(boom))

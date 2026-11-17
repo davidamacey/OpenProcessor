@@ -12,9 +12,9 @@ use std::path::{Path, PathBuf};
 
 use op_config::{Env, EnvError};
 
-use op_local_file::{CanonicalDirError, canonical_dir as canonical, resolve_under};
+use op_local_file::{CanonicalDirError, canonical_dir as canonical, check_original, resolve_under};
 
-use crate::error::KeyError;
+use crate::error::{KeyError, StorageError};
 use crate::keys::{Root, StorageKey};
 
 /// The setting naming the landing directory.
@@ -119,6 +119,55 @@ impl LocalRoots {
             }
         };
         resolve_under(root, key.as_str())
+    }
+}
+
+/// Create the landing folder on a fresh volume: only when it is `<store_dir>/landing`, the one
+/// place that makes keeping an upload a hard link (`Backend::LocalWithLanding`). A landing root
+/// anywhere else is left for [`LocalRoots::from_env`] to refuse when it is missing, and a folder
+/// that exists is left as it is. The parent is never created.
+///
+/// # Errors
+///
+/// [`StorageError::Io`] when the folder cannot be created.
+pub fn prepare_landing(store_dir: &Path, landing: &Path) -> Result<(), StorageError> {
+    if landing != store_dir.join("landing") {
+        return Ok(());
+    }
+    match std::fs::create_dir(landing) {
+        Err(e) if e.kind() != io::ErrorKind::AlreadyExists => {
+            Err(StorageError::io("create", landing, e))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// The file of a kept original, `projects/<project>/originals/<xx>/<sha256>`, canonical and
+/// inside `store_dir` (the canonical directory of [`crate::durable::local_store_dir`]). This is the
+/// one read of an original's file: the front and the frame engine both call it. It asks the file
+/// system, so an async caller runs it on a blocking thread. A landing, source or derived key is
+/// refused here: [`LocalRoots::resolve`] is for those.
+///
+/// # Errors
+///
+/// [`KeyError::NotAnOriginal`] for any other key, [`KeyError::Unresolvable`] when the file does
+/// not exist or cannot be read, [`KeyError::OutsideRoot`] when it resolves outside `store_dir`
+/// (a symlink that leaves it).
+pub fn original_path(store_dir: &Path, key: &str) -> Result<PathBuf, KeyError> {
+    check_original(key)?;
+    let joined = key
+        .split('/')
+        .fold(store_dir.to_path_buf(), |path, segment| path.join(segment));
+    let resolved = std::fs::canonicalize(&joined).map_err(|source| KeyError::Unresolvable {
+        key: key.to_owned(),
+        source,
+    })?;
+    if resolved.starts_with(store_dir) {
+        Ok(resolved)
+    } else {
+        Err(KeyError::OutsideRoot {
+            key: key.to_owned(),
+        })
     }
 }
 
@@ -278,5 +327,85 @@ mod tests {
         assert!(err.to_string().contains("source root"), "{err}");
         let err = LocalRoots::new(&f.roots.landing.join("absent"), &f.roots.sources).unwrap_err();
         assert!(err.to_string().contains("landing root"), "{err}");
+    }
+
+    const HASH: &str = "ab0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd";
+
+    fn original_key() -> String {
+        format!("projects/12/originals/ab/{HASH}")
+    }
+
+    /// A store folder and a sibling `outside` folder with a file in it.
+    fn store_with_outside() -> (TempDir, PathBuf, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let base = fs::canonicalize(dir.path()).unwrap();
+        let store = base.join("store");
+        fs::create_dir_all(store.join("projects/12/originals/ab")).unwrap();
+        fs::create_dir(base.join("outside")).unwrap();
+        fs::write(base.join("outside/secret"), b"secret").unwrap();
+        (dir, store, base.join("outside"))
+    }
+
+    #[test]
+    fn the_file_of_a_kept_original_is_found_under_the_store() {
+        let (_dir, store, _) = store_with_outside();
+        let file = store.join(original_key());
+        fs::write(&file, b"photo").unwrap();
+        assert_eq!(original_path(&store, &original_key()).unwrap(), file);
+    }
+
+    #[test]
+    fn a_missing_original_is_unresolvable() {
+        let (_dir, store, _) = store_with_outside();
+        let err = original_path(&store, &original_key()).unwrap_err();
+        assert!(matches!(err, KeyError::Unresolvable { .. }), "{err}");
+    }
+
+    #[test]
+    fn a_symlink_that_leaves_the_store_is_outside_the_root() {
+        let (_dir, store, outside) = store_with_outside();
+        symlink(outside.join("secret"), store.join(original_key())).unwrap();
+        let err = original_path(&store, &original_key()).unwrap_err();
+        assert!(matches!(err, KeyError::OutsideRoot { .. }), "{err}");
+    }
+
+    #[test]
+    fn a_landing_source_or_derived_key_is_not_an_original() {
+        let (_dir, store, _) = store_with_outside();
+        for key in [
+            "landing/12/file".to_owned(),
+            "source/source_root/a.jpg".to_owned(),
+            format!("projects/12/derived/crops/{HASH}/x.jpg"),
+        ] {
+            let err = original_path(&store, &key).unwrap_err();
+            assert!(
+                matches!(err, KeyError::NotAnOriginal { .. }),
+                "{key}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_landing_folder_is_made_only_where_it_makes_keeping_a_link() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = fs::canonicalize(dir.path()).unwrap();
+        prepare_landing(&store, &store.join("elsewhere")).unwrap();
+        prepare_landing(&store, &store.join("landing/deeper")).unwrap();
+        assert_eq!(fs::read_dir(&store).unwrap().count(), 0);
+
+        prepare_landing(&store, &store.join("landing")).unwrap();
+        assert!(store.join("landing").is_dir());
+        fs::write(store.join("landing/kept"), b"x").unwrap();
+        prepare_landing(&store, &store.join("landing")).unwrap();
+        assert!(store.join("landing/kept").is_file());
+    }
+
+    #[test]
+    fn a_missing_store_folder_is_not_created_for_the_landing_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = fs::canonicalize(dir.path()).unwrap().join("absent");
+        let err = prepare_landing(&store, &store.join("landing")).unwrap_err();
+        assert!(matches!(err, StorageError::Io { .. }), "{err}");
+        assert!(!store.exists());
     }
 }

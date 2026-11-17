@@ -1,0 +1,16 @@
+//! The internal photo-path calls (`INTERFACE.md` section 3), served on the internal listener only:
+//! Python sends keys and Rust reads, hashes and keeps the files. One module per call, each adding
+//! its own route to [`router`]. [`items`] holds what every call shares and [`wire`] the item error.
+
+pub mod items;
+pub mod land;
+pub mod wire;
+
+use axum::Router;
+
+use crate::state::AppState;
+
+/// The routes of the internal listener. Each call adds one `.merge(...)` line here.
+pub fn router(state: &AppState) -> Router {
+    Router::<AppState>::new().with_state(state.clone())
+}

@@ -151,7 +151,20 @@ CRATE_DEPENDENCIES: dict[str, frozenset[str]] = {
             'op_upload_loadgen',
         }
     ),
-    'op_api': frozenset({'op_config', 'op_db', 'op_storage', 'op_ingest', 'op_jobs', 'op_store'}),
+    # `op_media` (ExifTool pool, hashes) and `op_local_file` (the key rule) serve the front's
+    # internal photo-path calls (fingerprint, capture, keep) without a round trip to Python.
+    'op_api': frozenset(
+        {
+            'op_config',
+            'op_db',
+            'op_storage',
+            'op_media',
+            'op_local_file',
+            'op_ingest',
+            'op_jobs',
+            'op_store',
+        }
+    ),
     'op_server': frozenset(
         {
             'op_config',

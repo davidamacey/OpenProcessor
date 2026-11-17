@@ -1,0 +1,126 @@
+//! The wire shapes every photo-path call shares: an item's error and the list of answers
+//! (`INTERFACE.md` section 3).
+
+use op_local_file::KeyError;
+use serde::Serialize;
+use serde_json::Value;
+
+/// Why one item of a call failed. The call itself is still answered 200.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ErrorKind {
+    /// The key is not a valid key, or not the form the call takes.
+    BadKey,
+    /// No file or object has this key.
+    NotFound,
+    /// The file exists and cannot be read.
+    NotReadable,
+    /// The file is over a size limit.
+    TooLarge,
+    /// The call is not allowed on this key (another project's, or outside the store).
+    NotAllowed,
+    /// The store holds something else under the key (another size).
+    Conflict,
+    /// Any other failure; the detail is the cause's text, never a credential.
+    Failed,
+}
+
+/// `{"kind": "<code>", "detail": "<text>"}`: the `error` of an item.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ItemError {
+    /// What kind of failure.
+    pub kind: ErrorKind,
+    /// A sentence for a person reading a log.
+    pub detail: String,
+}
+
+impl ItemError {
+    /// An error of `kind` with `detail`.
+    #[must_use]
+    pub fn new(kind: ErrorKind, detail: impl Into<String>) -> Self {
+        Self {
+            kind,
+            detail: detail.into(),
+        }
+    }
+}
+
+impl From<KeyError> for ItemError {
+    /// A key the rule refuses is `bad_key`; one that resolves outside its root is `not_allowed`;
+    /// a file that is not there is `not_found`, any other read failure `not_readable`.
+    fn from(e: KeyError) -> Self {
+        let kind = match &e {
+            KeyError::Invalid { .. }
+            | KeyError::UnknownRoot { .. }
+            | KeyError::NotLocal { .. }
+            | KeyError::NotAnOriginal { .. } => ErrorKind::BadKey,
+            KeyError::OutsideRoot { .. } => ErrorKind::NotAllowed,
+            KeyError::Unresolvable { source, .. } => match source.kind() {
+                std::io::ErrorKind::NotFound | std::io::ErrorKind::NotADirectory => {
+                    ErrorKind::NotFound
+                }
+                _ => ErrorKind::NotReadable,
+            },
+        };
+        Self::new(kind, e.to_string())
+    }
+}
+
+/// The body of a call's 200 answer: one entry per input item, in input order.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ItemResults {
+    /// An entry is the call's own result object, or `{"<key field>": "<key>", "error": {...}}`.
+    pub results: Vec<Value>,
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io;
+
+    use super::*;
+
+    #[test]
+    fn an_item_error_is_kind_and_detail_with_the_snake_case_code() {
+        let e = ItemError::new(ErrorKind::NotReadable, "no");
+        assert_eq!(
+            serde_json::to_value(&e).unwrap(),
+            serde_json::json!({"kind": "not_readable", "detail": "no"})
+        );
+        for (kind, code) in [
+            (ErrorKind::BadKey, "bad_key"),
+            (ErrorKind::NotFound, "not_found"),
+            (ErrorKind::TooLarge, "too_large"),
+            (ErrorKind::NotAllowed, "not_allowed"),
+            (ErrorKind::Conflict, "conflict"),
+            (ErrorKind::Failed, "failed"),
+        ] {
+            assert_eq!(serde_json::to_value(kind).unwrap(), code);
+        }
+    }
+
+    #[test]
+    fn a_key_error_maps_to_the_kind_a_caller_acts_on() {
+        let key = || "k".to_owned();
+        let kind_of = |e: KeyError| ItemError::from(e).kind;
+        assert_eq!(
+            kind_of(KeyError::NotAnOriginal { key: key() }),
+            ErrorKind::BadKey
+        );
+        assert_eq!(
+            kind_of(KeyError::OutsideRoot { key: key() }),
+            ErrorKind::NotAllowed
+        );
+        let unresolvable = |kind| KeyError::Unresolvable {
+            key: key(),
+            source: io::Error::from(kind),
+        };
+        assert_eq!(
+            kind_of(unresolvable(io::ErrorKind::NotFound)),
+            ErrorKind::NotFound
+        );
+        assert_eq!(
+            kind_of(unresolvable(io::ErrorKind::PermissionDenied)),
+            ErrorKind::NotReadable
+        );
+    }
+}

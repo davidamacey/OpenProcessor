@@ -90,6 +90,12 @@ pub enum KeyError {
         /// The key as given.
         key: String,
     },
+    /// The key is not the key of a kept original,
+    /// `projects/<project>/originals/<xx>/<sha256>` (see [`check_original`]).
+    NotAnOriginal {
+        /// The key as given.
+        key: String,
+    },
     /// The key's path could not be resolved on disk (it does not exist, or cannot be read).
     Unresolvable {
         /// The key as given.
@@ -109,6 +115,9 @@ impl fmt::Display for KeyError {
             }
             Self::OutsideRoot { key } => {
                 write!(f, "storage key {key:?} resolves outside its root")
+            }
+            Self::NotAnOriginal { key } => {
+                write!(f, "storage key {key:?} is not the key of a kept original")
             }
             Self::Unresolvable { key, source } => {
                 write!(f, "storage key {key:?} cannot be resolved: {source}")
@@ -167,6 +176,42 @@ pub fn validate_key(key: &str) -> Result<Root, KeyError> {
     Ok(root)
 }
 
+/// Check that `key` is the key of a kept original, `projects/<project>/originals/<xx>/<sha256>`,
+/// and answer its project key. The project is decimal digits with no sign and no leading zero
+/// (`0` itself is allowed) that fit an `i64`; the hash is 64 lower-case hex characters and `<xx>`
+/// is its first two.
+///
+/// # Errors
+///
+/// [`KeyError::NotAnOriginal`] for any other key.
+pub fn check_original(key: &str) -> Result<i64, KeyError> {
+    original_project(key).ok_or_else(|| KeyError::NotAnOriginal {
+        key: key.to_owned(),
+    })
+}
+
+fn original_project(key: &str) -> Option<i64> {
+    let mut parts = key.split('/');
+    let ("projects", project, "originals", prefix, hash, None) = (
+        parts.next()?,
+        parts.next()?,
+        parts.next()?,
+        parts.next()?,
+        parts.next()?,
+        parts.next(),
+    ) else {
+        return None;
+    };
+    let lower_hex = |s: &str| s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'));
+    let plain_number = !project.is_empty()
+        && project.bytes().all(|b| b.is_ascii_digit())
+        && (project == "0" || !project.starts_with('0'));
+    if !(plain_number && hash.len() == 64 && lower_hex(hash) && hash.starts_with(prefix)) {
+        return None;
+    }
+    project.parse().ok()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -218,5 +263,54 @@ mod tests {
     fn only_the_landing_zone_and_the_source_roots_are_local() {
         let local: Vec<_> = Root::ALL.into_iter().filter(|r| r.is_local()).collect();
         assert_eq!(local, [Root::Landing, Root::Source]);
+    }
+
+    const HASH: &str = "ab0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcd";
+
+    #[test]
+    fn the_key_of_a_kept_original_gives_its_project() {
+        assert_eq!(
+            check_original(&format!("projects/12/originals/ab/{HASH}")).unwrap(),
+            12
+        );
+        assert_eq!(
+            check_original(&format!("projects/0/originals/ab/{HASH}")).unwrap(),
+            0
+        );
+        let top = format!("projects/{}/originals/ab/{HASH}", i64::MAX);
+        assert_eq!(check_original(&top).unwrap(), i64::MAX);
+    }
+
+    #[test]
+    fn every_other_key_is_not_an_original() {
+        let over = format!("projects/{}/originals/ab/{HASH}", u64::MAX);
+        let upper = format!("projects/1/originals/AB/{}", HASH.to_uppercase());
+        let wrong_folder = format!("projects/1/originals/cd/{HASH}");
+        let short = "projects/1/originals/ab/ab01".to_owned();
+        let extension = format!("projects/1/originals/ab/{HASH}.jpg");
+        let longer = format!("projects/1/originals/ab/{HASH}/x");
+        let missing = format!("projects/1/originals/ab/{HASH}").replace("projects/1/", "projects/");
+        for bad in [
+            format!("projects/1/derived/crops/{HASH}"),
+            format!("projects/1/originals/../x/{HASH}"),
+            format!("projects/007/originals/ab/{HASH}"),
+            format!("projects/+7/originals/ab/{HASH}"),
+            format!("projects/-7/originals/ab/{HASH}"),
+            format!("projects//originals/ab/{HASH}"),
+            format!("landing/1/originals/ab/{HASH}"),
+            over,
+            upper,
+            wrong_folder,
+            short,
+            extension,
+            longer,
+            missing,
+            String::new(),
+        ] {
+            assert!(
+                matches!(check_original(&bad), Err(KeyError::NotAnOriginal { .. })),
+                "{bad:?} must be refused"
+            );
+        }
     }
 }

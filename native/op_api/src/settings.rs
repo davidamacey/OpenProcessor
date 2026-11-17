@@ -11,11 +11,20 @@
 use std::error::Error;
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::path::Path;
 use std::time::Duration;
 
 use http::Uri;
 use http::uri::{Authority, Scheme};
 use op_config::{Env, EnvError};
+use op_ingest::settings::{SettingsError as UploadSettingsError, UploadSettings};
+use op_media::exiftool::ExifToolSettings;
+use op_storage::durable::{S3_ALLOW_HTTP_KEY, S3_ENDPOINT_KEY, STORAGE_URL_KEY, local_store_dir};
+use op_storage::error::StorageError;
+use op_storage::local::{LANDING_ROOT_KEY, LocalRoots, RootsError, prepare_landing};
+
+use crate::photo_path::land::LandSettings;
+use crate::upload::PyCallSettings;
 
 /// Where the Python API listens, as `http://host:port`. Required: a front without an upstream has
 /// nothing to forward to, so it refuses to start rather than guess.
@@ -35,8 +44,15 @@ pub const SHUTDOWN_GRACE_S: &str = "OP_API_SHUTDOWN_GRACE_S";
 /// Seconds to connect to the Python API before the request is answered 503.
 pub const UPSTREAM_CONNECT_TIMEOUT_S: &str = "OP_API_UPSTREAM_CONNECT_TIMEOUT_S";
 
+/// The address of the internal listener, the one the photo-path calls and the upload's call to
+/// Python use (`INTERFACE.md` section 3). Required; never published.
+pub const INTERNAL_LISTEN: &str = "OP_API_INTERNAL_LISTEN";
+/// Items of internal photo-path calls worked on at once, in the whole process (file work runs on
+/// the blocking pool). Default: the number of CPUs, at least 2.
+pub const PHOTO_PATH_BLOCKING: &str = "OP_PHOTO_PATH_BLOCKING";
+
 /// Why the settings are refused. Every variant names the key.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug)]
 pub enum SettingsError {
     /// A key is missing or does not parse as its type.
     Env(EnvError),
@@ -47,6 +63,12 @@ pub enum SettingsError {
         /// What is wrong with the value.
         reason: String,
     },
+    /// The landing or source folder is missing or is no directory.
+    Roots(RootsError),
+    /// The storage URL cannot be used, or the landing folder cannot be made.
+    Storage(StorageError),
+    /// An upload limit is refused.
+    Upload(UploadSettingsError),
 }
 
 impl fmt::Display for SettingsError {
@@ -54,11 +76,42 @@ impl fmt::Display for SettingsError {
         match self {
             Self::Env(e) => e.fmt(f),
             Self::Invalid { key, reason } => write!(f, "{key}: {reason}"),
+            Self::Roots(e) => e.fmt(f),
+            Self::Storage(e) => e.fmt(f),
+            Self::Upload(e) => e.fmt(f),
         }
     }
 }
 
-impl Error for SettingsError {}
+impl Error for SettingsError {
+    fn source(&self) -> Option<&(dyn Error + 'static)> {
+        match self {
+            Self::Env(e) => Some(e),
+            Self::Roots(e) => Some(e),
+            Self::Storage(e) => Some(e),
+            Self::Upload(e) => Some(e),
+            Self::Invalid { .. } => None,
+        }
+    }
+}
+
+impl From<RootsError> for SettingsError {
+    fn from(e: RootsError) -> Self {
+        Self::Roots(e)
+    }
+}
+
+impl From<StorageError> for SettingsError {
+    fn from(e: StorageError) -> Self {
+        Self::Storage(e)
+    }
+}
+
+impl From<UploadSettingsError> for SettingsError {
+    fn from(e: UploadSettingsError) -> Self {
+        Self::Upload(e)
+    }
+}
 
 impl From<EnvError> for SettingsError {
     fn from(e: EnvError) -> Self {
@@ -76,7 +129,7 @@ pub struct Upstream {
 }
 
 /// Everything the `api` role reads from the environment.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct ApiSettings {
     /// The Python API requests are forwarded to.
     pub upstream: Upstream,
@@ -92,6 +145,24 @@ pub struct ApiSettings {
     pub shutdown_grace: Duration,
     /// Time to connect to the Python API.
     pub upstream_connect_timeout: Duration,
+    /// The address the internal listener binds.
+    pub internal_listen: SocketAddr,
+    /// The landing and source folders, canonical and existing.
+    pub roots: LocalRoots,
+    /// The storage settings (`OP_STORAGE_URL` and the S3 switches) as [`op_storage::durable::Durable`]
+    /// reads them. Only those keys: the rest of the environment is not kept, so printing the
+    /// settings shows no credential.
+    pub storage_env: Env,
+    /// The ExifTool pool.
+    pub exiftool: ExifToolSettings,
+    /// The upload limits.
+    pub upload: UploadSettings,
+    /// Internal photo-path items worked on at once.
+    pub photo_path_blocking: usize,
+    /// The upload's call to the Python API.
+    pub py_call: PyCallSettings,
+    /// The fetch of object-store photos.
+    pub land: LandSettings,
 }
 
 impl ApiSettings {
@@ -108,12 +179,24 @@ impl ApiSettings {
     ///
     /// # Errors
     ///
-    /// [`SettingsError::Env`] when [`PY_API_URL`] is not set or a value does not parse;
+    /// [`SettingsError::Env`] when [`PY_API_URL`], [`INTERNAL_LISTEN`], `OP_STORAGE_URL` or
+    /// `OP_LANDING_ROOT` is not set or a value does not parse;
     /// [`SettingsError::Invalid`] when the URL is not `http://host:port` without a path, or a
-    /// bound is zero.
+    /// bound is zero; [`SettingsError::Storage`] when the storage URL is refused or the landing
+    /// folder cannot be made; [`SettingsError::Roots`] when a folder is missing.
+    ///
+    /// On a local store whose landing root is `<store directory>/landing`, a missing landing
+    /// folder is created first (a fresh volume), so keeping an upload is a link from the start.
     pub fn from_env(env: &Env) -> Result<Self, SettingsError> {
         let upstream = parse_upstream(&env.require::<String>(PY_API_URL)?)?;
         let listen = env.get(LISTEN, Self::DEFAULT_LISTEN)?;
+        let internal_listen = env.require(INTERNAL_LISTEN)?;
+        let storage_env = storage_env(env)?;
+        let landing: String = env.require(LANDING_ROOT_KEY)?;
+        let storage_url: String = env.require(STORAGE_URL_KEY)?;
+        if let Some(store_dir) = local_store_dir(&storage_url)? {
+            prepare_landing(&store_dir, Path::new(&landing))?;
+        }
         Ok(Self {
             upstream,
             listen,
@@ -122,8 +205,34 @@ impl ApiSettings {
             keep_alive: seconds(env, KEEP_ALIVE_S, 75)?,
             shutdown_grace: seconds(env, SHUTDOWN_GRACE_S, 30)?,
             upstream_connect_timeout: seconds(env, UPSTREAM_CONNECT_TIMEOUT_S, 5)?,
+            internal_listen,
+            roots: LocalRoots::from_env(env)?,
+            storage_env,
+            exiftool: ExifToolSettings::from_env(env)?,
+            upload: UploadSettings::from_env(env)?,
+            photo_path_blocking: count(env, PHOTO_PATH_BLOCKING, default_blocking())?,
+            py_call: PyCallSettings::from_env(env)?,
+            land: LandSettings::from_env(env)?,
         })
     }
+}
+
+fn default_blocking() -> u64 {
+    std::thread::available_parallelism()
+        .map_or(2, usize::from)
+        .max(2) as u64
+}
+
+/// The keys of the storage settings, copied out of `env`; `Durable::from_settings` reads these
+/// and (for S3) the process's `AWS_*` variables itself.
+fn storage_env(env: &Env) -> Result<Env, EnvError> {
+    let mut pairs = Vec::new();
+    for key in [STORAGE_URL_KEY, S3_ENDPOINT_KEY, S3_ALLOW_HTTP_KEY] {
+        if env.is_set(key) {
+            pairs.push((key, env.get(key, String::new())?));
+        }
+    }
+    Ok(Env::from_pairs(pairs))
 }
 
 fn bound(env: &Env, key: &'static str, default: u64) -> Result<u64, SettingsError> {
@@ -173,28 +282,112 @@ fn parse_upstream(text: &str) -> Result<Upstream, SettingsError> {
 
 #[cfg(test)]
 mod tests {
+    use std::fs;
+
+    use tempfile::TempDir;
+
     use super::*;
 
-    fn env(extra: &[(&str, &str)]) -> Env {
-        let mut pairs = vec![(PY_API_URL, "http://api-py:4613")];
-        pairs.extend_from_slice(extra);
-        Env::from_pairs(pairs)
+    /// A temp base with a `store` folder (no `landing` in it yet) and a `sources` folder, and the
+    /// required settings over them.
+    struct Fixture {
+        dir: TempDir,
+    }
+
+    impl Fixture {
+        fn new() -> Self {
+            let dir = tempfile::tempdir().unwrap();
+            fs::create_dir(dir.path().join("store")).unwrap();
+            fs::create_dir(dir.path().join("sources")).unwrap();
+            Self { dir }
+        }
+
+        fn path(&self, name: &str) -> String {
+            self.dir.path().join(name).display().to_string()
+        }
+
+        /// The required settings, `extra` winning, minus `skip`.
+        fn env(&self, skip: &str, extra: &[(&str, &str)]) -> Env {
+            let mut pairs = vec![
+                (PY_API_URL, "http://api-py:4613".to_owned()),
+                (INTERNAL_LISTEN, "0.0.0.0:8001".to_owned()),
+                (STORAGE_URL_KEY, format!("file://{}", self.path("store"))),
+                (LANDING_ROOT_KEY, self.path("store/landing")),
+                ("OP_SOURCE_ROOT", self.path("sources")),
+            ];
+            pairs.extend(extra.iter().map(|(k, v)| (*k, (*v).to_owned())));
+            Env::from_pairs(pairs.into_iter().filter(|(k, _)| *k != skip))
+        }
+    }
+
+    fn settings(extra: &[(&str, &str)]) -> Result<ApiSettings, SettingsError> {
+        let f = Fixture::new();
+        ApiSettings::from_env(&f.env("", extra))
     }
 
     #[test]
     fn the_defaults_are_what_the_product_ran_with() {
-        let s = ApiSettings::from_env(&env(&[])).unwrap();
+        let s = settings(&[]).unwrap();
         assert_eq!(s.upstream.authority.as_str(), "api-py:4613");
         assert_eq!(s.listen, ApiSettings::DEFAULT_LISTEN);
         assert_eq!(s.concurrency_limit, 4096);
         assert_eq!(s.keep_alive, Duration::from_secs(75));
         assert_eq!(s.shutdown_grace, Duration::from_secs(30));
+        assert_eq!(s.internal_listen, "0.0.0.0:8001".parse().unwrap());
+        assert!(s.photo_path_blocking >= 2);
     }
 
     #[test]
     fn a_missing_upstream_names_the_key() {
         let err = ApiSettings::from_env(&Env::from_pairs([("OP_X", "1")])).unwrap_err();
         assert!(err.to_string().contains(PY_API_URL), "{err}");
+    }
+
+    #[test]
+    fn a_missing_required_setting_names_its_variable() {
+        let f = Fixture::new();
+        for key in [
+            INTERNAL_LISTEN,
+            LANDING_ROOT_KEY,
+            STORAGE_URL_KEY,
+            "OP_SOURCE_ROOT",
+        ] {
+            let err = ApiSettings::from_env(&f.env(key, &[])).unwrap_err();
+            assert!(err.to_string().contains(key), "{key}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_fresh_volume_gets_its_landing_folder_before_the_roots_are_read() {
+        let f = Fixture::new();
+        let landing = f.dir.path().join("store/landing");
+        assert!(!landing.exists());
+        let s = ApiSettings::from_env(&f.env("", &[])).unwrap();
+        assert!(landing.is_dir());
+        assert_eq!(s.roots.landing, fs::canonicalize(&landing).unwrap());
+    }
+
+    #[test]
+    fn a_landing_folder_elsewhere_is_not_made() {
+        let f = Fixture::new();
+        let elsewhere = f.path("elsewhere");
+        let env = f.env("", &[(LANDING_ROOT_KEY, &elsewhere)]);
+        let err = ApiSettings::from_env(&env).unwrap_err();
+        assert!(matches!(err, SettingsError::Roots(_)), "{err}");
+        assert!(!Path::new(&elsewhere).exists());
+    }
+
+    #[test]
+    fn a_storage_url_that_is_neither_form_names_its_variable() {
+        let err = settings(&[(STORAGE_URL_KEY, "ftp://host/dir")]).unwrap_err();
+        assert!(matches!(err, SettingsError::Storage(_)), "{err}");
+        assert!(err.to_string().contains(STORAGE_URL_KEY), "{err}");
+    }
+
+    #[test]
+    fn the_settings_keep_no_credential_of_the_environment() {
+        let s = settings(&[("AWS_SECRET_ACCESS_KEY", "do-not-print")]).unwrap();
+        assert!(!format!("{s:?}").contains("do-not-print"));
     }
 
     #[test]
@@ -223,17 +416,20 @@ mod tests {
             KEEP_ALIVE_S,
             SHUTDOWN_GRACE_S,
             UPSTREAM_CONNECT_TIMEOUT_S,
+            PHOTO_PATH_BLOCKING,
         ] {
-            let err = ApiSettings::from_env(&env(&[(key, "0")])).unwrap_err();
+            let err = settings(&[(key, "0")]).unwrap_err();
             assert!(err.to_string().contains(key), "{key}: {err}");
         }
     }
 
     #[test]
     fn a_value_that_does_not_parse_names_the_key() {
-        let err = ApiSettings::from_env(&env(&[(LISTEN, "everywhere")])).unwrap_err();
+        let err = settings(&[(LISTEN, "everywhere")]).unwrap_err();
         assert!(err.to_string().contains(LISTEN), "{err}");
-        let err = ApiSettings::from_env(&env(&[(CONCURRENCY_LIMIT, "many")])).unwrap_err();
+        let err = settings(&[(CONCURRENCY_LIMIT, "many")]).unwrap_err();
         assert!(err.to_string().contains(CONCURRENCY_LIMIT), "{err}");
+        let err = settings(&[(INTERNAL_LISTEN, "inside")]).unwrap_err();
+        assert!(err.to_string().contains(INTERNAL_LISTEN), "{err}");
     }
 }

@@ -15,5 +15,5 @@ pub mod resolve;
 
 pub use claim::{ClaimMismatch, FileClaim};
 pub use file_ref::FileRef;
-pub use key::{KeyError, Root, validate_key};
+pub use key::{KeyError, Root, check_original, validate_key};
 pub use resolve::{CanonicalDirError, canonical_dir, resolve_under};

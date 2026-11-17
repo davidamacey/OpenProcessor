@@ -39,6 +39,38 @@ struct ByReason {
     reason: String,
 }
 
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+struct CallLabels {
+    call: String,
+    outcome: String,
+}
+
+#[derive(Clone, Debug, Hash, PartialEq, Eq, EncodeLabelSet)]
+struct ByOutcome {
+    outcome: String,
+}
+
+/// How one internal photo-path call ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CallOutcome {
+    /// Answered 200 and every item succeeded.
+    Ok,
+    /// Answered 200 and at least one item is an error value.
+    ItemErrors,
+    /// Refused as a whole (422).
+    Rejected,
+}
+
+impl CallOutcome {
+    fn label(self) -> &'static str {
+        match self {
+            Self::Ok => "ok",
+            Self::ItemErrors => "item_errors",
+            Self::Rejected => "rejected",
+        }
+    }
+}
+
 /// Why a forwarded request got no answer from the Python API.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ForwardFailure {
@@ -66,6 +98,9 @@ pub struct Metrics {
     http_duration: Family<HttpLabels, Histogram>,
     forward_failures: Family<ByReason, Counter>,
     shed: Counter,
+    photo_path_calls: Family<CallLabels, Counter>,
+    uploads: Family<ByOutcome, Counter>,
+    upload_uploaded_call: Histogram,
 }
 
 impl Metrics {
@@ -92,11 +127,32 @@ impl Metrics {
             "Requests answered 503 at once because the concurrency limit was reached",
             shed.clone(),
         );
+        let photo_path_calls = Family::<CallLabels, Counter>::default();
+        registry.register(
+            "photo_path_calls",
+            "Internal photo-path calls, by call and how they ended",
+            photo_path_calls.clone(),
+        );
+        let uploads = Family::<ByOutcome, Counter>::default();
+        registry.register(
+            "uploads",
+            "Upload requests, by how they ended",
+            uploads.clone(),
+        );
+        let upload_uploaded_call = Histogram::new(BUCKETS);
+        registry.register(
+            "upload_uploaded_call_seconds",
+            "Time of the call to the Python API that follows an upload",
+            upload_uploaded_call.clone(),
+        );
         Self {
             registry,
             http_duration,
             forward_failures,
             shed,
+            photo_path_calls,
+            uploads,
+            upload_uploaded_call,
         }
     }
 
@@ -130,6 +186,30 @@ impl Metrics {
     /// Record a request shed at the concurrency limit.
     pub fn shed(&self) {
         self.shed.inc();
+    }
+
+    /// Count one internal photo-path call, once, by name and how it ended.
+    pub fn photo_path_call(&self, call: &str, outcome: CallOutcome) {
+        self.photo_path_calls
+            .get_or_create(&CallLabels {
+                call: call.to_owned(),
+                outcome: outcome.label().to_owned(),
+            })
+            .inc();
+    }
+
+    /// Count one upload request by how it ended (a fixed word, never client text).
+    pub fn upload_finished(&self, outcome: &'static str) {
+        self.uploads
+            .get_or_create(&ByOutcome {
+                outcome: outcome.to_owned(),
+            })
+            .inc();
+    }
+
+    /// Record how long the call to the Python API after an upload took.
+    pub fn observe_uploaded_call(&self, elapsed: Duration) {
+        self.upload_uploaded_call.observe(elapsed.as_secs_f64());
     }
 
     /// The exposition text of every series.
@@ -194,5 +274,23 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("reason=\"upstream\""), "{text}");
+    }
+
+    #[test]
+    fn the_photo_path_and_upload_series_count_by_their_labels() {
+        let metrics = Metrics::new();
+        metrics.photo_path_call("fingerprint", CallOutcome::Ok);
+        metrics.photo_path_call("fingerprint", CallOutcome::ItemErrors);
+        metrics.upload_finished("ok");
+        metrics.observe_uploaded_call(Duration::from_millis(30));
+        let text = metrics.render().unwrap();
+        for line in [
+            "photo_path_calls_total{call=\"fingerprint\",outcome=\"ok\"} 1",
+            "photo_path_calls_total{call=\"fingerprint\",outcome=\"item_errors\"} 1",
+            "uploads_total{outcome=\"ok\"} 1",
+            "upload_uploaded_call_seconds_count 1",
+        ] {
+            assert!(text.contains(line), "{line}: {text}");
+        }
     }
 }

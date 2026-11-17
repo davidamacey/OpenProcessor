@@ -6,9 +6,10 @@
 use std::collections::BTreeMap;
 use std::convert::Infallible;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::pin::Pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
@@ -344,10 +345,44 @@ impl Front {
     }
 }
 
-/// The settings a test front runs with: the upstream at `upstream`, the rest as the defaults.
+/// The folders every test front shares: a store with its `landing` folder inside and a sources
+/// folder, under the build's scratch folder (`CARGO_TARGET_TMPDIR`), made once.
+pub fn shared_folders() -> &'static (PathBuf, PathBuf) {
+    static FOLDERS: OnceLock<(PathBuf, PathBuf)> = OnceLock::new();
+    FOLDERS.get_or_init(|| {
+        let base = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join("front");
+        let (store, sources) = (base.join("store"), base.join("sources"));
+        std::fs::create_dir_all(&store).unwrap();
+        std::fs::create_dir_all(&sources).unwrap();
+        (
+            std::fs::canonicalize(store).unwrap(),
+            std::fs::canonicalize(sources).unwrap(),
+        )
+    })
+}
+
+/// The settings a test front runs with: the upstream at `upstream`, one ExifTool process, the
+/// shared folders and the rest as the defaults; `extra` wins.
 pub fn settings(upstream: SocketAddr, extra: &[(&str, &str)]) -> ApiSettings {
     let url = format!("http://{upstream}");
-    let mut pairs = vec![(PY_API_URL.to_owned(), url)];
+    let (store, sources) = shared_folders();
+    let mut pairs = vec![
+        (PY_API_URL.to_owned(), url),
+        (
+            "OP_API_INTERNAL_LISTEN".to_owned(),
+            "127.0.0.1:0".to_owned(),
+        ),
+        (
+            "OP_STORAGE_URL".to_owned(),
+            format!("file://{}", store.display()),
+        ),
+        (
+            "OP_LANDING_ROOT".to_owned(),
+            store.join("landing").display().to_string(),
+        ),
+        ("OP_SOURCE_ROOT".to_owned(), sources.display().to_string()),
+        ("OP_EXIFTOOL_POOL_SIZE".to_owned(), "1".to_owned()),
+    ];
     pairs.extend(
         extra
             .iter()
@@ -363,7 +398,23 @@ pub async fn start_front(upstream: SocketAddr, extra: &[(&str, &str)]) -> Front 
 
 /// Start a front from settings, optionally with a router built by the test.
 pub async fn start_front_with(settings: ApiSettings, router: Option<Router>) -> Front {
-    let router = router.unwrap_or_else(|| op_api::build(&settings).unwrap());
+    let router = match router {
+        Some(router) => router,
+        None => op_api::build(&settings).await.unwrap().public,
+    };
+    serve_router(&settings, router).await
+}
+
+/// Start the public and the internal listener of one built front, as the `api` role does.
+pub async fn start_both(settings: ApiSettings) -> (Front, Front) {
+    let built = op_api::build(&settings).await.unwrap();
+    (
+        serve_router(&settings, built.public).await,
+        serve_router(&settings, built.internal).await,
+    )
+}
+
+async fn serve_router(settings: &ApiSettings, router: Router) -> Front {
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
     let config = ServeConfig {

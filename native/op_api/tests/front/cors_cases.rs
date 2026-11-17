@@ -129,7 +129,7 @@ async fn every_answer_equals_what_starlettes_middleware_answered() {
         async {
             let (stub, _control) = start_stub().await;
             let settings = settings(stub, &[]);
-            let front = start_front_with(settings.clone(), Some(router(&AppState::new(&settings)))).await;
+            let front = start_front_with(settings.clone(), Some(router(&AppState::new(&settings).await.unwrap()))).await;
             let document = cases();
             let mut failures: Vec<String> = Vec::new();
             let mut replayed = 0_usize;
