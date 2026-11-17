@@ -1,7 +1,7 @@
-"""Live: the ingest routes against a real OpenSearch, with the harness's fake frame engine.
+"""Live: the ingest routes against a real OpenSearch, with the harness's stub frame engine.
 
 Every photo of an ingest goes to the frame engine (plan 13a, section 3: no API-side decode for a
-project whose profile has no secondary detector), here ``docker/test/fake_frame_engine.py``: one
+project whose profile has no secondary detector), here the native stub with ``--stub-decode``: one
 box per picture and a vector from the picture's colour layout, the same ones ``fake_triton.py``
 gives the host path. So every route runs its whole path: the engine call, dedup by content hash,
 write the images and items documents and report counts. An engine that refuses is

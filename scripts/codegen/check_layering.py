@@ -113,7 +113,6 @@ _ENGINE_MAY_IMPORT = ('src.domain', 'src.utils')
 # settings reader and read its metrics registry; all go with the Python engine
 # (plan 17 N3). All are development fixtures, never part of the API.
 _ENGINE_STAND_INS = (
-    'docker/test/fake_frame_engine.py',
     'scripts/codegen/frame_engine_answer_goldens.py',
     'scripts/codegen/frame_engine_goldens.py',
     'scripts/codegen/frame_engine_face_goldens.py',

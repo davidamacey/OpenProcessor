@@ -1,7 +1,7 @@
 """Live: an ingest while the frame engine cannot take a photo (plan 13a: 503 ``engine_unavailable``,
 and a bulk run that waits instead of giving up).
 
-Every photo of an ingest goes to the frame engine; the harness's engine (``fake_frame_engine.py``)
+Every photo of an ingest goes to the frame engine; the harness's engine (the native stub)
 refuses on request (``tests/live/_engine.py``). What a user must never meet: a half-stored photo, a
 duplicated object, or a bulk run that stops silently.
 
