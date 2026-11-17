@@ -10,15 +10,16 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from src.clients.opensearch.indexes import IndexesMixin
+from src.clients.opensearch.indexes import FACE_DIM, IndexesMixin
+from src.config.settings import TritonModelConfig
 from src.routers.search.models import OCRSearchResult
+from src.services.core_encoder import core_index_spec
 from tests.live.test_live_core_ingest import OCR_RESULT_KEYS, QUERIED_FIELDS, VECTOR_FIELD
 
 
 class _Capture(IndexesMixin):
-    embedding_dim = 512
-
     def __init__(self) -> None:
+        self.core = core_index_spec()
         self.bodies: dict[str, dict[str, Any]] = {}
         self.client: Any = SimpleNamespace(
             indices=SimpleNamespace(put_mapping=AsyncMock(return_value=None))
@@ -31,16 +32,23 @@ class _Capture(IndexesMixin):
         return True
 
 
+def _mappings(encoder: str) -> dict[str, dict[str, Any]]:
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(TritonModelConfig, 'CORE_ENCODER', encoder)
+        capture = _Capture()
+        for create in (
+            capture.create_global_index,
+            capture.create_faces_index,
+            capture.create_ocr_index,
+        ):
+            asyncio.run(create(False))
+    return {name: body['mappings']['properties'] for name, body in capture.bodies.items()}
+
+
 @pytest.fixture(scope='module')
 def mappings() -> dict[str, dict[str, Any]]:
-    capture = _Capture()
-    for create in (
-        capture.create_global_index,
-        capture.create_faces_index,
-        capture.create_ocr_index,
-    ):
-        asyncio.run(create(False))
-    return {name: body['mappings']['properties'] for name, body in capture.bodies.items()}
+    """The mappings of a deployment on MobileCLIP, where every vector is 512-dim."""
+    return _mappings('mobileclip')
 
 
 def test_every_field_the_live_test_queries_is_in_the_index_mapping(mappings: dict) -> None:
@@ -54,7 +62,14 @@ def test_every_field_the_live_test_queries_is_in_the_index_mapping(mappings: dic
 def test_the_vector_fields_are_512_dim_knn_vectors(mappings: dict) -> None:
     for index, field in VECTOR_FIELD.items():
         assert mappings[index][field]['type'] == 'knn_vector'
-        assert mappings[index][field]['dimension'] == 512
+        assert mappings[index][field]['dimension'] == FACE_DIM == 512
+
+
+def test_on_pe_the_core_vector_is_1024_dim_and_the_face_vector_stays_512() -> None:
+    pe = _mappings('pe')
+    for index, field in VECTOR_FIELD.items():
+        expected = FACE_DIM if index == 'visual_search_faces' else 1024
+        assert pe[index][field]['dimension'] == expected
 
 
 def test_every_ocr_result_key_the_live_test_reads_is_in_the_response_model() -> None:

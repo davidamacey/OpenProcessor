@@ -15,6 +15,7 @@ from dataclasses import dataclass
 from functools import cache
 from typing import TYPE_CHECKING, Literal
 
+from src.clients.opensearch.indexes import CoreIndexSpec
 from src.config.crop_encoder import CROP_ENCODERS
 from src.config.settings import TritonModelConfig
 from src.domain.embedding_spaces import space_key
@@ -142,3 +143,15 @@ def core_space(target: Target) -> str:
     enc = core_encoder()
     use = enc.frame if target == 'frame' else enc.crop
     return f'{use.space}@core:{CORE_FIELDS[target]}'
+
+
+def core_index_spec() -> CoreIndexSpec:
+    """What the OpenSearch client needs to make and check the core indexes."""
+    enc = core_encoder()
+    return CoreIndexSpec(
+        encoder=enc.key,
+        frame_width=enc.frame.width,
+        crop_width=enc.crop.width,
+        frame_stamp=core_space('frame'),
+        crop_stamp=core_space('crop'),
+    )

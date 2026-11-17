@@ -3,7 +3,8 @@
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
 
 from opensearchpy.exceptions import OpenSearchException, RequestError
 
@@ -29,23 +30,87 @@ CORE_NEAR_DUP_MAPPING = {
 
 _KNN_INDEX_SETTINGS = {'index': {'number_of_shards': 1, 'number_of_replicas': 0, 'knn': True}}
 
+#: ArcFace width: the face index does not follow the core encoder.
+FACE_DIM = 512
+CORE_REINDEX_STEP = 'python -m scripts.opensearch.migrate --step core-indexes'
+
+
+@dataclass(frozen=True)
+class CoreIndexSpec:
+    """What the core indexes are made of: the encoder choice, its widths and its stamps.
+
+    The caller builds it from ``src.services.core_encoder`` (a client may not import services).
+    A stamp is ``core_space(target)``; the global index holds frame vectors, the vehicle and
+    people indexes crop vectors.
+    """
+
+    encoder: str  # the OP_CORE_ENCODER value
+    frame_width: int
+    crop_width: int
+    frame_stamp: str
+    crop_stamp: str
+
+
+class CoreIndexEncoderMismatchError(RuntimeError):
+    """The stored core vectors are of another encoder than the one the setting makes."""
+
+
+def _space_of(stamp: str | None) -> str:
+    return stamp.split('@', 1)[0] if stamp else 'no recorded encoder'
+
+
+def stamp_mismatch(
+    found: str | None, expected: str, encoder: str, *, documents: int
+) -> CoreIndexEncoderMismatchError | None:
+    """The refusal for an index stamped ``found`` when ``expected`` is wanted, or ``None``.
+
+    An index with no documents never refuses: it is recreated. The sentence names both spaces
+    and the way out; the start-up probe and index creation use this one.
+    """
+    if found == expected or documents == 0:
+        return None
+    return CoreIndexEncoderMismatchError(
+        f'the core indexes hold vectors of {_space_of(found)}, '
+        f'OP_CORE_ENCODER={encoder} makes {_space_of(expected)}; set it back, or run '
+        f'`{CORE_REINDEX_STEP}` (it deletes the stored core vectors) and ingest the photos again'
+    )
+
 
 class IndexesMixin:
     """Index creation, HNSW tuning and deletion for the visual-search indexes."""
 
     client: AsyncOpenSearch
-    embedding_dim: int
+    core: CoreIndexSpec | None
 
     # =========================================================================
     # HNSW Configuration by Index Type
     # =========================================================================
+
+    def _core_spec(self) -> CoreIndexSpec:
+        if self.core is None:
+            msg = 'the core indexes need the core encoder: build the client with core=CoreIndexSpec(...)'
+            raise RuntimeError(msg)
+        return self.core
+
+    def _width(self, index_type: IndexName) -> int:
+        """The vector width of an index: ArcFace for faces, else the core encoder's."""
+        if index_type is IndexName.FACES:
+            return FACE_DIM
+        spec = self._core_spec()
+        return spec.frame_width if index_type is IndexName.GLOBAL else spec.crop_width
+
+    def _stamp(self, index_type: IndexName) -> dict[str, Any]:
+        """The ``_meta`` of an index that holds core encoder vectors."""
+        spec = self._core_spec()
+        stamp = spec.frame_stamp if index_type is IndexName.GLOBAL else spec.crop_stamp
+        return {'_meta': {'space': stamp}}
 
     def _knn_vector(self, index_type: IndexName) -> dict:
         """The cosine HNSW ``knn_vector`` field mapping for ``index_type``."""
         hnsw = self._get_hnsw_config(index_type)
         return {
             'type': 'knn_vector',
-            'dimension': self.embedding_dim,
+            'dimension': self._width(index_type),
             'method': {
                 'name': 'hnsw',
                 'space_type': 'cosinesimil',
@@ -119,7 +184,7 @@ class IndexesMixin:
         Schema:
         - image_id (keyword): Unique identifier
         - image_path (keyword): File path or URL
-        - global_embedding (knn_vector): 512-dim MobileCLIP embedding
+        - global_embedding (knn_vector): core encoder frame vector
         - cluster_id (integer): FAISS IVF cluster assignment
         - cluster_distance (float): Distance to cluster centroid
         - width, height (integer): Image dimensions
@@ -132,6 +197,7 @@ class IndexesMixin:
         index_body = {
             'settings': _KNN_INDEX_SETTINGS,
             'mappings': {
+                **self._stamp(IndexName.GLOBAL),
                 'properties': {
                     'image_id': {'type': 'keyword'},
                     'image_path': {'type': 'keyword'},
@@ -147,7 +213,7 @@ class IndexesMixin:
                     'imohash': {'type': 'keyword'},  # Fast constant-time hash (48KB sampled)
                     'file_size_bytes': {'type': 'long'},  # For additional verification
                     **CORE_NEAR_DUP_MAPPING,
-                }
+                },
             },
         }
 
@@ -170,7 +236,7 @@ class IndexesMixin:
         - detection_id (keyword): Unique ID (image_id + box index)
         - image_id (keyword): Source image ID
         - image_path (keyword): File path or URL
-        - embedding (knn_vector): 512-dim MobileCLIP embedding of cropped vehicle
+        - embedding (knn_vector): core encoder crop vector of the vehicle
         - cluster_id (integer): FAISS IVF cluster assignment
         - cluster_distance (float): Distance to cluster centroid
         - box (float[]): [x1, y1, x2, y2] normalized coordinates
@@ -186,6 +252,7 @@ class IndexesMixin:
         index_body = {
             'settings': _KNN_INDEX_SETTINGS,
             'mappings': {
+                **self._stamp(IndexName.VEHICLES),
                 'properties': {
                     'detection_id': {'type': 'keyword'},
                     'image_id': {'type': 'keyword'},
@@ -200,7 +267,7 @@ class IndexesMixin:
                     'metadata': {'type': 'object', 'enabled': True},
                     'indexed_at': {'type': 'date'},
                     'clustered_at': {'type': 'date'},
-                }
+                },
             },
         }
 
@@ -214,7 +281,7 @@ class IndexesMixin:
         - detection_id (keyword): Unique ID (image_id + box index)
         - image_id (keyword): Source image ID
         - image_path (keyword): File path or URL
-        - embedding (knn_vector): 512-dim MobileCLIP embedding (appearance)
+        - embedding (knn_vector): core encoder crop vector (appearance)
         - cluster_id (integer): FAISS IVF cluster assignment
         - cluster_distance (float): Distance to cluster centroid
         - box (float[]): [x1, y1, x2, y2] normalized coordinates
@@ -230,6 +297,7 @@ class IndexesMixin:
         index_body = {
             'settings': _KNN_INDEX_SETTINGS,
             'mappings': {
+                **self._stamp(IndexName.PEOPLE),
                 'properties': {
                     'detection_id': {'type': 'keyword'},
                     'image_id': {'type': 'keyword'},
@@ -244,7 +312,7 @@ class IndexesMixin:
                     'metadata': {'type': 'object', 'enabled': True},
                     'indexed_at': {'type': 'date'},
                     'clustered_at': {'type': 'date'},
-                }
+                },
             },
         }
 
@@ -400,17 +468,20 @@ class IndexesMixin:
     ) -> bool:
         """
         Internal helper to create an index with error handling.
+
+        An existing index that holds core encoder vectors (its body carries ``_meta.space``) is
+        kept when the stamp is the same, recreated when it is empty, and refused with
+        :class:`CoreIndexEncoderMismatchError` otherwise.
         """
         try:
             exists = await self.client.indices.exists(index=index_name)
 
             if exists:
-                if force_recreate:
-                    logger.info(f'Deleting existing index: {index_name}')
-                    await self.client.indices.delete(index=index_name)
-                else:
+                if not force_recreate and not await self._must_recreate(index_name, index_body):
                     logger.info(f'Index already exists: {index_name}')
                     return True
+                logger.info(f'Deleting existing index: {index_name}')
+                await self.client.indices.delete(index=index_name)
 
             await self.client.indices.create(index=index_name, body=index_body)
             logger.info(f'Index created successfully: {index_name}')
@@ -427,3 +498,22 @@ class IndexesMixin:
         except OpenSearchException as e:
             logger.error(f'Failed to create index {index_name}: {e}')
             return False
+
+    async def _must_recreate(self, index_name: str, index_body: dict) -> bool:
+        """Whether an existing index is replaced: only an empty one of another stamp.
+
+        Raises:
+            CoreIndexEncoderMismatchError: it holds documents and carries another or no stamp.
+        """
+        expected = index_body.get('mappings', {}).get('_meta', {}).get('space')
+        if expected is None:
+            return False
+        mapping = await self.client.indices.get_mapping(index=index_name)
+        found = mapping[index_name]['mappings'].get('_meta', {}).get('space')
+        if found == expected:
+            return False
+        documents = int((await self.client.count(index=index_name))['count'])
+        refusal = stamp_mismatch(found, expected, self._core_spec().encoder, documents=documents)
+        if refusal is not None:
+            raise refusal
+        return True

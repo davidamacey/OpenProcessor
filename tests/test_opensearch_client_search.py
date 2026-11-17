@@ -28,12 +28,13 @@ import pytest
 
 from src.clients.opensearch.client import OpenSearchClient
 from src.clients.opensearch.names import IndexMappingError, IndexName
+from src.services.core_encoder import core_index_spec
 from src.utils.upstream_errors import UpstreamError
 
 
 @pytest.fixture
 def client() -> OpenSearchClient:
-    os_client = OpenSearchClient(hosts=['http://localhost:9200'])
+    os_client = OpenSearchClient(hosts=['http://localhost:9200'], core=core_index_spec())
     os_client.client = MagicMock()
     os_client.client.indices = MagicMock()
     os_client.client.indices.put_mapping = AsyncMock()
@@ -96,12 +97,25 @@ class TestSearchIndexSurfacesMappingErrors:
             await method(np.zeros(512, dtype=np.float32), top_k=5)
 
 
+def _existing_with_current_stamps(client: OpenSearchClient) -> None:
+    """The cluster already holds every index, each stamped as the running encoder stamps it."""
+    spec = client.core
+    assert spec is not None
+
+    async def mapping(index: str) -> dict:
+        stamp = spec.frame_stamp if index == IndexName.GLOBAL.value else spec.crop_stamp
+        return {index: {'mappings': {'_meta': {'space': stamp}}}}
+
+    client.client.indices.exists = AsyncMock(return_value=True)
+    client.client.indices.get_mapping = AsyncMock(side_effect=mapping)
+
+
 class TestCreateAllIndexesIsIdempotent:
     @pytest.mark.asyncio
     async def test_an_existing_index_is_left_alone_by_default(
         self, client: OpenSearchClient
     ) -> None:
-        client.client.indices.exists = AsyncMock(return_value=True)
+        _existing_with_current_stamps(client)
         client.client.indices.create = AsyncMock()
         results = await client.create_all_indexes(force_recreate=False)
         assert all(results.values()), results
@@ -112,7 +126,7 @@ class TestCreateAllIndexesIsIdempotent:
         self, client: OpenSearchClient
     ) -> None:
         """An index from an earlier version has none of them (a field can be added, not changed)."""
-        client.client.indices.exists = AsyncMock(return_value=True)
+        _existing_with_current_stamps(client)
         await client.create_global_index()
         client.client.indices.put_mapping.assert_awaited_once()
         call = client.client.indices.put_mapping.await_args

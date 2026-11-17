@@ -22,6 +22,7 @@ from typing import Any
 import numpy as np
 
 from src.config.cluster_index import FAISS_INDEX_DIR, ClusterIndex
+from src.services.core_encoder import core_encoder
 from src.services.visual_search.clustering_models import (
     DEFAULT_CONFIGS,
     ClusterAssignment,
@@ -49,7 +50,7 @@ class ClusteringService(IndexPersistenceMixin):
     def __init__(
         self,
         index_dir: str | Path = FAISS_INDEX_DIR,
-        embedding_dim: int = 512,
+        embedding_dim: int | None = None,
         use_gpu: bool = True,
     ):
         """
@@ -57,11 +58,13 @@ class ClusteringService(IndexPersistenceMixin):
 
         Args:
             index_dir: Directory for persistent FAISS index storage
-            embedding_dim: Dimension of embeddings (512 for MobileCLIP)
+            embedding_dim: Dimension of embeddings (default: the core encoder's frame width)
             use_gpu: Whether to use GPU acceleration
         """
         self.index_dir = Path(index_dir)
-        self.embedding_dim = embedding_dim
+        self.embedding_dim = (
+            embedding_dim if embedding_dim is not None else core_encoder().frame.width
+        )
         self.use_gpu = use_gpu
         self.configs = DEFAULT_CONFIGS.copy()
 
