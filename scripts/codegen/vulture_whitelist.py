@@ -159,3 +159,4 @@ _.import_box  # import and combine claim builders: wired by storage steps 2 to 4
 _.import_item  # import and combine claim builders: wired by storage steps 2 to 4; entry removed by that lane
 _.DEFAULT_PRECEDENCE  # the machine class precedence order: wired by storage steps 2 to 4; entry removed by that lane
 _.current_project_key  # the bound project's integer key for the Rust services: first caller lane B4 (chapter 1); entry removed by that lane
+_.of_bytes  # ContentRef built from bytes at the edge of a byte path: first caller lane B3a-2 (chapter 1); entry removed by that lane
