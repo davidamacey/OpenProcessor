@@ -74,6 +74,10 @@ struct Args {
     /// The stub is not ready while this file exists (read by the health tick).
     #[arg(long)]
     stub_not_ready_file: Option<PathBuf>,
+    /// The stub reads one word from this file at every probe and every photo: `not_ready`,
+    /// `unavailable` or `overloaded`; no file or an empty one is normal operation.
+    #[arg(long)]
+    stub_mode_file: Option<PathBuf>,
     #[command(subcommand)]
     command: Option<Command>,
 }
@@ -147,7 +151,10 @@ fn main() -> ExitCode {
                     settings.source_root.as_deref(),
                     u64::from(settings.max_message_mib) << 20,
                 )?;
-                let stub = StubPipeline::new(args.stub_not_ready_file).with_roots(roots);
+                let mut stub = StubPipeline::new(args.stub_not_ready_file).with_roots(roots);
+                if let Some(mode_file) = args.stub_mode_file {
+                    stub = stub.with_mode_file(mode_file);
+                }
                 run(settings, Metrics::new(), Arc::new(stub)).await
             }
         }

@@ -14,6 +14,17 @@
 //!
 //! Readiness follows a file: while the file named by `--stub-not-ready-file` exists the pipeline
 //! is not ready. The health tick reads it, as it probes the model server in the real pipeline.
+//!
+//! The live harness steers the stub from outside with `--stub-mode-file`: one word in a file,
+//! read at every `ready()` call and at the start of every `process()` call (no health tick, so a
+//! change is seen at once). No file, or an empty one, is normal operation.
+//!
+//! | mode word | effect |
+//! |---|---|
+//! | `not_ready` | `ready()` is false |
+//! | `unavailable` | every photo fails as `ModelServerUnavailable` (gRPC `UNAVAILABLE`) |
+//! | `overloaded` | every photo fails as `Overload`, cause `budget` (gRPC `RESOURCE_EXHAUSTED`) |
+//! | any other word | every photo fails as `Engine`, naming the word (fail closed) |
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -313,10 +324,33 @@ fn refused_answer(plan: &EnginePlan, status: String) -> PhotoAnswer {
     }
 }
 
+/// What the mode file says (see the module documentation).
+#[derive(Debug, PartialEq, Eq)]
+enum Mode {
+    Normal,
+    NotReady,
+    Unavailable,
+    Overloaded,
+    Unknown(String),
+}
+
+impl Mode {
+    fn parse(word: &str) -> Self {
+        match word.trim() {
+            "" => Self::Normal,
+            "not_ready" => Self::NotReady,
+            "unavailable" => Self::Unavailable,
+            "overloaded" => Self::Overloaded,
+            other => Self::Unknown(other.to_owned()),
+        }
+    }
+}
+
 /// See the module documentation.
 pub struct StubPipeline {
     ready: AtomicBool,
     not_ready_file: Option<PathBuf>,
+    mode_file: Option<PathBuf>,
     wake: Notify,
     roots: Arc<KeyedRoots>,
 }
@@ -327,6 +361,7 @@ impl StubPipeline {
         Self {
             ready: AtomicBool::new(true),
             not_ready_file,
+            mode_file: None,
             wake: Notify::new(),
             roots: Arc::new(KeyedRoots::none()),
         }
@@ -339,6 +374,25 @@ impl StubPipeline {
     pub fn with_roots(mut self, roots: KeyedRoots) -> Self {
         self.roots = Arc::new(roots);
         self
+    }
+
+    /// The same stub, steered by the word in `mode_file` (see the module documentation).
+    #[must_use]
+    pub fn with_mode_file(mut self, mode_file: PathBuf) -> Self {
+        self.mode_file = Some(mode_file);
+        self
+    }
+
+    /// The mode now: a missing file is normal; a file that cannot be read is an error text.
+    fn mode(&self) -> Result<Mode, String> {
+        let Some(path) = &self.mode_file else {
+            return Ok(Mode::Normal);
+        };
+        match std::fs::read_to_string(path) {
+            Ok(word) => Ok(Mode::parse(&word)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Mode::Normal),
+            Err(e) => Err(format!("stub mode file {}: {e}", path.display())),
+        }
     }
 
     async fn image_of(&self, photo: &Photo) -> Result<Result<Bytes, &'static str>, PipelineError> {
@@ -356,7 +410,7 @@ impl StubPipeline {
 
 impl Pipeline for StubPipeline {
     fn ready(&self) -> bool {
-        self.ready.load(Ordering::Acquire)
+        self.ready.load(Ordering::Acquire) && !matches!(self.mode(), Ok(Mode::NotReady) | Err(_))
     }
 
     fn lost(&self) -> bool {
@@ -377,6 +431,24 @@ impl Pipeline for StubPipeline {
     }
 
     async fn process(&self, photo: Photo) -> Result<PhotoAnswer, PipelineError> {
+        match self.mode().map_err(PipelineError::Engine)? {
+            Mode::Normal | Mode::NotReady => {}
+            Mode::Unavailable => {
+                self.wake.notify_one();
+                return Err(PipelineError::ModelServerUnavailable("stub: mode".into()));
+            }
+            Mode::Overloaded => {
+                return Err(PipelineError::Overload(Overload {
+                    cause: "budget".into(),
+                    detail: "stub: mode".into(),
+                }));
+            }
+            Mode::Unknown(word) => {
+                return Err(PipelineError::Engine(format!(
+                    "stub mode file: unknown word {word:?}"
+                )));
+            }
+        }
         let image = match self.image_of(&photo).await? {
             Ok(image) => image,
             Err(status) => return Ok(refused_answer(&photo.plan, status.to_owned())),
