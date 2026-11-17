@@ -21,6 +21,10 @@ mod framing;
 #[cfg(test)]
 mod items;
 #[cfg(test)]
+mod land;
+#[cfg(test)]
+mod land_store;
+#[cfg(test)]
 mod lifecycle;
 #[cfg(test)]
 mod photo_capture;

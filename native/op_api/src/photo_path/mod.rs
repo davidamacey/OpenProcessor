@@ -19,5 +19,6 @@ pub fn router(state: &AppState) -> Router {
         .merge(capture::routes())
         .merge(fingerprint::routes())
         .merge(keep::route())
+        .merge(land::route())
         .with_state(state.clone())
 }
