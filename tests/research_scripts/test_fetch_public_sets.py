@@ -140,26 +140,46 @@ def _t(second: int) -> dt.datetime:
     return dt.datetime(2026, 1, 1, 12, 0, 0, tzinfo=dt.UTC) + dt.timedelta(seconds=second)
 
 
+def _sizes(times: list[dt.datetime | None]) -> list[int]:
+    entries: list[groups.Entry] = [(t, '') for t in times]
+    return [len(g) for g in groups.burst_groups(entries, 10, 3)]
+
+
 def test_groups_chain_of_three_nine_seconds_apart_is_one_group() -> None:
-    assert groups.group_sizes([_t(0), _t(9), _t(18)], 10, 3) == [3]
+    assert _sizes([_t(0), _t(9), _t(18)]) == [3]
 
 
 def test_groups_eleven_seconds_apart_is_none() -> None:
-    assert groups.group_sizes([_t(0), _t(11), _t(22)], 10, 3) == []
+    assert _sizes([_t(0), _t(11), _t(22)]) == []
 
 
 def test_groups_photo_without_time_is_not_counted() -> None:
-    assert groups.group_sizes([_t(0), None, _t(9)], 10, 3) == []
-    rep = groups.report([_t(0), None, _t(5), _t(9)], 10, 3)
+    assert _sizes([_t(0), None, _t(9)]) == []
+    rep = groups.report([(t, '') for t in (_t(0), None, _t(5), _t(9))], 10, 3)
     assert rep['with_capture_time'] == 3
     assert rep['groups'] == 1
 
 
 def test_groups_report_holds_numbers_only() -> None:
-    rep = groups.report([_t(0), _t(1), _t(2), _t(100)], 10, 3)
+    rep = groups.report([(t, '') for t in (_t(0), _t(1), _t(2), _t(100))], 10, 3)
     assert all(isinstance(v, int | float | dict) for v in rep.values())
     assert json.dumps(rep).count('/') == 0
 
 
 def test_groups_exactly_ten_seconds_apart_still_chains() -> None:
-    assert groups.group_sizes([_t(0), _t(10), _t(20)], 10, 3) == [3]
+    assert _sizes([_t(0), _t(10), _t(20)]) == [3]
+
+
+def test_groups_chain_only_within_one_camera() -> None:
+    mixed: list[groups.Entry] = [
+        (_t(0), 'A'),
+        (_t(10), 'B'),
+        (_t(20), 'A'),
+        (_t(30), 'B'),
+        (_t(40), 'A'),
+        (_t(50), 'B'),
+    ]
+    assert groups.burst_groups(mixed, 10, 3) == []
+    assert groups.burst_groups([(_t(0), 'A'), (_t(4), 'A'), (_t(8), 'A'), (_t(5), 'B')], 10, 3) == [
+        [0, 1, 2]
+    ]
