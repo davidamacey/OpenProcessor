@@ -55,6 +55,15 @@ fn original_key(project: i64, data: &[u8]) -> String {
         .to_owned()
 }
 
+/// Put `data` under the original key of `project` without going through the call.
+fn place_original(project: i64, data: &[u8]) -> String {
+    let key = original_key(project, data);
+    let path = store().join(&key);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, data).unwrap();
+    key
+}
+
 async fn front() -> Front {
     let (stub, _control) = start_stub().await;
     let (public, internal) = start_both(settings(stub, &[])).await;
@@ -232,6 +241,73 @@ async fn a_key_that_is_not_a_landing_name_is_a_bad_key_entry_in_place() {
             assert_eq!(error_kind(entry), "bad_key", "{key}: {entry}");
             assert_eq!(entry["from"], *key);
         }
+        internal.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn another_projects_original_is_linked_under_the_target_key_and_a_repeat_is_not_created() {
+    bounded("keep_copy", async {
+        let internal = front().await;
+        let data = bytes_of(8, 25_000);
+        let from = place_original(9201, &data);
+
+        let first = keep(&internal, 9202, &[&from]).await;
+
+        let to = original_key(9202, &data);
+        assert_eq!(
+            first[0],
+            json!({"from": from, "key": to, "size": data.len(), "created": true})
+        );
+        let (source, target) = (store().join(&from), store().join(&to));
+        assert_eq!(std::fs::read(&target).unwrap(), data);
+        assert_eq!(
+            std::fs::metadata(&source).unwrap().ino(),
+            std::fs::metadata(&target).unwrap().ino(),
+            "a copy on a local store"
+        );
+        assert!(source.exists(), "the source project lost its original");
+
+        let again = keep(&internal, 9202, &[&from]).await;
+        assert_eq!(again[0]["created"], false, "{}", again[0]);
+        assert_eq!(again[0]["key"], to.as_str());
+        internal.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_projects_own_original_is_not_allowed_and_a_missing_source_is_not_found() {
+    bounded("keep_copy_refusals", async {
+        let internal = front().await;
+        let data = bytes_of(9, 5_000);
+        let own = place_original(9203, &data);
+        let missing = original_key(9204, &bytes_of(10, 5_000));
+
+        let results = keep(&internal, 9203, &[&own, &missing]).await;
+
+        assert_eq!(error_kind(&results[0]), "not_allowed", "{}", results[0]);
+        assert_eq!(error_kind(&results[1]), "not_found", "{}", results[1]);
+        assert_eq!(results[1]["from"], missing.as_str());
+        internal.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_copy_whose_target_holds_another_size_is_a_conflict() {
+    bounded("keep_copy_conflict", async {
+        let internal = front().await;
+        let data = bytes_of(11, 7_000);
+        let from = place_original(9205, &data);
+        let target = store().join(original_key(9206, &data));
+        std::fs::create_dir_all(target.parent().unwrap()).unwrap();
+        std::fs::write(&target, b"short").unwrap();
+
+        let results = keep(&internal, 9206, &[&from]).await;
+
+        assert_eq!(error_kind(&results[0]), "conflict", "{}", results[0]);
         internal.stop().await;
     })
     .await;

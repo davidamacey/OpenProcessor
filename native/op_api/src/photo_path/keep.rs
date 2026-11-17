@@ -14,7 +14,8 @@ use std::str::FromStr;
 use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
-use op_local_file::KeyError;
+use object_store::ObjectStoreExt;
+use op_local_file::{KeyError, check_original};
 use op_storage::error::StorageError;
 use op_storage::keys::{ContentHash, ProjectId, Root, StorageKey};
 use op_storage::landing::{LandedPhoto, Landing};
@@ -68,9 +69,10 @@ async fn keep_one(
 ) -> Result<Kept, ItemError> {
     match key.root() {
         Root::Landing => keep_landed(state, project, &key).await,
+        Root::Projects => copy_original(state, project, &key).await,
         _ => Err(ItemError::new(
             ErrorKind::BadKey,
-            format!("{key} is not a landing key"),
+            format!("{key} is neither a landing key nor the key of a kept original"),
         )),
     }
 }
@@ -223,8 +225,6 @@ async fn already_kept(
     from: &StorageKey,
     target: StorageKey,
 ) -> Result<Kept, ItemError> {
-    use object_store::ObjectStoreExt;
-
     match state.durable.store().head(target.as_path()).await {
         Ok(meta) => Ok(Kept {
             from: from.to_string(),
@@ -257,4 +257,67 @@ fn store_error(error: StorageError) -> ItemError {
         _ => ErrorKind::Failed,
     };
     ItemError::new(kind, error.to_string())
+}
+
+/// Another project's kept original, for a project combine: the store's `copy_if_not_exists`
+/// (on a local store a hard link), then both sizes must agree.
+async fn copy_original(
+    state: &AppState,
+    project: ProjectId,
+    from: &StorageKey,
+) -> Result<Kept, ItemError> {
+    let source_project = check_original(from.as_str())?;
+    if source_project == project.0 {
+        return Err(ItemError::new(
+            ErrorKind::NotAllowed,
+            format!("{from} is an original of project {project} itself"),
+        ));
+    }
+    let hash =
+        from.segments().last().and_then(parse_hash).ok_or_else(|| {
+            ItemError::new(ErrorKind::BadKey, format!("{from} has no content hash"))
+        })?;
+    let to = StorageKey::original(project, &hash);
+    let store = state.durable.store();
+    let created = match store.copy_if_not_exists(from.as_path(), to.as_path()).await {
+        Ok(()) => true,
+        Err(object_store::Error::AlreadyExists { .. }) => false,
+        Err(object_store::Error::NotFound { .. }) => return Err(missing_source(from)),
+        Err(e) => {
+            return Err(ItemError::new(
+                ErrorKind::Failed,
+                format!("copying {from} to {to}: {e}"),
+            ));
+        }
+    };
+    let size_of = |key: &StorageKey| {
+        let key = key.clone();
+        async move {
+            store
+                .head(key.as_path())
+                .await
+                .map(|meta| meta.size)
+                .map_err(|e| match e {
+                    object_store::Error::NotFound { .. } if key == *from => missing_source(from),
+                    e => ItemError::new(ErrorKind::Failed, format!("head of {key}: {e}")),
+                })
+        }
+    };
+    let (source_size, size) = (size_of(from).await?, size_of(&to).await?);
+    if source_size != size {
+        return Err(ItemError::new(
+            ErrorKind::Conflict,
+            format!("{to} holds {size} bytes, {from} holds {source_size}"),
+        ));
+    }
+    Ok(Kept {
+        from: from.to_string(),
+        key: to.to_string(),
+        size,
+        created,
+    })
+}
+
+fn missing_source(from: &StorageKey) -> ItemError {
+    ItemError::new(ErrorKind::NotFound, format!("{from} is not in the store"))
 }
