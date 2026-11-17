@@ -1,4 +1,4 @@
-"""The N0 test bed of the native frame engine (``docker/frame-engine-native/``): the model server
+"""The N0 test bed of the native frame engine (``docker/frame-engine/``): the model server
 beside both engines on one card, every container addressable by the name the hold scripts use, and
 an image built from what the plan pins."""
 
@@ -12,7 +12,7 @@ import pytest
 from compose._helpers import REPO_ROOT, _load_yaml
 
 
-BED = REPO_ROOT / 'docker' / 'frame-engine-native'
+BED = REPO_ROOT / 'docker' / 'frame-engine'
 COMPOSE = BED / 'compose.n0.yml'
 DOCKERFILE = BED / 'Dockerfile'
 PLAN = REPO_ROOT / 'docs' / 'design' / 'v070_rebuild' / '17_native_engine_plan.md'
@@ -149,10 +149,7 @@ def test_images_are_local_only_tags_and_built_from_the_repository_root() -> None
         assert svc['image'].split(':-')[1].rstrip('}').startswith('op-n0/'), name
         assert not svc['image'].rstrip('}').endswith(':latest')
         assert svc['build']['context'] == '../..'
-    assert (
-        services()['engine-native']['build']['dockerfile']
-        == 'docker/frame-engine-native/Dockerfile'
-    )
+    assert services()['engine-native']['build']['dockerfile'] == 'docker/frame-engine/Dockerfile'
     assert services()['engine-native']['build']['additional_contexts'] == {
         'contracts_json': '../../contracts/json'
     }
@@ -194,13 +191,13 @@ def test_libjpeg_turbo_is_the_plans_version_and_checked_by_digest() -> None:
 
 def test_the_cuda_libraries_come_from_the_python_engines_pins_not_a_second_copy() -> None:
     text = DOCKERFILE.read_text()
-    assert 'COPY docker/frame-engine/requirements.txt' in text
+    assert 'COPY docker/frame-engine/cuda-pins.txt' in text
     assert not re.search(r'nvidia-\w+(-\w+)?==\d', text), (
         'a version spelled out here would be a second copy'
     )
     pins = [
         ln
-        for ln in (REPO_ROOT / 'docker/frame-engine/requirements.txt').read_text().splitlines()
+        for ln in (REPO_ROOT / 'docker/frame-engine/cuda-pins.txt').read_text().splitlines()
         if ln.startswith('nvidia-')
     ]
     assert len(pins) == 3
@@ -215,7 +212,7 @@ def test_the_runtime_is_non_root_with_a_health_check_and_the_engine_as_entry() -
     assert 'ENTRYPOINT ["op-frame-engine"]' in final
 
 
-@pytest.mark.parametrize('rel', ['native', 'docker/frame-engine/requirements.txt'])
+@pytest.mark.parametrize('rel', ['native', 'docker/frame-engine/cuda-pins.txt'])
 def test_what_the_image_copies_from_the_context_exists_and_is_not_ignored(rel: str) -> None:
     from tests.installer.test_dockerignore_context import is_ignored, load_rules
 

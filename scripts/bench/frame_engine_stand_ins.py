@@ -549,7 +549,7 @@ def trtexec_args(s: Spec, repo: str = SERVER_STAND_IN_DIR) -> list[str]:
 #: ``BUILD_STAND_IN_DIR`` and reads and writes through that. ``{stand_in}`` is the host directory.
 BUILD_STAND_IN_DIR = '/stand_in_build'
 DEFAULT_RUNNER = (
-    'docker compose -p op-n0 -f docker/frame-engine-native/compose.n0.yml '
+    'docker compose -p op-n0 -f docker/frame-engine/compose.n0.yml '
     'run --rm --no-deps -T -v {stand_in}:' + BUILD_STAND_IN_DIR + ' triton-server trtexec'
 )
 DEFAULT_OUT = Path('artifacts_local/native_engine/n0/stand_in')

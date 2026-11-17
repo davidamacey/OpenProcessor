@@ -1,85 +1,127 @@
 # =============================================================================
-# OpenProcessor frame engine: decode each photo once on the GPU, cut every model input from that
-# frame, call the TensorRT models in Triton as a client (frame_engine/, D1 of
-# docs/design/v070_rebuild/13_backend_speed_plan.md).
+# OpenProcessor frame engine (Rust): decode each photo once on the GPU, cut every model
+# input from that frame, call the TensorRT models in the model server as a client (native/,
+# docs/design/v070_rebuild/17_native_engine_plan.md). Protocol version 1.
 # =============================================================================
-# Build (from the repository root, the context must hold src/domain and frame_engine):
-#   docker compose build frame-engine
+# Build (from the repository root; BuildKit, for the cache mounts):
+#   docker compose -p op-n0 -f docker/frame-engine/compose.n0.yml build engine-native
+# or, without compose:
+#   docker build -f docker/frame-engine/Dockerfile --build-context contracts_json=contracts/json .
 #
-# The CUDA user-space libraries come from NVIDIA's pip wheels pinned to what the Triton prep model
-# loaded inside openprocessor-triton (Triton 26.10 base), read from /proc/self/maps of that image
-# on 2026-11-14, so the kernels compile and the JPEGs decode exactly as before:
+# Three stages, each on a base pinned by digest (read from Docker Hub on 2026-11-15; a deliberate
+# bump re-reads them):
 #
-#   library          loaded by the Triton model                    here (wheel)
-#   NVRTC            nvidia/cu13/lib/libnvrtc.so.13, 13.2           nvidia-cuda-nvrtc 13.2.86 (same sha256)
-#   NVRTC builtins   libnvrtc-builtins.so.13.2                       nvidia-cuda-nvrtc 13.2.86 (same sha256)
-#   nvJPEG           cuda-13.4/.../libnvjpeg.so.13.2.3.58            nvidia-nvjpeg 13.2.3.58 (same version)
-#   CUDA runtime     13.2 (cupy runtimeGetVersion 13020)             nvidia-cuda-runtime 13.2.86
-#   CuPy / cuda-bindings / OpenCV (JPEG encode) / NumPy              14.2.0 / 13.4.4 / 5.0.0.93 / 2.5.4
-#   pyclipper (the ocr branch's box unclip, as PaddleOCR's DB post-process)   1.4.0 (as the Triton image)
-#   Pillow / simplejpeg (host decode of what nvJPEG does not take; the API's pins)   13.0.0 / 1.9.0
-#
-# The driver (libcuda) is mounted by the NVIDIA container toolkit. The Python minor version is the
-# API image's (python:3.13-slim-trixie, same digest), because the engine imports src/domain.
-# =============================================================================
+#   wheels   the CUDA user-space libraries from NVIDIA's pip wheels, the exact builds the model
+#            server's image carries (docker/frame-engine/cuda-pins.txt): NVRTC, the CUDA runtime
+#            and nvJPEG.
+#   build    libjpeg-turbo 3.1.2 from its release tarball (SHA-256 pinned, SIMD required: nasm),
+#            built static, then `cargo build --release --locked` of the engine. 3.1.2 is the version
+#            both simplejpeg 1.9.0 and OpenCV 5.0.0.93 bundle, so the crop JPEGs can match byte for
+#            byte; turbojpeg-sys links it through TURBOJPEG_SOURCE=explicit.
+#   runtime  Debian slim, a non-root user, the engine binary and the CUDA libraries. The driver
+#            (libcuda, libnvidia-ml) is mounted by the NVIDIA container toolkit.
 
-# -- Stage 1: the packages (a --user install, like every other image of this repository) ----------------------------------------------------------
-FROM python:3.13-slim-trixie@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS builder
+# Scanning: Trivy reads the Rust crates (Cargo.lock) and Debian packages, but not the C code built
+# into the binary or the CUDA libraries copied from wheels. Trivy's documentation names no way to
+# embed a bill of materials in an image, so those are listed in vendored-c-libraries.cdx.json and
+# scanned beside the image:
+#   trivy image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 <image>
+#   trivy sbom --severity HIGH,CRITICAL --exit-code 1 docker/frame-engine/vendored-c-libraries.cdx.json
+# A version bump below changes that file in the same commit.
 
-COPY docker/frame-engine/requirements.txt /tmp/requirements.txt
+# -- Stage 1: the CUDA libraries ---------------------------------------------------------------
+FROM python:3.13-slim-trixie@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS wheels
+
+COPY docker/frame-engine/cuda-pins.txt /tmp/cuda-pins.txt
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --user --no-warn-script-location --no-deps --only-binary=:all: -r /tmp/requirements.txt \
-    && pip check \
-    && rm -rf /root/.local/lib/python3.13/site-packages/pip \
-        /root/.local/lib/python3.13/site-packages/pip-*.dist-info \
-        /root/.local/bin/pip*
+    grep -E '^nvidia-(cuda-nvrtc|cuda-runtime|nvjpeg)==' /tmp/cuda-pins.txt > /tmp/cuda.txt \
+    && test "$(wc -l < /tmp/cuda.txt)" -eq 3 \
+    && pip download --no-deps --only-binary=:all: -r /tmp/cuda.txt -d /wheels \
+    && mkdir /unpacked \
+    && for wheel in /wheels/*.whl; do python -m zipfile -e "$wheel" /unpacked; done \
+    && mkdir /cuda-libs \
+    && cp -a /unpacked/nvidia/cu13/lib/. /cuda-libs/
 
-# -- Stage 2: runtime ------------------------------------------------------------------------
-FROM python:3.13-slim-trixie@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90
+# -- Stage 2: libjpeg-turbo and the engine ------------------------------------------------------
+FROM rust:1.99.1-slim-trixie@sha256:f6c4a35d21dbb3c89d7a8d056c193e94fc09037f2b58dd858b09c39a47dd02d7 AS build
 
-# Debian point-release security fixes; no build tools, no extra packages.
+ARG LIBJPEG_TURBO_VERSION=3.1.2
+# SHA-256 of libjpeg-turbo-3.1.2.tar.gz from
+# https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/3.1.2/ (read 2026-11-15)
+ARG LIBJPEG_TURBO_SHA256=8f0012234b464ce50890c490f18194f913a7b1f4e6a03d6644179fa0f867d0cf
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates cmake curl g++ make nasm \
+    && rm -rf /var/lib/apt/lists/*
+
+WORKDIR /opt/src
+RUN curl -fsSL -o libjpeg-turbo.tar.gz \
+        "https://github.com/libjpeg-turbo/libjpeg-turbo/releases/download/${LIBJPEG_TURBO_VERSION}/libjpeg-turbo-${LIBJPEG_TURBO_VERSION}.tar.gz" \
+    && printf '%s  %s\n' "${LIBJPEG_TURBO_SHA256}" libjpeg-turbo.tar.gz > libjpeg-turbo.sha256 \
+    && sha256sum -c libjpeg-turbo.sha256 \
+    && tar -xzf libjpeg-turbo.tar.gz \
+    && cmake -S "libjpeg-turbo-${LIBJPEG_TURBO_VERSION}" -B /opt/build \
+        -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/libjpeg-turbo -DCMAKE_INSTALL_LIBDIR=lib \
+        -DENABLE_SHARED=0 -DENABLE_STATIC=1 -DWITH_TURBOJPEG=1 -DREQUIRE_SIMD=1 \
+        -DCMAKE_POSITION_INDEPENDENT_CODE=1 \
+    && cmake --build /opt/build --parallel "$(nproc)" \
+    && cmake --install /opt/build \
+    && rm -rf /opt/src /opt/build
+
+# The crate links the build above, not a copy of its own; the toolchain is the base image's, and
+# naming it keeps rustup from fetching the components rust-toolchain.toml lists for development.
+ENV TURBOJPEG_SOURCE=explicit \
+    TURBOJPEG_LIB_DIR=/opt/libjpeg-turbo/lib \
+    TURBOJPEG_INCLUDE_DIR=/opt/libjpeg-turbo/include \
+    TURBOJPEG_STATIC=1 \
+    RUSTUP_TOOLCHAIN=1.99.1
+
+WORKDIR /repo
+COPY native /repo/native
+# the wire contract the engine embeds, from the named build context `contracts_json` (the root
+# .dockerignore keeps contracts/ out of the main context; hadolint cannot know a build context)
+# hadolint ignore=DL3022
+COPY --from=contracts_json frame_engine_v1.json /repo/contracts/json/frame_engine_v1.json
+RUN --mount=type=cache,target=/usr/local/cargo/registry \
+    --mount=type=cache,target=/repo/native/target \
+    cargo build --release --locked --manifest-path native/Cargo.toml -p frame_engine \
+    && install -D native/target/release/op-frame-engine /out/op-frame-engine
+
+# -- Stage 3: runtime ---------------------------------------------------------------------------
+FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
+
+# Debian point-release security fixes; nothing else is installed.
 RUN apt-get update && apt-get upgrade -y \
     && rm -rf /var/lib/apt/lists/* \
     && apt-get clean \
     && groupadd -r engine \
     && useradd -r -g engine -G video -u 1000 -m -s /usr/sbin/nologin engine
 
-COPY --from=builder --chown=engine:engine /root/.local /home/engine/.local
-# The engine's code and the parts of src/ it imports (the wire module, the decode-route
-# vocabulary and the geometry the CPU paths share; the colour-profile rule of both decode routes;
-# the API's own image decode, which the host route runs).
-COPY src/domain /app/src/domain
-COPY src/utils/__init__.py src/utils/icc_curves.py src/utils/icc_srgb.py src/utils/image_decode.py /app/src/utils/
-COPY frame_engine /app/frame_engine
-# The CUDA kernel sources, the one copy of them (frame_engine/kernel_sources.py reads
-# /app/native/frame_engine/kernels).
-COPY native/frame_engine/kernels /app/native/frame_engine/kernels
-# The recogniser's character dictionary, the one copy the Triton pipeline model also reads.
+COPY --from=wheels /cuda-libs /opt/nvidia/lib
+COPY --from=build /out/op-frame-engine /usr/local/bin/op-frame-engine
+# The recogniser's dictionary belongs to the model build; the engine reads it at start
+# (`ocr::ctc::DICTIONARY_PATH`) and refuses to start without it.
 COPY models/paddleocr_rec_trt/ppocrv6_dict.txt /app/ocr/ppocrv6_dict.txt
 
-# nvJPEG is opened by name (ctypes); CuPy finds NVRTC and the runtime in the same wheel directory.
-ENV PATH=/home/engine/.local/bin:$PATH \
-    LD_LIBRARY_PATH=/home/engine/.local/lib/python3.13/site-packages/nvidia/cu13/lib \
-    PYTHONPATH=/app \
-    PYTHONUNBUFFERED=1 \
-    PYTHONDONTWRITEBYTECODE=1 \
-    CUPY_CACHE_DIR=/tmp/cupy_cache \
+# The engine opens NVRTC, the CUDA runtime and nvJPEG by name at run time.
+ENV LD_LIBRARY_PATH=/opt/nvidia/lib \
     NVIDIA_DRIVER_CAPABILITIES=compute,utility
 
-WORKDIR /app
 USER engine
 
 EXPOSE 8001 8002
 
-# Ready means the model server answers and the region is registered (KServe ServerReady).
+# Ready means the model server answers and the region is registered: the running engine answers
+# ModelReady (`op-frame-engine health` asks it on its own port).
 HEALTHCHECK --interval=10s --timeout=5s --start-period=60s --retries=3 \
-    CMD ["python", "-c", "import sys, tritonclient.grpc as g; sys.exit(0 if g.InferenceServerClient('127.0.0.1:8001').is_server_ready(client_timeout=4) else 1)"]
+    CMD ["op-frame-engine", "health"]
 
-CMD ["python", "-m", "frame_engine"]
+ENTRYPOINT ["op-frame-engine"]
+CMD ["--pipeline", "gpu"]
 
 ARG OP_BUILD_SHA=unknown
-LABEL org.opencontainers.image.title="OpenProcessor Frame Engine" \
-      org.opencontainers.image.description="Decode once on the GPU, cut every model input, call Triton" \
+LABEL org.opencontainers.image.title="OpenProcessor Frame Engine (native)" \
+      org.opencontainers.image.description="Decode once on the GPU, cut every model input, call the model server; Rust" \
       org.opencontainers.image.vendor="OpenProcessor" \
       org.opencontainers.image.licenses="AGPL-3.0-or-later" \
       org.opencontainers.image.source="https://github.com/davidamacey/OpenProcessor"

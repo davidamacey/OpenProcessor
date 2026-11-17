@@ -1,5 +1,5 @@
 """The native frame engine's image builds from the repository root (plan 17 N0,
-``docker/frame-engine-native/Dockerfile``): the root ``.dockerignore`` must let through what that
+``docker/frame-engine/Dockerfile``): the root ``.dockerignore`` must let through what that
 build reads from the context and keep excluding the rest of what it excluded before. The contract
 file the engine embeds is not read from the context (``contracts/`` stays excluded): the compose
 file hands it over as a named build context."""
@@ -25,13 +25,13 @@ NEEDED = [
     'native/op_server/src/main.rs',
     'native/op_api/src/lib.rs',
     'native/op_config/src/retired.rs',
-    'docker/frame-engine/requirements.txt',
+    'docker/frame-engine/cuda-pins.txt',
 ]
 STILL_EXCLUDED = [
     'contracts/json/frame_engine_v1.json',  # the image reads it as a named build context instead
     'contracts/json/retired_env.json',  # so does the server image
     'requirements.lock',
-    'docker/frame-engine-native/stand_in/null_detector_640/1/model.plan',
+    'docker/frame-engine/stand_in/null_detector_640/1/model.plan',
     'native/target/release/op-frame-engine',
 ]
 
