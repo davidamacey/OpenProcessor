@@ -14,6 +14,7 @@ use axum::Router;
 use axum::extract::{Path, Request, State};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
+use futures_util::future::BoxFuture;
 use http::header::CONTENT_TYPE;
 use op_config::Env;
 use op_ingest::settings::UploadSettings;
@@ -42,8 +43,6 @@ pub struct PyCallSettings {
     pub connect_timeout: Duration,
     /// Time for one call, answer included (`OP_UPLOAD_COMMIT_TIMEOUT_S`).
     pub commit_timeout: Duration,
-    /// The limits of the receiver. The state of the front has no other place for them.
-    pub upload: UploadSettings,
 }
 
 impl PyCallSettings {
@@ -52,7 +51,7 @@ impl PyCallSettings {
     /// # Errors
     ///
     /// [`SettingsError`] naming the variable that is missing, is not a URL, or is zero or not a
-    /// number; or the upload limit that is refused.
+    /// number.
     pub fn from_env(env: &Env) -> Result<Self, SettingsError> {
         let text: String = env.require(PY_API_URL)?;
         let base = Url::parse(&text).map_err(|e| SettingsError::Invalid {
@@ -63,7 +62,6 @@ impl PyCallSettings {
             base,
             connect_timeout: seconds(env, UPSTREAM_CONNECT_TIMEOUT_S, DEFAULT_CONNECT_TIMEOUT_S)?,
             commit_timeout: seconds(env, COMMIT_TIMEOUT_S, DEFAULT_COMMIT_TIMEOUT_S)?,
-            upload: UploadSettings::from_env(env)?,
         })
     }
 }
@@ -81,35 +79,34 @@ fn seconds(env: &Env, key: &'static str, default: u64) -> Result<Duration, Setti
 /// The client of the call to the Python API, shared by every request.
 #[derive(Debug, Clone)]
 pub struct PyCall {
-    client: Result<reqwest::Client, String>,
+    client: reqwest::Client,
     base: Url,
-    upload: UploadSettings,
 }
 
 impl PyCall {
     /// The client for `settings`: both timeouts set, no proxy (the Python API is inside the
     /// compose network). The workspace builds reqwest with `rustls-no-provider`, whose client
     /// builder panics until a process default exists, so the provider is installed first, as
-    /// `op_storage` and `op_db` do. A client that cannot be built is kept as the error every
-    /// call answers with, because the state of the front is made without a failure path for it.
-    #[must_use]
-    pub fn new(settings: &PyCallSettings) -> Self {
+    /// `op_storage` and `op_db` do.
+    ///
+    /// # Errors
+    ///
+    /// [`SettingsError`] naming `OP_PY_API_URL` when the client cannot be built.
+    pub fn new(settings: &PyCallSettings) -> Result<Self, SettingsError> {
         op_config::install_tls_provider();
         let client = reqwest::Client::builder()
             .connect_timeout(settings.connect_timeout)
             .timeout(settings.commit_timeout)
             .no_proxy()
             .build()
-            .map_err(|e| format!("the client of the Python API cannot be built: {e}"));
-        Self {
+            .map_err(|e| SettingsError::Invalid {
+                key: PY_API_URL,
+                reason: format!("the client of the Python API cannot be built: {e}"),
+            })?;
+        Ok(Self {
             client,
             base: settings.base.clone(),
-            upload: settings.upload.clone(),
-        }
-    }
-
-    fn client(&self) -> Result<&reqwest::Client, String> {
-        self.client.as_ref().map_err(Clone::clone)
+        })
     }
 
     /// `base` with `segments` as its path, each percent-encoded.
@@ -122,25 +119,35 @@ impl PyCall {
     }
 }
 
-/// The upload route. The project layer is the outermost layer of the route, so an unknown project
-/// is answered before any byte of the body is read.
-pub fn mount(state: &AppState) -> Router<AppState> {
+/// The upload route and what to await when the front stops.
+pub struct UploadMount {
+    /// The route. Its project layer is the outermost layer, so an unknown project is answered
+    /// before any byte of the body is read.
+    pub router: Router<AppState>,
+    /// Waits for the cleanups of requests that were dropped ([`UploadState::wait_for_cleanup`]);
+    /// await it after both listeners have drained.
+    pub on_stop: BoxFuture<'static, ()>,
+}
+
+/// The upload route with the receiver's limits `upload`.
+pub fn mount(state: &AppState, upload: &UploadSettings) -> UploadMount {
     let sink = Arc::new(UploadSink::new(
         Landing::new(&state.roots),
         state.py_call.clone(),
         Arc::clone(&state.metrics),
     ));
-    let upload = UploadState::new(
-        state.py_call.upload.clone(),
-        Landing::new(&state.roots),
-        sink,
-    );
-    router(upload)
+    let upload = UploadState::new(upload.clone(), Landing::new(&state.roots), sink);
+    let stopping = Arc::clone(&upload);
+    let router = router(upload)
         .with_state(())
         .layer(middleware::from_fn_with_state(
             state.py_call.clone(),
             resolve_project,
-        ))
+        ));
+    UploadMount {
+        router,
+        on_stop: Box::pin(async move { stopping.wait_for_cleanup().await }),
+    }
 }
 
 /// Resolve `{project}` to the project key and insert it as the extension the receiver reads. One

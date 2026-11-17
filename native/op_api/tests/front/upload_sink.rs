@@ -30,7 +30,7 @@ async fn rig(project: i64) -> Rig {
     let landing = Landing::new(&settings.roots);
     let sink = Arc::new(UploadSink::new(
         landing.clone(),
-        PyCall::new(&settings.py_call),
+        PyCall::new(&settings.py_call).unwrap(),
         Arc::new(Metrics::new()),
     ));
     Rig {

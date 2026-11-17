@@ -59,7 +59,11 @@ pub async fn build(settings: &ApiSettings) -> Result<Front, BuildError> {
         )
     };
     let probes = owned(routes::probes());
-    let uploads = owned(upload::mount(&state));
+    let upload::UploadMount {
+        router: uploads,
+        on_stop: upload_stop,
+    } = upload::mount(&state, &settings.upload);
+    let uploads = owned(uploads);
     let limited = middleware::limit(
         Router::new().fallback(forward::handler),
         &state,
@@ -74,6 +78,6 @@ pub async fn build(settings: &ApiSettings) -> Result<Front, BuildError> {
     Ok(Front {
         public: middleware::common(public, &origins),
         internal: middleware::common(internal, &origins),
-        on_stop: vec![Box::pin(async move { pool.close().await })],
+        on_stop: vec![Box::pin(async move { pool.close().await }), upload_stop],
     })
 }

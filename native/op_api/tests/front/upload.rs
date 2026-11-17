@@ -18,7 +18,7 @@ use tokio::net::TcpStream;
 
 use crate::fake_python::{self, BOUNDARY, Mode, Part, multipart, not_found_body, ok_answer};
 use crate::support::{
-    Answer, Front, bounded, get_path, request, send, shared_folders, start_front,
+    Answer, Front, bounded, get_path, request, send, shared_folders, start_front, start_front_with,
 };
 
 const ABC: &[u8] = b"abc";
@@ -358,4 +358,37 @@ async fn the_settings_default_and_refuse_by_name() {
         .unwrap_err()
         .to_string();
     assert!(word.contains("OP_UPLOAD_COMMIT_TIMEOUT_S"), "{word}");
+}
+
+#[tokio::test]
+async fn the_front_stops_the_uploads_cleanup_as_well_as_the_exiftool_pool() {
+    bounded("the_front_stops_the_uploads_cleanup", async {
+        let (python, _control) = fake_python::start(Mode::Ok).await;
+        let built = op_api::build(&crate::support::settings(python, &[]))
+            .await
+            .unwrap();
+        assert_eq!(built.on_stop.len(), 2, "the pool and the upload cleanup");
+        for work in built.on_stop {
+            tokio::time::timeout(Duration::from_secs(20), work)
+                .await
+                .expect("a stop work did not finish");
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn the_upload_limits_come_from_the_front_settings_not_from_the_call_settings() {
+    let (python, _control) = fake_python::start(Mode::Ok).await;
+    let settings = crate::support::settings(python, &[("OP_UPLOAD_MAX_IMAGES_PER_REQUEST", "1")]);
+    let front = start_front_with(settings, None).await;
+    let body = multipart(&[Part::File("a.jpg", ABC), Part::File("b.jpg", LONG)]);
+    let answer = post_form(&front, "p109", body).await;
+    assert_eq!(
+        answer.status,
+        StatusCode::PAYLOAD_TOO_LARGE,
+        "{}",
+        String::from_utf8_lossy(&answer.body)
+    );
+    assert_eq!(landing_files(109), 0);
 }

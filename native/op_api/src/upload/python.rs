@@ -47,9 +47,8 @@ impl PyCall {
     /// [`ProjectLookup`]: `NotFound` for Python's 404, `Unavailable` for its 503 or an
     /// unreachable service, `Failed` for anything else.
     pub async fn project_key(&self, slug: &str) -> Result<ProjectId, ProjectLookup> {
-        let client = self.client().map_err(ProjectLookup::Failed)?;
         let url = self.url(&["internal", "ingest", "v1", "projects", slug]);
-        let response = client.get(url).send().await.map_err(|e| {
+        let response = self.client.get(url).send().await.map_err(|e| {
             if e.is_connect() || e.is_timeout() {
                 tracing::warn!(error = %e, "the project lookup did not reach Python");
                 ProjectLookup::Unavailable {
@@ -95,18 +94,23 @@ impl PyCall {
     /// could not be reached; [`SinkError::Failed`] for any other status, a timeout or an answer
     /// that does not parse.
     pub async fn uploaded(&self, request: &UploadedRequest) -> Result<SinkBatch, SinkError> {
-        let client = self.client().map_err(SinkError::Failed)?;
         let url = self.url(&["internal", "ingest", "v1", "uploaded"]);
-        let response = client.post(url).json(request).send().await.map_err(|e| {
-            if e.is_connect() {
-                SinkError::Unavailable {
-                    detail: UNREACHABLE_DETAIL.to_owned(),
-                    code: UNREACHABLE_CODE.to_owned(),
+        let response = self
+            .client
+            .post(url)
+            .json(request)
+            .send()
+            .await
+            .map_err(|e| {
+                if e.is_connect() {
+                    SinkError::Unavailable {
+                        detail: UNREACHABLE_DETAIL.to_owned(),
+                        code: UNREACHABLE_CODE.to_owned(),
+                    }
+                } else {
+                    SinkError::Failed(format!("the call to Python failed: {e}"))
                 }
-            } else {
-                SinkError::Failed(format!("the call to Python failed: {e}"))
-            }
-        })?;
+            })?;
         match response.status() {
             StatusCode::OK => response.json::<SinkBatch>().await.map_err(|e| {
                 SinkError::Failed(format!("Python's answer to `uploaded` is not valid: {e}"))
