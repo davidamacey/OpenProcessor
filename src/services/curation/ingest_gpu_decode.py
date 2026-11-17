@@ -1,6 +1,6 @@
 """The frame engine as ingest's decoder (#217): decode once on the GPU, derive every input there.
 
-Every photo of a curation ingest goes to the frame engine (``frame_engine/``, the ``frame-engine``
+Every photo of a curation ingest goes to the frame engine (``native/frame_engine/``, the ``frame-engine``
 service) by its file's key, with one plan: the engine reads the file, decodes it once (nvJPEG for a baseline JPEG, a CPU decode
 inside the engine for every other image), runs the detector on the letterbox, embeds the
 whole-frame square and every detection's square with PE, computes the blur sums and encodes the

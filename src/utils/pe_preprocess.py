@@ -17,7 +17,7 @@ PE_CROP_MODEL`, its own size): the WHOLE box, scaled to fit the square with its 
 ``BILINEAR``: antialiased when the box is larger than the square, plain bilinear when smaller, the
 rule stated beside :func:`~src.domain.image_geometry.letterbox_geometry`) and centred on a square of :data:`~src.domain.image_geometry.CROP_FILL`
 (:func:`letterbox_crop_rgb`). The frame engine cuts the same square on the GPU
-(``frame_engine/branches/embed.py``); both take the geometry from
+(``native/frame_engine/src/branches/embed.rs``); both take the geometry from
 :func:`~src.domain.image_geometry.letterbox_geometry`.
 
 A whole frame is read from the full-resolution decoded frame (Pillow, EXIF orientation

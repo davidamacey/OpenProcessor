@@ -1,6 +1,6 @@
 """JPEG marker vocabulary, the EXIF orientation reader and the ICC profile joiner, standard library only.
 
-Shared by the frame engine's header routing (``frame_engine/prep_geometry.py``) and the decode
+Shared by the frame engine's header routing (``native/frame_engine/src/jpeg_header.rs``) and the decode
 probes (``scripts/bench/gpu_decode_lib.py``), which read headers without decoding.
 """
 

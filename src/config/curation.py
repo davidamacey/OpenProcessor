@@ -229,7 +229,7 @@ class CurationConfig:
     # (src/domain/nested_limit.py) and also counts further box spaces and assist attributes.
     region_max_boxes_per_write: int = MAX_BOXES_PER_ITEM_DEFAULT_SPACE
 
-    # The frame engine (frame_engine/) decodes every photo once and builds the detector letterbox,
+    # The frame engine (native/frame_engine/) decodes every photo once and builds the detector letterbox,
     # the PE squares, the blur sums and the crop JPEGs. On by default (the installer writes 0 for
     # profiles whose card has no room for it, which runs the host stage instead).
     ingest_gpu_decode: bool = True
