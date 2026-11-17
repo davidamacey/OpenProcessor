@@ -61,7 +61,9 @@ pub async fn build(settings: &ApiSettings) -> Result<Front, BuildError> {
     let probes = owned(routes::probes());
     let uploads = owned(upload::mount(&state));
     let limited = middleware::limit(
-        Router::new().fallback(forward::handler),
+        Router::new()
+            .fallback(forward::handler)
+            .layer(axum::middleware::from_fn(routes::refuse_internal)),
         &state,
         settings.concurrency_limit,
     );
