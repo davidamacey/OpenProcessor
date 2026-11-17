@@ -13,6 +13,7 @@ def record_from_row(row: ProjectRow) -> ProjectRecord:
     """The wire-facing record of a stored project."""
     return ProjectRecord(
         id=row.id,
+        lock_key=row.lock_key,
         slug=row.slug,
         display_name=row.display_name,
         description=row.description,
