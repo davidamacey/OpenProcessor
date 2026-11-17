@@ -154,6 +154,9 @@ RETIRED_ENV: dict[str, str] = {
         f'{_REMOVED} the GPU decode is the frame-engine service; the API finds it at '
         'OP_FRAME_ENGINE_URL'
     ),
+    'OP_FRAME_ENGINE_SWITCH_INTERVAL_MS': (
+        f'{_REMOVED} the engine is native and has no interpreter lock to tune'
+    ),
 }
 
 

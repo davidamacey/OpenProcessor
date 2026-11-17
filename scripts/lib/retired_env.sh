@@ -24,6 +24,7 @@ RETIRED_ENV_NAMES=(
 # setting that does nothing. Each entry is NAME|what to do instead.
 RETIRED_REMOVED_ENV=(
     "OP_INGEST_GPU_MIN_MEGAPIXELS|the frame engine decodes every image; OP_FRAME_ENGINE_MIN_MEGAPIXELS sets where its nvJPEG route starts"
+    "OP_FRAME_ENGINE_SWITCH_INTERVAL_MS|the engine is native and has no interpreter lock to tune"
 )
 
 # refuse_retired_env FILE -- exit 2 naming the new variable for every retired name set in FILE
