@@ -616,3 +616,72 @@ def test_bakeoff_posts_run_and_dataset_refs(fake, tmp_path):
     assert by_name(data)['bakeoff']['status'] == 'pass', proc.stdout
     body = json.loads(next(r for r in f.raw if r[1].endswith('/bakeoff/run'))[2])
     assert body == {'models': [{'source': 'run', 'run_id': 'j'}], 'datasets': [{'id': 'run:j'}]}
+
+
+def _folder_routes(*, failed: int = 0, final: str = 'completed', finish: bool = True, n: int = 3):
+    """Fake bulk route: the ingest total grows by n once the run was started."""
+    state = {'started': False}
+    routes = _happy_routes()
+
+    def start(_payload: str) -> tuple[int, object]:
+        state['started'] = True
+        return 202, {'run_id': 'r1', 'status': 'queued'}
+
+    def status(_payload: str) -> tuple[int, object]:
+        return 200, {'total': n if state['started'] else 0}
+
+    def run_status(_payload: str) -> tuple[int, object]:
+        return 200, {
+            'run_id': 'r1',
+            'status': final if finish else 'running',
+            'progress': {'ingested': n, 'duplicates': 1, 'failed': failed},
+        }
+
+    routes[('POST', f'{P}/ingest/bulk')] = (202, start)
+    routes[('GET', f'{P}/ingest/status')] = (200, status)
+    routes[('GET', f'{P}/ingest/bulk/r1')] = (200, run_status)
+    return routes
+
+
+def test_ingest_folder_runs_one_bulk_run_and_reports_counts(fake, tmp_path):
+    f = fake(_folder_routes())
+    proc, data = run(f, tmp_path, '--only', 'ingest_folder', '--source-dir', '/data/source/x')
+    ph = by_name(data)['ingest_folder']
+    assert proc.returncode == 0, proc.stdout
+    assert ph['status'] == 'pass', ph
+    assert ph['required'] is True
+    assert f.count('POST', f'{P}/ingest/bulk') == 1
+    start = next(r for r in f.raw if r[:2] == ('POST', f'{P}/ingest/bulk'))
+    assert json.loads(start[2])['folder'] == '/data/source/x'
+    evidence = json.dumps(ph['evidence'])
+    assert 'ingested=3' in evidence
+    assert 'duplicates=1' in evidence
+    assert (tmp_path / 'work' / 'state' / 'folder_ingested').read_text() == '3'
+
+
+def test_ingest_folder_fails_when_a_photo_failed(fake, tmp_path):
+    f = fake(_folder_routes(failed=1, final='completed_with_errors'))
+    proc, data = run(f, tmp_path, '--source-dir', '/data/source/x', '--only', 'ingest_folder')
+    ph = by_name(data)['ingest_folder']
+    assert proc.returncode == 1
+    assert ph['status'] == 'fail'
+    assert '1 failed photos' in ph['message']
+
+
+def test_ingest_folder_without_source_dir_is_skipped(fake, tmp_path):
+    proc, data = run(fake(), tmp_path, '--only', 'health,ingest_folder')
+    ph = by_name(data)['ingest_folder']
+    assert proc.returncode == 0, proc.stdout
+    assert ph['status'] == 'skip'
+    assert '--source-dir' in ph['message']
+
+
+def test_ingest_folder_fails_at_the_timeout_when_the_run_never_finishes(fake, tmp_path):
+    f = fake(_folder_routes(finish=False))
+    proc, data = run(
+        f, tmp_path, '--only', 'ingest_folder', '--source-dir', '/d', '--phase-timeout', '2'
+    )
+    ph = by_name(data)['ingest_folder']
+    assert proc.returncode == 1
+    assert ph['status'] == 'fail'
+    assert 'not finished within 2s' in ph['message']

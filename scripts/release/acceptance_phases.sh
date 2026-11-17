@@ -119,6 +119,45 @@ ph_ingest() {
     ev "ingest status total reached +${sent}"
 }
 
+# ingest_folder: one bulk run over --source-dir, checked against the ingest status total.
+ph_ingest_folder() {
+    [[ -n "$SOURCE_DIR" ]] || skip "no --source-dir (a folder inside the stack's source root)"
+    local base_total run_id status failed ingested dups
+    api GET "${PROJECT_API}/ingest/status"; expect 200
+    base_total="$(jqb '.total // 0')"
+    api_json POST "${PROJECT_API}/ingest/bulk" \
+        "$(jq -nc --arg f "$SOURCE_DIR" '{folder:$f, source:"acceptance_folder"}')"
+    expect 202
+    run_id="$(jqb '.run_id')"
+    [[ -n "$run_id" && "$run_id" != null ]] || fail "bulk run answered no run_id: $(snippet)"
+    ev "started bulk run ${run_id} on ${SOURCE_DIR}"
+    _run_finished() {
+        api GET "${PROJECT_API}/ingest/bulk/${run_id}"
+        [[ "$HTTP_CODE" == 200 ]] || return 1
+        case "$(jqb '.status')" in
+            completed|completed_with_errors|failed|cancelled|interrupted) return 0 ;;
+        esac
+        return 1
+    }
+    poll "$PHASE_TIMEOUT" _run_finished || fail "bulk run ${run_id} not finished within ${PHASE_TIMEOUT}s"
+    status="$(jqb '.status')"
+    failed="$(jqb '.progress.failed // 0')"
+    ingested="$(jqb '.progress.ingested // 0')"
+    dups="$(jqb '.progress.duplicates // 0')"
+    st_set folder_ingested "$ingested"
+    st_set folder_duplicates "$dups"
+    st_set folder_failed "$failed"
+    ev "bulk run ${run_id}: status=${status} ingested=${ingested} duplicates=${dups} failed=${failed}"
+    [[ "$failed" == 0 ]] || fail "bulk run ${run_id} reports ${failed} failed photos"
+    [[ "$status" == completed ]] || fail "bulk run ${run_id} ended ${status}"
+    _folder_drained() {
+        api GET "${PROJECT_API}/ingest/status"
+        [[ "$HTTP_CODE" == 200 ]] && (( $(jqb '.total // 0') - base_total >= ingested ))
+    }
+    poll "$PHASE_TIMEOUT" _folder_drained || fail "ingest status never grew by ${ingested} after the folder run"
+    ev "ingest status total reached +${ingested}"
+}
+
 ph_detect_embed() {
     local img
     img="$(first_image)" || fail "no image"
