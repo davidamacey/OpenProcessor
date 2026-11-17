@@ -163,3 +163,4 @@ _.configured_source_roots  # the one list of roots a photo path may sit under: f
 _.originals_dir  # the store folder of one project's originals: first caller lane B4 (chapter 1); entry removed by that lane
 _.forget_originals  # PhotoPathClient call that removes kept originals: first caller lane B6 (chapter 1); entry removed by that lane
 _.land  # PhotoPathClient call that fetches objects into the landing folder: first caller lane B4 (chapter 1); entry removed by that lane
+_.ingest_landed  # the one ingest flow for landed and kept photo files: first caller lane B3b or B4 (chapter 1); entry removed by the first of them to merge

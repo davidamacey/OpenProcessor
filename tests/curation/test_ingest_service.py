@@ -13,8 +13,9 @@ from src.clients.photo_path import PhotoPathError
 from src.domain import frame_engine_wire as wire
 from src.domain.capture_metadata import CaptureMetadata
 from src.domain.content_ref import ContentRef, PhotoFile
-from src.services.curation import ingest_stage
+from src.services.curation import ingest_stage, upload_ingest
 from src.services.curation.ingest_helpers import MAX_INGEST_CONCURRENCY
+from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
 from src.services.near_duplicates.content_key import content_imohash
 
 
@@ -22,8 +23,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from _content_fake import PhotoFront
-
-    from src.services.curation.ingest_models import IngestResult
 
 
 del MAX_INGEST_CONCURRENCY  # imported only to confirm the module exports it
@@ -475,3 +474,60 @@ class TestByteBridge:
         svc, _os, _ = _make_service()
         with pytest.raises(UnservablePathError):
             await svc.ingest_one(_jpeg_bytes(seed=13), '/nowhere/a.jpg')
+
+
+class _Batch:
+    """The service as ``ingest_landed`` sees it: one batch call, the refresh, the opensearch."""
+
+    def __init__(self) -> None:
+        self.opensearch = object()
+        self.batches: list[tuple[list[Any], list[str], dict[str, Any]]] = []
+        self.refreshed = 0
+
+    async def ingest_batch(self, files: Any, paths: Any, **kw: Any) -> BatchIngestResult:
+        self.batches.append((list(files), list(paths), kw))
+        results = [
+            IngestResult(status='success', image_id=f'id-{i}', image_path=p)
+            for i, p in enumerate(paths)
+        ]
+        results[1] = IngestResult(status='duplicate', image_id='id-0', image_path=paths[1])
+        return BatchIngestResult(results=results, summary=IngestSummary())
+
+    async def refresh_indexes(self) -> None:
+        self.refreshed += 1
+
+
+class TestIngestLanded:
+    @pytest.mark.asyncio
+    async def test_files_in_results_in_order_one_refresh_one_open_vocab_schedule(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        scheduled: list[tuple[object, list[str]]] = []
+
+        async def schedule(opensearch: object, image_ids: list[str]) -> bool:
+            scheduled.append((opensearch, image_ids))
+            return True
+
+        monkeypatch.setattr(upload_ingest, 'schedule_open_vocab_after_ingest', schedule)
+        service = _Batch()
+        files = [
+            PhotoFile(f'store/projects/12/originals/{c}{c}/{c * 64}', _ref(c * 32)) for c in 'abc'
+        ]
+        result = await upload_ingest.ingest_landed(
+            service,  # type: ignore[arg-type]
+            files,
+            image_paths=['/s/a', '/s/b', '/s/c'],
+            source='upload',
+            identifiers=['IMG_1.jpg', None, 'IMG_3.jpg'],
+            run_id='run-1',
+        )
+        [(sent, paths, kw)] = service.batches
+        assert (sent, paths) == (files, ['/s/a', '/s/b', '/s/c'])
+        assert kw == {
+            'source': 'upload',
+            'source_identifiers': ['IMG_1.jpg', None, 'IMG_3.jpg'],
+            'ingest_run_id': 'run-1',
+        }
+        assert [r.image_path for r in result.results] == ['/s/a', '/s/b', '/s/c']
+        assert service.refreshed == 1
+        assert scheduled == [(service.opensearch, ['id-0', 'id-2'])]
