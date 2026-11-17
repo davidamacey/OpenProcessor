@@ -13,7 +13,7 @@ use tokio::sync::Semaphore;
 use crate::forward::Forwarder;
 use crate::metrics::Metrics;
 use crate::photo_path::land::LandState;
-use crate::settings::ApiSettings;
+use crate::settings::{ApiSettings, SettingsError};
 use crate::upload::PyCall;
 
 /// Why the front could not be built. Each message names the setting to change.
@@ -32,6 +32,8 @@ pub enum BuildError {
     },
     /// The ExifTool processes did not start.
     ExifTool(ExifToolError),
+    /// The client of the Python API cannot be built.
+    PyCall(SettingsError),
 }
 
 impl fmt::Display for BuildError {
@@ -46,6 +48,7 @@ impl fmt::Display for BuildError {
                  {LANDING_ROOT_KEY} to {store}/landing"
             ),
             Self::ExifTool(e) => write!(f, "exiftool did not start: {e}"),
+            Self::PyCall(e) => e.fmt(f),
         }
     }
 }
@@ -56,6 +59,7 @@ impl Error for BuildError {
             Self::Cors(e) => Some(e),
             Self::Storage(e) => Some(e),
             Self::ExifTool(e) => Some(e),
+            Self::PyCall(e) => Some(e),
             Self::LandingOutsideStore { .. } => None,
         }
     }
@@ -94,7 +98,8 @@ impl AppState {
     ///
     /// [`BuildError::Storage`] when the store cannot be opened, [`BuildError::LandingOutsideStore`]
     /// for a local store with the landing root elsewhere, [`BuildError::ExifTool`] when a process
-    /// does not start (a missing ExifTool fails here, not at the first photo).
+    /// does not start (a missing ExifTool fails here, not at the first photo), [`BuildError::PyCall`]
+    /// when the client of the Python API cannot be built.
     pub async fn new(settings: &ApiSettings) -> Result<Self, BuildError> {
         let durable = Durable::from_settings(&settings.storage_env, &settings.roots)
             .map_err(BuildError::Storage)?;
@@ -123,7 +128,7 @@ impl AppState {
             blocking: Arc::new(Semaphore::new(settings.photo_path_blocking)),
             blocking_limit: settings.photo_path_blocking,
             durable,
-            py_call: PyCall::new(&settings.py_call),
+            py_call: PyCall::new(&settings.py_call).map_err(BuildError::PyCall)?,
             land: LandState::new(&settings.land),
         })
     }
