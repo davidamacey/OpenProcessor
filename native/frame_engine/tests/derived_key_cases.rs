@@ -1,0 +1,121 @@
+//! The key rule of derived files against `contracts/json/derived_key_cases.json`: every box id,
+//! crop variant, file name, thumbnail and whole key the Python rule (`src/domain/derived_keys.py`)
+//! was run on, with its answer.
+
+use frame_engine::photo::derived_files::{
+    RENDITIONS, box_id, crop_name, rendition_file_name, variant,
+};
+use op_storage::keys::{DerivedKind, ImageId, ProjectId, StorageKey};
+use serde_json::Value;
+
+const CASES: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../contracts/json/derived_key_cases.json"
+));
+
+fn cases() -> Value {
+    serde_json::from_str(CASES).expect("the cases file is JSON")
+}
+
+fn list<'a>(all: &'a Value, name: &str) -> &'a Vec<Value> {
+    all[name].as_array().expect("a list of cases")
+}
+
+fn bbox(case: &Value) -> [f64; 4] {
+    let items = case["box"].as_array().expect("a box");
+    std::array::from_fn(|i| items[i].as_f64().expect("a number"))
+}
+
+fn number(case: &Value, name: &str) -> f64 {
+    case[name].as_f64().expect("a number")
+}
+
+fn side(case: &Value, name: &str) -> u32 {
+    u32::try_from(case[name].as_u64().expect("an integer")).expect("a side")
+}
+
+fn text<'a>(case: &'a Value, name: &str) -> &'a str {
+    case[name].as_str().expect("a string")
+}
+
+#[test]
+fn the_cases_are_at_least_two_hundred() {
+    let all = cases();
+    let total: usize = ["box_ids", "variants", "crop_names", "renditions", "keys"]
+        .iter()
+        .map(|k| list(&all, k).len())
+        .sum();
+    assert!(total >= 200, "{total} cases");
+}
+
+#[test]
+fn every_box_id_is_the_one_python_made() {
+    let all = cases();
+    for case in list(&all, "box_ids") {
+        assert_eq!(box_id(bbox(case)), text(case, "box_id"), "{case}");
+    }
+}
+
+#[test]
+fn every_variant_is_the_one_python_made() {
+    let all = cases();
+    for case in list(&all, "variants") {
+        let got = variant(
+            number(case, "pad"),
+            side(case, "min_side"),
+            side(case, "max_side"),
+        );
+        assert_eq!(got, text(case, "variant"), "{case}");
+    }
+}
+
+#[test]
+fn every_crop_name_is_the_one_python_made() {
+    let all = cases();
+    for case in list(&all, "crop_names") {
+        let got = crop_name(
+            bbox(case),
+            number(case, "pad"),
+            side(case, "min_side"),
+            side(case, "max_side"),
+        );
+        assert_eq!(got, text(case, "name"), "{case}");
+    }
+}
+
+#[test]
+fn the_rendition_table_is_the_pinned_one() {
+    let all = cases();
+    let pinned = list(&all, "renditions");
+    assert_eq!(pinned.len(), RENDITIONS.len());
+    for (case, rendition) in pinned.iter().zip(RENDITIONS) {
+        assert_eq!(text(case, "name"), rendition.name);
+        assert_eq!(side(case, "long_side"), rendition.long_side);
+        assert_eq!(
+            u64::from(rendition.quality),
+            case["quality"].as_u64().unwrap()
+        );
+        assert_eq!(text(case, "file_name"), rendition_file_name(&rendition));
+    }
+}
+
+#[test]
+fn every_store_key_is_the_one_python_names_without_its_root() {
+    let all = cases();
+    for case in list(&all, "keys") {
+        let kind = match text(case, "kind") {
+            "crops" => DerivedKind::Crops,
+            "thumbs" => DerivedKind::Thumbs,
+            other => panic!("unknown kind {other}"),
+        };
+        let project = ProjectId(case["project_key"].as_i64().expect("a key"));
+        let image = ImageId::parse(text(case, "image_id")).expect("a wire id");
+        let key = StorageKey::derived(project, kind, &image, text(case, "name")).expect("a key");
+        assert_eq!(key.as_str(), text(case, "rust_key"), "{case}");
+        assert_eq!(
+            format!("store/{}", key.as_str()),
+            text(case, "python_key"),
+            "{case}"
+        );
+    }
+}

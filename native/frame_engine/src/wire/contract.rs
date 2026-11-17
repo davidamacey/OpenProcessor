@@ -16,7 +16,7 @@ const TEXT: &str = include_str!(concat!(
 pub struct Contract {
     /// Identity of the model the API calls.
     pub model: Model,
-    /// The request inputs in order: `image`, `plan`, then the optional `boxes`.
+    /// The request inputs in order: `image`, `plan`, then the optional `boxes` and `derived`.
     pub inputs: Vec<InputTensor>,
     /// Every output tensor the engine can answer, with its datatype and shape.
     pub outputs: Vec<Tensor>,
@@ -48,6 +48,9 @@ pub struct Contract {
     pub metrics: Vec<MetricFamily>,
     /// The optional `source` input, by which the native engine reads a photo from a file.
     pub read_by_key: ReadByKey,
+    /// The faults of the optional `derived` input, in the order the engine checks them; the last
+    /// one, `derived_write_failed`, is logged and counted, never answered as a gRPC error.
+    pub derived_faults: Vec<String>,
 }
 
 /// The `read_by_key` extension: an input the Python engine does not have.
@@ -233,10 +236,15 @@ mod tests {
             .collect();
         assert_eq!(
             inputs,
-            [("image", "BYTES"), ("plan", "BYTES"), ("boxes", "FP64")]
+            [
+                ("image", "BYTES"),
+                ("plan", "BYTES"),
+                ("boxes", "FP64"),
+                ("derived", "BYTES")
+            ]
         );
         assert!(c.inputs.iter().filter(|t| t.required).count() == 2);
-        assert_eq!(c.outputs.len(), 27);
+        assert_eq!(c.outputs.len(), 28);
         let size = c.tensor("size").expect("size");
         assert_eq!(
             (size.datatype.as_str(), size.shape.as_slice()),
@@ -264,6 +272,29 @@ mod tests {
                 "ocr"
             ]
         );
+    }
+
+    #[test]
+    fn the_derived_faults_are_the_names_the_parser_raises_and_the_engine_counts() {
+        let c = contract();
+        assert_eq!(
+            c.derived_faults,
+            [
+                "bad_derived_json",
+                "bad_derived_field",
+                "bad_key",
+                "derived_store_missing",
+                "derived_write_failed"
+            ]
+        );
+        let names = c.tensor("derived_names").expect("derived_names");
+        assert_eq!(
+            (names.datatype.as_str(), names.shape.as_slice()),
+            ("BYTES", [-1].as_slice())
+        );
+        let statuses: Vec<_> = c.photo_statuses.iter().map(String::as_str).collect();
+        assert_eq!(statuses.last(), Some(&"derived_failed"));
+        assert_eq!(statuses[statuses.len() - 2], "decoder");
     }
 
     #[test]

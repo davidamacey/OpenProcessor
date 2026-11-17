@@ -39,6 +39,7 @@ pub mod budget;
 pub mod calls;
 pub mod clock;
 pub mod cut;
+pub mod derived_files;
 pub mod device;
 mod faces;
 pub mod late;

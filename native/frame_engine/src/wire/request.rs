@@ -7,6 +7,9 @@
 //! contract): a key and the claim for the file it names, read by the engine itself. Exactly one of
 //! the two travels in a request; what it makes of a request without `source` is the Python
 //! engine's, but for the message of a request that has neither.
+//!
+//! A second optional input, `derived` (`wire/derived.rs`), asks for the photo's derived files to be
+//! written. It is read before the plan, because a plan with no branch is valid only with it.
 
 use std::collections::HashMap;
 use std::fmt;
@@ -16,8 +19,10 @@ use op_local_file::FileRef;
 
 use super::bytes_tensor::unpack;
 use super::contract::contract;
+use super::derived::parse_derived;
 use super::plan::{EnginePlan, PlanError, parse_plan};
 use super::source::parse_source;
+use crate::photo::derived_files::DerivedRequest;
 use crate::proto::ModelInferRequest;
 use crate::proto::model_infer_request::InferInputTensor;
 
@@ -32,6 +37,19 @@ impl fmt::Display for RequestError {
 }
 
 impl std::error::Error for RequestError {}
+
+impl RequestError {
+    /// `<fault>: <repr of the subject>`, the details of every refusal of a `derived` document.
+    pub(super) fn fault(name: &str, subject: &str) -> Self {
+        Self(format!("{name}: {}", crate::pyfmt::repr_str(subject)))
+    }
+
+    /// The refusal of a `derived` input when the engine has no store to write it to.
+    #[must_use]
+    pub fn missing_store() -> Self {
+        Self::fault("derived_store_missing", "OP_STORAGE_URL")
+    }
+}
 
 impl From<PlanError> for RequestError {
     fn from(e: PlanError) -> Self {
@@ -59,6 +77,8 @@ pub struct ParsedRequest {
     pub plan: EnginePlan,
     /// Stored boxes as float64 `x1, y1, x2, y2` rows, as the request sent them.
     pub boxes: Option<Vec<[f64; 4]>>,
+    /// The derived files to write, when the request carries `derived`.
+    pub derived: Option<DerivedRequest>,
 }
 
 fn rule(id: &str, name: &str) -> RequestError {
@@ -110,7 +130,7 @@ fn stored_boxes(tensor: &InferInputTensor, raw: &Bytes) -> Result<Vec<[f64; 4]>,
 ///
 /// # Errors
 ///
-/// An input is unknown or missing, the raw contents do not match the inputs, a tensor has the wrong datatype or shape, both or neither of `image` and `source` is sent, the `source` document is invalid, or the plan is invalid.
+/// An input is unknown or missing, the raw contents do not match the inputs, a tensor has the wrong datatype or shape, both or neither of `image` and `source` is sent, the `derived` document is invalid, the plan is invalid, or the `source` document is invalid.
 ///
 /// # Panics
 ///
@@ -164,13 +184,22 @@ pub fn parse_request(request: &ModelInferRequest) -> Result<ParsedRequest, Reque
     let boxes = at(&c.inputs[2].name)
         .map(|(t, raw)| stored_boxes(t, raw))
         .transpose()?;
-    let plan = parse_plan(&plan_text, boxes.is_some())?;
+    let derived = at(&c.inputs[3].name)
+        .map(|(t, raw)| one_element(t, raw).and_then(|text| parse_derived(&text)))
+        .transpose()?;
+    let derived_work = derived.as_ref().is_some_and(DerivedRequest::has_work);
+    let plan = parse_plan(&plan_text, boxes.is_some(), derived_work)?;
     let image = if has_image {
         ImageInput::Bytes(element)
     } else {
         ImageInput::File(parse_source(&element)?)
     };
-    Ok(ParsedRequest { image, plan, boxes })
+    Ok(ParsedRequest {
+        image,
+        plan,
+        boxes,
+        derived,
+    })
 }
 
 #[cfg(test)]
@@ -458,5 +487,76 @@ mod tests {
         let mut both_bad = bad_key;
         both_bad.raw_input_contents[0] = pack(&[b"{".as_slice()]);
         assert!(refusal(&both_bad).starts_with("bad_json"));
+    }
+
+    const DERIVED: &str = r#"{"crops": true, "cuts": [{"box": [0.1, 0.2, 0.5, 0.6], "max_side": 0, "min_side": 0, "pad": 0.5}], "dir": "projects/12/derived", "image_id": "0123456789abcdef0123456789abcdef", "renditions": []}"#;
+    const BARE_PLAN: &str = r#"{"version": 1, "branches": []}"#;
+
+    fn with_derived(plan: &str, derived: &str) -> ModelInferRequest {
+        let mut r = good();
+        r.raw_input_contents[1] = pack(&[plan.as_bytes()]);
+        tensor(
+            &mut r,
+            "derived",
+            "BYTES",
+            &[1],
+            pack(&[derived.as_bytes()]),
+        );
+        r
+    }
+
+    #[test]
+    fn a_derived_input_is_read_beside_the_plan() {
+        let parsed = parse_request(&with_derived(PLAN, DERIVED)).expect("derived");
+        let derived = parsed.derived.expect("the derived request");
+        assert_eq!(derived.project.0, 12);
+        assert_eq!(derived.cuts.len(), 1);
+        assert!(parse_request(&good()).expect("good").derived.is_none());
+    }
+
+    #[test]
+    fn a_plan_with_no_branch_needs_derived_cuts_or_renditions() {
+        let parsed = parse_request(&with_derived(BARE_PLAN, DERIVED)).expect("cuts");
+        assert!(parsed.plan.branches.is_empty());
+        let thumbs = DERIVED
+            .replace(r#""cuts": [{"box": [0.1, 0.2, 0.5, 0.6], "max_side": 0, "min_side": 0, "pad": 0.5}]"#, r#""cuts": []"#)
+            .replace(r#""renditions": []"#, r#""renditions": ["grid_360"]"#);
+        assert!(parse_request(&with_derived(BARE_PLAN, &thumbs)).is_ok());
+        // crops alone, and no derived input, are still an empty plan
+        let crops = thumbs.replace(r#""renditions": ["grid_360"]"#, r#""renditions": []"#);
+        assert_eq!(refusal(&with_derived(BARE_PLAN, &crops)), "empty_plan");
+        let mut none = good();
+        none.raw_input_contents[1] = pack(&[BARE_PLAN.as_bytes()]);
+        assert_eq!(refusal(&none), "empty_plan");
+    }
+
+    #[test]
+    fn each_derived_fault_is_an_invalid_argument_with_its_name_first() {
+        let broken = |derived: &str| refusal(&with_derived(PLAN, derived));
+        assert!(broken("{").starts_with("bad_derived_json: "));
+        assert_eq!(
+            broken("[]"),
+            "bad_derived_json: the derived input must be a JSON object"
+        );
+        assert_eq!(
+            broken(&DERIVED.replace("\"crops\": true", "\"crops\": 1")),
+            "bad_derived_field: 'crops'"
+        );
+        assert_eq!(
+            broken(&DERIVED.replace("projects/12/derived", "projects/12")),
+            "bad_key: 'projects/12'"
+        );
+        let mut shape = with_derived(PLAN, DERIVED);
+        shape.inputs[2].shape[0] = 2;
+        assert_eq!(refusal(&shape), "derived must be BYTES [1]");
+    }
+
+    #[test]
+    fn the_derived_input_is_read_before_the_plan() {
+        // the plan needs to know whether the derived input asks for work, so a bad derived
+        // document is named even when the plan is bad too
+        let mut both = with_derived("{", "[]");
+        both.raw_input_contents[1] = pack(&[b"{".as_slice()]);
+        assert!(refusal(&both).starts_with("bad_derived_json"));
     }
 }

@@ -145,7 +145,7 @@ fn main() -> ExitCode {
             }
             (None, Some(PipelineChoice::Gpu)) => {
                 let metrics = Metrics::new();
-                let pipeline = GpuPipeline::start(&settings, Arc::clone(&metrics))?;
+                let pipeline = GpuPipeline::start(&settings, Arc::clone(&metrics), None)?;
                 run(settings, metrics, Arc::new(pipeline)).await
             }
             (None, Some(PipelineChoice::Stub) | None) => {

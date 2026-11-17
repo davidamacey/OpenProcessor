@@ -484,10 +484,41 @@ def _quirks() -> list[tuple[str, str, bool]]:
     return cases
 
 
-def plan_cases() -> list[tuple[str, str, bool]]:
-    """``(id, plan text, has_boxes)`` for every case, in a fixed order; ids are unique."""
-    cases = [*_valid(), *_faults(), *_boundaries(), *_quirks()]
+def _derived_work() -> list[tuple[str, str, bool, bool]]:
+    """A plan with no branch is valid only when the request's ``derived`` asks for cuts or
+    renditions (``derived_work``); the other plan rules still hold for it. Each case is
+    ``(id, plan text, has_boxes, derived_work)``."""
+    bare = json.dumps({'version': 1, 'branches': []})
+    with_branch = {'version': 1, 'branches': ['detect'], 'detector': DETECTOR}
+    return [
+        ('no_branch_with_derived_work', bare, False, True),
+        ('no_branch_without_derived_work', bare, False, False),
+        ('no_branch_with_derived_work_and_boxes', bare, True, True),
+        ('no_branch_without_derived_work_and_boxes', bare, True, False),
+        ('no_branch_crops_inline_with_derived_work', _plan(branches=[], detector=None), False, True),
+        ('no_branch_embed_settings_with_derived_work', _plan(branches=[], detector=None, crops='none', embed=EMBED), False, True),
+        ('no_branch_faces_settings_with_derived_work', _plan(branches=[], detector=None, crops='none', faces=FACES), False, True),
+        ('no_branch_ocr_settings_with_derived_work', _plan(branches=[], detector=None, crops='none', ocr=OCR), False, True),
+        ('no_branch_condition_with_derived_work', _plan(branches=[], detector=None, crops='none', if_detected={'faces': [1]}), False, True),
+        ('no_branch_wrong_type_with_derived_work', '{"version": 1, "branches": "none"}', False, True),
+        ('no_branch_wrong_version_with_derived_work', '{"version": 2, "branches": []}', False, True),
+        ('no_branch_unknown_field_with_derived_work', '{"version": 1, "branches": [], "extra": 1}', False, True),
+        ('a_plan_with_a_branch_ignores_derived_work', json.dumps(with_branch), False, True),
+        ('unknown_branch_with_derived_work', '{"version": 1, "branches": ["nope"]}', False, True),
+    ]  # fmt: skip
+
+
+def plan_cases() -> list[tuple[str, str, bool, bool]]:
+    """``(id, plan text, has_boxes, derived_work)`` for every case, in a fixed order; ids are unique."""
+    cases = [
+        *((case_id, text, has_boxes, False) for case_id, text, has_boxes in _plain_cases()),
+        *_derived_work(),
+    ]
     ids = [c[0] for c in cases]
     if len(ids) != len(set(ids)):
         raise ValueError('duplicate case id')
     return cases
+
+
+def _plain_cases() -> list[tuple[str, str, bool]]:
+    return [*_valid(), *_faults(), *_boundaries(), *_quirks()]

@@ -583,12 +583,12 @@ fn renditions(items: &[Json]) -> Parsed<Vec<RenditionSpec>> {
     Ok(specs)
 }
 
-fn branches(raw: &Json) -> Parsed<Vec<String>> {
+fn branches(raw: &Json, derived_work: bool) -> Parsed<Vec<String>> {
     let vocabulary = &contract().branches;
     let Json::List(items) = raw else {
         return Err(bad("branches"));
     };
-    if items.is_empty() {
+    if items.is_empty() && !derived_work {
         return Err(PlanError::new(fault::EMPTY_PLAN, ""));
     }
     let mut names: Vec<&str> = Vec::with_capacity(items.len());
@@ -672,11 +672,13 @@ const TOP_FIELDS: [&str; 11] = [
 
 /// The plan in `text` exactly as written, or the fault. `has_boxes` says whether the request
 /// carries the `boxes` input: stored boxes stand in for the detector and so exclude `detect`.
+/// `derived_work` says whether the request's `derived` input asks for cuts or thumbnails: only then
+/// is a plan with no branch valid (the engine decodes the photo and writes, with no model call).
 ///
 /// # Errors
 ///
 /// The text is not valid JSON, or breaks a plan rule: version, fields, branch vocabulary, per-branch settings, dependencies, or boxes use. The error names the fault and the field.
-pub fn parse_plan(text: &[u8], has_boxes: bool) -> Parsed<EnginePlan> {
+pub fn parse_plan(text: &[u8], has_boxes: bool, derived_work: bool) -> Parsed<EnginePlan> {
     let c = contract();
     let document = parse(text).map_err(|e| PlanError::new(fault::BAD_JSON, e.to_string()))?;
     let body = as_object(&document, "plan", &TOP_FIELDS)?;
@@ -688,7 +690,7 @@ pub fn parse_plan(text: &[u8], has_boxes: bool) -> Parsed<EnginePlan> {
         let shown = version.map_or_else(|| Json::Null.repr(), Json::repr);
         return Err(PlanError::new(fault::BAD_VERSION, shown));
     }
-    let branch_list = branches(need(body, "branches", "branches")?)?;
+    let branch_list = branches(need(body, "branches", "branches")?, derived_work)?;
     let default_crops = Json::Str("none".into());
     let crops = string(
         or(body, "crops", &default_crops),

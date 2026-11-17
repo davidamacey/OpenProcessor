@@ -230,6 +230,12 @@ impl<P: Pipeline> GrpcInferenceService for Front<P> {
                 .check_source(file)
                 .map_err(|e| Status::invalid_argument(e.to_string()))?;
         }
+        if let Some(derived) = &parsed.derived {
+            state
+                .pipeline
+                .check_derived(derived)
+                .map_err(|e| Status::invalid_argument(e.to_string()))?;
+        }
         if !state.ready() {
             return Err(Status::unavailable("frame engine not ready"));
         }
@@ -251,6 +257,7 @@ impl<P: Pipeline> GrpcInferenceService for Front<P> {
             image: parsed.image,
             plan: parsed.plan,
             boxes: parsed.boxes,
+            derived: parsed.derived,
             request: Arc::clone(&shared),
         };
         let outcome = tokio::time::timeout_at(

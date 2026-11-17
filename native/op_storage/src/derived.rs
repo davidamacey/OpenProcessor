@@ -1,6 +1,6 @@
 //! Derived files: crops, thumbnails, exports, training copies and snapshots (plan 18 section 4.3).
 //!
-//! They live under `projects/<project>/derived/<kind>/<photo_key>/...`, apart from the originals,
+//! They live under `projects/<project>/derived/<kind>/<image id>/...`, apart from the originals,
 //! and are deleted by prefix. Crops and thumbnails are a cache that can be made again from the
 //! original, so `put` overwrites.
 //!
@@ -32,7 +32,7 @@ const DEFAULT_CACHE_MAX_AGE_S: u64 = 86_400;
 /// The setting for the cache directory (required with an S3 store and a cap above 0, else ignored).
 pub const CACHE_ROOT_KEY: &str = "OP_STORAGE_CACHE_ROOT";
 
-/// Segments of an object key under the root: project, `derived`, kind, photo, name.
+/// Segments of an object key under the root: project, `derived`, kind, image id, name.
 const OBJECT_SEGMENTS: usize = 5;
 /// Fewest segments of a prefix that may be deleted: project and `derived`.
 const PREFIX_SEGMENTS: usize = 2;
@@ -227,7 +227,7 @@ fn check_derived(key: &StorageKey, min_segments: usize) -> Result<(), StorageErr
     } else {
         Err(StorageError::Refused {
             key: key.to_string(),
-            reason: "not a derived file's key (projects/<id>/derived/<kind>/<photo>/<name>)",
+            reason: "not a derived file's key (projects/<id>/derived/<kind>/<image id>/<name>)",
         })
     }
 }
