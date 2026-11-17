@@ -5,6 +5,11 @@ centre-crop rule it replaced (shorter edge to the size, centre square) lost abou
 box and is gone from every path that prepares a crop: the engine's kernels
 (``native/frame_engine/src/branches/embed.rs``), the API's host copy (``src/utils/pe_preprocess.py``) and the
 callers of both. These tests fail if it comes back.
+
+One centre crop exists, and it is not the retired one: MobileCLIP's own rule for the core routes
+(``OP_CORE_ENCODER=mobileclip``). It is the engine recipe ``center_crop_bilinear``, chosen by the
+catalogue row of ``mobileclip2_s2`` through ``src/services/core_encoder.py``; the engine holds the
+rule and no Python file cuts with it. The retired centre crop of the PE crop encoder stays retired.
 """
 
 from __future__ import annotations
@@ -18,8 +23,10 @@ import pytest
 from PIL import Image
 
 from src.clients.pe_encoder import PE_CROP_MODEL, PE_CROP_SIZE, PE_IMAGE_MODEL, PEEncoder
+from src.config.settings import TritonModelConfig
 from src.domain import frame_engine_wire as wire
 from src.domain.image_geometry import CROP_FILL, letterbox_geometry
+from src.services.core_encoder import core_encoder
 from src.utils import pe_preprocess
 from src.utils.pe_preprocess import letterbox_crop_rgb
 
@@ -40,13 +47,36 @@ def _crop(h: int, w: int, seed: int = 1) -> np.ndarray:
 
 def test_the_centre_crop_helper_and_recipe_are_gone() -> None:
     assert not hasattr(pe_preprocess, 'resize_crop_rgb')
-    assert wire.CROP_RECIPES == ('letterbox',)
+    assert wire.CROP_RECIPES == ('letterbox', 'center_crop_bilinear')
+    assert wire.FRAME_RECIPES == ('whole_frame', 'whole_frame_bilinear')
     with pytest.raises(wire.EnginePlanError):
         wire.parse_plan(
             '{"version":1,"branches":["embed_frame","embed_crops"],"embed":{"model":"a","size":336},'
             '"crop_embed":{"model":"b","size":224,"batch":8,"crop_recipe":"resize_crop"}}',
             has_boxes=True,
         )
+
+
+@pytest.mark.parametrize(
+    ('key', 'recipe'), [('pe', 'letterbox'), ('mobileclip', 'center_crop_bilinear')]
+)
+def test_only_the_mobileclip_core_encoder_cuts_crops_by_centre(
+    monkeypatch: pytest.MonkeyPatch, key: str, recipe: str
+) -> None:
+    """The PE crop encoder (the core default) is a letterbox; the centre crop is MobileCLIP's alone."""
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', key)
+    assert core_encoder().crop.recipe == recipe
+
+
+def test_the_mobileclip_crop_recipe_word_is_named_in_two_product_files_only() -> None:
+    """The engine holds the rule; Python names the word in the wire vocabulary and in the row
+    that picks it, nowhere else."""
+    named = {
+        str(p.relative_to(ROOT))
+        for p in _python_files()
+        if re.search(r'\bcenter_crop_bilinear\b', p.read_text())
+    }
+    assert named == {'src/domain/frame_engine_wire.py', 'src/services/core_encoder.py'}
 
 
 def test_no_product_file_names_the_retired_helper_or_recipe() -> None:

@@ -7,6 +7,7 @@ Use get_settings() to access the singleton settings instance.
 
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -37,6 +38,13 @@ class TritonModelConfig:
     # Face Detection/Recognition (SCRFD + Umeyama alignment + ArcFace)
     FACE_DETECT_MODEL = env_str('FACE_DETECT_MODEL', 'scrfd_10g_bnkps')
     ARCFACE_MODEL = env_str('ARCFACE_MODEL', 'arcface_w600k_r50')
+
+    # The encoder family of the core routes (/embed, /analyze, /search, core /ingest, core
+    # duplicates): 'pe' (default) or 'mobileclip'. Rows: src/services/core_encoder.py. Curation and
+    # the gallery are PE only. A change needs a re-ingest of the core indexes (env.template).
+    CORE_ENCODER: Literal['pe', 'mobileclip'] = env_choice(
+        'OP_CORE_ENCODER', ('pe', 'mobileclip'), 'pe'
+    )
 
     # CLIP Embeddings
     CLIP_IMAGE_MODEL = env_str('CLIP_IMAGE_MODEL', 'mobileclip2_s2_image_encoder')
