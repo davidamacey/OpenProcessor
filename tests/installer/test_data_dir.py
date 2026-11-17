@@ -60,8 +60,9 @@ def test_start_creates_the_three_directories_and_uses_the_overlay(
     _set_data_dir(inst, str(fast))
     done = cli(shimmed, inst, 'start')
     assert done.returncode == 0, done.stderr
-    for sub in ('postgres', 'opensearch', 'valkey'):
+    for sub in ('postgres', 'opensearch', 'valkey', 'store'):
         assert (fast / sub).is_dir()
+    assert (fast / 'store' / 'landing').is_dir()
     assert OVERLAY in _up_lines(shimmed)[0]
 
 
@@ -92,6 +93,47 @@ def test_start_proceeds_once_the_directory_holds_the_copied_data(
     done = cli(shimmed, inst, 'start')
     assert done.returncode == 0, done.stderr
     assert len(_up_lines(shimmed)) == 1
+
+
+def _prepare_with_fake_owner(
+    shimmed: Shimmed, tmp_path: Path, sub: str, uid: int
+) -> subprocess.CompletedProcess[str]:
+    """data_dir_prepare where `stat` says `sub` is owned by `uid` with mode 755."""
+    root = tmp_path / 'proj'
+    root.mkdir()
+    (root / '.env').write_text(f'OP_DATA_DIR={tmp_path / "fast"}\n')
+    fake_stat = (
+        f'stat() {{ if [[ "$*" == *"/{sub}" ]]; then case "$2" in %u) echo {uid};; *) echo 755;; esac; '
+        'else command stat "$@"; fi; }'
+    )
+    return run_bash(
+        f'log_error() {{ echo "ERR $*"; }}; source {LIB}; {fake_stat}; '
+        f'data_dir_refuse_empty_over_volume() {{ return 0; }}; data_dir_prepare {root} p',
+        env=shimmed.env(),
+    )
+
+
+def test_a_store_folder_owned_by_another_user_is_refused_with_the_chown_hint(
+    shimmed: Shimmed, tmp_path: Path
+) -> None:
+    done = _prepare_with_fake_owner(shimmed, tmp_path, 'store', 4242)
+    assert done.returncode != 0
+    assert 'store is owned by uid 4242' in done.stdout
+    assert 'sudo chown -R 1000:1000' in done.stdout
+
+
+def test_a_store_folder_owned_by_the_run_user_is_accepted(shimmed: Shimmed, tmp_path: Path) -> None:
+    assert _prepare_with_fake_owner(shimmed, tmp_path, 'store', 1000).returncode == 0
+
+
+def test_the_overlay_maps_the_store_volume_to_a_folder_that_must_exist() -> None:
+    import yaml
+
+    volume = yaml.safe_load((REPO_ROOT / OVERLAY).read_text())['volumes']['openprocessor-store']
+    assert volume['driver_opts']['type'] == 'none'
+    assert volume['driver_opts']['o'] == 'bind'
+    assert volume['driver_opts']['device'].endswith('/store')
+    assert 'OP_DATA_DIR' in volume['driver_opts']['device']
 
 
 def test_a_relative_data_dir_is_refused(shimmed: Shimmed, inst: Path) -> None:

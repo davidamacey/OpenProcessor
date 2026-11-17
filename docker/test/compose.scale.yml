@@ -4,7 +4,9 @@
 #   API_WORKERS=4 OP_API_REPLICAS=2 OP_JOBS_REPLICAS=2 VERIFY_COMPOSE_PROJECT=op-live-b \
 #   docker compose -p op-live-b -f docker/test/compose.yml -f docker/test/compose.scale.yml up -d --wait
 #
-# The api no longer publishes a port (replicas cannot share one); the proxy publishes
+# The api no longer publishes a port (replicas cannot share one), and the front gives up its
+# VERIFY_API_PORT to the proxy (the front stays on the network, reaching the replicas through
+# the name `api`); the proxy publishes
 # ${VERIFY_API_PORT} (balanced) plus one port per replica (14725 -> replica 1, 14726 -> replica 2).
 # Worker count follows the one knob, WEB_CONCURRENCY, which uvicorn reads for --workers
 # (https://www.uvicorn.org/deployment/), exactly as docker-compose.yml does.
@@ -24,6 +26,9 @@ services:
       - --log-level=info
     deploy:
       replicas: ${OP_API_REPLICAS:-1}
+
+  front:
+    ports: !reset []
 
   jobs-worker:
     deploy:

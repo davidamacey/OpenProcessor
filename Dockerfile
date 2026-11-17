@@ -83,8 +83,11 @@ RUN groupadd -r appuser && \
     # CurationConfig.state_dir default, created + owned by appuser here so a fresh
     # named Docker volume mounted over it on first `up` inherits appuser ownership
     # (Docker copies an empty named volume's ownership from the image directory).
-    mkdir -p /var/lib/openprocessor && \
-    chown -R appuser:appuser /var/lib/openprocessor
+    # `projects` is the folder the front and the engine mount with volume.subpath, and
+    # /data/store/landing is the upload store: whichever container mounts either empty volume
+    # first populates it (https://docs.docker.com/engine/storage/volumes/#populate-a-volume-using-a-container).
+    mkdir -p /var/lib/openprocessor/projects /data/store/landing && \
+    chown -R appuser:appuser /var/lib/openprocessor /data/store
 
 WORKDIR /app
 

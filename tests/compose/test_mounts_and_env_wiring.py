@@ -258,3 +258,24 @@ def test_api_service_aggregates_metrics_across_workers() -> None:
     assert any(t.split(':')[0] == mp_dir for t in spec['tmpfs']), (
         'multiproc dir must be a tmpfs (wiped on start)'
     )
+
+
+def test_the_front_and_the_engine_mount_the_same_key_folders_read_only() -> None:
+    """Lane C1: one sources parent /data/keys in the front and the engine, the host side of
+    `source_root` equal to the one Python mounts at /data/source, `project_state` the `projects`
+    folder of the state volume, and the landing root inside the store."""
+    from compose.test_store_volume import mounts
+
+    services = _services()
+    python_source = mounts(services['api-py'])['/data/source']
+    state = mounts(services['api-py'])['/var/lib/openprocessor']
+    for name in ('api', 'frame-engine'):
+        found = mounts(services[name])
+        assert found['/data/keys/source_root']['source'] == python_source['source']
+        assert found['/data/keys/source_root']['read_only'] is True
+        project_state = found['/data/keys/project_state']
+        assert project_state == {
+            'source': state['source'],
+            'read_only': True,
+            'subpath': 'projects',
+        }

@@ -85,6 +85,7 @@ see [GPU sizing](./gpu-sizing.mdx) and the plan it prints.
 |---|---|
 | OpenSearch indexes | named volume `opensearch_data` |
 | Project state, jobs | named volumes `openprocessor-state`, `openprocessor-jobs` |
+| Uploaded originals | named volume `openprocessor-store` (the landing folder is inside it) |
 | MLflow | named volume `mlflow_data` |
 | Prometheus, Grafana, Loki | named volumes (monitoring profile) |
 | Images, exports, models, caches | the install directory (`data/`, `models/`, `cache/`) |

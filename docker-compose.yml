@@ -120,7 +120,7 @@ services:
       - --load-model=pe_text_encoder
       # ===================================================================
       # The frame engine registers one CUDA shared-memory region and sends the
-      # model inputs as slices of it (frame_engine/transport.py).
+      # model inputs as slices of it (the engine's shared-memory transport).
       - --allow-client-shm=true
       - --log-verbose=0
       - --log-info=true
@@ -147,7 +147,7 @@ services:
     networks:
       - triton_net
 
-  # The frame engine (frame_engine/, docker/frame-engine/): decodes each photo
+  # The frame engine (docker/frame-engine/): decodes each photo
   # once on the GPU, cuts every model input from that frame and calls the
   # TensorRT models above as a Triton client, so a fault in decode or prep
   # never reaches the model server. The API reaches it at
@@ -177,6 +177,23 @@ services:
       - OP_FRAME_ENGINE_BUDGET_MIB=${OP_FRAME_ENGINE_BUDGET_MIB:-2048}
       - OP_FRAME_ENGINE_MAX_IN_FLIGHT=${OP_FRAME_ENGINE_MAX_IN_FLIGHT:-128}
       - OP_FRAME_ENGINE_CROP_MAX_SIDE=${OP_CROP_MAX_SIDE:-0}
+      # Reads a photo by key: landing/... under the store's landing folder, source/... under the
+      # sources parent, projects/<key>/originals/... under the store.
+      - OP_FRAME_ENGINE_LANDING_ROOT=/data/store/landing
+      - OP_FRAME_ENGINE_SOURCE_ROOT=/data/keys
+      - OP_STORAGE_URL=file:///data/store
+    volumes:
+      - openprocessor-store:/data/store
+      # The sources parent: the person's source folders (one folder per OP_SOURCE_PATH_ALIASES
+      # alias is added the same way, see INSTALLATION.md) and the projects folder of the state
+      # volume (dataset-import copies and photos uploaded before the store; nothing writes there).
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/keys/source_root:ro
+      - type: volume
+        source: openprocessor-state
+        target: /data/keys/project_state
+        read_only: true
+        volume:
+          subpath: projects
     ulimits:
       memlock: -1
     healthcheck:
@@ -204,6 +221,9 @@ services:
     depends_on:
       triton-server:
         condition: service_started
+      # Python populates the state volume (its `projects` folder) before the engine's subpath mount.
+      api-py:
+        condition: service_started
     networks:
       - triton_net
 
@@ -230,6 +250,28 @@ services:
     environment:
       - OP_PY_API_URL=http://api-py:4613
       - OP_API_LISTEN=0.0.0.0:8000
+      # Internal listener for Python's photo-path calls; never published.
+      - OP_API_INTERNAL_LISTEN=0.0.0.0:8001
+      - OP_LANDING_ROOT=/data/store/landing
+      - OP_STORAGE_URL=file:///data/store
+      # The sources parent here (each source folder under it); in Python the same name is the
+      # one source folder. Compose sets it per service.
+      - OP_SOURCE_ROOT=/data/keys
+    volumes:
+      - openprocessor-store:/data/store
+      # The sources parent: the person's source folders (one folder per OP_SOURCE_PATH_ALIASES
+      # alias is added the same way, see INSTALLATION.md) and the projects folder of the state
+      # volume (dataset-import copies and photos uploaded before the store; nothing writes there).
+      - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/keys/source_root:ro
+      - type: volume
+        source: openprocessor-state
+        target: /data/keys/project_state
+        read_only: true
+        volume:
+          subpath: projects
+    # The read-only root needs a scratch folder for ExifTool.
+    tmpfs:
+      - /tmp
     ports:
       - "${OP_BIND_ADDRESS:-127.0.0.1}:${API_PORT:-4603}:8000"  # the front
     security_opt:
@@ -280,6 +322,7 @@ services:
       - ./pytorch_models:/app/pytorch_models
       - ./data:/app/data
       - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
       - ./cache/huggingface:/home/appuser/.cache/huggingface  # HuggingFace tokenizers (appuser)
       # ST-1: shared tmpfs item-crop cache with curation-detection-worker.
       # curation-vlm-worker doesn't need it -- it reads crops through the
@@ -302,6 +345,9 @@ services:
       # deploy-safe base file; docker-compose.dev.yml overrides it with a
       # writable-checkout mount for hot-reload editing.
     environment:
+      - OP_STORAGE_URL=file:///data/store
+      # The front's internal listener (never published): photo-path calls.
+      - OP_PHOTO_PATH_URL=http://api:8001
       # Control plane (Postgres + Valkey): host and names default to the in-network services;
       # the passwords are files, never values (secrets/ is created by the installer).
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
@@ -585,6 +631,9 @@ services:
       - path: ./.env
         required: false
     environment:
+      - OP_STORAGE_URL=file:///data/store
+      # The front's internal listener (never published): photo-path calls.
+      - OP_PHOTO_PATH_URL=http://api:8001
       - REMAP_SIGTERM=SIGQUIT
       - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
@@ -608,6 +657,7 @@ services:
       - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
       - openprocessor-crop-cache:/var/cache/openprocessor/crops
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
@@ -662,6 +712,9 @@ services:
       - path: ./.env
         required: false
     environment:
+      - OP_STORAGE_URL=file:///data/store
+      # The front's internal listener (never published): photo-path calls.
+      - OP_PHOTO_PATH_URL=http://api:8001
       - REMAP_SIGTERM=SIGQUIT
       - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
@@ -679,6 +732,7 @@ services:
       - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
     healthcheck:
@@ -720,6 +774,7 @@ services:
       - path: ./.env
         required: false
     environment:
+      - OP_STORAGE_URL=file:///data/store
       - REMAP_SIGTERM=SIGQUIT
       - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
@@ -750,6 +805,7 @@ services:
       - ${OP_DB_BACKUP_DIR:-./backups/postgres}:/backups/postgres
       - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
       # cache_prune prunes the same crop cache that ingest fills.
       - openprocessor-crop-cache:/var/cache/openprocessor/crops
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
@@ -796,6 +852,7 @@ services:
       - path: ./.env
         required: false
     environment:
+      - OP_STORAGE_URL=file:///data/store
       - REMAP_SIGTERM=SIGQUIT
       - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
@@ -813,6 +870,7 @@ services:
       - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
       - openprocessor-crop-cache:/var/cache/openprocessor/crops
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
@@ -854,6 +912,7 @@ services:
       - path: ./.env
         required: false
     environment:
+      - OP_STORAGE_URL=file:///data/store
       - REMAP_SIGTERM=SIGQUIT
       - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
@@ -870,6 +929,7 @@ services:
       - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
     healthcheck:
@@ -1190,6 +1250,7 @@ services:
       - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
       # ST-1: shared with api -- see that service's mount comment.
       - openprocessor-crop-cache:/var/cache/openprocessor/crops
       # G-06: same source root, same container path, as api -- the
@@ -1202,6 +1263,9 @@ services:
       # into the image (see Dockerfile); docker-compose.dev.yml overrides
       # with a writable-checkout mount.
     environment:
+      - OP_STORAGE_URL=file:///data/store
+      # The front's internal listener (never published): photo-path calls.
+      - OP_PHOTO_PATH_URL=http://api:8001
       # Control plane (Postgres + Valkey): host and names default to the in-network services;
       # the passwords are files, never values (secrets/ is created by the installer).
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
@@ -1274,7 +1338,9 @@ services:
       - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
     environment:
+      - OP_STORAGE_URL=file:///data/store
       # Control plane (Postgres + Valkey): host and names default to the in-network services;
       # the passwords are files, never values (secrets/ is created by the installer).
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
@@ -1335,6 +1401,9 @@ services:
       - path: ./.env
         required: false
     environment:
+      - OP_STORAGE_URL=file:///data/store
+      # The front's internal listener (never published): photo-path calls.
+      - OP_PHOTO_PATH_URL=http://api:8001
       - REMAP_SIGTERM=SIGQUIT
       - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
@@ -1356,6 +1425,7 @@ services:
       - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
       # The worker resolves item paths against the same source root and class registries as api.
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
@@ -1406,6 +1476,9 @@ services:
       - path: ./.env
         required: false
     environment:
+      - OP_STORAGE_URL=file:///data/store
+      # The front's internal listener (never published): photo-path calls.
+      - OP_PHOTO_PATH_URL=http://api:8001
       - REMAP_SIGTERM=SIGQUIT
       - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
@@ -1423,6 +1496,7 @@ services:
       - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
       - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
       # The worker resolves item paths against the same source root and class registries as api.
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
@@ -1470,6 +1544,7 @@ services:
       - path: ./.env
         required: false
     environment:
+      - OP_STORAGE_URL=file:///data/store
       - REMAP_SIGTERM=SIGQUIT
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
       - OP_DB_PORT=${OP_DB_PORT:-5432}
@@ -1488,6 +1563,7 @@ services:
       # (per project, under ./data/projects/<project>/exports).
       - ./data:/app/data:ro
       - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
     healthcheck:
       test: ["CMD-SHELL", "celery -A scripts.curation.bakeoff.bakeoff_tasks inspect ping --timeout 10 -d \"celery@$$(hostname)\" > /dev/null || exit 1"]
       interval: 60s
@@ -1608,6 +1684,7 @@ services:
       # records `checkpoint_path` verbatim and promote resolves that exact
       # string from the API container.
       - openprocessor-state:/var/lib/openprocessor
+      - openprocessor-store:/data/store:ro
       # Frozen dataset exports, mounted at the same path api uses so the absolute
       # `dataset_export_dir` in job.json resolves identically. Read-write: the run's artifacts
       # (run.log, weights, metrics) are published under projects/<slug>/training/.
@@ -1616,6 +1693,7 @@ services:
       # read a served model's labels.txt (OP_TRITON_MODEL_REPO).
       - ./models:/models:ro
     environment:
+      - OP_STORAGE_URL=file:///data/store
       - REMAP_SIGTERM=SIGQUIT
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
       - OP_DB_PORT=${OP_DB_PORT:-5432}
@@ -2062,6 +2140,9 @@ volumes:
   opensearch_data:
   opensearch_dashboards_data:
   openprocessor-state:
+  # Uploaded originals (and, from stage D, derived files); the landing folder is inside it, so
+  # keeping an upload is a hard link. Read-write in the front and the engine, read-only elsewhere.
+  openprocessor-store:
   openprocessor-pg:
   openprocessor-queue:
   mlflow_data:

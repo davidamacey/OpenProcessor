@@ -117,7 +117,9 @@ checkout. GPU placement comes from `.env` keys, not from the compose files.
 | `triton-sdk` | `benchmark` | | Benchmark client |
 
 Named volumes: `openprocessor-pg` (PostgreSQL), `openprocessor-queue` (Valkey's append-only
-file), `openprocessor-state` (uploads, training runs and other state files), the crop cache
+file), `openprocessor-state` (training runs and other state files), `openprocessor-store` (uploaded
+originals, with the landing folder `landing/` inside it; read-write in the front and the engine,
+read-only in Python), the crop cache
 (tmpfs). Per-project exports and bake-off data
 live under `./data/projects/<slug>/`. Container names are
 `<project>-<service>-<n>`; no service sets `container_name`.

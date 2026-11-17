@@ -55,7 +55,7 @@ services:
       - --load-model=pe_text_encoder
       # ===================================================================
       # The frame engine registers one CUDA shared-memory region and sends the
-      # model inputs as slices of it (frame_engine/transport.py).
+      # model inputs as slices of it (the engine's shared-memory transport).
       - --allow-client-shm=true
       - --log-verbose=0
       - --log-info=true

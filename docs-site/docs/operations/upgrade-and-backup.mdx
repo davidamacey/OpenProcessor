@@ -234,7 +234,8 @@ An upgrade from 0.6.0 cannot use `--no-start`.
 | Project records, items, labels, clusters, prompt packs, region profiles, VLM activation | OpenSearch, volume `opensearch_data` | no |
 | Class registry, exports, bake-off evaluation sets, per project | `data/projects/<slug>/` | no |
 | Your source images | `OP_SOURCE_ROOT_HOST` (mounted read-only; OpenProcessor never writes there) | no |
-| Per-project state (uploads, bake-off jobs, event log) | volume `openprocessor-state` | no |
+| Per-project state (bake-off jobs, event log) | volume `openprocessor-state` | no |
+| Uploaded originals | volume `openprocessor-store` (the folder `${OP_DATA_DIR}/store` with `OP_DATA_DIR`) | no |
 | Training and auto-label job files | volume `openprocessor-jobs` | no |
 | MLflow runs | volume `mlflow_data` | no |
 | Triton model repository, promoted models | `models/` | no |
@@ -263,7 +264,7 @@ mkdir -p "$BK"
 ./openprocessor stop                      # removes containers, keeps volumes
 
 PROJECT=openprocessor                     # your COMPOSE_PROJECT_NAME
-for v in opensearch_data openprocessor-state openprocessor-jobs mlflow_data; do
+for v in opensearch_data openprocessor-state openprocessor-store openprocessor-jobs mlflow_data; do
   docker volume inspect "${PROJECT}_${v}" >/dev/null 2>&1 || continue
   docker run --rm -v "${PROJECT}_${v}":/d:ro -v "$BK":/b alpine \
     tar czf "/b/${v}.tgz" -C /d .

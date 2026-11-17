@@ -7,12 +7,19 @@ from __future__ import annotations
 import re
 from typing import Any
 
+import pytest
+
 from compose._helpers import REPO_ROOT, _load_yaml, _services
+from compose.test_store_volume import mounts
 
 
 def _env(name: str) -> dict[str, str]:
     entries = _services()[name]['environment']
     return dict(e.split('=', 1) for e in entries if '=' in e)
+
+
+def _mounts(service: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    return mounts(service)
 
 
 def test_the_front_runs_the_server_binary_in_its_api_role() -> None:
@@ -71,7 +78,10 @@ def test_the_front_runs_without_privileges_and_without_a_writable_filesystem() -
     assert front['cap_drop'] == ['ALL']
     assert front['read_only'] is True
     assert not front.get('privileged')
-    assert not front.get('volumes')
+    # The one writable mount is the store; everything else the front mounts is read-only.
+    writable = [t for t, m in _mounts(front).items() if not m['read_only']]
+    assert writable == ['/data/store']
+    assert front['tmpfs'] == ['/tmp']
 
 
 def test_the_front_gets_as_long_to_stop_as_uvicorn_gave_requests() -> None:
@@ -133,3 +143,41 @@ def test_the_s3_tryout_overlay_configures_the_container_that_reads_s3() -> None:
     assert readers == ['api-py']
     assert any('OP_S3_ENDPOINT_URL' in entry for entry in overlay['api-py']['environment'])
     assert set(overlay) - {'minio'} <= set(_services())
+
+
+def test_the_front_has_the_folder_and_listener_variables() -> None:
+    front = _env('api')
+    assert front['OP_LANDING_ROOT'] == '/data/store/landing'
+    assert front['OP_SOURCE_ROOT'] == '/data/keys'
+    assert front['OP_API_INTERNAL_LISTEN'] == '0.0.0.0:8001'
+    engine = _env('frame-engine')
+    assert engine['OP_FRAME_ENGINE_LANDING_ROOT'] == '/data/store/landing'
+    assert engine['OP_FRAME_ENGINE_SOURCE_ROOT'] == '/data/keys'
+
+
+@pytest.mark.parametrize(
+    'name',
+    [
+        'api-py',
+        'jobs-worker',
+        'interactive-worker',
+        'curation-detection-worker',
+        'curation-auto-label-worker',
+        'curation-assist-loop-worker',
+    ],
+)
+def test_python_reaches_the_fronts_internal_listener(name: str) -> None:
+    assert 'OP_PHOTO_PATH_URL=http://api:8001' in _services()[name]['environment']
+
+
+def test_the_internal_listener_is_never_published() -> None:
+    for path in [
+        *REPO_ROOT.glob('docker-compose*.yml'),
+        *(REPO_ROOT / 'docker').rglob('compose*.yml'),
+    ]:
+        for name, svc in (_load_yaml(path).get('services') or {}).items():
+            for port in svc.get('ports') or []:
+                text = str(port)
+                if name not in ('api', 'front'):
+                    continue  # Triton, the engine and the scale proxy use 8001 for their own ports
+                assert not re.search(r':8001(/|$)', text), (path.name, name, port)
