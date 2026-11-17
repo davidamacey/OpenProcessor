@@ -1,0 +1,246 @@
+//! `POST /internal/photo-path/v1/fingerprint` against real files in a temporary store, and the
+//! folders both photo-file calls (`fingerprint`, `capture`) run over.
+
+use std::fs;
+use std::io::Cursor;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use axum::body::Body;
+use http::StatusCode;
+use object_store::memory::InMemory;
+use op_api::photo_path;
+use op_api::settings::ApiSettings;
+use op_api::state::AppState;
+use op_local_file::imohash::hash_reader;
+use op_storage::durable::{Backend, Durable};
+use serde_json::{Value, json};
+
+use crate::support::{
+    Answer, Front, bounded, request, send, settings, start_both, start_front_with,
+};
+
+const UNUSED_UPSTREAM: &str = "127.0.0.1:9";
+const CALL: &str = "/internal/photo-path/v1/fingerprint";
+
+/// `b"abc"`, with the SHA-256 of the FIPS 180-4 examples and the hash of the Python
+/// `content_imohash`.
+pub const ABC: &[u8] = b"abc";
+pub const ABC_SHA256: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+const ABC_IMOHASH: &str = "03963f3f3fad78673ba2744126ca2d52";
+
+/// 300,000 bytes of `i % 251`: over the 128 KiB where the sampled hash starts. Both digests come
+/// from the Python `content_sha256` and `content_imohash`.
+const BIG_LEN: usize = 300_000;
+const BIG_SHA256: &str = "3c65ea93424a9c362fec0e3a69ea36031e8a358441479dd665cc6110eabe7b08";
+const BIG_IMOHASH: &str = "e0a7128d19f7bbe9fbef8cf8448f3c13";
+
+const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+
+fn big() -> Vec<u8> {
+    (0..BIG_LEN).map(|i| (i % 251) as u8).collect()
+}
+
+/// A store with its landing folder inside it and a sources folder, in the build's scratch folder.
+pub struct Store {
+    _dir: tempfile::TempDir,
+    root: PathBuf,
+    sources: PathBuf,
+    /// The settings of a front over these folders.
+    pub settings: ApiSettings,
+}
+
+impl Store {
+    /// Make the folders; `extra` are more environment settings for the front.
+    pub fn new(extra: &[(&str, &str)]) -> Self {
+        let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+        let base = fs::canonicalize(dir.path()).unwrap();
+        let (root, sources) = (base.join("store"), base.join("sources"));
+        fs::create_dir_all(root.join("landing")).unwrap();
+        fs::create_dir_all(&sources).unwrap();
+        let (url, landing, source) = (
+            format!("file://{}", root.display()),
+            root.join("landing").display().to_string(),
+            sources.display().to_string(),
+        );
+        let mut pairs = vec![
+            ("OP_STORAGE_URL", url.as_str()),
+            ("OP_LANDING_ROOT", landing.as_str()),
+            ("OP_SOURCE_ROOT", source.as_str()),
+        ];
+        pairs.extend_from_slice(extra);
+        Self {
+            settings: settings(UNUSED_UPSTREAM.parse().unwrap(), &pairs),
+            _dir: dir,
+            root,
+            sources,
+        }
+    }
+
+    fn write(path: &Path, bytes: &[u8]) {
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, bytes).unwrap();
+    }
+
+    /// A landed file; the key is `landing/12/<name>`.
+    pub fn landing(&self, name: &str, bytes: &[u8]) -> String {
+        Self::write(&self.root.join("landing/12").join(name), bytes);
+        format!("landing/12/{name}")
+    }
+
+    /// A source file; the key is `source/source_root/<rel>`.
+    pub fn source(&self, rel: &str, bytes: &[u8]) -> String {
+        Self::write(&self.sources.join("source_root").join(rel), bytes);
+        format!("source/source_root/{rel}")
+    }
+
+    /// A kept original of project 12 under its SHA-256 (the caller gives the digest).
+    pub fn original(&self, sha256: &str, bytes: &[u8]) -> String {
+        let key = format!("projects/12/originals/{}/{sha256}", &sha256[..2]);
+        Self::write(&self.root.join(&key), bytes);
+        key
+    }
+}
+
+/// POST `keys` to the internal call `path`.
+pub async fn call(front: &Front, path: &str, keys: &[String]) -> Answer {
+    send(
+        request(front, "POST", path)
+            .header("content-type", "application/json")
+            .body(Body::from(json!({ "keys": keys }).to_string()))
+            .unwrap(),
+    )
+    .await
+}
+
+/// The entries of a 200 answer.
+pub fn results(answer: &Answer) -> Vec<Value> {
+    assert_eq!(answer.status, StatusCode::OK, "{:?}", answer.body);
+    answer.json()["results"].as_array().unwrap().clone()
+}
+
+fn fingerprint(key: &str, size: usize, imohash: &str, sha256: &str) -> Value {
+    json!({"key": key, "size": size, "imohash": imohash, "sha256": sha256})
+}
+
+#[tokio::test]
+async fn the_hashes_equal_python_and_op_local_file_for_small_and_sampled_files() {
+    bounded("fingerprint_hashes", async {
+        let store = Store::new(&[]);
+        let big = big();
+        let keys = [
+            store.landing("abc.u.0", ABC),
+            store.source("a/big.jpg", &big),
+            store.landing("empty.u.1", b""),
+        ];
+        let (_public, internal) = start_both(store.settings.clone()).await;
+        let got = results(&call(&internal, CALL, &keys).await);
+        assert_eq!(
+            got,
+            [
+                fingerprint(&keys[0], 3, ABC_IMOHASH, ABC_SHA256),
+                fingerprint(&keys[1], BIG_LEN, BIG_IMOHASH, BIG_SHA256),
+                fingerprint(&keys[2], 0, &"0".repeat(32), EMPTY_SHA256),
+            ]
+        );
+        for (bytes, want) in [(ABC, ABC_IMOHASH), (big.as_slice(), BIG_IMOHASH)] {
+            let ours = hash_reader(&mut Cursor::new(bytes)).unwrap();
+            assert_eq!(ours.to_hex(), want);
+        }
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_original_answers_as_the_same_bytes_under_landing_do() {
+    bounded("fingerprint_original", async {
+        let store = Store::new(&[]);
+        let big = big();
+        let landed = store.landing("big.u.0", &big);
+        let kept = store.original(BIG_SHA256, &big);
+        let (_public, internal) = start_both(store.settings.clone()).await;
+        let got = results(&call(&internal, CALL, &[landed.clone(), kept.clone()]).await);
+        assert_eq!(
+            got[0],
+            fingerprint(&landed, BIG_LEN, BIG_IMOHASH, BIG_SHA256)
+        );
+        assert_eq!(got[1], fingerprint(&kept, BIG_LEN, BIG_IMOHASH, BIG_SHA256));
+    })
+    .await;
+}
+
+fn kind(entry: &Value) -> &str {
+    entry["error"]["kind"]
+        .as_str()
+        .unwrap_or_else(|| panic!("{entry}"))
+}
+
+#[tokio::test]
+async fn a_bad_key_a_missing_file_and_a_folder_are_error_values_in_place() {
+    bounded("fingerprint_errors", async {
+        let store = Store::new(&[]);
+        let good = store.landing("abc.u.0", ABC);
+        fs::create_dir_all(store.root.join("landing/12/a_folder")).unwrap();
+        let derived = "projects/12/derived/crops/ab/cd_0.jpg".to_owned();
+        let dotted = "landing/12/../../x".to_owned();
+        let absent_original = format!("projects/12/originals/ba/{ABC_SHA256}");
+        let keys = [
+            dotted.clone(),
+            "landing/12/missing".to_owned(),
+            good.clone(),
+            "landing/12/a_folder".to_owned(),
+            derived.clone(),
+            absent_original.clone(),
+            "projects/12/originals/ab/../../x".to_owned(),
+        ];
+        let (_public, internal) = start_both(store.settings.clone()).await;
+        let got = results(&call(&internal, CALL, &keys).await);
+        assert_eq!(got.len(), keys.len());
+        for (entry, key) in got.iter().zip(&keys) {
+            assert_eq!(entry["key"], key.as_str(), "{entry}");
+        }
+        assert_eq!(kind(&got[0]), "bad_key");
+        assert_eq!(kind(&got[1]), "not_found");
+        assert_eq!(got[2]["sha256"], ABC_SHA256);
+        assert_eq!(kind(&got[3]), "not_readable");
+        assert_eq!(kind(&got[4]), "bad_key");
+        assert_eq!(kind(&got[5]), "not_found");
+        assert_eq!(kind(&got[6]), "bad_key");
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_store_with_no_local_directory_cannot_read_an_original() {
+    bounded("fingerprint_no_local_store", async {
+        let store = Store::new(&[]);
+        let mut state = AppState::new(&store.settings).await.unwrap();
+        state.durable = Durable::from_store(Arc::new(InMemory::new()), Backend::Streamed, true);
+        let front =
+            start_front_with(store.settings.clone(), Some(photo_path::router(&state))).await;
+        let key = format!("projects/12/originals/ba/{ABC_SHA256}");
+        let landed = store.landing("abc.u.0", ABC);
+        let got = results(&call(&front, CALL, &[key, landed]).await);
+        assert_eq!(kind(&got[0]), "not_readable");
+        let detail = got[0]["error"]["detail"].as_str().unwrap();
+        assert!(detail.contains("OP_STORAGE_URL"), "{detail}");
+        assert_eq!(got[1]["sha256"], ABC_SHA256);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn more_than_512_keys_is_a_422_and_512_are_answered() {
+    bounded("fingerprint_512", async {
+        let store = Store::new(&[]);
+        let (_public, internal) = start_both(store.settings.clone()).await;
+        let keys: Vec<String> = (0..513).map(|_| "landing/12/none".to_owned()).collect();
+        let answer = call(&internal, CALL, &keys).await;
+        assert_eq!(answer.status, StatusCode::UNPROCESSABLE_ENTITY);
+        assert_eq!(
+            results(&call(&internal, CALL, &keys[..512]).await).len(),
+            512
+        );
+    })
+    .await;
+}

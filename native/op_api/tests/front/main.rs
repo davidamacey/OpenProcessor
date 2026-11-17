@@ -21,6 +21,8 @@ mod items;
 #[cfg(test)]
 mod lifecycle;
 #[cfg(test)]
+mod photo_fingerprint;
+#[cfg(test)]
 mod serving;
 #[cfg(test)]
 mod shape;

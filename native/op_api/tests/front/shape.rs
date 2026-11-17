@@ -44,7 +44,7 @@ async fn the_internal_listener_answers_and_a_call_no_lane_has_added_is_404_not_f
     bounded("internal_listener", async {
         let (stub, control) = start_stub().await;
         let (public, internal) = start_both(settings(stub, &[])).await;
-        let answer = get_path(&internal, "/internal/photo-path/v1/fingerprint").await;
+        let answer = get_path(&internal, "/internal/photo-path/v1/no_such_call").await;
         assert_eq!(answer.status, StatusCode::NOT_FOUND);
         assert_eq!(control.requests.load(Ordering::SeqCst), 0);
         assert_eq!(get_path(&public, "/live").await.status, StatusCode::OK);
