@@ -166,4 +166,3 @@ _.sized_megapixels  # scripts/codegen/frame_engine_lane_budget.py: the sizing ar
 _.cpu_reason_route  # src/domain/decode_route.py: the route vocabulary's reference function, now called by tests only because the Python engine was its caller (lane A1, chapter 1); lane A2 decides delete or keep
 _.unsupported  # src/domain/frame_engine_wire.py: the plan's refused-branch list, now called by tests only because the Python engine was its caller (lane A1, chapter 1); lane B3a-2 decides delete or keep
 _.whole_square_geometry  # src/domain/image_geometry.py: the whole-frame square, now called by tests/gpu only because the Python engine was its caller (lane A1, chapter 1); lane A2 decides delete or keep
-_.ingest_landed  # the one ingest flow for landed and kept photo files: first caller lane B3b or B4 (chapter 1); entry removed by the first of them to merge

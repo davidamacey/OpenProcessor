@@ -51,6 +51,7 @@ from src.routers import (
 )
 from src.routers.api_docs import install_api_docs
 from src.routers.curation._mounting import mount_all_curation_routers
+from src.routers.internal.ingest import router as internal_ingest_router
 from src.routers.jobs import router as jobs_router
 from src.utils.retry import RetryExhaustedError, TritonDeadlineError
 from src.utils.upstream_errors import UpstreamError
@@ -259,6 +260,7 @@ def create_app() -> FastAPI:
     application.include_router(ocr_router)  # /ocr - Text extraction
     application.include_router(models_router)  # /models - Model management
     application.include_router(jobs_router)  # /jobs - Deployment-level jobs (read only)
+    application.include_router(internal_ingest_router)  # /internal/ingest/v1 - from the Rust front
     mount_all_curation_routers(application)  # /curation: global routes + /projects/{project}/...
 
     # Versioned API - All endpoints also available under /v1
