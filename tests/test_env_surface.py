@@ -30,6 +30,7 @@ from pathlib import Path
 from scripts.curation.bakeoff.profile import BakeoffProfile
 from src.config.detection_profile import DetectionProfile
 from src.config.region_fields import RegionFields
+from src.config.retired_env import RETIRED_ENV
 
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
@@ -50,13 +51,15 @@ _ENV_CONSTANT_RE = re.compile(
 # importable from ``src/`` but they read ``OP_*`` vars a deployment has to set,
 # so leaving them unscanned would let the trainer's whole env surface drift out
 # of env.template unnoticed.
-_SCANNED_ROOTS = ('src', 'frame_engine', 'scripts', 'docker', 'export')
+_SCANNED_ROOTS = ('src', 'scripts', 'docker', 'export')
 
-# The Rust server reads settings through ``op_config::Env``: a literal passed to ``get`` or
-# ``require`` (``env.require::<u16>("OP_X")``), or a ``const NAME: &str = "OP_X"`` the crate keeps
+# The Rust server reads settings through ``op_config::Env``: a literal passed to ``get``, ``require``,
+# ``raw``, ``int``, ``float`` or ``boolean`` (``env.require::<u16>("OP_X")``), or a ``const NAME: &str = "OP_X"`` the crate keeps
 # its key names in. Only code outside tests counts: a file under ``tests/`` is skipped, and a
 # source file is cut at its trailing ``#[cfg(test)]`` module, whose literals are fixtures.
-_RUST_ENV_READ_RE = re.compile(r'\.(?:get|require|raw)(?:::<[^>(]*>)?\(\s*"(OP_[A-Z0-9_]+)"')
+_RUST_ENV_READ_RE = re.compile(
+    r'\.(?:get|require|raw|int|float|boolean)(?:::<[^>(]*>)?\(\s*"(OP_[A-Z0-9_]+)"'
+)
 _RUST_ENV_CONSTANT_RE = re.compile(
     r"\bconst\s+[A-Z0-9_]+\s*:\s*&(?:'static\s+)?str\s*=\s*\"(OP_[A-Z0-9_]+)\""
 )
@@ -181,7 +184,8 @@ def _rust_env_vars_read_by_code() -> set[str]:
         text = path.read_text(encoding='utf-8', errors='ignore').split('#[cfg(test)]')[0]
         found.update(_RUST_ENV_READ_RE.findall(text))
         found.update(_RUST_ENV_CONSTANT_RE.findall(text))
-    return found
+    # a retired name the engine only refuses (``OP_FRAME_ENGINE_SWITCH_INTERVAL_MS``) is not a setting
+    return found - set(RETIRED_ENV)
 
 
 def _direct_env_vars_read_by_code() -> set[str]:
@@ -308,7 +312,7 @@ def test_no_env_var_names_a_project_resource() -> None:
     assert not (retired & _env_template_tokens())
     offenders = sorted(
         f'{path.relative_to(REPO_ROOT)}: {var}'
-        for root in ('src', 'frame_engine', 'scripts', 'docker')
+        for root in ('src', 'scripts', 'docker')
         for path in (REPO_ROOT / root).rglob('*')
         if path.is_file() and path.suffix in {'.py', '.yml', '.yaml', '.sh'}
         for var in retired

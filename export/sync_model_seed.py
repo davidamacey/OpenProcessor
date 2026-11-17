@@ -24,7 +24,7 @@ from pathlib import Path
 
 VERSION_FILE = 'MODEL_VERSION'
 #: Models a release removed: gpu_image_prep (0.6.0's GPU decode, replaced in 0.7.0 by the frame
-#: engine service, frame_engine/).
+#: engine service, native/frame_engine/).
 RETIRED_MODELS = ('gpu_image_prep',)
 
 

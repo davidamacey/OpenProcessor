@@ -269,8 +269,10 @@ def test_segmenter_builds_with_its_own_directory_as_context(
     engine = next(ln for ln in builds if 'docker/frame-engine/Dockerfile' in ln)
     api = next(ln for ln in builds if '/Dockerfile ' in ln and 'docker/' not in ln)
     assert seg.endswith('/docker/segmenter')
-    # the engine image copies frame_engine/ and src/domain/ from the repository root
+    # the engine image builds native/ from the repository root and embeds its wire contract from
+    # the named build context
     assert engine.endswith('/.')
+    assert '--build-context contracts_json=' in engine
     assert api.endswith('/.')
 
 
