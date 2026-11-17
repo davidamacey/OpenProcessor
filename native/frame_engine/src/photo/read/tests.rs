@@ -190,6 +190,81 @@ fn a_root_that_is_no_directory_or_does_not_exist_refuses_the_start() {
     assert!(absent.contains("source root") && absent.contains("not usable"));
 }
 
+const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+fn original_key() -> String {
+    format!("projects/7/originals/01/{SHA}")
+}
+
+/// The disk's roots and a store directory beside them, with room for one project's originals.
+fn with_store(d: &Disk) -> KeyedRoots {
+    fs::create_dir_all(d.base.join("store/projects/7/originals/01")).unwrap();
+    KeyedRoots::new(
+        Some(&d.base.join("landing")),
+        Some(&d.base.join("source")),
+        LIMIT,
+    )
+    .unwrap()
+    .with_store_root(Some(&d.base.join("store")))
+    .expect("a store root")
+}
+
+#[test]
+fn a_kept_original_is_read_like_a_landed_file_with_the_same_bytes() {
+    let d = disk();
+    let roots = with_store(&d);
+    let bytes = photo(150_000);
+    fs::write(d.base.join("landing/7/a.0"), &bytes).unwrap();
+    fs::write(d.base.join("store").join(original_key()), &bytes).unwrap();
+    let landed = roots.read(&named("landing/7/a.0", &bytes)).expect("landed");
+    let kept = roots.read(&named(&original_key(), &bytes)).expect("kept");
+    assert_eq!(kept, landed);
+    // a changed file is `changed`, a file that is gone is `missing`
+    let mut edited = bytes.clone();
+    edited[75_000] ^= 1;
+    fs::write(d.base.join("store").join(original_key()), &edited).unwrap();
+    assert_eq!(status(&roots, &named(&original_key(), &bytes)), "changed");
+    fs::remove_file(d.base.join("store").join(original_key())).unwrap();
+    assert_eq!(status(&roots, &named(&original_key(), &bytes)), "missing");
+}
+
+#[test]
+fn a_kept_original_that_is_a_link_out_of_the_store_is_unreadable() {
+    let d = disk();
+    let roots = with_store(&d);
+    fs::write(d.base.join("outside/secret.jpg"), photo(100)).unwrap();
+    symlink(
+        d.base.join("outside/secret.jpg"),
+        d.base.join("store").join(original_key()),
+    )
+    .unwrap();
+    assert_eq!(
+        status(&roots, &named(&original_key(), &photo(100))),
+        "unreadable"
+    );
+}
+
+#[test]
+fn an_original_with_no_store_root_is_refused_and_the_message_names_the_setting() {
+    let d = disk();
+    let key = named(&original_key(), b"x");
+    let message = d.roots.check(&key).expect_err("no store root");
+    assert!(
+        message
+            .to_string()
+            .starts_with("root_not_configured: 'projects'"),
+        "{message}"
+    );
+    assert!(message.to_string().contains("OP_STORAGE_URL"));
+    assert!(with_store(&d).check(&key).is_ok());
+    let absent = d
+        .roots
+        .clone()
+        .with_store_root(Some(&d.base.join("nope")))
+        .unwrap_err();
+    assert!(absent.contains("store root") && absent.contains("not usable"));
+}
+
 /// Runs the read on another thread; a read that blocks fails the test after a few seconds.
 fn read_bounded(roots: KeyedRoots, file: FileRef, what: &str) -> &'static str {
     let (tx, rx) = std::sync::mpsc::channel();

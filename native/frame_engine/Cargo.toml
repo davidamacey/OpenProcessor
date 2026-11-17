@@ -35,6 +35,7 @@ png = { workspace = true }
 prometheus-client = "=0.26.0"
 procfs = { version = "=0.18.0", default-features = false }
 op_local_file = { path = "../op_local_file" }
+op_storage = { path = "../op_storage" }
 prost = { workspace = true }
 # `OFlags::NONBLOCK` for opening a photo by key without blocking on a named pipe (`photo/read`).
 rustix = { workspace = true, features = ["fs"] }

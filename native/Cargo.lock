@@ -1039,6 +1039,7 @@ dependencies = [
  "memchr",
  "nalgebra",
  "op_local_file",
+ "op_storage",
  "png",
  "procfs",
  "prometheus-client",

@@ -665,3 +665,43 @@ async fn a_keyed_request_to_an_engine_with_a_root_reads_the_file_and_answers_lik
         )
     );
 }
+
+#[tokio::test]
+async fn a_kept_original_is_read_by_its_key_and_answers_like_the_same_bytes_in_a_request() {
+    use crate::photo::read::KeyedRoots;
+    const SHA: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+    let dir = tempfile::tempdir().expect("dir");
+    let key = format!("projects/7/originals/01/{SHA}");
+    let bytes = b"\xff\xd8 a kept photo";
+    let file = dir.path().join(&key);
+    std::fs::create_dir_all(file.parent().expect("a folder")).expect("folders");
+    std::fs::write(&file, bytes).expect("file");
+    let roots = KeyedRoots::new(None, None, 1 << 20)
+        .and_then(|roots| roots.with_store_root(Some(dir.path())))
+        .expect("roots");
+    let config = FrontConfig {
+        max_in_flight: 8,
+        request_deadline_seconds: 30.0,
+    };
+    let (keyed_front, _) = Front::new(
+        Arc::new(StubPipeline::new(None).with_roots(roots)),
+        Metrics::new(),
+        config,
+    );
+    let keyed = infer(&keyed_front, keyed_request(&key, bytes))
+        .await
+        .expect("keyed answer");
+    let plain = infer(&keyed_front, request(bytes, FRAME))
+        .await
+        .expect("bytes answer");
+    assert_eq!(keyed.raw_output_contents, plain.raw_output_contents);
+    // with no store root the same key is refused before any read
+    let (bare, _) = front(8, 30.0);
+    let status = refused(infer(&bare, keyed_request(&key, bytes)).await);
+    assert_eq!(status.code(), Code::InvalidArgument);
+    assert!(
+        status.message().contains("OP_STORAGE_URL"),
+        "{}",
+        status.message()
+    );
+}

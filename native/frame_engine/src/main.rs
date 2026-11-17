@@ -13,11 +13,10 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use clap::{Parser, Subcommand, ValueEnum};
-use frame_engine::engine::GpuPipeline;
+use frame_engine::engine::{GpuPipeline, read_roots};
 use frame_engine::front::{Front, FrontConfig, ServeConfig, serve};
 use frame_engine::health;
 use frame_engine::metrics::{self, Metrics};
-use frame_engine::photo::read::KeyedRoots;
 use frame_engine::pipeline::Pipeline;
 use frame_engine::self_check::{self, Models};
 use frame_engine::settings::Settings;
@@ -150,11 +149,7 @@ fn main() -> ExitCode {
                 run(settings, metrics, Arc::new(pipeline)).await
             }
             (None, Some(PipelineChoice::Stub) | None) => {
-                let roots = KeyedRoots::new(
-                    settings.landing_root.as_deref(),
-                    settings.source_root.as_deref(),
-                    u64::from(settings.max_message_mib) << 20,
-                )?;
+                let roots = read_roots(&settings)?;
                 let mut stub = StubPipeline::new(args.stub_not_ready_file).with_roots(roots);
                 if let Some(mode_file) = args.stub_mode_file {
                     stub = stub.with_mode_file(mode_file);
