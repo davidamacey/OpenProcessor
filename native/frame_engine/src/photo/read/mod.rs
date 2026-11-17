@@ -4,7 +4,9 @@
 //!
 //! The rule that turns a key into a file is `op_local_file::resolve_under`, the one copy the
 //! server's `op_storage` uses too: a key resolves only to a file inside the canonical root, and a
-//! symlink that leaves the root is refused. After the read the photo is the same `Bytes` a bytes
+//! symlink that leaves the root is refused. A kept original,
+//! `projects/<project>/originals/<xx>/<sha256>`, is found with `op_storage::local::original_path`
+//! under the local store directory (`OP_STORAGE_URL`), which applies the same containment. After the read the photo is the same `Bytes` a bytes
 //! request carries and follows the same path (route, budget, decode); only the way the bytes
 //! arrive differs.
 //!
@@ -21,6 +23,7 @@ use std::path::{Path, PathBuf};
 
 use bytes::Bytes;
 use op_local_file::{CanonicalDirError, FileRef, KeyError, Root, canonical_dir, resolve_under};
+use op_storage::local::original_path;
 use rustix::fs::OFlags;
 
 use crate::pyfmt::repr_str;
@@ -47,7 +50,20 @@ fn refuse(status: &'static str, detail: impl Into<String>) -> Refusal {
 pub struct KeyedRoots {
     landing: Option<PathBuf>,
     source: Option<PathBuf>,
+    store: Option<PathBuf>,
     max_bytes: u64,
+}
+
+/// `path` canonical, an existing directory; the error names the root `name`.
+fn canonical_root(name: &str, path: &Path) -> Result<PathBuf, String> {
+    canonical_dir(path).map_err(|e| match e {
+        CanonicalDirError::Io(e) => {
+            format!("the {name} root {} is not usable: {e}", path.display())
+        }
+        CanonicalDirError::NotADirectory => {
+            format!("the {name} root {} is not a directory", path.display())
+        }
+    })
 }
 
 impl KeyedRoots {
@@ -62,24 +78,25 @@ impl KeyedRoots {
         source: Option<&Path>,
         max_bytes: u64,
     ) -> Result<Self, String> {
-        let root = |name: &str, path: Option<&Path>| {
-            path.map(|p| {
-                canonical_dir(p).map_err(|e| match e {
-                    CanonicalDirError::Io(e) => {
-                        format!("the {name} root {} is not usable: {e}", p.display())
-                    }
-                    CanonicalDirError::NotADirectory => {
-                        format!("the {name} root {} is not a directory", p.display())
-                    }
-                })
-            })
-            .transpose()
-        };
+        let root =
+            |name: &str, path: Option<&Path>| path.map(|p| canonical_root(name, p)).transpose();
         Ok(Self {
             landing: root("landing", landing)?,
             source: root("source", source)?,
+            store: None,
             max_bytes,
         })
+    }
+
+    /// The same roots, reading kept originals under `store` (the local directory of
+    /// `OP_STORAGE_URL`; `None`: an original's key is refused as `root_not_configured`).
+    ///
+    /// # Errors
+    ///
+    /// The text naming the store directory when it is not a usable directory.
+    pub fn with_store_root(mut self, store: Option<&Path>) -> Result<Self, String> {
+        self.store = store.map(|p| canonical_root("store", p)).transpose()?;
+        Ok(self)
     }
 
     /// No root: every keyed request is refused.
@@ -92,6 +109,7 @@ impl KeyedRoots {
         match root {
             Root::Landing => self.landing.as_deref(),
             Root::Source => self.source.as_deref(),
+            Root::Projects => self.store.as_deref(),
             _ => None,
         }
     }
@@ -107,6 +125,7 @@ impl KeyedRoots {
         }
         let setting = match file.root() {
             Root::Landing => "OP_FRAME_ENGINE_LANDING_ROOT",
+            Root::Projects => "OP_STORAGE_URL",
             _ => "OP_FRAME_ENGINE_SOURCE_ROOT",
         };
         Err(RequestError(format!(
@@ -139,7 +158,11 @@ impl KeyedRoots {
         let Some(dir) = self.dir(file.root()) else {
             return Err(refuse("unreadable", "no root is configured"));
         };
-        let path = resolve_under(dir, file.key()).map_err(resolve_refusal)?;
+        let path = match file.root() {
+            Root::Projects => original_path(dir, file.key()),
+            _ => resolve_under(dir, file.key()),
+        }
+        .map_err(resolve_refusal)?;
         read_checked(&path, file)
     }
 }

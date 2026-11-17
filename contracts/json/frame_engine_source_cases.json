@@ -17,6 +17,14 @@
       "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"source/trip/IMG_1.jpg\", \"size\": 6812345}"
     },
     {
+      "built": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/originals/01/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\", \"size\": 6812345}",
+      "id": "original_key",
+      "imohash": "8e0124d8a93f5a1b7c6d2e3f40516273",
+      "key": "projects/7/originals/01/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+      "size": 6812345,
+      "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/originals/01/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\", \"size\": 6812345}"
+    },
+    {
       "built": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"source/empty.jpg\", \"size\": 0}",
       "id": "empty_file",
       "imohash": "8e0124d8a93f5a1b7c6d2e3f40516273",
@@ -236,6 +244,12 @@
     },
     {
       "fault": "bad_key",
+      "id": "original_traversal",
+      "message": "bad_key: 'projects/7/originals/01/../0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'",
+      "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/originals/01/../0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\", \"size\": 7}"
+    },
+    {
+      "fault": "bad_key",
       "id": "backslash",
       "message": "bad_key: 'source/a\\\\b.jpg'",
       "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"source/a\\\\b.jpg\", \"size\": 7}"
@@ -275,6 +289,30 @@
       "id": "object_store_root",
       "message": "unknown_root: 'projects/1/originals/ab/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'",
       "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/1/originals/ab/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\", \"size\": 7}"
+    },
+    {
+      "fault": "unknown_root",
+      "id": "derived_root",
+      "message": "unknown_root: 'projects/7/derived/crops/x.jpg'",
+      "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/derived/crops/x.jpg\", \"size\": 7}"
+    },
+    {
+      "fault": "unknown_root",
+      "id": "original_project_with_a_leading_zero",
+      "message": "unknown_root: 'projects/07/originals/01/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef'",
+      "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/07/originals/01/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef\", \"size\": 7}"
+    },
+    {
+      "fault": "unknown_root",
+      "id": "original_hash_uppercase",
+      "message": "unknown_root: 'projects/7/originals/01/0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF'",
+      "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/originals/01/0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF0123456789ABCDEF\", \"size\": 7}"
+    },
+    {
+      "fault": "unknown_root",
+      "id": "original_one_segment_too_deep",
+      "message": "unknown_root: 'projects/7/originals/01/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/x'",
+      "text": "{\"imohash\": \"8e0124d8a93f5a1b7c6d2e3f40516273\", \"key\": \"projects/7/originals/01/0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef/x\", \"size\": 7}"
     },
     {
       "fault": "unknown_root",

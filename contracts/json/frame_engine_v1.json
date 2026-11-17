@@ -611,7 +611,8 @@
     },
     "local_roots": [
       "landing",
-      "source"
+      "source",
+      "projects/<project key>/originals"
     ],
     "photo_statuses": [
       {

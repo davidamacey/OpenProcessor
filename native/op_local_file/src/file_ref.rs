@@ -1,8 +1,8 @@
-//! A reference to a photo file the engine reads itself: a key under the landing zone or a source
-//! root, and the claim the server made for the file.
+//! A reference to a photo file the engine reads itself: a key under the landing zone, a source
+//! root or the folder of kept originals, and the claim the server made for the file.
 
 use crate::claim::FileClaim;
-use crate::key::{KeyError, Root, validate_key};
+use crate::key::{KeyError, Root, check_original, validate_key};
 
 /// A validated local key with the claim for its file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -14,15 +14,15 @@ pub struct FileRef {
 
 impl FileRef {
     /// `key` must satisfy [`validate_key`] and name a local root (the landing zone or a source
-    /// root).
+    /// root) or a kept original ([`check_original`]).
     ///
     /// # Errors
     ///
     /// [`KeyError::Invalid`] or [`KeyError::UnknownRoot`] from the key rule, and
-    /// [`KeyError::NotLocal`] for a root that lives in the object store.
+    /// [`KeyError::NotLocal`] for any other key of a root that lives in the object store.
     pub fn new(key: &str, claim: FileClaim) -> Result<Self, KeyError> {
         let root = validate_key(key)?;
-        if !root.is_local() {
+        if !root.is_local() && check_original(key).is_err() {
             return Err(KeyError::NotLocal {
                 key: key.to_owned(),
             });
@@ -34,13 +34,14 @@ impl FileRef {
         })
     }
 
-    /// The key, `landing/...` or `source/...`.
+    /// The key: `landing/...`, `source/...` or `projects/<project>/originals/<xx>/<sha256>`.
     #[must_use]
     pub fn key(&self) -> &str {
         &self.key
     }
 
-    /// The key's root: [`Root::Landing`] or [`Root::Source`].
+    /// The key's root: [`Root::Landing`], [`Root::Source`] or [`Root::Projects`] (a kept
+    /// original).
     #[must_use]
     pub fn root(&self) -> Root {
         self.root
@@ -76,9 +77,30 @@ mod tests {
     }
 
     #[test]
+    fn a_kept_original_is_a_reference_and_every_other_projects_key_is_not() {
+        let hash = "ab".repeat(32);
+        let original = format!("projects/12/originals/ab/{hash}");
+        let file = FileRef::new(&original, claim()).unwrap();
+        assert_eq!(
+            (file.key(), file.root()),
+            (original.as_str(), Root::Projects)
+        );
+        for key in [
+            "projects/1/originals/ab/cd".to_owned(),
+            format!("projects/12/derived/crops/{hash}"),
+            format!("projects/12/originals/cd/{hash}"),
+        ] {
+            assert!(
+                matches!(FileRef::new(&key, claim()), Err(KeyError::NotLocal { .. })),
+                "{key}"
+            );
+        }
+    }
+
+    #[test]
     fn an_object_store_key_a_bad_key_and_an_unknown_root_are_refused_each_its_way() {
         assert!(matches!(
-            FileRef::new("projects/1/originals/ab/cd", claim()),
+            FileRef::new("models/a.onnx", claim()),
             Err(KeyError::NotLocal { .. })
         ));
         assert!(matches!(

@@ -13,6 +13,8 @@
 use std::fmt;
 use std::path::PathBuf;
 
+use op_storage::durable::{STORAGE_URL_KEY, local_store_dir};
+
 use crate::cores;
 use crate::pyfmt::{format_g, repr_str};
 
@@ -38,6 +40,15 @@ fn refuse<T>(text: String) -> Result<T, SettingsError> {
 }
 
 /// `OP_FRAME_ENGINE_TRANSPORT`: `cuda` (the default) or `body`.
+/// The local directory of `OP_STORAGE_URL`, by the rule the front and the workers use.
+fn read_store_root(env: &Env<'_>) -> Result<Option<PathBuf>, SettingsError> {
+    let Some(url) = env.raw(STORAGE_URL_KEY) else {
+        return Ok(None);
+    };
+    local_store_dir(&url)
+        .map_err(|e| SettingsError(format!("{STORAGE_URL_KEY}={}: {e}", repr_str(&url))))
+}
+
 fn read_transport(env: &Env<'_>) -> Result<Transport, SettingsError> {
     match env.raw("OP_FRAME_ENGINE_TRANSPORT").as_deref() {
         None | Some("cuda") => Ok(Transport::Cuda),
@@ -128,6 +139,10 @@ pub struct Settings {
     /// `OP_FRAME_ENGINE_SOURCE_ROOT`: the directory a `source/...` key is read under, mounted
     /// read-only (unset: the engine refuses source keys).
     pub source_root: Option<PathBuf>,
+    /// The directory of the local durable store, read from `OP_STORAGE_URL` (`file:///dir`): a
+    /// `projects/<project>/originals/...` key is read under it (unset or an `s3://` URL: the engine
+    /// refuses those keys).
+    pub store_root: Option<PathBuf>,
 }
 
 /// What an unset variable means, apart from `lanes` (derived from the cores).
@@ -171,6 +186,7 @@ impl Settings {
             expect_bus_id: None,
             landing_root: None,
             source_root: None,
+            store_root: None,
         }
     }
 
@@ -289,6 +305,7 @@ impl Settings {
             expect_bus_id,
             landing_root: env.raw(LANDING_ROOT).map(PathBuf::from),
             source_root: env.raw(SOURCE_ROOT).map(PathBuf::from),
+            store_root: read_store_root(&env)?,
         };
         s.check_relations()?;
         Ok(s)
@@ -749,5 +766,28 @@ mod tests {
         assert_eq!(both.source_root, Some(PathBuf::from("/data/source")));
         let empty = read(&[("OP_FRAME_ENGINE_LANDING_ROOT", "  ")]).expect("empty is unset");
         assert_eq!(empty.landing_root, None);
+    }
+
+    #[test]
+    fn the_store_root_is_the_directory_of_a_file_url_and_none_for_unset_or_a_bucket() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let canonical = std::fs::canonicalize(dir.path()).expect("canonical");
+        let url = format!("file://{}", dir.path().display());
+        assert_eq!(read(&[]).map(|s| s.store_root), Ok(None));
+        assert_eq!(
+            read(&[("OP_STORAGE_URL", url.as_str())]).map(|s| s.store_root),
+            Ok(Some(canonical))
+        );
+        assert_eq!(
+            read(&[("OP_STORAGE_URL", "s3://bucket")]).map(|s| s.store_root),
+            Ok(None)
+        );
+        let text = refusal(&[("OP_STORAGE_URL", "file://relative/dir")]);
+        assert!(text.starts_with("OP_STORAGE_URL="), "{text}");
+        assert!(
+            refusal(&[("OP_STORAGE_URL", "file:///no/such/dir/anywhere")])
+                .starts_with("OP_STORAGE_URL=")
+        );
+        assert!(refusal(&[("OP_STORAGE_URL", "ftp://x")]).starts_with("OP_STORAGE_URL="));
     }
 }

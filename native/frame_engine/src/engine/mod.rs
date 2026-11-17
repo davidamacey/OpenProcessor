@@ -36,6 +36,7 @@ use crate::pipeline::{Photo, PhotoAnswer, Pipeline, PipelineError};
 use crate::settings::{Settings, Transport, parse_bus_id};
 use crate::wire::request::RequestError;
 use op_local_file::FileRef;
+use op_storage::local::prepare_landing;
 
 const MIB: u64 = 1 << 20;
 /// Region names start with this, then the card and the instance (`transport.REGION_PREFIX`).
@@ -121,13 +122,24 @@ pub fn identify(expect: Option<&str>) -> Result<(String, String), String> {
 }
 
 /// The roots a photo named by a key is read under, and the size no file may pass (the message
-/// limit a bytes request is held to).
-fn read_roots(s: &Settings) -> Result<KeyedRoots, String> {
+/// limit a bytes request is held to). When the landing folder is the `landing` folder of the
+/// local store, it is created first: a fresh volume has none and the engine may start before the
+/// front.
+///
+/// # Errors
+///
+/// The text naming the root or the setting that is not usable.
+pub fn read_roots(s: &Settings) -> Result<KeyedRoots, String> {
+    if let (Some(store), Some(landing)) = (&s.store_root, &s.landing_root) {
+        prepare_landing(store, landing)
+            .map_err(|e| format!("the landing root {}: {e}", landing.display()))?;
+    }
     KeyedRoots::new(
         s.landing_root.as_deref(),
         s.source_root.as_deref(),
         u64::from(s.max_message_mib) * MIB,
-    )
+    )?
+    .with_store_root(s.store_root.as_deref())
 }
 
 /// The GPU pipeline.
@@ -396,5 +408,20 @@ mod tests {
         assert_eq!(launch_threads(24), 4);
         assert_eq!(launch_threads(8), 2);
         assert_eq!(launch_threads(1), 2);
+    }
+
+    #[test]
+    fn a_landing_folder_inside_the_store_is_made_at_the_start_and_any_other_is_not() {
+        let dir = tempfile::tempdir().expect("a directory");
+        let store = std::fs::canonicalize(dir.path()).expect("canonical");
+        let settings = |landing: &str| Settings {
+            store_root: Some(store.clone()),
+            landing_root: Some(store.join(landing)),
+            ..Settings::default()
+        };
+        read_roots(&settings("landing")).expect("the folder is made");
+        assert!(store.join("landing").is_dir());
+        let err = read_roots(&settings("elsewhere")).expect_err("not made, not usable");
+        assert!(err.contains("landing root"), "{err}");
     }
 }
