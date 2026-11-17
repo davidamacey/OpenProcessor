@@ -105,6 +105,8 @@ class CurationConfig:
     # the `current` symlink target, or any dir pinned by a job/run/bake-off.
     export_keep_last: int = 5
     source_path_aliases: Mapping[str, Path] = field(default_factory=dict)
+    # OP_PHOTO_PATH_URL: the Rust front's internal listener; empty where nothing needs it.
+    photo_path_url: str = ''
     state_dir: Path = Path('/var/lib/openprocessor')
     crop_cache_dir: Path = Path('/dev/shm/openprocessor_crops')  # nosec B108 — intentional tmpfs cache
     # ST-1: crop-cache prune threshold. write_crop_cache had no cap, so a
@@ -327,6 +329,7 @@ class CurationConfig:
             source_path_aliases=_parse_source_path_aliases(
                 _str('SOURCE_PATH_ALIASES', ''), defaults.source_path_aliases
             ),
+            photo_path_url=_str('PHOTO_PATH_URL', defaults.photo_path_url),
             state_dir=_path('STATE_DIR', defaults.state_dir),
             crop_cache_dir=_path('CROP_CACHE_DIR', defaults.crop_cache_dir),
             crop_cache_max_bytes=_int('CROP_CACHE_MAX_BYTES', defaults.crop_cache_max_bytes),

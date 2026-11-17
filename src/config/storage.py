@@ -12,13 +12,19 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from src.config.curation_accessors import get_curation_config
-from src.config.env import env_path
+from src.config.env import EnvError, env_optional_str, env_path
 from src.config.projects import projects_data_root
 
 
+if TYPE_CHECKING:
+    from src.config.curation import CurationConfig
+
+
 PYTORCH_MODELS_DIR = Path('/app/pytorch_models')
+STORAGE_URL_VAR = 'OP_STORAGE_URL'
 
 
 @dataclass(frozen=True)
@@ -30,6 +36,8 @@ class StorageRootPaths:
     upgrade: Path
     bakeoff_results: Path
     pytorch_models: Path
+    # The directory of the Rust durable store (``OP_STORAGE_URL``), None when it has none.
+    store: Path | None = None
 
 
 def storage_root_paths() -> StorageRootPaths:
@@ -42,4 +50,29 @@ def storage_root_paths() -> StorageRootPaths:
         upgrade=cfg.state_dir / 'upgrade',
         bakeoff_results=cfg.state_dir / 'projects',
         pytorch_models=PYTORCH_MODELS_DIR,
+        store=store_local_dir(),
     )
+
+
+def store_local_dir() -> Path | None:
+    """The directory of a ``file://`` ``OP_STORAGE_URL``; ``None`` when it is unset or an ``s3://`` URL.
+
+    Raises :class:`EnvError` naming the variable for any other value, as the Rust side refuses it.
+    """
+    url = env_optional_str(STORAGE_URL_VAR)
+    if url is None or url.startswith('s3://'):
+        return None
+    if not url.startswith('file://'):
+        raise EnvError(STORAGE_URL_VAR, url, 'expected file:///absolute/dir or s3://bucket')
+    directory = url.removeprefix('file://')
+    if not directory.startswith('/'):
+        raise EnvError(STORAGE_URL_VAR, url, 'a file:// URL needs an absolute path')
+    return Path(directory)
+
+
+def configured_source_roots(config: CurationConfig | None = None) -> tuple[Path, ...]:
+    """Every root a photo's path may sit under: ``source_root``, ``upload_root`` and each
+    ``source_path_aliases`` value. The upload root is server-managed, so an uploaded photo's stored
+    path passes the same guard as a mounted source folder."""
+    cfg = config or get_curation_config()
+    return (cfg.source_root, cfg.upload_root, *cfg.source_path_aliases.values())

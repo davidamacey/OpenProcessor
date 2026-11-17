@@ -10,7 +10,15 @@ from __future__ import annotations
 from typing import NamedTuple
 
 
-ROOT_NAMES = frozenset({'source', 'projects', 'models', 'cache', 'upgrade', 'bakeoff_results'})
+ROOT_NAMES = frozenset(
+    {'source', 'projects', 'models', 'cache', 'upgrade', 'bakeoff_results', 'store'}
+)
+
+# The Rust store names a kept original ``projects/<key>/originals/...``; Python reads it under its
+# read-only root ``store``.
+STORE_ROOT = 'store'
+_STORE_PREFIX = f'{STORE_ROOT}/'
+_RUST_STORE_AREA = 'projects/'
 
 
 class ParsedKey(NamedTuple):
@@ -49,3 +57,13 @@ def crop_key(slug: str, item: str, box: str, max_side: int) -> str:
     if isinstance(max_side, bool) or not isinstance(max_side, int) or max_side < 0:
         raise ValueError(f'max_side must be a non-negative int, got {max_side!r}')
     return make_key('projects', slug, 'crops', item, box, f'{max_side}.jpg')
+
+
+def rust_key(key: str) -> str:
+    """The key as the Rust services name it: the ``store/`` root name is dropped, any other key is kept."""
+    return key.removeprefix(_STORE_PREFIX)
+
+
+def python_key(key: str) -> str:
+    """The key as Python records it: a ``projects/...`` key of the Rust store gets ``store/`` in front."""
+    return f'{_STORE_PREFIX}{key}' if key.startswith(_RUST_STORE_AREA) else key

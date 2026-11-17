@@ -81,6 +81,23 @@ def current_project_id() -> uuid.UUID:
     return project_id
 
 
+class ProjectHasNoKeyError(RuntimeError):
+    """The bound record carries no ``projects.lock_key``, so the Rust side cannot name the project."""
+
+
+def current_project_key() -> int:
+    """``projects.lock_key`` of the bound project: the integer the native services name it by.
+
+    Raises :class:`ProjectNotBound` when nothing is bound and :class:`ProjectHasNoKeyError` for a
+    record built without a database behind it (never the case for a registry record).
+    """
+    record = current_project().record
+    if record.lock_key is None:
+        msg = f"project '{record.slug}' has no lock_key"
+        raise ProjectHasNoKeyError(msg)
+    return record.lock_key
+
+
 def try_current_project() -> BoundProject | None:
     """Non-raising variant of :func:`current_project`, for the few call
     sites where "nothing bound" is a legitimate state rather than a bug --

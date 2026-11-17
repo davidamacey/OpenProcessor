@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.domain.storage_keys import ROOT_NAMES, ParsedKey, make_key, parse_key
+from src.domain.storage_keys import ROOT_NAMES, ParsedKey, make_key, parse_key, python_key, rust_key
 
 
 UNSAFE = 'unsafe storage|unknown storage root|max_side'
@@ -41,4 +41,38 @@ def test_parse_key_refuses_unsafe_keys(key: str) -> None:
 
 
 def test_root_names_are_the_plan_roots() -> None:
-    assert {'source', 'projects', 'models', 'cache', 'upgrade', 'bakeoff_results'} == ROOT_NAMES
+    assert {
+        'source',
+        'projects',
+        'models',
+        'cache',
+        'upgrade',
+        'bakeoff_results',
+        'store',
+    } == ROOT_NAMES
+
+
+SHA = 'ab' + '0' * 62
+ORIGINAL = f'projects/12/originals/ab/{SHA}'
+
+
+def test_store_is_a_root_and_its_keys_parse() -> None:
+    assert 'store' in ROOT_NAMES
+    key = make_key('store', 'projects', '12', 'originals', 'ab', SHA)
+    assert key == f'store/{ORIGINAL}'
+    assert parse_key(key).root == 'store'
+
+
+def test_rust_key_and_python_key_are_inverse_on_an_original() -> None:
+    assert python_key(ORIGINAL) == f'store/{ORIGINAL}'
+    assert rust_key(f'store/{ORIGINAL}') == ORIGINAL
+    assert rust_key(python_key(ORIGINAL)) == ORIGINAL
+    assert python_key(rust_key(f'store/{ORIGINAL}')) == f'store/{ORIGINAL}'
+
+
+@pytest.mark.parametrize(
+    'key', [f'landing/12/{SHA}.u1.0', 'source/source_root/a/b.jpg', 'source/project_state/x/y.jpg']
+)
+def test_the_other_keys_are_left_alone(key: str) -> None:
+    assert rust_key(key) == key
+    assert python_key(key) == key

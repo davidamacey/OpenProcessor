@@ -102,6 +102,9 @@ class ProjectRecord:
     # The database row's identity (what ``project_tx`` scopes to). None only for a
     # record built without a database behind it.
     id: uuid.UUID | None = None
+    # ``projects.lock_key``, the integer the native services name the project by. None only for a
+    # record built without a database behind it.
+    lock_key: int | None = None
     paused_at: str | None = None
     paused_by: str | None = None
     # Relative key prefix of the project's files behind the storage seam ('projects/<slug>').

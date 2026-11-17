@@ -1,0 +1,417 @@
+"""Photo keys (``file_key``, ``key_path``, ``originals_dir``) and the client of the front's calls."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import TYPE_CHECKING, Any
+
+import httpx
+import pytest
+from tenacity import wait_none
+
+from src.clients import photo_path
+from src.clients.photo_path import (
+    KeptFile,
+    PhotoPathCallError,
+    PhotoPathClient,
+    PhotoPathError,
+    PhotoPathUnavailableError,
+    UnservablePathError,
+    file_key,
+    get_photo_path_client,
+    key_path,
+    originals_dir,
+)
+from src.clients.storage.roots import RootNotConfiguredError
+from src.config import curation_accessors
+from src.config.curation import CurationConfig
+from src.config.env import EnvError
+from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
+from src.domain.content_ref import ContentRef
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+SHA = 'ab' + '0' * 62
+SHA_B = 'cd' + '1' * 62
+
+
+@dataclass
+class World:
+    source: Path
+    archive: Path
+    state: Path
+    store: Path
+    config: CurationConfig
+
+
+@pytest.fixture
+def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
+    source, archive, state, store = (tmp_path / n for n in ('src', 'arch', 'state', 'store'))
+    for folder in (source, archive, state / 'projects', store):
+        folder.mkdir(parents=True)
+    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    monkeypatch.setenv('OP_SOURCE_ROOT', str(source))
+    monkeypatch.setenv('OP_SOURCE_PATH_ALIASES', f'archive={archive}')
+    monkeypatch.setenv('OP_STATE_DIR', str(state))
+    monkeypatch.setenv('OP_STORAGE_URL', f'file://{store}')
+    config = CurationConfig(
+        source_root=source, source_path_aliases={'archive': archive}, state_dir=state
+    )
+    return World(source, archive, state, store, config)
+
+
+def _original(world: World, project: int, sha: str) -> Path:
+    path = world.store / 'projects' / str(project) / 'originals' / sha[:2] / sha
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(b'x')
+    return path
+
+
+# ------------------------------------------------------------------ keys
+
+
+def test_each_kind_of_root_maps_to_its_key_and_back(world: World) -> None:
+    cases = {
+        world.source / 'a' / 'b.jpg': 'source/source_root/a/b.jpg',
+        world.archive / 'c.jpg': 'source/archive/c.jpg',
+        world.state / 'projects' / 'cats' / 'uploads' / 'ab' / 'h.jpg': (
+            'source/project_state/cats/uploads/ab/h.jpg'
+        ),
+        world.state / 'projects' / 'cats' / 'uploads' / 'datasets' / 'd.jpg': (
+            'source/project_state/cats/uploads/datasets/d.jpg'
+        ),
+        _original(world, 12, SHA): f'store/projects/12/originals/ab/{SHA}',
+        _original(world, 9, SHA_B): f'store/projects/9/originals/cd/{SHA_B}',
+    }
+    for path, key in cases.items():
+        assert file_key(str(path), world.config) == key
+        assert key_path(key) == path
+
+
+def test_file_key_reads_the_bound_config_when_none_is_given(world: World) -> None:
+    assert file_key(str(world.source / 'x.jpg')) == 'source/source_root/x.jpg'
+
+
+@pytest.mark.parametrize(
+    'where',
+    ['outside', 'relative', 'store_not_an_original', 'store_wrong_prefix'],
+)
+def test_a_path_outside_every_root_is_unservable(world: World, where: str) -> None:
+    paths = {
+        'outside': '/etc/passwd',
+        'relative': 'a/b.jpg',
+        'store_not_an_original': str(world.store / 'landing' / 'x'),
+        'store_wrong_prefix': str(world.store / 'projects' / '12' / 'originals' / 'zz' / SHA),
+    }
+    with pytest.raises(UnservablePathError):
+        file_key(paths[where], world.config)
+
+
+def test_a_path_that_escapes_through_dotdot_is_unservable(world: World) -> None:
+    with pytest.raises(UnservablePathError):
+        file_key(f'{world.source}/../elsewhere/x.jpg', world.config)
+
+
+@pytest.mark.parametrize(
+    'key',
+    ['landing/12/x', 'source/nope/a.jpg', 'source/source_root', 'source/source_root/../a', 'x'],
+)
+def test_key_path_refuses_what_is_no_photo_key(world: World, key: str) -> None:
+    with pytest.raises(UnservablePathError):
+        key_path(key)
+
+
+def test_originals_dir_is_the_projects_folder_in_the_store(world: World) -> None:
+    assert originals_dir(12) == world.store / 'projects' / '12' / 'originals'
+
+
+def test_no_local_store_gives_no_originals_dir_and_a_named_error(
+    world: World, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_STORAGE_URL', 's3://bucket')
+    assert originals_dir(12) is None
+    with pytest.raises(RootNotConfiguredError, match='OP_STORAGE_URL'):
+        key_path(f'store/projects/12/originals/ab/{SHA}')
+
+
+# ------------------------------------------------------------------ the client
+
+
+Handler = Callable[[httpx.Request], httpx.Response]
+
+
+def _client(handler: Handler) -> PhotoPathClient:
+    return PhotoPathClient('http://front', transport=httpx.MockTransport(handler))
+
+
+@pytest.fixture(autouse=True)
+def _no_backoff(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(photo_path, 'RETRY_WAIT', wait_none())
+
+
+def _echo(results: Callable[[dict[str, Any]], list[dict[str, Any]]]) -> Handler:
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, json={'results': results(json.loads(request.content))})
+
+    return handler
+
+
+@pytest.mark.asyncio
+async def test_keep_sends_rust_keys_and_answers_python_keys() -> None:
+    seen: list[Any] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append((request.url.path, json.loads(request.content)))
+        return httpx.Response(
+            200,
+            json={
+                'results': [
+                    {
+                        'from': 'landing/12/a',
+                        'key': f'projects/12/originals/ab/{SHA}',
+                        'size': 5,
+                        'created': True,
+                    },
+                    {'from': 'x', 'error': {'kind': 'not_found', 'detail': 'gone'}},
+                ]
+            },
+        )
+
+    got = await _client(handler).keep(12, ['landing/12/a', f'store/projects/9/originals/ab/{SHA}'])
+    assert seen == [
+        (
+            '/internal/photo-path/v1/keep',
+            {'project_key': 12, 'keys': ['landing/12/a', f'projects/9/originals/ab/{SHA}']},
+        )
+    ]
+    assert got == [
+        KeptFile(key=f'store/projects/12/originals/ab/{SHA}', size=5, created=True),
+        PhotoPathError(key=f'store/projects/9/originals/ab/{SHA}', kind='not_found', detail='gone'),
+    ]
+
+
+@pytest.mark.asyncio
+async def test_forget_originals_forms() -> None:
+    bodies: list[Any] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={'deleted': 3})
+
+    client = _client(handler)
+    assert await client.forget_originals(12) == 3
+    assert await client.forget_originals(12, [f'store/projects/12/originals/ab/{SHA}']) == 3
+    assert bodies == [
+        {'project_key': 12, 'all': True},
+        {'project_key': 12, 'keys': [f'projects/12/originals/ab/{SHA}']},
+    ]
+    with pytest.raises(ValueError, match='forget_originals needs keys'):
+        await client.forget_originals(12, [])
+
+
+@pytest.mark.asyncio
+async def test_fingerprint_keeps_order_and_turns_item_errors_into_values() -> None:
+    def results(body: dict[str, Any]) -> list[dict[str, Any]]:
+        out: list[dict[str, Any]] = []
+        for key in body['keys']:
+            if key.endswith('bad.jpg'):
+                out.append({'key': key, 'error': {'kind': 'not_readable', 'detail': 'no'}})
+            else:
+                out.append({'key': key, 'size': 7, 'imohash': 'a' * 32, 'sha256': SHA})
+        return out
+
+    keys = ['source/source_root/1.jpg', 'source/source_root/bad.jpg', 'source/source_root/2.jpg']
+    got = await _client(_echo(results)).fingerprint(keys)
+    ok = ContentRef(size=7, imohash='a' * 32, sha256=SHA)
+    assert got == [ok, PhotoPathError(keys[1], 'not_readable', 'no'), ok]
+
+
+@pytest.mark.asyncio
+async def test_a_long_list_is_sent_in_calls_of_at_most_512() -> None:
+    sizes: list[int] = []
+
+    def results(body: dict[str, Any]) -> list[dict[str, Any]]:
+        sizes.append(len(body['keys']))
+        return [{'key': k, 'size': 1, 'imohash': 'a' * 32, 'sha256': SHA} for k in body['keys']]
+
+    keys = [f'source/source_root/{i}.jpg' for i in range(1030)]
+    got = await _client(_echo(results)).fingerprint(keys)
+    assert sizes == [512, 512, 6]
+    assert len(got) == 1030
+
+
+@pytest.mark.asyncio
+async def test_capture_builds_the_stored_document() -> None:
+    document = {
+        'exif_status': 'ok',
+        'parser': 'capture@1',
+        'taken_local': '2024-07-14T18:03:27',
+        'taken_utc': None,
+        'offset_minutes': None,
+        'time_source': 'exif_original',
+        'offset_source': 'none',
+        'time_precision': 'second',
+        'camera_make': 'Apple',
+        'camera_model': None,
+        'lens_model': None,
+        'focal_length_mm': 6.7,
+        'focal_length_35mm': None,
+        'orientation': 6,
+        'location': {
+            'latitude': 47.6,
+            'longitude': -122.3,
+            'altitude_m': None,
+            'accuracy_m': None,
+            'heading_deg': None,
+            'precision': 'exact',
+        },
+        'has_location': True,
+    }
+    got = await _client(
+        _echo(lambda b: [{'key': k, 'capture': document} for k in b['keys']])
+    ).capture([f'store/projects/12/originals/ab/{SHA}'])
+    assert got == [
+        CaptureMetadata(
+            exif_status='ok',
+            taken_local='2024-07-14T18:03:27',
+            time_source='exif_original',
+            time_precision='second',
+            camera_make='Apple',
+            focal_length_mm=6.7,
+            orientation=6,
+            location=CaptureLocation(latitude=47.6, longitude=-122.3),
+            has_location=True,
+        )
+    ]
+
+
+@pytest.mark.asyncio
+async def test_a_capture_document_of_another_shape_is_a_call_error() -> None:
+    client = _client(_echo(lambda b: [{'key': k, 'capture': {'surprise': 1}} for k in b['keys']]))
+    with pytest.raises(PhotoPathCallError, match='CaptureMetadata'):
+        await client.capture(['source/source_root/a.jpg'])
+
+
+@dataclass(frozen=True)
+class _Obj:
+    bucket: str
+    key: str
+    etag: str = ''
+    version_id: str | None = None
+    size: int | None = None
+
+
+@pytest.mark.asyncio
+async def test_land_sends_the_object_refs_and_reads_the_landed_file() -> None:
+    entry = {
+        'bucket': 'b',
+        'key': 'k/x.jpg',
+        'etag': 'e',
+        'version_id': None,
+        'landing_key': 'landing/12/h.u.0',
+        'extension': '.jpg',
+        'size': 4,
+        'imohash': 'a' * 32,
+        'sha256': SHA,
+    }
+    seen: list[Any] = []
+
+    def results(body: dict[str, Any]) -> list[dict[str, Any]]:
+        seen.append(body)
+        return [entry, {'error': {'kind': 'too_large', 'detail': 'big'}}]
+
+    got = await _client(_echo(results)).land(
+        12, [_Obj('b', 'k/x.jpg', size=4), _Obj('b', 'big.jpg')]
+    )
+    assert seen[0]['objects'][0] == {
+        'bucket': 'b',
+        'key': 'k/x.jpg',
+        'etag': '',
+        'version_id': None,
+        'size': 4,
+    }
+    assert got[0].landing_key == 'landing/12/h.u.0'  # type: ignore[union-attr]
+    assert got[0].content == ContentRef(4, 'a' * 32, SHA)  # type: ignore[union-attr]
+    assert got[1] == PhotoPathError('s3://b/big.jpg', 'too_large', 'big')
+
+
+@pytest.mark.asyncio
+async def test_a_503_is_retried_within_the_bound() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls < photo_path.RETRIES + 1:
+            return httpx.Response(503, headers={'Retry-After': '1'})
+        return httpx.Response(200, json={'deleted': 1})
+
+    assert await _client(handler).forget_originals(12) == 1
+    assert calls == photo_path.RETRIES + 1
+
+
+@pytest.mark.asyncio
+async def test_a_503_past_the_bound_raises_unavailable() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(503)
+
+    with pytest.raises(PhotoPathUnavailableError):
+        await _client(handler).forget_originals(12)
+    assert calls == photo_path.RETRIES + 1
+
+
+@pytest.mark.asyncio
+async def test_a_refused_connection_is_retried_then_raises_unavailable() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        raise httpx.ConnectError('refused', request=request)
+
+    with pytest.raises(PhotoPathUnavailableError, match='ConnectError'):
+        await _client(handler).forget_originals(12)
+    assert calls == photo_path.RETRIES + 1
+
+
+@pytest.mark.asyncio
+async def test_a_read_timeout_is_raised_and_not_retried() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        raise httpx.ReadTimeout('slow', request=request)
+
+    with pytest.raises(PhotoPathUnavailableError, match='ReadTimeout'):
+        await _client(handler).fingerprint(['source/source_root/a.jpg'])
+    assert calls == 1
+
+
+@pytest.mark.asyncio
+async def test_a_refused_call_is_a_call_error_and_a_count_mismatch_too() -> None:
+    with pytest.raises(PhotoPathCallError, match='422'):
+        await _client(lambda r: httpx.Response(422, text='too many')).fingerprint(
+            ['source/source_root/a']
+        )
+    with pytest.raises(PhotoPathCallError, match='0 results for 1 items'):
+        await _client(_echo(lambda b: [])).fingerprint(['source/source_root/a'])
+
+
+def test_the_client_needs_the_setting(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    monkeypatch.delenv('OP_PHOTO_PATH_URL', raising=False)
+    with pytest.raises(EnvError, match='OP_PHOTO_PATH_URL'):
+        get_photo_path_client()
+    monkeypatch.setenv('OP_PHOTO_PATH_URL', 'http://api:8001')
+    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    assert get_photo_path_client() is get_photo_path_client()
+    assert get_photo_path_client().base_url == 'http://api:8001'
