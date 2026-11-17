@@ -3,13 +3,18 @@ dedup across sources, provenance, hard links, and sources left untouched."""
 
 from __future__ import annotations
 
+import dataclasses
+import hashlib
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from src.clients.photo_path import KeptFile, PhotoPathError, file_key, key_path, originals_dir
 from src.services.detection.geometry import crop_id as make_crop_id
+from src.services.projects.combine import image_copy
 
 from .world import DIM, World, run_job, snapshot_indexes, tree_hash
 
@@ -305,3 +310,111 @@ async def test_every_copied_image_claims_its_exact_key_in_the_target(
     assert sorted(content_rows.rows.items()) == sorted(
         (d['imohash'], image_id) for image_id, d in images.items()
     )
+
+
+def _originals(project_key: int | None) -> Path:
+    assert project_key is not None
+    folder = originals_dir(project_key)
+    assert folder is not None
+    return folder
+
+
+STORE_CLASSES = {'cars-a': MAPPING['cars-a']}
+
+
+def _keyed_store(world: World, monkeypatch: pytest.MonkeyPatch, store: Path) -> None:
+    """A local store, and a ``lock_key`` (3, 4, ...) for every project the world makes."""
+    monkeypatch.setenv('OP_STORAGE_URL', f'file://{store}')
+    make = world.project
+    keys = iter(range(3, 100))
+
+    def project(slug: str, classes: list[str], *, status: str = 'active') -> Any:
+        record = dataclasses.replace(make(slug, classes, status=status), lock_key=next(keys))
+        world.records[slug] = record
+        return record
+
+    world.project = project  # type: ignore[method-assign]
+
+
+def _into_store(world: World, slug: str, image_id: str) -> Path:
+    """Move an image of ``slug`` to its kept-original place and point its docs at it."""
+    record = world.records[slug]
+    assert record.lock_key is not None
+    doc = world.images(slug)[image_id]
+    old = Path(doc['image_path'])
+    sha = hashlib.sha256(old.read_bytes()).hexdigest()
+    new = _originals(record.lock_key) / sha[:2] / sha
+    new.parent.mkdir(parents=True)
+    old.rename(new)
+    for stored in (doc, *(d for d in world.items(slug).values() if d['image_id'] == image_id)):
+        stored['image_path'] = str(new)
+    return new
+
+
+def _fake_front(monkeypatch: pytest.MonkeyPatch, answer: Any = None) -> AsyncMock:
+    """A front whose ``keep`` hard-links the file into the target's folder, as the real one does."""
+
+    async def keep(project_key: int, keys: list[str]) -> list[Any]:
+        if answer is not None:
+            return [answer]
+        out = []
+        for key in keys:
+            source = key_path(key)
+            target = _originals(project_key) / source.parent.name / source.name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            created = not target.exists()
+            if created:
+                target.hardlink_to(source)
+            out.append(
+                KeptFile(key=file_key(str(target)), size=target.stat().st_size, created=created)
+            )
+        return out
+
+    client = MagicMock()
+    client.keep = AsyncMock(side_effect=keep)
+    monkeypatch.setattr(image_copy, 'get_photo_path_client', lambda: client)
+
+    def no_link(*_a: Any, **_k: Any) -> None:
+        raise AssertionError('a kept original must not be linked by Python')
+
+    monkeypatch.setattr(image_copy, 'link_or_copy', no_link)
+    return client.keep
+
+
+@pytest.mark.asyncio
+async def test_a_kept_original_is_copied_with_one_keep_and_never_linked(
+    world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _keyed_store(world, monkeypatch, tmp_path / 'store')
+    world.project('cars-a', ['car', 'truck'])
+    image_id, _ = world.add_image('cars-a', items=[{'cls': 'car', 'bbox': S1}])
+    source_file = _into_store(world, 'cars-a', image_id)
+    keep = _fake_front(monkeypatch)
+
+    run, target = await run_job(world, world.request(['cars-a'], STORE_CLASSES))
+
+    assert run.status == 'completed', run.error
+    key = f'store/projects/3/originals/{source_file.parent.name}/{source_file.name}'
+    keep.assert_awaited_once_with(target.lock_key, [key])
+    (copy,) = world.images('combined').values()
+    copied = Path(copy['image_path'])
+    assert copied == _originals(target.lock_key) / source_file.parent.name / source_file.name
+    assert copied.exists()
+    assert run.report['files_kept'] == 1
+
+
+@pytest.mark.asyncio
+async def test_a_refused_keep_fails_the_run_and_copies_nothing(
+    world: World, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    _keyed_store(world, monkeypatch, tmp_path / 'store')
+    world.project('cars-a', ['car', 'truck'])
+    image_id, _ = world.add_image('cars-a', items=[{'cls': 'car', 'bbox': S1}])
+    _into_store(world, 'cars-a', image_id)
+    _fake_front(monkeypatch, PhotoPathError(key='k', kind='not_found', detail='gone'))
+
+    run, _ = await run_job(world, world.request(['cars-a'], STORE_CLASSES))
+
+    assert run.status == 'failed'
+    assert 'not_found' in str(run.error)
+    assert not world.images('combined')

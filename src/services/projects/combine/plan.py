@@ -25,6 +25,7 @@ from src.services.curation.dataset_import.project_source import (
     item_class_name,
     iter_source_pages,
 )
+from src.services.projects.combine.copy_docs import is_store_original, project_originals
 from src.services.projects.combine.dedup import (
     Fingerprint,
     Probe,
@@ -317,18 +318,24 @@ def _byte_counts(
     duplicates: dict[tuple[int, str], tuple[int, str]],
     target_upload_root: Path,
 ) -> tuple[int, int]:
+    """Bytes linked and bytes copied. A kept original counts as linked: the front links it or
+    copies it server-side, never through this process."""
     link = copy = 0
     target_dev = _nearest_dev(target_upload_root)
     for fp in prints:
         if (fp.source_index, fp.image_id) in duplicates:
             continue
-        root = records[fp.source_index].resources.upload_root
+        record = records[fp.source_index]
+        root = record.resources.upload_root
+        path = Path(fp.path)
+        stored = is_store_original(path, project_originals(record))
         try:
-            Path(fp.path).relative_to(root)
-            size = Path(fp.path).stat().st_size
+            if not stored:
+                path.relative_to(root)
+            size = path.stat().st_size
         except (ValueError, OSError):
             continue
-        if _nearest_dev(root) == target_dev:
+        if stored or _nearest_dev(root) == target_dev:
             link += size
         else:
             copy += size
