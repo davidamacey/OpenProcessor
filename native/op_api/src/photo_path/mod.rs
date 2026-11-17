@@ -2,6 +2,7 @@
 //! Python sends keys and Rust reads, hashes and keeps the files. One module per call, each adding
 //! its own route to [`router`]. [`items`] holds what every call shares and [`wire`] the item error.
 
+pub mod capture;
 pub mod fingerprint;
 pub mod items;
 pub mod land;
@@ -14,6 +15,7 @@ use crate::state::AppState;
 /// The routes of the internal listener. Each call adds one `.merge(...)` line here.
 pub fn router(state: &AppState) -> Router {
     Router::<AppState>::new()
+        .merge(capture::routes())
         .merge(fingerprint::routes())
         .with_state(state.clone())
 }
