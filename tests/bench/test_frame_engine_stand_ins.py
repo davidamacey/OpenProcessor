@@ -375,7 +375,7 @@ def run_product(name: str, feed: dict[str, np.ndarray]) -> list[np.ndarray]:
 
 
 def test_the_null_face_detector_decodes_to_one_fixed_face_through_the_engines_decoder() -> None:
-    from frame_engine.faces import scrfd
+    from tests.gpu import scrfd
 
     batch = np.random.default_rng(3).integers(0, 256, (2, 3, 640, 640), dtype=np.uint8)
     outs = run_product('null_scrfd_640', {'images': batch})

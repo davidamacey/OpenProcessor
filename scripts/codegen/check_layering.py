@@ -20,12 +20,10 @@ function bodies). Contracts:
    ``src/tasks/runtime/`` itself imports only ``src.db``, ``src.config``, ``src.domain``,
    ``src.utils`` and itself, so the trainer, export and evaluator images can carry it without
    FastAPI, OpenSearch or torch.
-8. ``frame_engine/`` (its own image) imports from ``src`` only ``src.domain`` and ``src.utils``,
-   the two packages its image carries; nothing in ``src``, ``scripts``, ``docker`` or ``export``
-   imports ``frame_engine`` (the API reaches it over gRPC, through the shared wire module
-   ``src/domain/frame_engine_wire.py``); the exceptions are the live harness's engine
-   stand-in (:data:`_ENGINE_STAND_INS`), which runs the engine's own gRPC front, and the
-   generator of the native engine's goldens, which runs the Python functions it ports.
+8. Nothing in ``src``, ``scripts``, ``docker`` or ``export`` imports ``frame_engine``: the engine is
+   the Rust build in ``native/frame_engine/`` and the API reaches it over gRPC, through the shared
+   wire module ``src/domain/frame_engine_wire.py``; the one exception is the live harness's
+   engine stand-in (:data:`_ENGINE_STAND_INS`), which goes with the Python fake.
 
 9. ``--crates``: the Rust workspace ``native/`` (read from ``cargo metadata --no-deps``) may only
    have the dependencies between its own crates that :data:`CRATE_DEPENDENCIES` lists (plan 18a
@@ -102,25 +100,9 @@ CONTRACTS: tuple[tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]], ...] 
 
 # The only ``src`` packages ``src/tasks/runtime/`` may import.
 _RUNTIME_MAY_IMPORT = ('src.db', 'src.config', 'src.domain', 'src.utils', 'src.tasks.runtime')
-# The only ``src`` packages ``frame_engine/`` may import (what its image copies).
-_ENGINE_MAY_IMPORT = ('src.domain', 'src.utils')
-# The files outside ``frame_engine/`` that import it. The live harness's engine stand-in runs the
-# engine's own gRPC front, so the wire handling it answers with is the engine's, not a copy that
-# drifts. The goldens generator runs the Python geometry and routing functions the native engine
-# ports, so the goldens are what they answer; the host corpus generator records what the Python
-# engine answers for each corpus file; the answer goldens run the Python front's own response
-# builder to give the Rust client the bytes the Python engine sends; the parity goldens run its
-# settings reader and read its metrics registry; all go with the Python engine
-# (plan 17 N3). All are development fixtures, never part of the API.
-_ENGINE_STAND_INS = (
-    'docker/test/fake_frame_engine.py',
-    'scripts/codegen/frame_engine_answer_goldens.py',
-    'scripts/codegen/frame_engine_goldens.py',
-    'scripts/codegen/frame_engine_face_goldens.py',
-    'scripts/codegen/frame_engine_host_corpus.py',
-    'scripts/codegen/frame_engine_text_goldens.py',
-    'scripts/codegen/frame_engine_parity_goldens.py',
-)
+# The files that import ``frame_engine``: the live harness's engine stand-in (it runs the Python
+# engine's gRPC front; lane C2 deletes it).
+_ENGINE_STAND_INS = ('docker/test/fake_frame_engine.py',)
 
 
 # Rust workspace crate -> the workspace crates it may depend on (any dependency kind). Plan 18a
@@ -255,11 +237,7 @@ def tracked_python(repo_root: Path) -> list[str]:
     out = subprocess.run(  # nosec B603 B607  fixed argv, git from PATH
         ['git', 'ls-files', '-z', '*.py'], cwd=repo_root, capture_output=True, text=True, check=True
     ).stdout
-    return [
-        p
-        for p in out.split('\0')
-        if p.startswith(('src/', 'scripts/', 'docker/', 'export/', 'frame_engine/'))
-    ]
+    return [p for p in out.split('\0') if p.startswith(('src/', 'scripts/', 'docker/', 'export/'))]
 
 
 def _matches(module: str, prefix: str) -> bool:
@@ -291,10 +269,6 @@ def _breaks_task_layers(rel: str, module: str) -> bool:
 
 
 def _breaks_engine_boundary(rel: str, module: str) -> bool:
-    if rel.startswith('frame_engine/'):
-        return _matches(module, 'src') and not any(
-            _matches(module, ok) for ok in _ENGINE_MAY_IMPORT
-        )
     return rel not in _ENGINE_STAND_INS and _matches(module, 'frame_engine')
 
 
@@ -355,7 +329,7 @@ def main(argv: list[str] | None = None) -> int:
             'services and clients never import routers; clients never import services; '
             'only routers import fastapi; src/db imports no service, client or router; '
             'src/tasks/runtime is a leaf that only db, config, domain and utils may feed; '
-            'frame_engine imports only src.domain and src.utils, and nothing imports it.\n'
+            'nothing imports the Python frame_engine package.\n'
         )
         for e in errors:
             sys.stderr.write(f'  {e}\n')

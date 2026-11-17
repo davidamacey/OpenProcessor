@@ -41,14 +41,14 @@ SOURCES = [
     'src/domain/frame_engine_wire.py',
     'src/domain/decode_route.py',
     'src/clients/frame_engine.py',
-    'frame_engine/front.py',
+    'native/frame_engine/src/front/mod.rs',
     'scripts/codegen/frame_engine_plan_cases.py',
     'scripts/codegen/frame_engine_source_cases.py',
 ]
 
-#: Tensor shapes (``-1`` is a free dimension), the table ``frame_engine/front.py`` serves in
-#: ``ModelMetadata``. Written out here because the layering rule lets nothing import
-#: ``frame_engine/``; ``tests/test_frame_engine_contract.py`` compares it with the front's answer.
+#: Tensor shapes (``-1`` is a free dimension), the table the engine's front
+#: (``native/frame_engine/src/front/mod.rs``) serves in ``ModelMetadata``. Written out here;
+#: ``tests/native/test_native_front_contract.py`` compares it with the front's answer.
 SHAPES: dict[str, list[int]] = {
     'image': [1],
     'plan': [1],
@@ -82,7 +82,7 @@ SHAPES: dict[str, list[int]] = {
     'derivative_jpegs': [-1],
 }
 
-#: ``ModelInfer`` checks in the order ``frame_engine/front.py`` runs them; the first that fails
+#: ``ModelInfer`` checks in the order the engine's front (``native/frame_engine/src/front/mod.rs``) runs them; the first that fails
 #: answers. Pinned by ``tests/test_frame_engine_contract.py``.
 CHECK_ORDER: list[dict[str, str]] = [
     {'check': 'unknown_model', 'status': 'NOT_FOUND'},
@@ -91,7 +91,7 @@ CHECK_ORDER: list[dict[str, str]] = [
     {'check': 'in_flight_cap', 'status': 'RESOURCE_EXHAUSTED'},
 ]
 
-#: The request faults of ``frame_engine.front.parse_request``. Every one answers
+#: The request faults of ``parse_request`` (``native/frame_engine/src/wire/request.rs``). Every one answers
 #: ``INVALID_ARGUMENT`` with the message below as its detail (``{name}`` is the input's name); the
 #: status is the contract, the wording is what the Python engine says. A plan that does not parse
 #: answers the same status with its fault name first (``frame_engine_plan_cases.json``).
@@ -142,12 +142,12 @@ READ_BY_KEY: dict[str, Any] = {
     ],
 }  # fmt: skip
 
-#: The server side of the ping policy (``frame_engine.front.SERVER_OPTIONS``; pinned by
+#: The server side of the ping policy (the server options of ``native/frame_engine/src/front/serve.rs``; pinned by
 #: ``tests/test_frame_engine_contract.py``): it accepts a ping with no call in flight, this far
 #: apart, a third of the API's period.
 SERVER_MIN_PING_INTERVAL_MS = 10000
 
-#: The stages a request's seconds are counted in (``frame_engine.stage_metrics.STAGES``, and the
+#: The stages a request's seconds are counted in (``native/frame_engine/src/metrics.rs``, and the
 #: label values of ``op_frame_engine_stage_seconds_total``). Pinned by
 #: ``tests/test_frame_engine_contract.py``.
 STAGES: list[str] = [
@@ -157,7 +157,7 @@ STAGES: list[str] = [
     'derivative_render', 'derivative_jpeg',
 ]  # fmt: skip
 
-#: Every series of the engine's metrics endpoint (``frame_engine.stage_metrics.EngineMetrics``):
+#: Every series of the engine's metrics endpoint (``native/frame_engine/src/metrics.rs``):
 #: the family name (a counter's exposition adds ``_total``), its kind and its labels. The release
 #: acceptance and the dashboards read these names. Pinned by ``tests/test_frame_engine_contract.py``.
 METRICS: list[dict[str, Any]] = [

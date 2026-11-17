@@ -132,7 +132,6 @@ _.ModelInfer  # docker/test/fake_triton.py; called by gRPC by Triton's method na
 _.__qualname__  # src/tasks/runtime/register.py; assigned so Celery names the task by it
 _.registry_sha  # src/services/training/jobs.py; stored in training_runs.spec, read by name in docker/trainer/job_manifest.py
 _.tb  # src/utils/stage_timing.py; the __exit__ signature of the context manager protocol
-_.nvtx_verbosity  # scripts/research/gpu_pipeline/trt_runner.py; a TensorRT IExecutionContext property the runtime reads, assigned to drop per-layer NVTX ranges
 
 # Storage redesign, step 1 (plan 15 section 10): pure domain code whose only callers are its tests
 # until the lanes that wire it land
@@ -158,3 +157,8 @@ _.combine_label  # import and combine claim builders: wired by storage steps 2 t
 _.import_box  # import and combine claim builders: wired by storage steps 2 to 4; entry removed by that lane
 _.import_item  # import and combine claim builders: wired by storage steps 2 to 4; entry removed by that lane
 _.DEFAULT_PRECEDENCE  # the machine class precedence order: wired by storage steps 2 to 4; entry removed by that lane
+_.profile_lanes  # scripts/codegen/frame_engine_lane_budget.py: the installer profile lane arithmetic the recorded lane_budget.json and tests/test_frame_engine_profile_sizes.py are held to; its generator was deleted with the Python engine (lane A1, chapter 1)
+_.sized_megapixels  # scripts/codegen/frame_engine_lane_budget.py: the sizing arithmetic the recorded lane_budget.json is held to; its generator was deleted with the Python engine (lane A1, chapter 1)
+_.cpu_reason_route  # src/domain/decode_route.py: the route vocabulary's reference function, now called by tests only because the Python engine was its caller (lane A1, chapter 1); lane A2 decides delete or keep
+_.unsupported  # src/domain/frame_engine_wire.py: the plan's refused-branch list, now called by tests only because the Python engine was its caller (lane A1, chapter 1); lane B3a-2 decides delete or keep
+_.whole_square_geometry  # src/domain/image_geometry.py: the whole-frame square, now called by tests/gpu only because the Python engine was its caller (lane A1, chapter 1); lane A2 decides delete or keep
