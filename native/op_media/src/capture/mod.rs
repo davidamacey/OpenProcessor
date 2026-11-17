@@ -10,6 +10,7 @@
 //! malformed capture date sets [`ExifStatus::Malformed`].
 
 mod clock;
+mod document;
 mod location;
 
 use std::path::Path;
@@ -19,6 +20,7 @@ use serde_json::{Map, Value};
 use crate::exiftool::{ExifToolError, ExifToolPool};
 use crate::pytext::{float_repr, is_printable, strip};
 
+pub use document::capture_document;
 pub use location::{LocationPolicy, UnknownLocationPolicy, apply_location_policy, coarse_location};
 
 /// The parser stamp of the fields written today; a file stamped with another is read again.
