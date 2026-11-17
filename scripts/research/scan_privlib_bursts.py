@@ -8,7 +8,7 @@ opened, viewed or described. ExifTool has no tag for the photo Apple picked in a
 lives in the Photos database), so the groups carry no picked photo.
 
 ``scan`` runs one ExifTool per top-level folder, four at a time, and appends the tags to a private
-TSV; folders already in the TSV's done-list are skipped, so a second call continues. It stops starting
+TSV (not ``-fast2``: that option skips the maker notes, where Apple keeps both ids); folders already in the TSV's done-list are skipped, so a second call continues. It stops starting
 folders after ``--max-seconds``. ``summarise`` reads the TSV and writes the private burst and pair
 maps; both print numbers only.
 
@@ -47,7 +47,7 @@ DONE = 'done_folders.private.txt'
 
 def exiftool_command(folder: Path) -> list[str]:
     """ExifTool argv for one folder: tab-separated, numeric, only :data:`TAGS` and the path."""
-    cmd = ['exiftool', '-T', '-n', '-fast2', '-r', '-q', '-q', '-charset', 'filename=utf8']
+    cmd = ['exiftool', '-T', '-n', '-fast', '-r', '-q', '-q', '-charset', 'filename=utf8']
     for ext in EXTENSIONS:
         cmd += ['-ext', ext]
     return [*cmd, '-Directory', '-FileName', *[f'-{t}' for t in TAGS], str(folder)]

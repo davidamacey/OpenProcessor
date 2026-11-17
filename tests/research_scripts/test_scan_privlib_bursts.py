@@ -3,8 +3,18 @@
 from __future__ import annotations
 
 import json
+import shutil
+import struct
+from typing import TYPE_CHECKING
+
+import pytest
+from PIL import Image
 
 from scripts.research import scan_privlib_bursts as scan
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def _line(directory: str, name: str, **tags: str) -> str:
@@ -59,3 +69,30 @@ def test_summary_holds_numbers_only() -> None:
     text = json.dumps(scan.summary(rows, bursts, counts))
     assert 'private' not in text
     assert json.loads(text)['burst_groups_of_2_or_more'] == 1
+
+
+def _apple_maker_note(burst_id: str, content_id: str) -> bytes:
+    """An Apple maker note (header ``Apple iOS`` + big-endian IFD) with BurstUUID and
+    ContentIdentifier; offsets are relative to the start of the note."""
+    header = b'Apple iOS\x00\x00\x01MM'
+    burst, content = burst_id.encode() + b'\0', content_id.encode() + b'\0'
+    data_at = len(header) + 2 + 12 * 2 + 4
+    entries = struct.pack('>HHII', 0x000B, 2, len(burst), data_at)
+    entries += struct.pack('>HHII', 0x0011, 2, len(content), data_at + len(burst))
+    return header + struct.pack('>H', 2) + entries + struct.pack('>I', 0) + burst + content
+
+
+@pytest.mark.skipif(shutil.which('exiftool') is None, reason='exiftool is not installed')
+def test_scan_reads_the_apple_maker_note_tags(tmp_path: Path) -> None:
+    exif = Image.Exif()
+    exif[0x010F] = 'Apple'
+    sub = exif.get_ifd(0x8769)
+    sub[0x927C] = _apple_maker_note('11111111-2222-3333-4444-555555555555', 'AAAAAAAA-BBBB')
+    sub[0x9003] = '2026:01:01 10:00:00'
+    Image.new('RGB', (8, 8)).save(tmp_path / 'fixture.jpg', exif=exif)
+    _, text, bad = scan.scan_folder(tmp_path)
+    rows = _rows(*text.splitlines())
+    assert bad == 0
+    assert [(r.get('BurstUUID'), r.get('ContentIdentifier')) for r in rows] == [
+        ('11111111-2222-3333-4444-555555555555', 'AAAAAAAA-BBBB')
+    ]
