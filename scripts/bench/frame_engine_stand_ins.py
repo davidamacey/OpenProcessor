@@ -109,7 +109,7 @@ SPECS: tuple[Spec, ...] = (
 #: The real models' configs, which the product nulls repeat under their own names.
 REAL_MODELS_DIR = Path(__file__).resolve().parents[2] / 'models'
 
-#: SCRFD's strides and anchors per grid cell (``frame_engine/faces/scrfd.py``).
+#: SCRFD's strides and anchors per grid cell (``tests/gpu/scrfd.py``).
 SCRFD_STRIDES = (8, 16, 32)
 SCRFD_ANCHORS = 2
 SCRFD_NET = 640

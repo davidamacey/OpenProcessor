@@ -35,7 +35,7 @@ def test_the_engine_starts_after_triton_and_checks_readiness() -> None:
     engine = _engine()
     assert 'triton-server' in engine['depends_on']
     probe = ' '.join(str(a) for a in engine['healthcheck']['test'])
-    assert 'is_server_ready' in probe
+    assert 'op-frame-engine health' in probe
     env = {e.split('=', 1)[0]: e.split('=', 1)[1] for e in engine['environment']}
     assert env['OP_FRAME_ENGINE_TRITON_URL'] == '${OP_FRAME_ENGINE_TRITON_URL:-triton-server:8001}'
     assert env['OP_FRAME_ENGINE_CROP_MAX_SIDE'] == '${OP_CROP_MAX_SIDE:-0}'
@@ -46,5 +46,7 @@ def test_the_dev_overlay_builds_the_engine_from_the_repo_root() -> None:
     assert dev['build'] == {
         'context': '.',
         'dockerfile': 'docker/frame-engine/Dockerfile',
+        # the wire contract the engine embeds comes from a named build context
+        'additional_contexts': {'contracts_json': './contracts/json'},
         'args': {'OP_BUILD_SHA': '${OP_BUILD_SHA:-}'},
     }

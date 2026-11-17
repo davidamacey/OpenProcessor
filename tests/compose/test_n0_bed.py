@@ -145,14 +145,22 @@ def test_the_stand_ins_and_the_capture_directory_are_mounted_where_the_configs_s
 
 
 def test_images_are_local_only_tags_and_built_from_the_repository_root() -> None:
+    """The engine is built from this tree; the Python arm is the saved image of the return point."""
     for name, svc in services().items():
+        assert not svc['image'].rstrip('}').endswith(':latest'), name
+    for name in ('triton-server', 'engine-native'):
+        svc = services()[name]
         assert svc['image'].split(':-')[1].rstrip('}').startswith('op-n0/'), name
-        assert not svc['image'].rstrip('}').endswith(':latest')
         assert svc['build']['context'] == '../..'
     assert services()['engine-native']['build']['dockerfile'] == 'docker/frame-engine/Dockerfile'
     assert services()['engine-native']['build']['additional_contexts'] == {
         'contracts_json': '../../contracts/json'
     }
+    python = services()['engine-python']
+    assert 'build' not in python, 'the Python engine is not in this tree to build'
+    assert python['image'] == (
+        '${N0_PYTHON_IMAGE:-op-local/openprocessor-frame-engine:fin-e5f88dc58}'
+    )
 
 
 # ----------------------------------------------------------------------------- the image

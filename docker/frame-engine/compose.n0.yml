@@ -1,16 +1,22 @@
 # =============================================================================
-# The N0 test bed of the native frame engine (docs/design/v070_rebuild/17_native_engine_plan.md,
-# N0 "Inputs" and "The holds"): one model server on one card, the native engine and the Python
-# engine beside it, both protocol version 1, so one client measures either.
+# The N0 test bed of the frame engine (docs/design/v070_rebuild/17_native_engine_plan.md, N0
+# "Inputs" and "The holds"): one model server on one card, the engine built from this tree and,
+# beside it, the Python engine of the return point, both protocol version 1, so one client
+# measures either. The chapter gate's accuracy-floor row (scripts/bench/frame_engine_hold.sh
+# --rows h1) compares the engine with two runs of the Python one.
 #
 #   docker compose -p op-n0 -f docker/frame-engine/compose.n0.yml build
 #   docker compose -p op-n0 -f docker/frame-engine/compose.n0.yml up -d
 #   docker compose -p op-n0 -f docker/frame-engine/compose.n0.yml down
 #
 # The project name is op-n0 and never the default one (the default project is the live stack).
-# Thrown away after N0 (plan 17, "Thrown away after N0"). Run by the coordinator, never by a lane.
+# Run by the coordinator, never by a lane.
 #
-# Ports, all on loopback: model server gRPC 4620; native engine 4621, metrics 4623; Python engine
+# The Python arm is never built from this tree (the Python engine is deleted from it): it runs the
+# saved image of the Python return point (commit e5f88dc58, `python -m frame_engine`), a local-only
+# tag, N0_PYTHON_IMAGE.
+#
+# Ports, all on loopback: model server gRPC 4620; engine 4621, metrics 4623; Python engine
 # 4622, metrics 4624. Every container has a fixed name, so scripts address it by its exact name
 # (frame_engine_hold.sh, frame_engine_faults.sh).
 #
@@ -22,7 +28,7 @@
 # N0_STAND_IN_DIR, a second repository (scripts/bench/frame_engine_stand_ins.py generate). The
 # capture models write the rows they receive into N0_CAPTURE_DIR.
 #
-# The native engine alone reads photos by key: it mounts the landing zone (OP_LANDING_ROOT_HOST) and the
+# The engine alone reads photos by key: it mounts the landing zone (OP_LANDING_ROOT_HOST) and the
 # source folder (OP_SOURCE_ROOT_HOST) read-only; the Python engine has no such input and mounts nothing.
 #
 # The two engines carry different OP_FRAME_ENGINE_INSTANCE names: a region's name starts with the
@@ -143,13 +149,8 @@ services:
         condition: service_started
 
   engine-python:
-    image: ${N0_PYTHON_IMAGE:-op-n0/frame-engine-python:n0}
+    image: ${N0_PYTHON_IMAGE:-op-local/openprocessor-frame-engine:fin-e5f88dc58}
     container_name: op-n0-engine-python
-    build:
-      context: ../..
-      dockerfile: docker/frame-engine/Dockerfile
-      args:
-        OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
     restart: "no"
     init: true
     ports:

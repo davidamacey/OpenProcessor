@@ -1,8 +1,9 @@
 """The shipped ``config.pbtxt`` of the frame engine's two OCR builds are what the export scripts write
-(``--uint8``), and name the tensors the ``ocr`` branch reads (``frame_engine/branches/ocr.py``)."""
+(``--uint8``), and name the tensors the ``ocr`` branch reads (``native/frame_engine/src/branches/ocr/mod.rs``)."""
 
 from __future__ import annotations
 
+import re
 import sys
 from pathlib import Path
 
@@ -17,7 +18,13 @@ if str(EXPORT_DIR) not in sys.path:
 import export_paddleocr_det as det
 import export_paddleocr_rec as rec
 
-from frame_engine.branches import ocr as branch
+
+def _branch_constant(name: str) -> str | int:
+    """A ``pub const`` of the engine's ocr branch: its string or integer value."""
+    text = (ROOT / 'native/frame_engine/src/branches/ocr/mod.rs').read_text()
+    found = re.search(rf'pub const {name}: (?:&str|i64) = ("?)([\w]+)\1;', text)
+    assert found, name
+    return found.group(2) if found.group(1) else int(found.group(2))
 
 
 def _shipped(model: str) -> str:
@@ -39,8 +46,14 @@ def test_the_recogniser_config_is_what_the_exporter_writes(tmp_path: Path) -> No
 @pytest.mark.parametrize(
     ('model', 'tensors'),
     [
-        (det.UINT8_MODEL_NAME, [branch.DET_INPUT, branch.DET_OUTPUT]),
-        (rec.UINT8_MODEL_NAME, [branch.REC_INPUT, branch.REC_INDICES, branch.REC_SCORES]),
+        (
+            det.UINT8_MODEL_NAME,
+            [str(_branch_constant('DET_INPUT')), str(_branch_constant('DET_OUTPUT'))],
+        ),
+        (
+            rec.UINT8_MODEL_NAME,
+            [str(_branch_constant(n)) for n in ('REC_INPUT', 'REC_INDICES', 'REC_SCORES')],
+        ),
     ],
 )
 def test_the_configs_name_the_tensors_the_branch_reads(model: str, tensors: list[str]) -> None:
@@ -51,7 +64,7 @@ def test_the_configs_name_the_tensors_the_branch_reads(model: str, tensors: list
 
 
 def test_the_recogniser_profile_reaches_the_branch_width_cap() -> None:
-    assert rec.MAX_WIDTH == branch.REC_MAX_WIDTH
+    assert _branch_constant('REC_MAX_WIDTH') == rec.MAX_WIDTH
 
 
 def test_the_detector_profile_reaches_the_plan_default_cap() -> None:

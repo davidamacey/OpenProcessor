@@ -6,15 +6,15 @@ passes the detections, vectors and crops it computed from the photo). The answer
 here once: the branch states, the letterbox, one blur row per detection, only the rows the plan
 embeds, only the outputs the plan asks for (:func:`~src.domain.frame_engine_wire.expected_outputs`).
 
-It imports only numpy, the wire module and the engine's own result type, so the harness container
-(the API image, with ``frame_engine/`` mounted) runs it too.
+It imports only numpy, the wire module and the API client's answer type, so the harness
+container (the API image) runs it too.
 """
 
 from __future__ import annotations
 
 import numpy as np
 
-from frame_engine.messages import EngineResult
+from src.clients.frame_engine import EngineAnswer
 from src.domain import frame_engine_wire as wire
 
 
@@ -39,13 +39,13 @@ def letterbox_of(width: int, height: int, canvas: int) -> tuple[float, float, fl
     return scale, (canvas - round(width * scale)) // 2, (canvas - round(height * scale)) // 2
 
 
-def failed_answer(plan: wire.EnginePlan, status: str) -> EngineResult:
+def failed_answer(plan: wire.EnginePlan, status: str) -> EngineAnswer:
     """The answer for a photo the engine could not read: ``status`` is one of
     :data:`src.domain.decode_route.PREP_STATUSES`, no branch ran."""
     branches: dict[str, tuple[wire.BranchState, str]] = dict.fromkeys(
         plan.branches, ('error', wire.IMAGE_FAILED)
     )
-    return EngineResult(status, wire.DECODED_NONE, branches)
+    return EngineAnswer(status, wire.DECODED_NONE, branches, {})
 
 
 def engine_answer(
@@ -64,7 +64,7 @@ def engine_answer(
     crop_jpegs: list[bytes] | None = None,
     jpeg: bytes = b'\xff\xd8crop',
     box_count: int | None = None,
-) -> EngineResult:
+) -> EngineAnswer:
     """The answer for a decoded ``width`` x ``height`` photo under ``plan``.
 
     ``detections`` (rows ``x1, y1, x2, y2, score, class`` in canvas pixels), ``whole`` (the frame
@@ -104,6 +104,6 @@ def engine_answer(
         out[wire.CROP_EMBEDDINGS] = rows[picked].astype(np.float32)
         out[wire.CROP_EMBEDDED] = picked
     wanted = {wire.SIZE, *wire.expected_outputs(plan)}
-    return EngineResult(
+    return EngineAnswer(
         wire.STATUS_OK, route, branches, {k: v for k, v in out.items() if k in wanted}
     )

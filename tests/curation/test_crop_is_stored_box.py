@@ -8,18 +8,25 @@ contain. Both decode paths now cut the image-clamped rectangle; interior boxes a
 from __future__ import annotations
 
 import io
+import json
+from pathlib import Path
 
 import numpy as np
 import pytest
 from PIL import Image
 
 from curation.ingest_fakes import FakePEEncoder, _jpeg_bytes, _make_service
-from frame_engine import prep_geometry as gpu_geometry
 from src.domain.image_geometry import crop_rect
 from src.services.curation.ingest_index import crop_pil
 
 
 W, H = 100, 80
+#: The rectangles the GPU engine cut, recorded (native/frame_engine/tests/golden/geometry.json).
+ENGINE_RECTS = json.loads(
+    (
+        Path(__file__).resolve().parents[2] / 'native/frame_engine/tests/golden/geometry.json'
+    ).read_text()
+)['crop_rect']
 EDGE_BOXES = [
     (-5.4, -3.2, 30.0, 40.0),  # left and top
     (60.0, 20.0, 112.6, 90.3),  # right and bottom
@@ -63,11 +70,14 @@ def test_a_box_wholly_outside_the_frame_keeps_one_pixel_inside() -> None:
 
 @pytest.mark.parametrize('box', [*EDGE_BOXES, *INTERIOR_BOXES, (120.0, 90.0, 130.0, 95.0)])
 def test_the_gpu_rectangle_is_the_cpu_rectangle(box) -> None:
-    assert gpu_geometry.crop_rect(box, W, H) == crop_rect(box, W, H)
-    assert crop_pil(Image.new('RGB', (W, H)), box).size == (
-        gpu_geometry.crop_rect(box, W, H)[2] - gpu_geometry.crop_rect(box, W, H)[0],
-        gpu_geometry.crop_rect(box, W, H)[3] - gpu_geometry.crop_rect(box, W, H)[1],
-    )
+    rect = crop_rect(box, W, H)
+    assert crop_pil(Image.new('RGB', (W, H)), box).size == (rect[2] - rect[0], rect[3] - rect[1])
+
+
+def test_the_cpu_rectangle_is_every_rectangle_the_engine_cut() -> None:
+    assert len(ENGINE_RECTS) >= 900
+    for case in ENGINE_RECTS:
+        assert list(crop_rect(tuple(case['box']), case['w'], case['h'])) == case['out'], case
 
 
 class _RecordingPE(FakePEEncoder):

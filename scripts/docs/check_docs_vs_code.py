@@ -79,7 +79,7 @@ _ROUTE_PREFIXES = ('', '/curation', '/curation/projects/{project}')
 
 _CODE_ENV_ROOTS = (
     'src',
-    'frame_engine',
+    'native/frame_engine/src',
     'scripts',
     'docker',
     'openprocessor',
@@ -226,7 +226,7 @@ def _env_corpus() -> str:
         for p in base.rglob('*'):
             if not p.is_file() or set(p.relative_to(REPO_ROOT).parts) & _SKIP_DIR_NAMES:
                 continue
-            if p.suffix in {'.py', '.sh', '.mjs', '.yml', '.yaml', '.json', '.toml', ''}:
+            if p.suffix in {'.py', '.rs', '.sh', '.mjs', '.yml', '.yaml', '.json', '.toml', ''}:
                 parts.append(p.read_text(encoding='utf-8', errors='replace'))
     parts.extend(
         p.read_text(encoding='utf-8', errors='replace')

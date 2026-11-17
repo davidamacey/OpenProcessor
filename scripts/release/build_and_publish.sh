@@ -251,9 +251,9 @@ build_image() {
     # The frontend build reads the generated contracts/ts outside its context: named build context.
     local -a ctx_args=()
     [[ "$svc" == cropwright ]] && ctx_args=(--build-context "contracts=$EXPORT_DIR/contracts")
-    # The server image embeds the retired-variable list, which the root .dockerignore keeps out of
-    # the main context: named build context.
-    [[ "$svc" == server ]] && ctx_args=(--build-context "contracts_json=$EXPORT_DIR/contracts/json")
+    # The server image embeds the retired-variable list and the frame engine its wire contract;
+    # the root .dockerignore keeps contracts/ out of the main context: named build context.
+    [[ "$svc" == server || "$svc" == frame_engine ]] && ctx_args=(--build-context "contracts_json=$EXPORT_DIR/contracts/json")
 
     log "building $svc -> $version_tag (cache on, $dockerfile${target:+ target $target})"
     "$DOCKER_BIN" build \

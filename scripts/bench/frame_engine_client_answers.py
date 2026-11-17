@@ -7,7 +7,7 @@ builds (the default policy: detect, the frame vector, a vector and a JPEG for ev
 the API's own client (``src.clients.frame_engine.process``), and writes one JSON object per line
 to ``--out``: a header with the plan text, then ``{"path": ..., "expected": ...}`` where
 ``expected`` is the shape of ``native/op_engine_client/tests/goldens/answers.json``
-(``frame_engine_answer_goldens.summarise``). The ignored test ``native_engine`` of
+(``summarise`` below). The ignored test ``native_engine`` of
 ``op_engine_client`` replays the list through the Rust client and compares field by field.
 
 Run it in a GPU hold, against the engine the Rust client is run against, one photo in flight so
@@ -36,12 +36,32 @@ def _paths(list_path: Path) -> list[Path]:
     return [Path(line) for line in lines if line and not line.startswith('#')]
 
 
-async def run(args: argparse.Namespace) -> int:
-    for path in (ROOT, ROOT / 'scripts' / 'codegen'):
-        sys.path.insert(0, str(path))
-    os.environ['OP_FRAME_ENGINE_URL'] = args.url
-    from frame_engine_answer_goldens import summarise
+def summarise(answer: Any, wire: Any) -> dict[str, Any]:
+    """What the Python client read (an ``EngineAnswer``) as the fields the Rust parser is held to:
+    the status, the route, the branch states, and each output's datatype, shape and bytes."""
+    outputs: dict[str, Any] = {}
+    for name, value in answer.outputs.items():
+        if wire.OUTPUT_DATATYPES[name] == 'BYTES':
+            items = [bytes(v) for v in (value if isinstance(value, list) else value.reshape(-1))]
+            outputs[name] = {'items_hex': [i.hex() for i in items]}
+        else:
+            outputs[name] = {
+                'datatype': wire.OUTPUT_DATATYPES[name],
+                'shape': list(value.shape),
+                'hex': value.tobytes().hex(),
+            }
+    return {
+        'status': answer.status,
+        'decode_route': answer.decode_route,
+        'branches': {k: list(v) for k, v in sorted(answer.branches.items())},
+        'ok': answer.ok,
+        'outputs': outputs,
+    }
 
+
+async def run(args: argparse.Namespace) -> int:
+    sys.path.insert(0, str(ROOT))
+    os.environ['OP_FRAME_ENGINE_URL'] = args.url
     from src.clients import frame_engine
     from src.config import DetectionProfile
     from src.domain import frame_engine_wire as wire

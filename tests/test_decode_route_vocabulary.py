@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import ast
+import re
 from pathlib import Path
 
 import pytest
@@ -17,67 +17,33 @@ from src.domain.decode_route import (
 )
 
 
-ENGINE_DIR = Path(__file__).resolve().parents[1] / 'frame_engine'
+ENGINE_SRC = Path(__file__).resolve().parents[1] / 'native' / 'frame_engine' / 'src'
+#: The files whose non-test code gives a photo a status instead of pixels.
+STATUS_FILES = ('photo/mod.rs', 'photo/calls.rs', 'engine/gpu.rs', 'host/mod.rs', 'photo/source.rs')
+
+
+def _production(rel: str) -> str:
+    """The file's text before its test module."""
+    return (ENGINE_SRC / rel).read_text().split('#[cfg(test)]')[0]
 
 
 def _route_reasons() -> tuple[set[str], set[str]]:
-    """What ``prep_geometry.route`` answers, by kind: the reasons of ``Route('cpu', reason, ...)``
-    (and what ``_structural_reason`` returns) and the statuses of ``Route('refused', ...)``."""
-    tree = ast.parse((ENGINE_DIR / 'prep_geometry.py').read_text())
-    cpu: set[str] = set()
-    refused: set[str] = set()
-    for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Name)
-            and node.func.id == 'Route'
-            and isinstance(node.args[0], ast.Constant)
-            and isinstance(node.args[1], ast.Constant)
-        ):
-            kind = node.args[0].value
-            if kind == 'cpu':
-                cpu.add(str(node.args[1].value))
-            elif kind == 'refused':
-                refused.add(str(node.args[1].value))
-        if isinstance(node, ast.FunctionDef) and node.name == '_structural_reason':
-            cpu.update(
-                str(r.value.value)
-                for r in ast.walk(node)
-                if isinstance(r, ast.Return) and isinstance(r.value, ast.Constant)
-            )
-            cpu.update(
-                str(c.value)
-                for r in ast.walk(node)
-                if isinstance(r, ast.Return) and isinstance(r.value, ast.IfExp)
-                for c in ast.walk(r.value)
-                if isinstance(c, ast.Constant)
-            )
-    return cpu - {''}, refused
+    """What ``route`` of ``jpeg_header.rs`` answers, by kind: the reasons of ``Decoder::Cpu`` (and
+    what ``structural_reason`` returns) and the statuses of ``Decoder::Refused``."""
+    text = _production('jpeg_header.rs')
+    structural = text[text.index('fn structural_reason') : text.index('/// `route`')]
+    cpu = set(re.findall(r'Some\("(\w+)"\)', structural)) | set(re.findall(r'Cpu\("(\w+)"\)', text))
+    return cpu, set(re.findall(r'Refused\("(\w+)"\)', text))
 
 
 def _engine_statuses() -> set[str]:
-    """The literals ``engine.py`` answers a photo with: the status it passes to ``_failed`` and
-    what ``_source``, ``_decode`` and ``_decode_host`` return as a status string."""
-    tree = ast.parse((ENGINE_DIR / 'engine.py').read_text())
+    """The literals the engine answers a photo with: ``Ok("..")``, ``Err("..")``, ``Status("..")``
+    and ``refused(&plan, "..")`` in the files that decide a photo's outcome."""
     found: set[str] = set()
-    for node in ast.walk(tree):
-        if (
-            isinstance(node, ast.Call)
-            and isinstance(node.func, ast.Attribute)
-            and node.func.attr == '_failed'
-            and isinstance(node.args[1], ast.Constant)
-        ):
-            found.add(str(node.args[1].value))
-        if isinstance(node, ast.FunctionDef) and node.name in (
-            '_source',
-            '_decode',
-            '_decode_host',
-        ):
-            found.update(
-                str(r.value.value)
-                for r in ast.walk(node)
-                if isinstance(r, ast.Return) and isinstance(r.value, ast.Constant)
-            )
+    for rel in STATUS_FILES:
+        text = _production(rel)
+        found |= set(re.findall(r'(?:Ok|Err|Status)\("(\w+)"\)', text))
+        found |= set(re.findall(r'refused\(&plan, "(\w+)"\)', text))
     return found
 
 

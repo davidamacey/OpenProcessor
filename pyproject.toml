@@ -137,7 +137,6 @@ line-length = 100
 # Directories to include/exclude
 include = [
     "src/**/*.py",
-    "frame_engine/**/*.py",
     "export/**/*.py",
     "models/**/*.py",
     "scripts/**/*.py",
@@ -236,10 +235,6 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 # The fake Triton implements Triton's gRPC service, whose method names (ServerLive, ModelInfer, ...)
 # are fixed by its proto.
 "docker/test/fake_triton.py" = ["N802"]
-# The frame engine's front implements the same KServe service (frame_engine/front.py).
-"frame_engine/front.py" = ["N802"]
-# The engine image carries no src.config, so its one settings module reads the environment itself.
-"frame_engine/settings.py" = ["TID251"]
 # Entry-point scripts that must run before their imports are valid: the seed scripts put the
 # repo root on sys.path first.
 "scripts/curation/seed_docs_run_results.py" = ["E402"]
@@ -292,7 +287,6 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 "tests/test_export_paddleocr_rec.py" = ["E402"]
 "tests/test_ocr_argmax_graph.py" = ["E402"]
 "tests/test_ocr_uint8_configs.py" = ["E402"]
-"tests/frame_engine_tests/test_ocr_ctc.py" = ["E402"]
 "tests/test_pe_data_parallel.py" = ["E402"]
 "tests/test_pe_download_weights.py" = ["E402"]
 "tests/test_pe_image_encoder_export.py" = ["E402"]
@@ -419,7 +413,7 @@ exempt-modules = [
 # Import sorting configuration (follows black/blue style)
 force-single-line = false
 lines-after-imports = 2
-known-first-party = ["src", "frame_engine"]
+known-first-party = ["src", "frame_engine"]  # docker/test/fake_frame_engine.py until lane C2 deletes it
 known-third-party = ["ultralytics", "tritonclient", "fastapi", "pydantic"]
 section-order = ["future", "standard-library", "third-party", "first-party", "local-folder"]
 
@@ -539,7 +533,7 @@ exclude_lines = [
 
 [tool.mypy]
 python_version = "3.12"
-files = ["src", "scripts", "docker", "export", "frame_engine", "tests"]
+files = ["src", "scripts", "docker", "export", "tests"]
 plugins = ["pydantic.mypy"]
 warn_return_any = true
 warn_unused_configs = true

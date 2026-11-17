@@ -2,7 +2,7 @@
 
 The reference is InsightFace ``v0.7`` (``SCRFD.detect`` + ``norm_crop`` + ``ArcFaceONNX``) run on the
 CPU around the served FP32 models: OpenCV decode, the letterbox (top-left, ``cv2.resize``), the
-same anchor decode and NMS (``frame_engine.faces.scrfd``, numpy), ``cv2.warpAffine`` to the ArcFace
+same anchor decode and NMS (``tests/gpu/scrfd.py``, numpy), ``cv2.warpAffine`` to the ArcFace
 template, the recogniser input ``(x - 127.5) / 127.5``. The engine decodes with nvJPEG, resamples
 and warps on the GPU and calls its uint8 builds. For a face reduced to 112 pixels the engine
 averages ``n x n`` bilinear taps per output pixel (an area filter; the reference samples once and
@@ -34,8 +34,8 @@ import cv2
 import numpy as np
 import pytest
 
-from frame_engine.faces import alignment, scrfd
 from src.domain import frame_engine_wire as wire
+from tests.gpu import alignment, scrfd
 
 
 pytestmark = pytest.mark.gpu

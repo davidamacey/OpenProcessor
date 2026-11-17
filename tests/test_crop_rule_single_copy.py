@@ -3,13 +3,12 @@
 A crop is the whole box scaled to fit the encoder's square and padded with the plan's fill. The
 centre-crop rule it replaced (shorter edge to the size, centre square) lost about half of a wide
 box and is gone from every path that prepares a crop: the engine's kernels
-(``frame_engine/branches/embed.py``), the API's host copy (``src/utils/pe_preprocess.py``) and the
+(``native/frame_engine/src/branches/embed.rs``), the API's host copy (``src/utils/pe_preprocess.py``) and the
 callers of both. These tests fail if it comes back.
 """
 
 from __future__ import annotations
 
-import ast
 import re
 from pathlib import Path
 from unittest.mock import AsyncMock, MagicMock
@@ -27,7 +26,8 @@ from src.utils.pe_preprocess import letterbox_crop_rgb
 
 ROOT = Path(__file__).resolve().parent.parent
 #: The trees that ship: nothing here may cut a crop square the old way.
-PRODUCT = ('src', 'frame_engine', 'docker', 'scripts/curation')
+PRODUCT = ('src', 'docker', 'scripts/curation')
+ENGINE_SRC = ROOT / 'native' / 'frame_engine' / 'src'
 
 
 def _python_files() -> list[Path]:
@@ -60,19 +60,15 @@ def test_no_product_file_names_the_retired_helper_or_recipe() -> None:
 
 def test_the_centre_square_geometry_serves_the_frame_only() -> None:
     """``whole_square_geometry`` is the whole-frame square; a crop never calls it."""
-    callers = set()
-    for p in _python_files():
-        tree = ast.parse(p.read_text())
-        for node in ast.walk(tree):
-            if (
-                isinstance(node, ast.Call)
-                and getattr(node.func, 'id', None) == 'whole_square_geometry'
-            ):
-                callers.add((str(p.relative_to(ROOT)), node.lineno))
-    files = {f for f, _ in callers}
-    assert files == {'frame_engine/branches/embed.py'}, files
-    source = (ROOT / 'frame_engine/branches/embed.py').read_text()
-    frame_part, _, crop_part = source.partition('class EmbedCrops')
+    callers = {
+        str(p.relative_to(ENGINE_SRC))
+        for p in sorted(ENGINE_SRC.rglob('*.rs'))
+        if re.search(r'(?<!fn )\bwhole_square_geometry\(', p.read_text().split('#[cfg(test)]')[0])
+        and not p.name.endswith('tests.rs')
+    }
+    assert callers == {'branches/embed.rs'}, callers
+    source = (ENGINE_SRC / 'branches/embed.rs').read_text().split('#[cfg(test)]')[0]
+    frame_part, _, crop_part = source.partition('pub struct Chunk')
     assert 'whole_square_geometry(' in frame_part
     assert 'whole_square_geometry(' not in crop_part
     assert 'letterbox_geometry(' in crop_part

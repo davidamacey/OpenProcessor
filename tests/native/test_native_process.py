@@ -19,7 +19,7 @@ from tritonclient.utils import InferenceServerException
 
 from src.clients import frame_engine as client
 
-from .engines import FRAME, PHOTO, RustEngine, free_ports, inputs, script
+from .engines import FRAME, PHOTO, free_ports, inputs, script
 
 
 if TYPE_CHECKING:
@@ -91,8 +91,7 @@ def test_a_port_that_is_taken_refuses_the_start(binary: Path) -> None:
 async def test_the_health_subcommand_follows_model_ready(start: StartEngine, binary: Path) -> None:
     """The container's health check: exit 0 while the engine answers ModelReady, 1 when it does
     not, 1 when no engine listens."""
-    engine = await start('rust')
-    assert isinstance(engine, RustEngine)
+    engine = await start()
     port = engine.target.rsplit(':', 1)[1]
     env = {'OP_FRAME_ENGINE_PORT': port}
     done = await asyncio.to_thread(run_once, binary, ['health'], env)
@@ -112,8 +111,7 @@ async def test_the_health_subcommand_follows_model_ready(start: StartEngine, bin
 
 @async_test
 async def test_sigterm_stops_an_idle_engine_with_exit_0_at_once(start: StartEngine) -> None:
-    engine = await start('rust')
-    assert isinstance(engine, RustEngine)
+    engine = await start()
     started = time.monotonic()
     await engine.begin_drain()
     assert await asyncio.to_thread(engine.proc.wait, 10) == 0
@@ -123,8 +121,7 @@ async def test_sigterm_stops_an_idle_engine_with_exit_0_at_once(start: StartEngi
 
 @async_test
 async def test_sigterm_lets_a_photo_in_flight_finish_and_then_exits_0(start: StartEngine) -> None:
-    engine = await start('rust', request_deadline=10.0, drain_seconds=10.0)
-    assert isinstance(engine, RustEngine)
+    engine = await start(request_deadline=10.0, drain_seconds=10.0)
     t = aio.InferenceServerClient(engine.target)
     try:
         held = asyncio.create_task(t.infer('frame_engine', inputs(script(hold_ms=1200), FRAME)))
@@ -138,8 +135,7 @@ async def test_sigterm_lets_a_photo_in_flight_finish_and_then_exits_0(start: Sta
 
 @async_test
 async def test_a_drain_that_runs_out_ends_the_process_anyway(start: StartEngine) -> None:
-    engine = await start('rust', request_deadline=30.0, drain_seconds=0.5)
-    assert isinstance(engine, RustEngine)
+    engine = await start(request_deadline=30.0, drain_seconds=0.5)
     t = aio.InferenceServerClient(engine.target)
     try:
         held = asyncio.create_task(t.infer('frame_engine', inputs(script(hold_ms=20000), FRAME)))
@@ -156,8 +152,7 @@ async def test_a_drain_that_runs_out_ends_the_process_anyway(start: StartEngine)
 
 @async_test
 async def test_the_metrics_endpoint_has_the_python_engines_names(start: StartEngine) -> None:
-    engine = await start('rust', max_in_flight=1, request_deadline=10.0)
-    assert isinstance(engine, RustEngine)
+    engine = await start(max_in_flight=1, request_deadline=10.0)
     t = aio.InferenceServerClient(engine.target)
     try:
         held = asyncio.create_task(t.infer('frame_engine', inputs(script(hold_ms=800), FRAME)))
@@ -190,8 +185,7 @@ async def test_an_idle_channel_pinged_for_65_seconds_is_never_sent_away(start: S
     (``ENGINE_CHANNEL_OPTIONS``); a server that answered with GOAWAY ``too_many_pings`` would
     close the channel and the state would leave READY. tonic enforces no ping policy (h2
     answers every ping), which this proves on the wire with the production options."""
-    engine = await start('rust')
-    assert isinstance(engine, RustEngine)
+    engine = await start()
     channel = grpc.aio.insecure_channel(engine.target, options=list(client.ENGINE_CHANNEL_OPTIONS))
     try:
         live = service_pb2_grpc.GRPCInferenceServiceStub(channel)

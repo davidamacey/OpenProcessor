@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+from pathlib import Path
 from typing import Any
 
 import grpc
@@ -17,6 +18,10 @@ from src.clients.triton_pool_core import AsyncTritonPool
 from src.domain import frame_engine_wire as wire
 
 
+#: The engine's settings reader on an empty environment, recorded (native/frame_engine/tests/golden/).
+SETTINGS_CASES = (
+    Path(__file__).resolve().parents[2] / 'native/frame_engine/tests/golden/settings_cases.json'
+)
 PLAN = wire.EnginePlan(
     branches=('detect', 'embed_frame'),
     detector=wire.DetectorSpec('det', 640, 114),
@@ -226,8 +231,8 @@ def test_the_address_defaults_to_the_compose_service(monkeypatch: pytest.MonkeyP
 
 
 def test_the_engine_answers_every_request_before_this_client_gives_up() -> None:
-    from frame_engine.settings import EngineSettings
-
-    engine = EngineSettings()
-    assert engine.triton_timeout_seconds < engine.request_deadline_seconds
-    assert engine.request_deadline_seconds < frame_engine.TIMEOUT_SECONDS
+    engine = json.loads(SETTINGS_CASES.read_text())['cases'][0]
+    assert engine['id'] == 'defaults'
+    defaults = engine['ok']
+    assert defaults['triton_timeout_seconds'] < defaults['request_deadline_seconds']
+    assert defaults['request_deadline_seconds'] < frame_engine.TIMEOUT_SECONDS

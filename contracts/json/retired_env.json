@@ -110,6 +110,10 @@
       "was": "removed: events are rows in PostgreSQL, trimmed after 24 hours"
     },
     {
+      "name": "OP_FRAME_ENGINE_SWITCH_INTERVAL_MS",
+      "was": "removed: the engine is native and has no interpreter lock to tune"
+    },
+    {
       "name": "OP_GLOBAL_CONFIGS_INDEX",
       "was": "removed: the endpoint registry is stored in PostgreSQL"
     },

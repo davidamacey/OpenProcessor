@@ -3,10 +3,10 @@ the GPU warp needs to sample it.
 
 ``estimate`` is the reference's ``face_align.estimate_norm`` for a 112-pixel output: scikit-image
 ``SimilarityTransform.estimate`` (Umeyama's least-squares similarity, scale estimated) from the
-five landmarks to ``ARCFACE_DST``. The engine image carries no scikit-image, so the Umeyama solve
-is written out here, as ``skimage.transform._geometric._umeyama`` does it.
+five landmarks to ``ARCFACE_DST``. The Umeyama solve is written out here, without scikit-image, as
+``skimage.transform._geometric._umeyama`` does it.
 
-The warp (``kernels.WarpKernel``) reads the source at ``inverse`` applied to each output pixel
+The engine's GPU warp reads the source at ``inverse`` applied to each output pixel
 centre, as ``cv2.warpAffine`` does. The reference warps with plain bilinear sampling, which
 aliases when a large face is reduced to 112 pixels; the GPU warp averages ``samples`` x
 ``samples`` bilinear taps spread over each output pixel's footprint in the source (an area
