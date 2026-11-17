@@ -1,6 +1,7 @@
 //! The storage layer: key layout, landing zone, local read paths, streaming SHA-256, the durable
 //! object store (a local directory or S3 through one `object_store` interface), derived files with
-//! a local cache, delete and erase primitives, and the reconcile listing.
+//! a local cache, delete and erase primitives, the reconcile listing and the client for the
+//! person's own source buckets.
 #![forbid(unsafe_code)]
 
 pub mod cache;
@@ -13,3 +14,4 @@ pub mod keys;
 pub mod landing;
 pub mod local;
 pub mod reconcile;
+pub mod source_objects;
