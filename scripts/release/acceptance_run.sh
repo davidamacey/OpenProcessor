@@ -41,7 +41,7 @@ SCHEMA_VERSION=1
 # name:required(1|0): run order. Optional phases never set a non-zero exit
 # unless they were named in --only or --strict is given.
 PHASES=(
-    health:1 resource_links:1 docs_selfhosted:1 project_create:1 ingest:1
+    health:1 resource_links:1 docs_selfhosted:1 project_create:1 ingest:1 ingest_folder:0
     detect_embed:1 cluster:1 vlm_label:1 confirm_labels:1 holdout:1 label_ops:1
     loop:0 export:1 train:1 bakeoff:0 promote:1 infer:1 model_delete:1 metrics:1 log_noise:1
     dataset_import:0 combine:0 vlm_switch:0 installer_rerun:0 installer_repair:0 installer_upgrade:0
@@ -55,6 +55,7 @@ INSTALL_DIR=""
 MODELS_DIR=""
 SLUG="acc-$(date +%s)"
 IMAGES_DIR=""
+SOURCE_DIR=""
 IMAGE_COUNT=100
 VLM_CROPS=20
 VLM_ENDPOINT=""
@@ -92,6 +93,8 @@ Options:
   --models-dir DIR       host models dir (promote/delete verify the model dir appears/vanishes)
   --project SLUG         throwaway OpenProcessor project slug (default acc-<epoch>)
   --images-dir DIR       COCO (or any) JPEG/PNG directory for ingest
+  --source-dir DIR       folder inside the stack's source root that holds photos (copy public photos there
+                         first); enables the ingest_folder phase (bulk route), required when given
   --image-count N        images to ingest (default 100)
   --vlm-crops N          crops to VLM-label (default 20)
   --vlm-endpoint NAME    VLM endpoint to activate for the vlm_label phase (default: `env` when the
@@ -138,6 +141,7 @@ while (($#)); do
         --models-dir) MODELS_DIR="${2:?}"; shift 2 ;;
         --project) SLUG="${2:?}"; shift 2 ;;
         --images-dir) IMAGES_DIR="${2:?}"; shift 2 ;;
+        --source-dir) SOURCE_DIR="${2:?}"; shift 2 ;;
         --image-count) IMAGE_COUNT="${2:?}"; shift 2 ;;
         --vlm-crops) VLM_CROPS="${2:?}"; shift 2 ;;
         --vlm-endpoint) VLM_ENDPOINT="${2:?}"; shift 2 ;;
@@ -230,6 +234,7 @@ for entry in "${PHASES[@]}"; do
         continue
     fi
     [[ -n "$ONLY" ]] && required=1
+    [[ "$name" == ingest_folder && -n "$SOURCE_DIR" ]] && required=1
     t0=$(date +%s.%N)
     # background + wait so a signal interrupts a long poll and the trap runs at once
     ( "ph_${name}" ) >> "$WORKDIR/phase.${name}.out" 2>&1 &
