@@ -9,7 +9,7 @@
 # or, without compose:
 #   docker build -f docker/op-server/Dockerfile --build-context contracts_json=contracts/json .
 #
-# Two stages, each on a base pinned by digest (the same two as docker/frame-engine-native/Dockerfile,
+# Two stages, each on a base pinned by digest (the same two as docker/frame-engine/Dockerfile,
 # read from Docker Hub on 2026-11-15; a deliberate bump re-reads them):
 #
 #   build    `cargo build --release --locked` of the `op_server` package. The toolchain is the base

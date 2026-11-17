@@ -9,7 +9,7 @@ use std::path::Path;
 use crate::geometry::pairwise_sum;
 
 /// Where the image puts the recogniser's dictionary (`frame_engine/settings.py`
-/// `ocr_dictionary`; `docker/frame-engine-native/Dockerfile` copies
+/// `ocr_dictionary`; `docker/frame-engine/Dockerfile` copies
 /// `models/paddleocr_rec_trt/ppocrv6_dict.txt` there).
 pub const DICTIONARY_PATH: &str = "/app/ocr/ppocrv6_dict.txt";
 
@@ -155,9 +155,8 @@ mod tests {
     #[test]
     fn the_native_image_carries_the_dictionary_where_the_engine_reads_it() {
         let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-        let dockerfile =
-            std::fs::read_to_string(repo.join("docker/frame-engine-native/Dockerfile"))
-                .expect("the native Dockerfile");
+        let dockerfile = std::fs::read_to_string(repo.join("docker/frame-engine/Dockerfile"))
+            .expect("the native Dockerfile");
         let source = "models/paddleocr_rec_trt/ppocrv6_dict.txt";
         assert!(
             dockerfile
