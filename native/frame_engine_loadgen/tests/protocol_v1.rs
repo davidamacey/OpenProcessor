@@ -226,6 +226,61 @@ async fn the_request_is_protocol_version_1_exactly() {
 }
 
 #[tokio::test]
+async fn a_derived_dir_adds_the_derived_input_of_each_photo_and_nothing_else_changes() {
+    let engine = Arc::new(FakeEngine::default());
+    let address = serve(engine.clone()).await;
+    let photos = photos();
+    let plain = client_for(&address, &photos).await;
+    plain.exchange(0).await;
+    let with = client_for(&address, &photos)
+        .await
+        .with_derived("projects/1/derived", &photos);
+    with.exchange(0).await;
+    with.exchange(1).await;
+    let mut sent = engine
+        .requests
+        .lock()
+        .unwrap()
+        .drain(..)
+        .collect::<Vec<_>>();
+    let (second, first, plain) = (sent.remove(2), sent.remove(1), sent.remove(0));
+    assert_eq!(
+        plain.inputs.len(),
+        2,
+        "without the option: image and plan only"
+    );
+    assert_eq!(
+        first.inputs[..2],
+        plain.inputs[..],
+        "image and plan are as before"
+    );
+    assert_eq!(first.raw_input_contents[..2], plain.raw_input_contents[..]);
+    let derived = &first.inputs[2];
+    assert_eq!(
+        (
+            derived.name.as_str(),
+            derived.datatype.as_str(),
+            derived.shape.clone()
+        ),
+        ("derived", "BYTES", vec![1])
+    );
+    let text = unpack_bytes(&first.raw_input_contents[2]).unwrap();
+    let document: serde_json::Value = serde_json::from_slice(text[0]).unwrap();
+    // the SHA-256 of the bytes "ok-photo", first 32 hex characters
+    let id = &frame_engine_loadgen::list::sha256_hex(b"ok-photo")[..32];
+    assert_eq!(
+        document,
+        serde_json::json!({
+            "crops": true, "cuts": [], "dir": "projects/1/derived",
+            "image_id": id, "renditions": ["grid_360"],
+        })
+    );
+    let other = unpack_bytes(&second.raw_input_contents[2]).unwrap();
+    let other: serde_json::Value = serde_json::from_slice(other[0]).unwrap();
+    assert_ne!(other["image_id"], document["image_id"], "one id per photo");
+}
+
+#[tokio::test]
 async fn each_kind_of_answer_has_its_own_failure_key() {
     let engine = Arc::new(FakeEngine::default());
     let address = serve(engine).await;
