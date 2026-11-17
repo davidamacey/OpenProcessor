@@ -26,4 +26,5 @@ pub mod pyfmt;
 pub mod self_check;
 pub mod settings;
 pub mod stub;
+pub mod stub_picture;
 pub mod wire;
