@@ -200,7 +200,7 @@ impl<D: Device> Work<'_, D> {
                     .clock
                     .time(DETECT, || detect::settle(&out, &c.letterbox, w, h))
                     .map_err(engine)?;
-                self.answers.out.extend(detect::outputs(&d));
+                self.answers.out.extend(detect::outputs(&d, &[]));
                 Ok(Some(d))
             }
             Answer::Rejected(why) => {

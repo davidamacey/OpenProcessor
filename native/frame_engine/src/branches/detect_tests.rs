@@ -59,7 +59,7 @@ fn the_settle_keeps_rows_with_a_score_and_maps_them_to_the_frame_as_python_does(
     assert_eq!(d.boxes[0], [101.37, 133.71, 300.5, 401.25]);
     let none = settle(&answer(&[]), &lb, 1000, 750).expect("settle");
     assert!(none.boxes.is_empty() && none.rects.is_empty());
-    let out = outputs(&none);
+    let out = outputs(&none, &[]);
     assert_eq!(
         out[1],
         (
@@ -134,4 +134,124 @@ fn blur_sums_are_the_frame_then_each_detection_with_empty_ones_zero() {
         }
     );
     assert!(blur_sums(1000, 750, &clamped, &sums[..3]).is_err());
+}
+
+fn found(input: u32, rows: &[[f32; 6]]) -> Detections {
+    let lb = letterbox_geometry(1000, 750, i64::from(input)).expect("geometry");
+    settle(&answer(rows), &lb, 1000, 750).expect("settle")
+}
+
+fn tensor(out: &[(&'static str, Tensor)], name: &str) -> Tensor {
+    out.iter()
+        .find(|(n, _)| *n == name)
+        .map(|(_, t)| t.clone())
+        .unwrap_or_else(|| panic!("no output {name}"))
+}
+
+#[test]
+fn a_one_detector_answer_has_zero_sources_one_letterbox_row_and_no_errors() {
+    let d = found(640, &ROWS);
+    let out = outputs(&d, &[]);
+    assert_eq!(
+        tensor(&out, "det_source"),
+        Tensor::Int32 {
+            shape: vec![3],
+            data: vec![0, 0, 0]
+        }
+    );
+    assert_eq!(
+        tensor(&out, "det_letterbox"),
+        Tensor::Fp64 {
+            shape: vec![1, 3],
+            data: vec![0.64, 0.0, 80.0]
+        },
+        "row 0 is `letterbox`"
+    );
+    assert_eq!(
+        tensor(&out, "detector_errors"),
+        Tensor::Bytes(vec![Bytes::from_static(b"[]")])
+    );
+}
+
+#[test]
+fn several_detectors_are_concatenated_in_list_order_each_with_its_own_letterbox_row() {
+    let main = found(640, &ROWS[..2]);
+    let second = found(1280, &ROWS[2..]);
+    let out = outputs(&main, &[Ok(second.clone()), Ok(main.clone())]);
+    assert_eq!(
+        tensor(&out, "det_source"),
+        Tensor::Int32 {
+            shape: vec![5],
+            data: vec![0, 0, 1, 2, 2]
+        }
+    );
+    assert_eq!(
+        tensor(&out, "det_classes"),
+        Tensor::Int32 {
+            shape: vec![5],
+            data: vec![2, 7, 16, 2, 7]
+        }
+    );
+    let Tensor::Fp32 { shape, data } = tensor(&out, "det_boxes") else {
+        panic!("det_boxes is FP32")
+    };
+    assert_eq!(shape, [5, 4]);
+    assert_eq!(
+        &data[8..12],
+        &ROWS[2][..4],
+        "the second detector's box is its own pixels"
+    );
+    let Tensor::Fp64 { shape, data } = tensor(&out, "det_letterbox") else {
+        panic!("det_letterbox is FP64")
+    };
+    assert_eq!(shape, [3, 3]);
+    assert_eq!(
+        &data[3..6],
+        &[1.28, 0.0, 160.0],
+        "1280 is twice the 640 canvas"
+    );
+    assert_eq!(
+        tensor(&out, "letterbox"),
+        Tensor::Fp64 {
+            shape: vec![3],
+            data: vec![0.64, 0.0, 80.0]
+        }
+    );
+}
+
+#[test]
+fn a_failed_later_detector_has_a_zero_row_no_boxes_and_a_named_error() {
+    let main = found(640, &ROWS[..1]);
+    let third = found(640, &ROWS[1..2]);
+    let out = outputs(&main, &[Err("model call failed".into()), Ok(third)]);
+    assert_eq!(
+        tensor(&out, "det_source"),
+        Tensor::Int32 {
+            shape: vec![2],
+            data: vec![0, 2]
+        }
+    );
+    let Tensor::Fp64 { data, .. } = tensor(&out, "det_letterbox") else {
+        panic!("det_letterbox is FP64")
+    };
+    assert_eq!(&data[3..6], &[0.0, 0.0, 0.0]);
+    assert_eq!(
+        tensor(&out, "detector_errors"),
+        Tensor::Bytes(vec![Bytes::from_static(
+            br#"[{"detector":1,"error":"model call failed"}]"#
+        )])
+    );
+}
+
+#[test]
+fn blur_rectangles_follow_each_box_under_its_own_detectors_letterbox() {
+    let main = found(640, &ROWS[..1]);
+    let second = found(1280, &ROWS[..1]);
+    let (summed, clamped) = blur_rects_of(&[&main, &second], 1000, 750);
+    assert_eq!(clamped.len(), 2);
+    assert_eq!(summed[0], [0, 0, 1000, 750]);
+    assert_ne!(
+        summed[1], summed[2],
+        "the same canvas numbers cut different frame pixels at another input size"
+    );
 }

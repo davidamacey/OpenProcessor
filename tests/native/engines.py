@@ -126,6 +126,7 @@ def _detect_tensors(input_size: int) -> dict[str, Any]:
     return {
         wire.DET_BOXES: boxes,
         wire.LETTERBOX: np.array([scale, pad_w, pad_h], np.float64),
+        wire.DET_LETTERBOX: np.array([[scale, pad_w, pad_h]], np.float64),
         wire.BLUR_SUMS: np.array(rows, np.int64),
     }
 
@@ -138,6 +139,12 @@ def stub_outputs(plan: wire.EnginePlan, rows: int) -> dict[str, Any]:
     every: dict[str, Any] = {
         wire.DET_SCORES: np.full(d, 0.9, np.float32),
         wire.DET_CLASSES: np.array([1, 2], np.int32),
+        wire.DET_SOURCE: np.zeros(d, np.int32),
+        wire.DETECTOR_ERRORS: [b'[]'],
+        wire.REGION_BOXES: np.tile(np.array([0.1, 0.1, 0.9, 0.9], np.float64), (n, 1)),
+        wire.REGION_SCORES: np.full(n, 0.9, np.float64),
+        wire.REGION_CLASSES: np.zeros(n, np.int32),
+        wire.REGION_COUNTS: np.ones(n, np.int32),
         wire.WHOLE_EMBEDDING: _vectors(1, ENCODER_DIM)[0],
         wire.CROP_EMBEDDINGS: _vectors(n, ENCODER_DIM),
         wire.CROP_EMBEDDED: np.ones(n, np.bool_),

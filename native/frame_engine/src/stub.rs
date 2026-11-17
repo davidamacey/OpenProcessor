@@ -20,6 +20,12 @@
 //! crop files, and the status `corrupt` for bytes no decoder opens. Without the flag every plain
 //! photo gets the same fixed answer.
 //!
+//! A plan with `more_detectors` is answered with each later detector's boxes: the main detector's
+//! two boxes again under that detector's own letterbox (so two detectors give two boxes each), the
+//! `det_source` of each, one `det_letterbox` row per detector and no `detector_errors`; a plan with
+//! `region` is answered with one box inside each given box. `--stub-decode` answers one detector
+//! only: its crops are cut from that detector's boxes, so it refuses a plan with `more_detectors`.
+//!
 //! A request with `derived` is answered with the names of the files it asks for (`derived_names`)
 //! and without `crop_jpegs` and `derivative_jpegs`, as the engine answers; the stub writes no file.
 //! It refuses `derived` (`derived_store_missing`) unless it was given a store with
@@ -45,7 +51,7 @@ use bytes::Bytes;
 use tokio::sync::Notify;
 
 use crate::admission::Overload;
-use crate::branches::detect::{self, Detections};
+use crate::branches::detect::Detections;
 use crate::geometry::{crop_rect, letterbox_geometry, undo_letterbox};
 use crate::photo::derived_files::{DerivedRequest, DerivedStore};
 use crate::photo::read::KeyedRoots;
@@ -58,6 +64,10 @@ use crate::wire::plan::DetectorSpec;
 use crate::wire::request::RequestError;
 use op_local_file::FileRef;
 use std::sync::Arc;
+
+#[path = "stub_detectors.rs"]
+mod detectors;
+use detectors::{Found, detect_tensor, region_tensor};
 
 const PREFIX: &[u8] = b"stub:";
 /// The number of detections the stub finds, and of faces, text lines and vectors it makes.
@@ -176,21 +186,6 @@ fn sums_of(pixels: i64) -> [i64; 2] {
     [8 * pixels, 100 * pixels]
 }
 
-fn detect_tensor(name: &str, d: &Detections, frame: (u32, u32)) -> Option<Tensor> {
-    if let Some((_, t)) = detect::outputs(d).into_iter().find(|(n, _)| *n == name) {
-        return Some(t);
-    }
-    if name != "blur_sums" {
-        return None;
-    }
-    let (rects, clamped) = detect::blur_rects(d, frame.0, frame.1);
-    let sums: Vec<[i64; 2]> = rects
-        .iter()
-        .map(|[x1, y1, x2, y2]| sums_of((x2 - x1) * (y2 - y1)))
-        .collect();
-    detect::blur_sums(frame.0, frame.1, &clamped, &sums).ok()
-}
-
 /// The two faces, in frame pixels inside the frame, five landmarks inside each box, and the
 /// `[pixels, sum, squares]` rows of their rectangles.
 fn face_tensor(name: &str) -> Option<Tensor> {
@@ -243,7 +238,7 @@ fn tensor(
     name: &str,
     rows: usize,
     plan: &EnginePlan,
-    det: Option<&Detections>,
+    det: Option<&Found>,
     pic: Option<&Rendered>,
 ) -> Tensor {
     let n = i64::try_from(rows).unwrap_or(0);
@@ -257,6 +252,7 @@ fn tensor(
     if let Some(t) = det
         .and_then(|det| detect_tensor(name, det, frame))
         .or_else(|| face_tensor(name))
+        .or_else(|| region_tensor(name, rows))
     {
         return t;
     }
@@ -304,13 +300,13 @@ fn tensor(
 
 /// The boxes the photo's objects are cut from, normalised: the stored boxes of the request, or
 /// the detections' rectangles over the frame.
-fn normalised_boxes(photo: &Photo, det: Option<&Detections>, frame: (u32, u32)) -> Vec<[f64; 4]> {
+fn normalised_boxes(photo: &Photo, det: Option<&Found>, frame: (u32, u32)) -> Vec<[f64; 4]> {
     if let Some(stored) = &photo.boxes {
         return stored.clone();
     }
     let (w, h) = (f64::from(frame.0), f64::from(frame.1));
     det.map_or_else(Vec::new, |d| {
-        d.rects
+        d.rects()
             .iter()
             .map(|[x1, y1, x2, y2]| {
                 [
@@ -326,15 +322,23 @@ fn normalised_boxes(photo: &Photo, det: Option<&Detections>, frame: (u32, u32)) 
 
 fn plain_answer(photo: &Photo, pic: Option<&Rendered>) -> Result<PhotoAnswer, PipelineError> {
     let plan = &photo.plan;
-    let det = match pic {
+    if pic.is_some() && !plan.more_detectors.is_empty() {
+        return Err(PipelineError::Engine(
+            "the stub's decode mode answers one detector: its crops are cut from one detector's boxes"
+                .into(),
+        ));
+    }
+    let frame = pic.map_or(FRAME, |p| p.frame);
+    let main = match pic {
         Some(p) => p.detections.clone(),
         None => plan.detector.as_ref().map(detections).transpose()?,
     };
-    let rows = match pic {
-        Some(p) => p.rows(),
-        None => photo.boxes.as_ref().map_or(DETECTIONS, Vec::len),
+    let det = main.map(|d| Found::new(plan, d, frame)).transpose()?;
+    let rows = match (pic, &photo.boxes) {
+        (Some(p), _) => p.rows(),
+        (None, Some(stored)) => stored.len(),
+        (None, None) => DETECTIONS * det.as_ref().map_or(1, |f| 1 + f.later.len()),
     };
-    let frame = pic.map_or(FRAME, |p| p.frame);
     let mut outputs = vec![(
         contract().size_output.clone(),
         Tensor::Int32 {

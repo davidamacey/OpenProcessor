@@ -9,6 +9,7 @@
 //! frame's and every detection's clamped rectangle (`blur_rect`): pixels, sum and sum of squares
 //! of OpenCV's Laplacian on the grey plane.
 
+use bytes::Bytes;
 use gpu_frame::OutputTensor;
 
 use super::{InputSpec, fp32_output};
@@ -126,11 +127,24 @@ pub fn settle(
 /// The rectangles the blur kernel sums: the frame, then each detection's clamped rectangle that
 /// is not empty; and per detection, its clamped rectangle or `None`.
 pub fn blur_rects(d: &Detections, w: u32, h: u32) -> (Vec<[i64; 4]>, Vec<Option<[i64; 4]>>) {
+    blur_rects_of(&[d], w, h)
+}
+
+/// [`blur_rects`] over the detections of several detectors, each box under the letterbox of its
+/// own detector, the main detector's first: the order `det_boxes` has.
+pub fn blur_rects_of(
+    parts: &[&Detections],
+    w: u32,
+    h: u32,
+) -> (Vec<[i64; 4]>, Vec<Option<[i64; 4]>>) {
     let (w, h) = (i64::from(w), i64::from(h));
-    let clamped: Vec<Option<[i64; 4]>> = d
-        .boxes
+    let clamped: Vec<Option<[i64; 4]>> = parts
         .iter()
-        .map(|b| blur_rect(frame_box(b, &d.letterbox), w, h))
+        .flat_map(|d| {
+            d.boxes
+                .iter()
+                .map(|b| blur_rect(frame_box(b, &d.letterbox), w, h))
+        })
         .collect();
     let mut summed = vec![[0, 0, w, h]];
     summed.extend(clamped.iter().flatten());
@@ -176,10 +190,35 @@ pub fn blur_sums(
     })
 }
 
-/// The tensors of the settle: `letterbox`, `det_boxes`, `det_scores`, `det_classes`.
-pub fn outputs(d: &Detections) -> Vec<(&'static str, Tensor)> {
-    let n = d.boxes.len() as i64;
-    let lb = &d.letterbox;
+/// What a later detector gave: its detections, or the text of the failure `detector_errors` names.
+pub type LaterResult = Result<Detections, String>;
+
+/// The tensors of the settle: `letterbox`, `det_boxes`, `det_scores`, `det_classes`, then
+/// `det_source`, `det_letterbox` and `detector_errors`.
+///
+/// `main` is the main detector's detections and `later` the later detectors' results in plan
+/// order. The boxes are concatenated main first, each still in the letterboxed input pixels of
+/// the detector that gave it; a failed later detector adds no box, a zero row to `det_letterbox`
+/// and an entry to `detector_errors`. A plan with only the main detector passes no `later`.
+pub fn outputs(main: &Detections, later: &[LaterResult]) -> Vec<(&'static str, Tensor)> {
+    let lb = &main.letterbox;
+    let all: Vec<Option<&Detections>> = std::iter::once(Some(main))
+        .chain(later.iter().map(|r| r.as_ref().ok()))
+        .collect();
+    let kept: Vec<(usize, &Detections)> = all
+        .iter()
+        .enumerate()
+        .filter_map(|(i, d)| d.map(|d| (i, d)))
+        .collect();
+    let n = kept.iter().map(|(_, d)| d.boxes.len()).sum::<usize>() as i64;
+    let rows: Vec<f64> = all
+        .iter()
+        .flat_map(|d| {
+            d.map_or([0.0; 3], |d| {
+                [d.letterbox.scale, d.letterbox.pad_w, d.letterbox.pad_h]
+            })
+        })
+        .collect();
     vec![
         (
             "letterbox",
@@ -192,24 +231,68 @@ pub fn outputs(d: &Detections) -> Vec<(&'static str, Tensor)> {
             "det_boxes",
             Tensor::Fp32 {
                 shape: vec![n, 4],
-                data: d.boxes.iter().flatten().copied().collect(),
+                data: kept
+                    .iter()
+                    .flat_map(|(_, d)| d.boxes.iter().flatten().copied())
+                    .collect(),
             },
         ),
         (
             "det_scores",
             Tensor::Fp32 {
                 shape: vec![n],
-                data: d.scores.clone(),
+                data: kept
+                    .iter()
+                    .flat_map(|(_, d)| d.scores.iter().copied())
+                    .collect(),
             },
         ),
         (
             "det_classes",
             Tensor::Int32 {
                 shape: vec![n],
-                data: d.classes.clone(),
+                data: kept
+                    .iter()
+                    .flat_map(|(_, d)| d.classes.iter().copied())
+                    .collect(),
             },
         ),
+        (
+            "det_source",
+            Tensor::Int32 {
+                shape: vec![n],
+                data: kept
+                    .iter()
+                    .flat_map(|(i, d)| std::iter::repeat_n(*i as i32, d.boxes.len()))
+                    .collect(),
+            },
+        ),
+        (
+            "det_letterbox",
+            Tensor::Fp64 {
+                shape: vec![all.len() as i64, 3],
+                data: rows,
+            },
+        ),
+        ("detector_errors", detector_errors(later)),
     ]
+}
+
+/// `detector_errors`: the JSON list `[{"detector": 2, "error": "<text>"}]` of the later detectors
+/// that failed, `[]` when none did.
+fn detector_errors(later: &[LaterResult]) -> Tensor {
+    let failed: Vec<serde_json::Value> = later
+        .iter()
+        .enumerate()
+        .filter_map(|(i, r)| {
+            r.as_ref()
+                .err()
+                .map(|why| serde_json::json!({"detector": i + 1, "error": why}))
+        })
+        .collect();
+    Tensor::Bytes(vec![Bytes::from(
+        serde_json::Value::Array(failed).to_string(),
+    )])
 }
 
 #[cfg(test)]

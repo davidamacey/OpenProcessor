@@ -178,6 +178,10 @@ pub struct PlanRules {
     pub ocr_max_det_side: i64,
     /// Branches an `if_detected` condition may name.
     pub conditional_branches: Vec<String>,
+    /// Detectors in one plan, the main one included.
+    pub max_detectors: i64,
+    /// Accepted detector `output` values.
+    pub detector_outputs: Vec<String>,
 }
 
 impl Contract {
@@ -244,7 +248,7 @@ mod tests {
             ]
         );
         assert!(c.inputs.iter().filter(|t| t.required).count() == 2);
-        assert_eq!(c.outputs.len(), 28);
+        assert_eq!(c.outputs.len(), 35);
         let size = c.tensor("size").expect("size");
         assert_eq!(
             (size.datatype.as_str(), size.shape.as_slice()),
@@ -269,7 +273,8 @@ mod tests {
                 "embed_crops",
                 "faces",
                 "face_embed",
-                "ocr"
+                "ocr",
+                "region"
             ]
         );
     }

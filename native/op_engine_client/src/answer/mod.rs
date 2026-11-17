@@ -21,7 +21,8 @@ pub use self::branches::{
 };
 pub use self::error::AnswerError;
 pub use self::outputs::{
-    Detections, FaceEmbeddings, Faces, FrameSize, Letterbox, TextLines, expected_outputs,
+    Detections, DetectorError, FaceEmbeddings, Faces, FrameSize, Letterbox, Regions, TextLines,
+    expected_outputs,
 };
 pub use self::tensor::Matrix;
 use self::tensor::Outputs;
@@ -40,7 +41,7 @@ pub struct Answer {
     pub branches: BTreeMap<BranchName, BranchState>,
     /// The decoded frame's size in pixels, once decoded.
     pub size: Option<FrameSize>,
-    /// `detect`: boxes, scores, classes, the letterbox and the blur sums.
+    /// `detect`: boxes, scores, classes, the detector of each, the letterboxes and the blur sums.
     pub detections: Option<Detections>,
     /// `embed_frame`: the whole frame's vector, not normalised.
     pub whole_embedding: Option<Vec<f32>>,
@@ -54,6 +55,8 @@ pub struct Answer {
     pub face_embeddings: Option<FaceEmbeddings>,
     /// `ocr`: one row per text line.
     pub text: Option<TextLines>,
+    /// `region`: the boxes found inside each given box.
+    pub regions: Option<Regions>,
     /// `derivatives`: one JPEG per rendition, in the plan's order.
     pub derivative_jpegs: Option<Vec<Bytes>>,
 }
@@ -109,6 +112,7 @@ impl Answer {
             faces: None,
             face_embeddings: None,
             text: None,
+            regions: None,
             derivative_jpegs: None,
         };
         if status != PhotoStatus::Ok {
