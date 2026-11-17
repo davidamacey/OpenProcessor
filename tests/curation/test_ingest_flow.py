@@ -191,14 +191,11 @@ async def test_a_pool_timeout_in_the_second_group_keeps_the_first_groups_photos(
 
 @pytest.mark.asyncio
 async def test_open_vocabulary_is_scheduled_for_the_stored_photos_of_a_partial_answer(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, offline_photos: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from src.services.curation import upload_ingest
 
     svc, os_fake, _triton, engine, sizes = engine_service(tmp_path)
-    svc.config = dataclasses.replace(
-        svc.config, upload_root=tmp_path / 'uploads', upload_accepted_extensions=('.jpg',)
-    )
     photos = _photos(sizes, 6)
     for data in photos[2:]:
         engine.gates[data] = asyncio.Event()
@@ -226,13 +223,15 @@ async def test_open_vocabulary_is_scheduled_for_the_stored_photos_of_a_partial_a
             engine.gates[data].set()
 
     releaser = asyncio.create_task(release())
-    entries = [upload_ingest.StagedEntry(f'u{i}', data, '.jpg') for i, data in enumerate(photos)]
-    result, early = await upload_ingest.stage_and_ingest(
-        os_fake, svc, entries, config=svc.config, source='upload', run_id=None
+    result = await upload_ingest.ingest_landed(
+        svc,
+        [offline_photos.file(data) for data in photos],
+        image_paths=[f'/u{i}.jpg' for i in range(len(photos))],
+        source='upload',
+        identifiers=[f'u{i}' for i in range(len(photos))],
+        run_id=None,
     )
     await releaser
-    assert not early
-    assert result is not None
     stored = sorted(r.image_id for r in result.results if r.status == 'success')
     assert len(stored) == 2
     assert [sorted(ids) for ids in scheduled] == [stored]

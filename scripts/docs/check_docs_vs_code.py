@@ -77,6 +77,13 @@ _EXTERNAL_ROUTE_PREFIXES = ('/v2/',)
 # Resolution prefixes for abbreviated paths, tried in order.
 _ROUTE_PREFIXES = ('', '/curation', '/curation/projects/{project}')
 
+# Routes the Rust front serves that no generated contract holds (the front's own routes are not in
+# the Python OpenAPI): ``(METHOD, path)`` as written in the docs after prefix resolution.
+_FRONT_ROUTES = (
+    # The upload route is served by the Rust front (lane B2), not by the Python app.
+    ('POST', '/curation/projects/{project}/ingest/upload'),
+)
+
 _CODE_ENV_ROOTS = (
     'src',
     'native/frame_engine/src',
@@ -165,8 +172,8 @@ def _norm(path: str) -> str:
 
 
 def known_routes() -> set[tuple[str, str]]:
-    """``(METHOD, normalised path)`` from the OpenAPI contract plus the app."""
-    routes: set[tuple[str, str]] = set()
+    """``(METHOD, normalised path)`` from the OpenAPI contract, the app and the front's own routes."""
+    routes: set[tuple[str, str]] = {(method, _norm(path)) for method, path in _FRONT_ROUTES}
     for spec in sorted((REPO_ROOT / 'contracts' / 'openapi').glob('*.json')):
         for path, ops in json.loads(spec.read_text())['paths'].items():
             for method in ops:

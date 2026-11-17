@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from _fake_object_store import FakeObjectStore
+from _object_front_fake import install_object_front
 
 from integration.ingest_fakes import (
     FakeOpenSearch,
@@ -21,6 +22,9 @@ from src.routers.curation import ingest_objects
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
+    from _object_front_fake import ObjectFront
     from fastapi.testclient import TestClient
 
 pytestmark = pytest.mark.integration
@@ -41,8 +45,16 @@ def opensearch() -> FakeOpenSearch:
 
 
 @pytest.fixture
+def front(store: FakeObjectStore, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ObjectFront:
+    return install_object_front(store, tmp_path, monkeypatch)
+
+
+@pytest.fixture
 def client(  # type: ignore[misc]
-    opensearch: FakeOpenSearch, store: FakeObjectStore, monkeypatch: pytest.MonkeyPatch
+    opensearch: FakeOpenSearch,
+    store: FakeObjectStore,
+    front: ObjectFront,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> TestClient:
     monkeypatch.setenv('OP_S3_ALLOWED', 'imgs/in/')
     monkeypatch.setattr(ingest_objects, 'get_object_store', lambda: store)
@@ -94,6 +106,40 @@ def test_ingest_stores_the_reference_and_a_restored_version_is_not_downloaded_ag
     assert again.json()['summary']['duplicates'] == 2
     assert [r['status'] for r in again.json()['results']] == ['duplicate', 'duplicate']
     assert len(store.get_calls) == gets  # the exact versions are stored: no GET
+
+
+def test_the_front_lands_and_keeps_only_the_objects_not_already_stored(
+    client: TestClient, store: FakeObjectStore, front: ObjectFront, opensearch: FakeOpenSearch
+) -> None:
+    client.post(URL, json={'items': _items(store, 'in/a0.jpg')})
+    both = client.post(URL, json={'items': _items(store, 'in/a0.jpg', 'in/a1.jpg')})
+    assert [r['status'] for r in both.json()['results']] == ['duplicate', 'success']
+    lands = [keys for call, keys in front.calls if call == 'land']
+    assert lands == [['imgs/in/a0.jpg'], ['imgs/in/a1.jpg']]
+    keeps = [keys for call, keys in front.calls if call == 'keep']
+    assert len(keeps) == 2
+    assert all(key.startswith('landing/12/') for batch in keeps for key in batch)
+    stored = {d['image_path'] for d in opensearch.images.values()}
+    assert all(path.startswith(f'{front.store_dir}/projects/12/originals/') for path in stored)
+
+
+def test_an_unreachable_front_is_a_retryable_503_and_stores_nothing(
+    client: TestClient,
+    store: FakeObjectStore,
+    front: ObjectFront,
+    opensearch: FakeOpenSearch,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.clients.photo_path import PhotoPathUnavailableError
+
+    async def down(*_args: object) -> None:
+        raise PhotoPathUnavailableError('connection refused')
+
+    monkeypatch.setattr(front, 'land', down)
+    resp = client.post(URL, json={'items': _items(store, 'in/a0.jpg')})
+    assert resp.status_code == 503
+    assert 'Retry-After' in resp.headers
+    assert opensearch.images == {}
 
 
 def test_each_failure_is_classified_and_the_rest_of_the_batch_succeeds(

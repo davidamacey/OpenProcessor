@@ -125,6 +125,7 @@ class _EnvDefaultProjectRecord:
     paused_at = None
     paused_by = None
     pre_delete_status = None
+    lock_key = None
 
     @property
     def resources(self) -> object:

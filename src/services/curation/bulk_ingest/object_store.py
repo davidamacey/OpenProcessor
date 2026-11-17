@@ -118,14 +118,6 @@ class ObjectStore(Protocol):
         self, bucket: str, prefix: str, *, token: str | None, delimiter: str | None
     ) -> ListPage: ...
 
-    def get(self, ref: ObjectRef) -> tuple[ObjectRef, bytes]:
-        """The object's bytes with the reference it actually had (the etag of the
-        bytes returned, which differs from ``ref`` if the object changed after it was
-        listed)."""
-        ...
-
-    def head(self, ref: ObjectRef) -> ObjectRef: ...
-
     def presign(self, ref: ObjectRef, expires_in: int) -> str: ...
 
 
@@ -143,10 +135,6 @@ class S3Config:
     @property
     def configured(self) -> bool:
         return bool(self.allowed)
-
-    @property
-    def max_object_bytes(self) -> int:
-        return self.max_object_mb * 1024 * 1024
 
     def check(self, bucket: str, key_or_prefix: str = '') -> None:
         """Raise unless ``bucket`` and the key or prefix lie inside the allow-list."""
@@ -244,40 +232,6 @@ class Boto3ObjectStore:
         ]
         prefixes = [p['Prefix'] for p in resp.get('CommonPrefixes', [])]
         return ListPage(objects, prefixes, resp.get('NextContinuationToken'))
-
-    def get(self, ref: ObjectRef) -> tuple[ObjectRef, bytes]:
-        params: dict[str, Any] = {'Bucket': ref.bucket, 'Key': ref.key}
-        if ref.version_id:
-            params['VersionId'] = ref.version_id
-        try:
-            resp = self._client.get_object(**params)
-            body = resp['Body'].read()
-        except Exception as exc:
-            raise classify_client_error(exc) from exc
-        actual = ObjectRef(
-            ref.bucket,
-            ref.key,
-            _strip_etag(resp.get('ETag')) or ref.etag,
-            resp.get('VersionId') or ref.version_id,
-            len(body),
-        )
-        return actual, body
-
-    def head(self, ref: ObjectRef) -> ObjectRef:
-        params: dict[str, Any] = {'Bucket': ref.bucket, 'Key': ref.key}
-        if ref.version_id:
-            params['VersionId'] = ref.version_id
-        try:
-            resp = self._client.head_object(**params)
-        except Exception as exc:
-            raise classify_client_error(exc) from exc
-        return ObjectRef(
-            ref.bucket,
-            ref.key,
-            _strip_etag(resp.get('ETag')) or ref.etag,
-            resp.get('VersionId') or ref.version_id,
-            resp.get('ContentLength'),
-        )
 
     def presign(self, ref: ObjectRef, expires_in: int) -> str:
         params: dict[str, Any] = {'Bucket': ref.bucket, 'Key': ref.key}

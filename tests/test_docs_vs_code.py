@@ -56,6 +56,13 @@ def test_route_check_accepts_real_and_rejects_bogus_routes(tmp_path: Path) -> No
     assert 'no_such_route' in bad[0]
 
 
+def test_route_check_knows_the_routes_the_front_serves(tmp_path: Path) -> None:
+    assert _check_one(tmp_path, 'POST /ingest/upload\n', 'routes') == []
+    assert _check_one(tmp_path, 'POST /curation/projects/{project}/ingest/upload\n', 'routes') == []
+    bad = _check_one(tmp_path, 'POST /curation/projects/{project}/ingest/nothing\n', 'routes')
+    assert len(bad) == 1
+
+
 def test_route_check_resolves_project_relative_paths(tmp_path: Path) -> None:
     assert _check_one(tmp_path, '| GET | `/crops/{crop_id}` |\n', 'routes') == []
     assert _check_one(tmp_path, '| GET | `/crops/{crop_id}/nope` |\n', 'routes') != []

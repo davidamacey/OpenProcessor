@@ -1,6 +1,7 @@
-//! The route held to the Python route by the cases `scripts/codegen/upload_validation_cases.py`
-//! generates: the same multipart request must get the same status and JSON body, the disk guard
-//! the same verdict, the batch merge the same response. The expectations are never typed here.
+//! The route held to the recorded cases of the retired Python route
+//! (`contracts/json/upload_validation_cases.json`, edited by hand with this test): the same
+//! multipart request must get the same status and JSON body, the disk guard the same verdict, the
+//! batch merge the same response. The expectations are never typed here.
 
 use axum::body::Body;
 

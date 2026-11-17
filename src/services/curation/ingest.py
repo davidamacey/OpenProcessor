@@ -75,12 +75,10 @@ from typing import TYPE_CHECKING, Any
 
 from opensearchpy.exceptions import OpenSearchException
 
-from src.clients.photo_path import file_key
 from src.config import get_curation_config
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.domain.capture_metadata import unknown_capture
-from src.domain.content_ref import PhotoFile
 from src.domain.decode_route import CPU_HOST
 from src.services.curation.ingest_dedup import IngestDedupMixin, Resolved, held_back_result
 from src.services.curation.ingest_detect import SECONDARY_IOU_MATCH, WholeImageDetector
@@ -116,7 +114,7 @@ if TYPE_CHECKING:
     from src.clients.triton_pool_core import AsyncTritonPool
     from src.config import CurationConfig, DetectionProfile
     from src.domain.capture_metadata import CaptureMetadata
-    from src.domain.content_ref import ContentRef
+    from src.domain.content_ref import ContentRef, PhotoFile
     from src.services.curation.ingest_gpu_decode import GpuDecodeFrame
     from src.services.curation.ingest_items import ClassEnsurer
     from src.utils.image_decode import DecodedImage
@@ -377,7 +375,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
 
     async def ingest_one(
         self,
-        photo: bytes | PhotoFile,
+        photo: PhotoFile,
         image_path: str,
         source: str = 'unknown',
         *,
@@ -388,8 +386,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         as a batch (:func:`~src.services.curation.ingest_finish.finish_photos`).
 
         Args:
-            photo: The photo's file; or its bytes, read from ``image_path`` (the bridge for the
-                callers that still hold bytes).
+            photo: The photo's file.
             image_path: Source path, persisted verbatim on the images doc.
             source: Free-form provenance tag.
 
@@ -397,11 +394,10 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
             EngineUnavailableError: the frame engine could not take the photo and nothing was
                 stored (a person is waiting: the route answers 503 with ``Retry-After``).
         """
-        [file] = await photo_files([photo], [image_path])
         [result] = await self.ingest_photos(
             [
                 PhotoJob(
-                    file,
+                    photo,
                     image_path,
                     source,
                     source_identifier=source_identifier,
@@ -458,7 +454,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
 
     async def ingest_batch(
         self,
-        photos: Sequence[bytes | PhotoFile],
+        photos: Sequence[PhotoFile],
         image_paths: Sequence[str],
         source: str = 'batch',
         source_identifiers: list[str | None] | None = None,
@@ -472,43 +468,23 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         already-labeled dataset, use ``POST /datasets/imports``.
 
         Args:
-            photos: The photos' files, or their bytes (as for :meth:`ingest_one`), one per entry.
+            photos: The photos' files, one per entry.
             image_paths: Source paths, index-aligned with ``photos``.
             source: Provenance tag stamped on every document.
 
         Raises:
             ValueError: If ``image_paths`` is not the same length as ``photos``.
-            UnservablePathError: A photo given as bytes whose path is under no photo root.
         """
         from src.services.curation.ingest_batch import run_ingest_batch
 
         return await run_ingest_batch(
             self,
-            await photo_files(photos, image_paths),
+            list(photos),
             list(image_paths),
             source=source,
             source_identifiers=source_identifiers,
             ingest_run_id=ingest_run_id,
         )
-
-
-async def photo_files(
-    photos: Sequence[bytes | PhotoFile], image_paths: Sequence[str]
-) -> list[PhotoFile]:
-    """Each photo as a :class:`PhotoFile`. The byte case is the bridge for the callers that still
-    hold bytes (lane B4 removes it): the file is the one at ``image_path``, which the caller read,
-    and its content is hashed from the bytes in hand. Raises
-    :class:`~src.clients.photo_path.UnservablePathError` for a path under no photo root."""
-
-    def files() -> list[PhotoFile]:
-        return [
-            photo
-            if isinstance(photo, PhotoFile)
-            else PhotoFile(file_key(path), content_ref_of(photo))
-            for photo, path in zip(photos, image_paths, strict=True)
-        ]
-
-    return await asyncio.to_thread(files)
 
 
 __all__ = [
