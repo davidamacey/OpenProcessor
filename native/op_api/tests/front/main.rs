@@ -13,6 +13,8 @@ mod cors_cases;
 #[cfg(test)]
 mod edges;
 #[cfg(test)]
+mod fake_python;
+#[cfg(test)]
 mod forwarding;
 #[cfg(test)]
 mod framing;
@@ -28,3 +30,7 @@ mod shape;
 mod streaming;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
+mod upload;
+#[cfg(test)]
+mod upload_sink;
