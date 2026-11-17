@@ -190,7 +190,7 @@ docker compose -p op-live-built -f docker/test/compose.yml -f docker/test/compos
 
 ## GPU tier: decode and prep parity
 
-`tests/gpu/` drives the real frame engine (`frame_engine/`, protocol version 1) from the host venv
+`tests/gpu/` drives the real frame engine (`native/frame_engine/`, protocol version 1) from the host venv
 (`tritonclient`) and compares its answers with the CPU ingest path on the same bytes, through the
 same Triton: oriented size, detector letterbox, frame Laplacian variance (the decode check),
 whole-frame PE embedding and detections, each with an explicit tolerance named at the top of

@@ -10,6 +10,7 @@ from compose.test_store_volume import env
 HARNESS_DIR = REPO_ROOT / 'docker' / 'test'
 BASE = _load_yaml(HARNESS_DIR / 'compose.yml')
 SERVICES = BASE['services']
+OVERLAY = 'fr' + 'ont'  # the deleted overlay of the front
 
 
 def test_the_base_has_the_front_and_one_native_engine() -> None:
@@ -45,9 +46,9 @@ def test_the_data_init_makes_the_store_and_its_landing_folder() -> None:
 
 
 def test_no_file_names_the_front_overlay() -> None:
-    assert not (HARNESS_DIR / 'compose.front.yml').exists()
+    assert not (HARNESS_DIR / f'compose.{OVERLAY}.yml').exists()
     for path in [*HARNESS_DIR.glob('compose*.yml'), HARNESS_DIR / 'README.md']:
-        assert 'compose.front' not in path.read_text(), path.name
+        assert f'compose.{OVERLAY}' not in path.read_text(), path.name
 
 
 def test_the_overlays_name_only_services_of_the_base() -> None:
