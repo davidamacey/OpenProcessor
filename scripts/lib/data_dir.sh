@@ -2,19 +2,21 @@
 # =============================================================================
 # Where the database, search and queue data live (OP_DATA_DIR)
 # =============================================================================
-# OP_DATA_DIR in .env roots the PostgreSQL, OpenSearch and Valkey data under one host
+# OP_DATA_DIR in .env roots the PostgreSQL, OpenSearch, Valkey and upload-store data under one host
 # directory through docker-compose.data-dir.yml. This library
 #   - says whether that overlay applies           (data_dir_value)
-#   - creates the three directories               (data_dir_prepare)
+#   - creates the four directories                (data_dir_prepare)
 #   - refuses to start empty over an old volume   (data_dir_refuse_empty_over_volume)
 #   - reports whether a path is on a rotating disk (storage_rotational, storage_warn_if_rotational)
 # Needs log_warn / log_error (colors.sh or the installer's own).
 
-DATA_DIR_SUBDIRS=(postgres opensearch valkey)
+DATA_DIR_SUBDIRS=(postgres opensearch valkey store)
 # Compose volume key per data directory (docker-compose.yml top-level `volumes:`).
-declare -A DATA_DIR_VOLUME=([postgres]=openprocessor-pg [opensearch]=opensearch_data [valkey]=openprocessor-queue)
-# The OpenSearch image runs as this uid; its directory must be writable by it.
+declare -A DATA_DIR_VOLUME=([postgres]=openprocessor-pg [opensearch]=opensearch_data [valkey]=openprocessor-queue [store]=openprocessor-store)
+# The OpenSearch image and the two images that write the store (the front and the engine) run as
+# this uid; their directories must be writable by it.
 DATA_DIR_OPENSEARCH_UID=1000
+DATA_DIR_STORE_UID=1000
 
 # data_dir_value [ENV_FILE]: the OP_DATA_DIR line of the .env (last one wins), else empty.
 data_dir_value() {
@@ -36,15 +38,23 @@ data_dir_prepare() {
     for sub in "${DATA_DIR_SUBDIRS[@]}"; do
         mkdir -p "$dir/$sub" || { log_error "cannot create ${dir}/${sub}"; return 1; }
     done
-    local os_uid os_mode
-    os_uid="$(stat -c %u "$dir/opensearch")"
-    os_mode="$(stat -c %a "$dir/opensearch")"
-    if [[ "$os_uid" != "$DATA_DIR_OPENSEARCH_UID" && "${os_mode: -1}" != [2367] ]]; then
-        log_error "${dir}/opensearch is owned by uid ${os_uid}; OpenSearch runs as uid ${DATA_DIR_OPENSEARCH_UID}."
-        log_error "fix: sudo chown -R ${DATA_DIR_OPENSEARCH_UID}:${DATA_DIR_OPENSEARCH_UID} ${dir}/opensearch"
+    mkdir -p "$dir/store/landing" || { log_error "cannot create ${dir}/store/landing"; return 1; }
+    _data_dir_check_owner "$dir" opensearch "$DATA_DIR_OPENSEARCH_UID" OpenSearch || return 1
+    _data_dir_check_owner "$dir" store "$DATA_DIR_STORE_UID" "the front and the engine" || return 1
+    data_dir_refuse_empty_over_volume "$project" "$dir"
+}
+
+# _data_dir_check_owner DIR SUB UID WHO: the directory is owned by UID or writable by others,
+# else the chown hint (return 1).
+_data_dir_check_owner() {
+    local dir="$1" sub="$2" want="$3" who="$4" uid mode
+    uid="$(stat -c %u "$dir/$sub")"
+    mode="$(stat -c %a "$dir/$sub")"
+    if [[ "$uid" != "$want" && "${mode: -1}" != [2367] ]]; then
+        log_error "${dir}/${sub} is owned by uid ${uid}; ${who} runs as uid ${want}."
+        log_error "fix: sudo chown -R ${want}:${want} ${dir}/${sub}"
         return 1
     fi
-    data_dir_refuse_empty_over_volume "$project" "$dir"
 }
 
 # data_dir_volume_has_data VOLUME IMAGE: 0 when the named volume exists and is not empty.
@@ -79,7 +89,7 @@ data_dir_refuse_empty_over_volume() {
 # _data_dir_image SUB: the image the compose file uses for that data directory's service.
 _data_dir_image() {
     local svc
-    case "$1" in postgres) svc=postgres ;; valkey) svc=valkey ;; opensearch) svc=opensearch ;; esac
+    case "$1" in postgres) svc=postgres ;; valkey) svc=valkey ;; opensearch) svc=opensearch ;; store) svc=api ;; esac
     dc config --images "$svc" 2>/dev/null | head -n1
 }
 

@@ -9,7 +9,7 @@
 #
 # Long syntax with create_host_path: false: a missing directory is an error, never a silent
 # empty database (the short syntax would create it root-owned and start empty). The CLI
-# (scripts/lib/data_dir.sh) creates the three directories and refuses to start when a named
+# (scripts/lib/data_dir.sh) creates the four directories and refuses to start when a named
 # volume still holds data and the directory is empty. Service volumes merge by container path,
 # so each entry below replaces the base file's named volume at the same path.
 # https://docs.docker.com/reference/compose-file/services/#volumes
@@ -37,3 +37,14 @@ services:
         target: /usr/share/opensearch/data
         bind:
           create_host_path: false
+
+# The store (uploaded originals, with the landing folder inside it) is one named volume shared by
+# many services, so the overlay re-points the volume itself instead of each mount. A missing
+# directory is an error (no create_host_path for a driver_opts bind), never an empty store.
+volumes:
+  openprocessor-store:
+    driver: local
+    driver_opts:
+      type: none
+      o: bind
+      device: ${OP_DATA_DIR:?set OP_DATA_DIR to an absolute host path}/store
