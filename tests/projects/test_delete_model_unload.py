@@ -18,7 +18,7 @@ from . import _promoted_seed as promoted_seed
 from .conftest import FakeLifecycleOpenSearch, seed_default_project
 
 
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'fake_photo_path')]
 
 
 @pytest.fixture(autouse=True)

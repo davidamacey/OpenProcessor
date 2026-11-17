@@ -164,5 +164,4 @@ _.configured_source_roots  # the one list of roots a photo path may sit under: f
 _.get_photo_path_client  # the process's client of the front's internal photo calls: first caller lane B3a-2 (chapter 1); entry removed by that lane
 _.key_path  # the absolute path of a photo key (image_path of a kept file): first caller lane B3a-2 (chapter 1); entry removed by that lane
 _.originals_dir  # the store folder of one project's originals: first caller lane B4 (chapter 1); entry removed by that lane
-_.forget_originals  # PhotoPathClient call that removes kept originals: first caller lane B6 (chapter 1); entry removed by that lane
 _.land  # PhotoPathClient call that fetches objects into the landing folder: first caller lane B4 (chapter 1); entry removed by that lane

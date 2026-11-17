@@ -17,15 +17,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from src.clients.photo_path import PhotoPathError, file_key, get_photo_path_client
 from src.config.curation_roles import IndexRole
 from src.config.nested_limit import NESTED_DOCS_LIMIT
-from src.config.project_context import bind_project
+from src.config.project_context import ProjectHasNoKeyError, bind_project
 from src.domain.nested_limit import nested_doc_count
 from src.services.curation.dataset_import.mapping import norm_class_name
 from src.services.curation.dataset_import.project_source import item_class_name
 from src.services.near_duplicates import content_key
 from src.services.projects.combine.copy_docs import (
+    is_store_original,
     link_or_copy,
+    project_originals,
     target_image_path,
     transform_image,
     transform_item,
@@ -95,6 +98,8 @@ def _target_location(
         path,
         source_upload_root=source.resources.upload_root,
         target_upload_root=ctx.target.resources.upload_root,
+        source_originals=project_originals(source),
+        target_originals=project_originals(ctx.target),
     )
     key = tpath if ctx.request.dedup == 'content_hash' else f'{source.slug}:{tpath}'
     return tpath, hashlib.sha256(f'{key}|{imohash}'.encode()).hexdigest()[:32], link_src
@@ -259,14 +264,33 @@ def _origin(doc: dict[str, Any]) -> str:
     return f'{doc.get("origin_project")}:{doc.get("origin_item_id")}'
 
 
+async def _keep_original(ctx: CopyContext, source_file: Path) -> None:
+    """Copy a kept original into the target's part of the store through the front, so each project
+    owns its object. A refused item fails the image as a failed link does."""
+    if ctx.target.lock_key is None:
+        raise ProjectHasNoKeyError(f"project '{ctx.target.slug}' has no lock_key")
+    key = file_key(str(source_file))
+    (kept,) = await get_photo_path_client().keep(ctx.target.lock_key, [key])
+    if isinstance(kept, PhotoPathError):
+        raise RuntimeError(f'keep of {key} failed: {kept.kind}: {kept.detail}')
+    ctx.counts['files_kept' if kept.created else 'files_exists'] += 1
+
+
+async def _place_file(ctx: CopyContext, source_index: int, source_file: Path, tpath: str) -> None:
+    if is_store_original(source_file, project_originals(ctx.sources[source_index])):
+        await _keep_original(ctx, source_file)
+        return
+    linked = await asyncio.to_thread(link_or_copy, source_file, Path(tpath))
+    ctx.counts[f'files_{linked}'] += 1
+
+
 async def _copy_image(
     ctx: CopyContext, source_index: int, image: SourceImage
 ) -> list[dict[str, Any]]:
     project = ctx.sources[source_index].slug
     tpath, tid, link_src = _target_location(ctx, source_index, image.path, image.imohash)
     if link_src is not None:
-        linked = await asyncio.to_thread(link_or_copy, link_src, Path(tpath))
-        ctx.counts[f'files_{linked}'] += 1
+        await _place_file(ctx, source_index, link_src, tpath)
     with bind_project(ctx.target):
         await content_key.record_copy_bound(
             image.imohash, tid, tpath, (await asyncio.to_thread(Path(tpath).stat)).st_size

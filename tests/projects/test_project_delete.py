@@ -6,11 +6,13 @@ from __future__ import annotations
 
 import asyncio
 from typing import Any
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 
+from src.clients.photo_path import PhotoPathUnavailableError
+from src.config.project_context import ProjectHasNoKeyError
 from src.core.exceptions import RequestRejectedError
 from src.services.projects import delete as delete_mod, lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
@@ -23,7 +25,10 @@ from .conftest import (
 )
 
 
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
+pytestmark = [
+    pytest.mark.db,
+    pytest.mark.usefixtures('projects_state_env', 'pg_registry', 'fake_photo_path'),
+]
 
 
 @pytest.fixture(autouse=True)
@@ -319,3 +324,66 @@ def test_delete_finish_reports_mlflow_cleanup_outcome(monkeypatch) -> None:
     asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
     finished = asyncio.run(delete_mod.delete_project_finish(client, slug='alpha'))
     assert finished.mlflow_cleanup.outcome == 'skipped_not_configured'
+
+
+def test_delete_removes_every_original_through_the_front_before_the_dirs(
+    fake_photo_path: MagicMock,
+) -> None:
+    client = FakeLifecycleOpenSearch()
+    registry = _registry_for(client)
+    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
+    asyncio.run(registry.ensure_fresh())
+    alpha = registry.get('alpha')
+    assert alpha is not None
+    alpha.resources.project_state_dir.mkdir(parents=True, exist_ok=True)
+    dir_present_at_call: list[bool] = []
+
+    async def _forget(project_key: int, keys: object = None) -> int:
+        dir_present_at_call.append(alpha.resources.project_state_dir.exists())
+        return 3
+
+    fake_photo_path.forget_originals.side_effect = _forget
+
+    asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
+    asyncio.run(delete_mod.delete_project_finish(client, slug='alpha'))
+
+    fake_photo_path.forget_originals.assert_awaited_once_with(alpha.lock_key)  # no keys: all
+    assert dir_present_at_call == [True]
+    assert not alpha.resources.project_state_dir.exists()
+
+
+def test_a_failed_originals_removal_leaves_the_row_deleting_and_the_retry_finishes(
+    fake_photo_path: MagicMock,
+) -> None:
+    client = FakeLifecycleOpenSearch()
+    registry = _registry_for(client)
+    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
+    asyncio.run(registry.ensure_fresh())
+    fake_photo_path.forget_originals.side_effect = PhotoPathUnavailableError('front is down')
+
+    asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
+    with pytest.raises(RequestRejectedError) as exc_info:
+        asyncio.run(delete_mod.delete_project_finish(client, slug='alpha'))
+    assert exc_info.value.detail['error'] == 'project_busy'
+    asyncio.run(registry.ensure_fresh())
+    stuck = registry.get('alpha')
+    assert stuck is not None
+    assert stuck.status == 'deleting'
+
+    fake_photo_path.forget_originals.side_effect = None
+    fake_photo_path.forget_originals.return_value = 0
+    finished = asyncio.run(delete_mod.delete_project_finish(client, slug='alpha')).record
+    assert finished.status == 'deleted'
+
+
+def test_a_record_without_a_key_is_refused_by_the_originals_step() -> None:
+    from dataclasses import replace
+
+    from src.config.curation_accessors import base_curation_config
+    from src.config.projects import new_project_record
+
+    record = replace(new_project_record('keyless', base_curation_config()), lock_key=None)
+    with pytest.raises(ProjectHasNoKeyError):
+        asyncio.run(delete_mod._forget_originals(record))

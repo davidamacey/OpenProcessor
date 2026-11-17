@@ -16,12 +16,16 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from src.clients.curation_opensearch.capture_fields import block_within_policy
 from src.clients.curation_opensearch.cluster_fields import CLUSTER_PARTITION_MAPPING
+from src.clients.photo_path import originals_dir
+from src.config.project_context import ProjectHasNoKeyError
+from src.config.storage import store_local_dir
 from src.domain.embedding_state import DEFERRED
 from src.domain.image_completeness import INCOMPLETE_MARK_FIELD, ITEM_IDS_FIELD, REPAIR_LEASE_FIELD
 from src.services.detection.geometry import crop_id as make_crop_id
 
 
 if TYPE_CHECKING:
+    from src.config.projects import ProjectRecord
     from src.config.region_fields import RegionFields
     from src.domain.embedding_spaces import ResolvedSpace
     from src.services.projects.combine.spaces import SpaceCopy, SpacePair
@@ -58,18 +62,44 @@ _BOX_CLUSTER_KEYS = ('cluster_id', 'cluster_subid', 'cluster_distance', *CLUSTER
 LinkResult = Literal['linked', 'copied', 'exists']
 
 
+def project_originals(record: ProjectRecord) -> Path | None:
+    """The folder of the project's kept originals, or ``None`` when the store has no local folder.
+
+    A record without a ``lock_key`` is refused once a store is configured: its originals could not
+    be told from a shared source folder."""
+    if record.lock_key is None:
+        if store_local_dir() is None:
+            return None
+        raise ProjectHasNoKeyError(f"project '{record.slug}' has no lock_key")
+    return originals_dir(record.lock_key)
+
+
+def is_store_original(path: Path, originals: Path | None) -> bool:
+    return originals is not None and path.is_relative_to(originals.resolve())
+
+
 def target_image_path(
-    source_path: str, *, source_upload_root: Path, target_upload_root: Path
+    source_path: str,
+    *,
+    source_upload_root: Path,
+    target_upload_root: Path,
+    source_originals: Path | None = None,
+    target_originals: Path | None = None,
 ) -> tuple[str, Path | None]:
     """The target's path for a source image, and the file to link into it.
 
     An upload-root file moves to the same relative place under the target's
-    upload root (so deleting the source never breaks the target); any other
-    path (an archive root) is referenced as it is. The path is resolved
-    first, so a ``..`` that climbs out of the upload root is not an upload-root
-    file, and one that stays inside is judged by where it really lands.
+    upload root, and a kept original (``source_originals``) to the same name
+    under the target's originals folder (so deleting the source never breaks
+    the target); any other path (an archive root) is referenced as it is. The
+    path is resolved first, so a ``..`` that climbs out of the root is not a
+    root file, and one that stays inside is judged by where it really lands.
     """
     path = Path(source_path).resolve()
+    if source_originals is not None and target_originals is not None:
+        with contextlib.suppress(ValueError):
+            rel = path.relative_to(source_originals.resolve())
+            return str(target_originals / rel), path
     with contextlib.suppress(ValueError):
         rel = path.relative_to(source_upload_root.resolve())
         return str(target_upload_root / rel), path
@@ -240,8 +270,10 @@ def transform_image(
 
 
 __all__ = [
+    'is_store_original',
     'keep_vector',
     'link_or_copy',
+    'project_originals',
     'target_image_path',
     'transform_image',
     'transform_item',

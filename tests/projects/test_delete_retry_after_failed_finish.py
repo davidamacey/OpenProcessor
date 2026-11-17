@@ -23,7 +23,7 @@ if TYPE_CHECKING:
     from fixtures.job_fixtures import FakeProducer
 
 
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'fake_photo_path')]
 
 
 API = '/curation/projects'
