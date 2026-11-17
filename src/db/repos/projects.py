@@ -305,6 +305,11 @@ async def get_by_id(session: AsyncSession, project_id: uuid.UUID) -> ProjectRow 
     return await session.run_sync(lambda sync: _one_sync(sync, Project.id == project_id))
 
 
+async def get_by_lock_key(session: AsyncSession, lock_key: int) -> ProjectRow | None:
+    """The project the Rust front names by its integer key (``uq_projects_lock_key``)."""
+    return await session.run_sync(lambda sync: _one_sync(sync, Project.lock_key == lock_key))
+
+
 async def bump_projects_revision(session: AsyncSession) -> int:
     stmt = (
         pg_insert(DeploymentCounter)
