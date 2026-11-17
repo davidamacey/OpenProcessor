@@ -57,6 +57,18 @@
       "AnalyzeResponse": {
         "description": "Response for combined analysis endpoint.",
         "properties": {
+          "crop_encoder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Space of the detections crop embeddings",
+            "title": "Crop Encoder"
+          },
           "detections": {
             "description": "YOLO object detections",
             "items": {
@@ -76,6 +88,18 @@
             ],
             "description": "L2 norm of embedding",
             "title": "Embedding Norm"
+          },
+          "encoder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Space of global_embedding (the deployment OP_CORE_ENCODER)",
+            "title": "Encoder"
           },
           "faces": {
             "description": "Detected faces",
@@ -115,7 +139,7 @@
                 "type": "null"
               }
             ],
-            "description": "512-dim MobileCLIP embedding (if include_embedding=True)",
+            "description": "Whole-frame embedding of the core encoder (if include_embedding=True)",
             "title": "Global Embedding"
           },
           "image": {
@@ -429,6 +453,18 @@
       "BatchAnalyzeResult": {
         "description": "Single image result in batch analysis.",
         "properties": {
+          "crop_encoder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Space of the detections crop embeddings",
+            "title": "Crop Encoder"
+          },
           "detections": {
             "anyOf": [
               {
@@ -442,6 +478,18 @@
               }
             ],
             "title": "Detections"
+          },
+          "encoder": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Space of global_embedding",
+            "title": "Encoder"
           },
           "error": {
             "anyOf": [
@@ -561,6 +609,11 @@
       "BatchEmbeddingResponse": {
         "description": "Response for batch embedding endpoint.",
         "properties": {
+          "encoder": {
+            "description": "Space of the vectors, e.g. pe_core_l14_336_v1 (from OP_CORE_ENCODER)",
+            "title": "Encoder",
+            "type": "string"
+          },
           "failed": {
             "description": "Failed images count",
             "title": "Failed",
@@ -592,7 +645,8 @@
         "required": [
           "total",
           "successful",
-          "failed"
+          "failed",
+          "encoder"
         ],
         "title": "BatchEmbeddingResponse",
         "type": "object"
@@ -601,7 +655,7 @@
         "description": "Single result in batch embedding response.",
         "properties": {
           "embedding": {
-            "description": "512-dim L2-normalized embedding",
+            "description": "L2-normalized vector, as wide as the core encoder (set by OP_CORE_ENCODER)",
             "items": {
               "type": "number"
             },
@@ -2193,7 +2247,7 @@
             "type": "array"
           },
           "embedding": {
-            "description": "512-dim L2-normalized embedding",
+            "description": "L2-normalized vector, as wide as the core encoder (set by OP_CORE_ENCODER)",
             "items": {
               "type": "number"
             },
@@ -2218,6 +2272,11 @@
             "title": "Boxes",
             "type": "array"
           },
+          "encoder": {
+            "description": "Space of the crop vectors, e.g. pe_core_l14_336_v1 (from OP_CORE_ENCODER)",
+            "title": "Encoder",
+            "type": "string"
+          },
           "num_boxes": {
             "description": "Number of boxes processed",
             "title": "Num Boxes",
@@ -2230,7 +2289,8 @@
           }
         },
         "required": [
-          "num_boxes"
+          "num_boxes",
+          "encoder"
         ],
         "title": "BoxEmbeddingsResponse",
         "type": "object"
@@ -2714,7 +2774,7 @@
                 "type": "null"
               }
             ],
-            "description": "512-dim MobileCLIP crop embedding (if include_embedding=True)",
+            "description": "Crop embedding of the core encoder (if include_embedding=True)",
             "title": "Embedding"
           }
         },
@@ -4267,7 +4327,7 @@
         "description": "Response for image embedding endpoint.",
         "properties": {
           "embedding": {
-            "description": "512-dim L2-normalized embedding",
+            "description": "L2-normalized vector, as wide as the core encoder (set by OP_CORE_ENCODER)",
             "items": {
               "type": "number"
             },
@@ -4279,6 +4339,11 @@
             "title": "Embedding Norm",
             "type": "number"
           },
+          "encoder": {
+            "description": "Space of the vectors, e.g. pe_core_l14_336_v1 (from OP_CORE_ENCODER)",
+            "title": "Encoder",
+            "type": "string"
+          },
           "status": {
             "default": "success",
             "title": "Status",
@@ -4287,7 +4352,8 @@
         },
         "required": [
           "embedding",
-          "embedding_norm"
+          "embedding_norm",
+          "encoder"
         ],
         "title": "ImageEmbeddingResponse",
         "type": "object"
@@ -6577,7 +6643,7 @@
         "description": "Response for text embedding endpoint.",
         "properties": {
           "embedding": {
-            "description": "512-dim L2-normalized embedding",
+            "description": "L2-normalized vector, as wide as the core encoder (set by OP_CORE_ENCODER)",
             "items": {
               "type": "number"
             },
@@ -6588,6 +6654,11 @@
             "description": "L2 norm (should be ~1.0)",
             "title": "Embedding Norm",
             "type": "number"
+          },
+          "encoder": {
+            "description": "Space of the vectors, e.g. pe_core_l14_336_v1 (from OP_CORE_ENCODER)",
+            "title": "Encoder",
+            "type": "string"
           },
           "status": {
             "default": "success",
@@ -6603,7 +6674,8 @@
         "required": [
           "embedding",
           "embedding_norm",
-          "text"
+          "text",
+          "encoder"
         ],
         "title": "TextEmbeddingResponse",
         "type": "object"
@@ -6812,17 +6884,17 @@
     },
     "/analyze": {
       "post": {
-        "description": "Run all models on a single image: YOLO + faces + CLIP + OCR.\n\nUnified pipeline for comprehensive image analysis:\n1. YOLO object detection (fused TensorRT detector)\n2. SCRFD face detection + ArcFace embedding extraction\n3. MobileCLIP global image embedding\n4. PP-OCRv6 text detection and recognition\n\nAll models run in parallel where possible for optimal performance.\n\nArgs:\n    image: Image file (JPEG/PNG)\n    include_embedding: Include 512-dim CLIP embedding in response\n    include_face_embeddings: Include ArcFace embeddings per face\n    enable_ocr: Run OCR text extraction\n    confidence: Minimum YOLO detection confidence (default: 0.25)\n    face_confidence: Minimum face detection confidence (default: 0.5)\n\nReturns:\n    Combined analysis results with detections, faces, embedding, and OCR.",
+        "description": "Run all models on a single image: YOLO + faces + CLIP + OCR.\n\nUnified pipeline for comprehensive image analysis:\n1. YOLO object detection (fused TensorRT detector)\n2. SCRFD face detection + ArcFace embedding extraction\n3. Global and per-crop embeddings of the core encoder\n4. PP-OCRv6 text detection and recognition\n\nThe frame engine decodes the picture once and runs every stage on it.\n\nArgs:\n    image: Image file (JPEG/PNG)\n    include_embedding: Include the core-encoder embeddings in response\n    include_face_embeddings: Include ArcFace embeddings per face\n    enable_ocr: Run OCR text extraction\n    confidence: Minimum YOLO detection confidence (default: 0.25)\n    face_confidence: Minimum face detection confidence (default: 0.5)\n\nReturns:\n    Combined analysis results with detections, faces, embedding, and OCR.",
         "operationId": "analyze_image_analyze_post",
         "parameters": [
           {
-            "description": "Include 512-dim CLIP embedding in response",
+            "description": "Include the core-encoder embeddings in response",
             "in": "query",
             "name": "include_embedding",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Include 512-dim CLIP embedding in response",
+              "description": "Include the core-encoder embeddings in response",
               "title": "Include Embedding",
               "type": "boolean"
             }
@@ -6920,17 +6992,17 @@
     },
     "/analyze/batch": {
       "post": {
-        "description": "Run all models on multiple images in batch.\n\nProcesses up to 32 images in a single request. By default, returns\nsummary statistics. Set include_full_results=True for complete data.\n\nFor large batches (50K+ images), use the ingest endpoint instead.\n\nArgs:\n    images: List of image files (max 32)\n    include_embedding: Include CLIP embeddings\n    include_face_embeddings: Include face embeddings\n    enable_ocr: Run OCR (disabled by default for performance)\n    include_full_results: Include full detection/face lists\n    confidence: Minimum YOLO detection confidence\n\nReturns:\n    Batch analysis results with per-image summaries.",
+        "description": "Run all models on multiple images in batch.\n\nProcesses up to 32 images in a single request. By default, returns\nsummary statistics. Set include_full_results=True for complete data.\n\nFor large batches (50K+ images), use the ingest endpoint instead.\n\nArgs:\n    images: List of image files (max 32)\n    include_embedding: Include the core-encoder embeddings\n    include_face_embeddings: Include face embeddings\n    enable_ocr: Run OCR (disabled by default for performance)\n    include_full_results: Include full detection/face lists\n    confidence: Minimum YOLO detection confidence\n\nReturns:\n    Batch analysis results with per-image summaries.",
         "operationId": "analyze_batch_analyze_batch_post",
         "parameters": [
           {
-            "description": "Include CLIP embeddings in response",
+            "description": "Include the core-encoder embeddings in response",
             "in": "query",
             "name": "include_embedding",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Include CLIP embeddings in response",
+              "description": "Include the core-encoder embeddings in response",
               "title": "Include Embedding",
               "type": "boolean"
             }
@@ -7429,7 +7501,7 @@
     },
     "/detect": {
       "post": {
-        "description": "Single image object detection using CPU preprocessing + Triton TRT.\n\nPipeline:\n- CPU letterbox preprocessing (Ultralytics LetterBox)\n- TensorRT fused detector with NMS compiled into the engine\n- Normalized bounding box coordinates [0, 1]\n\nArgs:\n    image: Image file (JPEG, PNG)\n    model_name: Triton model name (default: settings YOLO_MODEL)\n    confidence: Minimum detection confidence (default: 0.25)\n\nReturns:\n    Detection results with normalized coordinates and metadata",
+        "description": "Single image object detection (frame engine + Triton TRT).\n\nPipeline:\n- GPU decode and letterbox in the frame engine\n- TensorRT fused detector with NMS compiled into the engine\n- Normalized bounding box coordinates [0, 1]\n\nArgs:\n    image: Image file (JPEG, PNG)\n    model_name: Triton model name (default: settings YOLO_MODEL)\n    confidence: Minimum detection confidence (default: 0.25)\n\nReturns:\n    Detection results with normalized coordinates and metadata",
         "operationId": "detect_single_detect_post",
         "parameters": [
           {
@@ -7499,7 +7571,7 @@
     },
     "/detect/batch": {
       "post": {
-        "description": "Batch object detection using CPU preprocessing + Triton TRT.\n\nProcesses up to 64 images in a single request for improved throughput.\nUses batched Triton calls for efficiency.\n\nArgs:\n    images: List of image files (max 64)\n    model_name: Triton model name (default: settings YOLO_MODEL)\n    confidence: Minimum detection confidence (default: 0.25)\n\nReturns:\n    Batch results with per-image detections and summary statistics",
+        "description": "Batch object detection (frame engine + Triton TRT).\n\nProcesses up to 64 images in a single request for improved throughput.\nUses batched Triton calls for efficiency.\n\nArgs:\n    images: List of image files (max 64)\n    model_name: Triton model name (default: settings YOLO_MODEL)\n    confidence: Minimum detection confidence (default: 0.25)\n\nReturns:\n    Batch results with per-image detections and summary statistics",
         "operationId": "detect_batch_detect_batch_post",
         "parameters": [
           {
@@ -7569,7 +7641,7 @@
     },
     "/embed/batch": {
       "post": {
-        "description": "Generate MobileCLIP embeddings for multiple images.\n\nProcess up to 64 images in a single request for improved throughput.\nIdeal for batch processing of photo libraries.\n\n**Performance**: Reduces HTTP overhead compared to individual requests.\nGPU batching provides significant speedup.\n\n**Error handling**: Partial failures are allowed. Check individual result\nstatus fields for per-image errors.",
+        "description": "Generate the core encoder's embeddings for multiple images.\n\nProcess up to 64 images in a single request for improved throughput.\nIdeal for batch processing of photo libraries.\n\n**Performance**: Reduces HTTP overhead compared to individual requests.\nGPU batching provides significant speedup.\n\n**Error handling**: Partial failures are allowed. Check individual result\nstatus fields for per-image errors.",
         "operationId": "embed_batch_embed_batch_post",
         "parameters": [
           {
@@ -7625,7 +7697,7 @@
     },
     "/embed/boxes": {
       "post": {
-        "description": "Extract MobileCLIP embeddings for bounding box crops from an image.\n\nCrops each bounding box region from the image and generates a 512-dim\nembedding for each crop. Useful for:\n- Object-level similarity search\n- Per-detection embeddings\n- Fine-grained visual search\n\n**Box format**: Normalized coordinates [x1, y1, x2, y2] in range [0, 1].\n\n**Example boxes parameter**:\n```\n[[0.1, 0.2, 0.5, 0.8], [0.6, 0.1, 0.9, 0.7]]\n```",
+        "description": "Extract the core encoder's embeddings for bounding box crops from an image.\n\nThe frame engine cuts each bounding box region and generates an\nembedding for each crop. Useful for:\n- Object-level similarity search\n- Per-detection embeddings\n- Fine-grained visual search\n\n**Box format**: Normalized coordinates [x1, y1, x2, y2] in range [0, 1].\n\n**Example boxes parameter**:\n```\n[[0.1, 0.2, 0.5, 0.8], [0.6, 0.1, 0.9, 0.7]]\n```",
         "operationId": "embed_boxes_embed_boxes_post",
         "parameters": [
           {
@@ -7681,7 +7753,7 @@
     },
     "/embed/image": {
       "post": {
-        "description": "Generate MobileCLIP embedding for an image.\n\nReturns a 512-dimensional L2-normalized embedding vector that can be used for:\n- Image similarity search\n- Image-to-text matching\n- Visual clustering\n\n**Caching**: Embeddings are cached by content hash. Identical images return\ncached embeddings instantly.\n\nNothing is stored; to index an image use `/ingest`.",
+        "description": "Generate the core encoder's embedding for an image.\n\nReturns an L2-normalized embedding vector (its width follows OP_CORE_ENCODER) that can be used for:\n- Image similarity search\n- Image-to-text matching\n- Visual clustering\n\n**Caching**: Embeddings are cached by content hash and encoder. Identical images return\ncached embeddings instantly.\n\nNothing is stored; to index an image use `/ingest`.",
         "operationId": "embed_image_embed_image_post",
         "parameters": [
           {
@@ -7737,7 +7809,7 @@
     },
     "/embed/text": {
       "post": {
-        "description": "Generate MobileCLIP embedding for text.\n\nReturns a 512-dimensional L2-normalized embedding vector that can be used for:\n- Text-to-image search\n- Semantic similarity comparison\n- Zero-shot classification\n\n**Text length**: Truncated to 77 tokens (CLIP standard).\n\n**Caching**: Text embeddings are cached by content hash for fast repeated queries.",
+        "description": "Generate the text embedding of the core encoder's family.\n\nReturns an L2-normalized embedding vector (its width follows OP_CORE_ENCODER) that can be used for:\n- Text-to-image search\n- Semantic similarity comparison\n- Zero-shot classification\n\n**Text length**: Truncated to 77 tokens (CLIP standard).\n\n**Caching**: Text embeddings are cached by content hash for fast repeated queries.",
         "operationId": "embed_text_embed_text_post",
         "parameters": [
           {
@@ -7793,7 +7865,7 @@
     },
     "/faces/detect": {
       "post": {
-        "description": "Detect faces in image using SCRFD-10G.\n\nPipeline:\n1. CPU image decode and preprocessing\n2. SCRFD face detection via TensorRT\n3. CPU anchor decode + NMS\n4. Returns face boxes, 5-point landmarks, and confidence scores\n\nArgs:\n    image: Image file (JPEG/PNG)\n    confidence: Minimum detection confidence threshold (0.1-0.99)\n\nReturns:\n    Face detections with normalized [0,1] coordinates and landmarks.",
+        "description": "Detect faces in image using SCRFD-10G.\n\nPipeline:\n1. Decode in the frame engine\n2. SCRFD face detection via TensorRT\n3. Anchor decode + NMS in the engine\n4. Returns face boxes, 5-point landmarks, and confidence scores\n\nArgs:\n    image: Image file (JPEG/PNG)\n    confidence: Minimum detection confidence threshold (0.1-0.99)\n\nReturns:\n    Face detections with normalized [0,1] coordinates and landmarks.",
         "operationId": "detect_faces_faces_detect_post",
         "parameters": [
           {
@@ -7937,7 +8009,7 @@
     },
     "/faces/recognize": {
       "post": {
-        "description": "Detect faces and extract ArcFace identity embeddings.\n\nPipeline:\n1. CPU image decode and preprocessing\n2. SCRFD face detection via TensorRT\n3. Umeyama affine alignment (industry standard)\n4. ArcFace embedding extraction (512-dim L2-normalized)\n\nArgs:\n    image: Image file (JPEG/PNG)\n    confidence: Minimum detection confidence threshold (0.1-0.99)\n\nUse embeddings for:\n- Face verification (1:1 matching) - cosine similarity > 0.6\n- Face identification (1:N search) - OpenSearch k-NN\n\nReturns:\n    Face detections with normalized [0,1] coordinates and 512-dim embeddings per face.",
+        "description": "Detect faces and extract ArcFace identity embeddings.\n\nPipeline:\n1. Decode in the frame engine\n2. SCRFD face detection via TensorRT\n3. Umeyama affine alignment (industry standard)\n4. ArcFace embedding extraction (512-dim L2-normalized)\n\nArgs:\n    image: Image file (JPEG/PNG)\n    confidence: Minimum detection confidence threshold (0.1-0.99)\n\nUse embeddings for:\n- Face verification (1:1 matching) - cosine similarity > 0.6\n- Face identification (1:N search) - OpenSearch k-NN\n\nReturns:\n    Face detections with normalized [0,1] coordinates and 512-dim embeddings per face.",
         "operationId": "recognize_faces_faces_recognize_post",
         "parameters": [
           {
@@ -9173,7 +9245,7 @@
     },
     "/ocr/batch": {
       "post": {
-        "description": "Batch OCR processing for multiple images.\n\nProcesses up to 32 images in parallel using thread pool execution.\nOptimized for throughput when processing many documents.\n\nArgs:\n    images: List of image files (max 32)\n    min_det_score: Minimum detection confidence\n    min_rec_score: Minimum recognition confidence\n    max_workers: Parallel processing threads\n\nReturns:\n    Per-image OCR results and summary statistics.",
+        "description": "Batch OCR processing for multiple images.\n\nProcesses up to 32 images, one engine call each.\n\nArgs:\n    images: List of image files (max 32)\n    min_det_score: Minimum detection confidence\n    min_rec_score: Minimum recognition confidence\n    max_workers: Unused (the engine does the parallel work)\n\nReturns:\n    Per-image OCR results and summary statistics.",
         "operationId": "ocr_batch_ocr_batch_post",
         "parameters": [
           {
@@ -9205,13 +9277,13 @@
             }
           },
           {
-            "description": "Parallel processing threads",
+            "description": "Unused: the engine does the parallel work",
             "in": "query",
             "name": "max_workers",
             "required": false,
             "schema": {
               "default": 16,
-              "description": "Parallel processing threads",
+              "description": "Unused: the engine does the parallel work",
               "maximum": 32,
               "minimum": 1,
               "title": "Max Workers",
@@ -10402,17 +10474,17 @@
     },
     "/v1/analyze": {
       "post": {
-        "description": "Run all models on a single image: YOLO + faces + CLIP + OCR.\n\nUnified pipeline for comprehensive image analysis:\n1. YOLO object detection (fused TensorRT detector)\n2. SCRFD face detection + ArcFace embedding extraction\n3. MobileCLIP global image embedding\n4. PP-OCRv6 text detection and recognition\n\nAll models run in parallel where possible for optimal performance.\n\nArgs:\n    image: Image file (JPEG/PNG)\n    include_embedding: Include 512-dim CLIP embedding in response\n    include_face_embeddings: Include ArcFace embeddings per face\n    enable_ocr: Run OCR text extraction\n    confidence: Minimum YOLO detection confidence (default: 0.25)\n    face_confidence: Minimum face detection confidence (default: 0.5)\n\nReturns:\n    Combined analysis results with detections, faces, embedding, and OCR.",
+        "description": "Run all models on a single image: YOLO + faces + CLIP + OCR.\n\nUnified pipeline for comprehensive image analysis:\n1. YOLO object detection (fused TensorRT detector)\n2. SCRFD face detection + ArcFace embedding extraction\n3. Global and per-crop embeddings of the core encoder\n4. PP-OCRv6 text detection and recognition\n\nThe frame engine decodes the picture once and runs every stage on it.\n\nArgs:\n    image: Image file (JPEG/PNG)\n    include_embedding: Include the core-encoder embeddings in response\n    include_face_embeddings: Include ArcFace embeddings per face\n    enable_ocr: Run OCR text extraction\n    confidence: Minimum YOLO detection confidence (default: 0.25)\n    face_confidence: Minimum face detection confidence (default: 0.5)\n\nReturns:\n    Combined analysis results with detections, faces, embedding, and OCR.",
         "operationId": "analyze_image_v1_analyze_post",
         "parameters": [
           {
-            "description": "Include 512-dim CLIP embedding in response",
+            "description": "Include the core-encoder embeddings in response",
             "in": "query",
             "name": "include_embedding",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Include 512-dim CLIP embedding in response",
+              "description": "Include the core-encoder embeddings in response",
               "title": "Include Embedding",
               "type": "boolean"
             }
@@ -10511,17 +10583,17 @@
     },
     "/v1/analyze/batch": {
       "post": {
-        "description": "Run all models on multiple images in batch.\n\nProcesses up to 32 images in a single request. By default, returns\nsummary statistics. Set include_full_results=True for complete data.\n\nFor large batches (50K+ images), use the ingest endpoint instead.\n\nArgs:\n    images: List of image files (max 32)\n    include_embedding: Include CLIP embeddings\n    include_face_embeddings: Include face embeddings\n    enable_ocr: Run OCR (disabled by default for performance)\n    include_full_results: Include full detection/face lists\n    confidence: Minimum YOLO detection confidence\n\nReturns:\n    Batch analysis results with per-image summaries.",
+        "description": "Run all models on multiple images in batch.\n\nProcesses up to 32 images in a single request. By default, returns\nsummary statistics. Set include_full_results=True for complete data.\n\nFor large batches (50K+ images), use the ingest endpoint instead.\n\nArgs:\n    images: List of image files (max 32)\n    include_embedding: Include the core-encoder embeddings\n    include_face_embeddings: Include face embeddings\n    enable_ocr: Run OCR (disabled by default for performance)\n    include_full_results: Include full detection/face lists\n    confidence: Minimum YOLO detection confidence\n\nReturns:\n    Batch analysis results with per-image summaries.",
         "operationId": "analyze_batch_v1_analyze_batch_post",
         "parameters": [
           {
-            "description": "Include CLIP embeddings in response",
+            "description": "Include the core-encoder embeddings in response",
             "in": "query",
             "name": "include_embedding",
             "required": false,
             "schema": {
               "default": false,
-              "description": "Include CLIP embeddings in response",
+              "description": "Include the core-encoder embeddings in response",
               "title": "Include Embedding",
               "type": "boolean"
             }
@@ -11008,7 +11080,7 @@
     },
     "/v1/detect": {
       "post": {
-        "description": "Single image object detection using CPU preprocessing + Triton TRT.\n\nPipeline:\n- CPU letterbox preprocessing (Ultralytics LetterBox)\n- TensorRT fused detector with NMS compiled into the engine\n- Normalized bounding box coordinates [0, 1]\n\nArgs:\n    image: Image file (JPEG, PNG)\n    model_name: Triton model name (default: settings YOLO_MODEL)\n    confidence: Minimum detection confidence (default: 0.25)\n\nReturns:\n    Detection results with normalized coordinates and metadata",
+        "description": "Single image object detection (frame engine + Triton TRT).\n\nPipeline:\n- GPU decode and letterbox in the frame engine\n- TensorRT fused detector with NMS compiled into the engine\n- Normalized bounding box coordinates [0, 1]\n\nArgs:\n    image: Image file (JPEG, PNG)\n    model_name: Triton model name (default: settings YOLO_MODEL)\n    confidence: Minimum detection confidence (default: 0.25)\n\nReturns:\n    Detection results with normalized coordinates and metadata",
         "operationId": "detect_single_v1_detect_post",
         "parameters": [
           {
@@ -11079,7 +11151,7 @@
     },
     "/v1/detect/batch": {
       "post": {
-        "description": "Batch object detection using CPU preprocessing + Triton TRT.\n\nProcesses up to 64 images in a single request for improved throughput.\nUses batched Triton calls for efficiency.\n\nArgs:\n    images: List of image files (max 64)\n    model_name: Triton model name (default: settings YOLO_MODEL)\n    confidence: Minimum detection confidence (default: 0.25)\n\nReturns:\n    Batch results with per-image detections and summary statistics",
+        "description": "Batch object detection (frame engine + Triton TRT).\n\nProcesses up to 64 images in a single request for improved throughput.\nUses batched Triton calls for efficiency.\n\nArgs:\n    images: List of image files (max 64)\n    model_name: Triton model name (default: settings YOLO_MODEL)\n    confidence: Minimum detection confidence (default: 0.25)\n\nReturns:\n    Batch results with per-image detections and summary statistics",
         "operationId": "detect_batch_v1_detect_batch_post",
         "parameters": [
           {
@@ -11150,7 +11222,7 @@
     },
     "/v1/embed/batch": {
       "post": {
-        "description": "Generate MobileCLIP embeddings for multiple images.\n\nProcess up to 64 images in a single request for improved throughput.\nIdeal for batch processing of photo libraries.\n\n**Performance**: Reduces HTTP overhead compared to individual requests.\nGPU batching provides significant speedup.\n\n**Error handling**: Partial failures are allowed. Check individual result\nstatus fields for per-image errors.",
+        "description": "Generate the core encoder's embeddings for multiple images.\n\nProcess up to 64 images in a single request for improved throughput.\nIdeal for batch processing of photo libraries.\n\n**Performance**: Reduces HTTP overhead compared to individual requests.\nGPU batching provides significant speedup.\n\n**Error handling**: Partial failures are allowed. Check individual result\nstatus fields for per-image errors.",
         "operationId": "embed_batch_v1_embed_batch_post",
         "parameters": [
           {
@@ -11207,7 +11279,7 @@
     },
     "/v1/embed/boxes": {
       "post": {
-        "description": "Extract MobileCLIP embeddings for bounding box crops from an image.\n\nCrops each bounding box region from the image and generates a 512-dim\nembedding for each crop. Useful for:\n- Object-level similarity search\n- Per-detection embeddings\n- Fine-grained visual search\n\n**Box format**: Normalized coordinates [x1, y1, x2, y2] in range [0, 1].\n\n**Example boxes parameter**:\n```\n[[0.1, 0.2, 0.5, 0.8], [0.6, 0.1, 0.9, 0.7]]\n```",
+        "description": "Extract the core encoder's embeddings for bounding box crops from an image.\n\nThe frame engine cuts each bounding box region and generates an\nembedding for each crop. Useful for:\n- Object-level similarity search\n- Per-detection embeddings\n- Fine-grained visual search\n\n**Box format**: Normalized coordinates [x1, y1, x2, y2] in range [0, 1].\n\n**Example boxes parameter**:\n```\n[[0.1, 0.2, 0.5, 0.8], [0.6, 0.1, 0.9, 0.7]]\n```",
         "operationId": "embed_boxes_v1_embed_boxes_post",
         "parameters": [
           {
@@ -11264,7 +11336,7 @@
     },
     "/v1/embed/image": {
       "post": {
-        "description": "Generate MobileCLIP embedding for an image.\n\nReturns a 512-dimensional L2-normalized embedding vector that can be used for:\n- Image similarity search\n- Image-to-text matching\n- Visual clustering\n\n**Caching**: Embeddings are cached by content hash. Identical images return\ncached embeddings instantly.\n\nNothing is stored; to index an image use `/ingest`.",
+        "description": "Generate the core encoder's embedding for an image.\n\nReturns an L2-normalized embedding vector (its width follows OP_CORE_ENCODER) that can be used for:\n- Image similarity search\n- Image-to-text matching\n- Visual clustering\n\n**Caching**: Embeddings are cached by content hash and encoder. Identical images return\ncached embeddings instantly.\n\nNothing is stored; to index an image use `/ingest`.",
         "operationId": "embed_image_v1_embed_image_post",
         "parameters": [
           {
@@ -11321,7 +11393,7 @@
     },
     "/v1/embed/text": {
       "post": {
-        "description": "Generate MobileCLIP embedding for text.\n\nReturns a 512-dimensional L2-normalized embedding vector that can be used for:\n- Text-to-image search\n- Semantic similarity comparison\n- Zero-shot classification\n\n**Text length**: Truncated to 77 tokens (CLIP standard).\n\n**Caching**: Text embeddings are cached by content hash for fast repeated queries.",
+        "description": "Generate the text embedding of the core encoder's family.\n\nReturns an L2-normalized embedding vector (its width follows OP_CORE_ENCODER) that can be used for:\n- Text-to-image search\n- Semantic similarity comparison\n- Zero-shot classification\n\n**Text length**: Truncated to 77 tokens (CLIP standard).\n\n**Caching**: Text embeddings are cached by content hash for fast repeated queries.",
         "operationId": "embed_text_v1_embed_text_post",
         "parameters": [
           {
@@ -11378,7 +11450,7 @@
     },
     "/v1/faces/detect": {
       "post": {
-        "description": "Detect faces in image using SCRFD-10G.\n\nPipeline:\n1. CPU image decode and preprocessing\n2. SCRFD face detection via TensorRT\n3. CPU anchor decode + NMS\n4. Returns face boxes, 5-point landmarks, and confidence scores\n\nArgs:\n    image: Image file (JPEG/PNG)\n    confidence: Minimum detection confidence threshold (0.1-0.99)\n\nReturns:\n    Face detections with normalized [0,1] coordinates and landmarks.",
+        "description": "Detect faces in image using SCRFD-10G.\n\nPipeline:\n1. Decode in the frame engine\n2. SCRFD face detection via TensorRT\n3. Anchor decode + NMS in the engine\n4. Returns face boxes, 5-point landmarks, and confidence scores\n\nArgs:\n    image: Image file (JPEG/PNG)\n    confidence: Minimum detection confidence threshold (0.1-0.99)\n\nReturns:\n    Face detections with normalized [0,1] coordinates and landmarks.",
         "operationId": "detect_faces_v1_faces_detect_post",
         "parameters": [
           {
@@ -11524,7 +11596,7 @@
     },
     "/v1/faces/recognize": {
       "post": {
-        "description": "Detect faces and extract ArcFace identity embeddings.\n\nPipeline:\n1. CPU image decode and preprocessing\n2. SCRFD face detection via TensorRT\n3. Umeyama affine alignment (industry standard)\n4. ArcFace embedding extraction (512-dim L2-normalized)\n\nArgs:\n    image: Image file (JPEG/PNG)\n    confidence: Minimum detection confidence threshold (0.1-0.99)\n\nUse embeddings for:\n- Face verification (1:1 matching) - cosine similarity > 0.6\n- Face identification (1:N search) - OpenSearch k-NN\n\nReturns:\n    Face detections with normalized [0,1] coordinates and 512-dim embeddings per face.",
+        "description": "Detect faces and extract ArcFace identity embeddings.\n\nPipeline:\n1. Decode in the frame engine\n2. SCRFD face detection via TensorRT\n3. Umeyama affine alignment (industry standard)\n4. ArcFace embedding extraction (512-dim L2-normalized)\n\nArgs:\n    image: Image file (JPEG/PNG)\n    confidence: Minimum detection confidence threshold (0.1-0.99)\n\nUse embeddings for:\n- Face verification (1:1 matching) - cosine similarity > 0.6\n- Face identification (1:N search) - OpenSearch k-NN\n\nReturns:\n    Face detections with normalized [0,1] coordinates and 512-dim embeddings per face.",
         "operationId": "recognize_faces_v1_faces_recognize_post",
         "parameters": [
           {
@@ -12586,7 +12658,7 @@
     },
     "/v1/ocr/batch": {
       "post": {
-        "description": "Batch OCR processing for multiple images.\n\nProcesses up to 32 images in parallel using thread pool execution.\nOptimized for throughput when processing many documents.\n\nArgs:\n    images: List of image files (max 32)\n    min_det_score: Minimum detection confidence\n    min_rec_score: Minimum recognition confidence\n    max_workers: Parallel processing threads\n\nReturns:\n    Per-image OCR results and summary statistics.",
+        "description": "Batch OCR processing for multiple images.\n\nProcesses up to 32 images, one engine call each.\n\nArgs:\n    images: List of image files (max 32)\n    min_det_score: Minimum detection confidence\n    min_rec_score: Minimum recognition confidence\n    max_workers: Unused (the engine does the parallel work)\n\nReturns:\n    Per-image OCR results and summary statistics.",
         "operationId": "ocr_batch_v1_ocr_batch_post",
         "parameters": [
           {
@@ -12618,13 +12690,13 @@
             }
           },
           {
-            "description": "Parallel processing threads",
+            "description": "Unused: the engine does the parallel work",
             "in": "query",
             "name": "max_workers",
             "required": false,
             "schema": {
               "default": 16,
-              "description": "Parallel processing threads",
+              "description": "Unused: the engine does the parallel work",
               "maximum": 32,
               "minimum": 1,
               "title": "Max Workers",

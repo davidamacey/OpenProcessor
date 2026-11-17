@@ -39,19 +39,18 @@ class _Opensearch:
         return []
 
 
-class _SlowTriton:
-    def __init__(self, class_id: int) -> None:
-        self.class_id = class_id
-
-    def infer_yolo_clip_cpu(self, _image_bytes: bytes) -> dict[str, Any]:
-        time.sleep(SLEEP_S)  # a blocking sync Triton call
+def _slow_engine(class_id: int):
+    async def detect_and_embed(_image_bytes: bytes) -> dict[str, Any]:
+        await asyncio.sleep(SLEEP_S)  # the engine call is awaited, not blocking
         return {
             'num_dets': 1,
-            'classes': [self.class_id],
+            'classes': [class_id],
             'scores': [0.9],
             'normalized_boxes': [np.array([0.1, 0.1, 0.5, 0.5])],
             'box_embeddings': [np.zeros(512, dtype=np.float32)],
         }
+
+    return detect_and_embed
 
 
 class _Service(SearchMixin):
@@ -61,7 +60,7 @@ class _Service(SearchMixin):
 
 def _app(service: _Service, monkeypatch: pytest.MonkeyPatch, class_id: int) -> FastAPI:
     monkeypatch.setattr(
-        'src.services.sync_triton.routed_triton_client', lambda *_a: _SlowTriton(class_id)
+        'src.services.visual_search.search._detect_and_embed', _slow_engine(class_id)
     )
     app = FastAPI()
     app.include_router(router)

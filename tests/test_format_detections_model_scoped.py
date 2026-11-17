@@ -13,7 +13,6 @@ the service layer that threads model_name through from the /detect and
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
-from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
@@ -96,29 +95,3 @@ class TestTritonClientFormatDetections:
     def test_default_model_name_none_is_backward_compatible(self) -> None:
         out = TritonClient.format_detections(_fake_result([2]))
         assert out[0]['class_name'] == 'car'
-
-
-class TestInferenceServiceThreadsModelNameThrough:
-    """The symptom lived here: /detect?model_name=<promoted>
-    called format_detections() with no model_name at all."""
-
-    def test_detect_passes_its_model_name_to_format_detections(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from src.services import inference as inference_module
-
-        fake_client = MagicMock()
-        fake_client.infer_fused_detector.return_value = {'boxes': [], 'scores': [], 'classes': []}
-        fake_client.format_detections.return_value = []
-        monkeypatch.setattr(inference_module, 'routed_triton_client', lambda *_a, **_k: fake_client)
-        monkeypatch.setattr(
-            inference_module, 'decode_image', lambda *_a, **_k: np.zeros((10, 10, 3), np.uint8)
-        )
-        monkeypatch.setattr(inference_module, 'validate_image', lambda *_a, **_k: None)
-
-        service = inference_module.InferenceService()
-        service.detect(b'fake-jpeg-bytes', model_name='vehicle_detector_v1')
-
-        fake_client.format_detections.assert_called_once()
-        _args, kwargs = fake_client.format_detections.call_args
-        assert kwargs.get('model_name') == 'vehicle_detector_v1'

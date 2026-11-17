@@ -27,8 +27,10 @@ def service():
 
 
 def _patch(monkeypatch, n: int) -> None:
-    fake = SimpleNamespace(detect_faces=lambda _b, **_kw: _detected(n))
-    monkeypatch.setattr(image_search, 'InferenceService', lambda: fake)
+    async def detect_faces(_b, _confidence=0.5, **_kw):
+        return _detected(n)
+
+    monkeypatch.setattr(image_search.engine_inference, 'detect_faces', detect_faces)
 
 
 @pytest.mark.asyncio

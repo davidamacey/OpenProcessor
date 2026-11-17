@@ -27,6 +27,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from src.routers import models_export, models_lifecycle
 from src.routers._errors import server_error
 from src.schemas.model_admin import TestInferenceResponse
+from src.services.engine_inference import ImageRejectedError
 from src.services.models.triton_control import TritonControlService
 
 
@@ -69,8 +70,9 @@ async def test_model_inference(
     """
     import time
 
-    from src.services.inference import InferenceService
-    from src.utils.image_processing import decode_image, validate_image
+    from src.core.exceptions import EngineUnavailableError
+    from src.services import engine_inference
+    from src.utils.upstream_errors import UpstreamError
 
     # Validate image file
     if not file.filename:
@@ -120,18 +122,9 @@ async def test_model_inference(
     try:
         start_time = time.perf_counter()
 
-        # Decode and validate image first
-        img = decode_image(content, file.filename)
-        validate_image(img, file.filename)
-
-        # Use InferenceService for detection
-        inference_service = InferenceService()
-
-        # detect() reads the fused [300, 6] tensor of either engine
-        result = inference_service.detect(
-            image_bytes=content,
-            model_name=triton_model_name,
-        )
+        # The engine decodes the photo; the plan's detector is the Triton model under test
+        # (it reads the fused [300, 6] tensor of either engine)
+        result = await engine_inference.detect(content, triton_model_name)
 
         inference_time = (time.perf_counter() - start_time) * 1000
 
@@ -145,6 +138,10 @@ async def test_model_inference(
             inference_time_ms=round(inference_time, 2),
         )
 
+    except ImageRejectedError as e:
+        raise HTTPException(status_code=400, detail='Invalid image file') from e
+    except (EngineUnavailableError, UpstreamError):
+        raise
     except Exception as e:
         logger.exception(f'Test inference failed for {model_name}')
         raise server_error(500, 'Inference failed', e) from e

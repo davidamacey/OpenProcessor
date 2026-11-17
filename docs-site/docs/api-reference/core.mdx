@@ -43,8 +43,8 @@ curl -X POST "http://localhost:4603/detect?confidence=0.3" -F "image=@photo.jpg"
 
 | Method | Path | Inputs | Returns |
 |---|---|---|---|
-| POST | `/embed/image` | `image`; `use_cache` | 512-dim MobileCLIP image embedding |
-| POST | `/embed/text` | JSON `{"text": "..."}`; `use_cache` | 512-dim text embedding (77-token limit) |
+| POST | `/embed/image` | `image`; `use_cache` | Image embedding of the core encoder; the answer's `encoder` names its space and the width follows `OP_CORE_ENCODER` |
+| POST | `/embed/text` | JSON `{"text": "..."}`; `use_cache` | Text embedding of the same family (77-token limit); `encoder` as above |
 | POST | `/embed/batch` | `images` | One embedding per image |
 | POST | `/embed/boxes` | `image`, `boxes` (JSON `[[x1,y1,x2,y2], ...]`, normalized) | One embedding per crop |
 

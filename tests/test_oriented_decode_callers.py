@@ -12,8 +12,6 @@ import pytest
 from PIL import Image, ImageOps
 
 from src.clients.triton_preprocess import preprocess_clip_cpu, preprocess_for_mobileclip
-from src.schemas.analyze import DetectionResult
-from src.services.analyze_pipeline import crop_batch_tensor
 from src.utils.affine import get_jpeg_dimensions_fast
 from src.utils.image_processing import decode_image as decode_bgr
 
@@ -43,16 +41,6 @@ def test_embed_preprocessing_sees_the_upright_frame(tag: int) -> None:
     data = _tagged(tag)
     want = preprocess_clip_cpu(np.asarray(_upright(data)))
     np.testing.assert_array_equal(preprocess_for_mobileclip(data), want)
-
-
-@pytest.mark.parametrize('tag', range(1, 9))
-def test_analyze_crops_are_cut_from_the_upright_frame(tag: int) -> None:
-    data = _tagged(tag)
-    w, h = _upright(data).size
-    det = DetectionResult(box=[0.0, 0.0, 1.0, 1.0], confidence=0.9, class_id=0, class_name='x')
-    got = crop_batch_tensor(data, [det], w, h)
-    want = preprocess_clip_cpu(np.asarray(_upright(data)))[0]
-    np.testing.assert_array_equal(got[0], want)
 
 
 @pytest.mark.parametrize('tag', range(1, 9))

@@ -1,9 +1,10 @@
 """
-CLIP Embeddings Router
+Embeddings Router
 
-Provides endpoints for MobileCLIP embeddings:
-- Image → 512-dim embedding
-- Text → 512-dim embedding
+Provides endpoints for the core encoder's embeddings (``OP_CORE_ENCODER``; every answer names its
+space in ``encoder``):
+- Image → embedding (the frame engine decodes and cuts the picture)
+- Text → embedding (the text encoder of the same family)
 - Batch image embeddings
 - Bounding box crop embeddings
 """
@@ -13,7 +14,9 @@ from functools import lru_cache
 
 import numpy as np
 from fastapi import APIRouter, Body, File, HTTPException, Query, UploadFile
+from fastapi.concurrency import run_in_threadpool
 
+from src.core.exceptions import EngineUnavailableError, RequestRejectedError
 from src.routers._errors import server_error
 from src.schemas.embed import (
     BatchEmbeddingResponse,
@@ -23,9 +26,9 @@ from src.schemas.embed import (
     ImageEmbeddingResponse,
     TextEmbeddingResponse,
 )
+from src.services import engine_inference
 from src.services.inference import InferenceService
-from src.utils.image_decode import decode_image
-from src.utils.retry import RetryExhaustedError
+from src.utils.upstream_errors import UpstreamError
 
 
 logger = logging.getLogger(__name__)
@@ -53,42 +56,41 @@ def get_inference_service() -> InferenceService:
 
 
 @router.post('/image', response_model=ImageEmbeddingResponse)
-def embed_image(
+async def embed_image(
     image: UploadFile = File(..., description='Image file (JPEG/PNG)'),
     use_cache: bool = Query(True, description='Use embedding cache'),
 ) -> ImageEmbeddingResponse:
     """
-    Generate MobileCLIP embedding for an image.
+    Generate the core encoder's embedding for an image.
 
-    Returns a 512-dimensional L2-normalized embedding vector that can be used for:
+    Returns an L2-normalized embedding vector (its width follows OP_CORE_ENCODER) that can be used for:
     - Image similarity search
     - Image-to-text matching
     - Visual clustering
 
-    **Caching**: Embeddings are cached by content hash. Identical images return
+    **Caching**: Embeddings are cached by content hash and encoder. Identical images return
     cached embeddings instantly.
 
     Nothing is stored; to index an image use `/ingest`.
     """
-    service = get_inference_service()
-
     try:
-        image_bytes = image.file.read()
+        image_bytes = await image.read()
         if not image_bytes:
             raise HTTPException(status_code=400, detail='Empty image file')
 
-        embedding = service.encode_image(image_bytes, use_cache=use_cache)
+        embedding = await engine_inference.encode_image(image_bytes, use_cache=use_cache)
         embedding_norm = float(np.linalg.norm(embedding))
 
         return ImageEmbeddingResponse(
             embedding=embedding.tolist(),
             embedding_norm=embedding_norm,
+            encoder=engine_inference.encoder_space('frame'),
             status='success',
         )
 
     except HTTPException:
         raise
-    except RetryExhaustedError:
+    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'Image embedding failed: {e}')
@@ -96,14 +98,14 @@ def embed_image(
 
 
 @router.post('/text', response_model=TextEmbeddingResponse)
-def embed_text(
+async def embed_text(
     text: str = Body(..., embed=True, description='Text to encode'),
     use_cache: bool = Query(True, description='Use embedding cache'),
 ) -> TextEmbeddingResponse:
     """
-    Generate MobileCLIP embedding for text.
+    Generate the text embedding of the core encoder's family.
 
-    Returns a 512-dimensional L2-normalized embedding vector that can be used for:
+    Returns an L2-normalized embedding vector (its width follows OP_CORE_ENCODER) that can be used for:
     - Text-to-image search
     - Semantic similarity comparison
     - Zero-shot classification
@@ -118,17 +120,18 @@ def embed_text(
         raise HTTPException(status_code=400, detail='Text cannot be empty')
 
     try:
-        embedding = service.encode_text(text, use_cache=use_cache)
+        embedding = await run_in_threadpool(service.encode_text, text, use_cache=use_cache)
         embedding_norm = float(np.linalg.norm(embedding))
 
         return TextEmbeddingResponse(
             embedding=embedding.tolist(),
             embedding_norm=embedding_norm,
             text=text,
+            encoder=engine_inference.encoder_space('frame'),
             status='success',
         )
 
-    except RetryExhaustedError:
+    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'Text embedding failed: {e}')
@@ -136,12 +139,12 @@ def embed_text(
 
 
 @router.post('/batch', response_model=BatchEmbeddingResponse)
-def embed_batch(
+async def embed_batch(
     images: list[UploadFile] = File(..., description='Image files (JPEG/PNG), max 64'),
     use_cache: bool = Query(True, description='Use embedding cache'),
 ) -> BatchEmbeddingResponse:
     """
-    Generate MobileCLIP embeddings for multiple images.
+    Generate the core encoder's embeddings for multiple images.
 
     Process up to 64 images in a single request for improved throughput.
     Ideal for batch processing of photo libraries.
@@ -152,8 +155,6 @@ def embed_batch(
     **Error handling**: Partial failures are allowed. Check individual result
     status fields for per-image errors.
     """
-    service = get_inference_service()
-
     if len(images) > 64:
         raise HTTPException(status_code=400, detail='Maximum 64 images per batch')
 
@@ -167,7 +168,7 @@ def embed_batch(
     for idx, image in enumerate(images):
         filename = image.filename or f'image_{idx}'
         try:
-            image_bytes = image.file.read()
+            image_bytes = await image.read()
             if not image_bytes:
                 results.append(
                     BatchEmbeddingResult(
@@ -182,7 +183,7 @@ def embed_batch(
                 failed += 1
                 continue
 
-            embedding = service.encode_image(image_bytes, use_cache=use_cache)
+            embedding = await engine_inference.encode_image(image_bytes, use_cache=use_cache)
             embedding_norm = float(np.linalg.norm(embedding))
 
             results.append(
@@ -216,20 +217,21 @@ def embed_batch(
         successful=successful,
         failed=failed,
         results=results,
+        encoder=engine_inference.encoder_space('frame'),
         status='success' if failed == 0 else 'partial',
     )
 
 
 @router.post('/boxes', response_model=BoxEmbeddingsResponse)
-def embed_boxes(
+async def embed_boxes(
     image: UploadFile = File(..., description='Image file (JPEG/PNG)'),
     boxes: str = Body(..., description='JSON array of boxes [[x1,y1,x2,y2], ...] normalized [0,1]'),
     use_cache: bool = Query(True, description='Use embedding cache'),  # noqa: ARG001  # parameter kept for the documented signature
 ) -> BoxEmbeddingsResponse:
     """
-    Extract MobileCLIP embeddings for bounding box crops from an image.
+    Extract the core encoder's embeddings for bounding box crops from an image.
 
-    Crops each bounding box region from the image and generates a 512-dim
+    The frame engine cuts each bounding box region and generates an
     embedding for each crop. Useful for:
     - Object-level similarity search
     - Per-detection embeddings
@@ -254,28 +256,22 @@ def embed_boxes(
         if not isinstance(box_list, list):
             raise HTTPException(status_code=400, detail='Boxes must be a JSON array')
 
+        crop_space = engine_inference.encoder_space('crop')
         if len(box_list) == 0:
-            return BoxEmbeddingsResponse(boxes=[], num_boxes=0, status='success')
+            return BoxEmbeddingsResponse(
+                boxes=[], num_boxes=0, encoder=crop_space, status='success'
+            )
 
         if len(box_list) > 100:
             raise HTTPException(status_code=400, detail='Maximum 100 boxes per request')
 
-        # Read and decode image
-        image_bytes = image.file.read()
+        # Read the picture; the engine decodes it
+        image_bytes = await image.read()
         if not image_bytes:
             raise HTTPException(status_code=400, detail='Empty image file')
 
-        pil_image = decode_image(image_bytes).pil
-        img_width, img_height = pil_image.size
-        np_img = np.array(pil_image)
-
-        from src.config.settings import TritonModelConfig
-        from src.services.sync_triton import routed_triton_client
-        from src.utils.cpu_preprocess import center_crop_cpu
-
-        # Validate and collect valid boxes + preprocessed crops
+        # Keep the boxes that can be cut: four numbers in [0, 1] with a positive extent
         valid_boxes: list[list[float]] = []
-        preprocessed: list[np.ndarray] = []
         for box_coords in box_list:
             if not isinstance(box_coords, list) or len(box_coords) != 4:
                 logger.warning(f'Invalid box format: {box_coords}')
@@ -283,34 +279,22 @@ def embed_boxes(
 
             x1, y1, x2, y2 = box_coords
 
-            # Validate coordinates are in [0, 1] range
             if not all(0 <= c <= 1 for c in [x1, y1, x2, y2]):
                 logger.warning(f'Box coordinates out of range: {box_coords}')
                 continue
 
-            # Convert to pixel coordinates
-            px1 = int(x1 * img_width)
-            py1 = int(y1 * img_height)
-            px2 = int(x2 * img_width)
-            py2 = int(y2 * img_height)
-
-            # Ensure valid crop dimensions
-            if px2 <= px1 or py2 <= py1:
+            if x2 <= x1 or y2 <= y1:
                 logger.warning(f'Invalid box dimensions: {box_coords}')
                 continue
 
-            # Lossless numpy crop + BILINEAR (cv2.INTER_LINEAR) resize/center-crop to [3, 256, 256]
-            crop_rgb = np_img[py1:py2, px1:px2]
-            preprocessed.append(center_crop_cpu(crop_rgb, target_size=256))
             valid_boxes.append([x1, y1, x2, y2])
 
-        if not preprocessed:
-            return BoxEmbeddingsResponse(boxes=[], num_boxes=0, status='success')
+        if not valid_boxes:
+            return BoxEmbeddingsResponse(
+                boxes=[], num_boxes=0, encoder=crop_space, status='success'
+            )
 
-        # Single batched Triton inference call for all crops
-        batch_tensor = np.stack(preprocessed)  # [N, 3, 256, 256]
-        client = routed_triton_client(TritonModelConfig.CLIP_IMAGE_MODEL)
-        embeddings = client.infer_mobileclip_batch(batch_tensor)  # [N, 512]
+        embeddings = await engine_inference.embed_boxes(image_bytes, valid_boxes)
 
         results = [
             BoxEmbedding(box=box, embedding=embeddings[i].tolist())
@@ -320,12 +304,13 @@ def embed_boxes(
         return BoxEmbeddingsResponse(
             boxes=results,
             num_boxes=len(results),
+            encoder=crop_space,
             status='success',
         )
 
     except HTTPException:
         raise
-    except RetryExhaustedError:
+    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'Box embeddings failed: {e}')
