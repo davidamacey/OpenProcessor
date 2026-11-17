@@ -1,9 +1,8 @@
 """What a frame engine answers for one photo: the ONE builder of a fake engine's answer.
 
-Two fakes use it: the in-process pool of the ingest unit tests (``tests/curation/engine_fakes.py``,
-fixed numbers) and the live harness's engine service (``docker/test/fake_frame_engine.py``, which
-passes the detections, vectors and crops it computed from the photo). The answer's structure is
-here once: the branch states, the letterbox, one blur row per detection, only the rows the plan
+The fake the ingest unit tests use builds its answers here (the in-process pool of
+``tests/curation/engine_fakes.py``, fixed numbers); the live harness's engine is the native stub.
+The answer's structure is here once: the branch states, the letterbox, one blur row per detection, only the rows the plan
 embeds, only the outputs the plan asks for (:func:`~src.domain.frame_engine_wire.expected_outputs`).
 
 It imports only numpy, the wire module and the API client's answer type, so the harness

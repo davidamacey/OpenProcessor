@@ -7,8 +7,6 @@ still resolves their links), and so may the N0 test bed ``docker/frame-engine/co
 Python arm runs the saved image of the Python return point (never a build of this tree). The files below are held by other lanes of chapter 1, each with the
 lane that removes the entry:
 
-- ``docker/test/compose.yml`` and ``docker/test/compose.built.yml``: lane C1;
-- ``docker/test/fake_frame_engine.py`` and ``tests/compose/test_fake_frame_engine.py``: lane C2;
 - ``docs-site/docs/developer-guide/native-engine-comparison.md``: lane A2.
 
 Text that only names the old directory in prose (a docstring, a docs page) is not matched here:
@@ -27,10 +25,6 @@ ROOT = Path(__file__).resolve().parents[1]
 
 _ALLOWED_RECORDS = ('CHANGELOG.md', 'docs/design/', 'docker/frame-engine/compose.n0.yml')
 _HELD_BY_OTHER_LANES = (
-    'docker/test/compose.yml',  # lane C1
-    'docker/test/compose.built.yml',  # lane C1
-    'docker/test/fake_frame_engine.py',  # lane C2
-    'tests/compose/test_fake_frame_engine.py',  # lane C2
     'docs-site/docs/developer-guide/native-engine-comparison.md',  # lane A2
 )
 #: Files that must name the retired setting: the retired lists, the native engine that refuses it

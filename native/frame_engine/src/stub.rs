@@ -14,6 +14,22 @@
 //!
 //! Readiness follows a file: while the file named by `--stub-not-ready-file` exists the pipeline
 //! is not ready. The health tick reads it, as it probes the model server in the real pipeline.
+//!
+//! With `--stub-decode` a photo that is not `stub:` text is decoded and answered from its pixels
+//! ([`crate::stub_picture`]): its real size, one detection, vectors that follow its colours, real
+//! crop files, and the status `corrupt` for bytes no decoder opens. Without the flag every plain
+//! photo gets the same fixed answer.
+//!
+//! The live harness steers the stub from outside with `--stub-mode-file`: one word in a file,
+//! read at every `ready()` call and at the start of every `process()` call (no health tick, so a
+//! change is seen at once). No file, or an empty one, is normal operation.
+//!
+//! | mode word | effect |
+//! |---|---|
+//! | `not_ready` | `ready()` is false |
+//! | `unavailable` | every photo fails as `ModelServerUnavailable` (gRPC `UNAVAILABLE`) |
+//! | `overloaded` | every photo fails as `Overload`, cause `budget` (gRPC `RESOURCE_EXHAUSTED`) |
+//! | any other word | every photo fails as `Engine`, naming the word (fail closed) |
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
@@ -28,6 +44,7 @@ use crate::branches::detect::{self, Detections};
 use crate::geometry::{crop_rect, letterbox_geometry, undo_letterbox};
 use crate::photo::read::KeyedRoots;
 use crate::pipeline::{ImageInput, Photo, PhotoAnswer, Pipeline, PipelineError, Tensor};
+use crate::stub_picture::{self, RenderError, Rendered};
 use crate::wire::EnginePlan;
 use crate::wire::branch_status::{BranchState, IMAGE_FAILED};
 use crate::wire::contract::contract;
@@ -153,19 +170,19 @@ fn sums_of(pixels: i64) -> [i64; 2] {
     [8 * pixels, 100 * pixels]
 }
 
-fn detect_tensor(name: &str, d: &Detections) -> Option<Tensor> {
+fn detect_tensor(name: &str, d: &Detections, frame: (u32, u32)) -> Option<Tensor> {
     if let Some((_, t)) = detect::outputs(d).into_iter().find(|(n, _)| *n == name) {
         return Some(t);
     }
     if name != "blur_sums" {
         return None;
     }
-    let (rects, clamped) = detect::blur_rects(d, FRAME.0, FRAME.1);
+    let (rects, clamped) = detect::blur_rects(d, frame.0, frame.1);
     let sums: Vec<[i64; 2]> = rects
         .iter()
         .map(|[x1, y1, x2, y2]| sums_of((x2 - x1) * (y2 - y1)))
         .collect();
-    detect::blur_sums(FRAME.0, FRAME.1, &clamped, &sums).ok()
+    detect::blur_sums(frame.0, frame.1, &clamped, &sums).ok()
 }
 
 /// The two faces, in frame pixels inside the frame, five landmarks inside each box, and the
@@ -216,13 +233,23 @@ fn face_tensor(name: &str) -> Option<Tensor> {
 
 /// The stub's value for the tensor `name`; `rows` is the number of crops (the stored boxes, or
 /// the stub's detections); `det` the detections of a plan that has the `detect` branch.
-fn tensor(name: &str, rows: usize, plan: &EnginePlan, det: Option<&Detections>) -> Tensor {
+fn tensor(
+    name: &str,
+    rows: usize,
+    plan: &EnginePlan,
+    det: Option<&Detections>,
+    pic: Option<&Rendered>,
+) -> Tensor {
     let n = i64::try_from(rows).unwrap_or(0);
     let d = i64::try_from(DETECTIONS).unwrap_or(0);
     let bytes =
         |items: &[&[u8]]| Tensor::Bytes(items.iter().map(|b| Bytes::copy_from_slice(b)).collect());
+    if let Some(t) = pic.and_then(|p| p.tensor(name)) {
+        return t;
+    }
+    let frame = pic.map_or(FRAME, |p| p.frame);
     if let Some(t) = det
-        .and_then(|det| detect_tensor(name, det))
+        .and_then(|det| detect_tensor(name, det, frame))
         .or_else(|| face_tensor(name))
     {
         return t;
@@ -269,24 +296,31 @@ fn tensor(name: &str, rows: usize, plan: &EnginePlan, det: Option<&Detections>) 
     }
 }
 
-fn plain_answer(photo: &Photo) -> Result<PhotoAnswer, PipelineError> {
+fn plain_answer(photo: &Photo, pic: Option<&Rendered>) -> Result<PhotoAnswer, PipelineError> {
     let plan = &photo.plan;
-    let det = plan.detector.as_ref().map(detections).transpose()?;
-    let rows = photo.boxes.as_ref().map_or(DETECTIONS, Vec::len);
+    let det = match pic {
+        Some(p) => p.detections.clone(),
+        None => plan.detector.as_ref().map(detections).transpose()?,
+    };
+    let rows = match pic {
+        Some(p) => p.rows(),
+        None => photo.boxes.as_ref().map_or(DETECTIONS, Vec::len),
+    };
+    let frame = pic.map_or(FRAME, |p| p.frame);
     let mut outputs = vec![(
         contract().size_output.clone(),
         Tensor::Int32 {
             shape: vec![2],
             data: vec![
-                i32::try_from(FRAME.0).unwrap_or(0),
-                i32::try_from(FRAME.1).unwrap_or(0),
+                i32::try_from(frame.0).unwrap_or(0),
+                i32::try_from(frame.1).unwrap_or(0),
             ],
         },
     )];
     outputs.extend(
         plan.expected_outputs()
             .into_iter()
-            .map(|name| (name.to_owned(), tensor(name, rows, plan, det.as_ref()))),
+            .map(|name| (name.to_owned(), tensor(name, rows, plan, det.as_ref(), pic))),
     );
     Ok(PhotoAnswer {
         status: "ok".into(),
@@ -313,10 +347,34 @@ fn refused_answer(plan: &EnginePlan, status: String) -> PhotoAnswer {
     }
 }
 
+/// What the mode file says (see the module documentation).
+#[derive(Debug, PartialEq, Eq)]
+enum Mode {
+    Normal,
+    NotReady,
+    Unavailable,
+    Overloaded,
+    Unknown(String),
+}
+
+impl Mode {
+    fn parse(word: &str) -> Self {
+        match word.trim() {
+            "" => Self::Normal,
+            "not_ready" => Self::NotReady,
+            "unavailable" => Self::Unavailable,
+            "overloaded" => Self::Overloaded,
+            other => Self::Unknown(other.to_owned()),
+        }
+    }
+}
+
 /// See the module documentation.
 pub struct StubPipeline {
     ready: AtomicBool,
     not_ready_file: Option<PathBuf>,
+    mode_file: Option<PathBuf>,
+    decode: bool,
     wake: Notify,
     roots: Arc<KeyedRoots>,
 }
@@ -327,6 +385,8 @@ impl StubPipeline {
         Self {
             ready: AtomicBool::new(true),
             not_ready_file,
+            mode_file: None,
+            decode: false,
             wake: Notify::new(),
             roots: Arc::new(KeyedRoots::none()),
         }
@@ -339,6 +399,52 @@ impl StubPipeline {
     pub fn with_roots(mut self, roots: KeyedRoots) -> Self {
         self.roots = Arc::new(roots);
         self
+    }
+
+    /// The same stub, steered by the word in `mode_file` (see the module documentation).
+    #[must_use]
+    pub fn with_mode_file(mut self, mode_file: PathBuf) -> Self {
+        self.mode_file = Some(mode_file);
+        self
+    }
+
+    /// The same stub, answering a photo that is not `stub:` text from its decoded pixels (see
+    /// [`crate::stub_picture`]).
+    #[must_use]
+    pub fn with_decode(mut self) -> Self {
+        self.decode = true;
+        self
+    }
+
+    /// The answer of a photo with no steering: fixed, or from its pixels when decoding is on. The
+    /// decode and the vectors run on tokio's blocking pool, as the read does.
+    async fn answer(&self, photo: &Photo, image: &Bytes) -> Result<PhotoAnswer, PipelineError> {
+        if !self.decode || image.starts_with(PREFIX) {
+            return plain_answer(photo, None);
+        }
+        let (data, plan, boxes) = (image.clone(), photo.plan.clone(), photo.boxes.clone());
+        let rendered = tokio::task::spawn_blocking(move || {
+            stub_picture::render(&data, &plan, boxes.as_deref(), ENCODER_DIM)
+        })
+        .await
+        .map_err(|e| PipelineError::Engine(format!("stub decode: {e}")))?;
+        match rendered {
+            Ok(pic) => plain_answer(photo, Some(&pic)),
+            Err(RenderError::Corrupt) => Ok(refused_answer(&photo.plan, "corrupt".into())),
+            Err(RenderError::Engine(why)) => Err(PipelineError::Engine(why)),
+        }
+    }
+
+    /// The mode now: a missing file is normal; a file that cannot be read is an error text.
+    fn mode(&self) -> Result<Mode, String> {
+        let Some(path) = &self.mode_file else {
+            return Ok(Mode::Normal);
+        };
+        match std::fs::read_to_string(path) {
+            Ok(word) => Ok(Mode::parse(&word)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Mode::Normal),
+            Err(e) => Err(format!("stub mode file {}: {e}", path.display())),
+        }
     }
 
     async fn image_of(&self, photo: &Photo) -> Result<Result<Bytes, &'static str>, PipelineError> {
@@ -356,7 +462,7 @@ impl StubPipeline {
 
 impl Pipeline for StubPipeline {
     fn ready(&self) -> bool {
-        self.ready.load(Ordering::Acquire)
+        self.ready.load(Ordering::Acquire) && !matches!(self.mode(), Ok(Mode::NotReady) | Err(_))
     }
 
     fn lost(&self) -> bool {
@@ -377,6 +483,24 @@ impl Pipeline for StubPipeline {
     }
 
     async fn process(&self, photo: Photo) -> Result<PhotoAnswer, PipelineError> {
+        match self.mode().map_err(PipelineError::Engine)? {
+            Mode::Normal | Mode::NotReady => {}
+            Mode::Unavailable => {
+                self.wake.notify_one();
+                return Err(PipelineError::ModelServerUnavailable("stub: mode".into()));
+            }
+            Mode::Overloaded => {
+                return Err(PipelineError::Overload(Overload {
+                    cause: "budget".into(),
+                    detail: "stub: mode".into(),
+                }));
+            }
+            Mode::Unknown(word) => {
+                return Err(PipelineError::Engine(format!(
+                    "stub mode file: unknown word {word:?}"
+                )));
+            }
+        }
         let image = match self.image_of(&photo).await? {
             Ok(image) => image,
             Err(status) => return Ok(refused_answer(&photo.plan, status.to_owned())),
@@ -406,7 +530,7 @@ impl Pipeline for StubPipeline {
         }
         Ok(match script.status {
             Some(status) => refused_answer(&photo.plan, status),
-            None => plain_answer(&photo)?,
+            None => self.answer(&photo, &image).await?,
         })
     }
 }

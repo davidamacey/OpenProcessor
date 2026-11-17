@@ -22,8 +22,7 @@ function bodies). Contracts:
    FastAPI, OpenSearch or torch.
 8. Nothing in ``src``, ``scripts``, ``docker`` or ``export`` imports ``frame_engine``: the engine is
    the Rust build in ``native/frame_engine/`` and the API reaches it over gRPC, through the shared
-   wire module ``src/domain/frame_engine_wire.py``; the one exception is the live harness's
-   engine stand-in (:data:`_ENGINE_STAND_INS`), which goes with the Python fake.
+   wire module ``src/domain/frame_engine_wire.py``. There is no exception.
 
 9. ``--crates``: the Rust workspace ``native/`` (read from ``cargo metadata --no-deps``) may only
    have the dependencies between its own crates that :data:`CRATE_DEPENDENCIES` lists (plan 18a
@@ -100,9 +99,6 @@ CONTRACTS: tuple[tuple[tuple[str, ...], tuple[str, ...], tuple[str, ...]], ...] 
 
 # The only ``src`` packages ``src/tasks/runtime/`` may import.
 _RUNTIME_MAY_IMPORT = ('src.db', 'src.config', 'src.domain', 'src.utils', 'src.tasks.runtime')
-# The files that import ``frame_engine``: the live harness's engine stand-in (it runs the Python
-# engine's gRPC front; lane C2 deletes it).
-_ENGINE_STAND_INS = ('docker/test/fake_frame_engine.py',)
 
 
 # Rust workspace crate -> the workspace crates it may depend on (any dependency kind). Plan 18a
@@ -281,12 +277,12 @@ def _breaks_task_layers(rel: str, module: str) -> bool:
     return False
 
 
-def _breaks_engine_boundary(rel: str, module: str) -> bool:
-    return rel not in _ENGINE_STAND_INS and _matches(module, 'frame_engine')
+def _breaks_engine_boundary(module: str) -> bool:
+    return _matches(module, 'frame_engine')
 
 
 def violated(rel: str, module: str) -> bool:
-    if _breaks_task_layers(rel, module) or _breaks_engine_boundary(rel, module):
+    if _breaks_task_layers(rel, module) or _breaks_engine_boundary(module):
         return True
     for applies, forbidden, exempt in CONTRACTS:
         if rel.startswith(applies) and not rel.startswith(exempt):

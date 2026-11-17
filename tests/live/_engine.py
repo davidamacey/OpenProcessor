@@ -1,4 +1,4 @@
-"""The control hook of the harness's frame engine (``docker/test/fake_frame_engine.py``).
+"""The control hook of the harness's frame engine (the native stub, ``op-frame-engine --pipeline stub``).
 
 The engine reads its mode from ``verify-data/fake_engine_mode`` at every probe and request, so a
 test makes it refuse and recover without a restart or a port: ``not_ready`` (down or restarting),

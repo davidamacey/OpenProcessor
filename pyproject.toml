@@ -413,7 +413,7 @@ exempt-modules = [
 # Import sorting configuration (follows black/blue style)
 force-single-line = false
 lines-after-imports = 2
-known-first-party = ["src", "frame_engine"]  # docker/test/fake_frame_engine.py until lane C2 deletes it
+known-first-party = ["src"]
 known-third-party = ["ultralytics", "tritonclient", "fastapi", "pydantic"]
 section-order = ["future", "standard-library", "third-party", "first-party", "local-folder"]
 
