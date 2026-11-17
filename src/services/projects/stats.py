@@ -7,16 +7,21 @@ from __future__ import annotations
 
 import time
 from datetime import UTC, datetime
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from opensearchpy.exceptions import OpenSearchException
 
+from src.clients.photo_path import originals_dir
 from src.config.project_context import current_project
 from src.core.logging import get_logger
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.domain.embedding_state import embedded_clause
 from src.services.embedding_spaces.readers import item_vector_field
 from src.services.training.model_classes import owned_model_names
+
+
+if TYPE_CHECKING:
+    from src.config.projects import ProjectRecord
 
 
 logger = get_logger(__name__)
@@ -86,14 +91,18 @@ def _dir_bytes(path: Any) -> int:
         return 0
 
 
-def _disk_usage(slug: str, resources: Any) -> dict[str, Any]:
+def _disk_usage(record: ProjectRecord) -> dict[str, Any]:
+    """Bytes of the project's exports and uploads; uploads include its kept originals."""
+    slug, resources = record.slug, record.resources
     now = time.monotonic()
     cached = _disk_cache.get(slug)
     if cached is not None and now - cached[0] < _DISK_CACHE_TTL_SECONDS:
         return cached[1]
+    originals = None if record.lock_key is None else originals_dir(record.lock_key)
     result = {
         'exports_bytes': _dir_bytes(resources.export_root),
-        'uploads_bytes': _dir_bytes(resources.upload_root),
+        'uploads_bytes': _dir_bytes(resources.upload_root)
+        + (0 if originals is None else _dir_bytes(originals)),
         'computed_at': datetime.now(UTC).isoformat(),
     }
     _disk_cache[slug] = (now, result)
@@ -149,7 +158,7 @@ async def project_stats(client: Any) -> dict[str, Any]:
             'promoted_models': len(await owned_model_names(bound.record.slug)),
         },
         'indexes': indexes,
-        'disk': _disk_usage(bound.record.slug, bound.record.resources),
+        'disk': _disk_usage(bound.record),
         'jobs': {'running': [j.to_wire() for j in jobs]},
         'last_ingest_at': None,
     }
