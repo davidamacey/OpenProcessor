@@ -60,13 +60,11 @@ UINT8_STD = (0.5, 0.5, 0.5)
 # =============================================================================
 
 
-# Triton's config.pbtxt and the
-# clients (src/clients/triton_client.py, fast_face_client.py) hardcode this
-# tensor contract. Keep the export the one place that reconciles it against
-# whatever names the buffalo_l checkpoint's raw graph happens to use (its
-# PyTorch tracer emitted 'input.1' / '683') -- many more call sites would
-# need to change, and stay in sync, if the client/config chased the model
-# instead.
+# Triton's config.pbtxt hardcodes this tensor contract. Keep the export the
+# one place that reconciles it against whatever names the buffalo_l
+# checkpoint's raw graph happens to use (its PyTorch tracer emitted
+# 'input.1' / '683') -- many more call sites would need to change, and stay
+# in sync, if the config chased the model instead.
 CANONICAL_INPUT_NAME = 'input'
 CANONICAL_OUTPUT_NAME = 'output'
 

@@ -9,7 +9,6 @@ client-side float path, so the change cannot move OCR output.
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -19,7 +18,7 @@ from _ocr_fakes import EmptyOcrResponse
 from _ocr_model_module import FakeTensor
 from PIL import Image
 
-from src.clients import triton_client as tc, triton_ocr
+from src.clients import triton_ocr
 from src.clients.triton_pool_core import AsyncTritonPool
 from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
 
@@ -148,26 +147,6 @@ class TestPoolDatatypeByInput:
         pool, _ = _pool(monkeypatch)
         with pytest.raises(ValueError, match='nope'):
             asyncio.run(pool.get_model_input_datatype('m', input_name='nope'))
-
-
-class TestSyncDatatypeLookup:
-    def test_reads_and_caches_per_input(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        calls: list[str] = []
-        metadata = SimpleNamespace(
-            inputs=[
-                SimpleNamespace(name='ocr_images', datatype='UINT8'),
-                SimpleNamespace(name='original_image', datatype='UINT8'),
-            ]
-        )
-        monkeypatch.setattr(tc, 'ensure_loaded_sync', lambda *_a: None)
-        client = tc.TritonClient.__new__(tc.TritonClient)
-        client._input_datatypes = {}
-        client.client = SimpleNamespace(get_model_metadata=lambda n: calls.append(n) or metadata)  # type: ignore[func-returns-value]
-        assert client._input_datatype('ocr_pipeline', 'ocr_images') == 'UINT8'
-        assert client._input_datatype('ocr_pipeline', 'ocr_images') == 'UINT8'
-        assert len(calls) == 1
-        with pytest.raises(ValueError, match='nope'):
-            client._input_datatype('ocr_pipeline', 'nope')
 
 
 class _PoolStub:

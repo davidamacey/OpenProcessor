@@ -99,11 +99,8 @@ PICTURE_LIBRARY_MODULES: dict[str, str] = {
     'scripts/curation/seed_live_harness.py': 'test_fixture_maker',
     'scripts/curation/worker/cascade.py': 'temporary:read_time:D4a',
     'scripts/curation/worker/region_text_stage.py': 'temporary:read_time:D4a',
-    'src/clients/fast_face_client.py': 'temporary:inference:D3b',
     'src/clients/pe_encoder.py': 'temporary:host_stage:D7b',
-    'src/clients/triton_client.py': 'temporary:inference:D3b',
     'src/clients/triton_ocr.py': 'temporary:inference:D4a',
-    'src/clients/triton_preprocess.py': 'temporary:inference:D3b',
     'src/services/curation/assist/box_attributes.py': 'temporary:read_time:D4c',
     'src/services/curation/assist/verify.py': 'temporary:read_time:D4c',
     'src/services/curation/bulk_ingest/preflight.py': 'temporary:read_time:D4c',
@@ -131,15 +128,11 @@ PICTURE_LIBRARY_MODULES: dict[str, str] = {
     'src/services/labeling/contact_sheet.py': 'judge_sheet',
     'src/services/labeling/region_overlay.py': 'judge_sheet',
     'src/services/labeling/vlm_endpoint_probe.py': 'judge_sheet',
-    'src/utils/affine.py': 'temporary:inference:D3b',
     'src/utils/cpu_pool.py': 'temporary:host_stage:D7b',
-    'src/utils/cpu_preprocess.py': 'temporary:inference:D3b',
-    'src/utils/face_align.py': 'temporary:inference:D3b',
     'src/utils/icc_srgb.py': 'temporary:read_time:D4b',
     'src/utils/image_decode.py': 'temporary:read_time:D4b',
     'src/utils/image_processing.py': 'temporary:read_time:D4b',
     'src/utils/pe_preprocess.py': 'temporary:read_time:D4b',
-    'src/utils/scrfd_decode.py': 'temporary:inference:D3b',
 }
 # fmt: on
 

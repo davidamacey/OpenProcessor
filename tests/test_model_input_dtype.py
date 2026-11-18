@@ -14,7 +14,6 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from src.clients import triton_client as tc
 from src.clients.triton_pool_core import AsyncTritonPool, images_input
 from src.services.curation.ingest_detect import WholeImageDetector
 
@@ -46,60 +45,6 @@ class TestImagesInput:
     def test_other_datatypes_fail_closed(self, datatype: str) -> None:
         with pytest.raises(ValueError, match=datatype or 'images'):
             images_input(self.PIXELS, datatype)
-
-
-def _sync_client(datatype: str, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, list[Any]]:
-    sent: list[Any] = []
-
-    class _Adapter:
-        requested_outputs = ('o',)
-
-        def parse(self, _r: Any, batch_size: int) -> list[dict[str, Any]]:
-            return [{'num_dets': 0} for _ in range(batch_size)]
-
-    metadata = SimpleNamespace(
-        inputs=[SimpleNamespace(name='images', shape=[-1, 3, 64, 64], datatype=datatype)],
-        outputs=[],
-    )
-    client = tc.TritonClient.__new__(tc.TritonClient)
-    client.input_size = 640
-    client._model_info = {}
-    client.client = SimpleNamespace(get_model_metadata=lambda _n: metadata)
-    monkeypatch.setattr(tc, 'resolve_adapter', lambda _m: _Adapter())
-    monkeypatch.setattr(tc, 'InferRequestedOutput', lambda name: name)
-    monkeypatch.setattr(
-        client,
-        '_infer_with_retry',
-        lambda _n, inputs, _o: sent.append(inputs[0]) or object(),  # type: ignore[func-returns-value]
-    )
-    return client, sent
-
-
-class TestSyncClient:
-    IMG = np.random.default_rng(2).integers(0, 256, (50, 100, 3), dtype=np.uint8)
-
-    def test_uint8_model_gets_uint8(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        client, sent = _sync_client('UINT8', monkeypatch)
-        client.infer_fused_detector_batch([self.IMG], 'm')
-        assert sent[0].datatype() == 'UINT8'
-
-    def test_fp32_model_gets_the_same_letterbox_scaled(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        u8_client, u8_sent = _sync_client('UINT8', monkeypatch)
-        u8_client.infer_fused_detector_batch([self.IMG], 'm')
-        fp_client, fp_sent = _sync_client('FP32', monkeypatch)
-        fp_client.infer_fused_detector_batch([self.IMG], 'm')
-        assert fp_sent[0].datatype() == 'FP32'
-        assert np.allclose(
-            _tensor_values(fp_sent[0]), _tensor_values(u8_sent[0]).astype(np.float32) / 255.0
-        )
-
-    def test_unknown_datatype_raises(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        client, sent = _sync_client('FP16', monkeypatch)
-        with pytest.raises(ValueError, match='FP16'):
-            client.infer_fused_detector_batch([self.IMG], 'm')
-        assert sent == []
 
 
 class _MetaClient:
