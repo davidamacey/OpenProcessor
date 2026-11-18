@@ -7,6 +7,7 @@
  */
 
 import { SvelteMap } from 'svelte/reactivity';
+import type { DetectorError } from '$lib/types_ingest';
 
 export type IngestResultKind =
   'ingested' | 'duplicate' | 'failed' | 'skipped' | 'not_sent';
@@ -21,8 +22,8 @@ export interface IngestFileResult {
   error_kind?: string | null;
   image_id?: string | null;
   n_crops?: number | null;
-  /** d72cc63: the served secondary-detector failure on an ingested file. */
-  secondary_detector_error?: string | null;
+  /** The served failures of later detectors on an ingested file. */
+  detector_errors?: DetectorError[];
   /** v0.4.0: the served embedding counts for an ingested file. */
   n_embedded?: number | null;
   n_not_embedded?: number | null;

@@ -13,6 +13,7 @@ import { PATH_LOOKUP_MAX } from '$lib/ingest/ingestConfig';
 import type {
   BatchIngestResponse,
   BatchIngestSummary,
+  DetectorError,
   IngestImageResult,
   IngestItemStatus,
   RegionDependencyStatus,
@@ -52,11 +53,16 @@ describe('ingest contract', () => {
       'n_filtered',
       'n_not_embedded',
       'n_regions',
-      'secondary_detector_error',
+      'detector_errors',
       'source_identifier',
       'status',
     ] satisfies (keyof IngestImageResult)[];
     expect([...IMAGE_RESULT_KEYS].sort()).toEqual(keysOf('IngestImageResponse'));
+  });
+
+  it('DetectorError (types_ingest.ts) has exactly the served DetectorError properties', () => {
+    const KEYS = ['detector', 'error', 'model'] satisfies (keyof DetectorError)[];
+    expect([...KEYS].sort()).toEqual(keysOf('DetectorError'));
   });
 
   it('BatchIngestSummary (types_ingest.ts) has exactly the served BatchIngestSummaryResponse properties', () => {
@@ -69,7 +75,7 @@ describe('ingest contract', () => {
       'n_embedded',
       'n_filtered',
       'n_not_embedded',
-      'secondary_detector_failures',
+      'detector_failures',
     ] satisfies (keyof BatchIngestSummary)[];
     expect([...SUMMARY_KEYS].sort()).toEqual(keysOf('BatchIngestSummaryResponse'));
   });

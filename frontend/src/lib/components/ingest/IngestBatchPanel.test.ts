@@ -48,6 +48,7 @@ function servedResponse(
       n_not_embedded: 0,
       n_embed_failed: 0,
       n_filtered: 0,
+      detector_failures: 0,
     },
     results: [
       {
@@ -61,6 +62,7 @@ function servedResponse(
         n_not_embedded: 0,
         n_embed_failed: 0,
         n_filtered: 0,
+        detector_errors: [],
         error: null,
         error_kind: null,
         source_identifier: null,
@@ -76,6 +78,7 @@ function servedResponse(
         n_not_embedded: 0,
         n_embed_failed: 0,
         n_filtered: 0,
+        detector_errors: [],
         error: 'not a servable path',
         error_kind: 'unservable_path',
         source_identifier: null,
@@ -214,13 +217,19 @@ describe('IngestBatchPanel', () => {
     expect(submitBtn?.disabled).toBe(true);
   });
 
-  it('d72cc63: lists served secondary-detector failures', async () => {
+  it('lists the served failures of later detectors, one line each', async () => {
     const base = servedResponse();
     vi.mocked(ingestBatch).mockResolvedValue({
       ...base,
-      summary: { ...base.summary, secondary_detector_failures: 1 },
+      summary: { ...base.summary, detector_failures: 1 },
       results: [
-        { ...base.results[0]!, secondary_detector_error: 'classifier unavailable' },
+        {
+          ...base.results[0]!,
+          detector_errors: [
+            { detector: 1, model: 'coarse_model', error: 'classifier unavailable' },
+            { detector: 2, model: 'finer_model', error: 'out of memory' },
+          ],
+        },
         base.results[1]!,
       ],
     });
@@ -244,11 +253,15 @@ describe('IngestBatchPanel', () => {
       flushSync();
       expect(
         target.querySelector('[data-testid="batch-secondary-failures"]')?.textContent,
-      ).toContain('secondary detector failed 1');
+      ).toContain('detector failed 1');
     });
     expect(
       target.querySelector('[data-testid="batch-secondary-list"]')?.textContent,
-    ).toContain('classifier unavailable');
+    ).toContain('detector coarse_model failed: classifier unavailable');
+    expect(
+      target.querySelector('[data-testid="batch-secondary-list"]')?.textContent,
+    ).toContain('detector finer_model failed: out of memory');
+    expect(target.textContent).not.toContain('secondary detector');
   });
 
   it('shows the served embedding totals and lists the files left without a vector', async () => {

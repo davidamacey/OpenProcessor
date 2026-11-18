@@ -247,12 +247,12 @@
           · encoder failed {run.totals.n_embed_failed}{/if}{#if run.totals.n_filtered > 0}
           · filtered out {run.totals.n_filtered}{/if}</span
       >
-      {#if run.totals.secondary_detector_failures > 0}
+      {#if run.totals.detector_failures > 0}
         <span
           class="chip border-warn-line text-warn-text"
-          title="These images ingested, but the secondary detector failed on them (primary-detector crops only). See the Ingested tab."
+          title="These images ingested, but a later detector failed on them (only the other detectors' boxes were stored). See the Ingested tab."
           data-testid="ingest-secondary-failures"
-          >secondary detector failed {run.totals.secondary_detector_failures}</span
+          >detector failed {run.totals.detector_failures}</span
         >
       {/if}
     </div>
@@ -336,11 +336,9 @@
                   ({r.n_embed_failed} encoder failed){/if}</span
               >
             {/if}
-            {#if r.secondary_detector_error}
-              <span class="text-warn-text">
-                — secondary detector: {r.secondary_detector_error}</span
-              >
-            {/if}
+            {#each r.detector_errors ?? [] as e (e.detector)}
+              <span class="text-warn-text"> — detector {e.model} failed: {e.error}</span>
+            {/each}
           </li>
         {/each}
       </ul>
