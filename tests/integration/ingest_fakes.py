@@ -360,9 +360,12 @@ def curation_app(
     production. ``engine`` is the fake frame engine (default: :func:`file_engine`). ``state_dir`` replaces the shared ``$TMP/op_test_state``."""
     import src.app.resources as resources_module
     import src.main as main_module
+    from src.config.project_context import current_project
     from src.core.dependencies import get_async_triton, get_opensearch
     from src.routers.curation._common import _raw_opensearch_dep, _registry_dep
 
+    # the registry's project has no database row, so no key for the engine's derived files
+    monkeypatch.setattr(current_project().record, 'lock_key', 12, raising=False)
     reg = registry if registry is not None else FakeRegistry()
     per_project_registry = registry == 'project'
     main_module.app.dependency_overrides[get_opensearch] = lambda: fake_opensearch

@@ -60,14 +60,14 @@ async def test_every_photo_goes_to_the_engine_whatever_its_size(tmp_path) -> Non
     docs = {d['image_path']: d for d in os_fake.images.values()}
     assert docs['/x/big.jpg']['pe_embedding'] == pytest.approx([0.0, 0.0, 1.0])  # normalized
     assert docs['/x/small.jpg']['pe_embedding'] == pytest.approx([0.0, 0.0, 1.0])
-    [(crop_id, item)] = [
+    [(_crop_id, item)] = [
         (k, d) for k, d in os_fake.items.items() if d['image_path'] == '/x/big.jpg'
     ]
     assert item['pe_embedding'] == pytest.approx([0.0, 1.0, 0.0])
     assert item['blur_full_var'] == 5.0
     assert item['blur_lap_var'] == 2.0
     assert item['class_name'] == 'widget'
-    assert (tmp_path / 'crops' / 'default' / f'{crop_id}.jpg').read_bytes() == b'\xff\xd8crop'
+    assert not (tmp_path / 'crops').exists()  # the engine writes the crops, Python none
     assert triton.calls == []  # the API called no detector: the engine ran it
     assert triton.loaded == [
         'primary_end2end',

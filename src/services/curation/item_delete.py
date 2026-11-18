@@ -1,4 +1,4 @@
-"""Delete documents (and an item's crop-cache file) only if they are still
+"""Delete documents (and an item's derived crop file) only if they are still
 deletable when the delete happens.
 
 Curation never deletes in normal operation; the callers are import undo
@@ -23,8 +23,12 @@ from typing import TYPE_CHECKING, Any
 
 from opensearchpy.exceptions import OpenSearchException
 
+from src.clients import photo_path
 from src.config.curation_accessors import images_index
+from src.config.env import EnvError
+from src.config.project_context import current_project_key
 from src.core.logging import get_logger
+from src.domain import derived_keys
 from src.services.curation.image_completeness import forget_items
 from src.services.curation.image_counts_refresh import enqueue_image_counts
 from src.services.curation.source_image_cache import evict_crop_cache
@@ -162,11 +166,53 @@ async def _delete_round(
     if level == 'image':
         await content_key.release_bound(removed)
     else:
+        await _forget_crop_files(removed, fresh, errors)
         await enqueue_image_counts(
             opensearch,
             (fresh[cid][0].get('image_id') or '' for cid in removed if cid in fresh),
         )
     return deleted, gone, conflicted
+
+
+def _crop_file_names(
+    removed: list[str], fresh: dict[str, tuple[dict[str, Any], int, int]]
+) -> list[tuple[str, str, str]]:
+    """``(image id, plain crop file name, crop id)`` of each removed item that can have one. An item
+    with no box or no photo id of the wire form never had a derived file."""
+    rows: list[tuple[str, str, str]] = []
+    for cid in removed:
+        source = fresh[cid][0]
+        try:
+            image_id = derived_keys.check_image_id(str(source.get('image_id') or ''))
+            rows.append((image_id, derived_keys.crop_name(source.get('bbox_norm') or ()), cid))
+        except ValueError:
+            continue
+    return rows
+
+
+async def _forget_crop_files(
+    removed: list[str],
+    fresh: dict[str, tuple[dict[str, Any], int, int]],
+    errors: list[dict[str, Any]],
+) -> None:
+    """Erase the plain crop file of each removed item, in calls of at most 512 names. A failed
+    call is an ``errors`` entry for each item of that call; the items stay deleted."""
+    rows = _crop_file_names(removed, fresh)
+    for start in range(0, len(rows), photo_path.MAX_ITEMS):
+        batch = rows[start : start + photo_path.MAX_ITEMS]
+        names: dict[str, list[str]] = {}
+        for image_id, name, _cid in batch:
+            names.setdefault(image_id, []).append(name)
+        try:
+            front = photo_path.get_photo_path_client()
+            await front.forget_derived(current_project_key(), names=names)
+        except (
+            photo_path.PhotoPathCallError,
+            photo_path.PhotoPathUnavailableError,
+            EnvError,
+        ) as exc:
+            logger.warning('forget_derived_failed', items=len(batch), error=str(exc))
+            errors.extend({'crop_id': cid, 'error': str(exc)} for _i, _n, cid in batch)
 
 
 __all__ = ['Deletable', 'delete_items']

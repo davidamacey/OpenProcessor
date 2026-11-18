@@ -16,11 +16,7 @@ from src.config.project_context import bind_project
 from src.config.projects import ProjectRecord, resources_for_new
 from src.services.curation import crop_bytes
 from src.services.curation.item_delete import delete_items
-from src.services.curation.source_image_cache import (
-    project_crop_cache_dir,
-    prune_crop_cache,
-    write_crop_cache,
-)
+from src.services.curation.source_image_cache import project_crop_cache_dir, write_crop_cache
 from src.services.projects.delete_paths import _delete_dirs, _validate_delete_paths
 
 
@@ -115,14 +111,3 @@ def test_deleting_items_drops_only_the_bound_projects_cached_crop(cache_root: Pa
         assert crop_bytes.crop_jpeg_from_cache('shared-id') is None
     with bind_project(_record('beta')):
         assert crop_bytes.crop_jpeg_from_cache('shared-id') == b'beta'
-
-
-def test_the_size_cap_prunes_across_every_project_directory(cache_root: Path) -> None:
-    for slug in ('alpha', 'beta'):
-        for i in range(10):
-            _cache_crop(cache_root, slug, f'c{i}', b'x' * 1024)
-
-    removed, _ = prune_crop_cache(cache_root, 10 * 1024)
-
-    assert removed > 0
-    assert sum(p.stat().st_size for p in cache_root.rglob('*.jpg')) <= 9 * 1024

@@ -353,6 +353,58 @@ def test_delete_removes_every_original_through_the_front_before_the_dirs(
     assert not alpha.resources.project_state_dir.exists()
 
 
+def test_the_derived_files_are_erased_once_with_the_project_key_before_the_folders_go(
+    fake_photo_path: MagicMock,
+) -> None:
+    client = FakeLifecycleOpenSearch()
+    registry = _registry_for(client)
+    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
+    asyncio.run(registry.ensure_fresh())
+    alpha = registry.get('alpha')
+    assert alpha is not None
+    alpha.resources.project_state_dir.mkdir(parents=True, exist_ok=True)
+    dir_present_at_call: list[bool] = []
+
+    async def _forget(project_key: int) -> int:
+        dir_present_at_call.append(alpha.resources.project_state_dir.exists())
+        return 4
+
+    fake_photo_path.forget_derived.side_effect = _forget
+
+    asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
+    asyncio.run(delete_mod.delete_project_finish(client, slug='alpha'))
+
+    fake_photo_path.forget_derived.assert_awaited_once_with(alpha.lock_key)  # no ids: all
+    assert dir_present_at_call == [True]
+
+
+def test_a_failed_derived_erase_leaves_the_row_deleting_and_the_retry_finishes(
+    fake_photo_path: MagicMock,
+) -> None:
+    client = FakeLifecycleOpenSearch()
+    registry = _registry_for(client)
+    asyncio.run(lifecycle.create_project(client, slug='alpha', display_name='Alpha'))
+    asyncio.run(lifecycle.create_project(client, slug='beta', display_name='Beta'))
+    asyncio.run(registry.ensure_fresh())
+    fake_photo_path.forget_derived.side_effect = PhotoPathUnavailableError('front is down')
+
+    asyncio.run(delete_mod.delete_project(slug='alpha', confirm='alpha'))
+    with pytest.raises(RequestRejectedError) as exc_info:
+        asyncio.run(delete_mod.delete_project_finish(client, slug='alpha'))
+    assert exc_info.value.status_code == 409
+    assert exc_info.value.detail['error'] == 'project_busy'
+    asyncio.run(registry.ensure_fresh())
+    stuck = registry.get('alpha')
+    assert stuck is not None
+    assert stuck.status == 'deleting'
+
+    fake_photo_path.forget_derived.side_effect = None
+    finished = asyncio.run(delete_mod.delete_project_finish(client, slug='alpha')).record
+    assert finished.status == 'deleted'
+    assert fake_photo_path.forget_derived.await_count == 2
+
+
 def test_a_failed_originals_removal_leaves_the_row_deleting_and_the_retry_finishes(
     fake_photo_path: MagicMock,
 ) -> None:
@@ -387,3 +439,5 @@ def test_a_record_without_a_key_is_refused_by_the_originals_step() -> None:
     record = replace(new_project_record('keyless', base_curation_config()), lock_key=None)
     with pytest.raises(ProjectHasNoKeyError):
         asyncio.run(delete_mod._forget_originals(record))
+    with pytest.raises(ProjectHasNoKeyError):
+        asyncio.run(delete_mod._forget_derived(record))

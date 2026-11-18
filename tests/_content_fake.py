@@ -163,6 +163,10 @@ class FrontCalls:
         self.calls.append(('capture', list(keys)))
         return [self.captures.get(key, unknown_capture()) for key in keys]
 
+    async def forget_derived(self, project_key: int, *args: object, **kwargs: object) -> int:
+        """The erase of derived files: the offline tier holds none, so it removes nothing."""
+        return 0
+
 
 class PhotoFront(FrontCalls):
     """The front over the files under ``root``, the configured source root."""

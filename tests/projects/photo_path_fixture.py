@@ -19,5 +19,6 @@ def fake_photo_path(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 
     client = MagicMock()
     client.forget_originals = AsyncMock(return_value=0)
+    client.forget_derived = AsyncMock(return_value=0)
     monkeypatch.setattr(delete_mod, 'get_photo_path_client', lambda: client)
     return client

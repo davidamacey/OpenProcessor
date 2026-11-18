@@ -1196,7 +1196,7 @@ and `false_positive`.
 | GET | `/regions/suspected_false_positives` | `RegionRowPage`. `threshold` (0 to 2) is optional; omitted, the server applies `default_threshold` (0.35) and serves both |
 | GET | `/regions/clusters` | cluster cards (`max_clusters`, `per_cluster`, `max_rank`) |
 | POST | `/regions/fp_centroids/build` | 202 job: rebuild the false-positive sub-centroids from FP boxes |
-| GET | `/crops/{crop_id}/region_thumbnail` | `box_id` is required (`422 box_id_required`, `404 unknown_box_id`), `size` 32 to 512. Renders that box, also a rejected one |
+| GET | `/crops/{crop_id}/region_thumbnail` | `box_id` is required (`422 box_id_required`, `404 unknown_box_id`), `size` 32 to 512 (the longest edge: a copy the engine writes once and keeps; without it, the crop at its own size). Renders that box, also a rejected one |
 
 Rows. `GET /regions`, `/regions/training_candidates`,
 `/regions/suspected_false_positives`, the representatives of
@@ -2495,11 +2495,12 @@ items is `422`. Response: `n_frozen`, `n_classes_covered`,
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/crops/{crop_id}/thumbnail` | JPEG, `size` 32 to 512 |
+| GET | `/crops/{crop_id}/thumbnail` | JPEG: the item's crop; `size` 32 to 1024 gives a copy with that longest edge, written by the engine once and kept (a crop no larger than `size` is the file as written); without `size`, the crop at its own size |
+| GET | `/crops/{crop_id}/preview` | JPEG: the box with `pad` of its size around it, longest side between `min_side` and `max_side`; sent plain, no outline. `422 preview_sides` |
+| GET | `/crops/{crop_id}/preview_box` | `{"box": [x1, y1, x2, y2]}`: the item's box inside that preview, each edge a share of its width or height (same `pad`, `min_side`, `max_side`); the client draws the outline. `409 image_size_unknown` |
 | GET | `/crops/{crop_id}/region_thumbnail` | see [Regions](#region-browse-clusters-and-false-positives) |
 | GET | `/images/{image_id}` | `ImageDetail`: the image's facts, its items (wire items, at most 500, with `mask_polygon`) and the boxes to draw, in image coordinates |
-| GET | `/images/{image_id}/file` | the clean source pixels: EXIF orientation applied, optional `max_dim`, nothing drawn on them. A file that cannot be reached answers the typed `source_missing` 404 |
-| GET | `/images/cache/stats` | thumbnail cache counters |
+| GET | `/images/{image_id}/file` | the clean pixels, nothing drawn on them: the stored original untouched without `max_dim`; with it a JPEG the engine wrote once (the smallest stored thumbnail at least that large up to 1600, above that a whole-frame copy of at most 4096). A file that cannot be reached answers the typed `source_missing` 404; a busy engine 503 with `Retry-After` |
 
 The server serves clean images and database metadata. A client draws boxes,
 labels and styling itself.

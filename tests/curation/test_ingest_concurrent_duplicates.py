@@ -12,7 +12,6 @@ back (``incomplete_write``), then answered ``duplicate`` of the stored image.
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -29,8 +28,6 @@ from src.services.near_duplicates.content_key import content_image_id, content_i
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    from src.services.curation.ingest import CurationIngestService
 
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
@@ -105,17 +102,10 @@ def _hold_the_race(shared_id: str, n_copies: int, monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(ingest_index, 'holders_completeness', holders_completeness)
 
 
-def _cache_in(svc: CurationIngestService, tmp_path: Path) -> Path:
-    cache = tmp_path / 'crops'
-    svc.config = dataclasses.replace(svc.config, crop_cache_dir=cache)
-    return cache
-
-
-def _assert_stored_once(os_fake: FakeIngestOpenSearch, cache: Path) -> None:
+def _assert_stored_once(os_fake: FakeIngestOpenSearch) -> None:
     hashes = [d['imohash'] for d in os_fake.images.values()]
     assert len(hashes) == len(set(hashes)), 'the same content is stored as two images'
     assert {d['image_id'] for d in os_fake.items.values()} <= set(os_fake.images)
-    assert {p.stem for p in (cache / 'default').glob('*.jpg')} == set(os_fake.items)
 
 
 @pytest.mark.asyncio
@@ -123,7 +113,6 @@ async def test_same_content_in_two_concurrent_batches_is_stored_once(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     svc, os_fake, _ = _make_service()
-    cache = _cache_in(svc, tmp_path)
     shared, only_a, only_b = (_jpeg_bytes(seed=s) for s in (1, 2, 3))
     _hold_the_race(content_image_id(content_imohash(shared)), 2, monkeypatch)
 
@@ -133,7 +122,7 @@ async def test_same_content_in_two_concurrent_batches_is_stored_once(
     )
 
     assert len(os_fake.images) == 3
-    _assert_stored_once(os_fake, cache)
+    _assert_stored_once(os_fake)
     assert len(os_fake.items) == 3
     results = [*batch_a.results, *batch_b.results]
     assert batch_a.summary.successful + batch_b.summary.successful == 3
@@ -159,7 +148,6 @@ async def test_a_losing_copy_with_other_boxes_leaves_no_items_or_crops(
     """Inference on the same bytes need not give the same boxes (another batch
     shape, another kernel): the losing copy's own items and crops must not stay."""
     svc, os_fake, triton = _make_service()
-    cache = _cache_in(svc, tmp_path)
     boxes = iter([(0.05, 0.05, 0.6, 0.6, 0.9, 1), (0.1, 0.1, 0.7, 0.7, 0.9, 1)])
     real_infer = triton.infer
 
@@ -183,7 +171,7 @@ async def test_a_losing_copy_with_other_boxes_leaves_no_items_or_crops(
     assert len(os_fake.images) == 1
     assert len(os_fake.items) == 1
     assert winner.crops_created == 1
-    _assert_stored_once(os_fake, cache)
+    _assert_stored_once(os_fake)
     assert (await svc.ingest_one(offline_file(data), '/b/copy.jpg')).status == 'duplicate'
 
 

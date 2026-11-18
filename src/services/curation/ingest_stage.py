@@ -139,7 +139,7 @@ async def stage_engine(
         )
     produced, capture = await run_all(
         [
-            run_engine_stage(service, job.file),
+            run_engine_stage(service, job.file, identity.image_id),
             _capture(job, new_photo=identity.resolved.existing is None),
         ]
     )

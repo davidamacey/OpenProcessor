@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _default_record import DEFAULT_RECORD
 
 
 # Read by ultralytics.utils at import: no package is pip-installed from inside a test.
@@ -105,38 +106,6 @@ os.environ.setdefault('OPENSEARCH_URL', 'http://127.0.0.1:9')
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
-
-
-class _EnvDefaultProjectRecord:
-    """The ``default`` project record, with its resources recomputed on
-    every access by the same ``resources_for_new`` every project uses --
-    so a test that points ``OP_PROJECTS_DATA_ROOT`` / ``OP_STATE_DIR`` /
-    ``OP_PROJECT_INDEX_PREFIX`` somewhere else sees its own names and
-    paths, exactly as a freshly bootstrapped ``default`` would."""
-
-    slug = 'default'
-    display_name = 'Default'
-    description = ''
-    status = 'active'
-    revision = 1
-    created_at = ''
-    updated_at = ''
-    origin = None
-    id = None
-    paused_at = None
-    paused_by = None
-    pre_delete_status = None
-    lock_key = None
-
-    @property
-    def resources(self) -> object:
-        from src.config.curation_accessors import base_curation_config
-        from src.config.projects import resources_for_new
-
-        return resources_for_new('default', base_curation_config())
-
-
-DEFAULT_RECORD = _EnvDefaultProjectRecord()
 
 
 @pytest.fixture(autouse=True)
@@ -399,7 +368,7 @@ def _bind_default_project(request: pytest.FixtureRequest) -> Iterator[None]:
         if request.node.get_closest_marker('unbound') is not None:
             yield
         else:
-            with bind_project(DEFAULT_RECORD):  # type: ignore[arg-type]
+            with bind_project(DEFAULT_RECORD):
                 yield
     finally:
         # A script entry point run in-process binds the whole process;
@@ -451,7 +420,7 @@ def _requests_start_unbound(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
             raise ConnectionError('no project registry in unit tests')
 
     stub = registry_mod.ProjectRegistry(_NoDatabaseSource())  # type: ignore[arg-type]
-    stub._by_slug = {'default': DEFAULT_RECORD}  # type: ignore[dict-item]
+    stub._by_slug = {'default': DEFAULT_RECORD}
 
     # M2 made a stale registry (``.stale`` True after a failed
     # ensure_fresh) refuse every non-GET route at bind time. This stub
@@ -488,7 +457,7 @@ def _requests_start_unbound(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
     async def _default_only_registry() -> object:
         registry = registry_mod.ProjectRegistry(_NoDatabaseSource())  # type: ignore[arg-type]
-        registry._by_slug = {'default': DEFAULT_RECORD}  # type: ignore[dict-item]
+        registry._by_slug = {'default': DEFAULT_RECORD}
         registry._refreshed = True
         return registry
 

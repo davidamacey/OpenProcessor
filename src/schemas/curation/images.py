@@ -46,6 +46,14 @@ class BoxView(BaseModel):
     )
 
 
+class CropPreviewBox(BaseModel):
+    """Where an item's box sits inside its context preview."""
+
+    box: tuple[float, float, float, float] = Field(
+        description='[x1, y1, x2, y2], each a share 0..1 of the preview picture width or height.'
+    )
+
+
 class ImageCounts(BaseModel):
     """The items on one image, as the default view counts them (excluded items never count;
     held-out items count only when the request asked for them)."""

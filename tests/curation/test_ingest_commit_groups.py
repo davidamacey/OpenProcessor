@@ -320,11 +320,6 @@ async def test_a_cancelled_commit_still_releases_and_announces_what_it_stored(
     svc, os_fake, _ = _make_service(detections=[(0.1, 0.1, 0.5, 0.5, 0.9, 1)])
     real_bulk = svc._bulk_index
     stored, failed, hung = asyncio.Event(), asyncio.Event(), asyncio.Event()
-    real_cache = ingest_index._cache_crops
-
-    async def cache(*a: Any, **k: Any) -> None:
-        await real_cache(*a, **k)
-        stored.set()  # photo 0's write_prepared returns, and is recorded, before anything yields
 
     async def bulk(image_doc: Any, crop_docs: Any, *a: Any, **k: Any) -> Any:
         path = image_doc['image_path']
@@ -335,9 +330,10 @@ async def test_a_cancelled_commit_still_releases_and_announces_what_it_stored(
             await asyncio.wait_for(asyncio.gather(stored.wait(), failed.wait()), 10)
             hung.set()
             await asyncio.Event().wait()
-        return await real_bulk(image_doc, crop_docs, *a, **k)
+        outcome = await real_bulk(image_doc, crop_docs, *a, **k)
+        stored.set()  # photo 0's write returns, and is recorded, before anything yields
+        return outcome
 
-    monkeypatch.setattr(ingest_index, '_cache_crops', cache)
     monkeypatch.setattr(svc, '_bulk_index', bulk)
     images = [_jpeg_bytes(seed=i + 1) for i in range(3)]
     task = asyncio.create_task(

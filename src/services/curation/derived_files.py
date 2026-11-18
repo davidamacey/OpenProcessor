@@ -1,0 +1,278 @@
+"""Derived files for readers: the store key of a crop or a thumbnail, made on a miss.
+
+The engine writes every derived file (``INTERFACE.md`` section 7); Python only names it. Each
+``*_store_key`` function computes the key (:mod:`src.domain.derived_keys`), checks the file in the
+store and, when it is not there, has the engine write it once (the plan with no branch and a
+``derived`` input holding just that cut or thumbnail). They return keys, never a path or bytes:
+:func:`served_file` is the one place that turns a derived key into a path (a later chapter that puts
+the store in a bucket changes it alone) and :func:`derived_bytes` reads the file for a caller that
+sends the picture on.
+"""
+
+from __future__ import annotations
+
+import asyncio
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from src.clients import photo_path
+from src.clients.storage.roots import build_rooted_store
+from src.config.project_context import current_project_key
+from src.config.storage import storage_root_paths
+from src.domain import derived_keys, frame_engine_wire as wire, preview_geometry
+from src.domain.content_ref import PhotoFile
+from src.domain.storage_keys import STORE_ROOT, crop_key, make_key, parse_key
+from src.services.curation.ingest_gpu_decode import (
+    CALL_FAILED,
+    DERIVED_FAILED,
+    OVERLOADED,
+    EngineFailure,
+    call_engine,
+)
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+#: The engine refuses a ``derived`` input with more cuts than this (``INTERFACE.md`` section 9):
+#: a photo with more missing cuts is sent in several calls.
+MAX_CUTS_PER_CALL = 512
+#: The engine plan of a render on a miss: no branch, only the ``derived`` work.
+_NO_BRANCH_PLAN = wire.EnginePlan(branches=())
+_WHOLE_FRAME = (0.0, 0.0, 1.0, 1.0)
+#: What a client is told to wait when the engine could not take the render (seconds).
+RETRY_AFTER_SECONDS = 5
+_BUSY_REASONS = frozenset({OVERLOADED, CALL_FAILED, DERIVED_FAILED})
+
+
+class DerivedBusyError(RuntimeError):
+    """The engine or the front could not take the render now (busy, restarting, or it failed to
+    write the store): the route answers 503 with ``Retry-After``, a retry can succeed."""
+
+    def __init__(self, message: str, retry_after: int = RETRY_AFTER_SECONDS) -> None:
+        self.retry_after = retry_after
+        super().__init__(message)
+
+
+class DerivedRenderError(RuntimeError):
+    """The engine answered but the file is not there: the photo cannot be rendered."""
+
+
+@dataclass(frozen=True)
+class DerivedPhoto:
+    """A stored photo: its wire id and the absolute path its document holds."""
+
+    image_id: str
+    image_path: str
+
+
+@dataclass(frozen=True)
+class CropCut:
+    """One crop of a photo: a normalised box and the three numbers of its variant."""
+
+    box: tuple[float, float, float, float]
+    pad: float = 0.0
+    min_side: int = 0
+    max_side: int = 0
+
+    @property
+    def name(self) -> str:
+        return derived_keys.crop_name(self.box, self.pad, self.min_side, self.max_side)
+
+    def spec(self) -> wire.CutSpec:
+        return wire.CutSpec(self.box, self.pad, self.min_side, self.max_side)
+
+
+def _exists_all(keys: Sequence[str]) -> list[bool]:
+    store = build_rooted_store(storage_root_paths())
+    return [store.exists(key) for key in keys]
+
+
+async def _missing(keys: Sequence[str]) -> list[int]:
+    """The positions of ``keys`` that are not in the store."""
+    present = await asyncio.to_thread(_exists_all, keys)
+    return [i for i, here in enumerate(present) if not here]
+
+
+async def _source_file(photo: DerivedPhoto) -> PhotoFile:
+    """The photo as the engine reads it: its key and the content the front reports for it."""
+    try:
+        key = photo_path.file_key(photo.image_path)
+        [answer] = await photo_path.get_photo_path_client().fingerprint([key])
+    except photo_path.PhotoPathUnavailableError as exc:
+        raise DerivedBusyError(f'the photo front is unavailable: {exc}') from exc
+    except photo_path.UnservablePathError as exc:
+        raise FileNotFoundError(photo.image_path) from exc
+    if isinstance(answer, photo_path.PhotoPathError):
+        if answer.kind == 'not_found':
+            raise FileNotFoundError(photo.image_path)
+        raise DerivedRenderError(f'the photo {photo.image_id} cannot be read: {answer.kind}')
+    return PhotoFile(key, answer)
+
+
+async def _render(
+    photo: DerivedPhoto, *, cuts: Sequence[CropCut] = (), renditions: Sequence[str] = ()
+) -> None:
+    """Ask the engine, once, to write ``cuts`` and ``renditions`` of ``photo``."""
+    from src.app.resources import get_frame_engine_pool
+
+    source = await _source_file(photo)
+    spec = wire.DerivedSpec(
+        project_key=current_project_key(),
+        image_id=photo.image_id,
+        cuts=tuple(c.spec() for c in cuts),
+        renditions=tuple(renditions),
+    )
+    answer = await call_engine(
+        get_frame_engine_pool(), source, _NO_BRANCH_PLAN, caller='derived_files', derived=spec
+    )
+    if isinstance(answer, EngineFailure):
+        message = f'the engine did not write the derived files of {photo.image_id}: {answer.reason}'
+        if answer.reason in _BUSY_REASONS:
+            raise DerivedBusyError(message)
+        raise DerivedRenderError(message)
+    written = {bytes(n).decode() for n in answer.outputs.get(wire.DERIVED_NAMES, [])}
+    wanted = {c.name for c in cuts} | {derived_keys.rendition_file_name(r) for r in renditions}
+    if not wanted <= written:
+        raise DerivedRenderError(
+            f'the engine did not write {sorted(wanted - written)} for {photo.image_id}'
+        )
+
+
+def _crop_key(photo: DerivedPhoto, cut: CropCut) -> str:
+    return crop_key(current_project_key(), photo.image_id, cut.name)
+
+
+async def crop_store_keys(photo: DerivedPhoto, cuts: Sequence[CropCut]) -> list[str]:
+    """The store keys of ``cuts`` of one photo, in the order of ``cuts``.
+
+    The files that are missing are written by the engine in as few calls as the bound allows
+    (one for up to 512 cuts: the engine decodes the original once per call). A worker that needs
+    several crops of one photo calls this, never :func:`crop_store_key` in a loop.
+    """
+    keys = [_crop_key(photo, cut) for cut in cuts]
+    missing = await _missing(keys)
+    unique: dict[str, CropCut] = {}
+    for i in missing:
+        unique.setdefault(keys[i], cuts[i])
+    todo = list(unique.values())
+    for start in range(0, len(todo), MAX_CUTS_PER_CALL):
+        await _render(photo, cuts=todo[start : start + MAX_CUTS_PER_CALL])
+    return keys
+
+
+async def crop_store_key(
+    photo: DerivedPhoto,
+    box: Sequence[float],
+    pad: float = 0.0,
+    min_side: int = 0,
+    max_side: int = 0,
+) -> str:
+    """The store key of one crop of ``photo`` (``ValueError`` for a box or bounds the key rule
+    refuses); the engine writes it when it is missing."""
+    cut = CropCut(
+        (float(box[0]), float(box[1]), float(box[2]), float(box[3])), pad, min_side, max_side
+    )
+    [key] = await crop_store_keys(photo, [cut])
+    return key
+
+
+async def crop_thumbnail_store_key(
+    photo: DerivedPhoto,
+    box: Sequence[float],
+    size: int | None,
+    photo_size: tuple[int, int] | None,
+) -> str:
+    """The store key of the crop a grid shows at ``size``.
+
+    A variant with ``max_side`` of ``size``, written once on a miss, so a grid never downloads a
+    source-size crop. The plain crop when ``size`` is absent or the crop is no larger than it (the
+    variant would hold the same pixels): the file ingest wrote, no engine call. ``photo_size`` is
+    the stored ``(width, height)``; without it the variant is asked for.
+    """
+    if size is not None and (
+        photo_size is None or preview_geometry.long_side(box, *photo_size) > size
+    ):
+        return await crop_store_key(photo, box, max_side=size)
+    return await crop_store_key(photo, box)
+
+
+def rendition_for(size: int) -> derived_keys.Rendition:
+    """The smallest thumbnail whose long side is at least ``size``, else the largest."""
+    for entry in derived_keys.RENDITIONS:
+        if entry.long_side >= size:
+            return entry
+    return derived_keys.RENDITIONS[-1]
+
+
+async def rendition_store_key(photo: DerivedPhoto, size: int) -> str:
+    """The store key of the thumbnail of ``photo`` that serves ``size`` (see :func:`rendition_for`);
+    the engine writes it when it is missing."""
+    entry = rendition_for(size)
+    key = make_key(
+        STORE_ROOT,
+        *derived_keys.derived_dir(current_project_key()).split('/'),
+        derived_keys.THUMBS,
+        derived_keys.check_image_id(photo.image_id),
+        derived_keys.rendition_file_name(entry.name),
+    )
+    if await _missing([key]):
+        await _render(photo, renditions=[entry.name])
+    return key
+
+
+async def whole_frame_store_key(photo: DerivedPhoto, max_dim: int) -> str:
+    """The store key of the whole photo with its long side at most ``max_dim``.
+
+    Up to the largest thumbnail that is :func:`rendition_store_key`; above it a whole-frame crop
+    variant (box ``[0, 0, 1, 1]``, no padding, ``max_side`` of ``max_dim`` held to the engine's
+    bound), written once on a miss. A photo smaller than that is served at its own size.
+    """
+    largest = derived_keys.RENDITIONS[-1]
+    if max_dim <= largest.long_side:
+        return await rendition_store_key(photo, max_dim)
+    return await crop_store_key(
+        photo, _WHOLE_FRAME, max_side=min(max_dim, derived_keys.MAX_CUT_MAX_SIDE)
+    )
+
+
+def derived_bytes(key: str) -> bytes:
+    """The bytes of a derived file in the store (blocking: callers off the loop use a thread)."""
+    _check_derived_key(key)
+    with build_rooted_store(storage_root_paths()).open_read(key) as handle:
+        return handle.read()
+
+
+def served_file(key: str) -> Path:
+    """The file of a derived key, for a route to send. The only caller of ``local_path`` for a
+    derived file."""
+    _check_derived_key(key)
+    return build_rooted_store(storage_root_paths()).local_path(key)
+
+
+def _check_derived_key(key: str) -> None:
+    parsed = parse_key(key)
+    if (
+        parsed.root != STORE_ROOT
+        or parsed.parts[:1] != ('projects',)
+        or parsed.parts[2:3] != ('derived',)
+    ):
+        raise ValueError(f'not a derived file key: {key!r}')
+
+
+__all__ = [
+    'MAX_CUTS_PER_CALL',
+    'CropCut',
+    'DerivedBusyError',
+    'DerivedPhoto',
+    'DerivedRenderError',
+    'crop_store_key',
+    'crop_store_keys',
+    'crop_thumbnail_store_key',
+    'derived_bytes',
+    'rendition_for',
+    'rendition_store_key',
+    'served_file',
+    'whole_frame_store_key',
+]

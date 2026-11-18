@@ -51,6 +51,20 @@ def _photo_bytes(inp: Any) -> bytes:
     return _one_bytes(inp)
 
 
+def _derived_spec(raw: bytes) -> wire.DerivedSpec:
+    body = json.loads(raw)
+    return wire.DerivedSpec(
+        project_key=int(body['dir'].split('/')[1]),
+        image_id=body['image_id'],
+        crops=body['crops'],
+        cuts=tuple(
+            wire.CutSpec(tuple(c['box']), c['pad'], c['min_side'], c['max_side'])
+            for c in body['cuts']
+        ),
+        renditions=tuple(body['renditions']),
+    )
+
+
 def _decoded_size(data: bytes) -> tuple[int, int] | None:
     try:
         with Image.open(io.BytesIO(data)) as image:
@@ -73,6 +87,7 @@ def engine_result(
     route: str = 'gpu',
     det_class: int = 1,
     embed_dim: int = 3,
+    derived: wire.DerivedSpec | None = None,
 ) -> _Result:
     """The tensors of one answer as the client reads them (the text ones as one BYTES element)."""
     answer = (
@@ -87,6 +102,7 @@ def engine_result(
             route=route,
             det_class=det_class,
             embed_dim=embed_dim,
+            derived=derived,
         )
     )
     return _Result(
@@ -96,7 +112,7 @@ def engine_result(
             wire.BRANCH_STATUS: _text(wire.encode_branch_status(answer.branches)),
             **{
                 name: np.array(value, dtype=np.object_)
-                if name == wire.CROP_JPEGS
+                if name in (wire.CROP_JPEGS, wire.DERIVED_NAMES)
                 else np.asarray(value)
                 for name, value in answer.outputs.items()
             },
@@ -137,8 +153,14 @@ class Engine:
     async def infer(self, model: str, inputs: list, outputs: list, **_k: Any) -> _Result:
         assert model == wire.MODEL_NAME
         data = _photo_bytes(inputs[0])
-        plan = wire.parse_plan(_one_bytes(inputs[1]), has_boxes=len(inputs) > 2)
-        self.calls.append({'nbytes': len(data), 'plan': plan})
+        named = {inp.name(): inp for inp in inputs}
+        derived = _derived_spec(_one_bytes(named[wire.DERIVED])) if wire.DERIVED in named else None
+        plan = wire.parse_plan(
+            _one_bytes(named[wire.PLAN]),
+            has_boxes=wire.BOXES in named,
+            derived_work=derived is not None and derived.has_work,
+        )
+        self.calls.append({'nbytes': len(data), 'plan': plan, 'derived': derived})
         if self.raises is not None:
             raise self.raises
         gate = self.gates.get(data)
@@ -158,6 +180,7 @@ class Engine:
             route=self.route,
             embed_dim=self.embed_dim,
             det_class=self.det_class,
+            derived=derived,
         )
 
 
