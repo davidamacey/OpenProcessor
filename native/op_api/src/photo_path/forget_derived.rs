@@ -1,9 +1,10 @@
 //! `POST /internal/photo-path/v1/forget_derived` (`INTERFACE.md` section 3.5): erase derived
 //! files from the durable store.
 //!
-//! Four forms, exactly one per call: `image_ids` (every crop and thumbnail of those photos),
-//! `names` (named crop files), `paths` (files relative to the project's derived folder) or `all`
-//! (the whole derived folder of the project, for the project delete). The call only deletes and
+//! Five forms, exactly one per call: `image_ids` (every crop and thumbnail of those photos),
+//! `names` (named crop files), `boxes` (every variant of the given boxes of a photo: the plain,
+//! padded and sized crop files that share a box id), `paths` (files relative to the project's
+//! derived folder) or `all` (the whole derived folder of the project, for the project delete). The call only deletes and
 //! every form is idempotent. Prefix forms need `delete_prefix`; a file key needs `delete_file`,
 //! because listing a file key as a folder finds nothing.
 
@@ -42,6 +43,7 @@ struct ForgetRequest {
     project_key: i64,
     image_ids: Option<Vec<String>>,
     names: Option<Vec<NamedCrops>>,
+    boxes: Option<Vec<BoxedCrops>>,
     paths: Option<Vec<String>>,
     all: Option<bool>,
 }
@@ -54,6 +56,14 @@ struct NamedCrops {
     names: Vec<String>,
 }
 
+/// The boxes of one photo whose crop files of every variant go.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct BoxedCrops {
+    image_id: String,
+    box_ids: Vec<String>,
+}
+
 /// The answer: how many objects went.
 #[derive(Debug, Serialize)]
 struct Deleted {
@@ -64,6 +74,8 @@ struct Deleted {
 enum Form {
     Photos(Vec<ImageId>),
     Files(Vec<StorageKey>),
+    /// Each photo's crops folder with the box id whose variants go.
+    Boxes(Vec<(StorageKey, String)>),
     All,
 }
 
@@ -100,10 +112,10 @@ async fn forget_derived(
         })
 }
 
-/// A 422 for one entry of a list inside a list field of the body (`body.names[i].<inner>`).
-fn refuse_in_names(index: usize, inner: &str, msg: String) -> ApiError {
+/// A 422 for one entry of a list inside a list field of the body (`body.<field>[i].<inner>`).
+fn refuse_in(field: &str, index: usize, inner: &str, msg: String) -> ApiError {
     ApiError::validation(&[ValidationIssue {
-        loc: ["body", "names"]
+        loc: ["body", field]
             .iter()
             .map(|part| Loc::Field((*part).to_owned()))
             .chain([Loc::Index(index), Loc::Field(inner.to_owned())])
@@ -118,6 +130,7 @@ fn parse(request: &ForgetRequest, project: ProjectId) -> Result<Form, ApiError> 
     let given = [
         ("image_ids", request.image_ids.is_some()),
         ("names", request.names.is_some()),
+        ("boxes", request.boxes.is_some()),
         ("paths", request.paths.is_some()),
         ("all", request.all.is_some()),
     ];
@@ -126,13 +139,13 @@ fn parse(request: &ForgetRequest, project: ProjectId) -> Result<Form, ApiError> 
         ([], _) => Err(body_field_refusal(
             "image_ids",
             None,
-            "send image_ids, names, paths or all: true",
+            "send image_ids, names, boxes, paths or all: true",
             "missing",
         )),
         ([_, second, ..], _) => Err(body_field_refusal(
             second,
             None,
-            "send exactly one of image_ids, names, paths or all",
+            "send exactly one of image_ids, names, boxes, paths or all",
             "value_error",
         )),
         (
@@ -161,6 +174,12 @@ fn parse(request: &ForgetRequest, project: ProjectId) -> Result<Form, ApiError> 
             },
         ) => parse_names(project, names).map(Form::Files),
         (
+            ["boxes"],
+            ForgetRequest {
+                boxes: Some(boxes), ..
+            },
+        ) => parse_boxes(project, boxes).map(Form::Boxes),
+        (
             _,
             ForgetRequest {
                 paths: Some(paths), ..
@@ -169,7 +188,7 @@ fn parse(request: &ForgetRequest, project: ProjectId) -> Result<Form, ApiError> 
         _ => Err(body_field_refusal(
             "image_ids",
             None,
-            "send image_ids, names, paths or all: true",
+            "send image_ids, names, boxes, paths or all: true",
             "missing",
         )),
     }
@@ -207,6 +226,39 @@ fn is_crop_name(name: &str) -> bool {
         })
 }
 
+/// A box id: 16 lower-case hex characters, the first part of a crop file name.
+fn is_box_id(id: &str) -> bool {
+    id.len() == 16 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn parse_boxes(
+    project: ProjectId,
+    groups: &[BoxedCrops],
+) -> Result<Vec<(StorageKey, String)>, ApiError> {
+    let total: usize = groups.iter().map(|g| g.box_ids.len()).sum();
+    if total > MAX_ITEMS {
+        return Err(too_many("boxes", total));
+    }
+    let mut boxes = Vec::with_capacity(total);
+    for (i, group) in groups.iter().enumerate() {
+        let image = ImageId::parse(&group.image_id)
+            .map_err(|e| refuse_in("boxes", i, "image_id", e.to_string()))?;
+        let prefix = StorageKey::derived_prefix(project, DerivedKind::Crops, &image);
+        for id in &group.box_ids {
+            if !is_box_id(id) {
+                return Err(refuse_in(
+                    "boxes",
+                    i,
+                    "box_ids",
+                    format!("{id} is not a box id (16 lower-case hex characters)"),
+                ));
+            }
+            boxes.push((prefix.clone(), id.clone()));
+        }
+    }
+    Ok(boxes)
+}
+
 fn parse_names(project: ProjectId, groups: &[NamedCrops]) -> Result<Vec<StorageKey>, ApiError> {
     let total: usize = groups.iter().map(|g| g.names.len()).sum();
     if total > MAX_ITEMS {
@@ -215,9 +267,9 @@ fn parse_names(project: ProjectId, groups: &[NamedCrops]) -> Result<Vec<StorageK
     let mut keys = Vec::with_capacity(total);
     for (i, group) in groups.iter().enumerate() {
         let image = ImageId::parse(&group.image_id)
-            .map_err(|e| refuse_in_names(i, "image_id", e.to_string()))?;
+            .map_err(|e| refuse_in("names", i, "image_id", e.to_string()))?;
         for name in &group.names {
-            let bad = |msg: String| refuse_in_names(i, "names", msg);
+            let bad = |msg: String| refuse_in("names", i, "names", msg);
             if !is_crop_name(name) {
                 return Err(bad(format!(
                     "{name} is not a crop file name (<16 hex>_<1 to 8 hex>.jpg)"
@@ -274,6 +326,14 @@ async fn remove(state: &AppState, project: ProjectId, form: Form) -> Result<u64,
                 .collect();
             let counts: Vec<u64> = stream::iter(prefixes)
                 .map(|prefix| async move { derived.delete_prefix(&prefix).await })
+                .buffer_unordered(state.blocking_limit)
+                .try_collect()
+                .await?;
+            Ok(counts.iter().sum())
+        }
+        Form::Boxes(boxes) => {
+            let counts: Vec<u64> = stream::iter(boxes)
+                .map(|(prefix, id)| async move { derived.delete_box(&prefix, &id).await })
                 .buffer_unordered(state.blocking_limit)
                 .try_collect()
                 .await?;

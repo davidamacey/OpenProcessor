@@ -207,6 +207,27 @@ impl Derived {
         }
         Ok(deleted)
     }
+
+    /// Delete every variant of one box: the files `<box id>_<variant>.jpg` under `prefix` (one
+    /// photo's crops folder, [`StorageKey::derived_prefix`]). Idempotent. Returns how many objects
+    /// were deleted; this host's cached copies go at once, as in [`Derived::delete_file`].
+    ///
+    /// # Errors
+    ///
+    /// [`StorageError::Refused`] when `prefix` is not under a project's `derived` folder,
+    /// [`StorageError::Store`] when the store fails.
+    pub async fn delete_box(&self, prefix: &StorageKey, box_id: &str) -> Result<u64, StorageError> {
+        check_derived(prefix, PREFIX_SEGMENTS)?;
+        let stem = format!("{box_id}_");
+        let gone =
+            erase::delete_where(&self.durable, prefix, |name| name.starts_with(&stem)).await?;
+        if let Some(cache) = &self.cache {
+            for key in &gone {
+                cache.remove(key).await;
+            }
+        }
+        Ok(gone.len() as u64)
+    }
 }
 
 async fn fetch(

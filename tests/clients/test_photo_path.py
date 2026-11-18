@@ -398,6 +398,7 @@ async def test_forget_derived_forms() -> None:
         == 2
     )
     assert await client.forget_derived(12, paths=[f'crops/{IMAGE_A}/{CROP}']) == 2
+    assert await client.forget_derived(12, boxes={IMAGE_A: ['0123456789abcdef']}) == 2
     assert bodies == [
         {'project_key': 12, 'all': True},
         {'project_key': 12, 'image_ids': [IMAGE_A, IMAGE_B]},
@@ -406,6 +407,7 @@ async def test_forget_derived_forms() -> None:
             'names': [{'image_id': IMAGE_A, 'names': [CROP, 'fedcba9876543210_1a2b3c4d.jpg']}],
         },
         {'project_key': 12, 'paths': [f'crops/{IMAGE_A}/{CROP}']},
+        {'project_key': 12, 'boxes': [{'image_id': IMAGE_A, 'box_ids': ['0123456789abcdef']}]},
     ]
 
 
@@ -428,9 +430,9 @@ async def test_forget_derived_sends_at_most_512_names_a_call_and_adds_the_counts
 @pytest.mark.asyncio
 async def test_forget_derived_refuses_a_mix_an_empty_form_and_a_bad_image_id() -> None:
     client = _client(lambda _r: httpx.Response(200, json={'deleted': 0}))
-    with pytest.raises(ValueError, match='one of image_ids, names and paths'):
+    with pytest.raises(ValueError, match='one of image_ids, names, boxes and paths'):
         await client.forget_derived(12, [IMAGE_A], paths=['crops/x'])
-    empties: list[dict[str, Any]] = [{'image_ids': []}, {'names': {}}, {'paths': []}]
+    empties: list[dict[str, Any]] = [{'image_ids': []}, {'names': {}}, {'boxes': {}}, {'paths': []}]
     for empty in empties:
         with pytest.raises(ValueError, match='non-empty'):
             await client.forget_derived(12, **empty)

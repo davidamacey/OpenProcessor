@@ -249,18 +249,19 @@ def _remember_old_box(
 
 
 async def _forget_old_crop(image_id: str, old_box: Any, new_box: Any) -> None:
-    """Erase the plain crop file of the box the item left. The file is named by its box, so a
-    stale one is never served for the new box; a failed erase is logged and the edit stands."""
+    """Erase every crop file (plain, padded, sized) of the box the item left. The files are named by
+    their box, so a stale one is never served for the new box; a failed erase is logged and the
+    edit stands."""
     try:
         wire_id = derived_keys.check_image_id(image_id)
-        name = derived_keys.crop_name(old_box or ())
-        if name == derived_keys.crop_name(new_box or ()):
+        old_id = derived_keys.box_id(old_box or ())
+        if old_id == derived_keys.box_id(new_box or ()):
             return
     except ValueError:
         return
     try:
         front = photo_path.get_photo_path_client()
-        await front.forget_derived(current_project_key(), names={wire_id: [name]})
+        await front.forget_derived(current_project_key(), boxes={wire_id: [old_id]})
     except (
         photo_path.PhotoPathCallError,
         photo_path.PhotoPathUnavailableError,

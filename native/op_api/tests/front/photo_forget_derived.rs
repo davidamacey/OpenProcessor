@@ -150,6 +150,70 @@ async fn names_erase_only_those_crop_files_of_both_photos() {
 }
 
 #[tokio::test]
+async fn boxes_erase_every_variant_of_those_boxes_only() {
+    bounded("forget_derived_boxes", async {
+        let internal = front().await;
+        let (box_1, box_2) = ("0123456789abcdef", "fedcba9876543210");
+        let gone = [
+            place(9410, &format!("crops/{IMG_A}/{box_1}_0.jpg")),
+            place(9410, &format!("crops/{IMG_A}/{box_1}_89abcdef.jpg")),
+            place(9410, &format!("crops/{IMG_B}/{box_2}_0.jpg")),
+        ];
+        let kept = [
+            place(9410, &format!("crops/{IMG_A}/{box_2}_0.jpg")),
+            place(9410, &format!("crops/{IMG_B}/{box_1}_0.jpg")),
+            place(9410, &format!("thumbs/{IMG_A}/{box_1}_0.jpg")),
+        ];
+        let body = json!({"project_key": 9410, "boxes": [
+            {"image_id": IMG_A, "box_ids": [box_1]},
+            {"image_id": IMG_B, "box_ids": [box_2]},
+        ]});
+
+        let first = call(&internal, body.clone()).await;
+        let again = call(&internal, body).await;
+
+        assert_eq!(first.json(), json!({"deleted": 3}));
+        assert_eq!(
+            (again.status, again.json()),
+            (StatusCode::OK, json!({"deleted": 0}))
+        );
+        assert!(gone.iter().all(|k| !exists(k)) && kept.iter().all(|k| exists(k)));
+        internal.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_bad_box_id_or_too_many_boxes_refuse_the_call_whole() {
+    bounded("forget_derived_boxes_refused", async {
+        let internal = front().await;
+        let file = place(9411, &format!("crops/{IMG_A}/0123456789abcdef_0.jpg"));
+        let many: Vec<String> = (0..513).map(|i| format!("{i:016x}")).collect();
+        let bodies = [
+            ("a short id", json!({"boxes": [{"image_id": IMG_A, "box_ids": ["0123"]}]})),
+            (
+                "an upper-case id",
+                json!({"boxes": [{"image_id": IMG_A, "box_ids": ["0123456789ABCDEF"]}]}),
+            ),
+            ("a bad photo", json!({"boxes": [{"image_id": "nope", "box_ids": ["0123456789abcdef"]}]})),
+            ("513 boxes", json!({"boxes": [{"image_id": IMG_A, "box_ids": many}]})),
+            (
+                "boxes with names",
+                json!({"boxes": [{"image_id": IMG_A, "box_ids": ["0123456789abcdef"]}], "all": true}),
+            ),
+        ];
+        for (what, mut body) in bodies {
+            body["project_key"] = json!(9411);
+            let answer = call(&internal, body).await;
+            assert_eq!(answer.status, StatusCode::UNPROCESSABLE_ENTITY, "{what}");
+        }
+        assert!(exists(&file), "a refused call removed something");
+        internal.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn paths_erase_a_crop_and_a_thumb_file() {
     bounded("forget_derived_paths", async {
         let internal = front().await;
@@ -305,7 +369,7 @@ async fn a_refusal_names_the_body_field_in_fastapis_shape() {
                 json!({"project_key": 9409, "image_ids": [IMG_A], "all": true}),
                 json!(["body", "all"]),
                 "value_error",
-                "send exactly one of image_ids, names, paths or all",
+                "send exactly one of image_ids, names, boxes, paths or all",
             ),
             (
                 json!({"project_key": 9409, "paths": [IMG_A, "a//b"]}),
@@ -317,7 +381,7 @@ async fn a_refusal_names_the_body_field_in_fastapis_shape() {
                 json!({"project_key": 9409}),
                 json!(["body", "image_ids"]),
                 "missing",
-                "send image_ids, names, paths or all: true",
+                "send image_ids, names, boxes, paths or all: true",
             ),
         ];
         for (body, loc, kind, msg) in bodies {

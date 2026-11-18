@@ -207,12 +207,12 @@ def front(world: Any, monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 
 
 def _name(box: list[float]) -> str:
-    return derived_keys.crop_name(box)
+    return derived_keys.box_id(box)
 
 
 def test_a_move_erases_the_plain_crop_file_of_the_old_box(world: Any, front: MagicMock) -> None:
     assert _patch(_client(world, FakePE()), MOVED, 0).status_code == 200
-    front.forget_derived.assert_awaited_once_with(PROJECT_KEY, names={IMAGE_ID: [_name(ORIGINAL)]})
+    front.forget_derived.assert_awaited_once_with(PROJECT_KEY, boxes={IMAGE_ID: [_name(ORIGINAL)]})
 
 
 def test_an_undo_erases_the_crop_file_of_the_box_it_leaves(world: Any, front: MagicMock) -> None:
@@ -220,7 +220,7 @@ def test_an_undo_erases_the_crop_file_of_the_box_it_leaves(world: Any, front: Ma
     _patch(client, MOVED, 0)
     front.forget_derived.reset_mock()
     assert _undo(client, 1).status_code == 200
-    front.forget_derived.assert_awaited_once_with(PROJECT_KEY, names={IMAGE_ID: [_name(MOVED)]})
+    front.forget_derived.assert_awaited_once_with(PROJECT_KEY, boxes={IMAGE_ID: [_name(MOVED)]})
 
 
 def test_a_move_to_the_same_box_erases_nothing(world: Any, front: MagicMock) -> None:

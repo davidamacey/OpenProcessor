@@ -65,3 +65,34 @@ pub async fn delete_prefix(durable: &Durable, prefix: &StorageKey) -> Result<u64
     }
     Ok(deleted)
 }
+
+/// Delete the objects directly under `prefix` whose file name `wanted` accepts, and return their
+/// keys (for a caller that keeps a copy of them). The store lists by whole path segments, so a
+/// name that only starts alike (`<box id>_`) is chosen here. Idempotent.
+///
+/// # Errors
+///
+/// [`StorageError::Refused`] for a source or landing prefix, [`StorageError::Store`] when
+/// listing or deleting fails, [`StorageError::Key`] when a listed path is not a key.
+pub async fn delete_where(
+    durable: &Durable,
+    prefix: &StorageKey,
+    wanted: impl Fn(&str) -> bool,
+) -> Result<Vec<StorageKey>, StorageError> {
+    check_deletable(prefix)?;
+    let listed: Vec<_> = durable
+        .store()
+        .list(Some(prefix.as_path()))
+        .try_collect()
+        .await
+        .map_err(|e| StorageError::store("list", prefix, e))?;
+    let mut deleted = Vec::new();
+    for meta in listed {
+        if meta.location.filename().is_some_and(&wanted) {
+            let key = StorageKey::parse(meta.location.as_ref()).map_err(StorageError::Key)?;
+            delete(durable, &key).await?;
+            deleted.push(key);
+        }
+    }
+    Ok(deleted)
+}
