@@ -1,0 +1,2 @@
+# Lane D3e (chapter 1): PE is built by every core install, so the core tier requires its encoders.
+tests/installer/test_pe_crop_encoder_install.py::test_the_core_tier_does_not_require_the_crop_encoder	python: tests/installer/test_pe_crop_encoder_install.py::test_the_core_tier_requires_the_frame_and_crop_encoders
