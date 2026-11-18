@@ -27,14 +27,15 @@ from typing import Any
 import numpy as np
 
 from scripts.research.title_model import memories as mem, score
+from src.config.settings import TritonModelConfig
 
 
 HTTP_TIMEOUT_S = 60.0
 PE_TEXT_CONTEXT = 32
 PRECISION = 0.90
 ENCODERS = {
-    'mobileclip2_s2': ('mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encoder'),
-    'pe_core_l14_336': ('pe_image_encoder', 'pe_text_encoder'),
+    'mobileclip2_s2': (TritonModelConfig.CLIP_IMAGE_MODEL, TritonModelConfig.CLIP_TEXT_MODEL),
+    'pe_core_l14_336': (TritonModelConfig.PE_IMAGE_MODEL, TritonModelConfig.PE_TEXT_MODEL),
 }
 
 
@@ -132,7 +133,9 @@ class PeClient:
         inp = self.mod.InferInput('images', [1, 3, 336, 336], 'UINT8')
         inp.set_data_from_numpy(chw[None])
         res = self.client.infer(
-            'pe_image_encoder', [inp], outputs=[self.mod.InferRequestedOutput('image_embeddings')]
+            TritonModelConfig.PE_IMAGE_MODEL,
+            [inp],
+            outputs=[self.mod.InferRequestedOutput('image_embeddings')],
         )
         return np.asarray(res.as_numpy('image_embeddings')[0], dtype=np.float32)
 
@@ -141,7 +144,9 @@ class PeClient:
         inp = self.mod.InferInput('text_tokens', list(tokens.shape), 'INT64')
         inp.set_data_from_numpy(tokens)
         res = self.client.infer(
-            'pe_text_encoder', [inp], outputs=[self.mod.InferRequestedOutput('text_embeddings')]
+            TritonModelConfig.PE_TEXT_MODEL,
+            [inp],
+            outputs=[self.mod.InferRequestedOutput('text_embeddings')],
         )
         return np.asarray(res.as_numpy('text_embeddings')[0], dtype=np.float32)
 

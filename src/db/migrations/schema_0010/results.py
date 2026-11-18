@@ -132,7 +132,7 @@ RAW_LABEL_CLUSTERS = Table(
         PROJECT,
         'raw_label text NOT NULL',
         _ANALYSER,
-        'cluster_id integer NOT NULL',
+        'label_cluster_id integer NOT NULL',
         'cluster_name text NOT NULL',
         'distance real NULL',
     ),
