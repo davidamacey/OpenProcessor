@@ -15198,6 +15198,15 @@
             "title": "Model",
             "type": "string"
           },
+          "output": {
+            "default": "fused",
+            "enum": [
+              "fused",
+              "raw"
+            ],
+            "title": "Output",
+            "type": "string"
+          },
           "version": {
             "default": "1",
             "title": "Version",
@@ -15632,22 +15641,17 @@
       "IngestProfileBody": {
         "additionalProperties": false,
         "properties": {
-          "primary": {
-            "$ref": "#/components/schemas/IngestDetectorSpec"
-          },
-          "secondary": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/IngestDetectorSpec"
-              },
-              {
-                "type": "null"
-              }
-            ]
+          "detectors": {
+            "items": {
+              "$ref": "#/components/schemas/IngestDetectorSpec"
+            },
+            "minItems": 1,
+            "title": "Detectors",
+            "type": "array"
           }
         },
         "required": [
-          "primary"
+          "detectors"
         ],
         "title": "IngestProfileBody",
         "type": "object"

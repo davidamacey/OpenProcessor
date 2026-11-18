@@ -73,7 +73,7 @@ def ingest_project(api: Any, opensearch: Any, stem: str) -> Iterator[IngestProje
     # Ingest answers 503 until the project has a detector; the fake Triton serves this one.
     created = api.post(
         f'{project.prefix}/ingest_profiles',
-        json={'name': 'harness_detector', 'body': {'primary': {'model': DETECTOR_MODEL}}},
+        json={'name': 'harness_detector', 'body': {'detectors': [{'model': DETECTOR_MODEL}]}},
     )
     assert created.status_code == 201, created.text
     activated = api.post(f'{project.prefix}/ingest_profiles/harness_detector/activate', json={})

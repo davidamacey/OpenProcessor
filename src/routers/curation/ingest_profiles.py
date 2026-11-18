@@ -87,8 +87,8 @@ def _to_summary(record: IngestProfileRecord) -> IngestProfileSummary:
         read_only=record.read_only,
         revision=record.revision,
         etag=record.etag,
-        primary_model=body.primary.model,
-        secondary_model=body.secondary.model if body.secondary else None,
+        primary_model=body.detectors[0].model,
+        secondary_model=body.detectors[1].model if len(body.detectors) > 1 else None,
         active=record.active,
         active_revision=record.active_revision,
         updated_at=record.updated_at,
@@ -232,7 +232,7 @@ async def list_ingest_profiles(
                 IngestProfileTemplateSummary(
                     name=template_name,
                     path=f'examples/ingest_profiles/{template_name}.json',
-                    primary_model=body.primary.model,
+                    primary_model=body.detectors[0].model,
                 )
             )
     ref = store.current.active_ingest_profile

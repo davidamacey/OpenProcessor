@@ -105,7 +105,7 @@ def test_ingest_profile_answers_422_for_an_outside_labels_path(
 ) -> None:
     prefix = '/curation/projects/default/ingest_profiles'
     for bad in _bad_paths(repo, outside):
-        body = {'primary': {'model': 'm', 'labels_path': bad}}
+        body = {'detectors': [{'model': 'm', 'labels_path': bad}]}
         resp = ingest_profile_client.post(prefix, json={'name': 'p1', 'body': body})
         assert resp.status_code == 422, bad
         assert 'TOP-SECRET' not in resp.text

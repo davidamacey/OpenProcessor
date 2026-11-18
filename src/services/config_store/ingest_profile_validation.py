@@ -3,9 +3,10 @@ Triton models it names).
 
 Shape is checked on every save; servability only when activating (a saved
 profile may name a model that is not loaded yet, as a region profile can). The
-primary must serve the fused ``[300, 6]`` detection tensor ingest reads (an engine
-exported before that contract is refused with the export command); the secondary the single
-raw tensor the ensemble path reads. ``force`` bypasses only a Triton
+first entry must serve the fused ``[300, 6]`` detection tensor ingest reads (an engine
+exported before that contract is refused with the export command); every entry serves what its
+``output`` names: ``fused`` that tensor, ``raw`` the single raw tensor the ensemble path reads.
+The list holds 1 to ``OP_INGEST_MAX_DETECTORS`` entries, no served model name twice. ``force`` bypasses only a Triton
 outage (``triton_unreachable``, which may be stale); a model that is loaded but
 not ready or lacks the outputs is never bypassable.
 """
@@ -19,6 +20,7 @@ from tritonclient.utils import InferenceServerException
 
 from src.clients.frame_engine import PROBE_UNDELIVERED, probe_ready
 from src.clients.model_adapters import FUSED_OUTPUT, is_fused_shape
+from src.config import get_curation_config
 from src.schemas.curation.config_common import ValidationReport
 from src.schemas.curation.ingest_profile import IngestProfileBody
 from src.services.config_store.pack_validation import NAME_RE, RESERVED_NAMES
@@ -62,6 +64,14 @@ def _check_name(name: str | None, existing_names: frozenset[str]) -> list[Valida
     return issues
 
 
+def _path(loc: Sequence[str | int]) -> str:
+    """``detectors[0].model`` for the pydantic location ``('detectors', 0, 'model')``."""
+    out = ''
+    for part in loc:
+        out += f'[{part}]' if isinstance(part, int) else f'.{part}' if out else str(part)
+    return out
+
+
 def _shape_issues(body: dict[str, Any]) -> list[ValidationIssue]:
     try:
         IngestProfileBody.model_validate(body)
@@ -70,12 +80,62 @@ def _shape_issues(body: dict[str, Any]) -> list[ValidationIssue]:
             _issue(
                 'ingest_profile_field_invalid',
                 'error',
-                f'{".".join(str(p) for p in err["loc"])}: {err["msg"]}',
-                field='.'.join(str(p) for p in err['loc']) or None,
+                f'{_path(err["loc"])}: {err["msg"]}',
+                field=_path(err['loc']) or None,
             )
             for err in exc.errors()
         ]
     return []
+
+
+def _list_issues(body: IngestProfileBody) -> list[ValidationIssue]:
+    """The rules of the detector list that need more than one entry or a setting."""
+    cap = get_curation_config().ingest_max_detectors
+    issues: list[ValidationIssue] = []
+    if len(body.detectors) > cap:
+        issues.append(
+            _issue(
+                'ingest_profile_field_invalid',
+                'error',
+                f'{len(body.detectors)} detectors are listed; this deployment allows at most {cap} '
+                f'(OP_INGEST_MAX_DETECTORS), because each detector adds a model call to every photo',
+                field='detectors',
+            )
+        )
+    if body.detectors[0].output != 'fused':
+        issues.append(
+            _issue(
+                'ingest_profile_field_invalid',
+                'error',
+                'the first detector is the main one and must serve fused boxes '
+                '(output "fused"); list a raw-output model after it',
+                field='detectors[0].output',
+            )
+        )
+    seen: set[str] = set()
+    for i, spec in enumerate(body.detectors):
+        if spec.model in seen:
+            issues.append(
+                _issue(
+                    'ingest_profile_field_invalid',
+                    'error',
+                    f'{spec.model!r} is listed twice; a served model name appears once '
+                    '(versions of one model are separate served model names)',
+                    field=f'detectors[{i}].model',
+                )
+            )
+        seen.add(spec.model)
+        issues.extend(
+            _issue(
+                'ingest_profile_field_invalid',
+                'error',
+                f'{what} {value!r} contains "@", which marks the version in a detector id',
+                field=f'detectors[{i}].{what}',
+            )
+            for what, value in (('model', spec.model), ('version', spec.version))
+            if '@' in value
+        )
+    return issues
 
 
 async def _servable_issues(
@@ -136,6 +196,35 @@ async def _servable_issues(
     return []
 
 
+async def _activation_issues(spec: IngestProfileBody, pool_provider: Any) -> list[ValidationIssue]:
+    from src.services.curation.ingest_detect import RAW_OUTPUT
+
+    try:
+        pool = pool_provider()
+    except RuntimeError as exc:
+        return [
+            _issue(
+                'triton_unreachable',
+                'error',
+                f'Triton is unavailable: {exc}',
+                field='detectors[0].model',
+            )
+        ]
+    issues: list[ValidationIssue] = []
+    for i, detector in enumerate(spec.detectors):
+        fused = detector.output == 'fused'
+        issues.extend(
+            await _servable_issues(
+                pool,
+                detector.model,
+                (FUSED_OUTPUT if fused else RAW_OUTPUT,),
+                f'detectors[{i}].model',
+                fused=fused,
+            )
+        )
+    return issues
+
+
 async def validate_ingest_profile(
     name: str | None,
     body: dict[str, Any],
@@ -144,34 +233,13 @@ async def validate_ingest_profile(
     for_activation: bool = False,
     pool_provider: Any = None,
 ) -> ValidationReport:
-    from src.services.curation.ingest_detect import RAW_OUTPUT
-
-    errors = [*_check_name(name, existing_names), *_shape_issues(body)]
-    if for_activation and not errors:
+    shape = _shape_issues(body)
+    errors = [*_check_name(name, existing_names), *shape]
+    if not shape:
         spec = IngestProfileBody.model_validate(body)
-        try:
-            pool = pool_provider()
-        except RuntimeError as exc:
-            errors.append(
-                _issue(
-                    'triton_unreachable',
-                    'error',
-                    f'Triton is unavailable: {exc}',
-                    field='primary.model',
-                )
-            )
-        else:
-            errors.extend(
-                await _servable_issues(
-                    pool, spec.primary.model, (FUSED_OUTPUT,), 'primary.model', fused=True
-                )
-            )
-            if spec.secondary is not None:
-                errors.extend(
-                    await _servable_issues(
-                        pool, spec.secondary.model, (RAW_OUTPUT,), 'secondary.model'
-                    )
-                )
+        errors.extend(_list_issues(spec))
+        if for_activation and not errors:
+            errors.extend(await _activation_issues(spec, pool_provider))
     return ValidationReport(
         ok=not errors,
         errors=errors,
