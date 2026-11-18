@@ -33,7 +33,13 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from src.clients import frame_engine
-from src.clients.pe_encoder import PE_CROP_MODEL, PE_CROP_SIZE, PE_IMAGE_MODEL, _l2_normalize
+from src.clients.pe_encoder import (
+    PE_CROP_MODEL,
+    PE_CROP_SIZE,
+    PE_IMAGE_MODEL,
+    PE_SIZE,
+    _l2_normalize,
+)
 from src.config.ingest_profiles import model_class_name
 from src.config.project_context import current_project_key
 from src.core.exceptions import EngineUnavailableError
@@ -50,7 +56,6 @@ from src.services.curation.ingest_models import (
 from src.services.curation.ops_metrics import count_decode_route, count_engine_probe
 from src.services.detection.crop_quality import variance_from_sums
 from src.utils.class_names import normalize_class_name
-from src.utils.pe_preprocess import PE_SIZE
 from src.utils.retry import TRITON_CALL_ERRORS
 
 

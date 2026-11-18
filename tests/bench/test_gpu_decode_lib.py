@@ -10,7 +10,6 @@ from PIL import Image
 
 from scripts.bench import gpu_decode_lib as lib
 from src.domain.image_geometry import letterbox_geometry
-from src.services.detection.geometry import letterbox_params
 
 
 def _jpeg(size: tuple[int, int] = (64, 48), mode: str = 'RGB', **save: object) -> bytes:
@@ -100,10 +99,7 @@ def test_route_explains_every_cpu_case() -> None:
 def test_letterbox_geometry_matches_product(size: tuple[int, int]) -> None:
     w, h = size
     g = letterbox_geometry(w, h, 640)
-    scale, (pad_w, pad_h) = letterbox_params(Image.new('RGB', size), target=640)
-    assert g.scale == pytest.approx(scale)
-    assert (g.pad_w, g.pad_h) == (pad_w, pad_h)
-    assert (g.left, g.top) == (int(pad_w), int(pad_h))
+    assert (g.left, g.top) == (int(g.pad_w), int(g.pad_h))
     assert g.left + g.new_w <= 640
     assert g.top + g.new_h <= 640
 

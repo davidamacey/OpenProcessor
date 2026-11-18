@@ -25,8 +25,7 @@ from pathlib import Path
 
 import pytest
 
-from src.clients.pe_encoder import PE_EMBEDDING_DIM, PE_IMAGE_MODEL
-from src.utils.pe_preprocess import PE_SIZE
+from src.clients.pe_encoder import PE_EMBEDDING_DIM, PE_IMAGE_MODEL, PE_SIZE
 
 
 EXPORT_DIR = Path(__file__).resolve().parents[1] / 'export'
@@ -57,12 +56,6 @@ class TestClientContract:
         # InferRequestedOutput('image_embeddings').
         assert cfg.input_name == 'images'
         assert cfg.output_name == 'image_embeddings'
-
-    def test_crop_batching_fits_under_max_batch(self) -> None:
-        """PEEncoder chunks crops at PE_CROP_MAX_BATCH; Triton must accept that."""
-        from src.clients.pe_encoder import PE_CROP_MAX_BATCH
-
-        assert pe_image_triton_config.PETritonConfig().max_batch_size >= PE_CROP_MAX_BATCH
 
     def test_committed_template_matches_the_renderer(self) -> None:
         committed = Path(__file__).resolve().parents[1] / 'models' / PE_IMAGE_MODEL

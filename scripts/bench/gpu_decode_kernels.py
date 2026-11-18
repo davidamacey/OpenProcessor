@@ -3,14 +3,14 @@ a decoded uint8 frame tensor that can stay on the GPU.
 
 Each function names the product function it stands in for and how close it is:
 
-* ``letterbox_u8``  ``geometry.letterbox_to_square``: identical geometry, pad value and box
+* ``letterbox_u8``  ``scripts/bench/letterbox.letterbox_to_square``: identical geometry, pad value and box
   un-map; Pillow's antialiased bilinear resampling is reproduced by ``F.interpolate(...,
   antialias=True)`` in float (Pillow rounds in fixed point), so pixels differ by about one
   grey level (gate T).
 * ``pe_square_u8``  the whole-frame square: OpenCV's ``INTER_LINEAR`` (fixed point, no
   antialiasing) by bilinear without antialiasing (gate T).
 * ``gray_u8``       OpenCV's fixed-point grey weights, bit-identical.
-* ``whole_frame_u8``  ``pe_preprocess.whole_frame_rgb``: **not** the same pixels. The product
+* ``whole_frame_u8``  ``scripts/bench/pe_preprocess.whole_frame_rgb``: **not** the same pixels. The product
   decodes the whole frame a second time at 1/8 scale in the DCT domain (OpenCV
   ``IMREAD_REDUCED_COLOR_8``); a GPU path that decodes once resizes the full frame instead.
 

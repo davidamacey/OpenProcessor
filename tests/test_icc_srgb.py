@@ -1,4 +1,4 @@
-"""Embedded colour profiles to sRGB (``src/utils/icc_srgb.py``): the rule and the table the frame
+"""Embedded colour profiles to sRGB (``scripts/bench/icc_srgb.py``): the rule and the table the frame
 engine's colour step is built from.
 
 Ground truth: littleCMS through Pillow (``ImageCms.profileToProfile``). The engine's half of the
@@ -15,7 +15,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageCms
 
-from src.utils import icc_srgb
+from scripts.bench import icc_srgb
 
 
 ICC = Path(__file__).resolve().parent / 'fixtures' / 'icc'

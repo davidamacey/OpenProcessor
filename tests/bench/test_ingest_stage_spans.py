@@ -54,7 +54,7 @@ def test_stage_list_names_the_formerly_untimed_work() -> None:
 
 
 def test_letterbox_is_timed_and_unchanged() -> None:
-    from src.services.detection.geometry import letterbox_to_square
+    from scripts.bench.letterbox import letterbox_to_square
 
     before = _count('letterbox')
     chw, scale, pad = letterbox_to_square(Image.new('RGB', (200, 100), (10, 20, 30)), 64)

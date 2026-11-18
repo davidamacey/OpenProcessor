@@ -29,9 +29,9 @@ _REPO = Path(__file__).resolve().parents[3]
 
 
 def _load_preprocess() -> Any:
-    """``src.utils.pe_preprocess`` (the repository root is put on the path first)."""
+    """``scripts.bench.pe_preprocess`` (the repository root is put on the path first)."""
     sys.path.insert(0, str(_REPO))
-    from src.utils import pe_preprocess
+    from scripts.bench import pe_preprocess
 
     return pe_preprocess
 

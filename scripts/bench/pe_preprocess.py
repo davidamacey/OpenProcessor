@@ -1,10 +1,5 @@
-"""Canonical PE-Core image preprocessing: whole frames and object crops.
-
-Every code path that produces a *whole-frame* embedding (the images
-index's global embedding field) should go through here, so ingest and
-any backfill yield vectors in exactly the same space — a hard
-requirement for cross-run near-duplicate detection and similar-image
-kNN search.
+"""The Python copy of the PE-Core image preprocessing, kept for the bench and research scripts:
+whole frames and object crops. The product does this in the frame engine.
 
 Convention: resize so the shorter edge is 336, center-crop to
 336x336, return CHW uint8. The scale to ``[0,1]`` and PE-Core's own mean/std
@@ -33,10 +28,8 @@ import io
 import numpy as np
 from PIL import Image, ImageOps
 
+from src.clients.pe_encoder import PE_SIZE
 from src.domain.image_geometry import CROP_FILL, letterbox_geometry
-
-
-PE_SIZE = 336
 
 
 def letterbox_crop_rgb(rgb: np.ndarray, target: int, fill: int = CROP_FILL) -> np.ndarray:
@@ -67,15 +60,6 @@ def to_chw(rgb_uint8: np.ndarray) -> np.ndarray:
     """
     axes = (0, 3, 1, 2) if rgb_uint8.ndim == 4 else (2, 0, 1)
     return np.ascontiguousarray(rgb_uint8.transpose(axes))
-
-
-def to_chw_into(out_chw: np.ndarray, rgb_uint8: np.ndarray) -> None:
-    """:func:`to_chw` of one HWC image written into a contiguous ``(3,H,W)`` slot.
-
-    Fills a preallocated batch in one pass instead of allocating, transposing and
-    stacking one array per image.
-    """
-    out_chw[...] = rgb_uint8.transpose(2, 0, 1)
 
 
 def whole_frame_rgb_from_image(img: Image.Image, target: int = PE_SIZE) -> np.ndarray:

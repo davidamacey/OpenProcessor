@@ -49,5 +49,3 @@ src/utils/class_names.py (module container)	1	per-process class-name cache valid
 src/utils/class_names.py (module lock)	1	per-process class-name cache validated by the registry revision; the lock guards this process cache only
 src/utils/cpu_pool.py (module container)	1	per-process CPU thread pool and in-flight gate; pools are sized per process from totals (src/config/api_pools.py)
 src/utils/cpu_pool.py (module lock)	1	per-process CPU thread pool and in-flight gate; pools are sized per process from totals (src/config/api_pools.py)
-src/utils/icc_srgb.py (module container)	1	per-process memo of an embedded profile's class keyed by the profile bytes; a pure function of them, so never stale
-src/utils/icc_srgb.py (module lock)	1	guards only the memo's bookkeeping in this process; a profile is classified outside it, once per profile (single flight)

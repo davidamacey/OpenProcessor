@@ -5,8 +5,8 @@ from __future__ import annotations
 import pytest
 from PIL import Image
 
+from scripts.bench.letterbox import letterbox_to_square
 from src.domain.image_geometry import crop_rect, letterbox_geometry, undo_letterbox
-from src.services.detection.geometry import letterbox_to_square
 
 
 def _paste_offset(size: tuple[int, int], target: int) -> tuple[int, int]:

@@ -29,11 +29,11 @@ import numpy as np
 import pytest
 from PIL import Image, ImageOps
 
+from scripts.bench.letterbox import letterbox_to_square
+from scripts.bench.pe_preprocess import whole_frame_rgb_from_image
 from src.domain import frame_engine_wire as wire
 from src.domain.image_geometry import letterbox_geometry
 from src.services.detection.crop_quality import variance_from_sums
-from src.services.detection.geometry import letterbox_to_square
-from src.utils.pe_preprocess import whole_frame_rgb_from_image
 
 
 pytestmark = pytest.mark.gpu

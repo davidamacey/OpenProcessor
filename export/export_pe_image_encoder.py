@@ -20,7 +20,7 @@ but with identical numerics.
 
 Why this model matters
 ----------------------
-``src/clients/pe_encoder.py`` (``PEEncoder.encode_images``) calls the Triton
+The frame engine calls the Triton
 model ``pe_image_encoder`` with a single UINT8 input named ``images`` shaped
 ``[B, 3, 336, 336]`` and reads a single FP32 output named
 ``image_embeddings`` shaped ``[B, 1024]``. That embedding is written to the
@@ -30,7 +30,7 @@ visualization. Without this export a fresh deployment has no way to build
 the model its own curation code requires.
 
 The input tensor must be preprocessed exactly the way
-``src/utils/pe_preprocess.py`` does it: resize shorter edge to
+``scripts/bench/pe_preprocess.py`` does it: resize shorter edge to
 336, center-crop 336x336, CHW uint8 RGB pixels. The exported ONNX takes float
 input already scaled to [0, 1] and PE-Core 0.5/0.5 normalized; the two build
 scripts put that arithmetic in the graph (``export/uint8_input.py``) so the
@@ -82,7 +82,7 @@ The crop encoder (``--crop``)
 -----------------------------
 The same weights are exported a second time as a model of its own, ``pe_crop_encoder``, at a 224
 input (``pe_image_constants.CROP_IMAGE_SIZE``): the encoder of object crops, each box letterboxed
-whole (``src/utils/pe_preprocess.py`` ``letterbox_crop_rgb``). ``--crop`` presets the Triton name,
+whole (``scripts/bench/pe_preprocess.py`` ``letterbox_crop_rgb``). ``--crop`` presets the Triton name,
 the input size and the ONNX path for it; the build script takes ``PE_ROLE=crop``:
 
     python export/export_pe_image_encoder.py --crop

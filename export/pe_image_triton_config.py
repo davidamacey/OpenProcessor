@@ -109,27 +109,27 @@ def render_config(cfg: PETritonConfig) -> str:
     if cfg.model_name == CROP_TRITON_MODEL_NAME:
         purpose = (
             f'# {PE_VARIANT} crop encoder — one vector per object box, a model of its own.\n#\n'
-            '# Consumed by src/clients/pe_encoder.py (PEEncoder.embed_crops) and the frame engine\n'
+            '# Consumed by the frame engine\n'
             '# (plan.crop_embed); the vector is stored as the item and box vectors of the crop\n'
             '# space (examples/embedding/catalog.tsv: pe_core_l14_crop224, or _crop336 at a 336\n'
             '# input). The same weights as pe_image_encoder built at this input size; its vectors\n'
             '# are not comparable with it.\n'
-            '# The tensor names below are a contract with that client.'
+            '# The tensor names below are a contract with the engine.'
         )
         pixels = (
             'the whole box scaled to fit the square (aspect kept; antialiased when the box is\n'
             '#         larger than the square) and padded with grey 128\n'
-            '#         (see src/utils/pe_preprocess.py, letterbox_crop_rgb)'
+            '#         (see scripts/bench/pe_preprocess.py, letterbox_crop_rgb)'
         )
     else:
         purpose = (
             f'# {PE_VARIANT} image encoder — whole-frame embeddings.\n#\n'
-            '# Consumed by src/clients/pe_encoder.py (PEEncoder.encode_images); the\n'
+            '# Consumed by the frame engine (plan.embed); the\n'
             '# resulting vector is stored as the curation frame `pe_embedding` field and backs\n'
             '# semantic search, near-duplicate detection and the embedding visualization.\n'
-            '# The tensor names below are a contract with that client.'
+            '# The tensor names below are a contract with the engine.'
         )
-        pixels = 'resized and center-cropped (see src/utils/pe_preprocess.py)'
+        pixels = 'resized and center-cropped (see scripts/bench/pe_preprocess.py)'
 
     return f"""{purpose}
 #

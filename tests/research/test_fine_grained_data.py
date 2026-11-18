@@ -42,7 +42,7 @@ def test_new_models_hold_out_half_of_each_multi_model_make_only() -> None:
 
 
 def test_centre_matches_the_repo_pe_preprocessing() -> None:
-    from src.utils.pe_preprocess import whole_frame_rgb_from_image
+    from scripts.bench.pe_preprocess import whole_frame_rgb_from_image
 
     rng = np.random.default_rng(0)
     img = Image.fromarray(rng.integers(0, 255, (120, 200, 3), dtype=np.uint8))

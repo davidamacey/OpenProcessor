@@ -98,12 +98,9 @@ PICTURE_LIBRARY_MODULES: dict[str, str] = {
     'src/services/curation/open_vocab_test_run.py': 'temporary:read_time:D4c',
     'src/services/curation/probe_models.py': 'probe_on_cut_crop',
     'src/services/curation/probe_predictions.py': 'probe_on_cut_crop',
-    'src/services/detection/geometry.py': 'temporary:read_time:D4b',
     'src/services/labeling/contact_sheet.py': 'judge_sheet',
     'src/services/labeling/region_overlay.py': 'judge_sheet',
     'src/services/labeling/vlm_endpoint_probe.py': 'judge_sheet',
-    'src/utils/icc_srgb.py': 'temporary:read_time:D4b',
-    'src/utils/pe_preprocess.py': 'temporary:read_time:D4b',
 }
 # fmt: on
 

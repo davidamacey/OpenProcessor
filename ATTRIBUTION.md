@@ -275,7 +275,7 @@ used only for code, ids, hashes and paths.
 ## ICC colour profiles (test fixtures)
 
 Three small profiles in `tests/fixtures/icc/` test the conversion of tagged photos to sRGB
-(`src/utils/icc_srgb.py`, `native/frame_engine/src/colour/`). They are not shipped in any image.
+(`scripts/bench/icc_srgb.py`, `native/frame_engine/src/colour/`). They are not shipped in any image.
 
 - `DisplayP3-v4.icc` and `AdobeCompat-v4.icc`: Compact ICC Profiles by Clinton Ingram,
   https://github.com/saucecontrol/Compact-ICC-Profiles, **CC0 1.0** (public domain dedication).

@@ -58,47 +58,6 @@ def test_a_slow_cpu_call_does_not_stop_the_event_loop() -> None:
     assert asyncio.run(main()) < 0.1
 
 
-def test_embed_crops_preprocessing_does_not_block_the_loop(monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.clients import pe_encoder
-    from src.utils import cpu_pool
-
-    monkeypatch.setattr(cpu_pool, 'OFFLOAD_MIN_BYTES', 0)  # the crops here are tiny
-
-    def slow_preprocess(crops: list[np.ndarray]) -> np.ndarray:
-        time.sleep(0.2)
-        return np.zeros((len(crops), 3, 336, 336), dtype=np.uint8)
-
-    monkeypatch.setattr(pe_encoder, '_preprocess_crops', slow_preprocess)
-
-    class _Result:
-        def as_numpy(self, _name: str) -> np.ndarray:
-            return np.ones((1, 1024), dtype=np.float32)
-
-    class _Pool:
-        async def infer(self, _model, _inputs, **_kw):
-            return _Result()
-
-    encoder = pe_encoder.PEEncoder(triton_pool=_Pool())  # type: ignore[arg-type]
-
-    async def main() -> float:
-        gaps: list[float] = []
-
-        async def heartbeat() -> None:
-            last = time.perf_counter()
-            for _ in range(15):
-                await asyncio.sleep(0.01)
-                now = time.perf_counter()
-                gaps.append(now - last)
-                last = now
-
-        beat = asyncio.create_task(heartbeat())
-        await encoder.embed_crops([np.zeros((40, 30, 3), dtype=np.uint8)])
-        await beat
-        return max(gaps)
-
-    assert asyncio.run(main()) < 0.1
-
-
 def test_small_work_runs_in_place_and_large_or_unknown_work_runs_on_the_pool() -> None:
     from src.utils.cpu_pool import OFFLOAD_MIN_BYTES
 

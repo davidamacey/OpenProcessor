@@ -19,7 +19,7 @@ DETECTOR = {
     'fill': 114,
     'pad_split': 'ultralytics_round',
 }
-# src/utils/pe_preprocess.py: shorter edge to 336 with Pillow BILINEAR, centre square, mean/std 0.5.
+# scripts/bench/pe_preprocess.py: shorter edge to 336 with Pillow BILINEAR, centre square, mean/std 0.5.
 PE_IMAGE = {
     'dtype': 'uint8',
     'layout': 'NCHW',

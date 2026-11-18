@@ -95,7 +95,7 @@ def test_detect_arm_scaleup_only_changes_the_scale() -> None:
 def test_ingest_arm_is_the_product_letterbox() -> None:
     from PIL import Image
 
-    from src.services.detection.geometry import letterbox_to_square
+    from scripts.bench.letterbox import letterbox_to_square
 
     img = Image.new('RGB', (320, 240), (255, 255, 255))
     a, b = dc.preprocess(img, 'ingest'), letterbox_to_square(img, 640)
