@@ -17,17 +17,60 @@ from concurrent import futures
 from http.server import ThreadingHTTPServer
 from pathlib import Path
 
+import cv2
 import grpc
 import numpy as np
 import pytest
 import tritonclient.grpc as triton
 from tritonclient.grpc import service_pb2_grpc
 
-from src.utils.face_align import align_faces_batch, preprocess_for_arcface
-from src.utils.scrfd_decode import ALL_OUTPUT_NAMES, decode_scrfd_outputs, preprocess_scrfd
+from scripts.validation.face_align import align_faces_batch, preprocess_for_arcface
+from scripts.validation.scrfd_decode import ALL_OUTPUT_NAMES, INPUT_SIZE, decode_scrfd_outputs
 
 
 ROOT = Path(__file__).resolve().parents[2]
+
+
+def preprocess_scrfd(img: np.ndarray, input_size: int = INPUT_SIZE) -> tuple[np.ndarray, float]:
+    """
+    Preprocess image for SCRFD inference.
+
+    Letterbox resize to input_size maintaining aspect ratio,
+    pad with zeros, normalize with mean=127.5, std=128.
+
+    Args:
+        img: BGR image from cv2.imread, shape [H, W, 3]
+        input_size: Model input size (default 640)
+
+    Returns:
+        Tuple of:
+        - blob: [1, 3, input_size, input_size] FP32 normalized
+        - det_scale: Scale factor for inverse transform
+    """
+    im_ratio = float(img.shape[0]) / img.shape[1]
+    model_ratio = 1.0  # Square input
+
+    if im_ratio > model_ratio:
+        new_height = input_size
+        new_width = int(new_height / im_ratio)
+    else:
+        new_width = input_size
+        new_height = int(new_width * im_ratio)
+
+    det_scale = float(new_height) / img.shape[0]
+
+    resized = cv2.resize(img, (new_width, new_height))
+
+    # Zero-pad to input_size x input_size (top-left aligned)
+    det_img = np.zeros((input_size, input_size, 3), dtype=np.uint8)
+    det_img[:new_height, :new_width, :] = resized
+
+    # Normalize: (pixel - 127.5) / 128.0, BGR->RGB, CHW
+    blob = cv2.dnn.blobFromImage(
+        det_img, 1.0 / 128.0, (input_size, input_size), (127.5, 127.5, 127.5), swapRB=True
+    )
+
+    return blob, det_scale
 
 
 def _load(name: str, path: Path):

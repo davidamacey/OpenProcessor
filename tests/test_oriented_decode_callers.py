@@ -11,8 +11,6 @@ import numpy as np
 import pytest
 from PIL import Image, ImageOps
 
-from src.clients.triton_preprocess import preprocess_clip_cpu, preprocess_for_mobileclip
-from src.utils.affine import get_jpeg_dimensions_fast
 from src.utils.image_processing import decode_image as decode_bgr
 
 
@@ -28,19 +26,6 @@ def _tagged(tag: int, fmt: str = 'JPEG', size: tuple[int, int] = (64, 32)) -> by
 
 def _upright(data: bytes) -> Image.Image:
     return ImageOps.exif_transpose(Image.open(io.BytesIO(data))).convert('RGB')
-
-
-@pytest.mark.parametrize('tag', range(1, 9))
-def test_header_size_is_the_upright_size(tag: int) -> None:
-    data = _tagged(tag)
-    assert get_jpeg_dimensions_fast(data) == _upright(data).size
-
-
-@pytest.mark.parametrize('tag', range(1, 9))
-def test_embed_preprocessing_sees_the_upright_frame(tag: int) -> None:
-    data = _tagged(tag)
-    want = preprocess_clip_cpu(np.asarray(_upright(data)))
-    np.testing.assert_array_equal(preprocess_for_mobileclip(data), want)
 
 
 @pytest.mark.parametrize('tag', range(1, 9))

@@ -1,30 +1,14 @@
-"""Adapter-registry behavior pins for the one fused detector contract.
-
-The registry picks the parser purely from Triton model metadata (output names/shapes): every
-family serves the single ``[..., 300, 6]`` tensor, and anything else fails closed with the
-export command.
-"""
+"""Behavior pins for the one fused detector contract: the shape test and the row parser."""
 
 from __future__ import annotations
 
 import numpy as np
 import pytest
 
-from src.clients.model_adapters import FusedDetAdapter, resolve_adapter
+from src.clients.model_adapters import FusedDetAdapter, is_fused_shape
 
 
 pytestmark = pytest.mark.integration
-
-
-class _Output:
-    def __init__(self, name: str, shape: list[int]):
-        self.name = name
-        self.shape = shape
-
-
-class _Metadata:
-    def __init__(self, outputs: list[_Output]):
-        self.outputs = outputs
 
 
 class _Response:
@@ -37,39 +21,14 @@ class _Response:
         return self._tensors[name]
 
 
-def _end2end_metadata() -> _Metadata:
-    return _Metadata(
-        [
-            _Output('num_dets', [1]),
-            _Output('det_boxes', [300, 4]),
-            _Output('det_scores', [300]),
-            _Output('det_classes', [300]),
-        ]
-    )
-
-
-def test_resolve_refuses_the_four_tensor_signature_naming_the_export_command() -> None:
-    with pytest.raises(ValueError, match='unsupported_detector_contract') as err:
-        resolve_adapter(_end2end_metadata())
-    assert 'export' in str(err.value)
-
-
 @pytest.mark.parametrize('shape', [[-1, 300, 6], [300, 6]])
-def test_resolve_fused_signature_with_and_without_batch_axis(shape: list[int]) -> None:
-    adapter = resolve_adapter(_Metadata([_Output('output0', shape)]))
-    assert isinstance(adapter, FusedDetAdapter)
-    assert adapter.output_name == 'output0'
+def test_the_fused_shape_is_accepted_with_and_without_batch_axis(shape: list[int]) -> None:
+    assert is_fused_shape(shape)
 
 
-def test_resolve_rejects_unknown_signature() -> None:
-    with pytest.raises(ValueError, match='unsupported_detector_contract'):
-        resolve_adapter(_Metadata([_Output('embeddings', [512])]))
-
-
-@pytest.mark.parametrize('shape', [[-1, 100, 6], [-1, 5, 8400], [-1, 300, 7], [6]])
-def test_resolve_refuses_a_single_tensor_that_is_not_300_by_6(shape: list[int]) -> None:
-    with pytest.raises(ValueError, match='unsupported_detector_contract'):
-        resolve_adapter(_Metadata([_Output('output0', shape)]))
+@pytest.mark.parametrize('shape', [[-1, 100, 6], [-1, 5, 8400], [-1, 300, 7], [6], [512]])
+def test_a_shape_that_is_not_300_by_6_is_refused(shape: list[int]) -> None:
+    assert not is_fused_shape(shape)
 
 
 def test_fused_parse_drops_zero_score_padding() -> None:

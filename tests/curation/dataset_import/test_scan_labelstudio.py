@@ -7,17 +7,20 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from curation.dataset_import.annotation_fixtures import ls_rect, ls_task, write_labelstudio
+from curation.dataset_import.annotation_fixtures import ls_rect, ls_task, sized, write_labelstudio
 from curation.dataset_import.harness import write_image
 from src.services.curation.dataset_import import labelstudio
 from src.services.curation.dataset_import.issues import ISSUE_CATALOG
-from src.services.curation.dataset_import.labelstudio import scan_labelstudio
+from src.services.curation.dataset_import.labelstudio import scan_labelstudio as _scan_labelstudio
 from src.services.curation.dataset_import.paths import DatasetPathNotAllowedError
 from src.services.curation.dataset_import.scan import detect_format
 
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+scan_labelstudio = sized(_scan_labelstudio)
+
 
 IMG = {'a.jpg': (100, 100)}
 

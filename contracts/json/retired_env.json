@@ -210,6 +210,10 @@
       "was": "removed: the run is a jobs row; there is no job directory"
     },
     {
+      "name": "OP_SEARCH_IMAGE_MAX_PIXELS",
+      "was": "removed: the engine's size limit answers the 413"
+    },
+    {
       "name": "OP_SELECT_JOBS_DIR",
       "was": "removed: the run is a jobs row; there is no job directory"
     },

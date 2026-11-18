@@ -3,35 +3,17 @@ Affine matrix calculation for YOLO letterbox transformation.
 
 Performance optimizations:
 - @lru_cache for affine matrix calculation (same dimensions = same matrix)
-- Fast JPEG header parsing (no full decode)
 """
 
-from io import BytesIO
 from typing import Literal
 
 import numpy as np
-from PIL import Image
-
-from src.utils.image_decode import EXIF_ORIENTATION
 
 
 BoxFrame = Literal['pixels']
 """Frame of detector boxes relative to the letterboxed model input. The fused detector
 contract emits input pixels, the only frame served; the adapter declares it and anything
 else fails closed."""
-
-
-def get_jpeg_dimensions_fast(image_bytes: bytes) -> tuple[int, int]:
-    """The upright ``(width, height)`` of an encoded image, read from the header only.
-
-    ``Image.open`` is lazy (Pillow reads the header, not the pixels), so this stays cheap on a
-    large photo. The EXIF orientation is applied to the size (tags 5-8 swap it), the frame every
-    box is drawn on and un-mapped to, matching :func:`src.utils.image_decode.decode_image`.
-    """
-    with Image.open(BytesIO(image_bytes)) as img:
-        width, height = img.size
-        orientation = img.getexif().get(EXIF_ORIENTATION, 1)
-    return (height, width) if orientation in (5, 6, 7, 8) else (width, height)
 
 
 def inverse_letterbox_coords(

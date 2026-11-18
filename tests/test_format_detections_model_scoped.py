@@ -3,10 +3,8 @@ resolution must be scoped to the model that actually produced the
 detection, not a hardcoded assumption that every caller is the stock
 COCO detector.
 
-Covers three layers: the pure formatter
-(src.utils.affine.format_detections_from_triton), the Triton client
-wrapper (src.clients.triton_client.TritonClient.format_detections), and
-the service layer that threads model_name through from the /detect and
+Covers two layers: the pure formatter
+(src.utils.affine.format_detections_from_triton) and the service layer that threads model_name through from the /detect and
 /detect/batch routes (src.services.inference.InferenceService).
 """
 
@@ -17,7 +15,6 @@ from typing import TYPE_CHECKING
 import numpy as np
 import pytest
 
-from src.clients.triton_client import TritonClient
 from src.utils import class_names as cn
 from src.utils.affine import format_detections_from_triton
 
@@ -77,21 +74,3 @@ class TestFormatDetectionsFromTriton:
 
         assert out[0]['class_name'] == 'widget'
         assert out[0]['class_name'] != 'bus'
-
-
-class TestTritonClientFormatDetections:
-    def test_forwards_model_name_to_the_resolver(
-        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
-        model_dir = tmp_path / 'promoted_v2'
-        model_dir.mkdir()
-        (model_dir / 'labels.txt').write_text('widget\n')
-
-        out = TritonClient.format_detections(_fake_result([0]), model_name='promoted_v2')
-
-        assert out[0]['class_name'] == 'widget'
-
-    def test_default_model_name_none_is_backward_compatible(self) -> None:
-        out = TritonClient.format_detections(_fake_result([2]))
-        assert out[0]['class_name'] == 'car'

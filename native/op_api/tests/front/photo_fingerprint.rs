@@ -23,22 +23,42 @@ use crate::support::{
 const UNUSED_UPSTREAM: &str = "127.0.0.1:9";
 const CALL: &str = "/internal/photo-path/v1/fingerprint";
 
-/// `b"abc"`, with the SHA-256 of the FIPS 180-4 examples and the hash of the Python
-/// `content_imohash`.
+/// `b"abc"`: the key name of an original in the tests of `capture`; it is not a picture.
 pub const ABC: &[u8] = b"abc";
 pub const ABC_SHA256: &str = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
-const ABC_IMOHASH: &str = "03963f3f3fad78673ba2744126ca2d52";
 
-/// 300,000 bytes of `i % 251`: over the 128 KiB where the sampled hash starts. Both digests come
-/// from the Python `content_sha256` and `content_imohash`.
+/// The committed test pictures of the host decoder, under the repository root.
+const HOST_IMAGES: &str = "native/frame_engine/tests/golden/host";
+
+/// `jpeg_baseline_420_small.jpg`: 23 by 15, no orientation tag. The digests come from the Python
+/// `content_sha256` and `content_imohash` over the file.
+const SMALL: &str = "jpeg_baseline_420_small.jpg";
+const SMALL_LEN: usize = 817;
+const SMALL_SHA256: &str = "e3a02ff8de5544a2d2b2070d89c2fadfdfadb36e2ab1542c654258d9517b9361";
+const SMALL_IMOHASH: &str = "b106e661777a752ec6a11680d07414bf";
+
+/// [`SMALL`] followed by `i % 251` bytes up to 300,000: over the 128 KiB where the sampled hash
+/// starts, still a picture to ExifTool. Digests from the same Python functions.
 const BIG_LEN: usize = 300_000;
-const BIG_SHA256: &str = "3c65ea93424a9c362fec0e3a69ea36031e8a358441479dd665cc6110eabe7b08";
-const BIG_IMOHASH: &str = "e0a7128d19f7bbe9fbef8cf8448f3c13";
+const BIG_SHA256: &str = "ab2412bb388889036d266166c8f63fbe715922d563fd09eeed669e134ee7702b";
+const BIG_IMOHASH: &str = "e0a7129b632ac758c4c4f22663ad8a14";
 
-const EMPTY_SHA256: &str = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+/// The bytes of a committed host test picture.
+pub fn host_image(name: &str) -> Vec<u8> {
+    fs::read(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../..")
+            .join(HOST_IMAGES)
+            .join(name),
+    )
+    .unwrap()
+}
 
 fn big() -> Vec<u8> {
-    (0..BIG_LEN).map(|i| (i % 251) as u8).collect()
+    let mut bytes = host_image(SMALL);
+    let padding = BIG_LEN - bytes.len();
+    bytes.extend((0..padding).map(|i| (i % 251) as u8));
+    bytes
 }
 
 /// A store with its landing folder inside it and a sources folder, in the build's scratch folder.
@@ -119,8 +139,9 @@ pub fn results(answer: &Answer) -> Vec<Value> {
     answer.json()["results"].as_array().unwrap().clone()
 }
 
-fn fingerprint(key: &str, size: usize, imohash: &str, sha256: &str) -> Value {
-    json!({"key": key, "size": size, "imohash": imohash, "sha256": sha256})
+fn fingerprint(key: &str, size: usize, imohash: &str, sha256: &str, wh: (u32, u32)) -> Value {
+    json!({"key": key, "size": size, "imohash": imohash, "sha256": sha256,
+           "width": wh.0, "height": wh.1})
 }
 
 #[tokio::test]
@@ -128,22 +149,24 @@ async fn the_hashes_equal_python_and_op_local_file_for_small_and_sampled_files()
     bounded("fingerprint_hashes", async {
         let store = Store::new(&[]);
         let big = big();
+        let small = host_image(SMALL);
         let keys = [
-            store.landing("abc.u.0", ABC),
+            store.landing("small.u.0", &small),
             store.source("a/big.jpg", &big),
-            store.landing("empty.u.1", b""),
         ];
         let (_public, internal) = start_both(store.settings.clone()).await;
         let got = results(&call(&internal, CALL, &keys).await);
         assert_eq!(
             got,
             [
-                fingerprint(&keys[0], 3, ABC_IMOHASH, ABC_SHA256),
-                fingerprint(&keys[1], BIG_LEN, BIG_IMOHASH, BIG_SHA256),
-                fingerprint(&keys[2], 0, &"0".repeat(32), EMPTY_SHA256),
+                fingerprint(&keys[0], SMALL_LEN, SMALL_IMOHASH, SMALL_SHA256, (23, 15)),
+                fingerprint(&keys[1], BIG_LEN, BIG_IMOHASH, BIG_SHA256, (23, 15)),
             ]
         );
-        for (bytes, want) in [(ABC, ABC_IMOHASH), (big.as_slice(), BIG_IMOHASH)] {
+        for (bytes, want) in [
+            (small.as_slice(), SMALL_IMOHASH),
+            (big.as_slice(), BIG_IMOHASH),
+        ] {
             let ours = hash_reader(&mut Cursor::new(bytes)).unwrap();
             assert_eq!(ours.to_hex(), want);
         }
@@ -160,11 +183,9 @@ async fn an_original_answers_as_the_same_bytes_under_landing_do() {
         let kept = store.original(BIG_SHA256, &big);
         let (_public, internal) = start_both(store.settings.clone()).await;
         let got = results(&call(&internal, CALL, &[landed.clone(), kept.clone()]).await);
-        assert_eq!(
-            got[0],
-            fingerprint(&landed, BIG_LEN, BIG_IMOHASH, BIG_SHA256)
-        );
-        assert_eq!(got[1], fingerprint(&kept, BIG_LEN, BIG_IMOHASH, BIG_SHA256));
+        let want = |key: &str| fingerprint(key, BIG_LEN, BIG_IMOHASH, BIG_SHA256, (23, 15));
+        assert_eq!(got[0], want(&landed));
+        assert_eq!(got[1], want(&kept));
     })
     .await;
 }
@@ -179,7 +200,7 @@ fn kind(entry: &Value) -> &str {
 async fn a_bad_key_a_missing_file_and_a_folder_are_error_values_in_place() {
     bounded("fingerprint_errors", async {
         let store = Store::new(&[]);
-        let good = store.landing("abc.u.0", ABC);
+        let good = store.landing("small.u.0", &host_image(SMALL));
         fs::create_dir_all(store.root.join("landing/12/a_folder")).unwrap();
         let derived = "projects/12/derived/crops/ab/cd_0.jpg".to_owned();
         let dotted = "landing/12/../../x".to_owned();
@@ -201,7 +222,7 @@ async fn a_bad_key_a_missing_file_and_a_folder_are_error_values_in_place() {
         }
         assert_eq!(kind(&got[0]), "bad_key");
         assert_eq!(kind(&got[1]), "not_found");
-        assert_eq!(got[2]["sha256"], ABC_SHA256);
+        assert_eq!(got[2]["sha256"], SMALL_SHA256);
         assert_eq!(kind(&got[3]), "not_readable");
         assert_eq!(kind(&got[4]), "bad_key");
         assert_eq!(kind(&got[5]), "not_found");
@@ -219,12 +240,12 @@ async fn a_store_with_no_local_directory_cannot_read_an_original() {
         let front =
             start_front_with(store.settings.clone(), Some(photo_path::router(&state))).await;
         let key = format!("projects/12/originals/ba/{ABC_SHA256}");
-        let landed = store.landing("abc.u.0", ABC);
+        let landed = store.landing("small.u.0", &host_image(SMALL));
         let got = results(&call(&front, CALL, &[key, landed]).await);
         assert_eq!(kind(&got[0]), "not_readable");
         let detail = got[0]["error"]["detail"].as_str().unwrap();
         assert!(detail.contains("OP_STORAGE_URL"), "{detail}");
-        assert_eq!(got[1]["sha256"], ABC_SHA256);
+        assert_eq!(got[1]["sha256"], SMALL_SHA256);
     })
     .await;
 }
@@ -241,6 +262,66 @@ async fn more_than_512_keys_is_a_422_and_512_are_answered() {
             results(&call(&internal, CALL, &keys[..512]).await).len(),
             512
         );
+    })
+    .await;
+}
+
+/// The oriented size of a picture, read from its header: a rotated JPEG and TIFF swap the sides
+/// of the stored 23 by 15, a PNG turned by 180 degrees does not, a JPEG with no tag is as stored,
+/// and the 20,000 by 20,000 PNG header (a picture whose decode is refused) answers at once.
+#[tokio::test]
+async fn the_oriented_width_and_height_come_from_the_header() {
+    bounded("fingerprint_dimensions", async {
+        // one ExifTool process for nine concurrent items: let them queue instead of answering busy
+        let store = Store::new(&[("OP_EXIFTOOL_MAX_WAITING", "100")]);
+        let cases = [
+            ("jpeg_exif_orientation_6.jpg", (15, 23)),
+            ("jpeg_exif_orientation_3.jpg", (23, 15)),
+            ("jpeg_exif_orientation_8.jpg", (15, 23)),
+            ("png_exif_orientation_3.png", (23, 15)),
+            ("png_exif_orientation_6.png", (15, 23)),
+            ("tiff_exif_orientation_6.tif", (15, 23)),
+            ("webp_exif_orientation_6.webp", (15, 23)),
+            (SMALL, (23, 15)),
+            ("huge_png_header.png", (20_000, 20_000)),
+        ];
+        let keys: Vec<String> = cases
+            .iter()
+            .map(|(name, _)| store.landing(&format!("{name}.u.0"), &host_image(name)))
+            .collect();
+        let (_public, internal) = start_both(store.settings.clone()).await;
+        let got = results(&call(&internal, CALL, &keys).await);
+        for ((entry, (name, (width, height))), key) in got.iter().zip(cases).zip(&keys) {
+            assert_eq!(entry["key"], key.as_str(), "{name}: {entry}");
+            assert_eq!(
+                (&entry["width"], &entry["height"]),
+                (&json!(width), &json!(height)),
+                "{name}: {entry}"
+            );
+        }
+    })
+    .await;
+}
+
+/// A file whose header ExifTool cannot read has no size to answer: the item is `not_readable`
+/// and the call still answers the files around it.
+#[tokio::test]
+async fn a_file_with_no_readable_header_is_not_readable() {
+    bounded("fingerprint_unreadable", async {
+        let store = Store::new(&[]);
+        let keys = [
+            store.landing("soi.u.0", &host_image("damaged_soi_only.jpg")),
+            store.landing("text.u.1", &host_image("damaged_text.bin")),
+            store.landing("empty.u.2", b""),
+            store.landing("small.u.3", &host_image(SMALL)),
+        ];
+        let (_public, internal) = start_both(store.settings.clone()).await;
+        let got = results(&call(&internal, CALL, &keys).await);
+        for entry in &got[..3] {
+            assert_eq!(kind(entry), "not_readable", "{entry}");
+            assert!(entry.get("sha256").is_none(), "{entry}");
+        }
+        assert_eq!(got[3]["width"], 23);
     })
     .await;
 }

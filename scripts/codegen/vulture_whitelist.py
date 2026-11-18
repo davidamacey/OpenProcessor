@@ -162,9 +162,5 @@ _.sized_megapixels  # scripts/codegen/frame_engine_lane_budget.py: the sizing ar
 _.project_crop_cache_dir  # src/services/curation/source_image_cache.py: unused once ingest stops saving crop bytes (lane D2, chapter 1); lane D4b deletes the crop cache and this entry
 _.write_crop_cache  # src/services/curation/source_image_cache.py: unused once ingest stops saving crop bytes (lane D2, chapter 1); lane D4b deletes the crop cache and this entry
 _.has_work  # src/domain/frame_engine_wire.py: DerivedSpec.has_work, the derived_work flag of parse_plan: first caller lane D2 (chapter 1); entry removed by that lane
-_.format_detections  # TritonClient.format_detections: no caller since lane D3; lane D3b deletes the client and this entry
-_.infer_fused_detector  # TritonClient.infer_fused_detector: no caller since lane D3; lane D3b deletes the client and this entry
-_.infer_yolo_clip_cpu  # TritonClient.infer_yolo_clip_cpu: no caller since lane D3; lane D3b deletes the client and this entry
-_.get_jpeg_dimensions_fast  # src/utils/affine.py: no caller since lane D3; lane D3b deletes it and this entry
 _.validate_image  # src/utils/image_processing.py: no caller since lane D3; lane D3b deletes it and this entry
-_.FastFaceClient  # src/clients/fast_face_client.py: no caller since lane D3; lane D3b deletes the client and this entry
+_.infer_ocr  # src/clients/triton_ocr.py: no product caller since lane D3b removed TritonClient.infer_ocr; lane D4a rewrites the module and removes this entry

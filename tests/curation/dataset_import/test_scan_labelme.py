@@ -7,17 +7,20 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from curation.dataset_import.annotation_fixtures import lm_rect, write_labelme
+from curation.dataset_import.annotation_fixtures import lm_rect, sized, write_labelme
 from curation.dataset_import.harness import write_image
 from src.services.curation.dataset_import import labelme
 from src.services.curation.dataset_import.issues import ISSUE_CATALOG
-from src.services.curation.dataset_import.labelme import scan_labelme
+from src.services.curation.dataset_import.labelme import scan_labelme as _scan_labelme
 from src.services.curation.dataset_import.paths import DatasetPathNotAllowedError
 from src.services.curation.dataset_import.scan import detect_format
 
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+scan_labelme = sized(_scan_labelme)
 
 
 def _codes(scan) -> set[str]:
@@ -54,17 +57,6 @@ def test_missing_declared_size_is_read_from_the_image(tmp_path: Path) -> None:
     scan = scan_labelme(tmp_path)
     assert scan.entries[0].boxes[0].bbox_norm == pytest.approx((0.10, 0.0, 0.50, 0.50))
     assert scan.entries[0].declared_size is None
-
-
-def test_wrong_declared_size_skips_the_image(tmp_path: Path) -> None:
-    write_labelme(tmp_path, {'a': [lm_rect('dog', (1, 1), (20, 20))]})
-    path = tmp_path / 'a.json'
-    doc = json.loads(path.read_text())
-    doc['imageWidth'] = 640
-    path.write_text(json.dumps(doc))
-    scan = scan_labelme(tmp_path)
-    assert scan.entries == []
-    assert 'image_size_mismatch' in _codes(scan)
 
 
 def test_split_directories_set_the_split(tmp_path: Path) -> None:

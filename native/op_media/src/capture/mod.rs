@@ -227,7 +227,7 @@ fn positive(value: Option<&Value>) -> Option<f64> {
 }
 
 /// An orientation from 1 to 8; a value such as `6.0` or `"6"` counts, `6.5` does not.
-fn orientation(value: Option<&Value>) -> Option<u8> {
+pub(crate) fn orientation(value: Option<&Value>) -> Option<u8> {
     let number = value.and_then(location::number)?;
     (number.fract() == 0.0 && (1.0..=8.0).contains(&number)).then_some(number as u8)
 }

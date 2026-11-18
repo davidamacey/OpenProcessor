@@ -7,11 +7,11 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from curation.dataset_import.annotation_fixtures import scan_now
 from PIL import Image
 
 from scripts.datasets import bench_set, coco_fetch
 from src.services.curation.dataset_import.options import DatasetSource
-from src.services.curation.dataset_import.scan import scan_dataset
 
 
 if TYPE_CHECKING:
@@ -41,7 +41,7 @@ def test_the_fetch_output_scans_with_val_and_train_splits(tmp_path: Path) -> Non
         for r in rows
     }  # fmt: skip
     coco_fetch.write_import_annotations(tmp_path, rows, anns, [{'id': 3, 'name': 'car'}])
-    scan = scan_dataset(DatasetSource(path=str(tmp_path)), path_guard=lambda _p: True)
+    scan = scan_now(DatasetSource(path=str(tmp_path)), path_guard=lambda _p: True)
     assert scan.format == 'coco'
     by_split = {e.rel_path: e.split for e in scan.entries}
     assert sorted(str(v) for v in by_split.values()) == ['train', 'val', 'val']

@@ -105,8 +105,7 @@ def check_scrfd_decode_unit() -> bool:
     """Unit test for SCRFD decode logic with synthetic data."""
     print('\n--- SCRFD Decode Unit Test ---')
 
-    sys.path.insert(0, str(Path(__file__).parent.parent / 'src'))
-    from utils.scrfd_decode import decode_scrfd_outputs
+    from scripts.validation.scrfd_decode import decode_scrfd_outputs
 
     # Create synthetic output mimicking SCRFD for one face at center
     # Stride 8: 80x80 grid, 2 anchors per cell = 12800
@@ -185,8 +184,7 @@ def check_face_alignment_unit() -> bool:
     """Unit test for Umeyama face alignment."""
     print('\n--- Face Alignment Unit Test ---')
 
-    sys.path.insert(0, str(Path(__file__).parent.parent / 'src'))
-    from utils.face_align import align_face
+    from scripts.validation.face_align import align_face
 
     passed = True
 
@@ -217,7 +215,7 @@ def check_face_alignment_unit() -> bool:
     passed = passed and p
 
     p = check_result(
-        'Output non-zero', aligned.mean() > 0, f'Mean pixel value: {aligned.mean():.1f}'
+        'Output non-zero', bool(aligned.mean() > 0), f'Mean pixel value: {aligned.mean():.1f}'
     )
     passed = passed and p
 
@@ -225,7 +223,7 @@ def check_face_alignment_unit() -> bool:
     passed = passed and p
 
     # Test batch alignment
-    from utils.face_align import align_faces_batch, preprocess_for_arcface
+    from scripts.validation.face_align import align_faces_batch, preprocess_for_arcface
 
     batch = align_faces_batch(img, landmarks[np.newaxis, ...])
     p = check_result('Batch output shape', batch.shape == (1, 112, 112, 3), f'Got {batch.shape}')

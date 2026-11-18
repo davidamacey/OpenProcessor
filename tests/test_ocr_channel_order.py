@@ -5,7 +5,7 @@ no channel swap, while the `ocr_pipeline` BLS (`models*/ocr_pipeline/1/model.py`
 reads that tensor as HWC and perspective-warps recognition crops from it with
 no channel correction — its recognition preprocessing (`_resize_norm_img*`)
 documents its input as BGR and never converts. Every OTHER OCR caller
-(`/ocr/*`, `/analyze`, generic ingest — all via `TritonClient.infer_ocr`)
+(`/ocr/*`, `/analyze`, generic ingest — all via `triton_ocr.infer_ocr`)
 decodes with `cv2.imdecode` (BGR) and sends that array unchanged, so they
 were already correct; only the worker was channel-swapped.
 

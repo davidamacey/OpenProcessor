@@ -2,12 +2,12 @@
 ``-1.0`` in its ``rec_scores`` output tensor for a text crop whose
 recognition inference itself failed -- distinguishable from a real CTC
 confidence, always in ``[0, 1]``. That sentinel must never leave
-``TritonClient.infer_ocr`` (or the curation cascade's independent BLS
+``triton_ocr.infer_ocr`` (or the curation cascade's independent BLS
 parse in ``cascade_detect.py``): every served field gets ``null`` plus an
 explicit failure reason instead.
 
 Traced consumers (see the class-id-followups branch notes / PR description
-for the full map): ``TritonClient.infer_ocr``
+for the full map): ``triton_ocr.infer_ocr``
 -> ``/ocr/predict`` (``TextRegion.rec_score``/``rec_error``), ``/analyze``
 (``OcrResult.rec_scores``/``rec_errors``), and OpenSearch's ``rec_score``
 write path. The curation ``item_text_lines[].confidence`` /
@@ -25,7 +25,7 @@ import pytest
 
 
 # =============================================================================
-# 1. TritonClient.infer_ocr -- the earliest chokepoint
+# 1. triton_ocr.infer_ocr -- the earliest chokepoint
 # =============================================================================
 
 
@@ -52,29 +52,19 @@ def _fake_ocr_response(rec_scores: list[float]) -> _FakeResponse:
     )
 
 
-@pytest.fixture
-def triton_client(monkeypatch: pytest.MonkeyPatch) -> Any:
-    from src.clients import triton_client as tc_mod
+def _infer_ocr(image_bytes: bytes, rec_scores: list[float]) -> dict[str, Any]:
+    from src.clients import triton_ocr
 
-    monkeypatch.setattr(
-        tc_mod.TritonClientManager, 'get_sync_client', staticmethod(lambda *_a, **_k: object())
-    )
-    client = tc_mod.TritonClient()
-    monkeypatch.setattr(client, '_input_datatype', lambda _model, _name: 'UINT8')
-    return client
+    response = _fake_ocr_response(rec_scores)
+    return triton_ocr.infer_ocr(lambda *_a, **_k: response, image_bytes, lambda _name: 'UINT8')
 
 
-def test_infer_ocr_replaces_negative_sentinel_with_none_and_reason(
-    triton_client: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_infer_ocr_replaces_negative_sentinel_with_none_and_reason() -> None:
     import cv2
 
-    monkeypatch.setattr(
-        triton_client, '_infer_with_retry', lambda *_a, **_k: _fake_ocr_response([0.9, -1.0, 0.5])
-    )
     image_bytes = cv2.imencode('.jpg', np.zeros((32, 32, 3), dtype=np.uint8))[1].tobytes()
 
-    result = triton_client.infer_ocr(image_bytes)
+    result = _infer_ocr(image_bytes, [0.9, -1.0, 0.5])
 
     assert result['rec_scores'][0] == pytest.approx(0.9, abs=1e-5)
     assert result['rec_scores'][1] is None
@@ -84,17 +74,12 @@ def test_infer_ocr_replaces_negative_sentinel_with_none_and_reason(
     assert -1.0 not in [s for s in result['rec_scores'] if s is not None]
 
 
-def test_infer_ocr_all_success_has_no_errors(
-    triton_client: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_infer_ocr_all_success_has_no_errors() -> None:
     import cv2
 
-    monkeypatch.setattr(
-        triton_client, '_infer_with_retry', lambda *_a, **_k: _fake_ocr_response([0.9, 0.95])
-    )
     image_bytes = cv2.imencode('.jpg', np.zeros((32, 32, 3), dtype=np.uint8))[1].tobytes()
 
-    result = triton_client.infer_ocr(image_bytes)
+    result = _infer_ocr(image_bytes, [0.9, 0.95])
 
     assert result['rec_scores'][0] == pytest.approx(0.9, abs=1e-5)
     assert result['rec_scores'][1] == pytest.approx(0.95, abs=1e-5)
@@ -131,16 +116,11 @@ def test_cascade_parse_drops_sentinel_line_even_with_nonempty_text() -> None:
     assert all(ln.score >= 0.0 for ln in lines)
 
 
-def test_infer_ocr_returns_char_min_with_none_for_failed_lines(
-    triton_client: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_infer_ocr_returns_char_min_with_none_for_failed_lines() -> None:
     import cv2
 
-    monkeypatch.setattr(
-        triton_client, '_infer_with_retry', lambda *_a, **_k: _fake_ocr_response([0.9, -1.0])
-    )
     image_bytes = cv2.imencode('.jpg', np.zeros((32, 32, 3), dtype=np.uint8))[1].tobytes()
 
-    result = triton_client.infer_ocr(image_bytes)
+    result = _infer_ocr(image_bytes, [0.9, -1.0])
 
     assert result['rec_char_min'] == [pytest.approx(0.9), None]

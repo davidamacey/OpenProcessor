@@ -151,11 +151,11 @@ def load_pinned(raw: dict[str, Any]) -> tuple[Any, PinnedProfile | None, str]:
     )
 
 
-def rescan(
+async def rescan(
     request: DatasetImportRequest, expected_sha: str | None, *, path_guard: PathGuard
 ) -> list[ScanEntry]:
     """Scan the dataset again and refuse to go on when it changed since the start."""
-    scan = scan_dataset(
+    scan = await scan_dataset(
         request.source, path_guard=path_guard, missing_label=request.options.missing_label
     )
     if source_sha(scan) != expected_sha:

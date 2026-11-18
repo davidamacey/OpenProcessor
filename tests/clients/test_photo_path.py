@@ -13,6 +13,7 @@ from tenacity import wait_none
 
 from src.clients import photo_path
 from src.clients.photo_path import (
+    Fingerprint,
     KeptFile,
     PhotoPathCallError,
     PhotoPathClient,
@@ -221,13 +222,24 @@ async def test_fingerprint_keeps_order_and_turns_item_errors_into_values() -> No
             if key.endswith('bad.jpg'):
                 out.append({'key': key, 'error': {'kind': 'not_readable', 'detail': 'no'}})
             else:
-                out.append({'key': key, 'size': 7, 'imohash': 'a' * 32, 'sha256': SHA})
+                out.append(
+                    {
+                        'key': key,
+                        'size': 7,
+                        'imohash': 'a' * 32,
+                        'sha256': SHA,
+                        'width': 15,
+                        'height': 23,
+                    }
+                )
         return out
 
     keys = ['source/source_root/1.jpg', 'source/source_root/bad.jpg', 'source/source_root/2.jpg']
     got = await _client(_echo(results)).fingerprint(keys)
-    ok = ContentRef(size=7, imohash='a' * 32, sha256=SHA)
+    ok = Fingerprint(size=7, imohash='a' * 32, sha256=SHA, width=15, height=23)
     assert got == [ok, PhotoPathError(keys[1], 'not_readable', 'no'), ok]
+    assert isinstance(ok, ContentRef)
+    assert (ok.width, ok.height) == (15, 23)
 
 
 @pytest.mark.asyncio
@@ -236,7 +248,10 @@ async def test_a_long_list_is_sent_in_calls_of_at_most_512() -> None:
 
     def results(body: dict[str, Any]) -> list[dict[str, Any]]:
         sizes.append(len(body['keys']))
-        return [{'key': k, 'size': 1, 'imohash': 'a' * 32, 'sha256': SHA} for k in body['keys']]
+        return [
+            {'key': k, 'size': 1, 'imohash': 'a' * 32, 'sha256': SHA, 'width': 1, 'height': 1}
+            for k in body['keys']
+        ]
 
     keys = [f'source/source_root/{i}.jpg' for i in range(1030)]
     got = await _client(_echo(results)).fingerprint(keys)

@@ -6,16 +6,19 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from curation.dataset_import.annotation_fixtures import kitti_line, write_kitti
+from curation.dataset_import.annotation_fixtures import kitti_line, sized, write_kitti
 from curation.dataset_import.harness import write_image
 from src.services.curation.dataset_import import kitti
-from src.services.curation.dataset_import.kitti import scan_kitti
+from src.services.curation.dataset_import.kitti import scan_kitti as _scan_kitti
 from src.services.curation.dataset_import.paths import DatasetPathNotAllowedError
 from src.services.curation.dataset_import.scan import detect_format
 
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+scan_kitti = sized(_scan_kitti)
 
 
 def _codes(scan) -> set[str]:

@@ -193,28 +193,6 @@ def test_the_core_client_loads_a_model_before_it_infers(monkeypatch: pytest.Monk
     ]
 
 
-def test_the_face_client_loads_both_face_models(monkeypatch: pytest.MonkeyPatch) -> None:
-    import numpy as np
-
-    from src.clients.fast_face_client import FastFaceClient
-
-    monkeypatch.setenv('OP_LOAD_PROFILE', 'ingest')
-    ff = object.__new__(FastFaceClient)
-    ff.client = _InferringClient()
-    ff.scrfd_model, ff.arcface_model = 'scrfd_10g_bnkps', 'arcface_w600k_r50'
-
-    class _Out:
-        def as_numpy(self, _name: str) -> np.ndarray:
-            return np.ones((1, 4), np.float32)
-
-    ff.client.infer = lambda model_name, *_a, **_k: (
-        ff.client.calls.append(f'infer {model_name}'),
-        _Out(),
-    )[1]
-    ff._call_arcface(np.zeros((1, 3, 112, 112), np.float32))
-    assert ff.client.calls[:2] == ['load arcface_w600k_r50', 'infer arcface_w600k_r50']
-
-
 def test_a_pipeline_model_loads_the_models_it_calls_first(monkeypatch: pytest.MonkeyPatch) -> None:
     """ocr_pipeline calls the OCR detector and recognizer inside Triton: loading only the
     pipeline leaves every OCR request failing with the detector missing."""
