@@ -17,9 +17,9 @@ use op_storage::keys::StorageKey;
 use serde::Serialize;
 use serde_json::{Value, json};
 
-use crate::errors::{ApiError, Loc, ValidationIssue};
+use crate::errors::ApiError;
 use crate::metrics::CallOutcome;
-use crate::photo_path::wire::{ErrorKind, ItemError, ItemResults};
+use crate::photo_path::wire::{ErrorKind, ItemError, ItemResults, body_field_refusal};
 use crate::state::AppState;
 
 /// The most keys one call takes; one more is a 422.
@@ -139,9 +139,10 @@ fn error_entry(call: Call, raw: &str, error: &ItemError) -> Value {
 }
 
 fn too_many(count: usize) -> ApiError {
-    ApiError::validation(&[ValidationIssue {
-        loc: vec![Loc::Field("body".into()), Loc::Field("keys".into())],
-        msg: format!("at most {MAX_ITEMS} keys per call, got {count}"),
-        kind: "too_long".into(),
-    }])
+    body_field_refusal(
+        "keys",
+        None,
+        format!("at most {MAX_ITEMS} keys per call, got {count}"),
+        "too_long",
+    )
 }

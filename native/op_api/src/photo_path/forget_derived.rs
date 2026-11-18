@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use crate::errors::{ApiError, Loc, ValidationIssue};
 use crate::metrics::CallOutcome;
 use crate::photo_path::items::MAX_ITEMS;
+use crate::photo_path::wire::body_field_refusal;
 use crate::state::AppState;
 
 const CALL: &str = "forget_derived";
@@ -84,7 +85,7 @@ async fn forget_derived(
         if outcome.is_ok() {
             CallOutcome::Ok
         } else {
-            CallOutcome::ItemErrors
+            CallOutcome::Unavailable
         },
     );
     outcome
@@ -99,30 +100,17 @@ async fn forget_derived(
         })
 }
 
-/// A 422 for one field of the body.
-fn refuse(field: &str, msg: String, kind: &str) -> ApiError {
-    refuse_at(body_field(field), msg, kind)
-}
-
-fn refuse_at(loc: Vec<Loc>, msg: String, kind: &str) -> ApiError {
+/// A 422 for one entry of a list inside a list field of the body (`body.names[i].<inner>`).
+fn refuse_in_names(index: usize, inner: &str, msg: String) -> ApiError {
     ApiError::validation(&[ValidationIssue {
-        loc,
+        loc: ["body", "names"]
+            .iter()
+            .map(|part| Loc::Field((*part).to_owned()))
+            .chain([Loc::Index(index), Loc::Field(inner.to_owned())])
+            .collect(),
         msg,
-        kind: kind.to_owned(),
+        kind: "value_error".to_owned(),
     }])
-}
-
-fn body_field(name: &str) -> Vec<Loc> {
-    ["body", name]
-        .iter()
-        .map(|part| Loc::Field((*part).to_owned()))
-        .collect()
-}
-
-fn at(name: &str, index: usize) -> Vec<Loc> {
-    let mut loc = body_field(name);
-    loc.push(Loc::Index(index));
-    loc
 }
 
 /// Check the form and every item; the first fault refuses the whole call.
@@ -135,14 +123,16 @@ fn parse(request: &ForgetRequest, project: ProjectId) -> Result<Form, ApiError> 
     ];
     let present: Vec<&str> = given.iter().filter(|g| g.1).map(|g| g.0).collect();
     match (present.as_slice(), request) {
-        ([], _) => Err(refuse(
+        ([], _) => Err(body_field_refusal(
             "image_ids",
-            "send image_ids, names, paths or all: true".into(),
+            None,
+            "send image_ids, names, paths or all: true",
             "missing",
         )),
-        ([_, second, ..], _) => Err(refuse(
+        ([_, second, ..], _) => Err(body_field_refusal(
             second,
-            "send exactly one of image_ids, names, paths or all".into(),
+            None,
+            "send exactly one of image_ids, names, paths or all",
             "value_error",
         )),
         (
@@ -151,7 +141,12 @@ fn parse(request: &ForgetRequest, project: ProjectId) -> Result<Form, ApiError> 
                 all: Some(true), ..
             },
         ) => Ok(Form::All),
-        (["all"], _) => Err(refuse("all", "all must be true".into(), "value_error")),
+        (["all"], _) => Err(body_field_refusal(
+            "all",
+            None,
+            "all must be true",
+            "value_error",
+        )),
         (
             ["image_ids"],
             ForgetRequest {
@@ -171,17 +166,19 @@ fn parse(request: &ForgetRequest, project: ProjectId) -> Result<Form, ApiError> 
                 paths: Some(paths), ..
             },
         ) => parse_paths(project, paths).map(Form::Files),
-        _ => Err(refuse(
+        _ => Err(body_field_refusal(
             "image_ids",
-            "send image_ids, names, paths or all: true".into(),
+            None,
+            "send image_ids, names, paths or all: true",
             "missing",
         )),
     }
 }
 
 fn too_many(name: &str, count: usize) -> ApiError {
-    refuse(
+    body_field_refusal(
         name,
+        None,
         format!("at most {MAX_ITEMS} {name} per call, got {count}"),
         "too_long",
     )
@@ -195,7 +192,7 @@ fn parse_image_ids(ids: &[String]) -> Result<Vec<ImageId>, ApiError> {
         .enumerate()
         .map(|(i, raw)| {
             ImageId::parse(raw)
-                .map_err(|e| refuse_at(at("image_ids", i), e.to_string(), "value_error"))
+                .map_err(|e| body_field_refusal("image_ids", Some(i), e.to_string(), "value_error"))
         })
         .collect()
 }
@@ -217,17 +214,10 @@ fn parse_names(project: ProjectId, groups: &[NamedCrops]) -> Result<Vec<StorageK
     }
     let mut keys = Vec::with_capacity(total);
     for (i, group) in groups.iter().enumerate() {
-        let image = ImageId::parse(&group.image_id).map_err(|e| {
-            let mut loc = at("names", i);
-            loc.push(Loc::Field("image_id".into()));
-            refuse_at(loc, e.to_string(), "value_error")
-        })?;
+        let image = ImageId::parse(&group.image_id)
+            .map_err(|e| refuse_in_names(i, "image_id", e.to_string()))?;
         for name in &group.names {
-            let bad = |msg: String| {
-                let mut loc = at("names", i);
-                loc.push(Loc::Field("names".into()));
-                refuse_at(loc, msg, "value_error")
-            };
+            let bad = |msg: String| refuse_in_names(i, "names", msg);
             if !is_crop_name(name) {
                 return Err(bad(format!(
                     "{name} is not a crop file name (<16 hex>_<1 to 8 hex>.jpg)"
@@ -250,7 +240,7 @@ fn parse_paths(project: ProjectId, paths: &[String]) -> Result<Vec<StorageKey>, 
         .iter()
         .enumerate()
         .map(|(i, raw)| {
-            let bad = |msg: String| refuse_at(at("paths", i), msg, "value_error");
+            let bad = |msg: String| body_field_refusal("paths", Some(i), msg, "value_error");
             let clean = !raw.starts_with('/')
                 && !raw.contains('\\')
                 && raw.split('/').all(|s| !s.is_empty() && s != "..");

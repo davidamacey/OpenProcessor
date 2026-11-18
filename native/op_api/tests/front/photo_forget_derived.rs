@@ -12,7 +12,8 @@ use http::StatusCode;
 use serde_json::{Value, json};
 
 use crate::support::{
-    Answer, Front, bounded, request, send, settings, shared_folders, start_both, start_stub,
+    Answer, Front, bounded, get_path, request, send, settings, shared_folders, start_both,
+    start_stub,
 };
 
 const IMG_A: &str = "aa000000000000000000000000000001";
@@ -255,6 +256,78 @@ async fn a_read_only_store_folder_is_an_error_that_names_the_path() {
             answer.body
         );
         assert!(exists(&key));
+        internal.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_store_that_cannot_remove_a_file_is_a_503_counted_as_unavailable_not_as_item_errors() {
+    bounded("forget_derived_store_failure", async {
+        let (stub, _control) = start_stub().await;
+        let (public, internal) = start_both(settings(stub, &[])).await;
+        // a folder under the file key's name cannot be unlinked, whoever runs the test
+        let folder = format!("crops/{IMG_A}/{CROP_1}");
+        std::fs::create_dir_all(store().join(format!("projects/9408/derived/{folder}"))).unwrap();
+
+        let answer = call(&internal, json!({"project_key": 9408, "paths": [folder]})).await;
+
+        assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(answer.headers.contains_key("retry-after"));
+        assert_eq!(answer.json()["detail"]["error"], "store_failed");
+        let metrics =
+            String::from_utf8(get_path(&public, "/metrics/front").await.body.to_vec()).unwrap();
+        let counted = "photo_path_calls_total{call=\"forget_derived\",outcome=\"unavailable\"} 1";
+        assert!(metrics.contains(counted), "{metrics}");
+        assert!(
+            !metrics.contains("call=\"forget_derived\",outcome=\"item_errors\""),
+            "{metrics}"
+        );
+        public.stop().await;
+        internal.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_refusal_names_the_body_field_in_fastapis_shape() {
+    bounded("forget_derived_refusal_shape", async {
+        let internal = front().await;
+        let ids513: Vec<String> = (0..513).map(|i| format!("{i:032x}")).collect();
+        let bodies = [
+            (
+                json!({"project_key": 9409, "image_ids": ids513}),
+                json!(["body", "image_ids"]),
+                "too_long",
+                "at most 512 image_ids per call, got 513",
+            ),
+            (
+                json!({"project_key": 9409, "image_ids": [IMG_A], "all": true}),
+                json!(["body", "all"]),
+                "value_error",
+                "send exactly one of image_ids, names, paths or all",
+            ),
+            (
+                json!({"project_key": 9409, "paths": [IMG_A, "a//b"]}),
+                json!(["body", "paths", 1]),
+                "value_error",
+                "a//b must be a relative path with no empty segment, .. or backslash",
+            ),
+            (
+                json!({"project_key": 9409}),
+                json!(["body", "image_ids"]),
+                "missing",
+                "send image_ids, names, paths or all: true",
+            ),
+        ];
+        for (body, loc, kind, msg) in bodies {
+            let answer = call(&internal, body).await;
+            assert_eq!(answer.status, StatusCode::UNPROCESSABLE_ENTITY);
+            let issue = &answer.json()["detail"][0];
+            assert_eq!(issue["loc"], loc);
+            assert_eq!(issue["type"], kind);
+            assert_eq!(issue["msg"], msg);
+        }
         internal.stop().await;
     })
     .await;

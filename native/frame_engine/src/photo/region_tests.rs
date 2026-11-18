@@ -159,3 +159,28 @@ fn a_plan_with_the_region_detector_and_no_boxes_is_refused() {
     let refused = parse_plan(REGION.as_bytes(), false, false).expect_err("no boxes");
     assert_eq!(refused.fault, REGION_DETECTOR_NEEDS_BOXES);
 }
+
+#[tokio::test]
+async fn the_budget_reserves_the_region_detectors_scratch() {
+    // 1000 x 750: frame 2,250,000 bytes; the region detector's canvas is 640 columns wide:
+    // 750 x 640 x 12 = 5,760,000 bytes of scratch
+    let b = bed_with(64 * MIB, 4 * MIB, 7_000_000, 4);
+    let refused = b
+        .flow
+        .process(region_photo(GIVEN.to_vec()))
+        .await
+        .expect_err("2,250,000 + 5,760,000 > 7,000,000");
+    assert!(
+        format!("{refused:?}").contains("exceed the whole budget"),
+        "{refused:?}"
+    );
+    let b = bed_with(64 * MIB, 4 * MIB, 9_000_000, 4);
+    assert_eq!(
+        b.flow
+            .process(region_photo(GIVEN.to_vec()))
+            .await
+            .expect("answer")
+            .status,
+        "ok"
+    );
+}
