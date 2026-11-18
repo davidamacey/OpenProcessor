@@ -1,0 +1,290 @@
+//! The region branch's arithmetic: the letterbox of a given box, the decode of the detector's
+//! answer relative to that box, the output tensors. The expected numbers were produced once from
+//! `letterbox_geometry` and `_decode_yolo_output_multi` of the Python region stage.
+
+use bytes::Bytes;
+
+use super::*;
+
+fn spec(net: u32, floor: f64, output: &str) -> RegionDetectorSpec {
+    RegionDetectorSpec {
+        model: "region_det".into(),
+        input_size: net,
+        letterbox_fill: 114,
+        confidence_floor: floor,
+        output: output.into(),
+    }
+}
+
+/// `(w, h, target, new_w, new_h, left, top, scale)` from `letterbox_geometry`.
+type Geometry = (i64, i64, u32, i64, i64, i64, i64, f64);
+
+const GEOMETRY: [Geometry; 50] = [
+    (1, 1, 640, 640, 640, 0, 0, 640.0),
+    (1, 500, 640, 1, 640, 319, 0, 1.28),
+    (500, 1, 224, 224, 1, 0, 111, 0.448),
+    (7, 3, 224, 224, 96, 0, 64, 32.0),
+    (640, 640, 640, 640, 640, 0, 0, 1.0),
+    (641, 640, 320, 320, 320, 0, 0, 0.49921996879875197),
+    (3, 1000, 640, 2, 640, 319, 0, 0.64),
+    (1000, 3, 320, 320, 1, 0, 159, 0.32),
+    (33, 17, 640, 640, 330, 0, 155, 19.393939393939394),
+    (1919, 1080, 224, 224, 126, 0, 49, 0.1167274622199062),
+    (80, 60, 320, 320, 240, 0, 40, 4.0),
+    (60, 80, 224, 168, 224, 28, 0, 2.8),
+    (2553, 1048, 640, 640, 263, 0, 188, 0.25068546807677244),
+    (1470, 2830, 224, 116, 224, 54, 0, 0.07915194346289753),
+    (2672, 2173, 320, 320, 260, 0, 30, 0.11976047904191617),
+    (120, 1909, 224, 14, 224, 105, 0, 0.11733892090099529),
+    (1022, 2660, 320, 123, 320, 98, 0, 0.12030075187969924),
+    (214, 644, 640, 213, 640, 213, 0, 0.9937888198757764),
+    (465, 1524, 640, 195, 640, 222, 0, 0.4199475065616798),
+    (1923, 1011, 320, 320, 168, 0, 76, 0.16640665626625065),
+    (1561, 2229, 640, 448, 640, 96, 0, 0.2871242709735307),
+    (419, 2352, 224, 40, 224, 92, 0, 0.09523809523809523),
+    (1023, 55, 640, 640, 34, 0, 303, 0.6256109481915934),
+    (2996, 889, 640, 640, 190, 0, 225, 0.2136181575433912),
+    (1673, 1146, 640, 640, 438, 0, 101, 0.38254632396891813),
+    (747, 1597, 224, 105, 224, 59, 0, 0.14026299311208515),
+    (655, 296, 320, 320, 145, 0, 87, 0.48854961832061067),
+    (570, 2533, 640, 144, 640, 248, 0, 0.25266482431898935),
+    (2531, 1824, 640, 640, 461, 0, 89, 0.25286448044251286),
+    (520, 543, 320, 306, 320, 7, 0, 0.5893186003683242),
+    (9, 23, 224, 88, 224, 68, 0, 9.73913043478261),
+    (859, 884, 320, 311, 320, 4, 0, 0.36199095022624433),
+    (681, 683, 640, 638, 640, 1, 0, 0.9370424597364568),
+    (1186, 1286, 640, 590, 640, 25, 0, 0.4976671850699845),
+    (816, 2210, 640, 236, 640, 202, 0, 0.2895927601809955),
+    (2778, 2564, 640, 640, 591, 0, 24, 0.23038156947444205),
+    (840, 746, 640, 640, 568, 0, 36, 0.7619047619047619),
+    (2830, 808, 640, 640, 183, 0, 228, 0.22614840989399293),
+    (1571, 1225, 320, 320, 250, 0, 35, 0.20369191597708466),
+    (90, 1481, 640, 39, 640, 300, 0, 0.43214044564483456),
+    (1701, 681, 640, 640, 256, 0, 192, 0.37624926513815404),
+    (598, 1082, 640, 354, 640, 143, 0, 0.5914972273567468),
+    (268, 1361, 640, 126, 640, 257, 0, 0.47024246877296105),
+    (1236, 2472, 320, 160, 320, 80, 0, 0.12944983818770225),
+    (2402, 15, 640, 640, 4, 0, 318, 0.2664446294754371),
+    (2443, 2778, 640, 563, 640, 38, 0, 0.23038156947444205),
+    (2900, 1386, 224, 224, 107, 0, 58, 0.07724137931034483),
+    (272, 1271, 640, 137, 640, 251, 0, 0.5035405192761605),
+    (1457, 1255, 320, 320, 276, 0, 22, 0.21962937542896363),
+    (1971, 2854, 320, 221, 320, 49, 0, 0.11212333566923616),
+];
+
+#[test]
+fn the_letterbox_of_a_given_box_equals_the_python_geometry_on_fifty_sizes() {
+    for (w, h, target, new_w, new_h, left, top, scale) in GEOMETRY {
+        let c = canvas(&spec(target, 0.4, "fused"), [10, 20, 10 + w, 20 + h]).expect("canvas");
+        let t = i64::from(target);
+        let lb = c.letterbox;
+        assert_eq!(
+            (lb.new_w, lb.new_h, lb.left, lb.top, lb.scale),
+            (new_w, new_h, left, top, scale),
+            "{w}x{h} into {target}"
+        );
+        assert_eq!(c.resample.roi, [10, 20, w, h], "the roi is the given box");
+        assert_eq!(c.resample.size, [new_w, new_h]);
+        assert_eq!(c.resample.dst_offset as i64, top * t + left);
+        assert_eq!((c.resample.plane, c.resample.row_stride), (t * t, t));
+        assert_eq!(c.input.shape, [1, 3, t, t]);
+        assert_eq!((c.fill, c.size), (114, (w, h)));
+    }
+}
+
+#[test]
+fn a_rectangle_with_no_area_has_no_canvas() {
+    assert!(canvas(&spec(640, 0.4, "fused"), [5, 5, 5, 9]).is_err());
+}
+
+fn answer(rows: &[[f32; 6]]) -> Vec<OutputTensor> {
+    let mut values: Vec<f32> = rows.iter().flatten().copied().collect();
+    values.resize(300 * 6, 0.0);
+    vec![OutputTensor {
+        name: OUTPUT.into(),
+        datatype: "FP32".into(),
+        shape: vec![1, 300, 6],
+        data: Bytes::from(
+            values
+                .iter()
+                .flat_map(|v| v.to_le_bytes())
+                .collect::<Vec<u8>>(),
+        ),
+    }]
+}
+
+fn close(a: &[f64], b: &[f64]) {
+    assert_eq!(a.len(), b.len());
+    for (x, y) in a.iter().zip(b) {
+        assert!((x - y).abs() < 1e-12, "{a:?} against {b:?}");
+    }
+}
+
+/// A 400 x 300 box into 640: scale 1.6, padding (0, 80).
+fn crop_400_by_300() -> (RegionDetectorSpec, BoxCanvas) {
+    let s = spec(640, 0.4, "fused");
+    let c = canvas(&s, [0, 0, 400, 300]).expect("canvas");
+    (s, c)
+}
+
+#[test]
+fn a_fused_answer_is_decoded_relative_to_the_box_as_the_python_decode_does() {
+    let (s, c) = crop_400_by_300();
+    let found = settle(
+        &answer(&[
+            [100.0, 120.0, 300.0, 400.0, 0.90, 0.0],
+            [10.0, 20.0, 30.0, 40.0, 0.39, 0.0], // under the floor
+            [0.0, 0.0, 640.0, 640.0, 0.40, 2.0], // at the floor: kept, clamped to the box
+            [500.0, 500.0, 400.0, 600.0, 0.8, 1.0], // x2 not past x1: dropped
+            [50.0, 300.0, 200.0, 310.0, 0.0, 0.0], // score 0: padding
+            [-30.5, 200.25, 700.0, 500.0, 0.7, 3.0],
+        ]),
+        &s,
+        &c,
+    )
+    .expect("decode");
+    close(
+        &found.boxes.concat(),
+        &[
+            0.15625,
+            0.08333333333333333,
+            0.46875,
+            0.6666666666666666,
+            0.0,
+            0.0,
+            1.0,
+            1.0,
+            0.0,
+            0.25052083333333336,
+            1.0,
+            0.875,
+        ],
+    );
+    close(
+        &found.scores,
+        &[0.8999999761581421, 0.4000000059604645, 0.699999988079071],
+    );
+    assert_eq!(found.classes, [0, 2, 3]);
+}
+
+#[test]
+fn a_score_equal_to_the_floor_is_kept_as_the_python_decode_keeps_it() {
+    let s = spec(640, 0.5, "fused");
+    let c = canvas(&s, [0, 0, 400, 300]).expect("canvas");
+    let rows = [
+        [100.0, 120.0, 300.0, 400.0, 0.5, 0.0],
+        [10.0, 20.0, 30.0, 40.0, 0.25, 0.0],
+    ];
+    assert_eq!(
+        settle(&answer(&rows), &s, &c).expect("decode").scores,
+        [0.5]
+    );
+}
+
+#[test]
+fn an_answer_in_zero_to_one_is_scaled_to_network_pixels_first() {
+    let (s, c) = crop_400_by_300();
+    let found = settle(&answer(&[[0.1, 0.2, 0.5, 0.9, 0.8, 0.0]]), &s, &c).expect("decode");
+    close(
+        &found.boxes.concat(),
+        &[0.10000000149011612, 0.10000000397364299, 0.5, 1.0],
+    );
+}
+
+#[test]
+fn a_box_with_no_hit_is_an_empty_found_and_a_malformed_answer_is_an_error() {
+    let (s, c) = crop_400_by_300();
+    assert_eq!(
+        settle(&answer(&[]), &s, &c).expect("decode"),
+        Found::default()
+    );
+    let high = spec(640, 0.95, "fused");
+    assert_eq!(
+        settle(&answer(&[[1.0, 1.0, 200.0, 200.0, 0.9, 0.0]]), &high, &c).expect("decode"),
+        Found::default(),
+        "nothing clears the floor"
+    );
+    let mut bad = answer(&[]);
+    bad[0].shape = vec![1, 300, 5];
+    assert!(settle(&bad, &s, &c).is_err());
+    assert!(settle(&[], &s, &c).is_err());
+}
+
+#[test]
+fn an_output_that_is_not_built_is_named_and_refused() {
+    let (_, c) = crop_400_by_300();
+    let raw = spec(640, 0.4, "raw");
+    let why = settle(&answer(&[]), &raw, &c).expect_err("raw is not wired");
+    assert!(why.contains("raw"), "{why}");
+}
+
+fn hit(x: f64, score: f64, class: i32) -> Found {
+    Found {
+        boxes: vec![[x, 0.0, x + 0.5, 1.0]],
+        scores: vec![score],
+        classes: vec![class],
+    }
+}
+
+#[test]
+fn the_outputs_concatenate_the_boxes_in_order_and_count_each_given_box() {
+    let per_box = [hit(0.1, 0.9, 1), Found::default(), hit(0.2, 0.7, 2)];
+    let out = outputs(&per_box);
+    let names: Vec<&str> = out.iter().map(|(n, _)| *n).collect();
+    assert_eq!(
+        names,
+        [
+            "region_boxes",
+            "region_scores",
+            "region_classes",
+            "region_counts"
+        ]
+    );
+    assert_eq!(
+        out[0].1,
+        Tensor::Fp64 {
+            shape: vec![2, 4],
+            data: vec![0.1, 0.0, 0.6, 1.0, 0.2, 0.0, 0.7, 1.0]
+        }
+    );
+    assert_eq!(
+        out[1].1,
+        Tensor::Fp64 {
+            shape: vec![2],
+            data: vec![0.9, 0.7]
+        }
+    );
+    assert_eq!(
+        out[2].1,
+        Tensor::Int32 {
+            shape: vec![2],
+            data: vec![1, 2]
+        }
+    );
+    assert_eq!(
+        out[3].1,
+        Tensor::Int32 {
+            shape: vec![3],
+            data: vec![1, 0, 1]
+        }
+    );
+}
+
+#[test]
+fn no_given_boxes_give_empty_tensors() {
+    let out = outputs(&[]);
+    assert_eq!(
+        out[3].1,
+        Tensor::Int32 {
+            shape: vec![0],
+            data: vec![]
+        }
+    );
+    assert_eq!(
+        out[0].1,
+        Tensor::Fp64 {
+            shape: vec![0, 4],
+            data: vec![]
+        }
+    );
+}

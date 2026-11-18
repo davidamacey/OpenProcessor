@@ -14,6 +14,7 @@ pub mod embed;
 pub mod faces;
 pub mod ocr;
 pub mod raw_suppress;
+pub mod region;
 
 use gpu_frame::OutputTensor;
 

@@ -355,6 +355,7 @@ impl<D: Device> Work<'_, D> {
         if !jpegs_started {
             out.jpegs = self.start_jpegs(runs, &cut.rects, frame)?;
         }
+        self.run_region(plan, cut, frame).await?;
         Ok(out)
     }
 
