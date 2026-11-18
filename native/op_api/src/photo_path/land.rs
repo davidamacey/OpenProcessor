@@ -34,7 +34,7 @@ use crate::errors::{ApiError, Loc, ValidationIssue};
 use crate::metrics::CallOutcome;
 use crate::photo_path::items::MAX_ITEMS;
 use crate::photo_path::wire::{ErrorKind, ItemError, ItemResults};
-use crate::settings::SettingsError;
+use crate::settings::{SettingsError, positive};
 use crate::state::AppState;
 
 /// Buckets and key prefixes that may be read, as `bucket[/prefix],...`; empty means S3 is off.
@@ -109,16 +109,6 @@ fn too_large(key: &'static str) -> SettingsError {
     SettingsError::Invalid {
         key,
         reason: "too large".into(),
-    }
-}
-
-fn positive(env: &Env, key: &'static str, default: u64) -> Result<u64, SettingsError> {
-    match env.get(key, default)? {
-        0 => Err(SettingsError::Invalid {
-            key,
-            reason: "must be at least 1".into(),
-        }),
-        n => Ok(n),
     }
 }
 

@@ -2,7 +2,8 @@
 //! (`IngestImageResponse`, `BatchIngestSummaryResponse`, `CurationBatchIngestResponse`; a test
 //! compares the property names, defaults and enums with the committed file), and the merge of the
 //! photos refused before the pipeline with the pipeline's result (`_batch_response` in
-//! `src/routers/curation/ingest.py`).
+//! `src/routers/curation/ingest.py`, which `POST /internal/ingest/v1/uploaded` also uses). The
+//! front's upload route, `POST /curation/projects/{project}/ingest/upload`, answers with them.
 
 use serde::{Deserialize, Serialize};
 

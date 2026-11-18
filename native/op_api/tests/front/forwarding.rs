@@ -7,7 +7,7 @@ use http::StatusCode;
 use tokio::sync::mpsc;
 use tokio_stream::wrappers::ReceiverStream;
 
-use crate::support::{bounded, get_path, request, send, start_front, start_stub};
+use crate::support::{bounded, get_path, refusing_address, request, send, start_front, start_stub};
 
 #[tokio::test]
 async fn method_path_query_headers_and_body_reach_the_upstream_unchanged() {
@@ -198,9 +198,7 @@ async fn an_upstream_that_cannot_be_reached_is_a_503_with_retry_after_and_is_cou
     bounded(
         "an_upstream_that_cannot_be_reached_is_a_503_with_retry_after_and_is_counted",
         async {
-            let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let nobody_home = closed.local_addr().unwrap();
-            drop(closed);
+            let (_refusing, nobody_home) = refusing_address();
             let front = start_front(nobody_home, &[]).await;
             let answer = get_path(&front, "/echo").await;
             assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
