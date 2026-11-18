@@ -154,10 +154,10 @@ async def stage_engine(
         ingest_run_id=job.ingest_run_id,
     )
     detected = await service.filter_detections(
-        produced.items, ctx.width, ctx.height, produced.detector_error, resolve=False
+        produced.items, ctx.width, ctx.height, produced.detector_errors, resolve=False
     )
     prepared = await prepare_image(
-        service, ctx, detected.items, secondary_detector_error=detected.secondary_detector_error
+        service, ctx, detected.items, detector_errors=detected.detector_errors
     )
     return _prepared_or_result(prepared, ctx, detected.n_filtered)
 

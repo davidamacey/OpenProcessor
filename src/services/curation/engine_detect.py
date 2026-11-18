@@ -33,7 +33,7 @@ from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.domain import frame_engine_wire as wire
 from src.domain.content_ref import PhotoFile
-from src.services.curation.ingest_detector_items import detector_error_text, items_for_detectors
+from src.services.curation.ingest_detector_items import detector_errors, items_for_detectors
 from src.services.curation.ingest_gpu_decode import (
     GRID_RENDITION,
     EngineFailure,
@@ -146,11 +146,11 @@ async def detect_file(service: CurationIngestService, file: PhotoFile) -> FileDe
         items_for_detectors(out, detectors),
         width,
         height,
-        detector_error_text(out, detectors),
+        detector_errors(out, detectors),
     )
     return FileDetection(
         result.items,
-        result.secondary_detector_error,
+        result.detector_errors,
         result.n_filtered,
         width,
         height,

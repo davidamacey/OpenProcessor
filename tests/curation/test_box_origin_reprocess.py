@@ -86,7 +86,7 @@ async def test_a_redetect_with_two_detectors_refreshes_both_items_and_deletes_ne
     ]
 
     async def detect(_service: Any, _file: Any) -> FileDetection:
-        return FileDetection(items, None, 0, w, h, 'test')
+        return FileDetection(items, [], 0, w, h, 'test')
 
     monkeypatch.setattr(reprocess_detect, 'detect_file', detect)
     resp = await apply_reprocess(fake, _req(image_id), service_factory=_factory(service))

@@ -7,6 +7,8 @@ from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.services.curation.ingest_models import DetectorError
+
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -50,11 +52,9 @@ class IngestImageResponse(BaseModel):
     # image_path is now the server-persisted path. Null for a server-path
     # ingest (image_path already IS the client-meaningful identifier).
     source_identifier: str | None = None
-    # set when a configured secondary detector call failed for this
-    # image (e.g. a Triton DEADLINE_EXCEEDED) -- the image still ingests
-    # successfully on the primary detector's output alone, but a caller
-    # asking for a secondary classifier needs to know it never ran.
-    secondary_detector_error: str | None = None
+    # The later detectors that failed for this image: the image still ingests with the boxes of
+    # the other detectors, but a caller that asked for a detector needs to know it never ran.
+    detector_errors: list[DetectorError] = Field(default_factory=list)
 
 
 class BatchIngestSummaryResponse(BaseModel):
@@ -62,10 +62,8 @@ class BatchIngestSummaryResponse(BaseModel):
     duplicates: int = 0
     failed: int = 0
     crops_indexed: int = 0
-    # count of images (among 'successful') where the configured
-    # secondary detector call failed and was silently skipped before this
-    # fix. Previously only a per-image 'warning' log line, invisible here.
-    secondary_detector_failures: int = 0
+    # Count of images (among 'successful') where a later detector failed.
+    detector_failures: int = 0
     n_embedded: int = 0
     n_not_embedded: int = 0
     n_embed_failed: int = 0
@@ -94,7 +92,7 @@ def image_response(result: IngestResult) -> IngestImageResponse:
         error=result.error,
         error_kind=result.error_kind,
         source_identifier=result.source_identifier,
-        secondary_detector_error=result.secondary_detector_error,
+        detector_errors=result.detector_errors,
     )
 
 
@@ -110,7 +108,7 @@ def batch_response(
         summary.duplicates += batch_result.summary.duplicates
         summary.failed += batch_result.summary.failed
         summary.crops_indexed += batch_result.summary.crops_indexed
-        summary.secondary_detector_failures += batch_result.summary.secondary_detector_failures
+        summary.detector_failures += batch_result.summary.detector_failures
         summary.n_embedded += batch_result.summary.n_embedded
         summary.n_not_embedded += batch_result.summary.n_not_embedded
         summary.n_embed_failed += batch_result.summary.n_embed_failed

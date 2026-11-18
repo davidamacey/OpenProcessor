@@ -7,7 +7,7 @@ collaborators declared below.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol
 
 from sqlalchemy.exc import SQLAlchemyError, TimeoutError as PoolTimeoutError
@@ -34,6 +34,7 @@ if TYPE_CHECKING:
     from src.clients.curation_opensearch import ClassRegistryFile
     from src.config import CurationConfig, DetectionProfile
     from src.services.curation.ingest_detect import WholeImageDetector
+    from src.services.curation.ingest_models import DetectorError
     from src.services.curation.item_doc import DetectedItem
 
 
@@ -58,7 +59,7 @@ class DetectResult:
     detect filter dropped."""
 
     items: list[DetectedItem]
-    secondary_detector_error: str | None = None
+    detector_errors: list[DetectorError] = field(default_factory=list)
     n_filtered: int = 0
 
 
@@ -147,7 +148,7 @@ class IngestItemsMixin:
         items: list[DetectedItem],
         width: int,
         height: int,
-        secondary_detector_error: str | None = None,
+        detector_errors: list[DetectorError] | None = None,
         *,
         resolve: bool = True,
     ) -> DetectResult:
@@ -160,7 +161,7 @@ class IngestItemsMixin:
             [error] = await self.resolve_classes([items])
             if error is not None:
                 raise error
-        return DetectResult(items, secondary_detector_error, n_filtered)
+        return DetectResult(items, detector_errors or [], n_filtered)
 
     async def resolve_classes(
         self, item_lists: Sequence[list[DetectedItem]]

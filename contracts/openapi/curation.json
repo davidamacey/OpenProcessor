@@ -3615,6 +3615,11 @@
             "title": "Crops Indexed",
             "type": "integer"
           },
+          "detector_failures": {
+            "default": 0,
+            "title": "Detector Failures",
+            "type": "integer"
+          },
           "duplicates": {
             "default": 0,
             "title": "Duplicates",
@@ -3643,11 +3648,6 @@
           "n_not_embedded": {
             "default": 0,
             "title": "N Not Embedded",
-            "type": "integer"
-          },
-          "secondary_detector_failures": {
-            "default": 0,
-            "title": "Secondary Detector Failures",
             "type": "integer"
           },
           "successful": {
@@ -11398,6 +11398,30 @@
         "title": "DetectorEntry",
         "type": "object"
       },
+      "DetectorError": {
+        "description": "A later detector the engine reported as failed for one photo; the other detectors' boxes\nstand. ``detector`` is the detector's index in the plan (0 is the main one).",
+        "properties": {
+          "detector": {
+            "title": "Detector",
+            "type": "integer"
+          },
+          "error": {
+            "title": "Error",
+            "type": "string"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          }
+        },
+        "required": [
+          "detector",
+          "model",
+          "error"
+        ],
+        "title": "DetectorError",
+        "type": "object"
+      },
       "DetectorUnavailableDetail": {
         "properties": {
           "error": {
@@ -15338,6 +15362,13 @@
       },
       "IngestImageResponse": {
         "properties": {
+          "detector_errors": {
+            "items": {
+              "$ref": "#/components/schemas/DetectorError"
+            },
+            "title": "Detector Errors",
+            "type": "array"
+          },
           "error": {
             "anyOf": [
               {
@@ -15403,17 +15434,6 @@
             "default": 0,
             "title": "N Regions",
             "type": "integer"
-          },
-          "secondary_detector_error": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Secondary Detector Error"
           },
           "source_identifier": {
             "anyOf": [

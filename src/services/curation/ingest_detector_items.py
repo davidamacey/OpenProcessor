@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from src.domain import frame_engine_wire as wire
+from src.services.curation.ingest_models import DetectorError
 
 
 if TYPE_CHECKING:
@@ -70,22 +71,20 @@ def items_for_detectors(
     return [item for item in items if item is not None]
 
 
-def detector_error_text(
+def detector_errors(
     outputs: Mapping[str, Any], detectors: Sequence[WholeImageDetector]
-) -> str | None:
-    """The later detectors the engine reports as failed, as ``detector <model>: <error>`` joined
-    with ``; ``; ``None`` when none failed."""
+) -> list[DetectorError]:
+    """The later detectors the engine reports as failed, each with its plan index, its model and
+    the engine's text; empty when none failed."""
     raw = np.asarray(outputs[wire.DETECTOR_ERRORS], dtype=object).reshape(-1)[0]
     failures = json.loads(raw.decode() if isinstance(raw, bytes) else str(raw))
-    if not failures:
-        return None
-    named = []
+    errors = []
     for failure in failures:
         k = int(failure['detector'])
         profile = detectors[k].profile if 0 <= k < len(detectors) else None
         model = (profile.detector_model or profile.name) if profile is not None else str(k)
-        named.append(f'detector {model}: {failure["error"]}')
-    return '; '.join(named)
+        errors.append(DetectorError(detector=k, model=model, error=str(failure['error'])))
+    return errors
 
 
-__all__ = ['DetectorSourceError', 'detector_error_text', 'items_for_detectors']
+__all__ = ['DetectorSourceError', 'detector_errors', 'items_for_detectors']

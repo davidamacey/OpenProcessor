@@ -21,13 +21,20 @@ from curation.ingest_fakes import _jpeg_bytes
 from curation.test_class_resolution_by_name import _Registry
 from src.config import DetectionProfile
 from src.domain import frame_engine_wire as wire
+from src.routers.curation._common_models import batch_response
 from src.services.curation import ingest_gpu_decode
 from src.services.curation.engine_detect import detect_file
 from src.services.curation.ingest_detect import WholeImageDetector
 from src.services.curation.ingest_detector_items import (
     DetectorSourceError,
-    detector_error_text,
+    detector_errors,
     items_for_detectors,
+)
+from src.services.curation.ingest_models import (
+    BatchIngestResult,
+    DetectorError,
+    IngestResult,
+    IngestSummary,
 )
 from src.services.curation.ingest_policy import EmbeddingPolicy, IngestPolicy
 
@@ -193,7 +200,10 @@ async def test_a_failed_later_detector_gives_the_others_boxes_and_the_error(
     result = await svc.ingest_batch(offline_files([photo]), ['/x/e.jpg'])
     [one] = result.results
     assert one.status == 'success'
-    assert one.secondary_detector_error == 'detector later_a: out of memory'
+    assert one.detector_errors == [
+        DetectorError(detector=1, model='later_a', error='out of memory')
+    ]
+    assert result.summary.detector_failures == 1
     assert sorted(d['box_detector'] for d in os_fake.items.values()) == [
         'later_b',
         'primary_end2end',
@@ -214,7 +224,7 @@ async def test_detect_file_sends_the_detector_list_and_reports_a_failed_one(
     assert [e.model for e in call['plan'].more_detectors] == ['later_a']
     assert call['plan'].embed_classes is None
     assert [i.box_detector for i in found.items] == ['primary_end2end']
-    assert found.secondary_detector_error == 'detector later_a: boom'
+    assert found.detector_errors == [DetectorError(detector=1, model='later_a', error='boom')]
 
 
 def _answer(source: list[int], **extra: Any) -> dict[str, Any]:
@@ -297,12 +307,33 @@ def test_a_box_of_a_detector_the_plan_did_not_carry_is_refused(
         items_for_detectors(_answer([0, 2]), detectors)
 
 
-def test_the_error_text_names_each_failed_detector_by_its_model(
+def test_the_errors_name_each_failed_detector_by_index_and_model(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     labels = write_model_labels(tmp_path, monkeypatch)
     detectors = _detectors(_Registry(*GAPPED), labels, later={})
     failed = [{'detector': 1, 'error': 'a'}, {'detector': 1, 'error': 'b'}]
     out = {wire.DETECTOR_ERRORS: [json.dumps(failed).encode()]}
-    assert detector_error_text(out, detectors) == 'detector sec: a; detector sec: b'
-    assert detector_error_text({wire.DETECTOR_ERRORS: [b'[]']}, detectors) is None
+    assert detector_errors(out, detectors) == [
+        DetectorError(detector=1, model='sec', error='a'),
+        DetectorError(detector=1, model='sec', error='b'),
+    ]
+    assert detector_errors({wire.DETECTOR_ERRORS: [b'[]']}, detectors) == []
+
+
+def test_the_batch_answer_carries_the_error_list_and_sums_the_failures() -> None:
+    failed = DetectorError(detector=2, model='later_b', error='timeout')
+    result = BatchIngestResult(
+        status='success',
+        summary=IngestSummary(successful=2, detector_failures=1),
+        results=[
+            IngestResult(status='success', image_path='/a.jpg', detector_errors=[failed]),
+            IngestResult(status='success', image_path='/b.jpg'),
+        ],
+    )
+    answer = batch_response(result, [])
+    assert answer.summary.detector_failures == 1
+    assert [r.detector_errors for r in answer.results] == [[failed], []]
+    assert answer.results[0].model_dump()['detector_errors'] == [
+        {'detector': 2, 'model': 'later_b', 'error': 'timeout'}
+    ]
