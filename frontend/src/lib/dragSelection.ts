@@ -13,7 +13,6 @@ export function captureDragSelection(
 ): string[] | null {
   if (!draggedId || dragIds.includes(draggedId)) return null;
   if (sel.has(draggedId) && sel.size > 1) return [...sel.ids];
-  // eslint-disable-next-line svelte/prefer-svelte-reactivity -- copied into the selection's own SvelteSet by its setter
   sel.ids = new Set([draggedId]);
   return [draggedId];
 }

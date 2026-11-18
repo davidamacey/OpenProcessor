@@ -502,6 +502,11 @@ const UNRESOLVED_QUERY = new Set<string>([
 ]);
 const unresolvedSeen = new Set<string>();
 
+/** Routes the Rust front serves itself: they are not in the Python OpenAPI snapshot (lane B4 moved
+ *  `POST /ingest/upload` out of it). `METHOD path` as the scanner resolves a scoped call. The list
+ *  `scripts/docs/check_docs_vs_code.py` calls `_FRONT_ROUTES` names the same routes. */
+const FRONT_ROUTES = new Set<string>(['POST /ingest/upload']);
+
 function describeCalls(
   file: string,
   calls: ResolvedCall[],
@@ -514,6 +519,15 @@ function describeCalls(
 
     for (const call of calls) {
       const label = `${call.method} ${call.path}`;
+      if (scope === 'scoped' && FRONT_ROUTES.has(label)) {
+        it(`${label} is served by the Rust front and is not in the OpenAPI contract`, () => {
+          expect(
+            findOperation(call.path, call.method, scope),
+            `${label} is in FRONT_ROUTES but the OpenAPI contract still holds it`,
+          ).toBeNull();
+        });
+        continue;
+      }
       it(`${label} exists in the OpenAPI contract`, () => {
         const op = findOperation(call.path, call.method, scope);
         expect(

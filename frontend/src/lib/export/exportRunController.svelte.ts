@@ -28,7 +28,6 @@ export function downloadUrl(url: string, suggestedName: string): void {
 function statusFromResult(res: ExportResult): ExportStatus {
   return {
     status: res.status,
-    // eslint-disable-next-line svelte/prefer-svelte-reactivity -- converted to an ISO string at once, never stored or mutated
     last_run: res.finished_at ?? res.started_at ?? new Date().toISOString(),
     export_dir: res.export_dir ?? null,
     error: res.status === 'failed' ? (res.message ?? 'unknown error') : null,
