@@ -595,7 +595,7 @@ api-test-quick: ## Quick API test (no export, just endpoint verification)
 # ==================================================================================
 
 .PHONY: download-models
-download-models: ## Fetch the .pt/.onnx weights export-models etc. need (yolo11s.pt, SCRFD, ArcFace, MobileCLIP)
+download-models: ## Fetch the .pt/.onnx weights export-models etc. need (yolo11s.pt, SCRFD, ArcFace; not MobileCLIP, export-mobileclip fetches its own)
 	@echo "Downloading base model weights into pytorch_models/ (inside the model-export image)..."
 	$(EXPORT_RUN) bash -c 'source scripts/lib/download.sh && download_essential_models'
 
@@ -659,7 +659,9 @@ export-list: ## List available built-in models
 	@$(EXPORT_RUN) python /app/export/ultralytics_export.py --list-models
 
 .PHONY: export-mobileclip
-export-mobileclip: ## Export MobileCLIP models
+export-mobileclip: ## Download MobileCLIP's weights (research licence, ATTRIBUTION.md) and export its models
+	@echo "Downloading MobileCLIP weights..."
+	$(EXPORT_RUN) bash -c 'source scripts/lib/download.sh && download_model mobileclip_s2.pt'
 	@echo "Exporting MobileCLIP image encoder..."
 	$(EXPORT_RUN) python /app/export/export_mobileclip_image_encoder.py
 	@echo "Exporting MobileCLIP text encoder..."

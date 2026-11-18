@@ -21,16 +21,30 @@ model_setup_faces_enabled() {
     esac
 }
 
+# model_setup_core_encoder -> pe | mobileclip, the encoder of the core routes (OP_CORE_ENCODER,
+# default pe). The same vocabulary as src/config/settings.py: any other value is an error.
+model_setup_core_encoder() {
+    local v="${OP_CORE_ENCODER:-pe}"
+    case "$v" in
+        pe|mobileclip) echo "$v" ;;
+        *) echo "OP_CORE_ENCODER=${v}: not one of pe, mobileclip" >&2; return 2 ;;
+    esac
+}
+
 # model_setup_groups_for_tiers "core curation ..." -> ordered group names
-# (the faces group is left out when OP_FACES_ENABLED is false)
+# (the faces group is left out when OP_FACES_ENABLED is false). pe runs for the core and the curation
+# tier; mobileclip only on a core install that chose it (OP_CORE_ENCODER=mobileclip: Apple's research
+# licence, ATTRIBUTION.md).
 model_setup_groups_for_tiers() {
-    local tiers=" $1 " g faces_rc=0
+    local tiers=" $1 " g faces_rc=0 encoder
     model_setup_faces_enabled || faces_rc=$?
     (( faces_rc == 2 )) && return 2
+    encoder="$(model_setup_core_encoder)" || return 2
     for g in "${MODEL_SETUP_ALL_GROUPS[@]}"; do
         [[ "$g" == faces && $faces_rc -eq 1 ]] && continue
         case "$g" in
-            pe) [[ "$tiers" == *" curation "* ]] && echo "$g" ;;
+            pe) [[ "$tiers" == *" curation "* || "$tiers" == *" core "* ]] && echo "$g" ;;
+            mobileclip) [[ "$tiers" == *" core "* && "$encoder" == mobileclip ]] && echo "$g" ;;
             *) [[ "$tiers" == *" core "* ]] && echo "$g" ;;
         esac
     done

@@ -204,7 +204,6 @@ download_essential_models() {
         "yolo11s.pt"
         "scrfd_10g_bnkps.onnx"
         "arcface_w600k_r50.onnx"
-        "mobileclip_s2.pt"
     )
 
     local failed=0
