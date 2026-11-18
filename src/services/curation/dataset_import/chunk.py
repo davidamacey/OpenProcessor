@@ -11,7 +11,6 @@ keeps ``created`` vs ``updated`` truthful across that re-run.
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -123,7 +122,7 @@ async def _ingest_entry_image(
     except ImageLoadError as exc:
         return _Rejected('failed', exc.kind, str(exc))
 
-    known = stored or await _seen_copy(ctx, data)
+    known = stored or _seen_copy(ctx, data)
     img = await ctx.service.ingest_image(
         data,
         str(path),
@@ -258,7 +257,11 @@ async def _import_one(
             outcome.result.error or '',
             report,
         )
-    ctx.seen_images[img.imohash] = {'image_id': img.image_id, 'image_path': img.image_path}
+    ctx.seen_images[img.imohash] = {
+        'image_id': img.image_id,
+        'image_path': img.image_path,
+        'sha256': img.content.sha256,
+    }
     try:
         if not img.created:
             await _stamp_existing_image(ctx, img.image_id, entry, state)
@@ -325,17 +328,16 @@ async def _import_onto_stored(
     return await _import_one(ctx, entry, prior, stored)
 
 
-async def _seen_copy(ctx: ImportContext, data: bytes) -> dict[str, Any] | None:
+def _seen_copy(ctx: ImportContext, data: bytes) -> dict[str, Any] | None:
     """The image this import already stored with exactly these bytes, or None. ``imohash`` only
-    picks the candidate; its stored file is compared, so another file that shares the
-    ``imohash`` is never taken for it."""
-    from src.services.near_duplicates.content_key import content_imohash, read_stored_file
+    picks the candidate; the SHA-256 recorded when that image was stored confirms it, so another
+    file that shares the ``imohash`` is never taken for it."""
+    from src.services.near_duplicates.content_key import content_imohash, content_sha256
 
     seen = ctx.seen_images.get(content_imohash(data))
-    if seen is None:
+    if seen is None or seen.get('sha256') != content_sha256(data):
         return None
-    stored = await asyncio.to_thread(read_stored_file, str(seen.get('image_path') or ''))
-    return seen if stored == data else None
+    return seen
 
 
 def _count_plans(

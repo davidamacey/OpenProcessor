@@ -33,7 +33,6 @@ import asyncio
 import hashlib
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING
 
 from prometheus_client import Counter
@@ -107,17 +106,6 @@ def content_image_id(key: str) -> str:
     not the path, so the ``create`` of the images doc stays a second guard behind the
     ``image_contents`` row when copies race (#358)."""
     return hashlib.sha256(key.encode()).hexdigest()[:32]
-
-
-def read_stored_file(path: str) -> bytes | None:
-    """The stored image's bytes, or ``None`` when its file cannot be read."""
-    if not path:
-        return None
-    try:
-        with stage_timer('file_read'):
-            return Path(path).read_bytes()
-    except OSError:
-        return None
 
 
 def _file_keys(rows: Sequence[repo.ContentRow]) -> list[tuple[repo.ContentRow, str]]:
