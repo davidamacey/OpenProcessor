@@ -46,6 +46,10 @@ number of occurrences so a new one in the same file fails):
   listing's plate-text filter parameter, which matches the
   per-box folded text; four spellings (parameter, two description strings,
   the exclusivity error, the filter-dict key).
+- ``src/domain/frame_engine_wire.py`` and ``scripts/codegen/frame_engine_plan_cases.py``:
+  ``region_detector`` is the key of the frame-engine plan's settings object for the
+  ``region`` branch (``INTERFACE.md`` section 8), a wire name of the engine plan and not the
+  retired item-level scalar; seven spellings in each file.
 - ``src/services/curation/wire.py``: one ``getattr`` that maps a live
   ``RegionFields`` attribute (from ``REGION_WIRE_ATTRS``) to its wire key.
 
@@ -131,6 +135,10 @@ LITERAL_ALLOWLIST: dict[str, dict[str, int]] = {
     # The model-choices row id for the profile's detector model (a wire id of
     # `GET /models/choices`, not the retired item-level scalar).
     'src/services/curation/model_choices.py': {'region_detector': 1},
+    # The `region_detector` settings object of the engine plan's `region` branch: the
+    # engine plan wire and the cases that pin it, not the retired item-level scalar.
+    'src/domain/frame_engine_wire.py': {'region_detector': 7},
+    'scripts/codegen/frame_engine_plan_cases.py': {'region_detector': 7},
 }
 # Files whose prompt prose may repeat the VLM reply keys without a count.
 UNCOUNTED_ALLOWLIST: dict[str, frozenset[str]] = {
