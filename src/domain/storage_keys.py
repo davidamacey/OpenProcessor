@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from typing import NamedTuple
 
+from src.domain import derived_keys
+
 
 ROOT_NAMES = frozenset(
     {'source', 'projects', 'models', 'cache', 'upgrade', 'bakeoff_results', 'store'}
@@ -49,14 +51,21 @@ def parse_key(key: str) -> ParsedKey:
     return ParsedKey(_check_root(root), tuple(_check_part(p) for p in parts))
 
 
-def crop_key(slug: str, item: str, box: str, max_side: int) -> str:
-    """The crop-cache key of one box; ``max_side`` 0 means the source size.
+def crop_key(project_key: int, image_id: str, name: str) -> str:
+    """The key of a crop file in the store: ``store/projects/<key>/derived/crops/<image id>/<name>``.
 
-    The size is part of the key so a cached source-size crop is never served as a capped one.
+    ``name`` is ``<box id>_<variant>.jpg`` (:func:`src.domain.derived_keys.crop_name`); the same
+    layout the engine writes (``derived_key_cases.json``).
     """
-    if isinstance(max_side, bool) or not isinstance(max_side, int) or max_side < 0:
-        raise ValueError(f'max_side must be a non-negative int, got {max_side!r}')
-    return make_key('projects', slug, 'crops', item, box, f'{max_side}.jpg')
+    if not derived_keys.CROP_NAME.fullmatch(name):
+        raise ValueError(f'unsafe storage key part: crop name {name!r}')
+    return make_key(
+        STORE_ROOT,
+        *derived_keys.derived_dir(project_key).split('/'),
+        derived_keys.CROPS,
+        derived_keys.check_image_id(image_id),
+        name,
+    )
 
 
 def rust_key(key: str) -> str:

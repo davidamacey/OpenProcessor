@@ -3,9 +3,11 @@ and the API (docs/design/v070_rebuild/13_backend_speed_plan.md, D1 "Engine proto
 
 One request per image over KServe v2 ``ModelInfer`` to the model ``frame_engine``. Inputs:
 ``image`` (the encoded file, one BYTES element), ``plan`` (one JSON string, see :class:`EnginePlan`)
-and the optional ``boxes`` (stored ``bbox_norm`` rows, FP64 ``[n, 4]``: the caller supplies the
+the optional ``boxes`` (stored ``bbox_norm`` rows, FP64 ``[n, 4]``: the caller supplies the
 detections and the detector is not called; FP64 because the stored values are Python floats and
-the rectangle each one cuts must not move by a rounded pixel). Outputs: ``status``,
+the rectangle each one cuts must not move by a rounded pixel) and the optional ``derived``
+(:class:`DerivedSpec`: the engine writes the photo's crops and thumbnails to the store and answers
+their names, ``derived_names``). Outputs: ``status``,
 ``decode_route`` and ``branch_status`` always, ``size`` once the image decoded, then each branch's
 tensors (:data:`BRANCH_OUTPUTS`).
 
@@ -28,6 +30,7 @@ import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, cast
 
+from src.domain import derived_keys
 from src.domain.decode_route import GPU
 from src.domain.image_geometry import CROP_FILL
 from src.domain.processing_plan import BRANCHES, CONDITIONAL, Branch
@@ -44,6 +47,9 @@ IMAGE = 'image'
 SOURCE = 'source'
 PLAN = 'plan'
 BOXES = 'boxes'
+#: The optional input that asks for the photo's derived files to be written; the engine answers
+#: their names as ``derived_names`` and leaves out ``crop_jpegs`` and ``derivative_jpegs``.
+DERIVED = 'derived'
 
 # Outputs, with their KServe datatypes
 STATUS = 'status'
@@ -73,8 +79,16 @@ OCR_CHAR_MIN = 'ocr_char_min'
 OCR_DET_SCORES = 'ocr_det_scores'
 OCR_OVERFLOW = 'ocr_overflow'
 DERIVATIVE_JPEGS = 'derivative_jpegs'
+DERIVED_NAMES = 'derived_names'
 
-INPUT_DATATYPES: Mapping[str, str] = {IMAGE: 'BYTES', PLAN: 'BYTES', BOXES: 'FP64'}
+INPUT_DATATYPES: Mapping[str, str] = {
+    IMAGE: 'BYTES',
+    PLAN: 'BYTES',
+    BOXES: 'FP64',
+    DERIVED: 'BYTES',
+}
+#: The inputs a request may leave out (``source`` is the extension's, ``read_by_key``).
+OPTIONAL_INPUTS = frozenset({BOXES, DERIVED})
 OUTPUT_DATATYPES: Mapping[str, str] = {
     STATUS: 'BYTES',
     DECODE_ROUTE: 'BYTES',
@@ -103,10 +117,25 @@ OUTPUT_DATATYPES: Mapping[str, str] = {
     OCR_DET_SCORES: 'FP32',
     OCR_OVERFLOW: 'INT32',
     DERIVATIVE_JPEGS: 'BYTES',
+    DERIVED_NAMES: 'BYTES',
 }
 
 #: ``status``: ``ok`` or one of :data:`src.domain.decode_route.PREP_STATUSES`.
 STATUS_OK = 'ok'
+#: ``status`` of a photo whose derived files could not be written to the store: the answer is a
+#: normal one, and a retry later can succeed.
+STATUS_DERIVED_FAILED = 'derived_failed'
+#: The faults of the ``derived`` input, in the order the engine checks them; each is a gRPC
+#: ``INVALID_ARGUMENT`` with the details ``<fault>: <subject>``. ``derived_write_failed`` is not an
+#: answer: it is what the engine logs and counts when a write fails (the status is
+#: :data:`STATUS_DERIVED_FAILED`).
+DERIVED_FAULTS = (
+    'bad_derived_json',
+    'bad_derived_field',
+    'bad_key',
+    'derived_store_missing',
+    'derived_write_failed',
+)
 #: What the engine's gRPC front puts in front of the details of an ``INTERNAL`` it raised itself
 #: (the photo's own failure). An ``INTERNAL`` without it was made by the transport or the gRPC
 #: library (a reset or removed stream, a flow-control violation): the call may be sent again.
@@ -215,6 +244,73 @@ class RenditionSpec:
             'quality': self.quality,
             'format': self.format,
         }
+
+
+@dataclass(frozen=True)
+class CutSpec:
+    """One crop of the ``derived`` input's ``cuts``: a normalised box (``x1, y1, x2, y2``, each 0
+    to 1) with the three numbers of its file name (:func:`src.domain.derived_keys.variant`)."""
+
+    box: tuple[float, float, float, float]
+    pad: float = 0.0
+    min_side: int = 0
+    max_side: int = 0
+
+    def __post_init__(self) -> None:
+        derived_keys.check_cut(self.pad, self.min_side, self.max_side)
+        x1, y1, x2, y2 = self.box
+        if not all(0 <= v <= 1 for v in self.box) or x1 >= x2 or y1 >= y2:
+            raise ValueError(f'a cut box is normalised with x1 < x2 and y1 < y2, got {self.box!r}')
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            'box': list(self.box),
+            'max_side': self.max_side,
+            'min_side': self.min_side,
+            'pad': float(self.pad),
+        }
+
+    @property
+    def name(self) -> str:
+        return derived_keys.crop_name(self.box, self.pad, self.min_side, self.max_side)
+
+
+@dataclass(frozen=True)
+class DerivedSpec:
+    """The ``derived`` input: which derived files of one photo the engine writes to the store.
+
+    ``crops`` writes the plain crop of each detected object, ``cuts`` one variant crop each, and
+    ``renditions`` the named thumbnails (:data:`src.domain.derived_keys.RENDITIONS`).
+    """
+
+    project_key: int
+    image_id: str
+    crops: bool = False
+    cuts: tuple[CutSpec, ...] = ()
+    renditions: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        derived_keys.derived_dir(self.project_key)
+        derived_keys.check_image_id(self.image_id)
+        for name in self.renditions:
+            derived_keys.rendition(name)
+
+    @property
+    def has_work(self) -> bool:
+        """Whether it asks for a cut or a thumbnail: the plan of such a request may have no branch."""
+        return bool(self.cuts or self.renditions)
+
+    def to_json(self) -> str:
+        return json.dumps(
+            {
+                'crops': self.crops,
+                'cuts': [c.to_json() for c in self.cuts],
+                'dir': derived_keys.derived_dir(self.project_key),
+                'image_id': self.image_id,
+                'renditions': list(self.renditions),
+            },
+            sort_keys=True,
+        )
 
 
 class EnginePlanError(ValueError):
@@ -558,10 +654,10 @@ def _class_ids(raw: Any, name: str) -> tuple[int, ...]:
     return tuple(_int(v, name, 0, 1_000_000) for v in raw)
 
 
-def _branches(raw: Any) -> tuple[EngineBranch, ...]:
+def _branches(raw: Any, *, derived_work: bool) -> tuple[EngineBranch, ...]:
     if not isinstance(raw, list):
         raise EnginePlanError('bad_field', 'branches')
-    if not raw:
+    if not raw and not derived_work:
         raise EnginePlanError('empty_plan')
     for name in raw:
         if name not in ENGINE_BRANCHES:
@@ -632,11 +728,13 @@ def _is_protocol_version(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value == PROTOCOL_VERSION
 
 
-def parse_plan(text: str | bytes, *, has_boxes: bool) -> EnginePlan:
+def parse_plan(text: str | bytes, *, has_boxes: bool, derived_work: bool = False) -> EnginePlan:
     """The plan in ``text`` exactly as written, or :class:`EnginePlanError`.
 
     ``has_boxes`` says whether the request carries the ``boxes`` input: stored boxes stand in for
-    the detector and so exclude ``detect``.
+    the detector and so exclude ``detect``. ``derived_work`` says whether its ``derived`` input
+    asks for cuts or thumbnails (:attr:`DerivedSpec.has_work`): only then is a plan with no
+    branch valid; the engine decodes the photo and writes, and makes no model call.
     """
     try:
         body = json.loads(
@@ -647,7 +745,7 @@ def parse_plan(text: str | bytes, *, has_boxes: bool) -> EnginePlan:
     body = _obj(body, 'plan', _TOP_FIELDS)
     if not _is_protocol_version(body.get('version')):
         raise EnginePlanError('bad_version', repr(body.get('version')))
-    branches = _branches(_need(body, 'branches', 'branches'))
+    branches = _branches(_need(body, 'branches', 'branches'), derived_work=derived_work)
     crops = _str(body.get('crops', 'none'), 'crops', ('inline', 'none'))
     raw_classes = body.get('embed_classes')
     raw_cond = body.get('if_detected', {})
@@ -696,26 +794,35 @@ def decode_branch_status(text: str | bytes) -> dict[str, tuple[BranchState, str]
     return out
 
 
-def expected_outputs(plan: EnginePlan) -> tuple[str, ...]:
-    """The branch tensors an ``ok`` answer to ``plan`` carries, besides the four always present."""
+def expected_outputs(plan: EnginePlan, *, derived: bool = False) -> tuple[str, ...]:
+    """The branch tensors an ``ok`` answer to ``plan`` carries, besides the four always present.
+
+    A request with ``derived`` has its crops and thumbnails written to the store, so the answer
+    leaves out ``crop_jpegs`` and ``derivative_jpegs`` and adds ``derived_names``.
+    """
     names: list[str] = []
     for branch in plan.branches:
         names.extend(BRANCH_OUTPUTS.get(branch, ()))
-    if plan.crops == 'inline':
+    if plan.crops == 'inline' and not derived:
         names.extend(CROPS_OUTPUTS)
-    if plan.derivatives:
+    if plan.derivatives and not derived:
         names.append(DERIVATIVE_JPEGS)
+    if derived:
+        names.append(DERIVED_NAMES)
     return tuple(names)
 
 
 __all__ = [
     'BUILT_BRANCHES',
+    'DERIVED_FAULTS',
     'ENGINE_BRANCHES',
     'ENGINE_ERROR_PREFIX',
     'MODEL_NAME',
     'PROTOCOL_VERSION',
     'Branch',
     'CropEmbedSpec',
+    'CutSpec',
+    'DerivedSpec',
     'DetectorSpec',
     'EmbedSpec',
     'EnginePlan',

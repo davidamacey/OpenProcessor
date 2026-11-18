@@ -20,6 +20,11 @@
 //! crop files, and the status `corrupt` for bytes no decoder opens. Without the flag every plain
 //! photo gets the same fixed answer.
 //!
+//! A request with `derived` is answered with the names of the files it asks for (`derived_names`)
+//! and without `crop_jpegs` and `derivative_jpegs`, as the engine answers; the stub writes no file.
+//! It refuses `derived` (`derived_store_missing`) unless it was given a store with
+//! [`StubPipeline::with_store`].
+//!
 //! The live harness steers the stub from outside with `--stub-mode-file`: one word in a file,
 //! read at every `ready()` call and at the start of every `process()` call (no health tick, so a
 //! change is seen at once). No file, or an empty one, is normal operation.
@@ -42,6 +47,7 @@ use tokio::sync::Notify;
 use crate::admission::Overload;
 use crate::branches::detect::{self, Detections};
 use crate::geometry::{crop_rect, letterbox_geometry, undo_letterbox};
+use crate::photo::derived_files::{DerivedRequest, DerivedStore};
 use crate::photo::read::KeyedRoots;
 use crate::pipeline::{ImageInput, Photo, PhotoAnswer, Pipeline, PipelineError, Tensor};
 use crate::stub_picture::{self, RenderError, Rendered};
@@ -296,6 +302,28 @@ fn tensor(
     }
 }
 
+/// The boxes the photo's objects are cut from, normalised: the stored boxes of the request, or
+/// the detections' rectangles over the frame.
+fn normalised_boxes(photo: &Photo, det: Option<&Detections>, frame: (u32, u32)) -> Vec<[f64; 4]> {
+    if let Some(stored) = &photo.boxes {
+        return stored.clone();
+    }
+    let (w, h) = (f64::from(frame.0), f64::from(frame.1));
+    det.map_or_else(Vec::new, |d| {
+        d.rects
+            .iter()
+            .map(|[x1, y1, x2, y2]| {
+                [
+                    *x1 as f64 / w,
+                    *y1 as f64 / h,
+                    *x2 as f64 / w,
+                    *y2 as f64 / h,
+                ]
+            })
+            .collect()
+    })
+}
+
 fn plain_answer(photo: &Photo, pic: Option<&Rendered>) -> Result<PhotoAnswer, PipelineError> {
     let plan = &photo.plan;
     let det = match pic {
@@ -317,11 +345,23 @@ fn plain_answer(photo: &Photo, pic: Option<&Rendered>) -> Result<PhotoAnswer, Pi
             ],
         },
     )];
+    // a request with `derived` has its crops and thumbnails written, not answered
+    let answered = |name: &&str| {
+        photo.derived.is_none() || !matches!(*name, "crop_jpegs" | "derivative_jpegs")
+    };
     outputs.extend(
         plan.expected_outputs()
             .into_iter()
+            .filter(answered)
             .map(|name| (name.to_owned(), tensor(name, rows, plan, det.as_ref(), pic))),
     );
+    if let Some(derived) = &photo.derived {
+        let names = derived.names(&normalised_boxes(photo, det.as_ref(), frame));
+        outputs.push((
+            "derived_names".to_owned(),
+            Tensor::Bytes(names.into_iter().map(Bytes::from).collect()),
+        ));
+    }
     Ok(PhotoAnswer {
         status: "ok".into(),
         decode_route: "gpu".into(),
@@ -377,6 +417,7 @@ pub struct StubPipeline {
     decode: bool,
     wake: Notify,
     roots: Arc<KeyedRoots>,
+    store: Option<Arc<DerivedStore>>,
 }
 
 impl StubPipeline {
@@ -389,6 +430,7 @@ impl StubPipeline {
             decode: false,
             wake: Notify::new(),
             roots: Arc::new(KeyedRoots::none()),
+            store: None,
         }
     }
 
@@ -398,6 +440,14 @@ impl StubPipeline {
     #[must_use]
     pub fn with_roots(mut self, roots: KeyedRoots) -> Self {
         self.roots = Arc::new(roots);
+        self
+    }
+
+    /// The same stub, taking requests that carry `derived` (it answers their file names and writes
+    /// nothing).
+    #[must_use]
+    pub fn with_store(mut self, store: Option<Arc<DerivedStore>>) -> Self {
+        self.store = store;
         self
     }
 
@@ -482,6 +532,13 @@ impl Pipeline for StubPipeline {
         self.roots.check(file)
     }
 
+    fn check_derived(&self, _derived: &DerivedRequest) -> Result<(), RequestError> {
+        self.store
+            .as_ref()
+            .map(|_| ())
+            .ok_or_else(RequestError::missing_store)
+    }
+
     async fn process(&self, photo: Photo) -> Result<PhotoAnswer, PipelineError> {
         match self.mode().map_err(PipelineError::Engine)? {
             Mode::Normal | Mode::NotReady => {}
@@ -552,8 +609,9 @@ mod tests {
         let clock = RequestClock::start(Instant::now(), 30.0);
         Photo {
             image: ImageInput::Bytes(Bytes::copy_from_slice(image)),
-            plan: parse_plan(plan.as_bytes(), boxes.is_some()).expect("plan"),
+            plan: parse_plan(plan.as_bytes(), boxes.is_some(), false).expect("plan"),
             boxes,
+            derived: None,
             request: Arc::new(RequestState::new(clock)),
         }
     }
@@ -801,5 +859,96 @@ mod tests {
         stub.check().await;
         assert!(stub.ready());
         assert!(!stub.lost());
+    }
+
+    const DERIVED: &str = r#"{"crops": true, "cuts": [{"box": [0.1, 0.2, 0.5, 0.6], "max_side": 0, "min_side": 0, "pad": 0.5}], "dir": "projects/12/derived", "image_id": "0123456789abcdef0123456789abcdef", "renditions": ["grid_360"]}"#;
+
+    fn photo_asking(plan: &str, boxes: Option<Vec<[f64; 4]>>) -> Photo {
+        let request = crate::wire::derived::parse_derived(DERIVED.as_bytes()).expect("derived");
+        Photo {
+            image: ImageInput::Bytes(Bytes::from_static(b"\xff\xd8x")),
+            plan: parse_plan(plan.as_bytes(), boxes.is_some(), request.has_work()).expect("plan"),
+            boxes,
+            derived: Some(request),
+            request: Arc::new(RequestState::new(RequestClock::start(Instant::now(), 30.0))),
+        }
+    }
+
+    fn names_of(answer: &PhotoAnswer) -> Vec<String> {
+        let Some((_, Tensor::Bytes(items))) =
+            answer.outputs.iter().find(|(n, _)| n == "derived_names")
+        else {
+            panic!("no derived_names in {:?}", answer.outputs);
+        };
+        items
+            .iter()
+            .map(|b| String::from_utf8(b.to_vec()).unwrap())
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_request_with_derived_is_answered_with_the_names_and_without_the_jpegs() {
+        let stub = StubPipeline::new(None);
+        let answer = stub
+            .process(photo_asking(INGEST, None))
+            .await
+            .expect("answer");
+        let names: Vec<&str> = answer.outputs.iter().map(|(n, _)| n.as_str()).collect();
+        assert!(!names.contains(&"crop_jpegs"));
+        assert_eq!(names.last(), Some(&"derived_names"));
+        // two detections, then the one cut, then the thumbnail
+        let written = names_of(&answer);
+        assert_eq!(written.len(), 4);
+        assert_eq!(
+            &written[2..],
+            [
+                crate::photo::derived_files::crop_name([0.1, 0.2, 0.5, 0.6], 0.5, 0, 0),
+                "grid_360.jpg".to_owned()
+            ]
+        );
+    }
+
+    #[tokio::test]
+    async fn stored_boxes_are_what_the_plain_crops_are_cut_from() {
+        let stub = StubPipeline::new(None);
+        let boxes = vec![[0.0, 0.0, 0.5, 0.5]];
+        let answer = stub
+            .process(photo_asking(
+                r#"{"version": 1, "branches": ["embed_crops"], "crop_embed": {"model": "c", "size": 224, "batch": 32}}"#,
+                Some(boxes.clone()),
+            ))
+            .await
+            .expect("answer");
+        let written = names_of(&answer);
+        assert_eq!(
+            written[0],
+            crate::photo::derived_files::crop_name(boxes[0], 0.0, 0, 0)
+        );
+        assert_eq!(written.len(), 3);
+    }
+
+    #[tokio::test]
+    async fn a_plan_with_no_branch_decodes_and_names_without_a_model() {
+        let stub = StubPipeline::new(None);
+        let answer = stub
+            .process(photo_asking(r#"{"version": 1, "branches": []}"#, None))
+            .await
+            .expect("answer");
+        assert_eq!(answer.status, "ok");
+        assert!(answer.branches.is_empty());
+        // no detector and no stored boxes: the plain crops have nothing to cut
+        assert_eq!(names_of(&answer).len(), 2);
+    }
+
+    #[test]
+    fn a_stub_without_a_store_refuses_derived_and_names_the_setting() {
+        let request = crate::wire::derived::parse_derived(DERIVED.as_bytes()).expect("derived");
+        let refusal = StubPipeline::new(None)
+            .check_derived(&request)
+            .expect_err("no store");
+        assert_eq!(
+            refusal.to_string(),
+            "derived_store_missing: 'OP_STORAGE_URL'"
+        );
     }
 }

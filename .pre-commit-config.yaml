@@ -381,6 +381,15 @@ repos:
         pass_filenames: false
         files: ^(contracts/json/capture_cases\.json|native/op_media/tests/fixtures/exiftool/recorded\.json|scripts/codegen/capture_cases\.py|src/domain/(capture_metadata|location_policy|geo_box)\.py)$
 
+      # The key rule of derived files (box id, crop variant, thumbnail table, store key): the Rust
+      # engine and op_storage are held to the Python functions by cases.
+      - id: derived-key-cases-drift
+        name: derived-file key cases are in sync with the Python key rule
+        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/derived_key_cases.py --check'
+        language: system
+        pass_filenames: false
+        files: ^(contracts/json/derived_key_cases\.json|scripts/codegen/derived_key_cases\.py|src/domain/(derived_keys|storage_keys)\.py)$
+
       # The plan texts the Python client writes, for op_engine_client's plan builder: runs the
       # real ingest and reprocess plan builders, so it needs the venv's dependencies.
       - id: frame-engine-plan-build-cases-drift

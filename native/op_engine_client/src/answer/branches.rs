@@ -22,6 +22,9 @@ pub enum PhotoStatus {
     GpuMemory,
     /// The decoder failed on the photo.
     Decoder,
+    /// The photo was decoded but a derived file could not be written to the store; a retry later
+    /// can succeed.
+    DerivedFailed,
     /// Read by key: no file has the key under the engine's root.
     Missing,
     /// Read by key: the file is not the one the claim was made for (another size, or the same
@@ -35,13 +38,14 @@ pub enum PhotoStatus {
 
 impl PhotoStatus {
     /// Every status, with the name the engine writes.
-    pub const ALL: [(PhotoStatus, &'static str); 10] = [
+    pub const ALL: [(PhotoStatus, &'static str); 11] = [
         (PhotoStatus::Ok, "ok"),
         (PhotoStatus::Corrupt, "corrupt"),
         (PhotoStatus::Huge, "huge"),
         (PhotoStatus::OverBudget, "over_budget"),
         (PhotoStatus::GpuMemory, "gpu_memory"),
         (PhotoStatus::Decoder, "decoder"),
+        (PhotoStatus::DerivedFailed, "derived_failed"),
         (PhotoStatus::Missing, "missing"),
         (PhotoStatus::Changed, "changed"),
         (PhotoStatus::TooLarge, "too_large"),

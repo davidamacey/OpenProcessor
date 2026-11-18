@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -399,3 +400,99 @@ def test_a_duplicate_key_is_bad_json_at_every_depth_even_when_the_values_agree(t
     with pytest.raises(wire.EnginePlanError) as err:
         wire.parse_plan(text, has_boxes=False)
     assert err.value.fault == 'bad_json'
+
+
+BARE = json.dumps({'version': 1, 'branches': []})
+IMAGE = '0123456789abcdef0123456789abcdef'
+CUT = wire.CutSpec((0.1, 0.2, 0.5, 0.6), pad=0.6, min_side=320, max_side=1024)
+
+
+def test_a_plan_with_no_branch_is_valid_only_with_derived_work() -> None:
+    plan = wire.parse_plan(BARE, has_boxes=False, derived_work=True)
+    assert plan.branches == ()
+    assert plan.reported() == ()
+    with pytest.raises(wire.EnginePlanError) as err:
+        wire.parse_plan(BARE, has_boxes=False, derived_work=False)
+    assert err.value.fault == 'empty_plan'
+    with pytest.raises(wire.EnginePlanError) as err:
+        wire.parse_plan(BARE, has_boxes=False)
+    assert err.value.fault == 'empty_plan', 'derived_work is false unless said'
+
+
+@pytest.mark.parametrize(
+    ('text', 'has_boxes', 'fault'),
+    [
+        (_plan(branches=[], detector=None, crops='inline'), False, 'missing_dependency'),
+        (BARE, True, 'unused_boxes'),
+        (_plan(branches=[], detector=None, crops='none', embed=EMBED), False, 'bad_field'),
+        (_plan(branches=[], detector=None, crops='none', faces=FACES), False, 'bad_field'),
+        ('{"version": 1, "branches": "none"}', False, 'bad_field'),
+    ],
+)
+def test_derived_work_does_not_relax_the_other_plan_rules(
+    text: str, has_boxes: bool, fault: str
+) -> None:
+    with pytest.raises(wire.EnginePlanError) as err:
+        wire.parse_plan(text, has_boxes=has_boxes, derived_work=True)
+    assert err.value.fault == fault
+
+
+def test_derived_work_is_a_cut_or_a_thumbnail() -> None:
+    assert not wire.DerivedSpec(12, IMAGE, crops=True).has_work
+    assert wire.DerivedSpec(12, IMAGE, cuts=(CUT,)).has_work
+    assert wire.DerivedSpec(12, IMAGE, renditions=('grid_360',)).has_work
+
+
+def test_the_derived_input_is_the_json_the_engine_reads() -> None:
+    spec = wire.DerivedSpec(12, IMAGE, crops=True, cuts=(CUT,), renditions=('grid_360',))
+    assert json.loads(spec.to_json()) == {
+        'crops': True,
+        'cuts': [{'box': [0.1, 0.2, 0.5, 0.6], 'max_side': 1024, 'min_side': 320, 'pad': 0.6}],
+        'dir': 'projects/12/derived',
+        'image_id': IMAGE,
+        'renditions': ['grid_360'],
+    }
+    assert spec.to_json().startswith('{"crops": true, "cuts": ')  # sorted keys
+    # a pad written as an int is still a float on the wire, so it names one file
+    assert wire.CutSpec((0, 0, 1, 1), pad=1).to_json()['pad'] == 1.0
+
+
+@pytest.mark.parametrize(
+    'make',
+    [
+        lambda: wire.DerivedSpec(0, IMAGE),
+        lambda: wire.DerivedSpec(12, '42'),
+        lambda: wire.DerivedSpec(12, IMAGE, renditions=('huge_9000',)),
+        lambda: wire.CutSpec((0.5, 0.1, 0.2, 0.6)),
+        lambda: wire.CutSpec((0.0, 0.0, 1.5, 1.0)),
+        lambda: wire.CutSpec((0.0, 0.0, 1.0, 1.0), pad=2.5),
+        lambda: wire.CutSpec((0.0, 0.0, 1.0, 1.0), max_side=5000),
+    ],
+)
+def test_a_derived_input_the_engine_would_refuse_is_refused_here(make: Any) -> None:
+    with pytest.raises(ValueError, match=r'.'):
+        make()
+
+
+def test_a_request_with_derived_answers_names_and_not_the_jpegs() -> None:
+    plan = wire.parse_plan(_plan(derivatives=[{'name': 'thumb', 'side': 256}]), has_boxes=False)
+    plain = wire.expected_outputs(plan)
+    assert wire.CROP_JPEGS in plain
+    assert wire.DERIVATIVE_JPEGS in plain
+    with_derived = wire.expected_outputs(plan, derived=True)
+    assert wire.CROP_JPEGS not in with_derived
+    assert wire.DERIVATIVE_JPEGS not in with_derived
+    assert with_derived[-1] == wire.DERIVED_NAMES
+    assert wire.OUTPUT_DATATYPES[wire.DERIVED_NAMES] == 'BYTES'
+    assert wire.INPUT_DATATYPES[wire.DERIVED] == 'BYTES'
+    assert wire.DERIVED not in {n for n in wire.INPUT_DATATYPES if n not in wire.OPTIONAL_INPUTS}
+
+
+def test_the_derived_failure_status_and_faults_are_the_contracts() -> None:
+    contract = json.loads(
+        (Path(__file__).resolve().parents[1] / 'contracts/json/frame_engine_v1.json').read_text()
+    )
+    statuses = contract['photo_statuses']
+    assert statuses[statuses.index('decoder') + 1] == wire.STATUS_DERIVED_FAILED == 'derived_failed'
+    assert contract['derived_faults'] == list(wire.DERIVED_FAULTS)
+    assert wire.DERIVED_FAULTS[-1] == 'derived_write_failed'

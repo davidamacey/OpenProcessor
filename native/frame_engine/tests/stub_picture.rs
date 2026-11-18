@@ -57,8 +57,9 @@ fn photo(image: &[u8], plan: &str, boxes: Option<Vec<[f64; 4]>>) -> Photo {
     let clock = RequestClock::start(Instant::now(), 30.0);
     Photo {
         image: ImageInput::Bytes(Bytes::copy_from_slice(image)),
-        plan: parse_plan(plan.as_bytes(), boxes.is_some()).expect("plan"),
+        plan: parse_plan(plan.as_bytes(), boxes.is_some(), false).expect("plan"),
         boxes,
+        derived: None,
         request: Arc::new(RequestState::new(clock)),
     }
 }

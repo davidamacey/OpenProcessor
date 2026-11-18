@@ -339,6 +339,67 @@ async def test_land_sends_the_object_refs_and_reads_the_landed_file() -> None:
     assert got[1] == PhotoPathError('s3://b/big.jpg', 'too_large', 'big')
 
 
+IMAGE_A = 'a' * 32
+IMAGE_B = 'b' * 32
+CROP = '0123456789abcdef_0.jpg'
+
+
+@pytest.mark.asyncio
+async def test_forget_derived_forms() -> None:
+    bodies: list[Any] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={'deleted': 2})
+
+    client = _client(handler)
+    assert await client.forget_derived(12) == 2
+    assert await client.forget_derived(12, [IMAGE_A, IMAGE_B]) == 2
+    assert (
+        await client.forget_derived(12, names={IMAGE_A: [CROP, 'fedcba9876543210_1a2b3c4d.jpg']})
+        == 2
+    )
+    assert await client.forget_derived(12, paths=[f'crops/{IMAGE_A}/{CROP}']) == 2
+    assert bodies == [
+        {'project_key': 12, 'all': True},
+        {'project_key': 12, 'image_ids': [IMAGE_A, IMAGE_B]},
+        {
+            'project_key': 12,
+            'names': [{'image_id': IMAGE_A, 'names': [CROP, 'fedcba9876543210_1a2b3c4d.jpg']}],
+        },
+        {'project_key': 12, 'paths': [f'crops/{IMAGE_A}/{CROP}']},
+    ]
+
+
+@pytest.mark.asyncio
+async def test_forget_derived_sends_at_most_512_names_a_call_and_adds_the_counts() -> None:
+    bodies: list[Any] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        bodies.append(json.loads(request.content))
+        return httpx.Response(200, json={'deleted': 1})
+
+    names = {IMAGE_A: [f'{i:016x}_0.jpg' for i in range(300)], IMAGE_B: [CROP] * 300}
+    assert await _client(handler).forget_derived(12, names=names) == 2
+    sizes = [sum(len(e['names']) for e in b['names']) for b in bodies]
+    assert sizes == [512, 88]
+    assert [e['image_id'] for e in bodies[0]['names']] == [IMAGE_A, IMAGE_B]
+    assert [e['image_id'] for e in bodies[1]['names']] == [IMAGE_B]
+
+
+@pytest.mark.asyncio
+async def test_forget_derived_refuses_a_mix_an_empty_form_and_a_bad_image_id() -> None:
+    client = _client(lambda _r: httpx.Response(200, json={'deleted': 0}))
+    with pytest.raises(ValueError, match='one of image_ids, names and paths'):
+        await client.forget_derived(12, [IMAGE_A], paths=['crops/x'])
+    empties: list[dict[str, Any]] = [{'image_ids': []}, {'names': {}}, {'paths': []}]
+    for empty in empties:
+        with pytest.raises(ValueError, match='non-empty'):
+            await client.forget_derived(12, **empty)
+    with pytest.raises(ValueError, match='image id'):
+        await client.forget_derived(12, ['42'])
+
+
 @pytest.mark.asyncio
 async def test_a_503_is_retried_within_the_bound() -> None:
     calls = 0

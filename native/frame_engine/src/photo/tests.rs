@@ -98,8 +98,9 @@ fn bed() -> Bed {
 fn photo_of(image: Bytes, plan: &str) -> Photo {
     Photo {
         image: ImageInput::Bytes(image),
-        plan: parse_plan(plan.as_bytes(), false).expect("plan"),
+        plan: parse_plan(plan.as_bytes(), false, false).expect("plan"),
         boxes: None,
+        derived: None,
         request: Arc::new(RequestState::new(RequestClock::start(Instant::now(), 30.0))),
     }
 }
@@ -147,7 +148,7 @@ async fn the_ingest_plan_answers_every_output_in_wire_order_and_releases_everyth
         ("ok", "gpu")
     );
     let names: Vec<&str> = answer.outputs.iter().map(|(n, _)| n.as_str()).collect();
-    let plan = parse_plan(INGEST.as_bytes(), false).expect("plan");
+    let plan = parse_plan(INGEST.as_bytes(), false, false).expect("plan");
     let mut wanted = vec!["size"];
     wanted.extend(plan.expected_outputs());
     assert_eq!(names, wanted);

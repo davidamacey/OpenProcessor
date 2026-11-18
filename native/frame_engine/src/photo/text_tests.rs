@@ -32,7 +32,7 @@ fn calls_to(b: &Bed, model: &str) -> Vec<[i64; 4]> {
 }
 
 fn spec_of(plan: &str) -> OcrSpec {
-    parse_plan(plan.as_bytes(), false)
+    parse_plan(plan.as_bytes(), false, false)
         .expect("plan")
         .ocr
         .expect("ocr")

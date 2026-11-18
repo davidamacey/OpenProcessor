@@ -160,7 +160,7 @@ async fn run_plan(
     (name, text): (&str, String),
     image: &Bytes,
 ) -> bool {
-    let plan = match parse_plan(text.as_bytes(), false) {
+    let plan = match parse_plan(text.as_bytes(), false, false) {
         Ok(p) => p,
         Err(e) => {
             println!("self-check plan={name} FAILED the plan: {e}");
@@ -174,6 +174,7 @@ async fn run_plan(
         image: ImageInput::Bytes(image.clone()),
         plan,
         boxes: None,
+        derived: None,
         request: Arc::clone(&request),
     };
     let t = Instant::now();
@@ -230,7 +231,7 @@ pub async fn run(
 ) -> bool {
     let started = Instant::now();
     let metrics = Metrics::new();
-    let pipeline = match GpuPipeline::start(settings, Arc::clone(&metrics)) {
+    let pipeline = match GpuPipeline::start(settings, Arc::clone(&metrics), None) {
         Ok(p) => p,
         Err(e) => {
             println!("self-check step=start FAILED {e}");
@@ -269,9 +270,9 @@ mod tests {
         };
         let [(f, frame), (c, ingest)] = plans(&m);
         assert_eq!((f, c), ("F", "C"));
-        let frame = parse_plan(frame.as_bytes(), false).expect("plan F");
+        let frame = parse_plan(frame.as_bytes(), false, false).expect("plan F");
         assert_eq!(frame.branches, ["detect", "embed_frame"]);
-        let ingest = parse_plan(ingest.as_bytes(), false).expect("plan C");
+        let ingest = parse_plan(ingest.as_bytes(), false, false).expect("plan C");
         let crop = ingest.crop_embed.expect("crop_embed");
         assert_eq!(
             (crop.model.as_str(), crop.size, crop.batch, crop.fill),

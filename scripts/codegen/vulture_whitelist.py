@@ -159,3 +159,5 @@ _.import_item  # import and combine claim builders: wired by storage steps 2 to 
 _.DEFAULT_PRECEDENCE  # the machine class precedence order: wired by storage steps 2 to 4; entry removed by that lane
 _.profile_lanes  # scripts/codegen/frame_engine_lane_budget.py: the installer profile lane arithmetic the recorded lane_budget.json and tests/test_frame_engine_profile_sizes.py are held to; its generator was deleted with the Python engine (lane A1, chapter 1)
 _.sized_megapixels  # scripts/codegen/frame_engine_lane_budget.py: the sizing arithmetic the recorded lane_budget.json is held to; its generator was deleted with the Python engine (lane A1, chapter 1)
+_.forget_derived  # src/clients/photo_path.py: the erase call of derived files: first caller lane D2 (chapter 1); entry removed by that lane
+_.has_work  # src/domain/frame_engine_wire.py: DerivedSpec.has_work, the derived_work flag of parse_plan: first caller lane D2 (chapter 1); entry removed by that lane

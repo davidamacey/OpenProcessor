@@ -24,7 +24,6 @@ sorted keys, ``", "`` and ``": "`` separators, ASCII only, floats as ``repr`` wr
 
 from __future__ import annotations
 
-import argparse
 import asyncio
 import json
 import math
@@ -36,6 +35,8 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+
+from _case_file import run
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -99,12 +100,20 @@ def _parsed(wire: Any) -> list[dict[str, Any]]:
     from frame_engine_plan_cases import plan_cases
 
     out = []
-    for case_id, text, has_boxes in plan_cases():
+    for case_id, text, has_boxes, derived_work in plan_cases():
         try:
-            plan = wire.parse_plan(text, has_boxes=has_boxes)
+            plan = wire.parse_plan(text, has_boxes=has_boxes, derived_work=derived_work)
         except wire.EnginePlanError:
             continue
-        out.append({'id': case_id, 'input': text, 'has_boxes': has_boxes, 'text': plan.to_json()})
+        out.append(
+            {
+                'id': case_id,
+                'input': text,
+                'has_boxes': has_boxes,
+                'derived_work': derived_work,
+                'text': plan.to_json(),
+            }
+        )
     return out
 
 
@@ -255,19 +264,9 @@ def render() -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--check', action='store_true', help='compare with the committed file')
-    parser.add_argument('--out', type=Path, default=OUT)
-    args = parser.parse_args(argv)
-    text = render()
-    if args.check:
-        if not args.out.is_file() or args.out.read_text(encoding='utf-8') != text:
-            sys.stderr.write(f'{args.out} is stale: run {SCRIPT}\n')
-            return 1
-        return 0
-    args.out.write_text(text, encoding='utf-8')
-    sys.stdout.write(f'wrote {args.out} ({len(text)} bytes)\n')
-    return 0
+    # the sibling module is found at run time, not by mypy: the annotation types its answer
+    status: int = run(argv, doc=__doc__, script=SCRIPT, out=OUT, render=render)
+    return status
 
 
 if __name__ == '__main__':

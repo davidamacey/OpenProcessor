@@ -7,8 +7,9 @@ const STORED: &str = r#"{"version": 1, "branches": ["embed_crops"], "crops": "in
 fn stored(plan: &str, boxes: Vec<[f64; 4]>) -> Photo {
     Photo {
         image: ImageInput::Bytes(jpeg(100, 100, 1)),
-        plan: parse_plan(plan.as_bytes(), true).expect("plan"),
+        plan: parse_plan(plan.as_bytes(), true, false).expect("plan"),
         boxes: Some(boxes),
+        derived: None,
         request: Arc::new(RequestState::new(RequestClock::start(Instant::now(), 30.0))),
     }
 }
