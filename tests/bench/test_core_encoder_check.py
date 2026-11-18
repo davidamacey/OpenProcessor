@@ -174,3 +174,20 @@ def test_switch_reports_a_missing_refusal_and_a_wrong_encoder(tmp_path: Path) ->
         'db-migrate did not refuse with the core index sentence',
         "GET / names core_encoder 'pe' after the switch, expected 'mobileclip'",
     ]
+
+
+def test_ingest_sends_the_paths_as_one_json_array(tmp_path: Path) -> None:
+    """``/ingest/batch`` reads ``image_paths`` as one JSON-array form field (``src/routers/ingest/batch.py``)."""
+    (tmp_path / 'a.jpg').write_bytes(b'x')
+    (tmp_path / 'b.jpg').write_bytes(b'y')
+    seen: list[bytes] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        seen.append(request.read())
+        return httpx.Response(200, json={'results': [{}, {}]})
+
+    client = httpx.Client(base_url='http://fake', transport=httpx.MockTransport(handler))
+    assert cec.ingest(client, tmp_path, ['a.jpg', 'b.jpg']) == 2
+    body = seen[0].decode('latin-1')
+    assert 'name="image_paths"\r\n\r\n["a.jpg", "b.jpg"]\r\n' in body
+    assert body.count('name="image_paths"') == 1

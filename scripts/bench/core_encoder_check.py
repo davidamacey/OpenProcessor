@@ -123,7 +123,7 @@ def ingest(client: httpx.Client, dataset: Path, names: Sequence[str]) -> int:
         resp = client.post(
             '/ingest/batch',
             files=files,
-            data={'image_paths': list(group), 'skip_duplicates': 'true'},
+            data={'image_paths': json.dumps(list(group)), 'skip_duplicates': 'true'},
         )
         resp.raise_for_status()
         done += len(resp.json().get('results', group))

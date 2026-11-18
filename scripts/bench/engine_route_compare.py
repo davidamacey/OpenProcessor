@@ -360,7 +360,7 @@ def _parser() -> argparse.ArgumentParser:
         s.add_argument('--api', default='http://127.0.0.1:4603')
         s.add_argument('--photos', type=Path, required=True)
         s.add_argument('--count', type=int, default=DEFAULT_COUNT)
-        s.add_argument('--detector-model', default='yolov11_small_trt_end2end')
+        s.add_argument('--detector-model', default='yolov11_small')
     sub.choices['record'].add_argument('--out', type=Path, required=True)
     sub.choices['compare'].add_argument('--recorded', type=Path, required=True)
     sub.choices['compare'].add_argument('--float-tol', type=float, default=0.0)

@@ -154,3 +154,9 @@ def test_diff_skips_timing_fields_and_compares_plain_numbers_exactly() -> None:
     out = erc.Diffs()
     erc.diff({'score': 0.5}, {'score': 0.5001}, 'a', out, 0.001)
     assert out.fields == []
+
+
+def test_the_model_test_route_is_asked_by_the_served_model_name() -> None:
+    """``/models/{name}/test`` takes the served name; the route adds ``_trt_end2end`` itself."""
+    args = erc._parser().parse_args(['record', '--photos', '/p', '--out', '/o'])
+    assert args.detector_model == 'yolov11_small'
