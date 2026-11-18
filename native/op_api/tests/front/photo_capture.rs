@@ -127,7 +127,7 @@ async fn an_outage_is_a_failed_item_and_a_neighbour_still_gets_its_document() {
 }
 
 #[tokio::test]
-async fn a_pool_that_cannot_take_a_read_is_a_failed_item_with_the_detail_busy() {
+async fn a_pool_that_cannot_take_a_second_callers_read_is_a_failed_item_with_the_detail_busy() {
     bounded("capture_busy", async {
         let fake = fake_exiftool();
         let store = Store::new(&[
@@ -140,7 +140,12 @@ async fn a_pool_that_cannot_take_a_read_is_a_failed_item_with_the_detail_busy() 
             .map(|i| store.landing(&format!("{i}.slow"), ABC))
             .collect();
         let (_public, internal) = start_both(store.settings.clone()).await;
-        let got = results(&call(&internal, CALL, &keys).await);
+        // one call never refuses itself (its reads take turns); the back pressure is between callers
+        let (first, second) = tokio::join!(
+            call(&internal, CALL, &keys[..2]),
+            call(&internal, CALL, &keys[2..])
+        );
+        let got: Vec<Value> = [first, second].iter().flat_map(results).collect();
         let busy = got
             .iter()
             .filter(|e| e["error"]["kind"] == "failed" && e["error"]["detail"] == "busy")

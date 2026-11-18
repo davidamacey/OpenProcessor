@@ -6,14 +6,14 @@ use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
 use op_media::capture::{CaptureMetadata, capture_document, read_capture_file};
-use op_media::exiftool::{Busy, ExifToolError};
+use op_media::exiftool::ExifToolError;
 use op_storage::keys::StorageKey;
 use serde::Serialize;
 use serde_json::Value;
 
 use crate::errors::ApiError;
 use crate::photo_path::fingerprint::{Keys, file_of};
-use crate::photo_path::items::{Call, run_items};
+use crate::photo_path::items::{Call, PoolReads, pool_failure, run_items};
 use crate::photo_path::wire::{ErrorKind, ItemError, ItemResults};
 use crate::state::AppState;
 
@@ -33,15 +33,21 @@ async fn handler(
     Json(body): Json<Keys>,
 ) -> Result<Json<ItemResults>, ApiError> {
     let state = &state;
+    let reads = PoolReads::for_call(state);
+    let reads = &reads;
     run_items(state, Call::new("capture"), &body.keys, |key| {
-        capture_of(state, key)
+        capture_of(state, reads, key)
     })
     .await
 }
 
-async fn capture_of(state: &AppState, key: StorageKey) -> Result<Captured, ItemError> {
+async fn capture_of(
+    state: &AppState,
+    reads: &PoolReads,
+    key: StorageKey,
+) -> Result<Captured, ItemError> {
     let path = file_of(state, key.clone()).await?;
-    let read = read_capture_file(&state.exiftool, &path).await;
+    let read = reads.read(read_capture_file(&state.exiftool, &path)).await;
     Ok(Captured {
         key: key.to_string(),
         capture: document_of(read)?,
@@ -54,19 +60,14 @@ fn document_of(read: Result<Option<CaptureMetadata>, ExifToolError>) -> Result<V
     match read {
         Ok(Some(meta)) => Ok(capture_document(&meta)),
         Ok(None) => Err(ItemError::new(ErrorKind::NotFound, "no such file")),
-        Err(ExifToolError::Busy(Busy::QueueFull | Busy::WaitedTooLong)) => {
-            Err(ItemError::new(ErrorKind::Failed, "busy"))
-        }
-        Err(error) => {
-            tracing::warn!(%error, "capture read failed");
-            Err(ItemError::new(ErrorKind::Failed, "unavailable"))
-        }
+        Err(error) => Err(pool_failure(&error, "capture read")),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use op_media::capture::{ExifStatus, unknown_capture};
+    use op_media::exiftool::Busy;
 
     use super::*;
 

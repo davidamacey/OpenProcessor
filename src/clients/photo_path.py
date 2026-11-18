@@ -18,7 +18,7 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol, overload
 
 import httpx
 from tenacity import (
@@ -366,11 +366,32 @@ class PhotoPathClient:
             entries.extend(results)
         return entries
 
-    async def fingerprint(self, keys: Sequence[str]) -> list[Fingerprint | PhotoPathError]:
-        """Size, ``imohash``, SHA-256 and oriented width and height of each file, in input order.
-        A file whose header cannot be read is a ``not_readable`` error value."""
-        entries = await self._results('fingerprint', {}, 'keys', [rust_key(k) for k in keys])
-        return [_error_of(e, k) or _fingerprint_of(e) for e, k in zip(entries, keys, strict=True)]
+    @overload
+    async def fingerprint(
+        self, keys: Sequence[str], *, dimensions: Literal[True]
+    ) -> list[Fingerprint | PhotoPathError]: ...
+
+    @overload
+    async def fingerprint(
+        self, keys: Sequence[str], *, dimensions: Literal[False] = False
+    ) -> list[ContentRef | PhotoPathError]: ...
+
+    async def fingerprint(self, keys: Sequence[str], *, dimensions: bool = False) -> list[Any]:
+        """Size, ``imohash`` and SHA-256 of each file, in input order.
+
+        With ``dimensions`` the front also reads each header (an ExifTool read) and each answer is
+        a :class:`Fingerprint` with the oriented width and height; a file whose header cannot be
+        read is then a ``not_readable`` error value. A caller that does not use the size leaves it
+        off and pays for no header read.
+        """
+        entries = await self._results(
+            'fingerprint',
+            {'dimensions': True} if dimensions else {},
+            'keys',
+            [rust_key(k) for k in keys],
+        )
+        build = _fingerprint_of if dimensions else _content_of
+        return [_error_of(e, k) or build(e) for e, k in zip(entries, keys, strict=True)]
 
     async def capture(self, keys: Sequence[str]) -> list[CaptureMetadata | PhotoPathError]:
         """The capture metadata of each file, before the location policy."""

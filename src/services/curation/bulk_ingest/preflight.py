@@ -178,7 +178,9 @@ async def _sample_headers(
         if stopped():
             break
         try:
-            answers = await client.fingerprint(ready[start : start + _HEADER_BATCH])
+            answers = await client.fingerprint(
+                ready[start : start + _HEADER_BATCH], dimensions=True
+            )
         except photo_path.PhotoPathUnavailableError as exc:
             raise EngineUnavailableError(str(exc)) from exc
         for answer in answers:

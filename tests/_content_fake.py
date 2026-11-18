@@ -161,24 +161,34 @@ def _oriented_size(data: bytes) -> tuple[int, int]:
 
 class FrontCalls:
     """The front's ``fingerprint`` and ``capture``: a key is read where ``key_path`` puts it and
-    hashed, as the front does. ``captures`` answers a key's capture (a document, or an item
+    hashed, as the front does (the size of its header only when asked: ``sized`` holds the keys of
+    each call that asked). ``captures`` answers a key's capture (a document, or an item
     error); any other key answers the unknown capture. ``calls`` records ``(call, keys)``."""
 
     def __init__(self) -> None:
         self.captures: dict[str, CaptureMetadata | PhotoPathError] = {}
         self.calls: list[tuple[str, list[str]]] = []
+        self.sized: list[list[str]] = []
 
-    async def fingerprint(self, keys: Sequence[str]) -> list[Fingerprint | PhotoPathError]:
+    async def fingerprint(
+        self, keys: Sequence[str], *, dimensions: bool = False
+    ) -> list[Fingerprint | ContentRef | PhotoPathError]:
         self.calls.append(('fingerprint', list(keys)))
-        out: list[Fingerprint | PhotoPathError] = []
+        if dimensions:
+            self.sized.append(list(keys))
+        out: list[Fingerprint | ContentRef | PhotoPathError] = []
         for key in keys:
             try:
                 data = photo_path.key_path(key).read_bytes()
             except OSError as exc:
                 out.append(PhotoPathError(key, 'not_found', str(exc)))
                 continue
+            content = ContentRef.of_bytes(data)
+            if not dimensions:
+                out.append(content)
+                continue
             width, height = _oriented_size(data)
-            out.append(Fingerprint(**vars(ContentRef.of_bytes(data)), width=width, height=height))
+            out.append(Fingerprint(**vars(content), width=width, height=height))
         return out
 
     async def capture(self, keys: Sequence[str]) -> list[CaptureMetadata | PhotoPathError]:

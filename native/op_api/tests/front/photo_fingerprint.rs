@@ -124,10 +124,19 @@ impl Store {
 
 /// POST `keys` to the internal call `path`.
 pub async fn call(front: &Front, path: &str, keys: &[String]) -> Answer {
+    post(front, path, json!({ "keys": keys })).await
+}
+
+/// POST `keys` to `fingerprint` asking for the size of each header too.
+pub async fn call_with_size(front: &Front, keys: &[String]) -> Answer {
+    post(front, CALL, json!({ "keys": keys, "dimensions": true })).await
+}
+
+async fn post(front: &Front, path: &str, body: Value) -> Answer {
     send(
         request(front, "POST", path)
             .header("content-type", "application/json")
-            .body(Body::from(json!({ "keys": keys }).to_string()))
+            .body(Body::from(body.to_string()))
             .unwrap(),
     )
     .await
@@ -139,9 +148,8 @@ pub fn results(answer: &Answer) -> Vec<Value> {
     answer.json()["results"].as_array().unwrap().clone()
 }
 
-fn fingerprint(key: &str, size: usize, imohash: &str, sha256: &str, wh: (u32, u32)) -> Value {
-    json!({"key": key, "size": size, "imohash": imohash, "sha256": sha256,
-           "width": wh.0, "height": wh.1})
+fn fingerprint(key: &str, size: usize, imohash: &str, sha256: &str) -> Value {
+    json!({"key": key, "size": size, "imohash": imohash, "sha256": sha256})
 }
 
 #[tokio::test]
@@ -159,8 +167,8 @@ async fn the_hashes_equal_python_and_op_local_file_for_small_and_sampled_files()
         assert_eq!(
             got,
             [
-                fingerprint(&keys[0], SMALL_LEN, SMALL_IMOHASH, SMALL_SHA256, (23, 15)),
-                fingerprint(&keys[1], BIG_LEN, BIG_IMOHASH, BIG_SHA256, (23, 15)),
+                fingerprint(&keys[0], SMALL_LEN, SMALL_IMOHASH, SMALL_SHA256),
+                fingerprint(&keys[1], BIG_LEN, BIG_IMOHASH, BIG_SHA256),
             ]
         );
         for (bytes, want) in [
@@ -183,7 +191,7 @@ async fn an_original_answers_as_the_same_bytes_under_landing_do() {
         let kept = store.original(BIG_SHA256, &big);
         let (_public, internal) = start_both(store.settings.clone()).await;
         let got = results(&call(&internal, CALL, &[landed.clone(), kept.clone()]).await);
-        let want = |key: &str| fingerprint(key, BIG_LEN, BIG_IMOHASH, BIG_SHA256, (23, 15));
+        let want = |key: &str| fingerprint(key, BIG_LEN, BIG_IMOHASH, BIG_SHA256);
         assert_eq!(got[0], want(&landed));
         assert_eq!(got[1], want(&kept));
     })
@@ -272,8 +280,7 @@ async fn more_than_512_keys_is_a_422_and_512_are_answered() {
 #[tokio::test]
 async fn the_oriented_width_and_height_come_from_the_header() {
     bounded("fingerprint_dimensions", async {
-        // one ExifTool process for nine concurrent items: let them queue instead of answering busy
-        let store = Store::new(&[("OP_EXIFTOOL_MAX_WAITING", "100")]);
+        let store = Store::new(&[]);
         let cases = [
             ("jpeg_exif_orientation_6.jpg", (15, 23)),
             ("jpeg_exif_orientation_3.jpg", (23, 15)),
@@ -290,7 +297,7 @@ async fn the_oriented_width_and_height_come_from_the_header() {
             .map(|(name, _)| store.landing(&format!("{name}.u.0"), &host_image(name)))
             .collect();
         let (_public, internal) = start_both(store.settings.clone()).await;
-        let got = results(&call(&internal, CALL, &keys).await);
+        let got = results(&call_with_size(&internal, &keys).await);
         for ((entry, (name, (width, height))), key) in got.iter().zip(cases).zip(&keys) {
             assert_eq!(entry["key"], key.as_str(), "{name}: {entry}");
             assert_eq!(
@@ -316,12 +323,78 @@ async fn a_file_with_no_readable_header_is_not_readable() {
             store.landing("small.u.3", &host_image(SMALL)),
         ];
         let (_public, internal) = start_both(store.settings.clone()).await;
-        let got = results(&call(&internal, CALL, &keys).await);
+        let got = results(&call_with_size(&internal, &keys).await);
         for entry in &got[..3] {
             assert_eq!(kind(entry), "not_readable", "{entry}");
             assert!(entry.get("sha256").is_none(), "{entry}");
         }
         assert_eq!(got[3]["width"], 23);
+    })
+    .await;
+}
+
+/// The size is read only when the body asks: without `dimensions` no header is read, so a file
+/// whose header gives no size still has its hashes, and no answer carries a width or a height.
+#[tokio::test]
+async fn without_the_size_flag_no_header_is_read_and_no_size_is_answered() {
+    bounded("fingerprint_no_size", async {
+        let store = Store::new(&[]);
+        let keys = [
+            store.landing("text.u.0", &host_image("damaged_text.bin")),
+            store.landing("small.u.1", &host_image(SMALL)),
+        ];
+        let (_public, internal) = start_both(store.settings.clone()).await;
+        let got = results(&call(&internal, CALL, &keys).await);
+        for entry in &got {
+            assert!(entry["sha256"].is_string(), "{entry}");
+            assert!(
+                entry.get("width").is_none() && entry.get("height").is_none(),
+                "{entry}"
+            );
+        }
+    })
+    .await;
+}
+
+/// A call of 512 keys on a pool of one process, with more items in flight than the pool admits
+/// (`OP_PHOTO_PATH_BLOCKING` 32 against 1 process and 4 waiting): the call queues for the pool
+/// and no item is answered `busy`.
+async fn a_512_key_call_on_a_one_process_pool(path: &str, with_size: bool) {
+    let store = Store::new(&[
+        ("OP_EXIFTOOL_POOL_SIZE", "1"),
+        ("OP_PHOTO_PATH_BLOCKING", "32"),
+    ]);
+    let key = store.landing("small.u.0", &host_image(SMALL));
+    let keys = vec![key; 512];
+    let (_public, internal) = start_both(store.settings.clone()).await;
+    let answer = if with_size {
+        call_with_size(&internal, &keys).await
+    } else {
+        call(&internal, path, &keys).await
+    };
+    let got = results(&answer);
+    assert_eq!(got.len(), 512);
+    let refused: Vec<&Value> = got.iter().filter(|e| e.get("error").is_some()).collect();
+    assert!(
+        refused.is_empty(),
+        "{} items failed: {:?}",
+        refused.len(),
+        refused.first()
+    );
+}
+
+#[tokio::test]
+async fn a_full_fingerprint_call_with_sizes_queues_for_a_small_pool() {
+    bounded("fingerprint_512_one_process", async {
+        a_512_key_call_on_a_one_process_pool(CALL, true).await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_full_capture_call_queues_for_a_small_pool() {
+    bounded("capture_512_one_process", async {
+        a_512_key_call_on_a_one_process_pool("/internal/photo-path/v1/capture", false).await;
     })
     .await;
 }

@@ -235,11 +235,34 @@ async def test_fingerprint_keeps_order_and_turns_item_errors_into_values() -> No
         return out
 
     keys = ['source/source_root/1.jpg', 'source/source_root/bad.jpg', 'source/source_root/2.jpg']
-    got = await _client(_echo(results)).fingerprint(keys)
+    got = await _client(_echo(results)).fingerprint(keys, dimensions=True)
     ok = Fingerprint(size=7, imohash='a' * 32, sha256=SHA, width=15, height=23)
     assert got == [ok, PhotoPathError(keys[1], 'not_readable', 'no'), ok]
     assert isinstance(ok, ContentRef)
     assert (ok.width, ok.height) == (15, 23)
+
+
+@pytest.mark.asyncio
+async def test_the_size_is_asked_for_only_when_wanted_and_then_comes_back() -> None:
+    bodies: list[dict[str, Any]] = []
+
+    def results(body: dict[str, Any]) -> list[dict[str, Any]]:
+        bodies.append(body)
+        sized = body.get('dimensions') is True
+        return [
+            {'key': k, 'size': 7, 'imohash': 'a' * 32, 'sha256': SHA}
+            | ({'width': 15, 'height': 23} if sized else {})
+            for k in body['keys']
+        ]
+
+    client = _client(_echo(results))
+    [plain] = await client.fingerprint(['source/source_root/1.jpg'])
+    [sized] = await client.fingerprint(['source/source_root/1.jpg'], dimensions=True)
+
+    assert [set(b) for b in bodies] == [{'keys'}, {'keys', 'dimensions'}]
+    assert plain == ContentRef(size=7, imohash='a' * 32, sha256=SHA)
+    assert not isinstance(plain, Fingerprint)
+    assert sized == Fingerprint(size=7, imohash='a' * 32, sha256=SHA, width=15, height=23)
 
 
 @pytest.mark.asyncio
