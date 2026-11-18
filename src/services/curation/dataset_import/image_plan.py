@@ -24,7 +24,6 @@ from src.services.curation.dataset_import.proposals import (
     detection_bbox_norm,
     parent_detections,
     plan_proposals,
-    run_detector,
 )
 from src.services.curation.dataset_import.regions import ParentCandidate, attach_region_boxes
 from src.services.curation.dataset_import.scan import LabelBox
@@ -163,8 +162,10 @@ async def plan_image(
     state: str,
     img: ImageContext,
     prior: dict[str, Any] | None,
+    detections: list[DetectedItem],
 ) -> ImagePlan:
-    """Plan one ingested image's import; nothing is written."""
+    """Plan one ingested image's import; nothing is written. ``detections`` are the detector's
+    boxes for the image (empty when the import runs no detector)."""
     existing = await _items_for_image(ctx, img.image_id)
     stored_boxes = [
         (LabelBox(b.dataset_class, stored_bbox_norm(b.bbox_norm, img.width, img.height)), t)
@@ -175,10 +176,6 @@ async def plan_image(
     dropped = await reconcile.dropped_entries(
         ctx, existing, entry, plans, image_id=img.image_id, prior=prior
     )
-
-    detections: list[DetectedItem] = []
-    if ctx.uses_detector:
-        detections = await run_detector(ctx, img.require_pil(), img.image_path)
 
     parent_classes = frozenset(ctx.profile.parent_classes) if ctx.profile else frozenset()
     parent_cands, detect_parents = _parent_candidates(

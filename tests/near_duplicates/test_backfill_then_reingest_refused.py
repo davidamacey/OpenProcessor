@@ -6,6 +6,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _content_fake import offline_file
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from curation.occ_fakes import FakeIngestOpenSearch
 
@@ -93,7 +94,9 @@ def job_binding(monkeypatch: pytest.MonkeyPatch):
     return state
 
 
-@pytest.mark.usefixtures('bound')  # the registered project a request is bound to: its spaces
+@pytest.mark.usefixtures(
+    'bound', 'offline_photos'
+)  # bound: the registered project a request is bound to
 async def test_an_upgraded_image_is_refused_after_the_backfill(
     pg_registry, job_binding, project, tmp_path: Path
 ) -> None:
@@ -112,7 +115,7 @@ async def test_an_upgraded_image_is_refused_after_the_backfill(
 
     assert isinstance(outcome, JobResult)
     assert outcome.result['recorded'] == 1  # type: ignore[index]
-    again = await svc.ingest_one(data, '/new/location/copy.jpg')
+    again = await svc.ingest_one(offline_file(data), '/new/location/copy.jpg')
     assert again.status == 'duplicate'
     assert again.image_id == 'old-image'
     assert len(svc_os.images) == 1

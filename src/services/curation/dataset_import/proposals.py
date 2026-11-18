@@ -1,6 +1,6 @@
 """Machine proposals during an import (``parents:
-detect``): run the primary detector over the decoded image and merge its
-boxes into the image's items through
+detect``): merge the primary detector's boxes (the engine's answer for the stored file, see
+:func:`~src.services.curation.engine_detect.detect_file`) into the image's items through
 :func:`~src.services.curation.proposal_merge.merge_item_proposals`.
 
 A proposal never overwrites an imported or human label: one that overlaps a
@@ -27,16 +27,8 @@ from src.services.embedding_spaces.readers import vector_source_excludes
 
 
 if TYPE_CHECKING:
-    from PIL import Image
-
     from src.services.curation.dataset_import.context import ImportContext
     from src.services.curation.item_doc import DetectedItem
-
-
-async def run_detector(ctx: ImportContext, pil: Image.Image, image_path: str) -> list[DetectedItem]:
-    """The ingest detectors' boxes for one image (primary, plus the optional
-    secondary's class override), exactly as ingest runs them."""
-    return (await ctx.service.detect_items(pil, image_path=image_path)).items
 
 
 def detection_bbox_norm(item: DetectedItem, width: int, height: int) -> tuple[float, ...]:
@@ -125,6 +117,5 @@ __all__ = [
     'note_matches',
     'parent_detections',
     'plan_proposals',
-    'run_detector',
     'to_proposals',
 ]
