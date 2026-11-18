@@ -77,7 +77,6 @@ BYTE_READER_MODULES: dict[str, str] = {
     'src/routers/search/face.py': 'client_bytes',
     'src/routers/search/image_text.py': 'client_bytes',
     'src/routers/search/objects.py': 'client_bytes',
-    'src/services/curation/capture_read.py': 'temporary:host_stage:D9',
     'src/services/curation/crop_bytes.py': 'temporary:read_time:D4b',
     'src/services/curation/export_support.py': 'not_a_picture_read',
     'src/services/near_duplicates/content_key.py': 'temporary:dataset_import:D6',

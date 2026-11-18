@@ -151,7 +151,7 @@ async def test_a_failed_strip_fails_that_image_and_never_copies_it_whole(
     from src.clients import exiftool_client
     from src.services.curation import export_support
 
-    broken = exiftool_client.ExifToolClient(executable='/nonexistent/exiftool', timeout_s=5)
+    broken = exiftool_client.ExifToolClient(executable='/nonexistent/exiftool')
     monkeypatch.setattr(export_support, 'get_exiftool_client', lambda: broken)
     job = export_support.ImageJob(str(sources['gps']), str(tmp_path / 'out' / 'gps.jpg'), 'ab' * 16)
     _, error = export_support._copy_file(job, True)
