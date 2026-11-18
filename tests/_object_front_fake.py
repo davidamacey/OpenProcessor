@@ -102,12 +102,12 @@ def install_object_front(
     """A local store under ``tmp_path`` (``OP_STORAGE_URL``) and a front over ``objects``; every
     caller of ``get_photo_path_client`` gets the front and the bound project has ``project_key``."""
     from src.clients import photo_path
-    from src.routers.curation import ingest_objects
+    from src.services.curation import object_ingest
 
     store_dir = tmp_path / 'store'
     store_dir.mkdir()
     monkeypatch.setenv('OP_STORAGE_URL', f'file://{store_dir}')
     front = ObjectFront(objects, store_dir, project_key)
     monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: front)
-    monkeypatch.setattr(ingest_objects, 'current_project_key', lambda: project_key)
+    monkeypatch.setattr(object_ingest, 'current_project_key', lambda: project_key)
     return front

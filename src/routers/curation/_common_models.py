@@ -3,9 +3,15 @@ ingest_objects. The other route groups keep theirs in sibling _*_models modules.
 
 from __future__ import annotations
 
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from src.services.curation.ingest_models import BatchIngestResult, IngestResult
 
 
 class IngestImageRequest(BaseModel):
@@ -70,3 +76,51 @@ class CurationBatchIngestResponse(BaseModel):
     status: Literal['success', 'partial', 'error']
     summary: BatchIngestSummaryResponse
     results: list[IngestImageResponse] = Field(default_factory=list)
+
+
+def image_response(result: IngestResult) -> IngestImageResponse:
+    """One service result as its wire entry."""
+    return IngestImageResponse(
+        status=result.status,
+        image_id=result.image_id,
+        image_path=result.image_path,
+        imohash=result.imohash,
+        n_crops=result.n_crops,
+        n_regions=result.n_region_queued,
+        n_embedded=result.n_embedded,
+        n_not_embedded=result.n_not_embedded,
+        n_embed_failed=result.n_embed_failed,
+        n_filtered=result.n_filtered,
+        error=result.error,
+        error_kind=result.error_kind,
+        source_identifier=result.source_identifier,
+        secondary_detector_error=result.secondary_detector_error,
+    )
+
+
+def batch_response(
+    batch_result: BatchIngestResult | None, failed_early: Sequence[IngestImageResponse]
+) -> CurationBatchIngestResponse:
+    """Merge per-item pre-flight failures with a service ``BatchIngestResult``."""
+    results = list(failed_early)
+    summary = BatchIngestSummaryResponse(failed=len(failed_early))
+    if batch_result is not None:
+        results.extend(image_response(r) for r in batch_result.results)
+        summary.successful += batch_result.summary.successful
+        summary.duplicates += batch_result.summary.duplicates
+        summary.failed += batch_result.summary.failed
+        summary.crops_indexed += batch_result.summary.crops_indexed
+        summary.secondary_detector_failures += batch_result.summary.secondary_detector_failures
+        summary.n_embedded += batch_result.summary.n_embedded
+        summary.n_not_embedded += batch_result.summary.n_not_embedded
+        summary.n_embed_failed += batch_result.summary.n_embed_failed
+        summary.n_filtered += batch_result.summary.n_filtered
+
+    status: Literal['success', 'partial', 'error']
+    if summary.failed == 0:
+        status = 'success'
+    elif summary.successful == 0:
+        status = 'error'
+    else:
+        status = 'partial'
+    return CurationBatchIngestResponse(status=status, summary=summary, results=results)

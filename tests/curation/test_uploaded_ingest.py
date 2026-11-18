@@ -10,9 +10,10 @@ from pydantic import ValidationError
 
 from src.clients.photo_path import KeptFile, PhotoPathError, PhotoPathUnavailableError
 from src.core.exceptions import EngineUnavailableError
+from src.schemas.curation.internal_ingest import UploadedRequest
 from src.services.curation import uploaded_ingest
 from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
-from src.services.curation.uploaded_ingest import UploadedRequest, ingest_uploaded
+from src.services.curation.uploaded_ingest import ingest_uploaded
 
 
 def photo(index: int, sha: str, project: int = 12, ident: str | None = None) -> dict[str, Any]:

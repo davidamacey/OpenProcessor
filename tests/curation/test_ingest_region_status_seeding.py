@@ -116,11 +116,11 @@ class TestRegionStatusSeeding:
 
     @pytest.mark.usefixtures('reference_region_profile')
     def test_ingest_response_reports_seeded_count(self) -> None:
-        from src.routers.curation.ingest import _batch_response
+        from src.routers.curation._common_models import batch_response
         from src.services.curation.ingest_models import BatchIngestResult, IngestResult
 
         batch = BatchIngestResult(
             results=[IngestResult(image_path='/a.jpg', n_crops=3, n_region_queued=2)]
         )
-        [resp] = _batch_response(batch, []).results
+        [resp] = batch_response(batch, []).results
         assert resp.n_regions == 2

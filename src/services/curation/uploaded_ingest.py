@@ -13,13 +13,10 @@ No database session is open while the front or the engine is called: the project
 
 from __future__ import annotations
 
-import re
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, model_validator
-
 from src.clients import photo_path
-from src.clients.photo_path import MAX_ITEMS, PhotoPathError, PhotoPathUnavailableError
+from src.clients.photo_path import PhotoPathError, PhotoPathUnavailableError
 from src.core.exceptions import EngineUnavailableError
 from src.db.repos import projects as projects_repo
 from src.db.session import async_session_factory
@@ -31,51 +28,10 @@ from src.services.curation.upload_ingest import ingest_landed
 
 if TYPE_CHECKING:
     from src.clients.photo_path import KeptFile
+    from src.schemas.curation.internal_ingest import UploadedPhoto, UploadedRequest
 
 #: The photo was not kept in the durable store; ``error`` carries the front's reason.
 ERROR_KIND_KEEP_FAILED = 'keep_failed'
-
-_IMOHASH = re.compile(r'[0-9a-f]{32}')
-_SHA256 = re.compile(r'[0-9a-f]{64}')
-
-
-class UploadedPhoto(BaseModel):
-    """One photo the front landed: its landing key and what the front measured of it."""
-
-    model_config = ConfigDict(extra='forbid')
-
-    index: int = Field(ge=0)
-    key: str = Field(min_length=1)
-    identifier: str = Field(min_length=1)
-    extension: str
-    size: int = Field(ge=0)
-    imohash: str = Field(pattern=_IMOHASH.pattern)
-    sha256: str = Field(pattern=_SHA256.pattern)
-
-
-class UploadedRequest(BaseModel):
-    """The body of ``POST /internal/ingest/v1/uploaded`` (interface section 4.2)."""
-
-    model_config = ConfigDict(extra='forbid')
-
-    project_key: int
-    source: str = 'upload'
-    run_id: str | None = None
-    photos: list[UploadedPhoto] = Field(min_length=1, max_length=MAX_ITEMS)
-
-    @model_validator(mode='after')
-    def _photos_are_this_project_in_order(self) -> UploadedRequest:
-        prefix = f'landing/{self.project_key}/'
-        for position, photo in enumerate(self.photos):
-            if photo.index != position:
-                msg = (
-                    f'photos[{position}] has index {photo.index}; photos come in index order from 0'
-                )
-                raise ValueError(msg)
-            if not photo.key.startswith(prefix):
-                msg = f'photos[{position}].key {photo.key!r} is not a landing key of project {self.project_key}'
-                raise ValueError(msg)
-        return self
 
 
 async def slug_for_key(project_key: int) -> str | None:

@@ -8,7 +8,7 @@ import pytest
 from tritonclient.utils import InferenceServerException
 
 from curation.ingest_fakes import FakePEEncoder, _jpeg_bytes, _make_service
-from src.routers.curation.ingest import _batch_response
+from src.routers.curation._common_models import batch_response
 
 
 if TYPE_CHECKING:
@@ -55,7 +55,7 @@ async def test_batch_summary_and_wire_sum_the_counters() -> None:
 
     assert (batch.summary.n_embedded, batch.summary.n_not_embedded) == (0, 2)
     assert batch.summary.n_embed_failed == 2
-    wire: Any = _batch_response(batch, [])
+    wire: Any = batch_response(batch, [])
     assert (wire.summary.n_embedded, wire.summary.n_not_embedded) == (0, 2)
     assert [r.n_not_embedded for r in wire.results] == [1, 1]
     assert wire.summary.n_embed_failed == 2
