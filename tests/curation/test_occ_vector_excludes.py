@@ -100,7 +100,6 @@ async def test_the_guarded_delete_excludes_the_flipped_vectors() -> None:
         client,  # type: ignore[arg-type]
         ['c1'],
         items_index='op_prj_default__items',
-        crop_cache_dir=None,
         deletable=_deletable,
     )
     _assert_all_vectors_excluded(client)

@@ -219,7 +219,7 @@ async def test_an_item_deleted_while_it_is_repaired_is_not_listed_again() -> Non
             deleted.append(made[0])
             os_fake.bulk = real
             await delete_items(
-                os_fake, [made[0]], items_index=items_index, crop_cache_dir=None,
+                os_fake, [made[0]], items_index=items_index,
                 deletable=_always,
             )  # fmt: skip
             os_fake.bulk = bulk

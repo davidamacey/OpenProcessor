@@ -99,7 +99,6 @@ async def remove_dropped(ctx: ImportContext, dropped: list[dict[str, Any]]) -> i
         ctx.opensearch,
         [d['crop_id'] for d in dropped],
         items_index=ctx.items_index,
-        crop_cache_dir=ctx.crop_cache_dir,
         deletable=still_reconcilable,
     )
     if result['errors']:

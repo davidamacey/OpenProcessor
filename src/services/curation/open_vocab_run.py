@@ -518,7 +518,6 @@ async def run_open_vocab_image(
             opensearch,
             stale,
             items_index=cfg.items_index,
-            crop_cache_dir=cfg.crop_cache_dir,
             deletable=still_unlocked,
         )
         if deleted['errors']:

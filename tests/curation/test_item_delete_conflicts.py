@@ -3,6 +3,7 @@ re-read and the delete makes the delete re-read, never a silent no-op."""
 
 from __future__ import annotations
 
+import inspect
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -50,9 +51,7 @@ async def test_a_conflicted_delete_is_re_read_and_deleted_on_the_next_round() ->
     fake = _store()
     _bump_before_each_bulk(fake, 'c1', times=1)
 
-    result = await delete_items(
-        fake, ['c1', 'c2'], items_index=_index(), crop_cache_dir=None, deletable=_always
-    )
+    result = await delete_items(fake, ['c1', 'c2'], items_index=_index(), deletable=_always)
 
     assert fake.docs(_index()) == {}
     assert (result['deleted'], result['skipped'], result['errors']) == (2, [], [])
@@ -63,9 +62,7 @@ async def test_a_document_that_conflicts_every_round_is_reported_skipped_and_kep
     fake = _store()
     _bump_before_each_bulk(fake, 'c1', times=99)
 
-    result = await delete_items(
-        fake, ['c1', 'c2'], items_index=_index(), crop_cache_dir=None, deletable=_always
-    )
+    result = await delete_items(fake, ['c1', 'c2'], items_index=_index(), deletable=_always)
 
     assert set(fake.docs(_index())) == {'c1'}
     assert (result['deleted'], result['skipped'], result['errors']) == (1, ['c1'], [])
@@ -88,9 +85,7 @@ async def test_a_deleted_item_marks_its_image_for_a_recount(
     async def not_c3(crop_id: str, _doc: dict[str, Any]) -> bool:
         return crop_id != 'c3'
 
-    await delete_items(
-        fake, ['c1', 'c2', 'c3'], items_index=_index(), crop_cache_dir=None, deletable=not_c3
-    )
+    await delete_items(fake, ['c1', 'c2', 'c3'], items_index=_index(), deletable=not_c3)
 
     assert image_counts_dirty == {'op:image_counts:dirty:default': {'img-1', 'img-2'}}
 
@@ -124,9 +119,7 @@ async def test_deleting_items_erases_their_plain_crops_in_one_call_for_both_phot
 ) -> None:
     fake = _crops(('c1', IMAGE_A, 0.1), ('c2', IMAGE_A, 0.3), ('c3', IMAGE_B, 0.5))
 
-    result = await delete_items(
-        fake, ['c1', 'c2', 'c3'], items_index=_index(), crop_cache_dir=None, deletable=_always
-    )
+    result = await delete_items(fake, ['c1', 'c2', 'c3'], items_index=_index(), deletable=_always)
 
     assert (result['deleted'], result['errors']) == (3, [])
     front.forget_derived.assert_awaited_once_with(
@@ -141,9 +134,7 @@ async def test_an_item_that_is_kept_keeps_its_crop(front: MagicMock) -> None:
     async def not_c2(crop_id: str, _doc: dict[str, Any]) -> bool:
         return crop_id != 'c2'
 
-    await delete_items(
-        fake, ['c1', 'c2'], items_index=_index(), crop_cache_dir=None, deletable=not_c2
-    )
+    await delete_items(fake, ['c1', 'c2'], items_index=_index(), deletable=not_c2)
 
     front.forget_derived.assert_awaited_once_with(PROJECT_KEY, names={IMAGE_A: [_name(0.1)]})
 
@@ -155,9 +146,7 @@ async def test_a_failed_erase_is_an_error_for_each_item_and_the_items_stay_delet
     front.forget_derived.side_effect = photo_path.PhotoPathUnavailableError('front is down')
     fake = _crops(('c1', IMAGE_A, 0.1), ('c2', IMAGE_B, 0.3))
 
-    result = await delete_items(
-        fake, ['c1', 'c2'], items_index=_index(), crop_cache_dir=None, deletable=_always
-    )
+    result = await delete_items(fake, ['c1', 'c2'], items_index=_index(), deletable=_always)
 
     assert fake.docs(_index()) == {}
     assert result['deleted'] == 2
@@ -185,6 +174,10 @@ async def test_more_than_512_names_go_in_calls_of_at_most_512(front: MagicMock) 
 async def test_an_item_that_never_had_a_derived_file_asks_for_nothing(front: MagicMock) -> None:
     fake = QueryFakeOpenSearch({_index(): {'c1': {'crop_id': 'c1', 'image_id': 'not-a-wire-id'}}})
 
-    await delete_items(fake, ['c1'], items_index=_index(), crop_cache_dir=None, deletable=_always)
+    await delete_items(fake, ['c1'], items_index=_index(), deletable=_always)
 
     front.forget_derived.assert_not_awaited()
+
+
+def test_delete_items_has_no_crop_cache_parameter() -> None:
+    assert 'crop_cache_dir' not in inspect.signature(delete_items).parameters

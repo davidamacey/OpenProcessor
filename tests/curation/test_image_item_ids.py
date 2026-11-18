@@ -62,7 +62,7 @@ async def test_a_deleted_item_leaves_the_list_of_its_image() -> None:
     fake = _world()
 
     result = await delete_items(
-        fake, ['c1', 'c3', 'c4'], items_index=_items_index(), crop_cache_dir=None, deletable=_always
+        fake, ['c1', 'c3', 'c4'], items_index=_items_index(), deletable=_always
     )
 
     assert result['deleted'] == 3
@@ -82,7 +82,6 @@ async def test_the_lists_of_many_images_are_updated_in_one_bulk_not_one_call_per
         fake,
         ['c1', 'c2', 'c3'],
         items_index=_items_index(),
-        crop_cache_dir=None,
         deletable=_always,
     )
 
@@ -96,9 +95,7 @@ async def test_a_kept_item_stays_listed() -> None:
     async def not_c1(crop_id: str, _doc: dict[str, Any]) -> bool:
         return crop_id != 'c1'
 
-    result = await delete_items(
-        fake, ['c1', 'c2'], items_index=_items_index(), crop_cache_dir=None, deletable=not_c1
-    )
+    result = await delete_items(fake, ['c1', 'c2'], items_index=_items_index(), deletable=not_c1)
 
     assert result['skipped'] == ['c1']
     assert fake.docs(_images_index())['img-1']['item_ids'] == ['c1']
@@ -116,9 +113,7 @@ async def test_when_the_list_cannot_be_updated_nothing_is_deleted() -> None:
 
     fake.bulk = refuse_lists
 
-    result = await delete_items(
-        fake, ['c1'], items_index=_items_index(), crop_cache_dir=None, deletable=_always
-    )
+    result = await delete_items(fake, ['c1'], items_index=_items_index(), deletable=_always)
 
     assert result['deleted'] == 0
     assert [e['crop_id'] for e in result['errors']] == ['c1']
@@ -151,9 +146,7 @@ async def test_a_reprocess_that_removed_an_item_does_not_make_the_image_repairab
     old = (datetime.now(UTC) - timedelta(days=30)).isoformat()
     os_fake.images[image_id]['indexed_at'] = old
 
-    await delete_items(
-        os_fake, [victim], items_index=_items_index(), crop_cache_dir=None, deletable=_always
-    )
+    await delete_items(os_fake, [victim], items_index=_items_index(), deletable=_always)
 
     assert victim not in os_fake.items
     assert victim not in os_fake.images[image_id]['item_ids']
