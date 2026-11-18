@@ -261,3 +261,12 @@ def _no_live_loop_hold_offline(
         return None
 
     monkeypatch.setattr(service, 'require_no_live_loop', _no_loop)
+
+
+@pytest.fixture(autouse=True)
+def _ingest_project_has_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The bound test project is a record with no database behind it, so no ``lock_key``; an ingest
+    names its derived files by that key (``ingest_derived_spec``)."""
+    from src.services.curation import ingest_gpu_decode
+
+    monkeypatch.setattr(ingest_gpu_decode, 'current_project_key', lambda: 12)

@@ -362,7 +362,10 @@ def curation_app(
     import src.main as main_module
     from src.core.dependencies import get_async_triton, get_opensearch
     from src.routers.curation._common import _raw_opensearch_dep, _registry_dep
+    from src.services.curation import ingest_gpu_decode
 
+    # the bound registry project has no database row, so no key for the engine's derived files
+    monkeypatch.setattr(ingest_gpu_decode, 'current_project_key', lambda: 12)
     reg = registry if registry is not None else FakeRegistry()
     per_project_registry = registry == 'project'
     main_module.app.dependency_overrides[get_opensearch] = lambda: fake_opensearch

@@ -369,7 +369,7 @@ class TestEngineStageByKey:
         result = await svc.ingest_one(photo, '/library/a.jpg')
         assert result.status == 'success'
         assert result.imohash == photo.content.imohash
-        assert names == [wire.SOURCE, wire.PLAN]
+        assert names == [wire.SOURCE, wire.PLAN, wire.DERIVED]
         assert len(engine.calls) == 1
         assert photo_front.calls == [('capture', [photo.key])]
         assert os_fake.images[result.image_id]['capture']['exif_status'] == 'unknown'

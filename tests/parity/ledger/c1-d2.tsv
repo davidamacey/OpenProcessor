@@ -1,0 +1,3 @@
+# Lane D2 (chapter 1): the engine writes crops and thumbnails; the route-side picture code, the crop cache fill and the prune job are deleted; each deleted test has its successor or its reason.
+tests/curation/test_ingest_repair_rules.py::test_a_repair_reports_and_caches_the_items_it_created	python: tests/curation/test_ingest_repair_rules.py::test_a_repair_reports_the_items_it_created
+tests/curation/test_ingest_repair_rules.py::test_a_repair_that_matched_everything_reports_and_caches_nothing	python: tests/curation/test_ingest_repair_rules.py::test_a_repair_that_matched_everything_reports_nothing

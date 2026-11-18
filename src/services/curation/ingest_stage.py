@@ -51,12 +51,13 @@ from src.services.curation.ingest_models import (
     ERROR_KIND_ENGINE_UNAVAILABLE,
     IngestResult,
 )
+from src.services.near_duplicates.content_key import content_image_id
 from src.utils.stage_timing import stage_timer
 from src.utils.task_group import run_all
 
 
 if TYPE_CHECKING:
-    from src.services.curation.ingest import CurationIngestService
+    from src.services.curation.ingest import CurationIngestService, ImageIdentity
     from src.services.curation.ingest_finish import PhotoJob
     from src.services.curation.ingest_index import ImageContext
 
@@ -122,6 +123,12 @@ async def _capture(job: PhotoJob, *, new_photo: bool) -> CaptureMetadata | Inges
     )
 
 
+def _image_id(identity: ImageIdentity) -> str:
+    """The photo's wire id: the stored one, or the id its content gets (as ``context_for``)."""
+    existing = identity.resolved.existing
+    return content_image_id(identity.resolved.key) if existing is None else existing['image_id']
+
+
 async def stage_engine(
     service: CurationIngestService, job: PhotoJob, *, engine_ready: bool
 ) -> StagedPhoto | IngestResult:
@@ -139,7 +146,7 @@ async def stage_engine(
         )
     produced, capture = await run_all(
         [
-            run_engine_stage(service, job.file),
+            run_engine_stage(service, job.file, _image_id(identity)),
             _capture(job, new_photo=identity.resolved.existing is None),
         ]
     )
