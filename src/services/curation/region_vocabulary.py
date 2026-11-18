@@ -86,12 +86,11 @@ def _detectors() -> list[dict[str, Any]]:
         add(endpoint.model_id, f'VLM ({endpoint.model_id})', 'verifier', filterable=False)
 
     ingest = project_ingest_profiles()
-    primary = ingest.primary
+    primary, *later = ingest.detectors
     p_model = primary.detector_model or primary.name
     add(p_model, f'Proposer ({p_model})', 'proposal', filterable=False)
 
-    secondary = ingest.secondary
-    if secondary is not None:
+    for secondary in later:
         s_model = secondary.detector_model or secondary.name
         add(s_model, f'Classifier ({s_model})', 'classifier', filterable=False)
 

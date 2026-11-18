@@ -61,7 +61,7 @@ async def _known_slugs() -> set[str]:
     known = {c.class_name for c in (await get_class_registry().snapshot()).classes}
     # An unresolvable profile propagates (503): an unknown-names answer built from
     # the wrong detector would be silently wrong.
-    profile = project_ingest_profiles().primary
+    profile = project_ingest_profiles().detectors[0]
     if profile.detector_model:
         # a detector with no readable label list contributes no names
         with contextlib.suppress(ValueError, OSError):

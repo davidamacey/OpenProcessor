@@ -10,13 +10,17 @@ to change them (``settable_via``); the rest say why not (``reason``).
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.config import get_curation_config
 from src.config.env import env_optional_str, env_str
 from src.config.faces import faces_enabled
 from src.config.settings import TritonModelConfig
 from src.services.curation.ingest_detector import IngestProfiles, project_ingest_profiles
+
+
+if TYPE_CHECKING:
+    from src.config.detection_profile import DetectionProfile
 
 
 def _choice(value: str) -> dict[str, str]:
@@ -73,6 +77,30 @@ def _ingest_row(
         settable_via=env_name,
         reason='Ingest detectors are deployment configuration; changing one needs a restart.',
     )
+
+
+def _later_detector_rows(
+    later: list[DetectionProfile], ingest: IngestProfiles
+) -> list[dict[str, Any]]:
+    """One row per detector after the first; a single empty row when there is none, so the
+    table always shows where a second detector would be set."""
+    env_name = 'OP_INGEST_SECONDARY_DETECTOR_MODEL (restart)'
+    if not later:
+        return [
+            _ingest_row(
+                'secondary_classifier', 'Secondary classifier (ingest)', None, ingest, env_name
+            )
+        ]
+    return [
+        _ingest_row(
+            'secondary_classifier' if n == 1 else f'secondary_classifier_{n}',
+            'Secondary classifier (ingest)' if n == 1 else f'Secondary classifier {n} (ingest)',
+            extra.detector_model or extra.name,
+            ingest,
+            env_name,
+        )
+        for n, extra in enumerate(later, start=1)
+    ]
 
 
 def _vlm_rows() -> list[dict[str, Any]]:
@@ -144,7 +172,7 @@ def build_model_choices(
     config = get_curation_config()
     profile = get_active_region_profile()
     ingest = project_ingest_profiles()
-    primary, secondary = ingest.primary, ingest.secondary
+    primary, *later = ingest.detectors
     sizes = sorted({str(p['model_size']) for p in get_profiles() if p.get('model_size')})
     return [
         _row(
@@ -163,13 +191,7 @@ def build_model_choices(
             ingest,
             'OP_INGEST_PRIMARY_DETECTOR_MODEL (restart)',
         ),
-        _ingest_row(
-            'secondary_classifier',
-            'Secondary classifier (ingest)',
-            (secondary.detector_model or secondary.name) if secondary is not None else None,
-            ingest,
-            'OP_INGEST_SECONDARY_DETECTOR_MODEL (restart)',
-        ),
+        *_later_detector_rows(later, ingest),
         _row(
             'region_detector',
             'Region detector',

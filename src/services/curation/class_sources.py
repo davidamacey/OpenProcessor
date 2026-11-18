@@ -145,7 +145,7 @@ def class_source_catalog() -> list[dict[str, str]]:
     then the fixed writer values. Reads the ingest env on every call."""
     out: list[dict[str, str]] = []
     ingest = project_ingest_profiles()
-    primary = ingest.primary
+    primary, *later = ingest.detectors
     p_model = primary.detector_model or primary.name
     out.append(_entry(f'{primary.name}_proposal', f'Proposed by {p_model}', 'proposal', 'Proposal'))
     if primary.assigns_class:
@@ -158,8 +158,7 @@ def class_source_catalog() -> list[dict[str, str]]:
             )
         )
         out.append(_entry(f'{primary.name}_model', f'Classified by {p_model}', 'model', 'Model'))
-    secondary = ingest.secondary
-    if secondary is not None:
+    for secondary in later[:1]:
         s_model = secondary.detector_model or secondary.name
         out.append(
             _entry(f'{secondary.name}_model', f'Classified by {s_model}', 'model', 'Classifier')

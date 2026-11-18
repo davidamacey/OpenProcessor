@@ -31,7 +31,8 @@ async def get_ingest_service(opensearch: Any, registry: Any) -> CurationIngestSe
         profiles = await refreshed_ingest_profiles()
     except (ValueError, IngestProfileUnresolvedError) as exc:
         raise RequestRejectedError(status_code=503, detail=f'ingest misconfigured: {exc}') from exc
-    profile, secondary = profiles.primary, profiles.secondary
+    profile = profiles.detectors[0]
+    secondary = profiles.detectors[1] if len(profiles.detectors) > 1 else None
     policy = await get_ingest_policy()
     if not profile.detector_model:
         raise RequestRejectedError(

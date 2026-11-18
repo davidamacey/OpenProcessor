@@ -146,7 +146,7 @@ def test_a_primary_serving_the_fused_tensor_activates(client: TestClient, pool: 
 def test_the_secondary_is_checked_against_the_raw_output_contract(
     client: TestClient, pool: Pool
 ) -> None:
-    both = body(secondary={'model': 'cls'})
+    both = {'detectors': [{'model': 'birds'}, {'model': 'cls', 'output': 'raw'}]}
     client.post(PREFIX, json={'name': 'both', 'body': both})
     pool.outputs['cls'] = ['num_dets']
     r = client.post(f'{PREFIX}/both/activate', json={})

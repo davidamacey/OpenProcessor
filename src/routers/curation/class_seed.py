@@ -51,7 +51,7 @@ async def seed_from_detector(
     list) is configured.
     """
     try:
-        profile = (await refreshed_ingest_profiles()).primary
+        profile = (await refreshed_ingest_profiles()).detectors[0]
         labels = detector_labels(profile) if profile.detector_model else []
     except (ValueError, OSError, IngestProfileUnresolvedError) as exc:
         raise api_error(503, 'detector_unavailable', f'ingest misconfigured: {exc}') from exc
