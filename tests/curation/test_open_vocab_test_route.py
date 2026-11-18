@@ -9,12 +9,14 @@ from unittest.mock import AsyncMock
 
 import pytest
 from _curation_app import mount_curation_routers
+from _engine_fake import HEIGHT, WIDTH, FakeEngine, install as install_fake_engine
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.open_vocab_fixtures import BOX, FakeSegmenter, cand, install_cutting_engine
 from curation.query_fakes import QueryFakeOpenSearch
 from curation.reprocess_fixtures import images_index, items_index, jpeg_bytes, servable_root
+from src.domain import frame_engine_wire as wire
 
 
 URL = '/curation/projects/default/open_vocab/test'
@@ -142,11 +144,27 @@ def test_a_stored_image_whose_file_is_gone_is_refused_422(env: dict[str, Any]) -
     assert env['seg'].calls == []
 
 
-def test_an_uploaded_image_works_without_a_stored_one(env: dict[str, Any]) -> None:
+@pytest.fixture
+def upload_engine(monkeypatch: pytest.MonkeyPatch) -> FakeEngine:
+    engine = install_fake_engine(monkeypatch)
+    engine.outputs = {wire.DERIVATIVE_JPEGS: [jpeg_bytes((512, 384))]}
+    return engine
+
+
+def test_an_uploaded_image_is_one_engine_call_that_decodes_and_scales_it(
+    env: dict[str, Any], upload_engine: FakeEngine
+) -> None:
     payload = base64.b64encode(env['path'].read_bytes()).decode()
-    r = env['client'].post(URL, json={'image_base64': payload, 'target': {'prompt': 'cup'}})
+    r = env['client'].post(
+        URL, json={'image_base64': payload, 'image_max_side': 512, 'target': {'prompt': 'cup'}}
+    )
     assert r.status_code == 200, r.text
     assert all(h['selected'] for h in r.json()['hits'] if h['score'] == 0.9)
+    assert r.json()['image'] == {'width': WIDTH, 'height': HEIGHT}
+    [(photo, plan, boxes)] = upload_engine.calls
+    assert (photo, boxes, plan.branches) == (env['path'].read_bytes(), None, ())
+    assert [(d.side, d.format) for d in plan.derivatives] == [(512, 'jpeg')]
+    assert env['seg'].calls[0]['size'] == (512, 384)
 
 
 def test_exactly_one_image_source_is_required(env: dict[str, Any]) -> None:
@@ -155,8 +173,11 @@ def test_exactly_one_image_source_is_required(env: dict[str, Any]) -> None:
     assert c.post(URL, json=_body(image_base64='AAAA')).status_code == 422
 
 
-def test_garbage_upload_and_unknown_image_are_refused(env: dict[str, Any]) -> None:
+def test_garbage_upload_and_unknown_image_are_refused(
+    env: dict[str, Any], upload_engine: FakeEngine
+) -> None:
     c = env['client']
+    upload_engine.status = 'corrupt'  # the engine, not Python, says the bytes are no image
     assert c.post(URL, json={'image_base64': '!!!', 'target': {'prompt': 'cup'}}).status_code == 422
     bad = base64.b64encode(b'not an image').decode()
     assert c.post(URL, json={'image_base64': bad, 'target': {'prompt': 'cup'}}).status_code == 422
@@ -178,19 +199,18 @@ def test_a_segmenter_outage_is_a_502_not_no_hits(env: dict[str, Any]) -> None:
     assert (r.status_code, r.json()['detail']['error']) == (502, 'segmenter_error')
 
 
-def test_decode_upload_rejects_an_image_over_the_pixel_cap_before_decoding() -> None:
-    """A small file can declare a huge canvas (decompression bomb): the header
-    size is checked against the same per-side cap other uploads use, before the
-    pixels are decoded."""
-    import base64
-    import io
-
-    from PIL import Image
-
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('status', 'message'),
+    [('huge', 'too large'), ('over_budget', 'too large'), ('corrupt', 'not a readable image')],
+)
+async def test_decode_upload_turns_an_engine_refusal_into_the_callers_error(
+    upload_engine: FakeEngine, status: str, message: str
+) -> None:
+    """The size limit is the engine's: it refuses a picture whose header declares too many pixels
+    before it decodes them, so a small file with a huge canvas costs no memory here."""
     from src.services.curation.open_vocab_test_run import TrialImageError, decode_upload
 
-    buf = io.BytesIO()
-    Image.new('1', (17000, 17000)).save(buf, format='PNG')
-    assert buf.tell() < 12 * 1024 * 1024
-    with pytest.raises(TrialImageError, match='too large'):
-        decode_upload(base64.b64encode(buf.getvalue()).decode(), 1024)
+    upload_engine.status = status
+    with pytest.raises(TrialImageError, match=message):
+        await decode_upload(base64.b64encode(b'x').decode(), 1024)

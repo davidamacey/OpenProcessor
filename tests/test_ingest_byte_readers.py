@@ -93,7 +93,6 @@ PICTURE_LIBRARY_MODULES: dict[str, str] = {
     'scripts/curation/bakeoff/sample.py': 'sidecar',
     'scripts/curation/bakeoff/throughput.py': 'sidecar',
     'scripts/curation/seed_live_harness.py': 'test_fixture_maker',
-    'src/services/curation/open_vocab_test_run.py': 'temporary:read_time:D4c',
     'src/services/curation/probe_models.py': 'probe_on_cut_crop',
     'src/services/curation/probe_predictions.py': 'probe_on_cut_crop',
     'src/services/labeling/contact_sheet.py': 'judge_sheet',

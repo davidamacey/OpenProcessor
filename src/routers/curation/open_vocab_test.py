@@ -66,7 +66,7 @@ async def test_open_vocab_target(
             )
         else:
             assert body.image_base64 is not None
-            frame = decode_upload(body.image_base64, body.image_max_side)
+            frame = await decode_upload(body.image_base64, body.image_max_side)
     except TrialImageError as exc:
         raise api_error(422, 'validation_failed', str(exc)) from exc
     except DerivedBusyError as exc:
