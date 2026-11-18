@@ -215,8 +215,23 @@ def test_validate_route_and_schema(client: TestClient, pool: Pool) -> None:
     )
     assert gated.json()['ok'] is False
     fields = client.get(f'{PREFIX}/schema').json()['fields']
-    assert {f['scope'] for f in fields} == {'primary', 'secondary'}
-    assert {f['field'] for f in fields} >= {'model', 'confidence_floor', 'batch_limit'}
+    assert {f['scope'] for f in fields} == {'main', 'later'}
+    assert {f['field'] for f in fields} >= {'model', 'output', 'confidence_floor', 'batch_limit'}
+    outputs = {f['scope']: f for f in fields if f['field'] == 'output'}
+    assert set(outputs) == {'main', 'later'}
+    assert all(f['choices'] == ['fused', 'raw'] for f in outputs.values())
+    assert outputs['main']['help'] != outputs['later']['help']
+    assert 'fused boxes only' in outputs['main']['help']
+
+
+def test_the_schema_serves_the_detector_cap(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.config import get_curation_config
+
+    assert client.get(f'{PREFIX}/schema').json()['max_detectors'] == (
+        get_curation_config().ingest_max_detectors
+    )
 
 
 # --- the detector list ---------------------------------------------------------
@@ -253,13 +268,13 @@ def test_the_list_round_trips_and_the_summaries_name_the_first_two(client: TestC
     assert stored[0]['input_size'] == 320
     assert stored[2]['confidence_floor'] == 0.7
     row = next(p for p in client.get(PREFIX).json()['profiles'] if p['name'] == 'trio')
-    assert (row['primary_model'], row['secondary_model']) == ('birds', 'cls')
+    assert row['models'] == ['birds', 'cls', 'cars']
 
 
 def test_a_list_of_one_has_no_secondary_summary(client: TestClient) -> None:
     client.post(PREFIX, json={'name': 'solo', 'body': body()})
     row = next(p for p in client.get(PREFIX).json()['profiles'] if p['name'] == 'solo')
-    assert (row['primary_model'], row['secondary_model']) == ('birds', None)
+    assert row['models'] == ['birds']
 
 
 def test_the_cap_a_duplicate_a_raw_first_entry_and_an_at_sign_are_refused(
@@ -313,3 +328,51 @@ def test_a_later_fused_entry_activates_when_its_model_serves_the_fused_tensor(
     r = client.post(f'{PREFIX}/two_fused/activate', json={'force': True})
     assert r.status_code == 422
     assert [i['field'] for i in r.json()['detail']['report']['errors']] == ['detectors[1].model']
+
+
+# --- served cost and main-change sentences ----------------------------------------
+
+
+def test_the_cost_is_served_by_validate_and_by_the_read(client: TestClient) -> None:
+    solo = client.post(f'{PREFIX}/validate', json={'body': body()}).json()
+    assert solo['model_calls_per_photo'] == 1
+    assert 'one model call' in solo['cost_sentence']
+    trio = {'detectors': [{'model': 'birds'}, {'model': 'cls'}, {'model': 'cars'}]}
+    sent = client.post(f'{PREFIX}/validate', json={'body': trio}).json()
+    assert sent['model_calls_per_photo'] == 3
+    assert '3 model calls' in sent['cost_sentence']
+    assert 'adds its own objects' in sent['cost_sentence']
+    created = client.post(PREFIX, json={'name': 'trio', 'body': trio}).json()
+    read = client.get(f'{PREFIX}/trio').json()
+    for doc in (created, read):
+        assert doc['model_calls_per_photo'] == 3
+        assert doc['cost_sentence'] == sent['cost_sentence']
+
+
+def test_a_new_first_detector_gets_the_main_change_sentence(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', 'env_model')
+    other = client.post(f'{PREFIX}/validate', json={'body': body('birds')}).json()
+    sentence = other['main_change_sentence']
+    assert sentence.startswith('The first detector keeps the object ids photos already have.')
+    assert 'found by env_model@1;' in sentence
+    same = client.post(f'{PREFIX}/validate', json={'body': body('env_model')}).json()
+    assert same['main_change_sentence'] is None
+    later = {'detectors': [{'model': 'env_model'}, {'model': 'birds'}]}
+    kept = client.post(f'{PREFIX}/validate', json={'body': later}).json()
+    assert kept['main_change_sentence'] is None
+
+
+def test_the_active_profile_is_the_reference_and_activation_warns_too(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', 'env_model')
+    client.post(PREFIX, json={'name': 'birds', 'body': body('birds')})
+    client.post(PREFIX, json={'name': 'boats', 'body': body('boats')})
+    first = client.post(f'{PREFIX}/birds/activate', json={})
+    assert 'env_model@1' in first.json()['main_change_sentence']
+    assert client.get(f'{PREFIX}/birds').json()['main_change_sentence'] is None
+    boats = client.get(f'{PREFIX}/boats').json()['main_change_sentence']
+    assert 'birds@1' in boats
+    assert 'env_model' not in boats
