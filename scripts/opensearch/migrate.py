@@ -187,7 +187,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.step is None:
             asyncio.run(run_with_engine(run(), 'op-migrate', one_shot=True))
         elif args.step == 'core-indexes':
-            created = asyncio.run(run_core_indexes_step())
+            created = asyncio.run(
+                run_with_engine(run_core_indexes_step(), 'op-migrate', one_shot=True)
+            )
             failed = sorted(name for name, ok in created.items() if not ok)
             if failed:
                 sys.stderr.write(f'core indexes not recreated: {", ".join(failed)}\n')
