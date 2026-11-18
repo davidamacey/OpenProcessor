@@ -38,8 +38,7 @@ def _body(*, profile: DetectionProfile | None = None, **overrides: Any) -> dict[
 async def _always_reachable() -> list[dict[str, Any]]:
     return [
         {'name': 'my_detector', 'state': 'READY', 'version': '1'},
-        {'name': 'paddleocr_det_trt', 'state': 'READY', 'version': '1'},
-        {'name': 'paddleocr_rec_trt', 'state': 'READY', 'version': '1'},
+        {'name': 'my_recogniser', 'state': 'READY', 'version': '1'},
         {'name': 'paddleocr_det_trt_uint8', 'state': 'READY', 'version': '1'},
         {'name': 'paddleocr_rec_trt_uint8', 'state': 'READY', 'version': '1'},
     ]
@@ -432,6 +431,21 @@ def test_ocr_model_not_found() -> None:
     body = _body(text_reader='ocr', ocr_rec_model='missing_recogniser')
     report = _run(validate_profile(None, body, get_repository_index=_always_reachable))
     assert any(e.code == 'ocr_model_not_found' for e in report.errors)
+
+
+def test_a_profile_naming_another_ready_recogniser_validates() -> None:
+    body = _body(text_reader='ocr', ocr_rec_model='my_recogniser')
+    index = _index_without('paddleocr_rec_trt_uint8')
+    report = _run(validate_profile(None, body, get_repository_index=index, for_activation=True))
+    assert not [e for e in report.errors if e.code.startswith('ocr_model_')]
+
+
+def test_a_text_profile_without_a_recogniser_is_refused() -> None:
+    body = _body(text_reader='ocr', ocr_rec_model='')
+    report = _run(validate_profile(None, body, get_repository_index=_always_reachable))
+    assert [
+        e for e in report.errors if e.code == 'ocr_model_not_found' and e.field == 'ocr_rec_model'
+    ]
 
 
 def _index_without(*names: str, state: str | None = None) -> Any:

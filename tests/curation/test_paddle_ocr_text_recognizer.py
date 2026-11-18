@@ -14,7 +14,7 @@ from tests._engine_fake import HEIGHT, WIDTH, FakeEngine, install
 
 
 # =============================================================================
-# PaddleOcrTextRecognizer (ocr_pipeline BLS wrapper)
+# PaddleOcrTextRecognizer (the engine's ocr branch)
 # =============================================================================
 
 
@@ -87,6 +87,28 @@ class TestTextHintLettersAndDigitsRule:
     )
     def test_applies_when_enabled(self, text: str, expected: bool) -> None:
         assert _text_region(text, LETTERS_AND_DIGITS_PROFILE).is_region_text_candidate is expected
+
+
+class TestRecogniserOfTheProfile:
+    @pytest.mark.asyncio
+    async def test_the_engine_gets_the_recogniser_the_profile_names(
+        self, engine: FakeEngine
+    ) -> None:
+        from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
+
+        _say(engine, boxes=[], texts=[], det_scores=[], rec_scores=[])
+        profile = dataclasses.replace(NEUTRAL_REGION_PROFILE, ocr_rec_model='another_recogniser')
+        await PaddleOcrTextRecognizer(profile).read_lines(PICTURE)
+        await PaddleOcrTextRecognizer(profile).read_region_lines(PICTURE, min_height=56)
+        sent = [plan.ocr.recogniser for _, plan, _ in engine.calls if plan.ocr is not None]
+        assert sent == ['another_recogniser', 'another_recogniser']
+
+    def test_the_default_profile_names_the_engines_own_recogniser(self) -> None:
+        from src.config import DetectionProfile
+        from src.services import engine_inference
+
+        (field,) = (f for f in dataclasses.fields(DetectionProfile) if f.name == 'ocr_rec_model')
+        assert field.default == engine_inference.OCR_RECOGNISER
 
 
 class TestPaddleOcrTextRecognizer:

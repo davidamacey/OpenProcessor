@@ -183,7 +183,7 @@ class TestNoVlmDeployment:
         assert box['text_ocr'] == 'ABC1234'
         assert box['text_raw'] == 'Ohio ABC-1234 Birthplace of Aviation'
         assert box['text_confidence'] == pytest.approx(0.91)
-        assert (box['text_reader'], box['text_reader_version']) == ('paddleocr_rec_trt', '1')
+        assert (box['text_reader'], box['text_reader_version']) == ('paddleocr_rec_trt_uint8', '1')
         assert (box['text_norm'], box['text_fold']) == ('ABC1234', 'ABC1234')
         assert box['text_frame'] == 'ABC1234'
         assert box['text_vlm'] is None

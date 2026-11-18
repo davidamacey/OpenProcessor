@@ -22,7 +22,7 @@
   "segmenter_version": "1",
   "human_detector_name": "human",
   "human_detector_version": "1",
-  "ocr_rec_model": "paddleocr_rec_trt",
+  "ocr_rec_model": "paddleocr_rec_trt_uint8",
   "ocr_rec_version": "1",
   "text_reader": "both",
   "text_crop_margin": 0.0,

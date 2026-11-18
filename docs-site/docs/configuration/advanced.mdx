@@ -64,7 +64,7 @@ under a different Triton model name. Leave them unset for the stock names.
 | `FACE_DETECT_MODEL` | `scrfd_10g_bnkps` |
 | `ARCFACE_MODEL` | `arcface_w600k_r50` |
 | `CLIP_IMAGE_MODEL` / `CLIP_TEXT_MODEL` | `mobileclip2_s2_image_encoder` / `mobileclip2_s2_text_encoder` |
-| `OCR_DET_MODEL` / `OCR_REC_MODEL` | `paddleocr_det_trt` / `paddleocr_rec_trt` |
+| `OCR_DET_MODEL` / `OCR_REC_MODEL` | `paddleocr_det_trt_uint8` / `paddleocr_rec_trt_uint8` |
 | `PE_IMAGE_MODEL` / `PE_TEXT_MODEL` | `pe_image_encoder` / `pe_text_encoder` |
 | `PE_CROP_MODEL` / `PE_CROP_SIZE` | `pe_crop_encoder` / `224`: the encoder of object crops and the square its engine was built at (each box is letterboxed whole into it). `PE_CROP_SIZE` is exactly `224` or `336`; anything else stops start-up. Each size is its own vector space: a new project takes the space of the size set here, and a project of the other size is refused until its photos are re-ingested into a new project. After changing it, rebuild the engine (`./openprocessor models install --only pe`) |
 

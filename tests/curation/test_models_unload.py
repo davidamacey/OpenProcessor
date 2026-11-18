@@ -95,7 +95,7 @@ def _mock_unload(monkeypatch: pytest.MonkeyPatch, **overrides) -> AsyncMock:
 # =============================================================================
 
 
-@pytest.mark.parametrize('model_name', ['paddleocr_det_trt', 'paddleocr_rec_trt'])
+@pytest.mark.parametrize('model_name', ['paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8'])
 def test_unload_refuses_region_protected_model(app_client, monkeypatch, model_name):
     mock = _mock_unload(monkeypatch)
     resp = app_client.delete(f'/curation/projects/default/models/{model_name}')
@@ -124,7 +124,7 @@ def test_unload_allows_an_unconfigured_lpr_shaped_name(app_client, monkeypatch):
     mock.assert_awaited_once()
 
 
-@pytest.mark.parametrize('model_name', ['paddleocr_det_trt'])
+@pytest.mark.parametrize('model_name', ['paddleocr_det_trt_uint8'])
 def test_unload_refuses_region_protected_model_even_with_force(app_client, monkeypatch, model_name):
     """force=true must NOT bypass the region-detector guard — this is the
     one guard in the whole endpoint with no override, per the "never
@@ -251,7 +251,7 @@ def test_is_region_protected_model_matches_names_and_prefixes():
     # merely by its name, only via the active profile's detector_model or
     # the fixed paddleocr_ OCR prefix.
     assert is_region_protected_model('lpr_nanov11_640') is False
-    assert is_region_protected_model('paddleocr_det_trt') is True
+    assert is_region_protected_model('paddleocr_det_trt_uint8') is True
     assert is_region_protected_model('op_vehicle_smoke_v1') is False
 
 

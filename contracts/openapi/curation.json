@@ -30097,7 +30097,7 @@
             "type": "integer"
           },
           "ocr_rec_model": {
-            "default": "paddleocr_rec_trt",
+            "default": "paddleocr_rec_trt_uint8",
             "title": "Ocr Rec Model",
             "type": "string"
           },

@@ -65,7 +65,7 @@ class RegionProfileBody(BaseModel):
     segmenter_version: str = '1'
     human_detector_name: str = 'human'
     human_detector_version: str = '1'
-    ocr_rec_model: str = 'paddleocr_rec_trt'
+    ocr_rec_model: str = 'paddleocr_rec_trt_uint8'
     ocr_rec_version: str = '1'
     text_reader: str = 'vlm_then_ocr'
     text_crop_margin: float = 0.05

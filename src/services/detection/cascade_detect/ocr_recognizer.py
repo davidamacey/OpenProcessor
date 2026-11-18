@@ -107,9 +107,10 @@ class OcrUnavailableError(Exception):
     can succeed. Distinct from a picture with no text, which is an empty list."""
 
 
-def _plan(*, limit: str, side: int) -> wire.EnginePlan:
+def _plan(*, limit: str, side: int, recogniser: str) -> wire.EnginePlan:
     spec = dataclasses.replace(
         engine_inference.ocr_spec(),
+        recogniser=recogniser,
         det_limit=limit,
         det_side=max(_ENGINE_MIN_SIDE, side),
         det_max_side=OCR_DET_MAX_SIDE,
@@ -195,7 +196,8 @@ class PaddleOcrTextRecognizer:
         engine that cannot read raises :class:`OcrUnavailableError` (callers
         decide whether a failed read is "no text" or "retry later").
         """
-        return await _read(crop_jpeg, _plan(limit='max', side=OCR_ITEM_SIDE))
+        plan = _plan(limit='max', side=OCR_ITEM_SIDE, recogniser=self.profile.ocr_rec_model)
+        return await _read(crop_jpeg, plan)
 
     async def read_region_lines(self, region_jpeg: bytes, *, min_height: int) -> list[OcrLine]:
         """Like :meth:`read_lines`, for a small region cut.
@@ -205,7 +207,8 @@ class PaddleOcrTextRecognizer:
         detector finds, so the engine raises the cut's shorter side to
         ``min_height`` pixels (never shrinks it). Boxes come back normalized to the cut.
         """
-        return await _read(region_jpeg, _plan(limit='min', side=min_height))
+        plan = _plan(limit='min', side=min_height, recogniser=self.profile.ocr_rec_model)
+        return await _read(region_jpeg, plan)
 
     def regions_from_lines(self, lines: list[OcrLine]) -> list[OcrRegion]:
         """Apply this recognizer's score floors + canonicalization to raw

@@ -147,7 +147,7 @@ class TestReaderModes:
             vlm_confidence='high',
             vlm_engine='vlm-model',
             ocr=ocr,
-            ocr_reader=Reader('paddleocr_rec_trt', '1'),
+            ocr_reader=Reader('paddleocr_rec_trt_uint8', '1'),
             normalizer=REF.normalizer,
             confusables={},
         )
@@ -170,7 +170,7 @@ class TestReaderModes:
         out = self._resolve('both', None, self._ocr())
         assert out['text'] == 'ABC1234'
         assert out['text_source'] == 'ocr'
-        assert (out['text_reader'], out['text_reader_version']) == ('paddleocr_rec_trt', '1')
+        assert (out['text_reader'], out['text_reader_version']) == ('paddleocr_rec_trt_uint8', '1')
         assert out['text_confidence'] == pytest.approx(0.91)
         assert 'text_disagreement' not in out
         assert 'text_vlm' not in out
@@ -207,7 +207,7 @@ class TestReaderModes:
         assert texts_disagree('--', 'A', REF.normalizer) is None
 
     def test_ocr_reader(self) -> None:
-        assert ocr_reader(NEUTRAL_REGION_PROFILE) == Reader('paddleocr_rec_trt', '1')
+        assert ocr_reader(NEUTRAL_REGION_PROFILE) == Reader('paddleocr_rec_trt_uint8', '1')
 
 
 class TestTextFreeMode:
@@ -229,7 +229,7 @@ class TestTextFreeMode:
             vlm_confidence='high',
             vlm_engine='vlm-model',
             ocr=reading,
-            ocr_reader=Reader('paddleocr_rec_trt', '1'),
+            ocr_reader=Reader('paddleocr_rec_trt_uint8', '1'),
             normalizer=REF.normalizer,
             confusables={},
         )

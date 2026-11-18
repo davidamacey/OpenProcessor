@@ -101,7 +101,7 @@ def test_unload_refuses_a_region_protected_model_even_with_force(
     ``DELETE`` applies, so the OCR models could be unloaded with one POST."""
     unload = AsyncMock(return_value=(True, ''))
     monkeypatch.setattr(_Triton, 'unload_model', unload)
-    for name in ('paddleocr_det_trt', 'paddleocr_rec_trt'):
+    for name in ('paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8'):
         for params in ({}, {'force': 'true'}):
             resp = client.post(f'{models_router.router.prefix}/{name}/unload', params=params)
             assert resp.status_code == 403, resp.text

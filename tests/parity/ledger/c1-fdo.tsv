@@ -31,3 +31,4 @@ tests/test_triton_instance_budget.py::test_profile_instances_grow_with_the_card	
 tests/test_triton_instance_budget.py::test_installer_applies_the_profile_count_to_ocr_pipeline	gone: the installer no longer generates a config for ocr_pipeline (lane FDo)
 tests/installer/test_model_seed_sync.py::test_the_shipped_ocr_pipeline_carries_a_version	gone: ocr_pipeline is deleted (lane FDo)
 tests/installer/test_model_seed_sync.py::test_the_shipped_ocr_pipeline_replaces_an_unversioned_install	gone: ocr_pipeline is deleted (lane FDo); the seed sync keeps its generic tests
+tests/curation/test_detection_profile.py::test_ocr_rec_model_defaults_to_the_real_triton_directory_name	python: tests/curation/test_detection_profile.py::test_ocr_rec_model_defaults_to_the_recogniser_the_engine_runs

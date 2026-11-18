@@ -76,8 +76,8 @@ OCR_MAX_LINES = 128
 OCR_DET_SIDE = 736
 #: How long a detector's input size read from Triton is trusted.
 DETECTOR_SIZE_TTL_S = 30.0
-OCR_DETECTOR = 'paddleocr_det_trt_uint8'
-OCR_RECOGNISER = 'paddleocr_rec_trt_uint8'
+OCR_DETECTOR = TritonModelConfig.OCR_DET_MODEL
+OCR_RECOGNISER = TritonModelConfig.OCR_REC_MODEL
 #: Engine statuses that mean the engine is busy, not that the photo is bad.
 _BUSY = frozenset({'gpu_memory'})
 #: Engine statuses that mean the photo is larger than the engine takes.

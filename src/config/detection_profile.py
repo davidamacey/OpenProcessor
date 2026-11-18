@@ -84,7 +84,7 @@ class DetectionProfile:
     human_detector_version: str = '1'
 
     # OCR wiring.
-    ocr_rec_model: str = 'paddleocr_rec_trt'
+    ocr_rec_model: str = 'paddleocr_rec_trt_uint8'
     ocr_rec_version: str = '1'
     # Region-text reader (src/services/detection/region_text.py). Which
     # reader fills ``region_text``: 'vlm' (the verify call's reading),
