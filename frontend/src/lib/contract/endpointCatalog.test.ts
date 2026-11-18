@@ -25,6 +25,7 @@ import { fileURLToPath } from 'node:url';
 import { execFileSync } from 'node:child_process';
 import { describe, expect, it } from 'vitest';
 import openapi from '$contracts/openapi/curation.json';
+import frontRoutes from '$contracts/json/front_routes.json';
 import { scanApiCallSites, type ApiCallSite } from './apiCallScanner';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -502,10 +503,15 @@ const UNRESOLVED_QUERY = new Set<string>([
 ]);
 const unresolvedSeen = new Set<string>();
 
-/** Routes the Rust front serves itself: they are not in the Python OpenAPI snapshot (lane B4 moved
- *  `POST /ingest/upload` out of it). `METHOD path` as the scanner resolves a scoped call. The list
- *  `scripts/docs/check_docs_vs_code.py` calls `_FRONT_ROUTES` names the same routes. */
-const FRONT_ROUTES = new Set<string>(['POST /ingest/upload']);
+/** Routes the Rust front serves itself: they are not in the Python OpenAPI snapshot. The list is
+ *  `contracts/json/front_routes.json`, generated from the front's sources and read by
+ *  `scripts/docs/check_docs_vs_code.py` too. `METHOD path` as the scanner resolves a scoped call. */
+const SCOPE_PREFIX = '/curation/projects/{project}';
+const FRONT_ROUTES = new Set<string>(
+  frontRoutes.routes
+    .filter((route) => route.path.startsWith(`${SCOPE_PREFIX}/`))
+    .map((route) => `${route.method} ${route.path.slice(SCOPE_PREFIX.length)}`),
+);
 
 function describeCalls(
   file: string,

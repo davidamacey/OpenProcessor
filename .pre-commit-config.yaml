@@ -409,6 +409,15 @@ repos:
         pass_filenames: false
         files: ^(src/config/(retired_env|env)\.py|contracts/json/retired_env\.json|scripts/codegen/(retired_env_contract|_contract_runtime)\.py)$
 
+      # The routes the Rust front serves itself, read by the docs check and the frontend's endpoint
+      # catalog. Stdlib only, so a bare python3 is enough.
+      - id: front-routes-contract-drift
+        name: Front routes contract is in sync
+        entry: python3 scripts/codegen/front_routes_contract.py --check
+        language: system
+        pass_filenames: false
+        files: ^(contracts/json/front_routes\.json|native/op_api/src/health\.rs|native/op_ingest/src/upload/mod\.rs|scripts/codegen/(front_routes_contract|_case_file)\.py)$
+
       - id: cors-cases-drift
         name: CORS cases for the Rust front are in sync with Starlette's CORSMiddleware
         entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/cors_cases.py --check'
