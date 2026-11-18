@@ -10,6 +10,7 @@
   import { page } from '$app/state';
   import { resolve } from '$app/paths';
   import ClassPicker from '$components/ClassPicker.svelte';
+  import DetectorToggles from '$components/boxes/DetectorToggles.svelte';
   import EditorCanvas from '$components/editor/EditorCanvas.svelte';
   import EditorHeader from '$components/editor/EditorHeader.svelte';
   import Filmstrip from '$components/Filmstrip.svelte';
@@ -164,6 +165,9 @@
             <span>Objects ({c.objects.length})</span>
             <Icon name={objectsOpen ? 'chevron-down' : 'chevron-right'} size={14} />
           </button>
+          <div class="px-2 pt-2 empty:hidden">
+            <DetectorToggles detectors={c.image.detectors} />
+          </div>
           <div
             id="editor-objects"
             class="max-h-[40vh] overflow-y-auto p-2 lg:block lg:max-h-none {objectsOpen
