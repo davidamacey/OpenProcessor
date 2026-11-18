@@ -31,7 +31,6 @@ describe('choiceList', () => {
     ['segmenters', ['segmenter_v1']],
     ['registry_classes', ['widget', 'gadget', 'gizmo']],
     ['text_reader_modes', ['none', 'ocr']],
-    ['ocr_pipeline_models', ['ocr_pipeline']],
     ['ocr_rec_models', ['ocr_rec_v1']],
   ])('%s -> the served choice ids', (from, ids) => {
     expect(choiceList(v, from)!.map((c) => c.id)).toEqual(ids);

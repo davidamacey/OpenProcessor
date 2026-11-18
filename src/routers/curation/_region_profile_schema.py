@@ -52,10 +52,6 @@ GROUPS: tuple[RegionProfileGroup, ...] = (
 _CHOICES: dict[str, tuple[ChoicesFrom, RegionProfileChoice | None]] = {
     'detector_model': ('detectors', RegionProfileChoice(id='', label='No detector leg')),
     'segmenter_name': ('segmenters', None),
-    'ocr_pipeline_model': (
-        'ocr_pipeline_models',
-        RegionProfileChoice(id='', label='No OCR pipeline'),
-    ),
     'ocr_rec_model': ('ocr_rec_models', RegionProfileChoice(id='', label='No OCR recognizer')),
     'text_reader': ('text_reader_modes', None),
 }

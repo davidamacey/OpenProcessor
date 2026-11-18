@@ -6,7 +6,6 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field, field_validator
 
-from src.config.settings import TritonModelConfig
 from src.schemas.curation.config_common import ActivateResponse, ActiveRef, ValidationReport
 from src.services.curation.region_impact import ActivationImpact
 from src.utils.class_names import confine_labels_path
@@ -29,7 +28,6 @@ FieldType = Literal[
 ChoicesFrom = Literal[
     'detectors',
     'segmenters',
-    'ocr_pipeline_models',
     'ocr_rec_models',
     'registry_classes',
     'text_reader_modes',
@@ -69,7 +67,6 @@ class RegionProfileBody(BaseModel):
     human_detector_version: str = '1'
     ocr_rec_model: str = 'paddleocr_rec_trt'
     ocr_rec_version: str = '1'
-    ocr_pipeline_model: str = TritonModelConfig.OCR_PIPELINE_MODEL
     text_reader: str = 'vlm_then_ocr'
     text_crop_margin: float = 0.05
     text_crop_min_height: int = 56

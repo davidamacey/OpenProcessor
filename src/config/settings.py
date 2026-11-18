@@ -53,7 +53,6 @@ class TritonModelConfig:
     # OCR
     OCR_DET_MODEL = env_str('OCR_DET_MODEL', 'paddleocr_det_trt')
     OCR_REC_MODEL = env_str('OCR_REC_MODEL', 'paddleocr_rec_trt')
-    OCR_PIPELINE_MODEL = env_str('OCR_PIPELINE_MODEL', 'ocr_pipeline')
 
     # PE-Core (semantic search / curation embeddings). The frame encoder and the crop encoder are
     # two models: the crop one has its own input size (a square per box, letterboxed) and its own

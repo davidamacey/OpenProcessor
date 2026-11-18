@@ -15,7 +15,6 @@
   let { vocab }: Props = $props();
 
   const ocrLists = $derived([
-    { id: 'pipeline', label: 'OCR pipeline', models: vocab.ocr.pipeline_models },
     { id: 'det', label: 'OCR text detector', models: vocab.ocr.det_models },
     { id: 'rec', label: 'OCR text recognizer', models: vocab.ocr.rec_models },
   ]);

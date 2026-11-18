@@ -40,7 +40,6 @@ class VocabularyChoice(BaseModel):
 CHOICE_SOURCES: dict[str, str] = {
     'detectors': 'detectors',
     'segmenters': 'segmenters',
-    'ocr_pipeline_models': 'ocr.pipeline_models',
     'ocr_rec_models': 'ocr.rec_models',
     'registry_classes': 'registry_classes',
     'text_reader_modes': 'text_reader_modes',
@@ -120,7 +119,6 @@ class OcrModelEntry(BaseModel):
 
 class OcrBlock(BaseModel):
     available: bool
-    pipeline_models: list[OcrModelEntry]
     det_models: list[OcrModelEntry]
     rec_models: list[OcrModelEntry]
 
@@ -357,9 +355,6 @@ async def _build_ocr() -> OcrBlock:
 
     return OcrBlock(
         available=bool(repo),
-        pipeline_models=[_entry(TritonModelConfig.OCR_PIPELINE_MODEL)]
-        if getattr(TritonModelConfig, 'OCR_PIPELINE_MODEL', None)
-        else [],
         det_models=[_entry(TritonModelConfig.OCR_DET_MODEL)],
         rec_models=[_entry(TritonModelConfig.OCR_REC_MODEL)],
     )
@@ -410,7 +405,7 @@ def _build_model_choices(detectors: list[DetectorEntry], ocr: OcrBlock) -> list[
         ModelChoice.model_validate(row)
         for row in build_model_choices(
             detector_ids=[d.name for d in detectors if d.ready],
-            ocr_pipeline_ids=[m.name for m in ocr.pipeline_models],
+            ocr_rec_ids=[m.name for m in ocr.rec_models],
             promoted_ids=[d.name for d in detectors if d.source == 'promoted'],
         )
     ]

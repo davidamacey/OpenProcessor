@@ -87,17 +87,12 @@ def test_a_failed_load_fails_the_call_and_is_retried_next_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv('OP_LOAD_PROFILE', 'ingest')
-    client = _SyncClient(fail='ocr_pipeline')
-    with pytest.raises(RuntimeError, match='ocr_pipeline'):
-        residency.ensure_loaded_sync(client, 'ocr_pipeline')
+    client = _SyncClient(fail='paddleocr_det_trt')
+    with pytest.raises(RuntimeError, match='paddleocr_det_trt'):
+        residency.ensure_loaded_sync(client, 'paddleocr_det_trt')
     client.fail = None
-    residency.ensure_loaded_sync(client, 'ocr_pipeline')
-    assert client.loads == [
-        'paddleocr_det_trt',
-        'paddleocr_rec_trt',
-        'ocr_pipeline',
-        'ocr_pipeline',
-    ]
+    residency.ensure_loaded_sync(client, 'paddleocr_det_trt')
+    assert client.loads == ['paddleocr_det_trt', 'paddleocr_det_trt']
 
 
 def test_a_load_that_raced_another_process_counts_when_the_model_became_ready(
@@ -191,22 +186,3 @@ def test_the_core_client_loads_a_model_before_it_infers(monkeypatch: pytest.Monk
         'load mobileclip2_s2_image_encoder',
         'infer mobileclip2_s2_image_encoder',
     ]
-
-
-def test_a_pipeline_model_loads_the_models_it_calls_first(monkeypatch: pytest.MonkeyPatch) -> None:
-    """ocr_pipeline calls the OCR detector and recognizer inside Triton: loading only the
-    pipeline leaves every OCR request failing with the detector missing."""
-    monkeypatch.setenv('OP_LOAD_PROFILE', 'ingest')
-    client = _SyncClient()
-    residency.ensure_loaded_sync(client, 'ocr_pipeline')
-    assert client.loads == ['paddleocr_det_trt', 'paddleocr_rec_trt', 'ocr_pipeline']
-
-
-@pytest.mark.asyncio
-async def test_the_async_path_loads_pipeline_dependencies_too(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setenv('OP_LOAD_PROFILE', 'ingest')
-    client = _AioClient()
-    await residency.ensure_loaded(client, 'ocr_pipeline')
-    assert client.loads == ['paddleocr_det_trt', 'paddleocr_rec_trt', 'ocr_pipeline']

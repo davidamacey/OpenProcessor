@@ -109,6 +109,7 @@ def test_profile_field_unknown() -> None:
 @pytest.mark.parametrize(
     'key',
     [
+        'ocr_pipeline_model',
         'ocr_det_model',
         'ocr_det_version',
         'ocr_det_input_size',
@@ -127,7 +128,9 @@ def test_retired_ocr_det_field_is_rejected_with_a_clear_message(key: str) -> Non
     assert 'retired' in errors[0].message
 
 
-@pytest.mark.parametrize('key', ['ocr_det_model', 'ocr_det_input_size', 'aspect_min', 'aspect_max'])
+@pytest.mark.parametrize(
+    'key', ['ocr_pipeline_model', 'ocr_det_model', 'ocr_det_input_size', 'aspect_min', 'aspect_max']
+)
 def test_stored_profile_with_retired_field_fails_to_load(key: str) -> None:
     from src.services.detection.profile_registry import region_profile_from_dict
 

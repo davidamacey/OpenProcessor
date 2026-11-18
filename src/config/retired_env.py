@@ -170,6 +170,11 @@ RETIRED_ENV: dict[str, str] = {
     # The tmpfs crop cache is gone: the engine writes crops and thumbnails into the store.
     'OP_CROP_CACHE_DIR': f'{_REMOVED} derived files live in the store; there is no crop cache',
     'OP_CROP_CACHE_MAX_BYTES': f'{_REMOVED} derived files live in the store; there is no crop cache',
+    # The ocr_pipeline model is gone: the text runs on the engine's own OCR models.
+    **dict.fromkeys(
+        ('OCR_PIPELINE_MODEL', 'OP_REGION_DETECTION_OCR_PIPELINE_MODEL'),
+        f'{_REMOVED} the text runs on the frame engine; no OCR pipeline model is served',
+    ),
 }
 
 

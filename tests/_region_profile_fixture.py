@@ -50,7 +50,6 @@ NEUTRAL_REGION_PROFILE = DetectionProfile(
     human_detector_version='1',
     ocr_rec_model='paddleocr_rec_trt',
     ocr_rec_version='1',
-    ocr_pipeline_model='ocr_pipeline',
     text_reader='both',
     text_crop_margin=0.0,
     text_crop_min_height=56,

@@ -37,7 +37,7 @@ ROLES = [
 def _rows(**kw: Any) -> dict[str, dict[str, Any]]:
     args = {
         'detector_ids': ['det_a', 'det_b'],
-        'ocr_pipeline_ids': ['ocr_x'],
+        'ocr_rec_ids': ['ocr_x'],
         'promoted_ids': ['prom_1'],
     }
     args.update(kw)
@@ -45,7 +45,7 @@ def _rows(**kw: Any) -> dict[str, dict[str, Any]]:
 
 
 def test_every_role_appears_once_in_a_stable_order() -> None:
-    table = build_model_choices(detector_ids=[], ocr_pipeline_ids=[], promoted_ids=[])
+    table = build_model_choices(detector_ids=[], ocr_rec_ids=[], promoted_ids=[])
     assert [row['role'] for row in table] == ROLES
 
 
@@ -80,7 +80,7 @@ def test_every_row_has_the_same_shape_and_says_how_or_why_not() -> None:
 
 
 def test_choices_come_from_the_lists_the_caller_read_live() -> None:
-    rows = _rows(detector_ids=['only_this'], ocr_pipeline_ids=['ocr_y'], promoted_ids=['p1', 'p2'])
+    rows = _rows(detector_ids=['only_this'], ocr_rec_ids=['ocr_y'], promoted_ids=['p1', 'p2'])
     assert [c['id'] for c in rows['detect_model']['choices']] == ['only_this']
     assert [c['id'] for c in rows['region_detector']['choices']] == ['only_this']
     assert [c['id'] for c in rows['region_ocr']['choices']] == ['ocr_y']
@@ -103,7 +103,7 @@ def test_the_region_rows_follow_the_active_profile(reference_region_profile: Non
     assert rows['region_detector']['current'] == profile.detector_model
     assert rows['region_segmenter']['current'] == profile.segmenter_name
     assert rows['region_segmenter']['settable'] is False
-    assert rows['region_ocr']['current'] == profile.ocr_pipeline_model
+    assert rows['region_ocr']['current'] == profile.ocr_rec_model
 
 
 def test_without_a_region_profile_the_region_rows_have_no_current_model() -> None:

@@ -26,7 +26,6 @@ def test_defaults_match_reference_constants() -> None:
     assert profile.batch_limit == 16
     assert profile.segmenter_name == 'sam3'
     assert profile.segmenter_version == '1'
-    assert profile.ocr_pipeline_model == 'ocr_pipeline'
 
 
 def test_max_regions_per_item_defaults_to_1() -> None:
@@ -95,7 +94,6 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
         'HUMAN_DETECTOR_VERSION': '4',
         'OCR_REC_MODEL': 'env_ocr_rec',
         'OCR_REC_VERSION': '6',
-        'OCR_PIPELINE_MODEL': 'env_ocr_pipeline',
         'TEXT_READER': 'both',
         'TEXT_CROP_MARGIN': '0.02',
         'TEXT_CROP_MIN_HEIGHT': '72',
@@ -166,7 +164,6 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
     assert profile.human_detector_version == '4'
     assert profile.ocr_rec_model == 'env_ocr_rec'
     assert profile.ocr_rec_version == '6'
-    assert profile.ocr_pipeline_model == 'env_ocr_pipeline'
     assert profile.text_reader == 'both'
     assert profile.text_crop_margin == 0.02
     assert profile.text_crop_min_height == 72

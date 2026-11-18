@@ -86,7 +86,6 @@ class DetectionProfile:
     # OCR wiring.
     ocr_rec_model: str = 'paddleocr_rec_trt'
     ocr_rec_version: str = '1'
-    ocr_pipeline_model: str = 'ocr_pipeline'
     # Region-text reader (src/services/detection/region_text.py). Which
     # reader fills ``region_text``: 'vlm' (the verify call's reading),
     # 'ocr' (the OCR pipeline on the region crop), 'vlm_then_ocr' (OCR

@@ -79,7 +79,7 @@ beforeEach(() => {
           detectors: [],
           segmenters: [],
           vlm: { active: { name: null }, endpoints: [] },
-          ocr: { available: false, pipeline_models: [], det_models: [], rec_models: [] },
+          ocr: { available: false, det_models: [], rec_models: [] },
           text_reader_modes: [],
           registry_classes: [],
           model_choices: [

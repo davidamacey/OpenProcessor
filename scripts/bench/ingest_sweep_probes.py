@@ -122,7 +122,6 @@ MODEL_KEYS = {
     'face': TritonModelConfig.FACE_DETECT_MODEL,
     'arc': TritonModelConfig.ARCFACE_MODEL,
     'clip': TritonModelConfig.CLIP_IMAGE_MODEL,
-    'ocr': TritonModelConfig.OCR_PIPELINE_MODEL,
     'ocrdet': TritonModelConfig.OCR_DET_MODEL,
     'ocrrec': TritonModelConfig.OCR_REC_MODEL,
 }
