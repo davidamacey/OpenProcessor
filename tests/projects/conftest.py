@@ -117,11 +117,13 @@ class FakeRegistryOpenSearch:
 
 @pytest.fixture
 def fake_photo_path(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
-    """The front's photo calls a project delete makes: ``forget_originals`` answers a count."""
+    """The front's photo calls a project delete makes: ``forget_originals`` and ``forget_derived``
+    answer a count."""
     from src.services.projects import delete as delete_mod
 
     client = MagicMock()
     client.forget_originals = AsyncMock(return_value=0)
+    client.forget_derived = AsyncMock(return_value=0)
     monkeypatch.setattr(delete_mod, 'get_photo_path_client', lambda: client)
     return client
 

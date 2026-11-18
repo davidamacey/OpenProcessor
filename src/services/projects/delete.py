@@ -521,28 +521,40 @@ async def purge_project_rows(
     return totals
 
 
-async def _forget_originals(record: ProjectRecord) -> None:
-    """Remove every kept original of the project through the front (Python never deletes in the
-    store). A failed call leaves the row ``deleting``; the call is repeatable."""
+async def _forget_in_store(
+    record: ProjectRecord, what: str, forget: Callable[[int], Awaitable[int]]
+) -> None:
+    """Remove ``what`` of the project through the front (Python never deletes in the store). A
+    failed call leaves the row ``deleting``; the call is repeatable."""
     if record.lock_key is None:
         raise ProjectHasNoKeyError(f"project '{record.slug}' has no lock_key")
     try:
-        await get_photo_path_client().forget_originals(record.lock_key)
+        await forget(record.lock_key)
     except (PhotoPathCallError, PhotoPathUnavailableError) as exc:
         raise rejection(
             409,
             'project_busy',
-            f"'{record.slug}' delete failed to remove the kept originals ({exc}); retry the delete",
+            f"'{record.slug}' delete failed to remove the {what} ({exc}); retry the delete",
             project=record.slug,
         ) from exc
+
+
+async def _forget_originals(record: ProjectRecord) -> None:
+    """Remove every kept original of the project."""
+    await _forget_in_store(record, 'kept originals', get_photo_path_client().forget_originals)
+
+
+async def _forget_derived(record: ProjectRecord) -> None:
+    """Remove every derived file of the project (crops, thumbnails; the call sends ``all``)."""
+    await _forget_in_store(record, 'derived files', get_photo_path_client().forget_derived)
 
 
 async def delete_project_finish(
     client: Any, *, slug: str, on_rows_deleted: RowsDeleted | None = None
 ) -> DeleteFinished:
     """Steps 3-9 of the guarded delete (§4): validate every dir path, drain the project's jobs,
-    unload its own promoted models, delete the exact indexes, remove the kept originals through the
-    front, remove the dirs, soft-delete the
+    unload its own promoted models, delete the exact indexes, remove the kept originals and the
+    derived files through the front, remove the dirs, soft-delete the
     MLflow experiment over REST (outcome reported in :class:`DeleteFinished`), delete the control
     rows table by table (:func:`purge_project_rows`), then in one transaction retire the slug and
     delete the row.
@@ -622,6 +634,7 @@ async def delete_project_finish(
         )
 
     await _forget_originals(record)
+    await _forget_derived(record)
     await _delete_dirs(record)
     mlflow_cleanup = await delete_experiment(record.resources.mlflow_experiment)
     if record.id is not None:
