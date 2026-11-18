@@ -49,8 +49,9 @@ Bulk ingest all images from a server-side directory path, as a background job.
 
 **Use case:** Initial library ingestion, server-side batch processing.
 
-**Note:** This endpoint reads files from the server filesystem.
-Ensure the directory path is accessible from within the container.
+**Note:** This endpoint reads files from the server filesystem, only from a folder under a
+configured source root (`OP_SOURCE_ROOT` or an `OP_SOURCE_PATH_ALIASES` entry); any other path
+answers 400 naming the roots.
 
 **Processing:**
 - Answers 202 with the job id; read `GET /ingest/directory/{job_id}` for progress and the result

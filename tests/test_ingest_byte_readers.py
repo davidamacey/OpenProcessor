@@ -83,13 +83,10 @@ BYTE_READER_MODULES: dict[str, str] = {
     'src/services/curation/export_support.py': 'temporary:read_time:D4c',
     'src/services/curation/ingest_helpers.py': 'temporary:host_stage:D7b',
     'src/services/curation/reprocess_embed.py': 'temporary:reprocess:D7b',
-    'src/services/near_duplicates/content_key.py': 'temporary:core_ingest:D3d',
+    'src/services/near_duplicates/content_key.py': 'temporary:dataset_import:D6',
     'src/services/training/preflight_scan.py': 'not_a_picture_read',
     'src/services/upgrade/from_060/export.py': 'deleted_by:ch2-P1',
     'src/services/upgrade/from_060/rollback.py': 'deleted_by:ch2-P1',
-    'src/services/visual_search/directory_ingest.py': 'temporary:core_ingest:D3d',
-    'src/services/visual_search/ingest_batch.py': 'temporary:core_ingest:D3d',
-    'src/services/visual_search/ingest_single.py': 'temporary:core_ingest:D3d',
 }
 
 PICTURE_LIBRARY_MODULES: dict[str, str] = {

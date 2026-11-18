@@ -8377,7 +8377,7 @@
     },
     "/ingest/directory": {
       "post": {
-        "description": "Bulk ingest all images from a server-side directory path, as a background job.\n\n**Supported formats:** JPEG, PNG, WebP, BMP, TIFF\n\n**Use case:** Initial library ingestion, server-side batch processing.\n\n**Note:** This endpoint reads files from the server filesystem.\nEnsure the directory path is accessible from within the container.\n\n**Processing:**\n- Answers 202 with the job id; read `GET /ingest/directory/{job_id}` for progress and the result\n- Files are processed in batches of up to 64\n- Partial failures are allowed - check the result for details\n- A re-run of the same directory stores nothing twice",
+        "description": "Bulk ingest all images from a server-side directory path, as a background job.\n\n**Supported formats:** JPEG, PNG, WebP, BMP, TIFF\n\n**Use case:** Initial library ingestion, server-side batch processing.\n\n**Note:** This endpoint reads files from the server filesystem, only from a folder under a\nconfigured source root (`OP_SOURCE_ROOT` or an `OP_SOURCE_PATH_ALIASES` entry); any other path\nanswers 400 naming the roots.\n\n**Processing:**\n- Answers 202 with the job id; read `GET /ingest/directory/{job_id}` for progress and the result\n- Files are processed in batches of up to 64\n- Partial failures are allowed - check the result for details\n- A re-run of the same directory stores nothing twice",
         "operationId": "ingest_directory_ingest_directory_post",
         "parameters": [
           {
@@ -11929,7 +11929,7 @@
     },
     "/v1/ingest/directory": {
       "post": {
-        "description": "Bulk ingest all images from a server-side directory path, as a background job.\n\n**Supported formats:** JPEG, PNG, WebP, BMP, TIFF\n\n**Use case:** Initial library ingestion, server-side batch processing.\n\n**Note:** This endpoint reads files from the server filesystem.\nEnsure the directory path is accessible from within the container.\n\n**Processing:**\n- Answers 202 with the job id; read `GET /ingest/directory/{job_id}` for progress and the result\n- Files are processed in batches of up to 64\n- Partial failures are allowed - check the result for details\n- A re-run of the same directory stores nothing twice",
+        "description": "Bulk ingest all images from a server-side directory path, as a background job.\n\n**Supported formats:** JPEG, PNG, WebP, BMP, TIFF\n\n**Use case:** Initial library ingestion, server-side batch processing.\n\n**Note:** This endpoint reads files from the server filesystem, only from a folder under a\nconfigured source root (`OP_SOURCE_ROOT` or an `OP_SOURCE_PATH_ALIASES` entry); any other path\nanswers 400 naming the roots.\n\n**Processing:**\n- Answers 202 with the job id; read `GET /ingest/directory/{job_id}` for progress and the result\n- Files are processed in batches of up to 64\n- Partial failures are allowed - check the result for details\n- A re-run of the same directory stores nothing twice",
         "operationId": "ingest_directory_v1_ingest_directory_post",
         "parameters": [
           {

@@ -14,7 +14,7 @@ from src.services.visual_search.directory_ingest import DirectoryIngestOptions
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from src.domain.content_ref import PhotoFile
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
@@ -26,7 +26,7 @@ class Search:
     def __init__(self, _client: Any) -> None:
         pass
 
-    async def ingest_batch(self, *, images_data: list[tuple[bytes, str, str]], **_: Any) -> Any:
+    async def ingest_batch(self, *, images_data: list[tuple[PhotoFile, str, str]], **_: Any) -> Any:
         Search.batches.append([image_id for _, image_id, _ in images_data])
         return {'processed': len(images_data), 'indexed': {'global': len(images_data)}}
 
@@ -47,10 +47,10 @@ def worker_app(queue_env):
 
 
 def test_the_registered_task_ingests_the_directory_and_stores_a_valid_summary(
-    pg, job_env, producer, wakes, kinds, worker_app, queue_env, tmp_path: Path, monkeypatch
+    pg, job_env, producer, wakes, kinds, worker_app, queue_env, photo_front, monkeypatch
 ) -> None:
     for i in range(3):
-        (tmp_path / f'{i}.jpg').write_bytes(b'x')
+        photo_front.put(f'{i}.jpg', b'x')
     Search.batches = []
     monkeypatch.setattr('src.clients.opensearch.client.OpenSearchClient', Client)
     monkeypatch.setattr('src.services.visual_search.VisualSearchService', Search)
@@ -61,7 +61,7 @@ def test_the_registered_task_ingests_the_directory_and_stores_a_valid_summary(
                 session,
                 'directory_ingest',
                 None,
-                params=DirectoryIngestOptions(str(tmp_path), batch_size=2).to_params(),
+                params=DirectoryIngestOptions(str(photo_front.root), batch_size=2).to_params(),
             )
 
     job_id = asyncio.run(start()).job.id

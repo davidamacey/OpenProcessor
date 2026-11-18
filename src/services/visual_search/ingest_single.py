@@ -1,5 +1,6 @@
 """Single-image ingestion with category routing, near-duplicate marking and OCR."""
 
+import asyncio
 import logging
 from dataclasses import asdict
 from typing import Any
@@ -13,7 +14,7 @@ from src.domain.content_ref import PhotoFile
 from src.services import engine_inference
 from src.services.core_encoder import core_encoder
 from src.services.inference import InferenceService
-from src.services.visual_search.batch_documents import held_bytes, landmarks_for
+from src.services.visual_search.batch_documents import landmarks_for
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -149,16 +150,14 @@ class IngestSingleMixin:
         try:
             # 1. Compute imohash for duplicate detection
             if isinstance(image_bytes, PhotoFile):
-                image_hash, file_size = image_bytes.content.imohash, image_bytes.content.size
+                content = image_bytes.content
             else:
-                image_hash = content_key.content_imohash(image_bytes)
-                file_size = len(image_bytes)
+                content = await asyncio.to_thread(content_key.content_ref_of, image_bytes)
+            image_hash, file_size = content.imohash, content.size
 
             # 2. Check for duplicates if enabled: imohash finds the stored image, SHA-256 confirms
             if skip_duplicates:
-                (holder,) = await core_content.resolve_holders(
-                    self.opensearch.client, [(image_hash, held_bytes(image_bytes))]
-                )
+                (holder,) = await core_content.resolve_holders(self.opensearch.client, [content])
                 if holder is not None:
                     return _duplicate(image_id, image_hash, holder.image_id, holder.image_path)
 
@@ -180,11 +179,7 @@ class IngestSingleMixin:
             # under the imohash lock: a concurrent copy of these bytes loses here).
             if skip_duplicates:
                 claims = await content_key.claim_many_core(
-                    [
-                        content_key.CoreEntry(
-                            image_hash, image_id, image_path or image_id, held_bytes(image_bytes)
-                        )
-                    ]
+                    [content_key.CoreEntry(content, image_id, image_path or image_id)]
                 )
                 if image_id in claims.duplicates:
                     won = claims.duplicates[image_id]

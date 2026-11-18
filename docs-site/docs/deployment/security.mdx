@@ -25,8 +25,9 @@ Optional API authentication is on the [Roadmap](/roadmap).
   but there is no authentication behind it.
 - `POST /curation/vlm/endpoints` registers a URL the API will send images
   to; see [VLM endpoints](#vlm-endpoints-and-server-side-requests).
-- `POST /ingest/directory` reads an arbitrary server-side path: anyone who
-  can reach it can make the server read any path it has access to.
+- `POST /ingest/directory` reads a server-side folder, but only one under a
+  configured source root (`OP_SOURCE_ROOT` or an `OP_SOURCE_PATH_ALIASES`
+  entry); any other path is refused with the list of roots.
 - The curation surface adds well over a hundred routes, dozens of them
   writes, under the same no-authentication model.
 

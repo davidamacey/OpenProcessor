@@ -25,7 +25,8 @@ removed when the image is deleted.
 The core global index (``visual_search_global``) keeps its rows in the same table with no project
 (``*_core`` functions, under ``core_tx``): it is the same decision under the same lock, except that
 a core image's id is chosen by the caller, so a collision stores the new file under its own id.
-The core API keeps its bytes: its functions take them and build the ``ContentRef`` themselves.
+The core functions take a ``ContentRef`` too: a file's comes from the front, and the core ingest
+of a client's bytes builds its own at the edge (:func:`content_ref_of`).
 """
 
 from __future__ import annotations
@@ -79,8 +80,7 @@ class Verdict:
     """The string a NEW image of these bytes derives its id from: the ``imohash``, or the
     SHA-256 after an ``imohash`` collision."""
     sha256: str | None
-    """The SHA-256 a new row stores (the front computed it); ``None`` only on the core resolve,
-    which has not hashed the bytes yet."""
+    """The SHA-256 a new row stores (the front computed it)."""
     holder_path: str | None = None
     """Where the holder's bytes are stored (the core duplicate answer reports it)."""
 
@@ -344,13 +344,12 @@ async def release_bound(image_ids: Iterable[str]) -> int:
 
 @dataclass(frozen=True)
 class CoreEntry:
-    """One core image to claim: its ``imohash``, the caller's image id, where it is stored (a
-    label: the API keeps no copy of an upload), and the bytes."""
+    """One core image to claim: what is known of its content, the caller's image id, and where it
+    is stored (a label: the API keeps no copy of an upload)."""
 
-    imohash: str
+    content: ContentRef
     image_id: str
     image_path: str
-    data: bytes
 
 
 @dataclass(frozen=True)
@@ -369,18 +368,18 @@ async def _core_session() -> AsyncIterator[AsyncSession]:
         yield session
 
 
-async def resolve_many_core(entries: Sequence[tuple[str, bytes]]) -> list[Verdict]:
-    """:func:`resolve_many_bound` for the core index: one verdict per ``(imohash, bytes)``."""
+async def resolve_many_core(entries: Sequence[ContentRef]) -> list[Verdict]:
+    """:func:`resolve_many_bound` for the core index: one verdict per file. One query finds the
+    ``imohash`` values the index stores; only those files are compared."""
     if not entries:
         return []
     async with _core_session() as session:
-        known = await repo.imohashes_with_rows(session, None, (h for h, _ in entries))
+        known = await repo.imohashes_with_rows(session, None, (c.imohash for c in entries))
     verdicts: list[Verdict] = []
-    for imohash_hex, data in entries:
-        if imohash_hex not in known:
-            verdicts.append(Verdict(None, imohash_hex, None))
+    for content in entries:
+        if content.imohash not in known:
+            verdicts.append(Verdict(None, content.imohash, content.sha256))
             continue
-        content = await asyncio.to_thread(content_ref_of, data)
         async with _core_session() as session:
             verdicts.append(await _decide(session, None, content))
     return verdicts
@@ -391,18 +390,16 @@ async def claim_many_core(entries: Sequence[CoreEntry]) -> CoreClaims:
     concurrent batches never wait on each other in a cycle), under each ``imohash`` lock.
 
     The core API keeps no copy of an upload, so a stored row could never be confirmed later from
-    its file: the SHA-256 of every new core image is computed here, from the bytes in hand, and
-    stored with its row. A duplicate within the batch is found the same way: the first of two
-    equal files inserts its row and the second sees it.
+    its file: the SHA-256 of every new core image is stored with its row. A duplicate within the
+    batch is found the same way: the first of two equal files inserts its row and the second sees it.
     """
     if not entries:
         return CoreClaims({}, {})
-    contents = await asyncio.to_thread(lambda: [content_ref_of(e.data) for e in entries])
     duplicates: dict[str, Verdict] = {}
     conflicts: dict[str, str] = {}
     async with _core_session() as session:
-        for i in sorted(range(len(entries)), key=lambda n: contents[n].imohash):
-            entry, content = entries[i], contents[i]
+        for entry in sorted(entries, key=lambda e: e.content.imohash):
+            content = entry.content
             verdict = await _decide(session, None, content)
             if verdict.holder is not None:
                 duplicates[entry.image_id] = verdict

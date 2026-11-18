@@ -211,6 +211,8 @@ _DYNAMIC_WRITES: dict[str, str | None] = {
     'wire': None,
     # The state repo persists the fold's row field as it was computed.
     's.class_source': None,
+    # scripts/bench/box_compare.py dumps the served value of each box (a read for the gate's report).
+    "item.get('class_source')": None,
 }
 
 

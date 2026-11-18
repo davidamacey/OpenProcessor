@@ -21,6 +21,8 @@ if TYPE_CHECKING:
 
     from opensearchpy import AsyncOpenSearch
 
+    from src.domain.content_ref import ContentRef
+
 
 @dataclass(frozen=True)
 class Holder:
@@ -31,9 +33,9 @@ class Holder:
 
 
 async def resolve_holders(
-    client: AsyncOpenSearch, entries: Sequence[tuple[str, bytes]]
+    client: AsyncOpenSearch, entries: Sequence[ContentRef]
 ) -> list[Holder | None]:
-    """One answer per ``(imohash, bytes)``: the holding image, or ``None`` for a new file."""
+    """One answer per file: the holding image, or ``None`` for a new file."""
     verdicts = await content_key.resolve_many_core(entries)
     ids = sorted({v.holder for v in verdicts if v.holder is not None})
     live: set[str] = set()
