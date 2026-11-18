@@ -22,7 +22,7 @@ const LIST: IngestProfileList = {
       read_only: false,
       revision: 3,
       etag: 'a',
-      primary_model: 'yolo11_small_trt',
+      models: ['yolo11_small_trt'],
       active: true,
     },
     {
@@ -31,8 +31,7 @@ const LIST: IngestProfileList = {
       read_only: false,
       revision: 2,
       etag: 'b',
-      primary_model: 'yolo11_large_trt',
-      secondary_model: 'face_scrfd',
+      models: ['yolo11_large_trt', 'face_scrfd'],
       active: false,
     },
   ],
@@ -65,7 +64,7 @@ function refusal(force: boolean): ApiError {
             code: 'detector_model_not_ready',
             id: 'detector_model_not_ready',
             severity: 'error',
-            field: 'primary_model',
+            field: 'detectors[0].model',
             message: 'yolo11_large_trt is not loaded in Triton',
             detail: {},
             bypassable: force,
@@ -106,6 +105,27 @@ describe('IngestProfilePicker', () => {
     const el = await render(ctl);
     expect(el.querySelector('[data-testid="ingest-profile-row"]')).toBeNull();
     expect(el.textContent).toContain('No ingest profiles');
+  });
+
+  it('shows every model of a profile, in order', async () => {
+    const ctl = new Ctl({
+      list: async () => ({
+        ...LIST,
+        profiles: [
+          { ...LIST.profiles[0], models: ['yolo11_small_trt', 'face_scrfd', 'car_type'] },
+        ],
+      }),
+      activate: vi.fn(),
+      onactivated: async () => {},
+    });
+    const el = await render(ctl);
+    const models = [
+      ...el.querySelectorAll('[data-testid="ingest-profile-models"] code'),
+    ].map((c) => c.textContent);
+    expect(models).toEqual(['yolo11_small_trt', 'face_scrfd', 'car_type']);
+    expect(
+      el.querySelector('[data-testid="ingest-profile-models"]')?.textContent,
+    ).toContain('Detectors');
   });
 
   it('shows the list read error', async () => {
@@ -309,7 +329,7 @@ describe('IngestProfilePicker', () => {
               code: 'w',
               id: 'w',
               severity: 'warning',
-              field: 'primary_model',
+              field: 'detectors[0].model',
               message: 'slow model',
               detail: {},
               bypassable: false,

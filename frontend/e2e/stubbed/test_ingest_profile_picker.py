@@ -24,7 +24,7 @@ LIST = {
             'read_only': False,
             'revision': 3,
             'etag': 'a',
-            'primary_model': 'yolo11_small_trt',
+            'models': ['yolo11_small_trt'],
             'active': True,
             'active_revision': 3,
         },
@@ -34,8 +34,7 @@ LIST = {
             'read_only': False,
             'revision': 2,
             'etag': 'b',
-            'primary_model': 'yolo11_large_trt',
-            'secondary_model': None,
+            'models': ['yolo11_large_trt', 'face_scrfd'],
             'active': False,
         },
     ],
@@ -74,7 +73,7 @@ def _refusal(code: str, message: str, force_allowed: bool = False):
                             'code': code,
                             'id': code,
                             'severity': 'error',
-                            'field': 'primary_model',
+                            'field': 'detectors[0].model',
                             'message': message,
                             'detail': {},
                             'bypassable': force_allowed,
@@ -100,6 +99,8 @@ def test_lists_profiles_and_marks_the_active_one(stub, page, app_url):
     expect(rows.nth(0)).to_contain_text('yolo11_small_trt')
     expect(rows.nth(0).get_by_test_id('ingest-profile-active-chip')).to_be_visible()
     expect(rows.nth(1).get_by_test_id('ingest-profile-activate')).to_be_visible()
+    models = rows.nth(1).get_by_test_id('ingest-profile-models').locator('code')
+    expect(models).to_have_text(['yolo11_large_trt', 'face_scrfd'])
 
 
 def test_activate_posts_expected_active_and_refreshes_the_active_card(stub, page, app_url):
