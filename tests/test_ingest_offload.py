@@ -9,6 +9,8 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
+import pytest
+from _content_fake import offline_files
 from curation.ingest_fakes import _make_service
 from PIL import Image
 
@@ -22,11 +24,13 @@ from src.utils.cpu_pool import InflightGate
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    import pytest
     from _content_fake import PhotoFront
 
     from src.domain.content_ref import ContentRef, PhotoFile
     from src.services.curation.ingest_finish import PhotoJob
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 def _jpeg(seed: int = 0) -> bytes:
@@ -136,7 +140,7 @@ def test_host_stage_decode_runs_off_the_loop_thread(monkeypatch: pytest.MonkeyPa
             loop_ran.set()
 
         beat = asyncio.create_task(heartbeat())
-        await service.ingest_batch([_jpeg(i) for i in range(4)], list('abcd'))
+        await service.ingest_batch(offline_files([_jpeg(i) for i in range(4)]), list('abcd'))
         await beat
         return threading.get_ident()
 
@@ -148,7 +152,9 @@ def test_host_stage_decode_runs_off_the_loop_thread(monkeypatch: pytest.MonkeyPa
 
 def test_an_undecodable_image_fails_alone_in_the_host_stage() -> None:
     service, os_fake, _triton = _make_service()
-    result = asyncio.run(service.ingest_batch([b'not an image', _jpeg(5)], ['bad', 'good']))
+    result = asyncio.run(
+        service.ingest_batch(offline_files([b'not an image', _jpeg(5)]), ['bad', 'good'])
+    )
     assert sorted((r.image_path, r.status) for r in result.results) == [
         ('bad', 'failed'),
         ('good', 'success'),

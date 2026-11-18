@@ -24,9 +24,6 @@ from src.config.env import env_bool, env_int, env_str
 if TYPE_CHECKING:
     from datetime import datetime
 
-DEFAULT_INFLIGHT_MB = 256
-DEFAULT_MAX_OBJECT_MB = 256
-DEFAULT_FETCH_WORKERS = 8
 DEFAULT_LIST_WORKERS = 8
 LIST_PAGE_SIZE = 1000
 
@@ -127,9 +124,6 @@ class S3Config:
     endpoint_url: str | None = None
     region: str | None = None
     path_style: bool = False
-    inflight_mb: int = DEFAULT_INFLIGHT_MB
-    max_object_mb: int = DEFAULT_MAX_OBJECT_MB
-    fetch_workers: int = DEFAULT_FETCH_WORKERS
     list_workers: int = DEFAULT_LIST_WORKERS
 
     @property
@@ -161,9 +155,6 @@ class S3Config:
             endpoint_url=env_str('OP_S3_ENDPOINT_URL') or None,
             region=env_str('OP_S3_REGION') or None,
             path_style=env_bool('OP_S3_PATH_STYLE'),
-            inflight_mb=env_int('OP_S3_INFLIGHT_MB', DEFAULT_INFLIGHT_MB, minimum=1),
-            max_object_mb=env_int('OP_S3_MAX_OBJECT_MB', DEFAULT_MAX_OBJECT_MB, minimum=1),
-            fetch_workers=env_int('OP_S3_FETCH_WORKERS', DEFAULT_FETCH_WORKERS, minimum=1),
             list_workers=env_int('OP_S3_LIST_WORKERS', DEFAULT_LIST_WORKERS, minimum=1),
         )
 
@@ -195,7 +186,7 @@ class Boto3ObjectStore:
         import boto3
         from botocore.config import Config
 
-        pool = config.fetch_workers + config.list_workers + 4
+        pool = config.list_workers + 4
         self._client = boto3.client(
             's3',
             endpoint_url=config.endpoint_url,

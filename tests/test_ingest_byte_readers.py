@@ -50,7 +50,6 @@ TEMPORARY_WHY = frozenset(
         'core_ingest',  # the core API's own ingest and its content key
         'engine_crop',  # a crop file written from the engine's answer
         'read_time',  # read-time picture code: thumbnails, crops, region stage, VLM crops
-        'public_upload',  # the public byte-upload route (lane B4 deletes it)
     }
 )
 #: Lanes that remove an entry: the lanes of the interface file that edit this file.

@@ -12,6 +12,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from _content_fake import offline_file, offline_files
 from opensearchpy.exceptions import OpenSearchException
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
@@ -21,6 +22,9 @@ from src.domain.image_completeness import listed_item_ids, repair_in_progress, r
 from src.services.curation.image_completeness import forget_items, missing_items
 from src.services.curation.item_delete import delete_items
 from src.services.near_duplicates.content_key import content_image_id, content_imohash
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 def _items_index() -> str:
@@ -141,7 +145,7 @@ async def test_a_reprocess_that_removed_an_item_does_not_make_the_image_repairab
         detections=[(0.05, 0.05, 0.4, 0.4, 0.9, 1), (0.5, 0.5, 0.9, 0.9, 0.9, 1)]
     )
     data = _jpeg_bytes(seed=31)
-    await svc.ingest_one(data, '/p/x.jpg')
+    await svc.ingest_one(offline_file(data), '/p/x.jpg')
     image_id = content_image_id(content_imohash(data))
     victim = os_fake.images[image_id]['item_ids'][0]
     old = (datetime.now(UTC) - timedelta(days=30)).isoformat()
@@ -153,7 +157,7 @@ async def test_a_reprocess_that_removed_an_item_does_not_make_the_image_repairab
 
     assert victim not in os_fake.items
     assert victim not in os_fake.images[image_id]['item_ids']
-    assert (await svc.ingest_one(data, '/p/x.jpg')).status == 'duplicate'
+    assert (await svc.ingest_one(offline_file(data), '/p/x.jpg')).status == 'duplicate'
 
 
 def test_listed_item_ids_tells_legacy_from_empty() -> None:
@@ -184,7 +188,7 @@ async def test_a_batch_answers_each_photo_by_its_stored_image() -> None:
     svc, os_fake, _ = _make_service()
     whole, repair, young, fresh = (_jpeg_bytes(seed=40 + i) for i in range(4))
     for data in (whole, repair, young):
-        await svc.ingest_one(data, f'/p/{content_imohash(data)[:6]}.jpg')
+        await svc.ingest_one(offline_file(data), f'/p/{content_imohash(data)[:6]}.jpg')
     ids = {
         name: content_image_id(content_imohash(d))
         for name, d in (('repair', repair), ('young', young))
@@ -197,7 +201,8 @@ async def test_a_batch_answers_each_photo_by_its_stored_image() -> None:
     ).isoformat()
 
     batch = await svc.ingest_batch(
-        [whole, repair, young, fresh], ['/a/1.jpg', '/a/2.jpg', '/a/3.jpg', '/a/4.jpg']
+        offline_files([whole, repair, young, fresh]),
+        ['/a/1.jpg', '/a/2.jpg', '/a/3.jpg', '/a/4.jpg'],
     )
 
     assert [(r.status, r.error_kind) for r in batch.results] == [

@@ -141,7 +141,7 @@ before starting a stack that must begin empty.
 
 ## The S3 overlay
 
-`compose.s3.yml` is a throwaway MinIO for trying S3 and watched-source ingest. It is an overlay for a stack you may write to, never for a live deployment's default project name; its header has the commands.
+`compose.s3.yml` is a throwaway MinIO for trying S3 and watched-source ingest. It is an overlay for a stack you may write to, never for a live deployment's default project name; its header has the commands. It gives the front (`api`) and the Python API (`api-py`) the same `OP_S3_*` and `AWS_*` settings: the front reads the objects, Python lists and checks them.
 
 ## Running a second harness beside the first
 

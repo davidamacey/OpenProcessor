@@ -13,8 +13,7 @@
   per photo (``call_failed``, ``box_count``, :data:`PREP_STATUSES`).
 
 The Prometheus counter ``op_decode_route_total``, the images document's ``decode_route`` and the
-run tallies all use these names; :func:`prep_status_route` and :func:`cpu_reason_route` reject a
-name outside the list.
+run tallies all use these names; :func:`prep_status_route` rejects a name outside the list.
 """
 
 from __future__ import annotations
@@ -66,12 +65,3 @@ def prep_status_route(status: str) -> str:
     """The route of a photo the prep model answered with ``status`` (``call_failed`` is the
     API's own word for a call that raised)."""
     return check_route(f'cpu_{status}')
-
-
-def cpu_reason_route(reason: str) -> str:
-    """The ``decode_route`` of an image the engine decoded on the host for ``reason``."""
-    if reason not in CPU_REASONS:
-        raise ValueError(
-            f'unknown decode route reason {reason!r}; the closed list is {CPU_REASONS}'
-        )
-    return f'cpu_{reason}'

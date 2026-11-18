@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import pytest
+from _content_fake import offline_file
 from opensearchpy.exceptions import TransportError
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
@@ -25,6 +26,9 @@ from src.services.curation import ingest_writer, ops_metrics
 from src.services.curation.ingest_writer import REPAIR_AFTER_S, get_ingest_writer
 from src.services.near_duplicates import content_key
 from src.services.near_duplicates.content_key import content_image_id, content_imohash
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 TWO_BOXES = [(0.05, 0.05, 0.4, 0.4, 0.9, 1), (0.5, 0.5, 0.9, 0.9, 0.9, 1)]
@@ -92,7 +96,7 @@ async def test_a_failed_items_step_keeps_the_claim_with_the_doc(content_rows: An
     data = _jpeg_bytes(seed=1)
     _fail_next_items_bulk(os_fake)
 
-    first = await svc.ingest_one(data, PATH)
+    first = await svc.ingest_one(offline_file(data), PATH)
 
     assert (first.status, first.error_kind) == ('failed', 'bulk_index')
     image_id = _image_id(data)
@@ -106,17 +110,17 @@ async def test_the_retry_of_a_failed_items_step_stores_the_photo_whole() -> None
     svc, os_fake, _ = _make_service(detections=TWO_BOXES)
     data = _jpeg_bytes(seed=21)
     _fail_next_items_bulk(os_fake)
-    await svc.ingest_one(data, PATH)
+    await svc.ingest_one(offline_file(data), PATH)
     await _writes_done(svc)
 
-    second = await svc.ingest_one(data, PATH)
+    second = await svc.ingest_one(offline_file(data), PATH)
 
     assert second.status == 'success', 'the retry answered duplicate and stored no item'
     image_id = _image_id(data)
     assert len(os_fake.items) == 2
     assert len(os_fake.images) == 1
     assert sorted(os_fake.items) == sorted(os_fake.images[image_id]['item_ids'])
-    assert (await svc.ingest_one(data, PATH)).status == 'duplicate'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'duplicate'
 
 
 @pytest.mark.asyncio
@@ -125,13 +129,13 @@ async def test_a_photo_whose_item_was_refused_answers_failed_and_a_retry_stores_
     data = _jpeg_bytes(seed=2)
     _refuse_next_item(os_fake)
 
-    first = await svc.ingest_one(data, PATH)
+    first = await svc.ingest_one(offline_file(data), PATH)
     await _writes_done(svc)
 
     assert (first.status, first.error_kind) == ('failed', 'bulk_index')
     assert len(os_fake.items) == 1, 'the item the store accepted stays'
 
-    second = await svc.ingest_one(data, PATH)
+    second = await svc.ingest_one(offline_file(data), PATH)
 
     assert second.status == 'success'
     assert len(os_fake.items) == 2
@@ -159,13 +163,13 @@ async def test_a_refused_images_doc_answers_failed_and_releases_the_claim(
 
     os_fake.bulk = refuse_images
 
-    first = await svc.ingest_one(data, PATH)
+    first = await svc.ingest_one(offline_file(data), PATH)
 
     assert (first.status, first.error_kind) == ('failed', 'bulk_index')
     assert os_fake.images == {}
     assert content_rows.rows == {}, 'the doc is known absent: the content can be ingested again'
     os_fake.bulk = real
-    assert (await svc.ingest_one(data, PATH)).status == 'success'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'success'
 
 
 @pytest.mark.asyncio
@@ -173,12 +177,12 @@ async def test_a_photo_killed_between_the_two_bulks_is_held_back_then_repaired()
     """The writer died after the images doc: doc and claim, no items, no mark."""
     svc, os_fake, _ = _make_service(detections=TWO_BOXES)
     data = _jpeg_bytes(seed=4)
-    await svc.ingest_one(data, PATH)
+    await svc.ingest_one(offline_file(data), PATH)
     image_id = _image_id(data)
     os_fake.items.clear()
     held_before = ops_metrics.OP_INGEST_WHOLE_TOTAL.labels(event='held_back')._value.get()
 
-    young = await svc.ingest_one(data, PATH)
+    young = await svc.ingest_one(offline_file(data), PATH)
 
     assert (young.status, young.error_kind) == ('failed', 'incomplete_write')
     assert os_fake.items == {}
@@ -187,12 +191,12 @@ async def test_a_photo_killed_between_the_two_bulks_is_held_back_then_repaired()
     )
 
     _old(os_fake, image_id)
-    repaired = await svc.ingest_one(data, PATH)
+    repaired = await svc.ingest_one(offline_file(data), PATH)
 
     assert repaired.status == 'success'
     assert len(os_fake.items) == 2
     assert len(os_fake.images) == 1
-    assert (await svc.ingest_one(data, PATH)).status == 'duplicate'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'duplicate'
 
 
 @pytest.mark.asyncio
@@ -200,12 +204,12 @@ async def test_a_photo_the_writer_marked_is_repaired_at_once_and_the_mark_goes()
     svc, os_fake, _ = _make_service(detections=TWO_BOXES)
     data = _jpeg_bytes(seed=5)
     _fail_next_items_bulk(os_fake)
-    await svc.ingest_one(data, PATH)
+    await svc.ingest_one(offline_file(data), PATH)
     await _writes_done(svc)
     image_id = _image_id(data)
     assert os_fake.images[image_id]['ingest_incomplete'] is True
 
-    assert (await svc.ingest_one(data, PATH)).status == 'success'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'success'
 
     assert os_fake.images[image_id]['ingest_incomplete'] is False
 
@@ -225,7 +229,7 @@ async def test_a_mark_that_cannot_be_written_changes_no_answer() -> None:
     os_fake.bulk = no_marks
     failed_before = ops_metrics.OP_INGEST_WHOLE_TOTAL.labels(event='mark_failed')._value.get()
 
-    first = await svc.ingest_one(data, PATH)
+    first = await svc.ingest_one(offline_file(data), PATH)
     await _writes_done(svc)
 
     assert (first.status, first.error_kind) == ('failed', 'bulk_index')
@@ -233,20 +237,20 @@ async def test_a_mark_that_cannot_be_written_changes_no_answer() -> None:
     assert (
         ops_metrics.OP_INGEST_WHOLE_TOTAL.labels(event='mark_failed')._value.get() > failed_before
     )
-    young = await svc.ingest_one(data, PATH)
+    young = await svc.ingest_one(offline_file(data), PATH)
     assert (young.status, young.error_kind) == ('failed', 'incomplete_write')
     _old(os_fake, _image_id(data))
-    assert (await svc.ingest_one(data, PATH)).status == 'success'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'success'
 
 
 @pytest.mark.asyncio
 async def test_a_complete_stored_image_is_a_duplicate_with_one_more_read_and_no_write() -> None:
     svc, os_fake, _ = _make_service(detections=TWO_BOXES)
     data = _jpeg_bytes(seed=7)
-    await svc.ingest_one(data, PATH)
+    await svc.ingest_one(offline_file(data), PATH)
     writes, reads = len(os_fake.bulk_calls), len(os_fake.mget_calls)
 
-    again = await svc.ingest_one(data, '/elsewhere/copy.jpg')
+    again = await svc.ingest_one(offline_file(data), '/elsewhere/copy.jpg')
 
     assert again.status == 'duplicate'
     assert len(os_fake.bulk_calls) == writes
@@ -267,7 +271,7 @@ async def test_an_image_without_the_field_is_legacy_and_complete(content_rows: A
     }
     content_rows.rows[content_imohash(data)] = image_id
 
-    result = await svc.ingest_one(data, '/other/copy.jpg')
+    result = await svc.ingest_one(offline_file(data), '/other/copy.jpg')
 
     assert result.status == 'duplicate'
     assert os_fake.items == {}
@@ -278,10 +282,10 @@ async def test_an_image_without_the_field_is_legacy_and_complete(content_rows: A
 async def test_an_image_listing_no_items_is_complete() -> None:
     svc, os_fake, _ = _make_service(detections=[])
     data = _jpeg_bytes(seed=9)
-    assert (await svc.ingest_one(data, PATH)).status == 'success'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'success'
     assert os_fake.images[_image_id(data)]['item_ids'] == []
 
-    assert (await svc.ingest_one(data, PATH)).status == 'duplicate'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'duplicate'
 
 
 @pytest.mark.asyncio
@@ -290,7 +294,7 @@ async def test_a_repair_deletes_nothing_and_lists_what_exists_and_what_it_create
     (and a person's item with it), the lost objects are created, the list names all that exist."""
     svc, os_fake, triton = _make_service(detections=TWO_BOXES[:1])
     data = _jpeg_bytes(seed=10)
-    await svc.ingest_one(data, PATH)
+    await svc.ingest_one(offline_file(data), PATH)
     image_id = _image_id(data)
     (first_attempt,) = os_fake.items
     os_fake.items['human-1'] = {
@@ -304,7 +308,7 @@ async def test_a_repair_deletes_nothing_and_lists_what_exists_and_what_it_create
     _old(os_fake, image_id)
     triton.detections = TWO_BOXES[1:]  # another detector output: the old box is no longer found
 
-    result = await svc.ingest_one(data, PATH)
+    result = await svc.ingest_one(offline_file(data), PATH)
 
     assert result.status == 'success'
     assert {first_attempt, 'human-1'} <= set(os_fake.items), 'nothing is deleted'
@@ -318,7 +322,7 @@ async def test_a_repair_never_rewrites_the_images_doc_beyond_its_list() -> None:
     """A person or an import stamped the image after the first ingest: the repair keeps it."""
     svc, os_fake, _ = _make_service(detections=TWO_BOXES)
     data = _jpeg_bytes(seed=11)
-    await svc.ingest_one(data, PATH)
+    await svc.ingest_one(offline_file(data), PATH)
     image_id = _image_id(data)
     os_fake.items.clear()
     os_fake.images[image_id].update(import_ids=['job-1'], dataset_split='val', negative_for=['x'])
@@ -327,7 +331,7 @@ async def test_a_repair_never_rewrites_the_images_doc_beyond_its_list() -> None:
     _old(os_fake, image_id)
     before['indexed_at'] = os_fake.images[image_id]['indexed_at']
 
-    assert (await svc.ingest_one(data, PATH)).status == 'success'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'success'
 
     after = {k: v for k, v in os_fake.images[image_id].items() if k not in own}
     assert after == before
@@ -338,7 +342,7 @@ async def test_a_re_detected_or_imported_image_is_not_repaired() -> None:
     """``adopt_existing`` (a dataset import, a reprocess) answers as before and writes no list."""
     svc, os_fake, _ = _make_service(detections=TWO_BOXES)
     data = _jpeg_bytes(seed=12)
-    await svc.ingest_one(data, PATH)
+    await svc.ingest_one(offline_file(data), PATH)
     image_id = _image_id(data)
     os_fake.items.clear()
     _old(os_fake, image_id)
@@ -377,7 +381,7 @@ async def test_a_409_on_an_incomplete_young_doc_answers_incomplete_and_keeps_the
         'item_ids': ['their-item'],
     }
 
-    result = await svc.ingest_one(data, PATH)
+    result = await svc.ingest_one(offline_file(data), PATH)
 
     assert (result.status, result.error_kind) == ('failed', 'incomplete_write')
     assert os_fake.items == {}
@@ -398,7 +402,7 @@ async def test_a_409_on_an_incomplete_old_doc_repairs_it() -> None:
     }
     _old(os_fake, image_id)
 
-    result = await svc.ingest_one(data, PATH)
+    result = await svc.ingest_one(offline_file(data), PATH)
 
     assert result.status == 'success'
     assert len(os_fake.items) == 2
@@ -436,10 +440,10 @@ async def test_a_lookup_that_releases_a_live_claim_never_makes_a_second_image(
 
     async def second() -> Any:
         await asyncio.wait_for(a_claimed.wait(), timeout=10)
-        return await svc.ingest_one(data, '/b/copy.jpg')
+        return await svc.ingest_one(offline_file(data), '/b/copy.jpg')
 
     first_result, second_result = await asyncio.gather(
-        svc.ingest_one(data, '/a/copy.jpg'), second()
+        svc.ingest_one(offline_file(data), '/a/copy.jpg'), second()
     )
 
     assert first_result.status == 'success'

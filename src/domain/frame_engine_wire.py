@@ -327,10 +327,6 @@ class EnginePlan:
         """The names ``branch_status`` carries for this plan, one entry each."""
         return (*self.branches, DERIVATIVES) if self.derivatives else self.branches
 
-    def unsupported(self) -> tuple[str, ...]:
-        """Requested names this engine does not build, each answered ``unsupported_branch``."""
-        return tuple(b for b in self.reported() if b not in BUILT_BRANCHES)
-
     def to_json(self) -> str:
         body: dict[str, Any] = {
             'version': PROTOCOL_VERSION,

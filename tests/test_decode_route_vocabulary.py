@@ -12,7 +12,6 @@ from src.domain.decode_route import (
     DECODE_ROUTES,
     PREP_STATUSES,
     check_route,
-    cpu_reason_route,
     prep_status_route,
 )
 
@@ -62,8 +61,7 @@ def test_every_reason_the_engine_decodes_on_the_host_has_a_route() -> None:
     cpu, _ = _route_reasons()
     assert cpu == set(CPU_REASONS), (cpu, CPU_REASONS)
     for reason in cpu:
-        assert cpu_reason_route(reason) == f'cpu_{reason}'
-        assert cpu_reason_route(reason) in DECODE_ROUTES
+        assert f'cpu_{reason}' in DECODE_ROUTES
 
 
 def test_a_reason_the_engine_decodes_is_not_also_a_status_it_refuses_with() -> None:
@@ -81,12 +79,6 @@ def test_a_status_outside_the_vocabulary_is_rejected(status: str) -> None:
         prep_status_route(status)
     with pytest.raises(ValueError, match='unknown decode route'):
         check_route(f'cpu_{status}')
-
-
-@pytest.mark.parametrize('reason', ['telepathy', 'ok', 'huge', 'decoder', ''])
-def test_a_cpu_reason_outside_the_vocabulary_is_rejected(reason: str) -> None:
-    with pytest.raises(ValueError, match='unknown decode route reason'):
-        cpu_reason_route(reason)
 
 
 def test_the_call_failure_word_is_in_the_vocabulary() -> None:

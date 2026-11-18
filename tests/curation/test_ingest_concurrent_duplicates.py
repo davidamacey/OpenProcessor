@@ -15,6 +15,7 @@ import dataclasses
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _content_fake import offline_file, offline_files
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from curation.occ_fakes import FakeIngestOpenSearch
@@ -28,6 +29,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from src.services.curation.ingest import CurationIngestService
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 def _hold_writes_until_lookups(
@@ -120,8 +124,8 @@ async def test_same_content_in_two_concurrent_batches_is_stored_once(
     )  # one lookup per batch: a batch's photos share it
 
     batch_a, batch_b = await asyncio.gather(
-        svc.ingest_batch([shared, only_a], ['/a/copy.jpg', '/a/two.jpg']),
-        svc.ingest_batch([shared, only_b], ['/b/copy.jpg', '/b/three.jpg']),
+        svc.ingest_batch(offline_files([shared, only_a]), ['/a/copy.jpg', '/a/two.jpg']),
+        svc.ingest_batch(offline_files([shared, only_b]), ['/b/copy.jpg', '/b/three.jpg']),
     )
 
     assert len(os_fake.images) == 3
@@ -138,7 +142,7 @@ async def test_same_content_in_two_concurrent_batches_is_stored_once(
     (kept,) = [r for r in results if r.status == 'success' and r.imohash == loser.imohash]
     assert {batch_a.summary.failed + batch_b.summary.failed} == {1}
     del os_fake.bulk  # the gate on the writes is over
-    again = await svc.ingest_batch([shared], ['/c/copy.jpg'])
+    again = await svc.ingest_batch(offline_files([shared]), ['/c/copy.jpg'])
     assert [r.status for r in again.results] == ['duplicate']
     assert again.results[0].image_id == kept.image_id
     assert kept.image_id in os_fake.images
@@ -165,7 +169,8 @@ async def test_a_losing_copy_with_other_boxes_leaves_no_items_or_crops(
     data = _jpeg_bytes(seed=7)
 
     first, second = await asyncio.gather(
-        svc.ingest_one(data, '/a/copy.jpg'), svc.ingest_one(data, '/b/copy.jpg')
+        svc.ingest_one(offline_file(data), '/a/copy.jpg'),
+        svc.ingest_one(offline_file(data), '/b/copy.jpg'),
     )
 
     assert sorted([first.status, second.status]) == ['failed', 'success']
@@ -177,7 +182,7 @@ async def test_a_losing_copy_with_other_boxes_leaves_no_items_or_crops(
     assert winner.crops_created == 1
     _assert_stored_once(os_fake, cache)
     del os_fake.bulk  # the gate on the writes is over
-    assert (await svc.ingest_one(data, '/b/copy.jpg')).status == 'duplicate'
+    assert (await svc.ingest_one(offline_file(data), '/b/copy.jpg')).status == 'duplicate'
 
 
 @pytest.mark.asyncio
@@ -190,7 +195,7 @@ async def test_an_in_batch_copy_follows_a_representative_that_lost() -> None:
     image_id = content_image_id(content_imohash(data))
     os_fake.images[image_id] = {'image_id': image_id, 'image_path': '/elsewhere/x.jpg'}
 
-    batch = await svc.ingest_batch([data, data], ['/b/x.jpg', '/b/x-copy.jpg'])
+    batch = await svc.ingest_batch(offline_files([data, data]), ['/b/x.jpg', '/b/x-copy.jpg'])
 
     assert set(os_fake.images) == {image_id}
     assert os_fake.items == {}

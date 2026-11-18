@@ -5,10 +5,14 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from _content_fake import offline_file, offline_files
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from curation.occ_fakes import FakeIngestOpenSearch
 from src.services.near_duplicates.content_key import content_imohash
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 class TestHostStageDetectorCalls:
@@ -22,7 +26,7 @@ class TestHostStageDetectorCalls:
         images = [_jpeg_bytes(seed=s) for s in range(5)]
         paths = [f'/tmp/b{s}.jpg' for s in range(5)]
 
-        result = await svc.ingest_batch(images, paths)
+        result = await svc.ingest_batch(offline_files(images), paths)
 
         assert result.summary.successful == 5
         assert triton.calls == ['primary_end2end'] * 5
@@ -38,7 +42,7 @@ class TestHostStageDetectorCalls:
         images = [dup, _jpeg_bytes(seed=201), _jpeg_bytes(seed=202)]
         paths = ['/tmp/dup.jpg', '/tmp/d1.jpg', '/tmp/d2.jpg']
 
-        result = await svc.ingest_batch(images, paths)
+        result = await svc.ingest_batch(offline_files(images), paths)
 
         assert result.summary.duplicates == 1
         assert result.summary.successful == 2
@@ -51,11 +55,11 @@ class TestHostStageDetectorCalls:
         paths = [f'/tmp/e{s}.jpg' for s in range(3)]
 
         svc_batch, os_batch, _ = _make_service()
-        await svc_batch.ingest_batch(images, paths)
+        await svc_batch.ingest_batch(offline_files(images), paths)
 
         svc_single, os_single, _ = _make_service()
         for data, path in zip(images, paths, strict=True):
-            await svc_single.ingest_one(data, path, source='batch')
+            await svc_single.ingest_one(offline_file(data), path, source='batch')
 
         def _comparable(store: dict) -> list[dict]:
             out = [
@@ -85,7 +89,7 @@ class TestHostStageDetectorCalls:
         triton.fail_on_batch_gt = None
         triton.infer = infer
         images = [_jpeg_bytes(seed=400 + s) for s in range(3)]
-        result = await svc.ingest_batch(images, [f'/tmp/f{s}.jpg' for s in range(3)])
+        result = await svc.ingest_batch(offline_files(images), [f'/tmp/f{s}.jpg' for s in range(3)])
 
         assert sorted(r.status for r in result.results) == ['failed', 'success', 'success']
         assert [r.error_kind for r in result.results if r.status == 'failed'] == ['detector_infer']
@@ -117,7 +121,7 @@ class TestCropCreatedEvents:
         svc, os_fake, _ = _make_service(
             detections=[(0.05, 0.05, 0.4, 0.4, 0.9, 1), (0.5, 0.5, 0.9, 0.9, 0.9, 1)]
         )
-        result = await svc.ingest_one(_jpeg_bytes(), '/tmp/photo.jpg')
+        result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/photo.jpg')
         assert result.crops_created == 2
 
         events = self._drain(sub)
@@ -132,11 +136,11 @@ class TestCropCreatedEvents:
     async def test_reingest_update_is_not_announced_as_created(self) -> None:
         data = _jpeg_bytes()
         svc, os_fake, _ = _make_service()
-        await svc.ingest_one(data, '/tmp/photo.jpg')
+        await svc.ingest_one(offline_file(data), '/tmp/photo.jpg')
         os_fake.images.clear()
 
         sub = await self._subscribe()
-        result = await svc.ingest_one(data, '/tmp/photo.jpg')
+        result = await svc.ingest_one(offline_file(data), '/tmp/photo.jpg')
         assert result.crops_updated == 1
         assert self._drain(sub) == []
 
@@ -149,7 +153,7 @@ class TestCropCreatedEvents:
             raise RuntimeError('opensearch down')
 
         os_fake.mget = _broken_mget
-        result = await svc.ingest_one(_jpeg_bytes(), '/tmp/photo.jpg')
+        result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/photo.jpg')
         assert result.status == 'failed'
         assert self._drain(sub) == []
 
@@ -172,7 +176,7 @@ class TestCropCreatedEvents:
             return resp
 
         os_fake.bulk = _bulk_rejecting_first_create
-        await svc.ingest_one(_jpeg_bytes(), '/tmp/photo.jpg')
+        await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/photo.jpg')
 
         published = [e['crop_id'] for e in self._drain(sub)]
         assert rejected
@@ -190,7 +194,7 @@ class TestCropCreatedEvents:
 
         monkeypatch.setattr(publish_module, 'publish', _boom)
         svc, os_fake, _ = _make_service()
-        result = await svc.ingest_one(_jpeg_bytes(), '/tmp/photo.jpg')
+        result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/photo.jpg')
         assert result.status == 'success'
         assert result.crops_created == 1
         assert len(os_fake.items) == 1
@@ -201,7 +205,7 @@ class TestCropCreatedEvents:
         svc, os_fake, _ = _make_service()
         images = [_jpeg_bytes(seed=700 + s) for s in range(3)]
         paths = [f'/tmp/ev{s}.jpg' for s in range(3)]
-        result = await svc.ingest_batch(images, paths)
+        result = await svc.ingest_batch(offline_files(images), paths)
         assert result.summary.successful == 3
 
         events = self._drain(sub)
