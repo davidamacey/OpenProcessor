@@ -96,6 +96,20 @@ class TestSearchIndexSurfacesMappingErrors:
         with pytest.raises(IndexMappingError):
             await method(np.zeros(512, dtype=np.float32), top_k=5)
 
+    @pytest.mark.asyncio
+    async def test_a_query_of_the_wrong_width_is_a_mapping_error_not_an_outage(
+        self, client: OpenSearchClient
+    ) -> None:
+        """A face index created at another width than the query's (k-NN plugin's own message,
+        KNNQueryBuilder) is a stale mapping to rebuild, not a 503 "opensearch unavailable"."""
+        client.client.search = AsyncMock(
+            side_effect=RuntimeError(
+                'Query vector has invalid dimension: 512. Dimension should be: 1024'
+            )
+        )
+        with pytest.raises(IndexMappingError, match='visual_search_faces'):
+            await client.search_faces(np.zeros(512, dtype=np.float32), top_k=5)
+
 
 def _existing_with_current_stamps(client: OpenSearchClient) -> None:
     """The cluster already holds every index, each stamped as the running encoder stamps it."""

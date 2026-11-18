@@ -56,8 +56,13 @@ def test_no_missing_queues_and_every_declared_queue_exists(worker_conf: Any) -> 
     assert {queue.name for queue in worker_conf.task_queues} == set(TaskQueues.ALL)
 
 
-def test_the_broker_url_carries_the_password_from_the_file(worker_conf: Any) -> None:
-    assert worker_conf.broker_url == 'redis://:test-password@valkey:6379/0'
+def test_the_broker_url_carries_the_password_from_the_file(queue_env: None) -> None:
+    # A fresh app: the shared ``src.tasks.app.app`` loads its configuration once per process, from
+    # whatever the environment holds when the first test touches it.
+    from src.tasks.app import TASK_MODULES
+
+    app = gpu_app.build_app(TASK_MODULES)
+    assert app.conf.broker_url == 'redis://:test-password@valkey:6379/0'
 
 
 def test_all_task_modules_are_included(worker_conf: Any) -> None:

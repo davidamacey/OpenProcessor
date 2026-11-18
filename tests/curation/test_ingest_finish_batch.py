@@ -25,13 +25,14 @@ from curation.ingest_fakes import FakePEEncoder, FakeTritonPool, _attach_engine,
 from curation.ingest_session_fakes import Sessions, count_sessions
 from curation.occ_fakes import FakeIngestOpenSearch
 from src.config import CurationConfig, DetectionProfile
+from src.domain.content_ref import imohash_hex
 from src.services.clustering import assign
 from src.services.curation import ingest_index
 from src.services.curation.ingest import CurationIngestService
 from src.services.curation.ingest_policy import IngestPolicy
 from src.services.curation.ingest_writer import IngestWriteError
 from src.services.near_duplicates import content_key, ingest_claim
-from src.services.near_duplicates.content_key import content_image_id, content_imohash
+from src.services.near_duplicates.content_key import content_image_id
 
 
 if TYPE_CHECKING:
@@ -254,7 +255,7 @@ async def test_a_failed_write_releases_its_claim_and_keeps_its_pending_rows(
     assert [r.status for r in result.results] == ['success', 'failed', 'success']
     assert result.results[1].error_kind == 'bulk_index'
     # one release for the whole batch, of the failed photo's claim only
-    assert released == [[content_image_id(content_imohash(images[1]))]]
+    assert released == [[content_image_id(imohash_hex(images[1]))]]
     assert len(os_fake.images) == 2
 
 

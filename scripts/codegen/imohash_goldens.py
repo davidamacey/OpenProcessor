@@ -2,7 +2,7 @@
 """Goldens for the Rust port of the duplicate hash (plan 18a, slice R1x, module ``imohash``).
 
 Runs the Python ``imohash`` package at the version ``requirements.txt`` pins (the product's
-``content_imohash`` calls ``imohash.hashfileobject``; the source-backfill path calls
+``imohash_hex`` calls ``imohash.hashfileobject``; the source-backfill path calls
 ``imohash.hashfile``, which is the same function on a file) over inputs this script fixes, and
 writes what it answered to ``native/op_media/tests/goldens/imohash.json``:
 

@@ -23,6 +23,7 @@ from src.schemas.models import (
     ModelListResponse,
     ModelLoadResponse,
 )
+from src.services.engine_inference import forget_detector_size
 from src.services.models.model_export import PYTORCH_MODELS_DIR
 from src.services.models.model_export_jobs import list_export_tasks
 from src.services.models.model_repository import (
@@ -158,6 +159,7 @@ async def load_model(model_name: str) -> ModelLoadResponse:
     if not success:
         raise HTTPException(status_code=500, detail=message)
     set_explicitly_unloaded(model_dir, False)
+    forget_detector_size(model_name)
 
     return ModelLoadResponse(model_name=model_name, action='load', success=True, message=message)
 
@@ -185,6 +187,7 @@ async def unload_model(
     if not success:
         raise HTTPException(status_code=500, detail=message)
     set_explicitly_unloaded(TRITON_MODELS_DIR / model_name, True)
+    forget_detector_size(model_name)
 
     return ModelLoadResponse(model_name=model_name, action='unload', success=True, message=message)
 

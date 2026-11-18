@@ -19,7 +19,6 @@ pytestmark = pytest.mark.asyncio
 class Store(BulkMixin):
     def __init__(self) -> None:
         self.client = object()  # type: ignore[assignment]
-        self.embedding_dim = 3
 
 
 class BulkRecorder:

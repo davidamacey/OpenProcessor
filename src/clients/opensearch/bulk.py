@@ -91,7 +91,6 @@ class BulkMixin:
     """Face indexing and bulk ingestion."""
 
     client: AsyncOpenSearch
-    embedding_dim: int
 
     async def index_face(
         self,

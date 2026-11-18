@@ -178,6 +178,8 @@ export interface IngestProfileSummary {
   etag: string;
   /** The model of every detector of the profile, main detector first. */
   models: string[];
+  /** The label before the model list ("Detector" or "Detectors"), as served. */
+  models_heading: string;
   active: boolean;
   active_revision?: number | null;
   updated_at?: string | null;

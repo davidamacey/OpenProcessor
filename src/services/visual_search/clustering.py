@@ -12,15 +12,17 @@ Key Features:
 - Automatic rebalancing when cluster distribution becomes uneven
 """
 
+from __future__ import annotations
+
 import asyncio
 import logging
 from datetime import UTC, datetime
 from pathlib import Path
-from types import ModuleType
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from src.clients.opensearch.indexes import FACE_DIM
 from src.config.cluster_index import FAISS_INDEX_DIR, ClusterIndex
 from src.services.core_encoder import core_encoder
 from src.services.visual_search.clustering_models import (
@@ -30,6 +32,11 @@ from src.services.visual_search.clustering_models import (
     ClusterStats,
 )
 from src.services.visual_search.clustering_persist import FaissIvfIndex, IndexPersistenceMixin
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+    from types import ModuleType
 
 
 logger = logging.getLogger(__name__)
@@ -50,7 +57,7 @@ class ClusteringService(IndexPersistenceMixin):
     def __init__(
         self,
         index_dir: str | Path = FAISS_INDEX_DIR,
-        embedding_dim: int | None = None,
+        widths: Mapping[ClusterIndex, int] | None = None,
         use_gpu: bool = True,
     ):
         """
@@ -58,13 +65,13 @@ class ClusteringService(IndexPersistenceMixin):
 
         Args:
             index_dir: Directory for persistent FAISS index storage
-            embedding_dim: Dimension of embeddings (default: the core encoder's frame width)
+            widths: Vector width per index, for the indexes that differ from the default
+                (the face index: ``FACE_DIM``; the global index: the core encoder's frame
+                width; the vehicle and person indexes: its crop width)
             use_gpu: Whether to use GPU acceleration
         """
         self.index_dir = Path(index_dir)
-        self.embedding_dim = (
-            embedding_dim if embedding_dim is not None else core_encoder().frame.width
-        )
+        self._widths = dict(widths or {})
         self.use_gpu = use_gpu
         self.configs = DEFAULT_CONFIGS.copy()
 
@@ -81,6 +88,15 @@ class ClusteringService(IndexPersistenceMixin):
         self.index_dir.mkdir(parents=True, exist_ok=True)
 
         logger.info(f'ClusteringService initialized: index_dir={self.index_dir}, gpu={use_gpu}')
+
+    def embedding_dim_of(self, index_name: ClusterIndex) -> int:
+        """The width of ``index_name``'s vectors: ArcFace for faces, else the core encoder's."""
+        if index_name in self._widths:
+            return self._widths[index_name]
+        if index_name is ClusterIndex.FACES:
+            return FACE_DIM
+        encoder = core_encoder()
+        return encoder.frame.width if index_name is ClusterIndex.GLOBAL else encoder.crop.width
 
     @property
     def faiss(self) -> ModuleType:
@@ -129,7 +145,7 @@ class ClusteringService(IndexPersistenceMixin):
 
         Args:
             index_name: Which index to train
-            embeddings: Training embeddings (N x embedding_dim)
+            embeddings: Training embeddings (N x the index's width)
             n_clusters: Number of clusters (uses default if None)
 
         Returns:
@@ -156,8 +172,9 @@ class ClusteringService(IndexPersistenceMixin):
         logger.info(f'Training {index_name} index: {n_vectors} vectors → {n_clusters} clusters')
 
         # Validate input
-        if embeddings.ndim != 2 or embeddings.shape[1] != self.embedding_dim:
-            raise ValueError(f'Expected shape (N, {self.embedding_dim}), got {embeddings.shape}')
+        dim = self.embedding_dim_of(index_name)
+        if embeddings.ndim != 2 or embeddings.shape[1] != dim:
+            raise ValueError(f'Expected shape (N, {dim}), got {embeddings.shape}')
 
         # Ensure float32 for FAISS
         embeddings = embeddings.astype(np.float32)
@@ -197,10 +214,11 @@ class ClusteringService(IndexPersistenceMixin):
         """Synchronous training (runs in executor)."""
         # Create IVF index with flat quantizer
         # IndexFlatIP = flat index using inner product (for normalized vectors = cosine)
-        quantizer = self.faiss.IndexFlatIP(self.embedding_dim)
+        dim = self.embedding_dim_of(index_name)
+        quantizer = self.faiss.IndexFlatIP(dim)
         index = self.faiss.IndexIVFFlat(
             quantizer,
-            self.embedding_dim,
+            dim,
             n_clusters,
             self.faiss.METRIC_INNER_PRODUCT,
         )
@@ -245,7 +263,7 @@ class ClusteringService(IndexPersistenceMixin):
 
         Args:
             index_name: Which index to use
-            embedding: Single embedding vector (embedding_dim,)
+            embedding: Single embedding vector (the index's width,)
 
         Returns:
             ClusterAssignment with cluster_id and distance
@@ -276,7 +294,7 @@ class ClusteringService(IndexPersistenceMixin):
 
         Args:
             index_name: Which index to use
-            embeddings: Batch of embeddings (N x embedding_dim)
+            embeddings: Batch of embeddings (N x the index's width)
 
         Returns:
             List of ClusterAssignment for each embedding

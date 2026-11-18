@@ -16,7 +16,6 @@ from fastapi import Query, Response
 
 from src.config import get_curation_config
 from src.core.wire_json import WireJSONResponse
-from src.domain.detector_ids import detector_id
 from src.routers.curation._api_error import (
     active_conflict_error,
     api_error,
@@ -62,53 +61,17 @@ from src.services.config_store.ingest_profiles import (
     save_profile,
     template_names,
 )
-from src.services.curation.ingest_detector import (
-    IngestProfileUnresolvedError,
-    project_ingest_profiles,
+from src.services.curation.ingest_profile_cost import (
+    detectors_heading,
+    ingest_profile_cost,
+    main_change_sentence,
 )
-
-
-def _cost_sentence(calls: int) -> str:
-    if calls == 1:
-        return 'This profile runs one detector, so each photo costs one model call.'
-    return (
-        f'This profile runs {calls} detectors, so each photo costs {calls} model calls. '
-        'Every added detector adds its own objects to the photo; none replaces another.'
-    )
-
-
-def _main_change_sentence(body: IngestProfileBody) -> str | None:
-    """A warning, never a refusal: the first detector decides the ids photos already have."""
-    try:
-        active = project_ingest_profiles().detectors[0]
-    except IngestProfileUnresolvedError as exc:
-        raise api_error(503, 'config_store_unavailable', str(exc)) from exc
-    if not active.detector_model:
-        return None
-    first = body.detectors[0]
-    if (first.model, first.version) == (active.detector_model, active.detector_version):
-        return None
-    old = detector_id(active.detector_model, active.detector_version)
-    return (
-        'The first detector keeps the object ids photos already have. '
-        f'Photos already in this project were found by {old}; a new ingest treats '
-        f"{old}'s boxes as another detector's and adds new objects."
-    )
-
-
-def _cost(body: IngestProfileBody) -> dict[str, Any]:
-    calls = len(body.detectors)
-    return {
-        'model_calls_per_photo': calls,
-        'cost_sentence': _cost_sentence(calls),
-        'main_change_sentence': _main_change_sentence(body),
-    }
 
 
 def _to_doc(record: IngestProfileRecord, *, validation: Any = None) -> IngestProfileDoc:
     body = IngestProfileBody.model_validate(record.body)
     return IngestProfileDoc(
-        **_cost(body),
+        **ingest_profile_cost(body),
         name=record.name,
         source=record.source,
         read_only=record.read_only,
@@ -134,6 +97,7 @@ def _to_summary(record: IngestProfileRecord) -> IngestProfileSummary:
         revision=record.revision,
         etag=record.etag,
         models=[d.model for d in body.detectors],
+        models_heading=detectors_heading(len(body.detectors)),
         active=record.active,
         active_revision=record.active_revision,
         updated_at=record.updated_at,
@@ -235,7 +199,7 @@ async def validate_ingest_profile_route(
         for_activation=for_activation,
         pool_provider=get_async_triton_pool,
     )
-    return IngestProfileValidation(**report.model_dump(), **_cost(body.body))
+    return IngestProfileValidation(**report.model_dump(), **ingest_profile_cost(body.body))
 
 
 @router.get('/ingest_profiles/active', response_model=ActiveConfigResponse)
@@ -435,7 +399,7 @@ async def activate_ingest_profile(
         record = await get_revision_record(name, body.revision)
     if record is None:
         raise api_error(404, 'not_found', f'{name!r} is not a known ingest profile')
-    changes = _main_change_sentence(IngestProfileBody.model_validate(record.body))
+    changes = main_change_sentence(IngestProfileBody.model_validate(record.body))
     report = await run_activation_gate('ingest_profile', name, record.revision, force=body.force)
     expected = body.expected_active.model_dump() if body.expected_active is not None else None
     try:

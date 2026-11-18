@@ -2,7 +2,7 @@
 
 Images the 0.6.0 upgrade carried over, and images whose ingest-time read failed (a reader outage
 leaves no parser stamp), have no `capture.parser`. The step asks the front's `capture` call for
-each such file once, in chunks of at most 512 keys per page (a missing file is counted, not
+each such file once, in one call per page (a missing file is counted, not
 failed), stores the `capture` block under the project's location policy, and copies
 `capture_taken_local` / `capture_taken_utc` onto the image's items in one `update_by_query` per
 page. It writes nothing for an image that already has a parser stamp, so a re-run is a no-op. A
@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.clients import photo_path
 from src.clients.curation_opensearch.capture_fields import capture_image_block, capture_item_fields
-from src.clients.photo_path import MAX_ITEMS, PhotoPathError, UnservablePathError, file_key
+from src.clients.photo_path import PhotoPathError, UnservablePathError, file_key
 from src.config.curation_accessors import images_index, items_index
 from src.domain.location_policy import apply_location_policy
 
@@ -118,8 +118,8 @@ def _is_outage(answer: PhotoPathError) -> bool:
 async def _read_captures(
     unstamped: Sequence[tuple[str, str]],
 ) -> list[CaptureMetadata | PhotoPathError]:
-    """The front's answer for each ``(image_id, path)``, in order: one call per chunk of at most
-    :data:`photo_path.MAX_ITEMS` keys. A path no root holds is a missing file."""
+    """The front's answer for each ``(image_id, path)``, in order (the client splits a long list
+    into calls of at most :data:`photo_path.MAX_ITEMS`). A path no root holds is a missing file."""
     keys: list[str] = []
     answers: dict[int, CaptureMetadata | PhotoPathError] = {}
     slots: list[int] = []
@@ -130,10 +130,9 @@ async def _read_captures(
         except UnservablePathError as exc:
             answers[n] = PhotoPathError(path, 'not_found', str(exc))
     client = photo_path.get_photo_path_client()
-    for start in range(0, len(keys), MAX_ITEMS):
-        chunk = keys[start : start + MAX_ITEMS]
-        got = await client.capture(chunk)
-        answers.update(zip(slots[start : start + len(chunk)], got, strict=True))
+    if keys:
+        got = await client.capture(keys)
+        answers.update(zip(slots, got, strict=True))
     return [answers[n] for n in range(len(unstamped))]
 
 

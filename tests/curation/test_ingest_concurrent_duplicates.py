@@ -20,10 +20,11 @@ from _content_fake import offline_file, offline_files
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from curation.occ_fakes import FakeIngestOpenSearch
 from src.config import get_curation_config
+from src.domain.content_ref import imohash_hex
 from src.services.curation import ingest_index
 from src.services.curation.ingest_writer import IngestWriter
 from src.services.near_duplicates import content_key, ingest_claim
-from src.services.near_duplicates.content_key import content_image_id, content_imohash
+from src.services.near_duplicates.content_key import content_image_id
 
 
 if TYPE_CHECKING:
@@ -31,31 +32,6 @@ if TYPE_CHECKING:
 
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
-
-
-def _hold_writes_until_lookups(
-    os_fake: FakeIngestOpenSearch, n_lookups: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Every bulk waits until ``n_lookups`` content lookups have run: no copy can
-    see another copy's claim or write, as when they land after the lookups."""
-    looked_up = asyncio.Event()
-    count = 0
-    real_resolve, real_bulk = content_key.resolve_many_bound, os_fake.bulk
-
-    async def resolve_many_bound(entries: Any) -> Any:
-        nonlocal count
-        found = await real_resolve(entries)
-        count += 1
-        if count >= n_lookups:
-            looked_up.set()
-        return found
-
-    async def bulk(**kw: Any) -> Any:
-        await asyncio.wait_for(looked_up.wait(), timeout=10)
-        return await real_bulk(**kw)
-
-    monkeypatch.setattr(content_key, 'resolve_many_bound', resolve_many_bound)
-    os_fake.bulk = bulk
 
 
 def _hold_the_race(shared_id: str, n_copies: int, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -114,7 +90,7 @@ async def test_same_content_in_two_concurrent_batches_is_stored_once(
 ) -> None:
     svc, os_fake, _ = _make_service()
     shared, only_a, only_b = (_jpeg_bytes(seed=s) for s in (1, 2, 3))
-    _hold_the_race(content_image_id(content_imohash(shared)), 2, monkeypatch)
+    _hold_the_race(content_image_id(imohash_hex(shared)), 2, monkeypatch)
 
     batch_a, batch_b = await asyncio.gather(
         svc.ingest_batch(offline_files([shared, only_a]), ['/a/copy.jpg', '/a/two.jpg']),
@@ -158,7 +134,7 @@ async def test_a_losing_copy_with_other_boxes_leaves_no_items_or_crops(
 
     engine.infer = infer
     data = _jpeg_bytes(seed=7)
-    _hold_the_race(content_image_id(content_imohash(data)), 2, monkeypatch)
+    _hold_the_race(content_image_id(imohash_hex(data)), 2, monkeypatch)
 
     first, second = await asyncio.gather(
         svc.ingest_one(offline_file(data), '/a/copy.jpg'),
@@ -183,7 +159,7 @@ async def test_an_in_batch_copy_follows_a_representative_that_lost() -> None:
     from it instead of being decoded and detected again."""
     svc, os_fake, _ = _make_service()
     data = _jpeg_bytes(seed=11)
-    image_id = content_image_id(content_imohash(data))
+    image_id = content_image_id(imohash_hex(data))
     os_fake.images[image_id] = {'image_id': image_id, 'image_path': '/elsewhere/x.jpg'}
 
     batch = await svc.ingest_batch(offline_files([data, data]), ['/b/x.jpg', '/b/x-copy.jpg'])

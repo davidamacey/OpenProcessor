@@ -31,7 +31,9 @@ def require_faces() -> None:
 
 # The frame engine's uint8 builds of the two face models (export_scrfd.py / export_face_recognition.py
 # --uint8): served beside the FP32 pair, so faces off drops them too.
-FRAME_ENGINE_FACE_MODELS = frozenset({'scrfd_10g_bnkps_uint8', 'arcface_w600k_r50_uint8'})
+FRAME_ENGINE_FACE_DETECTOR = 'scrfd_10g_bnkps_uint8'
+FRAME_ENGINE_FACE_RECOGNISER = 'arcface_w600k_r50_uint8'
+FRAME_ENGINE_FACE_MODELS = frozenset({FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER})
 
 
 def face_model_names() -> frozenset[str]:

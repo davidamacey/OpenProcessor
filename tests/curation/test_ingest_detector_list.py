@@ -27,6 +27,7 @@ from src.services.curation.engine_detect import detect_file
 from src.services.curation.ingest_detect import WholeImageDetector
 from src.services.curation.ingest_detector_items import (
     DetectorSourceError,
+    decode_detector_answer,
     detector_errors,
     items_for_detectors,
 )
@@ -319,6 +320,18 @@ def test_the_errors_name_each_failed_detector_by_index_and_model(
         DetectorError(detector=1, model='sec', error='b'),
     ]
     assert detector_errors({wire.DETECTOR_ERRORS: [b'[]']}, detectors) == []
+
+
+def test_one_call_reads_the_items_and_the_errors_of_an_answer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    labels = write_model_labels(tmp_path, monkeypatch)
+    detectors = _detectors(_Registry(*GAPPED), labels, later={})
+    failed = [{'detector': 1, 'error': 'a'}]
+    out = {**_answer([0, 1]), wire.DETECTOR_ERRORS: [json.dumps(failed).encode()]}
+    items, errors = decode_detector_answer(out, detectors)
+    assert [i.det_source for i in items] == [0, 1]
+    assert errors == [DetectorError(detector=1, model='sec', error='a')]
 
 
 def test_the_batch_answer_carries_the_error_list_and_sums_the_failures() -> None:

@@ -43,7 +43,6 @@ from src.clients import photo_path
 from src.core.logging import get_logger
 from src.db.repos import image_contents as repo
 from src.db.session import async_session_factory, core_tx, project_tx
-from src.domain import content_ref
 from src.domain.content_ref import ContentRef
 from src.services.config_store.bound_project import bound_project_id
 from src.utils.stage_timing import stage_timer
@@ -84,21 +83,9 @@ class Verdict:
     """Where the holder's bytes are stored (the core duplicate answer reports it)."""
 
 
-def content_imohash(data: bytes) -> str:
-    """Lowercase hex ``imohash`` of the bytes (32 characters)."""
-    with stage_timer('hash', nbytes=len(data)):
-        return content_ref.imohash_hex(data)
-
-
-def content_sha256(data: bytes) -> str:
-    """Lowercase hex SHA-256 of the whole byte string."""
-    with stage_timer('hash', nbytes=len(data)):
-        return content_ref.sha256_hex(data)
-
-
 def content_ref_of(data: bytes) -> ContentRef:
     """:meth:`ContentRef.of_bytes` under the ``hash`` stage timer: the edge of a path that holds
-    the bytes (the core API, the host stage's decode, a request that sent bytes)."""
+    the bytes (the core API, a request that sent bytes)."""
     with stage_timer('hash', nbytes=len(data)):
         return ContentRef.of_bytes(data)
 

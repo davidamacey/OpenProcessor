@@ -41,7 +41,7 @@ from src.services.curation.dataset_import.report import ImportReport
 from src.services.curation.engine_detect import detect_file, frame_for_items, size_of_file
 from src.services.curation.ingest_finish import PhotoJob
 from src.services.curation.ingest_models import ERROR_KIND_DECODE_FAILED, IngestResult
-from src.services.curation.ingest_stage import _capture
+from src.services.curation.ingest_stage import read_capture
 from src.services.curation.proposal_merge import count_disagreements
 from src.services.embedding_spaces.readers import vector_source_excludes
 from src.utils.timeutil import now_iso
@@ -164,7 +164,7 @@ async def _ingest_entry_image(
     capture = None
     if identity.resolved.existing is None:
         job = PhotoJob(file, str(path), ctx.options.source_tag)
-        got = await _capture(job, new_photo=True)
+        got = await read_capture(job, new_photo=True)
         if isinstance(got, IngestResult):
             return _Rejected('failed', got.error_kind or 'image_unreadable', got.error or '')
         capture = got

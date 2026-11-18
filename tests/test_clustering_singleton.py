@@ -71,7 +71,7 @@ def test_load_index_fail_open_swallows_a_corrupt_index_file(tmp_path: Path) -> N
 def test_load_index_success_populates_indexes_and_metadata(tmp_path: Path) -> None:
     """Non-regression: a real index file still loads successfully and
     populates both ``_indexes`` and ``_training_metadata`` when present."""
-    svc = ClusteringService(index_dir=tmp_path, use_gpu=False, embedding_dim=8)
+    svc = ClusteringService(index_dir=tmp_path, use_gpu=False, widths={ClusterIndex.GLOBAL: 8})
     faiss = pytest.importorskip('faiss')
     quantizer = faiss.IndexFlatL2(8)
     index = faiss.IndexIVFFlat(quantizer, 8, 4)
@@ -96,7 +96,7 @@ def _trained_service(tmp_path: Path) -> tuple[ClusteringService, Any]:
     import numpy as np
 
     pytest.importorskip('faiss')
-    svc = ClusteringService(index_dir=tmp_path, use_gpu=False, embedding_dim=8)
+    svc = ClusteringService(index_dir=tmp_path, use_gpu=False, widths={ClusterIndex.GLOBAL: 8})
     vectors = np.random.default_rng(1).random((200, 8), dtype='float32')
     asyncio.run(svc.train_index(ClusterIndex.GLOBAL, vectors, n_clusters=4))
     return svc, vectors
@@ -104,7 +104,9 @@ def _trained_service(tmp_path: Path) -> tuple[ClusteringService, Any]:
 
 def test_trained_index_survives_a_restart(tmp_path: Path) -> None:
     svc, vectors = _trained_service(tmp_path)
-    restarted = ClusteringService(index_dir=tmp_path, use_gpu=False, embedding_dim=8)
+    restarted = ClusteringService(
+        index_dir=tmp_path, use_gpu=False, widths={ClusterIndex.GLOBAL: 8}
+    )
 
     assert restarted.is_trained(ClusterIndex.GLOBAL)
     for vec in vectors[:10]:
@@ -116,14 +118,14 @@ def test_trained_index_survives_a_restart(tmp_path: Path) -> None:
 
 def test_corrupt_persisted_index_is_untrained_not_a_crash(tmp_path: Path) -> None:
     (tmp_path / f'{ClusterIndex.GLOBAL.value}.index').write_bytes(b'garbage')
-    svc = ClusteringService(index_dir=tmp_path, use_gpu=False, embedding_dim=8)
+    svc = ClusteringService(index_dir=tmp_path, use_gpu=False, widths={ClusterIndex.GLOBAL: 8})
     assert svc.is_trained(ClusterIndex.GLOBAL) is False
     assert svc.is_trained(ClusterIndex.GLOBAL) is False
 
 
 def test_dimension_mismatched_persisted_index_is_rejected(tmp_path: Path) -> None:
     _trained_service(tmp_path)
-    wrong = ClusteringService(index_dir=tmp_path, use_gpu=False, embedding_dim=16)
+    wrong = ClusteringService(index_dir=tmp_path, use_gpu=False, widths={ClusterIndex.GLOBAL: 16})
     assert wrong.is_trained(ClusterIndex.GLOBAL) is False
     assert ClusterIndex.GLOBAL not in wrong._indexes
 
@@ -136,7 +138,9 @@ def test_saved_metadata_is_plain_json_and_a_pickled_file_is_not_loaded(tmp_path:
     assert meta['n_clusters'] == 4
 
     (tmp_path / f'{ClusterIndex.GLOBAL.value}.meta.json').write_bytes(b'\x80\x04not json')
-    restarted = ClusteringService(index_dir=tmp_path, use_gpu=False, embedding_dim=8)
+    restarted = ClusteringService(
+        index_dir=tmp_path, use_gpu=False, widths={ClusterIndex.GLOBAL: 8}
+    )
     assert restarted.is_trained(ClusterIndex.GLOBAL) is False
 
 
@@ -154,3 +158,32 @@ def test_load_index_does_not_swallow_a_bug(tmp_path: Path) -> None:
     svc._faiss = _Faiss()  # type: ignore[assignment]
     with pytest.raises(TypeError):
         svc.load_index(ClusterIndex.GLOBAL)
+
+
+def test_each_index_trains_and_reloads_at_its_own_width(tmp_path: Path) -> None:
+    """The face index holds ArcFace vectors (``FACE_DIM`` wide) beside the core encoder's:
+    one service trains, saves and reloads both, and refuses the other index's width."""
+    import asyncio
+
+    import numpy as np
+
+    from src.clients.opensearch.indexes import FACE_DIM
+    from src.services.core_encoder import core_encoder
+
+    pytest.importorskip('faiss')
+    rng = np.random.default_rng(2)
+    frame_width = core_encoder().frame.width
+    assert frame_width != FACE_DIM, 'this test needs a core encoder that is not 512 wide'
+    faces = rng.random((200, FACE_DIM), dtype='float32')
+    frames = rng.random((200, frame_width), dtype='float32')
+    svc = ClusteringService(index_dir=tmp_path, use_gpu=False)
+
+    asyncio.run(svc.train_index(ClusterIndex.FACES, faces, n_clusters=4))
+    asyncio.run(svc.train_index(ClusterIndex.GLOBAL, frames, n_clusters=4))
+    with pytest.raises(ValueError, match='Expected shape'):
+        asyncio.run(svc.train_index(ClusterIndex.FACES, frames, n_clusters=4))
+
+    restarted = ClusteringService(index_dir=tmp_path, use_gpu=False)
+    assert restarted.is_trained(ClusterIndex.FACES)
+    assert restarted.is_trained(ClusterIndex.GLOBAL)
+    assert restarted.assign_cluster(ClusterIndex.FACES, faces[0]).cluster_id >= 0

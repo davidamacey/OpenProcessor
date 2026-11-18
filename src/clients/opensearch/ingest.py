@@ -58,7 +58,6 @@ class IngestMixin:
     """Single-image ingestion and hash duplicate checks."""
 
     client: AsyncOpenSearch
-    embedding_dim: int
 
     # =========================================================================
     # Multi-Index Ingestion (Category-Specific Routing)

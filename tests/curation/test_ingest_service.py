@@ -13,11 +13,10 @@ from curation.occ_fakes import FakeIngestOpenSearch
 from src.clients.photo_path import PhotoPathError
 from src.domain import frame_engine_wire as wire
 from src.domain.capture_metadata import CaptureMetadata
-from src.domain.content_ref import ContentRef, PhotoFile
+from src.domain.content_ref import ContentRef, PhotoFile, imohash_hex
 from src.services.curation import upload_ingest
 from src.services.curation.ingest_helpers import MAX_INGEST_CONCURRENCY
 from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
-from src.services.near_duplicates.content_key import content_imohash
 
 
 if TYPE_CHECKING:
@@ -62,7 +61,7 @@ class TestDuplicateDetection:
     async def test_ingest_one_returns_duplicate_status(self, content_rows: Any) -> None:
         data = _jpeg_bytes()
         os_fake = FakeIngestOpenSearch(images={'img1': {'image_id': 'img1'}})
-        content_rows.rows[content_imohash(data)] = 'img1'
+        content_rows.rows[imohash_hex(data)] = 'img1'
         svc, _, _ = _make_service(opensearch=os_fake)
         result = await svc.ingest_one(offline_file(data), '/tmp/a.jpg')
         assert result.status == 'duplicate'
@@ -74,9 +73,9 @@ class TestDuplicateDetection:
         svc, os_fake, _ = _make_service()
         result = await svc.ingest_one(offline_file(data), '/tmp/a.jpg')
         assert result.status == 'success'
-        assert result.imohash == content_imohash(data)
-        assert content_rows.rows == {content_imohash(data): result.image_id}
-        assert os_fake.images[result.image_id]['imohash'] == content_imohash(data)
+        assert result.imohash == imohash_hex(data)
+        assert content_rows.rows == {imohash_hex(data): result.image_id}
+        assert os_fake.images[result.image_id]['imohash'] == imohash_hex(data)
 
 
 class TestIngestOne:
@@ -259,7 +258,7 @@ class TestBatchIngest:
     async def test_batch_reports_success_and_duplicate(self, content_rows: Any) -> None:
         data_a = _jpeg_bytes(seed=1)
         os_fake = FakeIngestOpenSearch(images={'existing': {'image_id': 'existing'}})
-        content_rows.rows[content_imohash(data_a)] = 'existing'
+        content_rows.rows[imohash_hex(data_a)] = 'existing'
         svc, _, _ = _make_service(opensearch=os_fake)
 
         data_b = _jpeg_bytes(seed=2)
@@ -323,7 +322,7 @@ class TestBatchIngest:
         committed to the index before this batch started)."""
         data = _jpeg_bytes(seed=9)
         os_fake = FakeIngestOpenSearch(images={'existing': {'image_id': 'existing'}})
-        content_rows.rows[content_imohash(data)] = 'existing'
+        content_rows.rows[imohash_hex(data)] = 'existing'
         svc, _, _ = _make_service(opensearch=os_fake)
 
         result = await svc.ingest_batch(

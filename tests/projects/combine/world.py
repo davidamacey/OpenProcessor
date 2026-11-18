@@ -23,9 +23,9 @@ from src.config.curation_accessors import base_curation_config
 from src.config.curation_roles import IndexRole
 from src.config.project_context import current_project
 from src.config.projects import ProjectRecord, new_project_record
+from src.domain.content_ref import imohash_hex
 from src.domain.embedding_spaces import EmbeddingSpaceError, ResolvedSpace, Target, legacy_names
 from src.services.detection.geometry import crop_id as make_crop_id
-from src.services.near_duplicates.content_key import content_imohash
 from src.services.projects import lifecycle, registry as registry_module
 from src.services.projects.combine import service as combine_service, spaces as combine_spaces
 from src.services.projects.combine.models import CombineRequest
@@ -204,7 +204,7 @@ class World:
         ``cls`` (class name), ``bbox`` and any item-doc field."""
         seed = self.next_seed() if seed is None else seed
         data = jpeg_bytes(seed)
-        imohash = content_imohash(data)
+        imohash = imohash_hex(data)
         name = imohash
         path = self.records[slug].resources.upload_root / name[:2] / f'{name}.jpg'
         path.parent.mkdir(parents=True, exist_ok=True)

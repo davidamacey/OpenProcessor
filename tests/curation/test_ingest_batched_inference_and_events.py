@@ -9,7 +9,7 @@ from _content_fake import offline_file, offline_files
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from curation.occ_fakes import FakeIngestOpenSearch
-from src.services.near_duplicates.content_key import content_imohash
+from src.domain.content_ref import imohash_hex
 
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
@@ -36,7 +36,7 @@ class TestEngineCalls:
         """Duplicates never reach the detector: only the new photos are staged."""
         dup = _jpeg_bytes(seed=200)
         os_fake = FakeIngestOpenSearch(images={'existing': {'image_id': 'existing'}})
-        content_rows.rows[content_imohash(dup)] = 'existing'
+        content_rows.rows[imohash_hex(dup)] = 'existing'
         svc, _, _ = _make_service(opensearch=os_fake, batch_limit=8)
         images = [dup, _jpeg_bytes(seed=201), _jpeg_bytes(seed=202)]
         paths = ['/tmp/dup.jpg', '/tmp/d1.jpg', '/tmp/d2.jpg']

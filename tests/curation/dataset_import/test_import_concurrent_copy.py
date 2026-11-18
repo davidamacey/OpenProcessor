@@ -9,8 +9,9 @@ from typing import TYPE_CHECKING
 import pytest
 
 from curation.dataset_import.harness import Harness, map_all, write_yolo
+from src.domain.content_ref import imohash_hex
 from src.services.curation.ingest_dedup import Resolved
-from src.services.near_duplicates.content_key import content_image_id, content_imohash
+from src.services.near_duplicates.content_key import content_image_id
 
 
 if TYPE_CHECKING:
@@ -31,11 +32,11 @@ async def test_import_lands_on_the_copy_stored_after_its_lookup(
     root = tmp_path / 'ds'
     write_yolo(root, names=['car'], images={'a': ['0 0.3 0.3 0.2 0.2']})
     data = (root / 'images/train/a.jpg').read_bytes()
-    image_id = content_image_id(content_imohash(data))
+    image_id = content_image_id(imohash_hex(data))
     stored = {
         'image_id': image_id,
         'image_path': '/elsewhere/a.jpg',
-        'imohash': content_imohash(data),
+        'imohash': imohash_hex(data),
     }
     h.os.docs(h.cfg.images_index)[image_id] = dict(stored)
 

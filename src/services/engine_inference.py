@@ -38,7 +38,7 @@ import numpy as np
 
 from src.clients import frame_engine
 from src.clients.model_residency import ensure_loaded
-from src.config.faces import faces_enabled
+from src.config.faces import FRAME_ENGINE_FACE_DETECTOR, FRAME_ENGINE_FACE_RECOGNISER, faces_enabled
 from src.config.settings import TritonModelConfig
 from src.domain import frame_engine_wire as wire
 from src.domain.content_ref import PhotoFile
@@ -72,12 +72,8 @@ FACE_NMS = 0.4
 MAX_FACES = 128
 FACE_BATCH = 32
 FACE_INPUT_SIZE = 640
-FACE_DETECTOR = 'scrfd_10g_bnkps_uint8'
-FACE_RECOGNISER = 'arcface_w600k_r50_uint8'
-OCR_BATCH = 16
 OCR_MAX_LINES = 128
 OCR_DET_SIDE = 736
-OCR_DET_MAX_SIDE = 1920
 #: How long a detector's input size read from Triton is trusted.
 DETECTOR_SIZE_TTL_S = 30.0
 OCR_DETECTOR = 'paddleocr_det_trt_uint8'
@@ -171,9 +167,9 @@ def crop_embed_spec() -> wire.CropEmbedSpec:
 def face_spec(confidence: float) -> wire.FaceSpec:
     """One whole-frame SCRFD pass (the old route's), ArcFace on the aligned faces."""
     return wire.FaceSpec(
-        detector=FACE_DETECTOR,
+        detector=FRAME_ENGINE_FACE_DETECTOR,
         input_size=FACE_INPUT_SIZE,
-        recogniser=FACE_RECOGNISER,
+        recogniser=FRAME_ENGINE_FACE_RECOGNISER,
         batch=FACE_BATCH,
         score_min=confidence,
         nms=FACE_NMS,
@@ -186,11 +182,11 @@ def ocr_spec() -> wire.OcrSpec:
     return wire.OcrSpec(
         detector=OCR_DETECTOR,
         recogniser=OCR_RECOGNISER,
-        batch=OCR_BATCH,
+        batch=wire.OCR_MAX_BATCH,
         max_lines=OCR_MAX_LINES,
         det_side=OCR_DET_SIDE,
         det_limit='min',
-        det_max_side=OCR_DET_MAX_SIDE,
+        det_max_side=wire.OCR_MAX_DET_SIDE,
         det_antialias=False,
         thresh=0.2,
         box_thresh=0.45,
@@ -282,6 +278,13 @@ async def detector_spec(
                 size = dims[-2]
     _detector_sizes[model_name] = (now + DETECTOR_SIZE_TTL_S, size)
     return wire.DetectorSpec(model_name, size, DETECTOR_FILL)
+
+
+def forget_detector_size(model_name: str) -> None:
+    """Drop the kept input size of ``model_name``: this process just loaded, unloaded or reloaded
+    it, so the next call reads what Triton now serves. Other processes keep theirs until
+    :data:`DETECTOR_SIZE_TTL_S` ends."""
+    _detector_sizes.pop(model_name, None)
 
 
 async def default_detector() -> wire.DetectorSpec:

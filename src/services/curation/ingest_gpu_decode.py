@@ -47,7 +47,7 @@ from src.core.logging import get_logger
 from src.domain import frame_engine_wire as wire
 from src.domain.derived_keys import RENDITIONS
 from src.services.curation.detector_vocabulary import detector_labels
-from src.services.curation.ingest_detector_items import detector_errors, items_for_detectors
+from src.services.curation.ingest_detector_items import decode_detector_answer
 from src.services.curation.ingest_models import (
     ERROR_KIND_DECODE_FAILED,
     ERROR_KIND_DETECTOR_INFER,
@@ -427,7 +427,7 @@ async def run_engine_stage(
     width, height = (int(v) for v in out[wire.SIZE])
     n = out[wire.DET_BOXES].reshape(-1, 4).shape[0]
     detectors = (service.detector, *service.later_detectors)
-    items = items_for_detectors(out, detectors)
+    items, errors = decode_detector_answer(out, detectors)
     whole = out[wire.WHOLE_EMBEDDING].astype(np.float32)
     crops, embedded = _crop_rows(out, n) if plan_has_crops and n else (None, None)
     frame = GpuDecodeFrame(
@@ -439,7 +439,7 @@ async def run_engine_stage(
         det_of={id(item): i for i, item in enumerate(items)},
         embedded=embedded,
     )
-    return EngineStaged(frame, items, answer.decode_route, detector_errors(out, detectors))
+    return EngineStaged(frame, items, answer.decode_route, errors)
 
 
 def count_route(route: str) -> None:
