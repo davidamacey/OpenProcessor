@@ -12,10 +12,11 @@ stay bit-identical across the two pipelines.
 from __future__ import annotations
 
 from hashlib import sha256
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from src.domain.detector_ids import detector_id
 from src.domain.image_geometry import letterbox_geometry
 from src.utils.stage_timing import stage_timer
 
@@ -58,16 +59,36 @@ def stored_bbox_norm(
     return (out[0], out[1], out[2], out[3])
 
 
-def crop_id(image_id: str, bbox_norm_values: list[float] | tuple[float, ...]) -> str:
+def crop_id(
+    image_id: str,
+    bbox_norm_values: list[float] | tuple[float, ...],
+    detector: str | None = None,
+) -> str:
     """Stable crop id = ``sha256(image_id + bbox)[:32]``.
 
     Deterministic in both the bbox values (6-decimal rounding) and their
     order, so the same ``(image_id, bbox)`` pair always yields the same
     id regardless of caller (ingest, label import, a backfill script).
+
+    ``detector`` is the served id text of a later detector
+    (:func:`~src.domain.detector_ids.detector_id`); it joins the hashed text so two detectors'
+    equal boxes are two objects. The main detector's boxes pass none and keep the plain id.
     """
     x1, y1, x2, y2 = bbox_norm_values
     payload = f'{image_id}|{x1:.6f},{y1:.6f},{x2:.6f},{y2:.6f}'
+    if detector is not None:
+        payload = f'{payload}|{detector}'
     return sha256(payload.encode('utf-8')).hexdigest()[:32]
+
+
+def source_detector_id(item: dict[str, Any]) -> str | None:
+    """The detector text a copy of the stored ``item`` is identified by: its box origin when the
+    item's own id was made with it (a later detector's box), else ``None`` (a main detector's box,
+    a drawn, imported or moved one keeps the plain id rule)."""
+    name = item.get('box_detector')
+    if not name or item.get('crop_id') == crop_id(item['image_id'], item['bbox_norm']):
+        return None
+    return detector_id(name, item.get('box_detector_version'))
 
 
 def box_area(box: tuple[float, float, float, float]) -> float:

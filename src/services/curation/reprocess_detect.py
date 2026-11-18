@@ -59,7 +59,16 @@ REPROCESS_SOURCE = 'reprocess'
 
 
 def _existing_includes() -> list[str]:
-    return ['image_id', 'bbox_norm', 'class_id', 'class_name', 'proposal_chain', *lock_includes()]
+    return [
+        'image_id',
+        'bbox_norm',
+        'class_id',
+        'class_name',
+        'proposal_chain',
+        'box_detector',
+        'box_detector_version',
+        *lock_includes(),
+    ]
 
 
 def _proposal(item: DetectedItem, width: int, height: int) -> Proposal:
@@ -69,6 +78,8 @@ def _proposal(item: DetectedItem, width: int, height: int) -> Proposal:
         class_id=item.class_id,
         class_name=item.class_name,
         score=float(item.score),
+        box_detector=item.box_detector,
+        box_detector_version=item.box_detector_version,
     )
 
 
@@ -81,6 +92,12 @@ def _pixel_box(
         bbox_norm[2] * width,
         bbox_norm[3] * height,
     )
+
+
+def _run_detectors(service: CurationIngestService) -> list[tuple[str, str | None]]:
+    """The ``(model, version)`` of every detector this run asks, the origin its items carry."""
+    profiles = (service.profile, service.secondary_profile)
+    return [(p.detector_model, p.detector_version) for p in profiles if p is not None]
 
 
 def _note_chain(note: str) -> Callable[[dict[str, Any]], dict[str, Any]]:
@@ -197,12 +214,16 @@ async def redetect_image(
                 class_name=src.get('class_name'),
                 locked=item_locked(src),
                 detector_bbox_norm=stored_box(src.get('detector_bbox_norm')),
+                box_detector=src.get('box_detector'),
+                box_detector_version=src.get('box_detector_version'),
             )
         )
     items = detection.items
     proposals = [_proposal(it, ctx.width, ctx.height) for it in items]
     by_proposal = dict(zip(proposals, items, strict=True))
-    plan = merge_item_proposals(existing, proposals, remove_stale=True)
+    plan = merge_item_proposals(
+        existing, proposals, remove_stale=True, detectors=_run_detectors(service)
+    )
     existing_bbox = {e.crop_id: e.bbox_norm for e in existing}
     kept = await _apply_plan(opensearch, service, ctx, file, plan, by_proposal, existing_bbox)
     kept_replaced = len(set(kept) & {cid for cid, _ in plan.replaced})

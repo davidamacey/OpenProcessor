@@ -13,9 +13,11 @@ from typing import TYPE_CHECKING, Any
 
 from src.config.region_fields import get_region_fields
 from src.config.region_state import RegionStatus
+from src.domain.detector_ids import detector_id
 from src.domain.embedding_state import EMBEDDED
 from src.services.curation.region_scope import in_parent_classes
 from src.services.detection.cascade_detect.sanity import class_provenance
+from src.services.detection.geometry import crop_id
 from src.services.detection.profile_registry import get_active_region_profile
 from src.utils.vectors import float_list
 
@@ -31,7 +33,13 @@ INGEST_CLASS_LABELER = 'ingest'
 
 # Written by ingest from the detection itself and by no other writer, so the
 # detector's answer stays comparable with whatever class later replaces it.
-DETECTOR_FIELDS = ('detector_class_name', 'detector_class_id', 'detector_confidence')
+DETECTOR_FIELDS = (
+    'detector_class_name',
+    'detector_class_id',
+    'detector_confidence',
+    'box_detector',
+    'box_detector_version',
+)
 
 
 def region_seed_status(item: DetectedItem | None = None) -> RegionStatus | None:
@@ -75,6 +83,13 @@ class DetectedItem:
     detector_class_name: str | None = None
     detector_class_id: int | None = None
     detector_confidence: float | None = None
+    # Which detector found the BOX (its profile model name and version label), main detector
+    # included; ``class_detector`` says where the class came from and changes. A person's move
+    # clears the pair; a drawn or imported item has none.
+    box_detector: str | None = None
+    box_detector_version: str | None = None
+    # Index of the detector in the run's list (0 is the main one); picks the object id, never stored.
+    det_source: int = 0
     pe_embedding: Any | None = None  # np.ndarray | None, kept loose to avoid a numpy import here
     # Why there is no ``pe_embedding``; ignored when the vector is present.
     embedding_state: str | None = None
@@ -96,6 +111,25 @@ class DetectedItem:
     # import's ``import_ids``, ``dataset_split``, ...). Written before
     # ``label``, so they can never override a class field.
     extra_fields: dict[str, Any] = field(default_factory=dict)
+
+
+def detector_crop_id(
+    image_id: str, bbox_norm: list[float] | tuple[float, ...], item: DetectedItem
+) -> str:
+    """The object id of ``item``'s box: the plain id for the main detector's box, the id that also
+    holds the detector for a later detector's (``det_source`` above 0).
+
+    Raises:
+        ValueError: a later detector's item that names no ``box_detector`` (two detectors' equal
+            boxes would share one id).
+    """
+    if item.det_source <= 0:
+        return crop_id(image_id, bbox_norm)
+    if not item.box_detector:
+        raise ValueError(f'the box of detector {item.det_source} has no box_detector')
+    return crop_id(
+        image_id, bbox_norm, detector=detector_id(item.box_detector, item.box_detector_version)
+    )
 
 
 def placement_fields(placed: Placement) -> dict[str, Any]:
@@ -268,5 +302,6 @@ __all__ = [
     'DetectedItem',
     'build_image_doc',
     'build_item_doc',
+    'detector_crop_id',
     'region_seed_status',
 ]

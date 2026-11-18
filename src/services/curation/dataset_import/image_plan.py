@@ -27,9 +27,9 @@ from src.services.curation.dataset_import.proposals import (
 )
 from src.services.curation.dataset_import.regions import ParentCandidate, attach_region_boxes
 from src.services.curation.dataset_import.scan import LabelBox
-from src.services.curation.item_doc import DetectedItem
+from src.services.curation.item_doc import DetectedItem, detector_crop_id
 from src.services.curation.wire import item_source_excludes
-from src.services.detection.geometry import crop_id as make_crop_id, stored_bbox_norm
+from src.services.detection.geometry import stored_bbox_norm
 from src.services.embedding_spaces.readers import vector_source_excludes
 
 
@@ -150,7 +150,7 @@ def _parent_candidates(
         for d in detect_parents:
             nb = detection_bbox_norm(d, img.width, img.height)
             parent_cands.append(
-                ParentCandidate(make_crop_id(img.image_id, list(nb)), nb, d.class_name)  # type: ignore[arg-type]
+                ParentCandidate(detector_crop_id(img.image_id, list(nb), d), nb, d.class_name)  # type: ignore[arg-type]
             )
     return parent_cands, detect_parents
 

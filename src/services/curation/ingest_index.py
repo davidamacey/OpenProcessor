@@ -45,11 +45,12 @@ from src.services.curation.item_doc import (
     DetectedItem,
     build_image_doc,
     build_item_doc,
+    detector_crop_id,
     region_seed_status,
 )
 from src.services.curation.ops_metrics import count_batch_fallback, count_whole_event
 from src.services.detection.crop_quality import blur_ratio, crop_lap_var, image_lap_var
-from src.services.detection.geometry import bbox_norm as _bbox_norm_fn, crop_id as _crop_id
+from src.services.detection.geometry import bbox_norm as _bbox_norm_fn
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
 from src.services.embedding_spaces.readers import WriteFields, frame_vector_field, item_write_fields
 from src.services.near_duplicates import content_key, ingest_claim
@@ -376,7 +377,7 @@ async def prepare_image(
 
     bnorms = [_bbox_norm_fn(it.bbox_pixel, full_w, full_h) for it in items]
     areas = [max(0.0, bn[2] - bn[0]) * max(0.0, bn[3] - bn[1]) for bn in bnorms]
-    cids = [_crop_id(ctx.image_id, bn) for bn in bnorms]
+    cids = [detector_crop_id(ctx.image_id, bn, it) for bn, it in zip(bnorms, items, strict=True)]
     rank_by_idx = {
         idx: rank
         for rank, idx in enumerate(

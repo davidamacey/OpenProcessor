@@ -146,6 +146,8 @@ def geometry_edit_merger(
             'bbox_norm': new_box,
             'crop_area_norm': box_area_norm(new_box),
             'geometry_source': GEOMETRY_SOURCE_HUMAN,
+            'box_detector': None,
+            'box_detector_version': None,
             'geometry_revision': revision + 1,
             EDIT_HISTORY_FIELD: history,
             'updated_at': now,

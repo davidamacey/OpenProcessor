@@ -52,6 +52,8 @@ def to_proposals(detections: list[DetectedItem], width: int, height: int) -> lis
             class_id=d.class_id,
             class_name=d.class_name or d.proposal_name,
             score=d.score,
+            box_detector=d.box_detector,
+            box_detector_version=d.box_detector_version,
         )
         for d in detections
     ]
@@ -65,6 +67,8 @@ def existing_items(docs: list[dict[str, Any]]) -> list[ExistingItem]:
             class_name=d.get('class_name'),
             locked=is_locked_item(d),
             detector_bbox_norm=stored_box(d.get('detector_bbox_norm')),
+            box_detector=d.get('box_detector'),
+            box_detector_version=d.get('box_detector_version'),
         )
         for d in docs
         if d.get('crop_id')

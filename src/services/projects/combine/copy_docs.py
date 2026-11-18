@@ -21,7 +21,7 @@ from src.config.project_context import ProjectHasNoKeyError
 from src.config.storage import store_local_dir
 from src.domain.embedding_state import DEFERRED
 from src.domain.image_completeness import INCOMPLETE_MARK_FIELD, ITEM_IDS_FIELD, REPAIR_LEASE_FIELD
-from src.services.detection.geometry import crop_id as make_crop_id
+from src.services.detection.geometry import crop_id as make_crop_id, source_detector_id
 
 
 if TYPE_CHECKING:
@@ -206,7 +206,9 @@ def transform_item(
         doc.pop('class_name', None)
     else:
         doc['class_id'], doc['class_name'] = target_class
-    doc['crop_id'] = make_crop_id(target_image_id, list(doc['bbox_norm']))
+    doc['crop_id'] = make_crop_id(
+        target_image_id, list(doc['bbox_norm']), detector=source_detector_id(item)
+    )
     doc.update(
         image_id=target_image_id,
         image_path=target_image_path_,

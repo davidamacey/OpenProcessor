@@ -45,7 +45,15 @@ class RepairPlan:
 
 
 def _includes() -> list[str]:
-    return ['image_id', 'bbox_norm', 'class_name', 'detector_bbox_norm', *lock_includes()]
+    return [
+        'image_id',
+        'bbox_norm',
+        'class_name',
+        'detector_bbox_norm',
+        'box_detector',
+        'box_detector_version',
+        *lock_includes(),
+    ]
 
 
 async def _existing_items(
@@ -81,6 +89,8 @@ def _proposal(doc: dict[str, Any]) -> Proposal:
         class_id=doc.get('class_id'),
         class_name=doc.get('class_name') or doc.get('proposal_name'),
         score=float(doc.get('detector_confidence') or 0.0),
+        box_detector=doc.get('box_detector'),
+        box_detector_version=doc.get('box_detector_version'),
     )
 
 
@@ -100,6 +110,8 @@ async def plan_repair(
             class_name=source.get('class_name'),
             locked=item_locked(source),
             detector_bbox_norm=stored_box(source.get('detector_bbox_norm')),
+            box_detector=source.get('box_detector'),
+            box_detector_version=source.get('box_detector_version'),
         )
         for crop_id, source in found.items()
         if (box := stored_box(source.get('bbox_norm'))) is not None
