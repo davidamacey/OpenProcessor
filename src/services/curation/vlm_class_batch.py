@@ -13,12 +13,11 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, NamedTuple
 
 from opensearchpy.exceptions import OpenSearchException
-from PIL import Image
 
 from src.config import get_region_fields
 from src.config.curation_accessors import items_index
-from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
+from src.services.curation.derived_files import DerivedPhoto
 from src.services.embedding_spaces.readers import vector_source_excludes
 from src.services.events.publish import apublish_crops_classified
 from src.services.labeling.run_labeler import vlm_stamp
@@ -99,29 +98,31 @@ async def class_context(
     )
 
 
-def chunk_crops(docs: dict[str, Any], ctx: VlmContext) -> list[Any]:
-    from src.services.curation.image_serving import (
-        THUMBNAIL_CACHE,
-        resolve_crop_root,
-        resolve_safe_path,
-    )
+async def chunk_crops(docs: dict[str, Any], ctx: VlmContext) -> list[Any]:
+    """The VLM crops of the item documents ``docs`` (each holding ``image_id``, ``image_path`` and
+    ``bbox_norm``): one derived-file call per photo; an item whose crop cannot be made is left out."""
+    from src.services.curation.vlm_batch import CropRequest, vlm_crop_jpegs
     from src.services.labeling.detector_hint import hinted_crop
 
-    crops = []
+    sources: dict[str, dict[str, Any]] = {}
+    requests: list[CropRequest] = []
     for crop_id, doc in docs.items():
         src = doc.get('_source') or {}
-        image_path = src.get('image_path', '')
-        bbox = src.get('bbox_norm')
-        if not image_path or not bbox or len(bbox) != 4:
+        image_id, image_path, bbox = (
+            src.get('image_id'),
+            src.get('image_path'),
+            src.get('bbox_norm'),
+        )
+        if not image_id or not image_path or not bbox or len(bbox) != 4:
             continue
-        try:
-            safe = resolve_safe_path(image_path, resolve_crop_root(image_path))
-            jpeg = THUMBNAIL_CACHE.get_or_compute(safe, tuple(bbox), size=224)
-        except (RequestRejectedError, OSError, ValueError, Image.DecompressionBombError) as exc:
-            logger.warning('pipeline_thumb_failed', crop_id=crop_id, error=str(exc))
-            continue
-        crops.append(hinted_crop(crop_id, jpeg, src, ctx.labeler._pack))
-    return crops
+        sources[crop_id] = src
+        requests.append(CropRequest(crop_id, DerivedPhoto(image_id, image_path), bbox))
+    jpegs = await vlm_crop_jpegs(requests)
+    return [
+        hinted_crop(crop_id, jpegs[crop_id], sources[crop_id], ctx.labeler._pack)
+        for crop_id in sources
+        if crop_id in jpegs
+    ]
 
 
 def updates_from_predictions(

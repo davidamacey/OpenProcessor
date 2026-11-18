@@ -156,24 +156,17 @@ def _wire_label_batch(
     seen: list[Any],
     doc_extra: dict[str, Any] | None = None,
 ) -> tuple[Any, Any]:
-    import io
-    from types import SimpleNamespace
 
     from _class_registry_fake import InMemoryRegistry
-    from PIL import Image
 
     import src.services.curation.vlm_batch as vlm_mod
     from curation.query_fakes import QueryFakeOpenSearch
     from src.config.curation_accessors import base_curation_config
 
     items = base_curation_config().items_index
-    buf = io.BytesIO()
-    Image.new('RGB', (32, 32), (1, 2, 3)).save(buf, format='JPEG')
-    (tmp_path / 'default').mkdir(exist_ok=True)
-    (tmp_path / 'default' / 'c1.jpg').write_bytes(buf.getvalue())
-    monkeypatch.setattr(
-        vlm_mod, 'get_curation_config', lambda: SimpleNamespace(crop_cache_dir=tmp_path)
-    )
+    from curation.conftest import fake_photo_jpegs
+
+    monkeypatch.setattr(vlm_mod, '_photo_jpegs', fake_photo_jpegs())
     reg = InMemoryRegistry()
     reg.add('widget')
     monkeypatch.setattr(vlm_mod, 'get_class_registry', lambda: reg)
@@ -183,6 +176,7 @@ def _wire_label_batch(
             items: {
                 'c1': {
                     'crop_id': 'c1',
+                    'image_id': 'img-c1',
                     'image_path': '/data/c1.jpg',
                     'bbox_norm': [0.1, 0.1, 0.5, 0.5],
                     'class_source': 'item_proposal',

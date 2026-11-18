@@ -9,6 +9,7 @@ here is the code under test: it is the boundary the routes talk to.
 from __future__ import annotations
 
 import copy
+import hashlib
 import io
 import json
 from dataclasses import dataclass, field
@@ -21,6 +22,7 @@ from config_store import memory_config
 from PIL import Image
 
 from curation.conftest import SCOPED, VlmApi, good_probe
+from curation.derived_fakes import FakeDerivedEngine, derived_folder
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config.curation_accessors import base_curation_config
 
@@ -109,7 +111,7 @@ class Stack:
     def seed(self, crop_id: str, **doc: Any) -> dict[str, Any]:
         item: dict[str, Any] = {
             'crop_id': crop_id,
-            'image_id': f'img-{crop_id}',
+            'image_id': hashlib.md5(crop_id.encode(), usedforsecurity=False).hexdigest(),
             'image_path': self.image_path,
             'bbox_norm': ITEM_BOX,
             'class_id': None,
@@ -148,6 +150,34 @@ class Stack:
         }
 
 
+class _PictureEngine(FakeDerivedEngine):
+    """The fake engine writing real pictures, for the stages that decode a crop."""
+
+    def _write(self, kind: str, name: str, image_id: str) -> None:
+        buf = io.BytesIO()
+        Image.new('RGB', (64, 48), (90, 120, 150)).save(buf, format='JPEG')
+        (derived_folder(self.store, kind, image_id) / name).write_bytes(buf.getvalue())
+
+
+def _install_derived_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The photo front over ``tmp_path`` (where ``frame.jpg`` is) and the engine that writes the
+    derived files into a store under it: the crops the routes send to the VLM come from there."""
+    from _content_fake import PhotoFront
+
+    from src.app.resources import AppResources
+    from src.clients import photo_path
+    from src.services.curation import derived_files
+
+    store = tmp_path / 'store'
+    store.mkdir()
+    monkeypatch.setenv('OP_STORAGE_URL', f'file://{store}')
+    monkeypatch.setenv('OP_SOURCE_ROOT', str(tmp_path))
+    front = PhotoFront(tmp_path)
+    monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: front)
+    monkeypatch.setattr(derived_files, 'call_engine', _PictureEngine(store))
+    monkeypatch.setattr(AppResources, 'frame_engine_pool', object())
+
+
 def build_stack(vlm_api: VlmApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Stack:
     from curation.conftest import ACTIVE
     from src.routers.curation import _raw_opensearch_dep, config_test as config_test_mod
@@ -175,6 +205,7 @@ def build_stack(vlm_api: VlmApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     import src.config.curation_accessors as curation_config_mod
 
     monkeypatch.setenv('OP_CROP_CACHE_DIR', str(tmp_path / 'crop_cache'))
+    _install_derived_engine(tmp_path, monkeypatch)
     monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
 
     registry = InMemoryRegistry()

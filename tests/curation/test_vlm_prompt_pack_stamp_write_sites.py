@@ -6,13 +6,11 @@ alongside ``RegionFields.profile``/``profile_revision``."""
 
 from __future__ import annotations
 
-import io
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
-from PIL import Image
 
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config import get_region_fields
@@ -36,6 +34,7 @@ pytestmark = pytest.mark.usefixtures('vlm_env_active')
 def _item(crop_id: str, **extra: Any) -> dict[str, Any]:
     return {
         'crop_id': crop_id,
+        'image_id': f'img-{crop_id}',
         'image_path': f'/data/{crop_id}.jpg',
         'bbox_norm': [0.1, 0.1, 0.5, 0.5],
         **boxes_write_fields(
@@ -69,15 +68,10 @@ async def test_label_batch_stamps_vlm_prompt_pack(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import src.services.curation.vlm_batch as vlm_mod
+    from curation.conftest import fake_photo_jpegs
     from src.services.curation.vlm_batch import run_label_batch
 
-    buf = io.BytesIO()
-    Image.new('RGB', (32, 32), (1, 2, 3)).save(buf, format='JPEG')
-    (tmp_path / 'default').mkdir(exist_ok=True)
-    (tmp_path / 'default' / 'cand.jpg').write_bytes(buf.getvalue())
-    monkeypatch.setattr(
-        vlm_mod, 'get_curation_config', lambda: SimpleNamespace(crop_cache_dir=tmp_path)
-    )
+    monkeypatch.setattr(vlm_mod, '_photo_jpegs', fake_photo_jpegs())
     reg = InMemoryRegistry()
     reg.add('widget')
     monkeypatch.setattr(vlm_mod, 'get_class_registry', lambda: reg)

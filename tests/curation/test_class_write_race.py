@@ -15,14 +15,11 @@ query-evaluating OpenSearch fake.
 
 from __future__ import annotations
 
-import io
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
-from PIL import Image
 
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config import CurationConfig, get_region_fields
@@ -69,6 +66,7 @@ def _restored_by_undo(doc: dict[str, Any]) -> None:
 def _discarded(crop_id: str) -> dict[str, Any]:
     return {
         'crop_id': crop_id,
+        'image_id': f'img-{crop_id}',
         'image_path': f'/data/{crop_id}.jpg',
         'bbox_norm': [0.1, 0.1, 0.5, 0.5],
         'pe_embedding': [0.1],
@@ -127,16 +125,10 @@ async def test_label_batch_skips_item_restored_during_vlm_call(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     import src.services.curation.vlm_batch as vlm_mod
+    from curation.conftest import fake_photo_jpegs
     from src.services.curation.vlm_batch import run_label_batch
 
-    buf = io.BytesIO()
-    Image.new('RGB', (32, 32), (1, 2, 3)).save(buf, format='JPEG')
-    (tmp_path / 'default').mkdir()
-    for cid in ('undone', 'plain'):
-        (tmp_path / 'default' / f'{cid}.jpg').write_bytes(buf.getvalue())
-    monkeypatch.setattr(
-        vlm_mod, 'get_curation_config', lambda: SimpleNamespace(crop_cache_dir=tmp_path)
-    )
+    monkeypatch.setattr(vlm_mod, '_photo_jpegs', fake_photo_jpegs())
     reg = InMemoryRegistry()
     reg.add('sportscar')
     monkeypatch.setattr(vlm_mod, 'get_class_registry', lambda: reg)
@@ -174,8 +166,9 @@ async def test_label_batch_skips_item_restored_during_vlm_call(
 async def test_pipeline_vlm_stage_skips_item_restored_during_vlm_call(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from curation.conftest import fake_photo_jpegs
     from src.routers.curation.pipeline_public import pipeline_auto_label
-    from src.services.curation import auto_label_run, image_serving
+    from src.services.curation import auto_label_run, vlm_batch
     from src.services.curation.autolabel import selection, vlm_stage
 
     fake = QueryFakeOpenSearch({ITEMS: {'undone': _discarded('undone'), 'plain': _plain('plain')}})
@@ -206,11 +199,7 @@ async def test_pipeline_vlm_stage_skips_item_restored_during_vlm_call(
     monkeypatch.setattr(
         'src.services.labeling.vlm_class_names.format_class_catalog', lambda *_a, **_k: ''
     )
-    monkeypatch.setattr(image_serving, 'resolve_crop_root', lambda _p: '/data')
-    monkeypatch.setattr(image_serving, 'resolve_safe_path', lambda p, _r: p)
-    monkeypatch.setattr(
-        image_serving, 'THUMBNAIL_CACHE', SimpleNamespace(get_or_compute=lambda *_a, **_k: b'jpeg')
-    )
+    monkeypatch.setattr(vlm_batch, '_photo_jpegs', fake_photo_jpegs())
 
     await pipeline_auto_label(opensearch=fake, run_vlm=True)
 

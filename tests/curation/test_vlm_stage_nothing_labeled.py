@@ -8,7 +8,6 @@ counts, and a run in which every selected crop failed fails the job.
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -31,8 +30,9 @@ async def _run(
     *,
     unreadable: frozenset[str] = frozenset(),
 ) -> Any:
+    from curation.conftest import fake_photo_jpegs
     from src.routers.curation.pipeline_public import pipeline_auto_label
-    from src.services.curation import auto_label_run, image_serving
+    from src.services.curation import auto_label_run, vlm_batch
     from src.services.curation.autolabel import selection, vlm_stage
 
     fake = QueryFakeOpenSearch({ITEMS: {cid: _item(cid) for cid in answers}})
@@ -44,11 +44,6 @@ async def _run(
 
         async def label_or_propose_batch(self, crops: list[Any], *_a: Any, **_k: Any) -> list[Any]:
             return [answers[c.img_id] for c in crops]
-
-    def thumb(path: str, *_a: Any, **_k: Any) -> bytes:
-        if any(cid in path for cid in unreadable):
-            raise FileNotFoundError(path)
-        return b'jpeg'
 
     monkeypatch.setattr(selection, 'classifier_class_sources', lambda: frozenset({'det_model'}))
     monkeypatch.setattr(vlm_stage, 'get_vlm_labeler', lambda *_a, **_k: _Labeler())
@@ -62,9 +57,7 @@ async def _run(
     monkeypatch.setattr(
         'src.services.labeling.vlm_class_names.format_class_catalog', lambda *_a, **_k: ''
     )
-    monkeypatch.setattr(image_serving, 'resolve_crop_root', lambda _p: '/data')
-    monkeypatch.setattr(image_serving, 'resolve_safe_path', lambda p, _r: p)
-    monkeypatch.setattr(image_serving, 'THUMBNAIL_CACHE', SimpleNamespace(get_or_compute=thumb))
+    monkeypatch.setattr(vlm_batch, '_photo_jpegs', fake_photo_jpegs(tuple(unreadable)))
     return await pipeline_auto_label(opensearch=fake, run_vlm=True)
 
 

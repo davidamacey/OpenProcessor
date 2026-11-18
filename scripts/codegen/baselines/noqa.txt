@@ -82,7 +82,6 @@ tests/bench/test_parity_capture.py	1	suppressions recorded when the ratchet land
 tests/bench/test_run_baseline.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/conftest.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/curation/assist_queue.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/curation/conftest.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/curation/cross_project_leak/_transport.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/curation/dataset_import/test_op_export.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/curation/test_backfill_region_embeddings.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower

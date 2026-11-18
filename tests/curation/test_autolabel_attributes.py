@@ -5,7 +5,6 @@ slot, apart from the class."""
 from __future__ import annotations
 
 import dataclasses
-from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -59,8 +58,9 @@ class _Labeler:
 
 
 async def _run(monkeypatch: pytest.MonkeyPatch, *, vlm_attributes: bool) -> Any:
+    from curation.conftest import fake_photo_jpegs
     from src.routers.curation.pipeline_public import pipeline_auto_label
-    from src.services.curation import auto_label_run, image_serving
+    from src.services.curation import auto_label_run, vlm_batch
     from src.services.curation.autolabel import selection, vlm_stage
 
     fake = QueryFakeOpenSearch({ITEMS: {cid: _item(cid) for cid in ('a', 'b')}})
@@ -78,13 +78,7 @@ async def _run(monkeypatch: pytest.MonkeyPatch, *, vlm_attributes: bool) -> Any:
     monkeypatch.setattr(
         'src.services.labeling.vlm_class_names.format_class_catalog', lambda *_a, **_k: ''
     )
-    monkeypatch.setattr(image_serving, 'resolve_crop_root', lambda _p: '/data')
-    monkeypatch.setattr(image_serving, 'resolve_safe_path', lambda p, _r: p)
-    monkeypatch.setattr(
-        image_serving,
-        'THUMBNAIL_CACHE',
-        SimpleNamespace(get_or_compute=lambda *_a, **_k: b'jpeg'),
-    )
+    monkeypatch.setattr(vlm_batch, '_photo_jpegs', fake_photo_jpegs())
     result = await pipeline_auto_label(
         opensearch=fake,
         run_vlm=True,

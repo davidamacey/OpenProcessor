@@ -181,22 +181,26 @@ def stack(vlm_api: VlmApi, tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> An
     return build_stack(vlm_api, tmp_path, monkeypatch)
 
 
+def fake_photo_jpegs(unreadable: tuple[str, ...] = ()) -> Any:
+    """Stands in for ``vlm_batch._photo_jpegs`` (the crops of one photo): every crop reads as a
+    tiny JPEG, except for a photo whose path holds one of ``unreadable`` (its file is gone)."""
+
+    async def fake(group: Any, _max_side: int) -> dict[str, bytes]:
+        path = group[0].photo.image_path
+        if any(marker in path for marker in unreadable):
+            raise FileNotFoundError(path)
+        return {request.key: b'jpeg' for request in group}
+
+    return fake
+
+
 @pytest.fixture
 def readable_crops(monkeypatch: pytest.MonkeyPatch) -> None:
     """Every crop image reads as a tiny JPEG, for tests whose items have no file
     behind them but must reach the VLM (a stage whose crops are all unreadable fails)."""
-    from types import SimpleNamespace
+    from src.services.curation import vlm_batch
 
-    # The images router binds THUMBNAIL_CACHE by name at import; import it first so a first
-    # import under the patch cannot keep the stand-in for every later test in the process.
-    import src.routers.curation.images  # noqa: F401 -- imported for its binding, not used
-    from src.services.curation import image_serving
-
-    monkeypatch.setattr(image_serving, 'resolve_crop_root', lambda _p: '/data')
-    monkeypatch.setattr(image_serving, 'resolve_safe_path', lambda p, _r: p)
-    monkeypatch.setattr(
-        image_serving, 'THUMBNAIL_CACHE', SimpleNamespace(get_or_compute=lambda *_a, **_k: b'jpeg')
-    )
+    monkeypatch.setattr(vlm_batch, '_photo_jpegs', fake_photo_jpegs())
 
 
 @pytest.fixture

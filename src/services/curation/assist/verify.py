@@ -12,19 +12,17 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from PIL import Image
-
 from src.clients.curation_opensearch.crops import mget_crops
 from src.clients.occ import occ_skip_on_conflict_bulk
 from src.clients.occ_locks import is_locked_box
 from src.config.curation_accessors import items_index
 from src.config.region_fields import get_region_fields
-from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
 from src.domain.region_boxes import read_boxes
 from src.services.curation.assist.chunk import ChunkOutcome
-from src.services.curation.crop_bytes import load_region_jpeg
+from src.services.curation.derived_files import DerivedPhoto
 from src.services.curation.region_verify import BoxVerdict, verifiable_boxes, verify_regions_update
+from src.services.curation.vlm_batch import CropRequest, vlm_crop_jpegs
 from src.services.embedding_spaces.readers import vector_source_excludes
 from src.services.labeling.run_labeler import vlm_stamp
 from src.services.labeling.vlm_models import RegionCrop
@@ -37,8 +35,6 @@ if TYPE_CHECKING:
     from opensearchpy import AsyncOpenSearch
 
 logger = get_logger(__name__)
-
-_READ_ERRORS = (RequestRejectedError, OSError, ValueError, Image.DecompressionBombError)
 
 
 async def verify_chunk(
@@ -56,27 +52,27 @@ async def verify_chunk(
         opensearch,
         ids,
         index=items_index(),
-        source_includes=[F.boxes, F.verifier, F.label_source, 'image_path'],
+        source_includes=[F.boxes, F.verifier, F.label_source, 'image_id', 'image_path'],
     )
     verdicts_by_id: dict[str, list[BoxVerdict]] = {}
     for crop_id in ids:
         src = (docs.get(crop_id) or {}).get('_source') or {}
-        image_path = src.get('image_path', '')
+        image_id, image_path = src.get('image_id', ''), src.get('image_path', '')
         wanted: Collection[str] | None = None if box_ids is None else box_ids.get(crop_id, [])
         out.verify_locked += sum(
             1
             for b in read_boxes(src, F)
             if is_locked_box(b) and (wanted is None or b.box_id in wanted)
         )
-        if not image_path:
+        if not image_id or not image_path:
             continue
-        for box in verifiable_boxes(src, F, box_ids=wanted):
-            try:
-                jpeg = load_region_jpeg(image_path, tuple(box.bbox_norm))
-            except _READ_ERRORS as exc:
-                logger.warning(
-                    'assist_verify_thumb_failed', crop_id=crop_id, box_id=box.box_id, error=str(exc)
-                )
+        photo = DerivedPhoto(image_id, image_path)
+        boxes = list(verifiable_boxes(src, F, box_ids=wanted))
+        jpegs = await vlm_crop_jpegs([CropRequest(b.box_id, photo, b.bbox_norm) for b in boxes])
+        for box in boxes:
+            jpeg = jpegs.get(box.box_id)
+            if jpeg is None:
+                logger.warning('assist_verify_thumb_failed', crop_id=crop_id, box_id=box.box_id)
                 out.unreadable += 1
                 continue
             verdict = await labeler.verify_region(RegionCrop(crop_id=crop_id, jpeg_bytes=jpeg))
