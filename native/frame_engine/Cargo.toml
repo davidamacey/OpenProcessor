@@ -34,6 +34,7 @@ nalgebra = { version = "=0.35.0", default-features = false, features = ["std"] }
 png = { workspace = true }
 prometheus-client = "=0.26.0"
 procfs = { version = "=0.18.0", default-features = false }
+op_config = { path = "../op_config" }
 op_local_file = { path = "../op_local_file" }
 op_storage = { path = "../op_storage" }
 prost = { workspace = true }

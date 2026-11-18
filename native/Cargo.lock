@@ -1038,6 +1038,7 @@ dependencies = [
  "lcms2",
  "memchr",
  "nalgebra",
+ "op_config",
  "op_local_file",
  "op_storage",
  "png",

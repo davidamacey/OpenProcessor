@@ -2,12 +2,19 @@
 //! file. The names are the key rule of `src/domain/derived_keys.py`; `contracts/json/
 //! derived_key_cases.json` holds the two to it case by case (`tests/derived_key_cases.rs`).
 //!
-//! This module only names things: it holds the store handle and the pure naming functions. The
-//! writes are the photo flow's.
+//! It holds the store handle, the pure naming functions and the one write of a derived file
+//! ([`DerivedStore::write`]); which files a photo makes is the photo flow's (`derived_flow.rs`).
 
+use std::path::Path;
+use std::sync::Arc;
+
+use bytes::Bytes;
+use op_config::Env;
 use op_storage::derived::Derived;
-use op_storage::durable::Durable;
-use op_storage::keys::{ImageId, ProjectId};
+use op_storage::durable::{Durable, STORAGE_URL_KEY};
+use op_storage::error::{KeyError, StorageError};
+use op_storage::keys::{DerivedKind, ImageId, ProjectId, StorageKey};
+use op_storage::local::LocalRoots;
 use sha2::{Digest, Sha256};
 
 use crate::pyfmt::repr_float;
@@ -61,6 +68,10 @@ pub struct DerivedStore {
     pub durable: Durable,
 }
 
+/// The settings that name the engine's two read roots, which the store is built beside.
+const LANDING_ROOT: &str = "OP_FRAME_ENGINE_LANDING_ROOT";
+const SOURCE_ROOT: &str = "OP_FRAME_ENGINE_SOURCE_ROOT";
+
 impl DerivedStore {
     /// The store over `durable`.
     #[must_use]
@@ -69,6 +80,89 @@ impl DerivedStore {
             derived: Derived::new(durable.clone(), None),
             durable,
         }
+    }
+
+    /// The store `OP_STORAGE_URL` names, built once at the start; `None` when it is unset (the
+    /// engine then refuses every request that carries `derived`). `Durable` takes the landing and
+    /// source roots only to tell whether a landed photo can be linked, which the engine never
+    /// asks, but it needs both, so a set URL with either root unset is refused.
+    ///
+    /// # Errors
+    ///
+    /// The text naming the setting: a root that is unset or not a directory, or a URL the store
+    /// cannot be built from (a missing directory, another scheme).
+    pub fn from_settings(
+        env: &Env,
+        landing: Option<&Path>,
+        sources: Option<&Path>,
+    ) -> Result<Option<Arc<Self>>, String> {
+        if !env.is_set(STORAGE_URL_KEY) {
+            return Ok(None);
+        }
+        let (Some(landing), Some(sources)) = (landing, sources) else {
+            return Err(format!(
+                "{STORAGE_URL_KEY} is set, so {LANDING_ROOT} and {SOURCE_ROOT} must be set too"
+            ));
+        };
+        let roots = LocalRoots::new(landing, sources).map_err(|e| e.to_string())?;
+        let durable = Durable::from_settings(env, &roots).map_err(|e| e.to_string())?;
+        Ok(Some(Arc::new(Self::new(durable))))
+    }
+
+    /// Write one derived file of the request's photo under `kind`, unless it is already there:
+    /// a file named by its content (box and variant) or by its rendition holds the same bytes
+    /// whenever it is made, so an existing one is left alone. The write itself is
+    /// [`Derived::put`]: a staging file moved into place, synced, so a reader never sees half a file.
+    ///
+    /// # Errors
+    ///
+    /// [`WriteError::Key`] when the name or the request's parts do not make a store key,
+    /// [`WriteError::Store`] when the store fails (the photo then answers `derived_failed`).
+    pub async fn write(
+        &self,
+        request: &DerivedRequest,
+        kind: DerivedKind,
+        name: &str,
+        bytes: Bytes,
+    ) -> Result<(), WriteError> {
+        let key = StorageKey::derived(request.project, kind, &request.image, name)?;
+        if self.durable.exists(&key).await? {
+            return Ok(());
+        }
+        self.derived.put(&key, bytes).await?;
+        Ok(())
+    }
+}
+
+/// Why a derived file was not written.
+#[derive(Debug)]
+pub enum WriteError {
+    /// The name or the request's parts do not make a store key (`bad_key`).
+    Key(KeyError),
+    /// The store failed to answer or to write (`derived_write_failed`).
+    Store(StorageError),
+}
+
+impl std::fmt::Display for WriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Key(e) => write!(f, "bad_key: {e}"),
+            Self::Store(e) => write!(f, "derived_write_failed: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for WriteError {}
+
+impl From<KeyError> for WriteError {
+    fn from(e: KeyError) -> Self {
+        Self::Key(e)
+    }
+}
+
+impl From<StorageError> for WriteError {
+    fn from(e: StorageError) -> Self {
+        Self::Store(e)
     }
 }
 
@@ -107,21 +201,34 @@ impl DerivedRequest {
         !self.cuts.is_empty() || !self.renditions.is_empty()
     }
 
-    /// The names of the files this request writes for a photo whose detected or stored boxes are
-    /// `boxes`: the plain crops in box order (when `crops`), then the cuts in the order given,
-    /// then the thumbnails. A name can repeat; the file is then written once.
+    /// The files this request writes for a photo whose detected or stored boxes are `boxes`, each
+    /// with its kind: the plain crops in box order (when `crops`), then the cuts in the order
+    /// given, then the thumbnails. A name can repeat; the file is then written once.
     #[must_use]
-    pub fn names(&self, boxes: &[[f64; 4]]) -> Vec<String> {
+    pub fn files(&self, boxes: &[[f64; 4]]) -> Vec<(DerivedKind, String)> {
+        let crop = |name| (DerivedKind::Crops, name);
         let plain = boxes
             .iter()
             .filter(|_| self.crops)
-            .map(|b| crop_name(*b, 0.0, 0, 0));
+            .map(|b| crop(crop_name(*b, 0.0, 0, 0)));
         let cuts = self
             .cuts
             .iter()
-            .map(|c| crop_name(c.bbox, c.pad, c.min_side, c.max_side));
-        let thumbs = self.renditions.iter().map(rendition_file_name);
+            .map(|c| crop(crop_name(c.bbox, c.pad, c.min_side, c.max_side)));
+        let thumbs = self
+            .renditions
+            .iter()
+            .map(|r| (DerivedKind::Thumbs, rendition_file_name(r)));
         plain.chain(cuts).chain(thumbs).collect()
+    }
+
+    /// The names of [`DerivedRequest::files`], in the same order.
+    #[must_use]
+    pub fn names(&self, boxes: &[[f64; 4]]) -> Vec<String> {
+        self.files(boxes)
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect()
     }
 }
 
@@ -168,3 +275,7 @@ pub fn crop_name(bbox: [f64; 4], pad: f64, min_side: u32, max_side: u32) -> Stri
 pub fn rendition_file_name(rendition: &Rendition) -> String {
     format!("{}.jpg", rendition.name)
 }
+
+#[cfg(test)]
+#[path = "derived_files_tests.rs"]
+mod tests;

@@ -152,9 +152,6 @@ pub struct GpuPipeline {
     registrations: [AtomicU64; 3],
     /// nvJPEG's device peak last logged, in steps of [`NVJPEG_LOG_STEP`].
     nvjpeg_logged: AtomicU64,
-    /// Where derived files are written; none when the engine has no store, which refuses every
-    /// request that carries `derived`.
-    derived: Option<Arc<DerivedStore>>,
 }
 
 /// The nvJPEG device peak is logged each time it passes another step of this many bytes.
@@ -279,6 +276,7 @@ impl GpuPipeline {
             colour: ColourStep::new(s.colour_tables as usize, metrics.colour_table_bytes.clone()),
             metrics,
             dictionary: Arc::new(dictionary),
+            derived,
         };
         Ok(Self {
             flow,
@@ -287,7 +285,6 @@ impl GpuPipeline {
             lost_counted: AtomicBool::new(false),
             registrations: Default::default(),
             nvjpeg_logged: AtomicU64::new(0),
-            derived,
         })
     }
 
@@ -330,7 +327,8 @@ impl Pipeline for GpuPipeline {
     }
 
     fn check_derived(&self, _derived: &DerivedRequest) -> Result<(), RequestError> {
-        self.derived
+        self.flow
+            .derived
             .as_ref()
             .map(|_| ())
             .ok_or_else(RequestError::missing_store)

@@ -1,5 +1,5 @@
 //! Protocol version 1 as a client: one unary `ModelInfer` per photo to the model `frame_engine`,
-//! the inputs `image` and `plan` (BYTES, one element each, in `raw_input_contents`, an element
+//! the inputs `image` and `plan` (and `derived` for a run with `--derived-dir`; BYTES, one element each, in `raw_input_contents`, an element
 //! being a 4-byte little-endian length and its bytes), no `outputs` filter (as the API sends,
 //! so the answer is the whole answer), and the answer read for `status`, `decode_route` and
 //! `branch_status` (`contracts/json/frame_engine_v1.json`; `src/clients/frame_engine.py`).
@@ -19,6 +19,7 @@ use serde_json::Value;
 use tonic::transport::{Channel, Endpoint};
 
 use crate::exchange::{Exchange, Outcome};
+use crate::list::sha256_hex;
 use crate::proto::grpc_inference_service_client::GrpcInferenceServiceClient;
 use crate::proto::model_infer_request::InferInputTensor;
 use crate::proto::{
@@ -90,14 +91,27 @@ fn bytes_input(name: &str) -> InferInputTensor {
 
 /// The request for one photo: `image` (or `source`, the native engine's read by key) then
 /// `plan`, both already packed.
-pub fn infer_request(id: usize, input: &str, photo: &Bytes, plan: &Bytes) -> ModelInferRequest {
-    ModelInferRequest {
+///
+/// `derived`, when given, is the third input: the files the engine writes to its store.
+pub fn infer_request(
+    id: usize,
+    input: &str,
+    photo: &Bytes,
+    plan: &Bytes,
+    derived: Option<&Bytes>,
+) -> ModelInferRequest {
+    let mut request = ModelInferRequest {
         model_name: MODEL.to_string(),
         id: id.to_string(),
         inputs: vec![bytes_input(input), bytes_input("plan")],
         raw_input_contents: vec![photo.clone(), plan.clone()],
         ..Default::default()
+    };
+    if let Some(derived) = derived {
+        request.inputs.push(bytes_input("derived"));
+        request.raw_input_contents.push(derived.clone());
     }
+    request
 }
 
 fn first_element(response: &ModelInferResponse, name: &str) -> Option<String> {
@@ -173,6 +187,8 @@ pub struct EngineClient {
     /// The input the elements travel in: `image`, or `source` for a run by key.
     input: &'static str,
     plan: Bytes,
+    /// The `derived` document of each photo, packed; empty when the run writes no derived files.
+    derived: Vec<Bytes>,
     timeout: Duration,
 }
 
@@ -185,6 +201,7 @@ impl EngineClient {
             images: photos.iter().map(|p| pack_bytes(p)).collect(),
             input: "image",
             plan: pack_bytes(plan.as_bytes()),
+            derived: Vec::new(),
             timeout,
         }
     }
@@ -203,8 +220,31 @@ impl EngineClient {
             images: documents.iter().map(|d| pack_bytes(d.as_bytes())).collect(),
             input: "source",
             plan: pack_bytes(plan.as_bytes()),
+            derived: Vec::new(),
             timeout,
         }
+    }
+
+    /// The same client, sending the `derived` input with every photo: the crops of its objects and
+    /// its `grid_360` thumbnail written under `dir` (relative to the engine's store), the photo's
+    /// image id being the first 32 hex characters of the SHA-256 of its bytes. `photos` are the
+    /// list's photos in the list's order.
+    #[must_use]
+    pub fn with_derived(mut self, dir: &str, photos: &[Bytes]) -> Self {
+        self.derived = photos
+            .iter()
+            .map(|photo| {
+                let document = serde_json::json!({
+                    "crops": true,
+                    "cuts": [],
+                    "dir": dir,
+                    "image_id": &sha256_hex(photo)[..32],
+                    "renditions": ["grid_360"],
+                });
+                pack_bytes(document.to_string().as_bytes())
+            })
+            .collect();
+        self
     }
 
     fn channel(&self) -> Client {
@@ -219,6 +259,7 @@ impl Exchange for EngineClient {
             self.input,
             &self.images[index],
             &self.plan,
+            self.derived.get(index),
         ));
         request.set_timeout(self.timeout);
         let mut client = self.channel();

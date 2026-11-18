@@ -87,6 +87,7 @@ fn bed_with(region: usize, window: usize, budget: u64, workers: u32) -> Bed {
         metrics: Metrics::new(),
         colour: ColourStep::new(2, Gauge::default()),
         dictionary: Arc::new(CtcDecoder::from_text(DICTIONARY)),
+        derived: None,
     };
     Bed { fake, flow }
 }
@@ -747,6 +748,8 @@ async fn the_crop_jpegs_are_packed_as_bytes_elements() {
 
 #[path = "tests_combined.rs"]
 mod combined;
+#[path = "tests_derived.rs"]
+mod derived;
 #[path = "tests_detectors.rs"]
 mod detectors;
 #[path = "faces_tests.rs"]

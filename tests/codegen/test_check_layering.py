@@ -233,7 +233,7 @@ def test_the_fixture_workspace_follows_the_crate_table() -> None:
         ('op_db', 'op_jobs', None),
         ('op_config', 'op_db', 'dev'),
         ('op_jobs', 'op_storage', 'build'),
-        ('frame_engine', 'op_config', None),
+        ('frame_engine', 'op_db', None),
         ('op_jobs', 'frame_engine', None),
     ],
 )
