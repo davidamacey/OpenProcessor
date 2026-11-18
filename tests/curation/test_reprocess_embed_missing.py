@@ -132,10 +132,11 @@ async def test_without_only_missing_the_selection_is_rewritten(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake, pe, service = _world(tmp_path, monkeypatch)
-    await apply_reprocess(
+    resp = await apply_reprocess(
         fake, _req(crops=['car', 'have'], only_missing=False), service_factory=_factory(service)
     )
-    assert pe.crop_calls == 2
+    assert resp.scopes[0].detail['crop_written'] == 2
+    assert pe.crop_calls == 1  # both items carry one box: the photo's plan embeds it once
     assert docs(fake)['have']['pe_embedding'] == [0.0, 0.0, 1.0]
 
 
@@ -259,8 +260,9 @@ async def test_a_cap_embeds_only_the_limit(tmp_path: Path, monkeypatch: pytest.M
         embed=EmbedOptions(only_missing=True),
         dry_run=False,
     )
-    await apply_reprocess(fake, req, service_factory=_factory(service))
-    assert pe.crop_calls == 2
+    resp = await apply_reprocess(fake, req, service_factory=_factory(service))
+    assert resp.scopes[0].detail['crop_written'] == 2
+    assert pe.crop_calls == 1  # the two items carry one box: the photo's plan embeds it once
 
 
 def test_limit_and_sample_apply_to_a_filter_only() -> None:

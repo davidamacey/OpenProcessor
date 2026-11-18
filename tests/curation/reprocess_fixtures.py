@@ -8,10 +8,9 @@ import io
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
-from fused_output import GpuDecodeAbsent, fused_tensor
 from PIL import Image
-from tritonclient.utils import InferenceServerException
 
+from curation.engine_fakes import Engine
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config import DetectionProfile, RegionStatus, get_curation_config
 from src.config.region_fields import get_region_fields
@@ -140,38 +139,40 @@ def jpeg_bytes(size: tuple[int, int] = (400, 300), seed: int = 0) -> bytes:
     return buf.getvalue()
 
 
-class FakeInferResult:
-    def __init__(self, outputs: dict[str, np.ndarray]) -> None:
-        self._outputs = outputs
-
-    def as_numpy(self, name: str) -> np.ndarray:
-        return self._outputs[name]
-
-
-class FakeTriton(GpuDecodeAbsent):
-    """Fused-tensor detections (x1, y1, x2, y2, score, class_id), box coordinates as fractions
-    of the network input; ``detections`` can be swapped between calls."""
+class FakeTriton:
+    """The detections the fake frame engine answers (x1, y1, x2, y2, score, class_id), box
+    coordinates as fractions of the network input; ``detections`` can be swapped between calls."""
 
     def __init__(self, detections: list[tuple[float, float, float, float, float, int]]) -> None:
         self.detections = detections
         self.calls = 0
-        #: Models this fake repository serves; the GPU image-prep model is not one of them.
-        self.ready: frozenset[str] = frozenset()
 
     async def is_model_ready(self, model_name: str) -> bool:
-        return model_name in self.ready
+        return True
 
     async def load_model(self, model_name: str) -> None:
-        # The GPU image-prep model is not in this fake repository: the CPU decode path runs.
-        raise InferenceServerException(f'{model_name}: not in the repository')
+        return None
 
-    async def get_model_input_datatype(self, model_name: str) -> str:
-        return 'UINT8'
 
-    async def infer(self, model_name: str, inputs: list, outputs: list) -> FakeInferResult:
-        self.calls += 1
-        batch = int(inputs[0].shape()[0]) if hasattr(inputs[0], 'shape') else 1
-        return FakeInferResult({'output0': fused_tensor(self.detections, net=NET, batch=batch)})
+class _TritonEngine(Engine):
+    """The frame engine of the reprocess tests: it answers the detections the test sets on its
+    ``FakeTriton`` (fractions of the network input) and counts each photo as one call."""
+
+    def __init__(self, triton: FakeTriton) -> None:
+        super().__init__('ok', {})
+        self.read_sizes = True
+        self.triton = triton
+
+    async def infer(self, model: str, inputs: list, outputs: list, **kw: Any) -> Any:
+        self.triton.calls += 1
+        self.detections = np.array(
+            [
+                [x1 * NET, y1 * NET, x2 * NET, y2 * NET, score, cls]
+                for x1, y1, x2, y2, score, cls in self.triton.detections
+            ],
+            np.float32,
+        ).reshape(-1, 6)
+        return await super().infer(model, inputs, outputs, **kw)
 
 
 class FakePE:
@@ -264,7 +265,7 @@ def make_service(
         confidence_floor=0.5,
         batch_limit=8,
     )
-    return CurationIngestService(
+    svc = CurationIngestService(
         opensearch=fake,
         triton_pool=triton,
         registry=cast('Any', FakeRegistry()),
@@ -272,6 +273,8 @@ def make_service(
         pe_encoder=pe or FakePE(),
         config=get_curation_config(),
     )
+    svc.frame_engine = _TritonEngine(triton)
+    return svc
 
 
 __all__ = [
