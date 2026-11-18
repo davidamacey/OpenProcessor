@@ -34,8 +34,9 @@ fn photo(image: &[u8]) -> Photo {
     let clock = RequestClock::start(Instant::now(), 30.0);
     Photo {
         image: ImageInput::Bytes(Bytes::copy_from_slice(image)),
-        plan: parse_plan(PLAN.as_bytes(), false).expect("plan"),
+        plan: parse_plan(PLAN.as_bytes(), false, false).expect("plan"),
         boxes: None,
+        derived: None,
         request: Arc::new(RequestState::new(clock)),
     }
 }

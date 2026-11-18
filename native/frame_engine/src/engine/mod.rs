@@ -30,6 +30,7 @@ use crate::colour::ColourStep;
 use crate::lane_budget;
 use crate::metrics::{ByCause, ByCode, Metrics};
 use crate::photo::budget::GpuBudget;
+use crate::photo::derived_files::{DerivedRequest, DerivedStore};
 use crate::photo::read::KeyedRoots;
 use crate::photo::{PhotoFlow, PhotoSettings};
 use crate::pipeline::{Photo, PhotoAnswer, Pipeline, PipelineError};
@@ -151,6 +152,9 @@ pub struct GpuPipeline {
     registrations: [AtomicU64; 3],
     /// nvJPEG's device peak last logged, in steps of [`NVJPEG_LOG_STEP`].
     nvjpeg_logged: AtomicU64,
+    /// Where derived files are written; none when the engine has no store, which refuses every
+    /// request that carries `derived`.
+    derived: Option<Arc<DerivedStore>>,
 }
 
 /// The nvJPEG device peak is logged each time it passes another step of this many bytes.
@@ -182,7 +186,11 @@ impl GpuPipeline {
     /// # Errors
     ///
     /// Any start step fails (device identity, CUDA context, pools, region, model-server channels, kernels, registration); the text names the step.
-    pub fn start(s: &Settings, metrics: Arc<Metrics>) -> Result<Self, String> {
+    pub fn start(
+        s: &Settings,
+        metrics: Arc<Metrics>,
+        derived: Option<Arc<DerivedStore>>,
+    ) -> Result<Self, String> {
         let (_, bus) = identify(s.expect_bus_id.as_deref())?;
         let dictionary = step("OCR dictionary", || {
             CtcDecoder::from_file(std::path::Path::new(DICTIONARY_PATH))
@@ -279,6 +287,7 @@ impl GpuPipeline {
             lost_counted: AtomicBool::new(false),
             registrations: Default::default(),
             nvjpeg_logged: AtomicU64::new(0),
+            derived,
         })
     }
 
@@ -318,6 +327,13 @@ impl Pipeline for GpuPipeline {
 
     fn check_source(&self, file: &FileRef) -> Result<(), RequestError> {
         self.flow.settings.keyed.check(file)
+    }
+
+    fn check_derived(&self, _derived: &DerivedRequest) -> Result<(), RequestError> {
+        self.derived
+            .as_ref()
+            .map(|_| ())
+            .ok_or_else(RequestError::missing_store)
     }
 
     async fn check(&self) {

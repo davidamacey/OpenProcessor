@@ -111,6 +111,13 @@
       4096
     ]
   },
+  "derived_faults": [
+    "bad_derived_json",
+    "bad_derived_field",
+    "bad_key",
+    "derived_store_missing",
+    "derived_write_failed"
+  ],
   "failure_statuses": [
     {
       "failure": "overload",
@@ -165,6 +172,14 @@
       "shape": [
         -1,
         4
+      ]
+    },
+    {
+      "datatype": "BYTES",
+      "name": "derived",
+      "required": false,
+      "shape": [
+        1
       ]
     }
   ],
@@ -519,6 +534,13 @@
       "shape": [
         -1
       ]
+    },
+    {
+      "datatype": "BYTES",
+      "name": "derived_names",
+      "shape": [
+        -1
+      ]
     }
   ],
   "outputs_filter": {
@@ -531,7 +553,8 @@
     "huge",
     "over_budget",
     "gpu_memory",
-    "decoder"
+    "decoder",
+    "derived_failed"
   ],
   "ping_policy": {
     "client_keepalive_time_ms": 30000,
@@ -697,6 +720,7 @@
   "size_output": "size",
   "sources": [
     "src/domain/frame_engine_wire.py",
+    "src/domain/derived_keys.py",
     "src/domain/decode_route.py",
     "src/clients/frame_engine.py",
     "native/frame_engine/src/front/mod.rs",

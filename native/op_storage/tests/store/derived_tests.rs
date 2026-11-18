@@ -9,7 +9,7 @@ use op_storage::cache::DiskCache;
 use op_storage::derived::{CACHE_MAX_BYTES_KEY, CACHE_ROOT_KEY, Derived};
 use op_storage::durable::{Backend, Durable};
 use op_storage::error::StorageError;
-use op_storage::keys::{DerivedKind, ProjectId, StorageKey};
+use op_storage::keys::{DerivedKind, ImageId, ProjectId, StorageKey};
 
 use crate::support::{World, world};
 
@@ -21,8 +21,12 @@ fn derived(w: &World, cap: Option<u64>) -> Derived {
     Derived::new(durable, cache)
 }
 
-fn thumb(photo: i64, name: &str) -> StorageKey {
-    StorageKey::derived(ProjectId(1), DerivedKind::Thumbs, photo, name).unwrap()
+fn image(photo: u128) -> ImageId {
+    ImageId::parse(&format!("{photo:032x}")).unwrap()
+}
+
+fn thumb(photo: u128, name: &str) -> StorageKey {
+    StorageKey::derived(ProjectId(1), DerivedKind::Thumbs, &image(photo), name).unwrap()
 }
 
 fn cache_file(w: &World, key: &StorageKey) -> std::path::PathBuf {
@@ -41,7 +45,7 @@ async fn a_derived_file_is_written_read_replaced_and_deleted_by_prefix() {
 
     let other = thumb(4, "256.jpg");
     d.put(&other, Bytes::from_static(b"keep")).await.unwrap();
-    let prefix = StorageKey::derived_prefix(ProjectId(1), DerivedKind::Thumbs, 42);
+    let prefix = StorageKey::derived_prefix(ProjectId(1), DerivedKind::Thumbs, &image(42));
     assert_eq!(d.delete_prefix(&prefix).await.unwrap(), 1);
     assert!(matches!(
         d.get(&key).await,
@@ -116,7 +120,7 @@ async fn a_file_erased_behind_the_cache_is_not_served_and_its_copy_is_dropped() 
     assert_eq!(reader.get(&key).await.unwrap(), "secret");
     assert!(cache_file(&w, &key).exists());
 
-    let prefix = StorageKey::derived_prefix(ProjectId(1), DerivedKind::Thumbs, 1);
+    let prefix = StorageKey::derived_prefix(ProjectId(1), DerivedKind::Thumbs, &image(1));
     writer.delete_prefix(&prefix).await.unwrap();
 
     assert!(matches!(
@@ -137,7 +141,7 @@ async fn deleting_by_prefix_empties_this_processs_cache_for_it() {
     d.delete_prefix(&StorageKey::derived_prefix(
         ProjectId(1),
         DerivedKind::Thumbs,
-        1,
+        &image(1),
     ))
     .await
     .unwrap();
@@ -242,7 +246,7 @@ async fn erasing_through_one_process_removes_the_copy_every_process_of_the_host_
     first.get(&key).await.unwrap();
     assert!(cache_file(&w, &key).exists());
 
-    let prefix = StorageKey::derived_prefix(ProjectId(1), DerivedKind::Thumbs, 1);
+    let prefix = StorageKey::derived_prefix(ProjectId(1), DerivedKind::Thumbs, &image(1));
     second.delete_prefix(&prefix).await.unwrap();
 
     assert!(!cache_file(&w, &key).exists(), "the shared copy is gone");
@@ -312,7 +316,7 @@ async fn processes_writing_reading_and_evicting_in_one_directory_never_see_a_bad
         tasks.spawn(async move {
             for round in 0..40_i64 {
                 let i = (round + who as i64) % 8 + 1;
-                let key = thumb(i, "a.jpg");
+                let key = thumb(i.unsigned_abs().into(), "a.jpg");
                 d.put(&key, body(i)).await.unwrap();
                 assert_eq!(d.get(&key).await.unwrap(), body(i), "key {i}");
             }
@@ -321,12 +325,16 @@ async fn processes_writing_reading_and_evicting_in_one_directory_never_see_a_bad
     while let Some(done) = tasks.join_next().await {
         done.unwrap();
     }
-    let leftovers = fs::read_dir(w.base.join("cache").join("projects/1/derived/thumbs/1"))
-        .map(|d| {
-            d.flatten()
-                .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
-                .count()
-        })
-        .unwrap_or(0);
+    let leftovers = fs::read_dir(
+        w.base
+            .join("cache")
+            .join(format!("projects/1/derived/thumbs/{}", image(1))),
+    )
+    .map(|d| {
+        d.flatten()
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".tmp"))
+            .count()
+    })
+    .unwrap_or(0);
     assert_eq!(leftovers, 0);
 }

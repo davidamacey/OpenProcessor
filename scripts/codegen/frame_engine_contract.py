@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 SCRIPT_REL = 'scripts/codegen/export_api_contracts.py'
 SOURCES = [
     'src/domain/frame_engine_wire.py',
+    'src/domain/derived_keys.py',
     'src/domain/decode_route.py',
     'src/clients/frame_engine.py',
     'native/frame_engine/src/front/mod.rs',
@@ -53,6 +54,7 @@ SHAPES: dict[str, list[int]] = {
     'image': [1],
     'plan': [1],
     'boxes': [-1, 4],
+    'derived': [1],
     'status': [1],
     'decode_route': [1],
     'branch_status': [1],
@@ -80,6 +82,7 @@ SHAPES: dict[str, list[int]] = {
     'ocr_det_scores': [-1],
     'ocr_overflow': [1],
     'derivative_jpegs': [-1],
+    'derived_names': [-1],
 }
 
 #: ``ModelInfer`` checks in the order the engine's front (``native/frame_engine/src/front/mod.rs``) runs them; the first that fails
@@ -213,7 +216,7 @@ def render_protocol() -> dict[str, Any]:
     model_version = str(wire.PROTOCOL_VERSION)
     input_tensors = _tensors(wire.INPUT_DATATYPES)
     for tensor in input_tensors:
-        tensor['required'] = tensor['name'] != wire.BOXES
+        tensor['required'] = tensor['name'] not in wire.OPTIONAL_INPUTS
     return {
         'generated_by': SCRIPT_REL,
         'sources': SOURCES,
@@ -244,7 +247,13 @@ def render_protocol() -> dict[str, Any]:
         'failure_statuses': FAILURE_STATUSES,
         'stages': STAGES,
         'metrics': METRICS,
-        'photo_statuses': [wire.STATUS_OK, *decode_route.PREP_STATUSES],
+        'photo_statuses': [
+            wire.STATUS_OK,
+            *decode_route.PREP_STATUSES,
+            wire.STATUS_DERIVED_FAILED,
+        ],
+        # the faults of the optional ``derived`` input, in the order the engine checks them
+        'derived_faults': list(wire.DERIVED_FAULTS),
         'decode_routes': [
             wire.DECODED_GPU,
             *(f'cpu_{reason}' for reason in decode_route.CPU_REASONS),
@@ -299,10 +308,15 @@ def render_plan_cases() -> dict[str, Any]:
     from src.domain import frame_engine_wire as wire
 
     cases = []
-    for case_id, text, has_boxes in plan_cases():
-        case: dict[str, Any] = {'id': case_id, 'plan': text, 'has_boxes': has_boxes}
+    for case_id, text, has_boxes, derived_work in plan_cases():
+        case: dict[str, Any] = {
+            'id': case_id,
+            'plan': text,
+            'has_boxes': has_boxes,
+            'derived_work': derived_work,
+        }
         try:
-            plan = wire.parse_plan(text, has_boxes=has_boxes)
+            plan = wire.parse_plan(text, has_boxes=has_boxes, derived_work=derived_work)
         except wire.EnginePlanError as exc:
             case['fault'] = exc.fault
             if exc.fault != 'bad_json':

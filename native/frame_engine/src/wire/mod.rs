@@ -10,6 +10,7 @@
 pub mod branch_status;
 pub mod bytes_tensor;
 pub mod contract;
+pub mod derived;
 pub mod json;
 pub mod plan;
 pub mod request;

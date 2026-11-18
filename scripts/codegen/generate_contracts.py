@@ -10,6 +10,7 @@ Runs, in order:
   ``contracts/json/frame_engine_v1.json``,
   ``contracts/json/frame_engine_plan_cases.json``,
   ``contracts/json/frame_engine_source_cases.json``
+* ``derived_key_cases.py``          -> ``contracts/json/derived_key_cases.json``
 * ``retired_env_contract.py``       -> ``contracts/json/retired_env.json``
 
 Usage:
@@ -54,8 +55,9 @@ def main(argv: list[str] | None = None) -> int:
     # Run every one even if an earlier one fails so one invocation reports all drift.
     region_rc = _load('export_region_status_to_ts').main(flag)
     api_rc = _load('export_api_contracts').main(flag)
+    derived_rc = _load('derived_key_cases').main(flag)
     retired_rc = _load('retired_env_contract').main(flag)
-    return 1 if region_rc or api_rc or retired_rc else 0
+    return 1 if region_rc or api_rc or derived_rc or retired_rc else 0
 
 
 if __name__ == '__main__':

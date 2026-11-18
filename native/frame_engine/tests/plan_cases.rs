@@ -46,7 +46,8 @@ fn the_parser_answers_every_case_as_python_does() {
         let id = case["id"].as_str().expect("id");
         let text = case["plan"].as_str().expect("plan");
         let has_boxes = case["has_boxes"].as_bool().expect("has_boxes");
-        let answer = parse_plan(text.as_bytes(), has_boxes);
+        let derived_work = case["derived_work"].as_bool().expect("derived_work");
+        let answer = parse_plan(text.as_bytes(), has_boxes, derived_work);
         match (case.get("fault"), answer) {
             (None, Ok(plan)) => {
                 let got = serde_json::to_value(&plan).expect("plan serialises");
