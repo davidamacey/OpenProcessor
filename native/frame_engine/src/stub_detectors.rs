@@ -31,11 +31,11 @@ impl Found {
         std::iter::once(&self.main).chain(&self.later).collect()
     }
 
-    /// Frame rectangles of every kept box, the main detector's first.
-    pub(super) fn rects(&self) -> Vec<[i64; 4]> {
+    /// Float frame boxes of every kept box, the main detector's first.
+    pub(super) fn frame_boxes(&self) -> Vec<[f64; 4]> {
         self.parts()
             .into_iter()
-            .flat_map(|d| d.rects.iter().copied())
+            .flat_map(Detections::frame_boxes)
             .collect()
     }
 }

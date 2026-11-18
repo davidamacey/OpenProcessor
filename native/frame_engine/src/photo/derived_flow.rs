@@ -116,7 +116,7 @@ impl<D: Device> Work<'_, D> {
     /// The boxes the plain crops are named by, once the rectangles round 2 cuts are known.
     pub(super) fn note_plain_boxes(&mut self, photo: &Photo, cut: Option<&Cut>) {
         if let (Some(d), Some(cut)) = (self.derived.as_mut(), cut) {
-            d.plain = cut::plain_boxes(photo.boxes.as_deref(), &cut.rects, self.size);
+            d.plain = cut::plain_boxes(photo.boxes.as_deref(), &cut.frame_boxes, self.size);
         }
     }
 

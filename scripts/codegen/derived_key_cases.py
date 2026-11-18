@@ -2,7 +2,7 @@
 """Cases for the key rule of derived files, in both languages.
 
 Writes ``contracts/json/derived_key_cases.json``: boxes with their box id, crop variants and
-file names, the table of thumbnail names with their long side and quality, and whole keys in the
+file names, the plain crop name of a detector's float pixel box (the name the engine gives at ingest), the table of thumbnail names with their long side and quality, and whole keys in the
 Rust store's form and in Python's. The answers are never typed here: ``src/domain/derived_keys.py``
 and ``src/domain/storage_keys.py`` are the definition, and ``native/frame_engine/src/photo/derived_files.rs``
 (and ``native/op_storage`` for the key) are held to them case by case.
@@ -22,7 +22,11 @@ from _case_file import run
 ROOT = Path(__file__).resolve().parents[2]
 OUT = ROOT / 'contracts' / 'json' / 'derived_key_cases.json'
 SCRIPT = 'scripts/codegen/derived_key_cases.py'
-SOURCES = ['src/domain/derived_keys.py', 'src/domain/storage_keys.py']
+SOURCES = [
+    'src/domain/derived_keys.py',
+    'src/domain/storage_keys.py',
+    'src/services/detection/geometry.py',
+]
 
 IMAGE = '0123456789abcdef0123456789abcdef'
 #: Values that round at the fifth decimal, in every way a float can: exact ties of a binary
@@ -60,11 +64,27 @@ def _variants() -> list[dict[str, Any]]:
     return out
 
 
+def _detected_frames() -> list[tuple[tuple[int, int], list[float]]]:
+    """Frame sizes with the detector's float pixel box, as ingest stores it (never whole pixels)."""
+    rng = random.Random(20261118)
+    frames = [
+        ((4032, 3024), [1234.37, 567.81, 2480.22, 1990.64]),
+        ((1000, 750), [-3.25, 10.5, 1003.75, 749.5]),
+        ((640, 480), [0.4999, 0.5001, 639.5, 479.9999]),
+    ]
+    for _ in range(40):
+        w, h = rng.randrange(200, 6000), rng.randrange(200, 4500)
+        x1, y1 = rng.random() * w * 0.8, rng.random() * h * 0.8
+        frames.append(((w, h), [x1, y1, x1 + rng.random() * w * 0.2, y1 + rng.random() * h * 0.2]))
+    return frames
+
+
 def render() -> str:
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
     from src.domain import derived_keys as dk
     from src.domain.storage_keys import crop_key, make_key, rust_key
+    from src.services.detection.geometry import bbox_norm
 
     boxes = _boxes()
     variants = _variants()
@@ -79,6 +99,15 @@ def render() -> str:
         'crop_names': [
             {'box': b, **v, 'name': dk.crop_name(b, **v)}
             for b, v in zip(boxes[::2], variants * 4, strict=False)
+        ],
+        'detected_crops': [
+            {
+                'size': list(size),
+                'frame_box': box,
+                'bbox_norm': (norm := bbox_norm((box[0], box[1], box[2], box[3]), *size)),
+                'name': dk.crop_name(norm, 0.0, 0, 0),
+            }
+            for size, box in _detected_frames()
         ],
         'renditions': [
             {

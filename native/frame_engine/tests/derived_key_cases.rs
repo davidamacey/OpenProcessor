@@ -2,6 +2,7 @@
 //! crop variant, file name, thumbnail and whole key the Python rule (`src/domain/derived_keys.py`)
 //! was run on, with its answer.
 
+use frame_engine::photo::cut::plain_boxes;
 use frame_engine::photo::derived_files::{
     RENDITIONS, box_id, crop_name, rendition_file_name, variant,
 };
@@ -80,6 +81,24 @@ fn every_crop_name_is_the_one_python_made() {
             side(case, "max_side"),
         );
         assert_eq!(got, text(case, "name"), "{case}");
+    }
+}
+
+#[test]
+fn a_detected_crop_is_named_from_the_float_frame_box_not_the_cut_rectangle() {
+    let all = cases();
+    let detected = list(&all, "detected_crops");
+    assert!(detected.len() >= 40, "{} cases", detected.len());
+    for case in detected {
+        let size = case["size"].as_array().expect("a size");
+        let size = std::array::from_fn::<u32, 2, _>(|i| {
+            u32::try_from(size[i].as_u64().expect("an integer")).expect("a side")
+        });
+        let frame_box = std::array::from_fn(|i| case["frame_box"][i].as_f64().expect("a number"));
+        let [norm] = plain_boxes(None, &[frame_box], (size[0], size[1]))[..] else {
+            panic!("one box in, one box out");
+        };
+        assert_eq!(crop_name(norm, 0.0, 0, 0), text(case, "name"), "{case}");
     }
 }
 

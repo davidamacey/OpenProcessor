@@ -90,6 +90,17 @@ fn frame_box(b: &[f32; 4], lb: &Letterbox) -> [f64; 4] {
     undo_letterbox(b.map(f64::from), lb.scale, (lb.pad_w, lb.pad_h))
 }
 
+impl Detections {
+    /// Each detection's box in frame pixels as a float, before it is rounded to a rectangle: what
+    /// the product stores as `bbox_norm` once divided by the frame size.
+    pub fn frame_boxes(&self) -> Vec<[f64; 4]> {
+        self.boxes
+            .iter()
+            .map(|b| frame_box(b, &self.letterbox))
+            .collect()
+    }
+}
+
 /// `Detect.settle`: the rows of the first batch whose score is above 0.
 ///
 /// # Errors
