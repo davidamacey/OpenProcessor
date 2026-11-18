@@ -13,9 +13,8 @@ use std::time::Duration;
 use axum::Router;
 use axum::extract::{Path, Request, State};
 use axum::middleware::{self, Next};
-use axum::response::{IntoResponse, Response};
+use axum::response::Response;
 use futures_util::future::BoxFuture;
-use http::header::CONTENT_TYPE;
 use op_config::Env;
 use op_ingest::settings::UploadSettings;
 use op_ingest::upload::{Refusal, UploadState, router};
@@ -163,13 +162,12 @@ fn lookup_refusal(lookup: ProjectLookup, request_id: &str) -> Response {
             status,
             body,
             content_type,
-        } => {
-            let mut response = (status, body).into_response();
-            if let Some(content_type) = content_type {
-                response.headers_mut().insert(CONTENT_TYPE, content_type);
-            }
-            response
+        } => Refusal::Relayed {
+            status,
+            body,
+            content_type,
         }
+        .into_response(request_id),
         ProjectLookup::Unavailable { detail, code } => {
             Refusal::Unavailable { detail, code }.into_response(request_id)
         }

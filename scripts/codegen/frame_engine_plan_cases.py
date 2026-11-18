@@ -698,7 +698,8 @@ def _quirks() -> list[tuple[str, str, bool]]:
 
 def _derived_work() -> list[tuple[str, str, bool, bool]]:
     """A plan with no branch is valid only when the request's ``derived`` asks for cuts or
-    renditions (``derived_work``); the other plan rules still hold for it. Each case is
+    renditions (``derived_work``) or the plan itself names ``derivatives`` (the upload leg of the
+    open-vocabulary test: one downscale, no model); the other plan rules still hold for it. Each case is
     ``(id, plan text, has_boxes, derived_work)``."""
     bare = json.dumps({'version': 1, 'branches': []})
     with_branch = {'version': 1, 'branches': ['detect'], 'detector': DETECTOR}
@@ -733,6 +734,30 @@ def _derived_work() -> list[tuple[str, str, bool, bool]]:
             _plan(branches=[], detector=None, crops='none', region_detector=REGION),
             False,
             True,
+        ),
+        (
+            'no_branch_with_plan_renditions',
+            _plan(branches=[], detector=None, crops='none', derivatives=[{'name': 't', 'side': 64}]),
+            False,
+            False,
+        ),
+        (
+            'no_branch_with_plan_renditions_and_boxes',
+            _plan(branches=[], detector=None, crops='none', derivatives=[{'name': 't', 'side': 64}]),
+            True,
+            False,
+        ),
+        (
+            'no_branch_with_plan_renditions_and_detector_settings',
+            _plan(branches=[], crops='none', derivatives=[{'name': 't', 'side': 64}]),
+            False,
+            False,
+        ),
+        (
+            'no_branch_with_empty_plan_renditions',
+            _plan(branches=[], detector=None, crops='none', derivatives=[]),
+            False,
+            False,
         ),
         ('a_plan_with_a_branch_ignores_derived_work', json.dumps(with_branch), False, True),
         ('unknown_branch_with_derived_work', '{"version": 1, "branches": ["nope"]}', False, True),

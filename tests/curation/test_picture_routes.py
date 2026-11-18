@@ -50,7 +50,7 @@ ROUTES: list[tuple[str, dict[str, Any], str, str]] = [
         f'{BASE}/images/{IMAGE_ID}/file',
         {'max_dim': 2560},
         'crops',
-        derived_keys.crop_name((0, 0, 1, 1), 0, 0, 2560),
+        derived_keys.crop_name((0, 0, 1, 1), 0, 0, 4096),
     ),
     (
         f'{BASE}/crops/{ITEM_ID}/thumbnail',
@@ -184,6 +184,17 @@ def test_a_whole_frame_above_the_engine_bound_is_held_to_it(
 ) -> None:
     assert world.get(f'{BASE}/images/{IMAGE_ID}/file', params={'max_dim': 8192}).status_code == 200
     assert derived_engine.calls[0]['derived'].cuts[0].max_side == derived_keys.MAX_CUT_MAX_SIDE
+
+
+def test_a_whole_frame_is_served_at_a_few_sizes_so_the_store_cannot_grow_per_request(
+    world: TestClient, derived_engine: FakeDerivedEngine
+) -> None:
+    """``max_dim`` above the largest thumbnail rounds up to 2048, 4096 or 8192: 2000 and 2048 are
+    one stored file (one engine call), 2049 the next size."""
+    url = f'{BASE}/images/{IMAGE_ID}/file'
+    for max_dim in (2000, 2048, 2049):
+        assert world.get(url, params={'max_dim': max_dim}).status_code == 200
+    assert [c['derived'].cuts[0].max_side for c in derived_engine.calls] == [2048, 4096]
 
 
 def test_without_max_dim_the_stored_original_is_sent_untouched(

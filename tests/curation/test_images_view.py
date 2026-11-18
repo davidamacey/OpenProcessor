@@ -475,7 +475,7 @@ def test_image_detail_has_no_size_when_the_photo_front_cannot_give_one(
     }[case]
     if case == 'front_down':
 
-        async def down(_keys: Any) -> Any:
+        async def down(_keys: Any, **_kwargs: Any) -> Any:
             raise photo_path.PhotoPathUnavailableError('front is down')
 
         monkeypatch.setattr(photo_front, 'fingerprint', down)

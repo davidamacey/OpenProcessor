@@ -137,6 +137,12 @@ impl ExifToolPool {
             })
     }
 
+    /// How many processes the pool runs: the most reads it serves at once.
+    #[must_use]
+    pub fn pool_size(&self) -> usize {
+        self.settings.pool_size
+    }
+
     /// Read the tags `tags` (for example `EXIF:Orientation`) of the file at `path`.
     ///
     /// The request is `-j`, `-fast`, one `-<tag>` per tag and the path, then `-execute<n>`; the

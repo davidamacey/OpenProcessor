@@ -61,3 +61,8 @@ def test_the_long_side_is_the_plain_crops_longest_edge_in_pixels() -> None:
     assert long_side((0.1, 0.2, 0.5, 0.6), 400, 300) == 160
     assert long_side((0.0, 0.0, 0.25, 1.0), 400, 300) == 300
     assert long_side((0.9, 0.9, 1.0, 1.0), 400, 300) == 40
+
+
+def test_a_box_at_or_past_the_frame_edge_keeps_the_edge_pixel_as_the_engine_cut_does() -> None:
+    assert padded_pixel_box((1.0, 0.2, 1.4, 0.6), 200, 100, 0.0)[1] == (199, 20, 200, 60)
+    assert padded_pixel_box((0.2, 1.0, 0.6, 1.2), 200, 100, 0.0)[1] == (40, 99, 120, 100)

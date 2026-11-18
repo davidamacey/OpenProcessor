@@ -11,13 +11,12 @@ from __future__ import annotations
 
 import base64
 import binascii
-import io
 import time
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from PIL import Image, UnidentifiedImageError
-
+from src.domain import frame_engine_wire as wire
+from src.services import engine_inference
 from src.services.curation.open_vocab_run import (
     GateContext,
     SegmenterFrame,
@@ -36,9 +35,9 @@ if TYPE_CHECKING:
 
 #: Largest uploaded image (decoded bytes) a test accepts.
 MAX_UPLOAD_BYTES = 12 * 1024 * 1024
-#: Longest accepted side, in pixels, of an image under test (16K: out-of-memory guard).
-MAX_IMAGE_DIMENSION = 16384
 _JPEG_QUALITY = 90
+#: The name of the one rendition an uploaded image is cut to (the engine returns it in plan order).
+_UPLOAD_RENDITION = 'segmenter'
 
 
 class TrialImageError(ValueError):
@@ -63,35 +62,33 @@ class TrialOutcome:
     elapsed_ms: float
 
 
-def _segmenter_jpeg(img: Image.Image, max_side: int) -> bytes:
-    """JPEG of ``img``, scaled down (never up) so its long side is at most ``max_side``."""
-    img = img.convert('RGB')
-    img.thumbnail((max_side, max_side))
-    buf = io.BytesIO()
-    img.save(buf, format='JPEG', quality=_JPEG_QUALITY)
-    return buf.getvalue()
+async def decode_upload(image_base64: str, max_side: int) -> SegmenterFrame:
+    """The uploaded image for the segmenter: one engine call that decodes it and answers its size
+    and a JPEG whose long side is at most ``max_side`` (never enlarged). The engine refuses a
+    picture over its size limit before it decodes the pixels.
 
-
-def decode_upload(image_base64: str, max_side: int) -> SegmenterFrame:
+    Raises:
+        TrialImageError: not base64, over :data:`MAX_UPLOAD_BYTES`, or not an image the engine takes.
+        EngineUnavailableError: the engine is down or busy (the app answers 503).
+    """
     try:
         data = base64.b64decode(image_base64, validate=True)
     except (binascii.Error, ValueError) as exc:
         raise TrialImageError('image_base64 is not valid base64') from exc
     if len(data) > MAX_UPLOAD_BYTES:
         raise TrialImageError(f'the uploaded image is over {MAX_UPLOAD_BYTES // (1024 * 1024)} MB')
+    plan = wire.EnginePlan(
+        branches=(),
+        derivatives=(wire.RenditionSpec(_UPLOAD_RENDITION, max_side, _JPEG_QUALITY),),
+    )
     try:
-        img = Image.open(io.BytesIO(data))
-        if max(img.size) > MAX_IMAGE_DIMENSION:
-            raise TrialImageError(
-                f'the uploaded image is too large: {img.width}x{img.height} '
-                f'(longest side is capped at {MAX_IMAGE_DIMENSION} pixels)'
-            )
-        img.load()
-    except Image.DecompressionBombError as exc:
-        raise TrialImageError('the uploaded image is too large to decode') from exc
-    except (UnidentifiedImageError, OSError) as exc:
+        engine = await engine_inference.run(data, plan)
+    except engine_inference.ImageRejectedError as exc:
+        if exc.too_large:
+            raise TrialImageError('the uploaded image is too large to decode') from exc
         raise TrialImageError('the uploaded bytes are not a readable image') from exc
-    return SegmenterFrame(_segmenter_jpeg(img, max_side), img.width, img.height)
+    [jpeg] = engine.outputs[wire.DERIVATIVE_JPEGS]
+    return SegmenterFrame(jpeg, engine.width, engine.height)
 
 
 async def load_stored_image(

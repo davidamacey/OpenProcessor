@@ -4521,10 +4521,21 @@
     },
     {
       "derived_work": true,
-      "fault": "bad_field",
       "has_boxes": false,
       "id": "no_branch_renditions_with_derived_work",
-      "message": "bad_field: derivatives",
+      "parsed": {
+        "branches": [],
+        "crops": "none",
+        "derivatives": [
+          {
+            "format": "jpeg",
+            "name": "t",
+            "quality": 85,
+            "side": 64
+          }
+        ],
+        "version": 1
+      },
       "plan": "{\"version\": 1, \"branches\": [], \"crops\": \"none\", \"derivatives\": [{\"name\": \"t\", \"side\": 64}]}"
     },
     {
@@ -4542,6 +4553,49 @@
       "id": "no_branch_region_settings_with_derived_work",
       "message": "bad_field: region_detector",
       "plan": "{\"version\": 1, \"branches\": [], \"crops\": \"none\", \"region_detector\": {\"model\": \"det_region\", \"input_size\": 320, \"letterbox_fill\": 114, \"confidence_floor\": 0.3, \"output\": \"fused\"}}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "no_branch_with_plan_renditions",
+      "parsed": {
+        "branches": [],
+        "crops": "none",
+        "derivatives": [
+          {
+            "format": "jpeg",
+            "name": "t",
+            "quality": 85,
+            "side": 64
+          }
+        ],
+        "version": 1
+      },
+      "plan": "{\"version\": 1, \"branches\": [], \"crops\": \"none\", \"derivatives\": [{\"name\": \"t\", \"side\": 64}]}"
+    },
+    {
+      "derived_work": false,
+      "fault": "unused_boxes",
+      "has_boxes": true,
+      "id": "no_branch_with_plan_renditions_and_boxes",
+      "message": "unused_boxes",
+      "plan": "{\"version\": 1, \"branches\": [], \"crops\": \"none\", \"derivatives\": [{\"name\": \"t\", \"side\": 64}]}"
+    },
+    {
+      "derived_work": false,
+      "fault": "bad_field",
+      "has_boxes": false,
+      "id": "no_branch_with_plan_renditions_and_detector_settings",
+      "message": "bad_field: detector",
+      "plan": "{\"version\": 1, \"branches\": [], \"detector\": {\"model\": \"det\", \"input_size\": 640, \"letterbox_fill\": 114}, \"crops\": \"none\", \"derivatives\": [{\"name\": \"t\", \"side\": 64}]}"
+    },
+    {
+      "derived_work": false,
+      "fault": "empty_plan",
+      "has_boxes": false,
+      "id": "no_branch_with_empty_plan_renditions",
+      "message": "empty_plan",
+      "plan": "{\"version\": 1, \"branches\": [], \"crops\": \"none\", \"derivatives\": []}"
     },
     {
       "derived_work": true,

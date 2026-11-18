@@ -9,7 +9,7 @@ use op_storage::durable::STORAGE_URL_KEY;
 use super::derived_files::{DerivedStore, crop_name};
 use super::device::CutSpec;
 use super::*;
-use crate::photo::cut::plain_boxes;
+use crate::geometry::{letterbox_geometry, undo_letterbox};
 use crate::wire::derived::parse_derived;
 
 const IMAGE_ID: &str = "0123456789abcdef0123456789abcdef";
@@ -111,22 +111,28 @@ pub(super) async fn answer_of_a_refused_write() -> PhotoAnswer {
         .expect("an answer, not an error")
 }
 
-/// The three detections of [`ROWS`] as the flow names them: the rectangles the device was asked
-/// to cut, over the frame.
-fn detected_names(b: &Bed) -> Vec<String> {
-    let rects: Vec<[i64; 4]> = b
-        .fake
-        .events()
-        .into_iter()
-        .filter_map(|e| match e {
-            Event::Crop(rect) => Some(rect),
-            _ => None,
+/// The three detections of [`ROWS`] as the product names them: the float frame box (the canvas
+/// row mapped back through the letterbox) over the frame size, clamped to 0 to 1, as
+/// `bbox_norm` of `src/services/detection/geometry.py` does, not the cut's integer rectangle.
+fn detected_names() -> Vec<String> {
+    let lb = letterbox_geometry(1000, 750, 640).expect("letterbox");
+    ROWS.iter()
+        .map(|row| {
+            let canvas = [row[0], row[1], row[2], row[3]].map(f64::from);
+            let [x1, y1, x2, y2] = undo_letterbox(canvas, lb.scale, (lb.pad_w, lb.pad_h));
+            let unit = |v: f64, size: f64| (v / size).clamp(0.0, 1.0);
+            crop_name(
+                [
+                    unit(x1, 1000.0),
+                    unit(y1, 750.0),
+                    unit(x2, 1000.0),
+                    unit(y2, 750.0),
+                ],
+                0.0,
+                0,
+                0,
+            )
         })
-        .collect();
-    assert_eq!(rects.len(), 3);
-    plain_boxes(None, &rects, (1000, 750))
-        .into_iter()
-        .map(|b| crop_name(b, 0.0, 0, 0))
         .collect()
 }
 
@@ -146,7 +152,7 @@ async fn a_photo_with_derived_writes_its_files_and_answers_their_names_not_their
     assert_eq!(answer.status, "ok");
     assert!(output(&answer, "crop_jpegs").is_none());
     assert!(output(&answer, "derivative_jpegs").is_none());
-    let mut want = detected_names(&b);
+    let mut want = detected_names();
     want.push("grid_360.jpg".to_owned());
     assert_eq!(
         names_of(&answer),
@@ -237,7 +243,7 @@ async fn names_come_crops_first_then_cuts_then_thumbnails() {
         .expect("answer");
     let names = names_of(&answer);
     assert_eq!(names.len(), 5);
-    assert_eq!(names[..3], detected_names(&b)[..]);
+    assert_eq!(names[..3], detected_names()[..]);
     assert_eq!(names[3], crop_name([0.1, 0.2, 0.5, 0.6], 0.0, 64, 0));
     assert_eq!(names[4], "mid_720.jpg");
 }

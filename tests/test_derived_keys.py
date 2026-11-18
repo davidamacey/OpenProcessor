@@ -36,6 +36,27 @@ def test_the_cases_are_at_least_two_hundred_and_answer_the_functions() -> None:
             )
 
 
+def test_a_detected_crop_name_is_the_one_of_the_stored_bbox_norm() -> None:
+    from src.services.detection.geometry import bbox_norm
+
+    assert len(CASES['detected_crops']) >= 40
+    for case in CASES['detected_crops']:
+        x1, y1, x2, y2 = case['frame_box']
+        norm = bbox_norm((x1, y1, x2, y2), *case['size'])
+        assert norm == case['bbox_norm']
+        assert dk.crop_name(norm, 0.0, 0, 0) == case['name']
+
+
+def test_the_preview_cases_are_the_python_cut_geometry() -> None:
+    from src.domain.preview_geometry import padded_pixel_box
+
+    assert len(CASES['previews']) >= 80
+    for case in CASES['previews']:
+        width, height = case['size']
+        context, _box = padded_pixel_box(case['box'], width, height, case['pad'])
+        assert list(context) == case['context'], case
+
+
 def test_the_box_id_is_the_sha256_of_the_four_decimal_text() -> None:
     text = '0.1000:0.2000:0.5000:0.6000'
     assert dk.box_id((0.1, 0.2, 0.5, 0.6)) == hashlib.sha256(text.encode()).hexdigest()[:16]

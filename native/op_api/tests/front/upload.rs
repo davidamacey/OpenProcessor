@@ -307,6 +307,27 @@ async fn python_refusals_of_the_project_other_than_404_are_relayed_with_their_st
 }
 
 #[tokio::test]
+async fn a_4xx_of_the_uploaded_call_is_relayed_with_its_status_and_body_and_nothing_stays_landed() {
+    bounded("a_4xx_of_the_uploaded_call", async {
+        let (python, control) = fake_python::start(Mode::Refused).await;
+        let front = start_front(python, &[]).await;
+        let answer = post_form(&front, "p111", multipart(&[Part::File("a.jpg", ABC)])).await;
+        assert_eq!(answer.status, StatusCode::CONFLICT);
+        assert_eq!(answer.json(), fake_python::uploaded_refusal_body());
+        assert_eq!(answer.headers["content-type"], "application/json");
+        assert!(!answer.headers.contains_key("retry-after"));
+        assert_eq!(control.uploaded.lock().unwrap().len(), 1);
+        assert_eq!(landing_files(111), 0);
+        let metrics = metrics(&front).await;
+        assert!(
+            metrics.contains("uploads_total{outcome=\"refused\"} 1"),
+            "{metrics}"
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn an_uploaded_call_that_times_out_is_a_503_with_retry_after_and_nothing_stays_landed() {
     bounded("an_uploaded_call_that_times_out", async {
         let (python, control) = fake_python::start(Mode::Ok).await;

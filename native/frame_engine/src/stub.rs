@@ -308,8 +308,8 @@ fn tensor(
 /// The boxes the photo's objects are cut from, normalised: the stored boxes of the request, or
 /// the detections' rectangles over the frame.
 fn normalised_boxes(photo: &Photo, det: Option<&Found>, frame: (u32, u32)) -> Vec<[f64; 4]> {
-    let rects = det.map_or_else(Vec::new, Found::rects);
-    plain_boxes(photo.boxes.as_deref(), &rects, frame)
+    let frame_boxes = det.map_or_else(Vec::new, Found::frame_boxes);
+    plain_boxes(photo.boxes.as_deref(), &frame_boxes, frame)
 }
 
 /// The answer of a photo with no steering, and the derived files its request asks for.

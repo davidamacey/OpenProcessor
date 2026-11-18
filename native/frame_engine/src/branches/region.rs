@@ -13,7 +13,7 @@
 use gpu_frame::OutputTensor;
 
 use super::detect::{INPUT, OUTPUT};
-use super::{InputSpec, fp32_output, raw_suppress};
+use super::{InputSpec, first_batch_rows, raw_suppress};
 use crate::geometry::{GeometryError, Letterbox, letterbox_geometry, undo_letterbox};
 use crate::kernels::{Filter, Resample};
 use crate::pipeline::Tensor;
@@ -82,23 +82,9 @@ pub struct Found {
     pub classes: Vec<i32>,
 }
 
-/// The first batch's rows of the answer: the width of a row and the values, row after row.
-fn first_batch(outputs: &[OutputTensor], expected: &str) -> Result<(usize, Vec<f32>), String> {
-    let (shape, mut values) = fp32_output(outputs, OUTPUT)?;
-    let (rows, cols) = match shape {
-        [_, rows, cols] | [rows, cols] => (
-            usize::try_from(*rows).unwrap_or(0),
-            usize::try_from(*cols).unwrap_or(0),
-        ),
-        other => return Err(format!("{OUTPUT} has shape {other:?}, not {expected}")),
-    };
-    values.truncate(rows * cols);
-    Ok((cols, values))
-}
-
 /// The rows of a fused answer's first batch, as `[x1, y1, x2, y2, score, class]`.
 fn fused_rows(outputs: &[OutputTensor]) -> Result<Vec<[f32; FUSED_COLS]>, String> {
-    let (cols, values) = first_batch(outputs, "[batch, rows, 6]")?;
+    let (cols, values) = first_batch_rows(outputs, OUTPUT, "[batch, rows, 6]")?;
     if cols != FUSED_COLS {
         return Err(format!(
             "{OUTPUT} rows have {cols} values, not {FUSED_COLS}"
@@ -185,7 +171,7 @@ pub fn settle_raw(
     spec: &RegionDetectorSpec,
     canvas: &BoxCanvas,
 ) -> Result<Found, String> {
-    let (cols, values) = first_batch(outputs, "[batch, rows, 5 + classes]")?;
+    let (cols, values) = first_batch_rows(outputs, OUTPUT, "[batch, rows, 5 + classes]")?;
     let mut found = Found::default();
     for kept in raw_suppress::suppress(&values, cols, spec.confidence_floor)? {
         let network = kept.rect.map(f64::from);

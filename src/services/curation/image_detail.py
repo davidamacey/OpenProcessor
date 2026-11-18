@@ -37,7 +37,7 @@ async def _pixel_size(image_path: str) -> tuple[int, int] | None:
     document that predates width and height. ``None`` when the path is unservable, the file is
     gone or unreadable, or the front cannot answer (logged; the page shows no size)."""
     try:
-        file = await photo_file_for_path(image_path)
+        file = await photo_file_for_path(image_path, dimensions=True)
         return oriented_size(file) if file is not None else None
     except (ValueError, PhotoPathUnavailableError) as exc:
         logger.warning('image_pixel_size_failed', image_path=image_path, error=str(exc))

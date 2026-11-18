@@ -110,7 +110,7 @@ def _crops(*rows: tuple[str, str, float]) -> QueryFakeOpenSearch:
 
 
 def _name(x: float) -> str:
-    return derived_keys.crop_name([x, 0.1, x + 0.2, 0.5])
+    return derived_keys.box_id([x, 0.1, x + 0.2, 0.5])
 
 
 @pytest.mark.asyncio
@@ -123,7 +123,7 @@ async def test_deleting_items_erases_their_plain_crops_in_one_call_for_both_phot
 
     assert (result['deleted'], result['errors']) == (3, [])
     front.forget_derived.assert_awaited_once_with(
-        PROJECT_KEY, names={IMAGE_A: [_name(0.1), _name(0.3)], IMAGE_B: [_name(0.5)]}
+        PROJECT_KEY, boxes={IMAGE_A: [_name(0.1), _name(0.3)], IMAGE_B: [_name(0.5)]}
     )
 
 
@@ -136,7 +136,7 @@ async def test_an_item_that_is_kept_keeps_its_crop(front: MagicMock) -> None:
 
     await delete_items(fake, ['c1', 'c2'], items_index=_index(), deletable=not_c2)
 
-    front.forget_derived.assert_awaited_once_with(PROJECT_KEY, names={IMAGE_A: [_name(0.1)]})
+    front.forget_derived.assert_awaited_once_with(PROJECT_KEY, boxes={IMAGE_A: [_name(0.1)]})
 
 
 @pytest.mark.asyncio
@@ -163,7 +163,7 @@ async def test_more_than_512_names_go_in_calls_of_at_most_512(front: MagicMock) 
     await item_delete._forget_crop_files(removed, fresh, errors)
 
     sizes = [
-        sum(len(group) for group in call.kwargs['names'].values())
+        sum(len(group) for group in call.kwargs['boxes'].values())
         for call in front.forget_derived.await_args_list
     ]
     assert sizes == [512, 88]

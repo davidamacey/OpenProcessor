@@ -13,9 +13,11 @@ use std::future::Future;
 use axum::Json;
 use futures_util::StreamExt;
 use futures_util::stream;
+use op_media::exiftool::{Busy, ExifToolError};
 use op_storage::keys::StorageKey;
 use serde::Serialize;
 use serde_json::{Value, json};
+use tokio::sync::Semaphore;
 
 use crate::errors::ApiError;
 use crate::metrics::CallOutcome;
@@ -96,6 +98,53 @@ where
     Ok(Json(ItemResults {
         results: entries.into_iter().map(|(entry, _)| entry).collect(),
     }))
+}
+
+/// One call's turn at the ExifTool pool: at most as many of its reads at once as the pool has
+/// processes.
+///
+/// The pool admits `pool_size + OP_EXIFTOOL_MAX_WAITING` reads and refuses the next with `busy`
+/// (its back pressure on callers). A call of up to [`MAX_ITEMS`] keys must not refuse itself, so
+/// its items wait here for a turn instead of all reaching the pool at once; a second caller's
+/// reads still meet the pool's own limit. Hashing and the other file work of an item are not
+/// held to it.
+#[derive(Debug)]
+pub struct PoolReads(Semaphore);
+
+impl PoolReads {
+    /// The turns of one call.
+    #[must_use]
+    pub fn for_call(state: &AppState) -> Self {
+        Self(Semaphore::new(state.exiftool.pool_size()))
+    }
+
+    /// Wait for a turn, then run `read` (a future not yet polled).
+    ///
+    /// # Errors
+    ///
+    /// [`ExifToolError::Closed`] when the turns were closed, else the error of `read`.
+    pub async fn read<T>(
+        &self,
+        read: impl Future<Output = Result<T, ExifToolError>>,
+    ) -> Result<T, ExifToolError> {
+        let _turn = self.0.acquire().await.map_err(|_| ExifToolError::Closed)?;
+        read.await
+    }
+}
+
+/// The item error of an ExifTool read that did not answer: `busy` under load, `unavailable` for
+/// every other outage (logged as `what` failing).
+#[must_use]
+pub fn pool_failure(error: &ExifToolError, what: &str) -> ItemError {
+    match error {
+        ExifToolError::Busy(Busy::QueueFull | Busy::WaitedTooLong) => {
+            ItemError::new(ErrorKind::Failed, "busy")
+        }
+        error => {
+            tracing::warn!(%error, "{what} failed");
+            ItemError::new(ErrorKind::Failed, "unavailable")
+        }
+    }
 }
 
 /// Run file work on tokio's blocking pool and wait for it. A panic in it is a `failed` item, not

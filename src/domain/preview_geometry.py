@@ -22,19 +22,21 @@ def _normalized(bbox_norm: Sequence[float]) -> tuple[float, float, float, float]
 
 
 def _pixel_edge(low: float, high: float, size: int) -> tuple[int, int]:
-    start, end = max(0, int(low * size)), min(size, int(high * size))
-    if end <= start < size and high > low:
-        end = start + 1  # a sub-pixel box still covers the pixel it sits in
-    return start, end
+    """One axis in pixels as the engine cuts it (``pixel_edge`` of ``native/frame_engine/src/photo/
+    cut.rs``): clamped to the frame and at least the one pixel the box sits in, also at the far edge."""
+    start = min(max(0, int(low * size)), size - 1)
+    return start, max(min(size, int(high * size)), start + 1)
 
 
 def pixel_box(bbox_norm: Sequence[float], width: int, height: int) -> tuple[int, int, int, int]:
-    """The box in pixels, clamped to the image and at least one pixel on each side when it has
-    any normalized area. ``ValueError`` for a box with no area or one outside the image."""
+    """The box in pixels, clamped to the image and at least one pixel on each side. ``ValueError``
+    for a box with no area."""
     x1, y1, x2, y2 = _normalized(bbox_norm)
+    if x2 <= x1 or y2 <= y1:
+        raise ValueError(
+            f'invalid bbox after pixel mapping: the box has no area ({x1},{y1},{x2},{y2})'
+        )
     (bx1, bx2), (by1, by2) = _pixel_edge(x1, x2, width), _pixel_edge(y1, y2, height)
-    if bx2 <= bx1 or by2 <= by1:
-        raise ValueError(f'invalid bbox after pixel mapping: ({bx1},{by1},{bx2},{by2})')
     return bx1, by1, bx2, by2
 
 

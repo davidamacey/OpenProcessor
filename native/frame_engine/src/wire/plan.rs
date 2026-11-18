@@ -726,12 +726,14 @@ fn renditions(items: &[Json]) -> Parsed<Vec<RenditionSpec>> {
     Ok(specs)
 }
 
-fn branches(raw: &Json, derived_work: bool) -> Parsed<Vec<String>> {
+/// `work` is true when there is something to make without a model: `derived` cuts or thumbnails,
+/// or renditions in the plan itself.
+fn branches(raw: &Json, work: bool) -> Parsed<Vec<String>> {
     let vocabulary = &contract().branches;
     let Json::List(items) = raw else {
         return Err(bad("branches"));
     };
-    if items.is_empty() && !derived_work {
+    if items.is_empty() && !work {
         return Err(PlanError::new(fault::EMPTY_PLAN, ""));
     }
     let mut names: Vec<&str> = Vec::with_capacity(items.len());
@@ -763,7 +765,7 @@ fn check_settings(plan: &EnginePlan, branch: &str, present: bool, name: &str) ->
 }
 
 /// The later detectors come with `detect`, each model is served once, and a plan with no branch
-/// (valid with `derived` work only) holds no detector settings and no renditions.
+/// (valid with `derived` work or plan renditions only) holds no detector settings.
 fn check_detectors(plan: &EnginePlan) -> Parsed<()> {
     if !plan.more_detectors.is_empty() && !plan.runs("detect") {
         return Err(bad("more_detectors"));
@@ -778,13 +780,8 @@ fn check_detectors(plan: &EnginePlan) -> Parsed<()> {
             return Err(bad(&format!("more_detectors[{i}].embed_classes")));
         }
     }
-    if plan.branches.is_empty() {
-        if plan.detector.is_some() {
-            return Err(bad("detector"));
-        }
-        if !plan.derivatives.is_empty() {
-            return Err(bad(&contract().derivatives.field));
-        }
+    if plan.branches.is_empty() && plan.detector.is_some() {
+        return Err(bad("detector"));
     }
     Ok(())
 }
@@ -854,8 +851,9 @@ const TOP_FIELDS: [&str; 13] = [
 
 /// The plan in `text` exactly as written, or the fault. `has_boxes` says whether the request
 /// carries the `boxes` input: stored boxes stand in for the detector and so exclude `detect`.
-/// `derived_work` says whether the request's `derived` input asks for cuts or thumbnails: only then
-/// is a plan with no branch valid (the engine decodes the photo and writes, with no model call).
+/// `derived_work` says whether the request's `derived` input asks for cuts or thumbnails: only then,
+/// or when the plan itself names `derivatives`, is a plan with no branch valid (the engine decodes
+/// the photo and writes or renders, with no model call).
 ///
 /// # Errors
 ///
@@ -872,7 +870,12 @@ pub fn parse_plan(text: &[u8], has_boxes: bool, derived_work: bool) -> Parsed<En
         let shown = version.map_or_else(|| Json::Null.repr(), Json::repr);
         return Err(PlanError::new(fault::BAD_VERSION, shown));
     }
-    let branch_list = branches(need(body, "branches", "branches")?, derived_work)?;
+    let plan_renditions =
+        matches!(get(body, &c.derivatives.field), Some(Json::List(l)) if !l.is_empty());
+    let branch_list = branches(
+        need(body, "branches", "branches")?,
+        derived_work || plan_renditions,
+    )?;
     let default_crops = Json::Str("none".into());
     let crops = string(
         or(body, "crops", &default_crops),

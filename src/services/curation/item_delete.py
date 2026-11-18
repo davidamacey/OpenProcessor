@@ -167,17 +167,17 @@ async def _delete_round(
     return deleted, gone, conflicted
 
 
-def _crop_file_names(
+def _box_ids(
     removed: list[str], fresh: dict[str, tuple[dict[str, Any], int, int]]
 ) -> list[tuple[str, str, str]]:
-    """``(image id, plain crop file name, crop id)`` of each removed item that can have one. An item
-    with no box or no photo id of the wire form never had a derived file."""
+    """``(image id, box id, crop id)`` of each removed item that can have crop files. An item with
+    no box or no photo id of the wire form never had a derived file."""
     rows: list[tuple[str, str, str]] = []
     for cid in removed:
         source = fresh[cid][0]
         try:
             image_id = derived_keys.check_image_id(str(source.get('image_id') or ''))
-            rows.append((image_id, derived_keys.crop_name(source.get('bbox_norm') or ()), cid))
+            rows.append((image_id, derived_keys.box_id(source.get('bbox_norm') or ()), cid))
         except ValueError:
             continue
     return rows
@@ -188,17 +188,18 @@ async def _forget_crop_files(
     fresh: dict[str, tuple[dict[str, Any], int, int]],
     errors: list[dict[str, Any]],
 ) -> None:
-    """Erase the plain crop file of each removed item, in calls of at most 512 names. A failed
-    call is an ``errors`` entry for each item of that call; the items stay deleted."""
-    rows = _crop_file_names(removed, fresh)
+    """Erase every crop file (plain, padded, sized) of each removed item's box, in calls of at most
+    512 boxes. A failed call is an ``errors`` entry for each item of that call; the items stay
+    deleted."""
+    rows = _box_ids(removed, fresh)
     for start in range(0, len(rows), photo_path.MAX_ITEMS):
         batch = rows[start : start + photo_path.MAX_ITEMS]
-        names: dict[str, list[str]] = {}
-        for image_id, name, _cid in batch:
-            names.setdefault(image_id, []).append(name)
+        boxes: dict[str, list[str]] = {}
+        for image_id, box_id, _cid in batch:
+            boxes.setdefault(image_id, []).append(box_id)
         try:
             front = photo_path.get_photo_path_client()
-            await front.forget_derived(current_project_key(), names=names)
+            await front.forget_derived(current_project_key(), boxes=boxes)
         except (
             photo_path.PhotoPathCallError,
             photo_path.PhotoPathUnavailableError,

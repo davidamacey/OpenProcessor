@@ -1,6 +1,8 @@
-//! `POST /internal/photo-path/v1/fingerprint`: the size and both hashes of a file
-//! and the oriented width and height of its header (`INTERFACE.md` section 3.1), and [`file_of`], the one function that finds the file of a key
-//! for this call and for `capture`.
+//! `POST /internal/photo-path/v1/fingerprint`: the size and both hashes of a file and, when the
+//! body asks (`dimensions: true`), the oriented width and height of its header (`INTERFACE.md`
+//! section 3.1), and [`file_of`], the one function that finds the file of a key for this call and
+//! for `capture`. The header read goes through the ExifTool pool, so a caller that does not need
+//! the size does not pay for it.
 
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
@@ -10,8 +12,7 @@ use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
 use op_local_file::{Root, check_original};
-use op_media::dimensions::read_dimensions;
-use op_media::exiftool::{Busy, ExifToolError};
+use op_media::dimensions::{Dimensions, read_dimensions};
 use op_media::imohash::hash_file;
 use op_storage::durable::STORAGE_URL_KEY;
 use op_storage::hash::Sha256Stream;
@@ -20,7 +21,7 @@ use op_storage::local::{LocalRoots, original_path};
 use serde::{Deserialize, Serialize};
 
 use crate::errors::ApiError;
-use crate::photo_path::items::{Call, on_blocking, run_items};
+use crate::photo_path::items::{Call, PoolReads, on_blocking, pool_failure, run_items};
 use crate::photo_path::wire::{ErrorKind, ItemError, ItemResults};
 use crate::state::AppState;
 
@@ -35,6 +36,17 @@ pub struct Keys {
     pub keys: Vec<String>,
 }
 
+/// The body of a `fingerprint` call.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct FingerprintBody {
+    /// The keys, at most [`crate::photo_path::items::MAX_ITEMS`].
+    keys: Vec<String>,
+    /// Read the oriented width and height of each file's header too (default: do not).
+    #[serde(default)]
+    dimensions: bool,
+}
+
 /// The route of this call.
 pub fn routes() -> Router<AppState> {
     Router::new().route("/internal/photo-path/v1/fingerprint", post(handler))
@@ -46,53 +58,61 @@ struct Fingerprint {
     size: u64,
     imohash: String,
     sha256: String,
-    width: u32,
-    height: u32,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    width: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    height: Option<u32>,
 }
 
 async fn handler(
     State(state): State<AppState>,
-    Json(body): Json<Keys>,
+    Json(body): Json<FingerprintBody>,
 ) -> Result<Json<ItemResults>, ApiError> {
     let state = &state;
+    let reads = PoolReads::for_call(state);
+    let (reads, dimensions) = (&reads, body.dimensions);
     run_items(state, Call::new("fingerprint"), &body.keys, |key| {
-        fingerprint_of(state, key)
+        fingerprint_of(state, reads, dimensions, key)
     })
     .await
 }
 
-async fn fingerprint_of(state: &AppState, key: StorageKey) -> Result<Fingerprint, ItemError> {
+async fn fingerprint_of(
+    state: &AppState,
+    reads: &PoolReads,
+    dimensions: bool,
+    key: StorageKey,
+) -> Result<Fingerprint, ItemError> {
     let path = file_of(state, key.clone()).await?;
     let imohash = hash_file(path.clone()).await.map_err(io_error)?.to_hex();
     let hashed = path.clone();
     let (size, sha256) = on_blocking(move || sha256_of(&hashed)).await??;
-    let read = read_dimensions(&state.exiftool, &path)
-        .await
-        .map_err(pool_failure)?;
-    let dimensions = read
-        .ok_or_else(|| ItemError::new(ErrorKind::NotReadable, "the file's header gives no size"))?;
+    let size_read = if dimensions {
+        Some(header_size(state, reads, &path).await?)
+    } else {
+        None
+    };
     Ok(Fingerprint {
         key: key.to_string(),
         size,
         imohash,
         sha256,
-        width: dimensions.width,
-        height: dimensions.height,
+        width: size_read.map(|d| d.width),
+        height: size_read.map(|d| d.height),
     })
 }
 
-/// The item error of an ExifTool pool that did not read: `busy` under load, `unavailable` for
-/// every other outage.
-fn pool_failure(error: ExifToolError) -> ItemError {
-    match error {
-        ExifToolError::Busy(Busy::QueueFull | Busy::WaitedTooLong) => {
-            ItemError::new(ErrorKind::Failed, "busy")
-        }
-        error => {
-            tracing::warn!(%error, "size read failed");
-            ItemError::new(ErrorKind::Failed, "unavailable")
-        }
-    }
+/// The oriented size of the file's header, read through the pool when this call's turn comes.
+async fn header_size(
+    state: &AppState,
+    reads: &PoolReads,
+    path: &Path,
+) -> Result<Dimensions, ItemError> {
+    let read = reads
+        .read(read_dimensions(&state.exiftool, path))
+        .await
+        .map_err(|e| pool_failure(&e, "size read"))?;
+    read.ok_or_else(|| ItemError::new(ErrorKind::NotReadable, "the file's header gives no size"))
 }
 
 /// The file of a landing, source or kept-original key, canonical and inside its root.

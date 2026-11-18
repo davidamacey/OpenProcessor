@@ -40,6 +40,7 @@ async def test_kitti_asks_the_front_once_for_all_its_images(photo_front: Any) ->
 
     calls = _calls(photo_front)
     assert len(calls) == 1
+    assert photo_front.sized == calls  # the scan reads sizes: the call asks for them
     assert sorted(calls[0]) == [f'source/source_root/ds/image_2/{n:06d}.png' for n in (1, 2, 3)]
     assert scan.entries[0].boxes[0].bbox_norm == pytest.approx((0.10, 0.10, 0.50, 0.60))
     assert len(scan.entries) == 3
@@ -52,8 +53,8 @@ async def test_an_image_the_front_cannot_read_is_unreadable_and_the_rest_are_kep
     root = _kitti(photo_front, ['000001', '000002'])
     real = photo_front.fingerprint
 
-    async def answer(keys: Any) -> Any:
-        out = await real(keys)
+    async def answer(keys: Any, **kwargs: Any) -> Any:
+        out = await real(keys, **kwargs)
         return [
             PhotoPathError(k, 'not_readable', 'no header') if k.endswith('000002.png') else o
             for k, o in zip(keys, out, strict=True)

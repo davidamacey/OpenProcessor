@@ -83,6 +83,46 @@ async fn delete_file_removes_one_file_and_leaves_its_sibling() {
     }
 }
 
+fn crop(photo: u128, name: &str) -> StorageKey {
+    StorageKey::derived(ProjectId(1), DerivedKind::Crops, &image(photo), name).unwrap()
+}
+
+#[tokio::test]
+async fn delete_box_removes_every_variant_of_one_box_and_nothing_else() {
+    let w = world();
+    let d = derived(&w, Some(1 << 20));
+    let box_id = "0123456789abcdef";
+    let gone = [
+        crop(7, &format!("{box_id}_0.jpg")),
+        crop(7, &format!("{box_id}_89abcdef.jpg")),
+        crop(7, &format!("{box_id}_00000400.jpg")),
+    ];
+    let kept = [
+        crop(7, "fedcba9876543210_0.jpg"),
+        crop(8, &format!("{box_id}_0.jpg")),
+        thumb(7, &format!("{box_id}_0.jpg")),
+    ];
+    for key in gone.iter().chain(&kept) {
+        d.put(key, Bytes::from_static(b"x")).await.unwrap();
+        d.get(key).await.unwrap();
+    }
+
+    let prefix = StorageKey::derived_prefix(ProjectId(1), DerivedKind::Crops, &image(7));
+    assert_eq!(d.delete_box(&prefix, box_id).await.unwrap(), 3);
+    assert_eq!(d.delete_box(&prefix, box_id).await.unwrap(), 0);
+
+    for key in &gone {
+        assert!(matches!(
+            d.get(key).await,
+            Err(StorageError::NotFound { .. })
+        ));
+        assert!(!cache_file(&w, key).exists());
+    }
+    for key in &kept {
+        assert_eq!(d.get(key).await.unwrap(), "x");
+    }
+}
+
 #[tokio::test]
 async fn only_derived_keys_are_accepted() {
     let w = world();

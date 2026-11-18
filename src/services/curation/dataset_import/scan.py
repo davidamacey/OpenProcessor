@@ -283,7 +283,9 @@ async def _fill_sizes(sizes: ImageSizes) -> None:
     keyed = await asyncio.to_thread(_front_keys, list(sizes.wanted))
     if not keyed:
         return
-    answers = await photo_path.get_photo_path_client().fingerprint([key for _, key in keyed])
+    answers = await photo_path.get_photo_path_client().fingerprint(
+        [key for _, key in keyed], dimensions=True
+    )
     for (image, _key), answer in zip(keyed, answers, strict=True):
         if isinstance(answer, photo_path.Fingerprint):
             sizes.known[image] = (answer.width, answer.height)

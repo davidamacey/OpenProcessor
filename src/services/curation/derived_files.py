@@ -222,19 +222,28 @@ async def rendition_store_key(photo: DerivedPhoto, size: int) -> str:
     return key
 
 
+#: The long sides a whole-frame file above the largest thumbnail is served at: a request is
+#: rounded up to the next one, so a client cannot store one more file per distinct ``max_dim``.
+_WHOLE_FRAME_SIDES = (2048, 4096, derived_keys.MAX_CUT_MAX_SIDE)
+
+
+def whole_frame_side(max_dim: int) -> int:
+    """The long side a whole-frame request of ``max_dim`` above the largest thumbnail is served at:
+    the next of :data:`_WHOLE_FRAME_SIDES`, the engine's bound for anything beyond them."""
+    return next((side for side in _WHOLE_FRAME_SIDES if max_dim <= side), _WHOLE_FRAME_SIDES[-1])
+
+
 async def whole_frame_store_key(photo: DerivedPhoto, max_dim: int) -> str:
     """The store key of the whole photo with its long side at most ``max_dim``.
 
     Up to the largest thumbnail that is :func:`rendition_store_key`; above it a whole-frame crop
-    variant (box ``[0, 0, 1, 1]``, no padding, ``max_side`` of ``max_dim`` held to the engine's
-    bound), written once on a miss. A photo smaller than that is served at its own size.
+    variant (box ``[0, 0, 1, 1]``, no padding, ``max_side`` :func:`whole_frame_side` of ``max_dim``),
+    written once on a miss. A photo smaller than that is served at its own size.
     """
     largest = derived_keys.RENDITIONS[-1]
     if max_dim <= largest.long_side:
         return await rendition_store_key(photo, max_dim)
-    return await crop_store_key(
-        photo, _WHOLE_FRAME, max_side=min(max_dim, derived_keys.MAX_CUT_MAX_SIDE)
-    )
+    return await crop_store_key(photo, _WHOLE_FRAME, max_side=whole_frame_side(max_dim))
 
 
 def derived_bytes(key: str) -> bytes:

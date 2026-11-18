@@ -21,6 +21,9 @@ pub struct Cut {
     /// The detector's class of each rectangle, in the class ids of the detector that gave it;
     /// `None` for stored boxes.
     pub classes: Option<Vec<i32>>,
+    /// The float frame box of each rectangle, before rounding (what the crop is named by); empty
+    /// for stored boxes.
+    pub frame_boxes: Vec<[f64; 4]>,
     /// The index in the plan of the detector that gave each rectangle (0 is the main one); empty
     /// for stored boxes.
     pub sources: Vec<usize>,
@@ -40,6 +43,7 @@ impl Cut {
         Self {
             rects: detections.iter().flat_map(|d| d.rects.clone()).collect(),
             classes: Some(detections.iter().flat_map(|d| d.classes.clone()).collect()),
+            frame_boxes: detections.iter().flat_map(|d| d.frame_boxes()).collect(),
             sources: parts
                 .iter()
                 .flat_map(|(i, d)| std::iter::repeat_n(*i, d.rects.len()))
@@ -74,6 +78,7 @@ impl Cut {
         Ok(Self {
             rects,
             classes: None,
+            frame_boxes: Vec::new(),
             sources: Vec::new(),
             main: 0,
             blur,
@@ -82,19 +87,20 @@ impl Cut {
 }
 
 /// The normalised box each plain crop is named by: the request's stored boxes as given, else each
-/// detected rectangle over the frame (`bbox_norm` of `src/services/detection/geometry.py`: pixel
-/// value over the frame size, clamped to 0 to 1), in the rectangles' order.
+/// detection's float frame box over the frame size, clamped to 0 to 1 (`bbox_norm` of
+/// `src/services/detection/geometry.py`; not the cut's integer rectangle, which the product never
+/// stores), in the detections' order.
 pub fn plain_boxes(
     stored: Option<&[[f64; 4]]>,
-    rects: &[[i64; 4]],
+    frame_boxes: &[[f64; 4]],
     (w, h): (u32, u32),
 ) -> Vec<[f64; 4]> {
     if let Some(boxes) = stored {
         return boxes.to_vec();
     }
     let (w, h) = (f64::from(w.max(1)), f64::from(h.max(1)));
-    let unit = |v: i64, size: f64| (v as f64 / size).clamp(0.0, 1.0);
-    rects
+    let unit = |v: f64, size: f64| (v / size).clamp(0.0, 1.0);
+    frame_boxes
         .iter()
         .map(|[x1, y1, x2, y2]| [unit(*x1, w), unit(*y1, h), unit(*x2, w), unit(*y2, h)])
         .collect()
@@ -137,13 +143,20 @@ mod tests {
 
     #[test]
     fn plain_boxes_are_the_stored_boxes_or_the_rectangles_over_the_frame() {
-        let rects = [[10, 20, 60, 80], [-5, 0, 120, 100]];
+        let frame_boxes = [[10.0, 20.0, 60.0, 80.0], [-5.0, 0.0, 120.0, 100.0]];
         assert_eq!(
-            plain_boxes(None, &rects, (100, 100)),
+            plain_boxes(None, &frame_boxes, (100, 100)),
             [[0.1, 0.2, 0.6, 0.8], [0.0, 0.0, 1.0, 1.0]]
         );
         let stored = [[0.25, 0.25, 0.5, 0.5]];
-        assert_eq!(plain_boxes(Some(&stored), &rects, (100, 100)), stored);
+        assert_eq!(plain_boxes(Some(&stored), &frame_boxes, (100, 100)), stored);
+        // a non-integer box keeps its fraction: the name is not the rounded rectangle's
+        let [[x1, ..]] =
+            plain_boxes(None, &[[1234.37, 567.81, 2480.22, 1990.64]], (4032, 3024))[..]
+        else {
+            unreachable!("one box in, one box out")
+        };
+        assert_eq!(x1, 1234.37 / 4032.0);
     }
 
     #[test]

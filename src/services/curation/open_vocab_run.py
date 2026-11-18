@@ -164,7 +164,7 @@ async def load_stored_frame(image_id: str, image_doc: dict[str, Any], max_side: 
     path = image_doc.get('image_path') or ''
     if not is_servable_image_path(path):
         raise ValueError(f'image path is not under a configured source root: {path!r}')
-    file = await photo_file_for_path(path)
+    file = await photo_file_for_path(path, dimensions=True)
     if file is None:
         raise ValueError(f'the stored image could not be read: {path!r}')
     try:

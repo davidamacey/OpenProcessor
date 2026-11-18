@@ -18,7 +18,7 @@ import re
 from dataclasses import dataclass
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol, overload
 
 import httpx
 from tenacity import (
@@ -258,12 +258,13 @@ def _batches[T](items: Sequence[T]) -> list[Sequence[T]]:
     return [items[start : start + MAX_ITEMS] for start in range(0, len(items), MAX_ITEMS)]
 
 
-def _grouped(pairs: Sequence[tuple[str, str]]) -> list[dict[str, Any]]:
-    """``[(image id, name), ...]`` as the wire's ``[{"image_id": ..., "names": [...]}]``, in first-seen order."""
+def _grouped(pairs: Sequence[tuple[str, str]], field: str = 'names') -> list[dict[str, Any]]:
+    """``[(image id, name), ...]`` as the wire's ``[{"image_id": ..., field: [...]}]`` (``names``
+    or ``box_ids``), in first-seen order."""
     by_photo: dict[str, list[str]] = {}
     for image_id, name in pairs:
         by_photo.setdefault(image_id, []).append(name)
-    return [{'image_id': i, 'names': ns} for i, ns in by_photo.items()]
+    return [{'image_id': i, field: ns} for i, ns in by_photo.items()]
 
 
 # ---------------------------------------------------------------- client
@@ -366,11 +367,32 @@ class PhotoPathClient:
             entries.extend(results)
         return entries
 
-    async def fingerprint(self, keys: Sequence[str]) -> list[Fingerprint | PhotoPathError]:
-        """Size, ``imohash``, SHA-256 and oriented width and height of each file, in input order.
-        A file whose header cannot be read is a ``not_readable`` error value."""
-        entries = await self._results('fingerprint', {}, 'keys', [rust_key(k) for k in keys])
-        return [_error_of(e, k) or _fingerprint_of(e) for e, k in zip(entries, keys, strict=True)]
+    @overload
+    async def fingerprint(
+        self, keys: Sequence[str], *, dimensions: Literal[True]
+    ) -> list[Fingerprint | PhotoPathError]: ...
+
+    @overload
+    async def fingerprint(
+        self, keys: Sequence[str], *, dimensions: Literal[False] = False
+    ) -> list[ContentRef | PhotoPathError]: ...
+
+    async def fingerprint(self, keys: Sequence[str], *, dimensions: bool = False) -> list[Any]:
+        """Size, ``imohash`` and SHA-256 of each file, in input order.
+
+        With ``dimensions`` the front also reads each header (an ExifTool read) and each answer is
+        a :class:`Fingerprint` with the oriented width and height; a file whose header cannot be
+        read is then a ``not_readable`` error value. A caller that does not use the size leaves it
+        off and pays for no header read.
+        """
+        entries = await self._results(
+            'fingerprint',
+            {'dimensions': True} if dimensions else {},
+            'keys',
+            [rust_key(k) for k in keys],
+        )
+        build = _fingerprint_of if dimensions else _content_of
+        return [_error_of(e, k) or build(e) for e, k in zip(entries, keys, strict=True)]
 
     async def capture(self, keys: Sequence[str]) -> list[CaptureMetadata | PhotoPathError]:
         """The capture metadata of each file, before the location policy."""
@@ -414,18 +436,20 @@ class PhotoPathClient:
         image_ids: Sequence[str] | None = None,
         *,
         names: Mapping[str, Sequence[str]] | None = None,
+        boxes: Mapping[str, Sequence[str]] | None = None,
         paths: Sequence[str] | None = None,
     ) -> int:
         """Erase derived files (``INTERFACE.md`` 3.5); returns the count the front reports.
 
         Exactly one form: ``image_ids`` (every crop and thumbnail of those photos), ``names`` (a
-        mapping from image id to the crop file names to remove) or ``paths`` (files relative to
+        mapping from image id to the crop file names to remove), ``boxes`` (a mapping from image id
+        to the box ids whose crop files of every variant are removed) or ``paths`` (files relative to
         the project's derived folder). None given removes every derived file of the project; only
         the project delete does that. An empty list or mapping is a ``ValueError``.
         """
-        given = [form for form in (image_ids, names, paths) if form is not None]
+        given = [form for form in (image_ids, names, boxes, paths) if form is not None]
         if len(given) > 1:
-            raise ValueError('forget_derived takes one of image_ids, names and paths')
+            raise ValueError('forget_derived takes one of image_ids, names, boxes and paths')
         if not given:
             answer = await self._post('forget_derived', {'project_key': project_key, 'all': True})
             return int(answer['deleted'])
@@ -436,6 +460,9 @@ class PhotoPathClient:
             bodies = [{'image_ids': [check_image_id(i) for i in b]} for b in _batches(image_ids)]
         elif paths is not None:
             bodies = [{'paths': list(batch)} for batch in _batches(paths)]
+        elif boxes is not None:
+            box_pairs = [(check_image_id(i), b) for i, group in boxes.items() for b in group]
+            bodies = [{'boxes': _grouped(batch, 'box_ids')} for batch in _batches(box_pairs)]
         else:
             pairs = [(check_image_id(i), n) for i, group in (names or {}).items() for n in group]
             bodies = [{'names': _grouped(batch)} for batch in _batches(pairs)]

@@ -11,7 +11,7 @@ import re
 import threading
 import time
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from _content_fake import PhotoFront
@@ -228,8 +228,8 @@ def test_sizes_are_the_fronts_answers_in_batched_fingerprint_calls(
         _img(root / f'{i}.jpg', (200, 100))  # 0.02 MP on disk
     real = front.fingerprint
 
-    async def twelve_megapixels(keys: Sequence[str]) -> list[object]:
-        return [dc.replace(a, width=4000, height=3000) for a in await real(keys)]
+    async def twelve_megapixels(keys: Sequence[str], **kwargs: Any) -> list[object]:
+        return [dc.replace(a, width=4000, height=3000) for a in await real(keys, **kwargs)]
 
     monkeypatch.setattr(front, 'fingerprint', twelve_megapixels)
 
@@ -239,6 +239,7 @@ def test_sizes_are_the_fronts_answers_in_batched_fingerprint_calls(
     assert result.megapixels.histogram == {'8-16': 120}
     calls = [keys for call, keys in front.calls if call == 'fingerprint']
     assert [len(keys) for keys in calls] == [50, 50, 20]
+    assert front.sized == calls  # the preview needs the sizes: every call asks for them
 
 
 def test_a_file_the_front_cannot_read_is_counted_unreadable(
@@ -249,8 +250,8 @@ def test_a_file_the_front_cannot_read_is_counted_unreadable(
     root = _folder(tmp_path)
     real = front.fingerprint
 
-    async def one_unreadable(keys: Sequence[str]) -> list[object]:
-        answers = await real(keys)
+    async def one_unreadable(keys: Sequence[str], **kwargs: Any) -> list[object]:
+        answers = await real(keys, **kwargs)
         answers[0] = PhotoPathError(keys[0], 'not_readable', 'bad header')
         return answers
 
@@ -269,7 +270,7 @@ def test_a_front_that_cannot_answer_fails_the_preview_it_guesses_no_sizes(
 
     root = _folder(tmp_path)
 
-    async def down(_keys: Sequence[str]) -> list[object]:
+    async def down(_keys: Sequence[str], **_kwargs: Any) -> list[object]:
         raise PhotoPathUnavailableError('front is down')
 
     monkeypatch.setattr(front, 'fingerprint', down)

@@ -3723,6 +3723,20 @@
     {
       "derived_work": true,
       "has_boxes": false,
+      "id": "no_branch_renditions_with_derived_work",
+      "input": "{\"version\": 1, \"branches\": [], \"crops\": \"none\", \"derivatives\": [{\"name\": \"t\", \"side\": 64}]}",
+      "text": "{\"branches\": [], \"crops\": \"none\", \"derivatives\": [{\"format\": \"jpeg\", \"name\": \"t\", \"quality\": 85, \"side\": 64}], \"version\": 1}"
+    },
+    {
+      "derived_work": false,
+      "has_boxes": false,
+      "id": "no_branch_with_plan_renditions",
+      "input": "{\"version\": 1, \"branches\": [], \"crops\": \"none\", \"derivatives\": [{\"name\": \"t\", \"side\": 64}]}",
+      "text": "{\"branches\": [], \"crops\": \"none\", \"derivatives\": [{\"format\": \"jpeg\", \"name\": \"t\", \"quality\": 85, \"side\": 64}], \"version\": 1}"
+    },
+    {
+      "derived_work": true,
+      "has_boxes": false,
       "id": "a_plan_with_a_branch_ignores_derived_work",
       "input": "{\"version\": 1, \"branches\": [\"detect\"], \"detector\": {\"model\": \"det\", \"input_size\": 640, \"letterbox_fill\": 114}}",
       "text": "{\"branches\": [\"detect\"], \"crops\": \"none\", \"detector\": {\"input_size\": 640, \"letterbox_fill\": 114, \"model\": \"det\"}, \"version\": 1}"
