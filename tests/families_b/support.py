@@ -27,7 +27,7 @@ if TYPE_CHECKING:
     import uuid
 
 
-def record_for(project: uuid.UUID, slug: str) -> ProjectRecord:
+def record_for(project: uuid.UUID, slug: str, lock_key: int | None = None) -> ProjectRecord:
     now = dt.datetime.now(dt.UTC).isoformat()
     record = ProjectRecord(
         slug=slug,
@@ -40,7 +40,7 @@ def record_for(project: uuid.UUID, slug: str) -> ProjectRecord:
         origin=None,
         resources=resources_for_new(slug, base_curation_config()),
     )
-    return dataclasses.replace(record, id=project)
+    return dataclasses.replace(record, id=project, lock_key=lock_key)
 
 
 @pytest.fixture
@@ -91,8 +91,8 @@ def project(app, pg, slug: str | None = None) -> tuple[str, uuid.UUID]:
     pid = make_project(pg, slug)
     from fixtures.job_rows import sql
 
-    [(real,)] = sql(pg, 'SELECT slug FROM projects WHERE id = %s', pid)
-    app.state.records[real] = record_for(pid, real)
+    [(real, lock_key)] = sql(pg, 'SELECT slug, lock_key FROM projects WHERE id = %s', pid)
+    app.state.records[real] = record_for(pid, real, lock_key)
     return real, pid
 
 

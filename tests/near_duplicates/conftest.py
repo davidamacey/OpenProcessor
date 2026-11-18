@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import uuid
 from contextlib import asynccontextmanager
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 import psycopg
@@ -51,8 +52,12 @@ async def project(pg_registry: Any) -> uuid.UUID:
 @pytest.fixture
 def bound(project: uuid.UUID, pg_registry: Any) -> Iterator[None]:
     """The test's project bound the way a job binds it, for code that resolves the embedding
-    spaces of the current project (the OCC vector excludes)."""
+    spaces of the current project (the OCC vector excludes) and names the project to the engine
+    by its ``lock_key``, as a record read from the registry does."""
     with psycopg.connect(pg_registry.conninfo('super'), autocommit=True) as conn:
-        slug = conn.execute('SELECT slug FROM projects WHERE id = %s', (project,)).fetchone()[0]  # type: ignore[index]
-    with bind_project(new_project_record(slug, base_curation_config())):
+        slug, lock_key = conn.execute(
+            'SELECT slug, lock_key FROM projects WHERE id = %s', (project,)
+        ).fetchone()  # type: ignore[misc]
+    record = replace(new_project_record(slug, base_curation_config()), lock_key=lock_key)
+    with bind_project(record):
         yield

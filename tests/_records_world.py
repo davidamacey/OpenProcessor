@@ -22,6 +22,14 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 
+def project_lock_key(pg, project: uuid.UUID) -> int:
+    """``projects.lock_key`` of the row: the integer the native services name the project by."""
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        row = conn.execute('SELECT lock_key FROM projects WHERE id = %s', (project,)).fetchone()
+    assert row is not None
+    return row[0]
+
+
 def make_project_row(pg, slug: str) -> uuid.UUID:
     project = uuid.uuid4()
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
@@ -58,6 +66,8 @@ def world(
     monkeypatch.setattr(record, 'id', project, raising=False)
     # bound_project_id() resolves the record's slug through the projects table
     monkeypatch.setattr(record, 'slug', slug, raising=False)
+    # the engine names the project's derived files by its key
+    monkeypatch.setattr(record, 'lock_key', project_lock_key(pg_env, project), raising=False)
     return project
 
 
