@@ -71,6 +71,7 @@ def test_create_then_real_delete_leaves_other_projects_untouched(
 
     photo_path = MagicMock()
     photo_path.forget_originals = AsyncMock(return_value=0)
+    photo_path.forget_derived = AsyncMock(return_value=0)
     monkeypatch.setattr(delete_mod, 'get_photo_path_client', lambda: photo_path)
 
     client = TestClient(leak_env.app, raise_server_exceptions=False)
@@ -117,6 +118,7 @@ def test_create_then_real_delete_leaves_other_projects_untouched(
     assert gamma is not None
     asyncio.run(delete_mod.delete_project_finish(raw_client, slug='gamma'))
     photo_path.forget_originals.assert_awaited_once_with(gamma.lock_key)
+    photo_path.forget_derived.assert_awaited_once_with(gamma.lock_key)
 
     assert _dir_digest(leak_env.own_dirs['alpha']) == before_alpha_dirs
     assert _dir_digest(leak_env.own_dirs['beta']) == before_beta_dirs

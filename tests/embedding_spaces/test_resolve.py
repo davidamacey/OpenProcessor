@@ -80,7 +80,7 @@ async def test_a_flip_is_seen_after_one_epoch_poll(pg_env, catalog) -> None:
                 session,
                 project,
                 model_key='mobileclip2_s2',
-                version=1,
+                version=2,
                 target=Target.ITEM,
                 created_by='test',
                 ready_engines=shipped_engines(),
@@ -98,7 +98,7 @@ async def test_a_flip_is_seen_after_one_epoch_poll(pg_env, catalog) -> None:
         resolve.note_config_epoch(slug, flipped.config_epoch)
         now = await resolve.embedding_space(Target.ITEM)
         named = await resolve.embedding_space(Target.ITEM, 'pe_core_l14_336_v1')
-    assert now.space_key == 'mobileclip2_s2_v1'
+    assert now.space_key == 'mobileclip2_s2_v2'
     assert named.space_key == 'pe_core_l14_336_v1'
 
 
@@ -112,7 +112,7 @@ async def test_without_a_poll_the_epoch_is_read_each_call(pg_env, catalog) -> No
                 session,
                 project,
                 model_key='mobileclip2_s2',
-                version=1,
+                version=2,
                 target=Target.ITEM,
                 created_by='test',
                 ready_engines=shipped_engines(),
@@ -122,7 +122,7 @@ async def test_without_a_poll_the_epoch_is_read_each_call(pg_env, catalog) -> No
             )
             await spaces.mark_ready(session, project, target=Target.ITEM, key=row.space_key)
             await promote(session, project, target=Target.ITEM, key=row.space_key, force=True)
-        assert (await resolve.embedding_space(Target.ITEM)).space_key == 'mobileclip2_s2_v1'
+        assert (await resolve.embedding_space(Target.ITEM)).space_key == 'mobileclip2_s2_v2'
 
 
 @pytest.mark.unbound

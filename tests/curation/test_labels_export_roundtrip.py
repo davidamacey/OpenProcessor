@@ -146,6 +146,7 @@ async def test_every_label_path_reaches_the_export(fake, registry, tmp_path, mon
         profile=h.profile,
         pe_encoder=h.pe,
         config=h.cfg,
+        frame_engine=h.engine,
     )
     ds_root = tmp_path / 'one_image_ds'
     write_yolo(ds_root, names=['widget', 'gadget'], images={'imp': ['1 0.7 0.7 0.2 0.2']})

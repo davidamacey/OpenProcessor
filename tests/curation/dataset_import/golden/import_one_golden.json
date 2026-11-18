@@ -2705,7 +2705,7 @@
   },
   "ledger": [
    {
-    "error": "not a decodable image",
+    "error": "the engine could not read the image: corrupt",
     "error_kind": "decode_failed",
     "froze_test": false,
     "label_state": "labeled",

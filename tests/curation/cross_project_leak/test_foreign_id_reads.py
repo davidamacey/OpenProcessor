@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 import pytest
 from fastapi.testclient import TestClient
 
-from curation.cross_project_leak._constants import SCOPED
+from curation.cross_project_leak._constants import SCOPED, UNKNOWN_IMAGE_ID, image_id
 
 
 if TYPE_CHECKING:
@@ -130,15 +130,15 @@ def test_images_are_served_to_the_project_that_ingested_them_only(
     client = TestClient(leak_env.app, raise_server_exceptions=False)
     base = SCOPED.format(project=slug)
     for suffix in ('/file', '/thumbnail', ''):
-        found = client.get(f'{base}/images/{slug}-img-0002{suffix}')
+        found = client.get(f'{base}/images/{image_id(slug, 2)}{suffix}')
         assert found.status_code == 200, f'{suffix!r}: {found.status_code} {found.text[:200]}'
-        refused = client.get(f'{base}/images/{other}-img-0002{suffix}')
-        unknown = client.get(f'{base}/images/no-such-image{suffix}')
+        refused = client.get(f'{base}/images/{image_id(other, 2)}{suffix}')
+        unknown = client.get(f'{base}/images/{UNKNOWN_IMAGE_ID}{suffix}')
         assert refused.status_code == unknown.status_code == 404, (
             f"{slug} read {other}'s image {suffix!r}: {refused.status_code}"
         )
         assert refused.headers['content-type'].startswith('application/json'), refused.headers
         # The 404 only echoes the id asked for: the same body an unknown id gets.
         assert refused.json()['detail'] == unknown.json()['detail'].replace(
-            'no-such-image', f'{other}-img-0002'
+            UNKNOWN_IMAGE_ID, image_id(other, 2)
         )

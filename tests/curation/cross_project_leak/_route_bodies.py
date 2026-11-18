@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from integration.ingest_fakes import jpeg_bytes
 
-from curation.cross_project_leak._constants import CLASS_NAMES, cluster_uid
+from curation.cross_project_leak._constants import CLASS_NAMES, cluster_uid, image_id
 from curation.cross_project_leak._seeded_files import _source_root
 from curation.cross_project_leak._seeders import (
     _VLM_ACTIVE,
@@ -39,7 +39,7 @@ def route_params(slug: str) -> dict[str, str]:
     ids. A route with a parameter missing here fails ("unmapped route")."""
     return {
         'crop_id': f'{slug}-item-0001',
-        'image_id': f'{slug}-img-0001',
+        'image_id': image_id(slug),
         'class_id': '2',
         'cluster_id': '1',
         'cluster_uid': cluster_uid(slug),
@@ -342,9 +342,9 @@ def route_bodies(slug: str, export_root: Path) -> dict[tuple[str, str], dict[str
         # Open-vocabulary prompt sets: same shape as the region-profile routes.
         ('POST', '/open_vocab'): {'json': {'name': f'{slug}-newset', 'body': _open_vocab_body()}},
         ('POST', '/open_vocab/validate'): {'json': {'name': None, 'body': _open_vocab_body()}},
-        ('POST', '/search/image'): {'data': {'image_id': f'{slug}-img-0001'}},
+        ('POST', '/search/image'): {'data': {'image_id': image_id(slug)}},
         ('POST', '/open_vocab/test'): {
-            'json': {'image_id': f'{slug}-img-0001', 'target': _open_vocab_body()['targets'][0]}
+            'json': {'image_id': image_id(slug), 'target': _open_vocab_body()['targets'][0]}
         },
         ('POST', '/open_vocab/active/rollback'): {'json': {'expected_active': None}},
         ('POST', '/open_vocab/deactivate'): {'json': {'expected_active': None}},

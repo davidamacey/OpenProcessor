@@ -27,7 +27,7 @@ pytestmark = pytest.mark.db
 
 
 async def _ingest_machine_item(h: Harness, image: Path) -> str:
-    result = await h.service.ingest_one(image.read_bytes(), str(image.resolve()))
+    result = await h.service.ingest_one(h.photo(image), str(image.resolve()))
     assert result.status == 'success', result
     (cid,) = h.items
     return cid

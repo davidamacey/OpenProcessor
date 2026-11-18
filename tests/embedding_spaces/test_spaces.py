@@ -19,6 +19,8 @@ from tests.embedding_spaces._seed import make_project, shipped_engines
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
 
 ENGINES = shipped_engines()
+# MobileCLIP version 1 is retired (its image model took float input); the shipped one is version 2.
+CATALOG_VERSION = {'mobileclip2_s2': 2, 'pe_core_l14_336': 1}
 
 
 async def _noop_mapping(_role: str, _body: dict) -> None:
@@ -30,7 +32,7 @@ async def _register(session, project, key='mobileclip2_s2', target=Target.ITEM, 
         session,
         project,
         model_key=key,
-        version=1,
+        version=CATALOG_VERSION[key],
         target=target,
         created_by='test',
         ready_engines=ENGINES,
@@ -59,21 +61,21 @@ async def test_register_and_read_back(pg_env, catalog) -> None:
     async with async_session_factory()() as session:
         row = await _register(session, project)
         assert (row.space_key, row.status, row.role) == (
-            'mobileclip2_s2_v1',
+            'mobileclip2_s2_v2',
             Status.PENDING,
             Role.CANDIDATE,
         )
         assert (row.vector_field, row.state_field) == (
-            'vec_mobileclip2_s2_v1',
-            'vec_mobileclip2_s2_v1_state',
+            'vec_mobileclip2_s2_v2',
+            'vec_mobileclip2_s2_v2_state',
         )
         listed = await spaces.list_project_spaces(session, project)
-    assert [r.space_key for r in listed] == ['mobileclip2_s2_v1']
+    assert [r.space_key for r in listed] == ['mobileclip2_s2_v2']
 
 
 async def _add_second_primary(session, project) -> None:
     async with project_tx(session, project):
-        version = await session.run_sync(lambda s: repo.get_model_version(s, 'mobileclip2_s2', 1))
+        version = await session.run_sync(lambda s: repo.get_model_version(s, 'mobileclip2_s2', 2))
         row = replace(
             spaces.default_space_rows(project, frame=version, crop=version, created_by='test')[0],
             space_key='alt_v1',
@@ -129,7 +131,7 @@ async def test_promote_needs_an_evaluation_unless_forced_and_bumps_the_epoch(
         async with project_tx(session, project):
             primary = await repo.get_primary_space(session, project, Target.ITEM)
         assert primary is not None
-        assert primary.space_key == 'mobileclip2_s2_v1'
+        assert primary.space_key == 'mobileclip2_s2_v2'
 
 
 async def test_an_evaluation_run_lets_the_flip_through_without_force(pg_env, catalog) -> None:
@@ -160,7 +162,7 @@ async def test_at_most_three_live_spaces_per_target(pg_env, catalog) -> None:
         # the catalog has two models, so the third live item space is written directly
         async with project_tx(session, project):
             version = await session.run_sync(
-                lambda s: repo.get_model_version(s, 'mobileclip2_s2', 1)
+                lambda s: repo.get_model_version(s, 'mobileclip2_s2', 2)
             )
             assert version is not None
             await repo.add_space(
@@ -194,7 +196,7 @@ async def test_a_model_without_a_ready_engine_cannot_back_a_space(pg_env, catalo
                 session,
                 project,
                 model_key='mobileclip2_s2',
-                version=1,
+                version=2,
                 target=Target.ITEM,
                 created_by='test',
                 ready_engines={},
@@ -244,7 +246,7 @@ async def test_begin_build_puts_the_new_fields_and_a_refusal_keeps_the_space_pen
         )
     role, body = seen[0]
     assert role == 'items'
-    assert list(body) == ['boxvec_mobileclip2_s2_v1']
-    nested = body['boxvec_mobileclip2_s2_v1']
+    assert list(body) == ['boxvec_mobileclip2_s2_v2']
+    nested = body['boxvec_mobileclip2_s2_v2']
     assert nested['type'] == 'nested'
     assert nested['properties']['embedding']['dimension'] == 512

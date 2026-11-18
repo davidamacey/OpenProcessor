@@ -12,6 +12,16 @@ CLASS_NAMES = {'default': 'default_cardinal', 'alpha': 'alpha_zebra', 'beta': 'b
 EMBED_DIM = 8
 
 
+def image_id(slug: str, n: int = 1) -> str:
+    """The wire id of seeded image ``n`` of project ``slug``: 32 lowercase hex, as the derived-file
+    routes require."""
+    return uuid.uuid5(uuid.NAMESPACE_DNS, f'{slug}-img-{n:04d}').hex
+
+
+#: A well-formed image id no project holds.
+UNKNOWN_IMAGE_ID = 'f' * 32
+
+
 def cluster_uid(slug: str, n: int = 1) -> str:
     """The identity of seeded cluster ``n`` of project ``slug``."""
     return str(uuid.uuid5(uuid.NAMESPACE_DNS, f'{slug}-cluster-{n}'))

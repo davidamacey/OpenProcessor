@@ -14,6 +14,8 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
 
 from _fake_project_registry import install_static_project_registry
+from curation.derived_boundary import patch_derived_boundary
+from curation.region_cascade_helpers import _jpeg
 
 from scripts.curation.worker import runner as runner_mod
 from scripts.curation.worker.__main__ import parse_args
@@ -108,6 +110,8 @@ async def run_region_worker(
     ocr.detect_regions = AsyncMock(return_value=[])
     ocr.pick_best_text_region = MagicMock(return_value=None)
     monkeypatch.setattr(runner_mod, 'PaddleOcrTextRecognizer', MagicMock(return_value=ocr))
+    # the worker reads each item's crop and region cuts as derived files: the engine's, not ours
+    patch_derived_boundary(monkeypatch, _jpeg())
 
     seg = MagicMock(aclose=AsyncMock())
 

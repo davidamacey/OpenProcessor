@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from curation.engine_fakes import Engine
+from curation.engine_fakes import Engine, PlantedBoxEngine
 from fastapi.testclient import TestClient
 from fused_output import GpuDecodeAbsent, fused_tensor
 from PIL import Image
@@ -81,6 +81,15 @@ def file_engine() -> Engine:
     answers class 0 with the PE encoder fake's vector width."""
     engine = Engine('ok', {})
     engine.read_sizes = True
+    engine.embed_dim = 2
+    engine.det_class = 0
+    return engine
+
+
+def planted_box_engine() -> PlantedBoxEngine:
+    """:func:`file_engine` whose one detection is box (0.1, 0.1, 0.5, 0.5) of the detector canvas, as
+    the fake Triton detector planted it."""
+    engine = PlantedBoxEngine()
     engine.embed_dim = 2
     engine.det_class = 0
     return engine
