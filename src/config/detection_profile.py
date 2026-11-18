@@ -160,6 +160,10 @@ class DetectionProfile:
     # class. True = confident detections take their class id from the
     # registry directly.
     assigns_class: bool = False
+    # Ingest detectors: what the model serves. 'fused' = boxes ready to use (the
+    # [300, 6] ``output0``); 'raw' = boxes that need suppression. The deployment's
+    # secondary profile is always 'raw'.
+    detector_output: str = 'fused'
     # Ingest primary only: labels.txt-style file naming the model's own
     # classes (line index = class id), recorded as the proposal name.
     labels_path: str = ''
@@ -177,6 +181,11 @@ class DetectionProfile:
     # The same label for one region (e.g. "Plate" for "Confirm Plate").
     # '' (default) means the caller falls back to "Region".
     display_name_singular: str = ''
+
+    def __post_init__(self) -> None:
+        if self.detector_output not in ('fused', 'raw'):
+            msg = f"detector_output must be 'fused' or 'raw', not {self.detector_output!r}"
+            raise ValueError(msg)
 
     @property
     def reads_text(self) -> bool:
