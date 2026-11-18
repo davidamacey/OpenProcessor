@@ -1,5 +1,5 @@
 //! `POST /internal/photo-path/v1/fingerprint`: the size and both hashes of a file
-//! (`INTERFACE.md` section 3.1), and [`file_of`], the one function that finds the file of a key
+//! and the oriented width and height of its header (`INTERFACE.md` section 3.1), and [`file_of`], the one function that finds the file of a key
 //! for this call and for `capture`.
 
 use std::fs::File;
@@ -10,6 +10,8 @@ use axum::extract::State;
 use axum::routing::post;
 use axum::{Json, Router};
 use op_local_file::{Root, check_original};
+use op_media::dimensions::read_dimensions;
+use op_media::exiftool::{Busy, ExifToolError};
 use op_media::imohash::hash_file;
 use op_storage::durable::STORAGE_URL_KEY;
 use op_storage::hash::Sha256Stream;
@@ -44,6 +46,8 @@ struct Fingerprint {
     size: u64,
     imohash: String,
     sha256: String,
+    width: u32,
+    height: u32,
 }
 
 async fn handler(
@@ -60,13 +64,35 @@ async fn handler(
 async fn fingerprint_of(state: &AppState, key: StorageKey) -> Result<Fingerprint, ItemError> {
     let path = file_of(state, key.clone()).await?;
     let imohash = hash_file(path.clone()).await.map_err(io_error)?.to_hex();
-    let (size, sha256) = on_blocking(move || sha256_of(&path)).await??;
+    let hashed = path.clone();
+    let (size, sha256) = on_blocking(move || sha256_of(&hashed)).await??;
+    let read = read_dimensions(&state.exiftool, &path)
+        .await
+        .map_err(pool_failure)?;
+    let dimensions = read
+        .ok_or_else(|| ItemError::new(ErrorKind::NotReadable, "the file's header gives no size"))?;
     Ok(Fingerprint {
         key: key.to_string(),
         size,
         imohash,
         sha256,
+        width: dimensions.width,
+        height: dimensions.height,
     })
+}
+
+/// The item error of an ExifTool pool that did not read: `busy` under load, `unavailable` for
+/// every other outage.
+fn pool_failure(error: ExifToolError) -> ItemError {
+    match error {
+        ExifToolError::Busy(Busy::QueueFull | Busy::WaitedTooLong) => {
+            ItemError::new(ErrorKind::Failed, "busy")
+        }
+        error => {
+            tracing::warn!(%error, "size read failed");
+            ItemError::new(ErrorKind::Failed, "unavailable")
+        }
+    }
 }
 
 /// The file of a landing, source or kept-original key, canonical and inside its root.

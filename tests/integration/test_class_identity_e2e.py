@@ -134,7 +134,7 @@ def fixture_b(root: Path) -> dict[tuple[float, ...], str]:
 
 
 async def run_import(h: Harness, root: Path, *, name: str):
-    probe = h.prepare(h.request(root))
+    probe = await h.prepare(h.request(root))
     entries = []
     for dataset_class, s in probe.suggestions.items():
         if s.action == 'map':

@@ -3,10 +3,13 @@ photo calls (over real files) and for the mounted photo roots of a deployment (`
 
 from __future__ import annotations
 
+import io
 from typing import TYPE_CHECKING
 
+from PIL import Image
+
 from src.clients import photo_path
-from src.clients.photo_path import PhotoPathError, file_key
+from src.clients.photo_path import Fingerprint, PhotoPathError, file_key
 from src.domain.capture_metadata import unknown_capture
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.services.near_duplicates.content_key import (
@@ -143,6 +146,19 @@ class ContentRows:
         return before - len(self.core_rows)
 
 
+def _oriented_size(data: bytes) -> tuple[int, int]:
+    """The oriented size of a picture as the front reads it from the header; ``(0, 0)`` for bytes
+    that are no picture (the real front answers ``not_readable``: only the tests that exercise
+    that build the error themselves, the many that hash placeholder bytes do not look at it)."""
+    try:
+        with Image.open(io.BytesIO(data)) as image:
+            width, height = image.size
+            turned = image.getexif().get(0x0112, 1) in (5, 6, 7, 8)
+    except (OSError, ValueError, Image.DecompressionBombError):
+        return 0, 0
+    return (height, width) if turned else (width, height)
+
+
 class FrontCalls:
     """The front's ``fingerprint`` and ``capture``: a key is read where ``key_path`` puts it and
     hashed, as the front does. ``captures`` answers a key's capture (a document, or an item
@@ -152,14 +168,17 @@ class FrontCalls:
         self.captures: dict[str, CaptureMetadata | PhotoPathError] = {}
         self.calls: list[tuple[str, list[str]]] = []
 
-    async def fingerprint(self, keys: Sequence[str]) -> list[ContentRef | PhotoPathError]:
+    async def fingerprint(self, keys: Sequence[str]) -> list[Fingerprint | PhotoPathError]:
         self.calls.append(('fingerprint', list(keys)))
-        out: list[ContentRef | PhotoPathError] = []
+        out: list[Fingerprint | PhotoPathError] = []
         for key in keys:
             try:
-                out.append(ContentRef.of_bytes(photo_path.key_path(key).read_bytes()))
+                data = photo_path.key_path(key).read_bytes()
             except OSError as exc:
                 out.append(PhotoPathError(key, 'not_found', str(exc)))
+                continue
+            width, height = _oriented_size(data)
+            out.append(Fingerprint(**vars(ContentRef.of_bytes(data)), width=width, height=height))
         return out
 
     async def capture(self, keys: Sequence[str]) -> list[CaptureMetadata | PhotoPathError]:

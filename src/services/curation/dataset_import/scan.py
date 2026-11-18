@@ -10,13 +10,13 @@ root, detects the format, and dispatches to the reader.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 from src.services.curation.dataset_import.paths import DatasetPathNotAllowedError
-from src.utils.image_decode import IMAGE_DECODE_ERRORS
 
 
 if TYPE_CHECKING:
@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 
     from src.services.curation.dataset_import.coco import CocoAnnotationFile
     from src.services.curation.dataset_import.issues import IssueCollector
+    from src.services.curation.dataset_import.native_common import ImageSizes
     from src.services.curation.dataset_import.op_export import OpExportInfo
     from src.services.curation.dataset_import.options import DatasetSource
     from src.services.curation.dataset_import.paths import PathGuard
@@ -94,20 +95,6 @@ class DatasetScan:
     class_box_counts: dict[str, int] = field(default_factory=dict)
     """dataset_class -> total box count across every entry (only classes
     with >=1 box need a mapping decision)."""
-
-
-def exif_transposed_size(path: Path) -> tuple[int, int] | None:
-    """The ``(width, height)`` the ingest decode would produce (header read
-    plus the EXIF orientation swap), or ``None`` when unreadable."""
-    from PIL import Image
-
-    try:
-        with Image.open(path) as img:
-            width, height = img.size
-            orientation = img.getexif().get(0x0112, 1)
-    except IMAGE_DECODE_ERRORS:
-        return None
-    return (height, width) if orientation in (5, 6, 7, 8) else (width, height)
 
 
 def _is_yaml_file(root: Path) -> bool:
@@ -220,7 +207,9 @@ def _coco_files(source: DatasetSource, root: Path) -> list[CocoAnnotationFile]:
     ]
 
 
-def _scan_path_reader(fmt: DatasetFormat, root: Path, path_guard: PathGuard) -> DatasetScan | None:
+def _scan_path_reader(
+    fmt: DatasetFormat, root: Path, path_guard: PathGuard, sizes: ImageSizes
+) -> DatasetScan | None:
     """The scan of a format whose reader takes only the root and the guard, or
     ``None`` for any other format."""
     from src.services.curation.dataset_import.createml import scan_createml
@@ -231,9 +220,10 @@ def _scan_path_reader(fmt: DatasetFormat, root: Path, path_guard: PathGuard) -> 
     from src.services.curation.dataset_import.openimages import scan_openimages
     from src.services.curation.dataset_import.voc import scan_voc
 
+    if fmt == 'openimages':
+        return scan_openimages(root, path_guard=path_guard)
     readers: dict[str, Callable[..., DatasetScan]] = {
         'voc': scan_voc,
-        'openimages': scan_openimages,
         'cvat': scan_cvat,
         'labelstudio': scan_labelstudio,
         'kitti': scan_kitti,
@@ -241,23 +231,12 @@ def _scan_path_reader(fmt: DatasetFormat, root: Path, path_guard: PathGuard) -> 
         'labelme': scan_labelme,
     }
     reader = readers.get(fmt)
-    return None if reader is None else reader(root, path_guard=path_guard)
+    return None if reader is None else reader(root, path_guard=path_guard, sizes=sizes)
 
 
-def scan_dataset(
-    source: DatasetSource,
-    *,
-    path_guard: PathGuard,
-    missing_label: str = 'unlabeled',
+def _scan_once(
+    source: DatasetSource, path_guard: PathGuard, missing_label: str, sizes: ImageSizes
 ) -> DatasetScan:
-    """Scan ``source`` (YOLO, COCO, Pascal VOC, Open Images, CVAT, Label Studio,
-    KITTI, CreateML, LabelMe or an OpenProcessor export) into a :class:`DatasetScan`.
-
-    Raises :class:`DatasetPathNotAllowedError` when the root (or an explicit
-    COCO annotation/images path) fails ``path_guard``, and
-    :class:`FormatUndetectedError` when no format rule matches. Nothing is
-    written and no image is decoded beyond the COCO size spot-check.
-    """
     from src.services.curation.dataset_import.coco import scan_coco
     from src.services.curation.dataset_import.yolo import scan_yolo
 
@@ -273,12 +252,68 @@ def scan_dataset(
             if not path_guard(f.path):
                 raise DatasetPathNotAllowedError(str(f.path))
         return scan_coco(files, path_guard=path_guard)
-    scan = _scan_path_reader(fmt, root, path_guard)
+    scan = _scan_path_reader(fmt, root, path_guard, sizes)
     if scan is not None:
         return scan
     from src.services.curation.dataset_import.op_export import read_op_export
 
     return read_op_export(root, path_guard=path_guard)
+
+
+def _front_keys(images: list[Path]) -> list[tuple[Path, str]]:
+    """``(image, file key)`` of each image the front can name; an image under no mounted root
+    (for example one only readable under the export root) has no key and stays unsized."""
+    from src.clients import photo_path
+    from src.clients.storage.roots import RootNotConfiguredError
+
+    keyed: list[tuple[Path, str]] = []
+    for image in images:
+        try:
+            keyed.append((image, photo_path.file_key(str(image))))
+        except (photo_path.UnservablePathError, RootNotConfiguredError):
+            continue
+    return keyed
+
+
+async def _fill_sizes(sizes: ImageSizes) -> None:
+    """One ``fingerprint`` call for every image a reader asked the size of; an image the front
+    cannot read stays unknown, and the reader reports it as ``image_unreadable``."""
+    from src.clients import photo_path
+
+    keyed = await asyncio.to_thread(_front_keys, list(sizes.wanted))
+    if not keyed:
+        return
+    answers = await photo_path.get_photo_path_client().fingerprint([key for _, key in keyed])
+    for (image, _key), answer in zip(keyed, answers, strict=True):
+        if isinstance(answer, photo_path.Fingerprint):
+            sizes.known[image] = (answer.width, answer.height)
+
+
+async def scan_dataset(
+    source: DatasetSource,
+    *,
+    path_guard: PathGuard,
+    missing_label: str = 'unlabeled',
+) -> DatasetScan:
+    """Scan ``source`` (YOLO, COCO, Pascal VOC, Open Images, CVAT, Label Studio,
+    KITTI, CreateML, LabelMe or an OpenProcessor export) into a :class:`DatasetScan`.
+
+    Raises :class:`DatasetPathNotAllowedError` when the root (or an explicit
+    COCO annotation/images path) fails ``path_guard``, and
+    :class:`FormatUndetectedError` when no format rule matches. Nothing is
+    written and no image is opened. A format that does not declare an image's size
+    (KITTI, CreateML, a VOC or LabelMe file without one) has the Rust front read it: the
+    first pass notes the images it needs, one batched ``fingerprint`` call answers them and
+    the second pass uses the answers. A dataset that declares every size is read once.
+    """
+    from src.services.curation.dataset_import.native_common import ImageSizes
+
+    sizes = ImageSizes()
+    scan = await asyncio.to_thread(_scan_once, source, path_guard, missing_label, sizes)
+    if not sizes.wanted:
+        return scan
+    await _fill_sizes(sizes)
+    return await asyncio.to_thread(_scan_once, source, path_guard, missing_label, sizes)
 
 
 def _auto_format(source: DatasetSource, root: Path) -> DatasetFormat:

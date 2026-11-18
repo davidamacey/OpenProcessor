@@ -6,12 +6,9 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from curation.dataset_import.annotation_fixtures import scan_now
 from src.services.curation.dataset_import.options import DatasetSource
-from src.services.curation.dataset_import.scan import (
-    FormatUndetectedError,
-    detect_format,
-    scan_dataset,
-)
+from src.services.curation.dataset_import.scan import FormatUndetectedError, detect_format
 
 
 if TYPE_CHECKING:
@@ -74,5 +71,5 @@ def test_an_explicit_format_dispatches_to_its_own_reader(tmp_path: Path, fmt: st
     else:
         _build(tmp_path, _OI)
     source = DatasetSource.model_validate({'path': str(tmp_path), 'format': fmt})
-    scan = scan_dataset(source, path_guard=lambda _p: True)
+    scan = scan_now(source, path_guard=lambda _p: True)
     assert scan.format == fmt

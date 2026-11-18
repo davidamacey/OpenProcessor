@@ -249,8 +249,8 @@ class Harness:
             options=DatasetImportOptions(**options),
         )
 
-    def prepare(self, request: DatasetImportRequest):
-        return prepare_import(
+    async def prepare(self, request: DatasetImportRequest):
+        return await prepare_import(
             request, pin_project_view(self.registry.load()), path_guard=self.guard
         )
 
@@ -345,7 +345,7 @@ class Harness:
         after_chunk: Any = None,
         cancel_after: int | None = None,
     ) -> tuple[ImportHandle, Any]:
-        prepared = self.prepare(request)
+        prepared = await self.prepare(request)
         assert not prepared.resolved.errors, prepared.resolved.errors
         await materialize_created_classes(prepared.resolved, self.registry)
         store = await self.begin(request, prepared)
@@ -360,7 +360,7 @@ class Harness:
         """Resume exactly as the job does at the start of an attempt: the dataset is scanned
         again (and must be unchanged); everything else comes from what the START persisted."""
         record = await self._record(store)
-        entries = runner.rescan(request, record.scan.get('source_sha'), path_guard=self.guard)
+        entries = await runner.rescan(request, record.scan.get('source_sha'), path_guard=self.guard)
         resolved, profile, parents = runner.load_pinned(record.mapping)
         await materialize_created_classes(resolved, self.registry)
         ctx = ImportContext(

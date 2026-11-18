@@ -6,10 +6,10 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from curation.dataset_import.annotation_fixtures import cvat_box, write_cvat
+from curation.dataset_import.annotation_fixtures import cvat_box, sized, write_cvat
 from curation.dataset_import.harness import write_image
 from src.services.curation.dataset_import import cvat
-from src.services.curation.dataset_import.cvat import scan_cvat
+from src.services.curation.dataset_import.cvat import scan_cvat as _scan_cvat
 from src.services.curation.dataset_import.issues import ISSUE_CATALOG
 from src.services.curation.dataset_import.paths import DatasetPathNotAllowedError
 from src.services.curation.dataset_import.scan import detect_format
@@ -17,6 +17,9 @@ from src.services.curation.dataset_import.scan import detect_format
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+scan_cvat = sized(_scan_cvat)
 
 
 def _codes(scan) -> set[str]:
@@ -73,13 +76,6 @@ def test_missing_size_is_read_from_the_image(tmp_path: Path) -> None:
     scan = scan_cvat(tmp_path)
     assert scan.entries[0].boxes[0].bbox_norm == pytest.approx((0.10, 0.0, 0.50, 0.50))
     assert scan.entries[0].declared_size is None
-
-
-def test_wrong_declared_size_skips_the_image(tmp_path: Path) -> None:
-    write_cvat(tmp_path, {'a.jpg': [cvat_box('dog', (1, 1, 20, 20))]}, xml_size=(640, 480))
-    scan = scan_cvat(tmp_path)
-    assert scan.entries == []
-    assert 'image_size_mismatch' in _codes(scan)
 
 
 @pytest.mark.parametrize(

@@ -287,7 +287,7 @@ def _standalone_boxes(scan: DatasetScan, resolved: ResolvedMapping, view: Projec
     return total
 
 
-def prepare_import(
+async def prepare_import(
     request: DatasetPreviewRequest, view: ProjectView, *, path_guard: PathGuard
 ) -> PreparedImport:
     """Scan, map and identify one import. Writes nothing.
@@ -295,7 +295,7 @@ def prepare_import(
     Raises :class:`DatasetPathNotAllowedError` / :class:`FormatUndetectedError`
     from the scan; every other dataset problem is an issue on the result.
     """
-    scan = scan_dataset(
+    scan = await scan_dataset(
         request.source, path_guard=path_guard, missing_label=request.options.missing_label
     )
     sha = source_sha(scan)

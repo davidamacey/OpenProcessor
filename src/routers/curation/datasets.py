@@ -8,7 +8,6 @@ through :func:`api_error`.
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import File, Query, Response, UploadFile
@@ -75,7 +74,7 @@ async def _open(import_id: str) -> ImportView:
 async def _prepare(request: DatasetPreviewRequest, registry: ClassRegistry) -> PreparedImport:
     view = pin_project_view(await registry.snapshot())
     try:
-        return await asyncio.to_thread(prepare_import, request, view, path_guard=_guard())
+        return await prepare_import(request, view, path_guard=_guard())
     except DatasetPathNotAllowedError as exc:
         raise api_error(
             422,

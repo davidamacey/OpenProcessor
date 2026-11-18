@@ -142,7 +142,7 @@ async def _size_mismatch(h: Harness, tmp: Path) -> dict[str, Any]:
     root = tmp / 'ds'
     write_yolo(root, names=['car'], images={'a': ['0 0.3 0.3 0.2 0.2'], 'b': ['0 0.5 0.5 0.2 0.2']})
     request = h.request(root, map_all(h.registry, 'car'))
-    prepared = h.prepare(request)
+    prepared = await h.prepare(request)
     store = await h.begin(request, prepared)
     ctx = h.context(store, request, prepared)
     entries = runner.ordered_entries(prepared.scan.entries)
@@ -261,7 +261,7 @@ async def _resumed_image(h: Harness, tmp: Path) -> dict[str, Any]:
     root = tmp / 'ds'
     write_yolo(root, names=['car'], images={'a': [SAME, FAR], 'b': ['0 0.5 0.5 0.1 0.1']})
     request = h.request(root, map_all(h.registry, 'car'))
-    prepared = h.prepare(request)
+    prepared = await h.prepare(request)
     store = await h.begin(request, prepared)
     ctx = h.context(store, request, prepared)
     entries = runner.ordered_entries(prepared.scan.entries)

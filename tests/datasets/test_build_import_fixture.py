@@ -13,12 +13,12 @@ from collections import Counter
 from pathlib import Path
 
 import pytest
+from curation.dataset_import.annotation_fixtures import scan_now
 from PIL import Image
 
 from scripts.datasets import build_import_fixture as b
 from src.services.curation.dataset_import.options import DatasetSource
 from src.services.curation.dataset_import.regions import ParentCandidate, attach_region_boxes
-from src.services.curation.dataset_import.scan import scan_dataset
 
 
 CATS = [
@@ -89,9 +89,7 @@ def built(tmp_path_factory: pytest.TempPathFactory) -> tuple[Path, dict]:
 
 def _scan(out: Path, variant: str):
     fmt = 'coco' if variant == 'coco' else 'auto'
-    return scan_dataset(
-        DatasetSource(path=str(out / variant), format=fmt), path_guard=lambda _p: True
-    )
+    return scan_now(DatasetSource(path=str(out / variant), format=fmt), path_guard=lambda _p: True)
 
 
 @pytest.mark.parametrize('variant', ['yolo', 'coco', 'yolo_region', 'yolo_region_only'])

@@ -28,13 +28,7 @@ from src.services.curation.dataset_import.scan import (
     LabelState,
     ScanEntry,
     class_box_counts,
-    exif_transposed_size,
 )
-
-
-# The preview decodes at most this many image headers to check declared
-# sizes; the job checks every image as it decodes it.
-PREVIEW_SIZE_CHECKS = 200
 
 
 @dataclass(frozen=True)
@@ -169,19 +163,16 @@ def read_coco(
     *,
     issues: IssueCollector,
     path_guard: PathGuard | None = None,
-    size_checks: int = PREVIEW_SIZE_CHECKS,
     class_ids: dict[str, int] | None = None,
 ) -> list[ScanEntry]:
     """Read one or more COCO annotation files into ``ScanEntry`` rows.
 
     Each file's ``categories[].name`` are the dataset classes;
     ``category_id`` is never compared with a registry id ("never
-    by index"). The first ``size_checks`` images have their declared
-    ``width``/``height`` compared with the EXIF-transposed header size
-    (``image_size_mismatch``: the image is skipped).
+    by index"). A declared ``width``/``height`` is carried on the entry; the import job
+    compares it with the size the front reads (``image_size_mismatch``).
     """
     entries: list[ScanEntry] = []
-    checked = 0
     for f in files:
         if path_guard is not None and not path_guard(f.images_dir):
             raise DatasetPathNotAllowedError(str(f.images_dir))
@@ -209,16 +200,6 @@ def read_coco(
                 continue
             width, height = img.get('width'), img.get('height')
             declared = _declared_size(width, height)
-            if declared is not None and checked < size_checks:
-                checked += 1
-                actual = exif_transposed_size(abs_path)
-                if actual is not None and actual != declared:
-                    issues.add(
-                        'image_size_mismatch',
-                        file=file_name,
-                        detail={'declared': list(declared), 'actual': list(actual)},
-                    )
-                    continue
             boxes, label_state = _image_boxes(
                 anns_by_image.get(img.get('id'), []), categories, width, height, file_name, issues
             )
@@ -265,4 +246,4 @@ def scan_coco(
     )
 
 
-__all__ = ['PREVIEW_SIZE_CHECKS', 'CocoAnnotationFile', 'read_coco', 'scan_coco']
+__all__ = ['CocoAnnotationFile', 'read_coco', 'scan_coco']

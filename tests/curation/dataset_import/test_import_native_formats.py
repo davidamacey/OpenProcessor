@@ -37,7 +37,7 @@ async def test_voc_preview_writes_nothing(tmp_path: Path, monkeypatch) -> None:
         root,
         {'a': [voc_object('dog', (1, 1, 40, 40)), voc_object('person', (50, 50, 90, 90))]},
     )
-    prepared = h.prepare(h.request(root))
+    prepared = await h.prepare(h.request(root))
     assert prepared.scan.format == 'voc'
     assert set(prepared.scan.class_box_counts) == {'dog', 'person'}
     assert h.items == {}
@@ -136,7 +136,7 @@ async def test_openimages_preview_writes_nothing_and_lists_names(
     h = Harness(tmp_path, monkeypatch)
     root = tmp_path / 'ds'
     write_openimages(root, {'validation': [oi_row('0000048549557964', PERSON, 0.1, 0.4, 0.1, 0.4)]})
-    prepared = h.prepare(h.request(root))
+    prepared = await h.prepare(h.request(root))
     assert prepared.scan.format == 'openimages'
     assert set(prepared.scan.class_box_counts) == {'Person'}
     assert h.items == {}

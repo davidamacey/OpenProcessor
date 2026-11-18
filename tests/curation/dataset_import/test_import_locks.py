@@ -79,7 +79,7 @@ async def test_a_human_edit_between_plan_and_write_still_wins(tmp_path: Path, mo
     h.registry.add('car')
     root = tmp_path / 'ds'
     write_yolo(root, names=['car'], images={'a': ['0 0.3 0.3 0.4 0.4']})
-    prepared = h.prepare(h.request(root, map_all(h.registry, 'car')))
+    prepared = await h.prepare(h.request(root, map_all(h.registry, 'car')))
     request = h.request(root, map_all(h.registry, 'car'))
     store = await h.begin(request, prepared)
     ctx = h.context(store, request, prepared)

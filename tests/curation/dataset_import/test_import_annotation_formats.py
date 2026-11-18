@@ -47,7 +47,7 @@ async def test_cvat_import_maps_by_name_and_keeps_negatives(tmp_path: Path, monk
             'neg.jpg': [],
         },
     )
-    prepared = h.prepare(h.request(root))
+    prepared = await h.prepare(h.request(root))
     assert prepared.scan.format == 'cvat'
     assert h.items == {}
     store, _ = await h.run(h.request(root, map_all(h.registry, 'dog', 'person')))
@@ -132,7 +132,7 @@ async def test_other_formats_import_by_name_with_negatives(
     h.registry.add('dog')
     root = tmp_path / 'ds'
     _BUILDERS[fmt](root)
-    prepared = h.prepare(h.request(root))
+    prepared = await h.prepare(h.request(root))
     assert prepared.scan.format == fmt
     assert set(prepared.scan.class_box_counts) == {'dog', 'person'}
     assert h.items == {}

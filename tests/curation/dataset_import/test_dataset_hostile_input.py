@@ -232,18 +232,6 @@ def test_coco_symlinked_image_out_of_the_images_dir_is_skipped(tmp_path: Path) -
     assert scan.entries == []
 
 
-def test_coco_declared_size_that_disagrees_with_the_image_skips_it(tmp_path: Path) -> None:
-    _image(tmp_path / 'a.jpg', size=(100, 50))
-    data = {
-        'images': [{'id': 1, 'file_name': 'a.jpg', 'width': 50, 'height': 100}],
-        'annotations': [{'image_id': 1, 'category_id': 10, 'bbox': [1, 1, 5, 5]}],
-        'categories': [{'id': 10, 'name': 'car'}],
-    }
-    scan = scan_coco(_coco(tmp_path, data))
-    assert scan.entries == []
-    assert 'image_size_mismatch' in _codes(scan)
-
-
 def test_oversize_coco_json_is_refused_unread(tmp_path: Path, monkeypatch) -> None:
     import src.services.curation.dataset_import.coco as coco_mod
 
