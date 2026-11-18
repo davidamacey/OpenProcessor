@@ -196,6 +196,110 @@ of each line). The frame engine's OCR branch (`native/frame_engine/src/branches/
 region cascade, which stores the last as `text_conf_char_min` on a region box; the `/ocr/predict` and `/analyze`
 responses do not carry it (each line there has `det_score` and `rec_score` only). The installer GPU profiles set the instance counts.
 
+---
+
+## API Usage
+
+### Extract Text (Single Image)
+
+```bash
+curl -X POST http://localhost:4603/ocr/predict \
+    -F "image=@your_image.jpg" \
+    -F "min_det_score=0.5" \
+    -F "min_rec_score=0.8"
+```
+
+Response:
+```json
+{
+  "status": "success",
+  "texts": ["Hello", "World"],
+  "boxes": [[x1,y1,x2,y2,x3,y3,x4,y4], ...],
+  "boxes_normalized": [[0.1, 0.2, 0.5, 0.3], ...],
+  "det_scores": [0.95, 0.88],
+  "rec_scores": [0.99, 0.97],
+  "num_texts": 2,
+  "image_size": [480, 640]
+}
+```
+
+### Batch Processing
+
+```bash
+curl -X POST http://localhost:4603/ocr/batch \
+    -F "images=@image1.jpg" \
+    -F "images=@image2.jpg" \
+    -F "images=@image3.jpg"
+```
+
+### Search Images by Text
+
+```bash
+curl -X POST "http://localhost:4603/search/ocr?text=invoice&top_k=10"
+```
+
+### Python Client
+
+```python
+import requests
+
+def extract_text(image_path: str, api_url: str = "http://localhost:4603") -> dict:
+    """Extract text from an image using OCR API."""
+    with open(image_path, 'rb') as f:
+        response = requests.post(
+            f"{api_url}/ocr/predict",
+            files={"image": f},
+            data={"min_det_score": 0.5, "min_rec_score": 0.8}
+        )
+    return response.json()
+
+# Usage
+result = extract_text("your_image.jpg")
+print(f"Found {result['num_texts']} text regions:")
+for text, score in zip(result['texts'], result['rec_scores']):
+    print(f"  '{text}' (confidence: {score:.2f})")
+```
+
+---
+
+## Performance Tuning
+
+### Optimizing Detection
+
+| Parameter | Tuning |
+|-----------|--------|
+| `max_batch_size` | Increase for batch processing |
+| `instance_count` | Match to GPU utilization |
+| `max_queue_delay` | Lower for latency, higher for throughput |
+
+### Optimizing Recognition
+
+| Parameter | Tuning |
+|-----------|--------|
+| `max_batch_size` | Increase for batch processing |
+| `instance_count` | Increase on 24 GB+ cards for parallel crops |
+| Dynamic width | Narrow the range (set in the engine build) if text length is known |
+
+### Memory Optimization
+
+1. **Reduce max shapes** if you know image sizes:
+   ```bash
+   --maxShapes=x:4x3x640x640  # Instead of 960x960 (the client scales up to 960 px)
+   ```
+
+2. **Precision** follows the ONNX dtypes (TensorRT 11 builds are strongly typed; there is no `--fp16` switch)
+
+3. **Enable CUDA graphs** for repeated inference:
+   ```protobuf
+   optimization {
+     cuda {
+       graphs: true
+     }
+   }
+   ```
+
+### Throughput
+
 Measured `/ocr/predict` throughput and latency are in [PERFORMANCE.md](PERFORMANCE.md); this page holds no numbers.
 
 --------------|------------|---------------|
