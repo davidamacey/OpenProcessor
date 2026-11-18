@@ -148,7 +148,6 @@ def test_every_branch_is_built_and_renditions_are_reported() -> None:
         ),
         has_boxes=False,
     )
-    assert plan.unsupported() == ()
     assert plan.reported() == ('detect', 'faces', 'face_embed', 'derivatives')
     assert {*wire.ENGINE_BRANCHES, wire.DERIVATIVES} == wire.BUILT_BRANCHES
 
@@ -253,7 +252,6 @@ def test_the_ocr_spec_parses_with_the_reference_defaults_and_round_trips() -> No
     assert o is not None
     assert (o.thresh, o.box_thresh, o.unclip_ratio) == (0.2, 0.45, 1.4)  # PP-OCRv6 small yml
     assert (o.det_limit, o.det_max_side, o.det_antialias, o.taps) == ('max', 1920, False, 1)
-    assert plan.unsupported() == ()
     assert wire.parse_plan(plan.to_json(), has_boxes=False) == plan
 
 

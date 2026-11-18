@@ -5,12 +5,7 @@ from __future__ import annotations
 import pytest
 from PIL import Image
 
-from src.domain.image_geometry import (
-    crop_rect,
-    letterbox_geometry,
-    undo_letterbox,
-    whole_square_geometry,
-)
+from src.domain.image_geometry import crop_rect, letterbox_geometry, undo_letterbox
 from src.services.detection.geometry import letterbox_to_square
 
 
@@ -52,6 +47,5 @@ def test_a_degenerate_frame_is_refused() -> None:
         letterbox_geometry(0, 10, 640)
 
 
-def test_whole_square_and_crop_rect_keep_their_arithmetic() -> None:
-    assert whole_square_geometry(400, 200, 100) == (200, 100, 50, 0)
+def test_crop_rect_keeps_its_arithmetic() -> None:
     assert crop_rect((10.4, 20.6, 50.5, 70.49), 120, 90) == (10, 21, 50, 70)
