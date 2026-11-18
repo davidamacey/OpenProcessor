@@ -63752,7 +63752,7 @@
     },
     "/curation/projects/{project}/open_vocab/test": {
       "post": {
-        "description": "404 ``image_not_found``; 422 ``validation_failed`` (the target, or not\nexactly one image source); 502 ``segmenter_error`` when the segmenter\ncannot answer (never reported as \"found nothing\"). Writes nothing.",
+        "description": "404 ``image_not_found``; 422 ``validation_failed`` (the target, or not\nexactly one image source); 503 ``test_busy`` with ``Retry-After`` when the engine cannot cut\nthe stored image now; 502 ``segmenter_error`` when the segmenter\ncannot answer (never reported as \"found nothing\"). Writes nothing.",
         "operationId": "test_open_vocab_target_curation_projects__project__open_vocab_test_post",
         "parameters": [
           {

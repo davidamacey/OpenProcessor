@@ -45,7 +45,7 @@ from src.services.curation.ingest_gpu_decode import (
     engine_ready,
 )
 from src.services.curation.ingest_items import DetectResult
-from src.services.curation.ingest_models import ERROR_KIND_ENGINE_UNAVAILABLE
+from src.services.curation.ingest_models import ERROR_KIND_ENGINE_UNAVAILABLE, IngestResult
 from src.services.detection.geometry import bbox_norm
 
 
@@ -53,6 +53,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from src.services.curation.ingest import CurationIngestService
+    from src.services.curation.ingest_index import ImageContext
     from src.services.curation.item_doc import DetectedItem
 
 logger = get_logger(__name__)
@@ -165,6 +166,45 @@ async def size_of_file(service: CurationIngestService, file: PhotoFile, image_id
     return FileSize(width, height, answer.decode_route)
 
 
+async def reprocess_context(
+    service: CurationIngestService,
+    image_id: str,
+    path: str,
+    file: PhotoFile,
+    source: str,
+    *,
+    width: int,
+    height: int,
+    decode_route: str = '',
+) -> ImageContext:
+    """The context of the stored image ``image_id`` for re-indexing its items, from the photo's
+    size as the engine or the front gave it (no frame: the boxes about to be indexed get theirs
+    from :func:`frame_for_items`). ``decode_route`` is the route the engine decoded it by, when the
+    caller has an engine answer; an image that already has a doc keeps the route it stored.
+
+    Raises:
+        ValueError: the photo cannot be identified.
+    """
+    identity = await service.identify(file.content, path, None, adopt_existing=True)
+    if isinstance(identity, IngestResult):
+        raise ValueError(identity.error or 'image could not be read')
+    ctx = service.context_for(
+        identity,
+        file.content,
+        path,
+        source,
+        width=width,
+        height=height,
+        decode_route=decode_route,
+    )
+    # Dedup may resolve the content to a different image doc with the same bytes; a reprocess is
+    # for the requested one.
+    ctx.image_id = image_id
+    ctx.image_path = path
+    ctx.created = False
+    return ctx
+
+
 def _frame_plan(service: CurationIngestService, *, whole_frame: bool) -> wire.EnginePlan:
     """The stored-boxes plan: the crop vectors unless the policy defers them, and the whole-frame
     vector for a new image (a plan needs one branch; without crop vectors the frame is it)."""
@@ -243,5 +283,6 @@ __all__ = [
     'detect_file',
     'frame_for_items',
     'photo_file_for_path',
+    'reprocess_context',
     'size_of_file',
 ]

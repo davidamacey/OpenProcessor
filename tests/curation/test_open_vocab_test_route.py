@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -11,12 +12,13 @@ from _curation_app import mount_curation_routers
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.open_vocab_fixtures import BOX, FakeSegmenter, cand
+from curation.open_vocab_fixtures import BOX, FakeSegmenter, cand, install_cutting_engine
 from curation.query_fakes import QueryFakeOpenSearch
 from curation.reprocess_fixtures import images_index, items_index, jpeg_bytes, servable_root
 
 
 URL = '/curation/projects/default/open_vocab/test'
+IMAGE_ID = 'ab' * 16
 
 
 def _seg() -> FakeSegmenter:
@@ -29,24 +31,24 @@ def _seg() -> FakeSegmenter:
 
 
 @pytest.fixture
-def env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
+def env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch, photo_front: Any) -> dict[str, Any]:
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
-    root = servable_root(tmp_path, monkeypatch)
-    path = root / 'a.jpg'
-    path.write_bytes(jpeg_bytes())
+    servable_root(photo_front.root, monkeypatch)
+    path = Path(photo_front.put('a.jpg', jpeg_bytes()))
+    cutting = install_cutting_engine(tmp_path, monkeypatch)
     fake = QueryFakeOpenSearch(
         {
             items_index(): {
                 'locked-1': {
                     'crop_id': 'locked-1',
-                    'image_id': 'img-1',
+                    'image_id': IMAGE_ID,
                     'bbox_norm': list(BOX),
                     'class_source': 'human',
                     'class_validated': True,
                 }
             },
-            images_index(): {'img-1': {'image_id': 'img-1', 'image_path': str(path)}},
+            images_index(): {IMAGE_ID: {'image_id': IMAGE_ID, 'image_path': str(path)}},
         }
     )
     seg = _seg()
@@ -59,12 +61,18 @@ def env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
-    return {'client': TestClient(app), 'fake': fake, 'seg': seg, 'path': path}
+    return {
+        'client': TestClient(app),
+        'fake': fake,
+        'seg': seg,
+        'path': path,
+        'engine': cutting,
+    }
 
 
 def _body(**kw: Any) -> dict[str, Any]:
     body: dict[str, Any] = {
-        'image_id': 'img-1',
+        'image_id': IMAGE_ID,
         'target': {'prompt': 'traffic cone', 'class_name': 'cone'},
     }
     body.update(kw)
@@ -96,6 +104,42 @@ def test_it_shows_every_candidate_and_why_it_was_dropped_and_writes_nothing(
         i: {k: dict(v) for k, v in fake.docs(i).items()} for i in (items_index(), images_index())
     }
     assert after == before
+
+
+def test_a_stored_image_is_the_engines_whole_frame_cut_at_the_requested_size(
+    env: dict[str, Any],
+) -> None:
+    r = env['client'].post(URL, json=_body(image_max_side=256))
+
+    assert r.status_code == 200, r.text
+    assert r.json()['image'] == {'width': 400, 'height': 300}
+    [call] = env['engine'].calls
+    [cut] = call['derived'].cuts
+    assert (cut.box, cut.max_side) == ((0.0, 0.0, 1.0, 1.0), 256)
+    assert env['seg'].calls[0]['size'] == (256, 192)
+
+
+def test_a_busy_engine_is_a_503_with_retry_after_and_no_segmenter_call(
+    env: dict[str, Any],
+) -> None:
+    from src.services.curation.ingest_gpu_decode import CALL_FAILED, EngineFailure
+
+    env['engine'].failure = EngineFailure(CALL_FAILED, 'busy')
+
+    r = env['client'].post(URL, json=_body())
+
+    assert r.status_code == 503
+    assert r.headers['Retry-After'].isdigit()
+    assert env['seg'].calls == []
+
+
+def test_a_stored_image_whose_file_is_gone_is_refused_422(env: dict[str, Any]) -> None:
+    env['path'].unlink()
+
+    r = env['client'].post(URL, json=_body())
+
+    assert r.status_code == 422
+    assert env['seg'].calls == []
 
 
 def test_an_uploaded_image_works_without_a_stored_one(env: dict[str, Any]) -> None:
@@ -149,4 +193,4 @@ def test_decode_upload_rejects_an_image_over_the_pixel_cap_before_decoding() -> 
     Image.new('1', (17000, 17000)).save(buf, format='PNG')
     assert buf.tell() < 12 * 1024 * 1024
     with pytest.raises(TrialImageError, match='too large'):
-        decode_upload(base64.b64encode(buf.getvalue()).decode())
+        decode_upload(base64.b64encode(buf.getvalue()).decode(), 1024)

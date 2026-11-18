@@ -110,7 +110,6 @@ PICTURE_LIBRARY_MODULES: dict[str, str] = {
     'src/services/curation/ingest_detect.py': 'temporary:host_stage:D7b',
     'src/services/curation/ingest_index.py': 'temporary:host_stage:D7b',
     'src/services/curation/ingest_items.py': 'temporary:host_stage:D7b',
-    'src/services/curation/open_vocab_run.py': 'temporary:read_time:D4c',
     'src/services/curation/open_vocab_test_run.py': 'temporary:read_time:D4c',
     'src/services/curation/probe_models.py': 'temporary:read_time:D4c',
     'src/services/curation/probe_predictions.py': 'temporary:read_time:D4c',

@@ -10,6 +10,8 @@ from _class_registry_fake import InMemoryRegistry
 from _content_fake import offline_file
 from PIL import Image
 
+from curation.derived_fakes import CuttingDerivedEngine
+from curation.engine_fakes import Engine
 from curation.reprocess_fixtures import (
     FakeTriton,
     images_index,
@@ -18,6 +20,7 @@ from curation.reprocess_fixtures import (
     make_service,
     servable_root,
 )
+from src.config import curation_accessors
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.detection.open_vocab_set import decode_open_vocab_set
 from src.services.detection.segmenter_http import SegmenterCallError
@@ -116,6 +119,8 @@ async def ingested_world(
 ) -> tuple[QueryFakeOpenSearch, CurationIngestService, list[str]]:
     """``n`` ingested images (no detections, so no items) in a fake project."""
     root = servable_root(tmp_path, monkeypatch)
+    monkeypatch.setenv('OP_SOURCE_ROOT', str(root))
+    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
     fake = make_fake([])
     service = make_service(fake, FakeTriton([]))
     ids = []
@@ -125,7 +130,25 @@ async def ingested_world(
         res = await service.ingest_one(offline_file(path.read_bytes()), str(path))
         assert res.status == 'success'
         ids.append(res.image_id)
+    engine = Engine('ok', {})
+    engine.read_sizes = True
+    service.frame_engine = engine
+    install_cutting_engine(tmp_path, monkeypatch)
     return fake, service, ids
+
+
+def install_cutting_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> CuttingDerivedEngine:
+    """The engine of a cut on a miss, writing the derived files of a real store under ``tmp_path``."""
+    from src.app.resources import AppResources
+    from src.services.curation import derived_files
+
+    store = tmp_path / 'store'
+    store.mkdir(exist_ok=True)
+    monkeypatch.setenv('OP_STORAGE_URL', f'file://{store}')
+    cutting = CuttingDerivedEngine(store)
+    monkeypatch.setattr(derived_files, 'call_engine', cutting)
+    monkeypatch.setattr(AppResources, 'frame_engine_pool', object())
+    return cutting
 
 
 def image_doc(fake: QueryFakeOpenSearch, image_id: str) -> dict[str, Any]:
