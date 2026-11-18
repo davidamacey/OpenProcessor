@@ -29,8 +29,7 @@ _setup_required_models() {
     _setup_faces_on || true
     list="$(model_setup_required_models core)" || return 2
     tr ',' '\n' <<< "$list"
-    # ocr_pipeline is a python-backend model with no engine of its own
-    model_setup_group_models ocr | tr ' ' '\n' | { grep -vx ocr_pipeline || true; }
+    model_setup_group_models ocr | tr ' ' '\n'
 }
 
 # =============================================================================

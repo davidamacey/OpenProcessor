@@ -30,7 +30,7 @@
       {
         "id": "core-inference",
         "title": "Core Inference",
-        "description": "What /detect, /faces, /embed and /ocr do: CPU preprocessing in the API, then TensorRT models in Triton. OCR is a single call to the ocr_pipeline Python BLS model, which runs detection and recognition inside Triton.",
+        "description": "What /detect, /faces, /embed and /ocr do: CPU preprocessing in the API, then TensorRT models in Triton. OCR is a single call to the frame engine's ocr branch, which calls the detection and recognition models in Triton.",
         "height": 1000
       },
       {

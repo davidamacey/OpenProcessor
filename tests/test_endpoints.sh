@@ -115,7 +115,7 @@ test_models() {
     echo ""
     echo "=== Triton Model Status ==="
 
-    local expected_models="yolov11_small_trt_end2end scrfd_10g_bnkps arcface_w600k_r50 mobileclip2_s2_image_encoder mobileclip2_s2_text_encoder paddleocr_det_trt paddleocr_rec_trt ocr_pipeline"
+    local expected_models="yolov11_small_trt_end2end scrfd_10g_bnkps arcface_w600k_r50 mobileclip2_s2_image_encoder mobileclip2_s2_text_encoder paddleocr_det_trt paddleocr_rec_trt"
 
     local repo
     repo=$(curl -s -X POST "$TRITON_URL/v2/repository/index" 2>/dev/null) || {

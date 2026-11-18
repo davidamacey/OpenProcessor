@@ -104,14 +104,11 @@ def test_dockerfile_triton_upgrades_the_python_packages_the_scan_flags() -> None
     """The NGC image's python env lags its security fixes; the release gate fails on a fixable
     CRITICAL, so certifi (GHSA-6q48-6c7w-9gw2) is raised with starlette and anyio. filelock
     carries a fixable HIGH the CI image scan fails on; the exact pins are installed with
-    --upgrade before the torch set, which keeps what it finds when the pin satisfies it.
+    --upgrade, which keeps what it finds when the pin satisfies it.
     virtualenv (build tooling, it carried a fixable HIGH) is uninstalled instead: its packaging
     floor conflicts with the packaging pin DALI needs, and nothing in the image uses it."""
     dockerfile = (REPO_ROOT / 'Dockerfile.triton').read_text()
     assert '--upgrade -r /tmp/triton-requirements/requirements-security.txt' in dockerfile
-    assert dockerfile.index('requirements-security.txt') < dockerfile.index(
-        'requirements-torch.txt'
-    )
     pins = (REPO_ROOT / 'docker' / 'triton' / 'requirements-security.txt').read_text()
     floors = {
         'starlette': (1, 3, 1),

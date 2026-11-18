@@ -27,7 +27,7 @@ restart_triton() {
 reload_models() {
     log_info "Reloading OCR models..."
 
-    local models=("paddleocr_det_trt" "paddleocr_rec_trt" "ocr_pipeline")
+    local models=("paddleocr_det_trt" "paddleocr_rec_trt")
 
     for model in "${models[@]}"; do
         log_info "Loading $model..."
@@ -45,20 +45,15 @@ reload_models() {
 run_test() {
     log_info "Running OCR test..."
 
-    if [ -f "$PROJECT_DIR/scripts/test_ocr_pipeline.py" ]; then
-        python "$PROJECT_DIR/scripts/test_ocr_pipeline.py"
+    local test_image="$PROJECT_DIR/test_images/ocr-synthetic/hello_world.jpg"
+    if [ -f "$test_image" ]; then
+        log_info "Testing with: $test_image"
+        curl -s -X POST "http://localhost:${API_PORT}/ocr/predict" \
+            -F "image=@$test_image" | python -m json.tool
     else
-        # Quick curl test
-        local test_image="$PROJECT_DIR/test_images/ocr-synthetic/hello_world.jpg"
-        if [ -f "$test_image" ]; then
-            log_info "Testing with: $test_image"
-            curl -s -X POST "http://localhost:${API_PORT}/ocr/predict" \
-                -F "image=@$test_image" | python -m json.tool
-        else
-            log_warn "No test image found at: $test_image"
-            log_info "Testing model health..."
-            curl -s "localhost:${TRITON_HTTP_PORT}/v2/models/paddleocr_det_trt" | python -m json.tool
-        fi
+        log_warn "No test image found at: $test_image"
+        log_info "Testing model health..."
+        curl -s "localhost:${TRITON_HTTP_PORT}/v2/models/paddleocr_det_trt" | python -m json.tool
     fi
 }
 
@@ -101,7 +96,7 @@ show_status() {
     echo "Triton Models:"
     echo "-------------"
 
-    for model in paddleocr_det_trt paddleocr_rec_trt ocr_pipeline; do
+    for model in paddleocr_det_trt paddleocr_rec_trt; do
         local status
         status=$(curl -s "localhost:${TRITON_HTTP_PORT}/v2/models/$model" 2>/dev/null | grep -o '"state":"[^"]*"' | cut -d'"' -f4)
         if [ "$status" = "READY" ]; then

@@ -1,9 +1,9 @@
 # =============================================================================
-# Triton Inference Server with PyTorch for Python Backend (BLS)
+# Triton Inference Server with TensorRT
 # =============================================================================
 # Based on NVIDIA Triton 26.10 (CUDA 13.4, TensorRT 11.4, Ubuntu 24.04; release notes:
-# https://docs.nvidia.com/deeplearning/triton-inference-server/release-notes/rel-26-10.html) with
-# PyTorch + TorchVision for Python backend models (ocr_pipeline).
+# https://docs.nvidia.com/deeplearning/triton-inference-server/release-notes/rel-26-10.html).
+# Every model is a TensorRT plan, so the image adds no Python backend dependencies.
 #
 # NOTE: TensorRT engines (.plan) are bound to the TensorRT version that built them.
 # Moving between Triton releases that change TRT versions requires
@@ -78,23 +78,14 @@ RUN actual="$(dpkg-query -W -f='${Version}' libnvinfer-bin)" \
 # - Nsight Systems profiler CLI ships Go binaries carrying stdlib CVEs and
 #   is dev tooling unused at inference; drop it (also shrinks the image).
 # - the in-process `tritonserver` and `tritonfrontend` wheels (imported by nothing here; tritonserver pins numpy<2) and virtualenv
-#   (build tooling) are uninstalled so `pip check` below passes with the OpenCV 5 / numpy 2 set.
+#   (build tooling) are uninstalled so `pip check` below passes.
 # - starlette, anyio, certifi, filelock in the image's python env lag their
 #   security fixes; docker/triton/requirements-security.txt carries the exact floors.
 COPY docker/triton/ /tmp/triton-requirements/
 RUN --mount=type=cache,target=/root/.cache/pip rm -rf /usr/local/cuda-*/NsightSystems-cli-* \
     && pip install --upgrade -r /tmp/triton-requirements/requirements-security.txt \
-    && pip uninstall -y virtualenv tritonfrontend tritonserver
-
-# PyTorch and TorchVision (CUDA 13.x wheels) for the Python backend models, then OpenCV,
-# pyclipper and CuPy (see the header of each requirements file).
-RUN --mount=type=cache,target=/root/.cache/pip pip install \
-        -r /tmp/triton-requirements/requirements-torch.txt \
-        --index-url https://download.pytorch.org/whl/cu132 \
-    && pip install -r /tmp/triton-requirements/requirements.txt \
+    && pip uninstall -y virtualenv tritonfrontend tritonserver \
     && rm -rf /tmp/triton-requirements \
-    && python3 -c "import torch; print(f'PyTorch {torch.__version__} installed, CUDA: {torch.cuda.is_available()}')" \
-    && python3 -c "import torchvision; print(f'TorchVision {torchvision.__version__} installed')" \
     && python3 -m pip check
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \

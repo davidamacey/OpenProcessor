@@ -2,8 +2,8 @@
 
 Two halves, split by what the harness can serve:
 
-* ``POST /ocr/predict`` runs the real route, client and response mapping against the fake
-  Triton's ``ocr_pipeline`` (``docker/test/fake_triton.py``: one fixed line, ``FAKE-PLATE-0042``).
+* ``POST /ocr/predict`` runs the real route, client and response mapping against the frame
+  engine's stub pipeline (``ocr`` branch).
 * The region text a box carries and the filters over it (``/crops?region_text=`` exact, fuzzy,
   fragment, and ``same_text_as``) run against the real OpenSearch mapping. The text is written
   through ``PATCH /crops/{id}/regions/{box}`` (a human reading). The harness has no region-stage

@@ -55,7 +55,6 @@ GROUP_MODELS = {
     'ocr': [
         'paddleocr_det_trt',
         'paddleocr_rec_trt',
-        'ocr_pipeline',
         'paddleocr_det_trt_uint8',
         'paddleocr_rec_trt_uint8',
     ],

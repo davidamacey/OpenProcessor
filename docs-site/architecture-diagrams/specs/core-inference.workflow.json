@@ -32,11 +32,11 @@
         "label": "OCR pipeline",
         "focus": [
           "ocr_route",
-          "ocr_bls",
+          "ocr_engine",
           "ocr_det",
           "ocr_rec"
         ],
-        "note": "One call to the ocr_pipeline BLS model, which calls detection and recognition inside Triton."
+        "note": "One call to the frame engine's ocr branch, which calls the uint8 detection and recognition models in Triton."
       }
     ],
     "legend": {
@@ -156,12 +156,12 @@
       "width": 140
     },
     {
-      "id": "ocr_bls",
+      "id": "ocr_engine",
       "lane": "ocr",
       "col": 1,
       "type": "cloud",
-      "label": "ocr_pipeline",
-      "sublabel": "Python BLS",
+      "label": "Frame engine",
+      "sublabel": "ocr branch",
       "width": 140
     },
     {
@@ -218,20 +218,20 @@
     {
       "id": "ocr-infer",
       "from": "ocr_route",
-      "to": "ocr_bls",
+      "to": "ocr_engine",
       "label": "gRPC"
     },
     {
       "id": "ocr-det",
-      "from": "ocr_bls",
+      "from": "ocr_engine",
       "to": "ocr_det",
-      "label": "BLS"
+      "label": "gRPC"
     },
     {
       "id": "ocr-rec",
       "from": "ocr_det",
       "to": "ocr_rec",
-      "label": "crops (BLS)"
+      "label": "crops (gRPC)"
     }
   ],
   "cards": [

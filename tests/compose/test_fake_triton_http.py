@@ -39,7 +39,11 @@ def test_the_repository_index_lists_the_served_and_listed_only_models(base_url: 
     with urllib.request.urlopen(request, timeout=5) as response:  # nosec B310 - loopback
         assert response.status == 200
         listed = {row['name']: row for row in json.loads(response.read())}
-    assert {'yolov11_small_trt_end2end', 'ocr_pipeline', 'paddleocr_det_trt'} <= set(listed)
+    assert {
+        'yolov11_small_trt_end2end',
+        'paddleocr_det_trt_uint8',
+        'paddleocr_rec_trt_uint8',
+    } <= set(listed)
     assert {row['state'] for row in listed.values()} == {'READY'}
 
 

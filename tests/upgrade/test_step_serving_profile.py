@@ -33,17 +33,17 @@ def _model(repo: Path, name: str, count: int | None) -> None:
 
 def test_instance_counts_are_read_from_each_config(tmp_path: Path) -> None:
     _model(tmp_path, 'yolov11_small_trt_end2end', 2)
-    _model(tmp_path, 'ocr_pipeline', None)
+    _model(tmp_path, 'an_ensemble', None)
     (tmp_path / 'no_config').mkdir()
     assert serving_profile.instance_counts(tmp_path) == {
         'yolov11_small_trt_end2end': 2,
-        'ocr_pipeline': 0,
+        'an_ensemble': 0,
     }
 
 
 def test_a_profile_that_lists_models_loads_only_those() -> None:
     profile = serving_profile.load_profile('minimal')
-    counts = {'yolov11_small_trt_end2end': 1, 'scrfd_10g_bnkps': 1, 'ocr_pipeline': 0}
+    counts = {'yolov11_small_trt_end2end': 1, 'scrfd_10g_bnkps': 1, 'an_ensemble': 0}
     body = serving_profile.build_body(profile, counts)
     assert body['load_list'] == {'triton-server': ['yolov11_small_trt_end2end', 'scrfd_10g_bnkps']}
     assert body['instances'] == {'yolov11_small_trt_end2end': 1, 'scrfd_10g_bnkps': 1}

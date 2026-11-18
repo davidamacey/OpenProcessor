@@ -29,7 +29,6 @@ from __future__ import annotations
 import hashlib
 import json
 import os
-import struct
 import threading
 from concurrent import futures
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -42,8 +41,6 @@ from tritonclient.grpc import model_config_pb2, service_pb2, service_pb2_grpc
 from tritonclient.utils import np_to_triton_dtype, triton_to_np_dtype
 
 
-#: The text the OCR stand-in reads on every image, and its score.
-FAKE_OCR_TEXT = 'FAKE-PLATE-0042'
 EMBED_DIM = 1024
 CLIP_DIM = 512
 FACE_DIM = 512
@@ -133,29 +130,12 @@ _MODELS: dict[str, tuple[int, list[_Tensor], list[_Tensor]]] = {
         [_tensor('text_tokens', 'INT64', [-1, 77])],
         [_tensor('text_embeddings', 'FP32', [-1, CLIP_DIM])],
     ),
-    'ocr_pipeline': (
-        0,
-        [
-            _tensor('ocr_images', 'UINT8', [3, -1, -1]),
-            _tensor('original_image', 'UINT8', [3, -1, -1]),
-            _tensor('orig_shape', 'INT32', [2]),
-        ],
-        [
-            _tensor('num_texts', 'INT32', [1]),
-            _tensor('text_boxes', 'FP32', [128, 8]),
-            _tensor('text_boxes_normalized', 'FP32', [128, 4]),
-            _tensor('texts', 'BYTES', [128]),
-            _tensor('text_scores', 'FP32', [128]),
-            _tensor('rec_scores', 'FP32', [128]),
-            _tensor('rec_char_min', 'FP32', [128]),
-        ],
-    ),
 }
 
 
-#: Models the repository lists although this stand-in never infers on them: the OCR pipeline's own
-#: detection and recognition members (a profile that names the pipeline checks the recogniser).
-_LISTED_ONLY = ('paddleocr_det_trt', 'paddleocr_rec_trt')
+#: Models the repository lists although this stand-in never infers on them: the engine's OCR
+#: detector and recogniser (a profile that reads text checks that both are READY).
+_LISTED_ONLY = ('paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8')
 
 
 #: What a promoted detector serves (models/yolov11_small_trt_end2end shape, uint8 in).
@@ -277,29 +257,6 @@ def _scrfd(batch: int) -> dict[str, np.ndarray]:
     return out
 
 
-def _bytes_tensor(values: list[bytes]) -> bytes:
-    return b''.join(struct.pack('<I', len(v)) + v for v in values)
-
-
-def _ocr() -> dict[str, tuple[str, list[int], bytes]]:
-    boxes = np.zeros((128, 4), dtype=np.float32)
-    boxes[0] = [0.1, 0.4, 0.9, 0.6]
-    quads = np.zeros((128, 8), dtype=np.float32)
-    quads[0] = [10, 40, 90, 40, 90, 60, 10, 60]
-    scores = np.zeros(128, dtype=np.float32)
-    scores[0] = 0.97
-    texts = [FAKE_OCR_TEXT.encode()] + [b''] * 127
-    return {
-        'num_texts': ('INT32', [1], np.array([1], dtype=np.int32).tobytes()),
-        'text_boxes': ('FP32', [128, 8], quads.tobytes()),
-        'text_boxes_normalized': ('FP32', [128, 4], boxes.tobytes()),
-        'texts': ('BYTES', [128], _bytes_tensor(texts)),
-        'text_scores': ('FP32', [128], scores.tobytes()),
-        'rec_scores': ('FP32', [128], scores.tobytes()),
-        'rec_char_min': ('FP32', [128], scores.tobytes()),
-    }
-
-
 def _array(request: service_pb2.ModelInferRequest, index: int) -> np.ndarray:
     spec = request.inputs[index]
     dtype = triton_to_np_dtype(spec.datatype)
@@ -409,8 +366,6 @@ class _Models(service_pb2_grpc.GRPCInferenceServiceServicer):
         if name == 'scrfd_10g_bnkps':
             raw = _scrfd(int(_array(request, 0).shape[0]))
             return _as_response(request, {k: _fixed(v) for k, v in raw.items()})
-        if name == 'ocr_pipeline':
-            return _as_response(request, _ocr())
         context.abort(grpc.StatusCode.UNIMPLEMENTED, f'fake-triton serves no model {name}')
         raise AssertionError('unreachable')
 

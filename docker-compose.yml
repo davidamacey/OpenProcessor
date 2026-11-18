@@ -104,7 +104,6 @@ services:
       - --load-model=paddleocr_rec_trt
       - --load-model=paddleocr_det_trt_uint8
       - --load-model=paddleocr_rec_trt_uint8
-      - --load-model=ocr_pipeline
       # G-07: pe_image_encoder backs curation semantic search and the
       # near-dup/uniqueness item scorers -- CURATION.md calls it required,
       # not optional, so it belongs in the default load list.
@@ -128,9 +127,6 @@ services:
       # TRITON_GPU_ID may list several cards. CUDA's default order is fastest
       # first; PCI order makes "gpus: [ 0 ]" mean the lowest listed id.
       - CUDA_DEVICE_ORDER=PCI_BUS_ID
-      # ocr_pipeline imports CuPy, which creates its kernel cache directory on
-      # import; the server user's home is read-only.
-      - CUPY_CACHE_DIR=/tmp/cupy_cache
     shm_size: 8g
     ulimits:
       memlock: -1

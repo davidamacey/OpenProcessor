@@ -216,7 +216,7 @@ COPY --chown=appuser:appuser scripts/lib/colors.sh scripts/lib/config.sh scripts
      scripts/lib/opensearch_heap.sh ./scripts/lib/
 COPY --chown=appuser:appuser VERSION ./VERSION
 COPY --chown=appuser:appuser config_templates/ ./config_templates/
-# Model-repo seed: Triton needs config.pbtxt/labels.txt/OCR dicts/ocr_pipeline's model.py
+# Model-repo seed: Triton needs config.pbtxt/labels.txt/OCR dicts
 # before any engine is exported. The release builds from the committed tree and .dockerignore
 # excludes the large *.plan/*.onnx/*.pt/*.engine payloads, so this ships only the small tracked
 # config tree. Seeded into ./models on first use by sync_model_seed.py.

@@ -80,13 +80,6 @@ generate_model_config() {
         paddleocr_det_trt_uint8|paddleocr_rec_trt_uint8)
             generate_uint8_engine_config "$config_file" "$profile" "$gpu_id"
             ;;
-        ocr_pipeline)
-            # Python BLS model: its instance count is the OCR concurrency and
-            # has its own per-profile value, bounded by the profile's
-            # python_backend_budget_mib (see tests/test_triton_instance_budget.py).
-            update_config_instance_settings "$config_file" "$profile" "$gpu_id" \
-                "$PROFILE_OCR_PIPELINE_INSTANCES"
-            ;;
         *)
             log_warn "No config template for: $model_name"
             return 1
@@ -226,7 +219,6 @@ generate_all_configs() {
         "paddleocr_rec_trt"
         "paddleocr_det_trt_uint8"
         "paddleocr_rec_trt_uint8"
-        "ocr_pipeline"
     )
 
     local failed=0
