@@ -78,6 +78,7 @@ from src.services.curation.export_split import (
     stratified_split_with_stats,
 )
 from src.services.curation.export_support import (
+    ImageJob,
     _code_sha,
     _resolve_source_path,
     allocate_export_dir,
@@ -433,12 +434,12 @@ class SingleClassExportService:
         export_dir: Path,
         *,
         copy_images: bool,
-    ) -> tuple[SplitCounts, dict[str, dict[str, int]], list[tuple[str, str, Any]]]:
+    ) -> tuple[SplitCounts, dict[str, dict[str, int]], list[ImageJob]]:
         counts = SplitCounts()
         distribution: dict[str, dict[str, int]] = defaultdict(
             lambda: {'train': 0, 'val': 0, 'test': 0}
         )
-        image_jobs: list[tuple[str, str, Any]] = []
+        image_jobs: list[ImageJob] = []
         for row in rows:
             split = splits[row.item_id]
             label_path = export_dir / 'labels' / split / f'{row.item_id}.txt'
@@ -456,7 +457,7 @@ class SingleClassExportService:
                 )
                 continue
             dest = export_dir / 'images' / split / f'{row.item_id}.jpg'
-            image_jobs.append((str(src_path), str(dest), row.crop_norm))
+            image_jobs.append(ImageJob(str(src_path), str(dest), row.image_id, row.crop_norm))
         return counts, dict(distribution), image_jobs
 
 

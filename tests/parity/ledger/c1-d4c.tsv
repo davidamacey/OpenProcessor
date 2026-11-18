@@ -1,0 +1,3 @@
+# Lane D4c (chapter 1): the export copy's resize and crop are the engine's derived files; the Pillow orientation tests of the old resize worker are gone.
+tests/curation/test_export_orientation.py::test_aspect_resize_output_is_upright	rust: native/frame_engine/src/kernels_tests.rs::every_exif_orientation_moves_the_pixels_as_the_python_engine_does
+tests/curation/test_export_orientation.py::test_tag_one_crop_is_unchanged	gone: the export's crop is the engine's derived cut; tests/curation/test_export_image_copy.py::test_the_crops_of_one_photo_are_one_engine_call pins the cut box and size

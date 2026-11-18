@@ -153,10 +153,7 @@ async def test_a_failed_strip_fails_that_image_and_never_copies_it_whole(
 
     broken = exiftool_client.ExifToolClient(executable='/nonexistent/exiftool', timeout_s=5)
     monkeypatch.setattr(export_support, 'get_exiftool_client', lambda: broken)
-    # run the copy in this process so the patched client is the one used
-    _, ok, error = export_support._copy_or_resize_one(
-        str(sources['gps']), str(tmp_path / 'out' / 'gps.jpg'), None, 640, None, True
-    )
-    assert not ok
+    job = export_support.ImageJob(str(sources['gps']), str(tmp_path / 'out' / 'gps.jpg'), 'ab' * 16)
+    _, error = export_support._copy_file(job, True)
     assert 'GPS strip' in (error or '')
     assert not (tmp_path / 'out' / 'gps.jpg').exists()
