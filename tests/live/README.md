@@ -47,6 +47,7 @@ starts a container of its own; stays serial until each test is shown to touch on
 | test_live_combine | a | `ingest_project` x2 plus a combine target; the project list is filtered to the target |
 | test_live_core_ingest | a | `/ingest` with a unique `image_id`; hits filtered by it (shared core indexes, only writer) |
 | test_live_crop_space | a | `ingest_project('cropspace')` |
+| test_live_derived_files | a | `ingest_project('derived')`; reads its own project's folder of the store; `compose('exec', ...)` only removes that folder's files |
 | test_live_detector_class | a | module `ingest_project('detcls')` |
 | test_live_ingest | a | module `ingest_project('ingest')`; the events stream is the project's own (`{project.prefix}/events`) |
 | test_live_preset_documents | a | `ingest_project('preset')`; the one deployment-wide kind uses a unique name |
