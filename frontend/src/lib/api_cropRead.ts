@@ -250,11 +250,31 @@ function mapSearchPage(
 
 export type CropPreviewMode = 'tight' | 'context';
 
-/** The box alone (`tight`) or with its surroundings and the box outlined (`context`), enlarged by
- *  the server so a small box is legible (`GET /crops/{id}/preview`). */
+/** The preview's cut, the same for the picture and for the box drawn over it. */
+function previewParams(mode: CropPreviewMode): string {
+  return mode === 'tight' ? 'pad=0' : 'pad=0.6';
+}
+
+/** The box alone (`tight`) or with its surroundings (`context`), enlarged by the server so a small
+ *  box is legible (`GET /crops/{id}/preview`). The picture is plain: `getPreviewBox` says where
+ *  the box sits in it. */
 export function getPreviewUrl(cropId: string, mode: CropPreviewMode): string {
-  const params = mode === 'tight' ? 'pad=0' : 'pad=0.6&outline=true';
-  return `${apiBase}${scoped()}/crops/${encodeURIComponent(cropId)}/preview?${params}`;
+  return `${apiBase}${scoped()}/crops/${encodeURIComponent(cropId)}/preview?${previewParams(mode)}`;
+}
+
+/** The item's box inside the preview of the same `mode`: `[x1, y1, x2, y2]`, each edge a share of
+ *  the picture's width or height (`GET /crops/{id}/preview_box`). */
+export async function getPreviewBox(
+  cropId: string,
+  mode: CropPreviewMode,
+  signal?: AbortSignal,
+): Promise<[number, number, number, number]> {
+  const { box } = await apiFetch<{ box: [number, number, number, number] }>(
+    `${scoped()}/crops/${encodeURIComponent(cropId)}/preview_box?${previewParams(mode)}`,
+    {},
+    signal,
+  );
+  return box;
 }
 
 /**
