@@ -12,7 +12,7 @@ tables and the 36 per-repetition JSON files in [`../benchmarks/v070/sp0/`](../be
 section 5 (the retired ship-track plan, in git history), the model (`model.py`, `prep_kernels.py`,
 `prep_geometry.py`, `nvjpeg_lanes.py`, `stage_metrics.py`, `config.pbtxt` under
 `models/gpu_image_prep/`, removed since: the code moved to the frame engine, see
-[`frame_engine/engine.py`](../../frame_engine/engine.py) and its neighbours),
+`frame_engine/engine.py` and its neighbours, now in `native/frame_engine/`),
 and the callers ([`ingest_batch.py`](../../src/services/curation/ingest_batch.py),
 [`ingest_gpu_decode.py`](../../src/services/curation/ingest_gpu_decode.py),
 [`reprocess_gpu_embed.py`](../../src/services/curation/reprocess_gpu_embed.py)). Set P appears as numbers only.

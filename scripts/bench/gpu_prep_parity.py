@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Does a change to the frame engine alter what it answers? The one parity tool of the engine
-(``frame_engine/`` and the native engine behind the same protocol), plan 17 section 1.2.
+(``native/frame_engine/``, the engine behind protocol version 1), plan 17 section 1.2.
 
 ``capture`` sends each photo straight to an engine (protocol version 1; ``--plan frame`` is the
 detector and the frame vector, ``--plan ingest`` the plan photo ingest sends: detect, the frame

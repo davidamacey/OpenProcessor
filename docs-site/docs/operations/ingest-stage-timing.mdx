@@ -5,7 +5,7 @@ title: Ingest stage timing
 
 # Ingest stage timing
 
-The frame engine (the `frame-engine` service, `frame_engine/`) decodes a photo on
+The frame engine (the `frame-engine` service, `native/frame_engine/`) decodes a photo on
 the GPU, runs the detector, builds the crop and frame squares for the embedding
 model, and encodes the crop JPEGs, calling the models in Triton as a client.
 Stage timing says where the time of one image goes inside it, so a throughput

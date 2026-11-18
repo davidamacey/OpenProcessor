@@ -1,10 +1,10 @@
 """The closed vocabulary of decode routes: how one photo's pixels were decoded.
 
-``gpu`` is the frame engine's nvJPEG decode (``frame_engine/``). Every other name starts with
+``gpu`` is the frame engine's nvJPEG decode (``native/frame_engine/``). Every other name starts with
 ``cpu_`` and says why the photo was decoded on a CPU. Two places decode on the CPU:
 
-* inside the frame engine (``frame_engine/host_decode.py``), for an image nvJPEG does not take: the
-  reason is one of :data:`CPU_REASONS` (``frame_engine/prep_geometry.py`` ``route``), and the
+* inside the frame engine (``native/frame_engine/src/host/``), for an image nvJPEG does not take: the
+  reason is one of :data:`CPU_REASONS` (``native/frame_engine/src/jpeg_header.rs`` ``route``), and the
   engine's answer carries ``cpu_<reason>`` as its ``decode_route``;
 * in the API, by the host stage (``cpu_host``): a project with a secondary detector or a letterbox
   fill that is not one grey, a deployment with ``OP_INGEST_GPU_DECODE=0``, a dataset import. A
@@ -26,7 +26,7 @@ CPU_CALL_FAILED = 'cpu_call_failed'
 CPU_BOX_COUNT = 'cpu_box_count'
 
 #: Why the engine decodes an image on the host (the ``reason`` of a ``cpu`` route in
-#: ``frame_engine/prep_geometry.py``).
+#: ``native/frame_engine/src/jpeg_header.rs``).
 CPU_REASONS: tuple[str, ...] = (
     'not_jpeg',
     'precision',

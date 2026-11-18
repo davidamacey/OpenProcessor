@@ -313,7 +313,7 @@ Measured `/ocr/predict` throughput and latency are in [PERFORMANCE.md](PERFORMAN
 
 ## The frame engine's `ocr` branch
 
-The frame engine (`frame_engine/`, see [ARCHITECTURE](ARCHITECTURE.md)) runs OCR as a branch of one photo's plan: the photo is decoded once on the GPU and
+The frame engine (`native/frame_engine/`, see [ARCHITECTURE](ARCHITECTURE.md)) runs OCR as a branch of one photo's plan: the photo is decoded once on the GPU and
 the text detector's input and every text line are cut from that resident full-resolution frame by CUDA kernels. It does not replace the `ocr_pipeline`
 model above (the API's `/ocr` route still uses it); it is what the plan routes use.
 
