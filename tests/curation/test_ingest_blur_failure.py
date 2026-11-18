@@ -2,12 +2,11 @@
 
 from __future__ import annotations
 
-import cv2
 import pytest
 from _content_fake import offline_file
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
-from src.services.curation import ingest_index
+from src.services.curation.ingest_gpu_decode import GpuDecodeFrame
 
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
@@ -18,9 +17,9 @@ async def test_a_failed_blur_fails_the_image_and_stores_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     def _broken(*_a: object, **_k: object) -> float:
-        raise cv2.error('laplacian failed')
+        raise ValueError('laplacian failed')
 
-    monkeypatch.setattr(ingest_index, 'image_lap_var', _broken)
+    monkeypatch.setattr(GpuDecodeFrame, 'full_var', _broken)
     svc, os_fake, _ = _make_service()
     result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/photo.jpg')
     assert result.status == 'failed'

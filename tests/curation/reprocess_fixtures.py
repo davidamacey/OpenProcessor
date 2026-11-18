@@ -8,10 +8,9 @@ import io
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
-from fused_output import GpuDecodeAbsent, fused_tensor
 from PIL import Image
-from tritonclient.utils import InferenceServerException
 
+from curation.engine_fakes import DetectionsEngine
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config import DetectionProfile, RegionStatus, get_curation_config
 from src.config.region_fields import get_region_fields
@@ -140,38 +139,31 @@ def jpeg_bytes(size: tuple[int, int] = (400, 300), seed: int = 0) -> bytes:
     return buf.getvalue()
 
 
-class FakeInferResult:
-    def __init__(self, outputs: dict[str, np.ndarray]) -> None:
-        self._outputs = outputs
-
-    def as_numpy(self, name: str) -> np.ndarray:
-        return self._outputs[name]
-
-
-class FakeTriton(GpuDecodeAbsent):
-    """Fused-tensor detections (x1, y1, x2, y2, score, class_id), box coordinates as fractions
-    of the network input; ``detections`` can be swapped between calls."""
+class FakeTriton:
+    """The detections the fake frame engine answers (x1, y1, x2, y2, score, class_id), box
+    coordinates as fractions of the network input; ``detections`` can be swapped between calls."""
 
     def __init__(self, detections: list[tuple[float, float, float, float, float, int]]) -> None:
         self.detections = detections
         self.calls = 0
-        #: Models this fake repository serves; the GPU image-prep model is not one of them.
-        self.ready: frozenset[str] = frozenset()
 
     async def is_model_ready(self, model_name: str) -> bool:
-        return model_name in self.ready
+        return True
 
     async def load_model(self, model_name: str) -> None:
-        # The GPU image-prep model is not in this fake repository: the CPU decode path runs.
-        raise InferenceServerException(f'{model_name}: not in the repository')
+        return None
 
-    async def get_model_input_datatype(self, model_name: str) -> str:
-        return 'UINT8'
 
-    async def infer(self, model_name: str, inputs: list, outputs: list) -> FakeInferResult:
-        self.calls += 1
-        batch = int(inputs[0].shape()[0]) if hasattr(inputs[0], 'shape') else 1
-        return FakeInferResult({'output0': fused_tensor(self.detections, net=NET, batch=batch)})
+class _TritonEngine(DetectionsEngine):
+    """The frame engine of the reprocess tests: it answers the detections the test sets on its
+    ``FakeTriton`` and counts each photo as one call."""
+
+    def __init__(self, triton: FakeTriton) -> None:
+        super().__init__(triton, NET)
+
+    async def infer(self, model: str, inputs: list, outputs: list, **kw: Any) -> Any:
+        self.triton.calls += 1
+        return await super().infer(model, inputs, outputs, **kw)
 
 
 class FakePE:
@@ -186,6 +178,53 @@ class FakePE:
     async def embed_whole_frame_image(self, img: Any) -> np.ndarray:
         self.frame_calls += 1
         return np.array([0.0, 1.0, 0.0], dtype=np.float32)
+
+
+class FakeEngineRoute:
+    """The embed pass's route in a test: no engine call is made; ``pe`` makes the vectors (its
+    ``embed_whole_frame_image`` answers the frame, its ``embed_crops`` one row per box; each box
+    arrives as a ``(1, 1, 4)`` array of its stored ``bbox_norm``)."""
+
+    frame_engine = None
+
+    def __init__(self, pe: Any) -> None:
+        self.pe = pe
+
+
+_VECTOR_SOURCE: list[Any] = []
+
+
+def set_vector_source(pe: Any | None) -> None:
+    """The vector source the edit routes embed through (``None``: no engine is open)."""
+    _VECTOR_SOURCE[:] = [pe]
+
+
+def source_route() -> FakeEngineRoute | None:
+    pe = _VECTOR_SOURCE[0] if _VECTOR_SOURCE else None
+    return None if pe is None else FakeEngineRoute(pe)
+
+
+async def fake_embed_on_gpu(route: Any, _photo: Any, boxes: Any, *, frame: bool = True) -> Any:
+    from src.services.curation.reprocess_gpu_embed import StoredBoxVectors
+
+    whole = await route.pe.embed_whole_frame_image(None) if frame else None
+    rows = (
+        np.asarray(
+            await route.pe.embed_crops([np.asarray(b, np.float32).reshape(1, 1, 4) for b in boxes])
+        )
+        if len(boxes)
+        else np.zeros((0, 0), np.float32)
+    )
+    return StoredBoxVectors(frame=whole, boxes=rows)
+
+
+async def fake_photo_file_for_path(path: str) -> Any:
+    """A file the test wrote under the servable root; ``None`` for any other path."""
+    from pathlib import Path
+
+    from src.services.curation.image_serving import is_servable_image_path
+
+    return object() if is_servable_image_path(path) and Path(path).is_file() else None
 
 
 class _Entry:
@@ -217,7 +256,7 @@ def make_service(
         confidence_floor=0.5,
         batch_limit=8,
     )
-    return CurationIngestService(
+    svc = CurationIngestService(
         opensearch=fake,
         triton_pool=triton,
         registry=cast('Any', FakeRegistry()),
@@ -225,6 +264,8 @@ def make_service(
         pe_encoder=pe or FakePE(),
         config=get_curation_config(),
     )
+    svc.frame_engine = _TritonEngine(triton)
+    return svc
 
 
 __all__ = [

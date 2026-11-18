@@ -6,7 +6,7 @@
 
     todo queue ──> K stage workers ──> inbox ──> one committer ──> commit groups (at most 3)
                    (one photo each:                 (classes, then the group transaction,
-                    engine or host stage,            then the writes, one group at a time)
+                    the engine stage,                then the writes, one group at a time)
                     see ingest_stage)
 
 * **Stage workers**, ``K = min(MAX_INGEST_CONCURRENCY, photos)``, pull photo indexes from an
@@ -71,7 +71,7 @@ from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 
 from src.core.logging import get_logger
 from src.domain.embedding_spaces import Target
-from src.services.curation.ingest_gpu_decode import engine_ready, engine_stage_applies
+from src.services.curation.ingest_gpu_decode import engine_ready, require_engine_stage
 from src.services.curation.ingest_helpers import MAX_INGEST_CONCURRENCY
 from src.services.curation.ingest_index import (
     IndexOutcome,
@@ -85,7 +85,7 @@ from src.services.curation.ingest_models import (
     ERROR_KIND_DETECTOR_INFER,
     IngestResult,
 )
-from src.services.curation.ingest_stage import StagedPhoto, failed_result, stage_engine, stage_host
+from src.services.curation.ingest_stage import StagedPhoto, failed_result, stage_engine
 from src.services.curation.ops_metrics import record_ingest_result
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
 from src.utils.task_group import finish_despite_cancel, run_all
@@ -143,7 +143,6 @@ async def _stage_worker(
     todo: asyncio.Queue[int],
     flow: _Flow,
     *,
-    use_engine: bool,
     ready: bool,
 ) -> None:
     try:
@@ -152,11 +151,7 @@ async def _stage_worker(
                 i = todo.get_nowait()
             except asyncio.QueueEmpty:
                 break
-            staged = await (
-                stage_engine(service, jobs[i], engine_ready=ready)
-                if use_engine
-                else stage_host(service, jobs[i])
-            )
+            staged = await stage_engine(service, jobs[i], engine_ready=ready)
             if isinstance(staged, IngestResult):
                 flow.results[i] = staged
             else:
@@ -257,8 +252,8 @@ async def finish_photos(
     if not jobs:
         return []
     await require_encoder_for(Target.ITEM)
-    use_engine = engine_stage_applies(service)
-    ready = await engine_ready(service) if use_engine else False
+    require_engine_stage(service)
+    ready = await engine_ready(service)
     flow = _Flow(results=[None] * len(jobs))
     todo: asyncio.Queue[int] = asyncio.Queue()
     for i in range(len(jobs)):
@@ -266,10 +261,7 @@ async def finish_photos(
     n_workers = min(MAX_INGEST_CONCURRENCY, len(jobs))
     try:
         await run_all(
-            [
-                _stage_worker(service, jobs, todo, flow, use_engine=use_engine, ready=ready)
-                for _ in range(n_workers)
-            ]
+            [_stage_worker(service, jobs, todo, flow, ready=ready) for _ in range(n_workers)]
             + [_committer(service, jobs, flow, n_workers)]
         )
     finally:

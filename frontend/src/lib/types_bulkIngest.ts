@@ -34,7 +34,6 @@ export interface BulkPreviewConfig {
   max_files: number;
   max_seconds: number;
   header_sample: number;
-  gpu_decode: boolean;
   rates: PreviewRate[];
   embeddings_per_image: PreviewMeasured;
   opensearch_bytes_per_image: PreviewMeasured;
@@ -43,7 +42,7 @@ export interface BulkPreviewConfig {
 }
 
 export interface PreviewRate {
-  route: 'cpu_small' | 'cpu_large' | 'gpu_large';
+  route: 'cpu_small' | 'gpu_large';
   images_per_s: number;
   source_section: string;
   measured_on: string;
@@ -106,7 +105,6 @@ export interface BulkPreview {
   missing: number;
   outside_roots: number;
   unreadable_files: number;
-  gpu_decode: boolean;
 }
 
 /** `POST /ingest/bulk`: exactly one of `folder`, `manifest`, `s3` and `source_id`. */

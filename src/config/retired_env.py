@@ -161,6 +161,12 @@ RETIRED_ENV: dict[str, str] = {
         f'{_REMOVED} the front hashes a photo and the engine reads it by key; the API reads no photo file'
     ),
     'OP_SEARCH_IMAGE_MAX_PIXELS': (f"{_REMOVED} the engine's size limit answers the 413"),
+    'OP_INGEST_INFLIGHT_MB': (
+        f'{_REMOVED} the engine decodes every photo; the API holds no decoded pixels to bound'
+    ),
+    'OP_INGEST_GPU_DECODE': (
+        f'{_REMOVED} the frame engine decodes every photo; the API has no host stage to fall back to'
+    ),
 }
 
 

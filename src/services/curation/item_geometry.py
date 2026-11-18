@@ -271,7 +271,6 @@ async def _forget_old_crop(image_id: str, old_box: Any, new_box: Any) -> None:
 
 async def _finish(
     opensearch: AsyncOpenSearch,
-    pe: Any | None,
     crop_id: str,
     *,
     old_box: Any,
@@ -288,7 +287,7 @@ async def _finish(
     image_id = str(stored['_source'].get('image_id') or '')
     await _forget_old_crop(image_id, old_box, stored['_source'].get('bbox_norm'))
     await rerank_image_items(opensearch, image_id)
-    embed = await embed_item_inline(opensearch, pe, crop_id)
+    embed = await embed_item_inline(opensearch, crop_id)
     final = await opensearch.get(
         index=cfg.items_index, id=crop_id, _source_excludes=await vector_source_excludes()
     )
@@ -297,7 +296,6 @@ async def _finish(
 
 async def edit_geometry(
     opensearch: AsyncOpenSearch,
-    pe: Any | None,
     crop_id: str,
     *,
     bbox: Sequence[float],
@@ -341,7 +339,6 @@ async def edit_geometry(
         ) from exc
     return await _finish(
         opensearch,
-        pe,
         crop_id,
         old_box=old_box[0],
         dropped_regions=get_region_fields().boxes in update,
@@ -349,7 +346,7 @@ async def edit_geometry(
 
 
 async def undo_geometry(
-    opensearch: AsyncOpenSearch, pe: Any | None, crop_id: str, *, expected_revision: int
+    opensearch: AsyncOpenSearch, crop_id: str, *, expected_revision: int
 ) -> GeometryResult:
     """Put back the geometry before the newest un-undone edit, if the item is still at
     ``expected_revision``. Raises a 404, 409 ``geometry_conflict``, ``nothing_to_undo`` or
@@ -387,7 +384,6 @@ async def undo_geometry(
         ) from exc
     return await _finish(
         opensearch,
-        pe,
         crop_id,
         old_box=old_box[0],
         dropped_regions=get_region_fields().boxes in update,

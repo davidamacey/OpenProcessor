@@ -1,22 +1,15 @@
 """One photo's stage of an ingest: from its file to a prepared image, alone.
 
 A stage worker (:func:`~src.services.curation.ingest_finish.finish_photos`) takes one photo at a
-time and runs :func:`stage_photo` on it, so the photos of a request overlap: while one waits for
-the frame engine another is being written. There are two implementations, picked per project and
-deployment by :func:`~src.services.curation.ingest_gpu_decode.engine_stage_applies`:
+time and runs :func:`stage_engine` on it, so the photos of a request overlap: while one waits for
+the frame engine another is being written. The frame engine reads the photo's file by its key,
+decodes it (nvJPEG for a baseline JPEG, a CPU decode inside the engine for every other image),
+runs the detectors and the PE encoder on it, and returns boxes, vectors, blur sums and crop JPEGs.
+The API never holds the bytes. The engine call and the capture read (the Rust front's ``capture``,
+new photos only) run together. There is no other stage: an engine that cannot take the photo
+fails it with ``engine_unavailable``.
 
-* **engine stage**, the rule: the frame engine reads the photo's file by its key, decodes it
-  (nvJPEG for a baseline JPEG, a CPU decode inside the engine for every other image), runs the
-  detector and the PE encoder on it, and returns boxes, vectors, blur sums and crop JPEGs. The API
-  never holds the bytes. The engine call and the capture read (the Rust front's ``capture``, new
-  photos only) run together.
-* **host stage**, only for a main detector whose letterbox fill is not one grey and for
-  ``OP_INGEST_GPU_DECODE=0``: the API reads the file
-  (:func:`~src.services.curation.ingest_helpers.read_photo_bytes`), decodes, reads the capture
-  (``service.capture_reader``), detects (one Triton call per photo; the model server's dynamic
-  batcher groups the concurrent ones) and embeds.
-
-Both end in the same place: the detect filter applied, the embedding states stamped, blur sums and
+The stage ends with the detect filter applied, the embedding states stamped, blur sums and
 ids computed (:func:`~src.services.curation.ingest_index.prepare_image`). Classes are not resolved
 here: the embedding mask reads the label (``class_name or proposal_name``, slug-normalized), which
 resolution leaves equal (a detector that assigns its class sets the same name itself), and the
@@ -28,12 +21,10 @@ never an exception: it must not cancel the photos around it.
 
 from __future__ import annotations
 
-import asyncio
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from src.clients import photo_path
-from src.clients.storage.roots import RootNotConfiguredError
 from src.core.logging import get_logger
 from src.domain.capture_metadata import CaptureMetadata, unknown_capture
 from src.services.curation.ingest_gpu_decode import (
@@ -43,11 +34,9 @@ from src.services.curation.ingest_gpu_decode import (
     engine_failure_kind,
     run_engine_stage,
 )
-from src.services.curation.ingest_helpers import read_photo_bytes
 from src.services.curation.ingest_index import IndexOutcome, PreparedImage, prepare_image
 from src.services.curation.ingest_models import (
     ERROR_KIND_DECODE_FAILED,
-    ERROR_KIND_DETECTOR_INFER,
     ERROR_KIND_ENGINE_UNAVAILABLE,
     IngestResult,
 )
@@ -173,35 +162,4 @@ async def stage_engine(
     return _prepared_or_result(prepared, ctx, detected.n_filtered)
 
 
-async def stage_host(service: CurationIngestService, job: PhotoJob) -> StagedPhoto | IngestResult:
-    """The host stage: the file read, decode, identity and capture, the detectors, then the
-    preparation."""
-    try:
-        data = await asyncio.to_thread(read_photo_bytes, job.file)
-    except (OSError, photo_path.UnservablePathError, RootNotConfiguredError) as exc:
-        return failed_result(job, ERROR_KIND_DECODE_FAILED, f'cannot read the photo: {exc}')
-    ctx = await service.ingest_image(
-        data,
-        job.image_path,
-        job.source,
-        source_identifier=job.source_identifier,
-        ingest_run_id=job.ingest_run_id,
-        resolved=job.resolved,
-    )
-    if isinstance(ctx, IngestResult):
-        return ctx
-    detected = await service.detect_for_ingest(ctx, job.image_path)
-    if isinstance(detected, Exception):
-        logger.error('ingest_primary_detector_failed', path=job.image_path, error=str(detected))
-        return failed_result(job, ERROR_KIND_DETECTOR_INFER, str(detected), ctx.decode_route)
-    count_route(ctx.decode_route or '')
-    prepared = await prepare_image(
-        service,
-        ctx,
-        detected.items,
-        secondary_detector_error=detected.secondary_detector_error,
-    )
-    return _prepared_or_result(prepared, ctx, detected.n_filtered)
-
-
-__all__ = ['StagedPhoto', 'failed_result', 'stage_engine', 'stage_host']
+__all__ = ['StagedPhoto', 'failed_result', 'stage_engine']

@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 from PIL import Image
 
-from scripts.bench.gpu_decode_lib import centre_square_reference
+from scripts.bench.gpu_decode_lib import pe_square_geometry
 from src.domain import frame_engine_wire as wire
 from src.domain.image_geometry import crop_rect
 from src.utils.pe_preprocess import letterbox_crop_rgb
@@ -131,6 +131,15 @@ def test_the_engines_crop_vector_is_the_vector_of_the_hosts_letterbox_square(
     cos = _cos(got, want)
     by_box = dict(zip(rects, np.round(cos, 5), strict=True))
     assert cos.min() >= COS_MIN, by_box
+
+
+def centre_square_reference(rgb: np.ndarray, target: int) -> np.ndarray:
+    """The retired rule: the shorter edge to ``target`` by OpenCV bilinear, then the centre cut."""
+    import cv2
+
+    g = pe_square_geometry(rgb.shape[1], rgb.shape[0], target)
+    resized = cv2.resize(rgb, (g.new_w, g.new_h), interpolation=cv2.INTER_LINEAR)
+    return resized[g.top : g.top + target, g.left : g.left + target]
 
 
 def test_a_wide_box_is_not_cut_to_its_centre_square(engine: Any, triton: Any) -> None:

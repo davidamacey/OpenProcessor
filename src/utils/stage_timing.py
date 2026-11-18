@@ -114,13 +114,6 @@ def add_stage_bytes(stage: str, nbytes: int) -> None:
         _BYTES_BY_STAGE[stage].inc(nbytes)
 
 
-def observe_stage(stage: str, seconds: float) -> None:
-    """Record ``seconds`` for ``stage`` when the span is not a ``with`` block (a wait on a gate)."""
-    if stage not in _SECONDS_BY_STAGE:
-        raise ValueError(f'unknown stage {stage!r}; expected one of {STAGES}')
-    _SECONDS_BY_STAGE[stage].observe(seconds)
-
-
 def stage_timer(stage: str, *, nbytes: int = 0) -> _StageTimer:
     """Context manager that records the block's wall time (and ``nbytes``) for ``stage``."""
     if stage not in _SECONDS_BY_STAGE:

@@ -223,8 +223,7 @@ body. The core route list is in [README.md](README.md#api-endpoints).
   revisioned documents (`src/services/config_store/`). The VLM endpoint
   registry is deployment-wide; activation is per project.
 - **Frame engine.** Ingest sends each photo to `frame-engine`, which decodes it once;
-  the API never decodes an ingest photo and has no fallback decode (the host stage runs only
-  for `OP_INGEST_GPU_DECODE=0`, a secondary detector or a dataset import). Each photo moves
+  the API never decodes an ingest photo and has no fallback decode. Each photo moves
   on its own to its write, in at most three commit groups; a photo is stored whole or not at
   all; transient failures (`engine_unavailable`, `database_busy`) use no bulk-run attempt.
   A loaded Triton model is unloaded, awaited and then loaded, never reloaded in place.

@@ -60,12 +60,8 @@ def world(tmp_path: Path, photo_front: Any, monkeypatch: pytest.MonkeyPatch) -> 
 
 @pytest.mark.asyncio
 async def test_five_images_are_fingerprinted_and_sized_by_key_with_no_byte_path(
-    world: Any, monkeypatch: pytest.MonkeyPatch
+    world: Any,
 ) -> None:
-    async def no_bytes(*_a: Any, **_k: Any) -> None:
-        raise AssertionError('the import handed bytes to the ingest service')
-
-    monkeypatch.setattr(type(world.svc), 'ingest_image', no_bytes)
     paths = [world.front.put(f'i{n}.jpg', _jpeg_bytes(SIZE, seed=n)) for n in range(5)]
     ctx = _ctx(world.svc, world.tmp)
 

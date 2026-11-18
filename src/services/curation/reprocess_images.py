@@ -98,18 +98,17 @@ async def read_chunks(
 
 async def embed_image_chunk(
     opensearch: AsyncOpenSearch,
-    pe: Any,
+    gpu: GpuEmbedRoute,
     docs: dict[str, dict[str, Any]],
     spec: EmbedSpec,
     res: ReprocessScopeResult,
     targets: list[EmbedTarget] | BaseException | None = None,
-    gpu: GpuEmbedRoute | None = None,
     gate: asyncio.Semaphore | None = None,
 ) -> None:
     """The ``embed`` scope over one chunk of existing images (``docs`` maps
     image id to its images doc), accumulating into ``res``. ``targets`` is the
     chunk's already-read targets (:func:`read_chunk`); read here when absent.
-    ``gpu`` embeds large photos on the GPU decode; ``gate`` is the pass's shared in-flight bound
+    ``gpu`` is the frame-engine route every photo goes to; ``gate`` is the pass's shared in-flight bound
     of images. An encoder failure counts
     every image of the chunk as failed; a refusal of the project's space (``EmbeddingSpaceError``:
     another encoder or size) is not a failure of the images, it ends the job with its text."""
@@ -119,12 +118,11 @@ async def embed_image_chunk(
         policy = await get_ingest_policy()
         counts = await reembed_items(
             opensearch,
-            pe,
+            gpu,
             targets if targets is not None else await embed_targets(opensearch, docs, spec),
             parts=spec.part_set,
             only_missing=spec.only_missing,
             place_in_clusters=policy.clustering.automatic,
-            gpu=gpu,
             gate=gate,
         )
     except EmbeddingSpaceError:
@@ -260,15 +258,14 @@ async def process_images(
                     cancelled |= await ov_pass.run_images(
                         opensearch, service, docs, should_cancel=should_cancel, on_image=_image_done
                     )
-                if 'embed' in scopes and docs:
+                if gpu is not None and docs:
                     embedding = embed_image_chunk(
                         opensearch,
-                        service.pe_encoder,
+                        gpu,
                         docs,
                         embed_spec,
                         results['embed'],
                         read.targets,
-                        gpu,
                         gate,
                     )
                     window.start(len(chunk), embedding)

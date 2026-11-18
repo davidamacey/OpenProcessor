@@ -4,15 +4,14 @@ event-loop thread (#259). Neither changes what is embedded or in which order."""
 from __future__ import annotations
 
 import asyncio
-import threading
 from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 import pytest
 
-from curation.reprocess_fixtures import item, jpeg_bytes, make_fake, servable_root
-from src.services.curation import reprocess_embed, reprocess_images
+from curation.reprocess_fixtures import FakeEngineRoute, item, jpeg_bytes, make_fake, servable_root
+from src.services.curation import reprocess_images
 from src.services.curation.reprocess_embed import EmbedTarget, reembed_items
 from src.services.curation.reprocess_embed_spec import EmbedSpec
 
@@ -67,7 +66,7 @@ class _Pass:
 
 async def _run(**kw: Any) -> Any:
     # GPU decode off: every photo takes the CPU route, which these fakes stand in for.
-    service = SimpleNamespace(pe_encoder=object(), config=SimpleNamespace(ingest_gpu_decode=False))
+    service = SimpleNamespace(pe_encoder=object())
     return await reprocess_images.process_images(
         object(),  # type: ignore[arg-type]
         service,  # type: ignore[arg-type]
@@ -127,7 +126,7 @@ async def test_a_chunk_embed_is_not_overlapped_when_another_scope_runs_first(
 
     monkeypatch.setattr(reprocess_images, 'redetect_image', redetect)
     p.release.set()
-    service = SimpleNamespace(pe_encoder=object(), config=SimpleNamespace(ingest_gpu_decode=False))
+    service = SimpleNamespace(pe_encoder=object())
     await reprocess_images.process_images(
         object(),  # type: ignore[arg-type]
         service,  # type: ignore[arg-type]
@@ -164,38 +163,6 @@ async def test_cancel_stops_the_read_ahead(monkeypatch: pytest.MonkeyPatch) -> N
     _, cancelled = await _run(should_cancel=lambda: next(calls))
     assert cancelled
     assert p.processed == [['img-0', 'img-1']]
-
-
-@pytest.mark.asyncio
-async def test_the_embed_pass_preprocess_runs_on_the_pool_not_the_loop(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    root = servable_root(tmp_path, monkeypatch)
-    path = root / 'a.jpg'
-    path.write_bytes(jpeg_bytes())
-    doc = item('c0', image_id='img-0', image_path=str(path), bbox_norm=(0.1, 0.1, 0.6, 0.6))
-    target = EmbedTarget(image_id='img-0', image_path=str(path), items=[('c0', doc)])
-    fake = make_fake([doc], [{'image_id': 'img-0', 'image_path': str(path)}])
-
-    seen: list[str] = []
-    real = reprocess_embed.crop_pil
-
-    def spy(img: Any, box: Any) -> Any:
-        seen.append(threading.current_thread().name)
-        return real(img, box)
-
-    monkeypatch.setattr(reprocess_embed, 'crop_pil', spy)
-
-    class PE:
-        async def embed_crops(self, crops: list[np.ndarray], max_batch: int = 32) -> np.ndarray:
-            return np.ones((len(crops), 3), np.float32)
-
-        async def embed_whole_frame_image(self, img: Any) -> np.ndarray:
-            return np.ones(3, np.float32)
-
-    await reembed_items(fake, PE(), [target], parts=frozenset({'crop'}))
-    assert seen
-    assert all(name.startswith('op-cpu-') for name in seen), seen
 
 
 @pytest.mark.asyncio
@@ -263,7 +230,11 @@ async def test_chunks_in_flight_share_one_image_bound(
 
     gate = asyncio.Semaphore(2)
     await asyncio.gather(
-        reembed_items(fake, PE(), targets[:3], parts=frozenset({'crop'}), gate=gate),
-        reembed_items(fake, PE(), targets[3:], parts=frozenset({'crop'}), gate=gate),
+        reembed_items(
+            fake, FakeEngineRoute(PE()), targets[:3], parts=frozenset({'crop'}), gate=gate
+        ),
+        reembed_items(
+            fake, FakeEngineRoute(PE()), targets[3:], parts=frozenset({'crop'}), gate=gate
+        ),
     )
     assert PE.peak == 2  # six images, two calls, one bound of two

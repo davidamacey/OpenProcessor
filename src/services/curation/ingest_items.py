@@ -24,16 +24,12 @@ from src.services.curation.ingest_policy import (
 )
 from src.services.curation.ingest_writer import IngestWriteError, RepairTarget, get_ingest_writer
 from src.services.curation.ops_metrics import count_batch_fallback
-from src.services.detection.geometry import letterbox_params
 from src.utils.class_names import class_name_deprecation_index, normalize_class_name
-from src.utils.retry import TRITON_CALL_ERRORS
 from src.utils.stage_timing import stage_timer
 
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
-
-    from PIL import Image
 
     from src.clients.curation_opensearch import ClassRegistryFile
     from src.config import CurationConfig, DetectionProfile
@@ -57,7 +53,7 @@ class ClassEnsurer(Protocol):
 
 @dataclass
 class DetectResult:
-    """``detect_items``' output: the items to store, a secondary failure (not
+    """``filter_detections``' output: the items to store, a secondary failure (not
     raised; the primary's items stand) and how many detections the project's
     detect filter dropped."""
 
@@ -72,7 +68,6 @@ class IngestItemsMixin:
     opensearch: Any
     registry: ClassRegistryFile
     profile: DetectionProfile
-    secondary_profile: DetectionProfile | None
     config: CurationConfig
     detector: WholeImageDetector
     region_seed_status: Any
@@ -146,49 +141,6 @@ class IngestItemsMixin:
             'crops_final_conflicts': unit.final_conflicts,
             'region_queued': queued,
         }
-
-    async def detect_items(
-        self,
-        img: Image.Image,
-        *,
-        image_path: str = '',
-        resolve: bool = True,
-    ) -> DetectResult:
-        """The ingest detectors on one decoded image: the primary, then the
-        optional secondary's class override and backbone embeddings, then the
-        project's detect filter.
-
-        Returns a :class:`DetectResult`. A primary failure
-        raises (the caller decides whether that fails the image); a
-        secondary failure is returned, not raised, and the primary's items
-        stand. ``ingest_one``, a dataset import's ``propose`` mode and the
-        ``detect`` reprocess scope all run this one function.
-        """
-        items = await self.detector.run_primary(img)
-
-        # surfaced on the response (IngestResult.secondary_detector_error)
-        # and rolled into IngestSummary.secondary_detector_failures instead of
-        # only ever reaching a 'warning' log line.
-        secondary_detector_error: str | None = None
-        if self.secondary_profile is not None and items:
-            secondary = None
-            try:
-                secondary = await self.detector.run_secondary_raw(img)
-            except TRITON_CALL_ERRORS as exc:
-                secondary_detector_error = str(exc)
-                logger.warning('ingest_secondary_detector_failed', path=image_path, error=str(exc))
-            if secondary is not None:
-                sec_scale, sec_pad = letterbox_params(img, target=self.secondary_profile.input_size)
-                try:
-                    self.detector.resolve_with_secondary(items, secondary.raw, sec_scale, sec_pad)
-                except (ValueError, IndexError) as exc:
-                    secondary_detector_error = str(exc)
-                    logger.warning(
-                        'ingest_secondary_resolve_failed', path=image_path, error=str(exc)
-                    )
-        return await self.filter_detections(
-            items, img.width, img.height, secondary_detector_error, resolve=resolve
-        )
 
     async def filter_detections(
         self,

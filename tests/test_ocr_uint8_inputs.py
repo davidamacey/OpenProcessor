@@ -1,19 +1,16 @@
 """#220: the ``ocr_pipeline`` BLS takes uint8 pixels and normalizes the detector input itself.
 
-The pool reads a model input's datatype by name, and the BLS refuses a float input. The arithmetic
+The BLS refuses a float input. The arithmetic
 is checked bit-for-bit against the old client-side float path, so the change cannot move OCR output.
 """
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any
 
 import numpy as np
 import pytest
 from _ocr_model_module import FakeTensor
-
-from src.clients.triton_pool_core import AsyncTritonPool
 
 
 RNG = np.random.default_rng(7)
@@ -22,55 +19,6 @@ BGR = RNG.integers(0, 256, (70, 90, 3), dtype=np.uint8)
 
 class _StopError(Exception):
     """Raised by the stubs to end a call once the inputs were captured."""
-
-
-class _MetaClient:
-    def __init__(self) -> None:
-        self.calls = 0
-
-    async def get_model_metadata(self, _name: str, **_kw: Any) -> dict[str, Any]:
-        self.calls += 1
-        return {
-            'inputs': [
-                {'name': 'ocr_images', 'datatype': 'UINT8'},
-                {'name': 'original_image', 'datatype': 'FP32'},
-            ]
-        }
-
-
-def _pool(monkeypatch: pytest.MonkeyPatch) -> tuple[AsyncTritonPool, _MetaClient]:
-    async def _loaded(*_a: Any, **_k: Any) -> None:
-        return None
-
-    monkeypatch.setattr('src.clients.triton_pool_core.ensure_loaded', _loaded)
-    pool = AsyncTritonPool(pool_size=1)
-    meta = _MetaClient()
-    pool._clients = [meta]
-    pool._lock = asyncio.Lock()
-    pool._initialized = True
-    return pool, meta
-
-
-class TestPoolDatatypeByInput:
-    def test_reads_the_named_input_and_caches_per_name(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        pool, meta = _pool(monkeypatch)
-
-        async def run() -> list[str]:
-            return [
-                await pool.get_model_input_datatype('m', input_name='ocr_images'),
-                await pool.get_model_input_datatype('m', input_name='original_image'),
-                await pool.get_model_input_datatype('m', input_name='original_image'),
-            ]
-
-        assert asyncio.run(run()) == ['UINT8', 'FP32', 'FP32']
-        assert meta.calls == 2
-
-    def test_missing_input_names_it(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        pool, _ = _pool(monkeypatch)
-        with pytest.raises(ValueError, match='nope'):
-            asyncio.run(pool.get_model_input_datatype('m', input_name='nope'))
 
 
 class _Request:

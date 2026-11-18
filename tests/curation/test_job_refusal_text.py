@@ -108,7 +108,7 @@ async def test_a_reprocess_refused_by_the_space_fails_with_the_text_not_a_count_
     monkeypatch.setattr(
         reprocess_images, 'get_curation_config', lambda: SimpleNamespace(images_index='img')
     )
-    service = SimpleNamespace(pe_encoder=object(), config=SimpleNamespace(ingest_gpu_decode=False))
+    service = SimpleNamespace(pe_encoder=object())
 
     with pytest.raises(EmbeddingSpaceError) as ended:
         await reprocess_images.process_images(

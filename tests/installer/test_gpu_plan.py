@@ -99,7 +99,6 @@ def test_the_profile_follows_the_free_vram_of_a_single_card(total_gb: int, profi
     rc, kv, _ = plan([(0, gb(total_gb), 0)], '', 'force=1')
     assert rc == 0
     assert kv['GPU_PROFILE'] == profile
-    assert kv['OP_INGEST_GPU_DECODE'] == '0'
 
 
 def test_a_12gb_card_with_other_users_gets_the_core_profile() -> None:
@@ -372,11 +371,6 @@ def _engine_mib(region: int, pool: int) -> int:
     return _cli_gpu_mib('FRAME_ENGINE_CONTEXT_MIB') + region + pool
 
 
-def _idle_engine_mib(region: int, budget: int) -> int:
-    """The never-called frame engine (decode off): its idle context, region and frame budget."""
-    return _cli_gpu_mib('FRAME_ENGINE_IDLE_CONTEXT_MIB') + region + budget
-
-
 def _profile_json(name: str) -> dict:
     return json.loads((REPO_ROOT / 'config_templates' / 'profiles' / f'{name}.json').read_text())
 
@@ -386,9 +380,7 @@ def _planned_triton_mib(kv: dict[str, str]) -> int:
     profile = kv['GPU_PROFILE']
     models = {'minimal': 8192, 'small': 10240, 'standard': 12288, 'full': 17408}[profile]
     region = int(kv['OP_FRAME_ENGINE_REGION_MIB'])
-    if kv['OP_INGEST_GPU_DECODE'] == '1':
-        return models + _engine_mib(region, int(kv['OP_FRAME_ENGINE_POOL_MIB']))
-    return models + _idle_engine_mib(region, int(kv['OP_FRAME_ENGINE_BUDGET_MIB']))
+    return models + _engine_mib(region, int(kv['OP_FRAME_ENGINE_POOL_MIB']))
 
 
 HOSTS = {
@@ -412,29 +404,27 @@ def test_the_planned_triton_footprint_fits_the_triton_card(host: str) -> None:
     assert rc == 0
     tri = int(kv['TRITON_GPU_ID'])
     free_mib = next(t - u for i, t, u in HOSTS[host] if i == tri)
-    assert _planned_triton_mib(kv) <= free_mib, (kv['GPU_PROFILE'], kv['OP_INGEST_GPU_DECODE'])
+    assert _planned_triton_mib(kv) <= free_mib, kv['GPU_PROFILE']
 
 
 @pytest.mark.parametrize(
-    ('host', 'profile', 'decode'),
+    ('host', 'profile'),
     [
-        ('1x12', 'small', '0'),
-        ('1x24', 'standard', '0'),
-        ('1x32', 'standard', '0'),
-        ('1x40', 'standard', '0'),
-        ('1x48', 'standard', '0'),
-        ('2x24', 'standard', '0'),
-        ('2x32', 'standard', '0'),
-        ('2x48', 'full', '1'),
-        ('3x24', 'standard', '0'),
+        ('1x12', 'small'),
+        ('1x24', 'standard'),
+        ('1x32', 'standard'),
+        ('1x40', 'standard'),
+        ('1x48', 'standard'),
+        ('2x24', 'standard'),
+        ('2x32', 'standard'),
+        ('2x48', 'full'),
+        ('3x24', 'standard'),
     ],
 )
-def test_full_needs_the_card_that_holds_the_gpu_decode(
-    host: str, profile: str, decode: str
-) -> None:
+def test_full_needs_the_card_that_holds_the_working_engine(host: str, profile: str) -> None:
     rc, kv, _ = plan(HOSTS[host])
     assert rc == 0
-    assert (kv['GPU_PROFILE'], kv['OP_INGEST_GPU_DECODE']) == (profile, decode)
+    assert kv['GPU_PROFILE'] == profile
 
 
 def test_the_full_threshold_is_the_models_plus_the_working_engine() -> None:

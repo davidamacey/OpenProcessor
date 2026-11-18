@@ -2,7 +2,7 @@
 
 The index and the encoder are client factories; the wrapper closes each client it built. Both
 reach OpenSearch through ``make_script_opensearch`` (the project guard), and the encoder owns the
-Triton pool the shared ``PEEncoder`` sends its batches through.
+frame-engine pool the photos are sent through.
 """
 
 from __future__ import annotations
@@ -24,13 +24,13 @@ async def _reindex_index() -> Any:
 
 
 async def _encoder() -> Any:
-    from src.clients.pe_encoder import PEEncoder
+    from src.clients.frame_engine import open_pool
+    from src.services.curation.reprocess_gpu_embed import GpuEmbedRoute
     from src.services.embedding_spaces.reindex_encoder import ReindexEncoder
-    from src.services.serving_router import open_routed_pool
 
-    pool = await open_routed_pool(pool_size=4, max_concurrent=64)
+    pool = await open_pool(pool_size=4, max_concurrent=64)
     client = await opensearch_client(60)
-    return ReindexEncoder(client, PEEncoder(triton_pool=pool), owned=[client, pool])
+    return ReindexEncoder(client, GpuEmbedRoute(pool), owned=[client, pool])
 
 
 async def embedding_reindex(ctx: JobContext) -> Any:

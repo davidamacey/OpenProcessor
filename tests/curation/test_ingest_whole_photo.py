@@ -19,7 +19,7 @@ import pytest
 from _content_fake import offline_file
 from opensearchpy.exceptions import TransportError
 
-from curation.ingest_fakes import _jpeg_bytes, _make_service
+from curation.ingest_fakes import _jpeg_bytes, _make_service, adopted_context
 from curation.occ_fakes import FakeIngestOpenSearch
 from src.config import get_curation_config
 from src.services.curation import ingest_writer, ops_metrics
@@ -348,7 +348,7 @@ async def test_a_re_detected_or_imported_image_is_not_repaired() -> None:
     _old(os_fake, image_id)
     listed = list(os_fake.images[image_id]['item_ids'])
 
-    ctx = await svc.ingest_image(data, PATH, 'reprocess', adopt_existing=True)
+    ctx = await adopted_context(svc, offline_file(data), PATH, 'reprocess', [])
 
     assert not isinstance(ctx, ingest_result_type())
     assert ctx.created is False

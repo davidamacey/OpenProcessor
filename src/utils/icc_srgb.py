@@ -206,11 +206,3 @@ def _kind(icc: bytes) -> ProfileKind:
 def profile_kind(icc: bytes | None) -> ProfileKind:
     """What the decode routes do with a photo tagged ``icc`` (``None``: untagged, sRGB)."""
     return _kind(icc) if icc else 'srgb'
-
-
-def to_srgb(img: Image.Image, icc: bytes | None) -> Image.Image:
-    """``img`` (mode ``RGB``) in sRGB: converted for a ``convert`` profile, else ``img`` itself."""
-    if img.mode != 'RGB' or not icc or profile_kind(icc) != 'convert':
-        return img
-    transform = _transform(icc)
-    return img if transform is None else transform.apply(img)

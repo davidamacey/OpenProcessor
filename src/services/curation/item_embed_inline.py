@@ -9,16 +9,17 @@ failure leaves the item ``deferred`` with a served message and never undoes the 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from opensearchpy.exceptions import OpenSearchException
-from tritonclient.utils import InferenceServerException
 
 from src.config import get_curation_config, get_region_fields
+from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.domain.embedding_state import DEFERRED, EmbeddingState
 from src.services.curation.reprocess_embed import EmbedTarget, reembed_items
+from src.services.curation.reprocess_gpu_embed import app_embed_route
 from src.services.curation.reprocess_targets import items_by_terms
 from src.services.embedding_spaces.readers import item_write_fields
 
@@ -29,7 +30,7 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 #: What the encoder, its transport and the index raise; anything else is a bug and surfaces.
-_EMBED_ERRORS = (OpenSearchException, InferenceServerException, OSError, RuntimeError, ValueError)
+_EMBED_ERRORS = (OpenSearchException, EngineUnavailableError, OSError, RuntimeError, ValueError)
 
 #: Frame and region vectors do not depend on the item's own box.
 CROP_PART = frozenset({'crop'})
@@ -49,11 +50,10 @@ class EmbedOutcome:
     message: str | None
 
 
-async def embed_item_inline(
-    opensearch: AsyncOpenSearch, pe: Any | None, crop_id: str
-) -> EmbedOutcome:
+async def embed_item_inline(opensearch: AsyncOpenSearch, crop_id: str) -> EmbedOutcome:
     """Embed ``crop_id`` now. ``embedded`` on success; ``deferred`` with the reason otherwise."""
-    if pe is None:
+    route = app_embed_route()
+    if route is None:
         return EmbedOutcome(DEFERRED, NO_ENCODER_MESSAGE)
     cfg = get_curation_config()
     F = get_region_fields()
@@ -73,7 +73,7 @@ async def embed_item_inline(
             )
             for cid, src in rows
         ]
-        counts = await reembed_items(opensearch, pe, targets, parts=CROP_PART, only_missing=True)
+        counts = await reembed_items(opensearch, route, targets, parts=CROP_PART, only_missing=True)
     except EmbeddingSpaceError as exc:  # a project of another encoder: the refusal is the message
         logger.warning('inline_embed_refused', crop_id=crop_id, error=exc.detail)
         return EmbedOutcome(DEFERRED, f'Saved, but not embedded. {exc.detail}')

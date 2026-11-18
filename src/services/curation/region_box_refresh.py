@@ -24,6 +24,7 @@ from src.config.region_fields import get_region_fields
 from src.core.logging import get_logger
 from src.services.curation.region_box_embeddings import missing_boxes, prune_box_embeddings
 from src.services.curation.reprocess_embed import EmbedTarget, reembed_items
+from src.services.curation.reprocess_gpu_embed import app_embed_route
 from src.services.curation.reprocess_targets import items_by_terms
 
 
@@ -37,23 +38,17 @@ logger = get_logger(__name__)
 REGION_PART = frozenset({'region'})
 
 
-def _encoder() -> Any | None:
-    from src.main import app
-
-    return getattr(app.state, 'pe_encoder', None)
-
-
 def _pending_boxes(docs: list[tuple[str, dict[str, Any]]]) -> int:
     return sum(len(missing_boxes(src)) for _, src in docs)
 
 
 async def refresh_box_embeddings(
-    opensearch: AsyncOpenSearch, crop_ids: Iterable[str], *, pe: Any | None = None
+    opensearch: AsyncOpenSearch, crop_ids: Iterable[str]
 ) -> dict[str, int]:
     """Prune, then embed the boxes of ``crop_ids`` that lack a valid vector.
 
     Returns ``{'embedded': n, 'pending': m}``: boxes embedded now, and boxes
-    still without a valid vector (encoder unavailable, image unreadable or the
+    still without a valid vector (engine unavailable, image unreadable or the
     encoder raised).
     """
     ids = list(dict.fromkeys(crop_ids))
@@ -77,8 +72,8 @@ async def refresh_box_embeddings(
         logger.warning('box_refresh_read_failed', error=str(exc))
         return {'embedded': 0, 'pending': 0}
     before = _pending_boxes(docs)
-    encoder = pe if pe is not None else _encoder()
-    if before == 0 or encoder is None:
+    route = app_embed_route()
+    if before == 0 or route is None:
         return {'embedded': 0, 'pending': before}
     targets = [
         EmbedTarget(
@@ -91,7 +86,7 @@ async def refresh_box_embeddings(
     ]
     try:
         counts = await reembed_items(
-            opensearch, encoder, targets, parts=REGION_PART, only_missing=True
+            opensearch, route, targets, parts=REGION_PART, only_missing=True
         )
     except Exception as exc:
         logger.warning('box_refresh_embed_failed', error=str(exc))

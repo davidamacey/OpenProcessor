@@ -15,7 +15,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.reprocess_fixtures import FakePE, jpeg_bytes, make_fake, servable_root
+from curation.reprocess_fixtures import (
+    FakePE,
+    jpeg_bytes,
+    make_fake,
+    servable_root,
+    set_vector_source,
+)
 from src.config import IndexRole, index_name
 from src.config.curation_accessors import base_curation_config
 from src.services.classes.registry import get_class_registry
@@ -46,7 +52,7 @@ def _client(fake: Any, pe: Any) -> TestClient:
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
-    app.state.pe_encoder = pe
+    set_vector_source(pe)
     return TestClient(app)
 
 
@@ -159,7 +165,7 @@ def test_parallel_identical_creates_make_one_item(world: Any) -> None:
 
     async def draw() -> Any:
         return await create_drawn_item(
-            fake, FakePE(), image_id=image_id, bbox=BOX, class_name='car', request_id=request_id
+            fake, image_id=image_id, bbox=BOX, class_name='car', request_id=request_id
         )
 
     async def both() -> list[Any]:

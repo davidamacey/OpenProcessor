@@ -41,20 +41,37 @@ META = CaptureMetadata(
 )
 
 
-def _wire(svc: Any, policy: str = 'store', *, meta: CaptureMetadata = META) -> list[int]:
-    """Give the service a reader that counts its calls and a fixed policy."""
-    calls: list[int] = []
+class _EveryKey(dict):
+    """The capture the front answers for every photo of the test."""
 
-    async def reader(_data: bytes) -> CaptureMetadata:
-        calls.append(1)
-        return meta
+    def __init__(self, meta: CaptureMetadata) -> None:
+        super().__init__()
+        self.meta = meta
+
+    def get(self, _key: Any, _default: Any = None) -> CaptureMetadata:
+        return self.meta
+
+
+def _wire(
+    svc: Any, offline_photos: Any, policy: str = 'store', *, meta: CaptureMetadata = META
+) -> list[str]:
+    """The front answers ``meta`` for every photo; the service has a fixed policy. The returned
+    list is the keys of the capture reads, in order."""
+    offline_photos.captures = _EveryKey(meta)
+    reads: list[str] = []
+    real = offline_photos.capture
+
+    async def capture(keys: Any) -> Any:
+        reads.extend(keys)
+        return await real(keys)
+
+    offline_photos.capture = capture
 
     async def policy_source() -> str:
         return policy
 
-    svc._capture_reader = reader
     svc._location_policy = policy_source
-    return calls
+    return reads
 
 
 def _leaks(value: Any) -> bool:
@@ -88,9 +105,11 @@ def test_the_leak_check_catches_the_coordinates_in_any_field(value: Any) -> None
 
 
 @pytest.mark.asyncio
-async def test_an_upload_ingest_stores_capture_on_the_image_and_two_times_on_the_item() -> None:
+async def test_an_upload_ingest_stores_capture_on_the_image_and_two_times_on_the_item(
+    offline_photos: Any,
+) -> None:
     svc, os_fake, _ = _make_service()
-    _wire(svc)
+    _wire(svc, offline_photos)
     result = await svc.ingest_one(offline_file(_jpeg_bytes(seed=1)), '/tmp/a.jpg')
     assert result.status == 'success'
 
@@ -108,9 +127,11 @@ async def test_an_upload_ingest_stores_capture_on_the_image_and_two_times_on_the
 
 
 @pytest.mark.asyncio
-async def test_the_batch_path_used_by_directory_and_bulk_ingest_carries_capture() -> None:
+async def test_the_batch_path_used_by_directory_and_bulk_ingest_carries_capture(
+    offline_photos: Any,
+) -> None:
     svc, os_fake, _ = _make_service()
-    _wire(svc)
+    _wire(svc, offline_photos)
     images = [_jpeg_bytes(seed=10 + s) for s in range(3)]
     batch = await svc.ingest_batch(offline_files(images), [f'/tmp/b{s}.jpg' for s in range(3)])
 
@@ -124,18 +145,9 @@ async def test_the_batch_path_used_by_directory_and_bulk_ingest_carries_capture(
 
 
 @pytest.mark.asyncio
-async def test_a_dataset_import_of_a_new_image_carries_capture_in_its_context() -> None:
-    svc, _, _ = _make_service()
-    _wire(svc)
-    ctx = await svc.ingest_image(_jpeg_bytes(seed=20), '/tmp/imp.jpg', adopt_existing=True)
-    assert ctx.created
-    assert ctx.capture == META
-
-
-@pytest.mark.asyncio
-async def test_a_duplicate_is_not_read_again() -> None:
+async def test_a_duplicate_is_not_read_again(offline_photos: Any) -> None:
     svc, os_fake, _ = _make_service()
-    calls = _wire(svc)
+    calls = _wire(svc, offline_photos)
     data = _jpeg_bytes(seed=30)
     await svc.ingest_one(offline_file(data), '/tmp/a.jpg')
     second = await svc.ingest_one(offline_file(data), '/tmp/b.jpg')
@@ -154,10 +166,10 @@ async def test_a_duplicate_is_not_read_again() -> None:
     ],
 )
 async def test_the_policy_decides_what_reaches_the_images_index(
-    policy: str, expected: dict[str, float] | None
+    policy: str, expected: dict[str, float] | None, offline_photos: Any
 ) -> None:
     svc, os_fake, _ = _make_service()
-    _wire(svc, policy)
+    _wire(svc, offline_photos, policy)
     await svc.ingest_one(offline_file(_jpeg_bytes(seed=40)), '/tmp/a.jpg')
 
     [image] = os_fake.images.values()
@@ -170,9 +182,9 @@ async def test_the_policy_decides_what_reaches_the_images_index(
 
 
 @pytest.mark.asyncio
-async def test_without_a_policy_source_no_coordinate_is_stored() -> None:
+async def test_without_a_policy_source_no_coordinate_is_stored(offline_photos: Any) -> None:
     svc, os_fake, _ = _make_service()
-    calls = _wire(svc)
+    calls = _wire(svc, offline_photos)
     svc._location_policy = None
     await svc.ingest_one(offline_file(_jpeg_bytes(seed=50)), '/tmp/a.jpg')
     assert calls
@@ -192,10 +204,12 @@ async def test_without_a_reader_the_capture_is_unknown_and_unstamped() -> None:
 
 
 @pytest.mark.asyncio
-async def test_no_log_record_carries_a_coordinate(caplog: pytest.LogCaptureFixture) -> None:
+async def test_no_log_record_carries_a_coordinate(
+    caplog: pytest.LogCaptureFixture, offline_photos: Any
+) -> None:
     caplog.set_level(logging.DEBUG)
     svc, _, _ = _make_service()
-    _wire(svc)
+    _wire(svc, offline_photos)
     await svc.ingest_one(offline_file(_jpeg_bytes(seed=70)), '/tmp/a.jpg')
     assert not _leaks(caplog.text)
 
@@ -210,7 +224,9 @@ def _with_exif(tmp_path: Path, data: bytes, *tags: str) -> bytes:
 
 
 @pytest.mark.asyncio
-async def test_the_real_reader_end_to_end_on_a_generated_gps_jpeg(tmp_path: Path) -> None:
+async def test_the_real_reader_end_to_end_on_a_generated_gps_jpeg(
+    tmp_path: Path, offline_photos: Any
+) -> None:
     data = _with_exif(
         tmp_path,
         _jpeg_bytes(seed=80),
@@ -222,7 +238,11 @@ async def test_the_real_reader_end_to_end_on_a_generated_gps_jpeg(tmp_path: Path
         '-GPSLongitudeRef=E',
     )
     svc, os_fake, _ = _make_service()
-    svc._capture_reader = read_capture
+
+    async def capture(keys: Any) -> Any:
+        return [await read_capture(offline_photos.paths[key].read_bytes()) for key in keys]
+
+    offline_photos.capture = capture
 
     async def policy_source() -> str:
         return 'store'

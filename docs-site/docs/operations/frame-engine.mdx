@@ -9,8 +9,7 @@ The frame engine (service `frame-engine`) is the part of OpenProcessor that read
 decodes each photo once on the GPU and, from that one decoded frame, runs the detector, the
 embeddings, and when asked the faces and the text. It also cuts the crops. The API never decodes
 a photo itself. The engine calls the models in Triton, so it must run on **the same GPU as
-Triton**. It starts with the core stack; there is nothing to enable beyond `OP_INGEST_GPU_DECODE`
-([below](#settings)).
+Triton**. It starts with the core stack; there is nothing to enable ([settings below](#settings)).
 
 Speed numbers are on [Measured performance](../reference/performance.mdx).
 
@@ -48,8 +47,8 @@ project, and a project of the other size is refused until then.
   A wide-gamut photo (Display P3, Adobe RGB) adds 48 MiB per profile, at most two profiles.
   See [GPU sizing](../deployment/gpu-sizing.mdx).
 - **Host memory:** 2 GB reserved.
-- On `minimal`, `small` and `standard` the installer sets `OP_INGEST_GPU_DECODE=0`: the engine
-  runs at its smallest sizes and is not called; the API decodes on the host instead.
+- On `minimal`, `small` and `standard` the installer writes the engine's smallest sizes. Every
+  ingest photo still goes through the engine; there is no host decode.
 
 ## Is it healthy
 
@@ -109,7 +108,6 @@ comments is in `env.template`.
 
 | Variable | Default | Change it when |
 |---|---|---|
-| `OP_INGEST_GPU_DECODE` | `1` on `full`, `0` otherwise (installer) | `1` sends every photo through the engine; `0` makes the API decode on the host |
 | `FRAME_ENGINE_GPU_ID` | Triton's card | never apart from Triton: they must share a card |
 | `FRAME_ENGINE_METRICS_PORT` | `4613` | the port is taken (the `monitoring` profile's Flower also publishes 4613) |
 | `OP_FRAME_ENGINE_URL` | `frame-engine:8001` | the engine runs elsewhere |
@@ -137,7 +135,7 @@ card. Besides the process series, `/metrics` has two gauges for the decode lanes
 OpenMetrics text and writes no `_created` series.
 
 On the API side the ingest has its own limits: `OP_MAX_INGEST_CONCURRENCY` (photos in flight per
-request, 16), `OP_INGEST_INFLIGHT_MB`. See
+request, 16). See
 [Advanced configuration](../configuration/advanced.mdx).
 
 ### Removed

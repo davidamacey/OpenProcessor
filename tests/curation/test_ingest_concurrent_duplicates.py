@@ -149,13 +149,14 @@ async def test_a_losing_copy_with_other_boxes_leaves_no_items_or_crops(
     shape, another kernel): the losing copy's own items and crops must not stay."""
     svc, os_fake, triton = _make_service()
     boxes = iter([(0.05, 0.05, 0.6, 0.6, 0.9, 1), (0.1, 0.1, 0.7, 0.7, 0.9, 1)])
-    real_infer = triton.infer
+    engine = svc.frame_engine
+    real_infer = engine.infer
 
-    async def infer(model_name: str, inputs: list, outputs: list) -> Any:
+    async def infer(model: str, inputs: list, outputs: list, **kw: Any) -> Any:
         triton.detections = [next(boxes)]
-        return await real_infer(model_name, inputs, outputs)
+        return await real_infer(model, inputs, outputs, **kw)
 
-    triton.infer = infer
+    engine.infer = infer
     data = _jpeg_bytes(seed=7)
     _hold_the_race(content_image_id(content_imohash(data)), 2, monkeypatch)
 
@@ -180,7 +181,7 @@ async def test_an_in_batch_copy_follows_a_representative_that_lost() -> None:
     """Another process stored the images doc and no content row names it yet: the
     batch's representative loses the create, and its in-batch copy is answered
     from it instead of being decoded and detected again."""
-    svc, os_fake, triton = _make_service()
+    svc, os_fake, _ = _make_service()
     data = _jpeg_bytes(seed=11)
     image_id = content_image_id(content_imohash(data))
     os_fake.images[image_id] = {'image_id': image_id, 'image_path': '/elsewhere/x.jpg'}
@@ -191,7 +192,7 @@ async def test_an_in_batch_copy_follows_a_representative_that_lost() -> None:
     assert os_fake.items == {}
     assert (batch.summary.successful, batch.summary.duplicates) == (0, 2)
     assert [r.image_id for r in batch.results] == [image_id, image_id]
-    assert triton.batch_sizes == [1]
+    assert len(svc.frame_engine.calls) == 1  # the representative only; its copy is not sent
 
 
 def _unit_args(image_id: str | None, crop_ids: list[str]) -> tuple[Any, ...]:

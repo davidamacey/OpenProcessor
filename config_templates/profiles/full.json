@@ -10,7 +10,6 @@
   "frame_engine_budget_mib": 2048,
   "frame_engine_lanes": 16,
   "frame_engine_workers": 16,
-  "ingest_gpu_decode": true,
   "python_backend_budget_mib": 2048,
   "models": "all",
   "notes": "Maximum parallelism for high-throughput production workloads."

@@ -19,19 +19,12 @@ export function configFixture(over: Partial<BulkIngestConfig> = {}): BulkIngestC
       max_files: 200000,
       max_seconds: 60,
       header_sample: 300,
-      gpu_decode: true,
       rates: [
         {
           route: 'cpu_small',
           images_per_s: 29,
           source_section: 'Decode once and the GPU decode (#217)',
           measured_on: 'COCO frames (0.3 MP), CPU decode',
-        },
-        {
-          route: 'cpu_large',
-          images_per_s: 27,
-          source_section: 'Decode once and the GPU decode (#217)',
-          measured_on: 'Commons photos (12 to 24 MP), CPU decode',
         },
         {
           route: 'gpu_large',
@@ -90,7 +83,6 @@ export function previewFixture(over: Partial<BulkPreview> = {}): BulkPreview {
     missing: 0,
     outside_roots: 0,
     unreadable_files: 0,
-    gpu_decode: true,
     ...over,
   };
 }

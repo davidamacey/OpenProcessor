@@ -15,9 +15,8 @@ There is no fallback to API-side decoding: a photo the engine cannot answer ends
 :class:`EngineFailure`, and the ingest maps it to an error kind (:func:`engine_failure_kind`):
 ``engine_unavailable`` for an engine that is down, not ready or still overloaded after its
 deadline, ``decode_failed`` for a file the engine cannot read, ``detector_infer`` for a branch
-that errored. A deployment with ``OP_INGEST_GPU_DECODE=0`` and a project whose main detector's letterbox
-fill is not one grey run the host stage instead
-(:func:`engine_stage_applies`, :mod:`src.services.curation.ingest_stage`); each photo's route
+that errored. A service with no engine client, or a main detector whose letterbox fill is not one grey, is
+refused (:func:`require_engine_stage`); each photo's route
 (:mod:`src.domain.decode_route`) is stored on its images document as ``decode_route``.
 
 The engine's readiness verdict is kept per detector shape per process for ``READY_TTL_S`` seconds
@@ -37,6 +36,7 @@ from src.clients import frame_engine
 from src.clients.pe_encoder import PE_CROP_MODEL, PE_CROP_SIZE, PE_IMAGE_MODEL, _l2_normalize
 from src.config.ingest_profiles import model_class_name
 from src.config.project_context import current_project_key
+from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.domain import frame_engine_wire as wire
 from src.domain.derived_keys import RENDITIONS
@@ -210,16 +210,21 @@ def later_detector_specs(
     return tuple(specs)
 
 
-def engine_stage_applies(service: CurationIngestService) -> bool:
-    """Whether this service's photos take the engine stage: the deployment enables it, the service
-    has an engine client and the main detector's letterbox fill is one grey. Otherwise they take
-    the host stage."""
-    if not service.config.ingest_gpu_decode or service.frame_engine is None:
-        return False
+def require_engine_stage(service: CurationIngestService) -> None:
+    """Refuse unless the service has an engine client and the main detector's letterbox fill is
+    one grey: the engine stage is the only stage there is.
+
+    Raises:
+        EngineUnavailableError: no engine client, or a letterbox fill that is not one grey (the
+            request answers 503 ``engine_unavailable`` with ``Retry-After``).
+    """
+    if service.frame_engine is None:
+        msg = 'the image engine is not configured'
+        raise EngineUnavailableError(msg)
     if detector_spec(service) is None:
         logger.warning('ingest_engine_fill_not_uniform', fill=service.profile.letterbox_fill)
-        return False
-    return True
+        msg = f'the main detector has the letterbox fill {service.profile.letterbox_fill}; the engine fills its canvas with one grey'
+        raise EngineUnavailableError(msg)
 
 
 async def engine_ready(service: CurationIngestService) -> bool:
@@ -307,8 +312,8 @@ async def call_frame_engine(
     *,
     caller: str,
 ) -> frame_engine.EngineAnswer | str:
-    """:func:`call_engine` for the callers that fall back to the host on a failure (the embed
-    reprocess pass): the answer, else the reason as a string."""
+    """:func:`call_engine` for the callers that skip the photo on a failure (the region embed
+    stage): the answer, else the reason as a string."""
     out = await call_engine(pool, photo, plan, boxes, caller=caller)
     if isinstance(out, EngineFailure):
         return CALL_FAILED if out.reason == BRANCH_FAILED else out.reason

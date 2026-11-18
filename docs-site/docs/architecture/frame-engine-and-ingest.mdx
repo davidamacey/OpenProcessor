@@ -72,9 +72,8 @@ builds the plan and maps the answer to items; `engine_ready` keeps a readiness v
 per detector shape per process and drops it on the first failed call; a probe the transport refuses is
 asked again on another channel before it counts as a verdict (`probe_ready`).
 
-`engine_stage_applies` decides engine or host stage: the host stage (`ingest_stage.py`, the API
-decodes) runs only for `OP_INGEST_GPU_DECODE=0`, a project with a secondary detector, a
-letterbox fill that is not one grey, and dataset import. **A photo the engine cannot answer is
+`require_engine_stage` refuses a service with no engine client or a main detector whose letterbox
+fill is not one grey (503 `engine_unavailable`); there is no host stage. **A photo the engine cannot answer is
 decoded nowhere**: it fails with a kind (`engine_unavailable`, `decode_failed`,
 `detector_infer`). The embed reprocess pass is the one place that still falls back per photo.
 

@@ -9,23 +9,21 @@ vectors, ``embedding_state`` and, for an item that had neither a class nor a
 cluster (stored without a vector), the cluster placement ingest would have
 given it. Class fields are never written.
 
-``reembed_items`` is the one function behind the ``embed`` reprocess scope
-and ``scripts/curation/backfill_region_embeddings.py``. Given a GPU route
-(:mod:`~src.services.curation.reprocess_gpu_embed`), a photo at or above the
-ingest size gate is decoded and its stored boxes embedded on the GPU; every
-other photo, and any the GPU decode declines, is decoded here.
+``reembed_items`` is the one function behind the ``embed`` reprocess scope, the inline embed of
+a drawn or edited box, the box refresh and ``scripts/curation/backfill_region_embeddings.py``.
+Every photo goes to the frame engine by its stored key
+(:mod:`~src.services.curation.reprocess_gpu_embed`); Python decodes no pixels. An engine that
+cannot take the call raises ``EngineUnavailableError``; a photo it cannot read counts
+``missing_image``.
 """
 
 from __future__ import annotations
 
 import asyncio
-import io
 from dataclasses import dataclass, field
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from PIL import Image, ImageOps
 
 from src.clients.occ import occ_skip_on_conflict_bulk
 from src.config import get_curation_config
@@ -34,8 +32,7 @@ from src.domain.embedding_spaces import Target
 from src.domain.embedding_state import EMBEDDED
 from src.domain.region_boxes import read_boxes
 from src.services.curation.engine_detect import photo_file_for_path
-from src.services.curation.image_serving import is_servable_image_path
-from src.services.curation.ingest_index import crop_pil, place_vectors
+from src.services.curation.ingest_index import place_vectors
 from src.services.curation.item_doc import placement_fields
 from src.services.curation.region_box_edits import same_box
 from src.services.curation.region_box_embeddings import (
@@ -53,7 +50,6 @@ from src.services.embedding_spaces.readers import (
     vector_source_excludes,
 )
 from src.services.near_duplicates import pending as near_dup_pending
-from src.utils.cpu_pool import offload_always, run_cpu
 from src.utils.vectors import float_list
 
 
@@ -62,15 +58,12 @@ if TYPE_CHECKING:
 
     from opensearchpy import AsyncOpenSearch
 
-    from src.clients.pe_encoder import PEEncoder
-    from src.domain.content_ref import PhotoFile
     from src.domain.region_boxes import RegionBox
     from src.services.curation.reprocess_gpu_embed import GpuEmbedRoute
 
 logger = get_logger(__name__)
 
 ALL_PARTS = frozenset({'crop', 'frame', 'region'})
-_BATCH = 32
 _IMAGES_IN_FLIGHT = 16
 """Images embedded at once: enough crops in flight to fill an engine batch, few enough that
 their decoded pixels stay small."""
@@ -110,43 +103,6 @@ def target_has_work(target: EmbedTarget, parts: frozenset[str], *, only_missing:
     )
 
 
-def _read_image(path: str) -> bytes | None:
-    """The encoded file at ``path`` if it is a servable path, else ``None``
-    (fail closed: an unservable stored path is never read)."""
-    if not is_servable_image_path(path):
-        return None
-    try:
-        return Path(path).read_bytes()
-    except OSError as exc:
-        logger.warning('reembed_image_unreadable', path=path, error=str(exc))
-        return None
-
-
-def _decode_image(data: bytes, path: str) -> Image.Image | None:
-    """The EXIF-transposed RGB image encoded in ``data``, ``None`` when undecodable."""
-    try:
-        with Image.open(io.BytesIO(data)) as raw:
-            raw.load()
-            img = ImageOps.exif_transpose(raw)
-            return img if img.mode == 'RGB' else img.convert('RGB')
-    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
-        logger.warning('reembed_image_unreadable', path=path, error=str(exc))
-        return None
-
-
-def _pixel_box(
-    bbox_norm: Sequence[float], width: int, height: int
-) -> tuple[float, float, float, float]:
-    x1, y1, x2, y2 = (float(v) for v in bbox_norm)
-    return (x1 * width, y1 * height, x2 * width, y2 * height)
-
-
-def crop_arrays(img: Image.Image, boxes: Sequence[Sequence[float]]) -> list[np.ndarray]:
-    """The decoded pixels of each stored ``bbox_norm`` box of ``img`` (never re-encoded: a
-    JPEG round trip moves the vector of a small box of a large photo, #360)."""
-    return [np.asarray(crop_pil(img, _pixel_box(box, *img.size))) for box in boxes]
-
-
 @dataclass
 class _Vectors:
     """One photo's vectors: the frame (``None`` when not asked), one per crop box and one per
@@ -157,75 +113,34 @@ class _Vectors:
     regions: Sequence[Sequence[float] | np.ndarray] | np.ndarray
 
 
-async def _cpu_vectors(
-    pe: PEEncoder | Any,
-    img: Image.Image,
-    crop_boxes: list[Sequence[float]],
-    region_boxes: list[Sequence[float]],
-    *,
-    frame: bool,
-) -> _Vectors:
-    whole = await pe.embed_whole_frame_image(img) if frame else None
-    crops = await run_cpu(crop_arrays, img, crop_boxes) if crop_boxes else []
-    regions = await run_cpu(crop_arrays, img, region_boxes) if region_boxes else []
-    return _Vectors(
-        frame=whole,
-        crops=await pe.embed_crops(crops, max_batch=_BATCH) if crops else [],
-        regions=await pe.embed_crops(regions, max_batch=_BATCH) if regions else [],
-    )
-
-
 def _key(box: Sequence[float]) -> tuple[float, ...]:
     return tuple(float(v) for v in box)
 
 
-async def _gpu_vectors(
-    gpu: GpuEmbedRoute,
-    photo: PhotoFile,
-    crop_boxes: list[Sequence[float]],
-    region_boxes: list[Sequence[float]],
-    *,
-    frame: bool,
-) -> _Vectors | None:
-    """The GPU decode's vectors (a box asked twice, crop and region, is embedded once), or
-    ``None`` when this photo takes the CPU path."""
-    keys = list(dict.fromkeys(_key(b) for b in [*crop_boxes, *region_boxes]))
-    found = await embed_on_gpu(gpu, photo, keys)
-    if found is None:
-        return None
-    row = {k: found.boxes[i] for i, k in enumerate(keys)}
-    return _Vectors(
-        frame=found.frame if frame else None,
-        crops=[row[_key(b)] for b in crop_boxes],
-        regions=[row[_key(b)] for b in region_boxes],
-    )
-
-
 async def _target_vectors(
-    pe: PEEncoder | Any,
-    gpu: GpuEmbedRoute | None,
+    gpu: GpuEmbedRoute,
     path: str,
     crop_boxes: list[Sequence[float]],
     region_boxes: list[Sequence[float]],
     *,
     frame: bool,
 ) -> _Vectors | None:
-    """The vectors of the photo at ``path``, or ``None`` when it cannot be read or decoded. The GPU
-    route sends the engine the photo's key; the bytes are read here only for the CPU path."""
-    if gpu is not None:
-        photo = await photo_file_for_path(path)
-        if photo is None:
-            return None
-        found = await _gpu_vectors(gpu, photo, crop_boxes, region_boxes, frame=frame)
-        if found is not None:
-            return found
-    data = await asyncio.to_thread(_read_image, path)
-    if data is None:
+    """The vectors of the photo at ``path`` (a box asked twice, crop and region, is embedded
+    once), or ``None`` when its file cannot be read or the engine cannot decode it. The engine
+    reads the photo by its key; no bytes are read here."""
+    photo = await photo_file_for_path(path)
+    if photo is None:
         return None
-    img = await asyncio.to_thread(_decode_image, data, path)
-    if img is None:
+    keys = list(dict.fromkeys(_key(b) for b in [*crop_boxes, *region_boxes]))
+    found = await embed_on_gpu(gpu, photo, keys, frame=frame)
+    if found is None:
         return None
-    return await _cpu_vectors(pe, img, crop_boxes, region_boxes, frame=frame)
+    row = {k: found.boxes[i] for i, k in enumerate(keys)}
+    return _Vectors(
+        frame=found.frame,
+        crops=[row[_key(b)] for b in crop_boxes],
+        regions=[row[_key(b)] for b in region_boxes],
+    )
 
 
 async def _bulk_update(
@@ -322,20 +237,19 @@ class _Writes:
 
 async def reembed_items(
     opensearch: AsyncOpenSearch,
-    pe: PEEncoder | Any,
+    gpu: GpuEmbedRoute,
     targets: list[EmbedTarget],
     *,
     parts: frozenset[str] = ALL_PARTS,
     only_missing: bool = False,
     place_in_clusters: bool = True,
-    gpu: GpuEmbedRoute | None = None,
     gate: asyncio.Semaphore | None = None,
 ) -> dict[str, int]:
     """Recompute the vectors named by ``parts`` (``crop``, ``frame``,
     ``region``) for every target; ``only_missing`` limits the region part to
     boxes with no valid stored vector; ``place_in_clusters`` false leaves the
-    newly embedded crops out of the clusters; ``gpu`` sends photos at or above
-    the ingest size gate to the GPU decode; ``gate`` bounds the images in flight (default: its own, one
+    newly embedded crops out of the clusters; ``gpu`` is the frame-engine route every photo goes
+    to; ``gate`` bounds the images in flight (default: its own, one
     per call). Returns counters:
     ``images``, ``items``, ``crop_written``, ``frame_written``,
     ``region_written`` and ``missing_image`` (path unservable or unreadable).
@@ -365,7 +279,6 @@ async def reembed_items(
         ]
         async with gate:
             vectors = await _target_vectors(
-                pe,
                 gpu,
                 target.image_path,
                 [s['bbox_norm'] for _, s in boxed],
@@ -379,9 +292,7 @@ async def reembed_items(
 
     # Images run side by side so the encoder client can pack their crops into shared engine
     # batches; a failure still ends the pass before anything is written, as it did serially.
-    # The loop thread was the limit (#259): crop, resize and pack on the pool, whatever the size.
-    with offload_always():
-        outcomes = await asyncio.gather(*(embed_target(t) for t in targets), return_exceptions=True)
+    outcomes = await asyncio.gather(*(embed_target(t) for t in targets), return_exceptions=True)
     for outcome in outcomes:
         if isinstance(outcome, BaseException):
             raise outcome

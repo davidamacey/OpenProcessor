@@ -17,7 +17,6 @@ export/scrfd_onnx.py	1	CLI boundary: inference-test error is logged and returns 
 export/scrfd_triton.py	1	CLI boundary: TensorRT build errors are logged and return False
 models/ocr_pipeline/1/model.py	1	Triton Python-backend boundary: a failed request becomes an error response and the rest of the batch is served
 scripts/bench/gpu_decode_bench.py	2	bench boundary: a failed decoder is recorded as an error string in its row and the sweep continues
-scripts/bench/gpu_decode_parity.py	1	bench boundary: a failed GPU decode is recorded in the fallbacks list and the CPU array is used
 scripts/bench/vectordb/orchestrate.py	1	readiness poll: any connect or HTTP error means not ready yet and is retried until the deadline, which then raises
 scripts/curation/_vlm_activity.py	1	per-project boundary: an unreadable VLM state skips that project, printed
 scripts/curation/bakeoff/bakeoff_runner.py	2	job boundary: a failed quantize or throughput step is recorded in the job failure list and scoring of the other models continues
@@ -58,7 +57,6 @@ src/services/curation/clustering/umap_state.py	1	unpickling a stored reducer can
 src/services/curation/dataset_import/runner.py	1	chunk boundary: a failed chunk is recorded as a chunk_failed issue and the import continues
 src/services/curation/empty_vlm_answer_repair.py	1	per-item boundary: any write failure is counted in errors and the sweep continues
 src/services/curation/index_bootstrap.py	2	bootstrap boundary: any migration or index-create failure is logged and the project is reported as not bootstrapped (retried on the next request)
-src/services/curation/ingest.py	1	per-image boundary: a primary detector failure becomes a failed IngestResult (error_kind detector_infer), logged
 src/services/curation/ingest_index.py	1	per-image boundary: a bulk-index failure marks the item failed and releases the claim, logged
 src/services/curation/ingest_writer.py	1	drain-loop boundary: a crash fails every pending caller with the same exception
 src/services/curation/item_delete.py	1	delete boundary: the failure is recorded per crop id in errors
@@ -83,4 +81,3 @@ src/services/projects/delete_models.py	1	per-model boundary: a failed unload is 
 src/services/projects/lifecycle.py	1	cleanup that must not mask the original error: a failed orphan-index delete is logged
 src/services/projects/registry.py	2	refresh boundary: a failed registry refresh is logged and retried on the next call; a failed confirmation read keeps the cached transitional status (which blocks), logged
 src/services/visual_search/ingest_single.py	1	single-image ingest boundary: the failure is returned as status=error with the message; a failed near-duplicate check never fails the ingest, logged
-src/utils/image_processing.py	1	decoder fallback: OpenCV failure tries PIL, both failing raises ValueError

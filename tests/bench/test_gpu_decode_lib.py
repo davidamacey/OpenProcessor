@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import io
 
-import numpy as np
 import pytest
 from PIL import Image
 
@@ -113,8 +112,6 @@ def test_letterbox_geometry_matches_product(size: tuple[int, int]) -> None:
 def test_pe_square_geometry_matches_product(size: tuple[int, int]) -> None:
     w, h = size
     g = lib.pe_square_geometry(w, h, 336)
-    rgb = np.arange(h * w * 3, dtype=np.uint64).reshape(h, w, 3).astype(np.uint8)
-    assert lib.centre_square_reference(rgb).shape == (336, 336, 3)
     assert g.new_w >= 336
     assert g.new_h >= 336
     assert g.top == (g.new_h - 336) // 2
@@ -123,51 +120,7 @@ def test_pe_square_geometry_matches_product(size: tuple[int, int]) -> None:
     assert (g.new_w, g.new_h) == (max(336, round(w * scale)), max(336, round(h * scale)))
 
 
-def test_crop_rect_matches_crop_pil() -> None:
-    from src.domain.image_geometry import crop_rect
-    from src.services.curation.ingest_index import crop_pil
-
-    img = Image.new('RGB', (100, 80))
-    for box in [(10.4, 5.5, 50.6, 60.49), (-3.2, -1.0, 20.0, 20.0), (90.0, 70.0, 90.2, 70.1)]:
-        x1, y1, x2, y2 = crop_rect(box, 100, 80)
-        assert crop_pil(img, box).size == (x2 - x1, y2 - y1)
-        assert min(x1, y1) >= 0
-        assert x2 > x1
-        assert y2 > y1
-
-
 # ---------------------------------------------------------------------------- tensor gate
-
-
-def test_tensor_diff_identity_and_shift() -> None:
-    rng = np.random.default_rng(0)
-    a = rng.integers(0, 256, size=(40, 50, 3), dtype=np.uint8)
-    same = lib.tensor_diff(a, a.copy())
-    assert same.best_shift == (0, 0)
-    assert same.mean_abs == 0.0
-    assert same.max_abs == 0
-    shifted = np.roll(a, 1, axis=1)
-    d = lib.tensor_diff(a, shifted)
-    assert d.best_shift == (0, 1)
-    assert d.mean_abs >= 0.5
-
-
-def test_tensor_diff_small_noise_passes_large_fails() -> None:
-    rng = np.random.default_rng(1)
-    a = rng.integers(10, 240, size=(64, 64, 3), dtype=np.uint8)
-    noisy = (a.astype(np.int16) + rng.integers(-1, 2, size=a.shape)).astype(np.uint8)
-    d = lib.tensor_diff(a, noisy)
-    assert d.best_shift == (0, 0)
-    assert 0 < d.mean_abs < 0.8
-    assert d.max_abs == 1
-    far = a.copy()
-    far[0, 0, 0] = 255 if a[0, 0, 0] < 128 else 0
-    assert lib.tensor_diff(a, far).max_abs > 8
-
-
-def test_tensor_diff_rejects_shape_mismatch() -> None:
-    with pytest.raises(ValueError, match='shape'):
-        lib.tensor_diff(np.zeros((4, 4, 3), np.uint8), np.zeros((4, 5, 3), np.uint8))
 
 
 # --------------------------------------------------------------------- stats and ceilings

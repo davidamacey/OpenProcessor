@@ -231,11 +231,6 @@ class CurationConfig:
     # (src/domain/nested_limit.py) and also counts further box spaces and assist attributes.
     region_max_boxes_per_write: int = MAX_BOXES_PER_ITEM_DEFAULT_SPACE
 
-    # The frame engine (native/frame_engine/) decodes every photo once and builds the detector letterbox,
-    # the PE squares, the blur sums and the crop JPEGs. On by default (the installer writes 0 for
-    # profiles whose card has no room for it, which runs the host stage instead).
-    ingest_gpu_decode: bool = True
-
     # The most detectors one ingest profile may list (the engine takes at most
     # ``MAX_INGEST_DETECTORS_LIMIT``). Read by Python only; every detector adds one
     # model call per photo.
@@ -395,7 +390,6 @@ class CurationConfig:
             region_max_boxes_per_write=_int(
                 'REGION_MAX_BOXES_PER_WRITE', defaults.region_max_boxes_per_write
             ),
-            ingest_gpu_decode=_bool('INGEST_GPU_DECODE', defaults.ingest_gpu_decode),
             ingest_max_detectors=_int(
                 'INGEST_MAX_DETECTORS',
                 defaults.ingest_max_detectors,

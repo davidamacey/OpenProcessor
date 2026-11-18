@@ -19,7 +19,7 @@ import pytest
 from _content_fake import offline_file, offline_files
 from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 
-from curation.ingest_fakes import _jpeg_bytes, _make_service
+from curation.ingest_fakes import _jpeg_bytes, _make_service, adopted_context
 from curation.ingest_session_fakes import Sessions, count_sessions
 from src.domain.content_ref import ContentRef
 from src.services.clustering.assign import Placement
@@ -374,11 +374,10 @@ async def test_a_reprocess_adds_items_to_a_stored_image_without_a_claim(
     captured_events.clear()
     pending_calls.calls.clear()
 
-    ctx = await svc.ingest_image(data, '/lib/31.jpg', 'reprocess', adopt_existing=True)
+    items = [DetectedItem(bbox_pixel=(100.0, 100.0, 160.0, 150.0), score=0.8)]
+    ctx = await adopted_context(svc, offline_file(data), '/lib/31.jpg', 'reprocess', items)
     assert ctx.created is False
-    outcome = await svc.index_items(
-        ctx, [DetectedItem(bbox_pixel=(100.0, 100.0, 160.0, 150.0), score=0.8)]
-    )
+    outcome = await svc.index_items(ctx, items)
 
     assert outcome.result.status == 'success'
     (new_id,) = set(os_fake.items) - old_items
@@ -397,13 +396,13 @@ async def test_an_import_creates_the_image_with_its_split_and_announces_its_item
     the images doc and the items, both pending levels, one event per item."""
     svc, os_fake, _ = _make_service(detections=[])
     data = _jpeg_bytes(seed=32)
-    ctx = await svc.ingest_image(data, '/imp/32.jpg', 'import', adopt_existing=True)
-    assert ctx.created is True
-    ctx.image_extra = {'dataset_split': 'val'}
     items = [
         DetectedItem(bbox_pixel=(10.0, 10.0, 60.0, 50.0), score=1.0),
         DetectedItem(bbox_pixel=(70.0, 20.0, 120.0, 90.0), score=1.0),
     ]
+    ctx = await adopted_context(svc, offline_file(data), '/imp/32.jpg', 'import', items)
+    assert ctx.created is True
+    ctx.image_extra = {'dataset_split': 'val'}
 
     outcome = await svc.index_items(ctx, items, seed_region=False)
 
@@ -425,13 +424,12 @@ async def test_index_items_of_a_photo_whose_content_another_image_holds_writes_n
 ) -> None:
     svc, os_fake, _ = _make_service(detections=[])
     data = _jpeg_bytes(seed=33)
-    ctx = await svc.ingest_image(data, '/imp/33.jpg', 'import', adopt_existing=True)
+    items = [DetectedItem(bbox_pixel=(10.0, 10.0, 60.0, 50.0), score=1.0)]
+    ctx = await adopted_context(svc, offline_file(data), '/imp/33.jpg', 'import', items)
     content_rows.rows[ctx.imohash] = 'someone-else'
     os_fake.images['someone-else'] = {'image_id': 'someone-else', 'item_ids': []}
 
-    outcome = await svc.index_items(
-        ctx, [DetectedItem(bbox_pixel=(10.0, 10.0, 60.0, 50.0), score=1.0)]
-    )
+    outcome = await svc.index_items(ctx, items)
 
     assert outcome.result.status == 'duplicate'
     assert outcome.result.image_id == 'someone-else'

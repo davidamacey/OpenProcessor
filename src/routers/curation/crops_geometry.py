@@ -4,11 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import Request
-
 from src.routers.curation._common import OpenSearchDep, router
 from src.routers.curation._item_write_models import GeometryWritten
-from src.routers.curation.search import _get_pe_encoder
 from src.schemas.curation.config_common import ApiErrorResponse
 from src.schemas.curation.images import GeometryPatchRequest, GeometryUndoRequest
 from src.services.curation.image_detail import image_boxes_and_counts
@@ -43,7 +40,7 @@ async def _written(opensearch: Any, crop_id: str, result: GeometryResult) -> dic
     tags=['Crops'],
 )
 async def patch_geometry(
-    crop_id: str, payload: GeometryPatchRequest, request: Request, opensearch: OpenSearchDep
+    crop_id: str, payload: GeometryPatchRequest, opensearch: OpenSearchDep
 ) -> dict[str, Any]:
     """Move or resize an item's box. `expected_geometry_revision` is the revision the editor
     holds (0 for an item never edited); a stale one is `409 geometry_conflict` carrying the
@@ -52,7 +49,6 @@ async def patch_geometry(
     re-embedded in this request."""
     result = await edit_geometry(
         opensearch,
-        _get_pe_encoder(request),
         crop_id,
         bbox=payload.bbox_norm,
         expected_revision=payload.expected_geometry_revision,
@@ -68,7 +64,7 @@ async def patch_geometry(
     tags=['Crops'],
 )
 async def undo_crop_geometry(
-    crop_id: str, payload: GeometryUndoRequest, request: Request, opensearch: OpenSearchDep
+    crop_id: str, payload: GeometryUndoRequest, opensearch: OpenSearchDep
 ) -> dict[str, Any]:
     """Put the box back to what it was before the newest edit that is not already undone.
     `expected_geometry_revision` is the revision the editor holds; a newer one is
@@ -77,7 +73,6 @@ async def undo_crop_geometry(
     regions_changed` when the edit dropped region boxes and a region write came since."""
     result = await undo_geometry(
         opensearch,
-        _get_pe_encoder(request),
         crop_id,
         expected_revision=payload.expected_geometry_revision,
     )

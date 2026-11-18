@@ -8,10 +8,9 @@ script catches every embeddable box that has none -- a box a human drew,
 an item accepted before the stage existed, a box whose vector went stale
 because it was moved (:func:`~src.services.curation.region_box_embeddings.
 missing_boxes`). It crops each such box (``accepted`` or ``false_positive``;
-a false-positive box is the FP matcher's input) out of its source image,
-encodes it through the same crop encoder (``pe_crop_encoder``, the box letterboxed
-whole) the rest of the curation stack uses (:class:`~src.clients.pe_encoder.PEEncoder`), and
-writes the vectors back with
+a false-positive box is the FP matcher's input) out of its source image
+and encodes it through the frame engine (the crop encoder ``pe_crop_encoder``, the box
+letterboxed whole), and writes the vectors back with
 :func:`~src.services.curation.region_box_embeddings.write_box_embeddings`,
 which never touches the box list.
 
@@ -46,13 +45,13 @@ if str(_REPO_ROOT) not in sys.path:
 
 from opensearchpy.exceptions import OpenSearchException
 
-from src.clients.pe_encoder import PEEncoder
-from src.clients.triton_pool_core import AsyncTritonPool
+from src.clients import frame_engine
 from src.config import get_curation_config, get_region_fields
 from src.db.engine import run_with_engine
 from src.domain.region_boxes import box_query
 from src.services.curation.region_box_embeddings import EMBEDDED_BOX_STATES, missing_boxes
 from src.services.curation.reprocess_embed import EmbedTarget, reembed_items
+from src.services.curation.reprocess_gpu_embed import GpuEmbedRoute
 from src.services.projects.guard import make_script_opensearch
 from src.services.projects.script_binding import add_project_argument, bind_script_project
 
@@ -62,9 +61,6 @@ if TYPE_CHECKING:
 
 
 DEFAULT_OPENSEARCH = os.environ.get('OPENSEARCH_URL', 'http://opensearch:9200')
-# A one-shot operator script: it opens no database connection (so no serving profile to read) and
-# `--triton-url` lets the operator point it at one chosen server.
-DEFAULT_TRITON = os.environ.get('TRITON_URL', 'triton-server:8001')
 _SCROLL_PAGE = 200
 
 logging.basicConfig(
@@ -124,7 +120,6 @@ async def _scroll_candidates(
 
 async def _run(
     opensearch_url: str,
-    triton_url: str,
     *,
     apply: bool,
     max_docs: int | None,
@@ -141,9 +136,7 @@ async def _run(
             print('Dry-run only. Pass --apply to backfill.')
             return 0
 
-        pool = AsyncTritonPool(url=triton_url, pool_size=1, max_concurrent=8)
-        await pool.initialize()
-        pe = PEEncoder(triton_pool=pool)
+        pool = await frame_engine.open_pool(pool_size=1, max_concurrent=8)
 
         # The per-item work is the unified reprocess's `embed` scope
         # (src/services/curation/reprocess_embed.py): same crop, same
@@ -156,9 +149,16 @@ async def _run(
                 path, EmbedTarget(image_id=source.get('image_id') or '', image_path=path)
             )
             target.items.append((h['_id'], source))
-        counts = await reembed_items(
-            client, pe, list(by_path.values()), parts=frozenset({'region'}), only_missing=True
-        )
+        try:
+            counts = await reembed_items(
+                client,
+                GpuEmbedRoute(pool),
+                list(by_path.values()),
+                parts=frozenset({'region'}),
+                only_missing=True,
+            )
+        finally:
+            await pool.close()
         n_written = counts['region_written']
         n_missing_image = counts['missing_image']
 
@@ -178,7 +178,6 @@ def main() -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     p.add_argument('--opensearch-url', default=DEFAULT_OPENSEARCH)
-    p.add_argument('--triton-url', default=DEFAULT_TRITON)
     p.add_argument('--apply', action='store_true', help='Write embeddings (default: dry-run).')
     p.add_argument('--max-docs', type=int, default=None, help='Cap the cohort (testing).')
     add_project_argument(p)
@@ -186,7 +185,7 @@ def main() -> int:
     bind_script_project(args.project)
     return asyncio.run(
         run_with_engine(
-            _run(args.opensearch_url, args.triton_url, apply=args.apply, max_docs=args.max_docs),
+            _run(args.opensearch_url, apply=args.apply, max_docs=args.max_docs),
             'op-backfill-region-embeddings',
         )
     )

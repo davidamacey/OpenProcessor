@@ -9,16 +9,15 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import io
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from PIL import Image
 
 from src.config.curation import CurationConfig
 from src.domain.content_ref import ContentRef
 from src.domain.embedding_state import DEFERRED
+from src.services.curation.ingest_gpu_decode import GpuDecodeFrame
 from src.services.curation.ingest_index import ImageContext, index_items
 from src.services.curation.ingest_policy import (
     EmbeddingPolicy,
@@ -49,22 +48,7 @@ def test_mode_none_defers_every_unlabeled_detection() -> None:
     assert embedding_states(cands, EmbeddingPolicy(mode='none')) == [DEFERRED, DEFERRED]
 
 
-class _Encoder:
-    def __init__(self) -> None:
-        self.crops = 0
-        self.frames = 0
-
-    async def embed_crops(self, crops: Any, **_kw: Any) -> np.ndarray:
-        self.crops += len(crops)
-        return np.ones((len(crops), 1024), dtype=np.float32)
-
-    async def embed_whole_frame_image(self, _img: Any) -> np.ndarray:
-        self.frames += 1
-        return np.ones(1024, dtype=np.float32)
-
-
-def _index(policy: IngestPolicy, tmp_path: Any) -> tuple[_Encoder, list[dict[str, Any]], Any]:
-    encoder = _Encoder()
+def _index(policy: IngestPolicy, tmp_path: Any) -> tuple[list[dict[str, Any]], Any]:
     indexed: dict[str, Any] = {}
 
     async def _bulk_index(
@@ -76,7 +60,6 @@ def _index(policy: IngestPolicy, tmp_path: Any) -> tuple[_Encoder, list[dict[str
     service = SimpleNamespace(
         policy=policy,
         profile=SimpleNamespace(batch_limit=16),
-        pe_encoder=encoder,
         config=dataclasses.replace(
             CurationConfig(), crop_cache_dir=tmp_path / 'crops', crop_cache_max_bytes=0
         ),
@@ -84,36 +67,39 @@ def _index(policy: IngestPolicy, tmp_path: Any) -> tuple[_Encoder, list[dict[str
         _bulk_index=_bulk_index,
         _publish_created=_no_publish,
     )
-    buf = io.BytesIO()
-    Image.fromarray(np.zeros((96, 128, 3), dtype=np.uint8)).save(buf, 'JPEG')
+    item = DetectedItem(bbox_pixel=(10.0, 10.0, 60.0, 50.0), score=0.9)
     ctx = ImageContext(
         image_id=content_image_id('h'),
         image_path='/x.jpg',
         created=True,
-        pil=Image.open(io.BytesIO(buf.getvalue())).convert('RGB'),
+        gpu_frame=GpuDecodeFrame(
+            width=128,
+            height=96,
+            whole_embedding=np.ones(1024, dtype=np.float32),
+            crop_embeddings=np.ones((1, 1024), dtype=np.float32),
+            blur_sums=np.array([[100, 1000, 12000], [50, 400, 5000]], dtype=np.int64),
+            det_of={id(item): 0},
+        ),
         width=128,
         height=96,
         imohash='h',
         content=ContentRef(1, 'h', 'f' * 64),
         source='t',
     )
-    items = [DetectedItem(bbox_pixel=(10.0, 10.0, 60.0, 50.0), score=0.9)]
-    outcome = asyncio.run(index_items(service, ctx, items))  # type: ignore[arg-type]
+    outcome = asyncio.run(index_items(service, ctx, [item]))  # type: ignore[arg-type]
     assert outcome.result.status == 'success'
-    return encoder, indexed['crops'], indexed['image']
+    return indexed['crops'], indexed['image']
 
 
 def test_mode_none_stores_the_box_with_no_vector_at_all(tmp_path: Any) -> None:
-    encoder, crops, image = _index(IngestPolicy(embedding=EmbeddingPolicy(mode='none')), tmp_path)
-    assert (encoder.crops, encoder.frames) == (0, 0)
+    crops, image = _index(IngestPolicy(embedding=EmbeddingPolicy(mode='none')), tmp_path)
     assert 'pe_embedding' not in image
     assert 'pe_embedding' not in crops[0]
     assert crops[0]['embedding_state'] == DEFERRED
 
 
 def test_mode_lazy_still_embeds_the_whole_frame(tmp_path: Any) -> None:
-    encoder, _crops, image = _index(IngestPolicy(embedding=EmbeddingPolicy(mode='lazy')), tmp_path)
-    assert encoder.frames == 1
+    _crops, image = _index(IngestPolicy(embedding=EmbeddingPolicy(mode='lazy')), tmp_path)
     assert 'pe_embedding' in image
 
 
@@ -127,7 +113,7 @@ def test_no_automatic_clustering_places_no_item(
 
     monkeypatch.setattr(ix, 'place_new', _boom)
     policy = IngestPolicy(clustering={'automatic': False})
-    _encoder, crops, _image = _index(policy, tmp_path)
+    crops, _image = _index(policy, tmp_path)
     assert 'cluster_uid' not in crops[0]
 
 

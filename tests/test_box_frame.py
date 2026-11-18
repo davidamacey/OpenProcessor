@@ -4,13 +4,11 @@ emits letterbox pixels, the only frame."""
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import Any
 
 import numpy as np
 import pytest
 
-from src.clients.model_adapters import FusedDetAdapter
 from src.utils.affine import inverse_letterbox_coords
 
 
@@ -41,18 +39,3 @@ def test_unknown_frame_fails_closed() -> None:
             frame='letterbox',  # type: ignore[arg-type]
             **_ARGS,
         )
-
-
-class _Response:
-    def __init__(self, tensors: dict[str, np.ndarray]) -> None:
-        self._t = tensors
-
-    def as_numpy(self, name: str) -> np.ndarray:
-        return self._t[name]
-
-
-def test_fused_adapter_declares_pixels() -> None:
-    fused = np.zeros((1, 300, 6), dtype=np.float32)
-    fused[0, 0] = [10, 20, 30, 40, 0.9, 2]
-    resp = SimpleNamespace(as_numpy=lambda _n: fused)
-    assert FusedDetAdapter('output0').parse(resp, 1)[0]['box_frame'] == 'pixels'

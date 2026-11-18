@@ -366,7 +366,6 @@ PREVIEW = {
     'missing': 0,
     'outside_roots': 0,
     'unreadable_files': 0,
-    'gpu_decode': True,
 }
 
 

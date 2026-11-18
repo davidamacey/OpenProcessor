@@ -14,7 +14,7 @@ for its functions.
 | `image_processing.py` | `decode_image` (cv2 fast path, PIL fallback) and `validate_image` (dimension bounds, 16 to 16384 pixels by default) |
 | `affine.py` | Letterbox affine math: `inverse_letterbox_coords`, `format_detections_from_triton` |
 | `cache.py` | `EmbeddingCache` (LRU with TTL), the shared image and text caches, the CLIP tokenizer |
-| `cpu_pool.py` | Per-process thread pool and the in-flight memory gate for per-image CPU work (`OP_INGEST_INFLIGHT_MB`) |
+| `cpu_pool.py` | Per-process thread pool for per-image CPU work |
 | `pe_preprocess.py` | Canonical PE-Core-L14-336 image preprocessing for whole-frame embeddings |
 | `class_names.py` | Class id to name resolution per model, class-name normalization and by-name matching, `confine_labels_path` (a labels file must sit inside the model repository) |
 | `face_response.py` | Consistency check on a face-recognition response |
