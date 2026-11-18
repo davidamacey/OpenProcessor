@@ -27,15 +27,13 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from PIL import Image, ImageOps
 
-from src.clients import photo_path
 from src.clients.occ import occ_skip_on_conflict_bulk
-from src.clients.storage.roots import RootNotConfiguredError
 from src.config import get_curation_config
 from src.core.logging import get_logger
-from src.domain.content_ref import PhotoFile
 from src.domain.embedding_spaces import Target
 from src.domain.embedding_state import EMBEDDED
 from src.domain.region_boxes import read_boxes
+from src.services.curation.engine_detect import photo_file_for_path
 from src.services.curation.image_serving import is_servable_image_path
 from src.services.curation.ingest_index import crop_pil, place_vectors
 from src.services.curation.item_doc import placement_fields
@@ -65,6 +63,7 @@ if TYPE_CHECKING:
     from opensearchpy import AsyncOpenSearch
 
     from src.clients.pe_encoder import PEEncoder
+    from src.domain.content_ref import PhotoFile
     from src.domain.region_boxes import RegionBox
     from src.services.curation.reprocess_gpu_embed import GpuEmbedRoute
 
@@ -121,24 +120,6 @@ def _read_image(path: str) -> bytes | None:
     except OSError as exc:
         logger.warning('reembed_image_unreadable', path=path, error=str(exc))
         return None
-
-
-async def _photo_file(path: str) -> PhotoFile | None:
-    """The stored photo as the Rust front describes it (key, size, hashes), for the engine to read
-    by its key; ``None`` when the path is unservable or its file is gone (the photo is reported as
-    missing, as an unreadable file always was)."""
-    try:
-        key = await asyncio.to_thread(photo_path.file_key, path)
-    except (photo_path.UnservablePathError, RootNotConfiguredError) as exc:
-        logger.warning('reembed_image_unreadable', path=path, error=str(exc))
-        return None
-    [answer] = await photo_path.get_photo_path_client().fingerprint([key])
-    if isinstance(answer, photo_path.PhotoPathError):
-        logger.warning(
-            'reembed_image_unreadable', path=path, error=f'{answer.kind}: {answer.detail}'
-        )
-        return None
-    return PhotoFile(key, answer)
 
 
 def _decode_image(data: bytes, path: str) -> Image.Image | None:
@@ -232,7 +213,7 @@ async def _target_vectors(
     """The vectors of the photo at ``path``, or ``None`` when it cannot be read or decoded. The GPU
     route sends the engine the photo's key; the bytes are read here only for the CPU path."""
     if gpu is not None:
-        photo = await _photo_file(path)
+        photo = await photo_file_for_path(path)
         if photo is None:
             return None
         found = await _gpu_vectors(gpu, photo, crop_boxes, region_boxes, frame=frame)
