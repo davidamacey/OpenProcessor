@@ -45,6 +45,7 @@ mod faces;
 pub mod late;
 mod phases;
 pub mod read;
+mod region;
 mod renditions;
 mod rounds;
 pub mod source;

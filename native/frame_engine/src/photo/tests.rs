@@ -755,6 +755,8 @@ mod host;
 mod keyed;
 #[path = "tests_late.rs"]
 mod late_round;
+#[path = "region_tests.rs"]
+mod region;
 #[path = "tests_sources.rs"]
 mod sources;
 #[path = "text_tests.rs"]

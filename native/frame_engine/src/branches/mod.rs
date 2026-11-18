@@ -13,6 +13,7 @@ pub mod detect;
 pub mod embed;
 pub mod faces;
 pub mod ocr;
+pub mod region;
 
 use gpu_frame::OutputTensor;
 
