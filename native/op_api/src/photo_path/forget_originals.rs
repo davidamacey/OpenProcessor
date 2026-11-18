@@ -16,9 +16,10 @@ use op_storage::error::StorageError;
 use op_storage::keys::{ProjectId, StorageKey};
 use serde::{Deserialize, Serialize};
 
-use crate::errors::{ApiError, Loc, ValidationIssue};
+use crate::errors::ApiError;
 use crate::metrics::CallOutcome;
 use crate::photo_path::items::MAX_ITEMS;
+use crate::photo_path::wire::body_field_refusal;
 use crate::state::AppState;
 
 const CALL: &str = "forget_originals";
@@ -84,30 +85,20 @@ async fn forget_originals(
     }
 }
 
-fn issue(loc: Vec<Loc>, msg: String, kind: &str) -> ApiError {
-    ApiError::validation(&[ValidationIssue {
-        loc,
-        msg,
-        kind: kind.into(),
-    }])
-}
-
-fn body_field(name: &str) -> Vec<Loc> {
-    vec![Loc::Field("body".into()), Loc::Field(name.into())]
-}
-
 /// Check the form and every key; the first fault refuses the whole call.
 fn parse(request: &ForgetRequest) -> Result<Form, ApiError> {
     match (&request.keys, request.all) {
-        (Some(_), Some(_)) => Err(issue(
-            body_field("all"),
-            "send either keys or all, not both".into(),
+        (Some(_), Some(_)) => Err(body_field_refusal(
+            "all",
+            None,
+            "send either keys or all, not both",
             "value_error",
         )),
         (None, Some(true)) => Ok(Form::All),
-        (None, _) => Err(issue(
-            body_field("keys"),
-            "send keys, or all: true".into(),
+        (None, _) => Err(body_field_refusal(
+            "keys",
+            None,
+            "send keys, or all: true",
             "missing",
         )),
         (Some(keys), None) => parse_keys(request.project_key, keys).map(Form::Keys),
@@ -116,8 +107,9 @@ fn parse(request: &ForgetRequest) -> Result<Form, ApiError> {
 
 fn parse_keys(project: i64, keys: &[String]) -> Result<Vec<StorageKey>, ApiError> {
     if keys.len() > MAX_ITEMS {
-        return Err(issue(
-            body_field("keys"),
+        return Err(body_field_refusal(
+            "keys",
+            None,
             format!("at most {MAX_ITEMS} keys per call, got {}", keys.len()),
             "too_long",
         ));
@@ -125,21 +117,15 @@ fn parse_keys(project: i64, keys: &[String]) -> Result<Vec<StorageKey>, ApiError
     keys.iter()
         .enumerate()
         .map(|(index, raw)| {
-            let at = || {
-                let mut loc = body_field("keys");
-                loc.push(Loc::Index(index));
-                loc
-            };
+            let refuse = |msg: String| body_field_refusal("keys", Some(index), msg, "value_error");
             match check_original(raw) {
                 Ok(owner) if owner == project => {
-                    StorageKey::parse(raw).map_err(|e| issue(at(), e.to_string(), "value_error"))
+                    StorageKey::parse(raw).map_err(|e| refuse(e.to_string()))
                 }
-                Ok(owner) => Err(issue(
-                    at(),
-                    format!("{raw} belongs to project {owner}, not {project}"),
-                    "value_error",
-                )),
-                Err(e) => Err(issue(at(), e.to_string(), "value_error")),
+                Ok(owner) => Err(refuse(format!(
+                    "{raw} belongs to project {owner}, not {project}"
+                ))),
+                Err(e) => Err(refuse(e.to_string())),
             }
         })
         .collect()

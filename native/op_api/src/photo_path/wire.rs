@@ -5,6 +5,8 @@ use op_local_file::KeyError;
 use serde::Serialize;
 use serde_json::Value;
 
+use crate::errors::{ApiError, Loc, ValidationIssue};
+
 /// Why one item of a call failed. The call itself is still answered 200.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -64,6 +66,25 @@ impl From<KeyError> for ItemError {
         };
         Self::new(kind, e.to_string())
     }
+}
+
+/// The 422 of a call whose body breaks a rule at one field: `loc` is `["body", field]`, or
+/// `["body", field, index]` for entry `index` of a list field. FastAPI's shape, which the clients
+/// of the calls already read.
+#[must_use]
+pub fn body_field_refusal(
+    field: &str,
+    index: Option<usize>,
+    msg: impl Into<String>,
+    kind: &str,
+) -> ApiError {
+    let mut loc = vec![Loc::Field("body".into()), Loc::Field(field.into())];
+    loc.extend(index.map(Loc::Index));
+    ApiError::validation(&[ValidationIssue {
+        loc,
+        msg: msg.into(),
+        kind: kind.into(),
+    }])
 }
 
 /// The body of a call's 200 answer: one entry per input item, in input order.
