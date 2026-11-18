@@ -146,6 +146,7 @@ impl PartSink for UploadSink {
         self.metrics.upload_finished(match &outcome {
             Ok(_) => "ok",
             Err(SinkError::Unavailable { .. }) => "unavailable",
+            Err(SinkError::Refused { .. }) => "refused",
             Err(SinkError::Failed(_)) => "failed",
         });
         self.remove_files(staged).await;

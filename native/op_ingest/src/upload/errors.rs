@@ -55,6 +55,15 @@ impl From<SinkError> for Refusal {
     fn from(error: SinkError) -> Self {
         match error {
             SinkError::Unavailable { detail, code } => Self::Unavailable { detail, code },
+            SinkError::Refused {
+                status,
+                body,
+                content_type,
+            } => Self::Relayed {
+                status,
+                body,
+                content_type,
+            },
             SinkError::Failed(why) => {
                 tracing::error!(error = %why, "the ingest sink failed");
                 Self::Internal

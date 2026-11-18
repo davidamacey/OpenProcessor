@@ -72,11 +72,9 @@ impl PyCall {
                     ProjectLookup::Failed(format!("the project answer is not valid: {e}"))
                 }),
             status if status.is_client_error() => {
-                let content_type = response.headers().get(CONTENT_TYPE).cloned();
-                let body = response
-                    .bytes()
+                let (body, content_type) = relayed_parts(response)
                     .await
-                    .map_err(|e| ProjectLookup::Failed(e.to_string()))?;
+                    .map_err(ProjectLookup::Failed)?;
                 Err(ProjectLookup::Refused {
                     status,
                     body,
@@ -99,8 +97,9 @@ impl PyCall {
     /// # Errors
     ///
     /// [`SinkError::Unavailable`] for Python's 503 (it wrote no photo row), for a service that
-    /// could not be reached and for a call that timed out; [`SinkError::Failed`] for any other
-    /// status or an answer that does not parse.
+    /// could not be reached and for a call that timed out; [`SinkError::Refused`] for any 4xx,
+    /// relayed as it came; [`SinkError::Failed`] for any other status or an answer that does not
+    /// parse.
     pub async fn uploaded(&self, request: &UploadedRequest) -> Result<SinkBatch, SinkError> {
         let url = self.url(&["internal", "ingest", "v1", "uploaded"]);
         let response = self
@@ -127,11 +126,27 @@ impl PyCall {
                 let (detail, code) = unavailable(response).await;
                 Err(SinkError::Unavailable { detail, code })
             }
+            status if status.is_client_error() => {
+                let (body, content_type) =
+                    relayed_parts(response).await.map_err(SinkError::Failed)?;
+                Err(SinkError::Refused {
+                    status,
+                    body,
+                    content_type,
+                })
+            }
             other => Err(SinkError::Failed(format!(
                 "Python answered `uploaded` with {other}"
             ))),
         }
     }
+}
+
+/// The body and content type of a 4xx of Python, which the route relays unchanged.
+async fn relayed_parts(response: Response) -> Result<(Bytes, Option<HeaderValue>), String> {
+    let content_type = response.headers().get(CONTENT_TYPE).cloned();
+    let body = response.bytes().await.map_err(|e| e.to_string())?;
+    Ok((body, content_type))
 }
 
 /// The detail and code of Python's 503, with a default for each that is missing.

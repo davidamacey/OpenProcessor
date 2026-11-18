@@ -27,6 +27,8 @@
 
 use std::future::Future;
 
+use axum::body::Bytes;
+use axum::http::{HeaderValue, StatusCode};
 use op_storage::keys::ProjectId;
 use op_storage::landing::LandedPhoto;
 use uuid::Uuid;
@@ -78,6 +80,16 @@ pub enum SinkError {
         detail: String,
         /// The stable machine code.
         code: String,
+    },
+    /// The ingest service refused the batch with a 4xx of its own (a project that is being
+    /// deleted, a body it cannot accept): the route relays its status, body and content type.
+    Refused {
+        /// The service's status.
+        status: StatusCode,
+        /// The service's body.
+        body: Bytes,
+        /// The service's content type.
+        content_type: Option<HeaderValue>,
     },
     /// The sink failed. The route answers 500; the message is logged, not sent.
     Failed(String),

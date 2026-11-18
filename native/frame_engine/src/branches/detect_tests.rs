@@ -294,6 +294,24 @@ fn a_raw_answer_is_suppressed_and_mapped_to_the_frame_like_a_fused_one() {
 }
 
 #[test]
+fn a_raw_answer_without_a_batch_axis_is_read_as_the_region_branch_reads_it() {
+    let lb = letterbox_geometry(1000, 750, 640).expect("geometry");
+    let rows = vec![vec![200.0, 200.0, 100.0, 100.0, 0.9, 0.1, 0.9]];
+    let flat = |answer: Vec<OutputTensor>| {
+        answer
+            .into_iter()
+            .map(|mut t| {
+                t.shape.remove(0);
+                t
+            })
+            .collect::<Vec<_>>()
+    };
+    let batched = settle_raw(&raw_answer(&rows), &lb, 1000, 750, 0.4).expect("batched");
+    let alone = settle_raw(&flat(raw_answer(&rows)), &lb, 1000, 750, 0.4).expect("no batch axis");
+    assert_eq!(alone.rects, batched.rects);
+}
+
+#[test]
 fn a_raw_answer_with_no_class_column_is_an_error() {
     let lb = letterbox_geometry(1000, 750, 640).expect("geometry");
     let rows = vec![vec![1.0, 1.0, 1.0, 1.0, 0.9]];

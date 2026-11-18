@@ -12,7 +12,7 @@
 use bytes::Bytes;
 use gpu_frame::OutputTensor;
 
-use super::{InputSpec, fp32_output, raw_suppress};
+use super::{InputSpec, first_batch_rows, fp32_output, raw_suppress};
 use crate::geometry::{
     GeometryError, Letterbox, blur_rect, crop_rect, letterbox_geometry, undo_letterbox,
 };
@@ -148,15 +148,8 @@ pub fn settle_raw(
     h: u32,
     floor: f64,
 ) -> Result<Detections, String> {
-    let (shape, values) = fp32_output(outputs, OUTPUT)?;
-    let (Some(&cols), true) = (shape.last(), shape.len() == 3) else {
-        return Err(format!(
-            "{OUTPUT} has shape {shape:?}, not [batch, rows, 5 + classes]"
-        ));
-    };
-    let cols = usize::try_from(cols).unwrap_or(0);
-    let per_batch = usize::try_from(shape[1]).unwrap_or(0) * cols;
-    let kept = raw_suppress::suppress(&values[..per_batch.min(values.len())], cols, floor)?;
+    let (cols, values) = first_batch_rows(outputs, OUTPUT, "[batch, rows, 5 + classes]")?;
+    let kept = raw_suppress::suppress(&values, cols, floor)?;
     Ok(detections_of(
         lb,
         w,

@@ -25,6 +25,7 @@ SCRIPT = 'scripts/codegen/derived_key_cases.py'
 SOURCES = [
     'src/domain/derived_keys.py',
     'src/domain/storage_keys.py',
+    'src/domain/preview_geometry.py',
     'src/services/detection/geometry.py',
 ]
 
@@ -79,6 +80,39 @@ def _detected_frames() -> list[tuple[tuple[int, int], list[float]]]:
     return frames
 
 
+def _preview_boxes() -> list[list[float]]:
+    """Boxes with an area, inside the photo and past its edges, and tiny ones: the places where a
+    box's pixels are clamped. A box with no area is refused before any geometry."""
+    rng = random.Random(20261119)
+    boxes = [
+        [0.0, 0.0, 1.0, 1.0], [0.9999, 0.0, 1.0, 1.0], [0.501, 0.5, 0.502, 0.6],
+        [1.0, 0.2, 1.4, 0.6], [0.2, 1.0, 0.6, 1.2], [-0.3, -0.2, 0.0005, 0.0005],
+        [-0.5, -0.5, 1.5, 1.5], [0.99999, 0.99999, 1.0, 1.0], [0.0, 0.0, 0.00001, 0.00001],
+        [0.125, 0.125, 0.8750004, 0.8750006], [0.3, 0.3, 0.5, 0.5],
+    ]  # fmt: skip
+    for _ in range(40):
+        x1, y1 = rng.random() * 1.1 - 0.05, rng.random() * 1.1 - 0.05
+        boxes.append([x1, y1, x1 + rng.random() * 0.3 + 1e-4, y1 + rng.random() * 0.3 + 1e-4])
+    return boxes
+
+
+def _previews() -> list[dict[str, Any]]:
+    """Crop previews: a box, the photo's size and the padding, with the pixel rectangle that is cut."""
+    from src.domain.preview_geometry import padded_pixel_box
+
+    rng = random.Random(20261120)
+    sizes = [(200, 100), (100, 100), (4032, 3024), (1, 1), (7, 5), (640, 480)]
+    sizes += [(rng.randrange(1, 3000), rng.randrange(1, 3000)) for _ in range(6)]
+    pads = [0.0, 0.1, 0.5, 0.6, 1.0, 2.0, 0.3333333333333333]
+    out = []
+    for i, box in enumerate(_preview_boxes()):
+        for size in (sizes[i % len(sizes)], sizes[(i * 7 + 3) % len(sizes)]):
+            pad = pads[(i + size[0]) % len(pads)]
+            context, _inner = padded_pixel_box(box, *size, pad)
+            out.append({'box': box, 'size': list(size), 'pad': pad, 'context': list(context)})
+    return out
+
+
 def render() -> str:
     if str(ROOT) not in sys.path:
         sys.path.insert(0, str(ROOT))
@@ -109,6 +143,7 @@ def render() -> str:
             }
             for size, box in _detected_frames()
         ],
+        'previews': _previews(),
         'renditions': [
             {
                 'name': r.name,

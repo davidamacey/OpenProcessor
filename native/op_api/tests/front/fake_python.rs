@@ -23,6 +23,8 @@ pub enum Mode {
     Unavailable,
     /// 500.
     Error,
+    /// 409 with a JSON body of Python's own (a refusal the client can act on).
+    Refused,
 }
 
 /// What the test can see and do.
@@ -45,6 +47,11 @@ struct Fake {
 /// The body of the 404 for an unknown project.
 pub fn not_found_body() -> Value {
     json!({"detail": "Project 'missing' not found"})
+}
+
+/// The body of the 409 that `Mode::Refused` answers to `uploaded`.
+pub fn uploaded_refusal_body() -> Value {
+    json!({"detail": "The project is being deleted", "code": "project_deleting"})
 }
 
 /// Slugs the lookup refuses, with the status each gets: a project being deleted (409), a status
@@ -82,6 +89,9 @@ async fn uploaded(State(fake): State<Fake>, axum::Json(body): axum::Json<Value>)
         )
             .into_response(),
         Mode::Error => (StatusCode::INTERNAL_SERVER_ERROR, "boom").into_response(),
+        Mode::Refused => {
+            (StatusCode::CONFLICT, axum::Json(uploaded_refusal_body())).into_response()
+        }
     }
 }
 

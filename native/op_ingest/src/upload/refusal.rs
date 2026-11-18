@@ -6,6 +6,7 @@
 //! `HTTPException` carry only `detail`; the ones its own handlers build also carry `request_id`.
 
 use axum::Json;
+use axum::body::Bytes;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde_json::{Value, json};
@@ -67,6 +68,15 @@ pub enum Refusal {
         /// The stable machine code.
         code: String,
     },
+    /// A 4xx of the ingest service itself, relayed unchanged.
+    Relayed {
+        /// The service's status.
+        status: StatusCode,
+        /// The service's body.
+        body: Bytes,
+        /// The service's content type.
+        content_type: Option<HeaderValue>,
+    },
     /// The server failed: 500. The cause is logged, not sent.
     Internal,
 }
@@ -93,6 +103,7 @@ impl Refusal {
             Self::Malformed(_) => StatusCode::BAD_REQUEST,
             Self::BodyIdle { .. } => StatusCode::REQUEST_TIMEOUT,
             Self::Busy | Self::Unavailable { .. } => StatusCode::SERVICE_UNAVAILABLE,
+            Self::Relayed { status, .. } => *status,
             Self::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         }
     }
@@ -139,6 +150,8 @@ impl Refusal {
             Self::Unavailable { detail, code } => {
                 json!({ "detail": detail, "code": code, "request_id": request_id })
             }
+            Self::Relayed { body, .. } => serde_json::from_slice(body)
+                .unwrap_or_else(|_| Value::String(String::from_utf8_lossy(body).into_owned())),
             Self::Internal => {
                 json!({ "detail": "Internal server error", "request_id": request_id })
             }
@@ -148,6 +161,20 @@ impl Refusal {
     /// The answer, with `Retry-After` where a retry is the right reply.
     #[must_use]
     pub fn into_response(self, request_id: &str) -> Response {
+        if let Self::Relayed {
+            status,
+            body,
+            content_type,
+        } = self
+        {
+            let mut response = (status, body).into_response();
+            if let Some(content_type) = content_type {
+                response
+                    .headers_mut()
+                    .insert(header::CONTENT_TYPE, content_type);
+            }
+            return response;
+        }
         let mut response = (self.status(), Json(self.body(request_id))).into_response();
         if matches!(self, Self::Busy | Self::Unavailable { .. }) {
             response

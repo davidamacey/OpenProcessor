@@ -97,6 +97,30 @@ pub fn fp32_output<'a>(
     ))
 }
 
+/// The rows of the first batch of the answer's `output0`: the width of a row and the values, row
+/// after row. The answer is `[batch, rows, cols]` or `[rows, cols]`; `expected` names the shape the
+/// caller wants, for the error.
+///
+/// # Errors
+///
+/// The output is missing, is not FP32, or has another shape.
+pub fn first_batch_rows(
+    outputs: &[OutputTensor],
+    output: &str,
+    expected: &str,
+) -> Result<(usize, Vec<f32>), String> {
+    let (shape, mut values) = fp32_output(outputs, output)?;
+    let (rows, cols) = match shape {
+        [_, rows, cols] | [rows, cols] => (
+            usize::try_from(*rows).unwrap_or(0),
+            usize::try_from(*cols).unwrap_or(0),
+        ),
+        other => return Err(format!("{output} has shape {other:?}, not {expected}")),
+    };
+    values.truncate(rows * cols);
+    Ok((cols, values))
+}
+
 /// The named output of a call as int32 values, with its shape (the OCR recogniser's `indices`).
 ///
 /// # Errors
