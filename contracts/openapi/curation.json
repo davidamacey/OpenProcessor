@@ -16285,6 +16285,10 @@
             "title": "Models",
             "type": "array"
           },
+          "models_heading": {
+            "title": "Models Heading",
+            "type": "string"
+          },
           "name": {
             "title": "Name",
             "type": "string"
@@ -16331,6 +16335,7 @@
           "revision",
           "etag",
           "models",
+          "models_heading",
           "active"
         ],
         "title": "IngestProfileSummary",

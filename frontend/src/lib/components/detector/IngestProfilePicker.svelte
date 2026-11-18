@@ -147,7 +147,7 @@
           <code class="text-fg-1">{p.name}</code>
           {#if p.revision !== null}<span class="text-fg-3">r{p.revision}</span>{/if}
           <span class="text-fg-2" data-testid="ingest-profile-models">
-            {p.models.length === 1 ? 'Detector' : 'Detectors'}
+            {p.models_heading}
             {#each p.models as model, i (i)}
               {#if i > 0}<span class="px-1 text-fg-3" aria-hidden="true">+</span>{/if}
               <code class="text-fg-1">{model}</code>

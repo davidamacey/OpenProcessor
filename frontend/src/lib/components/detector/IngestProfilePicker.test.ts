@@ -36,6 +36,7 @@ const LIST: IngestProfileList = {
       revision: 3,
       etag: 'a',
       models: ['yolo11_small_trt'],
+      models_heading: 'Detector',
       active: true,
     },
     {
@@ -45,6 +46,7 @@ const LIST: IngestProfileList = {
       revision: 2,
       etag: 'b',
       models: ['yolo11_large_trt', 'face_scrfd'],
+      models_heading: 'Detectors',
       active: false,
     },
   ],
@@ -125,7 +127,11 @@ describe('IngestProfilePicker', () => {
       list: async () => ({
         ...LIST,
         profiles: [
-          { ...LIST.profiles[0], models: ['yolo11_small_trt', 'face_scrfd', 'car_type'] },
+          {
+            ...LIST.profiles[0],
+            models: ['yolo11_small_trt', 'face_scrfd', 'car_type'],
+            models_heading: 'Served heading',
+          },
         ],
       }),
       activate: vi.fn(),
@@ -138,7 +144,7 @@ describe('IngestProfilePicker', () => {
     expect(models).toEqual(['yolo11_small_trt', 'face_scrfd', 'car_type']);
     expect(
       el.querySelector('[data-testid="ingest-profile-models"]')?.textContent,
-    ).toContain('Detectors');
+    ).toContain('Served heading');
   });
 
   it('shows the list read error', async () => {

@@ -22,6 +22,7 @@ class IngestProfileSummary(BaseModel):
     revision: int | None
     etag: str
     models: list[str]
+    models_heading: str
     active: bool
     active_revision: int | None = None
     updated_at: str | None = None
