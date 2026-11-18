@@ -1,0 +1,2 @@
+# Lane D9 (chapter 1): the capture readers use the front; the Python reader pool goes.
+tests/curation/test_capture_backfill.py::test_an_exiftool_outage_stops_the_step_instead_of_stamping_images_unknown	python: tests/curation/test_capture_backfill.py::test_consecutive_outage_items_stop_the_step_instead_of_stamping_images_unknown

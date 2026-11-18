@@ -1,12 +1,13 @@
 """The capture step: each stored image's capture metadata into the images and items indexes.
 
-Images the 0.6.0 upgrade carried over, and images whose ingest-time read failed (an ExifTool
-outage leaves no parser stamp), have no `capture.parser`. The step reads each such file's header
-once through ExifTool (a missing file is counted, not failed), stores the `capture` block under
-the project's location policy, and copies `capture_taken_local` / `capture_taken_utc` onto the
-image's items in one `update_by_query` per page. It writes nothing for an image that already has
-a parser stamp, so a re-run is a no-op. An ExifTool outage ends the step with an error rather
-than counting every file unknown.
+Images the 0.6.0 upgrade carried over, and images whose ingest-time read failed (a reader outage
+leaves no parser stamp), have no `capture.parser`. The step asks the front's `capture` call for
+each such file once, in chunks of at most 512 keys per page (a missing file is counted, not
+failed), stores the `capture` block under the project's location policy, and copies
+`capture_taken_local` / `capture_taken_utc` onto the image's items in one `update_by_query` per
+page. It writes nothing for an image that already has a parser stamp, so a re-run is a no-op. A
+run of outage items from the front ends the step with an error rather than counting every file
+unknown.
 """
 
 from __future__ import annotations
@@ -14,11 +15,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from src.clients import photo_path
 from src.clients.curation_opensearch.capture_fields import capture_image_block, capture_item_fields
-from src.clients.exiftool_client import ExifToolError
+from src.clients.photo_path import MAX_ITEMS, PhotoPathError, UnservablePathError, file_key
 from src.config.curation_accessors import images_index, items_index
 from src.domain.location_policy import apply_location_policy
-from src.services.curation.capture_read import read_capture_file
 
 
 if TYPE_CHECKING:
@@ -28,8 +29,10 @@ if TYPE_CHECKING:
 
     from src.domain.capture_metadata import CaptureMetadata
 
-#: Consecutive ExifTool failures after which the step stops: the reader is down, not the files.
+#: Consecutive outage items after which the step stops: the reader is down, not the files.
 MAX_CONSECUTIVE_OUTAGES = 3
+#: The ``failed`` item details the front gives a reader that is down or full (not the file).
+_OUTAGE_DETAILS = frozenset({'unavailable', 'busy'})
 
 _FILL_IMAGE = (
     'if (ctx._source.capture == null || ctx._source.capture.parser == null) '
@@ -40,6 +43,10 @@ _COPY_TO_ITEMS = (
     "if (f == null) { ctx.op = 'noop' } "
     'else { for (e in f.entrySet()) { ctx._source[e.getKey()] = e.getValue() } }'
 )
+
+
+class CaptureOutageError(RuntimeError):
+    """The front's capture reader failed :data:`MAX_CONSECUTIVE_OUTAGES` photos in a row."""
 
 
 class CaptureWriteError(RuntimeError):
@@ -103,6 +110,33 @@ async def _copy_to_items(client: AsyncOpenSearch, by_image: dict[str, dict[str, 
     )
 
 
+def _is_outage(answer: PhotoPathError) -> bool:
+    """The front's item error for a reader that is down or full, not for the file."""
+    return answer.kind == 'failed' and answer.detail in _OUTAGE_DETAILS
+
+
+async def _read_captures(
+    unstamped: Sequence[tuple[str, str]],
+) -> list[CaptureMetadata | PhotoPathError]:
+    """The front's answer for each ``(image_id, path)``, in order: one call per chunk of at most
+    :data:`photo_path.MAX_ITEMS` keys. A path no root holds is a missing file."""
+    keys: list[str] = []
+    answers: dict[int, CaptureMetadata | PhotoPathError] = {}
+    slots: list[int] = []
+    for n, (_image_id, path) in enumerate(unstamped):
+        try:
+            keys.append(file_key(path))
+            slots.append(n)
+        except UnservablePathError as exc:
+            answers[n] = PhotoPathError(path, 'not_found', str(exc))
+    client = photo_path.get_photo_path_client()
+    for start in range(0, len(keys), MAX_ITEMS):
+        chunk = keys[start : start + MAX_ITEMS]
+        got = await client.capture(chunk)
+        answers.update(zip(slots[start : start + len(chunk)], got, strict=True))
+    return [answers[n] for n in range(len(unstamped))]
+
+
 async def record_captures(
     client: AsyncOpenSearch, policy: str, images: Sequence[tuple[str, str, bool]]
 ) -> CaptureCounts:
@@ -110,25 +144,25 @@ async def record_captures(
     counts = CaptureCounts()
     blocks: dict[str, dict[str, Any]] = {}
     item_fields: dict[str, dict[str, Any]] = {}
+    unstamped = [(image_id, path) for image_id, path, stamped in images if not stamped]
+    counts.already += len(images) - len(unstamped)
     outages = 0
-    for image_id, path, stamped in images:
-        if stamped:
-            counts.already += 1
-            continue
-        try:
-            meta: CaptureMetadata | None = await read_capture_file(path)
-        except ExifToolError:
+    answers = await _read_captures(unstamped) if unstamped else []
+    for (image_id, _path), answer in zip(unstamped, answers, strict=True):
+        if isinstance(answer, PhotoPathError):
+            if answer.kind == 'not_found':
+                counts.missing += 1
+                outages = 0
+                continue
             counts.unreadable += 1
-            outages += 1
+            outages = outages + 1 if _is_outage(answer) else 0
             if outages >= MAX_CONSECUTIVE_OUTAGES:
-                raise
+                msg = f'the capture reader is down: {answer.kind} ({answer.detail})'
+                raise CaptureOutageError(msg)
             continue
         outages = 0
-        if meta is None:
-            counts.missing += 1
-            continue
-        blocks[image_id] = capture_image_block(apply_location_policy(meta, policy))
-        if fields := capture_item_fields(meta):
+        blocks[image_id] = capture_image_block(apply_location_policy(answer, policy))
+        if fields := capture_item_fields(answer):
             item_fields[image_id] = fields
     if blocks:
         await _write_images(client, blocks)
@@ -138,4 +172,10 @@ async def record_captures(
     return counts
 
 
-__all__ = ['MAX_CONSECUTIVE_OUTAGES', 'CaptureCounts', 'CaptureWriteError', 'record_captures']
+__all__ = [
+    'MAX_CONSECUTIVE_OUTAGES',
+    'CaptureCounts',
+    'CaptureOutageError',
+    'CaptureWriteError',
+    'record_captures',
+]

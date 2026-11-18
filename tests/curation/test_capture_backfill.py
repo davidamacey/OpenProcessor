@@ -2,59 +2,52 @@
 
 from __future__ import annotations
 
-import subprocess
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 
 import pytest
 
 from curation.capture_backfill_fakes import BackfillCtx, FakeBackfillOpenSearch, bind_backfill
-from curation.ingest_fakes import _jpeg_bytes
-from src.clients import exiftool_client
+from src.clients.photo_path import PhotoPathError, file_key
+from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
 from src.services.source_backfill import job
+from src.services.source_backfill.capture import CaptureOutageError
 from src.tasks.runtime.context import JobResult
 
 
-if TYPE_CHECKING:
-    from pathlib import Path
+def _doc(**fields: Any) -> CaptureMetadata:
+    return CaptureMetadata(exif_status='absent', **fields)
 
 
-def _photo(tmp_path: Path, name: str, *tags: str) -> str:
-    path = tmp_path / name
-    path.write_bytes(_jpeg_bytes(seed=len(name)))
-    if tags:
-        subprocess.run(
-            ['exiftool', '-overwrite_original', '-q', *tags, str(path)], check=True, timeout=60
-        )
-    return str(path)
+def _gps_doc() -> CaptureMetadata:
+    return CaptureMetadata(
+        exif_status='ok',
+        taken_local='2024-03-05T14:22:11',
+        taken_utc='2024-03-05T13:22:11',
+        offset_minutes=60,
+        time_source='exif_original',
+        offset_source='exif_offset',
+        location=CaptureLocation(47.5, 8.25),
+        has_location=True,
+    )
 
 
-@pytest.fixture(autouse=True)
-def _close_exiftool() -> Any:
-    yield
-    exiftool_client.get_exiftool_client().close()
+def _image(front: Any, name: str) -> tuple[str, dict[str, Any]]:
+    path = front.put(name, b'x')
+    return file_key(path), {'image_id': name, 'image_path': path}
 
 
 @pytest.mark.asyncio
 async def test_an_upgraded_project_gets_capture_on_images_and_items_and_a_rerun_writes_nothing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    photo_front: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bind_backfill(monkeypatch, 'store')
-    gps = _photo(
-        tmp_path,
-        'gps.jpg',
-        '-DateTimeOriginal=2024:03:05 14:22:11',
-        '-OffsetTimeOriginal=+01:00',
-        '-GPSLatitude=47.5',
-        '-GPSLatitudeRef=N',
-        '-GPSLongitude=8.25',
-        '-GPSLongitudeRef=E',
-    )
-    plain = _photo(tmp_path, 'plain.jpg')
-    images: dict[str, dict[str, Any]] = {
-        'a': {'image_id': 'a', 'image_path': gps},
-        'b': {'image_id': 'b', 'image_path': plain},
-        'c': {'image_id': 'c', 'image_path': str(tmp_path / 'gone.jpg')},
-    }
+    key_a, doc_a = _image(photo_front, 'a')
+    key_b, doc_b = _image(photo_front, 'b')
+    key_c, doc_c = _image(photo_front, 'c')
+    photo_front.captures[key_a] = _gps_doc()
+    photo_front.captures[key_b] = _doc()
+    photo_front.captures[key_c] = PhotoPathError(key_c, 'not_found', 'no such file')
+    images = {'a': doc_a, 'b': doc_b, 'c': doc_c}
     items: dict[str, dict[str, Any]] = {
         'ia': {'image_id': 'a'},
         'ib': {'image_id': 'b'},
@@ -86,19 +79,17 @@ async def test_an_upgraded_project_gets_capture_on_images_and_items_and_a_rerun_
 
 @pytest.mark.asyncio
 async def test_a_drop_project_backfills_capture_without_any_coordinate(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    photo_front: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bind_backfill(monkeypatch, 'drop')
-    gps = _photo(
-        tmp_path,
-        'gps.jpg',
-        '-GPSLatitude=47.5',
-        '-GPSLatitudeRef=N',
-        '-GPSLongitude=8.25',
-        '-GPSLongitudeRef=E',
-        '-Make=Acme',
+    key, doc = _image(photo_front, 'a')
+    photo_front.captures[key] = CaptureMetadata(
+        exif_status='ok',
+        camera_make='Acme',
+        location=CaptureLocation(47.5, 8.25),
+        has_location=True,
     )
-    images: dict[str, dict[str, Any]] = {'a': {'image_id': 'a', 'image_path': gps}}
+    images = {'a': doc}
     await job.run(BackfillCtx(FakeBackfillOpenSearch(images, {}), ['capture']))
 
     cap = images['a']['capture']
@@ -109,39 +100,76 @@ async def test_a_drop_project_backfills_capture_without_any_coordinate(
 
 @pytest.mark.asyncio
 async def test_an_image_whose_ingest_read_failed_is_read_again(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    photo_front: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bind_backfill(monkeypatch, 'store')
-    path = _photo(tmp_path, 'a.jpg', '-Make=Acme')
-    images: dict[str, dict[str, Any]] = {
-        'a': {'image_id': 'a', 'image_path': path, 'capture': {'exif_status': 'unknown'}}
-    }
+    key, doc = _image(photo_front, 'a')
+    photo_front.captures[key] = _doc(camera_make='Acme')
+    images = {'a': {**doc, 'capture': {'exif_status': 'unknown'}}}
     await job.run(BackfillCtx(FakeBackfillOpenSearch(images, {}), ['capture']))
     assert images['a']['capture']['camera_make'] == 'Acme'
     assert images['a']['capture']['parser'] == 'capture@1'
 
 
 @pytest.mark.asyncio
-async def test_an_exiftool_outage_stops_the_step_instead_of_stamping_images_unknown(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_a_page_of_600_images_is_two_capture_calls_of_512_and_88_keys(
+    photo_front: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bind_backfill(monkeypatch, 'store')
-    monkeypatch.setattr(
-        exiftool_client,
-        'get_exiftool_client',
-        lambda: exiftool_client.ExifToolClient(executable='/nonexistent/exiftool'),
+    images: dict[str, dict[str, Any]] = {}
+    for n in range(600):
+        key, doc = _image(photo_front, f'i{n:03}')
+        photo_front.captures[key] = _doc(camera_make='Acme')
+        images[doc['image_id']] = doc
+    # a page of 600: the fake search serves `size` hits, so ask the step for them in one page
+    from src.services.source_backfill import capture
+
+    counts = await capture.record_captures(
+        FakeBackfillOpenSearch(images, {}),
+        'store',
+        [(i, d['image_path'], False) for i, d in images.items()],
     )
-    monkeypatch.setattr(
-        'src.services.curation.capture_read.get_exiftool_client',
-        exiftool_client.get_exiftool_client,
-    )
-    images: dict[str, dict[str, Any]] = {
-        f'i{n}': {'image_id': f'i{n}', 'image_path': _photo(tmp_path, f'p{n}.jpg')}
-        for n in range(5)
-    }
-    with pytest.raises(exiftool_client.ExifToolError):
+
+    assert [(call, len(keys)) for call, keys in photo_front.calls] == [
+        ('capture', 512),
+        ('capture', 88),
+    ]
+    assert counts.recorded == 600
+
+
+@pytest.mark.asyncio
+async def test_consecutive_outage_items_stop_the_step_instead_of_stamping_images_unknown(
+    photo_front: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bind_backfill(monkeypatch, 'store')
+    images: dict[str, dict[str, Any]] = {}
+    for n in range(5):
+        key, doc = _image(photo_front, f'p{n}')
+        photo_front.captures[key] = PhotoPathError(
+            key, 'failed', 'unavailable' if n % 2 else 'busy'
+        )
+        images[doc['image_id']] = doc
+    with pytest.raises(CaptureOutageError):
         await job.run(BackfillCtx(FakeBackfillOpenSearch(images, {}), ['capture']))
     assert all('capture' not in doc for doc in images.values())
+
+
+@pytest.mark.asyncio
+async def test_an_outage_item_between_good_ones_is_counted_and_does_not_stop_the_step(
+    photo_front: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    bind_backfill(monkeypatch, 'store')
+    images: dict[str, dict[str, Any]] = {}
+    for n in range(4):
+        key, doc = _image(photo_front, f'p{n}')
+        photo_front.captures[key] = (
+            PhotoPathError(key, 'failed', 'busy') if n % 2 else _doc(camera_make='Acme')
+        )
+        images[doc['image_id']] = doc
+    result = await job.run(BackfillCtx(FakeBackfillOpenSearch(images, {}), ['capture']))
+    assert isinstance(result, JobResult)
+    assert result.result is not None
+    assert (result.result['capture_recorded'], result.result['capture_unreadable']) == (2, 2)
 
 
 @pytest.mark.asyncio
