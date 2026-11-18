@@ -78,7 +78,7 @@ photo). A photo with no detection has an images doc and no items, so every item-
 
 | Field / feature | Today | Files |
 |---|---|---|
-| Reader | ExifTool through one `-stay_open` process per worker (PyExifTool), timeout per read, restart on failure; missing tag never fails ingest; `exif_status unknown` when ExifTool is down, the `capture` step of `source_backfill` re-reads later | `src/clients/exiftool_client.py`, `src/domain/capture_metadata.py`, `src/services/curation/capture_read.py` |
+| Reader | ExifTool through the Rust front's pool of `-stay_open` processes, timeout per read, restart on failure; missing tag never fails ingest; `exif_status unknown` when ExifTool is down, the `capture` step of `source_backfill` re-reads later | `src/clients/exiftool_client.py`, `src/domain/capture_metadata.py`, `src/services/curation/capture_read.py` |
 | Time | `capture.taken_local` (floating wall-clock), `capture.taken_utc` only when the offset is known (`OffsetTimeOriginal` or GPS time), `offset_minutes`, `time_source`, `offset_source`, `time_precision`; `ModifyDate` is never capture time | `src/clients/curation_opensearch/capture_fields.py` |
 | Camera | `camera_make`, `camera_model`, `lens_model`, `focal_length_mm`, `focal_length_35mm`, `orientation` | same |
 | Position | `capture.location` (`geo_point`), `altitude_m`, `location_accuracy_m`, `heading_deg`, `location_precision`, `has_location`; **images only, never copied to an item, label, manifest, VLM request or log** | same; `src/domain/location_policy.py` |

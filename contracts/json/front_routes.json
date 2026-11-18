@@ -1,0 +1,21 @@
+{
+  "generated_by": "scripts/codegen/front_routes_contract.py",
+  "sources": [
+    "native/op_api/src/health.rs",
+    "native/op_ingest/src/upload/mod.rs"
+  ],
+  "routes": [
+    {
+      "method": "GET",
+      "path": "/live"
+    },
+    {
+      "method": "GET",
+      "path": "/metrics/front"
+    },
+    {
+      "method": "POST",
+      "path": "/curation/projects/{project}/ingest/upload"
+    }
+  ]
+}

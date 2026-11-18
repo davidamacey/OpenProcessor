@@ -34,8 +34,8 @@ FROM python:3.13-slim-trixie@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d981
 # procps -> pgrep, used by the curation worker services' healthchecks
 # (docker-compose.yml `profiles: [curation]`) -- the api image is shared with those workers.
 # postgresql-client -> pg_dump, used by the periodic worker's db_backup tick (src/services/periodic/db_backup.py)
-# libimage-exiftool-perl -> exiftool, the capture-metadata reader of every ingest path and the lossless
-# GPS strip of a `drop` project's exports (src/clients/exiftool_client.py; https://exiftool.org/)
+# libimage-exiftool-perl -> exiftool, the lossless GPS strip of a `drop` project's exports
+# (src/clients/exiftool_client.py; https://exiftool.org/). The capture read is the Rust front's.
 # util-linux -> setpriv, which arms the parent-death signal of each ExifTool process without a
 # preexec_fn (src/clients/exiftool_client.py); Debian installs it already, named so it stays
 RUN apt-get update && apt-get upgrade -y \

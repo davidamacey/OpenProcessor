@@ -158,7 +158,7 @@ def create_triton_config(
     config_content = f"""# SCRFD-10G Face Detection with 5-point Landmarks
 # Input: {norm}
 # Output: 9 tensors across 3 FPN strides for CPU post-processing
-# Post-processing: anchor decode + NMS in numpy (src/utils/scrfd_decode.py)
+# Post-processing: anchor decode + NMS in the frame engine (native/frame_engine/src/branches/faces/scrfd.rs)
 #
 # The ONNX is batch-patched (export_scrfd.py) so the TensorRT engine supports
 # dynamic batch via Triton's implicit batching (max_batch_size > 0).

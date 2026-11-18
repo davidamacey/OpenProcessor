@@ -270,3 +270,40 @@ def test_the_front_and_the_engine_mount_the_same_key_folders_read_only() -> None
             'read_only': True,
             'subpath': 'projects',
         }
+
+
+# A derived miss fingerprints the photo through the front (`derived_files._source_file`), so every
+# service whose code reaches `src/services/curation/derived_files.py` needs the front's address
+# and the store. Entry points: the routes (api-py), the Celery tasks of the jobs, interactive and
+# open_vocab queues, and the detection, auto-label and assist-loop workers.
+_DERIVED_FILE_SERVICES = (
+    'api-py',
+    'jobs-worker',
+    'interactive-worker',
+    'open-vocab-worker',
+    'curation-detection-worker',
+    'curation-auto-label-worker',
+    'curation-assist-loop-worker',
+)
+
+
+def test_services_that_reach_derived_files_have_the_front_address_and_the_store() -> None:
+    from compose.test_store_volume import mounts
+
+    services = _services()
+    for name in _DERIVED_FILE_SERVICES:
+        env = [str(e) for e in (services[name].get('environment') or [])]
+        assert any(e.startswith('OP_PHOTO_PATH_URL=http') for e in env), (
+            f'{name} reaches derived_files and has no OP_PHOTO_PATH_URL'
+        )
+        store = mounts(services[name]).get('/data/store')
+        assert store is not None, f'{name} does not mount the store at /data/store'
+        assert store['read_only'] is True, f'{name} mounts the store read-write'
+
+
+def test_the_harness_gives_every_process_the_front_address_and_the_store() -> None:
+    """The live harness runs the api image's processes on one environment and mounts
+    the whole data folder (the store is inside it) into each."""
+    harness = _load_yaml(REPO_ROOT / 'docker' / 'test' / 'compose.yml')
+    assert harness['x-process-env']['OP_PHOTO_PATH_URL'].startswith('http://front:')
+    assert harness['x-process-env']['OP_STORAGE_URL'] == 'file:///verify-data/store'

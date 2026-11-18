@@ -76,7 +76,7 @@ the text embedding, with each encoder the product serves: MobileCLIP2-S2 through
 and `POST /embed/text` (`src/routers/embed.py`), and PE-Core-L14-336 through the product's Triton
 models `pe_image_encoder` and `pe_text_encoder` (the `/embed/*` routes serve MobileCLIP only; PE has
 no such route, so its two Triton models are called with the product's own preprocessing
-`src/utils/pe_preprocess.py` and the PE tokenizer of the pinned `perception_models`). A word scores
+`scripts/bench/pe_preprocess.py` and the PE tokenizer of the pinned `perception_models`). A word scores
 the highest cosine of its phrases. A word's threshold is the lowest value with precision at least
 0.90 on the tuning set; a word that never reaches 0.90 is dropped for that encoder. Thresholds are
 stored per encoder name.

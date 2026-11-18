@@ -100,6 +100,17 @@ lines of the same process (a `fork_posix.cc` warning, an ExifTool failure) are o
 A file the engine cannot read answers `decode_failed` (not transient, it uses an attempt), and one
 larger than `OP_FRAME_ENGINE_MAX_MEGAPIXELS` is refused from its header before any decode.
 
+## Derived files
+
+Crops, thumbnails and renditions are written by the engine into the store, never by the API. A
+reader (a worker, a route) names the file by its store key; when the file is missing the API asks
+the engine to write just that cut, once, and reads the result. To fingerprint the source photo it
+first asks the Rust front, so every process that can cause a derived file needs
+`OP_PHOTO_PATH_URL` and the store volume, read-only (the compose files and a test keep the two in
+step). The engine reaches the same address as every other client: `OP_FRAME_ENGINE_URL`, default
+`frame-engine:8001`. A call that fails answers 503 `engine_unavailable` when the engine is down or
+busy, and a render error when the photo cannot be read.
+
 ## Settings
 
 Set these in `.env`, then `./openprocessor restart`. Defaults
@@ -148,6 +159,9 @@ the line to delete).
 | `GPU_IMAGE_PREP_MODEL` | none: the decode is the `frame-engine` service; the API finds it at `OP_FRAME_ENGINE_URL` |
 | `OP_INGEST_GPU_MIN_MEGAPIXELS` | `OP_FRAME_ENGINE_MIN_MEGAPIXELS` (where the engine's nvJPEG route starts) |
 | `OP_OPENSEARCH_DATA` | `OP_DATA_DIR` ([Storage](./storage.mdx)) |
+| `OP_INGEST_GPU_DECODE`, `OP_INGEST_INFLIGHT_MB` | none: the engine decodes every photo and the API holds no decoded pixels |
+| `OP_SEARCH_IMAGE_MAX_PIXELS` | none: the engine's size limit answers the 413 |
+| `OP_CROP_CACHE_DIR`, `OP_CROP_CACHE_MAX_BYTES` | none: derived files live in the store, there is no crop cache ([Derived files](#derived-files)) |
 
 ## Troubleshooting
 

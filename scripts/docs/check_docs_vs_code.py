@@ -78,10 +78,12 @@ _EXTERNAL_ROUTE_PREFIXES = ('/v2/',)
 _ROUTE_PREFIXES = ('', '/curation', '/curation/projects/{project}')
 
 # Routes the Rust front serves that no generated contract holds (the front's own routes are not in
-# the Python OpenAPI): ``(METHOD, path)`` as written in the docs after prefix resolution.
-_FRONT_ROUTES = (
-    # The upload route is served by the Rust front (lane B2), not by the Python app.
-    ('POST', '/curation/projects/{project}/ingest/upload'),
+# the Python OpenAPI): ``(METHOD, path)`` from ``contracts/json/front_routes.json``.
+_FRONT_ROUTES = tuple(
+    (route['method'], route['path'])
+    for route in json.loads((REPO_ROOT / 'contracts' / 'json' / 'front_routes.json').read_text())[
+        'routes'
+    ]
 )
 
 _CODE_ENV_ROOTS = (

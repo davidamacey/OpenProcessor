@@ -76,8 +76,8 @@ The SCRFD face detection model and post-processing pipeline are based on Insight
 - **Authors:** Jia Guo, Jiankang Deng, Xiang An, Zongguang Yu
 
 ### Code Adapted
-- **Post-processing pipeline** (`src/utils/scrfd_decode.py`): Anchor generation, `distance2bbox`, `distance2kps`, and NMS functions adapted from InsightFace's `insightface/model_zoo/scrfd.py` and `detection/scrfd/tools/scrfd.py`
-- **Face alignment** (`src/utils/face_align.py`): Umeyama similarity transform and ArcFace reference template from `insightface/utils/face_align.py`
+- **Post-processing pipeline** (`native/frame_engine/src/branches/faces/scrfd.rs`): Anchor generation, `distance2bbox`, `distance2kps`, and NMS functions adapted from InsightFace's `insightface/model_zoo/scrfd.py` and `detection/scrfd/tools/scrfd.py`
+- **Face alignment** (`native/frame_engine/src/branches/faces/align.rs`): Umeyama similarity transform and ArcFace reference template from `insightface/utils/face_align.py`
 - **ArcFace model**: Pre-trained `w600k_r50` from InsightFace's buffalo_l model pack
 
 ### Model-weight license note (separate from the code license)

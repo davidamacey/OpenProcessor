@@ -30,7 +30,7 @@ the baseline rows are the product's numbers. The commit the product modules were
 
 | Arm | Space |
 |---|---|
-| `pe_frame` | PE-Core-L14-336 whole frame, product preprocessing (`src/utils/pe_preprocess.py`), the images-index space |
+| `pe_frame` | PE-Core-L14-336 whole frame, product preprocessing (`scripts/bench/pe_preprocess.py`), the images-index space |
 | `mobileclip_frame` | MobileCLIP2-S2 whole frame, 256 px, the core-path space |
 
 Not run in this window: `PE crop` (crop level). Crop-level copies need detector boxes mapped through every
@@ -114,7 +114,7 @@ Measured 2026-11-05 (host clock 22:00 to 23:20), registration commit `4481b0998`
 
 - Tier 0 (CPU, 8 originals and 40 copies, 48 items) ran the whole harness end to end before any GPU use; the research `single` partition equals the product `near_dup_groups` partition at cosine 0.98 and 0.95 (checked again on every P1 half: all true).
 - Tests: 13 tests in `tests/research_scripts/test_near_dup_*.py`. The first run of the group tests failed twice, both my test arithmetic (complete linkage correctly keeps two pairs, not four singletons; a Wilson upper bound is 0.9999999999999999, not exactly 1.0); fixed in the test, not by relaxing the harness.
-- **What this parity does and does not cover.** It is the product engine plus the product's CPU preprocessing function (`src/utils/pe_preprocess.py`, `src/utils/cpu_preprocess.py`), run without Triton. The live ingest path decodes on the GPU and resizes in the Python backend `gpu_image_prep`; that path was not run (no stack may be started in this lane), so a live-path parity is open. See finding 4.
+- **What this parity does and does not cover.** It is the product engine plus the product's CPU preprocessing function (`scripts/bench/pe_preprocess.py`, `src/utils/cpu_preprocess.py`), run without Triton. The live ingest path decodes on the GPU and resizes in the Python backend `gpu_image_prep`; that path was not run (no stack may be started in this lane), so a live-path parity is open. See finding 4.
 - Sanity of the harness on 40 COCO images (not a result row): a PNG copy gives cosine 1.0000 in both spaces; re-saving as JPEG q95 gives a PE median of 0.981 and MobileCLIP 0.996; Gaussian noise of sigma 2/255 gives PE 0.988 and MobileCLIP 0.9998.
 
 GPU time used (flock-held wall time): about 0.07 h (parity runs). CPU: about 0.5 CPU h (builders, tier 0, tests, venv install excluded).

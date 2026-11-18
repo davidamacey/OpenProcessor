@@ -195,9 +195,8 @@ itself, no dynamic batching). The recognizer ships one instance as a baseline fo
 The pipeline takes `ocr_images` (the resized UINT8 BGR frame), `original_image` (the full-size UINT8
 frame the crops are cut from) and `orig_shape`. It returns up to 128 texts per image:
 `num_texts`, `text_boxes` (`[128, 8]` quadrilaterals), `text_boxes_normalized` (`[128, 4]`),
-`texts`, `text_scores` (detection), `rec_scores` (recognition, the mean over a line's characters) and `rec_char_min` (the lowest single-character probability of each line; 0.0 for padded or empty slots, -1.0 when recognition failed). It is an internal pipeline output: `src/clients/triton_ocr.py` hands it to the region cascade, which stores it as `text_conf_char_min` on a region box; the `/ocr/predict` and `/analyze` responses do not carry it (each line there has `det_score` and `rec_score` only). An FP32 pipeline config is
-refused at request time with the `./openprocessor models repair` hint
-(`src/clients/triton_ocr.py`). The installer GPU profiles set the instance counts.
+`texts`, `text_scores` (detection), `rec_scores` (recognition, the mean over a line's characters) and `rec_char_min` (the lowest single-character probability of each line; 0.0 for padded or empty slots, -1.0 when recognition failed). It is an internal pipeline output: the frame engine's OCR branch (`native/frame_engine/src/branches/ocr/`) hands it to the region cascade, which stores it as `text_conf_char_min` on a region box; the `/ocr/predict` and `/analyze` responses do not carry it (each line there has `det_score` and `rec_score` only). An FP32 pipeline config is
+refused at request time with the `./openprocessor models repair` hint. The installer GPU profiles set the instance counts.
 
 ---
 
@@ -339,7 +338,7 @@ What differs from `ocr_pipeline`, one factor at a time on the 400 COCO-Text imag
 
 | Difference | Pipeline | `ocr` branch (the reference: PaddleX release/3.3, the code PaddleOCR 3.x runs) | Effect alone |
 |---|---|---|---|
-| Detector size | long side to 960, up to 640 if smaller (`src/clients/triton_ocr.py`) | `DetResizeForTest`: the short side raised to 736, never shrunk, capped by the engine profile (1920) | 0.193 to 0.238 (spotted words 0.431 to 0.501) |
+| Detector size | long side to 960, up to 640 if smaller (`native/frame_engine/src/branches/ocr/`) | `DetResizeForTest`: the short side raised to 736, never shrunk, capped by the engine profile (1920) | 0.193 to 0.238 (spotted words 0.431 to 0.501) |
 | Channel order into the detector | RGB after normalising BGR (`models/ocr_pipeline/1/model.py`) | BGR, as the model's `inference.yml` (`DecodeImage img_mode: BGR`) | 0.186 to 0.193 |
 | Box score and thresholds | centre pixel of the map, 0.4 / 1.5 / 1000 candidates, dilation | mean of the map inside the box, the model's 0.45 / 1.4 / 3000, no dilation | precision up, recall down, F1 equal |
 | Crop interpolation | linear | bicubic in the reference; the kernel samples the frame once, bilinear | none |
@@ -462,7 +461,7 @@ scripts/
 
 src/
 ├── services/ocr_service.py       # OCR service wrapper
-└── clients/triton_client.py      # Triton gRPC client (infer_ocr delegates to clients/triton_ocr.py)
+└── clients/triton_client.py      # Triton gRPC client
 ```
 
 ---

@@ -84,7 +84,7 @@ def _tensor(name: str, datatype: str, shape: list[int]) -> _Tensor:
     return _Tensor(name, datatype, shape)
 
 
-#: SCRFD's feature-pyramid strides (src/utils/scrfd_decode.py: two anchors per position).
+#: SCRFD's feature-pyramid strides (native/frame_engine/src/branches/faces/scrfd.rs: two anchors per position).
 _STRIDES = (8, 16, 32)
 
 #: model -> (max_batch_size, inputs, outputs). Shapes follow models/<name>/config.pbtxt.

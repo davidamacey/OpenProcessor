@@ -31,6 +31,8 @@ section 2.2).
 
 ### 2.1 What exists today (read on `int/b4-stateless`)
 
+Since stage D the capture read runs in the Rust front's ExifTool pool; `src/clients/exiftool_client.py` keeps only the export's GPS strip. The table is the state this plan was written against.
+
 | Piece | Today |
 |---|---|
 | `src/clients/exiftool_client.py` | PyExifTool `ExifToolHelper` over one `exiftool -stay_open True -@ -` process per worker, `common_args=['-G', '-n']`, extra `-fast`, a watchdog timeout per read, typed `ExifToolError` for outages, log lines that never carry ExifTool output (it can hold a coordinate) |

@@ -1,7 +1,7 @@
 //! The colour step (`frame_engine/colour.py`, plan 17 section 3 "Colour"): a photo whose
 //! embedded profile moves colours is converted to sRGB on the card, before any branch reads its
 //! frame, with the rule both decode routes follow ([`classify`], a port of
-//! `src/utils/icc_srgb.py`). An untagged or sRGB-class photo is left exactly as decoded and costs
+//! `scripts/bench/icc_srgb.py`). An untagged or sRGB-class photo is left exactly as decoded and costs
 //! nothing here; a grey, CMYK or unreadable profile is ignored.
 //!
 //! A `convert` profile is applied as Little CMS's answer at every 8-bit input: a table of

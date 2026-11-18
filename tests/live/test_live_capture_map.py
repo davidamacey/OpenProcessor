@@ -3,7 +3,7 @@
 The images enter the way the 0.6.0 upgrade carries stored images in (``tests/live/test_live_ingest.py``
 covers the ingest routes themselves): a JPEG on the
 source mount and an images document without a ``capture`` block, then the ``source_backfill``
-job's ``capture`` step reads the file through the API container's own ExifTool process and stores
+job's ``capture`` step reads the file through the Rust front's ExifTool pool and stores
 the block under the project's ``location_policy``. That is the same ``read_capture_file`` ->
 ``apply_location_policy`` -> ``capture_image_block`` chain ingest uses
 (``src/services/source_backfill/capture.py``), against a real OpenSearch.
