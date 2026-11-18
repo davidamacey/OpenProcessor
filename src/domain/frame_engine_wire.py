@@ -775,10 +775,12 @@ def _class_ids(raw: Any, name: str) -> tuple[int, ...]:
     return tuple(_int(v, name, 0, 1_000_000) for v in raw)
 
 
-def _branches(raw: Any, *, derived_work: bool) -> tuple[EngineBranch, ...]:
+def _branches(raw: Any, *, work: bool) -> tuple[EngineBranch, ...]:
+    """``work`` is true when the request has something to make without a model: ``derived`` cuts or
+    thumbnails, or renditions in the plan itself."""
     if not isinstance(raw, list):
         raise EnginePlanError('bad_field', 'branches')
-    if not raw and not derived_work:
+    if not raw and not work:
         raise EnginePlanError('empty_plan')
     for name in raw:
         if name not in ENGINE_BRANCHES:
@@ -801,7 +803,7 @@ def _check_settings(
 
 def _check_detectors(plan: EnginePlan) -> None:
     """The later detectors come with ``detect``, each model is served once, and a plan with no
-    branch (valid with ``derived`` work only) holds no detector settings and no renditions."""
+    branch (valid with ``derived`` work or plan renditions only) holds no detector settings."""
     if plan.more_detectors and not plan.runs('detect'):
         raise EnginePlanError('bad_field', 'more_detectors')
     seen = {plan.detector.model} if plan.detector is not None else set()
@@ -811,11 +813,8 @@ def _check_detectors(plan: EnginePlan) -> None:
         seen.add(extra.model)
         if extra.embed_classes is not None and not plan.runs('embed_crops'):
             raise EnginePlanError('bad_field', f'more_detectors[{i}].embed_classes')
-    if not plan.branches:
-        if plan.detector is not None:
-            raise EnginePlanError('bad_field', 'detector')
-        if plan.derivatives:
-            raise EnginePlanError('bad_field', DERIVATIVES)
+    if not plan.branches and plan.detector is not None:
+        raise EnginePlanError('bad_field', 'detector')
 
 
 def _check_dependencies(plan: EnginePlan, *, has_boxes: bool) -> None:
@@ -877,8 +876,9 @@ def parse_plan(text: str | bytes, *, has_boxes: bool, derived_work: bool = False
 
     ``has_boxes`` says whether the request carries the ``boxes`` input: stored boxes stand in for
     the detector and so exclude ``detect``. ``derived_work`` says whether its ``derived`` input
-    asks for cuts or thumbnails (:attr:`DerivedSpec.has_work`): only then is a plan with no
-    branch valid; the engine decodes the photo and writes, and makes no model call.
+    asks for cuts or thumbnails (:attr:`DerivedSpec.has_work`): only then, or when the plan itself
+    names ``derivatives``, is a plan with no branch valid; the engine decodes the photo, writes or
+    renders, and makes no model call.
     """
     try:
         body = json.loads(
@@ -889,7 +889,11 @@ def parse_plan(text: str | bytes, *, has_boxes: bool, derived_work: bool = False
     body = _obj(body, 'plan', _TOP_FIELDS)
     if not _is_protocol_version(body.get('version')):
         raise EnginePlanError('bad_version', repr(body.get('version')))
-    branches = _branches(_need(body, 'branches', 'branches'), derived_work=derived_work)
+    raw_renditions = body.get(DERIVATIVES)
+    branches = _branches(
+        _need(body, 'branches', 'branches'),
+        work=derived_work or (isinstance(raw_renditions, list) and bool(raw_renditions)),
+    )
     crops = _str(body.get('crops', 'none'), 'crops', ('inline', 'none'))
     raw_classes = body.get('embed_classes')
     raw_cond = body.get('if_detected', {})

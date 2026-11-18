@@ -1,0 +1,2 @@
+# Lane FDs (chapter 1, stage D fixes): tests renamed or reversed by a rule change.
+tests/test_frame_engine_wire.py::test_a_plan_with_no_branch_holds_no_detector_settings_and_no_renditions	gone: split; the detector half is test_a_plan_with_no_branch_holds_no_detector_settings, the renditions half is reversed (renditions are valid with no branch) and is test_a_plan_with_no_branch_is_valid_with_renditions_of_its_own and the plan case no_branch_with_plan_renditions

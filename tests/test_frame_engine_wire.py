@@ -419,6 +419,21 @@ def test_a_plan_with_no_branch_is_valid_only_with_derived_work() -> None:
     assert err.value.fault == 'empty_plan', 'derived_work is false unless said'
 
 
+def test_a_plan_with_no_branch_is_valid_with_renditions_of_its_own() -> None:
+    text = _plan(branches=[], detector=None, crops='none', derivatives=[{'name': 't', 'side': 64}])
+    plan = wire.parse_plan(text, has_boxes=False, derived_work=False)
+    assert plan.branches == ()
+    assert [r.name for r in plan.derivatives] == ['t']
+    assert plan.reported() == ('derivatives',)
+    for fault_text, fault in [
+        (_plan(branches=[], crops='none', derivatives=[{'name': 't', 'side': 64}]), 'bad_field'),
+        (_plan(branches=[], detector=None, crops='none', derivatives=[]), 'empty_plan'),
+    ]:
+        with pytest.raises(wire.EnginePlanError) as err:
+            wire.parse_plan(fault_text, has_boxes=False)
+        assert err.value.fault == fault
+
+
 @pytest.mark.parametrize(
     ('text', 'has_boxes', 'fault'),
     [
@@ -593,20 +608,11 @@ def test_every_detect_answer_carries_the_source_the_letterbox_rows_and_the_error
     assert wire.OUTPUT_DATATYPES['detector_errors'] == 'BYTES'
 
 
-@pytest.mark.parametrize(
-    ('over', 'detail'),
-    [
-        ({'detector': DETECTOR}, 'detector'),
-        ({'derivatives': [{'name': 'thumb', 'side': 64}]}, 'derivatives'),
-    ],
-)
-def test_a_plan_with_no_branch_holds_no_detector_settings_and_no_renditions(
-    over: dict[str, Any], detail: str
-) -> None:
-    body = {'version': 1, 'branches': [], **over}
+def test_a_plan_with_no_branch_holds_no_detector_settings() -> None:
+    body = {'version': 1, 'branches': [], 'detector': DETECTOR}
     with pytest.raises(wire.EnginePlanError) as caught:
         wire.parse_plan(json.dumps(body), has_boxes=False, derived_work=True)
-    assert (caught.value.fault, caught.value.detail) == ('bad_field', detail)
+    assert (caught.value.fault, caught.value.detail) == ('bad_field', 'detector')
     bare = wire.parse_plan('{"version": 1, "branches": []}', has_boxes=False, derived_work=True)
     assert bare.branches == ()
 
