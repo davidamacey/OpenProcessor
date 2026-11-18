@@ -166,7 +166,7 @@ def _ingest(ingest_gpu_decode: Any, encoders: list[tuple[str, str, int]]) -> lis
                     labels_path=str(labels),
                 )
                 for name, policy in policies:
-                    service = SimpleNamespace(profile=profile, policy=policy)
+                    service = SimpleNamespace(profile=profile, later_profiles=(), policy=policy)
                     plan = ingest_gpu_decode.ingest_engine_plan(service)
                     crops = 'deferred'
                     classes: list[int] | None = None

@@ -66,8 +66,8 @@ async def test_a_redetect_with_two_detectors_refreshes_both_items_and_deletes_ne
     later_id = crop_id(image_id, main['bbox_norm'], detector=f'{LATER[0]}@{LATER[1]}')
     docs(fake)[later_id] = {**main, 'crop_id': later_id}
     _origin(docs(fake)[later_id], LATER)
-    service.secondary_profile = dataclasses.replace(
-        service.profile, detector_model=LATER[0], detector_version=LATER[1]
+    service.later_profiles = (
+        dataclasses.replace(service.profile, detector_model=LATER[0], detector_version=LATER[1]),
     )
     image = fake.docs(images_index())[image_id]
     w, h = image['width'], image['height']

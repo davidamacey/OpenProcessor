@@ -11,6 +11,8 @@ container (the API image) runs it too.
 
 from __future__ import annotations
 
+import json
+
 import numpy as np
 
 from src.clients.frame_engine import EngineAnswer
@@ -64,6 +66,8 @@ def engine_answer(
     jpeg: bytes = b'\xff\xd8crop',
     box_count: int | None = None,
     derived: wire.DerivedSpec | None = None,
+    det_source: np.ndarray | None = None,
+    detector_errors: list[dict[str, object]] | None = None,
 ) -> EngineAnswer:
     """The answer for a decoded ``width`` x ``height`` photo under ``plan``.
 
@@ -72,7 +76,12 @@ def engine_answer(
     ``crop_jpegs`` (one per detection or box) replace the fixed numbers. ``box_count`` is the
     number of stored boxes the caller sent: the plan has no ``detect`` then, so no detection
     tensor is answered, and the rows are the boxes'. With ``derived`` the engine has written the
-    crops and thumbnails to the store: the answer holds their names, not their JPEGs."""
+    crops and thumbnails to the store: the answer holds their names, not their JPEGs.
+
+    ``det_source`` (one detector index per detection row; zeros by default) says which of the plan's
+    detectors gave each row; ``det_letterbox`` has one row per detector, each from the photo and that
+    detector's own input size; ``detector_errors`` are the failed later detectors
+    (``{"detector": 2, "error": "..."}``)."""
     branches: dict[str, tuple[wire.BranchState, str]] = dict.fromkeys(plan.branches, ('ok', ''))
     if failed_branch is not None:
         branches[failed_branch] = ('error', wire.MODEL_ERROR)
@@ -84,6 +93,17 @@ def engine_answer(
     out: dict[str, np.ndarray | list[bytes]] = {
         wire.SIZE: np.array([width, height], np.int32),
         wire.LETTERBOX: np.array(letterbox_of(width, height, canvas), np.float64),
+        wire.DET_SOURCE: np.zeros(detections.shape[0], np.int32)
+        if det_source is None
+        else np.asarray(det_source, np.int32),
+        wire.DET_LETTERBOX: np.array(
+            [
+                letterbox_of(width, height, canvas),
+                *(letterbox_of(width, height, e.input_size) for e in plan.more_detectors),
+            ],
+            np.float64,
+        ),
+        wire.DETECTOR_ERRORS: [json.dumps(detector_errors or []).encode()],
         wire.DET_BOXES: detections[:, :4],
         wire.DET_SCORES: detections[:, 4],
         wire.DET_CLASSES: detections[:, 5].astype(np.int32),
@@ -99,8 +119,13 @@ def engine_answer(
     if plan.runs('embed_crops'):
         # as the engine does: only the picked rows are embedded, their rows come first
         picked = np.ones(n, np.bool_)
-        if plan.embed_classes is not None and classes is not None:
-            picked = np.isin(classes, sorted(plan.embed_classes))
+        if classes is not None:
+            limits = [plan.embed_classes, *(e.embed_classes for e in plan.more_detectors)]
+            origin = out[wire.DET_SOURCE]
+            for row in range(n):
+                limit = limits[int(origin[row])]
+                if limit is not None:
+                    picked[row] = int(classes[row]) in limit
         dim = len(out[wire.WHOLE_EMBEDDING])
         rows = (
             np.tile(_axis(dim, min(1, dim - 1), 3.0), (n, 1))

@@ -155,6 +155,7 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         profile: DetectionProfile,
         pe_encoder: PEEncoder | Any,
         secondary_profile: DetectionProfile | None = None,
+        later_profiles: Sequence[DetectionProfile] = (),
         config: CurationConfig | None = None,
         policy: IngestPolicy | None = None,
         capture_reader: Callable[[bytes], Awaitable[CaptureMetadata]] | None = None,
@@ -170,6 +171,12 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         self.registry = registry
         self.profile = profile
         self.secondary_profile = secondary_profile
+        # The detectors after the main one, in plan order; each decodes its own boxes.
+        self.later_profiles = tuple(later_profiles)
+        self.later_detectors = tuple(
+            WholeImageDetector(triton_pool=triton_pool, registry=registry, profile=later)
+            for later in self.later_profiles
+        )
         self.pe_encoder = pe_encoder
         self.config = config or get_curation_config()
         self.detector = WholeImageDetector(

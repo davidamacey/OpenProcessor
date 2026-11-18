@@ -82,6 +82,7 @@ class WorkerIngest:
             registry=await get_class_registry().snapshot(),
             profile=profile,
             secondary_profile=later[0] if later else None,
+            later_profiles=later,
             pe_encoder=PEEncoder(triton_pool=self._pool),
             policy=await get_ingest_policy(),
             capture_reader=read_capture,

@@ -10,8 +10,8 @@ deployment by :func:`~src.services.curation.ingest_gpu_decode.engine_stage_appli
   detector and the PE encoder on it, and returns boxes, vectors, blur sums and crop JPEGs. The API
   never holds the bytes. The engine call and the capture read (the Rust front's ``capture``, new
   photos only) run together.
-* **host stage**, only for a project with a secondary detector or a letterbox fill that is not
-  one grey, and for ``OP_INGEST_GPU_DECODE=0``: the API reads the file
+* **host stage**, only for a main detector whose letterbox fill is not one grey and for
+  ``OP_INGEST_GPU_DECODE=0``: the API reads the file
   (:func:`~src.services.curation.ingest_helpers.read_photo_bytes`), decodes, reads the capture
   (``service.capture_reader``), detects (one Triton call per photo; the model server's dynamic
   batcher groups the concurrent ones) and embeds.
@@ -164,8 +164,12 @@ async def stage_engine(
         source_identifier=job.source_identifier,
         ingest_run_id=job.ingest_run_id,
     )
-    detected = await service.filter_detections(produced.items, ctx.width, ctx.height, resolve=False)
-    prepared = await prepare_image(service, ctx, detected.items)
+    detected = await service.filter_detections(
+        produced.items, ctx.width, ctx.height, produced.detector_error, resolve=False
+    )
+    prepared = await prepare_image(
+        service, ctx, detected.items, secondary_detector_error=detected.secondary_detector_error
+    )
     return _prepared_or_result(prepared, ctx, detected.n_filtered)
 
 

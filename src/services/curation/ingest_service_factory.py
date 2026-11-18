@@ -50,6 +50,7 @@ async def get_ingest_service(opensearch: Any, registry: Any) -> CurationIngestSe
         registry=await registry.snapshot(),
         profile=profile,
         secondary_profile=secondary,
+        later_profiles=profiles.detectors[1:],
         pe_encoder=pe_encoder,
         policy=policy,
         capture_reader=read_capture,

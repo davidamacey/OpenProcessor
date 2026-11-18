@@ -87,7 +87,7 @@ async def _import_service(opensearch: Any, runtime: IngestRuntime, *, need_detec
     from src.services.curation.ingest_policy_store import get_ingest_policy
     from src.services.curation.location_policy_store import get_location_policy
 
-    profile = (await refreshed_ingest_profiles()).detectors[0]
+    profile, *later = (await refreshed_ingest_profiles()).detectors
     if need_detector and not profile.detector_model:
         raise ImportRunError('this import runs the detector; none is configured')
     return CurationIngestService(
@@ -96,6 +96,7 @@ async def _import_service(opensearch: Any, runtime: IngestRuntime, *, need_detec
         frame_engine=runtime.engine if need_detector else None,
         registry=await get_class_registry().snapshot(),
         profile=profile,
+        later_profiles=later,
         pe_encoder=runtime.pe_encoder,
         policy=await get_ingest_policy(),
         capture_reader=read_capture,
