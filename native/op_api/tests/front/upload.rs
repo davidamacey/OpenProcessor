@@ -306,6 +306,30 @@ async fn python_refusals_of_the_project_other_than_404_are_relayed_with_their_st
 }
 
 #[tokio::test]
+async fn an_uploaded_call_that_times_out_is_a_503_with_retry_after_and_nothing_stays_landed() {
+    bounded("an_uploaded_call_that_times_out", async {
+        let (python, control) = fake_python::start(Mode::Ok).await;
+        control.gate.forget_permits(1 << 20);
+        let front = start_front(python, &[("OP_UPLOAD_COMMIT_TIMEOUT_S", "1")]).await;
+        let answer = post_form(&front, "p110", multipart(&[Part::File("a.jpg", ABC)])).await;
+        assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(
+            answer.headers.contains_key("retry-after"),
+            "{:?}",
+            answer.headers
+        );
+        assert_eq!(control.uploaded.lock().unwrap().len(), 1);
+        assert_eq!(landing_files(110), 0);
+        let metrics = metrics(&front).await;
+        assert!(
+            metrics.contains("uploads_total{outcome=\"unavailable\"} 1"),
+            "{metrics}"
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_python_that_cannot_be_reached_is_a_503_with_retry_after() {
     bounded("a_python_that_cannot_be_reached", async {
         let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();

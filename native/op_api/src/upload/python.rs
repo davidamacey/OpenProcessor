@@ -1,8 +1,9 @@
 //! The two calls the upload route makes to the Python API, with `reqwest`
 //! (<https://docs.rs/reqwest/0.13.5/reqwest/struct.ClientBuilder.html>): one connect timeout and one
 //! total timeout on the client, JSON in and out, no proxy. A call that never connected is safe to
-//! send again, so it is `Unavailable`; a call that was sent and did not answer in time may have
-//! been worked on, so it is `Failed`.
+//! send again, so it is `Unavailable`. So is a call that timed out: the client's resend is safe
+//! because the landing files of the first try are gone and the content key makes a second ingest of
+//! the same bytes a duplicate. Any other failure of a sent call is `Failed`.
 
 use axum::body::Bytes;
 use http::header::CONTENT_TYPE;
@@ -97,9 +98,9 @@ impl PyCall {
     ///
     /// # Errors
     ///
-    /// [`SinkError::Unavailable`] for Python's 503 (it wrote no photo row) and for a service that
-    /// could not be reached; [`SinkError::Failed`] for any other status, a timeout or an answer
-    /// that does not parse.
+    /// [`SinkError::Unavailable`] for Python's 503 (it wrote no photo row), for a service that
+    /// could not be reached and for a call that timed out; [`SinkError::Failed`] for any other
+    /// status or an answer that does not parse.
     pub async fn uploaded(&self, request: &UploadedRequest) -> Result<SinkBatch, SinkError> {
         let url = self.url(&["internal", "ingest", "v1", "uploaded"]);
         let response = self
@@ -109,7 +110,7 @@ impl PyCall {
             .send()
             .await
             .map_err(|e| {
-                if e.is_connect() {
+                if e.is_connect() || e.is_timeout() {
                     SinkError::Unavailable {
                         detail: UNREACHABLE_DETAIL.to_owned(),
                         code: UNREACHABLE_CODE.to_owned(),
