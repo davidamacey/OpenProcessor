@@ -4,13 +4,9 @@ The guard keeps its paths, its imports, its launch command, its requirements fil
 the native image's folder and its one retired setting out of the tracked tree (plan 17, N3).
 Records may name them: ``CHANGELOG.md`` and ``docs/design/`` (plans are records; the docs checker
 still resolves their links), and so may the N0 test bed ``docker/frame-engine/compose.n0.yml``, whose
-Python arm runs the saved image of the Python return point (never a build of this tree). The files below are held by other lanes of chapter 1, each with the
-lane that removes the entry:
+Python arm runs the saved image of the Python return point (never a build of this tree).
 
-- ``docs-site/docs/developer-guide/native-engine-comparison.md``: lane A2.
-
-Text that only names the old directory in prose (a docstring, a docs page) is not matched here:
-lane A2 rewrites those mentions.
+Text that only names the old directory in prose (a docstring, a docs page) is not matched here.
 """
 
 from __future__ import annotations
@@ -24,9 +20,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[1]
 
 _ALLOWED_RECORDS = ('CHANGELOG.md', 'docs/design/', 'docker/frame-engine/compose.n0.yml')
-_HELD_BY_OTHER_LANES = (
-    'docs-site/docs/developer-guide/native-engine-comparison.md',  # lane A2
-)
 #: Files that must name the retired setting: the retired lists, the native engine that refuses it
 #: and the two tests that pin that refusal.
 _RETIRED_SETTING = 'OP_FRAME_ENGINE_SWITCH_INTERVAL_MS'
@@ -39,7 +32,6 @@ _RETIRED_SETTING_HOMES = (
     'tests/compose/test_n0_bed.py',
     'tests/test_env_surface.py',  # the scan that leaves a refused name out of the settings
     'tests/parity/ledger/',  # the rows of the deleted Python tests of the setting
-    'docs-site/',  # lane A2
 )
 
 _PYTHON_ENGINE_DIRS = ('frame_engine', 'tests/frame_engine_tests')
@@ -83,10 +75,8 @@ def test_the_python_engine_directories_are_not_tracked() -> None:
 
 @pytest.mark.parametrize('what', sorted(_PATTERNS))
 def test_nothing_names_the_python_engine(what: str) -> None:
-    hits = _git_grep(_PATTERNS[what], allowed=(*_ALLOWED_RECORDS, *_HELD_BY_OTHER_LANES))
-    assert hits == [], (
-        f'{what} outside the records and the files held by other lanes:\n' + '\n'.join(hits)
-    )
+    hits = _git_grep(_PATTERNS[what], allowed=_ALLOWED_RECORDS)
+    assert hits == [], f'{what} outside the records:\n' + '\n'.join(hits)
 
 
 def test_the_retired_setting_is_named_only_where_it_is_refused_or_listed() -> None:

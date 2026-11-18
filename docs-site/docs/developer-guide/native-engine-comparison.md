@@ -25,7 +25,7 @@ measures both engines, so a difference is the engine's.
 | The stand-in models: null (cost nothing, answer constants) and capture (record every input row) | `scripts/bench/frame_engine_stand_ins.py` |
 | The plans each photo carries, the parity rows and the comparison of the capture models' inputs | `scripts/bench/gpu_prep_parity.py` |
 | One hold (S0, H1, H2, H3) and the fault holds | `scripts/bench/frame_engine_hold.sh`, `frame_engine_faults.sh` |
-| The model server, the native engine and the Python engine on one card, project `op-n0` | `docker/frame-engine-native/` |
+| The model server, the native engine and the Python engine on one card, project `op-n0` | `docker/frame-engine/` |
 
 The plan text of every row is written by the API's own builder (`gpu_prep_parity.py plan`) and
 sent byte for byte by the load generator, so the rule that builds a plan exists once.
@@ -57,8 +57,8 @@ python scripts/bench/frame_engine_stand_ins.py generate --onnx \
 python scripts/bench/frame_engine_stand_ins.py plan-commands --run
 
 # the three images (the Python engine's is the frozen reference)
-docker compose -p op-n0 -f docker/frame-engine-native/compose.n0.yml build
-docker compose -p op-n0 -f docker/frame-engine-native/compose.n0.yml up -d
+docker compose -p op-n0 -f docker/frame-engine/compose.n0.yml build
+docker compose -p op-n0 -f docker/frame-engine/compose.n0.yml up -d
 ```
 
 The pinned public sets are kept on disk under the data directory you name with `--out` and are
@@ -171,8 +171,8 @@ pre-commit hook `frame-engine-parity-goldens-drift`) and the Rust tests replay t
 | `metrics_families.json` | the families of `EngineMetrics`' registry (name, type, label names; bucket bounds for a histogram) | `tests/parity_metrics.rs`: any difference outside the reviewed list fails |
 | `lane_budget.json` | `scripts/codegen/frame_engine_lane_budget.py` | `tests/lane_budget.rs` |
 
-The reviewed differences, each with its reason in the generated file: `OP_FRAME_ENGINE_SWITCH_INTERVAL_MS`
-(refused), the `OP_FRAME_ENGINE_LANES` default, `OP_FRAME_ENGINE_EXPECT_BUS_ID` (native only) and the two
+The reviewed differences, each with its reason in the generated file: the retired interpreter-switch
+interval (refused), the `OP_FRAME_ENGINE_LANES` default, `OP_FRAME_ENGINE_EXPECT_BUS_ID` (native only) and the two
 nvJPEG gauges (native only). A new setting or metric in either engine fails a test until it matches or is
 listed with a reason.
 
@@ -183,6 +183,6 @@ the three measured numbers in both `frame_engine_lane_budget.py` and `native/fra
 and regenerate; COCO and 20 MP measurements are still owed.
 
 The image's C libraries that no package manager lists (libjpeg-turbo, Little CMS, nvJPEG, NVRTC, the
-CUDA runtime) are in `docker/frame-engine-native/vendored-c-libraries.cdx.json`. Trivy's documentation
+CUDA runtime) are in `docker/frame-engine/vendored-c-libraries.cdx.json`. Trivy's documentation
 names no way to embed it in an image, so the sweep scans it beside the image:
-`trivy sbom --severity HIGH,CRITICAL --exit-code 1 docker/frame-engine-native/vendored-c-libraries.cdx.json`.
+`trivy sbom --severity HIGH,CRITICAL --exit-code 1 docker/frame-engine/vendored-c-libraries.cdx.json`.

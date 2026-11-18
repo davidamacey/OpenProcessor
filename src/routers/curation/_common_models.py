@@ -1,5 +1,5 @@
-"""Wire models for the image ingest routes, shared by ingest, ingest_upload and
-ingest_objects. The other route groups keep theirs in sibling _*_models modules."""
+"""Wire models for the image ingest routes, shared by ingest, ingest_objects and the internal
+upload route. The other route groups keep theirs in sibling _*_models modules."""
 
 from __future__ import annotations
 
