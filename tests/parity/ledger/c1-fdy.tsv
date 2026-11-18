@@ -1,0 +1,2 @@
+# Lane FDy (chapter 1): stage D fixes in the Python services
+tests/test_yolov5_onnx_probe.py::test_ensemble_nms_returns_detections_on_the_street_image	gone: it imported the deleted ensemble_nms (lane D7b); the engine suppresses by its own rule (native/frame_engine/tests/golden/raw_suppression_cases.json)

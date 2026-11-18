@@ -129,22 +129,3 @@ def test_official_yolov5_exports_predict_a_named_class(
 
     assert name in predict.class_names
     assert conf > 0
-
-
-@pytest.mark.families
-def test_ensemble_nms_returns_detections_on_the_street_image(
-    op_weights, street_image: Image.Image
-) -> None:
-    import onnxruntime as ort
-
-    from src.services.detection.ensemble_nms import apply_ensemble_nms
-
-    path = op_weights('yolov5n_640.onnx')
-    session = ort.InferenceSession(str(path), providers=['CPUExecutionProvider'])
-    chw = pm._letterbox_yolov5_objectness(street_image, 640)
-    raw = session.run(None, {session.get_inputs()[0].name: chw})[0]
-
-    detections = apply_ensemble_nms(raw, conf_thres=0.25)
-
-    assert detections
-    assert detections[0]
