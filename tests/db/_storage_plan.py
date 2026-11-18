@@ -30,7 +30,7 @@ analysis_ledger: photo_key project_id kind analyser_id state reason updated_at
 photo_capture: photo_key project_id analyser_id taken_local taken_utc offset_minutes time_source offset_source time_precision camera_make camera_model lens_model focal_length_mm focal_length_35mm orientation exif_status has_location lat lon altitude_m location_accuracy_m heading_deg location_precision burst_id
 detections: detection_key project_id photo_key item_key analyser_id bbox class_name class_id confidence proposal_name blur_lap_var blur_lap_ratio blur_full_var prompt mask_polygon import_id created_at
 class_opinions: item_key project_id source analyser_id class_name class_id_hint outcome confidence confidence_cat raw_label raw_label_conf raw_class proposed_class empty_reason via op_id import_id created_at
-raw_label_clusters: project_id raw_label analyser_id cluster_id cluster_name distance
+raw_label_clusters: project_id raw_label analyser_id label_cluster_id cluster_name distance
 item_region_results: item_key project_id analyser_id status reason verified verified_at verifier verifier_version auto_confirmed visible skip_verify gate_skip detector_chain set_complete detected_at
 region_boxes: box_key project_id item_key box_id analyser_id region_seq bbox state score detector detector_version source confidence rejection_reason detected_at import_id
 box_texts: box_key project_id reader analyser_id text text_raw text_frame invalid confidence conf_char_min jurisdiction jurisdiction_conf
