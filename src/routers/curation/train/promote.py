@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Path as PathParam, Query
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.schemas.train_promote import PromoteJobStatus, PromoteRequest, ReloadPromotedResponse
+from src.services.engine_inference import forget_detector_size
 from src.services.jobs import status as job_status
 from src.services.training import promote_job
 from src.services.training.promote_gate import PromoteGateFailedResponse
@@ -125,6 +126,8 @@ async def reload_promoted() -> ReloadPromotedResponse:
     from src.services.training.triton_reload import reload_promoted_models
 
     result = await reload_promoted_models(honor_unloaded=False)
+    for name in result.get('reloaded', []):
+        forget_detector_size(name)
     return ReloadPromotedResponse(
         status=result.get('status', 'ok'),
         reloaded=result.get('reloaded', []),
