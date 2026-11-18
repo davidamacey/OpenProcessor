@@ -1,0 +1,3 @@
+# Lane FDo (chapter 1): the region profile no longer carries ocr_pipeline_model; the model it named is deleted.
+tests/curation/test_profile_validation.py::test_text_hint_inactive_no_ocr	gone: the warning and its gate on ocr_pipeline_model are deleted (lane FDo); the text hint follows text_hint_enabled and the segmenter
+tests/curation/test_region_vocabulary.py::test_regions_vocabulary_text_hint_needs_an_ocr_pipeline	gone: the text hint no longer depends on an OCR pipeline model (lane FDo); tests/curation/test_example_profiles.py keeps the text-free wheel profile off
