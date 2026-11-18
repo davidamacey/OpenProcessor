@@ -2,12 +2,9 @@
 
 from __future__ import annotations
 
-import io
-
 import grpc
 import pytest
 from fastapi.testclient import TestClient
-from PIL import Image
 from tritonclient.utils import InferenceServerException
 
 from src.clients.triton_deadline import (
@@ -71,11 +68,7 @@ def test_the_route_answers_504(monkeypatch: pytest.MonkeyPatch) -> None:
     def hung(*_a, **_k):
         infer_with_deadline(_Hung(), 'm', [], [])
 
-    monkeypatch.setattr(InferenceService, 'encode_image', hung)
-    buf = io.BytesIO()
-    Image.new('RGB', (8, 8)).save(buf, format='JPEG')
-    response = TestClient(app).post(
-        '/embed/image', files={'image': ('t.jpg', buf.getvalue(), 'image/jpeg')}
-    )
+    monkeypatch.setattr(InferenceService, 'encode_text', hung)
+    response = TestClient(app).post('/embed/text', json={'text': 'a red car'})
     assert response.status_code == 504
     assert response.json()['error_type'] == 'TritonDeadlineError'

@@ -28,6 +28,7 @@ from src.schemas.embed import (
 )
 from src.services import engine_inference
 from src.services.inference import InferenceService
+from src.utils.retry import RetryExhaustedError
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -131,7 +132,7 @@ async def embed_text(
             status='success',
         )
 
-    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
+    except (EngineUnavailableError, RetryExhaustedError, UpstreamError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'Text embedding failed: {e}')
