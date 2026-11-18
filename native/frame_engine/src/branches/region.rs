@@ -7,12 +7,13 @@
 //! `_decode_yolo_output_multi`: rows with a score above 0 and a box wider than zero, boxes in
 //! 0 to 1 scaled up to network pixels when no value passes 1.5, the confidence floor kept with
 //! `>=`, the letterbox undone, divided by the box's size, clamped to 0 to 1, and a collapsed box
-//! dropped.
+//! dropped. A `raw` output (`[batch, N, 5 + classes]`) goes through the engine's one suppression
+//! (`raw_suppress`) and the same mapping.
 
 use gpu_frame::OutputTensor;
 
 use super::detect::{INPUT, OUTPUT};
-use super::{InputSpec, fp32_output};
+use super::{InputSpec, fp32_output, raw_suppress};
 use crate::geometry::{GeometryError, Letterbox, letterbox_geometry, undo_letterbox};
 use crate::kernels::{Filter, Resample};
 use crate::pipeline::Tensor;
@@ -81,21 +82,52 @@ pub struct Found {
     pub classes: Vec<i32>,
 }
 
-/// The rows of the answer's first batch, as `[x1, y1, x2, y2, score, class]`.
-fn fused_rows(outputs: &[OutputTensor]) -> Result<Vec<[f32; FUSED_COLS]>, String> {
-    let (shape, values) = fp32_output(outputs, OUTPUT)?;
-    let rows = match shape {
-        [_, rows, cols] | [rows, cols] if *cols == FUSED_COLS as i64 => {
-            usize::try_from(*rows).unwrap_or(0)
-        }
-        other => {
-            return Err(format!(
-                "{OUTPUT} has shape {other:?}, not [batch, rows, 6]"
-            ));
-        }
+/// The first batch's rows of the answer: the width of a row and the values, row after row.
+fn first_batch(outputs: &[OutputTensor], expected: &str) -> Result<(usize, Vec<f32>), String> {
+    let (shape, mut values) = fp32_output(outputs, OUTPUT)?;
+    let (rows, cols) = match shape {
+        [_, rows, cols] | [rows, cols] => (
+            usize::try_from(*rows).unwrap_or(0),
+            usize::try_from(*cols).unwrap_or(0),
+        ),
+        other => return Err(format!("{OUTPUT} has shape {other:?}, not {expected}")),
     };
-    let (all, _) = values[..(rows * FUSED_COLS).min(values.len())].as_chunks::<FUSED_COLS>();
+    values.truncate(rows * cols);
+    Ok((cols, values))
+}
+
+/// The rows of a fused answer's first batch, as `[x1, y1, x2, y2, score, class]`.
+fn fused_rows(outputs: &[OutputTensor]) -> Result<Vec<[f32; FUSED_COLS]>, String> {
+    let (cols, values) = first_batch(outputs, "[batch, rows, 6]")?;
+    if cols != FUSED_COLS {
+        return Err(format!(
+            "{OUTPUT} rows have {cols} values, not {FUSED_COLS}"
+        ));
+    }
+    let (all, _) = values.as_chunks::<FUSED_COLS>();
     Ok(all.to_vec())
+}
+
+/// One hit as the answer carries it: relative to the box. `network` is the rectangle in the
+/// detector's input pixels; the letterbox is undone, the rectangle divided by the box's size and
+/// clamped to 0 to 1, and a collapsed one is dropped.
+fn push_relative(
+    found: &mut Found,
+    canvas: &BoxCanvas,
+    network: [f64; 4],
+    (score, class): (f64, i32),
+) {
+    let lb = &canvas.letterbox;
+    let (w, h) = (canvas.size.0.max(1) as f64, canvas.size.1.max(1) as f64);
+    let [x1, y1, x2, y2] = undo_letterbox(network, lb.scale, (lb.pad_w, lb.pad_h));
+    let unit = |v: f64, side: f64| (v / side).clamp(0.0, 1.0);
+    let b = [unit(x1, w), unit(y1, h), unit(x2, w), unit(y2, h)];
+    if b[2] <= b[0] || b[3] <= b[1] {
+        return;
+    }
+    found.boxes.push(b);
+    found.scores.push(score);
+    found.classes.push(class);
 }
 
 /// Decode one fused answer: the hits at or above the plan's confidence floor, relative to the box.
@@ -123,24 +155,46 @@ pub fn settle_fused(
     } else {
         1.0
     };
-    let lb = &canvas.letterbox;
-    let (w, h) = (canvas.size.0.max(1) as f64, canvas.size.1.max(1) as f64);
     let mut found = Found::default();
     for row in rows
         .iter()
         .filter(|r| f64::from(r[4]) >= spec.confidence_floor)
     {
         let network = [row[0], row[1], row[2], row[3]].map(|v| f64::from(v) * to_network);
-        let [x1, y1, x2, y2] = undo_letterbox(network, lb.scale, (lb.pad_w, lb.pad_h));
-        let unit = |v: f64, side: f64| (v / side).clamp(0.0, 1.0);
-        let b = [unit(x1, w), unit(y1, h), unit(x2, w), unit(y2, h)];
-        if b[2] <= b[0] || b[3] <= b[1] {
-            continue;
-        }
-        found.boxes.push(b);
-        found.scores.push(f64::from(row[4]));
         // numpy's astype(np.int32) truncates toward zero
-        found.classes.push(row[5] as i32);
+        push_relative(
+            &mut found,
+            canvas,
+            network,
+            (f64::from(row[4]), row[5] as i32),
+        );
+    }
+    Ok(found)
+}
+
+/// Decode one raw answer: `[batch, N, 5 + classes]` rows suppressed by
+/// [`raw_suppress::suppress`] (the one suppression every raw detector of the engine uses) with
+/// the plan's confidence floor, the kept boxes in input pixels mapped as the fused ones are.
+///
+/// # Errors
+///
+/// The answer has no `output0`, it is not float32 `[batch, N, 5 + classes]`, or the floor is not
+/// within 0 to 1.
+pub fn settle_raw(
+    outputs: &[OutputTensor],
+    spec: &RegionDetectorSpec,
+    canvas: &BoxCanvas,
+) -> Result<Found, String> {
+    let (cols, values) = first_batch(outputs, "[batch, rows, 5 + classes]")?;
+    let mut found = Found::default();
+    for kept in raw_suppress::suppress(&values, cols, spec.confidence_floor)? {
+        let network = kept.rect.map(f64::from);
+        push_relative(
+            &mut found,
+            canvas,
+            network,
+            (f64::from(kept.score), kept.class),
+        );
     }
     Ok(found)
 }
@@ -149,8 +203,7 @@ pub fn settle_fused(
 ///
 /// # Errors
 ///
-/// The answer is not what `output` says, or `output` is `raw`, which needs the suppression of
-/// `raw_suppress` (lane D5) and is not wired here yet.
+/// The answer is not what `output` says, or `output` is neither `fused` nor `raw`.
 pub fn settle(
     outputs: &[OutputTensor],
     spec: &RegionDetectorSpec,
@@ -158,8 +211,9 @@ pub fn settle(
 ) -> Result<Found, String> {
     match spec.output.as_str() {
         "fused" => settle_fused(outputs, spec, canvas),
+        "raw" => settle_raw(outputs, spec, canvas),
         other => Err(format!(
-            "region_detector output {other:?} is not built in the region branch yet"
+            "region_detector output {other:?} is neither fused nor raw"
         )),
     }
 }
