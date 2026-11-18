@@ -173,6 +173,7 @@ fn unsupported(plan: &EnginePlan) -> BTreeMap<String, BranchState> {
 #[derive(Debug, Clone, Copy)]
 struct Runs {
     detect: bool,
+    region: bool,
     embed_frame: bool,
     embed_crops: bool,
     crops: bool,
@@ -186,6 +187,7 @@ impl Runs {
     fn of(plan: &EnginePlan, derived: Option<&DerivedRequest>) -> Self {
         Self {
             detect: plan.runs("detect") && plan.detector.is_some(),
+            region: plan.runs("region") && plan.region_detector.is_some(),
             embed_frame: plan.runs("embed_frame") && plan.embed.is_some(),
             embed_crops: plan.runs("embed_crops") && plan.crop_embed.is_some(),
             crops: derived.map_or(plan.crops == Crops::Inline, |d| d.crops),
@@ -203,6 +205,9 @@ impl Runs {
         if let (true, Some(d)) = (self.detect, &plan.detector) {
             out.push(d.input_size);
             out.extend(plan.more_detectors.iter().map(|m| m.input_size));
+        }
+        if let (true, Some(r)) = (self.region, &plan.region_detector) {
+            out.push(r.input_size);
         }
         if let (true, Some(e)) = (self.embed_frame, &plan.embed) {
             out.push(e.size);
