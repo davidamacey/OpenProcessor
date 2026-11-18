@@ -1,5 +1,5 @@
-"""The shipped ``config.pbtxt`` of the frame engine's two OCR builds are what the export scripts write
-(``--uint8``), and name the tensors the ``ocr`` branch reads (``native/frame_engine/src/branches/ocr/mod.rs``)."""
+"""The shipped ``config.pbtxt`` of the frame engine's two OCR builds are what the export scripts write,
+and name the tensors the ``ocr`` branch reads (``native/frame_engine/src/branches/ocr/mod.rs``)."""
 
 from __future__ import annotations
 
@@ -32,14 +32,14 @@ def _shipped(model: str) -> str:
 
 
 def test_the_detector_config_is_what_the_exporter_writes(tmp_path: Path) -> None:
-    det.create_triton_config(tmp_path, det.UINT8_MAX_BATCH, uint8=True)
+    det.create_triton_config(tmp_path, det.UINT8_MAX_BATCH)
     assert _shipped(det.UINT8_MODEL_NAME) == (tmp_path / 'config.pbtxt').read_text()
 
 
 def test_the_recogniser_config_is_what_the_exporter_writes(tmp_path: Path) -> None:
     plan = tmp_path / '1' / 'model.plan'
     plan.parent.mkdir()
-    rec.create_triton_config(plan, uint8=True)
+    rec.create_triton_config(plan)
     assert _shipped(rec.UINT8_MODEL_NAME) == (tmp_path / 'config.pbtxt').read_text()
 
 

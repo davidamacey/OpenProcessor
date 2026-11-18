@@ -176,8 +176,6 @@ def app_client_config_store(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     async def _fake_repo_index() -> list[dict]:
         return [
             {'name': 'license_plate_detector', 'state': 'READY', 'version': '1'},
-            {'name': 'paddleocr_det_trt', 'state': 'READY', 'version': '1'},
-            {'name': 'paddleocr_rec_trt', 'state': 'READY', 'version': '1'},
             {'name': 'paddleocr_det_trt_uint8', 'state': 'READY', 'version': '1'},
             {'name': 'paddleocr_rec_trt_uint8', 'state': 'READY', 'version': '1'},
         ]

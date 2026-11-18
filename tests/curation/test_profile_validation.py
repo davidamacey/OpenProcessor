@@ -482,6 +482,79 @@ def test_text_profile_activation_is_refused_while_an_engine_ocr_model_is_not_rea
     assert [e for e in errors if 'paddleocr_det_trt_uint8' in e.message]
 
 
+def _ocr_config(data_type: str, *, only: str | None = None) -> Any:
+    """``GET /v2/models/<m>/config``; ``only`` limits ``data_type`` to that model, the rest are uint8."""
+
+    async def config(name: str) -> dict[str, Any]:
+        kind = data_type if only in (None, name) else 'TYPE_UINT8'
+        return {'input': [{'name': 'x', 'data_type': kind, 'dims': ['3', '-1', '-1']}]}
+
+    return config
+
+
+def test_an_ocr_recogniser_with_a_float_input_is_refused_naming_it() -> None:
+    body = _body(text_reader='ocr', ocr_rec_model='my_recogniser')
+    report = _run(
+        validate_profile(
+            None,
+            body,
+            get_repository_index=_always_reachable,
+            get_model_config=_ocr_config('TYPE_FP32', only='my_recogniser'),
+        )
+    )
+    errors = [e for e in report.errors if e.code == 'ocr_model_unusable']
+    assert [e.field for e in errors] == ['ocr_rec_model']
+    assert 'my_recogniser' in errors[0].message
+    assert 'TYPE_FP32' in errors[0].message
+    assert not report.force_allowed
+
+
+def test_the_engine_ocr_detector_with_a_float_input_is_refused_naming_it() -> None:
+    body = _body(text_reader='ocr')
+    report = _run(
+        validate_profile(
+            None,
+            body,
+            get_repository_index=_always_reachable,
+            get_model_config=_ocr_config('TYPE_FP32', only='paddleocr_det_trt_uint8'),
+        )
+    )
+    errors = [e for e in report.errors if e.code == 'ocr_model_unusable']
+    assert [e.field for e in errors] == ['text_reader']
+    assert 'paddleocr_det_trt_uint8' in errors[0].message
+
+
+def test_the_engine_ocr_models_with_a_uint8_input_validate() -> None:
+    body = _body(text_reader='ocr')
+    report = _run(
+        validate_profile(
+            None,
+            body,
+            get_repository_index=_always_reachable,
+            get_model_config=_ocr_config('TYPE_UINT8'),
+            for_activation=True,
+        )
+    )
+    assert not [e for e in report.errors if e.code.startswith('ocr_model_')]
+
+
+def test_an_ocr_model_whose_config_cannot_be_read_is_refused_for_activation() -> None:
+    async def unreadable(_name: str) -> None:
+        return None
+
+    body = _body(text_reader='ocr')
+    report = _run(
+        validate_profile(
+            None,
+            body,
+            get_repository_index=_always_reachable,
+            get_model_config=unreadable,
+            for_activation=True,
+        )
+    )
+    assert [e for e in report.errors if e.code == 'ocr_model_unusable']
+
+
 def test_vlm_not_configured_warning(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv('OP_VLM_URL', raising=False)
     body = _body(text_reader='vlm', ocr_rec_model='')

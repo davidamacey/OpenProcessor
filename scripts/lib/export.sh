@@ -31,9 +31,7 @@ PYTORCH_MODELS_DIR="$PROJECT_DIR/pytorch_models"
 
 # TensorRT export settings: workspace and build target come from trt_settings.sh
 # TRT_FP16 (G-21): removed. trtexec --fp16 no longer exists on TRT 11.1
-# (strongly-typed builds follow the ONNX dtypes); this var was defined but
-# never read by anything in this file. See scripts/export_paddleocr.sh for
-# the current pattern (empty placeholder, precision baked into the ONNX).
+# (strongly-typed builds follow the ONNX dtypes).
 
 # Estimated export times (minutes) for progress display
 declare -gA EXPORT_TIMES=(
@@ -44,8 +42,6 @@ declare -gA EXPORT_TIMES=(
     ["arcface_w600k_r50_uint8"]="3"
     ["mobileclip2_s2_image_encoder"]="10"
     ["mobileclip2_s2_text_encoder"]="5"
-    ["paddleocr_det_trt"]="10"
-    ["paddleocr_rec_trt"]="15"
     ["paddleocr_det_trt_uint8"]="10"
     ["paddleocr_rec_trt_uint8"]="15"
     # G-07: pe_image_encoder is now in docker-compose.yml's default
@@ -95,8 +91,6 @@ unload_models_for_export() {
         "arcface_w600k_r50_uint8"
         "mobileclip2_s2_image_encoder"
         "mobileclip2_s2_text_encoder"
-        "paddleocr_det_trt"
-        "paddleocr_rec_trt"
         "paddleocr_det_trt_uint8"
         "paddleocr_rec_trt_uint8"
     )
@@ -412,8 +406,6 @@ check_exported_models() {
         "arcface_w600k_r50_uint8"
         "mobileclip2_s2_image_encoder"
         "mobileclip2_s2_text_encoder"
-        "paddleocr_det_trt"
-        "paddleocr_rec_trt"
         "paddleocr_det_trt_uint8"
         "paddleocr_rec_trt_uint8"
     )
@@ -443,8 +435,6 @@ all_models_exported() {
         "arcface_w600k_r50_uint8"
         "mobileclip2_s2_image_encoder"
         "mobileclip2_s2_text_encoder"
-        "paddleocr_det_trt"
-        "paddleocr_rec_trt"
         "paddleocr_det_trt_uint8"
         "paddleocr_rec_trt_uint8"
     )

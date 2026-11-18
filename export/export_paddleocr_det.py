@@ -6,9 +6,10 @@ This script converts the PP-OCRv6 detection ONNX model to TensorRT for
 high-performance text detection on GPU.
 
 Model: PP-OCRv6 Detection (DB++ architecture)
-- Input: [B, 3, H, W] where H,W are multiples of 32 (max 960)
+- Input: [B, 3, H, W] uint8 BGR, H,W multiples of 32 (max 1920)
 - Output: [B, 1, H, W] probability map for text regions
-- Preprocessing: ((x / 255) - mean) / std with ImageNet mean/std, BGR array order (PP-OCRv6 det inference.yml)
+- Preprocessing: ((x / 255) - mean) / std with ImageNet mean/std, BGR array order (PP-OCRv6 det
+  inference.yml), done in the graph
 
 Run from: api container
     docker compose run --rm model-export python /app/export/export_paddleocr_det.py
@@ -19,19 +20,17 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from trt_build_settings import max_batch, workspace_bytes
+from trt_build_settings import workspace_bytes
 
 
 # Model configuration
 INPUT_NAME = 'x'
-OUTPUT_NAME = 'fetch_name_0'  # PP-OCRv6 output name
-MAX_RESOLUTION = 960
 MIN_RESOLUTION = 32
 OPTIMAL_RESOLUTION = 736
 
-# The frame engine's build (``--uint8``): uint8 BGR ``x`` (what the engine's kernels write), the
-# reference's normalisation in the graph, and a larger profile so a detector size above 960
-# (``ocr.limit_side``) is possible. PaddleX ``DetResizeForTest`` caps a side at 4000; the
+# The frame engine's build: uint8 BGR ``x`` (what the engine's kernels write), the reference's
+# normalisation in the graph, and a profile so a detector size above 960 (``ocr.limit_side``) is
+# possible. PaddleX ``DetResizeForTest`` caps a side at 4000; the
 # profile's max here is what the high-resolution measurement of the ``ocr`` branch settled on.
 UINT8_MODEL_NAME = 'paddleocr_det_trt_uint8'
 UINT8_MAX_RESOLUTION = 1920
@@ -43,8 +42,7 @@ UINT8_STD = (0.229, 0.224, 0.225)
 
 # Output paths
 ONNX_PATH = Path('/app/pytorch_models/paddleocr/ppocrv6_det_small.onnx')
-PLAN_OUTPUT = Path('/app/models/paddleocr_det_trt/1/model.plan')
-UINT8_PLAN_OUTPUT = Path(f'/app/models/{UINT8_MODEL_NAME}/1/model.plan')
+PLAN_OUTPUT = Path(f'/app/models/{UINT8_MODEL_NAME}/1/model.plan')
 
 
 def verify_onnx_model(onnx_path: Path) -> dict:
@@ -117,9 +115,7 @@ def convert_to_tensorrt(
     onnx_path: Path,
     plan_path: Path,
     fp16: bool = True,
-    max_batch_size: int = 4,
-    *,
-    uint8: bool = False,
+    max_batch_size: int = UINT8_MAX_BATCH,
 ) -> Path | None:
     """
     Convert ONNX model to TensorRT engine.
@@ -129,10 +125,8 @@ def convert_to_tensorrt(
         plan_path: Output path for TensorRT plan
         fp16: Use FP16 precision
         max_batch_size: Maximum batch size
-        uint8: the frame engine's build: uint8 input ``x``, normalisation in the graph, the
-            larger profile
     """
-    max_resolution = UINT8_MAX_RESOLUTION if uint8 else MAX_RESOLUTION
+    max_resolution = UINT8_MAX_RESOLUTION
     print('\nConverting to TensorRT engine...')
     print(f'  Input: {onnx_path}')
     print(f'  Output: {plan_path}')
@@ -153,12 +147,11 @@ def convert_to_tensorrt(
         if fp16:
             print('  Baking FP16 (ModelOpt AutoCast, TRT 11 typed builds)...')
             onnx_path = bake_fp16_onnx(onnx_path)
-        if uint8:
-            from uint8_input import add_uint8_input
+        from uint8_input import add_uint8_input
 
-            onnx_path = add_uint8_input(
-                onnx_path, Path(onnx_path).with_suffix('.u8.onnx'), mean=UINT8_MEAN, std=UINT8_STD
-            )
+        onnx_path = add_uint8_input(
+            onnx_path, Path(onnx_path).with_suffix('.u8.onnx'), mean=UINT8_MEAN, std=UINT8_STD
+        )
         # Parse ONNX
         print('  Parsing ONNX model...')
         with Path(onnx_path).open('rb') as f:
@@ -172,7 +165,7 @@ def convert_to_tensorrt(
         # Builder config
         config = builder.create_builder_config()
         config.set_memory_pool_limit(
-            trt.MemoryPoolType.WORKSPACE, workspace_bytes('paddleocr_det_trt')
+            trt.MemoryPoolType.WORKSPACE, workspace_bytes(UINT8_MODEL_NAME)
         )
 
         if fp16 and enable_fp16(builder, config):
@@ -240,42 +233,29 @@ def convert_to_tensorrt(
         return None
 
 
-def create_triton_config(model_dir: Path, max_batch_size: int = 4, *, uint8: bool = False) -> None:
-    """Create Triton config.pbtxt for the detection model (``uint8``: the frame engine's build)."""
+def create_triton_config(model_dir: Path, max_batch_size: int = UINT8_MAX_BATCH) -> None:
+    """Create Triton config.pbtxt for the detection model."""
     config_path = model_dir / 'config.pbtxt'
-    name, dtype, max_resolution = (
-        (UINT8_MODEL_NAME, 'TYPE_UINT8', UINT8_MAX_RESOLUTION)
-        if uint8
-        else ('paddleocr_det_trt', 'TYPE_FP32', MAX_RESOLUTION)
-    )
-    pixels = (
-        'uint8 BGR, ((x / 255) - mean) / std (ImageNet) in the graph'
-        if uint8
-        else 'FP32, preprocessed ((x / 255 - mean) / std, ImageNet), BGR'
-    )
     # One request per photo from the engine: nothing to wait for in a batcher (ocr_batch round 2).
-    delay = 0 if uint8 else 5000
-    preferred = '' if uint8 else '  preferred_batch_size: [ 1, 2, 4 ]\n'
-
     config_content = f"""# PP-OCRv6 Text Detection Model (TensorRT)
 #
 # DB++ architecture for text region detection
 #
 # Input:
-#   - x: [B, 3, H, W] {pixels}
-#        H,W must be multiples of 32, max {max_resolution}
+#   - x: [B, 3, H, W] uint8 BGR, ((x / 255) - mean) / std (ImageNet) in the graph
+#        H,W must be multiples of 32, max {UINT8_MAX_RESOLUTION}
 #
 # Output:
 #   - fetch_name_0: [B, 1, H, W] FP32, probability map [0, 1]
 
-name: "{name}"
+name: "{UINT8_MODEL_NAME}"
 platform: "tensorrt_plan"
 max_batch_size: {max_batch_size}
 
 input [
   {{
     name: "x"
-    data_type: {dtype}
+    data_type: TYPE_UINT8
     dims: [ 3, -1, -1 ]  # Dynamic H, W (multiples of 32)
   }}
 ]
@@ -297,7 +277,7 @@ instance_group [
 ]
 
 dynamic_batching {{
-{preferred}  max_queue_delay_microseconds: {delay}
+  max_queue_delay_microseconds: 0
 }}
 """
 
@@ -330,24 +310,11 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument(
         '--max-batch-size',
         type=int,
-        default=None,
-        help=(
-            f'Maximum batch size for TensorRT engine (default {UINT8_MAX_BATCH} with --uint8, '
-            "else the build target's)"
-        ),
+        default=UINT8_MAX_BATCH,
+        help='Maximum batch size for TensorRT engine',
     )
     parser.add_argument('--skip-tensorrt', action='store_true', help='Skip TensorRT conversion')
-    parser.add_argument(
-        '--uint8',
-        action='store_true',
-        help=f'Build {UINT8_MODEL_NAME}: uint8 BGR input, normalisation in the graph (frame engine)',
-    )
-    args = parser.parse_args()
-    if args.uint8 and args.output == PLAN_OUTPUT:
-        args.output = UINT8_PLAN_OUTPUT
-    if args.max_batch_size is None:
-        args.max_batch_size = UINT8_MAX_BATCH if args.uint8 else max_batch('paddleocr_det_trt', 4)
-    return args
+    return parser.parse_args()
 
 
 def main() -> int:
@@ -381,12 +348,11 @@ def main() -> int:
             args.output,
             fp16=args.fp16,
             max_batch_size=args.max_batch_size,
-            uint8=args.uint8,
         )
 
     # Create Triton config
     if plan_path:
-        create_triton_config(plan_path.parent.parent, args.max_batch_size, uint8=args.uint8)
+        create_triton_config(plan_path.parent.parent, args.max_batch_size)
 
     # Summary
     print('\n' + '=' * 70)
@@ -398,9 +364,9 @@ def main() -> int:
         print(f'  TensorRT: {plan_path}')
 
     print('\nModel specifications:')
-    print(f'  - Input: x [B, 3, H, W] FP32, H,W multiples of 32, max {MAX_RESOLUTION}')
+    print(f'  - Input: x [B, 3, H, W] uint8 BGR, H,W multiples of 32, max {UINT8_MAX_RESOLUTION}')
     print('  - Output: sigmoid_0.tmp_0 [B, 1, H, W] FP32, probability map')
-    print('  - Preprocessing: ((x / 255) - mean) / std, ImageNet mean/std, BGR array order')
+    print('  - Preprocessing (in the graph): ((x / 255) - mean) / std, ImageNet mean/std, BGR')
 
     if plan_path:
         print('\nNext steps:')

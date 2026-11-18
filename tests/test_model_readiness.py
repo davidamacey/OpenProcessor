@@ -21,7 +21,7 @@ def test_default_required_models_cover_core_and_pe_image(monkeypatch: pytest.Mon
     assert 'pe_image_encoder' in required
     assert 'pe_crop_encoder' in required
     # OCR is skipped by the minimal profile, so it is not required by default.
-    assert 'paddleocr_det_trt' not in required
+    assert 'paddleocr_det_trt_uint8' not in required
 
 
 @pytest.mark.parametrize(
@@ -222,3 +222,50 @@ def test_an_fp32_mobileclip_build_is_named_with_the_rebuild_command() -> None:
 @pytest.mark.parametrize('config', [None, {}, {'input': []}, _image_config('TYPE_UINT8', 'pixels')])
 def test_a_config_without_an_images_input_is_a_problem(config: object) -> None:
     assert mr.encoder_input_problem(config, 'mobileclip2_s2_image_encoder') is not None  # type: ignore[arg-type]
+
+
+# ---- the OCR models must take UINT8 ----
+
+
+def _ocr_config(data_type: str, name: str = 'x') -> dict[str, object]:
+    return {'input': [{'name': name, 'data_type': data_type, 'dims': ['3', '-1', '-1']}]}
+
+
+def test_a_uint8_ocr_build_passes() -> None:
+    assert mr.ocr_input_problem(_ocr_config('TYPE_UINT8'), 'paddleocr_rec_trt_uint8') is None
+
+
+def test_an_fp32_ocr_build_is_named_with_its_input_type() -> None:
+    why = mr.ocr_input_problem(_ocr_config('TYPE_FP32'), 'paddleocr_rec_trt_uint8')
+    assert why is not None
+    assert 'paddleocr_rec_trt_uint8' in why
+    assert 'TYPE_FP32' in why
+    assert 'TYPE_UINT8' in why
+
+
+@pytest.mark.parametrize('config', [None, {}, {'input': []}, _ocr_config('TYPE_UINT8', 'pixels')])
+def test_an_ocr_config_without_an_x_input_is_a_problem(config: object) -> None:
+    assert mr.ocr_input_problem(config, 'paddleocr_det_trt_uint8') is not None  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_readiness_refuses_an_ocr_model_with_a_float_input(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.routers import health
+    from src.services.models import triton_control
+
+    monkeypatch.setenv('OP_REQUIRED_MODELS', 'paddleocr_rec_trt_uint8')
+
+    async def index(_self: object) -> list[dict[str, str]]:
+        return [_entry('paddleocr_rec_trt_uint8', 'READY')]
+
+    async def config(_self: object, _name: str) -> dict[str, object]:
+        return _ocr_config('TYPE_FP32')
+
+    monkeypatch.setattr(triton_control.TritonControlService, 'get_repository_index', index)
+    monkeypatch.setattr(triton_control.TritonControlService, 'get_model_config', config)
+    ok, detail, bad = await health._probe_required_models()
+    assert ok is False
+    assert 'paddleocr_rec_trt_uint8' in detail
+    assert bad[0]['state'] == 'MISCONFIGURED'

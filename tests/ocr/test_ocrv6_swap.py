@@ -12,11 +12,6 @@ ROOT = Path(__file__).resolve().parents[2]
 DICT = ROOT / 'models/paddleocr_rec_trt/ppocrv6_dict.txt'
 # CTCLabelDecode adds a blank at the front and a space at the end of the dictionary.
 OCRV6_CLASSES = 18708 + 2
-CLASS_COUNT_FILES = [
-    'models/paddleocr_rec_trt/config.pbtxt',
-    'scripts/lib/config_models.sh',
-    'scripts/lib/paddleocr_config.sh',
-]
 
 
 def test_dictionary_matches_model_class_count() -> None:
@@ -25,13 +20,6 @@ def test_dictionary_matches_model_class_count() -> None:
 
 def test_old_dictionary_is_gone() -> None:
     assert not (ROOT / 'models/paddleocr_rec_trt/ppocrv5_dict.txt').exists()
-
-
-@pytest.mark.parametrize('rel', CLASS_COUNT_FILES)
-def test_config_declares_ocrv6_class_count(rel: str) -> None:
-    text = (ROOT / rel).read_text(encoding='utf-8')
-    assert f'dims: [ -1, {OCRV6_CLASSES} ]' in text
-    assert '18385' not in text
 
 
 def test_export_script_class_count() -> None:

@@ -100,8 +100,6 @@ services:
       - --load-model=arcface_w600k_r50_uint8
       - --load-model=mobileclip2_s2_image_encoder
       - --load-model=mobileclip2_s2_text_encoder
-      - --load-model=paddleocr_det_trt
-      - --load-model=paddleocr_rec_trt
       - --load-model=paddleocr_det_trt_uint8
       - --load-model=paddleocr_rec_trt_uint8
       # G-07: pe_image_encoder backs curation semantic search and the

@@ -631,15 +631,15 @@ def test_the_uint8_face_models_are_required_and_generate_a_config(bash) -> None:
 def test_the_ocr_group_builds_stamps_and_loads_the_frame_engine_uint8_models(bash) -> None:
     uint8 = {'paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8'}
     models = bash(_source('model_setup_group_models ocr')).stdout.split()
-    assert uint8 <= set(models)
-    assert {'paddleocr_det_trt', 'paddleocr_rec_trt'} <= set(models)
+    assert uint8 == set(models)
     outputs = bash(_source('OP_DIR=/op; model_setup_group_outputs ocr')).stdout
     assert all(f'/op/models/{m}/1/model.plan' in outputs for m in uint8)
     engines = bash(_source('model_setup_group_engines ocr')).stdout.splitlines()
     assert uint8 <= {row.split('\t')[0] for row in engines}
     steps = (REPO_ROOT / LIB).read_text()
     for exporter in ('export_paddleocr_det.py', 'export_paddleocr_rec.py'):
-        assert f'/app/export/{exporter} --uint8' in steps
+        assert f'/app/export/{exporter} ||' in steps
+        assert f'/app/export/{exporter} --uint8' not in steps
 
 
 def test_the_uint8_ocr_models_generate_a_config_and_load_with_the_server() -> None:

@@ -111,7 +111,7 @@ models exported to ONNX/TensorRT.
 ### Repository Information
 - **Repository:** https://github.com/PaddlePaddle/PaddleOCR
 - **License:** Apache License 2.0
-- **Model:** PP-OCRv6 small detection + recognition (`paddleocr_det_trt`, `paddleocr_rec_trt`)
+- **Model:** PP-OCRv6 small detection + recognition (`paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`)
 - **Model source used by this project:** the official ONNX exports published by
   the PaddlePaddle organisation on Hugging Face (Apache-2.0),
   `PaddlePaddle/PP-OCRv6_small_det_onnx` and `PaddlePaddle/PP-OCRv6_small_rec_onnx`,
@@ -479,7 +479,7 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 | SCRFD-10G (`scrfd_10g_bnkps`), ArcFace w600k_r50 (`arcface_w600k_r50`) | InsightFace model zoo (`buffalo_l`) | Non-commercial research only | No — user downloads them |
 | MobileCLIP2-S2 image/text | `apple/MobileCLIP2-S2` (HF) | `apple-amlr` | No — user downloads them |
 | PE-Core-L14-336 (`pe_image_encoder`, text ONNX) | `facebook/PE-Core-L14-336` (HF, not gated) | Apache-2.0 | Yes |
-| PP-OCRv6 det/rec (`paddleocr_det_trt`, `paddleocr_rec_trt`) | PaddleOCR (official PaddlePaddle ONNX exports) | Apache-2.0 | Yes |
+| PP-OCRv6 det/rec (`paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`) | PaddleOCR (official PaddlePaddle ONNX exports) | Apache-2.0 | Yes |
 | SAM 3 (segmenter) | `facebook/sam3` (HF, gated, needs `HF_TOKEN`) | SAM License | Yes, with the SAM License attached, but gated |
 | VLM (labeling assist, BYO -- see `OP_VLM_URL`/`OP_VLM_MODEL`) | Whatever OpenAI-compatible model you configure | Depends on your chosen model/quant | Verify the model card you deploy |
 | Local VLM catalog (`examples/vlm/catalog.tsv`, selected with `openprocessor vlm use`) | The catalog's `hf_repo` column | Each row's model card (the catalog marks which rows are tested) | Models are downloaded from their publisher at runtime, never redistributed here; check each model's license before use |

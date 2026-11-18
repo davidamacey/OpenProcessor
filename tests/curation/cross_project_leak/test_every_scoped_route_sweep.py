@@ -31,7 +31,8 @@ Per route, both passes assert:
   project's key (``projects/<key>/``); a read may cut a file, never under
   another project's key.
 Across the second pass, the first project's directories are byte-for-byte
-unchanged.
+unchanged, and so is the listing of its derived files in the store (a route of
+the second project that erases them is a leak).
 
 Routes are enumerated from the app's route table, so a route added later
 is covered automatically; a new path parameter, streaming route or
@@ -70,7 +71,11 @@ from curation.cross_project_leak._route_tables import (
     UUID_JOB_ID,
 )
 from curation.cross_project_leak._seeders import NAME_FOR, PREPARE
-from curation.cross_project_leak._store_scope import added_outside_project, store_files
+from curation.cross_project_leak._store_scope import (
+    added_outside_project,
+    files_of_project,
+    store_files,
+)
 
 
 if TYPE_CHECKING:
@@ -374,6 +379,13 @@ def test_every_scoped_route_stays_inside_the_bound_project(
 
     leaks_first, _, roles_first, status_first = _sweep(leak_env, first)
     first_dirs = _dir_digest(leak_env.own_dirs[first])
+    first_key = leak_env.records[first].lock_key
+    assert first_key is not None
+    store = leak_env.root / 'store'
+    first_store = files_of_project(store, first_key)
+    assert first_store, (
+        f"the first pass cut no file under {first}'s key: the erase check would be vacuous"
+    )
     leaks_second, wrote, roles_second, status_second = _sweep(leak_env, second)
     skipped = _cache_parity(first, second, roles_first, roles_second)
     changed = sorted(
@@ -386,6 +398,10 @@ def test_every_scoped_route_stays_inside_the_bound_project(
     leaks.extend(_unreached(status_first, wrote, first))
     leaks.extend(_unreached(status_second, wrote, second))
     leaks.extend(f"[{second}] changed {first}'s file {p}" for p in changed)
+    leaks.extend(
+        f"[{second}] removed {first}'s derived file {p}"
+        for p in sorted(first_store - files_of_project(store, first_key))
+    )
     assert not leaks, 'cross-project leak(s):\n' + '\n'.join(sorted(set(leaks)))
     # Not vacuous: every mutating route not excused in NO_WRITE really wrote.
     expected_writers = mutating - set(NO_WRITE) - set(UNSEEDED_WRITES)

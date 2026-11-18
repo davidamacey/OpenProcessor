@@ -86,7 +86,7 @@ def test_regions_vocabulary_reflects_the_active_profile(
         assert by_id[REFERENCE_REGION_DETECTOR_MODEL]['filterable'] is True
         assert by_id['sam3']['role'] == 'segmenter'
         assert by_id['sam3']['filterable'] is True
-        assert 'paddleocr_det_trt' not in by_id
+        assert 'paddleocr_det_trt_uint8' not in by_id
         # The verifier is the resolved model of the registered VLM endpoint
         # (here the env built-in from vlm_env_active), never a hardcoded default.
         assert by_id['test-vlm']['role'] == 'verifier'

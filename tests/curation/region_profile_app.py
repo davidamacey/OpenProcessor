@@ -37,8 +37,6 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     async def _fake_repo_index() -> list[dict]:
         return [
             {'name': 'my_detector', 'state': 'READY', 'version': '1'},
-            {'name': 'paddleocr_det_trt', 'state': 'READY', 'version': '1'},
-            {'name': 'paddleocr_rec_trt', 'state': 'READY', 'version': '1'},
             {'name': 'paddleocr_det_trt_uint8', 'state': 'READY', 'version': '1'},
             {'name': 'paddleocr_rec_trt_uint8', 'state': 'READY', 'version': '1'},
         ]

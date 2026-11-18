@@ -426,7 +426,7 @@ container ([export/README.md](../../export/README.md)); precision follows the ON
 
 Models Triton serves: `yolov11_small_trt_end2end` (YOLO11, GPU NMS), `yolo26_small_trt` (YOLO26,
 NMS-free), `scrfd_10g_bnkps`, `arcface_w600k_r50`, `mobileclip2_s2_image_encoder`,
-`mobileclip2_s2_text_encoder`, `paddleocr_det_trt`, `paddleocr_rec_trt`, `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`, `pe_image_encoder` and `pe_text_encoder`. Decode and prep for photo ingest run outside
+`mobileclip2_s2_text_encoder`, `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`, `pe_image_encoder` and `pe_text_encoder`. Decode and prep for photo ingest run outside
 Triton, in the frame engine (`native/frame_engine/`), which calls these models as a client.
 
 Tuning for latency or throughput is done per model with the method below, and recorded in

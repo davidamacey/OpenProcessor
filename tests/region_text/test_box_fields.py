@@ -15,7 +15,7 @@ from src.services.detection.region_text import (
 
 
 CFG = DominantTextConfig()
-READER = Reader('paddleocr_rec_trt', '1')
+READER = Reader('paddleocr_rec_trt_uint8', '1')
 CONFUSABLES = {'O': '0', 'I': '1'}
 
 
@@ -43,7 +43,7 @@ def test_a_reading_writes_text_norm_and_text_fold_from_text() -> None:
     assert out['text_frame'] == 'abo-1i2-xyz-987'
     assert out['text_norm'] == 'ABO1I2XYZ987'
     assert out['text_fold'] == 'AB0112XYZ987'
-    assert (out['text_reader'], out['text_reader_version']) == ('paddleocr_rec_trt', '1')
+    assert (out['text_reader'], out['text_reader_version']) == ('paddleocr_rec_trt_uint8', '1')
     assert out['text_conf_char_min'] == 0.8
 
 

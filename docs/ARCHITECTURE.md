@@ -137,7 +137,7 @@ in front of PostgreSQL.
 - **Triton models** (`models/`): `yolov11_small_trt_end2end` (fused `[300, 6]`),
   `yolo26_small_trt` (fused `[300, 6]`), `scrfd_10g_bnkps`, `arcface_w600k_r50`,
   `mobileclip2_s2_image_encoder`, `mobileclip2_s2_text_encoder`,
-  `paddleocr_det_trt`, `paddleocr_rec_trt`, `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`
+  `paddleocr_det_trt_uint8`, `paddleocr_rec_trt_uint8`
   (the text models, see [OCR.md](OCR.md)) and the curation encoders `pe_image_encoder` and `pe_crop_encoder` (TensorRT; frames and object crops) and `pe_text_encoder`
   (TensorRT FP16, GPU). Dynamic batching is on; preferred sizes and instance counts are in each
   `config.pbtxt`. The API reads a detector's output format from Triton

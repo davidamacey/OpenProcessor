@@ -38,7 +38,6 @@ dependencies = [
     "torch==2.15.0",
     "torchvision==0.29.1",
     "opencv-python==5.0.0.93",
-    "simplejpeg==1.9.0",
     "pillow==13.0.0",
     "numpy==2.5.4",
     "scipy==1.18.1",

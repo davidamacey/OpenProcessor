@@ -24,7 +24,7 @@ SMALL_WORKSPACE_GB = 2
 DEFAULT_WORKSPACE_GB = 4
 _DEFAULT_WORKSPACE_GB_BY_MODEL = {
     'pe_image_encoder': 8,
-    'paddleocr_rec_trt': 8,
+    'paddleocr_rec_trt_uint8': 8,
 }
 
 _GB = 1 << 30

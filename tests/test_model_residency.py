@@ -87,12 +87,12 @@ def test_a_failed_load_fails_the_call_and_is_retried_next_time(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv('OP_LOAD_PROFILE', 'ingest')
-    client = _SyncClient(fail='paddleocr_det_trt')
-    with pytest.raises(RuntimeError, match='paddleocr_det_trt'):
-        residency.ensure_loaded_sync(client, 'paddleocr_det_trt')
+    client = _SyncClient(fail='paddleocr_det_trt_uint8')
+    with pytest.raises(RuntimeError, match='paddleocr_det_trt_uint8'):
+        residency.ensure_loaded_sync(client, 'paddleocr_det_trt_uint8')
     client.fail = None
-    residency.ensure_loaded_sync(client, 'paddleocr_det_trt')
-    assert client.loads == ['paddleocr_det_trt', 'paddleocr_det_trt']
+    residency.ensure_loaded_sync(client, 'paddleocr_det_trt_uint8')
+    assert client.loads == ['paddleocr_det_trt_uint8', 'paddleocr_det_trt_uint8']
 
 
 def test_a_load_that_raced_another_process_counts_when_the_model_became_ready(
@@ -124,10 +124,10 @@ def test_a_model_unloaded_after_it_was_ready_is_loaded_again(
 async def test_the_async_path_loads_again_after_an_unload(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_LOAD_PROFILE', 'ingest')
     client = _AioClient()
-    await residency.ensure_loaded(client, 'paddleocr_det_trt')
+    await residency.ensure_loaded(client, 'paddleocr_det_trt_uint8')
     client.ready.clear()
-    await residency.ensure_loaded(client, 'paddleocr_det_trt')
-    assert client.loads == ['paddleocr_det_trt', 'paddleocr_det_trt']
+    await residency.ensure_loaded(client, 'paddleocr_det_trt_uint8')
+    assert client.loads == ['paddleocr_det_trt_uint8', 'paddleocr_det_trt_uint8']
 
 
 @pytest.mark.asyncio

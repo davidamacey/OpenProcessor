@@ -70,8 +70,7 @@ Shell libraries sourced by the installer and the CLI: `colors.sh`, `gpu.sh`,
 use|apply|status|probe`). The CLI loads its command groups on demand from
 `cli_core.sh`, `cli_dev.sh` (checkout-only) and `cli_gpu.sh`. Checkout-only
 helpers: `setup_prereq.sh` and `setup_services.sh` (`setup.sh` steps) and
-`paddleocr_export.sh`, `paddleocr_config.sh`, `paddleocr_ops.sh`
-(`export_paddleocr.sh`).
+`paddleocr_export.sh`, `paddleocr_ops.sh` (`export_paddleocr.sh`).
 
 ## `scripts/release/`
 

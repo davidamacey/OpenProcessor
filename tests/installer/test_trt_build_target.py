@@ -47,7 +47,9 @@ def _stale(bash, tmp_path: Path, flags: str, env: str = '') -> tuple[bool, str]:
 
 
 @pytest.mark.parametrize('target', ['default', 'small'])
-@pytest.mark.parametrize('model', ['yolo', 'pe_image_encoder', 'paddleocr_rec_trt', 'arcface'])
+@pytest.mark.parametrize(
+    'model', ['yolo', 'pe_image_encoder', 'paddleocr_rec_trt_uint8', 'arcface']
+)
 def test_shell_workspace_table_agrees_with_python(
     bash, monkeypatch: pytest.MonkeyPatch, target: str, model: str
 ) -> None:

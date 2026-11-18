@@ -2,8 +2,8 @@
 # =============================================================================
 # paddleocr_ops.sh - restart, reload, test, status and clean commands
 # =============================================================================
-# Sourced by scripts/export_paddleocr.sh, which supplies the paths, ports,
-# shape and TRT settings. Not runnable on its own.
+# Sourced by scripts/export_paddleocr.sh, which supplies the paths and ports.
+# Not runnable on its own.
 
 # Variables are assigned by export_paddleocr.sh before this file is sourced.
 # shellcheck disable=SC2154
@@ -27,7 +27,7 @@ restart_triton() {
 reload_models() {
     log_info "Reloading OCR models..."
 
-    local models=("paddleocr_det_trt" "paddleocr_rec_trt")
+    local models=("paddleocr_det_trt_uint8" "paddleocr_rec_trt_uint8")
 
     for model in "${models[@]}"; do
         log_info "Loading $model..."
@@ -53,7 +53,7 @@ run_test() {
     else
         log_warn "No test image found at: $test_image"
         log_info "Testing model health..."
-        curl -s "localhost:${TRITON_HTTP_PORT}/v2/models/paddleocr_det_trt" | python -m json.tool
+        curl -s "localhost:${TRITON_HTTP_PORT}/v2/models/paddleocr_det_trt_uint8" | python -m json.tool
     fi
 }
 
@@ -84,19 +84,11 @@ show_status() {
         echo -e "  Recognition TRT: ${RED}MISSING${NC}"
     fi
 
-    if [ -f "$DICT_FILE" ]; then
-        local char_count
-        char_count=$(wc -l < "$DICT_FILE")
-        echo -e "  Dictionary:      ${GREEN}OK${NC} ($char_count chars)"
-    else
-        echo -e "  Dictionary:      ${RED}MISSING${NC}"
-    fi
-
     echo ""
     echo "Triton Models:"
     echo "-------------"
 
-    for model in paddleocr_det_trt paddleocr_rec_trt; do
+    for model in paddleocr_det_trt_uint8 paddleocr_rec_trt_uint8; do
         local status
         status=$(curl -s "localhost:${TRITON_HTTP_PORT}/v2/models/$model" 2>/dev/null | grep -o '"state":"[^"]*"' | cut -d'"' -f4)
         if [ "$status" = "READY" ]; then
@@ -115,10 +107,7 @@ clean_all() {
     log_warn "This will remove all OCR model files. Continue? [y/N]"
     read -r response
     if [[ "$response" =~ ^[Yy]$ ]]; then
-        rm -rf "$MODELS_DIR/paddleocr_det_trt/1/model.plan"
-        rm -rf "$MODELS_DIR/paddleocr_rec_trt/1/model.plan"
-        rm -f "$MODELS_DIR/$DET_ONNX_NAME"
-        rm -f "$MODELS_DIR/$REC_ONNX_NAME"
+        rm -f "$DET_PLAN" "$REC_PLAN"
         log_success "OCR model files removed"
     else
         log_info "Cancelled"

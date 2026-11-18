@@ -249,6 +249,7 @@ ValidationCode = Literal[
     'segmenter_unreachable',
     'ocr_model_not_found',
     'ocr_model_not_ready',
+    'ocr_model_unusable',
     'vlm_not_configured',
     'text_fields_ignored',
     'display_name_missing',
