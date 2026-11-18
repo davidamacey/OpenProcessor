@@ -152,6 +152,16 @@ def _control_plane_ready(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _front_settings_ready(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The start of ``api-py`` and of a ``jobs`` worker requires ``OP_PHOTO_PATH_URL`` and
+    ``OP_STORAGE_URL``; the Docker-free suite sets neither (a test about the check itself calls
+    the function it captured at import, ``tests/test_front_settings_at_start.py``)."""
+    from src.clients import photo_path
+
+    monkeypatch.setattr(photo_path, 'require_front_settings', lambda: None)
+
+
+@pytest.fixture(autouse=True)
 def _reachability_valkey(monkeypatch: pytest.MonkeyPatch) -> None:
     """The settings routes read the published service reachability from Valkey; the Docker-free
     suite has none, so they read an empty one (every service ``unknown``). A test about the

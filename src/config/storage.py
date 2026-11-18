@@ -70,6 +70,17 @@ def store_local_dir() -> Path | None:
     return Path(directory)
 
 
+def require_storage_url() -> None:
+    """Stop a process that reads kept photos when ``OP_STORAGE_URL`` is missing or malformed.
+
+    :func:`store_local_dir` answers ``None`` for an unset variable (a process that never touches the
+    store may run without it); a process that does must name it at its start.
+    """
+    if env_optional_str(STORAGE_URL_VAR) is None:
+        raise EnvError(STORAGE_URL_VAR, '', 'not set: file:///absolute/dir or s3://bucket')
+    store_local_dir()
+
+
 def configured_source_roots(config: CurationConfig | None = None) -> tuple[Path, ...]:
     """Every root a photo's path may sit under: ``source_root``, ``upload_root`` and each
     ``source_path_aliases`` value. The upload root is server-managed, so an uploaded photo's stored

@@ -30,7 +30,7 @@ from tenacity import (
 from src.clients.storage.roots import RootNotConfiguredError
 from src.config.curation_accessors import base_curation_config, get_curation_config
 from src.config.env import EnvError
-from src.config.storage import store_local_dir
+from src.config.storage import require_storage_url, store_local_dir
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
 from src.domain.content_ref import ContentRef
 from src.domain.storage_keys import STORE_ROOT, make_key, parse_key, python_key, rust_key
@@ -410,6 +410,13 @@ class PhotoPathClient:
 @lru_cache(maxsize=4)
 def _client_for(url: str) -> PhotoPathClient:
     return PhotoPathClient(url)
+
+
+def require_front_settings() -> None:
+    """Refuse the start of a process that calls the front (ingest, keep, combine, project delete)
+    when ``OP_PHOTO_PATH_URL`` or ``OP_STORAGE_URL`` is missing or malformed; the error names it."""
+    get_photo_path_client()
+    require_storage_url()
 
 
 def get_photo_path_client() -> PhotoPathClient:
