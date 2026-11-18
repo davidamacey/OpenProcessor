@@ -169,3 +169,7 @@ _.whole_square_geometry  # src/domain/image_geometry.py: the whole-frame square,
 _.core_space  # the stamp of a core index: first caller lane D3c's index commit (chapter 1); entry removed by that commit
 _.format_detections  # TritonClient.format_detections: no caller since lane D3; lane D3b deletes the client and this entry
 _.infer_fused_detector  # TritonClient.infer_fused_detector: no caller since lane D3; lane D3b deletes the client and this entry
+_.infer_yolo_clip_cpu  # TritonClient.infer_yolo_clip_cpu: no caller since lane D3; lane D3b deletes the client and this entry
+_.get_jpeg_dimensions_fast  # src/utils/affine.py: no caller since lane D3; lane D3b deletes it and this entry
+_.validate_image  # src/utils/image_processing.py: no caller since lane D3; lane D3b deletes it and this entry
+_.FastFaceClient  # src/clients/fast_face_client.py: no caller since lane D3; lane D3b deletes the client and this entry

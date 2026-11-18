@@ -20,7 +20,7 @@ logger = logging.getLogger(__name__)
     response_model=SearchResponse,
     status_code=status.HTTP_200_OK,
     summary='Image-to-image similarity search',
-    description='Find visually similar images using MobileCLIP embeddings. '
+    description='Find visually similar images using the core encoder embeddings. '
     'Encodes the query image and searches the global visual search index.',
     response_description='List of similar images with similarity scores',
 )
@@ -41,10 +41,10 @@ async def search_by_image(
     ),
 ) -> SearchResponse:
     """
-    Find visually similar images using MobileCLIP global embeddings.
+    Find visually similar images using the core encoder's global embeddings.
 
     Pipeline:
-    1. Encode query image via MobileCLIP image encoder
+    1. Encode query image via the core image encoder (OP_CORE_ENCODER)
     2. k-NN search on visual_search_global index in OpenSearch
     3. Return top-k results above min_score threshold
 
@@ -116,7 +116,7 @@ async def search_by_image(
     status_code=status.HTTP_200_OK,
     summary='Text-to-image search',
     description='Search for images using natural language queries. '
-    'Encodes the text query using MobileCLIP and searches the global index.',
+    'Encodes the text query with the core text encoder and searches the global index.',
     response_description='List of matching images with similarity scores',
 )
 async def search_by_text(
@@ -148,7 +148,7 @@ async def search_by_text(
     Search images using natural language text queries (CLIP text-to-image).
 
     Pipeline:
-    1. Tokenize and encode query text via MobileCLIP text encoder
+    1. Tokenize and encode query text via the core text encoder (OP_CORE_ENCODER)
     2. k-NN search on visual_search_global index in OpenSearch
     3. Return top-k results above min_score threshold
 

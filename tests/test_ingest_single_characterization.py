@@ -3,8 +3,10 @@ handed to OpenSearch (global/box documents, faces), which pipelines run for each
 combination, and the failure paths.
 
 The golden file was captured from the implementation before ``ingest_image`` was
-decomposed. Triton, the face client, OCR and OpenSearch are scripted fakes; the hash is
-the real imohash of the scripted bytes.
+decomposed; the lane that moved the pictures to the frame engine changed only what the engine
+call changes (one call instead of three clients, the zero vector at the core encoder's width, a
+detection count only when detection ran). The engine call, OpenSearch and the index writes are
+scripted fakes; the hash is the real imohash of the scripted bytes.
 """
 
 from __future__ import annotations
@@ -20,6 +22,8 @@ import pytest
 from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 
 from src.services.visual_search import VisualSearchService
+from src.utils.upstream_errors import UpstreamError
+from tests._engine_fake import ScriptedProducts, install_scripted
 
 
 GOLDEN = Path(__file__).parent / 'golden' / 'ingest_single_golden.json'
@@ -93,7 +97,6 @@ SCENARIOS: dict[str, dict[str, Any]] = {
         },
     },
     'no_detections': {'yolo': {**YOLO, 'num_dets': 0}},
-    'no_embedding_in_response': {'yolo': {'num_dets': 0}},
     'metadata_and_path': {'kwargs': {'metadata': {'k': 'v'}, 'image_path': '/p/x.jpg'}},
     'faces_numpy': {'faces': _faces(2, numpy=True)},
     'faces_short_scores_and_quality': {'faces': _faces(3, drop='face_scores')},
@@ -119,55 +122,10 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     'ocr_finds_text': {'ocr': OCR_RESULT},
     'ocr_no_text': {'ocr': {'status': 'success', 'num_texts': 0}},
     'ocr_disabled': {'ocr': OCR_RESULT, 'kwargs': {'enable_ocr': False}},
-    'triton_raises': {'triton_raises': True},
-    'face_client_raises': {'face_raises': True},
+    'detector_fails': {'engine_fails': True},
+    'face_stage_fails': {'faces_error': 'faces_failed'},
     'opensearch_ingest_raises': {'ingest_raises': True},
 }
-
-
-class FakeTriton:
-    def __init__(self, sc: dict[str, Any]) -> None:
-        self.yolo = sc.get('yolo', YOLO)
-        self.raises = sc.get('triton_raises', False)
-        self.calls = 0
-
-    def infer_yolo_clip_cpu(self, data: bytes) -> dict[str, Any]:
-        assert data == DATA
-        self.calls += 1
-        if self.raises:
-            msg = 'triton down'
-            raise RuntimeError(msg)
-        return dict(self.yolo)
-
-
-class FakeFace:
-    def __init__(self, sc: dict[str, Any]) -> None:
-        self.result = sc.get('faces', _faces(0))
-        self.raises = sc.get('face_raises', False)
-        self.calls: list[float] = []
-
-    def recognize(self, data: bytes, confidence: float) -> dict[str, Any]:
-        assert data == DATA
-        self.calls.append(confidence)
-        if self.raises:
-            msg = 'face down'
-            raise RuntimeError(msg)
-        return self.result
-
-
-class FakeOcr:
-    def __init__(self, sc: dict[str, Any]) -> None:
-        self.result = sc.get('ocr', {'status': 'success', 'num_texts': 0})
-        self.calls = 0
-
-    def extract_text(self, data: bytes, filter_by_score: bool) -> dict[str, Any]:
-        assert data == DATA
-        assert filter_by_score is True
-        self.calls += 1
-        return self.result
-
-    def get_full_text(self, result: dict[str, Any]) -> str:
-        return ' '.join(result['texts'])
 
 
 class FakeOpenSearch:
@@ -226,7 +184,21 @@ async def run_scenario(
     name: str, monkeypatch: pytest.MonkeyPatch, pending_calls: Any, content_rows: Any
 ) -> dict[str, Any]:
     sc = SCENARIOS[name]
-    triton, face, ocr, opensearch = FakeTriton(sc), FakeFace(sc), FakeOcr(sc), FakeOpenSearch(sc)
+    opensearch = FakeOpenSearch(sc)
+    engine: ScriptedProducts = install_scripted(
+        monkeypatch,
+        {
+            DATA: {
+                'yolo': sc.get('yolo', YOLO),
+                'face': sc.get('faces', _faces(0)),
+                'ocr': sc.get('ocr', {'status': 'success', 'num_texts': 0}),
+            }
+        },
+        fail={DATA: UpstreamError('frame_engine', 'detect_failed')}
+        if sc.get('engine_fails')
+        else None,
+        faces_error={DATA: sc['faces_error']} if 'faces_error' in sc else None,
+    )
     if sc.get('existing'):
         content_rows.core_rows[_hash(DATA)] = ('old-1', '/old.jpg', None)
     if sc.get('taken'):
@@ -238,9 +210,6 @@ async def run_scenario(
             raise RuntimeError(msg)
 
         monkeypatch.setattr('src.services.near_duplicates.content_key.resolve_many_core', down)
-    monkeypatch.setattr('src.services.sync_triton.routed_triton_client', lambda *_a: triton)
-    monkeypatch.setattr('src.services.sync_triton.routed_face_client', lambda *_a: face)
-    monkeypatch.setattr('src.services.ocr_service.get_ocr_service', lambda: ocr)
     svc = VisualSearchService.__new__(VisualSearchService)
     svc.opensearch = opensearch  # type: ignore[assignment]
     svc.inference = None  # type: ignore[assignment]
@@ -258,9 +227,7 @@ async def run_scenario(
             'opensearch': opensearch.calls,
             'pending': pending_calls.calls,
             'content_rows': sorted((v[0], v[1]) for v in content_rows.core_rows.values()),
-            'triton_calls': triton.calls,
-            'face_calls': face.calls,
-            'ocr_calls': ocr.calls,
+            'engine_calls': [asked for _, asked in engine.calls],
         }
     )
 

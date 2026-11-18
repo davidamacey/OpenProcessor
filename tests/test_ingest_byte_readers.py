@@ -92,6 +92,7 @@ BYTE_READER_MODULES: dict[str, str] = {
     'src/services/upgrade/from_060/export.py': 'deleted_by:ch2-P1',
     'src/services/upgrade/from_060/rollback.py': 'deleted_by:ch2-P1',
     'src/services/visual_search/directory_ingest.py': 'temporary:core_ingest:D3d',
+    'src/services/visual_search/ingest_batch.py': 'temporary:core_ingest:D3d',
     'src/services/visual_search/ingest_single.py': 'temporary:core_ingest:D3d',
     'src/utils/file_read.py': 'temporary:public_upload:B4',
 }
@@ -142,7 +143,6 @@ PICTURE_LIBRARY_MODULES: dict[str, str] = {
     'src/services/labeling/contact_sheet.py': 'judge_sheet',
     'src/services/labeling/region_overlay.py': 'judge_sheet',
     'src/services/labeling/vlm_endpoint_probe.py': 'judge_sheet',
-    'src/services/visual_search/batch_documents.py': 'temporary:inference:D3',
     'src/utils/affine.py': 'temporary:inference:D3b',
     'src/utils/cpu_pool.py': 'temporary:host_stage:D7b',
     'src/utils/cpu_preprocess.py': 'temporary:inference:D3b',

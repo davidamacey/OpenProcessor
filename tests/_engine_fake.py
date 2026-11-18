@@ -105,3 +105,83 @@ def install(monkeypatch: pytest.MonkeyPatch) -> FakeEngine:
     monkeypatch.setattr(engine_inference, 'detector_spec', detector)
     monkeypatch.setattr('src.utils.class_names.get_class_names', lambda _m: {0: 'cat', 1: 'dog'})
     return fake
+
+
+class ScriptedProducts:
+    """``engine_inference.core_products`` replaced for the core ingest tests: each photo has a
+    scripted ``yolo`` (detections, ``image_embedding``, size), ``face`` and ``ocr`` answer; only the
+    parts the call asks for are returned. ``fail`` maps a photo to the exception it raises and
+    ``faces_error`` to the reason its face stage fails with. ``calls`` keeps (photo, asked)."""
+
+    def __init__(
+        self,
+        script: dict[Any, dict[str, Any]],
+        *,
+        fail: dict[Any, Exception] | None = None,
+        faces_error: dict[Any, str] | None = None,
+    ) -> None:
+        self.script = script
+        self.fail = fail or {}
+        self.faces_error = faces_error or {}
+        self.calls: list[tuple[Any, tuple[str, ...]]] = []
+
+    async def __call__(
+        self,
+        photo: Any,
+        route: str,
+        *,
+        detect: bool = True,
+        frame: bool = False,
+        crops: bool = False,
+        faces: bool = False,
+        face_embed: bool = False,
+        ocr: bool = False,
+        **_: Any,
+    ) -> engine_inference.CoreProducts:
+        asked = tuple(
+            name
+            for name, on in (
+                ('detect', detect),
+                ('embed_frame', frame),
+                ('embed_crops', crops),
+                ('faces', faces),
+                ('face_embed', face_embed),
+                ('ocr', ocr),
+            )
+            if on
+        )
+        self.calls.append((photo, asked))
+        if photo in self.fail:
+            raise self.fail[photo]
+        scripted = self.script[photo]
+        yolo = scripted.get('yolo', {})
+        shape = yolo.get('orig_shape') or (yolo.get('image_height', 0), yolo.get('image_width', 0))
+        keys = ('num_dets', 'boxes', 'scores', 'classes', 'normalized_boxes', 'box_embeddings')
+        detection = {k: yolo[k] for k in keys if k in yolo} if detect else None
+        vector = (
+            np.array(yolo['image_embedding'], np.float32)
+            if frame and 'image_embedding' in yolo
+            else None
+        )
+        return engine_inference.CoreProducts(
+            width=shape[1],
+            height=shape[0],
+            detection=detection,
+            frame=vector,
+            faces=scripted.get('face') if faces else None,
+            faces_error=self.faces_error.get(photo) if faces else None,
+            ocr=scripted.get('ocr') if ocr else None,
+        )
+
+
+def install_scripted(
+    monkeypatch: pytest.MonkeyPatch,
+    script: dict[Any, dict[str, Any]],
+    *,
+    fail: dict[Any, Exception] | None = None,
+    faces_error: dict[Any, str] | None = None,
+) -> ScriptedProducts:
+    """Put a scripted ``core_products`` in place for this test."""
+    scripted = ScriptedProducts(script, fail=fail, faces_error=faces_error)
+    monkeypatch.setattr(engine_inference, 'core_products', scripted)
+    return scripted

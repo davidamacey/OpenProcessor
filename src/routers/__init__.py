@@ -5,7 +5,7 @@ Routers:
 - health: Health checks and monitoring
 - models: Model upload, export, and management
 - detect: YOLO object detection
-- embed: MobileCLIP embeddings (image, text, batch, boxes)
+- embed: image, text, batch and box embeddings of the core encoder (OP_CORE_ENCODER)
 - faces: Face detection and recognition (SCRFD + ArcFace)
 - persons: Person management (face clustering, naming, merging)
 - ingest: Data ingestion with duplicate detection and multi-index routing

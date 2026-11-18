@@ -205,9 +205,11 @@ def engine_plan(
     detector: wire.DetectorSpec | None = None,
     face_confidence: float = FACE_CONFIDENCE,
     has_boxes: bool = False,
+    crop_embed: wire.CropEmbedSpec | None = None,
 ) -> wire.EnginePlan:
     """The plan for ``branches`` (names of :data:`src.domain.processing_plan.BRANCHES`), each with the
-    spec this deployment runs it at.
+    spec this deployment runs it at (``crop_embed`` overrides the core encoder's crop spec: the
+    curation search by picture stays on PE whatever ``OP_CORE_ENCODER`` says).
 
     Raises:
         ValueError: a branch the engine does not build, a missing dependency (``embed_crops``
@@ -229,7 +231,7 @@ def engine_plan(
         branches=engine_branches,
         detector=detector,
         embed=frame_embed_spec() if 'embed_frame' in chosen else None,
-        crop_embed=crop_embed_spec() if 'embed_crops' in chosen else None,
+        crop_embed=(crop_embed or crop_embed_spec()) if 'embed_crops' in chosen else None,
         faces=face_spec(face_confidence) if 'faces' in chosen else None,
         ocr=ocr_spec() if 'ocr' in chosen else None,
     )

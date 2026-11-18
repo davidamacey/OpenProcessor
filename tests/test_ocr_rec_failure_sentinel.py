@@ -7,7 +7,7 @@ parse in ``cascade_detect.py``): every served field gets ``null`` plus an
 explicit failure reason instead.
 
 Traced consumers (see the class-id-followups branch notes / PR description
-for the full map): ``TritonClient.infer_ocr`` -> ``OcrService.extract_text``
+for the full map): ``TritonClient.infer_ocr``
 -> ``/ocr/predict`` (``TextRegion.rec_score``/``rec_error``), ``/analyze``
 (``OcrResult.rec_scores``/``rec_errors``), and OpenSearch's ``rec_score``
 write path. The curation ``item_text_lines[].confidence`` /
@@ -102,7 +102,7 @@ def test_infer_ocr_all_success_has_no_errors(
 
 
 # =============================================================================
-# 2. OcrService.extract_text -- filtering never lets None through as a
+# 2. The cascade parse -- filtering never lets None through as a
 #    fake low score, even under a caller-supplied negative threshold.
 # =============================================================================
 

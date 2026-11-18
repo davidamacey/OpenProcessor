@@ -1509,13 +1509,13 @@
           },
           "enable_clip": {
             "default": true,
-            "description": "Run MobileCLIP to generate global image embedding.",
+            "description": "Compute the global image embedding (the core encoder, OP_CORE_ENCODER).",
             "title": "Enable Clip",
             "type": "boolean"
           },
           "enable_detection": {
             "default": true,
-            "description": "Run YOLO object detection and index vehicle/person detections.",
+            "description": "Run object detection and index vehicle/person detections.",
             "title": "Enable Detection",
             "type": "boolean"
           },
@@ -1593,13 +1593,13 @@
           },
           "enable_clip": {
             "default": true,
-            "description": "Run MobileCLIP to generate global image embedding.",
+            "description": "Compute the global image embedding (the core encoder, OP_CORE_ENCODER).",
             "title": "Enable Clip",
             "type": "boolean"
           },
           "enable_detection": {
             "default": true,
-            "description": "Run YOLO object detection and index vehicle/person detections.",
+            "description": "Run object detection and index vehicle/person detections.",
             "title": "Enable Detection",
             "type": "boolean"
           },
@@ -1671,13 +1671,13 @@
           },
           "enable_clip": {
             "default": true,
-            "description": "Run MobileCLIP to generate global image embedding.",
+            "description": "Compute the global image embedding (the core encoder, OP_CORE_ENCODER).",
             "title": "Enable Clip",
             "type": "boolean"
           },
           "enable_detection": {
             "default": true,
-            "description": "Run YOLO object detection and index vehicle/person detections.",
+            "description": "Run object detection and index vehicle/person detections.",
             "title": "Enable Detection",
             "type": "boolean"
           },
@@ -1758,13 +1758,13 @@
           },
           "enable_clip": {
             "default": true,
-            "description": "Run MobileCLIP to generate global image embedding.",
+            "description": "Compute the global image embedding (the core encoder, OP_CORE_ENCODER).",
             "title": "Enable Clip",
             "type": "boolean"
           },
           "enable_detection": {
             "default": true,
-            "description": "Run YOLO object detection and index vehicle/person detections.",
+            "description": "Run object detection and index vehicle/person detections.",
             "title": "Enable Detection",
             "type": "boolean"
           },
@@ -8278,7 +8278,7 @@
     },
     "/ingest": {
       "post": {
-        "description": "Ingest a single image with automatic indexing to appropriate OpenSearch indexes.\n\n**Pipeline:**\n1. Compute imohash for exact duplicate detection\n2. Check if image already exists (if skip_duplicates=True)\n3. Run YOLO detection + MobileCLIP embedding extraction\n4. Run SCRFD face detection + ArcFace embedding extraction\n5. Index to appropriate indexes:\n   - Global embedding -> visual_search_global\n   - Person detections -> visual_search_people\n   - Vehicle detections -> visual_search_vehicles\n   - Face embeddings -> visual_search_faces\n6. Mark the image for near-duplicate grouping and list the candidates above the core cut (if enabled)\n7. Run OCR and index text content (if enabled)\n\n**Duplicate Detection:**\n- Uses imohash (fast perceptual hash) for exact duplicates\n- Near-duplicate grouping uses CLIP embedding similarity (cosine 0.98). It does not run in the\n  request: the response lists `near_duplicate_candidates`, and the group appears once the\n  `near_dup_core_group` job has run (`GET /query/duplicates`)\n\n**High Concurrency:**\n- Uses CPU preprocessing for stability at high request rates\n- Parallel inference for YOLO + CLIP + face detection",
+        "description": "Ingest a single image with automatic indexing to appropriate OpenSearch indexes.\n\n**Pipeline:**\n1. Compute imohash for exact duplicate detection\n2. Check if image already exists (if skip_duplicates=True)\n3. One engine call: object detection with crop embeddings, the global embedding,\n   face detection with ArcFace embeddings, and text (OCR)\n5. Index to appropriate indexes:\n   - Global embedding -> visual_search_global\n   - Person detections -> visual_search_people\n   - Vehicle detections -> visual_search_vehicles\n   - Face embeddings -> visual_search_faces\n6. Mark the image for near-duplicate grouping and list the candidates above the core cut (if enabled)\n7. Run OCR and index text content (if enabled)\n\n**Duplicate Detection:**\n- Uses imohash (fast perceptual hash) for exact duplicates\n- Near-duplicate grouping uses CLIP embedding similarity (cosine 0.98). It does not run in the\n  request: the response lists `near_duplicate_candidates`, and the group appears once the\n  `near_dup_core_group` job has run (`GET /query/duplicates`)\n\n**High Concurrency:**\n- The photo is decoded once, in the frame engine; every stage reads that decode",
         "operationId": "ingest_image_ingest_post",
         "requestBody": {
           "content": {
@@ -8329,7 +8329,7 @@
     },
     "/ingest/batch": {
       "post": {
-        "description": "Batch ingest up to 64 images with optimized parallel processing.\n\n**Performance:** 3-5x faster than individual /ingest calls.\n- Parallel hash computation\n- Batch duplicate checking (msearch - 10x faster than sequential)\n- Batch Triton inference with dynamic batching\n- Bulk OpenSearch indexing for images and faces\n- Near-duplicate candidates listed in one query (the groups come from the `near_dup_core_group` job)\n- Reduced HTTP overhead\n\n**Target throughput:** 300+ images/second with batch sizes of 32-64.\n\n**High-Throughput Mode:** Set `defer_heavy_ops=true` to skip the near-duplicate candidate lookup\nduring rapid ingestion; the groups are built by the job either way.\n\n**Partial Failures:** The endpoint returns partial results if some images fail.\nCheck the `error_details` field for per-image error information.",
+        "description": "Batch ingest up to 64 images with optimized parallel processing.\n\n**Performance:** 3-5x faster than individual /ingest calls.\n- Parallel hash computation\n- Batch duplicate checking (msearch - 10x faster than sequential)\n- One frame-engine call per image, several at a time\n- Bulk OpenSearch indexing for images and faces\n- Near-duplicate candidates listed in one query (the groups come from the `near_dup_core_group` job)\n- Reduced HTTP overhead\n\n**Target throughput:** 300+ images/second with batch sizes of 32-64.\n\n**High-Throughput Mode:** Set `defer_heavy_ops=true` to skip the near-duplicate candidate lookup\nduring rapid ingestion; the groups are built by the job either way.\n\n**Partial Failures:** The endpoint returns partial results if some images fail.\nCheck the `error_details` field for per-image error information.",
         "operationId": "ingest_batch_ingest_batch_post",
         "requestBody": {
           "content": {
@@ -8498,13 +8498,13 @@
             }
           },
           {
-            "description": "Run MobileCLIP global image embedding",
+            "description": "Compute the global image embedding",
             "in": "query",
             "name": "enable_clip",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Run MobileCLIP global image embedding",
+              "description": "Compute the global image embedding",
               "title": "Enable Clip",
               "type": "boolean"
             }
@@ -10110,7 +10110,7 @@
     },
     "/search/image": {
       "post": {
-        "description": "Find visually similar images using MobileCLIP embeddings. Encodes the query image and searches the global visual search index.",
+        "description": "Find visually similar images using the core encoder embeddings. Encodes the query image and searches the global visual search index.",
         "operationId": "search_by_image_search_image_post",
         "parameters": [
           {
@@ -10387,7 +10387,7 @@
     },
     "/search/text": {
       "post": {
-        "description": "Search for images using natural language queries. Encodes the text query using MobileCLIP and searches the global index.",
+        "description": "Search for images using natural language queries. Encodes the text query with the core text encoder and searches the global index.",
         "operationId": "search_by_text_search_text_post",
         "parameters": [
           {
@@ -11828,7 +11828,7 @@
     },
     "/v1/ingest": {
       "post": {
-        "description": "Ingest a single image with automatic indexing to appropriate OpenSearch indexes.\n\n**Pipeline:**\n1. Compute imohash for exact duplicate detection\n2. Check if image already exists (if skip_duplicates=True)\n3. Run YOLO detection + MobileCLIP embedding extraction\n4. Run SCRFD face detection + ArcFace embedding extraction\n5. Index to appropriate indexes:\n   - Global embedding -> visual_search_global\n   - Person detections -> visual_search_people\n   - Vehicle detections -> visual_search_vehicles\n   - Face embeddings -> visual_search_faces\n6. Mark the image for near-duplicate grouping and list the candidates above the core cut (if enabled)\n7. Run OCR and index text content (if enabled)\n\n**Duplicate Detection:**\n- Uses imohash (fast perceptual hash) for exact duplicates\n- Near-duplicate grouping uses CLIP embedding similarity (cosine 0.98). It does not run in the\n  request: the response lists `near_duplicate_candidates`, and the group appears once the\n  `near_dup_core_group` job has run (`GET /query/duplicates`)\n\n**High Concurrency:**\n- Uses CPU preprocessing for stability at high request rates\n- Parallel inference for YOLO + CLIP + face detection",
+        "description": "Ingest a single image with automatic indexing to appropriate OpenSearch indexes.\n\n**Pipeline:**\n1. Compute imohash for exact duplicate detection\n2. Check if image already exists (if skip_duplicates=True)\n3. One engine call: object detection with crop embeddings, the global embedding,\n   face detection with ArcFace embeddings, and text (OCR)\n5. Index to appropriate indexes:\n   - Global embedding -> visual_search_global\n   - Person detections -> visual_search_people\n   - Vehicle detections -> visual_search_vehicles\n   - Face embeddings -> visual_search_faces\n6. Mark the image for near-duplicate grouping and list the candidates above the core cut (if enabled)\n7. Run OCR and index text content (if enabled)\n\n**Duplicate Detection:**\n- Uses imohash (fast perceptual hash) for exact duplicates\n- Near-duplicate grouping uses CLIP embedding similarity (cosine 0.98). It does not run in the\n  request: the response lists `near_duplicate_candidates`, and the group appears once the\n  `near_dup_core_group` job has run (`GET /query/duplicates`)\n\n**High Concurrency:**\n- The photo is decoded once, in the frame engine; every stage reads that decode",
         "operationId": "ingest_image_v1_ingest_post",
         "requestBody": {
           "content": {
@@ -11880,7 +11880,7 @@
     },
     "/v1/ingest/batch": {
       "post": {
-        "description": "Batch ingest up to 64 images with optimized parallel processing.\n\n**Performance:** 3-5x faster than individual /ingest calls.\n- Parallel hash computation\n- Batch duplicate checking (msearch - 10x faster than sequential)\n- Batch Triton inference with dynamic batching\n- Bulk OpenSearch indexing for images and faces\n- Near-duplicate candidates listed in one query (the groups come from the `near_dup_core_group` job)\n- Reduced HTTP overhead\n\n**Target throughput:** 300+ images/second with batch sizes of 32-64.\n\n**High-Throughput Mode:** Set `defer_heavy_ops=true` to skip the near-duplicate candidate lookup\nduring rapid ingestion; the groups are built by the job either way.\n\n**Partial Failures:** The endpoint returns partial results if some images fail.\nCheck the `error_details` field for per-image error information.",
+        "description": "Batch ingest up to 64 images with optimized parallel processing.\n\n**Performance:** 3-5x faster than individual /ingest calls.\n- Parallel hash computation\n- Batch duplicate checking (msearch - 10x faster than sequential)\n- One frame-engine call per image, several at a time\n- Bulk OpenSearch indexing for images and faces\n- Near-duplicate candidates listed in one query (the groups come from the `near_dup_core_group` job)\n- Reduced HTTP overhead\n\n**Target throughput:** 300+ images/second with batch sizes of 32-64.\n\n**High-Throughput Mode:** Set `defer_heavy_ops=true` to skip the near-duplicate candidate lookup\nduring rapid ingestion; the groups are built by the job either way.\n\n**Partial Failures:** The endpoint returns partial results if some images fail.\nCheck the `error_details` field for per-image error information.",
         "operationId": "ingest_batch_v1_ingest_batch_post",
         "requestBody": {
           "content": {
@@ -12050,13 +12050,13 @@
             }
           },
           {
-            "description": "Run MobileCLIP global image embedding",
+            "description": "Compute the global image embedding",
             "in": "query",
             "name": "enable_clip",
             "required": false,
             "schema": {
               "default": true,
-              "description": "Run MobileCLIP global image embedding",
+              "description": "Compute the global image embedding",
               "title": "Enable Clip",
               "type": "boolean"
             }
@@ -13519,7 +13519,7 @@
     },
     "/v1/search/image": {
       "post": {
-        "description": "Find visually similar images using MobileCLIP embeddings. Encodes the query image and searches the global visual search index.",
+        "description": "Find visually similar images using the core encoder embeddings. Encodes the query image and searches the global visual search index.",
         "operationId": "search_by_image_v1_search_image_post",
         "parameters": [
           {
@@ -13799,7 +13799,7 @@
     },
     "/v1/search/text": {
       "post": {
-        "description": "Search for images using natural language queries. Encodes the text query using MobileCLIP and searches the global index.",
+        "description": "Search for images using natural language queries. Encodes the text query with the core text encoder and searches the global index.",
         "operationId": "search_by_text_v1_search_text_post",
         "parameters": [
           {

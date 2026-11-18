@@ -5,33 +5,18 @@ inside `VisualSearchService.ingest_batch` had no OCR call at all, so
 never had anything to index.
 
 This drives `ingest_batch` end-to-end (detection/CLIP/faces disabled to
-keep the test narrow) with a fake OCR service standing in for the real
-Triton-backed one, and asserts `num_texts > 0` and that OCR indexing ran.
+keep the test narrow) with a fake frame engine that reads one text line, and
+asserts `num_texts > 0` and that OCR indexing ran.
 """
 
 from __future__ import annotations
 
-from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 
 from src.services.visual_search import VisualSearchService
-
-
-class _FakeOcrService:
-    """Stands in for get_ocr_service(); always finds one text region."""
-
-    def extract_text(self, image_bytes: bytes, filter_by_score: bool = True) -> dict[str, Any]:
-        return {
-            'status': 'success',
-            'texts': ['HELLO123'],
-            'boxes': [[10, 10, 50, 10, 50, 20, 10, 20]],
-            'boxes_normalized': [[0.1, 0.1, 0.5, 0.2]],
-            'det_scores': [0.95],
-            'rec_scores': [0.9],
-            'num_texts': 1,
-        }
+from tests._engine_fake import install_scripted
 
 
 class _FakeOpenSearch:
@@ -53,15 +38,22 @@ def service(monkeypatch: pytest.MonkeyPatch) -> tuple[VisualSearchService, _Fake
     svc.opensearch = fake_opensearch  # type: ignore[assignment]
     svc.inference = None  # type: ignore[assignment]
 
-    monkeypatch.setattr(
-        'src.services.sync_triton.routed_triton_client',
-        lambda *_a: object(),
+    install_scripted(
+        monkeypatch,
+        {
+            b'fake-jpeg-bytes': {
+                'ocr': {
+                    'status': 'success',
+                    'texts': ['HELLO123'],
+                    'boxes': [[10, 10, 50, 10, 50, 20, 10, 20]],
+                    'boxes_normalized': [[0.1, 0.1, 0.5, 0.2]],
+                    'det_scores': [0.95],
+                    'rec_scores': [0.9],
+                    'num_texts': 1,
+                }
+            }
+        },
     )
-    monkeypatch.setattr(
-        'src.services.sync_triton.routed_face_client',
-        lambda *_a: object(),
-    )
-    monkeypatch.setattr('src.services.ocr_service.get_ocr_service', _FakeOcrService)
     return svc, fake_opensearch
 
 

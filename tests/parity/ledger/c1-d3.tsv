@@ -55,3 +55,4 @@ tests/test_triton_unavailable_503.py::test_ocr_predict_returns_503_when_triton_u
 tests/test_triton_unavailable_503.py::test_triton_unavailable_is_not_the_generic_500	python: tests/test_engine_routes.py::test_a_busy_engine_is_a_503_with_retry_after
 tests/test_visual_search_face_lengths.py::test_detect_faces_refuses_the_response_with_the_reason	gone: the engine answers one landmark row per face by construction; the face client whose answer needed this check is no longer called
 tests/test_visual_search_face_lengths.py::test_recognize_faces_refuses_the_response_with_the_reason	gone: the engine answers one landmark row per face by construction; the face client whose answer needed this check is no longer called
+tests/test_faces_disabled_routes.py::test_face_client_factory_refuses_when_off	gone: the sync face client factory is deleted with the face client; the engine plan refuses face branches with faces_disabled (processing_plan.resolve)

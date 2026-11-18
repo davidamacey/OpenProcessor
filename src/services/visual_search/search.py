@@ -70,7 +70,7 @@ class SearchMixin:
         use_cache: bool = True,
     ) -> list[dict[str, Any]]:
         """
-        Text-to-image search using MobileCLIP text encoder.
+        Text-to-image search with the core encoder's text model (OP_CORE_ENCODER).
 
         Like Google Photos search - "beach sunset", "birthday party", etc.
 
