@@ -3,6 +3,7 @@
 //! in chunks, and the finish. They share one [`Work`]: the photo's clock, calls, answers and
 //! cancellation.
 
+use std::collections::BTreeSet;
 use std::iter::Peekable;
 use std::sync::Arc;
 use std::time::Instant;
@@ -16,6 +17,7 @@ use super::clock::{
 use super::cut::Cut;
 use super::device::{Device, LaunchJob, Launched, Write};
 use super::late::LateCall;
+use super::phases::call_of;
 use super::{Answers, Runs, Stop, engine, job_failed, settle_job_time};
 use crate::branches::crops::CropJpeg;
 use crate::branches::{InputSpec, detect, embed, faces};
@@ -23,6 +25,7 @@ use crate::fault::GpuFault;
 use crate::pipeline::{RequestState, Tensor};
 use crate::wire::EnginePlan;
 use crate::wire::branch_status::{BranchState, DEPENDENCY_FAILED, MODEL_ERROR};
+use crate::wire::plan::ExtraDetectorSpec;
 
 /// A round-1 call to send once its input is written: owner, stage, model, input, output names.
 pub(super) type Round1Call<'p> = (
@@ -39,6 +42,9 @@ pub(super) struct Round1<'p, I> {
     pub writes: Vec<Write<I>>,
     pub calls: Vec<Round1Call<'p>>,
     pub canvas: Option<detect::Canvas>,
+    /// The later detectors' canvases in plan order; one whose letterbox cannot be made is the text
+    /// of its failure and sends no call.
+    pub more: Vec<Result<detect::Canvas, String>>,
     pub faces: Vec<faces::DetCall>,
     /// The round-1 calls of late branches, sent after the conditions are checked.
     pub late: Vec<LateCall<'p>>,
@@ -65,6 +71,16 @@ pub(super) struct Work<'a, D: Device> {
     pub size: (u32, u32),
 }
 
+/// The round-1 call of one detector: its letterbox written from the frame, one resample.
+fn detect_entry<'p>(owner: &'static str, model: &'p str, c: &detect::Canvas) -> LateCall<'p> {
+    LateCall {
+        call: (owner, DETECT, model, c.input.clone(), &[detect::OUTPUT]),
+        fill: Some(c.fill),
+        resamples: vec![c.resample],
+        stage: LETTERBOX,
+    }
+}
+
 impl<D: Device> Work<'_, D> {
     /// Round 1: the slices of the inputs that need only the frame, and the writes that fill them.
     pub async fn stage_round1<'p>(
@@ -78,25 +94,27 @@ impl<D: Device> Work<'_, D> {
             writes: Vec::new(),
             calls: Vec::new(),
             canvas: None,
+            more: Vec::new(),
             faces: Vec::new(),
             late: Vec::new(),
         };
         let mut entries = Vec::new();
         if let (true, Some(spec)) = (runs.detect, &plan.detector) {
-            let c = detect::canvas(spec, w, h).map_err(engine)?;
-            entries.push(LateCall {
-                call: (
-                    "detect",
-                    DETECT,
-                    spec.model.as_str(),
-                    c.input.clone(),
-                    &[detect::OUTPUT],
-                ),
-                fill: Some(c.fill),
-                resamples: vec![c.resample],
-                stage: LETTERBOX,
-            });
+            let c = detect::canvas(spec.input_size, spec.letterbox_fill, w, h).map_err(engine)?;
+            entries.push(detect_entry("detect", spec.model.as_str(), &c));
             round.canvas = Some(c);
+            for (i, spec) in plan.more_detectors.iter().enumerate() {
+                let owner = detect::later_owner(i).ok_or_else(|| {
+                    engine("a plan holds more later detectors than the engine has")
+                })?;
+                match detect::canvas(spec.input_size, spec.letterbox_fill, w, h) {
+                    Ok(c) => {
+                        entries.push(detect_entry(owner, spec.model.as_str(), &c));
+                        round.more.push(Ok(c));
+                    }
+                    Err(e) => round.more.push(Err(format!("letterbox: {e}"))),
+                }
+            }
         }
         if let (true, Some(spec)) = (runs.embed_frame, &plan.embed) {
             let (input, r) = embed::frame_square(spec, w, h).map_err(engine)?;
@@ -184,32 +202,77 @@ impl<D: Device> Work<'_, D> {
             .collect()
     }
 
-    /// Settle: the detector's answer as frame rectangles; a rejected call fails the branch.
+    /// Settle: every detector's answer as frame rectangles, the main detector's first. A rejected
+    /// call of the main detector fails the branch and drops the later calls; a later detector that
+    /// fails (a rejected call, an answer that cannot be read, a letterbox that cannot be made) is
+    /// named in `detector_errors` and the others are answered.
     pub async fn settle_detect(
         &mut self,
-        id: Option<CallId>,
-        canvas: Option<&detect::Canvas>,
-    ) -> Result<Option<detect::Detections>, Stop> {
-        let (Some(id), Some(c)) = (id, canvas) else {
+        plan: &EnginePlan,
+        round1: &Round1<'_, D::Input>,
+        sent: &[(&'static str, CallId)],
+    ) -> Result<Option<detect::Detected>, Stop> {
+        let (Some(id), Some(c)) = (call_of(sent, "detect"), round1.canvas.as_ref()) else {
             return Ok(None);
         };
         let (w, h) = self.size;
-        match self.calls.result(self.clock, id).await? {
-            Answer::Outputs(out) => {
-                let d = self
-                    .clock
-                    .time(DETECT, || detect::settle(&out, &c.letterbox, w, h))
-                    .map_err(engine)?;
-                self.answers.out.extend(detect::outputs(&d, &[]));
-                Ok(Some(d))
-            }
+        let main = match self.calls.result(self.clock, id).await? {
+            Answer::Outputs(out) => self
+                .clock
+                .time(DETECT, || detect::settle(&out, &c.letterbox, w, h))
+                .map_err(engine)?,
             Answer::Rejected(why) => {
                 tracing::warn!("detect: model call failed: {why}");
                 self.answers
                     .stop(&mut self.calls, "detect", BranchState::Error(MODEL_ERROR));
-                Ok(None)
+                for owner in (0..plan.more_detectors.len()).filter_map(detect::later_owner) {
+                    self.calls.cancel(owner);
+                }
+                return Ok(None);
             }
+        };
+        let mut later = Vec::with_capacity(plan.more_detectors.len());
+        for (i, (spec, canvas)) in plan.more_detectors.iter().zip(&round1.more).enumerate() {
+            let result = match (
+                canvas,
+                detect::later_owner(i).and_then(|o| call_of(sent, o)),
+            ) {
+                (Ok(canvas), Some(id)) => self.settle_later(spec, canvas, id).await?,
+                (Err(why), _) => Err(why.clone()),
+                (Ok(_), None) => Err("the call was not sent".into()),
+            };
+            if let Err(why) = &result {
+                tracing::warn!("detect: later detector {} failed: {why}", spec.model);
+            }
+            later.push(result);
         }
+        let found = detect::Detected { main, later };
+        self.answers
+            .out
+            .extend(detect::outputs(&found.main, &found.later));
+        Ok(Some(found))
+    }
+
+    /// One later detector's answer, decoded as its `output` says.
+    async fn settle_later(
+        &mut self,
+        spec: &ExtraDetectorSpec,
+        canvas: &detect::Canvas,
+        id: CallId,
+    ) -> Result<detect::LaterResult, Stop> {
+        let (w, h) = self.size;
+        Ok(match self.calls.result(self.clock, id).await? {
+            Answer::Outputs(out) => self
+                .clock
+                .time(DETECT, || match spec.output.as_str() {
+                    "raw" => {
+                        detect::settle_raw(&out, &canvas.letterbox, w, h, spec.confidence_floor)
+                    }
+                    _ => detect::settle(&out, &canvas.letterbox, w, h),
+                })
+                .map_err(|e| format!("{}: {e}", spec.model)),
+            Answer::Rejected(why) => Err(format!("{}: {why}", spec.model)),
+        })
     }
 
     /// Round 2: crop squares and blur sums on the launch pool, crop JPEGs on the finish pool,
@@ -230,11 +293,15 @@ impl<D: Device> Work<'_, D> {
         };
         let mut chunks = Vec::new();
         if let (true, Some(spec)) = (self.answers.running("embed_crops"), &plan.crop_embed) {
+            let wanted: Vec<Option<&BTreeSet<u32>>> = std::iter::once(plan.embed_classes.as_ref())
+                .chain(plan.more_detectors.iter().map(|d| d.embed_classes.as_ref()))
+                .collect();
             let planned = embed::crop_plan(
                 spec,
-                plan.embed_classes.as_ref(),
+                &wanted,
                 &cut.rects,
                 cut.classes.as_deref(),
+                &cut.sources,
             )
             .map_err(engine)?;
             out.picked = planned.picked;

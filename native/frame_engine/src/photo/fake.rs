@@ -31,6 +31,9 @@ use crate::photo::clock::{DERIVATIVE_JPEG, DERIVATIVE_RENDER};
 pub struct Script {
     /// The detector's rows (`x1, y1, x2, y2, score, class` in canvas pixels).
     pub detections: Vec<[f32; 6]>,
+    /// A model's own `output0` (shape and values) in place of `detections`: a fused answer or a
+    /// raw one.
+    pub outputs_by_model: HashMap<String, (Vec<i64>, Vec<f32>)>,
     /// Calls to these models fail so.
     pub fail: HashMap<String, CallError>,
     /// The decode refuses with this status, or fails with this fault.
@@ -440,7 +443,7 @@ impl Device for Fake {
             region_in_use: self.slab.usage().in_use,
         });
         async move {
-            let (fail, hold, rows, fires, bars) = {
+            let (fail, hold, rows, fires, bars, own) = {
                 let script = self.script.lock().expect("script");
                 (
                     script.fail.get(&call.model).cloned(),
@@ -448,6 +451,7 @@ impl Device for Fake {
                     script.detections.clone(),
                     script.face_fires.clone(),
                     script.text_bars.clone(),
+                    script.outputs_by_model.get(&call.model).cloned(),
                 )
             };
             if let Some(hold) = hold {
@@ -473,7 +477,9 @@ impl Device for Fake {
                 let out = tensor("output", vec![n as i64, self.dim as i64], &values);
                 return (Ok(vec![out]), call.slice);
             }
-            let out = if call.outputs == ["output0"] {
+            let out = if let (true, Some((shape, values))) = (call.outputs == ["output0"], own) {
+                tensor("output0", shape, &values)
+            } else if call.outputs == ["output0"] {
                 let mut values: Vec<f32> = rows.iter().flatten().copied().collect();
                 values.resize(300 * 6, 0.0);
                 tensor("output0", vec![1, 300, 6], &values)

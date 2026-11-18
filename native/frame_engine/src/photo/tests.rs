@@ -747,6 +747,8 @@ async fn the_crop_jpegs_are_packed_as_bytes_elements() {
 
 #[path = "tests_combined.rs"]
 mod combined;
+#[path = "tests_detectors.rs"]
+mod detectors;
 #[path = "faces_tests.rs"]
 mod faces;
 #[path = "host_tests.rs"]

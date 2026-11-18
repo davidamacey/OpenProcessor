@@ -18,7 +18,6 @@ use crate::geometry::{
 };
 use crate::kernels::{Filter, Resample};
 use crate::pipeline::Tensor;
-use crate::wire::plan::DetectorSpec;
 
 /// Name of the detector's input tensor.
 pub const INPUT: &str = "images";
@@ -38,11 +37,19 @@ pub struct Canvas {
     pub letterbox: Letterbox,
 }
 
+/// The input of a detector with the square side `input_size` and padding value `letterbox_fill`
+/// (the plan's `detector` or a `more_detectors` entry).
+///
 /// # Errors
 ///
 /// The frame has a degenerate size or the letterbox window is empty.
-pub fn canvas(spec: &DetectorSpec, w: u32, h: u32) -> Result<Canvas, GeometryError> {
-    let net = i64::from(spec.input_size);
+pub fn canvas(
+    input_size: u32,
+    letterbox_fill: u32,
+    w: u32,
+    h: u32,
+) -> Result<Canvas, GeometryError> {
+    let net = i64::from(input_size);
     let lb = letterbox_geometry(i64::from(w), i64::from(h), net)?;
     let offset = usize::try_from(lb.top * net + lb.left).map_err(|_| GeometryError::EmptyWindow)?;
     Ok(Canvas {
@@ -50,7 +57,7 @@ pub fn canvas(spec: &DetectorSpec, w: u32, h: u32) -> Result<Canvas, GeometryErr
             name: INPUT,
             shape: [1, 3, net, net],
         },
-        fill: u8::try_from(spec.letterbox_fill).unwrap_or(u8::MAX),
+        fill: u8::try_from(letterbox_fill).unwrap_or(u8::MAX),
         resample: Resample {
             roi: [0, 0, i64::from(w), i64::from(h)],
             size: [lb.new_w, lb.new_h],
@@ -239,6 +246,42 @@ pub fn blur_sums(
 
 /// What a later detector gave: its detections, or the text of the failure `detector_errors` names.
 pub type LaterResult = Result<Detections, String>;
+
+/// The call owners of the later detectors, in plan order (the main detector's is `"detect"`): one
+/// per entry the plan may hold after the main one (the engine's cap is 8 detectors in all).
+const LATER_OWNERS: [&str; 7] = [
+    "detect_1", "detect_2", "detect_3", "detect_4", "detect_5", "detect_6", "detect_7",
+];
+
+/// The owner of the call of the later detector at `index` (0 is the first after the main one).
+pub fn later_owner(index: usize) -> Option<&'static str> {
+    LATER_OWNERS.get(index).copied()
+}
+
+/// What the detectors of one photo found: the main detector's detections and each later
+/// detector's result in plan order.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Detected {
+    /// The main detector's detections.
+    pub main: Detections,
+    /// The later detectors' results, one per `more_detectors` entry.
+    pub later: Vec<LaterResult>,
+}
+
+impl Detected {
+    /// The detections of the detectors that answered, each with its index in the plan (0 is the
+    /// main detector), in the order `det_boxes` holds them.
+    pub fn parts(&self) -> Vec<(usize, &Detections)> {
+        std::iter::once((0, &self.main))
+            .chain(
+                self.later
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(i, r)| r.as_ref().ok().map(|d| (i + 1, d))),
+            )
+            .collect()
+    }
+}
 
 /// The tensors of the settle: `letterbox`, `det_boxes`, `det_scores`, `det_classes`, then
 /// `det_source`, `det_letterbox` and `detector_errors`.

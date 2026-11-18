@@ -2,14 +2,6 @@ use bytes::Bytes;
 
 use super::*;
 
-fn spec() -> DetectorSpec {
-    DetectorSpec {
-        model: "yolo".into(),
-        input_size: 640,
-        letterbox_fill: 114,
-    }
-}
-
 /// `output0` of a fused detector: `rows` then zero rows up to 300.
 fn answer(rows: &[[f32; 6]]) -> Vec<OutputTensor> {
     let mut data = Vec::new();
@@ -35,7 +27,7 @@ const ROWS: [[f32; 6]; 3] = [
 
 #[test]
 fn the_canvas_is_the_letterbox_on_the_fill() {
-    let c = canvas(&spec(), 1000, 750).expect("canvas");
+    let c = canvas(640, 114, 1000, 750).expect("canvas");
     assert_eq!(c.input.shape, [1, 3, 640, 640]);
     assert_eq!(c.input.bytes(), 3 * 640 * 640);
     assert_eq!(c.fill, 114);
