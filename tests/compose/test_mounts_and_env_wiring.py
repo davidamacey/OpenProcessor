@@ -73,25 +73,16 @@ def test_auto_label_worker_caps_blas_threads() -> None:
     assert 'MKL_NUM_THREADS=${MKL_NUM_THREADS:-4}' in env_str
 
 
-def test_api_and_detection_worker_share_crop_cache() -> None:
-    """ST-1: api and curation-detection-worker must mount the SAME
-    named crop-cache volume at the SAME target, with OP_CROP_CACHE_DIR set
-    to that target in both -- otherwise the worker's cache reads never see
-    what the API's ingest path wrote."""
-    services = _services()
-    target = '/var/cache/openprocessor/crops'
-    for name in ('api-py', 'curation-detection-worker'):
-        mounts = [str(v) for v in (services[name].get('volumes') or [])]
-        matching = [m for m in mounts if m.endswith(f':{target}')]
-        assert matching, f'{name} has no crop-cache mount at {target}: {mounts}'
-        volume_name = matching[0].split(':', 1)[0]
-        assert volume_name == 'openprocessor-crop-cache', (name, matching[0])
-
-        env = [str(e) for e in (services[name].get('environment') or [])]
-        assert f'OP_CROP_CACHE_DIR={target}' in env, (name, env)
-
-    top_level_volumes = _load_compose()['volumes']
-    assert 'openprocessor-crop-cache' in top_level_volumes
+def test_no_service_mounts_the_retired_crop_cache_volume() -> None:
+    """The tmpfs crop cache is gone: derived files live in the store, so no service mounts the
+    old volume or sets the old directory."""
+    compose = _load_compose()
+    assert 'openprocessor-crop-cache' not in compose['volumes']
+    for name, service in _services().items():
+        mounts = [str(v) for v in (service.get('volumes') or [])]
+        env = [str(e) for e in (service.get('environment') or [])]
+        assert not any('crop-cache' in m for m in mounts), (name, mounts)
+        assert not any('CROP_CACHE' in e for e in env), (name, env)
 
 
 def test_segmenter_hf_cache_mounted_at_appuser_home() -> None:

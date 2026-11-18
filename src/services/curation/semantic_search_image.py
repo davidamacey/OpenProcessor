@@ -81,7 +81,7 @@ async def _stored_photo(opensearch: Any, image_id: str, cfg: CurationConfig) -> 
     """The file of project image ``image_id`` for the engine to read: looked up in the bound
     project's images index, its stored path resolved under a configured source root (never a
     client-supplied path), then fingerprinted by the front."""
-    from src.services.curation.crop_bytes import resolved_image_path
+    from src.services.curation.image_serving import resolved_image_path
 
     try:
         resp = await opensearch.get(index=cfg.images_index, id=image_id)

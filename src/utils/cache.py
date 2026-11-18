@@ -21,11 +21,9 @@ Usage:
         cache.set(image_hash, embedding)
 """
 
-import hashlib
 import threading
 import time
 from collections import OrderedDict
-from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
@@ -59,18 +57,6 @@ class EmbeddingCache:
 
         self.hits = 0
         self.misses = 0
-
-    def _compute_hash(self, data: bytes) -> str:
-        """
-        Compute SHA256 hash of data.
-
-        Args:
-            data: Input bytes
-
-        Returns:
-            Hex digest string
-        """
-        return hashlib.sha256(data).hexdigest()
 
     def get(self, key: str) -> np.ndarray | None:
         """
@@ -120,34 +106,6 @@ class EmbeddingCache:
                 'embedding': embedding.copy(),  # Copy to avoid external mutations
                 'timestamp': time.time(),
             }
-
-    def get_or_compute(
-        self, data: bytes, compute_fn: Callable[[bytes], np.ndarray], use_hash: bool = True
-    ) -> tuple[np.ndarray, bool]:
-        """
-        Get embedding from cache or compute if missing.
-
-        Args:
-            data: Input data bytes
-            compute_fn: Function to compute embedding if not cached
-            use_hash: Whether to hash the data (default: True)
-
-        Returns:
-            Tuple of (embedding, was_cached)
-        """
-        # Compute key
-        key = self._compute_hash(data) if use_hash else data.decode()
-
-        # Try cache
-        embedding = self.get(key)
-        if embedding is not None:
-            return embedding, True
-
-        # Compute and cache
-        embedding = compute_fn(data)
-        self.set(key, embedding)
-
-        return embedding, False
 
     def clear(self) -> None:
         """Clear all cached embeddings."""

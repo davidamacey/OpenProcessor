@@ -87,7 +87,7 @@ async def main():
             client, items_index(), {image_id: req['crops']})
         gone = req['crops'][0]
         result = await delete_items(client, [gone], items_index=items_index(),
-                                    crop_cache_dir=None, deletable=lambda _i, _d: _true())
+                                    deletable=lambda _i, _d: _true())
         out['deleted'] = result['deleted']
         await writer.close()
     finally:
@@ -232,7 +232,7 @@ async def main():
                     raced.append(made[0])
                     client.bulk = real_bulk
                     await delete_items(client, [made[0]], items_index=items_index(),
-                                       crop_cache_dir=None, deletable=always)
+                                       deletable=always)
                     client.bulk = bulk
                 return resp
 

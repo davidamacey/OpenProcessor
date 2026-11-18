@@ -200,11 +200,9 @@ def build_stack(vlm_api: VlmApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     Image.new('RGB', (400, 300), (90, 120, 150)).save(buf, format='JPEG')
     frame.write_bytes(buf.getvalue())
     monkeypatch.setattr(image_serving, '_configured_roots', lambda config=None: (tmp_path,))
-    image_serving.THUMBNAIL_CACHE.clear()
 
     import src.config.curation_accessors as curation_config_mod
 
-    monkeypatch.setenv('OP_CROP_CACHE_DIR', str(tmp_path / 'crop_cache'))
     _install_derived_engine(tmp_path, monkeypatch)
     monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
 

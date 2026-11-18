@@ -11,7 +11,7 @@
 MobileCLIP2-S2 vectors come from ``POST /embed/image`` and ``POST /embed/text`` of the product API. The
 ``/embed/*`` routes serve MobileCLIP only, so PE-Core-L14-336 is read from the product's Triton models
 ``pe_image_encoder`` and ``pe_text_encoder`` with the product's whole-frame preprocessing
-(``src/utils/pe_preprocess.py``) and the PE tokenizer of the pinned ``perception_models``.
+(``scripts/bench/pe_preprocess.py``) and the PE tokenizer of the pinned ``perception_models``.
 Run from the repository root.
 """
 
@@ -125,7 +125,7 @@ class PeClient:
         self.tokenizer = SimpleTokenizer(context_length=PE_TEXT_CONTEXT)
 
     def image(self, path: Path) -> np.ndarray:
-        from src.utils.pe_preprocess import whole_frame_chw
+        from scripts.bench.pe_preprocess import whole_frame_chw
 
         chw = whole_frame_chw(str(path))
         if chw is None:

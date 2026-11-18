@@ -19,10 +19,8 @@ import asyncio
 # doesn't trigger ``src.services.__init__`` (which pulls Triton client
 # deps that aren't installed in slim test environments).
 import importlib.util as _ilu
-import io
 from pathlib import Path
 from typing import Any
-from unittest.mock import patch
 
 import pytest
 from PIL import Image
@@ -70,11 +68,6 @@ def _ensure_sample_image() -> Path:
 @pytest.fixture(scope='module')
 def sample_image() -> Path:
     return _ensure_sample_image()
-
-
-@pytest.fixture
-def fresh_cache() -> svc.ThumbnailCache:
-    return svc.ThumbnailCache(maxsize=8)
 
 
 # =============================================================================
@@ -206,93 +199,6 @@ def test_resolve_crop_root_uses_module_default_when_no_config_passed() -> None:
 
 
 # =============================================================================
-# Thumbnail cache hit/miss
-# =============================================================================
-
-
-def test_thumbnail_cache_miss_then_hit(sample_image: Path, fresh_cache: svc.ThumbnailCache) -> None:
-    bbox = (0.25, 0.25, 0.5, 0.5)
-    info = fresh_cache.cache_info()
-    assert info == {'hits': 0, 'misses': 0, 'current_size': 0, 'max_size': 8}
-
-    first = fresh_cache.get_or_compute(sample_image, bbox, size=64)
-    assert first.startswith(b'\xff\xd8'), 'must be JPEG magic bytes'
-    info1 = fresh_cache.cache_info()
-    assert info1['misses'] == 1
-    assert info1['hits'] == 0
-    assert info1['current_size'] == 1
-
-    second = fresh_cache.get_or_compute(sample_image, bbox, size=64)
-    assert second is first  # exact bytes returned from cache
-    info2 = fresh_cache.cache_info()
-    assert info2['hits'] == 1
-    assert info2['misses'] == 1
-
-
-def test_thumbnail_cache_distinguishes_size(
-    sample_image: Path, fresh_cache: svc.ThumbnailCache
-) -> None:
-    bbox = (0.25, 0.25, 0.5, 0.5)
-    fresh_cache.get_or_compute(sample_image, bbox, size=64)
-    fresh_cache.get_or_compute(sample_image, bbox, size=128)
-    info = fresh_cache.cache_info()
-    assert info['misses'] == 2
-    assert info['current_size'] == 2
-
-
-def test_thumbnail_cache_distinguishes_bbox(
-    sample_image: Path, fresh_cache: svc.ThumbnailCache
-) -> None:
-    fresh_cache.get_or_compute(sample_image, (0.0, 0.0, 0.5, 0.5), size=64)
-    fresh_cache.get_or_compute(sample_image, (0.5, 0.5, 1.0, 1.0), size=64)
-    info = fresh_cache.cache_info()
-    assert info['misses'] == 2
-    assert info['current_size'] == 2
-
-
-def test_thumbnail_cache_lru_eviction(sample_image: Path) -> None:
-    cache = svc.ThumbnailCache(maxsize=3)
-    for i in range(5):
-        cache.get_or_compute(sample_image, (0.0, 0.0, 0.1 + 0.05 * i, 0.5))
-    info = cache.cache_info()
-    assert info['current_size'] == 3
-    assert info['misses'] == 5
-
-
-def test_thumbnail_cache_rejects_bad_bbox_length(
-    sample_image: Path, fresh_cache: svc.ThumbnailCache
-) -> None:
-    with pytest.raises(ValueError, match='4 elements'):
-        fresh_cache.get_or_compute(sample_image, (0.0, 0.0, 1.0))
-
-
-def test_thumbnail_cache_rejects_zero_area_bbox(
-    sample_image: Path, fresh_cache: svc.ThumbnailCache
-) -> None:
-    with pytest.raises(ValueError, match=r'.'):
-        fresh_cache.get_or_compute(sample_image, (0.5, 0.5, 0.5, 0.5))
-
-
-def test_thumbnail_cache_uses_pil_correctly(
-    sample_image: Path, fresh_cache: svc.ThumbnailCache
-) -> None:
-    """Mock-based check that the PIL pipeline is invoked once per miss."""
-    real_open = Image.open
-    call_count = {'n': 0}
-
-    def counting_open(*args: object, **kwargs: object) -> Image.Image:
-        call_count['n'] += 1
-        return real_open(*args, **kwargs)  # type: ignore[arg-type]
-
-    with patch.object(Image, 'open', side_effect=counting_open):
-        fresh_cache.get_or_compute(sample_image, (0.1, 0.1, 0.6, 0.6))
-        fresh_cache.get_or_compute(sample_image, (0.1, 0.1, 0.6, 0.6))  # hit
-        fresh_cache.get_or_compute(sample_image, (0.2, 0.2, 0.7, 0.7))  # miss
-
-    assert call_count['n'] == 2  # one per unique bbox
-
-
-# =============================================================================
 # K6: served images are the clean source render, never an overlay
 # =============================================================================
 
@@ -310,66 +216,6 @@ def test_render_source_image_has_no_overlay_drawing_helpers_left() -> None:
         '_LABEL_TEXT_COLOR',
     ):
         assert not hasattr(svc, name), f'{name} should have been removed (K6)'
-
-
-# =============================================================================
-# A box under 32 px is served with its surroundings (ThumbnailCache until lane D4b removes it)
-# =============================================================================
-
-TINY = (0.5, 0.5, 0.5 + 7 / 400, 0.5 + 7 / 300)  # 7 x 7 px in a 400 x 300 photo
-
-
-@pytest.fixture
-def small_photo(tmp_path: Path) -> Path:
-    import numpy as np
-
-    path = tmp_path / 'photo.jpg'
-    rng = np.random.default_rng(1)
-    Image.fromarray(rng.integers(0, 255, (300, 400, 3), dtype=np.uint8)).save(path, quality=95)
-    return path
-
-
-def _size(jpeg: bytes) -> tuple[int, int]:
-    with Image.open(io.BytesIO(jpeg)) as img:
-        return img.size
-
-
-def test_the_thumbnail_of_a_tiny_box_is_the_padded_context_at_the_thumbnail_size(
-    small_photo: Path,
-) -> None:
-    """A 7 px cut shown as a 7 px image is a black tile in a 128 px card; below 32 px the
-    thumbnail is the box with its surroundings at the requested size instead."""
-    assert max(_size(svc.ThumbnailCache._render_thumbnail(small_photo, TINY, 384))) == 384
-
-
-def test_a_box_of_32_px_or_more_keeps_the_plain_thumbnail(small_photo: Path) -> None:
-    box = (0.5, 0.5, 0.5 + 32 / 400 + 1e-6, 0.5 + 20 / 300 + 1e-6)
-    assert _size(svc.ThumbnailCache._render_thumbnail(small_photo, box, 384)) == (32, 20)
-    just_under = (0.5, 0.5, 0.5 + 31 / 400 + 1e-6, 0.5 + 20 / 300 + 1e-6)
-    assert max(_size(svc.ThumbnailCache._render_thumbnail(small_photo, just_under, 384))) == 384
-
-
-def test_a_box_under_one_pixel_wide_still_renders_instead_of_a_400(small_photo: Path) -> None:
-    """int() truncation collapsed a sub-pixel box to no area: the card showed a broken image."""
-    sliver = (0.5004, 0.5, 0.5009, 0.52)  # both x edges map to pixel 200
-    assert max(_size(svc.ThumbnailCache._render_thumbnail(small_photo, sliver, 128))) == 128
-
-
-@pytest.mark.parametrize(
-    ('box', 'pad', 'low', 'high', 'longest'),
-    [
-        (TINY, 0.6, 320, 1024, 320),  # a tiny box is enlarged to the minimum side
-        ((0.0, 0.0, 1.0, 1.0), 0.6, 100, 200, 200),  # a large context is shrunk to the maximum
-        ((0.25, 0.25, 0.75, 0.75), 0.0, 100, 1024, 200),  # inside the limits it keeps its size
-    ],
-)
-def test_the_context_cut_is_scaled_into_its_side_bounds(
-    small_photo: Path, box: tuple[float, ...], pad: float, low: int, high: int, longest: int
-) -> None:
-    from src.services.curation.crop_preview import render_preview
-
-    jpeg = render_preview(small_photo, box, pad=pad, min_side=low, max_side=high)
-    assert max(_size(jpeg)) == longest
 
 
 # =============================================================================

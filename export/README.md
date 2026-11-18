@@ -139,8 +139,8 @@ Encoder) provides both towers of one shared 1024-d embedding space:
 
 | Tower | Consumer | Serving | Contract (hardcoded in `src/clients/pe_encoder.py`, `src/clients/pe_text_backends.py`) |
 |-------|----------|---------|-----------------------------------------------------|
-| Image (frame) | `PEEncoder.encode_images` → the frame `pe_embedding` field (near-dup, frame search, embedding viz) | Triton `pe_image_encoder`, **required** | `images` UINT8 `[B, 3, 336, 336]` → `image_embeddings` FP32 `[B, 1024]` |
-| Image (crops) | `PEEncoder.embed_crops` and the frame engine's `embed_crops` → the item and box vectors (clustering, search by picture, text search over crops) | Triton `pe_crop_encoder`, **required** | `images` UINT8 `[B, 3, 224, 224]` → `image_embeddings` FP32 `[B, 1024]` |
+| Image (frame) | the frame engine's `embed_frame` branch → the frame `pe_embedding` field (near-dup, frame search, embedding viz) | Triton `pe_image_encoder`, **required** | `images` UINT8 `[B, 3, 336, 336]` → `image_embeddings` FP32 `[B, 1024]` |
+| Image (crops) | the frame engine's `embed_crops` branch → the item and box vectors (clustering, search by picture, text search over crops) | Triton `pe_crop_encoder`, **required** | `images` UINT8 `[B, 3, 224, 224]` → `image_embeddings` FP32 `[B, 1024]` |
 | Text  | `PEEncoder.encode_text` → `GET /curation/projects/{project}/search/text` queries | **Triton `pe_text_encoder`** only (one shared GPU TensorRT FP16 instance for every uvicorn worker); there is no in-process fallback | `text_tokens` INT64 `[B, T≤32]` → `text_embeddings` FP32 `[B, 1024]` |
 
 Both embeddings come out L2-normalized. See
@@ -382,7 +382,7 @@ docker compose run --rm model-export python /app/export/export_paddleocr_rec.py 
 ### PE-Core-L14-336 Image Encoder (frame vector)
 - Input: `images` `[B, 3, 336, 336]` UINT8 RGB
   (resize shorter edge to 336, center-crop — see
-  `src/utils/pe_preprocess.py`); the engine applies PE-Core's
+  `scripts/bench/pe_preprocess.py`, the Python copy of the rule); the engine applies PE-Core's
   `(x / 255 - 0.5) / 0.5` itself (`export/uint8_input.py`, run by `build_pe_trt.sh`
   after the FP16 bake)
 - Output: `image_embeddings` `[B, 1024]` FP32, L2-normalized
@@ -397,7 +397,7 @@ docker compose run --rm model-export python /app/export/export_paddleocr_rec.py 
   (`pe_rope_layout.Geometry.for_input`).
 - Input: `images` `[B, 3, S, S]` UINT8 RGB, `S` = `PE_CROP_SIZE` (224 by default, or 336: `make pe-export-crop` and `make pe-build-crop-trt` read it, as does the installer; any other value exits 2): the **whole** box scaled to fit the square, aspect
   kept (antialiased when the box is larger than 224 px, plain bilinear when smaller: Pillow
-  `BILINEAR`, the rule beside `letterbox_geometry` in `src/domain/image_geometry.py`), on a square of grey 128 (`src/utils/pe_preprocess.py` `letterbox_crop_rgb`; the frame engine
+  `BILINEAR`, the rule beside `letterbox_geometry` in `src/domain/image_geometry.py`), on a square of grey 128 (`scripts/bench/pe_preprocess.py` `letterbox_crop_rgb`; the frame engine
   cuts the same square on the GPU, `native/frame_engine/src/branches/embed.rs`). 128 is the value that stays at
   the normalized zero: PE's transform has no pad (it squashes the image,
   `core.vision_encoder.transforms.get_image_transform`) and normalizes with mean 0.5, std 0.5.

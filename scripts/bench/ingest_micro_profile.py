@@ -35,9 +35,9 @@ if _HERE.is_file():  # piped through stdin inside the API container there is no 
 sys.path.insert(0, '/app')
 
 
+from scripts.bench.letterbox import letterbox_to_square
+from scripts.bench.pe_preprocess import letterbox_crop_rgb, to_chw, whole_frame_chw_from_bytes
 from src.clients.pe_encoder import PE_CROP_SIZE
-from src.services.detection.geometry import letterbox_to_square
-from src.utils.pe_preprocess import letterbox_crop_rgb, to_chw, whole_frame_chw_from_bytes
 
 
 OPERATIONS = (

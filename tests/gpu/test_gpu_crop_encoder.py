@@ -4,7 +4,7 @@ GPU tier, like ``test_gpu_decode_parity.py``: ``OP_TEST_FRAME_ENGINE_GRPC`` name
 model server it calls, ``OP_TEST_CROP_MODEL`` the crop encoder's name there (default ``pe_crop_encoder``; the lane
 stack loads it under a lane name) and ``OP_TEST_CROP_SIZE`` its input size (default 224).
 
-The truth is the host copy of the rule, ``src.utils.pe_preprocess.letterbox_crop_rgb`` (OpenCV on a Pillow-decoded
+The truth is the host copy of the rule, ``scripts.bench.pe_preprocess.letterbox_crop_rgb`` (OpenCV on a Pillow-decoded
 photo), sent straight to the crop model. The engine cuts the same square with its CUDA kernels from an nvJPEG decode, so
 the two vectors differ by the decoders and the filters' rounding only; the centre-crop square (the retired rule) is
 the negative control: it must be farther from the engine's vector than the letterbox is, on a wide box.
@@ -21,9 +21,9 @@ import pytest
 from PIL import Image
 
 from scripts.bench.gpu_decode_lib import pe_square_geometry
+from scripts.bench.pe_preprocess import letterbox_crop_rgb
 from src.domain import frame_engine_wire as wire
 from src.domain.image_geometry import crop_rect
-from src.utils.pe_preprocess import letterbox_crop_rgb
 
 
 pytestmark = pytest.mark.gpu

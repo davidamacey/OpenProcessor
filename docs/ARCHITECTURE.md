@@ -119,8 +119,7 @@ checkout. GPU placement comes from `.env` keys, not from the compose files.
 Named volumes: `openprocessor-pg` (PostgreSQL), `openprocessor-queue` (Valkey's append-only
 file), `openprocessor-state` (training runs and other state files), `openprocessor-store` (uploaded
 originals, with the landing folder `landing/` inside it; read-write in the front and the engine,
-read-only in Python), the crop cache
-(tmpfs). Per-project exports and bake-off data
+read-only in Python). Per-project exports and bake-off data
 live under `./data/projects/<slug>/`. Container names are
 `<project>-<service>-<n>`; no service sets `container_name`.
 
@@ -787,7 +786,7 @@ mutable `dict`, `set` or `list`. Concurrency that must finish before the answer 
   project past the capacity limit answers 409 with the capacity figures.
 - Job state, events and claims live in PostgreSQL and the broker is Valkey, so API
   and worker replicas need no shared job directory. Several hosts also need a shared
-  POSIX volume for uploads, exports and the crop cache; the GPU-arbiter overlay is
+  POSIX volume for uploads and exports; the GPU-arbiter overlay is
   single-host, and upgrades are stop-the-world (old and new processes never run
   together). See [INSTALLATION.md](../INSTALLATION.md).
 - Workers: the Celery workers' concurrency is set per queue in `docker-compose.yml`

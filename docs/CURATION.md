@@ -210,7 +210,7 @@ Per-project keyboard bindings for the labeling frontend.
 
 ## Ingest
 
-Ingest does duplicate detection, a quality gate, crop-cache population, PE embedding
+Ingest does duplicate detection, a quality gate, PE embedding
 and bulk indexing. Routes for one image, a batch, an upload, and a folder or manifest
 run are in the [API reference](../docs-site/docs/api-reference/curation.mdx).
 Cropwright steps: [Ingest](../docs-site/docs/cropwright/user-guide/ingest.md).

@@ -24,7 +24,7 @@ LAB_ICC = ImageCms.ImageCmsProfile(ImageCms.createProfile('LAB')).tobytes()
 
 
 def _srgb_class(icc: bytes | None) -> str:
-    from src.utils.icc_srgb import profile_kind
+    from scripts.bench.icc_srgb import profile_kind
 
     return profile_kind(icc)
 

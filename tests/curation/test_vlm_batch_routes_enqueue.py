@@ -39,7 +39,7 @@ def bound(pg, job_env, tmp_path, monkeypatch):
     slug = f'vb-{uuid.uuid4().hex[:6]}'
     project = make_project(pg, slug)
     record = replace(new_project_record(slug, base_curation_config()), id=project)
-    cfg = replace(base_curation_config(), crop_cache_dir=tmp_path / 'cache')
+    cfg = replace(base_curation_config(), state_dir=tmp_path / 'state')
     monkeypatch.setattr(vlm_batch, 'base_curation_config', lambda: cfg)
 
     async def pins(*_a, **_k):
@@ -110,7 +110,7 @@ async def test_a_failed_enqueue_removes_the_staged_images(pg, bound, producer, w
     producer.fail_send = True
     with pytest.raises(RequestRejectedError):
         await _verify(b'x')
-    assert vlm_batch.staging_store().list_prefix('cache/vlm_batch') == []
+    assert vlm_batch.staging_store().list_prefix('staging/vlm_batch') == []
 
 
 async def test_the_sweep_removes_a_cancelled_queued_jobs_images_and_keeps_a_running_ones(
@@ -130,7 +130,7 @@ async def test_the_sweep_removes_a_cancelled_queued_jobs_images_and_keeps_a_runn
         'WHERE id = %s', uuid.UUID(running['job_id']))  # fmt: skip
     removed = vlm_batch_sweep.run_sweep()
     assert removed == [by_job[cancelled['job_id']]]
-    left = vlm_batch.staging_store().list_prefix('cache/vlm_batch')
+    left = vlm_batch.staging_store().list_prefix('staging/vlm_batch')
     assert [k.split('/')[2] for k in left] == [by_job[running['job_id']]]
 
 

@@ -29,6 +29,8 @@ RETIRED_REMOVED_ENV=(
     "OP_SEARCH_IMAGE_MAX_PIXELS|the engine's size limit answers the 413"
     "OP_INGEST_INFLIGHT_MB|the engine decodes every photo; the API holds no decoded pixels to bound"
     "OP_INGEST_GPU_DECODE|the frame engine decodes every photo; the API has no host stage to fall back to"
+    "OP_CROP_CACHE_DIR|derived files live in the store; there is no crop cache"
+    "OP_CROP_CACHE_MAX_BYTES|derived files live in the store; there is no crop cache"
 )
 
 # refuse_retired_env FILE -- exit 2 naming the new variable for every retired name set in FILE

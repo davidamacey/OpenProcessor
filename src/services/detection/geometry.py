@@ -1,28 +1,13 @@
-"""Shared crop/bbox geometry helpers for the detection subsystem.
-
-Extracted from the curation ingest service and from this repo's own
-:mod:`src.services.detection.cascade_detect`, which previously each
-carried their own near-identical copy of the letterbox/undo-letterbox
-math. Both the curation ingest service
-(:mod:`src.services.curation.ingest`) and the region-detection cascade
-import these functions so bbox math, crop ids and letterbox transforms
-stay bit-identical across the two pipelines.
+"""Shared bbox and crop-id helpers for the detection subsystem: normalised boxes, areas, IoU and
+the stable crop id.
 """
 
 from __future__ import annotations
 
 from hashlib import sha256
-from typing import TYPE_CHECKING, Any
-
-import numpy as np
+from typing import Any
 
 from src.domain.detector_ids import detector_id
-from src.domain.image_geometry import letterbox_geometry
-from src.utils.stage_timing import stage_timer
-
-
-if TYPE_CHECKING:
-    from PIL import Image
 
 
 def bbox_norm(
@@ -115,61 +100,8 @@ def iou(a: tuple[float, float, float, float], b: tuple[float, float, float, floa
     return inter / union
 
 
-def letterbox_params(
-    img: Image.Image,
-    target: int,
-) -> tuple[float, tuple[float, float]]:
-    """The ``(scale, (pad_w, pad_h))`` :func:`letterbox_to_square` would produce.
-
-    Pure arithmetic — no resize, no allocation. Callers that already hold
-    a detector's raw output and only need the parameters to map boxes
-    back to source coordinates use this instead of re-letterboxing the
-    image just to throw the pixels away.
-
-    Raises:
-        ValueError: If ``img`` has a zero-size dimension.
-    """
-    lb = letterbox_geometry(*img.size, target)
-    return lb.scale, (lb.pad_w, lb.pad_h)
-
-
-def letterbox_to_square(
-    img: Image.Image,
-    target: int,
-    fill: tuple[int, int, int] = (114, 114, 114),
-) -> tuple[np.ndarray, float, tuple[float, float]]:
-    """Letterbox (aspect-preserving pad) a PIL image to ``target`` x ``target``.
-
-    Returns:
-        Tuple ``(chw, scale, (pad_w, pad_h))``:
-
-        * ``chw``: ``(1, 3, target, target)`` uint8 array of RGB pixels
-          (the engine scales them to ``[0, 1]`` itself).
-        * ``scale``: Uniform scale factor applied to width and height.
-        * ``(pad_w, pad_h)``: Pixel padding on the left/top edges (the
-          canvas is centered, so right/bottom padding is implied).
-
-    Raises:
-        ValueError: If ``img`` has a zero-size dimension.
-    """
-    from PIL import Image as PILImage
-
-    lb = letterbox_geometry(*img.size, target)
-
-    with stage_timer('letterbox'):
-        resized = img.resize((lb.new_w, lb.new_h), PILImage.Resampling.BILINEAR)
-
-        canvas = PILImage.new('RGB', (target, target), fill)
-        canvas.paste(resized, (lb.left, lb.top))
-
-        chw = np.ascontiguousarray(np.asarray(canvas).transpose(2, 0, 1))[None]
-        return chw, lb.scale, (lb.pad_w, lb.pad_h)
-
-
 __all__ = [
     'bbox_norm',
     'crop_id',
     'iou',
-    'letterbox_params',
-    'letterbox_to_square',
 ]

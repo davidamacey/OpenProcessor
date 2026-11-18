@@ -3,8 +3,7 @@
 What the picture routes still use from here: the safe path of a stored original, its source
 root and the typed ``source_missing`` answer, and the item lookup. The pictures themselves (crops,
 thumbnails, previews) are files the engine writes, served by
-:mod:`src.services.curation.derived_files`. :class:`ThumbnailCache` stays for the modules that
-still render crops in process (lane D4b removes it).
+:mod:`src.services.curation.derived_files`.
 
 The OpenSearch item lookup is intentionally factored into a private
 ``_fetch_crop()`` helper so unit tests can mock it easily.
@@ -17,21 +16,14 @@ archive or a training-corpus mount).
 
 from __future__ import annotations
 
-import io
 from pathlib import Path
-from threading import Lock
 from typing import TYPE_CHECKING, Any
-
-from cachetools import LRUCache
-from PIL import Image, ImageOps
 
 from src.clients.photo_path import originals_dir
 from src.config import CurationConfig, get_curation_config
 from src.config.project_context import ProjectHasNoKeyError, ProjectNotBound, current_project_key
 from src.config.storage import configured_source_roots
 from src.core.exceptions import RequestRejectedError
-from src.domain.preview_geometry import pixel_box
-from src.services.curation.crop_preview import render_preview
 
 
 if TYPE_CHECKING:
@@ -225,135 +217,6 @@ def resolve_safe_path(
 
 
 # =============================================================================
-# Thumbnail Cache (LRU 2000 entries)
-# =============================================================================
-
-
-THUMBNAIL_CACHE_MAX_ENTRIES = 2000  # ~50MB at 128x128 JPEG q=85.
-
-
-class ThumbnailCache:
-    """LRU cache of item-crop thumbnails (JPEG bytes).
-
-    Key: ``(image_path, bbox_norm_tuple, size)``. Value: encoded JPEG
-    bytes ready to stream. Hits/misses are tracked for the cache-stats
-    diagnostics endpoint.
-    """
-
-    def __init__(self, maxsize: int = THUMBNAIL_CACHE_MAX_ENTRIES) -> None:
-        self._cache: Any = LRUCache(maxsize=maxsize)
-        self._lock = Lock()
-        self._hits = 0
-        self._misses = 0
-        self._maxsize = maxsize
-
-    @staticmethod
-    def _normalize_bbox(
-        bbox_norm: tuple[float, ...] | list[float],
-    ) -> tuple[float, float, float, float]:
-        if len(bbox_norm) != 4:
-            raise ValueError(f'bbox_norm must have 4 elements, got {len(bbox_norm)}')
-        x1, y1, x2, y2 = (float(v) for v in bbox_norm)
-        # Round to 6 decimals so floating-point noise doesn't fragment
-        # the cache for what is morally the same bbox.
-        return (round(x1, 6), round(y1, 6), round(x2, 6), round(y2, 6))
-
-    def get_or_compute(
-        self,
-        image_path: Path,
-        bbox_norm: tuple[float, ...] | list[float],
-        size: int = 128,
-    ) -> bytes:
-        """Return cached or freshly-computed thumbnail for ``image_path``.
-
-        Args:
-            image_path: Absolute path to the source JPEG (must already be
-                resolved+validated by ``resolve_safe_path``).
-            bbox_norm: ``(x1, y1, x2, y2)`` normalized 0-1 coords.
-            size: Square thumbnail size in pixels (default 128).
-
-        Returns:
-            JPEG-encoded bytes (q=85).
-        """
-        key = (str(image_path), self._normalize_bbox(bbox_norm), int(size))
-        with self._lock:
-            cached = self._cache.get(key)
-            if cached is not None:
-                self._hits += 1
-                typed: bytes = cached
-                return typed
-
-        # Miss — compute outside the lock so concurrent requests for
-        # different keys can run in parallel.
-        thumb_bytes = self._render_thumbnail(image_path, bbox_norm, size)
-
-        with self._lock:
-            self._cache[key] = thumb_bytes
-            self._misses += 1
-        return thumb_bytes
-
-    @staticmethod
-    def _render_thumbnail(
-        image_path: Path,
-        bbox_norm: tuple[float, ...] | list[float],
-        size: int,
-    ) -> bytes:
-        """Open, exif-rotate, crop, resize, JPEG-encode."""
-        with Image.open(image_path) as src:
-            img = ImageOps.exif_transpose(src)
-            if img.mode != 'RGB':
-                img = img.convert('RGB')
-            x1, y1, x2, y2 = pixel_box(bbox_norm, *img.size)
-            if max(x2 - x1, y2 - y1) < SMALL_CROP_PX:
-                # A cut this small is a few pixels that Image.thumbnail never enlarges: the
-                # card would show a black tile. Serve the box with its surroundings instead.
-                return render_preview(
-                    image_path,
-                    bbox_norm,
-                    pad=SMALL_CROP_PAD,
-                    min_side=size,
-                    max_side=size,
-                )
-            # PIL.Image.thumbnail() preserves aspect ratio — fits the largest
-            # dimension to ``size`` and scales the other proportionally. The
-            # frontend pairs this with object-contain + neutral letterbox so a
-            # 200x600 tall crop displays at 43x128 inside a 128x128 cell
-            # instead of being squashed to a 128x128 square.
-            crop = img.crop((x1, y1, x2, y2))
-            crop.thumbnail((size, size), Image.Resampling.LANCZOS)
-            buf = io.BytesIO()
-            crop.save(buf, format='JPEG', quality=85)
-            return buf.getvalue()
-
-    def cache_info(self) -> dict[str, int]:
-        """Return cache stats for the diagnostics endpoint."""
-        with self._lock:
-            return {
-                'hits': self._hits,
-                'misses': self._misses,
-                'current_size': len(self._cache),
-                'max_size': self._maxsize,
-            }
-
-    def clear(self) -> None:
-        """Drop all cached thumbnails (test helper)."""
-        with self._lock:
-            self._cache.clear()
-            self._hits = 0
-            self._misses = 0
-
-
-SMALL_CROP_PX = 32
-"""A crop whose longest side is under this many source pixels is served with context."""
-SMALL_CROP_PAD = 0.6
-"""Context added on every side of a small crop, as a share of the box (the preview default)."""
-
-# Module-level singleton used by the router. The router imports this
-# directly so the cache survives across requests.
-THUMBNAIL_CACHE = ThumbnailCache()
-
-
-# =============================================================================
 # OpenSearch crop fetcher (stub-friendly)
 # =============================================================================
 
@@ -459,6 +322,14 @@ def resolve_crop_root(image_path: str, config: CurationConfig | None = None) -> 
         if head == alias_lower or head.startswith(alias_lower):
             return alias_root
     return cfg.source_root
+
+
+def resolved_image_path(image_path: str) -> Path:
+    """``image_path`` resolved (and traversal-checked) under its crop root.
+
+    Raises ``RequestRejectedError`` (400/404) when the stored path is not servable.
+    """
+    return resolve_safe_path(image_path, resolve_crop_root(image_path))
 
 
 SOURCE_MISSING = 'source_missing'

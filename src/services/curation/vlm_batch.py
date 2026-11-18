@@ -20,6 +20,7 @@ from src.clients.occ import occ_skip_on_conflict_bulk
 from src.clients.storage.roots import RootedStore
 from src.config import get_curation_config
 from src.config.curation_accessors import base_curation_config, items_index
+from src.config.storage import staging_dir
 from src.core.logging import get_logger
 from src.domain.job_failure import JobFailedError
 from src.domain.storage_keys import make_key
@@ -50,7 +51,7 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-STAGING_ROOT = 'cache'
+STAGING_ROOT = 'staging'
 STAGING_DIR = 'vlm_batch'
 
 #: Long edge of the crops sent to a VLM by the label and region routes.
@@ -140,9 +141,9 @@ async def fail_on_rejection(labeler: Any) -> AsyncIterator[None]:
 
 
 def staging_store() -> RootedStore:
-    """The deployment-wide cache root (not a project's), so the route, the handler and the
+    """The deployment-wide staging root (not a project's), so the route, the handler and the
     unbound sweep all see one place."""
-    return RootedStore({STAGING_ROOT: base_curation_config().crop_cache_dir})
+    return RootedStore({STAGING_ROOT: staging_dir(base_curation_config())})
 
 
 def staging_prefix(batch_id: str) -> str:

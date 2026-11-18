@@ -1,4 +1,4 @@
-"""The class of an embedded profile (``icc_srgb.profile_kind``): decided from the profile's own tags
+"""The class of an embedded profile (``scripts/bench/icc_srgb.py`` ``profile_kind``): decided from the profile's own tags
 when they settle it, by the transform otherwise, and computed once however many threads meet a
 new profile at the same moment.
 
@@ -20,7 +20,7 @@ import numpy as np
 import pytest
 from PIL import Image, ImageCms
 
-from src.utils import icc_srgb
+from scripts.bench import icc_srgb
 
 
 ICC = Path(__file__).resolve().parent / 'fixtures' / 'icc'

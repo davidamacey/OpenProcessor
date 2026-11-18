@@ -137,11 +137,6 @@ _API_METRICS = frozenset(
         'op_source_image_decode_count_total',
         'op_source_image_prefetch_hits_total',
         'op_source_image_prefetch_misses_total',
-        'op_thumbnail_cache_hits_total',
-        'op_thumbnail_cache_misses_total',
-        'op_shm_crop_cache_hits_total',
-        'op_shm_crop_cache_misses_total',
-        'op_shm_crop_cache_evictions_total',
         'op_open_vocab_items_written_total',
         'op_ingest_occ_final_conflict_total',
         'op_vlm_call_combined_count_total',
@@ -391,7 +386,7 @@ def test_a_contact_point_that_cannot_deliver_says_so_in_its_name() -> None:
 
 def test_the_ingest_dashboard_lists_every_ingest_stage() -> None:
     """A stage timer nobody can pick in the stage selector is a measurement nobody reads (the
-    per-photo flow adds ``crop_cache`` beside the engine call, claim and publish timers)."""
+    per-photo flow adds its own timers beside the engine call, claim and publish)."""
     from src.utils.stage_timing import STAGES
 
     dashboard = json.loads(

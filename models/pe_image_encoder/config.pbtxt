@@ -1,12 +1,12 @@
 # PE-Core-L14-336 image encoder — whole-frame embeddings.
 #
-# Consumed by src/clients/pe_encoder.py (PEEncoder.encode_images); the
+# Consumed by the frame engine (plan.embed); the
 # resulting vector is stored as the curation frame `pe_embedding` field and backs
 # semantic search, near-duplicate detection and the embedding visualization.
-# The tensor names below are a contract with that client.
+# The tensor names below are a contract with the engine.
 #
 # Input:  images [B, 3, 336, 336] UINT8 RGB pixels,
-#         resized and center-cropped (see src/utils/pe_preprocess.py);
+#         resized and center-cropped (see scripts/bench/pe_preprocess.py);
 #         the engine scales them and applies PE-Core's 0.5/0.5 mean/std itself
 #         (export/uint8_input.py)
 # Output: image_embeddings [B, 1024] FP32, L2-normalized

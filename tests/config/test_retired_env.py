@@ -174,3 +174,14 @@ def test_the_auto_label_state_dir_is_retired(monkeypatch: pytest.MonkeyPatch) ->
     monkeypatch.setenv('OP_AUTO_LABEL_STATE_DIR', '/jobs/auto_label')
     with pytest.raises(RuntimeError, match='OP_AUTO_LABEL_STATE_DIR was removed'):
         reject_retired_env()
+
+
+@pytest.mark.parametrize(
+    'name', ['OP_CROP_CACHE_DIR', 'OP_CROP_CACHE_MAX_BYTES', 'GEMMA_CROP_CACHE_DIR']
+)
+def test_the_crop_cache_settings_are_refused_at_start_as_removed(
+    name: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv(name, '/dev/shm/x')
+    with pytest.raises(RuntimeError, match=r'removed: derived files live in the store'):
+        reject_retired_env()

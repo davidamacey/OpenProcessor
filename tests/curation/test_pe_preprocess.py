@@ -1,4 +1,4 @@
-"""Tests for src.utils.pe_preprocess.
+"""Tests for scripts.bench.pe_preprocess.
 
 The PE engine takes uint8 pixels and normalizes in its graph (``export/uint8_input.py``), so
 preprocessing here is a resize, a pad (crops: the letterbox) and a layout change, with no arithmetic.
@@ -8,8 +8,9 @@ from __future__ import annotations
 
 import numpy as np
 
+from scripts.bench.pe_preprocess import letterbox_crop_rgb, to_chw
+from src.clients.pe_encoder import PE_SIZE
 from src.domain.image_geometry import CROP_FILL
-from src.utils.pe_preprocess import PE_SIZE, letterbox_crop_rgb, to_chw, to_chw_into
 
 
 class TestToChw:
@@ -26,13 +27,6 @@ class TestToChw:
         chw = to_chw(rgb)
         assert chw.shape == (4, 3, 20, 30)
         np.testing.assert_array_equal(chw[2, 0], rgb[2, ..., 0])
-
-    def test_into_a_slot_from_a_non_contiguous_crop(self) -> None:
-        big = np.random.default_rng(3).integers(0, 256, size=(90, 80, 3), dtype=np.uint8)
-        view = big[10:50, 20:70]  # a crop cut out of a frame is such a view
-        out = np.empty((3, 40, 50), dtype=np.uint8)
-        to_chw_into(out, view)
-        np.testing.assert_array_equal(out, to_chw(view))
 
 
 class TestLetterboxCropZeroSize:
@@ -81,7 +75,7 @@ class TestWholeFrameFromBytes:
 
         from PIL import Image
 
-        from src.utils.pe_preprocess import whole_frame_chw, whole_frame_chw_from_bytes
+        from scripts.bench.pe_preprocess import whole_frame_chw, whole_frame_chw_from_bytes
 
         arr = np.random.default_rng(3).integers(0, 256, size=(480, 640, 3), dtype=np.uint8)
         buf = io.BytesIO()
@@ -98,24 +92,10 @@ class TestWholeFrameFromBytes:
         np.testing.assert_array_equal(from_bytes, from_disk)
 
     def test_undecodable_and_empty_bytes_return_none(self) -> None:
-        from src.utils.pe_preprocess import whole_frame_chw_from_bytes
+        from scripts.bench.pe_preprocess import whole_frame_chw_from_bytes
 
         assert whole_frame_chw_from_bytes(b'') is None
         assert whole_frame_chw_from_bytes(b'not an image') is None
-
-
-def test_embed_crops_batch_is_the_stacked_uint8_layout() -> None:
-    from src.clients.pe_encoder import PE_CROP_SIZE, _preprocess_crops
-
-    rng = np.random.default_rng(4)
-    crops = [
-        rng.integers(0, 256, size=(h, w, 3), dtype=np.uint8)
-        for h, w in ((20, 30), (500, 410), (7, 9))
-    ] + [np.zeros((0, 5, 3), dtype=np.uint8)]
-    expected = np.stack([to_chw(letterbox_crop_rgb(c, PE_CROP_SIZE)) for c in crops], axis=0)
-    batch = _preprocess_crops(crops)
-    assert batch.dtype == np.uint8
-    np.testing.assert_array_equal(batch, expected)
 
 
 def test_build_script_normalizes_with_the_pe_core_mean_and_std() -> None:

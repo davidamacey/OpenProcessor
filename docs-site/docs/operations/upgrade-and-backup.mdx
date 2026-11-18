@@ -240,7 +240,6 @@ An upgrade from 0.6.0 cannot use `--no-start`.
 | MLflow runs | volume `mlflow_data` | no |
 | Triton model repository, promoted models | `models/` | no |
 | Hugging Face and vLLM caches | `cache/` | no |
-| Crop cache | tmpfs, rebuilt after a restart | not needed |
 | Prometheus, Grafana, Loki | named volumes (monitoring profile) | no |
 
 Volume names start with your compose project name (default `openprocessor`),

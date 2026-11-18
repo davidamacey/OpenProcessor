@@ -159,8 +159,4 @@ _.import_item  # import and combine claim builders: wired by storage steps 2 to 
 _.DEFAULT_PRECEDENCE  # the machine class precedence order: wired by storage steps 2 to 4; entry removed by that lane
 _.profile_lanes  # scripts/codegen/frame_engine_lane_budget.py: the installer profile lane arithmetic the recorded lane_budget.json and tests/test_frame_engine_profile_sizes.py are held to; its generator was deleted with the Python engine (lane A1, chapter 1)
 _.sized_megapixels  # scripts/codegen/frame_engine_lane_budget.py: the sizing arithmetic the recorded lane_budget.json is held to; its generator was deleted with the Python engine (lane A1, chapter 1)
-_.project_crop_cache_dir  # src/services/curation/source_image_cache.py: unused once ingest stops saving crop bytes (lane D2, chapter 1); lane D4b deletes the crop cache and this entry
-_.write_crop_cache  # src/services/curation/source_image_cache.py: unused once ingest stops saving crop bytes (lane D2, chapter 1); lane D4b deletes the crop cache and this entry
 _.has_work  # src/domain/frame_engine_wire.py: DerivedSpec.has_work, the derived_work flag of parse_plan: first caller lane D2 (chapter 1); entry removed by that lane
-_.validate_image  # src/utils/image_processing.py: no caller since lane D3; lane D3b deletes it and this entry
-_.evict_crop_cache  # src/services/curation/source_image_cache.py: no caller once item delete and geometry erase through forget_derived (lane D4d, chapter 1); lane D4b deletes the crop cache and this entry

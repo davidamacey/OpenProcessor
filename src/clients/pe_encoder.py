@@ -1,11 +1,11 @@
 """Unified PE-Core-L14 client.
 
-Two encoders ship under one class, both on Triton:
+The class serves the text tower; the image encoders run in the frame engine:
 
-* **Image encoders**: the frame encoder ``pe_image_encoder`` (336 input, one centre square per
-  photo) and the crop encoder ``pe_crop_encoder`` (its own input size, the whole box letterboxed;
-  the same weights built at a 224 input), through an :class:`AsyncTritonPool`. They are two models
-  and two vector spaces; the text tower below matches both.
+* **Image encoders** (names and sizes here, calls in the engine): the frame encoder
+  ``pe_image_encoder`` (336 input, one centre square per photo) and the crop encoder
+  ``pe_crop_encoder`` (its own input size, the whole box letterboxed; the same weights built at a
+  224 input). They are two models and two vector spaces; the text tower below matches both.
 * **Text encoder**: the text-tower graph from ``export/export_pe_text_encoder.py`` served as
   ``pe_text_encoder`` (onnxruntime backend, one CPU instance shared by every uvicorn worker),
   called synchronously through :class:`~src.clients.pe_text_backends.TritonTextBackend` and
@@ -22,7 +22,7 @@ last EOT (:func:`~src.clients.pe_text_backends.trim_text_tokens`).
 Heavy imports (the tokenizer's package, tritonclient) live inside the loaders so this module
 stays importable without them.
 
-Embedding contract (both paths): shape ``(N, 1024)`` for a batch, ``float32``, each row
+Embedding contract: shape ``(N, 1024)`` for a batch, ``float32``, each row
 L2-normalized, so a dot product is the cosine similarity.
 """
 
@@ -47,20 +47,12 @@ from src.config.env import env_str
 from src.config.settings import TritonModelConfig
 from src.core.logging import get_logger
 from src.domain.embedding_spaces import EncoderBuild, Target
-from src.utils.cpu_pool import run_cpu
-from src.utils.pe_preprocess import PE_SIZE, letterbox_crop_rgb, to_chw_into
 from src.utils.retry import retry_sync
 from src.utils.search_timing import search_annotate
-from src.utils.stage_timing import stage_timer
 
 
 if TYPE_CHECKING:
     from src.clients.triton_pool_core import AsyncTritonPool
-
-# Chunk size for embed_crops -- respects the PE Triton model's configured
-# max_batch_size on typical deployments.
-PE_CROP_MAX_BATCH = 32
-
 
 logger = get_logger(__name__)
 
@@ -68,6 +60,8 @@ logger = get_logger(__name__)
 PE_IMAGE_MODEL = TritonModelConfig.PE_IMAGE_MODEL
 PE_CROP_MODEL = TritonModelConfig.PE_CROP_MODEL
 PE_CROP_SIZE = TritonModelConfig.PE_CROP_SIZE
+#: the frame encoder's input edge in pixels (shorter edge to this, then the centre square)
+PE_SIZE = 336
 
 
 def crop_encoder_build() -> EncoderBuild:
@@ -91,16 +85,6 @@ _TEXT_CACHE_SIZE = 256
 TextCacheInfo = namedtuple('TextCacheInfo', ['hits', 'misses', 'maxsize', 'currsize'])
 
 
-def _preprocess_crops(crops: list[np.ndarray]) -> np.ndarray:
-    """The crop encoder's preprocessing of HWC-uint8 crops into one ``(N, 3, S, S)`` batch (each
-    crop letterboxed whole, ``S`` = :data:`PE_CROP_SIZE`)."""
-    with stage_timer('pe_preprocess'):
-        batch = np.empty((len(crops), 3, PE_CROP_SIZE, PE_CROP_SIZE), dtype=np.uint8)
-        for slot, crop in zip(batch, crops, strict=True):
-            to_chw_into(slot, letterbox_crop_rgb(crop, PE_CROP_SIZE))
-        return batch
-
-
 def _l2_normalize(matrix: np.ndarray) -> np.ndarray:
     """L2-normalize rows of a 2-D matrix (no-op on zero vectors)."""
     if matrix.ndim == 1:
@@ -120,8 +104,8 @@ class TextModelNotReady(RuntimeError):  # noqa: N818 - names the state, not an e
 class PEEncoder:
     """Unified PE-Core-L14-336 client.
 
-    Both the image path (``pe_image_encoder``) and the text path (``pe_text_encoder``) run on
-    Triton; text queries sit behind a per-query LRU cache. The text model name defaults to
+    The text path (``pe_text_encoder``) runs on Triton; text queries sit behind a per-query LRU
+    cache. The text model name defaults to
     ``OP_PE_TEXT_TRITON_MODEL``; the keyword overrides it (tests, scripts).
     """
 
@@ -148,74 +132,6 @@ class PEEncoder:
         self._cache_hits = 0
         self._cache_misses = 0
         self._cache_lock = threading.Lock()
-
-    # ------------------------------------------------------------------
-    # Image path — Triton
-    # ------------------------------------------------------------------
-
-    async def encode_images(self, chws: np.ndarray, model: str = PE_IMAGE_MODEL) -> np.ndarray:
-        """Encode pre-preprocessed image tensors via Triton.
-
-        Args:
-            chws: ``(N, 3, H, W)`` uint8 RGB pixels, already preprocessed for ``model``; the
-                engine applies the PE-Core normalization.
-            model: the Triton image encoder: the frame encoder (default) or the crop encoder.
-
-        Returns:
-            ``(N, 1024)`` L2-normalized float32.
-        """
-        if self.triton_pool is None:
-            raise RuntimeError(
-                'PEEncoder.encode_images requires a triton_pool; '
-                'construct PEEncoder(triton_pool=...) before calling.'
-            )
-        if chws.ndim != 4 or chws.shape[1] != 3:
-            raise ValueError(f'encode_images expects (N, 3, H, W) uint8; got shape {chws.shape}')
-
-        from tritonclient.grpc import InferRequestedOutput
-
-        from src.clients.triton_pool_core import uint8_images_input
-
-        inp = await run_cpu(uint8_images_input, chws, nbytes=chws.nbytes)
-        outs = [InferRequestedOutput('image_embeddings')]
-        with stage_timer('embed', nbytes=chws.nbytes):
-            result = await self.triton_pool.infer(model, [inp], outputs=outs)
-        embeddings = np.asarray(result.as_numpy('image_embeddings'), dtype=np.float32)
-        return _l2_normalize(embeddings)
-
-    async def embed_crops(
-        self,
-        crops: list[np.ndarray],
-        max_batch: int = PE_CROP_MAX_BATCH,
-    ) -> np.ndarray:
-        """Preprocess + encode a list of HWC-uint8 RGB item crops with the crop encoder.
-
-        Letterboxes each whole crop to the crop encoder's square (:func:`~src.utils.pe_preprocess.
-        letterbox_crop_rgb`; the engine applies the PE-Core 0.5/0.5 normalize), then
-        chunks at ``max_batch`` to respect the encoder's configured Triton
-        max batch size. :meth:`encode_images` already L2-normalizes its
-        output, so the returned rows are unit-norm.
-
-        Args:
-            crops: HWC uint8 RGB arrays, any size (including degenerate /
-                zero-size, which :func:`~src.utils.pe_preprocess.letterbox_crop_rgb` maps to a
-                square of the fill).
-            max_batch: Max crops per Triton call.
-
-        Returns:
-            ``(len(crops), 1024)`` L2-normalized float32. Empty input ->
-            ``(0, 1024)``.
-        """
-        if not crops:
-            return np.zeros((0, PE_EMBEDDING_DIM), dtype=np.float32)
-
-        chws = await run_cpu(_preprocess_crops, crops, nbytes=sum(c.nbytes for c in crops))
-
-        rows: list[np.ndarray] = []
-        for start in range(0, chws.shape[0], max_batch):
-            chunk = chws[start : start + max_batch]
-            rows.append(await self.encode_images(chunk, PE_CROP_MODEL))
-        return np.concatenate(rows, axis=0)
 
     # ------------------------------------------------------------------
     # Text path: Triton's pe_text_encoder, LRU-cached per query

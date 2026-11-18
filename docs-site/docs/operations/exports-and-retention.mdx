@@ -81,7 +81,6 @@ Exports, training runs and caches would otherwise grow without bound.
 | Auto-named exports (`YYYYMMDDTHHMMSSZ` dirs) | Keep-last, applied best-effort after every successful export | `OP_EXPORT_KEEP_LAST` (default `5`, `0` keeps all) |
 | Export backlog | Same planner, by hand | `prune_exports.py [--keep-last N] [--apply]` |
 | Finished training runs and bake-off output | Keep-last, by hand | `prune_training_runs.py [--keep-last N] [--bakeoff-out-keep-last N] [--apply]` |
-| Crop cache | Pruned back toward 90% of the cap once exceeded (checked every ~256 ingest writes) | `OP_CROP_CACHE_MAX_BYTES` |
 | Events | Rows older than 24 hours are deleted by the reaper | none (fixed) |
 
 Both scripts live in `scripts/curation/` and ship in the Python API image (service `api-py`). Run them there:

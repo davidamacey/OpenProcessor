@@ -7,7 +7,7 @@
     },
     {
       "name": "GEMMA_CROP_CACHE_DIR",
-      "was": "renamed to OP_CROP_CACHE_DIR"
+      "was": "removed: derived files live in the store; there is no crop cache"
     },
     {
       "name": "GEMMA_HTTPX_KEEPALIVE",
@@ -92,6 +92,14 @@
     {
       "name": "OP_COMBINE_JOBS_DIR",
       "was": "removed: a combine is a row in jobs; there is no job directory"
+    },
+    {
+      "name": "OP_CROP_CACHE_DIR",
+      "was": "removed: derived files live in the store; there is no crop cache"
+    },
+    {
+      "name": "OP_CROP_CACHE_MAX_BYTES",
+      "was": "removed: derived files live in the store; there is no crop cache"
     },
     {
       "name": "OP_CROP_DUP_THRESHOLD",

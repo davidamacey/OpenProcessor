@@ -7,7 +7,6 @@ turning back into unattributed API CPU.
 
 from __future__ import annotations
 
-import dataclasses
 import io
 from types import SimpleNamespace
 
@@ -55,7 +54,7 @@ def test_stage_list_names_the_formerly_untimed_work() -> None:
 
 
 def test_letterbox_is_timed_and_unchanged() -> None:
-    from src.services.detection.geometry import letterbox_to_square
+    from scripts.bench.letterbox import letterbox_to_square
 
     before = _count('letterbox')
     chw, scale, pad = letterbox_to_square(Image.new('RGB', (200, 100), (10, 20, 30)), 64)
@@ -106,9 +105,7 @@ def index_service(tmp_path):
         policy=IngestPolicy(),
         profile=SimpleNamespace(batch_limit=16),
         pe_encoder=_Encoder(),
-        config=dataclasses.replace(
-            CurationConfig(), crop_cache_dir=tmp_path / 'crops', crop_cache_max_bytes=0
-        ),
+        config=CurationConfig(),
         region_seed_status=None,
         _bulk_index=_bulk_index,
         _publish_created=_no_publish,

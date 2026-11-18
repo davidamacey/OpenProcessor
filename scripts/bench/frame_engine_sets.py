@@ -3,7 +3,7 @@
 from header reads only, by one rule, so every arm of every hold sends the same photos.
 
 The rule: keep baseline or extended-sequential, 8-bit, 3-component JPEGs (SOF0 or SOF1) whose
-embedded ICC profile, if any, is sRGB-class by ``src/utils/icc_srgb.py`` (the colour step is not
+embedded ICC profile, if any, is sRGB-class by ``scripts/bench/icc_srgb.py`` (the colour step is not
 in N0, so a photo that needs it would answer ``decoder`` and the row would not measure the
 pipeline). Then the pixel window, in the pin's row order: shuffle with ``random.Random(seed)``
 and take the first ``n``. Presets:
@@ -243,7 +243,7 @@ def write_list(out_dir: Path, rule: Rule, sel: Selection, source: dict[str, Any]
             'n': rule.n,
             'min_megapixels': rule.min_mp,
             'max_megapixels': rule.max_mp,
-            'jpeg': 'SOF0 or SOF1, 8-bit, 3 components, ICC profile absent or sRGB-class (src/utils/icc_srgb.py)',
+            'jpeg': 'SOF0 or SOF1, 8-bit, 3 components, ICC profile absent or sRGB-class (scripts/bench/icc_srgb.py)',
             'order': 'rows in source order, kept files shuffled by random.Random(seed), first n',
         },
         'source': source,
@@ -287,7 +287,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     args = ap.parse_args(argv)
     if args.manifest and not args.images_dir:
         ap.error('--manifest needs --images-dir')
-    from src.utils.icc_srgb import profile_kind
+    from scripts.bench.icc_srgb import profile_kind
 
     rule = rule_of(args)
     if args.manifest:

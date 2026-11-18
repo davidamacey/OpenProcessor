@@ -196,7 +196,6 @@ class Harness:
         cfg = get_curation_config()
         self.cfg = dataclasses.replace(
             cfg if isinstance(cfg, CurationConfig) else CurationConfig(),
-            crop_cache_dir=tmp_path / 'crops',
         )
         self.profile = DetectionProfile(
             name='primary', detector_model='fake_item_detector', assigns_class=False

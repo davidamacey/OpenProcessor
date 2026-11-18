@@ -74,14 +74,9 @@ def test_registry_sees_expected_metric_names_and_label_sets() -> None:
         'op_vlm_call_combined_count',
         'op_vlm_call_separate_count',
         'op_vlm_combined_parse_failure',
-        'op_shm_crop_cache_hits',
-        'op_shm_crop_cache_misses',
-        'op_shm_crop_cache_evictions',
         'op_source_image_prefetch_hits',
         'op_source_image_prefetch_misses',
         'op_source_image_decode_count',
-        'op_thumbnail_cache_hits',
-        'op_thumbnail_cache_misses',
     }
 
     collected: set[str] = set()
@@ -112,11 +107,11 @@ def test_metrics_exposition_contains_curation_counters_after_increment() -> None
     increment, proving the whole collection -> render path works."""
     from src.main import app
 
-    metrics.OP_SHM_CROP_CACHE_HITS.inc()
+    metrics.OP_SOURCE_IMAGE_DECODE_COUNT.inc()
     metrics.OP_OCC_FINAL_CONFLICT.labels(endpoint='/curation/exposition-test').inc()
 
     client = TestClient(app)
     body = client.get('/metrics').text
-    assert 'op_shm_crop_cache_hits' in body
+    assert 'op_source_image_decode_count' in body
     assert 'op_occ_final_conflict' in body
     assert 'endpoint="/curation/exposition-test"' in body
