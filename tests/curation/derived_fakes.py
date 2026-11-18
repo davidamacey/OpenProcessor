@@ -25,8 +25,10 @@ BOX = (0.1, 0.2, 0.5, 0.6)
 JPEG = b'\xff\xd8jpeg'
 
 
-def derived_folder(store: Path, kind: str, image_id: str = IMAGE_ID) -> Path:
-    folder = store / 'projects' / str(PROJECT_KEY) / 'derived' / kind / image_id
+def derived_folder(
+    store: Path, kind: str, image_id: str = IMAGE_ID, project_key: int = PROJECT_KEY
+) -> Path:
+    folder = store / 'projects' / str(project_key) / 'derived' / kind / image_id
     folder.mkdir(parents=True, exist_ok=True)
     return folder
 
@@ -64,15 +66,16 @@ class FakeDerivedEngine:
             derived_keys.rendition_file_name(r) for r in derived.renditions
         ]
         for cut in derived.cuts:
-            self._write('crops', cut.name, derived.image_id)
+            self._write('crops', cut.name, derived)
         for rendition in derived.renditions:
-            self._write('thumbs', derived_keys.rendition_file_name(rendition), derived.image_id)
+            self._write('thumbs', derived_keys.rendition_file_name(rendition), derived)
         shown = [] if self.skip_writes else [n.encode() for n in names]
         return EngineAnswer(wire.STATUS_OK, 'gpu', {}, {wire.DERIVED_NAMES: shown})
 
-    def _write(self, kind: str, name: str, image_id: str) -> None:
+    def _write(self, kind: str, name: str, derived: wire.DerivedSpec) -> None:
         if not self.skip_writes:
-            (derived_folder(self.store, kind, image_id) / name).write_bytes(JPEG)
+            folder = derived_folder(self.store, kind, derived.image_id, derived.project_key)
+            (folder / name).write_bytes(JPEG)
 
 
 @dataclass
@@ -95,9 +98,8 @@ class CuttingDerivedEngine(FakeDerivedEngine):
             with Image.open(photo_path.key_path(photo.key)) as source:
                 frame = source.convert('RGB')
             for cut in derived.cuts:
-                (derived_folder(self.store, 'crops', derived.image_id) / cut.name).write_bytes(
-                    _cut_jpeg(frame, cut)
-                )
+                folder = derived_folder(self.store, 'crops', derived.image_id, derived.project_key)
+                (folder / cut.name).write_bytes(_cut_jpeg(frame, cut))
         return answer
 
 

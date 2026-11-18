@@ -6,7 +6,6 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _content_fake import offline_file
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from curation.occ_fakes import FakeIngestOpenSearch
 
@@ -94,16 +93,14 @@ def job_binding(monkeypatch: pytest.MonkeyPatch):
     return state
 
 
-@pytest.mark.usefixtures(
-    'bound', 'offline_photos'
-)  # bound: the registered project a request is bound to
+@pytest.mark.usefixtures('bound')  # bound: the registered project a request is bound to
 async def test_an_upgraded_image_is_refused_after_the_backfill(
-    pg_registry, job_binding, project, tmp_path: Path
+    pg_registry, job_binding, project, photo_front
 ) -> None:
     job_binding['project'] = project
     data = _jpeg_bytes(seed=21)
-    stored = tmp_path / 'old.jpg'
-    stored.write_bytes(data)
+    # the stored file is under the photo root, so the front can confirm it by its bytes
+    stored = photo_front.put('old.jpg', data)
     svc_os = FakeIngestOpenSearch(
         images={'old-image': {'image_id': 'old-image', 'image_path': str(stored)}}
     )
@@ -115,7 +112,7 @@ async def test_an_upgraded_image_is_refused_after_the_backfill(
 
     assert isinstance(outcome, JobResult)
     assert outcome.result['recorded'] == 1  # type: ignore[index]
-    again = await svc.ingest_one(offline_file(data), '/new/location/copy.jpg')
+    again = await svc.ingest_one(photo_front.file('copy.jpg', data), '/new/location/copy.jpg')
     assert again.status == 'duplicate'
     assert again.image_id == 'old-image'
     assert len(svc_os.images) == 1

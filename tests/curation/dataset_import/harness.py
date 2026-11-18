@@ -17,7 +17,7 @@ from typing import Any
 from _class_registry_fake import InMemoryRegistry
 from _content_fake import PhotoFront
 from fixtures.job_rows import sql
-from integration.ingest_fakes import FakePEEncoder, FakeTritonPool, file_engine
+from integration.ingest_fakes import FakePEEncoder, FakeTritonPool, planted_box_engine
 from PIL import Image
 
 from curation.query_fakes import QueryFakeOpenSearch
@@ -212,7 +212,7 @@ class Harness:
         front = PhotoFront((root or tmp_path).resolve())
         monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: front)
         self.front = front
-        self.engine = file_engine()
+        self.engine = planted_box_engine()
         self.service.frame_engine = self.engine
         self.guard = dataset_path_guard()
         self.last_store: ImportHandle | None = None

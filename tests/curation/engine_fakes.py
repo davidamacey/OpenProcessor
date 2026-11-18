@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from PIL import Image
 
-from curation.engine_answer import engine_answer, failed_answer
+from curation.engine_answer import DEFAULT_CANVAS, engine_answer, failed_answer
 from curation.ingest_fakes import _make_service
 from src.clients import photo_path
 from src.domain import frame_engine_wire as wire
@@ -213,6 +213,22 @@ class Engine:
             detector_errors=self.detector_errors,
             box_count=named[wire.BOXES].shape()[0] if wire.BOXES in named else None,
         )
+
+
+class PlantedBoxEngine(Engine):
+    """An engine whose one detection is ``box``, as fractions of the detector's square canvas (the
+    fake Triton detector's "box of the network input"): the ingest takes the letterbox of the photo
+    back out, so a non-square photo sees the box shifted and clipped by its padding."""
+
+    def __init__(self, box: tuple[float, float, float, float] = (0.1, 0.1, 0.5, 0.5)) -> None:
+        super().__init__('ok', {})
+        self.read_sizes = True
+        self.box = box
+
+    async def infer(self, model: str, inputs: list, outputs: list, **kw: Any) -> _Result:
+        x1, y1, x2, y2 = (v * DEFAULT_CANVAS for v in self.box)
+        self.detections = np.array([[x1, y1, x2, y2, 0.9, self.det_class]], np.float32)
+        return await super().infer(model, inputs, outputs, **kw)
 
 
 class DetectionsEngine(Engine):
