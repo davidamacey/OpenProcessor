@@ -12,14 +12,11 @@ for its functions.
 | Module | What it does |
 |---|---|
 | `image_processing.py` | `decode_image` (cv2 fast path, PIL fallback), `decode_ocr_image` (EXIF-oriented decode for OCR) and `validate_image` (dimension bounds, 16 to 16384 pixels by default) |
-| `affine.py` | Letterbox affine math: JPEG dimensions without a full decode, `inverse_letterbox_coords`, `format_detections_from_triton` |
+| `affine.py` | Letterbox affine math: `inverse_letterbox_coords`, `format_detections_from_triton` |
 | `cache.py` | `EmbeddingCache` (LRU with TTL), the shared image and text caches, the CLIP tokenizer |
 | `cpu_pool.py` | Per-process thread pool and the in-flight memory gate for per-image CPU work (`OP_INGEST_INFLIGHT_MB`) |
-| `cpu_preprocess.py` | CPU center crop and per-box crop embedding from full-resolution pixels |
 | `pe_preprocess.py` | Canonical PE-Core-L14-336 image preprocessing for whole-frame embeddings |
 | `class_names.py` | Class id to name resolution per model, class-name normalization and by-name matching, `confine_labels_path` (a labels file must sit inside the model repository) |
-| `scrfd_decode.py` | SCRFD face detector pre- and post-processing (CPU numpy) |
-| `face_align.py` | ArcFace alignment by similarity transform (Umeyama) |
 | `face_response.py` | Consistency check on a face-recognition response |
 | `uint8_input.py` | Turn a float image input of an ONNX graph into a uint8 input with the `/255` scaling inside the graph (used when promoting a model) |
 | `atomic_write.py` | `atomic_write_bytes`, `atomic_write_json`: a temp file unique to each writer, then an atomic replace |
