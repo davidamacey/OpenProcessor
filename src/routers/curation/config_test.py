@@ -432,8 +432,6 @@ async def test_region_profile(
     jpeg = load_item_crop_jpeg(crop.crop_id, str(crop.image_path), crop.bbox)
     if jpeg is None:
         raise api_error(404, 'image_not_found', f"crop {crop.crop_id!r}'s image could not be read")
-    from src.app.resources import get_async_triton_pool
-
     prompt = (
         body.segmenter_text_prompt
         if body.segmenter_text_prompt is not None
@@ -454,7 +452,6 @@ async def test_region_profile(
                     stamp_revision=revision,
                     segmenter_prompt=prompt,
                     segmenter_url=first_segmenter_url(),
-                    triton_pool=get_async_triton_pool,
                     verify=verify,
                 )
             )

@@ -13,8 +13,9 @@ from _fake_project_registry import install_static_project_registry
 from _image_helpers import make_jpeg
 from tritonclient.utils import InferenceServerException
 
+from curation.derived_boundary import patch_derived_boundary
 from curation.vlm_opt_in import project_opts_in_to_env_vlm
-from scripts.curation.worker import runner as runner_mod, stage_a as stage_a_mod
+from scripts.curation.worker import runner as runner_mod
 from scripts.curation.worker.__main__ import parse_args
 from src.config import get_region_fields
 from src.services.detection.profile_registry import get_active_region_profile, register_profile
@@ -301,7 +302,7 @@ async def _drive_worker(
     ocr.detect_regions = AsyncMock(return_value=[])
     ocr.pick_best_text_region = MagicMock(return_value=None)
     monkeypatch.setattr(runner_mod, 'PaddleOcrTextRecognizer', MagicMock(return_value=ocr))
-    monkeypatch.setattr(stage_a_mod, '_crop_jpeg_for_task', lambda *_a: _jpeg())
+    patch_derived_boundary(monkeypatch, _jpeg())
 
     seg = MagicMock(aclose=AsyncMock())
     seg.segment = AsyncMock(return_value=segmenter_list[0] if segmenter_list else None)

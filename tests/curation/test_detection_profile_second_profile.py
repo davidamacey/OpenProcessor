@@ -14,24 +14,16 @@ proof the genericization happened rather than a rename.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-from unittest.mock import AsyncMock, MagicMock
+from typing import Any
 
+import numpy as np
 import pytest
-from _image_helpers import make_jpeg as _make_jpeg
 from _region_profile_fixture import EXAMPLE_LICENSE_PLATE_PROFILE as REFERENCE_LICENSE_PLATE_PROFILE
-from fused_output import fused_tensor
-from PIL import Image
 
 from src.config import DetectionProfile
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.detection.cascade_detect.ocr_recognizer import OcrRegion
-from src.services.detection.cascade_detect.preprocess import _letterbox
 from src.services.detection.cascade_detect.region_detector import RegionDetector
-
-
-if TYPE_CHECKING:
-    import numpy as np
 
 
 BOX_PROFILE = DetectionProfile(
@@ -67,53 +59,43 @@ def test_profiles_are_distinct_instances() -> None:
     assert BOX_PROFILE.input_size != REFERENCE_LICENSE_PLATE_PROFILE.input_size
 
 
-def test_letterbox_uses_profile_input_size_and_fill() -> None:
-    """A non-default profile's ``input_size``/``letterbox_fill`` actually apply."""
-    img = Image.new('RGB', (100, 50), (10, 20, 30))
-    chw, _scale, _pad = _letterbox(
-        img, target=BOX_PROFILE.input_size, fill=BOX_PROFILE.letterbox_fill
-    )
-    assert chw.shape == (1, 3, BOX_PROFILE.input_size, BOX_PROFILE.input_size)
-    # Black letterbox fill (0, 0, 0) → the padded corner pixel is 0.0,
-    # not the reference profile's gray (114, 114, 114) / 255.
-    assert chw[0, :, 0, 0].max() == pytest.approx(0.0, abs=1e-6)
-
-
 @pytest.mark.asyncio
-async def test_region_detector_uses_profile_model_name_and_floor() -> None:
-    """``RegionDetector`` sources its Triton model name + floor from the profile."""
+async def test_region_detector_plan_carries_the_profile_model_size_fill_and_floor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``RegionDetector`` sources its model, input size, fill and floor from the profile, and
+    stamps its candidates with the profile's own model name."""
+    import src.services.detection.cascade_detect.region_detector as module
+    from src.domain import frame_engine_wire as wire
 
-    def fused(score: float) -> np.ndarray:
-        # One box centred in the network input, at the given score, as the engine's [300, 6].
-        return fused_tensor([(0.45, 0.45, 0.55, 0.55, score, 0)], net=BOX_PROFILE.input_size)
+    seen: list[wire.EnginePlan] = []
 
-    raw = fused(0.65)  # clears the box profile's 0.6 floor
+    async def engine(
+        _pool: Any, _photo: Any, plan: wire.EnginePlan, _boxes: Any, **_kw: Any
+    ) -> Any:
+        seen.append(plan)
+        outputs = {
+            wire.REGION_BOXES: np.array([[0.4, 0.4, 0.6, 0.6]], np.float64),
+            wire.REGION_SCORES: np.array([0.65], np.float64),
+            wire.REGION_CLASSES: np.zeros(1, np.int32),
+            wire.REGION_COUNTS: np.array([1], np.int32),
+        }
+        return type('Answer', (), {'outputs': outputs})()
 
-    pool = MagicMock()
-    pool.infer = AsyncMock(return_value=_FakeInferResult(raw))
-    pool.get_model_input_datatype = AsyncMock(return_value='UINT8')
-    pool.get_model_output_shape = AsyncMock(return_value=(-1, 300, 6))
-    detector = RegionDetector(pool, BOX_PROFILE)
+    monkeypatch.setattr(module, 'call_engine', engine)
+    monkeypatch.setattr('src.app.resources.get_frame_engine_pool', lambda: object())
+    detector = RegionDetector(BOX_PROFILE)
     assert detector.model_name == 'box_detector_v1'
     assert detector.confidence_floor == pytest.approx(0.6)
 
-    result = await detector.detect(_make_jpeg())
-    assert result is not None
+    [[result]] = await detector.detect_batch_multi(b'photo', [(0.0, 0.0, 1.0, 1.0)])
     assert isinstance(result, RegionCandidate)
-    # Source is stamped with the profile's own model name, not the
-    # reference region-detector default.
     assert result.source == 'box_detector_v1'
-
-    # A score that clears the reference detector's default floor (0.4) but not the box
-    # profile's stricter 0.6 floor must be dropped — proves the floor
-    # really is profile-driven, not the old hardcoded constant.
-    raw_low = fused(0.45)
-    pool_low = MagicMock()
-    pool_low.infer = AsyncMock(return_value=_FakeInferResult(raw_low))
-    pool_low.get_model_input_datatype = AsyncMock(return_value='UINT8')
-    pool_low.get_model_output_shape = AsyncMock(return_value=(-1, 300, 6))
-    detector_low = RegionDetector(pool_low, BOX_PROFILE)
-    assert await detector_low.detect(_make_jpeg()) is None
+    spec = seen[0].region_detector
+    assert spec is not None
+    assert (spec.model, spec.input_size) == ('box_detector_v1', BOX_PROFILE.input_size)
+    assert spec.letterbox_fill == BOX_PROFILE.letterbox_fill[0]
+    assert spec.confidence_floor == pytest.approx(0.6)
 
 
 def test_ocr_region_text_candidate_gate_is_profile_scoped() -> None:

@@ -26,6 +26,7 @@ from scripts.curation.worker.pipeline import COMBINED_CHUNK, VISIBLE_CHUNK, Pipe
 from scripts.curation.worker.stage_a import stage_a_consumer, stage_a_vlm_visible
 from scripts.curation.worker.stage_b import stage_b_combined
 from scripts.curation.worker.stage_sam import stage_a_sam_consumer
+from src.clients.frame_engine import open_pool as open_engine_pool
 from src.core.logging import get_logger
 from src.services.curation.worker_liveness import heartbeat_loop
 from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
@@ -93,14 +94,16 @@ def _install_stop_signal_handlers() -> asyncio.Event:
 
 
 async def _build_region_embedder(pool: AsyncTritonPool) -> Any:
-    """The per-box PE encoder, or None when disabled or its model is not ready."""
-    region_embed_pe = None
+    """The frame-engine pool that embeds the boxes, or None when disabled or the crop encoder
+    is not ready on the model server."""
+    region_embed_engine = None
     if os.environ.get('OP_REGION_EMBED_ENABLED', 'true').strip().lower() not in (
         '0',
         'false',
         'no',
     ):
-        from src.clients.pe_encoder import PE_CROP_MODEL, PEEncoder
+        from src.app.resources import get_frame_engine_pool
+        from src.clients.pe_encoder import PE_CROP_MODEL
 
         try:
             model_ready = bool(await pool.is_model_ready(PE_CROP_MODEL))
@@ -108,14 +111,14 @@ async def _build_region_embedder(pool: AsyncTritonPool) -> Any:
             logger.warning('region_embed_readiness_probe_failed', error=str(exc))
             model_ready = False
         if model_ready:
-            region_embed_pe = PEEncoder(triton_pool=pool)
+            region_embed_engine = get_frame_engine_pool()
         else:
             logger.warning(
                 'region_embed_disabled_model_not_ready',
                 model=PE_CROP_MODEL,
                 detail='box vectors will not be written this run',
             )
-    return region_embed_pe
+    return region_embed_engine
 
 
 def _spawn_into(
@@ -164,6 +167,10 @@ async def run(args: argparse.Namespace) -> int:
     pool = await open_routed_pool(pool_size=args.pool_size, max_concurrent=64, url=args.triton)
     # Sync callers (the OCR service, PE text) route through the same router.
     AppResources.async_triton_pool = pool
+    # Derived files and the region detector call the engine through this pool.
+    AppResources.frame_engine_pool = await open_engine_pool(
+        pool_size=args.pool_size, max_concurrent=64
+    )
 
     # LG-1: write RegionFields.embedding at flush time so a fresh install
     # doesn't depend solely on scripts/curation/backfill_region_embeddings.py
@@ -172,7 +179,7 @@ async def run(args: argparse.Namespace) -> int:
     # auto-disabled with a warning if Triton doesn't report pe_image_encoder
     # READY at startup -- a missing/unloaded model must not spam a failure
     # log every flush.
-    region_embed_pe = await _build_region_embedder(pool)
+    region_embed_engine = await _build_region_embedder(pool)
 
     # The VLM class catalog (prompt class list + name -> registry id) is
     # per project: every classifying call reads bound_class_catalog()
@@ -419,7 +426,7 @@ async def run(args: argparse.Namespace) -> int:
         stop_event=stop_event,
         opensearch=opensearch,
         started_at=started_at,
-        region_embed_pe=region_embed_pe,
+        region_embed_engine=region_embed_engine,
         project_registry=project_registry,
         fairness_scheduler=fairness_scheduler,
         runtime_holder=runtime_holder,
@@ -585,7 +592,10 @@ async def run(args: argparse.Namespace) -> int:
                     await _rt.vlm.aclose()
         await opensearch.close()
         await pool.close()
+        if AppResources.frame_engine_pool is not None:
+            await AppResources.frame_engine_pool.close()
         AppResources.async_triton_pool = None
+        AppResources.frame_engine_pool = None
 
     elapsed_total = time.monotonic() - started_at
     logger.info(

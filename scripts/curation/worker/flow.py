@@ -17,7 +17,6 @@ from scripts.curation.worker.fairness import (
 from scripts.curation.worker.region_embed_stage import embed_written_regions
 from scripts.curation.worker.state import _ItemTask, _wait_while_gpu_claimed
 from src.core.logging import get_logger
-from src.services.curation.crop_bytes import cache_stats as crop_cache_stats
 from src.services.curation.ops_metrics import OP_DETECTION_WORKER_ITEMS_TOTAL
 from src.services.curation.over_limit_memo import MEMO
 from src.services.jobs.stream_claims import ProjectClaims
@@ -217,7 +216,7 @@ async def writer(ctx: PipelineContext) -> None:
     args = ctx.args
     opensearch = ctx.opensearch
     started_at = ctx.started_at
-    region_embed_pe = ctx.region_embed_pe
+    region_embed_engine = ctx.region_embed_engine
     out_q = ctx.out_q
     in_flight = ctx.in_flight
     in_flight_lock = ctx.in_flight_lock
@@ -251,8 +250,8 @@ async def writer(ctx: PipelineContext) -> None:
         pending.clear()
         t0 = time.monotonic()
         batch_request_ids = [t.request_id for t in flushing]
-        if region_embed_pe is not None:
-            await _embed_regions_best_effort(flushing, region_embed_pe)
+        if region_embed_engine is not None:
+            await _embed_regions_best_effort(flushing, region_embed_engine)
         try:
             n_written, n_skipped = await _bulk_update(opensearch, flushing)
         except Exception as exc:
@@ -354,9 +353,6 @@ async def metrics_reporter(ctx: PipelineContext) -> None:
         now = time.monotonic()
         window_processed = metrics['total_processed'] - last_processed
         window_cps = window_processed / max(now - last_t, 1e-6)
-        cache_hits, cache_misses = crop_cache_stats()
-        cache_total = cache_hits + cache_misses
-        hit_rate = cache_hits / cache_total if cache_total > 0 else 0.0
         async with in_flight_lock:
             in_flight_count = len(in_flight)
         vis_total = metrics['vlm_visible_kept'] + metrics['vlm_visible_skipped']
@@ -377,9 +373,6 @@ async def metrics_reporter(ctx: PipelineContext) -> None:
             skipped_over_nested_limit=MEMO.skipped,
             window_cps=round(window_cps, 2),
             session_processed=metrics['total_processed'],
-            cache_hits=cache_hits,
-            cache_misses=cache_misses,
-            cache_hit_rate=round(hit_rate, 3),
             vlm_visible_kept=metrics['vlm_visible_kept'],
             vlm_visible_skipped=metrics['vlm_visible_skipped'],
             vlm_visible_skip_rate=round(vis_skip_rate, 3),

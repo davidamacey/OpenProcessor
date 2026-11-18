@@ -15,6 +15,7 @@ from src.config import get_region_fields
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.routers.curation._item_models import ItemDoc
 from src.services.curation.wire import region_box_to_wire, serialize_item
+from src.services.detection.cascade_detect import region_detector as region_detector_module
 
 
 F = get_region_fields()
@@ -264,40 +265,32 @@ def test_verify_runs_the_combined_call_and_the_verdicts_decide_the_boxes(stack, 
     assert sent['_host'] == 'a.vlm.test'
 
 
-class _DetectorPool:
-    """A Triton pool whose ``wheel_det`` answers the given detections as the fused ``[300, 6]``
-    tensor (``[cx, cy, w, h, conf]`` in the 640 letterbox frame, written as ``xyxy`` rows)."""
+class _DetectorEngine:
+    """The frame engine's ``region`` branch: answers the given detections
+    (``[cx, cy, w, h, conf]`` in a 640 frame) as boxes normalized to the crop."""
 
     def __init__(self, anchors: list[list[float]]) -> None:
         self.anchors = anchors
-        self.calls: list[str] = []
+        self.calls: list[Any] = []
 
-    async def get_model_input_datatype(self, model_name: str) -> str:
-        return 'UINT8'
-
-    async def get_model_output_shape(self, model_name: str, output_name: str) -> tuple[int, ...]:
-        return (-1, 300, 6)
-
-    async def infer(
-        self,
-        model_name: str,
-        inputs: list[Any],
-        outputs: list[Any],
-    ) -> Any:
+    async def __call__(self, pool: Any, photo: Any, plan: Any, boxes: Any, *, caller: str) -> Any:
         import numpy as np
 
-        self.calls.append(model_name)
-        raw = np.zeros((1, 300, 6), dtype=np.float32)
-        for i, (cx, cy, w, h, conf) in enumerate(self.anchors):
-            raw[0, i] = (cx - w / 2, cy - h / 2, cx + w / 2, cy + h / 2, conf, 0)
+        from src.domain import frame_engine_wire as wire
 
-        class Result:
-            @staticmethod
-            def as_numpy(name: str) -> Any:
-                assert name == 'output0'
-                return raw
-
-        return Result()
+        self.calls.append(plan.region_detector.model)
+        kept = [a for a in self.anchors if a[4] >= plan.region_detector.confidence_floor]
+        rows = [
+            [(cx - w / 2) / 640, (cy - h / 2) / 640, (cx + w / 2) / 640, (cy + h / 2) / 640]
+            for cx, cy, w, h, _ in self.anchors
+        ]
+        outputs = {
+            wire.REGION_BOXES: np.array(rows, np.float64).reshape(-1, 4),
+            wire.REGION_SCORES: np.array([a[4] for a in kept], np.float64),
+            wire.REGION_CLASSES: np.zeros(len(rows), np.int32),
+            wire.REGION_COUNTS: np.array([len(rows)], np.int32),
+        }
+        return type('Answer', (), {'outputs': outputs})()
 
 
 @pytest.fixture
@@ -310,9 +303,10 @@ def detector(stack: Any, car: dict[str, Any], monkeypatch: pytest.MonkeyPatch) -
         return [{'name': 'wheel_det', 'state': 'READY', 'version': '1'}]
 
     monkeypatch.setattr(TritonControlService, 'get_repository_index', repo_index)
-    pool = _DetectorPool([[160, 320, 128, 128, 0.9], [480, 320, 128, 128, 0.8]])
-    monkeypatch.setattr(resources_module, 'get_async_triton_pool', lambda: pool)
-    return pool
+    engine = _DetectorEngine([[160, 320, 128, 128, 0.9], [480, 320, 128, 128, 0.8]])
+    monkeypatch.setattr(region_detector_module, 'call_engine', engine)
+    monkeypatch.setattr(resources_module, 'get_frame_engine_pool', lambda: object())
+    return engine
 
 
 def test_a_detector_hit_is_what_the_worker_uses_and_the_segmenter_is_not_run(
@@ -357,10 +351,10 @@ def unreachable_triton(detector: Any, monkeypatch: pytest.MonkeyPatch) -> None:
     import src.app.resources as resources_module
 
     def no_pool() -> Any:
-        msg = 'triton pool unavailable'
+        msg = 'frame engine pool unavailable'
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(resources_module, 'get_async_triton_pool', no_pool)
+    monkeypatch.setattr(resources_module, 'get_frame_engine_pool', no_pool)
 
 
 def test_a_detector_failure_is_reported_on_its_leg_and_the_segmenter_still_runs(
@@ -371,7 +365,7 @@ def test_a_detector_failure_is_reported_on_its_leg_and_the_segmenter_still_runs(
     assert response.status_code == 200, response.text
     leg = _only_leg(response, 'detector')
     assert leg['status'] == 'error'
-    assert 'triton pool unavailable' in leg['reason']
+    assert 'frame engine pool unavailable' in leg['reason']
     assert _only_leg(response, 'segmenter')['status'] == 'ok'
 
 

@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from _fake_project_registry import install_static_project_registry
 
+from curation.derived_boundary import patch_derived_boundary
 from curation.region_cascade_helpers import (
     _capture_signal_handler,
     _FakeOpenSearch,
@@ -26,7 +27,7 @@ from curation.region_cascade_helpers import (
     class_group_answer,
 )
 from curation.vlm_opt_in import project_opts_in_to_env_vlm
-from scripts.curation.worker import runner as runner_mod, stage_a as stage_a_mod
+from scripts.curation.worker import runner as runner_mod
 from scripts.curation.worker.__main__ import parse_args
 from src.config import get_region_fields
 from src.services.detection.cascade_detect.candidate import RegionCandidate
@@ -98,7 +99,7 @@ async def _drive(
     ocr.detect_regions = AsyncMock(return_value=[])
     ocr.pick_best_text_region = MagicMock(return_value=None)
     monkeypatch.setattr(runner_mod, 'PaddleOcrTextRecognizer', MagicMock(return_value=ocr))
-    monkeypatch.setattr(stage_a_mod, '_crop_jpeg_for_task', lambda *_a: _jpeg())
+    patch_derived_boundary(monkeypatch, _jpeg())
 
     seg = MagicMock(aclose=AsyncMock())
     seg.segment = AsyncMock(return_value=segmenter)

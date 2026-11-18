@@ -13,10 +13,7 @@ pending-fetch query and the crop/geometry helpers ``runner.py`` still calls.
 from __future__ import annotations
 
 # ruff: noqa: E402
-import io
 from typing import TYPE_CHECKING, Any
-
-from PIL import Image
 
 from src.config import get_region_fields
 from src.config.region_state import RegionStatus
@@ -32,7 +29,7 @@ from src.services.detection.profile_registry import get_active_region_profile
 logger = get_logger('curation_worker')
 
 
-from scripts.curation.worker.state import JPEG_QUALITY, _ItemTask
+from scripts.curation.worker.state import _ItemTask
 from scripts.curation.worker.verify_policy import project_region_verify
 from src.config.curation_accessors import items_index
 
@@ -41,6 +38,7 @@ if TYPE_CHECKING:
     from opensearchpy import AsyncOpenSearch
 
     from scripts.curation.worker.client import SegmenterClient
+    from scripts.curation.worker.region_cuts import ItemCuts
 
 
 def _build_pending_query(exclude_ids: list[str] | None = None) -> dict[str, Any]:
@@ -101,6 +99,7 @@ async def _search_pending(
         'size': batch_size,
         '_source': [
             'crop_id',
+            'image_id',
             'image_path',
             'bbox_norm',
             F.status,
@@ -167,6 +166,7 @@ async def _fetch_pending(
         tasks.append(
             _ItemTask(
                 crop_id=h['_id'],
+                image_id=str(src.get('image_id') or ''),
                 image_path=str(src.get('image_path') or ''),
                 item_bbox_norm=(
                     float(bbox[0]),
@@ -201,24 +201,6 @@ async def _fetch_pending(
 # =============================================================================
 # Per-crop pipeline
 # =============================================================================
-
-
-def _crop_region_jpeg(crop_jpeg: bytes, region_in_crop: tuple[float, float, float, float]) -> bytes:
-    """Extract just the region of interest from a crop's JPEG bytes for VLM verify."""
-    img: Image.Image = Image.open(io.BytesIO(crop_jpeg))
-    img.load()
-    if img.mode != 'RGB':
-        img = img.convert('RGB')
-    cw, ch = img.size
-    px1, py1, px2, py2 = region_in_crop
-    x1 = max(0, round(px1 * cw))
-    y1 = max(0, round(py1 * ch))
-    x2 = max(x1 + 1, round(px2 * cw))
-    y2 = max(y1 + 1, round(py2 * ch))
-    region = img.crop((x1, y1, x2, y2))
-    buf = io.BytesIO()
-    region.save(buf, format='JPEG', quality=JPEG_QUALITY)
-    return buf.getvalue()
 
 
 def _source_to_crop(
@@ -293,7 +275,7 @@ def _project_subcrop_box_to_parent(
 
 
 async def _resegment_from_text_hint(
-    crop_jpeg: bytes,
+    cuts: ItemCuts,
     hint_in_crop: tuple[float, float, float, float],
     segmenter: SegmenterClient,
 ) -> tuple[RegionCandidate | None, tuple[float, float, float, float]]:
@@ -305,7 +287,10 @@ async def _resegment_from_text_hint(
     surfaced for trace logging.
     """
     sub_box = _expand_bbox(hint_in_crop, _TEXT_HINT_SUBCROP_MARGIN)
-    sub_jpeg = _crop_region_jpeg(crop_jpeg, sub_box)
+    await cuts.load([sub_box])
+    sub_jpeg = cuts.jpeg(sub_box)
+    if sub_jpeg is None:
+        return None, sub_box
     sub_cand = await segmenter.segment(sub_jpeg)
     if sub_cand is None:
         return None, sub_box

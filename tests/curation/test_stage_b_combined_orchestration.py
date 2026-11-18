@@ -71,7 +71,7 @@ class Harness:
             stop_event=asyncio.Event(),
             opensearch=MagicMock(),
             started_at=0.0,
-            region_embed_pe=None,
+            region_embed_engine=None,
             project_registry=MagicMock(),
             fairness_scheduler=MagicMock(),
             runtime_holder=MagicMock(),
@@ -187,7 +187,7 @@ async def test_resolved_chunk_is_written_with_trace_metrics_and_vlm_stamp(h: Har
     assert first['rules'] == 'rules-x'
     assert first['ocr'] == 'ocr-x'
     assert first['name_to_id'] == {'car': 7}
-    assert first['crop_jpeg'] == b'jpeg'
+    assert first['cuts'].item_bbox_norm == a.item_bbox_norm
     assert 'force_resolve' not in first
     assert 'request_id' not in structlog.contextvars.get_contextvars()
 

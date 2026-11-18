@@ -9,7 +9,6 @@ from pathlib import Path
 import pytest
 from PIL import Image
 
-from scripts.curation.worker import state
 from src.services.curation import crop_bytes
 
 
@@ -80,17 +79,6 @@ def test_an_unreadable_source_is_none_not_an_exception(cache_dir: Path, tmp_path
 
     assert crop_bytes.load_item_crop_jpeg('x', str(junk), (0, 0, 1, 1)) is None
     assert crop_bytes.load_item_crop_jpeg('x', str(tmp_path / 'gone.jpg'), (0, 0, 1, 1)) is None
-
-
-def test_the_worker_gets_exactly_the_bytes_the_shared_function_returns(
-    cache_dir: Path, source_image: Path
-) -> None:
-    bbox = (0.25, 0.1, 0.9, 0.8)
-    expected = crop_bytes.load_item_crop_jpeg('w1', str(source_image), bbox)
-    _put(cache_dir, 'w2', b'from-cache')
-
-    assert state._crop_jpeg_for_task('w1', str(source_image), bbox) == expected
-    assert state._crop_jpeg_for_task('w2', str(source_image), bbox) == b'from-cache'
 
 
 @pytest.fixture

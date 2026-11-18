@@ -170,7 +170,7 @@ async def build_runtime(
 
     _logger = _get_logger('curation_worker')
 
-    detector = region_detector_cls(pool, profile)
+    detector = region_detector_cls(profile)
     ocr_recognizer = ocr_recognizer_cls(pool, profile)
 
     segmenter_url = getattr(args, 'segmenter_url', '') or ''
