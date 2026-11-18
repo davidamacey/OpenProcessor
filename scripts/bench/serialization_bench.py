@@ -103,6 +103,7 @@ def _box_embeddings(n_boxes: int, dim: int) -> dict[str, Any]:
             for i in range(n_boxes)
         ],
         'num_boxes': n_boxes,
+        'encoder': 'pe_core_l14_336_v1',
     }
 
 

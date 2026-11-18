@@ -171,7 +171,10 @@ GOLDEN: list[tuple[type[BaseModel], dict[str, Any]]] = [
         },
     ),
     (IngestResponse, {'status': 'error', 'image_id': 'x', 'error': 'bad', 'errors': ['a', 'b']}),
-    (BoxEmbeddingsResponse, {'boxes': _boxes(25), 'num_boxes': 25}),
+    (
+        BoxEmbeddingsResponse,
+        {'boxes': _boxes(25), 'num_boxes': 25, 'encoder': 'pe_core_l14_336_v1'},
+    ),
     (
         InferenceResult,
         {
