@@ -19,6 +19,8 @@ pub enum FrameRecipe {
     /// Shorter side to `size`, centre crop, antialiased bilinear.
     #[default]
     WholeFrame,
+    /// Shorter side to `size`, centre crop, OpenCV's plain bilinear (MobileCLIP).
+    WholeFrameBilinear,
 }
 
 /// How a box becomes the crop encoder's square (`CROP_RECIPES`).
@@ -28,6 +30,9 @@ pub enum CropRecipe {
     /// The whole box scaled to fit the square, the rest filled.
     #[default]
     Letterbox,
+    /// The box cut to its shorter side, the centred square scaled to `size` with OpenCV's plain
+    /// bilinear, no fill (MobileCLIP).
+    CenterCropBilinear,
 }
 
 /// How the OCR detector resizes the frame (`DET_LIMITS`).
@@ -217,4 +222,41 @@ pub struct RenditionSpec {
     /// The format.
     #[serde(default)]
     pub format: RenditionFormat,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{CropRecipe, FrameRecipe};
+
+    const CONTRACT: &str = include_str!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../contracts/json/frame_engine_v1.json"
+    ));
+
+    fn words(list: &str) -> Vec<String> {
+        let doc: serde_json::Value = serde_json::from_str(CONTRACT).expect("contract");
+        doc["plan"][list]
+            .as_array()
+            .expect("a list")
+            .iter()
+            .map(|w| w.as_str().expect("a word").to_owned())
+            .collect()
+    }
+
+    fn spelled<T: serde::Serialize>(all: &[T]) -> Vec<String> {
+        all.iter()
+            .map(|v| match serde_json::to_value(v) {
+                Ok(serde_json::Value::String(s)) => s,
+                other => panic!("not a word: {other:?}"),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_recipe_words_are_the_contracts() {
+        let frames = [FrameRecipe::WholeFrame, FrameRecipe::WholeFrameBilinear];
+        let crops = [CropRecipe::Letterbox, CropRecipe::CenterCropBilinear];
+        assert_eq!(spelled(&frames), words("frame_recipes"));
+        assert_eq!(spelled(&crops), words("crop_recipes"));
+    }
 }
