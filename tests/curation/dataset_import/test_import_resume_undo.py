@@ -55,7 +55,7 @@ async def test_the_same_request_finds_its_completed_import_by_key(
     request = h.request(root, map_all(h.registry, 'car', 'truck'))
     store, _ = await h.run(request)
     writes = h.os.bulk_calls
-    prepared = h.prepare(request)
+    prepared = await h.prepare(request)
     async with store.sessions() as session:
         found = await rows.latest_with_key(session, [prepared.import_key])
     assert found is not None

@@ -8,15 +8,12 @@ from typing import TYPE_CHECKING
 
 import pytest
 
+from curation.dataset_import.annotation_fixtures import scan_now
 from curation.dataset_import.harness import write_image
 from src.services.curation.dataset_import import yolo
 from src.services.curation.dataset_import.issues import ISSUE_CATALOG
 from src.services.curation.dataset_import.options import DatasetSource
-from src.services.curation.dataset_import.scan import (
-    FormatUndetectedError,
-    detect_format,
-    scan_dataset,
-)
+from src.services.curation.dataset_import.scan import FormatUndetectedError, detect_format
 from src.services.curation.dataset_import.yolo import scan_yolo
 
 
@@ -44,7 +41,7 @@ def test_names_come_from_classes_txt_by_line(tmp_path: Path) -> None:
         {'a': ['2 0.5 0.5 0.2 0.2', '0 0.25 0.25 0.1 0.1'], 'neg': []},
     )
     assert detect_format(tmp_path) == 'yolo'
-    scan = scan_dataset(
+    scan = scan_now(
         DatasetSource.model_validate({'path': str(tmp_path)}), path_guard=lambda _p: True
     )
     by = {e.source_stem: e for e in scan.entries}
@@ -74,9 +71,7 @@ def test_images_without_any_names_source_are_refused(tmp_path: Path) -> None:
     with pytest.raises(FormatUndetectedError):
         scan_yolo(tmp_path)
     with pytest.raises(FormatUndetectedError):
-        scan_dataset(
-            DatasetSource.model_validate({'path': str(tmp_path)}), path_guard=lambda _p: True
-        )
+        scan_now(DatasetSource.model_validate({'path': str(tmp_path)}), path_guard=lambda _p: True)
 
 
 def test_an_index_beyond_the_names_is_never_guessed(tmp_path: Path) -> None:

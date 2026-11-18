@@ -33,7 +33,7 @@ from src.services.curation.dataset_import.limits import (
     preview_max_files,
 )
 from src.services.curation.dataset_import.native_common import (
-    SizeBudget,
+    ImageSizes,
     box_from_coords,
     declared_size,
     entry_state,
@@ -82,7 +82,7 @@ class _Ctx:
     images_dirs: list[Path]
     issues: IssueCollector
     path_guard: PathGuard | None
-    budget: SizeBudget
+    sizes: ImageSizes
 
 
 def _image_ref(data: dict[str, Any]) -> str | None:
@@ -215,7 +215,7 @@ def _read_task(task: dict[str, Any], rel_file: str, ctx: _Ctx) -> ScanEntry | No
         results = active[0].get('result') or []
         boxes, present, declared = _results(results, rel_file, ctx)
     if declared is not None:
-        sized = resolve_size(declared, image, rel_file, ctx.issues, ctx.budget)
+        sized = resolve_size(declared, image, rel_file, ctx.issues, ctx.sizes)
         if sized is None:
             return None
     state = 'unlabeled' if not active else entry_state(present, boxes)
@@ -247,7 +247,9 @@ def _load_tasks(path: Path, root: Path, issues: IssueCollector) -> list[dict[str
     return data
 
 
-def scan_labelstudio(root: Path, *, path_guard: PathGuard | None = None) -> DatasetScan:
+def scan_labelstudio(
+    root: Path, *, path_guard: PathGuard | None = None, sizes: ImageSizes | None = None
+) -> DatasetScan:
     if path_guard is not None and not path_guard(root):
         raise DatasetPathNotAllowedError(str(root))
     issues = IssueCollector()
@@ -261,7 +263,7 @@ def scan_labelstudio(root: Path, *, path_guard: PathGuard | None = None) -> Data
     images_dirs = [d for d in (root / 'images', root) if d.is_dir()]
     if path_guard is not None and not all(path_guard(d) for d in images_dirs):
         raise DatasetPathNotAllowedError(str(root / 'images'))
-    ctx = _Ctx(root, images_dirs, issues, path_guard, SizeBudget())
+    ctx = _Ctx(root, images_dirs, issues, path_guard, sizes or ImageSizes())
     entries: list[ScanEntry] = []
     for file, tasks in loaded:
         for index, task in enumerate(tasks or []):

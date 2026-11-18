@@ -33,9 +33,9 @@ pytest_plugins = ['_records_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('import_database')]
 
 
-def _mapping(h: Harness, root: Path) -> list[ClassMappingEntry]:
+async def _mapping(h: Harness, root: Path) -> list[ClassMappingEntry]:
     out = []
-    for name, s in h.prepare(h.request(root)).suggestions.items():
+    for name, s in (await h.prepare(h.request(root))).suggestions.items():
         if s.action == 'map':
             out.append(ClassMappingEntry(dataset_class=name, action='map', class_id=s.class_id))
         else:
@@ -83,7 +83,7 @@ async def test_export_reimports_into_a_fresh_project_and_round_trips(
     a = Harness(tmp_path / 'a', monkeypatch, root=tmp_path)
     src = tmp_path / 'src'
     write_yolo_splits(src, names=['car', 'truck'], splits=SPLITS)
-    store_a, _ = await a.run(a.request(src, _mapping(a, src), freeze_test_split=True))
+    store_a, _ = await a.run(a.request(src, await _mapping(a, src), freeze_test_split=True))
     assert store_a.job.read()['status'] == 'completed'
     export_a = await _export(a, 'a', tmp_path)
     manifest_a = json.loads((export_a / 'manifest.json').read_text())
@@ -94,7 +94,7 @@ async def test_export_reimports_into_a_fresh_project_and_round_trips(
     assert {stem: split for stem, (split, _r) in by_original.items()} == split_of
 
     b = Harness(tmp_path / 'b', monkeypatch, root=tmp_path)
-    store_b, _ = await b.run(b.request(export_a, _mapping(b, export_a)))
+    store_b, _ = await b.run(b.request(export_a, await _mapping(b, export_a)))
     state_b = store_b.job.read()
     assert state_b['status'] == 'completed', state_b
     assert state_b['source_format'] == 'openprocessor_export'
@@ -118,11 +118,11 @@ async def test_export_reimports_into_its_own_project_writing_no_labels(
     a = Harness(tmp_path / 'a', monkeypatch, root=tmp_path)
     src = tmp_path / 'src'
     write_yolo_splits(src, names=['car', 'truck'], splits=SPLITS)
-    await a.run(a.request(src, _mapping(a, src)))
+    await a.run(a.request(src, await _mapping(a, src)))
     export_a = await _export(a, 'a', tmp_path)
     before = {k: dict(v) for k, v in a.items.items()}
     n_images = len(a.images)
-    store, _ = await a.run(a.request(export_a, _mapping(a, export_a)))
+    store, _ = await a.run(a.request(export_a, await _mapping(a, export_a)))
     report = store.job.read()['report']
     assert report['items_created'] == 0
     assert report['items_updated'] == 0

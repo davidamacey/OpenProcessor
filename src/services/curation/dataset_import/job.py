@@ -8,7 +8,6 @@ scan facts. The dataset is scanned again at the start of every attempt and must 
 
 from __future__ import annotations
 
-import asyncio
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
@@ -129,8 +128,7 @@ async def run_import(ctx: JobContext, opensearch: Any, runtime: IngestRuntime) -
     record = await _load(ctx)
     cfg = get_curation_config()
     request = DatasetImportRequest(**record.request)
-    entries = await asyncio.to_thread(
-        rescan,
+    entries = await rescan(
         request,
         record.scan.get('source_sha'),
         path_guard=dataset_path_guard(cfg.export_root),

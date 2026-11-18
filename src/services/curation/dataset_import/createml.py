@@ -23,7 +23,7 @@ from src.services.curation.dataset_import.issues import IssueCollector
 from src.services.curation.dataset_import.json_sniff import has_json_of_kind, split_json_files
 from src.services.curation.dataset_import.limits import MAX_CREATEML_JSON_BYTES, preview_max_files
 from src.services.curation.dataset_import.native_common import (
-    SizeBudget,
+    ImageSizes,
     box_from_coords,
     entry_state,
     find_image,
@@ -51,7 +51,7 @@ class _Ctx:
     root: Path
     issues: IssueCollector
     path_guard: PathGuard | None
-    budget: SizeBudget
+    sizes: ImageSizes
 
 
 def _annotation(
@@ -95,7 +95,7 @@ def _read_record(
     )
     if image is None:
         return None
-    sized = resolve_size(None, image, rel_file, ctx.issues, ctx.budget)
+    sized = resolve_size(None, image, rel_file, ctx.issues, ctx.sizes)
     if sized is None:
         return None
     annotations = record['annotations']
@@ -134,7 +134,9 @@ def _load_records(path: Path, root: Path, issues: IssueCollector) -> list[dict[s
     return data
 
 
-def scan_createml(root: Path, *, path_guard: PathGuard | None = None) -> DatasetScan:
+def scan_createml(
+    root: Path, *, path_guard: PathGuard | None = None, sizes: ImageSizes | None = None
+) -> DatasetScan:
     if path_guard is not None and not path_guard(root):
         raise DatasetPathNotAllowedError(str(root))
     issues = IssueCollector()
@@ -145,7 +147,7 @@ def scan_createml(root: Path, *, path_guard: PathGuard | None = None) -> Dataset
     loaded = [(f, split, _load_records(f, root, issues)) for f, split in files]
     if sum(len(r) for _f, _s, r in loaded if r) > preview_max_files():
         return scan_too_large('createml', root, issues)
-    ctx = _Ctx(root, issues, path_guard, SizeBudget())
+    ctx = _Ctx(root, issues, path_guard, sizes or ImageSizes())
     entries: list[ScanEntry] = []
     for file, split, records in loaded:
         for index, record in enumerate(records or []):
