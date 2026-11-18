@@ -48,7 +48,7 @@ test charts; Nokia's conformance files, 63, state no licence; libheif's files ar
 LGPL). Owner ruling: the HEIC sample is the 400 HEIC files of `private_lib_sample_v1` (841,619,851
 bytes; sizes from 0.34 MB to 11.5 MB, median 1.86 MB). Counts and sizes only; not decoded or viewed.
 
-## Set P groups
+## Burst counts: set P groups
 
 Method: `scripts/research/count_setp_groups.py`, EXIF `DateTimeOriginal`, Make, Model and body serial
 read from the headers only; a group is at least 3 photos of one camera whose neighbours in time
