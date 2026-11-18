@@ -348,13 +348,14 @@ def test_a_detector_miss_falls_through_to_the_segmenter(stack, detector) -> None
 
 @pytest.fixture
 def unreachable_triton(detector: Any, monkeypatch: pytest.MonkeyPatch) -> None:
-    import src.app.resources as resources_module
+    """The region detector's engine call fails; the crop the route cuts first still renders."""
+    from src.services.detection.cascade_detect import region_detector
 
-    def no_pool() -> Any:
+    async def no_pool(*_args: Any, **_kwargs: Any) -> Any:
         msg = 'frame engine pool unavailable'
         raise RuntimeError(msg)
 
-    monkeypatch.setattr(resources_module, 'get_frame_engine_pool', no_pool)
+    monkeypatch.setattr(region_detector, 'call_engine', no_pool)
 
 
 def test_a_detector_failure_is_reported_on_its_leg_and_the_segmenter_still_runs(
