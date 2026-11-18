@@ -32,7 +32,6 @@ STAGES: tuple[str, ...] = (
     'decode',
     'crop',
     'jpeg_encode',
-    'pe_preprocess',
     'embed',
     'opensearch_write',
     'hash',

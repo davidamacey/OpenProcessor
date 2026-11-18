@@ -40,7 +40,6 @@ def test_stage_list_names_the_formerly_untimed_work() -> None:
     from src.utils.stage_timing import STAGES
 
     assert {
-        'pe_preprocess',
         'hash',
         'persist',
         'letterbox',

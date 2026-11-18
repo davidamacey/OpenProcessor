@@ -30,7 +30,7 @@ from typing import Literal
 import numpy as np
 from PIL import Image, ImageCms
 
-from src.utils.icc_curves import tone_curves
+from scripts.bench.icc_curves import tone_curves
 
 
 ProfileKind = Literal['srgb', 'convert', 'other']

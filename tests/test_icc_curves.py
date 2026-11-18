@@ -1,4 +1,4 @@
-"""The tone-curve reader (``src/utils/icc_curves.py``) against what the profiles define.
+"""The tone-curve reader (``scripts/bench/icc_curves.py``) against what the profiles define.
 
 Reference values: the sRGB curve of IEC 61966-2.1 (Display P3 and the sRGB profiles use it) and the
 gamma 563/256 of Adobe RGB (1998), which the compatible v4 profile writes with a linear toe.
@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from src.utils.icc_curves import tone_curves
+from scripts.bench.icc_curves import tone_curves
 
 
 ICC = Path(__file__).resolve().parent / 'fixtures' / 'icc'
