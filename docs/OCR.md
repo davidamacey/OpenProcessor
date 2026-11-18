@@ -45,7 +45,7 @@ The text path is the frame engine's `ocr` branch, which calls two Triton models:
 | `paddleocr_det_trt_uint8` | DB++ (Differentiable Binarization) | Detect text regions in images |
 | `paddleocr_rec_trt_uint8` | SVTR-LCNet | Recognize text within cropped regions |
 
-`paddleocr_det_trt` and `paddleocr_rec_trt` are the float-input builds the uint8 models are made from.
+Both are built from the PP-OCRv6 ONNX files (`ppocrv6_det_small.onnx`, `ppocrv6_rec_small.onnx`): the exporters add the uint8 input and the normalisation to the graph, and for the recogniser the arg-max over the characters. There are no float-input builds; Profile validation refuses an OCR model whose `x` input is not `TYPE_UINT8` (`ocr_model_unusable`), and `/ready` names such a model when the deployment requires it.
 
 ### Data Flow
 
@@ -123,8 +123,8 @@ Engines are built inside the `model-export` container. `./openprocessor models i
 does this for a normal install. To build the OCR engines by hand:
 
 ```bash
-./scripts/export_paddleocr.sh all        # download, build both engines, place the dictionary
-./scripts/export_paddleocr.sh download   # ONNX files only (also: trt, det, rec, status, clean)
+./scripts/export_paddleocr.sh all        # download, build both engines
+./scripts/export_paddleocr.sh download   # ONNX files only (also: trt, det, rec, reload, status, clean)
 ```
 
 or run the Python exporters directly, as in [export/README.md](../export/README.md#pp-ocrv6-text-recognition).
@@ -376,20 +376,20 @@ the analysis and set `ocr_error` when OCR failed (`faces_error` likewise when th
 
 **Solution**: Rebuild the engine on the target GPU:
 ```bash
-rm models/paddleocr_det_trt/1/model.plan
-rm models/paddleocr_rec_trt/1/model.plan
+rm models/paddleocr_det_trt_uint8/1/model.plan
+rm models/paddleocr_rec_trt_uint8/1/model.plan
 ./scripts/export_paddleocr.sh trt
 ```
 
-#### "Model not found: paddleocr_det_trt"
+#### "Model not found: paddleocr_det_trt_uint8"
 
 **Cause**: Model not loaded or config error.
 
 **Solution**:
 1. Check model files exist:
    ```bash
-   ls -la models/paddleocr_det_trt/1/model.plan
-   ls -la models/paddleocr_rec_trt/1/model.plan
+   ls -la models/paddleocr_det_trt_uint8/1/model.plan
+   ls -la models/paddleocr_rec_trt_uint8/1/model.plan
    ```
 2. Check Triton logs:
    ```bash
@@ -397,7 +397,7 @@ rm models/paddleocr_rec_trt/1/model.plan
    ```
 3. Reload models:
    ```bash
-   curl -X POST localhost:4600/v2/repository/models/paddleocr_det_trt/load
+   curl -X POST localhost:4600/v2/repository/models/paddleocr_det_trt_uint8/load
    ```
 
 #### Empty OCR Results
@@ -433,15 +433,10 @@ rm models/paddleocr_rec_trt/1/model.plan
 
 ```
 models/
-├── paddleocr_det_trt/
-│   ├── 1/model.plan              # TensorRT detection engine
-│   └── config.pbtxt              # Triton config
-├── paddleocr_rec_trt/
-│   ├── 1/model.plan              # TensorRT recognition engine
-│   ├── config.pbtxt              # Triton config
-│   └── ppocrv6_dict.txt          # Character dictionary (18708 chars, multilingual)
 ├── paddleocr_det_trt_uint8/      # the engine's detector (config.pbtxt, built plan)
-└── paddleocr_rec_trt_uint8/      # the engine's recogniser (config.pbtxt, built plan)
+├── paddleocr_rec_trt_uint8/      # the engine's recogniser (config.pbtxt, built plan)
+└── paddleocr_rec_trt/
+    └── ppocrv6_dict.txt          # Character dictionary (18708 chars, multilingual), committed; the engine image copies it
 ```
 
 ### Source Files

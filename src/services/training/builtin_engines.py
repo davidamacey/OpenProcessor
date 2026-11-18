@@ -76,7 +76,6 @@ _YOLO_INPUT = EngineInputContract(
     pad_split='floor_half',
 )
 _FACE_NORMALIZE = NormalizeSpec(mean=(127.5, 127.5, 127.5), std=(128.0, 128.0, 128.0), scale=1.0)
-_OCR_NORMALIZE = NormalizeSpec(mean=(127.5, 127.5, 127.5), std=(127.5, 127.5, 127.5), scale=1.0)
 _OCR_SIDE = SizeRange(min=32, opt=640, max=960)
 
 
@@ -222,40 +221,6 @@ _FP32_BUILDS: tuple[Shipped, ...] = (
         TokenInputContract(length=None),
         _embedding(1024),
     ),
-    Shipped(
-        'paddleocr_det_trt',
-        'paddleocr',
-        'ocr_detect',
-        'fp16',
-        960,
-        EngineInputContract(
-            dtype='fp32',
-            layout='NCHW',
-            size=(_OCR_SIDE, _OCR_SIDE),
-            color='RGB',
-            normalize=_OCR_NORMALIZE,
-            resize='stretch',
-            interpolation='bilinear',
-        ),
-        EngineOutputContract(kind='anchors_raw', shapes=[[1, -1, -1]], dtypes=['fp32']),
-    ),
-    Shipped(
-        'paddleocr_rec_trt',
-        'paddleocr',
-        'ocr_recognize',
-        'fp16',
-        48,
-        EngineInputContract(
-            dtype='fp32',
-            layout='NCHW',
-            size=(48, SizeRange(min=32, opt=320, max=960)),
-            color='RGB',
-            normalize=_OCR_NORMALIZE,
-            resize='native_width',
-            interpolation='bilinear',
-        ),
-        EngineOutputContract(kind='ctc_logits', shapes=[[-1, 18710]], dtypes=['fp32']),
-    ),
 )
 
 
@@ -295,14 +260,40 @@ SHIPPED: tuple[Shipped, ...] = (
     _uint8_build(
         _BY_NAME[TritonModelConfig.ARCFACE_MODEL], f'{TritonModelConfig.ARCFACE_MODEL}_uint8'
     ),
-    _uint8_build(_BY_NAME['paddleocr_det_trt'], 'paddleocr_det_trt_uint8', color='BGR'),
-    _uint8_build(
-        _BY_NAME['paddleocr_rec_trt'],
-        'paddleocr_rec_trt_uint8',
-        color='BGR',
-        output_contract=EngineOutputContract(
-            kind='ctc_argmax', shapes=[[-1], [-1]], dtypes=['int32', 'fp32']
+    # The OCR models are built only as uint8 (BGR, the normalisation in the graph).
+    Shipped(
+        'paddleocr_det_trt_uint8',
+        'paddleocr',
+        'ocr_detect',
+        'fp16',
+        960,
+        EngineInputContract(
+            dtype='uint8',
+            layout='NCHW',
+            size=(_OCR_SIDE, _OCR_SIDE),
+            color='BGR',
+            normalize='in_graph',
+            resize='stretch',
+            interpolation='bilinear',
         ),
+        EngineOutputContract(kind='anchors_raw', shapes=[[1, -1, -1]], dtypes=['fp32']),
+    ),
+    Shipped(
+        'paddleocr_rec_trt_uint8',
+        'paddleocr',
+        'ocr_recognize',
+        'fp16',
+        48,
+        EngineInputContract(
+            dtype='uint8',
+            layout='NCHW',
+            size=(48, SizeRange(min=32, opt=320, max=960)),
+            color='BGR',
+            normalize='in_graph',
+            resize='native_width',
+            interpolation='bilinear',
+        ),
+        EngineOutputContract(kind='ctc_argmax', shapes=[[-1], [-1]], dtypes=['int32', 'fp32']),
     ),
 )
 

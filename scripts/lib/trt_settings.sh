@@ -34,7 +34,7 @@ trt_workspace_gb() {
     target="$(trt_target)" || return 1
     if [[ "$target" == small ]]; then echo 2; return 0; fi
     case "$model" in
-        pe_image_encoder|paddleocr_rec_trt) echo 8 ;;
+        pe_image_encoder|paddleocr_rec_trt_uint8) echo 8 ;;
         *) echo 4 ;;
     esac
 }

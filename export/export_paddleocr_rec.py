@@ -6,9 +6,9 @@ This script verifies and optionally converts the PP-OCRv6 multilingual recogniti
 model ONNX to TensorRT for high-performance text recognition on GPU.
 
 Model: PP-OCRv6 Multilingual Recognition (SVTR-LCNet architecture)
-- Input: [B, 3, 48, W] text crop images (W: 48-2048, dynamic)
-- Output: [B, T, 18710] character sequence logits (T dynamic, 18710 = 18708 chars + blank + space)
-- Preprocessing: (x / 127.5) - 1, BGR format
+- Input: [B, 3, 48, W] uint8 BGR text crops (W: 48-2048, dynamic), (x / 127.5) - 1 in the graph
+- Output: indices and scores [B, T], the arg-max over the 18710 character probabilities (18708
+  chars + blank + space) taken in the graph
 
 The multilingual ONNX is downloaded by download_paddleocr.py (no PaddleX needed).
 This script verifies the ONNX and builds the TensorRT engine in-process with the
@@ -27,13 +27,12 @@ import sys
 from pathlib import Path
 
 import numpy as np
-from trt_build_settings import max_batch, workspace_bytes
+from trt_build_settings import workspace_bytes
 
 
 # Model configuration
 MODEL_NAME = 'PP-OCRv6_small_rec'
 INPUT_NAME = 'x'
-OUTPUT_NAME = 'fetch_name_0'
 
 # Fixed height, dynamic width
 REC_HEIGHT = 48
@@ -47,7 +46,6 @@ NUM_CHARS = 18710  # 18708 multilingual chars + blank + space
 # Batch sizes (recognition processes many text crops per image)
 MIN_BATCH = 1
 OPT_BATCH = 32  # Higher optimal batch for text crops
-MAX_BATCH = max_batch('paddleocr_rec_trt', 64)  # Match Triton max_batch_size
 
 # Paths (relative to project root, which is one level up from this script's directory)
 _SCRIPT_DIR = Path(__file__).resolve().parent
@@ -59,14 +57,12 @@ ONNX_PATH = (
     if Path('/app').exists()
     else _PROJECT_DIR / 'pytorch_models/paddleocr/ppocrv6_rec_small.onnx'
 )
-PLAN_OUTPUT = MODELS_DIR / 'paddleocr_rec_trt/1/model.plan'
-
-# The frame engine's build (``--uint8``): uint8 BGR crops ``x`` with ``(v / 127.5) - 1`` in the
+# The frame engine's build: uint8 BGR crops ``x`` with ``(v / 127.5) - 1`` in the
 # graph (PP-OCRv6 rec RecResizeImg, ``(x / 255 - 0.5) / 0.5``), and the arg-max of the character
 # probabilities in the graph: the call returns ``indices`` and ``scores`` ``[B, T]`` and no
 # ``[B, T, 18710]`` tensor leaves the card.
 UINT8_MODEL_NAME = 'paddleocr_rec_trt_uint8'
-UINT8_PLAN_OUTPUT = MODELS_DIR / UINT8_MODEL_NAME / '1/model.plan'
+PLAN_OUTPUT = MODELS_DIR / UINT8_MODEL_NAME / '1/model.plan'
 # PaddleOCR's recogniser batches the text lines of one photo by width, and the branch calls it with 16
 # lines at most (on the COCO-Text images a cap of 8, 16 and 64 scores the same end to end). The profile's
 # activation memory scales with the batch: 734 MiB at 16 x 2048 against 2937 MiB at 64 x 2048.
@@ -188,8 +184,8 @@ def unload_models_for_memory() -> None:
     print('\nFreeing GPU memory by unloading models...')
 
     models_to_unload = [
-        'paddleocr_det_trt',
-        'paddleocr_rec_trt',
+        'paddleocr_det_trt_uint8',
+        'paddleocr_rec_trt_uint8',
         'yolov11_small_trt_end2end',
         'scrfd_10g_bnkps',
         'arcface_w600k_r50',
@@ -208,11 +204,9 @@ def unload_models_for_memory() -> None:
     print('  Models unloaded')
 
 
-def convert_to_tensorrt_via_python_api(
-    onnx_path: Path, plan_path: Path, *, uint8: bool = False
-) -> Path | None:
-    """Build the TensorRT engine in-process with the TensorRT Python API (``uint8``: the frame
-    engine's build, see ``UINT8_MODEL_NAME``).
+def convert_to_tensorrt_via_python_api(onnx_path: Path, plan_path: Path) -> Path | None:
+    """Build the TensorRT engine in-process with the TensorRT Python API (the frame engine's
+    build, see ``UINT8_MODEL_NAME``).
 
     this script runs inside
     ``api`` (see the module docstring's ``Usage``), which has no
@@ -243,7 +237,7 @@ def convert_to_tensorrt_via_python_api(
     # into place atomically (see trt_utils.atomic_write_plan); the old
     # plan is only ever replaced by a plan that's confirmed to work.
     min_shape = (MIN_BATCH, 3, REC_HEIGHT, MIN_WIDTH)
-    max_batch_size = UINT8_MAX_BATCH if uint8 else MAX_BATCH
+    max_batch_size = UINT8_MAX_BATCH
     opt_shape = (min(OPT_BATCH, max_batch_size), 3, REC_HEIGHT, OPT_WIDTH)
     max_shape = (max_batch_size, 3, REC_HEIGHT, MAX_WIDTH)
     print('Building with dynamic shapes:')
@@ -262,7 +256,7 @@ def convert_to_tensorrt_via_python_api(
         builder = trt.Builder(trt_logger)
         config = builder.create_builder_config()
         config.set_memory_pool_limit(
-            trt.MemoryPoolType.WORKSPACE, workspace_bytes('paddleocr_rec_trt')
+            trt.MemoryPoolType.WORKSPACE, workspace_bytes(UINT8_MODEL_NAME)
         )
 
         # NetworkDefinitionCreationFlag.EXPLICIT_BATCH was removed in
@@ -273,14 +267,13 @@ def convert_to_tensorrt_via_python_api(
         # ultralytics_export.py uses, which already works on TRT 11.1.
         network = create_explicit_network(builder)
         parser = trt.OnnxParser(network, trt_logger)
-        if uint8:
-            from ocr_graph import add_argmax_outputs
-            from uint8_input import add_uint8_input
+        from ocr_graph import add_argmax_outputs
+        from uint8_input import add_uint8_input
 
-            u8 = add_uint8_input(
-                onnx_path, Path(onnx_path).with_suffix('.u8.onnx'), mean=UINT8_MEAN, std=UINT8_STD
-            )
-            onnx_path = add_argmax_outputs(u8, Path(onnx_path).with_suffix('.u8.argmax.onnx'))
+        u8 = add_uint8_input(
+            onnx_path, Path(onnx_path).with_suffix('.u8.onnx'), mean=UINT8_MEAN, std=UINT8_STD
+        )
+        onnx_path = add_argmax_outputs(u8, Path(onnx_path).with_suffix('.u8.argmax.onnx'))
         with Path(onnx_path).open('rb') as f:
             if not parser.parse(f.read()):
                 for i in range(parser.num_errors):
@@ -317,16 +310,15 @@ def convert_to_tensorrt_via_python_api(
         return None
 
 
-def create_triton_config(plan_path: Path, *, uint8: bool = False) -> None:
-    """Create Triton config.pbtxt with dynamic dimensions (``uint8``: the frame engine's build)."""
+def create_triton_config(plan_path: Path) -> None:
+    """Create Triton config.pbtxt with dynamic dimensions."""
     print('\n' + '=' * 60)
     print('Step 4: Create Triton Config')
     print('=' * 60)
 
     config_path = plan_path.parent.parent / 'config.pbtxt'
 
-    if uint8:
-        config_content = f"""# PP-OCRv6 Multilingual Text Recognition Model (TensorRT), the frame engine's build
+    config_content = f"""# PP-OCRv6 Multilingual Text Recognition Model (TensorRT), the frame engine's build
 #
 # Input:
 #   - x: [B, 3, 48, W] uint8 BGR text crops, (v / 127.5) - 1 in the graph
@@ -374,62 +366,13 @@ dynamic_batching {{
   max_queue_delay_microseconds: 0
 }}
 """
-    else:
-        config_content = f"""# PP-OCRv6 Multilingual Text Recognition Model (TensorRT)
-#
-# SVTR-LCNet architecture for text sequence recognition
-# Supports dynamic width for variable-length text recognition
-# Multilingual model: Chinese + English + symbols (18710 character classes)
-#
-# Input:
-#   - x: [B, 3, 48, W] FP32, preprocessed (x / 127.5 - 1), BGR
-#        Text crops with height=48, width={MIN_WIDTH}-{MAX_WIDTH}
-#
-# Output:
-#   - fetch_name_0: [B, T, {NUM_CHARS}] FP32, character probabilities
-#        T timesteps (dynamic), {NUM_CHARS} character classes (multilingual dict)
-
-name: "paddleocr_rec_trt"
-platform: "tensorrt_plan"
-max_batch_size: {MAX_BATCH}
-
-input [
-  {{
-    name: "{INPUT_NAME}"
-    data_type: TYPE_FP32
-    dims: [ 3, {REC_HEIGHT}, -1 ]
-  }}
-]
-
-output [
-  {{
-    name: "{OUTPUT_NAME}"
-    data_type: TYPE_FP32
-    dims: [ -1, {NUM_CHARS} ]
-  }}
-]
-
-instance_group [
-  {{
-    count: 2
-    kind: KIND_GPU
-    gpus: [0]
-  }}
-]
-
-# Higher queue delay for recognition to accumulate text crops from multiple images
-dynamic_batching {{
-  preferred_batch_size: [ 16, 32, 64 ]
-  max_queue_delay_microseconds: 10000
-}}
-"""
 
     with Path(config_path).open('w') as f:
         f.write(config_content)
 
     print(f'  Config: {config_path}')
     print(f'  Dynamic width: {MIN_WIDTH}-{MAX_WIDTH}')
-    print(f'  Max batch: {UINT8_MAX_BATCH if uint8 else MAX_BATCH}')
+    print(f'  Max batch: {UINT8_MAX_BATCH}')
 
 
 def parse_args() -> argparse.Namespace:
@@ -441,11 +384,6 @@ def parse_args() -> argparse.Namespace:
         '--skip-tensorrt',
         action='store_true',
         help='Skip TensorRT conversion (verify ONNX only)',
-    )
-    parser.add_argument(
-        '--uint8',
-        action='store_true',
-        help=f'Build {UINT8_MODEL_NAME}: uint8 BGR input, arg-max in the graph (frame engine)',
     )
     return parser.parse_args()
 
@@ -482,9 +420,7 @@ def main() -> int:
     # Step 3: Convert to TensorRT
     plan_path = None
     if not args.skip_tensorrt:
-        plan_path = convert_to_tensorrt_via_python_api(
-            onnx_path, UINT8_PLAN_OUTPUT if args.uint8 else PLAN_OUTPUT, uint8=args.uint8
-        )
+        plan_path = convert_to_tensorrt_via_python_api(onnx_path, PLAN_OUTPUT)
         if not plan_path:
             print('\nERROR: TensorRT conversion failed')
             print('  Check GPU memory and retry')
@@ -492,7 +428,7 @@ def main() -> int:
 
     # Step 4: Create Triton config
     if plan_path:
-        create_triton_config(plan_path, uint8=args.uint8)
+        create_triton_config(plan_path)
 
     # Summary
     print('\n' + '=' * 70)
@@ -504,15 +440,15 @@ def main() -> int:
         print(f'  TensorRT:   {plan_path}')
 
     print('\nModel specifications:')
-    print(f'  - Input: x [B, 3, 48, W] FP32 (W: {MIN_WIDTH}-{MAX_WIDTH})')
-    print(f'  - Output: fetch_name_0 [B, T, {NUM_CHARS}] FP32')
-    print('  - Preprocessing: (x / 127.5) - 1, BGR format')
-    print(f'  - Max batch size: {UINT8_MAX_BATCH if args.uint8 else MAX_BATCH}')
+    print(f'  - Input: x [B, 3, 48, W] uint8 BGR (W: {MIN_WIDTH}-{MAX_WIDTH})')
+    print('  - Output: indices and scores [B, T], the arg-max of the characters')
+    print('  - Preprocessing (in the graph): (x / 127.5) - 1')
+    print(f'  - Max batch size: {UINT8_MAX_BATCH}')
 
     if plan_path:
         print('\nNext steps:')
         print('  1. Reload Triton models:')
-        print('     curl -X POST localhost:4600/v2/repository/models/paddleocr_rec_trt/load')
+        print('     curl -X POST localhost:4600/v2/repository/models/paddleocr_rec_trt_uint8/load')
         print('  2. Test OCR: curl -X POST http://localhost:4603/ocr/predict -F "image=@test.png"')
 
     return 0

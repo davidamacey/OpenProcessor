@@ -89,6 +89,24 @@ def encoder_input_problem(config: dict[str, Any] | None, model: str) -> str | No
     )
 
 
+def ocr_input_problem(config: dict[str, Any] | None, model: str) -> str | None:
+    """Why the OCR model ``model`` takes no UINT8 ``x`` input, else ``None``.
+
+    The engine sends the OCR models UINT8 pixels (the normalisation is in the graph). A float
+    build would be sent bytes it cannot read, and every text call would fail at run time.
+    ``config`` is the answer of ``GET /v2/models/<model>/config`` (``data_type`` is
+    ``TYPE_UINT8``).
+    """
+    inputs = (config or {}).get('input') or []
+    kind = next((i.get('data_type') for i in inputs if i.get('name') == 'x'), None)
+    if kind == 'TYPE_UINT8':
+        return None
+    return (
+        f"{model}: its 'x' input is {kind or 'not in the configuration'}, the engine sends "
+        'TYPE_UINT8; use a model built by `make export-paddleocr`'
+    )
+
+
 def models_not_ready(
     repository_index: list[dict[str, Any]], required: list[str]
 ) -> list[dict[str, str]]:

@@ -37,6 +37,7 @@ from src.services.models.model_readiness import (
     crop_input_problem,
     encoder_input_problem,
     models_not_ready,
+    ocr_input_problem,
     required_model_names,
 )
 from src.services.models.triton_control import TritonControlService
@@ -183,7 +184,23 @@ async def _probe_required_models() -> tuple[bool, str, list[dict[str, str]]]:
         if problem:
             bad = [{'name': core.frame.model, 'state': 'MISCONFIGURED', 'reason': problem}]
             return False, problem, bad
+    ocr = await _ocr_input_problem(required)
+    if ocr is not None:
+        name, problem = ocr
+        return False, problem, [{'name': name, 'state': 'MISCONFIGURED', 'reason': problem}]
     return True, f'{len(required)} required models READY', []
+
+
+async def _ocr_input_problem(required: list[str]) -> tuple[str, str] | None:
+    """The first required OCR model that takes no UINT8 input, as ``(name, why)``. OCR is not
+    in the default list; a deployment that requires it must have the models the engine runs."""
+    settings = get_settings().models
+    for name in dict.fromkeys((settings.OCR_DET_MODEL, settings.OCR_REC_MODEL)):
+        if name in required:
+            problem = ocr_input_problem(await TritonControlService().get_model_config(name), name)
+            if problem:
+                return name, problem
+    return None
 
 
 async def _opensearch_free_ratio(url: str) -> float | None:

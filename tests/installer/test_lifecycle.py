@@ -36,8 +36,6 @@ PLAN_FILES = [
     'arcface_w600k_r50/1/model.plan',
     'scrfd_10g_bnkps_uint8/1/model.plan',
     'arcface_w600k_r50_uint8/1/model.plan',
-    'paddleocr_det_trt/1/model.plan',
-    'paddleocr_rec_trt/1/model.plan',
     'paddleocr_det_trt_uint8/1/model.plan',
     'paddleocr_rec_trt_uint8/1/model.plan',
 ]
@@ -86,8 +84,6 @@ ONNX_OF_ENGINE = {
     'arcface_w600k_r50': 'pytorch_models/arcface_w600k_r50.onnx',
     'scrfd_10g_bnkps_uint8': 'pytorch_models/scrfd_10g_bnkps.onnx',
     'arcface_w600k_r50_uint8': 'pytorch_models/arcface_w600k_r50.onnx',
-    'paddleocr_det_trt': 'pytorch_models/paddleocr/ppocr_det_v5_mobile.onnx',
-    'paddleocr_rec_trt': 'pytorch_models/paddleocr/ppocrv6_rec_small.onnx',
     'paddleocr_det_trt_uint8': 'pytorch_models/paddleocr/ppocr_det_v5_mobile.onnx',
     'paddleocr_rec_trt_uint8': 'pytorch_models/paddleocr/ppocrv6_rec_small.onnx',
 }
@@ -105,7 +101,7 @@ def fake_engines(inst: Path) -> None:
         onnx.parent.mkdir(parents=True, exist_ok=True)
         onnx.write_bytes(b'onnx')
         sha = hashlib.sha256(b'onnx').hexdigest()
-        ws = 8 if model in {'paddleocr_rec_trt', 'pe_image_encoder'} else 4
+        ws = 8 if model in {'paddleocr_rec_trt_uint8', 'pe_image_encoder'} else 4
         flags = f'trt-python-api target=default workspace={ws}G'
         if model == 'yolov11_small_trt_end2end':  # the detector's stamp names its export recipe
             flags += ' recipe=fused-v1'

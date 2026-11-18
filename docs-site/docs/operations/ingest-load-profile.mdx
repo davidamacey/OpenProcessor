@@ -7,7 +7,7 @@ title: Ingest load profile and GPU memory
 
 Photo ingest calls three Triton models: the detector, the PE image encoder and (for text
 search) the PE text tower. By default Triton also preloads the face, MobileCLIP and OCR models.
-On a 48 GB card they take 27.7 GB, and the frame engine (the GPU decode, about 6 GB at its
+On a 48 GB card the face and MobileCLIP models take 14.5 GB, and the frame engine (the GPU decode, about 6 GB at its
 working sizes: its shared-memory region, its memory pool cap and the CUDA context) shares the
 card with them.
 
@@ -22,9 +22,9 @@ Measured on an RTX A6000 (GPU memory after loading each model on top of the inge
 | `arcface_w600k_r50` | same as above | 2,754 MiB |
 | `mobileclip2_s2_image_encoder` | `/embed/image`, `/embed/batch`, `/embed/boxes`, `/search/image`, `/search/object`, `/analyze`, core `/ingest` | 3,454 MiB |
 | `mobileclip2_s2_text_encoder` | `/embed/text`, `/search/text` | 1,430 MiB |
-| `paddleocr_det_trt` | `/ocr/*`, `/search/ocr`, `/analyze`, curation text reading | 1,642 MiB |
-| `paddleocr_rec_trt` | same as above | 11,572 MiB |
-| Total | | 27,698 MiB |
+| Total | | 14,484 MiB |
+
+The OCR models (`paddleocr_det_trt_uint8` and `paddleocr_rec_trt_uint8`, used by `/ocr/*`, `/search/ocr`, `/analyze` and curation text reading) are not in this measurement.
 
 The detector, `pe_image_encoder`, `pe_crop_encoder` and `pe_text_encoder` (curation ingest, search and clustering)
 are the same in both profiles, and the frame engine runs in both. Face and OCR models are loaded on the first

@@ -41,8 +41,8 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         ('arcface_w600k_r50', 4),
         ('mobileclip2_s2_image_encoder', 4),
         ('mobileclip2_s2_text_encoder', 4),
-        ('paddleocr_det_trt', 4),
-        ('paddleocr_rec_trt', 8),
+        ('paddleocr_det_trt_uint8', 4),
+        ('paddleocr_rec_trt_uint8', 8),
         ('pe_image_encoder', 8),
     ],
 )
@@ -56,7 +56,9 @@ def test_default_max_batch_is_untouched() -> None:
 
 def test_small_target_uses_2gb_workspace_for_every_model(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_TRT_BUILD_TARGET', 'small')
-    sizes = {tbs.workspace_bytes(m) for m in ('pe_image_encoder', 'yolo', 'paddleocr_rec_trt')}
+    sizes = {
+        tbs.workspace_bytes(m) for m in ('pe_image_encoder', 'yolo', 'paddleocr_rec_trt_uint8')
+    }
     assert sizes == {2 * GB}
 
 

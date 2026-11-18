@@ -93,7 +93,11 @@ async def validate_profile(
     )
     all_issues.extend(
         await _check_ocr_models(
-            profile, triton_reachable=triton_reachable, states=states, for_activation=for_activation
+            profile,
+            triton_reachable=triton_reachable,
+            states=states,
+            for_activation=for_activation,
+            get_model_config=get_model_config or control.get_model_config,
         )
     )
     all_issues.extend(

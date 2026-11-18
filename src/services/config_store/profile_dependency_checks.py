@@ -13,6 +13,7 @@ from src.config.env import env_str
 from src.db.repos.classes import ClassRegistryError
 from src.services.config_store.profile_field_checks import _needs_ocr_models
 from src.services.config_store.profile_issues import IssueBuilder, region_issue as _issue
+from src.services.models.model_readiness import ocr_input_problem
 
 
 if TYPE_CHECKING:
@@ -172,7 +173,10 @@ async def _check_ocr_models(
     triton_reachable: bool,
     states: dict[str, str],
     for_activation: bool,
+    get_model_config: ModelConfigFn,
 ) -> list[ValidationIssue]:
+    """The text models exist, are READY and take the UINT8 pixels the engine sends them: a float
+    build passes the READY check and then fails every text call, so it is refused here."""
     if not _needs_ocr_models(profile):
         return []
     issues: list[ValidationIssue] = []
@@ -215,7 +219,21 @@ async def _check_ocr_models(
             issues.append(
                 _issue('ocr_model_not_ready', severity, f'{name!r} is not READY', field=field)
             )
+        else:
+            issues.extend(await _check_ocr_input(name, field, for_activation, get_model_config))
     return issues
+
+
+async def _check_ocr_input(
+    name: str, field: str, for_activation: bool, get_model_config: ModelConfigFn
+) -> list[ValidationIssue]:
+    config = await get_model_config(name)
+    problem = ocr_input_problem(config, name)
+    if problem is None:
+        return []
+    # An unreadable configuration warns on a save (as for a detector); a readable float input never works.
+    severity = 'error' if config is not None or for_activation else 'warning'
+    return [_issue('ocr_model_unusable', severity, problem, field=field)]
 
 
 def check_segmenter_prompt_text(

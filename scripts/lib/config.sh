@@ -71,12 +71,6 @@ generate_model_config() {
         mobileclip2_s2_text_encoder)
             generate_mobileclip_text_config "$config_file" "$profile" "$gpu_id"
             ;;
-        paddleocr_det_trt)
-            generate_paddleocr_det_config "$config_file" "$profile" "$gpu_id"
-            ;;
-        paddleocr_rec_trt)
-            generate_paddleocr_rec_config "$config_file" "$profile" "$gpu_id"
-            ;;
         paddleocr_det_trt_uint8|paddleocr_rec_trt_uint8)
             generate_uint8_engine_config "$config_file" "$profile" "$gpu_id"
             ;;
@@ -215,8 +209,6 @@ generate_all_configs() {
         "arcface_w600k_r50_uint8"
         "mobileclip2_s2_image_encoder"
         "mobileclip2_s2_text_encoder"
-        "paddleocr_det_trt"
-        "paddleocr_rec_trt"
         "paddleocr_det_trt_uint8"
         "paddleocr_rec_trt_uint8"
     )

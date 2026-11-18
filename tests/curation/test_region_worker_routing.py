@@ -261,7 +261,7 @@ class TestRouting:
         The OCR-detection geometry is intentionally NEVER written as a
         region bbox — that path produced visibly-oversized boxes. The
         final detector stamped on the box is the secondary segmenter,
-        not paddleocr_det_trt.
+        not paddleocr_det_trt_uint8.
         """
         F = get_region_fields()
         ocr_pick = MagicMock()

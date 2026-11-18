@@ -1,0 +1,2 @@
+# Lane FDf (chapter 1): the last stage D fixes.
+tests/ocr/test_ocrv6_swap.py::test_config_declares_ocrv6_class_count	gone: it read the class count out of the float-input recogniser config (models/paddleocr_rec_trt/config.pbtxt, config_models.sh, paddleocr_config.sh), all deleted with the float OCR pair (lane FDf); the uint8 recogniser config has no probability tensor (the arg-max is in the graph) and test_export_script_class_count still holds NUM_CHARS

@@ -37,8 +37,6 @@ ENGINES: dict[str, dict[str, tuple[str, str]]] = {
         'arcface_w600k_r50_uint8': ('pytorch_models/arcface_w600k_r50.onnx', 'fp16'),
     },
     'ocr': {
-        'paddleocr_det_trt': ('pytorch_models/paddleocr/ppocrv6_det_small.onnx', 'fp32'),
-        'paddleocr_rec_trt': ('pytorch_models/paddleocr/ppocrv6_rec_small.onnx', 'fp32'),
         'paddleocr_det_trt_uint8': ('pytorch_models/paddleocr/ppocrv6_det_small.onnx', 'fp32'),
         'paddleocr_rec_trt_uint8': ('pytorch_models/paddleocr/ppocrv6_rec_small.onnx', 'fp32'),
     },
@@ -53,8 +51,6 @@ GROUP_MODELS = {
         'arcface_w600k_r50_uint8',
     ],
     'ocr': [
-        'paddleocr_det_trt',
-        'paddleocr_rec_trt',
         'paddleocr_det_trt_uint8',
         'paddleocr_rec_trt_uint8',
     ],
@@ -69,8 +65,6 @@ PLANS = {
         'arcface_w600k_r50_uint8',
     ],
     'ocr': [
-        'paddleocr_det_trt',
-        'paddleocr_rec_trt',
         'paddleocr_det_trt_uint8',
         'paddleocr_rec_trt_uint8',
     ],
@@ -100,7 +94,7 @@ def _put_onnx(tmp_path: Path, group: str) -> None:
 
 
 def _row(model: str, precision: str, *, cc: str = '8.6', sha: str | None = None) -> str:
-    ws = 8 if model == 'paddleocr_rec_trt' else 4
+    ws = 8 if model == 'paddleocr_rec_trt_uint8' else 4
     flags = f'trt-python-api target=default workspace={ws}G'
     if model == YOLO:
         flags += f' {RECIPE}'
@@ -269,7 +263,7 @@ def test_a_0_6_0_detector_stamp_is_stale_and_the_group_exports_again(tmp_path: P
 def test_only_the_detector_stamp_carries_a_recipe(tmp_path: Path, bash) -> None:
     out = bash(
         f'source {LIB}; OP_DIR="{tmp_path}"; '
-        f'for m in {YOLO} mobileclip2_s2_image_encoder scrfd_10g_bnkps paddleocr_det_trt; do '
+        f'for m in {YOLO} mobileclip2_s2_image_encoder scrfd_10g_bnkps paddleocr_det_trt_uint8; do '
         'echo "$m: $(_ms_build_flags $m)"; done'
     ).stdout
     lines = dict(line.split(': ', 1) for line in out.strip().splitlines())

@@ -40,6 +40,8 @@ if str(EXPORT_DIR) not in sys.path:
     sys.path.insert(0, str(EXPORT_DIR))
 
 import export_paddleocr_rec as rec_export
+import ocr_graph
+import uint8_input
 
 
 class _FakeParser:
@@ -109,6 +111,9 @@ def _install_fake_tensorrt(
     monkeypatch.delitem(sys.modules, 'trt_utils', raising=False)
     # Never make a real network call in a unit test.
     monkeypatch.setattr(rec_export, 'unload_models_for_memory', lambda: None)
+    # The graph rewrites need a real ONNX file; the files here are stand-in bytes.
+    monkeypatch.setattr(uint8_input, 'add_uint8_input', lambda src, _dst, **_kw: src)
+    monkeypatch.setattr(ocr_graph, 'add_argmax_outputs', lambda src, _dst: src)
     return fake_builder, fake_parser
 
 
@@ -122,7 +127,7 @@ class TestExplicitBatchAcrossTrtVersions:
     ) -> None:
         onnx_path = tmp_path / 'ppocrv6_rec_small.onnx'
         onnx_path.write_bytes(b'fake-onnx-bytes')
-        plan_path = tmp_path / 'models' / 'paddleocr_rec_trt' / '1' / 'model.plan'
+        plan_path = tmp_path / 'models' / 'paddleocr_rec_trt_uint8' / '1' / 'model.plan'
         _install_fake_tensorrt(
             monkeypatch, parse_ok=True, engine=b'fake-engine', explicit_batch_flag_exists=False
         )
@@ -137,7 +142,7 @@ class TestExplicitBatchAcrossTrtVersions:
     ) -> None:
         onnx_path = tmp_path / 'ppocrv6_rec_small.onnx'
         onnx_path.write_bytes(b'fake-onnx-bytes')
-        plan_path = tmp_path / 'models' / 'paddleocr_rec_trt' / '1' / 'model.plan'
+        plan_path = tmp_path / 'models' / 'paddleocr_rec_trt_uint8' / '1' / 'model.plan'
         _install_fake_tensorrt(
             monkeypatch, parse_ok=True, engine=b'fake-engine', explicit_batch_flag_exists=True
         )
@@ -154,7 +159,7 @@ class TestConvertToTensorrtViaPythonApi:
     ) -> None:
         onnx_path = tmp_path / 'ppocrv6_rec_small.onnx'
         onnx_path.write_bytes(b'fake-onnx-bytes')
-        plan_path = tmp_path / 'models' / 'paddleocr_rec_trt' / '1' / 'model.plan'
+        plan_path = tmp_path / 'models' / 'paddleocr_rec_trt_uint8' / '1' / 'model.plan'
 
         builder, parser = _install_fake_tensorrt(monkeypatch, parse_ok=True, engine=b'fake-engine')
 
@@ -173,11 +178,39 @@ class TestConvertToTensorrtViaPythonApi:
             rec_export.MIN_WIDTH,
         )
         assert kwargs['max'] == (
-            rec_export.MAX_BATCH,
+            rec_export.UINT8_MAX_BATCH,
             3,
             rec_export.REC_HEIGHT,
             rec_export.MAX_WIDTH,
         )
+
+    def test_the_engine_is_built_from_the_uint8_graph_with_the_argmax(
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        onnx_path = tmp_path / 'ppocrv6_rec_small.onnx'
+        onnx_path.write_bytes(b'fake-onnx-bytes')
+        _, parser = _install_fake_tensorrt(monkeypatch, parse_ok=True, engine=b'fake-engine')
+        steps: list[str] = []
+
+        def add_uint8(src: Path, dst: Path, **kw: object) -> Path:
+            steps.append('uint8')
+            assert kw == {'mean': rec_export.UINT8_MEAN, 'std': rec_export.UINT8_STD}
+            dst.write_bytes(b'uint8-graph')
+            return dst
+
+        def add_argmax(src: Path, dst: Path) -> Path:
+            steps.append('argmax')
+            assert src.read_bytes() == b'uint8-graph'
+            dst.write_bytes(b'argmax-graph')
+            return dst
+
+        monkeypatch.setattr(uint8_input, 'add_uint8_input', add_uint8)
+        monkeypatch.setattr(ocr_graph, 'add_argmax_outputs', add_argmax)
+
+        plan = tmp_path / 'models' / 'paddleocr_rec_trt_uint8' / '1' / 'model.plan'
+        assert rec_export.convert_to_tensorrt_via_python_api(onnx_path, plan) == plan
+        assert steps == ['uint8', 'argmax']
+        assert parser.parsed_bytes == b'argmax-graph'
 
     def test_onnx_parse_failure_returns_none_not_an_exception(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -262,7 +295,7 @@ class TestConvertToTensorrtViaPythonApi:
     def test_no_leftover_temp_file_after_a_successful_build(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        plan_path = tmp_path / 'models' / 'paddleocr_rec_trt' / '1' / 'model.plan'
+        plan_path = tmp_path / 'models' / 'paddleocr_rec_trt_uint8' / '1' / 'model.plan'
         onnx_path = tmp_path / 'ok.onnx'
         onnx_path.write_bytes(b'fake-onnx-bytes')
         _install_fake_tensorrt(monkeypatch, parse_ok=True, engine=b'fake-engine')

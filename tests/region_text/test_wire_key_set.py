@@ -15,7 +15,7 @@ def test_the_box_wire_key_set_is_pinned() -> None:
         text_frame='abo-1i2-xyz-987',
         text_norm='ABO1I2XYZ987',
         text_fold='AB0112XYZ987',
-        text_reader='paddleocr_rec_trt',
+        text_reader='paddleocr_rec_trt_uint8',
         text_reader_version='1',
     )
 
@@ -23,7 +23,7 @@ def test_the_box_wire_key_set_is_pinned() -> None:
 
     assert wire['text'] == 'abo-1i2-xyz-987'
     assert wire['text_frame'] == 'abo-1i2-xyz-987'
-    assert (wire['text_reader'], wire['text_reader_version']) == ('paddleocr_rec_trt', '1')
+    assert (wire['text_reader'], wire['text_reader_version']) == ('paddleocr_rec_trt_uint8', '1')
     assert 'text_conf_char_min' in wire
     assert 'text_norm' not in wire
     assert 'text_fold' not in wire

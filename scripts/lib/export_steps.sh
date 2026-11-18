@@ -185,8 +185,8 @@ export_mobileclip_text() {
 
 # Export PaddleOCR models (uses dedicated script)
 export_paddleocr() {
-    local det_plan="$MODELS_DIR/paddleocr_det_trt/1/model.plan"
-    local rec_plan="$MODELS_DIR/paddleocr_rec_trt/1/model.plan"
+    local det_plan="$MODELS_DIR/paddleocr_det_trt_uint8/1/model.plan"
+    local rec_plan="$MODELS_DIR/paddleocr_rec_trt_uint8/1/model.plan"
 
     log_step "Exporting PaddleOCR models..."
     log_info "  Estimated time: ~25 minutes (detection + recognition)"
@@ -205,9 +205,7 @@ export_paddleocr() {
 
     # Use 'all' command to run full pipeline:
     # 1. Download detection + multilingual recognition ONNX
-    # 2. Setup dictionary
-    # 3. Convert both to TensorRT (via docker compose run)
-    # 4. Create Triton configs
+    # 2. Convert both to TensorRT (via docker compose run); the exporters write the Triton configs
     "$script" all 2>&1 | tee /tmp/export_paddleocr.log
 
     # Verify both plan files exist (pipeline exit code can be masked by tee)
