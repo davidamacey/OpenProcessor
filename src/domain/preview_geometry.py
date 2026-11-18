@@ -38,6 +38,12 @@ def pixel_box(bbox_norm: Sequence[float], width: int, height: int) -> tuple[int,
     return bx1, by1, bx2, by2
 
 
+def long_side(bbox_norm: Sequence[float], width: int, height: int) -> int:
+    """The longest side of the box in pixels: the size of its plain, uncapped crop."""
+    bx1, by1, bx2, by2 = pixel_box(bbox_norm, width, height)
+    return max(bx2 - bx1, by2 - by1)
+
+
 def padded_pixel_box(
     bbox_norm: Sequence[float], width: int, height: int, pad: float
 ) -> tuple[tuple[int, int, int, int], tuple[int, int, int, int]]:

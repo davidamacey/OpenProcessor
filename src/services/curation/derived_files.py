@@ -19,7 +19,7 @@ from src.clients import photo_path
 from src.clients.storage.roots import build_rooted_store
 from src.config.project_context import current_project_key
 from src.config.storage import storage_root_paths
-from src.domain import derived_keys, frame_engine_wire as wire
+from src.domain import derived_keys, frame_engine_wire as wire, preview_geometry
 from src.domain.content_ref import PhotoFile
 from src.domain.storage_keys import STORE_ROOT, crop_key, make_key, parse_key
 from src.services.curation.ingest_gpu_decode import (
@@ -178,6 +178,26 @@ async def crop_store_key(
     return key
 
 
+async def crop_thumbnail_store_key(
+    photo: DerivedPhoto,
+    box: Sequence[float],
+    size: int | None,
+    photo_size: tuple[int, int] | None,
+) -> str:
+    """The store key of the crop a grid shows at ``size``.
+
+    A variant with ``max_side`` of ``size``, written once on a miss, so a grid never downloads a
+    source-size crop. The plain crop when ``size`` is absent or the crop is no larger than it (the
+    variant would hold the same pixels): the file ingest wrote, no engine call. ``photo_size`` is
+    the stored ``(width, height)``; without it the variant is asked for.
+    """
+    if size is not None and (
+        photo_size is None or preview_geometry.long_side(box, *photo_size) > size
+    ):
+        return await crop_store_key(photo, box, max_side=size)
+    return await crop_store_key(photo, box)
+
+
 def rendition_for(size: int) -> derived_keys.Rendition:
     """The smallest thumbnail whose long side is at least ``size``, else the largest."""
     for entry in derived_keys.RENDITIONS:
@@ -247,6 +267,7 @@ __all__ = [
     'DerivedRenderError',
     'crop_store_key',
     'crop_store_keys',
+    'crop_thumbnail_store_key',
     'derived_bytes',
     'rendition_for',
     'rendition_store_key',

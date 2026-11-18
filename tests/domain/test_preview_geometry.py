@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from src.domain.preview_geometry import box_in_preview, padded_pixel_box, target_scale
+from src.domain.preview_geometry import box_in_preview, long_side, padded_pixel_box, target_scale
 
 
 def test_the_padding_is_a_share_of_the_box_and_stops_at_the_image_edge() -> None:
@@ -60,3 +60,9 @@ def test_a_sub_pixel_box_still_has_a_place() -> None:
     box = box_in_preview((0.5004, 0.5, 0.5009, 0.52), 400, 300, 0.6)
     assert 0.0 <= box[0] < box[2] <= 1.0
     assert 0.0 <= box[1] < box[3] <= 1.0
+
+
+def test_the_long_side_is_the_plain_crops_longest_edge_in_pixels() -> None:
+    assert long_side((0.1, 0.2, 0.5, 0.6), 400, 300) == 160
+    assert long_side((0.0, 0.0, 0.25, 1.0), 400, 300) == 300
+    assert long_side((0.9, 0.9, 1.0, 1.0), 400, 300) == 40

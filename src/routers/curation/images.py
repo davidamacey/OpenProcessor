@@ -27,6 +27,7 @@ from src.config import get_curation_config, get_region_fields
 from src.core.dependencies import get_curation_opensearch as _raw_opensearch_dep
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
+from src.domain import derived_keys
 from src.domain.preview_geometry import box_in_preview
 from src.domain.region_boxes import read_boxes
 from src.routers._errors import server_error
@@ -36,6 +37,7 @@ from src.services.curation.derived_files import (
     DerivedPhoto,
     DerivedRenderError,
     crop_store_key,
+    crop_thumbnail_store_key,
     rendition_store_key,
     served_file,
     whole_frame_store_key,
@@ -88,7 +90,7 @@ _MaxSideParam = Annotated[
 ]
 
 
-def _region_thumbnail_headers(image_path: Any, bbox: Any, size: int) -> dict[str, str]:
+def _region_thumbnail_headers(image_path: Any, bbox: Any, size: int | None) -> dict[str, str]:
     """Revalidate-every-time headers for a box close-up. The URL is only
     ``crop_id`` + ``box_id`` and a human can move the box, so a fixed
     max-age would show the old crop; the ETag names the image, geometry and
@@ -138,6 +140,13 @@ async def _send_derived(
     return FileResponse(served_file(key), media_type='image/jpeg', headers=headers)
 
 
+async def _stored_size(opensearch: Any, image_id: str) -> tuple[int, int] | None:
+    """The photo's stored ``(width, height)``, ``None`` when its document holds no size."""
+    size = await image_source(opensearch, image_id, ['width', 'height']) or {}
+    width, height = size.get('width'), size.get('height')
+    return (int(width), int(height)) if width and height else None
+
+
 async def _photo(opensearch: Any, image_id: str) -> DerivedPhoto:
     """The bound project's image ``image_id`` as the derived-file readers take it (404 for any
     other id, so an image another project ingested is neither readable nor distinguishable from a
@@ -160,7 +169,7 @@ async def image_file(
             description=(
                 'Cap the longest edge at this many pixels: the smallest stored thumbnail that is '
                 'at least this large up to 1600, above that a copy of the whole frame at this '
-                'size (at most 4096). Omit for the stored original, untouched.'
+                f'size (at most {derived_keys.MAX_SIDE}). Omit for the stored original, untouched.'
             ),
         ),
     ] = None,
@@ -230,26 +239,42 @@ def _crop_box(crop_doc: dict[str, Any]) -> list[float]:
 async def crop_thumbnail(
     crop_id: str,
     opensearch: OpenSearchDep,
-    size: Annotated[int, Query(ge=32, le=1024, description='Square thumbnail size')] = 128,
+    size: Annotated[
+        int | None,
+        Query(
+            ge=32,
+            le=1024,
+            description=(
+                'Longest edge of the thumbnail, in pixels: a copy of the crop the engine wrote '
+                'once at this size. Omit for the crop at its own size.'
+            ),
+        ),
+    ] = None,
     v: Annotated[
         int | None,
         Query(description='The item `geometry_revision`: a cache key only, the server ignores it.'),
     ] = None,
 ) -> Response:
-    """The item's crop at source size, the file the engine wrote when it found the object (a browser
-    shrinks it to `size`)."""
-    del (
-        size,
-        v,
-    )  # `size` is for the browser's own scaling; `v` is its cache key: the file is named by the box
+    """The item's crop with its longest edge at most `size`, written by the engine once and kept; a
+    crop that is not larger than `size`, and every crop without `size`, is the file the engine wrote
+    when it found the object."""
+    del v  # a cache key for the client: the file is named by the box and the size
     crop = await _fetch_crop(crop_id, opensearch)
-    photo = _crop_photo(crop)
+    photo, box = _crop_photo(crop), _crop_box(crop)
     return await _send_derived(
-        crop_store_key(photo, _crop_box(crop)),
+        _thumbnail_key(opensearch, photo, box, size),
         photo.image_path,
         _IMAGE_CACHE_HEADERS,
         'thumbnail render failed',
     )
+
+
+async def _thumbnail_key(
+    opensearch: Any, photo: DerivedPhoto, box: list[float], size: int | None
+) -> str:
+    """The key of a crop at `size`; the photo's stored size is read only when there is a `size`."""
+    photo_size = None if size is None else await _stored_size(opensearch, photo.image_id)
+    return await crop_thumbnail_store_key(photo, box, size, photo_size)
 
 
 def _preview_headers(image_path: Any, bbox: Any, *params: object) -> dict[str, str]:
@@ -318,9 +343,8 @@ async def crop_preview_box(
     _check_sides(min_side, max_side)
     crop = await _fetch_crop(crop_id, opensearch)
     photo, box = _crop_photo(crop), _crop_box(crop)
-    size = await image_source(opensearch, photo.image_id, ['width', 'height']) or {}
-    width, height = size.get('width'), size.get('height')
-    if not width or not height:
+    stored = await _stored_size(opensearch, photo.image_id)
+    if stored is None:
         raise HTTPException(
             status_code=409,
             detail={
@@ -329,7 +353,7 @@ async def crop_preview_box(
             },
         )
     try:
-        return CropPreviewBox(box=box_in_preview(box, int(width), int(height), pad))
+        return CropPreviewBox(box=box_in_preview(box, *stored, pad))
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -340,9 +364,20 @@ async def crop_region_thumbnail(
     request: Request,
     opensearch: OpenSearchDep,
     box_id: Annotated[str | None, Query(description='The region box to render (required).')] = None,
-    size: Annotated[int, Query(ge=32, le=512, description='Square thumbnail size')] = 128,
+    size: Annotated[
+        int | None,
+        Query(
+            ge=32,
+            le=512,
+            description=(
+                'Longest edge of the thumbnail, in pixels: a copy of the crop the engine wrote '
+                'once at this size. Omit for the crop at its own size.'
+            ),
+        ),
+    ] = None,
 ) -> Response:
-    """The crop of one region box of the item, at source size (a browser shrinks it to `size`).
+    """The crop of one region box of the item with its longest edge at most `size` (written by the
+    engine once and kept; the crop at its own size without `size`).
 
     Used by the region-verification UI in the labeler. ``box_id`` names
     the box (422 ``box_id_required`` without it, 404 ``unknown_box_id``
@@ -371,7 +406,7 @@ async def crop_region_thumbnail(
     if request.headers.get('if-none-match') == headers['ETag']:
         return Response(status_code=304, headers=headers)
     return await _send_derived(
-        crop_store_key(photo, region_bbox),
+        _thumbnail_key(opensearch, photo, list(region_bbox), size),
         photo.image_path,
         headers,
         'region thumbnail render failed',

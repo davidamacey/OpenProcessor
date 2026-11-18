@@ -9,6 +9,7 @@ import pytest
 from curation.derived_fakes import BOX, IMAGE_ID, JPEG, FakeDerivedEngine, put_derived
 from curation.picture_world import BASE, PictureOpenSearch, picture_client
 from src.domain import derived_keys
+from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.services.curation.ingest_gpu_decode import CALL_FAILED, DERIVED_FAILED, EngineFailure
 
 
@@ -19,13 +20,17 @@ if TYPE_CHECKING:
 
 ORIGINAL = b'\xff\xd8the original, not re-encoded'
 ITEM_ID = 'item-1'
+BOX_ID = 'b1'
 
 
 @pytest.fixture
 def world(photo_front: Any, derived_store: Path, derived_engine: FakeDerivedEngine) -> TestClient:
     path = photo_front.put('a.jpg', ORIGINAL)
     images = {IMAGE_ID: {'image_id': IMAGE_ID, 'image_path': path, 'width': 400, 'height': 300}}
-    items = {ITEM_ID: {'image_id': IMAGE_ID, 'image_path': path, 'bbox_norm': list(BOX)}}
+    boxes = boxes_write_fields(
+        [RegionBox(box_id=BOX_ID, bbox_norm=BOX, state='accepted')], current_src={}
+    )
+    items = {ITEM_ID: {'image_id': IMAGE_ID, 'image_path': path, 'bbox_norm': list(BOX), **boxes}}
     return picture_client(PictureOpenSearch(images, items))
 
 
@@ -47,7 +52,18 @@ ROUTES: list[tuple[str, dict[str, Any], str, str]] = [
         'crops',
         derived_keys.crop_name((0, 0, 1, 1), 0, 0, 2560),
     ),
-    (f'{BASE}/crops/{ITEM_ID}/thumbnail', {'size': 128}, 'crops', derived_keys.crop_name(BOX)),
+    (
+        f'{BASE}/crops/{ITEM_ID}/thumbnail',
+        {'size': 128},
+        'crops',
+        derived_keys.crop_name(BOX, 0, 0, 128),
+    ),
+    (
+        f'{BASE}/crops/{ITEM_ID}/region_thumbnail',
+        {'box_id': BOX_ID, 'size': 96},
+        'crops',
+        derived_keys.crop_name(BOX, 0, 0, 96),
+    ),
     (PREVIEW_URL, PREVIEW, 'crops', derived_keys.crop_name(BOX, 0.6, 320, 1024)),
 ]
 
@@ -106,6 +122,48 @@ def test_an_item_crop_asks_for_the_plain_crop_of_its_box(
     world.get(f'{BASE}/crops/{ITEM_ID}/thumbnail')
     [cut] = derived_engine.calls[0]['derived'].cuts
     assert (cut.box, cut.pad, cut.min_side, cut.max_side) == (BOX, 0.0, 0, 0)
+
+
+@pytest.mark.parametrize(
+    ('route', 'params'),
+    [('thumbnail', {}), ('region_thumbnail', {'box_id': BOX_ID})],
+    ids=['crop', 'region'],
+)
+@pytest.mark.parametrize(('size', 'cut_max_side'), [(None, 0), (160, 0), (512, 0), (159, 159)])
+def test_a_crop_thumbnail_is_a_variant_only_when_the_crop_is_larger_than_the_size(
+    world: TestClient,
+    derived_store: Path,
+    derived_engine: FakeDerivedEngine,
+    route: str,
+    params: dict[str, Any],
+    size: int | None,
+    cut_max_side: int,
+) -> None:
+    # the box is 160 by 120 px in the 400 by 300 photo: 160 px long
+    if size is None:
+        query = params
+    else:
+        query = {**params, 'size': size}
+    plain = derived_keys.crop_name(BOX)
+    put_derived(derived_store, 'crops', plain)
+    response = world.get(f'{BASE}/crops/{ITEM_ID}/{route}', params=query)
+    assert response.status_code == 200, response.text
+    if cut_max_side == 0:
+        assert derived_engine.calls == []
+        assert response.content == b'\xff\xd8here'
+    else:
+        [call] = derived_engine.calls
+        [cut] = call['derived'].cuts
+        assert (cut.box, cut.pad, cut.min_side, cut.max_side) == (BOX, 0.0, 0, cut_max_side)
+
+
+def test_a_crop_thumbnail_variant_is_written_once_and_then_served(
+    world: TestClient, derived_engine: FakeDerivedEngine
+) -> None:
+    url = f'{BASE}/crops/{ITEM_ID}/thumbnail'
+    assert world.get(url, params={'size': 64}).status_code == 200
+    assert world.get(url, params={'size': 64}).status_code == 200
+    assert len(derived_engine.calls) == 1
 
 
 @pytest.mark.parametrize(
@@ -211,7 +269,10 @@ def test_preview_box_needs_the_stored_size(
 ) -> None:
     path = photo_front.put('b.jpg', ORIGINAL)
     docs = {IMAGE_ID: {'image_id': IMAGE_ID, 'image_path': path}}
-    items = {ITEM_ID: {'image_id': IMAGE_ID, 'image_path': path, 'bbox_norm': list(BOX)}}
+    boxes = boxes_write_fields(
+        [RegionBox(box_id=BOX_ID, bbox_norm=BOX, state='accepted')], current_src={}
+    )
+    items = {ITEM_ID: {'image_id': IMAGE_ID, 'image_path': path, 'bbox_norm': list(BOX), **boxes}}
     response = picture_client(PictureOpenSearch(docs, items)).get(
         f'{BASE}/crops/{ITEM_ID}/preview_box'
     )
