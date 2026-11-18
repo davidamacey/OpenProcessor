@@ -112,7 +112,7 @@ async def test_an_image_whose_ingest_read_failed_is_read_again(
 
 
 @pytest.mark.asyncio
-async def test_a_page_of_600_images_is_two_capture_calls_of_512_and_88_keys(
+async def test_a_page_of_600_images_is_one_capture_call_for_the_client_to_split(
     photo_front: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     bind_backfill(monkeypatch, 'store')
@@ -130,10 +130,7 @@ async def test_a_page_of_600_images_is_two_capture_calls_of_512_and_88_keys(
         [(i, d['image_path'], False) for i, d in images.items()],
     )
 
-    assert [(call, len(keys)) for call, keys in photo_front.calls] == [
-        ('capture', 512),
-        ('capture', 88),
-    ]
+    assert [(call, len(keys)) for call, keys in photo_front.calls] == [('capture', 600)]
     assert counts.recorded == 600
 
 
