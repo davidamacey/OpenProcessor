@@ -13,6 +13,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Changed
 
+- `POST /ingest/directory` ingests a folder where it lies and no longer reads a photo in Python: each file is described by its key (hashes from the Rust front, one call per batch) and the engine reads it by that key. A folder outside every configured source root (`OP_SOURCE_ROOT` and the `OP_SOURCE_PATH_ALIASES` entries) is refused with a 400 that names the roots; before, any readable folder was accepted. The core duplicate check and claim work from the file's hashes, not its bytes.
 - The frame engine is Rust (`native/frame_engine`). The Python engine (`frame_engine/`) is removed.
 - Uploads are received by the Rust front and kept in the store by content hash, no longer in the
   project's upload folder. The upload folder now holds only dataset-import copies and photos
