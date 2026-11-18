@@ -71,7 +71,9 @@ async fn forget_originals(
             Ok(Json(Deleted { deleted }))
         }
         Err(e) => {
-            state.metrics.photo_path_call(CALL, CallOutcome::ItemErrors);
+            state
+                .metrics
+                .photo_path_call(CALL, CallOutcome::Unavailable);
             Err(ApiError::coded(
                 StatusCode::SERVICE_UNAVAILABLE,
                 "store_failed",
