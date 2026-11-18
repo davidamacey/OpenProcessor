@@ -17,7 +17,7 @@ use gpu_frame::{
 use tokio::time::Instant;
 
 use super::device::{
-    DecodeJob, Decoded, Device, JobResult, LaunchJob, Launched, ModelCall, WarpKind,
+    CutSpec, DecodeJob, Decoded, Device, JobResult, LaunchJob, Launched, ModelCall, WarpKind,
 };
 use super::source::Origin;
 use crate::branches::crops::CropJpeg;
@@ -31,6 +31,9 @@ use crate::photo::clock::{DERIVATIVE_JPEG, DERIVATIVE_RENDER};
 pub struct Script {
     /// The detector's rows (`x1, y1, x2, y2, score, class` in canvas pixels).
     pub detections: Vec<[f32; 6]>,
+    /// A model's own `output0` (shape and values) in place of `detections`: a fused answer or a
+    /// raw one.
+    pub outputs_by_model: HashMap<String, (Vec<i64>, Vec<f32>)>,
     /// Calls to these models fail so.
     pub fail: HashMap<String, CallError>,
     /// The decode refuses with this status, or fails with this fault.
@@ -118,6 +121,8 @@ pub struct Fake {
     pool: WorkerPool<()>,
     pub script: Mutex<Script>,
     pub log: Mutex<Vec<Event>>,
+    /// The variant cuts asked of the device, in order.
+    pub cuts: Mutex<Vec<CutSpec>>,
     pub frames: Arc<AtomicUsize>,
     pub lost: AtomicBool,
     pub wakes: AtomicUsize,
@@ -136,6 +141,7 @@ impl Fake {
             pool: WorkerPool::new("fake", threads, |_| Ok::<(), String>(())).expect("pool"),
             script: Mutex::new(Script::default()),
             log: Mutex::new(Vec::new()),
+            cuts: Mutex::new(Vec::new()),
             frames: Arc::new(AtomicUsize::new(0)),
             lost: AtomicBool::new(false),
             wakes: AtomicUsize::new(0),
@@ -386,6 +392,26 @@ impl Device for Fake {
         })
     }
 
+    fn cut_jpeg(
+        &self,
+        frame: Arc<Frame>,
+        cut: CutSpec,
+        cancel: &CancelToken,
+    ) -> JobResult<CropJpeg> {
+        self.cuts.lock().expect("cuts").push(cut);
+        self.submit(cancel, move || {
+            let _frame = frame;
+            Ok(CropJpeg {
+                data: Bytes::from(format!(
+                    "cut {:?} {} {}",
+                    cut.rect, cut.min_side, cut.max_side
+                )),
+                copy_seconds: 0.001,
+                encode_seconds: 0.002,
+            })
+        })
+    }
+
     fn renditions(&self, job: RenditionJob<Frame>, cancel: &CancelToken) -> JobResult<Rendered> {
         let fault = self.script.lock().expect("script").encode_fault.clone();
         self.note(Event::Renditions(
@@ -440,7 +466,7 @@ impl Device for Fake {
             region_in_use: self.slab.usage().in_use,
         });
         async move {
-            let (fail, hold, rows, fires, bars) = {
+            let (fail, hold, rows, fires, bars, own) = {
                 let script = self.script.lock().expect("script");
                 (
                     script.fail.get(&call.model).cloned(),
@@ -448,6 +474,7 @@ impl Device for Fake {
                     script.detections.clone(),
                     script.face_fires.clone(),
                     script.text_bars.clone(),
+                    script.outputs_by_model.get(&call.model).cloned(),
                 )
             };
             if let Some(hold) = hold {
@@ -473,7 +500,9 @@ impl Device for Fake {
                 let out = tensor("output", vec![n as i64, self.dim as i64], &values);
                 return (Ok(vec![out]), call.slice);
             }
-            let out = if call.outputs == ["output0"] {
+            let out = if let (true, Some((shape, values))) = (call.outputs == ["output0"], own) {
+                tensor("output0", shape, &values)
+            } else if call.outputs == ["output0"] {
                 let mut values: Vec<f32> = rows.iter().flatten().copied().collect();
                 values.resize(300 * 6, 0.0);
                 tensor("output0", vec![1, 300, 6], &values)

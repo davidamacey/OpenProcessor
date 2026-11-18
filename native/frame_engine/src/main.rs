@@ -17,6 +17,7 @@ use frame_engine::engine::{GpuPipeline, read_roots};
 use frame_engine::front::{Front, FrontConfig, ServeConfig, serve};
 use frame_engine::health;
 use frame_engine::metrics::{self, Metrics};
+use frame_engine::photo::derived_files::DerivedStore;
 use frame_engine::pipeline::Pipeline;
 use frame_engine::self_check::{self, Models};
 use frame_engine::settings::Settings;
@@ -145,12 +146,15 @@ fn main() -> ExitCode {
             }
             (None, Some(PipelineChoice::Gpu)) => {
                 let metrics = Metrics::new();
-                let pipeline = GpuPipeline::start(&settings, Arc::clone(&metrics))?;
+                let store = derived_store(&settings)?;
+                let pipeline = GpuPipeline::start(&settings, Arc::clone(&metrics), store)?;
                 run(settings, metrics, Arc::new(pipeline)).await
             }
             (None, Some(PipelineChoice::Stub) | None) => {
                 let roots = read_roots(&settings)?;
-                let mut stub = StubPipeline::new(args.stub_not_ready_file).with_roots(roots);
+                let mut stub = StubPipeline::new(args.stub_not_ready_file)
+                    .with_roots(roots)
+                    .with_store(derived_store(&settings)?);
                 if let Some(mode_file) = args.stub_mode_file {
                     stub = stub.with_mode_file(mode_file);
                 }
@@ -168,6 +172,15 @@ fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+/// The store of derived files `OP_STORAGE_URL` names, built once; `None` when it is unset.
+fn derived_store(settings: &Settings) -> Result<Option<Arc<DerivedStore>>, String> {
+    DerivedStore::from_settings(
+        &op_config::Env::from_process(),
+        settings.landing_root.as_deref(),
+        settings.source_root.as_deref(),
+    )
 }
 
 /// Serves until SIGTERM or SIGINT (exit 0) or a lost CUDA context (exit 1).

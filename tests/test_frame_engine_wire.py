@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 from typing import Any
 
 import pytest
@@ -55,7 +56,7 @@ def test_the_ingest_plan_parses_and_round_trips() -> None:
 
 def test_the_engine_branches_are_the_plan_vocabulary_minus_api_branches() -> None:
     assert set(wire.ENGINE_BRANCHES) <= set(BRANCHES)
-    assert set(BRANCHES) - set(wire.ENGINE_BRANCHES) == {'near_duplicates', 'region'}
+    assert set(BRANCHES) - set(wire.ENGINE_BRANCHES) == {'near_duplicates'}
     assert set(wire.ENGINE_BRANCHES) >= wire.BUILT_BRANCHES - {wire.DERIVATIVES}
 
 
@@ -68,7 +69,7 @@ def test_the_engine_branches_are_the_plan_vocabulary_minus_api_branches() -> Non
         (_plan(version=None), 'bad_version'),
         (_plan(extra=1), 'unknown_field'),
         (_plan(branches=[]), 'empty_plan'),
-        (_plan(branches=['detect', 'region']), 'unknown_branch'),
+        (_plan(branches=['detect', 'near_duplicates']), 'unknown_branch'),
         (_plan(branches=['detect', 'detect']), 'duplicate_branch'),
         (_plan(branches=['embed_crops'], crops='none'), 'missing_dependency'),
         (_plan(branches=['embed_frame'], crops='inline'), 'missing_dependency'),
@@ -148,7 +149,6 @@ def test_every_branch_is_built_and_renditions_are_reported() -> None:
         ),
         has_boxes=False,
     )
-    assert plan.unsupported() == ()
     assert plan.reported() == ('detect', 'faces', 'face_embed', 'derivatives')
     assert {*wire.ENGINE_BRANCHES, wire.DERIVATIVES} == wire.BUILT_BRANCHES
 
@@ -231,8 +231,8 @@ def test_branch_status_round_trips_one_entry_per_name() -> None:
 def test_expected_outputs_follow_the_branches() -> None:
     full = wire.parse_plan(_plan(), has_boxes=False)
     assert set(wire.expected_outputs(full)) == {
-        'det_boxes', 'det_scores', 'det_classes', 'letterbox', 'blur_sums',
-        'whole_embedding', 'crop_embeddings', 'crop_embedded', 'crop_jpegs',
+        'det_boxes', 'det_scores', 'det_classes', 'letterbox', 'blur_sums', 'det_source',
+        'det_letterbox', 'detector_errors', 'whole_embedding', 'crop_embeddings', 'crop_embedded', 'crop_jpegs',
     }  # fmt: skip
     frame_only = wire.parse_plan(
         _plan(branches=['embed_frame'], detector=None, crops='none'), has_boxes=False
@@ -253,7 +253,6 @@ def test_the_ocr_spec_parses_with_the_reference_defaults_and_round_trips() -> No
     assert o is not None
     assert (o.thresh, o.box_thresh, o.unclip_ratio) == (0.2, 0.45, 1.4)  # PP-OCRv6 small yml
     assert (o.det_limit, o.det_max_side, o.det_antialias, o.taps) == ('max', 1920, False, 1)
-    assert plan.unsupported() == ()
     assert wire.parse_plan(plan.to_json(), has_boxes=False) == plan
 
 
@@ -401,3 +400,241 @@ def test_a_duplicate_key_is_bad_json_at_every_depth_even_when_the_values_agree(t
     with pytest.raises(wire.EnginePlanError) as err:
         wire.parse_plan(text, has_boxes=False)
     assert err.value.fault == 'bad_json'
+
+
+BARE = json.dumps({'version': 1, 'branches': []})
+IMAGE = '0123456789abcdef0123456789abcdef'
+CUT = wire.CutSpec((0.1, 0.2, 0.5, 0.6), pad=0.6, min_side=320, max_side=1024)
+
+
+def test_a_plan_with_no_branch_is_valid_only_with_derived_work() -> None:
+    plan = wire.parse_plan(BARE, has_boxes=False, derived_work=True)
+    assert plan.branches == ()
+    assert plan.reported() == ()
+    with pytest.raises(wire.EnginePlanError) as err:
+        wire.parse_plan(BARE, has_boxes=False, derived_work=False)
+    assert err.value.fault == 'empty_plan'
+    with pytest.raises(wire.EnginePlanError) as err:
+        wire.parse_plan(BARE, has_boxes=False)
+    assert err.value.fault == 'empty_plan', 'derived_work is false unless said'
+
+
+@pytest.mark.parametrize(
+    ('text', 'has_boxes', 'fault'),
+    [
+        (_plan(branches=[], detector=None, crops='inline'), False, 'missing_dependency'),
+        (BARE, True, 'unused_boxes'),
+        (_plan(branches=[], detector=None, crops='none', embed=EMBED), False, 'bad_field'),
+        (_plan(branches=[], detector=None, crops='none', faces=FACES), False, 'bad_field'),
+        ('{"version": 1, "branches": "none"}', False, 'bad_field'),
+    ],
+)
+def test_derived_work_does_not_relax_the_other_plan_rules(
+    text: str, has_boxes: bool, fault: str
+) -> None:
+    with pytest.raises(wire.EnginePlanError) as err:
+        wire.parse_plan(text, has_boxes=has_boxes, derived_work=True)
+    assert err.value.fault == fault
+
+
+def test_derived_work_is_a_cut_or_a_thumbnail() -> None:
+    assert not wire.DerivedSpec(12, IMAGE, crops=True).has_work
+    assert wire.DerivedSpec(12, IMAGE, cuts=(CUT,)).has_work
+    assert wire.DerivedSpec(12, IMAGE, renditions=('grid_360',)).has_work
+
+
+def test_the_derived_input_is_the_json_the_engine_reads() -> None:
+    spec = wire.DerivedSpec(12, IMAGE, crops=True, cuts=(CUT,), renditions=('grid_360',))
+    assert json.loads(spec.to_json()) == {
+        'crops': True,
+        'cuts': [{'box': [0.1, 0.2, 0.5, 0.6], 'max_side': 1024, 'min_side': 320, 'pad': 0.6}],
+        'dir': 'projects/12/derived',
+        'image_id': IMAGE,
+        'renditions': ['grid_360'],
+    }
+    assert spec.to_json().startswith('{"crops": true, "cuts": ')  # sorted keys
+    # a pad written as an int is still a float on the wire, so it names one file
+    assert wire.CutSpec((0, 0, 1, 1), pad=1).to_json()['pad'] == 1.0
+
+
+@pytest.mark.parametrize(
+    'make',
+    [
+        lambda: wire.DerivedSpec(0, IMAGE),
+        lambda: wire.DerivedSpec(12, '42'),
+        lambda: wire.DerivedSpec(12, IMAGE, renditions=('huge_9000',)),
+        lambda: wire.CutSpec((0.5, 0.1, 0.2, 0.6)),
+        lambda: wire.CutSpec((0.0, 0.0, 1.5, 1.0)),
+        lambda: wire.CutSpec((0.0, 0.0, 1.0, 1.0), pad=2.5),
+        lambda: wire.CutSpec((0.0, 0.0, 1.0, 1.0), max_side=8193),
+    ],
+)
+def test_a_derived_input_the_engine_would_refuse_is_refused_here(make: Any) -> None:
+    with pytest.raises(ValueError, match=r'.'):
+        make()
+
+
+def test_a_request_with_derived_answers_names_and_not_the_jpegs() -> None:
+    plan = wire.parse_plan(_plan(derivatives=[{'name': 'thumb', 'side': 256}]), has_boxes=False)
+    plain = wire.expected_outputs(plan)
+    assert wire.CROP_JPEGS in plain
+    assert wire.DERIVATIVE_JPEGS in plain
+    with_derived = wire.expected_outputs(plan, derived=True)
+    assert wire.CROP_JPEGS not in with_derived
+    assert wire.DERIVATIVE_JPEGS not in with_derived
+    assert with_derived[-1] == wire.DERIVED_NAMES
+    assert wire.OUTPUT_DATATYPES[wire.DERIVED_NAMES] == 'BYTES'
+    assert wire.INPUT_DATATYPES[wire.DERIVED] == 'BYTES'
+    assert wire.DERIVED not in {n for n in wire.INPUT_DATATYPES if n not in wire.OPTIONAL_INPUTS}
+
+
+def test_the_derived_failure_status_and_faults_are_the_contracts() -> None:
+    contract = json.loads(
+        (Path(__file__).resolve().parents[1] / 'contracts/json/frame_engine_v1.json').read_text()
+    )
+    statuses = contract['photo_statuses']
+    assert statuses[statuses.index('decoder') + 1] == wire.STATUS_DERIVED_FAILED == 'derived_failed'
+    assert contract['derived_faults'] == list(wire.DERIVED_FAULTS)
+    assert wire.DERIVED_FAULTS[-1] == 'derived_write_failed'
+
+
+EXTRA = {
+    'model': 'det_b',
+    'input_size': 640,
+    'letterbox_fill': 114,
+    'confidence_floor': 0.25,
+    'output': 'raw',
+}
+REGION = {**EXTRA, 'model': 'det_region', 'output': 'fused'}
+
+
+def test_a_plan_with_later_detectors_round_trips_and_a_one_detector_plan_is_unchanged() -> None:
+    plan = wire.parse_plan(
+        _plan(more_detectors=[EXTRA, {**EXTRA, 'model': 'det_c', 'embed_classes': [5, 1]}]),
+        has_boxes=False,
+    )
+    assert plan.more_detectors[0] == wire.ExtraDetectorSpec('det_b', 640, 114, 0.25, 'raw', None)
+    assert plan.more_detectors[1].embed_classes == frozenset({1, 5})
+    assert wire.parse_plan(plan.to_json(), has_boxes=False) == plan
+    one = wire.parse_plan(_plan(), has_boxes=False)
+    assert 'more_detectors' not in json.loads(one.to_json())
+    assert one.more_detectors == ()
+
+
+def test_a_plan_holds_at_most_eight_detectors_in_all() -> None:
+    seven = [{**EXTRA, 'model': f'det_{i}'} for i in range(wire.MAX_DETECTORS - 1)]
+    assert len(wire.parse_plan(_plan(more_detectors=seven), has_boxes=False).more_detectors) == 7
+    with pytest.raises(wire.EnginePlanError) as caught:
+        wire.parse_plan(
+            _plan(more_detectors=[*seven, {**EXTRA, 'model': 'det_8'}]), has_boxes=False
+        )
+    assert caught.value.fault == 'too_many_detectors'
+
+
+@pytest.mark.parametrize(
+    ('over', 'has_boxes', 'fault', 'detail'),
+    [
+        ({'more_detectors': []}, False, 'bad_field', 'more_detectors'),
+        ({'more_detectors': [{**EXTRA, 'output': 'nms'}]}, False, 'bad_field', 'more_detectors[0].output'),
+        ({'more_detectors': [{**EXTRA, 'confidence_floor': 1.5}]}, False, 'bad_field', 'more_detectors[0].confidence_floor'),
+        ({'more_detectors': [{**EXTRA, 'model': DETECTOR['model']}]}, False, 'bad_field', 'more_detectors[0].model'),
+        ({'more_detectors': [EXTRA, EXTRA]}, False, 'bad_field', 'more_detectors[1].model'),
+        (
+            {'branches': ['embed_frame'], 'detector': None, 'crops': 'none', 'more_detectors': [EXTRA]},
+            False, 'bad_field', 'more_detectors',
+        ),
+        (
+            {'branches': ['detect'], 'crops': 'none', 'more_detectors': [{**EXTRA, 'embed_classes': [1]}]},
+            False, 'bad_field', 'more_detectors[0].embed_classes',
+        ),
+        ({'branches': ['region'], 'detector': None, 'crops': 'none', 'region_detector': REGION}, False, 'region_detector_needs_boxes', ''),
+        ({'branches': ['detect', 'region'], 'crops': 'none', 'region_detector': REGION}, True, 'boxes_with_detect', ''),
+        ({'branches': ['region'], 'detector': None, 'crops': 'none'}, True, 'missing_field', 'region_detector'),
+        ({'branches': ['embed_frame'], 'detector': None, 'crops': 'none', 'region_detector': REGION}, False, 'bad_field', 'region_detector'),
+    ],
+)  # fmt: skip
+def test_the_later_and_region_detector_rules(
+    over: dict[str, Any], has_boxes: bool, fault: str, detail: str
+) -> None:
+    with pytest.raises(wire.EnginePlanError) as caught:
+        wire.parse_plan(_plan(**over), has_boxes=has_boxes)
+    assert (caught.value.fault, caught.value.detail) == (fault, detail)
+
+
+def test_the_branch_region_alone_is_a_plan_with_boxes_and_uses_them() -> None:
+    text = _plan(branches=['region'], detector=None, crops='none', region_detector=REGION)
+    plan = wire.parse_plan(text, has_boxes=True)
+    assert plan.branches == ('region',)
+    assert plan.region_detector == wire.RegionDetectorSpec('det_region', 640, 114, 0.25, 'fused')
+    assert wire.parse_plan(plan.to_json(), has_boxes=True) == plan
+    assert set(plan.branches) <= wire.BUILT_BRANCHES
+    assert wire.expected_outputs(plan) == (
+        'region_boxes',
+        'region_scores',
+        'region_classes',
+        'region_counts',
+    )
+
+
+def test_every_detect_answer_carries_the_source_the_letterbox_rows_and_the_errors() -> None:
+    plan = wire.parse_plan(_plan(branches=['detect'], crops='none'), has_boxes=False)
+    assert wire.expected_outputs(plan) == (
+        'det_boxes',
+        'det_scores',
+        'det_classes',
+        'letterbox',
+        'blur_sums',
+        'det_source',
+        'det_letterbox',
+        'detector_errors',
+    )
+    assert wire.OUTPUT_DATATYPES['det_source'] == 'INT32'
+    assert wire.OUTPUT_DATATYPES['det_letterbox'] == 'FP64'
+    assert wire.OUTPUT_DATATYPES['detector_errors'] == 'BYTES'
+
+
+@pytest.mark.parametrize(
+    ('over', 'detail'),
+    [
+        ({'detector': DETECTOR}, 'detector'),
+        ({'derivatives': [{'name': 'thumb', 'side': 64}]}, 'derivatives'),
+    ],
+)
+def test_a_plan_with_no_branch_holds_no_detector_settings_and_no_renditions(
+    over: dict[str, Any], detail: str
+) -> None:
+    body = {'version': 1, 'branches': [], **over}
+    with pytest.raises(wire.EnginePlanError) as caught:
+        wire.parse_plan(json.dumps(body), has_boxes=False, derived_work=True)
+    assert (caught.value.fault, caught.value.detail) == ('bad_field', detail)
+    bare = wire.parse_plan('{"version": 1, "branches": []}', has_boxes=False, derived_work=True)
+    assert bare.branches == ()
+
+
+@pytest.mark.parametrize(
+    ('over', 'names'),
+    [
+        (
+            {'branches': ['embed_crops'], 'detector': None, 'crops': 'none'},
+            ('crop_embeddings', 'crop_embedded', 'blur_sums'),
+        ),
+        (
+            {'branches': ['embed_frame', 'embed_crops'], 'detector': None},
+            ('whole_embedding', 'crop_embeddings', 'crop_embedded', 'blur_sums', 'crop_jpegs'),
+        ),
+        ({'branches': ['region'], 'detector': None, 'crops': 'inline', 'region_detector': REGION},
+         ('region_boxes', 'region_scores', 'region_classes', 'region_counts', 'blur_sums', 'crop_jpegs')),
+        ({'branches': ['region'], 'detector': None, 'crops': 'none', 'region_detector': REGION},
+         ('region_boxes', 'region_scores', 'region_classes', 'region_counts')),
+    ],
+)  # fmt: skip
+def test_blur_sums_answer_the_given_boxes_of_a_plan_that_cuts_crops_from_them(
+    over: dict[str, Any], names: tuple[str, ...]
+) -> None:
+    plan = wire.parse_plan(_plan(**over), has_boxes=True)
+    assert wire.expected_outputs(plan) == names
+
+
+def test_a_plan_with_detect_names_blur_sums_once() -> None:
+    plan = wire.parse_plan(_plan(), has_boxes=False)
+    assert wire.expected_outputs(plan).count('blur_sums') == 1

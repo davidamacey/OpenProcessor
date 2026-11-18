@@ -87,6 +87,7 @@ fn bed_with(region: usize, window: usize, budget: u64, workers: u32) -> Bed {
         metrics: Metrics::new(),
         colour: ColourStep::new(2, Gauge::default()),
         dictionary: Arc::new(CtcDecoder::from_text(DICTIONARY)),
+        derived: None,
     };
     Bed { fake, flow }
 }
@@ -98,8 +99,9 @@ fn bed() -> Bed {
 fn photo_of(image: Bytes, plan: &str) -> Photo {
     Photo {
         image: ImageInput::Bytes(image),
-        plan: parse_plan(plan.as_bytes(), false).expect("plan"),
+        plan: parse_plan(plan.as_bytes(), false, false).expect("plan"),
         boxes: None,
+        derived: None,
         request: Arc::new(RequestState::new(RequestClock::start(Instant::now(), 30.0))),
     }
 }
@@ -147,7 +149,7 @@ async fn the_ingest_plan_answers_every_output_in_wire_order_and_releases_everyth
         ("ok", "gpu")
     );
     let names: Vec<&str> = answer.outputs.iter().map(|(n, _)| n.as_str()).collect();
-    let plan = parse_plan(INGEST.as_bytes(), false).expect("plan");
+    let plan = parse_plan(INGEST.as_bytes(), false, false).expect("plan");
     let mut wanted = vec!["size"];
     wanted.extend(plan.expected_outputs());
     assert_eq!(names, wanted);
@@ -746,6 +748,10 @@ async fn the_crop_jpegs_are_packed_as_bytes_elements() {
 
 #[path = "tests_combined.rs"]
 mod combined;
+#[path = "tests_derived.rs"]
+mod derived;
+#[path = "tests_detectors.rs"]
+mod detectors;
 #[path = "faces_tests.rs"]
 mod faces;
 #[path = "host_tests.rs"]
@@ -754,6 +760,8 @@ mod host;
 mod keyed;
 #[path = "tests_late.rs"]
 mod late_round;
+#[path = "region_tests.rs"]
+mod region;
 #[path = "tests_sources.rs"]
 mod sources;
 #[path = "text_tests.rs"]

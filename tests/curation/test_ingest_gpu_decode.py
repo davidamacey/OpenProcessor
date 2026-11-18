@@ -10,6 +10,7 @@ from typing import Any
 
 import grpc
 import pytest
+from _content_fake import offline_file, offline_files
 from tritonclient.utils import InferenceServerException
 
 from curation.engine_fakes import engine_service, register
@@ -19,6 +20,9 @@ from src.core.exceptions import EngineUnavailableError
 from src.domain import frame_engine_wire as wire
 from src.services.curation import ingest_gpu_decode
 from src.services.curation.ingest_policy import DetectFilter, EmbeddingPolicy, IngestPolicy
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 @pytest.fixture(autouse=True)
@@ -50,20 +54,20 @@ async def test_every_photo_goes_to_the_engine_whatever_its_size(tmp_path) -> Non
     svc, os_fake, triton, engine, sizes = engine_service(tmp_path)
     big = register(sizes, _jpeg_bytes((640, 480), seed=1), (640, 480))
     small = register(sizes, _jpeg_bytes((32, 24), seed=2), (32, 24))
-    result = await svc.ingest_batch([big, small], ['/x/big.jpg', '/x/small.jpg'])
+    result = await svc.ingest_batch(offline_files([big, small]), ['/x/big.jpg', '/x/small.jpg'])
     assert result.summary.successful == 2
     assert len(engine.calls) == 2  # no size gate in the API
     docs = {d['image_path']: d for d in os_fake.images.values()}
     assert docs['/x/big.jpg']['pe_embedding'] == pytest.approx([0.0, 0.0, 1.0])  # normalized
     assert docs['/x/small.jpg']['pe_embedding'] == pytest.approx([0.0, 0.0, 1.0])
-    [(crop_id, item)] = [
+    [(_crop_id, item)] = [
         (k, d) for k, d in os_fake.items.items() if d['image_path'] == '/x/big.jpg'
     ]
     assert item['pe_embedding'] == pytest.approx([0.0, 1.0, 0.0])
     assert item['blur_full_var'] == 5.0
     assert item['blur_lap_var'] == 2.0
     assert item['class_name'] == 'widget'
-    assert (tmp_path / 'crops' / 'default' / f'{crop_id}.jpg').read_bytes() == b'\xff\xd8crop'
+    assert not (tmp_path / 'crops').exists()  # the engine writes the crops, Python none
     assert triton.calls == []  # the API called no detector: the engine ran it
     assert triton.loaded == [
         'primary_end2end',
@@ -78,7 +82,7 @@ async def test_the_plan_names_the_profile_detector_the_pe_encoder_and_inline_cro
 ) -> None:
     svc, _os, _triton, engine, sizes = engine_service(tmp_path)
     big = register(sizes, _jpeg_bytes((640, 480), seed=21), (640, 480))
-    await svc.ingest_batch([big], ['/x/p.jpg'])
+    await svc.ingest_batch(offline_files([big]), ['/x/p.jpg'])
     [call] = engine.calls
     plan = call['plan']
     assert plan.branches == ('detect', 'embed_frame', 'embed_crops')
@@ -128,7 +132,7 @@ async def test_lazy_embedding_asks_for_no_crop_vectors(tmp_path) -> None:
     svc, os_fake, _triton, engine, sizes = engine_service(tmp_path)
     svc.policy = IngestPolicy(embedding=EmbeddingPolicy(mode='lazy'))
     big = register(sizes, _jpeg_bytes((640, 480), seed=5), (640, 480))
-    await svc.ingest_batch([big], ['/x/l.jpg'])
+    await svc.ingest_batch(offline_files([big]), ['/x/l.jpg'])
     [call] = engine.calls
     assert call['plan'].branches == ('detect', 'embed_frame')
     assert call['plan'].embed_classes is None
@@ -160,7 +164,7 @@ async def test_a_photo_the_engine_does_not_answer_fails_by_what_a_retry_can_chan
         return await original(model, inputs, outputs, **k)
 
     engine.infer = infer
-    result = await svc.ingest_batch([good, other], ['/x/a.jpg', '/x/b.jpg'])
+    result = await svc.ingest_batch(offline_files([good, other]), ['/x/a.jpg', '/x/b.jpg'])
     failed = [r for r in result.results if r.status == 'failed']
     assert [r.error_kind for r in failed] == [kind]
     assert result.summary.successful == 1  # the failure of one photo cancelled no other
@@ -179,7 +183,7 @@ async def test_an_engine_still_overloaded_past_the_deadline_is_engine_unavailabl
     )
     big = register(sizes, _jpeg_bytes((640, 480), seed=22), (640, 480))
     with pytest.raises(EngineUnavailableError):  # one photo, ended engine_unavailable: 503
-        await svc.ingest_batch([big], ['/x/o.jpg'])
+        await svc.ingest_batch(offline_files([big]), ['/x/o.jpg'])
     assert triton.calls == []
     assert not os_fake.images
 
@@ -200,7 +204,7 @@ async def test_a_failed_engine_call_is_engine_unavailable_and_no_fallback_runs(
     engine.raises = error
     big = register(sizes, _jpeg_bytes((640, 480), seed=16), (640, 480))
     with pytest.raises(EngineUnavailableError):
-        await svc.ingest_batch([big], ['/x/f.jpg'])
+        await svc.ingest_batch(offline_files([big]), ['/x/f.jpg'])
     assert triton.calls == []
     assert not os_fake.images
 
@@ -213,7 +217,7 @@ async def test_a_branch_that_errored_fails_the_photo_as_detector_infer(
     svc, os_fake, triton, engine, sizes = engine_service(tmp_path)
     engine.failed_branch = branch
     big = register(sizes, _jpeg_bytes((640, 480), seed=23), (640, 480))
-    result = await svc.ingest_batch([big], ['/x/b.jpg'])
+    result = await svc.ingest_batch(offline_files([big]), ['/x/b.jpg'])
     assert [(r.status, r.error_kind) for r in result.results] == [('failed', 'detector_infer')]
     assert triton.calls == []
     assert not os_fake.images
@@ -225,7 +229,7 @@ async def test_a_letterbox_fill_of_three_values_runs_the_host_stage(tmp_path) ->
     svc, os_fake, triton, engine, sizes = engine_service(tmp_path)
     svc.profile = dataclasses.replace(svc.profile, letterbox_fill=(114, 114, 0))
     big = register(sizes, _jpeg_bytes((640, 480), seed=4), (640, 480))
-    result = await svc.ingest_batch([big], ['/x/q.jpg'])
+    result = await svc.ingest_batch(offline_files([big]), ['/x/q.jpg'])
     assert result.summary.successful == 1
     assert engine.calls == []
     assert _routes(result, os_fake) == {'/x/q.jpg': 'cpu_host'}
@@ -239,7 +243,7 @@ async def test_gpu_decode_off_runs_the_host_stage_and_never_asks_the_engine(tmp_
     big = register(sizes, _jpeg_bytes((640, 480), seed=6), (640, 480))
     small = _jpeg_bytes((320, 240), seed=15)
     before = _route_sample('cpu_host')
-    result = await svc.ingest_batch([big, small], ['/x/a.jpg', '/x/b.jpg'])
+    result = await svc.ingest_batch(offline_files([big, small]), ['/x/a.jpg', '/x/b.jpg'])
     assert engine.calls == []
     assert engine.readiness_probes == 0
     assert triton.loaded == []
@@ -253,7 +257,7 @@ async def test_a_service_without_an_engine_client_runs_the_host_stage(tmp_path) 
     svc, os_fake, _triton, _engine, sizes = engine_service(tmp_path)
     svc.frame_engine = None
     big = register(sizes, _jpeg_bytes((640, 480), seed=24), (640, 480))
-    result = await svc.ingest_batch([big], ['/x/n.jpg'])
+    result = await svc.ingest_batch(offline_files([big]), ['/x/n.jpg'])
     assert _routes(result, os_fake) == {'/x/n.jpg': 'cpu_host'}
 
 
@@ -263,23 +267,23 @@ async def test_an_engine_that_is_not_ready_answers_503_before_any_work(tmp_path)
     engine.ready = False
     big = register(sizes, _jpeg_bytes((640, 480), seed=25), (640, 480))
     with pytest.raises(EngineUnavailableError):
-        await svc.ingest_batch([big], ['/x/r.jpg'])
+        await svc.ingest_batch(offline_files([big]), ['/x/r.jpg'])
     assert engine.calls == []
     assert triton.calls == []
     assert not os_fake.images
     engine.ready = True  # a later request asks again
-    assert (await svc.ingest_batch([big], ['/x/r.jpg'])).summary.successful == 1
+    assert (await svc.ingest_batch(offline_files([big]), ['/x/r.jpg'])).summary.successful == 1
 
 
 @pytest.mark.asyncio
 async def test_an_all_duplicate_batch_does_not_ask_the_engine(tmp_path) -> None:
     svc, _os, _triton, engine, sizes = engine_service(tmp_path)
     big = register(sizes, _jpeg_bytes((640, 480), seed=26), (640, 480))
-    await svc.ingest_batch([big], ['/x/d.jpg'])
+    await svc.ingest_batch(offline_files([big]), ['/x/d.jpg'])
     ingest_gpu_decode._READY.clear()
     engine.ready = False
     probes = engine.readiness_probes
-    again = await svc.ingest_batch([big], ['/x/d.jpg'])
+    again = await svc.ingest_batch(offline_files([big]), ['/x/d.jpg'])
     assert again.results[0].status == 'duplicate'
     assert engine.readiness_probes == probes
 
@@ -290,7 +294,7 @@ async def test_one_photo_during_an_engine_restart_raises_for_the_503(tmp_path) -
     engine.ready = False
     big = register(sizes, _jpeg_bytes((640, 480), seed=27), (640, 480))
     with pytest.raises(EngineUnavailableError):
-        await svc.ingest_one(big, '/x/one.jpg')
+        await svc.ingest_one(offline_file(big), '/x/one.jpg')
     assert not os_fake.images
 
 
@@ -309,7 +313,7 @@ async def test_a_batch_with_some_photos_unanswered_is_partial_not_a_503(tmp_path
         return await original(model, inputs, outputs, **k)
 
     engine.infer = infer
-    result = await svc.ingest_batch([ok, down], ['/x/ok.jpg', '/x/down.jpg'])
+    result = await svc.ingest_batch(offline_files([ok, down]), ['/x/ok.jpg', '/x/down.jpg'])
     assert result.status == 'partial'
     assert sorted(r.status for r in result.results) == ['failed', 'success']
     assert [r.error_kind for r in result.results if r.status == 'failed'] == ['engine_unavailable']
@@ -342,9 +346,9 @@ async def test_a_model_that_fails_to_load_is_not_ready_and_is_asked_again(tmp_pa
     big = register(sizes, _jpeg_bytes((640, 480), seed=7), (640, 480))
     for _ in range(2):
         with pytest.raises(EngineUnavailableError):
-            await svc.ingest_batch([big], ['/x/a.jpg'])
+            await svc.ingest_batch(offline_files([big]), ['/x/a.jpg'])
     assert engine.calls == []
-    assert (await svc.ingest_batch([big], ['/x/a.jpg'])).summary.successful == 1
+    assert (await svc.ingest_batch(offline_files([big]), ['/x/a.jpg'])).summary.successful == 1
     assert attempts[:2] == ['primary_end2end'] * 2
     assert len(os_fake.images) == 1
 
@@ -374,7 +378,7 @@ async def test_a_failed_engine_call_drops_the_verdict(tmp_path) -> None:
     engine.raises = OSError('engine died')
     big = register(sizes, _jpeg_bytes((640, 480), seed=30), (640, 480))
     with pytest.raises(EngineUnavailableError):
-        await svc.ingest_batch([big], ['/x/z.jpg'])
+        await svc.ingest_batch(offline_files([big]), ['/x/z.jpg'])
     assert not ingest_gpu_decode._READY  # the next request probes again
 
 
@@ -400,7 +404,7 @@ async def test_every_route_decision_is_on_the_result_and_the_image_doc(tmp_path)
     svc, os_fake, _triton, _engine, sizes = engine_service(tmp_path)
     big = register(sizes, _jpeg_bytes((640, 480), seed=11), (640, 480))
     not_image = b'not an image at all'
-    result = await svc.ingest_batch([big, not_image], ['/x/big.jpg', '/x/bad.bin'])
+    result = await svc.ingest_batch(offline_files([big, not_image]), ['/x/big.jpg', '/x/bad.bin'])
     by_path = _routes(result, os_fake)
     assert by_path == {'/x/big.jpg': 'gpu', '/x/bad.bin': None}
     assert result.summary.decode_routes == {'gpu': 1}
@@ -417,7 +421,7 @@ async def test_a_photo_the_engine_decodes_on_the_host_carries_its_reason(
     engine.route = route
     big = register(sizes, _jpeg_bytes((640, 480), seed=13), (640, 480))
     before = _route_sample(route)
-    result = await svc.ingest_batch([big], ['/x/d.jpg'])
+    result = await svc.ingest_batch(offline_files([big]), ['/x/d.jpg'])
     assert _routes(result, os_fake) == {'/x/d.jpg': route}
     assert result.summary.decode_routes == {route: 1}
     assert _route_sample(route) == before + 1
@@ -427,7 +431,7 @@ async def test_a_photo_the_engine_decodes_on_the_host_carries_its_reason(
 async def test_the_single_image_path_goes_to_the_engine_too(tmp_path) -> None:
     svc, os_fake, triton, engine, sizes = engine_service(tmp_path)
     big = register(sizes, _jpeg_bytes((640, 480), seed=17), (640, 480))
-    result = await svc.ingest_one(big, '/x/one.jpg')
+    result = await svc.ingest_one(offline_file(big), '/x/one.jpg')
     assert len(engine.calls) == 1
     assert triton.calls == []
     assert result.decode_route == 'gpu'
@@ -439,10 +443,10 @@ async def test_the_single_image_path_goes_to_the_engine_too(tmp_path) -> None:
 async def test_a_duplicate_has_no_route_and_the_doc_keeps_its_first_route(tmp_path) -> None:
     svc, os_fake, _triton, engine, sizes = engine_service(tmp_path)
     big = register(sizes, _jpeg_bytes((640, 480), seed=18), (640, 480))
-    first = await svc.ingest_batch([big], ['/x/1.jpg'])
+    first = await svc.ingest_batch(offline_files([big]), ['/x/1.jpg'])
     assert first.results[0].decode_route == 'gpu'
     engine.route = 'cpu_small'
-    again = await svc.ingest_batch([big], ['/x/1.jpg'])
+    again = await svc.ingest_batch(offline_files([big]), ['/x/1.jpg'])
     assert again.results[0].status == 'duplicate'
     assert again.results[0].decode_route is None
     assert again.summary.decode_routes == {}

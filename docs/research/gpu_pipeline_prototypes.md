@@ -6,7 +6,7 @@
 | Plans | [08 section 2.1 and 3](../design/v070_rebuild/08_research_prototype_track.md), [09g section 6](../design/v070_rebuild/09g_research_gpu_pipeline.md) |
 | Hardware | one RTX A6000 (GPU 0, 48 GB, no hardware JPEG engine), driver 620.70.06, CUDA 13.x; a shared host: the 1-minute load average is recorded per run and was 7 to 11 in the low-load reruns and 16 to 88 in the first runs |
 | Measured at | harness commits `e61d453f4` to `13dd96e59` and the fixes of the commit that adds this section; Python 3.12.3; CuPy 13.6.0, TensorRT 11.1.0.106, DALI 2.4.0, nvImageCodec 0.9.0.20, CV-CUDA 0.19.0, OpenCV 4.13.0.92, Pillow 13.0.0, simplejpeg 1.9.0 (lock file beside the requirements) |
-| Code | `scripts/research/gpu_pipeline/`, venv outside the repository (`requirements-gpu-research.txt`, lock beside it) |
+| Code | `scripts/research/gpu_pipeline/`, venv outside the repository (`requirements-gpu-research.txt`, lock beside it). The run scripts (`pr0_stage_split.py`, `pr1_decoders.py`, `pr2_resize_ops.py`, `run_tier1.sh` and their helpers) and the Python engine files they import (`models/gpu_image_prep/1/nvjpeg_lanes.py`, `prep_kernels.py`) were deleted with the Python engine; they are at the tag `baseline-python-before-rust` (`git show baseline-python-before-rust:scripts/research/gpu_pipeline/run_tier1.sh`) |
 | Protocol | tier 0 CPU smoke on 50 items, tier 1 short seeded run with today's approach as the control arm, no tier 2 without the coordinator (08 section 2.1) |
 
 ## 1. Registration

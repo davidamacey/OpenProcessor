@@ -12,9 +12,13 @@ import asyncio
 from typing import Any
 
 import pytest
+from _content_fake import offline_files
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from src.utils.task_group import run_all, run_settled
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 async def _pending_tasks(owner: str) -> list[asyncio.Task[Any]]:
@@ -41,7 +45,7 @@ async def test_a_failing_representative_leaves_no_pending_follower(
     monkeypatch.setattr(svc, 'ingest_photos', boom)
 
     with pytest.raises(RuntimeError, match='ingest failed'):
-        await svc.ingest_batch([first, first], ['/a.jpg', '/a-copy.jpg'])
+        await svc.ingest_batch(offline_files([first, first]), ['/a.jpg', '/a-copy.jpg'])
 
     assert await _pending_tasks('run_ingest_batch') == []
 
@@ -51,7 +55,9 @@ async def test_an_all_success_batch_is_unchanged() -> None:
     first, second = _jpeg_bytes(seed=1), _jpeg_bytes(seed=2)
     svc, os_fake, _ = _make_service()
 
-    batch = await svc.ingest_batch([first, second, first], ['/a.jpg', '/b.jpg', '/a-copy.jpg'])
+    batch = await svc.ingest_batch(
+        offline_files([first, second, first]), ['/a.jpg', '/b.jpg', '/a-copy.jpg']
+    )
 
     assert [r.status for r in batch.results] == ['success', 'success', 'duplicate']
     assert batch.results[2].image_id == batch.results[0].image_id

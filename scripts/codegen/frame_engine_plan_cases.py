@@ -9,10 +9,29 @@ definition and the native parser is held to it case by case.
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 DETECTOR = {'model': 'det', 'input_size': 640, 'letterbox_fill': 114}
+#: A later detector (``more_detectors``) and the region detector: model, input size, fill, floor, output.
+EXTRA = {
+    'model': 'det_b',
+    'input_size': 640,
+    'letterbox_fill': 114,
+    'confidence_floor': 0.25,
+    'output': 'raw',
+}
+REGION = {
+    'model': 'det_region',
+    'input_size': 320,
+    'letterbox_fill': 114,
+    'confidence_floor': 0.3,
+    'output': 'fused',
+}
 EMBED = {'model': 'pe', 'size': 336}
 CROP_EMBED = {'model': 'pe_crop', 'size': 224, 'batch': 32}
 FACES = {
@@ -70,6 +89,8 @@ def _valid() -> list[tuple[str, str, bool]]:
     boxes_only = {'branches': ['embed_frame', 'embed_crops'], 'detector': None, 'crops': 'none'}
     faces_only = {'branches': ['faces', 'face_embed'], 'detector': None, 'embed': None,
                   'crops': 'none', 'faces': FACES}  # fmt: skip
+    region_only = {'branches': ['region'], 'detector': None, 'crops': 'none',
+                   'region_detector': REGION}  # fmt: skip
     return [
         ('ingest_plan_as_the_api_sends_it', INGEST_TEXT, False),
         ('ingest_plan_built_here', _plan(), False),
@@ -189,11 +210,80 @@ def _valid() -> list[tuple[str, str, bool]]:
             ),
             False,
         ),
+        ('more_detectors_one_raw', _plan(more_detectors=[EXTRA]), False),
+        (
+            'more_detectors_one_fused_with_an_integer_floor',
+            _plan(more_detectors=[{**EXTRA, 'output': 'fused', 'confidence_floor': 0}]),
+            False,
+        ),
+        (
+            'more_detectors_three_with_own_class_ids',
+            _plan(
+                more_detectors=[
+                    {**EXTRA, 'embed_classes': [5, 1]},
+                    {**EXTRA, 'model': 'det_c', 'input_size': 1280, 'output': 'fused'},
+                    {**EXTRA, 'model': 'det_d', 'embed_classes': []},
+                ],
+            ),
+            False,
+        ),
+        (
+            'more_detectors_seven_is_eight_in_all',
+            _plan(more_detectors=[{**EXTRA, 'model': f'det_{i}'} for i in range(7)]),
+            False,
+        ),
+        (
+            'more_detectors_null_class_ids_are_every_box',
+            _plan(more_detectors=[{**EXTRA, 'embed_classes': None}]),
+            False,
+        ),
+        (
+            'more_detectors_with_lean_plan',
+            _plan(branches=['detect'], crops='none', more_detectors=[EXTRA]),
+            False,
+        ),
+        ('region_alone_with_boxes', _plan(**region_only), True),
+        (
+            'region_with_embedded_crops_and_frame',
+            _plan(
+                branches=['embed_frame', 'embed_crops', 'region'],
+                detector=None,
+                region_detector=REGION,
+            ),
+            True,
+        ),
+        (
+            'region_raw_detector',
+            _plan(**{**region_only, 'region_detector': {**REGION, 'output': 'raw'}}),
+            True,
+        ),
         (
             'bytes_input_is_text_with_unicode_names',
             _plan(detector={**DETECTOR, 'model': 'détecteur'}),
             False,
         ),
+    ]
+
+
+def _more(settings: Any) -> dict[str, Any]:
+    return {'more_detectors': settings}
+
+
+def _region(settings: Any) -> dict[str, Any]:
+    return {'branches': ['region'], 'detector': None, 'crops': 'none', 'region_detector': settings}
+
+
+def _missing_field_cases(
+    prefix: str, settings: dict[str, Any], make: Callable[[Any], dict[str, Any]], has_boxes: bool
+) -> list[tuple[str, str, bool]]:
+    """One case per required field of a detector settings object, with that field left out."""
+    return [
+        (
+            f'{prefix}_{key}_missing',
+            _plan(**make({k: v for k, v in settings.items() if k != key})),
+            has_boxes,
+        )
+        for key in ('model', 'input_size', 'letterbox_fill', 'confidence_floor', 'output')
     ]
 
 
@@ -212,7 +302,7 @@ def _faults() -> list[tuple[str, str, bool]]:
         ('branches_missing', _plan(branches=None), False),
         ('branches_not_a_list', _plan(branches='detect'), False),
         ('empty_plan', _plan(branches=[]), False),
-        ('unknown_branch', _plan(branches=['detect', 'region']), False),
+        ('unknown_branch', _plan(branches=['detect', 'near_duplicates']), False),
         ('unknown_branch_non_string', _plan(branches=['detect', 3]), False),
         ('duplicate_branch', _plan(branches=['detect', 'detect']), False),
         ('crops_without_detect', _plan(branches=['embed_crops'], crops='none'), False),
@@ -359,6 +449,119 @@ def _faults() -> list[tuple[str, str, bool]]:
             ),
             False,
         ),
+        ('more_detectors_not_a_list', _plan(more_detectors=EXTRA), False),
+        ('more_detectors_empty', _plan(more_detectors=[]), False),
+        (
+            'more_detectors_eight_is_nine_in_all',
+            _plan(more_detectors=[{**EXTRA, 'model': f'det_{i}'} for i in range(8)]),
+            False,
+        ),
+        (
+            'more_detectors_too_many_before_each_entry_is_read',
+            _plan(more_detectors=[{} for _ in range(8)]),
+            False,
+        ),
+        ('more_detectors_entry_not_an_object', _plan(more_detectors=['det_b']), False),
+        ('more_detectors_unknown_field', _plan(more_detectors=[{**EXTRA, 'nms': 0.5}]), False),
+        *_missing_field_cases('more_detectors', EXTRA, lambda entry: _more([entry]), False),
+        (
+            'more_detectors_size_below_range',
+            _plan(more_detectors=[{**EXTRA, 'input_size': 16}]),
+            False,
+        ),
+        (
+            'more_detectors_fill_over_255',
+            _plan(more_detectors=[{**EXTRA, 'letterbox_fill': 256}]),
+            False,
+        ),
+        (
+            'more_detectors_floor_above_one',
+            _plan(more_detectors=[{**EXTRA, 'confidence_floor': 1.5}]),
+            False,
+        ),
+        (
+            'more_detectors_floor_is_a_bool',
+            _plan(more_detectors=[{**EXTRA, 'confidence_floor': True}]),
+            False,
+        ),
+        (
+            'more_detectors_output_unknown',
+            _plan(more_detectors=[{**EXTRA, 'output': 'nms'}]),
+            False,
+        ),
+        (
+            'more_detectors_classes_not_integers',
+            _plan(more_detectors=[{**EXTRA, 'embed_classes': ['car']}]),
+            False,
+        ),
+        (
+            'more_detectors_second_entry_is_named',
+            _plan(more_detectors=[EXTRA, {**EXTRA, 'model': 'det_c', 'output': 'fast'}]),
+            False,
+        ),
+        (
+            'more_detectors_model_of_the_main_one',
+            _plan(more_detectors=[{**EXTRA, 'model': 'det'}]),
+            False,
+        ),
+        (
+            'more_detectors_model_twice',
+            _plan(more_detectors=[EXTRA, {**EXTRA, 'input_size': 320}]),
+            False,
+        ),
+        (
+            'more_detectors_without_detect',
+            _plan(branches=['embed_frame'], detector=None, crops='none', more_detectors=[EXTRA]),
+            False,
+        ),
+        (
+            'more_detectors_classes_without_crop_vectors',
+            _plan(
+                branches=['detect', 'embed_frame'],
+                crops='none',
+                more_detectors=[{**EXTRA, 'embed_classes': [1]}],
+            ),
+            False,
+        ),
+        (
+            'region_without_boxes',
+            _plan(branches=['region'], detector=None, crops='none', region_detector=REGION),
+            False,
+        ),
+        (
+            'region_beside_detect_with_boxes',
+            _plan(branches=['detect', 'region'], crops='none', region_detector=REGION),
+            True,
+        ),
+        (
+            'region_beside_detect_without_boxes',
+            _plan(branches=['detect', 'region'], crops='none', region_detector=REGION),
+            False,
+        ),
+        (
+            'region_without_its_settings',
+            _plan(branches=['region'], detector=None, crops='none'),
+            True,
+        ),
+        (
+            'region_settings_without_the_branch',
+            _plan(branches=['embed_frame'], detector=None, crops='none', region_detector=REGION),
+            False,
+        ),
+        *_missing_field_cases('region_detector', REGION, _region, True),
+        (
+            'region_detector_unknown_field',
+            _plan(**_region({**REGION, 'embed_classes': [1]})),
+            True,
+        ),
+        ('region_detector_not_an_object', _plan(**_region('det')), True),
+        ('region_detector_output_unknown', _plan(**_region({**REGION, 'output': 'x'})), True),
+        ('region_detector_size_over_range', _plan(**_region({**REGION, 'input_size': 4097})), True),
+        (
+            'region_detector_floor_below_zero',
+            _plan(**_region({**REGION, 'confidence_floor': -0.1})),
+            True,
+        ),
         ('boxes_with_detect', _plan(), True),
         ('boxes_unused', _plan(branches=['embed_frame'], detector=None, crops='none'), True),
         (
@@ -388,6 +591,8 @@ def _boundaries() -> list[tuple[str, str, bool]]:
     ocr = _plan(branches=['ocr'], detector=None, embed=None, crops='none', ocr=OCR)
     renditions = _plan(derivatives=[{'name': 't', 'side': 64, 'quality': 85}])
     classes = _plan(embed_classes=[0])
+    extra = _plan(more_detectors=[{**EXTRA, 'embed_classes': [0]}])
+    region = _plan(branches=['region'], detector=None, crops='none', region_detector=REGION)
     conditional = _plan(
         branches=['detect', 'ocr'], embed=None, crops='none', ocr=OCR, if_detected={'ocr': [2]}
     )
@@ -413,6 +618,11 @@ def _boundaries() -> list[tuple[str, str, bool]]:
         ('rendition_quality', renditions, ('derivatives', 0, 'quality'), 1, 100),
         ('embed_class_id', classes, ('embed_classes', 0), 0, 1_000_000),
         ('if_detected_id', conditional, ('if_detected', 'ocr', 0), 0, 1_000_000),
+        ('more_input_size', extra, ('more_detectors', 0, 'input_size'), 32, 4096),
+        ('more_fill', extra, ('more_detectors', 0, 'letterbox_fill'), 0, 255),
+        ('more_class_id', extra, ('more_detectors', 0, 'embed_classes', 0), 0, 1_000_000),
+        ('region_input_size', region, ('region_detector', 'input_size'), 32, 4096),
+        ('region_fill', region, ('region_detector', 'letterbox_fill'), 0, 255),
     ]
     floats: list[tuple[str, str, tuple[str | int, ...], float, float]] = [
         ('faces_score_min', faces, ('faces', 'score_min'), 0.0, 1.0),
@@ -420,6 +630,8 @@ def _boundaries() -> list[tuple[str, str, bool]]:
         ('ocr_thresh', ocr, ('ocr', 'thresh'), 0.0, 1.0),
         ('ocr_box_thresh', ocr, ('ocr', 'box_thresh'), 0.0, 1.0),
         ('ocr_unclip', ocr, ('ocr', 'unclip_ratio'), 0.0, 10.0),
+        ('more_floor', extra, ('more_detectors', 0, 'confidence_floor'), 0.0, 1.0),
+        ('region_floor', region, ('region_detector', 'confidence_floor'), 0.0, 1.0),
     ]
     cases: list[tuple[str, str, bool]] = []
     for name, base, path, lo, hi in ints:
@@ -484,10 +696,60 @@ def _quirks() -> list[tuple[str, str, bool]]:
     return cases
 
 
-def plan_cases() -> list[tuple[str, str, bool]]:
-    """``(id, plan text, has_boxes)`` for every case, in a fixed order; ids are unique."""
-    cases = [*_valid(), *_faults(), *_boundaries(), *_quirks()]
+def _derived_work() -> list[tuple[str, str, bool, bool]]:
+    """A plan with no branch is valid only when the request's ``derived`` asks for cuts or
+    renditions (``derived_work``); the other plan rules still hold for it. Each case is
+    ``(id, plan text, has_boxes, derived_work)``."""
+    bare = json.dumps({'version': 1, 'branches': []})
+    with_branch = {'version': 1, 'branches': ['detect'], 'detector': DETECTOR}
+    return [
+        ('no_branch_with_derived_work', bare, False, True),
+        ('no_branch_without_derived_work', bare, False, False),
+        ('no_branch_with_derived_work_and_boxes', bare, True, True),
+        ('no_branch_without_derived_work_and_boxes', bare, True, False),
+        ('no_branch_crops_inline_with_derived_work', _plan(branches=[], detector=None), False, True),
+        ('no_branch_embed_settings_with_derived_work', _plan(branches=[], detector=None, crops='none', embed=EMBED), False, True),
+        ('no_branch_faces_settings_with_derived_work', _plan(branches=[], detector=None, crops='none', faces=FACES), False, True),
+        ('no_branch_ocr_settings_with_derived_work', _plan(branches=[], detector=None, crops='none', ocr=OCR), False, True),
+        ('no_branch_condition_with_derived_work', _plan(branches=[], detector=None, crops='none', if_detected={'faces': [1]}), False, True),
+        ('no_branch_wrong_type_with_derived_work', '{"version": 1, "branches": "none"}', False, True),
+        ('no_branch_wrong_version_with_derived_work', '{"version": 2, "branches": []}', False, True),
+        ('no_branch_unknown_field_with_derived_work', '{"version": 1, "branches": [], "extra": 1}', False, True),
+        ('no_branch_detector_settings_with_derived_work', _plan(branches=[], crops='none'), False, True),
+        (
+            'no_branch_renditions_with_derived_work',
+            _plan(branches=[], detector=None, crops='none', derivatives=[{'name': 't', 'side': 64}]),
+            False,
+            True,
+        ),
+        (
+            'no_branch_more_detectors_with_derived_work',
+            _plan(branches=[], detector=None, crops='none', more_detectors=[EXTRA]),
+            False,
+            True,
+        ),
+        (
+            'no_branch_region_settings_with_derived_work',
+            _plan(branches=[], detector=None, crops='none', region_detector=REGION),
+            False,
+            True,
+        ),
+        ('a_plan_with_a_branch_ignores_derived_work', json.dumps(with_branch), False, True),
+        ('unknown_branch_with_derived_work', '{"version": 1, "branches": ["nope"]}', False, True),
+    ]  # fmt: skip
+
+
+def plan_cases() -> list[tuple[str, str, bool, bool]]:
+    """``(id, plan text, has_boxes, derived_work)`` for every case, in a fixed order; ids are unique."""
+    cases = [
+        *((case_id, text, has_boxes, False) for case_id, text, has_boxes in _plain_cases()),
+        *_derived_work(),
+    ]
     ids = [c[0] for c in cases]
     if len(ids) != len(set(ids)):
         raise ValueError('duplicate case id')
     return cases
+
+
+def _plain_cases() -> list[tuple[str, str, bool]]:
+    return [*_valid(), *_faults(), *_boundaries(), *_quirks()]

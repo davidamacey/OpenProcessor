@@ -71,7 +71,8 @@ class WorkerIngest:
             AppResources.shared_executor = self._executor
         await sync_router(self._pool)
         profiles = await refreshed_ingest_profiles()
-        if not profiles.primary.detector_model:
+        profile, *later = profiles.detectors
+        if not profile.detector_model:
             raise RuntimeError(
                 'no detector is configured for ingest; activate an ingest profile for this project'
             )
@@ -79,8 +80,8 @@ class WorkerIngest:
             opensearch=opensearch,
             triton_pool=self._pool,
             registry=await get_class_registry().snapshot(),
-            profile=profiles.primary,
-            secondary_profile=profiles.secondary,
+            profile=profile,
+            secondary_profile=later[0] if later else None,
             pe_encoder=PEEncoder(triton_pool=self._pool),
             policy=await get_ingest_policy(),
             capture_reader=read_capture,

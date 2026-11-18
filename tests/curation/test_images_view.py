@@ -7,7 +7,6 @@ every item with the boxes to draw (it replaces `GET /crops/{id}/context`).
 
 from __future__ import annotations
 
-import dataclasses
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -517,70 +516,59 @@ def test_the_documented_detail_model_matches_what_is_served(
 # --- the pixels -------------------------------------------------------------------------------
 
 
-def _pixels_client(
-    monkeypatch: pytest.MonkeyPatch, root: Path, docs: dict[str, dict[str, Any]]
-) -> TestClient:
-    from _curation_app import mount_curation_routers
+def _pixels_client(photo_front: Any, docs: dict[str, dict[str, Any]]) -> TestClient:
+    from curation.picture_world import PictureOpenSearch, picture_client
 
-    from src.routers.curation import images as images_mod
-    from src.services.curation import image_serving
-
-    cfg = dataclasses.replace(base_curation_config(), source_root=root)
-    monkeypatch.setattr(image_serving, 'get_curation_config', lambda: cfg)
-    monkeypatch.setattr(images_mod, 'THUMBNAIL_CACHE', image_serving.ThumbnailCache())
-    app = FastAPI()
-    mount_curation_routers(app, images_mod.router)
-    fake = QueryFakeOpenSearch({IMAGES: docs})
-    app.dependency_overrides[images_mod._raw_opensearch_dep] = lambda: fake
-    return TestClient(app)
+    return picture_client(PictureOpenSearch(docs, {}))
 
 
-def test_file_and_thumbnail_serve_clean_pixels_by_image_id(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_file_and_thumbnail_serve_the_original_and_the_stored_thumbnail_by_image_id(
+    photo_front: Any, derived_store: Path, derived_engine: Any
 ) -> None:
-    Image.new('RGB', (400, 200), (200, 10, 10)).save(tmp_path / 'a.jpg')
-    client = _pixels_client(
-        monkeypatch,
-        tmp_path,
-        {'img-a': {'image_id': 'img-a', 'image_path': str(tmp_path / 'a.jpg')}},
-    )
-    full = client.get(f'{BASE}/images/img-a/file')
-    assert full.status_code == 200
-    assert full.headers['content-type'] == 'image/jpeg'
-    import io
+    from curation.derived_fakes import IMAGE_ID, put_derived
 
-    assert Image.open(io.BytesIO(full.content)).size == (400, 200)
-    scaled = client.get(f'{BASE}/images/img-a/file', params={'max_dim': 128})
-    assert max(Image.open(io.BytesIO(scaled.content)).size) == 128
-    thumb = client.get(f'{BASE}/images/img-a/thumbnail', params={'size': 64})
+    original = b'\xff\xd8original bytes'
+    put_derived(derived_store, 'thumbs', 'grid_360.jpg').write_bytes(b'\xff\xd8grid')
+    client = _pixels_client(
+        photo_front,
+        {IMAGE_ID: {'image_id': IMAGE_ID, 'image_path': photo_front.put('a.jpg', original)}},
+    )
+    assert client.get(f'{BASE}/images/{IMAGE_ID}/file').content == original
+    assert client.get(f'{BASE}/images/{IMAGE_ID}/file', params={'max_dim': 128}).content == (
+        b'\xff\xd8grid'
+    )
+    thumb = client.get(f'{BASE}/images/{IMAGE_ID}/thumbnail', params={'size': 64})
     assert thumb.status_code == 200
-    # The whole frame, aspect kept: boxes in image coordinates land on the same place.
-    assert Image.open(io.BytesIO(thumb.content)).size == (64, 32)
+    assert thumb.content == b'\xff\xd8grid'
+    assert derived_engine.calls == []
 
 
 def test_pixels_of_an_image_the_project_does_not_hold_are_a_404_with_no_bytes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    photo_front: Any, derived_engine: Any
 ) -> None:
-    Image.new('RGB', (4, 4)).save(tmp_path / 'theirs.jpg')
-    client = _pixels_client(monkeypatch, tmp_path, {})
+    client = _pixels_client(photo_front, {})
     for suffix in ('file', 'thumbnail'):
-        r = client.get(f'{BASE}/images/theirs/{suffix}')
+        r = client.get(f'{BASE}/images/{"cd" * 16}/{suffix}')
         assert r.status_code == 404
         assert r.headers['content-type'].startswith('application/json')
 
 
 def test_pixels_of_a_vanished_file_answer_the_typed_source_missing_body(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    photo_front: Any, derived_engine: Any
 ) -> None:
-    client = _pixels_client(
-        monkeypatch, tmp_path, {'gone': {'image_id': 'gone', 'image_path': str(tmp_path / 'x.jpg')}}
-    )
+    from curation.derived_fakes import IMAGE_ID
+
+    gone = str(photo_front.root / 'x.jpg')
+    client = _pixels_client(photo_front, {IMAGE_ID: {'image_id': IMAGE_ID, 'image_path': gone}})
     for suffix in ('file', 'thumbnail'):
-        r = client.get(f'{BASE}/images/gone/{suffix}')
+        r = client.get(f'{BASE}/images/{IMAGE_ID}/{suffix}', params={'max_dim': 300})
         assert r.status_code == 404, r.text
         detail = r.json()['detail']
         assert detail['error'] == 'source_missing'
         assert detail['root_mounted'] is True
+    r = client.get(f'{BASE}/images/{IMAGE_ID}/file')
+    assert r.status_code == 404
+    assert r.json()['detail']['error'] == 'source_missing'
 
 
 def test_the_default_sort_is_newest_indexed_first_with_the_image_id_as_tiebreak(

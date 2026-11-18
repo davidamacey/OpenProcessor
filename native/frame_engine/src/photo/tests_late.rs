@@ -7,7 +7,7 @@ const FACES_LATE: &str = r#"{"version": 1, "branches": ["detect", "faces", "face
 #[test]
 fn a_conditional_branch_and_what_needs_it_run_late_and_follow_the_detectors_classes() {
     use crate::photo::late::{Verdict, dependents, late, verdict};
-    let plan = parse_plan(FACES_LATE.as_bytes(), false).expect("plan");
+    let plan = parse_plan(FACES_LATE.as_bytes(), false, false).expect("plan");
     assert_eq!(dependents("faces"), ["face_embed"]);
     assert_eq!(dependents("detect"), ["embed_crops"]);
     let built = [
@@ -66,6 +66,7 @@ async fn late_bed<'a>(
         cancel: request.cancel_token().clone(),
         request,
         size: (1000, 750),
+        derived: None,
     };
     (work, frame)
 }
@@ -129,7 +130,7 @@ async fn a_late_round_writes_its_inputs_in_launches_within_the_window_and_releas
 #[tokio::test]
 async fn a_late_conditions_verdict_ends_the_branch_and_what_needs_it() {
     let b = bed();
-    let plan = parse_plan(FACES_LATE.as_bytes(), false).expect("plan");
+    let plan = parse_plan(FACES_LATE.as_bytes(), false, false).expect("plan");
     let mut clock = StageClock::new(
         Arc::new(RequestState::new(RequestClock::start(Instant::now(), 30.0))),
         Arc::clone(&b.flow.metrics),

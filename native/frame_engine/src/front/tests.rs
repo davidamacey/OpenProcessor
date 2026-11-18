@@ -186,6 +186,9 @@ async fn a_plain_photo_is_answered_with_its_id_the_version_and_the_four_always_o
             "det_classes",
             "letterbox",
             "blur_sums",
+            "det_source",
+            "det_letterbox",
+            "detector_errors",
             "whole_embedding"
         ]
     );
@@ -508,7 +511,7 @@ async fn metadata_is_the_contracts_tensors_and_an_unknown_model_is_not_found() {
                 .collect()
         )
     );
-    assert_eq!(answer.outputs.len(), 27);
+    assert_eq!(answer.outputs.len(), 35);
     let status = front
         .model_metadata(Request::new(ModelMetadataRequest {
             name: "x".into(),
@@ -607,6 +610,34 @@ async fn a_keyed_request_is_refused_as_invalid_when_the_engine_has_no_root_for_i
         status
             .message()
             .starts_with("root_not_configured: 'landing'"),
+        "{}",
+        status.message()
+    );
+}
+
+#[tokio::test]
+async fn a_request_with_derived_is_refused_as_invalid_when_the_engine_has_no_store() {
+    use crate::proto::model_infer_request::InferInputTensor;
+    use crate::wire::bytes_tensor::pack;
+    let (front, _) = front(8, 30.0);
+    let mut r = request(b"x", FRAME);
+    r.inputs.push(InferInputTensor {
+        name: "derived".into(),
+        datatype: "BYTES".into(),
+        shape: vec![1],
+        ..Default::default()
+    });
+    let document = r#"{"crops": true, "cuts": [], "dir": "projects/12/derived", "image_id": "0123456789abcdef0123456789abcdef", "renditions": []}"#;
+    r.raw_input_contents.push(pack(&[document.as_bytes()]));
+    let status = refused(infer(&front, r.clone()).await);
+    assert_eq!(status.code(), Code::InvalidArgument);
+    assert_eq!(status.message(), "derived_store_missing: 'OP_STORAGE_URL'");
+    // a malformed document is refused before the store is asked
+    let last = r.raw_input_contents.len() - 1;
+    r.raw_input_contents[last] = pack(&[b"[]".as_slice()]);
+    let status = refused(infer(&front, r).await);
+    assert!(
+        status.message().starts_with("bad_derived_json"),
         "{}",
         status.message()
     );

@@ -135,6 +135,18 @@ pub struct Warp<I> {
     pub stage: &'static str,
 }
 
+/// One variant cut of a request's `derived.cuts`: the context rectangle of the frame and the bounds
+/// its long side is scaled into.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CutSpec {
+    /// Frame rectangle `x1, y1, x2, y2` (the last two exclusive), padding included.
+    pub rect: [i64; 4],
+    /// Enlarge the cut until its long side is this; 0 for no bound.
+    pub min_side: u32,
+    /// Shrink the cut until its long side is this; 0 for no bound.
+    pub max_side: u32,
+}
+
 /// One model call reading one slice; the slice comes back with the answer.
 pub struct ModelCall<I> {
     /// Name of the model on the server.
@@ -200,6 +212,19 @@ pub trait Device: Send + Sync + 'static {
         &self,
         frame: Arc<Self::Frame>,
         rect: [i64; 4],
+        cancel: &CancelToken,
+    ) -> JobResult<CropJpeg>;
+
+    /// The JPEG of a variant cut of the frame, scaled to its bounds, on the finish pool. The
+    /// engine-wide crop cap does not apply: the cut carries its own bounds.
+    ///
+    /// # Errors
+    ///
+    /// The pool is shut down, or the job is cancelled, panics or, inside the handle, the copy, the resize or the encode fails.
+    fn cut_jpeg(
+        &self,
+        frame: Arc<Self::Frame>,
+        cut: CutSpec,
         cancel: &CancelToken,
     ) -> JobResult<CropJpeg>;
 

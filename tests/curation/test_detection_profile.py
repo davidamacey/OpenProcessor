@@ -120,6 +120,7 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
         'GATE_HIT_MISS_THRESHOLD': '25',
         'GATE_HIT_SAMPLE_FLOOR': '0.2',
         'ASSIGNS_CLASS': 'true',
+        'DETECTOR_OUTPUT': 'raw',
         'LABELS_PATH': '/models/proposer/labels.txt',
         'REGION_CLASS_NAME': 'env_region_class',
         'DISPLAY_NAME': 'Env Regions',
@@ -185,6 +186,7 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
     assert profile.segmenter_text_prompt == 'env prompt'
     assert profile.secondary_shape_groups == frozenset({'group_a', 'group_b'})
     assert profile.assigns_class is True
+    assert profile.detector_output == 'raw'
     assert profile.labels_path == '/models/proposer/labels.txt'
     assert profile.region_class_name == 'env_region_class'
     assert profile.display_name == 'Env Regions'

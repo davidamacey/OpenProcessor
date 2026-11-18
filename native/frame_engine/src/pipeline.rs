@@ -14,6 +14,7 @@ use gpu_frame::CancelToken;
 use tokio::sync::Notify;
 
 use crate::admission::{Overload, RequestClock};
+use crate::photo::derived_files::DerivedRequest;
 use crate::wire::EnginePlan;
 use crate::wire::branch_status::BranchState;
 pub use crate::wire::request::ImageInput;
@@ -168,6 +169,8 @@ pub struct Photo {
     pub plan: EnginePlan,
     /// Stored boxes as `x1, y1, x2, y2`; `Some` when the request carried `boxes`, even with no rows.
     pub boxes: Option<Vec<[f64; 4]>>,
+    /// The derived files to write and answer the names of; `Some` when the request carried `derived`.
+    pub derived: Option<DerivedRequest>,
     /// The request's deadline, stage and cancel state.
     pub request: std::sync::Arc<RequestState>,
 }
@@ -203,6 +206,17 @@ pub trait Pipeline: Send + Sync + 'static {
             "root_not_configured: {} (this pipeline reads no files)",
             crate::pyfmt::repr_str(file.root().as_str())
         )))
+    }
+
+    /// Whether this pipeline can write `derived`: the engine has a store for it. Checked before
+    /// the photo is admitted, with no disk access; the default refuses, so a pipeline that does
+    /// not write derived files fails closed.
+    ///
+    /// # Errors
+    ///
+    /// `derived_store_missing`, as `INVALID_ARGUMENT`.
+    fn check_derived(&self, _derived: &DerivedRequest) -> Result<(), RequestError> {
+        Err(RequestError::missing_store())
     }
 
     /// The answer for one admitted photo. The future is dropped when the request ends early.

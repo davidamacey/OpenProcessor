@@ -215,7 +215,9 @@ and warns. A live combine marks its sources and target `project_busy`.
 | GET | `/crops` | Browse and filter items, including `import_id`, `dataset_split`, `on_negative_frame`, `proposed_by_import`. `n_unembedded` is returned only for `order=diverse` or `core_first` (null otherwise; use `GET /stats/dataset` `embedding` to watch an embed drain) |
 | GET | `/crops/locate` | Where one item sits in the list `GET /crops` would serve for the same query (`crop_id` required): `index`, `total` and the cursors that load a page starting at it or right after it |
 | GET | `/crops/{crop_id}` | One item |
-| GET | `/crops/{crop_id}/thumbnail` | Item crop thumbnail |
+| GET | `/crops/{crop_id}/thumbnail` | Item crop |
+| GET | `/crops/{crop_id}/preview` | The item's box with its surroundings (`pad`, `min_side`, `max_side`), sent plain |
+| GET | `/crops/{crop_id}/preview_box` | Where the item's box sits inside that preview, for the client to outline |
 | GET | `/crops/{crop_id}/region_thumbnail` | One region box's crop; `box_id` is required |
 | GET | `/crops/{crop_id}/history` | Label/edit history |
 | PUT | `/crops/{crop_id}/label` | Set the class (`class_id`, `label_source` `human` or `human_confirmed`); recorded as a label operation, answers `op_id` |
@@ -404,6 +406,17 @@ and activation is checked against the other settings before it applies.
 | POST | `/open_vocab/{name}/clone` | Copy a set or template, optionally from another project |
 | GET | `/open_vocab/{name}/revisions` | Revision history; `/revisions/{revision}` returns one |
 
+An ingest profile lists the detectors of an ingest (see
+[Ingest profiles](../guides/ingest-profiles.mdx)). Its summaries in
+`GET /ingest_profiles` carry `models`, the model of every detector in order. Its
+read, create, save and clone answers and `POST /ingest_profiles/validate` carry
+`model_calls_per_photo`, `cost_sentence` (one plain sentence about the cost) and
+`main_change_sentence` (null unless the first detector differs from the first
+detector of the project's active profile; a warning, never a refusal). The activate
+answer carries `main_change_sentence` too. `GET /ingest_profiles/schema` serves the
+field rows of the `main` and the `later` detectors, an `output` row with the choices
+`fused` and `raw`, and `max_detectors`, the cap on the list.
+
 The test routes read stored crops and write nothing. They are limited to
 2 concurrent VLM runs and 4 concurrent segmenter calls (`429 test_busy`),
 a 60 s bound (`504 test_timeout`) and a crop cap (`422 too_many_crops`).
@@ -517,6 +530,5 @@ hyperparameters from `GET /train/profiles` into the request's own
 |---|---|---|
 | GET | `/images` | Page the project's images: the shared item filter (an image matches when one of its items does), `source`, `has_location`, `geo_bbox`, `in_holdout`, `near_dup`, `label_state`, a served `sort` and `cursor`. Each card carries its served counts, near-duplicate group and the boxes to draw |
 | GET | `/images/{image_id}` | One image with its facts, every item on it (wire items) and the boxes to draw, in image coordinates |
-| GET | `/images/{image_id}/file` | The clean source pixels (EXIF applied, optional `max_dim`), nothing drawn on them |
+| GET | `/images/{image_id}/file` | The clean pixels, nothing drawn on them: the stored original without `max_dim`, else a JPEG at most that long |
 | GET | `/images/{image_id}/thumbnail` | The whole frame shrunk to `size`, aspect kept |
-| GET | `/images/cache/stats` | Thumbnail cache stats |

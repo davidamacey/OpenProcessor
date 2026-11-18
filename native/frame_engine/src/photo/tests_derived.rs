@@ -1,0 +1,330 @@
+//! A photo that carries `derived` writes its crops, cuts and thumbnails to the store and answers
+//! their names (`derived_flow.rs`), on the fake device and a store in a temporary directory.
+
+use std::path::{Path, PathBuf};
+
+use op_config::Env;
+use op_storage::durable::STORAGE_URL_KEY;
+
+use super::derived_files::{DerivedStore, crop_name};
+use super::device::CutSpec;
+use super::*;
+use crate::photo::cut::plain_boxes;
+use crate::wire::derived::parse_derived;
+
+const IMAGE_ID: &str = "0123456789abcdef0123456789abcdef";
+const BRANCHLESS: &str = r#"{"version": 1, "branches": []}"#;
+
+pub(super) struct TestStore {
+    _root: tempfile::TempDir,
+    pub(super) store: PathBuf,
+    handle: Arc<DerivedStore>,
+}
+
+pub(super) fn test_store() -> TestStore {
+    let root = tempfile::tempdir().expect("a directory");
+    let make = |name: &str| {
+        let dir = root.path().join(name);
+        std::fs::create_dir(&dir).expect("made");
+        dir
+    };
+    let (store, landing, sources) = (make("store"), make("landing"), make("sources"));
+    let env = Env::from_pairs([(STORAGE_URL_KEY, format!("file://{}", store.display()))]);
+    let handle = DerivedStore::from_settings(&env, Some(&landing), Some(&sources))
+        .expect("built")
+        .expect("a store");
+    TestStore {
+        _root: root,
+        store,
+        handle,
+    }
+}
+
+pub(super) fn bed_over(store: &TestStore) -> Bed {
+    let Bed { fake, flow } = bed();
+    let flow = PhotoFlow {
+        derived: Some(Arc::clone(&store.handle)),
+        ..flow
+    };
+    Bed { fake, flow }
+}
+
+pub(super) fn derived_json(project: u32, body: &str) -> String {
+    format!(r#"{{"dir": "projects/{project}/derived", "image_id": "{IMAGE_ID}", {body}}}"#)
+}
+
+pub(super) fn photo_with(plan: &str, derived: &str) -> Photo {
+    let request = parse_derived(derived.as_bytes()).expect("derived");
+    Photo {
+        plan: parse_plan(plan.as_bytes(), false, request.has_work()).expect("plan"),
+        derived: Some(request),
+        ..photo(INGEST)
+    }
+}
+
+fn file_of(store: &TestStore, project: u32, kind: &str, name: &str) -> PathBuf {
+    store.store.join(format!(
+        "projects/{project}/derived/{kind}/{IMAGE_ID}/{name}"
+    ))
+}
+
+fn names_of(answer: &PhotoAnswer) -> Vec<String> {
+    let Some(Tensor::Bytes(items)) = output(answer, "derived_names") else {
+        panic!("derived_names is BYTES: {:?}", answer.outputs);
+    };
+    items
+        .iter()
+        .map(|b| String::from_utf8(b.to_vec()).expect("text"))
+        .collect()
+}
+
+fn files_under(dir: &Path) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(d) = stack.pop() {
+        for entry in std::fs::read_dir(&d).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else {
+                out.push(path.display().to_string());
+            }
+        }
+    }
+    out.sort();
+    out
+}
+
+/// The answer of a photo whose derived files cannot be written: `projects/9` is a file in the
+/// store, so nothing can be made below it.
+pub(super) async fn answer_of_a_refused_write() -> PhotoAnswer {
+    let store = test_store();
+    std::fs::write(store.store.join("projects"), b"in the way").expect("blocked");
+    let derived = derived_json(
+        9,
+        r#""crops": true, "cuts": [], "renditions": ["grid_360"]"#,
+    );
+    bed_over(&store)
+        .flow
+        .process(photo_with(INGEST, &derived))
+        .await
+        .expect("an answer, not an error")
+}
+
+/// The three detections of [`ROWS`] as the flow names them: the rectangles the device was asked
+/// to cut, over the frame.
+fn detected_names(b: &Bed) -> Vec<String> {
+    let rects: Vec<[i64; 4]> = b
+        .fake
+        .events()
+        .into_iter()
+        .filter_map(|e| match e {
+            Event::Crop(rect) => Some(rect),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rects.len(), 3);
+    plain_boxes(None, &rects, (1000, 750))
+        .into_iter()
+        .map(|b| crop_name(b, 0.0, 0, 0))
+        .collect()
+}
+
+#[tokio::test]
+async fn a_photo_with_derived_writes_its_files_and_answers_their_names_not_their_bytes() {
+    let store = test_store();
+    let b = bed_over(&store);
+    let derived = derived_json(
+        7,
+        r#""crops": true, "cuts": [], "renditions": ["grid_360"]"#,
+    );
+    let answer = b
+        .flow
+        .process(photo_with(INGEST, &derived))
+        .await
+        .expect("answer");
+    assert_eq!(answer.status, "ok");
+    assert!(output(&answer, "crop_jpegs").is_none());
+    assert!(output(&answer, "derivative_jpegs").is_none());
+    let mut want = detected_names(&b);
+    want.push("grid_360.jpg".to_owned());
+    assert_eq!(
+        names_of(&answer),
+        want,
+        "crops in detection order, then thumbnails"
+    );
+    let first = std::fs::read(file_of(&store, 7, "crops", &want[0])).expect("the first crop");
+    assert_eq!(first, b"jpeg [158, 84, 470, 502]");
+    let thumb = std::fs::read(file_of(&store, 7, "thumbs", "grid_360.jpg")).expect("the thumbnail");
+    assert_eq!(thumb, b"jpeg (360, 270) q80");
+    assert_released(&b).await;
+}
+
+#[tokio::test]
+async fn each_rendition_is_made_at_its_long_side_and_quality() {
+    let store = test_store();
+    let b = bed_over(&store);
+    let derived = derived_json(
+        7,
+        r#""crops": false, "cuts": [], "renditions": ["grid_360", "mid_720", "preview_1600"]"#,
+    );
+    let answer = b
+        .flow
+        .process(photo_with(BRANCHLESS, &derived))
+        .await
+        .expect("answer");
+    assert_eq!(
+        names_of(&answer),
+        ["grid_360.jpg", "mid_720.jpg", "preview_1600.jpg"]
+    );
+    // the frame is 1000 x 750: the long side is fitted, never enlarged
+    for (name, content) in [
+        ("grid_360.jpg", "jpeg (360, 270) q80"),
+        ("mid_720.jpg", "jpeg (720, 540) q85"),
+        ("preview_1600.jpg", "jpeg (1000, 750) q85"),
+    ] {
+        let got = std::fs::read(file_of(&store, 7, "thumbs", name)).expect(name);
+        assert_eq!(got, content.as_bytes(), "{name}");
+    }
+    assert!(
+        b.fake.calls().is_empty(),
+        "a plan with no branch makes no model call"
+    );
+}
+
+#[tokio::test]
+async fn a_cut_is_written_under_its_variant_name_from_the_padded_rectangle() {
+    let store = test_store();
+    let b = bed_over(&store);
+    let cut = r#"{"box": [0.1, 0.2, 0.5, 0.6], "max_side": 100, "min_side": 0, "pad": 0.5}"#;
+    let derived = derived_json(
+        7,
+        &format!(r#""crops": false, "cuts": [{cut}], "renditions": []"#),
+    );
+    let answer = b
+        .flow
+        .process(photo_with(BRANCHLESS, &derived))
+        .await
+        .expect("answer");
+    let name = crop_name([0.1, 0.2, 0.5, 0.6], 0.5, 0, 100);
+    assert_eq!(names_of(&answer), std::slice::from_ref(&name));
+    // 400 x 300 px at (100, 150) grown by half of each side, cut at the frame
+    let want = CutSpec {
+        rect: [0, 0, 700, 600],
+        min_side: 0,
+        max_side: 100,
+    };
+    assert_eq!(*b.fake.cuts.lock().expect("cuts"), [want]);
+    let got = std::fs::read(file_of(&store, 7, "crops", &name)).expect("the cut");
+    assert_eq!(got, b"cut [0, 0, 700, 600] 0 100");
+    assert!(b.fake.calls().is_empty());
+    assert_released(&b).await;
+}
+
+#[tokio::test]
+async fn names_come_crops_first_then_cuts_then_thumbnails() {
+    let store = test_store();
+    let b = bed_over(&store);
+    let cut = r#"{"box": [0.1, 0.2, 0.5, 0.6], "max_side": 0, "min_side": 64, "pad": 0}"#;
+    let derived = derived_json(
+        7,
+        &format!(r#""crops": true, "cuts": [{cut}], "renditions": ["mid_720"]"#),
+    );
+    let answer = b
+        .flow
+        .process(photo_with(INGEST, &derived))
+        .await
+        .expect("answer");
+    let names = names_of(&answer);
+    assert_eq!(names.len(), 5);
+    assert_eq!(names[..3], detected_names(&b)[..]);
+    assert_eq!(names[3], crop_name([0.1, 0.2, 0.5, 0.6], 0.0, 64, 0));
+    assert_eq!(names[4], "mid_720.jpg");
+}
+
+#[tokio::test]
+async fn the_same_photo_twice_writes_nothing_again_and_leaves_no_staging_file() {
+    let store = test_store();
+    let b = bed_over(&store);
+    let derived = derived_json(
+        7,
+        r#""crops": true, "cuts": [], "renditions": ["grid_360"]"#,
+    );
+    let first = b
+        .flow
+        .process(photo_with(INGEST, &derived))
+        .await
+        .expect("answer");
+    let dir = store.store.join("projects/7/derived");
+    let stamps = |files: &[String]| -> Vec<std::time::SystemTime> {
+        files
+            .iter()
+            .map(|f| {
+                std::fs::metadata(f)
+                    .and_then(|m| m.modified())
+                    .expect("mtime")
+            })
+            .collect()
+    };
+    let files = files_under(&dir);
+    let before = stamps(&files);
+    std::thread::sleep(Duration::from_millis(30));
+    let second = b
+        .flow
+        .process(photo_with(INGEST, &derived))
+        .await
+        .expect("answer");
+    assert_eq!(names_of(&first), names_of(&second));
+    assert_eq!(files_under(&dir), files);
+    assert_eq!(stamps(&files), before, "nothing was rewritten");
+    assert!(files.iter().all(|f| !f.contains('#')), "{files:?}");
+}
+
+#[tokio::test]
+async fn a_request_with_derived_fails_naming_the_setting_when_the_flow_has_no_store() {
+    let b = bed();
+    let derived = derived_json(7, r#""crops": true, "cuts": [], "renditions": []"#);
+    let err = b
+        .flow
+        .process(photo_with(INGEST, &derived))
+        .await
+        .expect_err("no store");
+    assert!(
+        matches!(&err, PipelineError::Engine(m) if m.contains("derived_store_missing")),
+        "{err:?}"
+    );
+    let plain = b.flow.process(photo(INGEST)).await.expect("unchanged");
+    assert!(output(&plain, "crop_jpegs").is_some());
+    assert!(output(&plain, "derived_names").is_none());
+}
+
+#[tokio::test]
+async fn a_failed_write_fails_that_photo_with_derived_failed_and_the_others_succeed() {
+    let store = test_store();
+    // `projects/9` is a file, so nothing can be written below it
+    std::fs::create_dir_all(store.store.join("projects")).expect("made");
+    std::fs::write(store.store.join("projects/9"), b"in the way").expect("blocked");
+    let b = bed_over(&store);
+    let derived = |project| {
+        derived_json(
+            project,
+            r#""crops": true, "cuts": [], "renditions": ["grid_360"]"#,
+        )
+    };
+    let failed = b
+        .flow
+        .process(photo_with(INGEST, &derived(9)))
+        .await
+        .expect("an answer, not an error");
+    assert_eq!(failed.status, "derived_failed");
+    assert_eq!(failed.decode_route, "none");
+    assert!(failed.outputs.is_empty());
+    let served = b
+        .flow
+        .process(photo_with(INGEST, &derived(8)))
+        .await
+        .expect("answer");
+    assert_eq!(served.status, "ok");
+    assert_eq!(names_of(&served).len(), 4);
+    assert_released(&b).await;
+}

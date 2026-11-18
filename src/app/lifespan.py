@@ -33,6 +33,12 @@ def _preflight() -> None:
 
     reject_retired_env()
 
+    # Ingest, combine and project delete call the front and read the kept photos: both settings
+    # are needed from the first request on, not from the first photo.
+    from src.clients.photo_path import require_front_settings
+
+    require_front_settings()
+
     # A malformed OP_FACES_ENABLED refuses startup instead of guessing a privacy switch.
     from src.config.faces import faces_enabled
 

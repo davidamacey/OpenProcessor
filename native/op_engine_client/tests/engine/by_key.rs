@@ -176,7 +176,7 @@ async fn a_file_that_is_gone_or_changed_is_an_answer_about_the_file_and_is_not_s
     assert!(PhotoStatus::ALL.iter().all(|(s, name)| {
         s.is_file_problem() == matches!(*name, "missing" | "changed" | "too_large" | "unreadable")
     }));
-    assert_eq!(Branch::ALL.len(), 6);
+    assert_eq!(Branch::ALL.len(), 7);
 }
 
 #[tokio::test]

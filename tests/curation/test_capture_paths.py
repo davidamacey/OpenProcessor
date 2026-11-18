@@ -14,6 +14,7 @@ import subprocess
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _content_fake import offline_file, offline_files
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
@@ -22,6 +23,9 @@ from src.services.curation.capture_read import read_capture
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 CANARY_LAT, CANARY_LON = 47.123456, 8.987654
 META = CaptureMetadata(
@@ -87,7 +91,7 @@ def test_the_leak_check_catches_the_coordinates_in_any_field(value: Any) -> None
 async def test_an_upload_ingest_stores_capture_on_the_image_and_two_times_on_the_item() -> None:
     svc, os_fake, _ = _make_service()
     _wire(svc)
-    result = await svc.ingest_one(_jpeg_bytes(seed=1), '/tmp/a.jpg')
+    result = await svc.ingest_one(offline_file(_jpeg_bytes(seed=1)), '/tmp/a.jpg')
     assert result.status == 'success'
 
     [image] = os_fake.images.values()
@@ -108,7 +112,7 @@ async def test_the_batch_path_used_by_directory_and_bulk_ingest_carries_capture(
     svc, os_fake, _ = _make_service()
     _wire(svc)
     images = [_jpeg_bytes(seed=10 + s) for s in range(3)]
-    batch = await svc.ingest_batch(images, [f'/tmp/b{s}.jpg' for s in range(3)])
+    batch = await svc.ingest_batch(offline_files(images), [f'/tmp/b{s}.jpg' for s in range(3)])
 
     assert [r.status for r in batch.results] == ['success'] * 3
     assert len(os_fake.images) == 3
@@ -133,8 +137,8 @@ async def test_a_duplicate_is_not_read_again() -> None:
     svc, os_fake, _ = _make_service()
     calls = _wire(svc)
     data = _jpeg_bytes(seed=30)
-    await svc.ingest_one(data, '/tmp/a.jpg')
-    second = await svc.ingest_one(data, '/tmp/b.jpg')
+    await svc.ingest_one(offline_file(data), '/tmp/a.jpg')
+    second = await svc.ingest_one(offline_file(data), '/tmp/b.jpg')
     assert second.status == 'duplicate'
     assert len(calls) == 1
     assert len(os_fake.images) == 1
@@ -154,7 +158,7 @@ async def test_the_policy_decides_what_reaches_the_images_index(
 ) -> None:
     svc, os_fake, _ = _make_service()
     _wire(svc, policy)
-    await svc.ingest_one(_jpeg_bytes(seed=40), '/tmp/a.jpg')
+    await svc.ingest_one(offline_file(_jpeg_bytes(seed=40)), '/tmp/a.jpg')
 
     [image] = os_fake.images.values()
     assert image['capture'].get('location') == expected
@@ -170,7 +174,7 @@ async def test_without_a_policy_source_no_coordinate_is_stored() -> None:
     svc, os_fake, _ = _make_service()
     calls = _wire(svc)
     svc._location_policy = None
-    await svc.ingest_one(_jpeg_bytes(seed=50), '/tmp/a.jpg')
+    await svc.ingest_one(offline_file(_jpeg_bytes(seed=50)), '/tmp/a.jpg')
     assert calls
     [image] = os_fake.images.values()
     assert 'location' not in image['capture']
@@ -179,7 +183,7 @@ async def test_without_a_policy_source_no_coordinate_is_stored() -> None:
 @pytest.mark.asyncio
 async def test_without_a_reader_the_capture_is_unknown_and_unstamped() -> None:
     svc, os_fake, _ = _make_service()
-    await svc.ingest_one(_jpeg_bytes(seed=60), '/tmp/a.jpg')
+    await svc.ingest_one(offline_file(_jpeg_bytes(seed=60)), '/tmp/a.jpg')
     [image] = os_fake.images.values()
     assert image['capture']['exif_status'] == 'unknown'
     assert 'parser' not in image['capture']
@@ -192,7 +196,7 @@ async def test_no_log_record_carries_a_coordinate(caplog: pytest.LogCaptureFixtu
     caplog.set_level(logging.DEBUG)
     svc, _, _ = _make_service()
     _wire(svc)
-    await svc.ingest_one(_jpeg_bytes(seed=70), '/tmp/a.jpg')
+    await svc.ingest_one(offline_file(_jpeg_bytes(seed=70)), '/tmp/a.jpg')
     assert not _leaks(caplog.text)
 
 
@@ -224,7 +228,7 @@ async def test_the_real_reader_end_to_end_on_a_generated_gps_jpeg(tmp_path: Path
         return 'store'
 
     svc._location_policy = policy_source
-    result = await svc.ingest_one(data, '/tmp/gps.jpg')
+    result = await svc.ingest_one(offline_file(data), '/tmp/gps.jpg')
 
     assert result.status == 'success'
     [image] = os_fake.images.values()

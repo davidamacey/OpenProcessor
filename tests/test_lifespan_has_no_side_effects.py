@@ -26,7 +26,6 @@ REMOVED = (
     'reconcile_orphaned',
     'startup_reconcile',
     'reload_promoted_models',
-    'prune_crop_cache',
     'start_gpu_arbiter',
     'arbiter_reconcile_loop',
     'stop_arbiter',

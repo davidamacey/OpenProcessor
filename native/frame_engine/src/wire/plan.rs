@@ -43,6 +43,10 @@ pub mod fault {
     pub const BOXES_WITH_DETECT: &str = "boxes_with_detect";
     /// The request carries `boxes` and the plan has no crop work to use them.
     pub const UNUSED_BOXES: &str = "unused_boxes";
+    /// The plan names more than the engine's cap of detectors, the main one included.
+    pub const TOO_MANY_DETECTORS: &str = "too_many_detectors";
+    /// The plan runs `region` and the request carries no `boxes` to run it in.
+    pub const REGION_DETECTOR_NEEDS_BOXES: &str = "region_detector_needs_boxes";
 }
 
 /// A plan the engine refuses as a whole (gRPC `INVALID_ARGUMENT`).
@@ -87,6 +91,41 @@ pub struct DetectorSpec {
     pub input_size: u32,
     /// Letterbox padding value, 0 to 255.
     pub letterbox_fill: u32,
+}
+
+/// A detector after the main one: its own letterbox, confidence floor and kind of output.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct ExtraDetectorSpec {
+    /// Detector model name on the model server; served once in a plan.
+    pub model: String,
+    /// Side of the square network input, pixels.
+    pub input_size: u32,
+    /// Letterbox padding value, 0 to 255.
+    pub letterbox_fill: u32,
+    /// For a `raw` output, a box is kept when its score is above this (strictly, as
+    /// `apply_ensemble_nms` does); a `fused` output is decoded as the main detector's and has no
+    /// floor. 0 to 1.
+    pub confidence_floor: f64,
+    /// `fused` rows are boxes ready to use; `raw` output is suppressed by the engine.
+    pub output: String,
+    /// That detector's class ids that get a crop vector; `None` means every box it keeps.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub embed_classes: Option<BTreeSet<u32>>,
+}
+
+/// The detector the branch `region` runs inside each of the request's `boxes`.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RegionDetectorSpec {
+    /// Detector model name on the model server.
+    pub model: String,
+    /// Side of the square network input, pixels.
+    pub input_size: u32,
+    /// Letterbox padding value, 0 to 255.
+    pub letterbox_fill: u32,
+    /// A box is kept when its score is at least this, 0 to 1.
+    pub confidence_floor: f64,
+    /// `fused` or `raw`, as for the later detectors.
+    pub output: String,
 }
 
 /// The whole-frame embedding model.
@@ -226,6 +265,12 @@ pub struct EnginePlan {
     /// The renditions asked for, in request order.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub derivatives: Vec<RenditionSpec>,
+    /// The detectors after the main one, in answer order; empty for a one-detector plan.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub more_detectors: Vec<ExtraDetectorSpec>,
+    /// Region detector settings; present when `region` runs.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub region_detector: Option<RegionDetectorSpec>,
 }
 
 impl EnginePlan {
@@ -253,6 +298,9 @@ impl EnginePlan {
             if let Some(outputs) = c.branch_outputs.get(branch) {
                 names.extend(outputs.iter().map(String::as_str));
             }
+        }
+        if !self.runs("detect") && (self.runs("embed_crops") || self.crops == Crops::Inline) {
+            names.extend(c.boxes_crops_outputs.iter().map(String::as_str));
         }
         if self.crops == Crops::Inline {
             names.extend(c.crops_inline_outputs.iter().map(String::as_str));
@@ -336,6 +384,101 @@ fn detector(raw: &Json) -> Parsed<DetectorSpec> {
             0,
             255,
         )?,
+    })
+}
+
+const DETECTOR_FIELDS: [&str; 5] = [
+    "model",
+    "input_size",
+    "letterbox_fill",
+    "confidence_floor",
+    "output",
+];
+
+/// The five fields a later detector and the region detector share, checked in the order written.
+fn detector_fields(d: Object<'_>, at: &str) -> Parsed<(String, u32, u32, f64, String)> {
+    let outputs = &contract().plan.detector_outputs;
+    let name = |field: &str| format!("{at}.{field}");
+    Ok((
+        string(need(d, "model", &name("model"))?, &name("model"), None)?,
+        int(
+            need(d, "input_size", &name("input_size"))?,
+            &name("input_size"),
+            32,
+            4096,
+        )?,
+        int(
+            need(d, "letterbox_fill", &name("letterbox_fill"))?,
+            &name("letterbox_fill"),
+            0,
+            255,
+        )?,
+        float(
+            need(d, "confidence_floor", &name("confidence_floor"))?,
+            &name("confidence_floor"),
+            0.0,
+            1.0,
+        )?,
+        string(
+            need(d, "output", &name("output"))?,
+            &name("output"),
+            Some(outputs),
+        )?,
+    ))
+}
+
+fn more_detectors(raw: &Json) -> Parsed<Vec<ExtraDetectorSpec>> {
+    let Json::List(items) = raw else {
+        return Err(bad("more_detectors"));
+    };
+    if items.is_empty() {
+        return Err(bad("more_detectors"));
+    }
+    let cap = usize::try_from(contract().plan.max_detectors).unwrap_or(usize::MAX);
+    if items.len() >= cap {
+        return Err(PlanError::new(fault::TOO_MANY_DETECTORS, "more_detectors"));
+    }
+    let keys: Vec<&str> = DETECTOR_FIELDS
+        .iter()
+        .copied()
+        .chain(["embed_classes"])
+        .collect();
+    items
+        .iter()
+        .enumerate()
+        .map(|(i, entry)| {
+            let at = format!("more_detectors[{i}]");
+            let e = as_object(entry, &at, &keys)?;
+            let (model, input_size, letterbox_fill, confidence_floor, output) =
+                detector_fields(e, &at)?;
+            let classes = get(e, "embed_classes").filter(|v| **v != Json::Null);
+            Ok(ExtraDetectorSpec {
+                model,
+                input_size,
+                letterbox_fill,
+                confidence_floor,
+                output,
+                embed_classes: classes
+                    .map(|raw| {
+                        class_ids(raw, &format!("{at}.embed_classes"))
+                            .map(|ids| ids.into_iter().collect())
+                    })
+                    .transpose()?,
+            })
+        })
+        .collect()
+}
+
+fn region_detector(raw: &Json) -> Parsed<RegionDetectorSpec> {
+    let r = as_object(raw, "region_detector", &DETECTOR_FIELDS)?;
+    let (model, input_size, letterbox_fill, confidence_floor, output) =
+        detector_fields(r, "region_detector")?;
+    Ok(RegionDetectorSpec {
+        model,
+        input_size,
+        letterbox_fill,
+        confidence_floor,
+        output,
     })
 }
 
@@ -583,12 +726,12 @@ fn renditions(items: &[Json]) -> Parsed<Vec<RenditionSpec>> {
     Ok(specs)
 }
 
-fn branches(raw: &Json) -> Parsed<Vec<String>> {
+fn branches(raw: &Json, derived_work: bool) -> Parsed<Vec<String>> {
     let vocabulary = &contract().branches;
     let Json::List(items) = raw else {
         return Err(bad("branches"));
     };
-    if items.is_empty() {
+    if items.is_empty() && !derived_work {
         return Err(PlanError::new(fault::EMPTY_PLAN, ""));
     }
     let mut names: Vec<&str> = Vec::with_capacity(items.len());
@@ -619,13 +762,43 @@ fn check_settings(plan: &EnginePlan, branch: &str, present: bool, name: &str) ->
     }
 }
 
+/// The later detectors come with `detect`, each model is served once, and a plan with no branch
+/// (valid with `derived` work only) holds no detector settings and no renditions.
+fn check_detectors(plan: &EnginePlan) -> Parsed<()> {
+    if !plan.more_detectors.is_empty() && !plan.runs("detect") {
+        return Err(bad("more_detectors"));
+    }
+    let mut seen: Vec<&str> = plan.detector.iter().map(|d| d.model.as_str()).collect();
+    for (i, extra) in plan.more_detectors.iter().enumerate() {
+        if seen.contains(&extra.model.as_str()) {
+            return Err(bad(&format!("more_detectors[{i}].model")));
+        }
+        seen.push(&extra.model);
+        if extra.embed_classes.is_some() && !plan.runs("embed_crops") {
+            return Err(bad(&format!("more_detectors[{i}].embed_classes")));
+        }
+    }
+    if plan.branches.is_empty() {
+        if plan.detector.is_some() {
+            return Err(bad("detector"));
+        }
+        if !plan.derivatives.is_empty() {
+            return Err(bad(&contract().derivatives.field));
+        }
+    }
+    Ok(())
+}
+
 fn check_dependencies(plan: &EnginePlan, has_boxes: bool) -> Parsed<()> {
     let runs = |b: &str| plan.runs(b);
     let inline = plan.crops == Crops::Inline;
     if has_boxes && runs("detect") {
         return Err(PlanError::new(fault::BOXES_WITH_DETECT, ""));
     }
-    if has_boxes && !(runs("embed_crops") || inline) {
+    if runs("region") && !has_boxes {
+        return Err(PlanError::new(fault::REGION_DETECTOR_NEEDS_BOXES, ""));
+    }
+    if has_boxes && !(runs("embed_crops") || runs("region") || inline) {
         return Err(PlanError::new(fault::UNUSED_BOXES, ""));
     }
     let rects = runs("detect") || has_boxes;
@@ -642,6 +815,13 @@ fn check_dependencies(plan: &EnginePlan, has_boxes: bool) -> Parsed<()> {
     }
     check_settings(plan, "embed_frame", plan.embed.is_some(), "embed")?;
     check_settings(plan, "embed_crops", plan.crop_embed.is_some(), "crop_embed")?;
+    check_settings(
+        plan,
+        "region",
+        plan.region_detector.is_some(),
+        "region_detector",
+    )?;
+    check_detectors(plan)?;
     if plan.embed_classes.is_some() && (!runs("embed_crops") || has_boxes) {
         return Err(bad("embed_classes"));
     }
@@ -656,7 +836,7 @@ fn check_dependencies(plan: &EnginePlan, has_boxes: bool) -> Parsed<()> {
     Ok(())
 }
 
-const TOP_FIELDS: [&str; 11] = [
+const TOP_FIELDS: [&str; 13] = [
     "version",
     "branches",
     "detector",
@@ -668,15 +848,19 @@ const TOP_FIELDS: [&str; 11] = [
     "ocr",
     "crops",
     "derivatives",
+    "more_detectors",
+    "region_detector",
 ];
 
 /// The plan in `text` exactly as written, or the fault. `has_boxes` says whether the request
 /// carries the `boxes` input: stored boxes stand in for the detector and so exclude `detect`.
+/// `derived_work` says whether the request's `derived` input asks for cuts or thumbnails: only then
+/// is a plan with no branch valid (the engine decodes the photo and writes, with no model call).
 ///
 /// # Errors
 ///
 /// The text is not valid JSON, or breaks a plan rule: version, fields, branch vocabulary, per-branch settings, dependencies, or boxes use. The error names the fault and the field.
-pub fn parse_plan(text: &[u8], has_boxes: bool) -> Parsed<EnginePlan> {
+pub fn parse_plan(text: &[u8], has_boxes: bool, derived_work: bool) -> Parsed<EnginePlan> {
     let c = contract();
     let document = parse(text).map_err(|e| PlanError::new(fault::BAD_JSON, e.to_string()))?;
     let body = as_object(&document, "plan", &TOP_FIELDS)?;
@@ -688,7 +872,7 @@ pub fn parse_plan(text: &[u8], has_boxes: bool) -> Parsed<EnginePlan> {
         let shown = version.map_or_else(|| Json::Null.repr(), Json::repr);
         return Err(PlanError::new(fault::BAD_VERSION, shown));
     }
-    let branch_list = branches(need(body, "branches", "branches")?)?;
+    let branch_list = branches(need(body, "branches", "branches")?, derived_work)?;
     let default_crops = Json::Str("none".into());
     let crops = string(
         or(body, "crops", &default_crops),
@@ -725,6 +909,13 @@ pub fn parse_plan(text: &[u8], has_boxes: bool) -> Parsed<EnginePlan> {
         faces: get(body, "faces").map(faces).transpose()?,
         ocr: get(body, "ocr").map(ocr).transpose()?,
         derivatives: renditions(rendition_list)?,
+        more_detectors: get(body, "more_detectors")
+            .map(more_detectors)
+            .transpose()?
+            .unwrap_or_default(),
+        region_detector: get(body, "region_detector")
+            .map(region_detector)
+            .transpose()?,
     };
     check_dependencies(&plan, has_boxes)?;
     Ok(plan)

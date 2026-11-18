@@ -18,6 +18,9 @@
 #   --counts DIR       crop counts a Python parity run recorded (default FILE.d/counts)
 #   --capture-dir DIR  the host directory mounted at /capture of the model server (s0, h1)
 #   --sets "a b"       lists to run (default: coco hires p)
+#   --derived-dir DIR  the native arm's engine rows also ask the engine to write each photo's crops
+#                      and its grid_360 thumbnail into its store under DIR (relative to the store
+#                      root, for example projects/1/derived); the Python arm never gets it
 #   --runs N           runs per arm (default 2), alternating python native / native python
 #   --warmup-s, --window-s   the loop's warm-up and window (default 5 and 20)
 #   --load-max N       the 1-minute load must be under it before every row (default 16)
@@ -41,6 +44,7 @@ LISTS=""
 OUT=""
 COUNTS=""
 CAPTURE_DIR=""
+DERIVED_DIR=""
 SETS="coco hires p"
 RUNS=2
 WARMUP_S=5
@@ -63,6 +67,7 @@ while (($#)); do
     --counts) COUNTS=$2; shift 2 ;;
     --capture-dir) CAPTURE_DIR=$2; shift 2 ;;
     --sets) SETS=$2; shift 2 ;;
+    --derived-dir) DERIVED_DIR=$2; shift 2 ;;
     --runs) RUNS=$2; shift 2 ;;
     --warmup-s) WARMUP_S=$2; shift 2 ;;
     --window-s) WINDOW_S=$2; shift 2 ;;
@@ -97,9 +102,10 @@ row_command() { # run one op-fe-loadgen row; a row with failures stops the hold 
 }
 
 engine_row() { # ARM SET PLAN MODELS IN_FLIGHT RUN
-  local arm=$1 set=$2 plan=$3 models=$4 n=$5 run_no=$6
+  local arm=$1 set=$2 plan=$3 models=$4 n=$5 run_no=$6 derived=()
+  [[ "$arm" == native && -n "$DERIVED_DIR" ]] && derived=(--derived-dir "$DERIVED_DIR")
   load_gate
-  row_command engine --url "$(arm_url "$arm")" --list "$LISTS/$set.txt" \
+  row_command engine --url "$(arm_url "$arm")" --list "$LISTS/$set.txt" "${derived[@]}" \
     --plan-file "$PLANS/${plan}_${models}.json" --in-flight "$n" \
     --warmup-s "$WARMUP_S" --window-s "$WINDOW_S" \
     --label "$ROWS:$arm:$set:$plan:$models:$n:r$run_no" --out "$OUT" \

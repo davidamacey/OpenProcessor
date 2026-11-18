@@ -24,6 +24,41 @@ impl fmt::Display for ProjectId {
     }
 }
 
+/// A photo's wire id: 32 lowercase hexadecimal characters. It names the photo's folders of
+/// derived files, so a database key never appears in a store key.
+#[derive(Debug, Clone, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct ImageId(String);
+
+impl ImageId {
+    /// Validate a wire id.
+    ///
+    /// # Errors
+    ///
+    /// [`KeyError::Invalid`] when `id` is not 32 lowercase hexadecimal characters.
+    pub fn parse(id: &str) -> Result<Self, KeyError> {
+        if id.len() == 32 && id.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+            Ok(Self(id.to_owned()))
+        } else {
+            Err(KeyError::Invalid {
+                key: id.to_owned(),
+                reason: "an image id is 32 lowercase hexadecimal characters".to_owned(),
+            })
+        }
+    }
+
+    /// The id as text.
+    #[must_use]
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for ImageId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
 /// A SHA-256 digest. Displays as 64 lowercase hex characters.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct ContentHash(pub [u8; 32]);
@@ -118,7 +153,7 @@ impl StorageKey {
         )
     }
 
-    /// A derived file: `projects/<project>/derived/<kind>/<photo_key>/<name>`. `name` may hold
+    /// A derived file: `projects/<project>/derived/<kind>/<image id>/<name>`. `name` may hold
     /// `/` to make folders.
     ///
     /// # Errors
@@ -127,11 +162,11 @@ impl StorageKey {
     pub fn derived(
         project: ProjectId,
         kind: DerivedKind,
-        photo_key: i64,
+        image: &ImageId,
         name: &str,
     ) -> Result<Self, KeyError> {
         Self::parse(&format!(
-            "projects/{project}/derived/{}/{photo_key}/{name}",
+            "projects/{project}/derived/{}/{image}/{name}",
             kind.as_str()
         ))
     }
@@ -146,17 +181,17 @@ impl StorageKey {
     }
 
     /// The prefix of every derived file of one kind of one photo:
-    /// `projects/<project>/derived/<kind>/<photo_key>`. Delete by prefix covers whole path
-    /// segments, so photo 4 never covers photo 42.
+    /// `projects/<project>/derived/<kind>/<image id>`. Delete by prefix covers whole path
+    /// segments, so one photo's folder never covers another's.
     #[must_use]
-    pub fn derived_prefix(project: ProjectId, kind: DerivedKind, photo_key: i64) -> Self {
+    pub fn derived_prefix(project: ProjectId, kind: DerivedKind, image: &ImageId) -> Self {
         Self::from_safe_parts(
             Root::Projects,
             [
                 project.to_string(),
                 "derived".to_owned(),
                 kind.as_str().to_owned(),
-                photo_key.to_string(),
+                image.to_string(),
             ],
         )
     }
@@ -221,6 +256,12 @@ impl fmt::Display for StorageKey {
 mod tests {
     use super::*;
 
+    const IMAGE: &str = "0123456789abcdef0123456789abcdef";
+
+    fn image() -> ImageId {
+        ImageId::parse(IMAGE).unwrap()
+    }
+
     fn hash() -> ContentHash {
         let mut b = [0u8; 32];
         b[0] = 0xab;
@@ -248,10 +289,17 @@ mod tests {
 
     #[test]
     fn derived_and_source_keys_follow_the_layout() {
-        let d = StorageKey::derived(ProjectId(3), DerivedKind::Thumbs, 42, "256.jpg").unwrap();
-        assert_eq!(d.as_str(), "projects/3/derived/thumbs/42/256.jpg");
-        let d = StorageKey::derived(ProjectId(3), DerivedKind::Crops, 42, "a/b.jpg").unwrap();
-        assert_eq!(d.as_str(), "projects/3/derived/crops/42/a/b.jpg");
+        let d =
+            StorageKey::derived(ProjectId(3), DerivedKind::Thumbs, &image(), "256.jpg").unwrap();
+        assert_eq!(
+            d.as_str(),
+            format!("projects/3/derived/thumbs/{IMAGE}/256.jpg")
+        );
+        let d = StorageKey::derived(ProjectId(3), DerivedKind::Crops, &image(), "a/b.jpg").unwrap();
+        assert_eq!(
+            d.as_str(),
+            format!("projects/3/derived/crops/{IMAGE}/a/b.jpg")
+        );
         let s = StorageKey::source("trip/IMG_1.jpg").unwrap();
         assert_eq!(s.as_str(), "source/trip/IMG_1.jpg");
         assert_eq!(s.root(), Root::Source);
@@ -260,9 +308,10 @@ mod tests {
 
     #[test]
     fn the_derived_prefix_is_the_folder_of_one_photo_and_kind() {
-        let p = StorageKey::derived_prefix(ProjectId(3), DerivedKind::Thumbs, 42);
-        assert_eq!(p.as_str(), "projects/3/derived/thumbs/42");
-        let d = StorageKey::derived(ProjectId(3), DerivedKind::Thumbs, 42, "256.jpg").unwrap();
+        let p = StorageKey::derived_prefix(ProjectId(3), DerivedKind::Thumbs, &image());
+        assert_eq!(p.as_str(), format!("projects/3/derived/thumbs/{IMAGE}"));
+        let d =
+            StorageKey::derived(ProjectId(3), DerivedKind::Thumbs, &image(), "256.jpg").unwrap();
         assert!(d.as_str().starts_with(&format!("{p}/")));
     }
 
@@ -304,8 +353,28 @@ mod tests {
         assert!(StorageKey::source("../etc/passwd").is_err());
         assert!(StorageKey::source("").is_err());
         assert!(StorageKey::source("a//b").is_err());
-        assert!(StorageKey::derived(ProjectId(1), DerivedKind::Crops, 1, "../x").is_err());
-        assert!(StorageKey::derived(ProjectId(1), DerivedKind::Crops, 1, "").is_err());
+        assert!(StorageKey::derived(ProjectId(1), DerivedKind::Crops, &image(), "../x").is_err());
+        assert!(StorageKey::derived(ProjectId(1), DerivedKind::Crops, &image(), "").is_err());
+    }
+
+    #[test]
+    fn an_image_id_is_32_lowercase_hex_characters_and_nothing_else() {
+        assert_eq!(image().as_str(), IMAGE);
+        for bad in [
+            "",
+            "42",
+            "0123456789ABCDEF0123456789ABCDEF",
+            "0123456789abcdef0123456789abcde",
+            "0123456789abcdef0123456789abcdef0",
+            "0123456789abcdef0123456789abcde/",
+            "../23456789abcdef0123456789abcdef",
+            "0123456789abcdef0123456789abcdeg",
+        ] {
+            assert!(
+                matches!(ImageId::parse(bad), Err(KeyError::Invalid { .. })),
+                "{bad:?}"
+            );
+        }
     }
 
     #[test]

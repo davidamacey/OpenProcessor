@@ -8,6 +8,7 @@ import copy
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _content_fake import offline_file
 
 from curation.reprocess_fixtures import (
     FakeTriton,
@@ -27,6 +28,9 @@ if TYPE_CHECKING:
 
     from curation.query_fakes import QueryFakeOpenSearch
     from src.services.curation.ingest import CurationIngestService
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 D1 = (0.05, 0.05, 0.6, 0.6, 0.9, 1)
 D2 = (0.65, 0.65, 0.95, 0.95, 0.9, 0)
@@ -48,7 +52,7 @@ async def _world(
     fake = make_fake([])
     triton = FakeTriton(detections)
     service = make_service(fake, triton)
-    res = await service.ingest_one(path.read_bytes(), str(path))
+    res = await service.ingest_one(offline_file(path.read_bytes()), str(path))
     assert res.status == 'success'
     return fake, triton, service, res.image_id, sorted(docs(fake))
 

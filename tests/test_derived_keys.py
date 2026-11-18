@@ -1,0 +1,94 @@
+"""The key rule of derived files (``src/domain/derived_keys.py``) and its generated cases."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+from pathlib import Path
+
+import pytest
+
+from src.domain import derived_keys as dk
+from src.domain.storage_keys import crop_key, make_key, rust_key
+
+
+CASES = json.loads(
+    (Path(__file__).resolve().parents[1] / 'contracts/json/derived_key_cases.json').read_text()
+)
+
+
+def test_the_cases_are_at_least_two_hundred_and_answer_the_functions() -> None:
+    total = sum(len(CASES[k]) for k in ('box_ids', 'variants', 'crop_names', 'renditions', 'keys'))
+    assert total >= 200
+    for case in CASES['box_ids']:
+        assert dk.box_id(case['box']) == case['box_id']
+    for case in CASES['variants']:
+        assert dk.variant(case['pad'], case['min_side'], case['max_side']) == case['variant']
+    for case in CASES['crop_names']:
+        name = dk.crop_name(case['box'], case['pad'], case['min_side'], case['max_side'])
+        assert name == case['name']
+        assert dk.CROP_NAME.fullmatch(name)
+    for case in CASES['keys']:
+        assert rust_key(case['python_key']) == case['rust_key']
+        if case['kind'] == dk.CROPS:
+            assert (
+                crop_key(case['project_key'], case['image_id'], case['name']) == case['python_key']
+            )
+
+
+def test_the_box_id_is_the_sha256_of_the_four_decimal_text() -> None:
+    text = '0.1000:0.2000:0.5000:0.6000'
+    assert dk.box_id((0.1, 0.2, 0.5, 0.6)) == hashlib.sha256(text.encode()).hexdigest()[:16]
+    # values that differ only past the fourth decimal name the same box
+    assert dk.box_id((0.10001, 0.2, 0.5, 0.6)) == dk.box_id((0.1, 0.2, 0.5, 0.6))
+    assert dk.box_id((0, 0, 1, 1)) == dk.box_id((0.0, 0.0, 1.0, 1.0))
+
+
+def test_the_variant_is_zero_for_the_plain_crop_else_eight_hex_characters() -> None:
+    assert dk.variant() == dk.variant(0, 0, 0) == '0'
+    text = json.dumps({'max_side': 1024, 'min_side': 320, 'pad': 0.6}, sort_keys=True)
+    assert dk.variant(0.6, 320, 1024) == hashlib.sha256(text.encode()).hexdigest()[:8]
+    assert dk.variant(1, 0, 0) == dk.variant(1.0, 0, 0) != '0'
+    assert dk.variant(0.0, 0, 1) != '0'
+
+
+def test_a_cut_may_reach_8192_on_the_max_side_and_4096_on_the_min_side() -> None:
+    assert (dk.MAX_CUT_MIN_SIDE, dk.MAX_CUT_MAX_SIDE) == (4096, 8192)
+    assert dk.variant(0.5, 4096, 8192) != dk.variant(0.5, 4096, 4096)
+    assert dk.variant(0.0, 0, 8192) != '0'
+
+
+def test_the_rendition_table_is_the_contracts_three_names() -> None:
+    assert [(r.name, r.long_side, r.quality) for r in dk.RENDITIONS] == [
+        ('grid_360', 360, 80),
+        ('mid_720', 720, 85),
+        ('preview_1600', 1600, 85),
+    ]
+    assert dk.rendition_file_name('mid_720') == 'mid_720.jpg'
+    with pytest.raises(ValueError, match='unknown rendition'):
+        dk.rendition('thumb')
+
+
+@pytest.mark.parametrize(
+    'bad',
+    [
+        lambda: dk.box_id((0.0, 0.0, float('nan'), 1.0)),
+        lambda: dk.box_id((0.0, 0.0, 1.0)),
+        lambda: dk.variant(-0.1),
+        lambda: dk.variant(2.1),
+        lambda: dk.variant(0.5, -1),
+        lambda: dk.variant(0.5, 0, 8193),
+        lambda: dk.variant(0.5, 4097, 8192),
+        lambda: dk.variant(True),
+        lambda: dk.derived_dir(0),
+        lambda: dk.check_image_id('ABCDEF0123456789ABCDEF0123456789'),
+    ],
+)
+def test_values_outside_the_rule_are_refused(bad: object) -> None:
+    with pytest.raises(ValueError, match=r'.'):
+        bad()  # type: ignore[operator]
+
+
+def test_a_thumbnail_key_is_on_the_store_root() -> None:
+    key = make_key('store', *dk.derived_dir(12).split('/'), dk.THUMBS, 'a' * 32, 'grid_360.jpg')
+    assert key == f'store/projects/12/derived/thumbs/{"a" * 32}/grid_360.jpg'

@@ -9,6 +9,7 @@ import httpx
 import numpy as np
 import pytest
 from _class_registry_fake import registry_of
+from _content_fake import PhotoFront
 from integration.ingest_fakes import FakePEEncoder, FakeTritonPool
 from opensearchpy import AsyncOpenSearch
 
@@ -26,6 +27,7 @@ from curation.cross_project_leak._transport import (
     _RecordingTransport,
 )
 from curation.engine_fakes import Engine
+from src.clients import photo_path
 from src.config.settings import TritonModelConfig
 
 
@@ -319,6 +321,11 @@ def leak_env(
         EMBED_DIM  # the seeded vectors' width, or the umap rebuild reads a mixed page
     )
     monkeypatch.setattr(resources_module, 'get_frame_engine_pool', lambda: engine)
+    # The route names a photo by its key and asks the front (fingerprint, capture): the fake front
+    # answers from the seeded files under the source root.
+    monkeypatch.setattr(
+        photo_path, 'get_photo_path_client', lambda: PhotoFront(tmp_path / 'images')
+    )
 
     # The repository index is the server's own list of models; with no server the control
     # service fails closed (503 triton_unavailable), so the sweep serves an empty repository.

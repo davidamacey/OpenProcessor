@@ -7,6 +7,7 @@
 <script lang="ts">
   import MultiBoxCanvas from '$lib/components/MultiBoxCanvas.svelte';
   import SourceImageOverlay from '$lib/components/SourceImageOverlay.svelte';
+  import CropPreviewOutline from '$lib/components/review/CropPreviewOutline.svelte';
   import ReviewClassButtons from '$lib/components/review/ReviewClassButtons.svelte';
   import ReviewItemMeta from '$lib/components/review/ReviewItemMeta.svelte';
   import ReviewSlotPanel from '$lib/components/review/ReviewSlotPanel.svelte';
@@ -223,21 +224,29 @@
            loaded (natural size unknown), during which `h-full
            w-full` still applies as the pre-p9 fallback. -->
       {#if !sourceMissing}
-        <img
-          src={getPreviewUrl(current.id, previewMode)}
-          alt="crop"
-          loading="lazy"
-          decoding="async"
-          bind:naturalWidth={edit.cropNaturalWidth}
-          bind:naturalHeight={edit.cropNaturalHeight}
-          style={cropDisplayStyle}
-          class="h-full w-full object-contain"
-          onerror={(e) => {
-            void fetchSourceMissing((e.currentTarget as HTMLImageElement).src).then(
-              (m) => (sourceMissing = m),
-            );
-          }}
-        />
+        <div class="relative h-full w-full" style={cropDisplayStyle}>
+          <img
+            src={getPreviewUrl(current.id, previewMode)}
+            alt="crop"
+            loading="lazy"
+            decoding="async"
+            bind:naturalWidth={edit.cropNaturalWidth}
+            bind:naturalHeight={edit.cropNaturalHeight}
+            class="h-full w-full object-contain"
+            onerror={(e) => {
+              void fetchSourceMissing((e.currentTarget as HTMLImageElement).src).then(
+                (m) => (sourceMissing = m),
+              );
+            }}
+          />
+          <CropPreviewOutline
+            cropId={current.id}
+            mode={previewMode}
+            boxKey={`${current.bbox_norm.cx},${current.bbox_norm.cy},${current.bbox_norm.w},${current.bbox_norm.h}`}
+            naturalWidth={edit.cropNaturalWidth}
+            naturalHeight={edit.cropNaturalHeight}
+          />
+        </div>
       {/if}
       {#if sourceMissing}
         <SourceMissingBadge missing={sourceMissing} />

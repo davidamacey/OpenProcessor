@@ -15,6 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _default_record import DEFAULT_RECORD
 
 
 # Read by ultralytics.utils at import: no package is pip-installed from inside a test.
@@ -52,6 +53,7 @@ pytest_plugins = [
     '_records_world',
     '_ocr_model_module',
     'projects.clone_state_fixture',
+    'projects.photo_path_fixture',
     'curation.activation_state_fixtures',
     'curation.cross_project_leak._env',
     'curation.dataset_import.db_fixture',
@@ -106,38 +108,6 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
 
 
-class _EnvDefaultProjectRecord:
-    """The ``default`` project record, with its resources recomputed on
-    every access by the same ``resources_for_new`` every project uses --
-    so a test that points ``OP_PROJECTS_DATA_ROOT`` / ``OP_STATE_DIR`` /
-    ``OP_PROJECT_INDEX_PREFIX`` somewhere else sees its own names and
-    paths, exactly as a freshly bootstrapped ``default`` would."""
-
-    slug = 'default'
-    display_name = 'Default'
-    description = ''
-    status = 'active'
-    revision = 1
-    created_at = ''
-    updated_at = ''
-    origin = None
-    id = None
-    paused_at = None
-    paused_by = None
-    pre_delete_status = None
-    lock_key = None
-
-    @property
-    def resources(self) -> object:
-        from src.config.curation_accessors import base_curation_config
-        from src.config.projects import resources_for_new
-
-        return resources_for_new('default', base_curation_config())
-
-
-DEFAULT_RECORD = _EnvDefaultProjectRecord()
-
-
 @pytest.fixture(autouse=True)
 def _control_plane_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     """The startup gate finds every dependency up and the schema current.
@@ -149,6 +119,16 @@ def _control_plane_ready(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(startup_gate, 'startup_probes', lambda _settings: {})
     monkeypatch.setattr(startup_gate, 'check_control_plane', lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _front_settings_ready(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The start of ``api-py`` and of a ``jobs`` worker requires ``OP_PHOTO_PATH_URL`` and
+    ``OP_STORAGE_URL``; the Docker-free suite sets neither (a test about the check itself calls
+    the function it captured at import, ``tests/test_front_settings_at_start.py``)."""
+    from src.clients import photo_path
+
+    monkeypatch.setattr(photo_path, 'require_front_settings', lambda: None)
 
 
 @pytest.fixture(autouse=True)
@@ -291,17 +271,14 @@ def content_rows(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
     return fake
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def offline_photos(
-    request: pytest.FixtureRequest,
-    tmp_path_factory: pytest.TempPathFactory,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> object:
-    """No Rust front and no mounted photo roots outside the live harness
-    (``_content_fake.OfflinePhotos``): the front's photo calls answer from real files, and a photo
-    given as bytes under a path no root holds is written where the byte bridge can name it."""
-    if request.node.get_closest_marker('live') is not None:
-        return None
+    """Photos under a temporary folder no configured root holds (``_content_fake.OfflinePhotos``):
+    ``.file(data)`` writes one and returns its :class:`PhotoFile`; the key resolves to that file and
+    the front's photo calls answer from it. A test that needs a photo asks for this fixture or for
+    ``photo_front``; nothing is patched for the others."""
     from _content_fake import OfflinePhotos
 
     offline = OfflinePhotos(lambda: tmp_path_factory.mktemp('offline-photos'))
@@ -391,7 +368,7 @@ def _bind_default_project(request: pytest.FixtureRequest) -> Iterator[None]:
         if request.node.get_closest_marker('unbound') is not None:
             yield
         else:
-            with bind_project(DEFAULT_RECORD):  # type: ignore[arg-type]
+            with bind_project(DEFAULT_RECORD):
                 yield
     finally:
         # A script entry point run in-process binds the whole process;
@@ -443,7 +420,7 @@ def _requests_start_unbound(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
             raise ConnectionError('no project registry in unit tests')
 
     stub = registry_mod.ProjectRegistry(_NoDatabaseSource())  # type: ignore[arg-type]
-    stub._by_slug = {'default': DEFAULT_RECORD}  # type: ignore[dict-item]
+    stub._by_slug = {'default': DEFAULT_RECORD}
 
     # M2 made a stale registry (``.stale`` True after a failed
     # ensure_fresh) refuse every non-GET route at bind time. This stub
@@ -480,7 +457,7 @@ def _requests_start_unbound(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
 
     async def _default_only_registry() -> object:
         registry = registry_mod.ProjectRegistry(_NoDatabaseSource())  # type: ignore[arg-type]
-        registry._by_slug = {'default': DEFAULT_RECORD}  # type: ignore[dict-item]
+        registry._by_slug = {'default': DEFAULT_RECORD}
         registry._refreshed = True
         return registry
 
@@ -723,6 +700,17 @@ def pg_registry(pg: Any, pg_env: Any, bound_async_engine: Any, api_async_engine:
     with Session(pg.engine('app')) as session:
         sync_catalog(session)
     return pg_env
+
+
+@pytest.fixture(autouse=True)
+def _forget_resolved_project_ids() -> None:
+    """A test that makes its own ``default`` project row must not meet the id an earlier test of the
+    same worker resolved for that slug (the cache is per process and the earlier row is gone)."""
+    import sys
+
+    module = sys.modules.get('src.services.config_store.bound_project')
+    if module is not None:
+        module._IDS.clear()  # test-only cache reset
 
 
 @pytest.fixture(autouse=True)

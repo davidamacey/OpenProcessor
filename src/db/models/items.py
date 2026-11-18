@@ -129,7 +129,7 @@ class RawLabelCluster(Base):
     )
     raw_label: Mapped[str] = mapped_column(primary_key=True)
     analyser_id: Mapped[int] = mapped_column(ForeignKey('analysers.analyser_id'))
-    cluster_id: Mapped[int] = mapped_column(Integer)
+    label_cluster_id: Mapped[int] = mapped_column(Integer)
     cluster_name: Mapped[str]
     distance: Mapped[float | None] = mapped_column(REAL)
 

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
+from _content_fake import offline_file
 from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 
 from curation.ingest_fakes import FakePEEncoder, FakeTritonPool, _jpeg_bytes
@@ -31,6 +32,9 @@ from src.services.curation.item_doc import DetectedItem
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 @pytest.fixture(autouse=True)
@@ -170,7 +174,7 @@ def _service(
 @pytest.mark.asyncio
 async def test_ingest_gives_the_detector_class_by_default(tmp_path: Any) -> None:
     svc, os_fake = _service(IngestPolicy(), tmp_path)
-    await svc.ingest_one(_jpeg_bytes(), '/tmp/a.jpg')
+    await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     by_label = {d['proposal_name']: d for d in os_fake.items.values()}
     widget, gadget = by_label['widget'], by_label['gadget']
     assert (widget['class_id'], widget['class_name'], widget['class_source']) == (
@@ -190,7 +194,7 @@ async def test_a_project_can_keep_detections_as_proposals(tmp_path: Any) -> None
     ensurer = _Ensurer()
     keep = IngestPolicy(detect=DetectFilter(class_resolution='proposal'))
     svc, os_fake = _service(keep, tmp_path, ensurer=ensurer)
-    await svc.ingest_one(_jpeg_bytes(), '/tmp/a.jpg')
+    await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     assert all('class_id' not in d for d in os_fake.items.values())
     assert ensurer.asked == []
 
@@ -199,8 +203,8 @@ async def test_a_project_can_keep_detections_as_proposals(tmp_path: Any) -> None
 async def test_ingest_creates_the_missing_class_by_name_once(tmp_path: Any) -> None:
     ensurer = _Ensurer()
     svc, os_fake = _service(IngestPolicy(), tmp_path, ensurer=ensurer)
-    await svc.ingest_one(_jpeg_bytes(), '/tmp/a.jpg')
-    await svc.ingest_one(_jpeg_bytes(seed=1), '/tmp/b.jpg')
+    await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
+    await svc.ingest_one(offline_file(_jpeg_bytes(seed=1)), '/tmp/b.jpg')
     # 'widget' is in the registry already; 'gadget' is not, and is created once per service.
     assert ensurer.asked == [('gadget', 'gadget')]
     gadgets = [d for d in os_fake.items.values() if d['proposal_name'] == 'gadget']
@@ -216,7 +220,7 @@ async def test_a_deprecated_or_region_class_name_is_not_created_again(tmp_path: 
     ensurer = _Ensurer()
     registry = _Registry(_Entry(7, 'widget'), _Entry(3, 'gadget', deprecated=True))
     svc, os_fake = _service(IngestPolicy(), tmp_path, ensurer=ensurer, registry=registry)
-    await svc.ingest_one(_jpeg_bytes(), '/tmp/a.jpg')
+    await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     assert ensurer.asked == []
     gadget = next(d for d in os_fake.items.values() if d['proposal_name'] == 'gadget')
     assert 'class_id' not in gadget

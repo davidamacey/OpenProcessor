@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from src.core.exceptions import RequestRejectedError
-from src.services.inference import InferenceService
+from src.services import engine_inference
 
 
 if TYPE_CHECKING:
@@ -52,7 +52,7 @@ async def search_by_image(
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     """The query face (box, landmarks, score, quality) and its matches, each with the match
     fields plus ``box`` and ``confidence``."""
-    detected = InferenceService().detect_faces(image_bytes, confidence=confidence)
+    detected = await engine_inference.detect_faces(image_bytes, confidence)
     if detected['num_faces'] == 0:
         raise RequestRejectedError(400, 'No faces detected in query image')
     if face_index >= detected['num_faces']:
@@ -76,7 +76,7 @@ async def identify_by_image(
     confidence: float,
 ) -> list[tuple[dict[str, Any], list[dict[str, Any]]]]:
     """For every detected face: its query face and its matches, best first."""
-    detected = InferenceService().detect_faces(image_bytes, confidence=confidence)
+    detected = await engine_inference.detect_faces(image_bytes, confidence)
     results = []
     for i in range(detected['num_faces']):
         hits = await _search(search_service, detected['embeddings'][i], top_k, threshold)

@@ -176,11 +176,24 @@ export interface IngestProfileSummary {
   read_only: boolean;
   revision: number | null;
   etag: string;
-  primary_model: string;
-  secondary_model?: string | null;
+  /** The model of every detector of the profile, main detector first. */
+  models: string[];
   active: boolean;
   active_revision?: number | null;
   updated_at?: string | null;
+}
+
+/** The served cost of a profile body: `IngestProfileDoc` and `POST /ingest_profiles/validate`. */
+export interface IngestProfileCost {
+  model_calls_per_photo: number;
+  cost_sentence: string;
+  /** Null unless the first detector differs from the active profile's. */
+  main_change_sentence: string | null;
+}
+
+/** `IngestProfileSchema`: `GET /ingest_profiles/schema` (the cap the editor reads). */
+export interface IngestProfileSchema {
+  max_detectors: number;
 }
 
 /** `IngestProfileList`: `GET /ingest_profiles` (the fields the picker reads). */

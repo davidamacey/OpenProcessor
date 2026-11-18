@@ -16,7 +16,16 @@ def test_a_wire_id_round_trips_through_its_stored_form() -> None:
 
 
 @pytest.mark.parametrize(
-    'bad', ['', 'A' * 32, 'a' * 31, 'a' * 33, 'g' * 32, str(uuid.uuid4()), ' ' + 'a' * 31]
+    'bad',
+    [
+        '',
+        'A' * 32,
+        'a' * 31,
+        'a' * 33,
+        'g' * 32,
+        '0a1b2c3d-4e5f-4a6b-8c7d-9e0f1a2b3c4d',  # the hyphenated form
+        ' ' + 'a' * 31,
+    ],
 )
 def test_anything_else_is_refused_not_guessed_at(bad: str) -> None:
     with pytest.raises(WireIdError):

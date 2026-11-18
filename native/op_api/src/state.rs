@@ -5,6 +5,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use op_media::exiftool::{ExifToolError, ExifToolPool};
+use op_storage::derived::Derived;
 use op_storage::durable::{Backend, Durable, STORAGE_URL_KEY};
 use op_storage::error::StorageError;
 use op_storage::local::{LANDING_ROOT_KEY, LocalRoots};
@@ -84,6 +85,8 @@ pub struct AppState {
     pub blocking_limit: usize,
     /// The durable store of originals.
     pub durable: Durable,
+    /// The derived files of the same store, with this host's cache: the front only erases them.
+    pub derived: Arc<Derived>,
     /// The upload's call to the Python API.
     pub py_call: PyCall,
     /// The fetch of object-store photos.
@@ -111,6 +114,8 @@ impl AppState {
                 landing: settings.roots.landing.display().to_string(),
             });
         }
+        let derived = Derived::from_settings(&settings.storage_env, durable.clone())
+            .map_err(BuildError::Storage)?;
         let exiftool = ExifToolPool::start(settings.exiftool.clone())
             .await
             .map_err(BuildError::ExifTool)?;
@@ -128,6 +133,7 @@ impl AppState {
             blocking: Arc::new(Semaphore::new(settings.photo_path_blocking)),
             blocking_limit: settings.photo_path_blocking,
             durable,
+            derived: Arc::new(derived),
             py_call: PyCall::new(&settings.py_call).map_err(BuildError::PyCall)?,
             land: LandState::new(&settings.land),
         })

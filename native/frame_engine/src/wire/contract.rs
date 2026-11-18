@@ -16,7 +16,7 @@ const TEXT: &str = include_str!(concat!(
 pub struct Contract {
     /// Identity of the model the API calls.
     pub model: Model,
-    /// The request inputs in order: `image`, `plan`, then the optional `boxes`.
+    /// The request inputs in order: `image`, `plan`, then the optional `boxes` and `derived`.
     pub inputs: Vec<InputTensor>,
     /// Every output tensor the engine can answer, with its datatype and shape.
     pub outputs: Vec<Tensor>,
@@ -28,6 +28,9 @@ pub struct Contract {
     pub branches: Vec<String>,
     /// For each branch, the output tensors it answers.
     pub branch_outputs: BTreeMap<String, Vec<String>>,
+    /// Outputs added by a plan that cuts crops from the request's `boxes` (it runs `embed_crops`
+    /// or has `crops: inline`, and not `detect`).
+    pub boxes_crops_outputs: Vec<String>,
     /// Outputs added by `crops: inline`.
     pub crops_inline_outputs: Vec<String>,
     /// The rendition (`derivatives`) field name, output and limits.
@@ -48,6 +51,9 @@ pub struct Contract {
     pub metrics: Vec<MetricFamily>,
     /// The optional `source` input, by which the native engine reads a photo from a file.
     pub read_by_key: ReadByKey,
+    /// The faults of the optional `derived` input, in the order the engine checks them; the last
+    /// one, `derived_write_failed`, is logged and counted, never answered as a gRPC error.
+    pub derived_faults: Vec<String>,
 }
 
 /// The `read_by_key` extension: an input the Python engine does not have.
@@ -175,6 +181,10 @@ pub struct PlanRules {
     pub ocr_max_det_side: i64,
     /// Branches an `if_detected` condition may name.
     pub conditional_branches: Vec<String>,
+    /// Detectors in one plan, the main one included.
+    pub max_detectors: i64,
+    /// Accepted detector `output` values.
+    pub detector_outputs: Vec<String>,
 }
 
 impl Contract {
@@ -233,10 +243,15 @@ mod tests {
             .collect();
         assert_eq!(
             inputs,
-            [("image", "BYTES"), ("plan", "BYTES"), ("boxes", "FP64")]
+            [
+                ("image", "BYTES"),
+                ("plan", "BYTES"),
+                ("boxes", "FP64"),
+                ("derived", "BYTES")
+            ]
         );
         assert!(c.inputs.iter().filter(|t| t.required).count() == 2);
-        assert_eq!(c.outputs.len(), 27);
+        assert_eq!(c.outputs.len(), 35);
         let size = c.tensor("size").expect("size");
         assert_eq!(
             (size.datatype.as_str(), size.shape.as_slice()),
@@ -261,9 +276,33 @@ mod tests {
                 "embed_crops",
                 "faces",
                 "face_embed",
-                "ocr"
+                "ocr",
+                "region"
             ]
         );
+    }
+
+    #[test]
+    fn the_derived_faults_are_the_names_the_parser_raises_and_the_engine_counts() {
+        let c = contract();
+        assert_eq!(
+            c.derived_faults,
+            [
+                "bad_derived_json",
+                "bad_derived_field",
+                "bad_key",
+                "derived_store_missing",
+                "derived_write_failed"
+            ]
+        );
+        let names = c.tensor("derived_names").expect("derived_names");
+        assert_eq!(
+            (names.datatype.as_str(), names.shape.as_slice()),
+            ("BYTES", [-1].as_slice())
+        );
+        let statuses: Vec<_> = c.photo_statuses.iter().map(String::as_str).collect();
+        assert_eq!(statuses.last(), Some(&"derived_failed"));
+        assert_eq!(statuses[statuses.len() - 2], "decoder");
     }
 
     #[test]

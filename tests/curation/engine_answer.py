@@ -63,6 +63,7 @@ def engine_answer(
     crop_jpegs: list[bytes] | None = None,
     jpeg: bytes = b'\xff\xd8crop',
     box_count: int | None = None,
+    derived: wire.DerivedSpec | None = None,
 ) -> EngineAnswer:
     """The answer for a decoded ``width`` x ``height`` photo under ``plan``.
 
@@ -70,7 +71,8 @@ def engine_answer(
     vector), ``crop_vectors`` (one row per detection or box, before the plan picks rows) and
     ``crop_jpegs`` (one per detection or box) replace the fixed numbers. ``box_count`` is the
     number of stored boxes the caller sent: the plan has no ``detect`` then, so no detection
-    tensor is answered, and the rows are the boxes'."""
+    tensor is answered, and the rows are the boxes'. With ``derived`` the engine has written the
+    crops and thumbnails to the store: the answer holds their names, not their JPEGs."""
     branches: dict[str, tuple[wire.BranchState, str]] = dict.fromkeys(plan.branches, ('ok', ''))
     if failed_branch is not None:
         branches[failed_branch] = ('error', wire.MODEL_ERROR)
@@ -89,6 +91,11 @@ def engine_answer(
         wire.BLUR_SUMS: np.array([FRAME_BLUR, *([BOX_BLUR] * n)], np.int64),
         wire.CROP_JPEGS: crop_jpegs if crop_jpegs is not None else [jpeg] * n,
     }
+    if derived is not None:
+        out[wire.DERIVED_NAMES] = [
+            *(f'{i:016x}_0.jpg'.encode() for i in range(n if derived.crops else 0)),
+            *(f'{r}.jpg'.encode() for r in derived.renditions),
+        ]
     if plan.runs('embed_crops'):
         # as the engine does: only the picked rows are embedded, their rows come first
         picked = np.ones(n, np.bool_)
@@ -102,7 +109,7 @@ def engine_answer(
         )
         out[wire.CROP_EMBEDDINGS] = rows[picked].astype(np.float32)
         out[wire.CROP_EMBEDDED] = picked
-    wanted = {wire.SIZE, *wire.expected_outputs(plan)}
+    wanted = {wire.SIZE, *wire.expected_outputs(plan, derived=derived is not None)}
     return EngineAnswer(
         wire.STATUS_OK, route, branches, {k: v for k, v in out.items() if k in wanted}
     )

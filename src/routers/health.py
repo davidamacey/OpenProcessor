@@ -31,9 +31,11 @@ from src.config.faces import faces_enabled
 from src.core import disk_space
 from src.core.metrics import render_metrics
 from src.db.schema_check import ProbeFailed
+from src.services.core_encoder import core_encoder
 from src.services.face_privacy import FaceDataCounts, stored_face_counts, stored_summary
 from src.services.models.model_readiness import (
     crop_input_problem,
+    encoder_input_problem,
     models_not_ready,
     required_model_names,
 )
@@ -173,6 +175,14 @@ async def _probe_required_models() -> tuple[bool, str, list[dict[str, str]]]:
         if problem:
             bad = [{'name': settings.PE_CROP_MODEL, 'state': 'MISCONFIGURED', 'reason': problem}]
             return False, problem, bad
+    core = core_encoder()
+    if core.key == 'mobileclip' and core.frame.model in required:
+        problem = encoder_input_problem(
+            await TritonControlService().get_model_config(core.frame.model), core.frame.model
+        )
+        if problem:
+            bad = [{'name': core.frame.model, 'state': 'MISCONFIGURED', 'reason': problem}]
+            return False, problem, bad
     return True, f'{len(required)} required models READY', []
 
 
@@ -289,6 +299,7 @@ def root() -> dict[str, Any]:
     """
     settings = get_settings()
     faces_on = faces_enabled()
+    core = core_encoder()
 
     return {
         'service': 'Visual AI API',
@@ -315,8 +326,9 @@ def root() -> dict[str, Any]:
             'detection': settings.models.YOLO_MODEL,
             'face_detection': settings.models.FACE_DETECT_MODEL if faces_on else None,
             'face_embedding': settings.models.ARCFACE_MODEL if faces_on else None,
-            'clip_image': settings.models.CLIP_IMAGE_MODEL,
-            'clip_text': settings.models.CLIP_TEXT_MODEL,
+            'core_encoder': core.key,
+            'core_image_encoder': core.frame.model,
+            'core_text_encoder': core.text_model,
             'ocr_detection': settings.models.OCR_DET_MODEL,
             'ocr_recognition': settings.models.OCR_REC_MODEL,
         },

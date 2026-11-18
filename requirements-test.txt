@@ -29,7 +29,7 @@ pydantic==2.14.3
 uvicorn[standard]==0.54.0
 python-multipart==0.0.33
 orjson==3.13.0
-pydantic-settings==2.16.2
+pydantic-settings==2.16.3
 
 # tests/test_pe_rearrange_shim.py compares the shim with einops.rearrange (it skips without it)
 einops==0.8.2

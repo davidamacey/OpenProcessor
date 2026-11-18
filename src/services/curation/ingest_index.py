@@ -48,7 +48,6 @@ from src.services.curation.item_doc import (
     region_seed_status,
 )
 from src.services.curation.ops_metrics import count_batch_fallback, count_whole_event
-from src.services.curation.source_image_cache import project_crop_cache_dir, write_crop_cache
 from src.services.detection.crop_quality import blur_ratio, crop_lap_var, image_lap_var
 from src.services.detection.geometry import bbox_norm as _bbox_norm_fn, crop_id as _crop_id
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
@@ -263,28 +262,6 @@ async def embed_items(
         items[i].embedding_state = EMBEDDED if items[i].pe_embedding is not None else FAILED
 
 
-async def _cache_crops(
-    service: CurationIngestService, cids: list[str], crops: Sequence[Image.Image | bytes]
-) -> None:
-    """Fill the crop cache for the items just written. After the write, so a copy that
-    lost the images-doc ``create`` leaves no crops behind; a reader that comes first
-    re-crops from the source, as on any cache miss."""
-    project_dir = project_crop_cache_dir(service.config.crop_cache_dir)
-    await run_all(
-        [
-            run_cpu(
-                write_crop_cache,
-                cid,
-                crop,
-                project_dir,
-                max_side=service.config.crop_max_side,
-                nbytes=len(crop) if isinstance(crop, bytes) else crop.width * crop.height * 3,
-            )
-            for cid, crop in zip(cids, crops, strict=True)
-        ]
-    )
-
-
 async def _whole_frame_vector(service: CurationIngestService, ctx: ImageContext) -> Any:
     """The image's whole-frame vector, or ``None`` for detection only (mode ``none``
     stores no vector of any kind; the GPU decode computes this one in its single pass
@@ -342,7 +319,6 @@ class PreparedImage:
 
     ctx: ImageContext
     items: list[DetectedItem]
-    crops: Sequence[Image.Image | bytes]
     cids: list[str]
     bnorms: list[list[float]]
     areas: list[float]
@@ -367,9 +343,7 @@ async def prepare_image(
     img, frame = ctx.pil, ctx.gpu_frame
     full_w, full_h = ctx.width, ctx.height
     image_path = ctx.image_path
-    crops: list[Image.Image] | list[bytes]
     if frame is not None:
-        crops = [frame.crop_jpeg(it) for it in items]
         await embed_items(service, items, frame, full_w, full_h, image_path)
     else:
         assert img is not None
@@ -419,7 +393,7 @@ async def prepare_image(
     else:
         box_vars = [None] * len(items)
     return PreparedImage(
-        ctx, items, crops, cids, bnorms, areas, rank_by_idx, full_var, box_vars,
+        ctx, items, cids, bnorms, areas, rank_by_idx, full_var, box_vars,
         whole_frame_embedding, seed_region, secondary_detector_error,
     )  # fmt: skip
 
@@ -584,19 +558,13 @@ async def write_prepared(
                 imohash=ctx.imohash,
             )
         )
-    cids, crops, items = p.cids, p.crops, p.items
+    cids, items = p.cids, p.items
     if bulk_result.get('repaired'):
         count_whole_event('repaired')
         # A repair stores only the detections no item stood for: the rest are items that exist.
         made = set(created_ids)
         keep = [i for i, cid in enumerate(cids) if cid in made]
-        cids, crops, items = (
-            [cids[i] for i in keep],
-            [crops[i] for i in keep],
-            [items[i] for i in keep],
-        )
-    with stage_timer('crop_cache'):
-        await _cache_crops(service, cids, crops)
+        cids, items = [cids[i] for i in keep], [items[i] for i in keep]
     return IndexOutcome(
         result=IngestResult(
             status='success',

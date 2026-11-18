@@ -35,8 +35,10 @@ import numpy as np
 from src.clients import frame_engine
 from src.clients.pe_encoder import PE_CROP_MODEL, PE_CROP_SIZE, PE_IMAGE_MODEL, _l2_normalize
 from src.config.ingest_profiles import model_class_name
+from src.config.project_context import current_project_key
 from src.core.logging import get_logger
 from src.domain import frame_engine_wire as wire
+from src.domain.derived_keys import RENDITIONS
 from src.services.curation.detector_vocabulary import detector_labels
 from src.services.curation.ingest_models import (
     ERROR_KIND_DECODE_FAILED,
@@ -67,11 +69,16 @@ OVERLOADED = 'gpu_memory'
 CALL_FAILED = 'call_failed'
 #: The engine answered ``ok`` for the photo but a requested branch errored.
 BRANCH_FAILED = 'branch_failed'
+#: The thumbnail every ingested photo gets at ingest.
+GRID_RENDITION = RENDITIONS[0].name
+#: The engine could not write the photo's derived files (its status of the same name): a store
+#: problem a retry later can get past.
+DERIVED_FAILED = wire.STATUS_DERIVED_FAILED
 #: How long a positive readiness verdict is trusted.
 READY_TTL_S = 5.0
 
 #: Engine statuses that are the engine's load, not the file: a retry later can succeed.
-_TRANSIENT_REASONS = frozenset({OVERLOADED, CALL_FAILED})
+_TRANSIENT_REASONS = frozenset({OVERLOADED, CALL_FAILED, DERIVED_FAILED})
 
 
 @dataclass
@@ -84,7 +91,6 @@ class GpuDecodeFrame:
     whole_embedding: np.ndarray
     crop_embeddings: np.ndarray | None
     blur_sums: np.ndarray
-    crop_jpegs: list[bytes]
     det_of: dict[int, int] = field(default_factory=dict)
     embedded: np.ndarray | None = None
     """Per detection, whether the engine embedded its crop (a plan with ``embed_classes`` skips
@@ -109,9 +115,6 @@ class GpuDecodeFrame:
             return None
         typed: np.ndarray | None = self.crop_embeddings[row]
         return typed
-
-    def crop_jpeg(self, item: DetectedItem) -> bytes:
-        return self.crop_jpegs[self._row(item)]
 
 
 @dataclass(frozen=True)
@@ -231,11 +234,13 @@ async def call_engine(
     boxes: np.ndarray | None = None,
     *,
     caller: str,
+    derived: wire.DerivedSpec | None = None,
 ) -> frame_engine.EngineAnswer | EngineFailure:
     """One frame-engine request for ``photo`` (encoded bytes, or a file the engine reads by its
-    key): the answer when the image was decoded and every branch ran, else why not."""
+    key): the answer when the image was decoded and every branch ran, else why not. With
+    ``derived`` the engine also writes that photo's crops and thumbnails to the store."""
     try:
-        answer = await frame_engine.process(pool, photo, plan, boxes)
+        answer = await frame_engine.process(pool, photo, plan, boxes, derived)
     except frame_engine.EngineCallError as exc:
         _READY.clear()  # the next batch asks the engine again
         logger.warning(
@@ -338,13 +343,29 @@ def _crop_rows(out: dict[str, Any], n: int) -> tuple[np.ndarray, np.ndarray | No
     return rows, flags
 
 
+def ingest_derived_spec(image_id: str) -> wire.DerivedSpec:
+    """The derived files an ingest has the engine write for one photo: the plain crop of every
+    detected object and the grid thumbnail."""
+    return wire.DerivedSpec(
+        project_key=current_project_key(),
+        image_id=image_id,
+        crops=True,
+        renditions=(GRID_RENDITION,),
+    )
+
+
 async def run_engine_stage(
-    service: CurationIngestService, photo: PhotoFile
+    service: CurationIngestService, photo: PhotoFile, image_id: str
 ) -> EngineStaged | EngineFailure:
     """The engine's products and the detected items for one photo, which the engine reads by its
-    key, or why it has none."""
+    key, or why it has none. The engine writes the photo's crops and grid thumbnail to the store
+    (``image_id`` names them)."""
     answer = await call_engine(
-        service.frame_engine, photo, ingest_engine_plan(service), caller='ingest'
+        service.frame_engine,
+        photo,
+        ingest_engine_plan(service),
+        caller='ingest',
+        derived=ingest_derived_spec(image_id),
     )
     if isinstance(answer, EngineFailure):
         return answer
@@ -365,7 +386,6 @@ async def run_engine_stage(
         whole_embedding=_l2_normalize(whole),
         crop_embeddings=crops,
         blur_sums=out[wire.BLUR_SUMS].reshape(-1, 3),
-        crop_jpegs=list(out[wire.CROP_JPEGS]),
         det_of={id(item): i for i, item in enumerate(items)},
         embedded=embedded,
     )

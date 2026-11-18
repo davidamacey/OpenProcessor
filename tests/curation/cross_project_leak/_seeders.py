@@ -45,7 +45,7 @@ def _open_vocab_body() -> dict[str, Any]:
 
 
 def _ingest_profile_body() -> dict[str, Any]:
-    return {'primary': {'model': 'sweep-model'}}
+    return {'detectors': [{'model': 'sweep-model'}]}
 
 
 def _running_job(job_dir: str) -> Any:

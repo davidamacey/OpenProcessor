@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from src.clients.opensearch.client import OpenSearchClient
+from src.clients.opensearch.indexes import CoreIndexEncoderMismatchError
 from src.config.curation_roles import IndexRole
 from src.config.env import env_str
 from src.config.project_context import bind_project
@@ -30,6 +31,7 @@ from src.db.engine import dispose_engines, one_off_connection, run_with_engine
 from src.db.repos import projects as projects_repo
 from src.db.schema_check import legacy_projects_index_exists, upgrade_state
 from src.db.session import async_session_factory, deployment_tx
+from src.services.core_encoder import core_index_spec
 from src.services.curation.index_bootstrap import ensure_indexes, warm_knn_indexes
 from src.services.projects.bootstrap import bootstrap_default_project
 from src.services.projects.records import record_from_row
@@ -118,7 +120,7 @@ async def run() -> MigrateReport:
     """The whole step: what ``db-migrate`` runs after Alembic."""
     url = env_str('OPENSEARCH_URL', 'http://opensearch:9200')
     pending = upgrade_pending()
-    global_client = OpenSearchClient(hosts=[url])
+    global_client = OpenSearchClient(hosts=[url], core=core_index_spec())
     client = build_client(url)
     try:
         records: list[ProjectRecord] = []
@@ -130,6 +132,21 @@ async def run() -> MigrateReport:
         await client.close()
         await global_client.close()
         await dispose_engines()
+
+
+async def run_core_indexes_step() -> dict[str, bool]:
+    """Step ``core-indexes``: delete and recreate the core indexes at the chosen encoder's width.
+
+    Deletes every stored core vector (global, vehicles, people, faces, ocr); the photos are
+    ingested again afterwards.
+    """
+    client = OpenSearchClient(
+        hosts=[env_str('OPENSEARCH_URL', 'http://opensearch:9200')], core=core_index_spec()
+    )
+    try:
+        return await client.create_all_indexes(force_recreate=True)
+    finally:
+        await client.close()
 
 
 async def run_analysis_step(*, dry_run: bool) -> analysis_settings.AnalysisReport:
@@ -158,19 +175,32 @@ async def run_analysis_step(*, dry_run: bool) -> analysis_settings.AnalysisRepor
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
-        '--step', choices=('analysis-settings',), help='run only this step (default: the migrate)'
+        '--step',
+        choices=('analysis-settings', 'core-indexes'),
+        help='run only this step (default: the migrate)',
     )
     parser.add_argument('--dry-run', action='store_true', help='with --step: change nothing')
     args = parser.parse_args(argv)
-    if args.dry_run and args.step is None:
-        parser.error('--dry-run needs --step')
-    if args.step is None:
-        asyncio.run(run_with_engine(run(), 'op-migrate', one_shot=True))
-        return 0
+    if args.dry_run and args.step != 'analysis-settings':
+        parser.error('--dry-run needs --step analysis-settings')
     try:
-        asyncio.run(
-            run_with_engine(run_analysis_step(dry_run=args.dry_run), 'op-migrate', one_shot=True)
-        )
+        if args.step is None:
+            asyncio.run(run_with_engine(run(), 'op-migrate', one_shot=True))
+        elif args.step == 'core-indexes':
+            created = asyncio.run(run_core_indexes_step())
+            failed = sorted(name for name, ok in created.items() if not ok)
+            if failed:
+                sys.stderr.write(f'core indexes not recreated: {", ".join(failed)}\n')
+                return 1
+        else:
+            asyncio.run(
+                run_with_engine(
+                    run_analysis_step(dry_run=args.dry_run), 'op-migrate', one_shot=True
+                )
+            )
+    except CoreIndexEncoderMismatchError as exc:
+        sys.stderr.write(f'{exc}\n')
+        return 2
     except analysis_settings.AnalysisSettingsError as exc:
         sys.stderr.write(f'{exc}\n')
         return 2

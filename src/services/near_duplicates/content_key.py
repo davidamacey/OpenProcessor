@@ -5,10 +5,11 @@ per image.
 is the key of every image. It is not a content identity (its README says not to use it for file
 verification), so a second file that lands on a stored ``imohash`` is compared by SHA-256:
 
-* no row has the ``imohash``: the file is new and the row is written with no SHA-256;
-* a row has it: each row without a SHA-256 is filled from its stored file (the Rust front hashes
-  it: :meth:`~src.clients.photo_path.PhotoPathClient.fingerprint`), and an equal SHA-256 is a
-  duplicate of that image;
+* no row has the ``imohash``: the file is new and its row is written with the SHA-256 the front
+  already computed for it;
+* a row has it: an equal stored SHA-256 is a duplicate of that image. A row stored before the
+  SHA-256 was kept (chapter 2 wipes them) is filled first from its stored file (the Rust front
+  hashes it: :meth:`~src.clients.photo_path.PhotoPathClient.fingerprint`);
 * no SHA-256 is equal: an ``imohash`` collision. The file is a new image whose id derives from
   its SHA-256, and ``op_exact_key_imohash_collisions_total`` counts each one stored.
 
@@ -77,7 +78,8 @@ class Verdict:
     """The string a NEW image of these bytes derives its id from: the ``imohash``, or the
     SHA-256 after an ``imohash`` collision."""
     sha256: str | None
-    """The SHA-256, when the decision compared it with a stored file."""
+    """The SHA-256 a new row stores (the front computed it); ``None`` only on the core resolve,
+    which has not hashed the bytes yet."""
     holder_path: str | None = None
     """Where the holder's bytes are stored (the core duplicate answer reports it)."""
 
@@ -121,7 +123,8 @@ def _file_keys(rows: Sequence[repo.ContentRow]) -> list[tuple[repo.ContentRow, s
 
 async def _fill_sha256(session: AsyncSession, rows: list[repo.ContentRow]) -> None:
     """Record the SHA-256 of every row that has none, from its stored file, hashed by the front
-    (one ``fingerprint`` call for all of them).
+    (one ``fingerprint`` call for all of them). New rows are written with their SHA-256, so this
+    serves only rows stored before the key was kept.
 
     A row whose file is gone or no longer has the recorded size cannot be confirmed and stays
     empty. A row whose bytes equal another row's (two images stored before the key existed) keeps
@@ -153,7 +156,7 @@ async def _verdict(
     """The verdict for ``content`` given the content ``rows`` that share its ``imohash`` (read
     under the ``imohash`` lock)."""
     if not rows:
-        return Verdict(None, content.imohash, None)
+        return Verdict(None, content.imohash, content.sha256)
     await _fill_sha256(session, rows)
     for row in rows:
         if row.content_sha256 == content.sha256:
@@ -182,7 +185,7 @@ async def resolve_many_bound(entries: Sequence[ContentRef]) -> list[Verdict]:
     verdicts: list[Verdict] = []
     for content in entries:
         if content.imohash not in known:
-            verdicts.append(Verdict(None, content.imohash, None))
+            verdicts.append(Verdict(None, content.imohash, content.sha256))
             continue
         async with async_session_factory()() as session, project_tx(session, project_id):
             verdicts.append(await _decide(session, project_id, content))
@@ -292,9 +295,12 @@ async def claim_bound(image_id: str, image_path: str, content: ContentRef) -> st
     return outcome.holder
 
 
-async def record_copy_bound(imohash_hex: str, image_id: str, image_path: str, size: int) -> None:
+async def record_copy_bound(
+    imohash_hex: str, image_id: str, image_path: str, size: int, sha256: str | None = None
+) -> None:
     """Record the content of an image a combine copied under its own id (it names the path,
-    not the content), so a later ingest of the same file finds it. No bytes are read: the
+    not the content), so a later ingest of the same file finds it. No bytes are read. The caller
+    passes ``sha256`` when it knows it (a kept original's key is its SHA-256); without it the
     SHA-256 stays empty until an ``imohash`` match needs it. A resumed chunk records it again
     as a no-op; the insert takes the same ``imohash`` lock as every claim."""
     project_id = await bound_project_id()
@@ -304,7 +310,7 @@ async def record_copy_bound(imohash_hex: str, image_id: str, image_path: str, si
             session,
             project_id,
             imohash=imohash_hex,
-            sha256=None,
+            sha256=sha256,
             image_id=image_id,
             image_path=image_path,
             size_bytes=size,

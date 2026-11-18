@@ -34,10 +34,9 @@ def _jpeg(tmp: Path, name: str, shade: int = 120) -> Path:
 
 
 @pytest.fixture
-def served_root(tmp_path: Path) -> Path:
-    root = tmp_path / 'served'
-    root.mkdir()
-    return root
+def served_root(photo_front: Any) -> Path:
+    """The configured source root the front serves (``OP_SOURCE_ROOT`` of ``photo_front``)."""
+    return photo_front.root
 
 
 @pytest.fixture

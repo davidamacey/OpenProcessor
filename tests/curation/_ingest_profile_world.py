@@ -28,6 +28,9 @@ class Pool:
 
 
 def body(
-    model: str = 'birds', primary: dict[str, Any] | None = None, **extra: Any
+    model: str = 'birds',
+    primary: dict[str, Any] | None = None,
+    **extra: Any,
 ) -> dict[str, Any]:
-    return {'primary': {'model': model, **(primary or {})}, **extra}
+    """A stored body with one detector; a longer list is written out as ``detectors``."""
+    return {'detectors': [{'model': model, **(primary or {})}], **extra}

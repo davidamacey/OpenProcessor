@@ -1,7 +1,7 @@
 """Batch and face ingestion."""
 
-import functools
 import logging
+from collections.abc import Sequence
 from dataclasses import asdict
 from datetime import UTC, datetime
 from typing import Any
@@ -9,9 +9,11 @@ from typing import Any
 from opensearchpy.exceptions import OpenSearchException
 
 from src.clients.opensearch.client import OpenSearchClient
+from src.domain.content_ref import PhotoFile
+from src.services.engine_inference import Photo
 from src.services.inference import InferenceService
 from src.services.near_duplicates import core_candidates
-from src.services.visual_search.batch_documents import build_documents
+from src.services.visual_search.batch_documents import build_documents, held_bytes
 from src.services.visual_search.batch_inference import infer_batch
 from src.utils.task_group import run_settled
 
@@ -32,25 +34,30 @@ def _summary(*, total: int, processed: int, duplicates: int) -> dict[str, Any]:
     }
 
 
-def _compute_hashes(images_bytes: list[bytes]) -> list[str]:
-    """imohash of every image, computed in parallel."""
+def _compute_hashes(photos: list[Photo]) -> list[str]:
+    """imohash of every image: a file carries it, bytes are hashed in parallel."""
     from concurrent.futures import ThreadPoolExecutor
 
     from src.services.near_duplicates.content_key import content_imohash
 
     with ThreadPoolExecutor(max_workers=8) as executor:
-        return list(executor.map(content_imohash, images_bytes))
+        return list(
+            executor.map(
+                lambda p: p.content.imohash if isinstance(p, PhotoFile) else content_imohash(p),
+                photos,
+            )
+        )
 
 
 def _split_duplicates(
-    images_data: list[tuple[bytes, str, str | None]],
+    images_data: Sequence[tuple[Photo, str, str | None]],
     hashes: list[str],
     holders: list[Any],
-) -> tuple[list[dict[str, Any]], list[tuple[bytes, str, str | None]], list[int]]:
+) -> tuple[list[dict[str, Any]], list[tuple[Photo, str, str | None]], list[int]]:
     """``(duplicates, images to process, their indices in the request)``; ``holders`` holds, per
     image, the stored image with the same bytes or ``None``."""
     duplicates: list[dict[str, Any]] = []
-    to_process: list[tuple[bytes, str, str | None]] = []
+    to_process: list[tuple[Photo, str, str | None]] = []
     to_process_indices: list[int] = []
     for i, (img_data, image_hash, holder) in enumerate(
         zip(images_data, hashes, holders, strict=True)
@@ -118,7 +125,7 @@ class IngestBatchMixin:
 
     async def ingest_batch(
         self,
-        images_data: list[tuple[bytes, str, str | None]],
+        images_data: Sequence[tuple[Photo, str, str | None]],
         skip_duplicates: bool = True,
         detect_near_duplicates: bool = True,
         enable_ocr: bool = True,
@@ -134,7 +141,7 @@ class IngestBatchMixin:
         Performance: 3-5x faster than individual /ingest calls.
         - Parallel hash computation
         - Batch duplicate checking (msearch - 10x faster)
-        - Batch Triton inference (dynamic batching: 16-48 avg)
+        - One frame-engine call per image, a few at a time
         - OpenSearch bulk indexing for images and faces
         - Near-duplicate grouping off the request: one pending row per image, grouped by the
           single-writer ``near_dup_core_group`` job; the response lists the candidates
@@ -143,14 +150,14 @@ class IngestBatchMixin:
         Target throughput: 300+ RPS with batch sizes of 32-64.
 
         Args:
-            images_data: List of (image_bytes, image_id, image_path) tuples
+            images_data: List of (image bytes or PhotoFile, image_id, image_path) tuples
             skip_duplicates: Skip processing if image hash exists
             detect_near_duplicates: Mark the indexed images for the core grouping job and list
                            their near-duplicate candidates
             enable_ocr: Run OCR text extraction and indexing
-            enable_detection: Run YOLO object detection
+            enable_detection: Run object detection (with a crop vector per box)
             enable_faces: Run face detection and embedding extraction
-            enable_clip: Run MobileCLIP global image embedding
+            enable_clip: Compute the global image embedding (the core encoder, OP_CORE_ENCODER)
             defer_heavy_ops: If True, skip the candidate lookup (reported as deferred). Grouping
                            is done by the ``near_dup_core_group`` job either way.
             max_workers: Max parallel threads for inference
@@ -158,12 +165,10 @@ class IngestBatchMixin:
         Returns:
             Summary with processed count, duplicates, and errors
         """
-        import asyncio
         import time as _time
 
         from src.config.faces import faces_enabled
         from src.services.near_duplicates import core_content, core_pending
-        from src.services.sync_triton import YOLO_CLIP, routed_face_client, routed_triton_client
 
         enable_faces = enable_faces and faces_enabled()
 
@@ -171,14 +176,6 @@ class IngestBatchMixin:
             return _summary(total=0, processed=0, duplicates=0)
 
         total = len(images_data)
-        client = routed_triton_client(*YOLO_CLIP)
-        face_client = routed_face_client() if enable_faces else None
-
-        ocr_service = None
-        if enable_ocr:
-            from src.services.ocr_service import get_ocr_service
-
-            ocr_service = get_ocr_service()
 
         # Step 1: Compute hashes in parallel
         hashes = _compute_hashes([img[0] for img in images_data])
@@ -189,14 +186,14 @@ class IngestBatchMixin:
             # imohash finds the stored image, SHA-256 confirms (one query for the batch)
             holders = await core_content.resolve_holders(
                 self.opensearch.client,
-                [(h, img[0]) for img, h in zip(images_data, hashes, strict=True)],
+                [(h, held_bytes(img[0])) for img, h in zip(images_data, hashes, strict=True)],
             )
             duplicates, to_process, to_process_indices = _split_duplicates(
                 images_data, hashes, holders
             )
         else:
             duplicates = []
-            to_process = images_data
+            to_process = list(images_data)
             to_process_indices = list(range(len(images_data)))
 
         _dup_ms = (_time.perf_counter() - _t_dup_start) * 1000
@@ -208,29 +205,19 @@ class IngestBatchMixin:
                 'duplicate_details': duplicates,
             }
 
-        # Step 3: Triton inference (pass raw JPEG bytes directly to unified pipeline)
-        loop = asyncio.get_running_loop()
-
-        # === PROFILING: Triton Inference ===
+        # Step 3: one engine call per image (the bytes, or the file the engine reads by its key)
         _t_inference_start = _time.perf_counter()
-        inference_results = await loop.run_in_executor(
-            None,
-            functools.partial(
-                infer_batch,
-                [img[0] for img in to_process],
-                client=client,
-                face_client=face_client,
-                ocr_service=ocr_service,
-                enable_detection=enable_detection,
-                enable_clip=enable_clip,
-                enable_faces=enable_faces,
-                enable_ocr=enable_ocr,
-            ),
+        inference_results = await infer_batch(
+            [img[0] for img in to_process],
+            enable_detection=enable_detection,
+            enable_clip=enable_clip,
+            enable_faces=enable_faces,
+            enable_ocr=enable_ocr,
         )
         _inference_ms = (_time.perf_counter() - _t_inference_start) * 1000
         _inference_per_img = _inference_ms / len(to_process) if to_process else 0
         logger.info(
-            f'[PROFILE] Triton Inference: {_inference_ms:.1f}ms total, {_inference_per_img:.1f}ms/img'
+            f'[PROFILE] Engine inference: {_inference_ms:.1f}ms total, {_inference_per_img:.1f}ms/img'
         )
 
         # Step 4: Format documents for bulk indexing
@@ -248,7 +235,7 @@ class IngestBatchMixin:
         if skip_duplicates and documents:
             offered = {d['image_id'] for d in documents}
             documents, face_documents, raced, refused = await _claim_contents(
-                documents, face_documents, {img[1]: img[0] for img in to_process}
+                documents, face_documents, {img[1]: held_bytes(img[0]) for img in to_process}
             )
             duplicates += raced
             errors += refused
@@ -358,7 +345,7 @@ class IngestBatchMixin:
     async def _index_ocr_results(
         self,
         inference_results: list[dict],
-        to_process: list[tuple[bytes, str, str | None]],
+        to_process: list[tuple[Photo, str, str | None]],
     ) -> int:
         """Step 5c: index every image's OCR output in parallel; returns how many indexed."""
         ocr_results = await run_settled(

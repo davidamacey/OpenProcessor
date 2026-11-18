@@ -5,8 +5,12 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from _content_fake import offline_file, offline_files
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 # =============================================================================
@@ -46,7 +50,7 @@ class TestRegionStatusSeeding:
         svc, os_fake, _ = _make_service(
             detections=[(0.05, 0.05, 0.4, 0.4, 0.9, 1), (0.5, 0.5, 0.9, 0.9, 0.9, 1)]
         )
-        result = await svc.ingest_one(_jpeg_bytes(), '/tmp/photo.jpg')
+        result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/photo.jpg')
 
         assert result.n_region_queued == 2
         worker_query = _build_pending_query()
@@ -58,7 +62,7 @@ class TestRegionStatusSeeding:
     @pytest.mark.usefixtures('neutral_region_profile')
     async def test_neutral_default_writes_no_region_status(self) -> None:
         svc, os_fake, _ = _make_service()
-        result = await svc.ingest_one(_jpeg_bytes(), '/tmp/photo.jpg')
+        result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/photo.jpg')
 
         assert result.crops_created == 1
         assert result.n_region_queued == 0
@@ -72,12 +76,12 @@ class TestRegionStatusSeeding:
 
         data = _jpeg_bytes()
         svc, os_fake, _ = _make_service()
-        await svc.ingest_one(data, '/tmp/photo.jpg')
+        await svc.ingest_one(offline_file(data), '/tmp/photo.jpg')
         [crop_id] = list(os_fake.items.keys())
         os_fake.items[crop_id][self._status_field()] = RegionStatus.DETECTED.value
         os_fake.images.clear()
 
-        result = await svc.ingest_one(data, '/tmp/photo.jpg')
+        result = await svc.ingest_one(offline_file(data), '/tmp/photo.jpg')
 
         assert result.crops_updated == 1
         assert result.n_region_queued == 0
@@ -90,12 +94,12 @@ class TestRegionStatusSeeding:
 
         data = _jpeg_bytes()
         svc, os_fake, _ = _make_service()
-        await svc.ingest_one(data, '/tmp/photo.jpg')
+        await svc.ingest_one(offline_file(data), '/tmp/photo.jpg')
         [crop_id] = list(os_fake.items.keys())
         del os_fake.items[crop_id][self._status_field()]
         os_fake.images.clear()
 
-        result = await svc.ingest_one(data, '/tmp/photo.jpg')
+        result = await svc.ingest_one(offline_file(data), '/tmp/photo.jpg')
 
         assert result.n_region_queued == 1
         assert os_fake.items[crop_id][self._status_field()] == RegionStatus.PENDING_DETECTION.value
@@ -107,7 +111,9 @@ class TestRegionStatusSeeding:
 
         svc, os_fake, _ = _make_service()
         images = [_jpeg_bytes(seed=800 + s) for s in range(3)]
-        result = await svc.ingest_batch(images, [f'/tmp/seed{s}.jpg' for s in range(3)])
+        result = await svc.ingest_batch(
+            offline_files(images), [f'/tmp/seed{s}.jpg' for s in range(3)]
+        )
 
         assert [r.n_region_queued for r in result.results] == [1, 1, 1]
         assert {d[self._status_field()] for d in os_fake.items.values()} == {
@@ -116,11 +122,11 @@ class TestRegionStatusSeeding:
 
     @pytest.mark.usefixtures('reference_region_profile')
     def test_ingest_response_reports_seeded_count(self) -> None:
-        from src.routers.curation.ingest import _batch_response
+        from src.routers.curation._common_models import batch_response
         from src.services.curation.ingest_models import BatchIngestResult, IngestResult
 
         batch = BatchIngestResult(
             results=[IngestResult(image_path='/a.jpg', n_crops=3, n_region_queued=2)]
         )
-        [resp] = _batch_response(batch, []).results
+        [resp] = batch_response(batch, []).results
         assert resp.n_regions == 2

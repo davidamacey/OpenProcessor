@@ -257,18 +257,18 @@ def _text(result: Any, name: str) -> str:
     return value.decode() if isinstance(value, bytes) else str(value)
 
 
-def _answer(result: Any, plan: wire.EnginePlan) -> EngineAnswer:
+def _answer(result: Any, plan: wire.EnginePlan, *, derived: bool) -> EngineAnswer:
     branches = wire.decode_branch_status(_text(result, wire.BRANCH_STATUS))
     outputs: dict[str, Any] = {}
     status = _text(result, wire.STATUS)
     if status == wire.STATUS_OK:
-        for name in (wire.SIZE, *wire.expected_outputs(plan)):
+        for name in (wire.SIZE, *wire.expected_outputs(plan, derived=derived)):
             value = result.as_numpy(name)
             if value is None:
                 continue  # the branch that makes it failed; its branch_status says so
             outputs[name] = (
                 [bytes(v) for v in value.reshape(-1)]
-                if name in (wire.CROP_JPEGS, wire.DERIVATIVE_JPEGS)
+                if name in (wire.CROP_JPEGS, wire.DERIVATIVE_JPEGS, wire.DERIVED_NAMES)
                 else value
             )
     return EngineAnswer(status, _text(result, wire.DECODE_ROUTE), branches, outputs)
@@ -329,9 +329,14 @@ async def process(
     photo: bytes | PhotoFile,
     plan: wire.EnginePlan,
     boxes: np.ndarray | None = None,
+    derived: wire.DerivedSpec | None = None,
 ) -> EngineAnswer:
     """The engine's answer for ``photo`` under ``plan``: the encoded image's bytes, or a file the
     engine reads by its key (:func:`source_document`).
+
+    With ``derived`` the engine writes the photo's crops and thumbnails to the store and the
+    answer's ``outputs`` hold ``derived_names`` (the names written) in place of ``crop_jpegs`` and
+    ``derivative_jpegs``.
 
     Raises:
         EngineCallError: no answer after the retries (``overloaded`` when the last one was the
@@ -340,6 +345,8 @@ async def process(
     inputs = [_photo_input(photo), _bytes_input(wire.PLAN, plan.to_json().encode())]
     if boxes is not None:
         inputs.append(_boxes_input(boxes))
+    if derived is not None:
+        inputs.append(_bytes_input(wire.DERIVED, derived.to_json().encode()))
     attempts = 0
     try:
         async for attempt in AsyncRetrying(
@@ -355,7 +362,7 @@ async def process(
                 result = await pool.infer(
                     wire.MODEL_NAME, inputs, [], timeout=TIMEOUT_SECONDS, retries=0
                 )
-                return _answer(result, plan)
+                return _answer(result, plan, derived=derived is not None)
     except _CALL_ERRORS as exc:
         code = _code(exc)
         OP_ENGINE_CALL_FAILURES_TOTAL.labels(code=code, outcome='exhausted').inc()

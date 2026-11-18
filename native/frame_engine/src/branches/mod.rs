@@ -13,17 +13,20 @@ pub mod detect;
 pub mod embed;
 pub mod faces;
 pub mod ocr;
+pub mod raw_suppress;
+pub mod region;
 
 use gpu_frame::OutputTensor;
 
 /// The branches this engine builds, each a `branch_status` entry.
-pub const BUILT: [&str; 7] = [
+pub const BUILT: [&str; 8] = [
     "detect",
     "embed_frame",
     "embed_crops",
     "faces",
     "face_embed",
     "ocr",
+    "region",
     "derivatives",
 ];
 

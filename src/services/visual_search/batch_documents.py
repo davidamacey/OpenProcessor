@@ -6,36 +6,43 @@ from __future__ import annotations
 from typing import Any
 
 import numpy as np
-from PIL import Image
 
+from src.domain.content_ref import PhotoFile
 from src.utils.face_response import face_landmark_mismatch
 
 
-def _image_size(result: dict, img_bytes: bytes) -> tuple[int, int]:
-    """Width and height from the inference response, else from the JPEG header."""
+def _image_size(result: dict) -> tuple[int, int]:
+    """Width and height from the engine's answer (0, 0 when no stage ran)."""
     orig_shape = result.get('orig_shape')
     if orig_shape:
         return orig_shape[1], orig_shape[0]
-    from src.utils.affine import get_jpeg_dimensions_fast
+    return 0, 0
 
-    try:
-        return get_jpeg_dimensions_fast(img_bytes)
-    except (OSError, ValueError, Image.DecompressionBombError):
-        return 0, 0
+
+def held_bytes(photo: bytes | PhotoFile) -> bytes:
+    """The bytes of a byte image: the exact-content steps (duplicate check, claim) read them until
+    they take a file's content reference."""
+    if isinstance(photo, PhotoFile):
+        raise TypeError(f'the exact-content steps need the image bytes, not the file {photo.key}')
+    return photo
+
+
+def _byte_size(photo: bytes | PhotoFile) -> int:
+    return photo.content.size if isinstance(photo, PhotoFile) else len(photo)
 
 
 def _image_document(
-    result: dict, img_bytes: bytes, image_id: str, image_path: str | None, image_hash: str
+    result: dict, photo: bytes | PhotoFile, image_id: str, image_path: str | None, image_hash: str
 ) -> dict[str, Any]:
     # Handle both unified (global_embedding) and legacy (image_embedding) responses
     global_embedding = np.array(result.get('global_embedding', result.get('image_embedding', [])))
-    width, height = _image_size(result, img_bytes)
+    width, height = _image_size(result)
     doc: dict[str, Any] = {
         'image_id': image_id,
         'image_path': image_path or image_id,
         'global_embedding': global_embedding,
         'imohash': image_hash,
-        'file_size_bytes': len(img_bytes),
+        'file_size_bytes': _byte_size(photo),
         'width': width,
         'height': height,
     }
@@ -89,7 +96,7 @@ def _face_documents(
 
 def build_documents(
     inference_results: list[dict],
-    to_process: list[tuple[bytes, str, str | None]],
+    to_process: list[tuple[bytes | PhotoFile, str, str | None]],
     hashes: list[str],
     to_process_indices: list[int],
     timestamp: str,
@@ -101,7 +108,7 @@ def build_documents(
     for result, data_tuple, orig_idx in zip(
         inference_results, to_process, to_process_indices, strict=False
     ):
-        img_bytes, image_id, image_path = data_tuple
+        photo, image_id, image_path = data_tuple
         if 'error' in result:
             errors.append({'image_id': image_id, 'error': result['error']})
             continue
@@ -112,7 +119,7 @@ def build_documents(
         if has_faces and (reason := face_landmark_mismatch(result)):
             errors.append({'image_id': image_id, 'error': reason})
             continue
-        documents.append(_image_document(result, img_bytes, image_id, image_path, hashes[orig_idx]))
+        documents.append(_image_document(result, photo, image_id, image_path, hashes[orig_idx]))
         if has_faces:
             face_documents.extend(_face_documents(result, image_id, image_path, timestamp))
     return documents, face_documents, errors

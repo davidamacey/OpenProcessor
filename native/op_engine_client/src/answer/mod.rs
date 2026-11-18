@@ -21,7 +21,8 @@ pub use self::branches::{
 };
 pub use self::error::AnswerError;
 pub use self::outputs::{
-    Detections, FaceEmbeddings, Faces, FrameSize, Letterbox, TextLines, expected_outputs,
+    Detections, DetectorError, FaceEmbeddings, Faces, FrameSize, Letterbox, Regions, TextLines,
+    expected_outputs,
 };
 pub use self::tensor::Matrix;
 use self::tensor::Outputs;
@@ -40,12 +41,16 @@ pub struct Answer {
     pub branches: BTreeMap<BranchName, BranchState>,
     /// The decoded frame's size in pixels, once decoded.
     pub size: Option<FrameSize>,
-    /// `detect`: boxes, scores, classes, the letterbox and the blur sums.
+    /// `detect`: boxes, scores, classes, the detector of each, the letterboxes and the blur sums.
     pub detections: Option<Detections>,
     /// `embed_frame`: the whole frame's vector, not normalised.
     pub whole_embedding: Option<Vec<f32>>,
     /// `embed_crops`: one vector per picked box, and which boxes were picked.
     pub crop_embeddings: Option<CropEmbeddings>,
+    /// A plan that cuts crops from the request's `boxes` (`embed_crops` or `crops` inline, no
+    /// `detect`): `[pixels, sum, sum of squares]` of the Laplacian, row 0 the whole frame, then one
+    /// row per given box in the request's order.
+    pub box_blur_sums: Option<Vec<[i64; 3]>>,
     /// `crops` inline: one JPEG per box, as slices of the response.
     pub crop_jpegs: Option<Vec<Bytes>>,
     /// `faces`: boxes, scores, landmarks and blur sums.
@@ -54,6 +59,8 @@ pub struct Answer {
     pub face_embeddings: Option<FaceEmbeddings>,
     /// `ocr`: one row per text line.
     pub text: Option<TextLines>,
+    /// `region`: the boxes found inside each given box.
+    pub regions: Option<Regions>,
     /// `derivatives`: one JPEG per rendition, in the plan's order.
     pub derivative_jpegs: Option<Vec<Bytes>>,
 }
@@ -105,10 +112,12 @@ impl Answer {
             detections: None,
             whole_embedding: None,
             crop_embeddings: None,
+            box_blur_sums: None,
             crop_jpegs: None,
             faces: None,
             face_embeddings: None,
             text: None,
+            regions: None,
             derivative_jpegs: None,
         };
         if status != PhotoStatus::Ok {

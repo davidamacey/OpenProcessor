@@ -115,6 +115,25 @@ def test_arms_alternate_in_a_b_b_a_order_within_a_row(bed: dict[str, str], tmp_p
     assert [r.rsplit(':', 1)[1] for r in runs] == ['r1', 'r1', 'r2', 'r2']
 
 
+def test_derived_dir_goes_to_the_native_arms_engine_rows_only(
+    bed: dict[str, str], tmp_path: Path
+) -> None:
+    def engine_rows(out: str) -> list[str]:
+        return [ln for ln in lines(out, 'RUN') if 'op-fe-loadgen engine ' in ln]
+
+    with_option = engine_rows(
+        hold('h2', bed, tmp_path, '--sets', 'coco', '--derived-dir', 'projects/1/derived').stdout
+    )
+    native = [ln for ln in with_option if ':native:' in ln]
+    python = [ln for ln in with_option if ':python:' in ln]
+    assert native
+    assert python
+    assert all('--derived-dir projects/1/derived' in ln for ln in native)
+    assert not any('--derived-dir' in ln for ln in python)
+    without = engine_rows(hold('h2', bed, tmp_path, '--sets', 'coco').stdout)
+    assert not any('--derived-dir' in ln for ln in without)
+
+
 def test_h2_has_the_in_flight_ladder_z_rows_and_the_input_only_row(
     bed: dict[str, str], tmp_path: Path
 ) -> None:

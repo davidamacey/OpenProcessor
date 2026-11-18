@@ -68,7 +68,10 @@ impl<S: PartSink> Intake<S> {
                 }
                 Ok(photo.map(|p| (p, size, permit)))
             }
-            Err(Stop::Refused(refusal)) => Err(refusal),
+            Err(Stop::Refused(refusal)) => {
+                pipe.abandon().await;
+                Err(refusal)
+            }
             Err(Stop::WriterGone) => Err(match pipe.end().await {
                 Err(e) => storage_refusal(&e, self.state.disk.volume()),
                 Ok(_) => Refusal::Internal,
@@ -77,7 +80,7 @@ impl<S: PartSink> Intake<S> {
     }
 
     /// Chunks from the body to the writer task, the cap checked on the running size. When this
-    /// returns an error, `pipe` is dropped by the caller and the writer task discards the part.
+    /// returns an error, the caller abandons `pipe` and the writer task discards the part.
     async fn pump(
         &self,
         field: &mut Field<'_>,

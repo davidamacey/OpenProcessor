@@ -3,6 +3,7 @@ choose, one uniform row each, built from the live source it describes."""
 
 from __future__ import annotations
 
+import dataclasses
 from typing import TYPE_CHECKING, Any
 
 
@@ -173,9 +174,7 @@ def test_an_active_ingest_profile_makes_the_ingest_rows_project_scoped(
     from src.services.curation.ingest_detector import IngestProfiles
 
     primary = DetectionProfile.from_env('OP_INGEST_PRIMARY', name='primary')
-    stored = IngestProfiles(
-        primary=primary, secondary=primary, source='stored', ref=('house_profile', 3)
-    )
+    stored = IngestProfiles(detectors=(primary, primary), source='stored', ref=('house_profile', 3))
     monkeypatch.setattr(mc, 'project_ingest_profiles', lambda: stored)
     rows = _rows()
     for role in ('item_detector', 'secondary_classifier'):
@@ -183,3 +182,33 @@ def test_an_active_ingest_profile_makes_the_ingest_rows_project_scoped(
         assert rows[role]['settable'] is True, role
         assert 'ingest_profiles' in rows[role]['settable_via'], role
     assert 'house_profile' in rows['item_detector']['reason']
+
+
+def _with_detectors(
+    monkeypatch: pytest.MonkeyPatch, models: list[str]
+) -> dict[str, dict[str, Any]]:
+    from src.config.detection_profile import DetectionProfile
+    from src.services.curation import model_choices as mc
+    from src.services.curation.ingest_detector import IngestProfiles
+
+    base = DetectionProfile.from_env('OP_INGEST_PRIMARY', name='primary')
+    detectors = tuple(
+        dataclasses.replace(base, detector_model=model, name=f'd{n}')
+        for n, model in enumerate(models)
+    )
+    monkeypatch.setattr(
+        mc, 'project_ingest_profiles', lambda: IngestProfiles(detectors=detectors, source='env')
+    )
+    return _rows()
+
+
+def test_one_row_per_later_detector(monkeypatch: pytest.MonkeyPatch) -> None:
+    one = _with_detectors(monkeypatch, ['a'])
+    assert one['item_detector']['current'] == 'a'
+    assert one['secondary_classifier']['current'] is None
+    assert 'secondary_classifier_2' not in one
+
+    three = _with_detectors(monkeypatch, ['a', 'b', 'c'])
+    assert [three[r]['current'] for r in ('item_detector', 'secondary_classifier')] == ['a', 'b']
+    assert three['secondary_classifier_2']['current'] == 'c'
+    assert three['secondary_classifier_2']['label'] != three['secondary_classifier']['label']

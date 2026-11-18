@@ -30,10 +30,18 @@ async def start(client: httpx.AsyncClient, slug: str, **body: Any) -> httpx.Resp
 
 
 @pytest.mark.asyncio
-async def test_config_serves_the_roots_and_run_bounds(app, pg, client, served_root) -> None:
+async def test_config_serves_the_roots_and_run_bounds(
+    app, pg, client, served_root, monkeypatch
+) -> None:
+    """The route lists ``configured_source_roots`` (never the kept originals, which the image
+    server adds to its own list); ``served_root`` patches only the image server's list."""
+    from src.routers.curation import ingest_bulk
+
+    roots = (served_root.resolve(), served_root.parent / 'second')
+    monkeypatch.setattr(ingest_bulk, 'configured_source_roots', lambda config=None: roots)
     project(app, pg, 'rc-one')
     body = (await client.get(url('rc-one', 'bulk/config'))).json()
-    assert body['source_roots'] == [str(served_root.resolve())]
+    assert body['source_roots'] == [str(r) for r in roots]
     assert body['default_extensions'] == ['.jpg', '.jpeg', '.png']
     assert 1 <= body['default_batch_size'] <= body['max_batch_size']
 

@@ -27,6 +27,9 @@ NOT_STORAGE_KEYS = frozenset(
         'idempotency_key',
         'dedupe_key',
         'item_key',
+        # integer join keys of a photo and a box row, never a path
+        'photo_key',
+        'box_key',
         'model_key',
         'source_key',
         'index_prefix',

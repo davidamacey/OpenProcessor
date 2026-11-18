@@ -52,8 +52,8 @@ async def active_region_profiles() -> dict[str, DetectionProfile]:
 
 
 async def ingest_models_by_project() -> dict[str, frozenset[str]]:
-    """``slug -> models`` its ACTIVE ingest profile names as primary or secondary
-    ingest detector (empty when none is active)."""
+    """``slug -> models`` its ACTIVE ingest profile names as one of its
+    ingest detectors (empty when none is active)."""
     from src.schemas.curation.ingest_profile import IngestProfileBody
 
     async with tx('ingest models in use') as session:
@@ -62,15 +62,13 @@ async def ingest_models_by_project() -> dict[str, frozenset[str]]:
     out: dict[str, frozenset[str]] = {slug: frozenset() for slug in projects}
     for a in active:
         body = IngestProfileBody.model_validate(a.body)
-        out[a.slug] = frozenset(
-            spec.model for spec in (body.primary, body.secondary) if spec is not None
-        )
+        out[a.slug] = frozenset(spec.model for spec in body.detectors)
     return out
 
 
 async def ingest_detector_users(model_name: str) -> list[str]:
     """Slugs of the projects whose ACTIVE ingest profile names ``model_name`` as
-    their primary or secondary ingest detector."""
+    one of their ingest detectors."""
     return [
         slug for slug, models in (await ingest_models_by_project()).items() if model_name in models
     ]

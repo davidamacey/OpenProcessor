@@ -1,0 +1,133 @@
+#!/usr/bin/env python3
+"""Cases for the key rule of derived files, in both languages.
+
+Writes ``contracts/json/derived_key_cases.json``: boxes with their box id, crop variants and
+file names, the table of thumbnail names with their long side and quality, and whole keys in the
+Rust store's form and in Python's. The answers are never typed here: ``src/domain/derived_keys.py``
+and ``src/domain/storage_keys.py`` are the definition, and ``native/frame_engine/src/photo/derived_files.rs``
+(and ``native/op_storage`` for the key) are held to them case by case.
+"""
+
+from __future__ import annotations
+
+import json
+import random
+import sys
+from pathlib import Path
+from typing import Any
+
+from _case_file import run
+
+
+ROOT = Path(__file__).resolve().parents[2]
+OUT = ROOT / 'contracts' / 'json' / 'derived_key_cases.json'
+SCRIPT = 'scripts/codegen/derived_key_cases.py'
+SOURCES = ['src/domain/derived_keys.py', 'src/domain/storage_keys.py']
+
+IMAGE = '0123456789abcdef0123456789abcdef'
+#: Values that round at the fifth decimal, in every way a float can: exact ties of a binary
+#: fraction (``0.03125``), decimal ties that sit just above or below, and the ends of the range.
+EDGES = [
+    0.0, 1.0, 0.5, 0.25, 0.1, 0.2, 0.3, 0.7, 0.9, 0.03125, 0.09375, 0.15625, 0.00005, 0.00015,
+    0.12345, 0.12355, 0.99995, 0.99999, 0.00001, 0.33333, 0.66667, 0.1234, 0.12341, 0.12349,
+    0.45675, 0.45685, 0.00625, 0.01875,
+]  # fmt: skip
+
+
+def _boxes() -> list[list[float]]:
+    rng = random.Random(20261117)
+    boxes = [[0.0, 0.0, 1.0, 1.0], [0.0, 0.0, 0.0, 0.0], [1.0, 1.0, 1.0, 1.0]]
+    boxes.extend(EDGES[i : i + 4] for i in range(len(EDGES) - 3))
+    boxes.extend(
+        [(2 * k + 1) / 20000, (2 * k + 3) / 20000, 1 - (2 * k + 1) / 20000, 1.0] for k in range(40)
+    )
+    for _ in range(60):
+        x1, y1 = rng.random() * 0.8, rng.random() * 0.8
+        boxes.append([x1, y1, x1 + rng.random() * 0.2, y1 + rng.random() * 0.2])
+    return boxes
+
+
+def _variants() -> list[dict[str, Any]]:
+    pads = [0.0, 0.1, 0.25, 0.6, 1.0, 1.5, 2.0, 0.05, 0.3333333333333333]
+    sides = [0, 32, 64, 320, 1024, 2048, 4096]
+    out = [{'pad': 0.0, 'min_side': 0, 'max_side': 0}]
+    for pad in pads:
+        for min_side, max_side in [(0, 0), (0, 1024), (320, 0), (320, 1024), (32, 64)]:
+            out.append({'pad': pad, 'min_side': min_side, 'max_side': max_side})
+    out.extend({'pad': 0.6, 'min_side': side, 'max_side': 4096} for side in sides)
+    out.append({'pad': 0.6, 'min_side': 4096, 'max_side': 8192})
+    out.extend({'pad': pad, 'min_side': 0, 'max_side': 8192} for pad in (0.0, 0.6))
+    return out
+
+
+def render() -> str:
+    if str(ROOT) not in sys.path:
+        sys.path.insert(0, str(ROOT))
+    from src.domain import derived_keys as dk
+    from src.domain.storage_keys import crop_key, make_key, rust_key
+
+    boxes = _boxes()
+    variants = _variants()
+    cases: dict[str, Any] = {
+        'generated_by': SCRIPT,
+        'sources': SOURCES,
+        'box_ids': [
+            {'box': b, 'text': ':'.join(f'{v:.4f}' for v in b), 'box_id': dk.box_id(b)}
+            for b in boxes
+        ],
+        'variants': [{**v, 'variant': dk.variant(**v)} for v in variants],
+        'crop_names': [
+            {'box': b, **v, 'name': dk.crop_name(b, **v)}
+            for b, v in zip(boxes[::2], variants * 4, strict=False)
+        ],
+        'renditions': [
+            {
+                'name': r.name,
+                'long_side': r.long_side,
+                'quality': r.quality,
+                'file_name': dk.rendition_file_name(r.name),
+            }
+            for r in dk.RENDITIONS
+        ],
+        'keys': [],
+    }
+    for project_key in (1, 12, 987654321):
+        for box, v in zip(boxes[:3], variants[:3], strict=True):
+            name = dk.crop_name(box, **v)
+            python = crop_key(project_key, IMAGE, name)
+            cases['keys'].append(
+                {
+                    'project_key': project_key,
+                    'image_id': IMAGE,
+                    'kind': dk.CROPS,
+                    'name': name,
+                    'rust_key': rust_key(python),
+                    'python_key': python,
+                }
+            )
+        for r in dk.RENDITIONS:
+            file_name = dk.rendition_file_name(r.name)
+            python = make_key(
+                'store', *dk.derived_dir(project_key).split('/'), dk.THUMBS, IMAGE, file_name
+            )
+            cases['keys'].append(
+                {
+                    'project_key': project_key,
+                    'image_id': IMAGE,
+                    'kind': dk.THUMBS,
+                    'name': file_name,
+                    'rust_key': rust_key(python),
+                    'python_key': python,
+                }
+            )
+    return json.dumps(cases, indent=2, sort_keys=True) + '\n'
+
+
+def main(argv: list[str] | None = None) -> int:
+    # the sibling module is found at run time, not by mypy: the annotation types its answer
+    status: int = run(argv, doc=__doc__, script=SCRIPT, out=OUT, render=render)
+    return status
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

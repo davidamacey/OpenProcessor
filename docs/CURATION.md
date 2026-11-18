@@ -258,9 +258,10 @@ affects future ingests only. [Ingest policy](../docs-site/docs/guides/ingest-pol
 ### Ingest profiles
 
 A project's ingest detector is its active **ingest profile**, a named, revisioned config
-document (`/curation/projects/{project}/ingest_profiles`) with a required `primary`
-detector and an optional `secondary` classifier, each with `model`, `version`,
-`input_size`, `labels_path`, `confidence_floor` and `batch_limit`. With none active, the
+document (`/curation/projects/{project}/ingest_profiles`) holding a list of `detectors`
+(1 to `OP_INGEST_MAX_DETECTORS`; the first serves fused boxes), each with `model`,
+`version`, `input_size`, `labels_path`, `confidence_floor`, `batch_limit` and `output`
+(`fused` or `raw`). With none active, the
 deployment's `OP_INGEST_PRIMARY_*` / `OP_INGEST_SECONDARY_*` settings apply. Activating
 checks that Triton serves the models. The ingest policy no longer has a `detector` field:
 a stored one is reset with a logged message and the project falls back to the deployment

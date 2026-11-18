@@ -16,8 +16,10 @@ UPDATED = '2026-09-24T14:28:23+00:00'
 
 
 PROFILES = SimpleNamespace(
-    primary=SimpleNamespace(name='det', detector_model='det_x', assigns_class=False),
-    secondary=SimpleNamespace(name='item', detector_model='item_x', assigns_class=True),
+    detectors=(
+        SimpleNamespace(name='det', detector_model='det_x', assigns_class=False),
+        SimpleNamespace(name='item', detector_model='item_x', assigns_class=True),
+    )
 )
 
 
@@ -195,3 +197,22 @@ async def test_default_repair_leaves_items_eligible_for_an_immediate_retry() -> 
     assert a['class_source'] == 'det_proposal'
     assert a.get('vlm_class_attempted_at') is None
     assert a.get('vlm_class_empty_reason') is None
+
+
+def test_a_class_by_any_later_detector_is_restored_as_its_own_source() -> None:
+    profiles: Any = SimpleNamespace(
+        detectors=(
+            SimpleNamespace(name='det', detector_model='det_x', assigns_class=False),
+            SimpleNamespace(name='second', detector_model='second_x', assigns_class=True),
+            SimpleNamespace(name='third', detector_model='third_x', assigns_class=True),
+        )
+    )
+    classified = {'class_id': 3}
+    assert repair.ingest_class_source({'class_detector': 'third_x', **classified}, profiles) == (
+        'third_model'
+    )
+    assert repair.ingest_class_source({'class_detector': 'second_x', **classified}, profiles) == (
+        'second_model'
+    )
+    assert repair.ingest_class_source({'class_detector': 'third_x'}, profiles) is None
+    assert repair.ingest_class_source({'class_detector': 'det_x'}, profiles) == 'det_proposal'

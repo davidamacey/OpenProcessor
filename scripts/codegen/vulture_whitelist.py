@@ -159,6 +159,12 @@ _.import_item  # import and combine claim builders: wired by storage steps 2 to 
 _.DEFAULT_PRECEDENCE  # the machine class precedence order: wired by storage steps 2 to 4; entry removed by that lane
 _.profile_lanes  # scripts/codegen/frame_engine_lane_budget.py: the installer profile lane arithmetic the recorded lane_budget.json and tests/test_frame_engine_profile_sizes.py are held to; its generator was deleted with the Python engine (lane A1, chapter 1)
 _.sized_megapixels  # scripts/codegen/frame_engine_lane_budget.py: the sizing arithmetic the recorded lane_budget.json is held to; its generator was deleted with the Python engine (lane A1, chapter 1)
-_.cpu_reason_route  # src/domain/decode_route.py: the route vocabulary's reference function, now called by tests only because the Python engine was its caller (lane A1, chapter 1); lane A2 decides delete or keep
-_.unsupported  # src/domain/frame_engine_wire.py: the plan's refused-branch list, now called by tests only because the Python engine was its caller (lane A1, chapter 1); lane B3a-2 decides delete or keep
-_.whole_square_geometry  # src/domain/image_geometry.py: the whole-frame square, now called by tests/gpu only because the Python engine was its caller (lane A1, chapter 1); lane A2 decides delete or keep
+_.project_crop_cache_dir  # src/services/curation/source_image_cache.py: unused once ingest stops saving crop bytes (lane D2, chapter 1); lane D4b deletes the crop cache and this entry
+_.write_crop_cache  # src/services/curation/source_image_cache.py: unused once ingest stops saving crop bytes (lane D2, chapter 1); lane D4b deletes the crop cache and this entry
+_.has_work  # src/domain/frame_engine_wire.py: DerivedSpec.has_work, the derived_work flag of parse_plan: first caller lane D2 (chapter 1); entry removed by that lane
+_.format_detections  # TritonClient.format_detections: no caller since lane D3; lane D3b deletes the client and this entry
+_.infer_fused_detector  # TritonClient.infer_fused_detector: no caller since lane D3; lane D3b deletes the client and this entry
+_.infer_yolo_clip_cpu  # TritonClient.infer_yolo_clip_cpu: no caller since lane D3; lane D3b deletes the client and this entry
+_.get_jpeg_dimensions_fast  # src/utils/affine.py: no caller since lane D3; lane D3b deletes it and this entry
+_.validate_image  # src/utils/image_processing.py: no caller since lane D3; lane D3b deletes it and this entry
+_.FastFaceClient  # src/clients/fast_face_client.py: no caller since lane D3; lane D3b deletes the client and this entry

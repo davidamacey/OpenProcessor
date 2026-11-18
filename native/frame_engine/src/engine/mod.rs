@@ -30,6 +30,7 @@ use crate::colour::ColourStep;
 use crate::lane_budget;
 use crate::metrics::{ByCause, ByCode, Metrics};
 use crate::photo::budget::GpuBudget;
+use crate::photo::derived_files::{DerivedRequest, DerivedStore};
 use crate::photo::read::KeyedRoots;
 use crate::photo::{PhotoFlow, PhotoSettings};
 use crate::pipeline::{Photo, PhotoAnswer, Pipeline, PipelineError};
@@ -182,7 +183,11 @@ impl GpuPipeline {
     /// # Errors
     ///
     /// Any start step fails (device identity, CUDA context, pools, region, model-server channels, kernels, registration); the text names the step.
-    pub fn start(s: &Settings, metrics: Arc<Metrics>) -> Result<Self, String> {
+    pub fn start(
+        s: &Settings,
+        metrics: Arc<Metrics>,
+        derived: Option<Arc<DerivedStore>>,
+    ) -> Result<Self, String> {
         let (_, bus) = identify(s.expect_bus_id.as_deref())?;
         let dictionary = step("OCR dictionary", || {
             CtcDecoder::from_file(std::path::Path::new(DICTIONARY_PATH))
@@ -271,6 +276,7 @@ impl GpuPipeline {
             colour: ColourStep::new(s.colour_tables as usize, metrics.colour_table_bytes.clone()),
             metrics,
             dictionary: Arc::new(dictionary),
+            derived,
         };
         Ok(Self {
             flow,
@@ -318,6 +324,14 @@ impl Pipeline for GpuPipeline {
 
     fn check_source(&self, file: &FileRef) -> Result<(), RequestError> {
         self.flow.settings.keyed.check(file)
+    }
+
+    fn check_derived(&self, _derived: &DerivedRequest) -> Result<(), RequestError> {
+        self.flow
+            .derived
+            .as_ref()
+            .map(|_| ())
+            .ok_or_else(RequestError::missing_store)
     }
 
     async fn check(&self) {

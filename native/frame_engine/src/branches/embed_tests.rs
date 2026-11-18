@@ -43,7 +43,14 @@ fn the_frame_square_is_the_centre_of_the_shorter_edge_fit() {
 
 #[test]
 fn crops_go_in_chunks_of_the_plan_batch_each_square_letterboxed_in_its_slot() {
-    let plan = crop_plan(&crop_spec(2), None, &RECTS, Some(&[2, 7, 16])).expect("plan");
+    let plan = crop_plan(
+        &crop_spec(2),
+        &[None],
+        &RECTS,
+        Some(&[2, 7, 16]),
+        &[0, 0, 0],
+    )
+    .expect("plan");
     assert_eq!(plan.picked, [true, true, true]);
     let sizes: Vec<[i64; 4]> = plan.chunks.iter().map(|c| c.input.shape).collect();
     assert_eq!(sizes, [[2, 3, 224, 224], [1, 3, 224, 224]]);
@@ -70,10 +77,10 @@ fn crops_go_in_chunks_of_the_plan_batch_each_square_letterboxed_in_its_slot() {
             assert!(r.extent().expect("extent") <= c.input.bytes());
         }
     }
-    let one = crop_plan(&crop_spec(32), None, &RECTS, None).expect("plan");
+    let one = crop_plan(&crop_spec(32), &[None], &RECTS, None, &[]).expect("plan");
     assert_eq!(one.chunks.len(), 1);
     assert!(
-        crop_plan(&crop_spec(32), None, &[], None)
+        crop_plan(&crop_spec(32), &[None], &[], None, &[])
             .expect("plan")
             .chunks
             .is_empty()
@@ -83,10 +90,41 @@ fn crops_go_in_chunks_of_the_plan_batch_each_square_letterboxed_in_its_slot() {
 #[test]
 fn embed_classes_picks_the_wanted_detections_only() {
     let wanted = BTreeSet::from([2, 16]);
-    let plan = crop_plan(&crop_spec(32), Some(&wanted), &RECTS, Some(&[2, 7, 16])).expect("plan");
+    let plan = crop_plan(
+        &crop_spec(32),
+        &[Some(&wanted)],
+        &RECTS,
+        Some(&[2, 7, 16]),
+        &[0, 0, 0],
+    )
+    .expect("plan");
     assert_eq!(plan.picked, [true, false, true]);
     let rois: Vec<[i64; 4]> = plan.chunks[0].resamples.iter().map(|r| r.roi).collect();
     assert_eq!(rois, [[158, 84, 312, 418], [938, 656, 62, 94]]);
+}
+
+#[test]
+fn each_detectors_own_set_picks_its_own_boxes_and_a_detector_with_no_set_keeps_all() {
+    let main = BTreeSet::from([2]);
+    let second = BTreeSet::from([16]);
+    // classes 2, 7, 16 of the main detector, then 2, 16, 7 of the second, then 2, 7, 16 of a third
+    // with no set
+    let classes = [2, 7, 16, 2, 16, 7, 2, 7, 16];
+    let rects = [RECTS[0], RECTS[1], RECTS[2]].repeat(3);
+    let sources = [0, 0, 0, 1, 1, 1, 2, 2, 2];
+    let plan = crop_plan(
+        &crop_spec(32),
+        &[Some(&main), Some(&second), None],
+        &rects,
+        Some(&classes),
+        &sources,
+    )
+    .expect("plan");
+    assert_eq!(
+        plan.picked,
+        [true, false, false, false, true, false, true, true, true],
+        "class 2 only of the main, class 16 only of the second, all of the third"
+    );
 }
 
 #[test]

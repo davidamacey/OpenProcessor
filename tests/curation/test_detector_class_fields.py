@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
+from _content_fake import offline_file
 from _embedding_registry_fake import DEFAULT_STATE_FIELDS
 
 from curation.ingest_fakes import FakePEEncoder, FakeTritonPool, _jpeg_bytes
@@ -30,6 +31,9 @@ def _labels_inside_the_model_repository(tmp_path: Any, monkeypatch: pytest.Monke
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 DETECTIONS = [(0.05, 0.05, 0.6, 0.6, 0.9, 1), (0.1, 0.6, 0.4, 0.9, 0.8, 0)]
 FIELDS = ('detector_class_name', 'detector_class_id', 'detector_confidence')
@@ -71,7 +75,7 @@ async def test_a_proposal_keeps_the_detector_label_score_and_no_registry_id(tmp_
     svc, os_fake = _service(
         tmp_path, policy=IngestPolicy(), assigns_class=False, registry=_Registry(_Entry(7, 'x'))
     )
-    await svc.ingest_one(_jpeg_bytes(), '/tmp/a.jpg')
+    await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     docs = _by_label(os_fake)
     assert set(docs) == {'gadget', 'traffic_light'}  # normalized: the registry slug form
     light = docs['traffic_light']
@@ -90,7 +94,7 @@ async def test_by_name_resolution_records_the_registry_id_it_resolved_to(tmp_pat
         assigns_class=False,
         registry=_Registry(_Entry(4, 'traffic_light')),
     )
-    await svc.ingest_one(_jpeg_bytes(), '/tmp/a.jpg')
+    await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     docs = _by_label(os_fake)
     assert docs['traffic_light']['detector_class_id'] == 4
     assert docs['traffic_light']['class_id'] == 4
@@ -104,7 +108,7 @@ async def test_a_class_assigning_detector_below_its_floor_still_records_what_it_
 ) -> None:
     registry = _Registry(_Entry(0, 'gadget'), _Entry(1, 'traffic_light'))
     svc, os_fake = _service(tmp_path, policy=IngestPolicy(), assigns_class=True, registry=registry)
-    await svc.ingest_one(_jpeg_bytes(), '/tmp/a.jpg')
+    await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     docs = _by_label(os_fake)
     # 0.9 >= floor 0.85: labeled. 0.8 < floor: left an unlabeled low-confidence proposal.
     assert (docs['traffic_light']['class_id'], docs['traffic_light']['detector_class_id']) == (1, 1)
@@ -173,7 +177,7 @@ async def test_re_ingest_keeps_a_human_label_and_does_not_drop_detector_fields(
     svc, os_fake = _service(
         tmp_path, policy=IngestPolicy(), assigns_class=False, registry=_Registry(_Entry(7, 'x'))
     )
-    await svc.ingest_one(_jpeg_bytes(), '/tmp/a.jpg')
+    await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     crop_id, doc = next((k, v) for k, v in os_fake.items.items() if v['proposal_name'] == 'gadget')
     os_fake.items[crop_id] = {
         **doc,
@@ -184,7 +188,7 @@ async def test_re_ingest_keeps_a_human_label_and_does_not_drop_detector_fields(
         'class_validated': True,
     }
     os_fake.images.clear()  # defeat the duplicate-image shortcut
-    await svc.ingest_one(_jpeg_bytes(), '/tmp/a.jpg')
+    await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     after = os_fake.items[crop_id]
     assert (after['class_name'], after['class_source']) == ('widget', 'human')
     assert (after['detector_class_name'], after['detector_confidence']) == (

@@ -78,10 +78,13 @@ ENV TURBOJPEG_SOURCE=explicit \
 
 WORKDIR /repo
 COPY native /repo/native
-# the wire contract the engine embeds, from the named build context `contracts_json` (the root
-# .dockerignore keeps contracts/ out of the main context; hadolint cannot know a build context)
+# the contract files the engine's crates embed, from the named build context `contracts_json` (the
+# root .dockerignore keeps contracts/ out of the main context; hadolint cannot know a build
+# context): the wire contract, and the retired-variable list `op_config` embeds
 # hadolint ignore=DL3022
 COPY --from=contracts_json frame_engine_v1.json /repo/contracts/json/frame_engine_v1.json
+# hadolint ignore=DL3022
+COPY --from=contracts_json retired_env.json /repo/contracts/json/retired_env.json
 RUN --mount=type=cache,target=/usr/local/cargo/registry \
     --mount=type=cache,target=/repo/native/target \
     cargo build --release --locked --manifest-path native/Cargo.toml -p frame_engine \

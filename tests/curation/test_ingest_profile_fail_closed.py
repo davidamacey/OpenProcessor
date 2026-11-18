@@ -44,7 +44,7 @@ def test_a_loaded_fresh_store_with_no_activation_uses_the_env_profile() -> None:
     store = get_config_store()
     store.current = dataclasses.replace(store.current, loaded_at=time.monotonic())
     resolved = project_ingest_profiles()
-    assert (resolved.source, resolved.primary.detector_model) == ('env', 'env_model')
+    assert (resolved.source, resolved.detectors[0].detector_model) == ('env', 'env_model')
 
 
 @pytest.mark.asyncio

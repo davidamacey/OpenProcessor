@@ -3,9 +3,11 @@ and the API (docs/design/v070_rebuild/13_backend_speed_plan.md, D1 "Engine proto
 
 One request per image over KServe v2 ``ModelInfer`` to the model ``frame_engine``. Inputs:
 ``image`` (the encoded file, one BYTES element), ``plan`` (one JSON string, see :class:`EnginePlan`)
-and the optional ``boxes`` (stored ``bbox_norm`` rows, FP64 ``[n, 4]``: the caller supplies the
+the optional ``boxes`` (stored ``bbox_norm`` rows, FP64 ``[n, 4]``: the caller supplies the
 detections and the detector is not called; FP64 because the stored values are Python floats and
-the rectangle each one cuts must not move by a rounded pixel). Outputs: ``status``,
+the rectangle each one cuts must not move by a rounded pixel) and the optional ``derived``
+(:class:`DerivedSpec`: the engine writes the photo's crops and thumbnails to the store and answers
+their names, ``derived_names``). Outputs: ``status``,
 ``decode_route`` and ``branch_status`` always, ``size`` once the image decoded, then each branch's
 tensors (:data:`BRANCH_OUTPUTS`).
 
@@ -28,7 +30,14 @@ import json
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, NoReturn, cast
 
+from src.domain import derived_keys
 from src.domain.decode_route import GPU
+from src.domain.frame_engine_detectors import (
+    DETECTOR_OUTPUTS,
+    MAX_DETECTORS,
+    ExtraDetectorSpec,
+    RegionDetectorSpec,
+)
 from src.domain.image_geometry import CROP_FILL
 from src.domain.processing_plan import BRANCHES, CONDITIONAL, Branch
 
@@ -44,6 +53,9 @@ IMAGE = 'image'
 SOURCE = 'source'
 PLAN = 'plan'
 BOXES = 'boxes'
+#: The optional input that asks for the photo's derived files to be written; the engine answers
+#: their names as ``derived_names`` and leaves out ``crop_jpegs`` and ``derivative_jpegs``.
+DERIVED = 'derived'
 
 # Outputs, with their KServe datatypes
 STATUS = 'status'
@@ -53,7 +65,15 @@ SIZE = 'size'
 DET_BOXES = 'det_boxes'
 DET_SCORES = 'det_scores'
 DET_CLASSES = 'det_classes'
+#: Per kept box, the index of the detector that gave it (0 is the main one).
+DET_SOURCE = 'det_source'
 LETTERBOX = 'letterbox'
+#: One ``[scale, pad_w, pad_h]`` row per detector of the plan, in plan order (row 0 equals
+#: ``letterbox``); a detector that failed has a zero row.
+DET_LETTERBOX = 'det_letterbox'
+#: A JSON list ``[{"detector": 2, "error": "<text>"}]`` of the later detectors that failed; ``[]``
+#: when none did.
+DETECTOR_ERRORS = 'detector_errors'
 WHOLE_EMBEDDING = 'whole_embedding'
 CROP_EMBEDDINGS = 'crop_embeddings'
 CROP_EMBEDDED = 'crop_embedded'
@@ -72,9 +92,21 @@ OCR_SCORES = 'ocr_scores'
 OCR_CHAR_MIN = 'ocr_char_min'
 OCR_DET_SCORES = 'ocr_det_scores'
 OCR_OVERFLOW = 'ocr_overflow'
+REGION_BOXES = 'region_boxes'
+REGION_SCORES = 'region_scores'
+REGION_CLASSES = 'region_classes'
+REGION_COUNTS = 'region_counts'
 DERIVATIVE_JPEGS = 'derivative_jpegs'
+DERIVED_NAMES = 'derived_names'
 
-INPUT_DATATYPES: Mapping[str, str] = {IMAGE: 'BYTES', PLAN: 'BYTES', BOXES: 'FP64'}
+INPUT_DATATYPES: Mapping[str, str] = {
+    IMAGE: 'BYTES',
+    PLAN: 'BYTES',
+    BOXES: 'FP64',
+    DERIVED: 'BYTES',
+}
+#: The inputs a request may leave out (``source`` is the extension's, ``read_by_key``).
+OPTIONAL_INPUTS = frozenset({BOXES, DERIVED})
 OUTPUT_DATATYPES: Mapping[str, str] = {
     STATUS: 'BYTES',
     DECODE_ROUTE: 'BYTES',
@@ -83,7 +115,10 @@ OUTPUT_DATATYPES: Mapping[str, str] = {
     DET_BOXES: 'FP32',
     DET_SCORES: 'FP32',
     DET_CLASSES: 'INT32',
+    DET_SOURCE: 'INT32',
     LETTERBOX: 'FP64',
+    DET_LETTERBOX: 'FP64',
+    DETECTOR_ERRORS: 'BYTES',
     WHOLE_EMBEDDING: 'FP32',
     CROP_EMBEDDINGS: 'FP32',
     CROP_EMBEDDED: 'BOOL',
@@ -102,11 +137,30 @@ OUTPUT_DATATYPES: Mapping[str, str] = {
     OCR_CHAR_MIN: 'FP32',
     OCR_DET_SCORES: 'FP32',
     OCR_OVERFLOW: 'INT32',
+    REGION_BOXES: 'FP64',
+    REGION_SCORES: 'FP64',
+    REGION_CLASSES: 'INT32',
+    REGION_COUNTS: 'INT32',
     DERIVATIVE_JPEGS: 'BYTES',
+    DERIVED_NAMES: 'BYTES',
 }
 
 #: ``status``: ``ok`` or one of :data:`src.domain.decode_route.PREP_STATUSES`.
 STATUS_OK = 'ok'
+#: ``status`` of a photo whose derived files could not be written to the store: the answer is a
+#: normal one, and a retry later can succeed.
+STATUS_DERIVED_FAILED = 'derived_failed'
+#: The faults of the ``derived`` input, in the order the engine checks them; each is a gRPC
+#: ``INVALID_ARGUMENT`` with the details ``<fault>: <subject>``. ``derived_write_failed`` is not an
+#: answer: it is what the engine logs and counts when a write fails (the status is
+#: :data:`STATUS_DERIVED_FAILED`).
+DERIVED_FAULTS = (
+    'bad_derived_json',
+    'bad_derived_field',
+    'bad_key',
+    'derived_store_missing',
+    'derived_write_failed',
+)
 #: What the engine's gRPC front puts in front of the details of an ``INTERNAL`` it raised itself
 #: (the photo's own failure). An ``INTERNAL`` without it was made by the transport or the gRPC
 #: library (a reset or removed stream, a flow-control violation): the call may be sent again.
@@ -118,19 +172,33 @@ ENGINE_ERROR_PREFIX = 'frame engine: '
 DECODED_GPU = GPU
 DECODED_NONE = 'none'
 
-EngineBranch = Literal['detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr']
+EngineBranch = Literal[
+    'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr', 'region'
+]
 ENGINE_BRANCHES: tuple[EngineBranch, ...] = cast(
     'tuple[EngineBranch, ...]',
-    tuple(b for b in BRANCHES if b not in ('near_duplicates', 'region')),
+    tuple(b for b in BRANCHES if b != 'near_duplicates'),
 )
 #: Branches this engine runs; the others in the plan vocabulary answer ``unsupported_branch``.
 BUILT_BRANCHES: frozenset[str] = frozenset(
-    {'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'derivatives', 'ocr'}
+    {'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'derivatives', 'ocr', 'region'}
 )
 DERIVATIVES = 'derivatives'
 
 BRANCH_OUTPUTS: Mapping[str, tuple[str, ...]] = {
-    'detect': (DET_BOXES, DET_SCORES, DET_CLASSES, LETTERBOX, BLUR_SUMS),
+    # boxes of every detector, the main one's first, each in the letterboxed input pixels of its own
+    # detector (``det_source`` names it, ``det_letterbox`` has its letterbox); ``detector_errors``
+    # names the later detectors that failed. A one-detector plan answers them too.
+    'detect': (
+        DET_BOXES,
+        DET_SCORES,
+        DET_CLASSES,
+        LETTERBOX,
+        BLUR_SUMS,
+        DET_SOURCE,
+        DET_LETTERBOX,
+        DETECTOR_ERRORS,
+    ),
     'embed_frame': (WHOLE_EMBEDDING,),
     'embed_crops': (CROP_EMBEDDINGS, CROP_EMBEDDED),
     # boxes [n, 4] and landmarks [n, 10] (five x, y) in source pixels of the oriented frame, best
@@ -144,18 +212,29 @@ BRANCH_OUTPUTS: Mapping[str, tuple[str, ...]] = {
     # lowest), ``ocr_det_scores`` [n] (the detector's mean map value in the box); ``ocr_overflow``
     # [1]: lines past ``max_lines`` that were detected and dropped (the lowest detector scores).
     'ocr': (OCR_QUADS, OCR_TEXTS, OCR_SCORES, OCR_CHAR_MIN, OCR_DET_SCORES, OCR_OVERFLOW),
+    # the detector run inside each given box (the request input ``boxes``): rows of 4 normalised to
+    # the given box, a score and a class each, and how many rows each given box has
+    'region': (REGION_BOXES, REGION_SCORES, REGION_CLASSES, REGION_COUNTS),
 }
 CROPS_OUTPUTS: tuple[str, ...] = (CROP_JPEGS,)
+#: The frame's blur row, then one per given box in input order (``detect::blur_sums``), answered by
+#: a plan that cuts crops from the request's ``boxes`` (it runs ``embed_crops`` or has ``crops:
+#: inline``, and not ``detect``, whose answer already holds ``blur_sums``).
+BOXES_CROPS_OUTPUTS: tuple[str, ...] = (BLUR_SUMS,)
 
 CropsMode = Literal['inline', 'none']
-#: Shorter side to ``size``, centre crop, antialiased bilinear (Pillow ``BILINEAR``):
-#: ``src.utils.pe_preprocess.whole_frame_rgb_from_image``.
-FRAME_RECIPES = ('whole_frame',)
-#: The crop rectangle, the whole box scaled to fit the square (aspect kept; antialiased when the box
-#: is larger than the square, plain bilinear when smaller), the rest of the square ``fill``:
+#: ``whole_frame``: shorter side to ``size``, centre crop, antialiased bilinear (Pillow ``BILINEAR``):
+#: ``src.utils.pe_preprocess.whole_frame_rgb_from_image``. ``whole_frame_bilinear``: the same cut with
+#: OpenCV's plain bilinear (``Filter::Bilinear``), MobileCLIP's rule (``mobileclip2_s2`` in
+#: ``examples/embedding/catalog.tsv``).
+FRAME_RECIPES = ('whole_frame', 'whole_frame_bilinear')
+#: ``letterbox``: the crop rectangle, the whole box scaled to fit the square (aspect kept; antialiased
+#: when the box is larger than the square, plain bilinear when smaller), the rest of the square ``fill``:
 #: ``src.domain.image_geometry.letterbox_geometry`` is the geometry and the rule beside it the
 #: resample on every path (the engine's kernels and the API's host copy, ``src.utils.pe_preprocess``).
-CROP_RECIPES = ('letterbox',)
+#: ``center_crop_bilinear``: the box cut to its shorter side, the centred square scaled to ``size``
+#: with plain bilinear, no fill (MobileCLIP's rule; the engine holds it, ``branches/embed.rs``).
+CROP_RECIPES = ('letterbox', 'center_crop_bilinear')
 
 BranchState = Literal['ok', 'error', 'not_run']
 UNSUPPORTED_BRANCH = 'unsupported_branch'
@@ -175,6 +254,8 @@ PlanFault = Literal[
     'condition_on_unconditional',
     'boxes_with_detect',
     'unused_boxes',
+    'too_many_detectors',
+    'region_detector_needs_boxes',
 ]
 
 _TOP_FIELDS = frozenset(
@@ -190,6 +271,8 @@ _TOP_FIELDS = frozenset(
         'ocr',
         'crops',
         DERIVATIVES,
+        'more_detectors',
+        'region_detector',
     }
 )
 
@@ -215,6 +298,73 @@ class RenditionSpec:
             'quality': self.quality,
             'format': self.format,
         }
+
+
+@dataclass(frozen=True)
+class CutSpec:
+    """One crop of the ``derived`` input's ``cuts``: a normalised box (``x1, y1, x2, y2``, each 0
+    to 1) with the three numbers of its file name (:func:`src.domain.derived_keys.variant`)."""
+
+    box: tuple[float, float, float, float]
+    pad: float = 0.0
+    min_side: int = 0
+    max_side: int = 0
+
+    def __post_init__(self) -> None:
+        derived_keys.check_cut(self.pad, self.min_side, self.max_side)
+        x1, y1, x2, y2 = self.box
+        if not all(0 <= v <= 1 for v in self.box) or x1 >= x2 or y1 >= y2:
+            raise ValueError(f'a cut box is normalised with x1 < x2 and y1 < y2, got {self.box!r}')
+
+    def to_json(self) -> dict[str, Any]:
+        return {
+            'box': list(self.box),
+            'max_side': self.max_side,
+            'min_side': self.min_side,
+            'pad': float(self.pad),
+        }
+
+    @property
+    def name(self) -> str:
+        return derived_keys.crop_name(self.box, self.pad, self.min_side, self.max_side)
+
+
+@dataclass(frozen=True)
+class DerivedSpec:
+    """The ``derived`` input: which derived files of one photo the engine writes to the store.
+
+    ``crops`` writes the plain crop of each detected object, ``cuts`` one variant crop each, and
+    ``renditions`` the named thumbnails (:data:`src.domain.derived_keys.RENDITIONS`).
+    """
+
+    project_key: int
+    image_id: str
+    crops: bool = False
+    cuts: tuple[CutSpec, ...] = ()
+    renditions: tuple[str, ...] = ()
+
+    def __post_init__(self) -> None:
+        derived_keys.derived_dir(self.project_key)
+        derived_keys.check_image_id(self.image_id)
+        for name in self.renditions:
+            derived_keys.rendition(name)
+
+    @property
+    def has_work(self) -> bool:
+        """Whether it asks for a cut or a thumbnail: the plan of such a request may have no branch."""
+        return bool(self.cuts or self.renditions)
+
+    def to_json(self) -> str:
+        return json.dumps(
+            {
+                'crops': self.crops,
+                'cuts': [c.to_json() for c in self.cuts],
+                'dir': derived_keys.derived_dir(self.project_key),
+                'image_id': self.image_id,
+                'renditions': list(self.renditions),
+            },
+            sort_keys=True,
+        )
 
 
 class EnginePlanError(ValueError):
@@ -319,6 +469,9 @@ class EnginePlan:
     faces: FaceSpec | None = None
     ocr: OcrSpec | None = None
     derivatives: tuple[RenditionSpec, ...] = ()
+    #: The detectors after the main one, in answer order (1 to ``MAX_DETECTORS - 1``, or none).
+    more_detectors: tuple[ExtraDetectorSpec, ...] = ()
+    region_detector: RegionDetectorSpec | None = None
 
     def runs(self, branch: str) -> bool:
         return branch in self.branches
@@ -326,10 +479,6 @@ class EnginePlan:
     def reported(self) -> tuple[str, ...]:
         """The names ``branch_status`` carries for this plan, one entry each."""
         return (*self.branches, DERIVATIVES) if self.derivatives else self.branches
-
-    def unsupported(self) -> tuple[str, ...]:
-        """Requested names this engine does not build, each answered ``unsupported_branch``."""
-        return tuple(b for b in self.reported() if b not in BUILT_BRANCHES)
 
     def to_json(self) -> str:
         body: dict[str, Any] = {
@@ -396,6 +545,10 @@ class EnginePlan:
             }
         if self.derivatives:
             body[DERIVATIVES] = [r.to_json() for r in self.derivatives]
+        if self.more_detectors:
+            body['more_detectors'] = [e.to_json() for e in self.more_detectors]
+        if self.region_detector is not None:
+            body['region_detector'] = self.region_detector.to_json()
         return json.dumps(body, sort_keys=True)
 
 
@@ -468,6 +621,66 @@ def _detector(raw: Any) -> DetectorSpec:
             _need(d, 'letterbox_fill', 'detector.letterbox_fill'), 'detector.letterbox_fill', 0, 255
         ),
     )
+
+
+_DETECTOR_FIELDS = frozenset(
+    {'model', 'input_size', 'letterbox_fill', 'confidence_floor', 'output'}
+)
+
+
+def _detector_fields(d: dict[str, Any], where: str) -> tuple[str, int, int, float, str]:
+    """The five fields a later or a region detector shares, checked in the order they are written."""
+    return (
+        _str(_need(d, 'model', f'{where}.model'), f'{where}.model'),
+        _int(_need(d, 'input_size', f'{where}.input_size'), f'{where}.input_size', 32, 4096),
+        _int(
+            _need(d, 'letterbox_fill', f'{where}.letterbox_fill'),
+            f'{where}.letterbox_fill',
+            0,
+            255,
+        ),
+        _float(
+            _need(d, 'confidence_floor', f'{where}.confidence_floor'),
+            f'{where}.confidence_floor',
+            0.0,
+            1.0,
+        ),
+        _str(_need(d, 'output', f'{where}.output'), f'{where}.output', DETECTOR_OUTPUTS),
+    )
+
+
+def _more_detectors(raw: Any) -> tuple[ExtraDetectorSpec, ...]:
+    if not isinstance(raw, list) or not raw:
+        raise EnginePlanError('bad_field', 'more_detectors')
+    if len(raw) > MAX_DETECTORS - 1:
+        raise EnginePlanError('too_many_detectors', 'more_detectors')
+    specs: list[ExtraDetectorSpec] = []
+    for i, entry in enumerate(raw):
+        where = f'more_detectors[{i}]'
+        e = _obj(entry, where, _DETECTOR_FIELDS | {'embed_classes'})
+        model, size, fill, floor, output = _detector_fields(e, where)
+        classes = e.get('embed_classes')
+        specs.append(
+            ExtraDetectorSpec(
+                model=model,
+                input_size=size,
+                letterbox_fill=fill,
+                confidence_floor=floor,
+                output=output,
+                embed_classes=(
+                    None
+                    if classes is None
+                    else frozenset(_class_ids(classes, f'{where}.embed_classes'))
+                ),
+            )
+        )
+    return tuple(specs)
+
+
+def _region_detector(raw: Any) -> RegionDetectorSpec:
+    r = _obj(raw, 'region_detector', _DETECTOR_FIELDS)
+    model, size, fill, floor, output = _detector_fields(r, 'region_detector')
+    return RegionDetectorSpec(model, size, fill, floor, output)
 
 
 def _embed(raw: Any) -> EmbedSpec:
@@ -562,10 +775,10 @@ def _class_ids(raw: Any, name: str) -> tuple[int, ...]:
     return tuple(_int(v, name, 0, 1_000_000) for v in raw)
 
 
-def _branches(raw: Any) -> tuple[EngineBranch, ...]:
+def _branches(raw: Any, *, derived_work: bool) -> tuple[EngineBranch, ...]:
     if not isinstance(raw, list):
         raise EnginePlanError('bad_field', 'branches')
-    if not raw:
+    if not raw and not derived_work:
         raise EnginePlanError('empty_plan')
     for name in raw:
         if name not in ENGINE_BRANCHES:
@@ -586,11 +799,32 @@ def _check_settings(
         raise EnginePlanError('bad_field', name)
 
 
+def _check_detectors(plan: EnginePlan) -> None:
+    """The later detectors come with ``detect``, each model is served once, and a plan with no
+    branch (valid with ``derived`` work only) holds no detector settings and no renditions."""
+    if plan.more_detectors and not plan.runs('detect'):
+        raise EnginePlanError('bad_field', 'more_detectors')
+    seen = {plan.detector.model} if plan.detector is not None else set()
+    for i, extra in enumerate(plan.more_detectors):
+        if extra.model in seen:
+            raise EnginePlanError('bad_field', f'more_detectors[{i}].model')
+        seen.add(extra.model)
+        if extra.embed_classes is not None and not plan.runs('embed_crops'):
+            raise EnginePlanError('bad_field', f'more_detectors[{i}].embed_classes')
+    if not plan.branches:
+        if plan.detector is not None:
+            raise EnginePlanError('bad_field', 'detector')
+        if plan.derivatives:
+            raise EnginePlanError('bad_field', DERIVATIVES)
+
+
 def _check_dependencies(plan: EnginePlan, *, has_boxes: bool) -> None:
     runs = plan.runs
     if has_boxes and runs('detect'):
         raise EnginePlanError('boxes_with_detect')
-    if has_boxes and not (runs('embed_crops') or plan.crops == 'inline'):
+    if runs('region') and not has_boxes:
+        raise EnginePlanError('region_detector_needs_boxes')
+    if has_boxes and not (runs('embed_crops') or runs('region') or plan.crops == 'inline'):
         raise EnginePlanError('unused_boxes')
     rects = runs('detect') or has_boxes
     if runs('embed_crops') and not rects:
@@ -605,6 +839,8 @@ def _check_dependencies(plan: EnginePlan, *, has_boxes: bool) -> None:
         raise EnginePlanError('missing_field', 'detector')
     _check_settings(plan, 'embed_frame', plan.embed, field='embed')
     _check_settings(plan, 'embed_crops', plan.crop_embed, field='crop_embed')
+    _check_settings(plan, 'region', plan.region_detector, field='region_detector')
+    _check_detectors(plan)
     if plan.embed_classes is not None and (not runs('embed_crops') or has_boxes):
         raise EnginePlanError('bad_field', 'embed_classes')
     for name in plan.if_detected:
@@ -636,11 +872,13 @@ def _is_protocol_version(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool) and value == PROTOCOL_VERSION
 
 
-def parse_plan(text: str | bytes, *, has_boxes: bool) -> EnginePlan:
+def parse_plan(text: str | bytes, *, has_boxes: bool, derived_work: bool = False) -> EnginePlan:
     """The plan in ``text`` exactly as written, or :class:`EnginePlanError`.
 
     ``has_boxes`` says whether the request carries the ``boxes`` input: stored boxes stand in for
-    the detector and so exclude ``detect``.
+    the detector and so exclude ``detect``. ``derived_work`` says whether its ``derived`` input
+    asks for cuts or thumbnails (:attr:`DerivedSpec.has_work`): only then is a plan with no
+    branch valid; the engine decodes the photo and writes, and makes no model call.
     """
     try:
         body = json.loads(
@@ -651,7 +889,7 @@ def parse_plan(text: str | bytes, *, has_boxes: bool) -> EnginePlan:
     body = _obj(body, 'plan', _TOP_FIELDS)
     if not _is_protocol_version(body.get('version')):
         raise EnginePlanError('bad_version', repr(body.get('version')))
-    branches = _branches(_need(body, 'branches', 'branches'))
+    branches = _branches(_need(body, 'branches', 'branches'), derived_work=derived_work)
     crops = _str(body.get('crops', 'none'), 'crops', ('inline', 'none'))
     raw_classes = body.get('embed_classes')
     raw_cond = body.get('if_detected', {})
@@ -673,6 +911,10 @@ def parse_plan(text: str | bytes, *, has_boxes: bool) -> EnginePlan:
         faces=_faces(body['faces']) if 'faces' in body else None,
         ocr=_ocr(body['ocr']) if 'ocr' in body else None,
         derivatives=_renditions(derivatives),
+        more_detectors=_more_detectors(body['more_detectors']) if 'more_detectors' in body else (),
+        region_detector=(
+            _region_detector(body['region_detector']) if 'region_detector' in body else None
+        ),
     )
     _check_dependencies(plan, has_boxes=has_boxes)
     return plan
@@ -700,32 +942,48 @@ def decode_branch_status(text: str | bytes) -> dict[str, tuple[BranchState, str]
     return out
 
 
-def expected_outputs(plan: EnginePlan) -> tuple[str, ...]:
-    """The branch tensors an ``ok`` answer to ``plan`` carries, besides the four always present."""
+def expected_outputs(plan: EnginePlan, *, derived: bool = False) -> tuple[str, ...]:
+    """The branch tensors an ``ok`` answer to ``plan`` carries, besides the four always present.
+
+    A request with ``derived`` has its crops and thumbnails written to the store, so the answer
+    leaves out ``crop_jpegs`` and ``derivative_jpegs`` and adds ``derived_names``.
+    """
     names: list[str] = []
     for branch in plan.branches:
         names.extend(BRANCH_OUTPUTS.get(branch, ()))
-    if plan.crops == 'inline':
+    if not plan.runs('detect') and (plan.runs('embed_crops') or plan.crops == 'inline'):
+        names.extend(BOXES_CROPS_OUTPUTS)
+    if plan.crops == 'inline' and not derived:
         names.extend(CROPS_OUTPUTS)
-    if plan.derivatives:
+    if plan.derivatives and not derived:
         names.append(DERIVATIVE_JPEGS)
+    if derived:
+        names.append(DERIVED_NAMES)
     return tuple(names)
 
 
 __all__ = [
+    'BOXES_CROPS_OUTPUTS',
     'BUILT_BRANCHES',
+    'DERIVED_FAULTS',
+    'DETECTOR_OUTPUTS',
     'ENGINE_BRANCHES',
     'ENGINE_ERROR_PREFIX',
+    'MAX_DETECTORS',
     'MODEL_NAME',
     'PROTOCOL_VERSION',
     'Branch',
     'CropEmbedSpec',
+    'CutSpec',
+    'DerivedSpec',
     'DetectorSpec',
     'EmbedSpec',
     'EnginePlan',
     'EnginePlanError',
+    'ExtraDetectorSpec',
     'FaceSpec',
     'OcrSpec',
+    'RegionDetectorSpec',
     'RenditionSpec',
     'decode_branch_status',
     'encode_branch_status',

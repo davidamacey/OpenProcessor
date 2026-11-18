@@ -73,6 +73,15 @@ impl PartPipe {
             .map_err(|_| Stop::WriterGone)
     }
 
+    /// The receiver gives the part up: close the channel and wait until the task has removed the
+    /// file. The refusal that follows is then answered after the part is gone, not while the task
+    /// may still be creating or removing it behind the request's own cleanup.
+    pub(super) async fn abandon(self) {
+        drop(self.tx);
+        // the task drops `done` without sending when it discards an abandoned part
+        let _ = self.done.await;
+    }
+
     /// The part is complete: wait for the file to be flushed and named. `None` for a part that
     /// had no bytes.
     pub(super) async fn end(self) -> Result<Option<LandedPhoto>, StorageError> {

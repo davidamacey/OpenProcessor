@@ -9,6 +9,7 @@ from fastapi import File, Form, HTTPException, Response, UploadFile, status
 
 from src.core.dependencies import VisualSearchDep
 from src.core.disk_space import DISK_GUARD
+from src.core.exceptions import EngineUnavailableError, RequestRejectedError
 from src.routers._errors import server_error
 from src.routers.ingest._router import router
 from src.schemas.ingest import IndexedCounts, IngestResponse, NearDuplicateCandidate, OCRInfo
@@ -35,8 +36,8 @@ Ingest a single image with automatic indexing to appropriate OpenSearch indexes.
 **Pipeline:**
 1. Compute imohash for exact duplicate detection
 2. Check if image already exists (if skip_duplicates=True)
-3. Run YOLO detection + MobileCLIP embedding extraction
-4. Run SCRFD face detection + ArcFace embedding extraction
+3. One engine call: object detection with crop embeddings, the global embedding,
+   face detection with ArcFace embeddings, and text (OCR)
 5. Index to appropriate indexes:
    - Global embedding -> visual_search_global
    - Person detections -> visual_search_people
@@ -52,8 +53,7 @@ Ingest a single image with automatic indexing to appropriate OpenSearch indexes.
   `near_dup_core_group` job has run (`GET /query/duplicates`)
 
 **High Concurrency:**
-- Uses CPU preprocessing for stability at high request rates
-- Parallel inference for YOLO + CLIP + face detection
+- The photo is decoded once, in the frame engine; every stage reads that decode
 """,
 )
 async def ingest_image(
@@ -85,7 +85,7 @@ async def ingest_image(
     ),
     enable_detection: bool = Form(
         True,
-        description='Run YOLO object detection and index vehicle/person detections.',
+        description='Run object detection and index vehicle/person detections.',
     ),
     enable_faces: bool = Form(
         True,
@@ -94,13 +94,13 @@ async def ingest_image(
     ),
     enable_clip: bool = Form(
         True,
-        description='Run MobileCLIP to generate global image embedding.',
+        description='Compute the global image embedding (the core encoder, OP_CORE_ENCODER).',
     ),
 ) -> IngestResponse | Response:
     """
     Ingest a single image with automatic multi-index routing.
 
-    Supports high concurrency (300+ RPS) with CPU preprocessing.
+    The picture goes to the frame engine once; Python never decodes it.
     """
 
     start_time = time.perf_counter()
@@ -212,7 +212,7 @@ async def ingest_image(
             total_time_ms=round(elapsed_ms, 2),
         )
 
-    except HTTPException:
+    except (HTTPException, EngineUnavailableError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'Image ingestion failed: {e}')

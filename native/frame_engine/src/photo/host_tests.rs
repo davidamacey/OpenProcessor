@@ -140,6 +140,7 @@ async fn scenario(status: &str) -> PhotoAnswer {
             (b, jpeg(1000, 750, 1))
         }
         "decoder" => (bed(), corpus("damaged_truncated_half_small.jpg")),
+        "derived_failed" => return super::derived::answer_of_a_refused_write().await,
         other => panic!("no scenario answers {other}: add one with the status's producer"),
     };
     b.flow

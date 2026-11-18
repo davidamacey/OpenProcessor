@@ -20,6 +20,7 @@ Lives in config (not the router) so services and workers can derive the
 
 from __future__ import annotations
 
+from dataclasses import replace
 from functools import lru_cache
 
 from src.config.detection_profile import DetectionProfile, reject_legacy_detection_env
@@ -52,9 +53,9 @@ def ingest_primary_profile() -> DetectionProfile:
 
 
 def ingest_secondary_profile() -> DetectionProfile | None:
-    """The secondary classifier profile, or ``None`` when not configured."""
+    """The deployment's second detector profile (always ``raw`` output), or ``None`` when not configured."""
     profile = DetectionProfile.from_env(INGEST_SECONDARY_ENV_PREFIX, name='secondary')
-    return profile if profile.detector_model else None
+    return replace(profile, detector_output='raw') if profile.detector_model else None
 
 
 def ingest_primary_name() -> str:

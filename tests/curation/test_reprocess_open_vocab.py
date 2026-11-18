@@ -29,6 +29,9 @@ if TYPE_CHECKING:
     from src.services.curation.ingest import CurationIngestService
 
 
+pytestmark = pytest.mark.usefixtures('offline_photos')
+
+
 @pytest.fixture(autouse=True)
 def _env(monkeypatch: pytest.MonkeyPatch) -> Any:
     reset_config_stores()

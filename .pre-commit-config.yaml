@@ -381,6 +381,15 @@ repos:
         pass_filenames: false
         files: ^(contracts/json/capture_cases\.json|native/op_media/tests/fixtures/exiftool/recorded\.json|scripts/codegen/capture_cases\.py|src/domain/(capture_metadata|location_policy|geo_box)\.py)$
 
+      # The key rule of derived files (box id, crop variant, thumbnail table, store key): the Rust
+      # engine and op_storage are held to the Python functions by cases.
+      - id: derived-key-cases-drift
+        name: derived-file key cases are in sync with the Python key rule
+        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/derived_key_cases.py --check'
+        language: system
+        pass_filenames: false
+        files: ^(contracts/json/derived_key_cases\.json|scripts/codegen/derived_key_cases\.py|src/domain/(derived_keys|storage_keys)\.py)$
+
       # The plan texts the Python client writes, for op_engine_client's plan builder: runs the
       # real ingest and reprocess plan builders, so it needs the venv's dependencies.
       - id: frame-engine-plan-build-cases-drift
@@ -391,11 +400,11 @@ repos:
         files: ^(contracts/json/frame_engine_plan_build_cases\.json|src/domain/frame_engine_wire\.py|src/services/curation/(ingest_gpu_decode|reprocess_gpu_embed)\.py|scripts/codegen/frame_engine_plan_(cases|build_cases)\.py)$
 
       # The list of environment variables every role of the Rust server refuses to start with
-      # (native/op_config, module retired). It re-runs itself under the project interpreter like
-      # the hook above, so a bare python3 starts it.
+      # (native/op_config, module retired). It imports src.config, so it runs under the project
+      # interpreter like the hook above; a bare python3 lacks pydantic_settings.
       - id: retired-env-contract-drift
         name: Retired environment variable contract is in sync
-        entry: python3 scripts/codegen/retired_env_contract.py --check
+        entry: bash -c 'py=python3; [ -x .venv/bin/python ] && py=.venv/bin/python; exec "$py" scripts/codegen/retired_env_contract.py --check'
         language: system
         pass_filenames: false
         files: ^(src/config/(retired_env|env)\.py|contracts/json/retired_env\.json|scripts/codegen/(retired_env_contract|_contract_runtime)\.py)$

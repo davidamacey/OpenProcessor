@@ -261,3 +261,35 @@ def _no_live_loop_hold_offline(
         return None
 
     monkeypatch.setattr(service, 'require_no_live_loop', _no_loop)
+
+
+@pytest.fixture(autouse=True)
+def _default_project_has_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The ``default`` test record has no database behind it, so no ``lock_key``; the engine's
+    derived files are named by that key (``current_project_key``). A test that binds another
+    record gives it a key itself."""
+    from _default_record import DEFAULT_RECORD
+
+    monkeypatch.setattr(DEFAULT_RECORD, 'lock_key', 12)
+
+
+@pytest.fixture
+def derived_store(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """An empty local store the derived-file readers look in (``OP_STORAGE_URL``)."""
+    root = tmp_path / 'store'
+    root.mkdir()
+    monkeypatch.setenv('OP_STORAGE_URL', f'file://{root}')
+    return root
+
+
+@pytest.fixture
+def derived_engine(derived_store: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The engine of a render on a miss: it writes into ``derived_store`` and records its calls."""
+    from curation.derived_fakes import FakeDerivedEngine
+    from src.app.resources import AppResources
+    from src.services.curation import derived_files
+
+    fake = FakeDerivedEngine(derived_store)
+    monkeypatch.setattr(derived_files, 'call_engine', fake)
+    monkeypatch.setattr(AppResources, 'frame_engine_pool', object())
+    return fake

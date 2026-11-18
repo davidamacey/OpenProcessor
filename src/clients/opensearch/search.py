@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from opensearchpy.exceptions import OpenSearchException
 
 from src.clients.opensearch.names import IndexMappingError, IndexName
+from src.domain.similarity import clamp_unit_score
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -201,7 +202,7 @@ class SearchMixin:
             results = []
             for hit in response['hits']['hits']:
                 result = {
-                    'score': hit['_score'],
+                    'score': clamp_unit_score(hit['_score']),
                     **hit['_source'],
                 }
                 # Remove embedding from results (too large)
