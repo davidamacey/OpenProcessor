@@ -20,7 +20,6 @@ from opensearchpy.exceptions import TransportError
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from curation.occ_fakes import FakeIngestOpenSearch
-from curation.test_ingest_concurrent_duplicates import _hold_writes_until_lookups
 from curation.test_ingest_whole_photo import PATH, TWO_BOXES, _image_id, _old, _writes_done
 from src.clients.image_counts_dirty import CountsMarkError
 from src.config import get_curation_config
@@ -119,6 +118,28 @@ async def test_a_detection_that_differs_in_the_sixth_decimal_creates_no_second_i
     assert sorted(os_fake.items) == os_fake.images[image_id]['item_ids']
 
 
+def _hold_the_repair_race(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The interleaving of two repairs, pinned: the repair that holds the lease does not finish
+    until the other repair's attempt has met the lease and been refused. Whether the two share a
+    flush (one after the other) or not (the writer's flushes run at their own pace), exactly one
+    repair runs and the other is told to come back."""
+    refused = asyncio.Event()
+    real_take, real_finish = ingest_writer.take_repair_lease, ingest_writer.finish_repair
+
+    async def take(*args: Any, **kwargs: Any) -> Any:
+        lease = await real_take(*args, **kwargs)
+        if lease is None:
+            refused.set()
+        return lease
+
+    async def finish(*args: Any, **kwargs: Any) -> None:
+        await asyncio.wait_for(refused.wait(), timeout=10)
+        await real_finish(*args, **kwargs)
+
+    monkeypatch.setattr(ingest_writer, 'take_repair_lease', take)
+    monkeypatch.setattr(ingest_writer, 'finish_repair', finish)
+
+
 @pytest.mark.asyncio
 async def test_two_repairs_of_one_image_at_once_leave_one_item_per_object(
     monkeypatch: pytest.MonkeyPatch,
@@ -135,7 +156,7 @@ async def test_two_repairs_of_one_image_at_once_leave_one_item_per_object(
         return await real_infer(model, inputs, outputs, **kw)
 
     engine.infer = infer
-    _hold_writes_until_lookups(os_fake, 2, monkeypatch)
+    _hold_the_repair_race(monkeypatch)
 
     first, second = await asyncio.gather(
         svc.ingest_one(offline_file(data), '/a/x.jpg'),

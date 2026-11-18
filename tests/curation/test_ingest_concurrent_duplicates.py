@@ -34,31 +34,6 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
-def _hold_writes_until_lookups(
-    os_fake: FakeIngestOpenSearch, n_lookups: int, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Every bulk waits until ``n_lookups`` content lookups have run: no copy can
-    see another copy's claim or write, as when they land after the lookups."""
-    looked_up = asyncio.Event()
-    count = 0
-    real_resolve, real_bulk = content_key.resolve_many_bound, os_fake.bulk
-
-    async def resolve_many_bound(entries: Any) -> Any:
-        nonlocal count
-        found = await real_resolve(entries)
-        count += 1
-        if count >= n_lookups:
-            looked_up.set()
-        return found
-
-    async def bulk(**kw: Any) -> Any:
-        await asyncio.wait_for(looked_up.wait(), timeout=10)
-        return await real_bulk(**kw)
-
-    monkeypatch.setattr(content_key, 'resolve_many_bound', resolve_many_bound)
-    os_fake.bulk = bulk
-
-
 def _hold_the_race(shared_id: str, n_copies: int, monkeypatch: pytest.MonkeyPatch) -> None:
     """The interleaving of the race, pinned: no copy claims before every copy's lookup has run (so
     every lookup misses), and the first copy to claim ``shared_id`` gets its answer only after
