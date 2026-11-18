@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-pytestmark = pytest.mark.usefixtures('offline_photos')
+pytestmark = pytest.mark.usefixtures('photo_front')
 
 MACHINE: dict[str, Any] = {'class_source': 'unlabeled_proposal', 'class_validated': False}
 DELETED: dict[str, Any] = {
@@ -97,11 +97,11 @@ def test_a_person_owning_the_geometry_keeps_an_import_from_reconciling_it_away(
 # --------------------------------------------------------------------------- writers
 
 
-async def _drawn_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
+async def _drawn_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: Any) -> Any:
     """One image holding one detector item; the item is then claimed by a person."""
     from curation.test_reprocess_detect import D1, _world
 
-    return await _world(tmp_path, monkeypatch, [D1])
+    return await _world(tmp_path, monkeypatch, [D1], photo_front)
 
 
 def _redetect(fake: Any, service: Any, image_id: str) -> Any:
@@ -114,12 +114,14 @@ def _redetect(fake: Any, service: Any, image_id: str) -> Any:
 @pytest.mark.asyncio
 @pytest.mark.parametrize('detects_it_again', [True, False])
 async def test_redetect_keeps_a_drawn_item(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, detects_it_again: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: Any, detects_it_again: bool
 ) -> None:
     from curation.reprocess_fixtures import docs
     from curation.test_reprocess_detect import D1
 
-    fake, triton, service, image_id, (crop_id,) = await _drawn_world(tmp_path, monkeypatch)
+    fake, triton, service, image_id, (crop_id,) = await _drawn_world(
+        tmp_path, monkeypatch, photo_front
+    )
     docs(fake)[crop_id].update({'geometry_source': 'human', 'geometry_revision': 1})
     before = copy.deepcopy(docs(fake)[crop_id])
     triton.detections = [D1] if detects_it_again else []
@@ -134,11 +136,13 @@ async def test_redetect_keeps_a_drawn_item(
 
 @pytest.mark.asyncio
 async def test_redetect_keeps_a_moved_item_and_does_not_recreate_its_old_box(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: Any
 ) -> None:
     from curation.reprocess_fixtures import docs
 
-    fake, _triton, service, image_id, (crop_id,) = await _drawn_world(tmp_path, monkeypatch)
+    fake, _triton, service, image_id, (crop_id,) = await _drawn_world(
+        tmp_path, monkeypatch, photo_front
+    )
     original = list(docs(fake)[crop_id]['bbox_norm'])
     docs(fake)[crop_id].update(
         {
@@ -161,12 +165,14 @@ async def test_redetect_keeps_a_moved_item_and_does_not_recreate_its_old_box(
 @pytest.mark.asyncio
 @pytest.mark.parametrize('detects_it_again', [True, False])
 async def test_redetect_does_not_recreate_a_human_deleted_item(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, detects_it_again: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: Any, detects_it_again: bool
 ) -> None:
     from curation.reprocess_fixtures import docs
     from curation.test_reprocess_detect import D1
 
-    fake, triton, service, image_id, (crop_id,) = await _drawn_world(tmp_path, monkeypatch)
+    fake, triton, service, image_id, (crop_id,) = await _drawn_world(
+        tmp_path, monkeypatch, photo_front
+    )
     docs(fake)[crop_id].update(DELETED)
     before = copy.deepcopy(docs(fake)[crop_id])
     triton.detections = [D1] if detects_it_again else []
