@@ -15,8 +15,9 @@ It also derives the VLM class suggestion carried on every wire item
 
 from __future__ import annotations
 
-from typing import Any, Final, Literal, get_args
+from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 
+from src.config.ingest_profiles import ingest_secondary_name
 from src.domain.ingest_class_sources import (
     CLUSTER_MAJORITY_CLASS_SOURCE,
     DEFAULT_PROPOSAL_CLASS_SOURCE,
@@ -31,6 +32,10 @@ from src.domain.ingest_class_sources import (
 )
 from src.services.curation.ingest_detector import project_ingest_profiles
 from src.services.detection.region_text import VLM_TEXT_CONFIDENCE
+
+
+if TYPE_CHECKING:
+    from src.config.detection_profile import DetectionProfile
 
 
 VLM_UNMATCHED_CLASS_SOURCE = 'vlm_unmatched'
@@ -139,6 +144,19 @@ def _entry(source_id: str, label: str, role: str, short_label: str) -> dict[str,
     return {'id': source_id, 'label': label, 'role': role, 'short_label': short_label}
 
 
+def _later_detector_entries(later: list[DetectionProfile]) -> list[dict[str, str]]:
+    """The three words every detector after the first can write, by the name the
+    deployment gives them (``ingest_secondary_name``). Later detectors share the words, so a
+    label names all their models."""
+    name = ingest_secondary_name()
+    models = ', '.join(d.detector_model or d.name for d in later)
+    return [
+        _entry(f'{name}_proposal', f'Proposed by {models}', 'proposal', 'Proposal'),
+        _entry(f'{name}_low_conf', f'{models} below confidence floor', 'low_conf', 'Low conf'),
+        _entry(f'{name}_model', f'Classified by {models}', 'model', 'Classifier'),
+    ]
+
+
 def class_source_catalog() -> list[dict[str, str]]:
     """``[{id, label, role, short_label}, ...]`` for every ``class_source`` value this
     deployment can write: the configured ingest profiles' values first,
@@ -158,11 +176,8 @@ def class_source_catalog() -> list[dict[str, str]]:
             )
         )
         out.append(_entry(f'{primary.name}_model', f'Classified by {p_model}', 'model', 'Model'))
-    for secondary in later[:1]:
-        s_model = secondary.detector_model or secondary.name
-        out.append(
-            _entry(f'{secondary.name}_model', f'Classified by {s_model}', 'model', 'Classifier')
-        )
+    if later:
+        out.extend(_later_detector_entries(later))
     seen = {e['id'] for e in out}
     out.extend(_entry(*fixed) for fixed in _FIXED_ENTRIES if fixed[0] not in seen)
     return out

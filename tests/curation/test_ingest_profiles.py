@@ -256,6 +256,8 @@ def test_class_sources_follow_profile_names(clean_env: pytest.MonkeyPatch) -> No
     assert cs.unlabeled_proposal_class_sources() == {
         'proposer_proposal',
         'proposer_low_conf',
+        'secondary_proposal',
+        'secondary_low_conf',
         'open_vocab_proposal',
     }
     # The primary's ``_model`` source is reserved for classes it assigns, by id
