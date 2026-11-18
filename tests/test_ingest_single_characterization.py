@@ -21,6 +21,7 @@ import numpy as np
 import pytest
 from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 
+from src.domain.content_ref import ContentRef
 from src.services.visual_search import VisualSearchService
 from src.utils.upstream_errors import UpstreamError
 from tests._engine_fake import ScriptedProducts, install_scripted
@@ -202,7 +203,7 @@ async def run_scenario(
     if sc.get('existing'):
         content_rows.core_rows[_hash(DATA)] = ('old-1', '/old.jpg', None)
     if sc.get('taken'):
-        content_rows.core_rows['taken'] = ('id-1', '/taken', b'other bytes')
+        content_rows.core_rows['taken'] = ('id-1', '/taken', ContentRef.of_bytes(b'other bytes'))
     if sc.get('content_raises'):
 
         async def down(_entries: Any) -> Any:

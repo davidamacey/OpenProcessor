@@ -19,14 +19,6 @@ def _image_size(result: dict) -> tuple[int, int]:
     return 0, 0
 
 
-def held_bytes(photo: bytes | PhotoFile) -> bytes:
-    """The bytes of a byte image: the exact-content steps (duplicate check, claim) read them until
-    they take a file's content reference."""
-    if isinstance(photo, PhotoFile):
-        raise TypeError(f'the exact-content steps need the image bytes, not the file {photo.key}')
-    return photo
-
-
 def _byte_size(photo: bytes | PhotoFile) -> int:
     return photo.content.size if isinstance(photo, PhotoFile) else len(photo)
 

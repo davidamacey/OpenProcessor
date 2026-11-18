@@ -1,5 +1,6 @@
 """Batch and face ingestion."""
 
+import asyncio
 import logging
 from collections.abc import Sequence
 from dataclasses import asdict
@@ -9,11 +10,11 @@ from typing import Any
 from opensearchpy.exceptions import OpenSearchException
 
 from src.clients.opensearch.client import OpenSearchClient
-from src.domain.content_ref import PhotoFile
+from src.domain.content_ref import ContentRef, PhotoFile
 from src.services.engine_inference import Photo
 from src.services.inference import InferenceService
 from src.services.near_duplicates import core_candidates
-from src.services.visual_search.batch_documents import build_documents, held_bytes
+from src.services.visual_search.batch_documents import build_documents
 from src.services.visual_search.batch_inference import infer_batch
 from src.utils.task_group import run_settled
 
@@ -34,17 +35,17 @@ def _summary(*, total: int, processed: int, duplicates: int) -> dict[str, Any]:
     }
 
 
-def _compute_hashes(photos: list[Photo]) -> list[str]:
-    """imohash of every image: a file carries it, bytes are hashed in parallel."""
+def _contents(photos: list[Photo]) -> list[ContentRef]:
+    """What is known of every image's content: a file carries it, a client's bytes are hashed
+    here, at the core API's edge, in parallel."""
     from concurrent.futures import ThreadPoolExecutor
 
-    from src.services.near_duplicates.content_key import content_imohash
+    from src.services.near_duplicates.content_key import content_ref_of
 
     with ThreadPoolExecutor(max_workers=8) as executor:
         return list(
             executor.map(
-                lambda p: p.content.imohash if isinstance(p, PhotoFile) else content_imohash(p),
-                photos,
+                lambda p: p.content if isinstance(p, PhotoFile) else content_ref_of(p), photos
             )
         )
 
@@ -79,21 +80,19 @@ def _split_duplicates(
 async def _claim_contents(
     documents: list[dict[str, Any]],
     face_documents: list[dict[str, Any]],
-    bytes_by_id: dict[str, bytes],
+    contents: dict[str, ContentRef],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """Store the exact content of each document in one transaction, before its images document.
 
     Returns ``(documents, face documents, duplicates, errors)`` without the images that lost:
-    bytes a concurrent request (or an earlier image of this batch) stored first are duplicates of
+    content a concurrent request (or an earlier image of this batch) stored first are duplicates of
     that image, and an image id that already holds other bytes is refused.
     """
     from src.services.near_duplicates import content_key
 
     claims = await content_key.claim_many_core(
         [
-            content_key.CoreEntry(
-                d['imohash'], d['image_id'], d['image_path'], bytes_by_id[d['image_id']]
-            )
+            content_key.CoreEntry(contents[d['image_id']], d['image_id'], d['image_path'])
             for d in documents
         ]
     )
@@ -177,17 +176,15 @@ class IngestBatchMixin:
 
         total = len(images_data)
 
-        # Step 1: Compute hashes in parallel
-        hashes = _compute_hashes([img[0] for img in images_data])
+        # Step 1: What is known of each image's content (a file's comes from the front)
+        contents = await asyncio.to_thread(_contents, [img[0] for img in images_data])
+        hashes = [c.imohash for c in contents]
 
         # Step 2: Check for duplicates if enabled (batch operation - 10x faster)
         _t_dup_start = _time.perf_counter()
         if skip_duplicates:
             # imohash finds the stored image, SHA-256 confirms (one query for the batch)
-            holders = await core_content.resolve_holders(
-                self.opensearch.client,
-                [(h, held_bytes(img[0])) for img, h in zip(images_data, hashes, strict=True)],
-            )
+            holders = await core_content.resolve_holders(self.opensearch.client, contents)
             duplicates, to_process, to_process_indices = _split_duplicates(
                 images_data, hashes, holders
             )
@@ -235,7 +232,12 @@ class IngestBatchMixin:
         if skip_duplicates and documents:
             offered = {d['image_id'] for d in documents}
             documents, face_documents, raced, refused = await _claim_contents(
-                documents, face_documents, {img[1]: held_bytes(img[0]) for img in to_process}
+                documents,
+                face_documents,
+                {
+                    img[1]: contents[i]
+                    for img, i in zip(to_process, to_process_indices, strict=True)
+                },
             )
             duplicates += raced
             errors += refused

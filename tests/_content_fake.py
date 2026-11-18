@@ -15,7 +15,6 @@ from src.services.near_duplicates.content_key import (
     CoreClaims,
     Verdict,
     content_image_id,
-    content_sha256,
 )
 
 
@@ -42,9 +41,9 @@ class ContentRows:
     def __init__(self) -> None:
         self.rows: dict[str, str] = {}
         self.files: dict[str, ContentRef] = {}
-        self.core_rows: dict[str, tuple[str, str, bytes | None]] = {}
-        """The core index's rows: key to ``(image id, path, bytes)``; a row a test seeds has no
-        bytes, so a file with its ``imohash`` is a duplicate of it."""
+        self.core_rows: dict[str, tuple[str, str, ContentRef | None]] = {}
+        """The core index's rows: key to ``(image id, path, content)``; a row a test seeds has no
+        content, so a file with its ``imohash`` is a duplicate of it."""
 
     def _decide(self, content: ContentRef) -> Verdict:
         holder = self.rows.get(content.imohash)
@@ -106,31 +105,35 @@ class ContentRows:
         self.files = {i: b for i, b in self.files.items() if i not in gone}
         return before - len(self.rows)
 
-    def _core_decide(self, imohash: str, data: bytes) -> Verdict:
-        held = self.core_rows.get(imohash)
+    def _core_decide(self, content: ContentRef) -> Verdict:
+        held = self.core_rows.get(content.imohash)
         if held is None:
-            return Verdict(None, imohash, None)
-        sha = content_sha256(data)
-        if held[2] is None or content_sha256(held[2]) == sha:
-            return Verdict(held[0], imohash, sha, held[1])
-        other = self.core_rows.get(sha)
-        return Verdict(other[0] if other else None, sha, sha, other[1] if other else None)
+            return Verdict(None, content.imohash, content.sha256)
+        if held[2] is None or held[2].sha256 == content.sha256:
+            return Verdict(held[0], content.imohash, content.sha256, held[1])
+        other = self.core_rows.get(content.sha256)
+        return Verdict(
+            other[0] if other else None,
+            content.sha256,
+            content.sha256,
+            other[1] if other else None,
+        )
 
-    async def resolve_many_core(self, entries: Sequence[tuple[str, bytes]]) -> list[Verdict]:
-        return [self._core_decide(h, data) for h, data in entries]
+    async def resolve_many_core(self, entries: Sequence[ContentRef]) -> list[Verdict]:
+        return [self._core_decide(content) for content in entries]
 
     async def claim_many_core(self, entries: Sequence[CoreEntry]) -> CoreClaims:
         duplicates: dict[str, Verdict] = {}
         conflicts: dict[str, str] = {}
-        for entry in sorted(entries, key=lambda e: e.imohash):
-            verdict = self._core_decide(entry.imohash, entry.data)
+        for entry in sorted(entries, key=lambda e: e.content.imohash):
+            verdict = self._core_decide(entry.content)
             if verdict.holder is not None:
                 duplicates[entry.image_id] = verdict
                 continue
             if any(row[0] == entry.image_id for row in self.core_rows.values()):
                 conflicts[entry.image_id] = f'image {entry.image_id} already holds other content'
                 continue
-            self.core_rows[verdict.key] = (entry.image_id, entry.image_path, entry.data)
+            self.core_rows[verdict.key] = (entry.image_id, entry.image_path, entry.content)
         return CoreClaims(duplicates, conflicts)
 
     async def release_core(self, image_ids: object) -> int:

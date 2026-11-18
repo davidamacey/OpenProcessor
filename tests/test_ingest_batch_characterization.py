@@ -19,6 +19,7 @@ import imohash
 import numpy as np
 import pytest
 
+from src.domain.content_ref import ContentRef
 from src.services.visual_search import VisualSearchService
 from src.utils.upstream_errors import UpstreamError
 from tests._engine_fake import install_scripted
@@ -199,7 +200,11 @@ async def run_scenario(
     for image_hash, (image_id, path) in opensearch.existing.items():
         content_rows.core_rows[image_hash] = (image_id, path, None)
     for taken in sc.get('taken_ids', []):
-        content_rows.core_rows[f'taken-{taken}'] = (taken, '/taken', b'other bytes')
+        content_rows.core_rows[f'taken-{taken}'] = (
+            taken,
+            '/taken',
+            ContentRef.of_bytes(b'other bytes'),
+        )
     svc = VisualSearchService.__new__(VisualSearchService)
     svc.opensearch = opensearch  # type: ignore[assignment]
     svc.inference = None  # type: ignore[assignment]

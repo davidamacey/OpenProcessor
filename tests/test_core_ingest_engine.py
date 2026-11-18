@@ -32,6 +32,9 @@ class _Index:
         self.stored.append(kw)
         return {'global': True, 'vehicles': 0, 'people': 0, 'skipped': 0, 'errors': []}
 
+    async def mget(self, index: str, body: dict[str, Any], _source: bool = False) -> Any:
+        return {'docs': [{'_id': i, 'found': True} for i in body['ids']]}
+
     async def bulk_ingest(self, documents: list[dict[str, Any]], refresh: bool = False) -> Any:
         self.bulk.append(documents)
         return {'global': len(documents)}
@@ -155,8 +158,53 @@ async def test_a_vector_of_another_width_is_the_502_and_nothing_is_stored(
 
 
 @pytest.mark.asyncio
-async def test_exact_content_steps_refuse_a_file_until_they_take_a_content_reference() -> None:
-    with pytest.raises(TypeError, match=r'source/source_root/a\.jpg'):
-        await _service(_Index()).ingest_batch(
-            [(FILE, 'id-a', None)], **{**FLAGS, 'skip_duplicates': True}
-        )
+async def test_a_stored_duplicate_of_a_file_is_found_with_no_bytes_in_hand(
+    engine: FakeEngine, content_rows: Any, photo_front: Any
+) -> None:
+    photo = photo_front.file('a.jpg', b'one photo')
+    content_rows.core_rows[photo.content.imohash] = ('old-1', '/old.jpg', photo.content)
+    index = _Index()
+    result = await _service(index).ingest_batch(
+        [(photo, 'id-a', None)], **{**FLAGS, 'skip_duplicates': True}
+    )
+
+    assert (result['processed'], result['duplicates']) == (0, 1)
+    assert result['duplicate_details'][0]['existing_image_id'] == 'old-1'
+    assert not engine.calls
+    assert not index.bulk
+
+
+@pytest.mark.asyncio
+async def test_a_duplicate_within_one_batch_of_files_is_found_by_the_claim(
+    engine: FakeEngine, content_rows: Any, photo_front: Any
+) -> None:
+    engine.outputs = {wire.WHOLE_EMBEDDING: unit(1024)}
+    first = photo_front.file('a.jpg', b'same photo')
+    copy = photo_front.file('sub/b.jpg', b'same photo')
+    other = photo_front.file('c.jpg', b'another photo')
+    index = _Index()
+    result = await _service(index).ingest_batch(
+        [(first, 'id-a', '/a.jpg'), (copy, 'id-b', '/sub/b.jpg'), (other, 'id-c', '/c.jpg')],
+        **{**FLAGS, 'skip_duplicates': True},
+    )
+
+    assert (result['processed'], result['duplicates']) == (2, 1)
+    assert [photo for photo, _, _ in engine.calls] == [first, copy, other]
+    assert sorted(v[0] for v in content_rows.core_rows.values()) == ['id-a', 'id-c']
+    assert {d['image_id'] for d in index.bulk[0]} == {'id-a', 'id-c'}
+    assert result['duplicate_details'][0]['image_id'] == 'id-b'
+
+
+@pytest.mark.asyncio
+async def test_a_single_file_is_claimed_from_its_content_reference(
+    engine: FakeEngine, content_rows: Any, photo_front: Any
+) -> None:
+    engine.outputs = {wire.WHOLE_EMBEDDING: unit(1024)}
+    photo = photo_front.file('a.jpg', b'one photo')
+    index = _Index()
+    result = await _service(index).ingest_image(
+        photo, 'id-a', '/a.jpg', **{**FLAGS, 'skip_duplicates': True}
+    )
+
+    assert result['status'] == 'success'
+    assert content_rows.core_rows[photo.content.imohash] == ('id-a', '/a.jpg', photo.content)
