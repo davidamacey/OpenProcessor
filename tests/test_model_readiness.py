@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 
+from src.config.settings import TritonModelConfig
 from src.services.models import model_readiness as mr
 
 
@@ -17,11 +18,38 @@ def test_default_required_models_cover_core_and_pe_image(monkeypatch: pytest.Mon
     assert 'yolov11_small_trt_end2end' in required
     assert 'scrfd_10g_bnkps' in required
     assert 'arcface_w600k_r50' in required
-    assert 'mobileclip2_s2_image_encoder' in required
     assert 'pe_image_encoder' in required
     assert 'pe_crop_encoder' in required
     # OCR is skipped by the minimal profile, so it is not required by default.
     assert 'paddleocr_det_trt' not in required
+
+
+@pytest.mark.parametrize(
+    ('key', 'core', 'not_core'),
+    [
+        (
+            'pe',
+            ['pe_text_encoder'],
+            ['mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encoder'],
+        ),
+        (
+            'mobileclip',
+            ['mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encoder'],
+            ['pe_text_encoder'],
+        ),
+    ],
+)
+def test_the_default_list_holds_the_chosen_core_encoders_models_and_keeps_pe_for_curation(
+    monkeypatch: pytest.MonkeyPatch, key: str, core: list[str], not_core: list[str]
+) -> None:
+    monkeypatch.delenv('OP_REQUIRED_MODELS', raising=False)
+    monkeypatch.setattr(TritonModelConfig, 'CORE_ENCODER', key)
+    required = mr.required_model_names()
+    assert all(m in required for m in core)
+    assert not any(m in required for m in not_core)
+    assert 'pe_image_encoder' in required
+    assert 'pe_crop_encoder' in required
+    assert len(required) == len(set(required))
 
 
 def test_env_overrides_the_required_list(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -169,3 +197,28 @@ async def test_readiness_passes_a_crop_engine_of_the_configured_size(
     monkeypatch.setattr(triton_control.TritonControlService, 'get_repository_index', index)
     monkeypatch.setattr(triton_control.TritonControlService, 'get_model_config', config)
     assert (await health._probe_required_models())[0] is True
+
+
+# ---- the MobileCLIP image model must take UINT8 ----
+
+
+def _image_config(data_type: str, name: str = 'images') -> dict[str, object]:
+    return {'input': [{'name': name, 'data_type': data_type, 'dims': ['3', '256', '256']}]}
+
+
+def test_a_uint8_mobileclip_build_passes() -> None:
+    config = _image_config('TYPE_UINT8')
+    assert mr.encoder_input_problem(config, 'mobileclip2_s2_image_encoder') is None
+
+
+def test_an_fp32_mobileclip_build_is_named_with_the_rebuild_command() -> None:
+    why = mr.encoder_input_problem(_image_config('TYPE_FP32'), 'mobileclip2_s2_image_encoder')
+    assert why is not None
+    assert 'mobileclip2_s2_image_encoder' in why
+    assert 'TYPE_FP32' in why
+    assert 'make export-mobileclip' in why
+
+
+@pytest.mark.parametrize('config', [None, {}, {'input': []}, _image_config('TYPE_UINT8', 'pixels')])
+def test_a_config_without_an_images_input_is_a_problem(config: object) -> None:
+    assert mr.encoder_input_problem(config, 'mobileclip2_s2_image_encoder') is not None  # type: ignore[arg-type]

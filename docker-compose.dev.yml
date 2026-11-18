@@ -204,12 +204,10 @@ services:
     build:
       context: .
       dockerfile: docker/frame-engine/Dockerfile
+      additional_contexts:
+        contracts_json: ./contracts/json
       args:
         OP_BUILD_SHA: "${OP_BUILD_SHA:-}"
-    volumes:
-      - ./frame_engine:/app/frame_engine:ro
-      - ./native/frame_engine/kernels:/app/native/frame_engine/kernels:ro
-      - ./src/domain:/app/src/domain:ro
 
   curation-trainer:
     build:

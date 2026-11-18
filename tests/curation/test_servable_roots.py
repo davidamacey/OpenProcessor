@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from conftest import DEFAULT_RECORD
 
 from src.clients.photo_path import originals_dir
 from src.config.curation_accessors import base_curation_config
@@ -54,8 +55,11 @@ def test_an_original_of_the_bound_project_is_servable_and_another_projects_is_no
     assert source_root_name(kept) == 'store'
 
 
-def test_with_no_project_key_nothing_under_the_store_is_servable(store: Path) -> None:
-    # the offline default project has no lock_key: the originals root is refused, fail closed
+def test_with_no_project_key_nothing_under_the_store_is_servable(
+    store: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # a record with no lock_key (the curation tests give the default one a key): fail closed
+    monkeypatch.setattr(DEFAULT_RECORD, 'lock_key', None)
     assert not is_servable_image_path(_original(store, 12))
 
 

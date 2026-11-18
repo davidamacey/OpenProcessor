@@ -50,7 +50,6 @@ TEMPORARY_WHY = frozenset(
         'core_ingest',  # the core API's own ingest and its content key
         'engine_crop',  # a crop file written from the engine's answer
         'read_time',  # read-time picture code: thumbnails, crops, region stage, VLM crops
-        'public_upload',  # the public byte-upload route (lane B4 deletes it)
     }
 )
 #: Lanes that remove an entry: the lanes of the interface file that edit this file.
@@ -89,6 +88,7 @@ BYTE_READER_MODULES: dict[str, str] = {
     'src/services/upgrade/from_060/export.py': 'deleted_by:ch2-P1',
     'src/services/upgrade/from_060/rollback.py': 'deleted_by:ch2-P1',
     'src/services/visual_search/directory_ingest.py': 'temporary:core_ingest:D3d',
+    'src/services/visual_search/ingest_batch.py': 'temporary:core_ingest:D3d',
     'src/services/visual_search/ingest_single.py': 'temporary:core_ingest:D3d',
 }
 
@@ -127,7 +127,6 @@ PICTURE_LIBRARY_MODULES: dict[str, str] = {
     'src/services/curation/probe_models.py': 'temporary:read_time:D4c',
     'src/services/curation/probe_predictions.py': 'temporary:read_time:D4c',
     'src/services/curation/reprocess_embed.py': 'temporary:reprocess:D7b',
-    'src/services/curation/semantic_search_image.py': 'temporary:inference:D3',
     'src/services/curation/source_image_cache.py': 'temporary:read_time:D4b',
     'src/services/curation/vlm_class_batch.py': 'temporary:read_time:D4c',
     'src/services/detection/cascade_detect/ocr_recognizer.py': 'temporary:read_time:D4a',
@@ -138,7 +137,6 @@ PICTURE_LIBRARY_MODULES: dict[str, str] = {
     'src/services/labeling/contact_sheet.py': 'judge_sheet',
     'src/services/labeling/region_overlay.py': 'judge_sheet',
     'src/services/labeling/vlm_endpoint_probe.py': 'judge_sheet',
-    'src/services/visual_search/batch_documents.py': 'temporary:inference:D3',
     'src/utils/affine.py': 'temporary:inference:D3b',
     'src/utils/cpu_pool.py': 'temporary:host_stage:D7b',
     'src/utils/cpu_preprocess.py': 'temporary:inference:D3b',

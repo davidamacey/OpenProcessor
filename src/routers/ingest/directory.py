@@ -104,7 +104,7 @@ async def ingest_directory(
     ),
     enable_clip: bool = Query(
         True,
-        description='Run MobileCLIP global image embedding',
+        description='Compute the global image embedding',
     ),
     defer_heavy_ops: bool = Query(
         False,

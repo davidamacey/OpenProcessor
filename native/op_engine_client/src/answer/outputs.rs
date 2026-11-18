@@ -1,6 +1,8 @@
 //! The tensor groups of the branches: names, datatypes and shapes are
 //! `frame_engine_wire.OUTPUT_DATATYPES`, `BRANCH_OUTPUTS` and the contract's shapes.
 
+use serde::Deserialize;
+
 use super::tensor::{Matrix, Outputs};
 use super::{Answer, AnswerError, CropEmbeddings};
 use crate::plan::{Branch, CropsMode, EnginePlan};
@@ -26,19 +28,48 @@ pub struct Letterbox {
     pub pad_h: f64,
 }
 
-/// `detect`: boxes as `x1, y1, x2, y2` on the letterboxed canvas, with a score and a class each.
+/// `detect`: boxes as `x1, y1, x2, y2` on the letterboxed canvas of the detector that gave them,
+/// with a score and a class each; the main detector's boxes first, then each later detector's.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Detections {
-    /// One box per detection, in canvas pixels.
+    /// One box per detection, in the canvas pixels of its own detector.
     pub boxes: Vec<[f32; 4]>,
     /// One score per detection.
     pub scores: Vec<f32>,
-    /// One detector class id per detection.
+    /// One class id per detection, of the detector that gave it.
     pub classes: Vec<i32>,
-    /// How the frame sits on the canvas.
+    /// One per detection: the index of the detector that gave it (0 is the main one).
+    pub source: Vec<i32>,
+    /// How the frame sits on the main detector's canvas (`letterboxes[0]`).
     pub letterbox: Letterbox,
+    /// One per detector of the plan, in plan order; a detector that failed has a zero row.
+    pub letterboxes: Vec<Letterbox>,
+    /// The later detectors that failed.
+    pub errors: Vec<DetectorError>,
     /// `[pixels, sum, sum of squares]` of the Laplacian: row 0 the whole frame, then one per box.
     pub blur_sums: Vec<[i64; 3]>,
+}
+
+/// A later detector that failed (`detector_errors`); the boxes of the others are still answered.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+pub struct DetectorError {
+    /// Its index in the plan's detector list (the main detector is 0).
+    pub detector: u32,
+    /// What failed, as the engine words it.
+    pub error: String,
+}
+
+/// `region`: the detector run inside each given box; a box's rows are normalised to it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Regions {
+    /// One box per detection, `x1, y1, x2, y2` normalised to the given box it was found in.
+    pub boxes: Vec<[f64; 4]>,
+    /// One score per detection.
+    pub scores: Vec<f64>,
+    /// One class id per detection.
+    pub classes: Vec<i32>,
+    /// How many detections each given box has, in the request's order.
+    pub counts: Vec<i32>,
 }
 
 /// `faces`: boxes and five landmarks each, in pixels of the oriented frame, best score first.
@@ -83,15 +114,25 @@ pub struct TextLines {
     pub overflow: i32,
 }
 
-const DETECT: [&str; 5] = [
+const DETECT: [&str; 8] = [
     "det_boxes",
     "det_scores",
     "det_classes",
     "letterbox",
     "blur_sums",
+    "det_source",
+    "det_letterbox",
+    "detector_errors",
+];
+const REGION: [&str; 4] = [
+    "region_boxes",
+    "region_scores",
+    "region_classes",
+    "region_counts",
 ];
 const EMBED_FRAME: [&str; 1] = ["whole_embedding"];
 const EMBED_CROPS: [&str; 2] = ["crop_embeddings", "crop_embedded"];
+const BOXES_CROPS: [&str; 1] = ["blur_sums"];
 const CROPS: [&str; 1] = ["crop_jpegs"];
 const FACES: [&str; 5] = [
     "face_boxes",
@@ -111,8 +152,15 @@ const OCR: [&str; 6] = [
 ];
 const DERIVATIVES: [&str; 1] = ["derivative_jpegs"];
 
+/// Whether `plan` cuts its crops from the request's `boxes` (it runs `embed_crops` or has `crops:
+/// inline`, and not `detect`), so the engine answers the given boxes' blur sums.
+fn cuts_given_boxes(plan: &EnginePlan) -> bool {
+    !plan.runs(Branch::Detect) && (plan.runs(Branch::EmbedCrops) || plan.crops == CropsMode::Inline)
+}
+
 /// The outputs a decoded answer to `plan` carries besides the four always present, in the order of
-/// `frame_engine_wire.expected_outputs` (the branches in vocabulary order, crops, renditions).
+/// `frame_engine_wire.expected_outputs` (the branches in vocabulary order, the given boxes' blur
+/// sums, crops, renditions).
 #[must_use]
 pub fn expected_outputs(plan: &EnginePlan) -> Vec<&'static str> {
     let mut names: Vec<&'static str> = Vec::new();
@@ -124,7 +172,11 @@ pub fn expected_outputs(plan: &EnginePlan) -> Vec<&'static str> {
             Branch::Faces => FACES.as_slice(),
             Branch::FaceEmbed => FACE_EMBED.as_slice(),
             Branch::Ocr => OCR.as_slice(),
+            Branch::Region => REGION.as_slice(),
         });
+    }
+    if cuts_given_boxes(plan) {
+        names.extend(BOXES_CROPS);
     }
     if plan.crops == CropsMode::Inline {
         names.extend(CROPS);
@@ -166,17 +218,56 @@ fn read_detections(t: &Outputs<'_>) -> Result<Detections, AnswerError> {
     let scores = t.list::<f32>("det_scores")?;
     let classes = t.list::<i32>("det_classes")?;
     same_length("det_scores", &[boxes.len(), scores.len(), classes.len()])?;
+    let source = t.list::<i32>("det_source")?;
+    same_length("det_source", &[boxes.len(), source.len()])?;
     let [scale, pad_w, pad_h] = t.fixed::<f64, 3>("letterbox")?;
+    let letterbox = Letterbox {
+        scale,
+        pad_w,
+        pad_h,
+    };
+    let letterboxes: Vec<Letterbox> = t
+        .rows::<f64, 3>("det_letterbox")?
+        .into_iter()
+        .map(|[scale, pad_w, pad_h]| Letterbox {
+            scale,
+            pad_w,
+            pad_h,
+        })
+        .collect();
+    if letterboxes.first() != Some(&letterbox) {
+        return Err(AnswerError::Shape {
+            name: "det_letterbox",
+            detail: "row 0 is not the main detector's `letterbox`".into(),
+        });
+    }
+    let errors =
+        serde_json::from_str(&t.text("detector_errors")?).map_err(|e| AnswerError::Shape {
+            name: "detector_errors",
+            detail: e.to_string(),
+        })?;
     Ok(Detections {
         boxes,
         scores,
         classes,
-        letterbox: Letterbox {
-            scale,
-            pad_w,
-            pad_h,
-        },
+        source,
+        letterbox,
+        letterboxes,
+        errors,
         blur_sums: t.rows::<i64, 3>("blur_sums")?,
+    })
+}
+
+fn read_regions(t: &Outputs<'_>) -> Result<Regions, AnswerError> {
+    let boxes = t.rows::<f64, 4>("region_boxes")?;
+    let scores = t.list::<f64>("region_scores")?;
+    let classes = t.list::<i32>("region_classes")?;
+    same_length("region_scores", &[boxes.len(), scores.len(), classes.len()])?;
+    Ok(Regions {
+        boxes,
+        scores,
+        classes,
+        counts: t.list::<i32>("region_counts")?,
     })
 }
 
@@ -258,6 +349,9 @@ pub(super) fn read_into(
             })
         })?;
     }
+    if cuts_given_boxes(plan) {
+        answer.box_blur_sums = group(t, &BOXES_CROPS, || t.rows::<i64, 3>("blur_sums"))?;
+    }
     if plan.crops == CropsMode::Inline {
         answer.crop_jpegs = group(t, &CROPS, || t.byte_items("crop_jpegs"))?;
     }
@@ -274,6 +368,9 @@ pub(super) fn read_into(
     }
     if plan.runs(Branch::Ocr) {
         answer.text = group(t, &OCR, || read_text(t))?;
+    }
+    if plan.runs(Branch::Region) {
+        answer.regions = group(t, &REGION, || read_regions(t))?;
     }
     if plan.has_derivatives() {
         answer.derivative_jpegs = group(t, &DERIVATIVES, || t.byte_items("derivative_jpegs"))?;
@@ -301,6 +398,11 @@ pub(super) fn require_all(answer: &Answer, plan: &EnginePlan) -> Result<(), Answ
             EMBED_CROPS[0],
         ),
         (
+            cuts_given_boxes(plan),
+            answer.box_blur_sums.is_some(),
+            BOXES_CROPS[0],
+        ),
+        (
             plan.crops == CropsMode::Inline,
             answer.crop_jpegs.is_some(),
             CROPS[0],
@@ -312,6 +414,11 @@ pub(super) fn require_all(answer: &Answer, plan: &EnginePlan) -> Result<(), Answ
             FACE_EMBED[0],
         ),
         (plan.runs(Branch::Ocr), answer.text.is_some(), OCR[0]),
+        (
+            plan.runs(Branch::Region),
+            answer.regions.is_some(),
+            REGION[0],
+        ),
         (
             plan.has_derivatives(),
             answer.derivative_jpegs.is_some(),

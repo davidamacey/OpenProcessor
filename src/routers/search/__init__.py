@@ -1,7 +1,7 @@
 """
 Visual Search Router.
 
-Provides visual similarity search endpoints using MobileCLIP and ArcFace embeddings
+Provides visual similarity search endpoints using the core encoder's (OP_CORE_ENCODER) and ArcFace embeddings
 with OpenSearch k-NN backend.
 
 Endpoints:

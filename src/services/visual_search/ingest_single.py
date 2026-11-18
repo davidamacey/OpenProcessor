@@ -9,9 +9,12 @@ from opensearchpy.exceptions import OpenSearchException
 
 from src.clients.opensearch.client import OpenSearchClient
 from src.config.faces import faces_enabled
+from src.domain.content_ref import PhotoFile
+from src.services import engine_inference
+from src.services.core_encoder import core_encoder
 from src.services.inference import InferenceService
-from src.services.visual_search.batch_documents import landmarks_for
-from src.utils.retry import TRITON_CALL_ERRORS
+from src.services.visual_search.batch_documents import held_bytes, landmarks_for
+from src.utils.upstream_errors import UpstreamError
 
 
 logger = logging.getLogger(__name__)
@@ -32,39 +35,52 @@ def _duplicate(
     }
 
 
-def _run_pipelines(
-    image_bytes: bytes, *, enable_detection: bool, enable_clip: bool, enable_faces: bool
-) -> tuple[dict, dict]:
-    """Run the enabled pipelines in parallel; returns ``(yolo+clip result, face result)``."""
-    from concurrent.futures import ThreadPoolExecutor
-
-    from src.services.sync_triton import YOLO_CLIP, routed_face_client, routed_triton_client
-
-    client = routed_triton_client(*YOLO_CLIP)
-
-    result: dict = {'num_dets': 0, 'image_embedding': None}
-    face_result: dict = {'num_faces': 0}
-
-    futures = {}
-    with ThreadPoolExecutor(max_workers=3) as executor:
-        # YOLO detection + CLIP embedding (if either is enabled)
-        if enable_detection or enable_clip:
-            futures['yolo_clip'] = executor.submit(client.infer_yolo_clip_cpu, image_bytes)
-
-        # Face detection + embedding (if enabled)
-        if enable_faces:
-            face_client = routed_face_client()
-            futures['face'] = executor.submit(face_client.recognize, image_bytes, confidence=0.5)
-
-        # Collect results
-        if 'yolo_clip' in futures:
-            result = futures['yolo_clip'].result()
-        if 'face' in futures:
-            face_result = futures['face'].result()
-    return result, face_result
+async def _run_pipelines(
+    photo: engine_inference.Photo,
+    *,
+    enable_detection: bool,
+    enable_clip: bool,
+    enable_faces: bool,
+    enable_ocr: bool,
+) -> engine_inference.CoreProducts:
+    """One engine call with the enabled pipelines (none enabled: no call)."""
+    if not (enable_detection or enable_clip or enable_faces or enable_ocr):
+        return engine_inference.CoreProducts(0, 0)
+    return await engine_inference.core_products(
+        photo,
+        'ingest_core',
+        detect=enable_detection,
+        crops=enable_detection,
+        frame=enable_clip,
+        faces=enable_faces,
+        face_embed=enable_faces,
+        ocr=enable_ocr,
+    )
 
 
-_OCR_INDEX_ERRORS: tuple[type[Exception], ...] = (*TRITON_CALL_ERRORS, OpenSearchException)
+def _index_vectors(
+    products: engine_inference.CoreProducts, enable_detection: bool
+) -> tuple[np.ndarray, dict[str, Any]]:
+    """The image's global vector and the box fields ``OpenSearchClient.ingest_image`` takes."""
+    if products.frame is not None:
+        global_embedding = products.frame
+    else:
+        # The index needs a vector even when the frame encoder is off
+        global_embedding = np.zeros(core_encoder().frame.width, dtype=np.float32)
+    found = products.detection or {}
+    if not (enable_detection and found.get('num_dets', 0) > 0):
+        return global_embedding, {
+            'box_embeddings': None,
+            'normalized_boxes': None,
+            'det_classes': None,
+            'det_scores': None,
+        }
+    return global_embedding, {
+        'box_embeddings': np.array(found.get('box_embeddings', [])),
+        'normalized_boxes': np.array(found.get('normalized_boxes', [])),
+        'det_classes': np.asarray(found.get('classes', [])).tolist(),
+        'det_scores': np.asarray(found.get('scores', [])).tolist(),
+    }
 
 
 class IngestSingleMixin:
@@ -77,7 +93,7 @@ class IngestSingleMixin:
 
     async def ingest_image(
         self,
-        image_bytes: bytes,
+        image_bytes: bytes | PhotoFile,
         image_id: str,
         image_path: str | None = None,
         metadata: dict[str, Any] | None = None,
@@ -94,18 +110,18 @@ class IngestSingleMixin:
         Pipeline:
         1. Compute imohash for exact duplicate detection
         2. Check if the same bytes are already stored (imohash, confirmed by SHA-256)
-        3. Run YOLO detection + MobileCLIP encoding
-        4. Extract global + box embeddings
+        3. One engine call: detection with a crop vector per box, the frame vector, faces and text
+        4. Read the global + box embeddings from its answer
         5. Route to appropriate indexes:
            - Global embedding -> visual_search_global
            - Person detections -> visual_search_people
            - Vehicle detections -> visual_search_vehicles
         6. Mark the image for the core grouping job and list its near-duplicate candidates
            (if enabled; the group appears once ``near_dup_core_group`` has run)
-        7. Run OCR and index text content (if enable_ocr=True)
+        7. Index the text the engine read (if enable_ocr=True)
 
         Args:
-            image_bytes: Raw JPEG/PNG bytes
+            image_bytes: Raw JPEG/PNG bytes, or the file the engine reads by its key
             image_id: Unique identifier for the image
             image_path: Optional file path (for retrieval)
             metadata: Optional metadata dictionary
@@ -119,8 +135,9 @@ class IngestSingleMixin:
         Returns:
             dict with status, routing info, and counts per category
         """
-        # Imported here: the near-duplicate services import the app's dependency module, which
-        # imports this one.
+        # Imported here: the near-duplicate services and src.core import the app's dependency
+        # module, which imports this one.
+        from src.core.exceptions import EngineUnavailableError, RequestRejectedError
         from src.services.near_duplicates import (
             content_key,
             core_candidates,
@@ -131,42 +148,33 @@ class IngestSingleMixin:
         enable_faces = enable_faces and faces_enabled()
         try:
             # 1. Compute imohash for duplicate detection
-            image_hash = content_key.content_imohash(image_bytes)
-            file_size = len(image_bytes)
+            if isinstance(image_bytes, PhotoFile):
+                image_hash, file_size = image_bytes.content.imohash, image_bytes.content.size
+            else:
+                image_hash = content_key.content_imohash(image_bytes)
+                file_size = len(image_bytes)
 
             # 2. Check for duplicates if enabled: imohash finds the stored image, SHA-256 confirms
             if skip_duplicates:
                 (holder,) = await core_content.resolve_holders(
-                    self.opensearch.client, [(image_hash, image_bytes)]
+                    self.opensearch.client, [(image_hash, held_bytes(image_bytes))]
                 )
                 if holder is not None:
                     return _duplicate(image_id, image_hash, holder.image_id, holder.image_path)
 
-            result, face_result = _run_pipelines(
+            products = await _run_pipelines(
                 image_bytes,
                 enable_detection=enable_detection,
                 enable_clip=enable_clip,
                 enable_faces=enable_faces,
+                enable_ocr=enable_ocr,
             )
+            if products.faces_error is not None:
+                raise UpstreamError('frame_engine', products.faces_error)
+            result = products.detection or {'num_dets': 0}
+            face_result = products.faces or {'num_faces': 0}
 
-            # Extract global embedding if CLIP is enabled
-            if enable_clip and result.get('image_embedding') is not None:
-                global_embedding = np.array(result['image_embedding'])
-            else:
-                # Create zero embedding if CLIP disabled (still need for indexing structure)
-                global_embedding = np.zeros(512, dtype=np.float32)
-
-            # Box data (only if detection is enabled)
-            box_embeddings = None
-            normalized_boxes = None
-            det_classes: list[int] | None = None
-            det_scores: list[float] | None = None
-
-            if enable_detection and result['num_dets'] > 0:
-                box_embeddings = np.array(result.get('box_embeddings', []))
-                normalized_boxes = np.array(result.get('normalized_boxes', []))
-                det_classes = result.get('classes', [])
-                det_scores = result.get('scores', [])
+            global_embedding, boxes = _index_vectors(products, enable_detection)
 
             # The content row goes before the images document it describes (one transaction
             # under the imohash lock: a concurrent copy of these bytes loses here).
@@ -174,7 +182,7 @@ class IngestSingleMixin:
                 claims = await content_key.claim_many_core(
                     [
                         content_key.CoreEntry(
-                            image_hash, image_id, image_path or image_id, image_bytes
+                            image_hash, image_id, image_path or image_id, held_bytes(image_bytes)
                         )
                     ]
                 )
@@ -198,12 +206,9 @@ class IngestSingleMixin:
                 image_id=image_id,
                 image_path=image_path or image_id,
                 global_embedding=global_embedding,
-                box_embeddings=box_embeddings,
-                normalized_boxes=normalized_boxes,
-                det_classes=det_classes,
-                det_scores=det_scores,
-                image_width=result.get('image_width'),
-                image_height=result.get('image_height'),
+                **boxes,
+                image_width=products.width or None,
+                image_height=products.height or None,
                 metadata=metadata,
                 imohash=image_hash,
                 file_size_bytes=file_size,
@@ -246,16 +251,14 @@ class IngestSingleMixin:
 
             # 7. Run OCR and index text content (if enabled)
             if enable_ocr:
-                ocr_info = await self._process_ocr(
-                    image_bytes=image_bytes,
-                    image_id=image_id,
-                    image_path=image_path,
-                )
+                ocr_info = await self._process_ocr(products.ocr, image_id, image_path)
                 if ocr_info:
                     response['ocr'] = ocr_info
 
             return response
 
+        except (EngineUnavailableError, RequestRejectedError):
+            raise
         except Exception as e:
             logger.error(f'Failed to ingest image {image_id}: {e}')
             return {
@@ -302,34 +305,31 @@ class IngestSingleMixin:
 
     async def _process_ocr(
         self,
-        image_bytes: bytes,
+        ocr_result: dict[str, Any] | None,
         image_id: str,
         image_path: str | None = None,
     ) -> dict[str, Any] | None:
         """
-        Process OCR for an image and index results.
+        Index the text the engine read and describe it for the response.
 
         Non-blocking - failures don't affect main ingestion.
 
         Args:
-            image_bytes: Raw image bytes
+            ocr_result: the OCR part of the engine's answer (``None``: not asked)
             image_id: Image identifier
             image_path: Optional file path
 
         Returns:
             OCR info dict or None if no text detected
         """
+        if (
+            ocr_result is None
+            or ocr_result.get('status') != 'success'
+            or ocr_result.get('num_texts', 0) == 0
+        ):
+            return None  # No text detected or OCR failed
         try:
-            from src.services.ocr_service import get_ocr_service
-
-            ocr_service = get_ocr_service()
-            ocr_result = ocr_service.extract_text(image_bytes, filter_by_score=True)
-
-            if ocr_result.get('status') != 'success' or ocr_result.get('num_texts', 0) == 0:
-                return None  # No text detected or OCR failed
-
-            # Index OCR results to OpenSearch
-            full_text = ocr_service.get_full_text(ocr_result)
+            full_text = ' '.join(ocr_result['texts'])
             await self.opensearch.index_ocr_results(
                 image_id=image_id,
                 image_path=image_path or image_id,
@@ -351,7 +351,7 @@ class IngestSingleMixin:
                 'indexed': True,
             }
 
-        except _OCR_INDEX_ERRORS as e:
-            # Don't fail main ingestion if OCR fails
+        except OpenSearchException as e:
+            # Don't fail main ingestion if OCR indexing fails
             logger.warning(f'OCR processing failed for {image_id}: {e}')
             return None

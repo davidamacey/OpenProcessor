@@ -20,6 +20,7 @@ from typing import Any
 
 import httpx
 import pytest
+from _content_fake import offline_file, offline_files
 from _fake_project_registry import StaticProjectRegistry, default_project_record
 from prometheus_client import REGISTRY
 from prometheus_client.metrics import MetricWrapperBase
@@ -33,6 +34,9 @@ from src.services.curation import ops_metrics as om, ops_metrics_refresh as refr
 from src.services.curation.worker_liveness import write_heartbeat
 from src.services.labeling.vlm_labeler import VlmLabeler
 from src.services.projects.registry import set_project_registry
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -107,9 +111,11 @@ async def test_ingest_counts_images_and_items_per_project() -> None:
         before_items = _sample('op_ingest_items_total', project='default')
         before_fail = _sample('op_ingest_images_total', project='default', outcome='failed')
         before_skip = _sample('op_ingest_images_total', project='default', outcome='skipped')
-        ok = await svc.ingest_one(_jpeg_bytes(), '/tmp/a.jpg')
-        await svc.ingest_one(b'', '/tmp/empty.jpg')
-        await svc.ingest_one(_jpeg_bytes(), '/tmp/a-again.jpg')  # same bytes -> duplicate
+        ok = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
+        await svc.ingest_one(offline_file(b''), '/tmp/empty.jpg')
+        await svc.ingest_one(
+            offline_file(_jpeg_bytes()), '/tmp/a-again.jpg'
+        )  # same bytes -> duplicate
     assert ok.status == 'success'
     assert _sample('op_ingest_images_total', project='default', outcome='ok') == before_ok + 1
     assert _sample('op_ingest_items_total', project='default') == before_items + ok.n_crops
@@ -126,7 +132,7 @@ async def test_batch_level_duplicates_count_as_skipped() -> None:
     with bind_project(default_project_record()):
         before_skip = _sample('op_ingest_images_total', project='default', outcome='skipped')
         before_ok = _sample('op_ingest_images_total', project='default', outcome='ok')
-        result = await svc.ingest_batch([data, data], ['/tmp/x.jpg', '/tmp/y.jpg'])
+        result = await svc.ingest_batch(offline_files([data, data]), ['/tmp/x.jpg', '/tmp/y.jpg'])
     assert (result.summary.successful, result.summary.duplicates) == (1, 1)
     assert (
         _sample('op_ingest_images_total', project='default', outcome='skipped') == before_skip + 1
@@ -516,7 +522,7 @@ async def test_tombstones_sorting_before_a_live_project_do_not_push_it_to_other(
     svc, _, _ = _make_service()
     with bind_project(live):
         before = _sample('op_ingest_images_total', project='v041-verify', outcome='ok')
-        ok = await svc.ingest_one(_jpeg_bytes(), '/tmp/tomb.jpg')
+        ok = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/tomb.jpg')
     assert ok.status == 'success'
     assert _sample('op_ingest_images_total', project='v041-verify', outcome='ok') == before + 1
 

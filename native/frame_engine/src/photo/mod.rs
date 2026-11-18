@@ -40,11 +40,13 @@ pub mod calls;
 pub mod clock;
 pub mod cut;
 pub mod derived_files;
+mod derived_flow;
 pub mod device;
 mod faces;
 pub mod late;
 mod phases;
 pub mod read;
+mod region;
 mod renditions;
 mod rounds;
 pub mod source;
@@ -59,6 +61,8 @@ use gpu_frame::CancelToken;
 
 use self::calls::PhotoCalls;
 use self::clock::{BUDGET, DECODE, QUEUE, StageClock};
+use self::derived_files::{DerivedRequest, DerivedStore};
+use self::derived_flow::{DerivedWork, rendition_specs};
 use self::device::{DecodeJob, Decoded, Device, Write};
 use self::rounds::Work;
 use self::source::Source;
@@ -135,6 +139,9 @@ pub struct PhotoFlow<D, B> {
     pub colour: ColourStep,
     /// The recogniser's dictionary, read at start.
     pub dictionary: Arc<CtcDecoder>,
+    /// Where derived files are written; none when the engine has no store, which refuses every
+    /// request that carries `derived`.
+    pub derived: Option<Arc<DerivedStore>>,
 }
 
 /// The answer of a photo that decoded nothing: every reported branch `image_failed`, unbuilt ones
@@ -176,12 +183,12 @@ struct Runs {
 }
 
 impl Runs {
-    fn of(plan: &EnginePlan) -> Self {
+    fn of(plan: &EnginePlan, derived: Option<&DerivedRequest>) -> Self {
         Self {
             detect: plan.runs("detect") && plan.detector.is_some(),
             embed_frame: plan.runs("embed_frame") && plan.embed.is_some(),
             embed_crops: plan.runs("embed_crops") && plan.crop_embed.is_some(),
-            crops: plan.crops == Crops::Inline,
+            crops: derived.map_or(plan.crops == Crops::Inline, |d| d.crops),
             faces: plan.runs("faces") && plan.faces.is_some(),
             face_embed: plan.runs("face_embed") && plan.faces.is_some(),
             ocr: plan.runs("ocr") && plan.ocr.is_some(),
@@ -195,6 +202,7 @@ impl Runs {
         let mut out = Vec::new();
         if let (true, Some(d)) = (self.detect, &plan.detector) {
             out.push(d.input_size);
+            out.extend(plan.more_detectors.iter().map(|m| m.input_size));
         }
         if let (true, Some(e)) = (self.embed_frame, &plan.embed) {
             out.push(e.size);
@@ -317,7 +325,7 @@ where
                     image,
                     decided,
                     s.max_megapixels,
-                    &derivatives::sides(&photo.plan.derivatives),
+                    &derivatives::sides(&rendition_specs(photo)),
                     |size| runs.widths(&photo.plan, size),
                 )
             })
@@ -429,7 +437,7 @@ where
             )));
         }
         let plan = &photo.plan;
-        let runs = Runs::of(plan);
+        let runs = Runs::of(plan, photo.derived.as_ref());
         let image = self.load(clock, &photo).await?;
         let (source, permit) = self.admit(clock, &photo, &image, &runs).await?;
         let size = source.size;
@@ -454,6 +462,7 @@ where
             cancel: request.cancel_token().clone(),
             request,
             size,
+            derived: self.derived_work(&photo)?,
         };
 
         let colour = self.colour_of(&source).await?;
@@ -479,11 +488,13 @@ where
             .after_round1(&photo, &runs, round1, sent, &late, frame)
             .await?;
         later.finish(&mut work, &runs, &self.dictionary).await?;
+        let mut outputs = ordered(plan, size, work.answers.out);
+        outputs.extend(work.derived.map(DerivedWork::into_output));
         Ok(PhotoAnswer {
             status: "ok".into(),
             decode_route: source.decode_route,
             branches: work.answers.states,
-            outputs: ordered(plan, size, work.answers.out),
+            outputs,
         })
     }
 }

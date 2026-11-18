@@ -137,6 +137,8 @@ Every flag also has an environment variable (the flag wins).
 | `--uninstall` | | stop and remove the containers; add `--purge-volumes`, `--purge-data`, `--remove-images` to delete more |
 | `--reset-hf-token` | | ask for a new HuggingFace token |
 
+The encoder of the core routes (`/embed`, `/analyze`, `/search`, core `/ingest`) is `OP_CORE_ENCODER` in `.env`: `pe` (the default, Apache-2.0 weights) or `mobileclip` (Apple's research licence). The core indexes hold one encoder's vectors, so a change refuses the API start until `python -m scripts.opensearch.migrate --step core-indexes` has recreated them (it deletes the stored core vectors) and the photos are ingested again. Curation and the gallery always use PE.
+
 Consent variables for unattended runs:
 
 | Variable | Allows |

@@ -232,7 +232,9 @@ async def whole_frame_store_key(photo: DerivedPhoto, max_dim: int) -> str:
     largest = derived_keys.RENDITIONS[-1]
     if max_dim <= largest.long_side:
         return await rendition_store_key(photo, max_dim)
-    return await crop_store_key(photo, _WHOLE_FRAME, max_side=min(max_dim, derived_keys.MAX_SIDE))
+    return await crop_store_key(
+        photo, _WHOLE_FRAME, max_side=min(max_dim, derived_keys.MAX_CUT_MAX_SIDE)
+    )
 
 
 def derived_bytes(key: str) -> bytes:

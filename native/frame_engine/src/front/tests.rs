@@ -186,6 +186,9 @@ async fn a_plain_photo_is_answered_with_its_id_the_version_and_the_four_always_o
             "det_classes",
             "letterbox",
             "blur_sums",
+            "det_source",
+            "det_letterbox",
+            "detector_errors",
             "whole_embedding"
         ]
     );
@@ -508,7 +511,7 @@ async fn metadata_is_the_contracts_tensors_and_an_unknown_model_is_not_found() {
                 .collect()
         )
     );
-    assert_eq!(answer.outputs.len(), 28);
+    assert_eq!(answer.outputs.len(), 35);
     let status = front
         .model_metadata(Request::new(ModelMetadataRequest {
             name: "x".into(),

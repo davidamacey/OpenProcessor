@@ -1,0 +1,176 @@
+"""core_encoder_check: truth parsing, precision at 10, the run checks and the switch sequence."""
+
+from __future__ import annotations
+
+import json
+import subprocess
+from typing import TYPE_CHECKING, Any
+
+import httpx
+import pytest
+
+from scripts.bench import core_encoder_check as cec
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping, Sequence
+    from pathlib import Path
+
+
+def _coco(tmp_path: Path) -> Path:
+    """25 photos with a cat, 25 with a dog (5 of them also a cat), 3 with a cow, one crowd box."""
+    cats = [{'id': 1, 'name': 'cat'}, {'id': 2, 'name': 'dog'}, {'id': 3, 'name': 'cow'}]
+    images: list[dict[str, Any]] = []
+    anns: list[dict[str, Any]] = []
+
+    def add(name: str, *category_ids: int) -> None:
+        iid = len(images) + 1
+        images.append({'id': iid, 'file_name': f'images/{name}', 'width': 10, 'height': 10})
+        anns.extend(
+            {
+                'id': len(anns) + k,
+                'image_id': iid,
+                'category_id': c,
+                'bbox': [0, 0, 1, 1],
+                'iscrowd': 0,
+            }
+            for k, c in enumerate(category_ids)
+        )
+
+    for i in range(25):
+        add(f'cat{i}.jpg', 1)
+    for i in range(20):
+        add(f'dog{i}.jpg', 2)
+    for i in range(5):
+        add(f'both{i}.jpg', 1, 2)
+    for i in range(3):
+        add(f'cow{i}.jpg', 3)
+    anns.append({'id': 999, 'image_id': 1, 'category_id': 3, 'bbox': [0, 0, 1, 1], 'iscrowd': 1})
+    path = tmp_path / 'coco_gt.json'
+    path.write_text(json.dumps({'images': images, 'annotations': anns, 'categories': cats}))
+    return path
+
+
+def test_truth_keeps_file_names_and_ignores_crowd_boxes(tmp_path: Path) -> None:
+    truth = cec.load_truth(_coco(tmp_path))
+    assert truth['cat0.jpg'] == {'cat'}
+    assert truth['both0.jpg'] == {'cat', 'dog'}
+    assert len(truth) == 53
+
+
+def test_only_categories_with_twenty_photos_are_queried(tmp_path: Path) -> None:
+    truth = cec.load_truth(_coco(tmp_path))
+    assert cec.eligible_categories(truth) == ['cat', 'dog']  # cow has 3 photos
+
+
+def test_precision_at_ten_counts_the_first_ten_and_basenames() -> None:
+    relevant = {'a.jpg', 'b.jpg', 'c.jpg'}
+    returned = ['x/a.jpg', 'b.jpg', 'z.jpg', *[f'q{i}.jpg' for i in range(7)], 'c.jpg']
+    assert cec.precision_at_k(returned, relevant) == pytest.approx(2 / 10)  # c is rank 11
+    assert cec.precision_at_k(['a.jpg', 'z.jpg'], relevant) == 0.5
+    assert cec.precision_at_k([], relevant) == 0.0
+
+
+def test_mean_precision_asks_one_query_per_eligible_category(tmp_path: Path) -> None:
+    truth = cec.load_truth(_coco(tmp_path))
+    asked: list[str] = []
+
+    def search(query: str) -> list[str]:
+        asked.append(query)
+        return [f'cat{i}.jpg' for i in range(10)] if 'cat' in query else ['cow0.jpg'] * 10
+
+    mean, per = cec.mean_precision(search, truth)
+    assert asked == ['a photo of a cat', 'a photo of a dog']
+    assert per == {'cat': 1.0, 'dog': 0.0}
+    assert mean == 0.5
+
+
+def _api(models: dict[str, Any], status: int = 200) -> httpx.Client:
+    return httpx.Client(
+        base_url='http://fake',
+        transport=httpx.MockTransport(lambda _r: httpx.Response(status, json={'models': models})),
+    )
+
+
+def _result(**over: Any) -> dict[str, Any]:
+    base = {'image_width': 512, 'text_width': 512, 'image_encoder': 'm_v1', 'text_encoder': 'm_v1'}
+    return {**base, **over}
+
+
+def test_run_checks_name_width_and_encoder_value() -> None:
+    api = _api({'core_encoder': 'mobileclip'})
+    assert cec.check_run(api, _result(), 'mobileclip') == []
+    wrong = cec.check_run(api, _result(image_width=1024), 'mobileclip')
+    assert wrong == ['/embed/image width 1024, expected 512']
+    assert len(cec.check_run(api, _result(text_encoder=None), 'mobileclip')) == 1
+    assert 'core_encoder' in cec.check_run(_api({}), _result(), 'mobileclip')[0]
+
+
+def test_diff_report_prints_the_signed_difference() -> None:
+    text = cec.diff_report({'precision_at_10': 0.62}, {'precision_at_10': 0.7})
+    assert text == 'precision at 10: 0.6200 (baseline 0.7000, difference -0.0800)'
+
+
+class FakeDocker:
+    def __init__(self, *, refuses: bool = True) -> None:
+        self.refuses = refuses
+        self.calls: list[tuple[list[str], dict[str, str]]] = []
+
+    def __call__(
+        self, args: Sequence[str], env: Mapping[str, str]
+    ) -> subprocess.CompletedProcess[str]:
+        self.calls.append((list(args), dict(env)))
+        if 'up' in args and 'db-migrate' in args:
+            out = f'{cec.REFUSAL} pe_v1, OP_CORE_ENCODER=mobileclip' if self.refuses else ''
+            return subprocess.CompletedProcess(args, 1 if self.refuses else 0, out, '')
+        return subprocess.CompletedProcess(args, 0, '', '')
+
+
+def _switch_client(tmp_path: Path, named: str) -> tuple[httpx.Client, Path]:
+    (tmp_path / 'images').mkdir()
+    gt = _coco(tmp_path)
+    for image in json.loads(gt.read_text())['images']:
+        (tmp_path / image['file_name']).write_bytes(b'jpeg')
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path == '/ingest/batch':
+            return httpx.Response(200, json={'results': [{}] * 16})
+        return httpx.Response(200, json={'models': {'core_encoder': named}})
+
+    return httpx.Client(base_url='http://fake', transport=httpx.MockTransport(handler)), tmp_path
+
+
+def test_switch_runs_refusal_step_restart_in_order(tmp_path: Path) -> None:
+    client, dataset = _switch_client(tmp_path, 'mobileclip')
+    docker = FakeDocker()
+    failed = cec.switch(
+        client,
+        dataset,
+        to='mobileclip',
+        compose=['docker', 'compose', '-p', 't'],
+        run=docker,
+        wait_ready=lambda _c: None,
+    )
+    assert failed == []
+    steps = [' '.join(a[4:]) for a, _ in docker.calls]
+    assert steps[0].startswith('up --no-deps --force-recreate')
+    assert steps[0].endswith('db-migrate')
+    assert steps[1].endswith('--step core-indexes')
+    assert steps[2] == 'up -d --no-deps --force-recreate api-py'
+    assert all(env == {'OP_CORE_ENCODER': 'mobileclip'} for _, env in docker.calls)
+
+
+def test_switch_reports_a_missing_refusal_and_a_wrong_encoder(tmp_path: Path) -> None:
+    client, dataset = _switch_client(tmp_path, 'pe')
+    failed = cec.switch(
+        client,
+        dataset,
+        to='mobileclip',
+        compose=['docker', 'compose'],
+        run=FakeDocker(refuses=False),
+        wait_ready=lambda _c: None,
+    )
+    assert failed == [
+        'db-migrate did not refuse with the core index sentence',
+        "GET / names core_encoder 'pe' after the switch, expected 'mobileclip'",
+    ]

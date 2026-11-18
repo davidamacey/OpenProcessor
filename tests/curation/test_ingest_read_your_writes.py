@@ -51,11 +51,11 @@ async def _land(svc: Any, offline_photos: Any) -> Any:
 
 
 @pytest.mark.asyncio
-async def test_a_batch_ingest_refreshes_nothing() -> None:
+async def test_a_batch_ingest_refreshes_nothing(offline_photos: Any) -> None:
     svc, os_fake, _ = _make_service()
     os_fake.indices = _Indices()
     batch = await svc.ingest_batch(
-        [_jpeg_bytes(seed=1), _jpeg_bytes(seed=2), _jpeg_bytes(seed=3)],
+        [offline_photos.file(_jpeg_bytes(seed=s)) for s in (1, 2, 3)],
         ['/tmp/a.jpg', '/tmp/b.jpg', '/tmp/c.jpg'],
     )
     assert batch.summary.successful == 3

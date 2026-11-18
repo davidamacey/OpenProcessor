@@ -32,7 +32,7 @@ README is the overview, the install and a first result.
 
 - Object detection (YOLO11 and YOLO26 side by side), batch up to 64 images.
 - Face detection, ArcFace embeddings, 1:1 verify, search and 1:N identify.
-- MobileCLIP image and text embeddings, visual search over OpenSearch k-NN.
+- Image and text embeddings of the core routes (PE-Core by default, MobileCLIP on request with `OP_CORE_ENCODER`), visual search over OpenSearch k-NN.
 - PP-OCRv6 text detection and recognition.
 - Combined analysis, ingest into the visual-search indexes, FAISS clustering
   and albums.
@@ -286,7 +286,7 @@ Inputs and returns per route: [Core routes](docs-site/docs/api-reference/core.md
 | | `/faces/verify` | POST | 1:1 face comparison (two images) |
 | | `/faces/search` | POST | Find similar faces in the index |
 | | `/faces/identify` | POST | 1:N face identification |
-| Embeddings | `/embed/image`, `/embed/text` | POST | MobileCLIP 512-dim embeddings |
+| Embeddings | `/embed/image`, `/embed/text` | POST | Embeddings of the core encoder (`OP_CORE_ENCODER`: `pe`, 1024-dim, the default, or `mobileclip`, 512-dim) |
 | | `/embed/batch` | POST | Batch image embeddings |
 | | `/embed/boxes` | POST | Per-box crop embeddings |
 | Search | `/search/image` | POST | Image-to-image similarity |
@@ -388,9 +388,9 @@ throughput: [docs/PERFORMANCE.md](docs/PERFORMANCE.md).
 | YOLO11 / YOLO26 | Object detection (both served by one Triton and one API) | TensorRT |
 | SCRFD-10G | Face detection + landmarks | TensorRT |
 | ArcFace | Face embeddings (512-dim) | TensorRT |
-| MobileCLIP | Image/text embeddings (512-dim) | TensorRT |
+| MobileCLIP | Core-route embeddings when `OP_CORE_ENCODER=mobileclip` (512-dim; Apple's research licence, [ATTRIBUTION.md](ATTRIBUTION.md)) | TensorRT |
 | PP-OCRv6 | Text detection + recognition | TensorRT |
-| PE-Core-L14-336 | Curation embeddings (1024-dim, image and text) | TensorRT image, Triton CPU text |
+| PE-Core-L14-336 | Curation embeddings and, by default, the core routes' (1024-dim, image and text) | TensorRT image, Triton CPU text |
 | Segmenter | Region proposals from a text prompt (optional) | HTTP service |
 | VLM | Class labels and region verdicts (optional) | OpenAI-compatible endpoint |
 

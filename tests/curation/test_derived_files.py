@@ -231,4 +231,4 @@ async def test_a_whole_frame_larger_than_the_engines_bound_is_held_to_it(
 ) -> None:
     await whole_frame_store_key(photo, 8192)
     [call] = derived_engine.calls
-    assert call['derived'].cuts[0].max_side == derived_keys.MAX_SIDE
+    assert call['derived'].cuts[0].max_side == derived_keys.MAX_CUT_MAX_SIDE

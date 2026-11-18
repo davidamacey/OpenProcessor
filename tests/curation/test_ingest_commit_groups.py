@@ -16,13 +16,14 @@ from typing import Any
 
 import numpy as np
 import pytest
+from _content_fake import offline_file, offline_files
 from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from curation.ingest_session_fakes import Sessions, count_sessions
 from src.domain.content_ref import ContentRef
 from src.services.clustering.assign import Placement
-from src.services.curation import ingest_index
+from src.services.curation import ingest_finish, ingest_index
 from src.services.curation.ingest_index import IndexOutcome
 from src.services.curation.ingest_models import IngestResult
 from src.services.curation.ingest_policy import IngestPolicy
@@ -30,6 +31,9 @@ from src.services.curation.ingest_writer import IngestWriteError
 from src.services.curation.item_doc import DetectedItem
 from src.services.near_duplicates import content_key, ingest_claim
 from src.services.near_duplicates.content_key import ClaimOutcome, content_image_id, content_imohash
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 @pytest.fixture
@@ -285,7 +289,7 @@ async def test_one_failed_write_stops_no_other_photo_and_the_finish_still_runs(
 
     monkeypatch.setattr(svc, '_bulk_index', bulk)
     images = [_jpeg_bytes(seed=i + 1) for i in range(3)]
-    result = await svc.ingest_batch(images, [f'/p/{i}.jpg' for i in range(3)])
+    result = await svc.ingest_batch(offline_files(images), [f'/p/{i}.jpg' for i in range(3)])
 
     assert [r.status for r in result.results] == ['success', 'failed', 'success']
     assert released == [[content_image_id(content_imohash(images[1]))]]
@@ -309,6 +313,10 @@ async def test_a_cancelled_commit_still_releases_and_announces_what_it_stored(
         return 1
 
     monkeypatch.setattr(content_key, 'release_bound', release)
+    # One commit group: with three, the photo that is staged first (the order depends on the
+    # scheduler) is committed alone, and photo 2 would then wait for two photos that are not yet
+    # in a transaction.
+    monkeypatch.setattr(ingest_finish, 'COMMIT_GROUPS', 1)
     svc, os_fake, _ = _make_service(detections=[(0.1, 0.1, 0.5, 0.5, 0.9, 1)])
     real_bulk = svc._bulk_index
     stored, failed, hung = asyncio.Event(), asyncio.Event(), asyncio.Event()
@@ -328,7 +336,9 @@ async def test_a_cancelled_commit_still_releases_and_announces_what_it_stored(
 
     monkeypatch.setattr(svc, '_bulk_index', bulk)
     images = [_jpeg_bytes(seed=i + 1) for i in range(3)]
-    task = asyncio.create_task(svc.ingest_batch(images, [f'/p/{i}.jpg' for i in range(3)]))
+    task = asyncio.create_task(
+        svc.ingest_batch(offline_files(images), [f'/p/{i}.jpg' for i in range(3)])
+    )
     await asyncio.wait_for(hung.wait(), 10)
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
@@ -345,7 +355,7 @@ async def test_a_cancelled_commit_still_releases_and_announces_what_it_stored(
 
 async def _stored_image(svc: Any, seed: int) -> bytes:
     data = _jpeg_bytes(seed=seed)
-    assert (await svc.ingest_one(data, f'/lib/{seed}.jpg')).status == 'success'
+    assert (await svc.ingest_one(offline_file(data), f'/lib/{seed}.jpg')).status == 'success'
     return data
 
 

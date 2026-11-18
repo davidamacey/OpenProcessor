@@ -76,24 +76,35 @@ pub struct CropPlan {
     pub chunks: Vec<Chunk>,
 }
 
-/// `EmbedCrops.round2`'s cut: the picked rectangles (every one, or those whose detector class
-/// is in `embed_classes`), in chunks of the plan's batch.
+/// `EmbedCrops.round2`'s cut: the picked rectangles, in chunks of the plan's batch. A rectangle
+/// is picked when the set of the detector that gave it (`embed_classes[sources[k]]`, the main
+/// detector's first) is absent, or holds its class; stored boxes have no `sources` and no classes
+/// and are all picked.
 ///
 /// # Errors
 ///
 /// A picked rectangle has a degenerate size, or the square size does not fit the address range.
 pub fn crop_plan(
     spec: &CropEmbedSpec,
-    embed_classes: Option<&BTreeSet<u32>>,
+    embed_classes: &[Option<&BTreeSet<u32>>],
     rects: &[[i64; 4]],
     classes: Option<&[i32]>,
+    sources: &[usize],
 ) -> Result<CropPlan, GeometryError> {
-    let picked: Vec<bool> = match (embed_classes, classes) {
-        (Some(wanted), Some(classes)) => classes
+    let picked: Vec<bool> = match classes {
+        Some(classes) => classes
             .iter()
-            .map(|c| u32::try_from(*c).is_ok_and(|c| wanted.contains(&c)))
+            .enumerate()
+            .map(|(k, c)| {
+                let wanted = sources
+                    .get(k)
+                    .and_then(|source| embed_classes.get(*source))
+                    .copied()
+                    .flatten();
+                wanted.is_none_or(|w| u32::try_from(*c).is_ok_and(|c| w.contains(&c)))
+            })
             .collect(),
-        _ => vec![true; rects.len()],
+        None => vec![true; rects.len()],
     };
     let t = i64::from(spec.size);
     let square = usize_of(3 * t * t)?;

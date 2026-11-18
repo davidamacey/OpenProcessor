@@ -32,7 +32,8 @@ use crate::fault::{GpuFault, note_memory_failure};
 use crate::kernels::{FrameRef, PrepKernels, Staging, WEIGHT_CACHE_BYTES, WeightCache, WeightSet};
 use crate::photo::clock::{DECODE, JobClock, SYNCED};
 use crate::photo::device::{
-    DecodeJob, Decoded, Device, JobResult, LaunchJob, Launched, ModelCall, Warp, WarpKind, Write,
+    CutSpec, DecodeJob, Decoded, Device, JobResult, LaunchJob, Launched, ModelCall, Warp, WarpKind,
+    Write,
 };
 use crate::photo::source::Origin;
 
@@ -581,10 +582,17 @@ fn render_on_thread(
     })
 }
 
+/// How a crop's pixels are encoded: the engine-wide cap, or a cut's own bounds.
+enum Encode {
+    Capped,
+    Bounded { min_side: u32, max_side: u32 },
+}
+
 fn crop_on_thread(
     t: &mut FinishThread,
     frame: Arc<Frame>,
     rect: [i64; 4],
+    how: Encode,
 ) -> Result<CropJpeg, GpuFault> {
     let [x1, y1, x2, y2] = rect.map(|v| usize::try_from(v).unwrap_or(0));
     let (width, height) = (x2.saturating_sub(x1), y2.saturating_sub(y1));
@@ -616,8 +624,13 @@ fn crop_on_thread(
     // the copy was waited for: the frame may go
     drop(frame);
     let started = Instant::now();
-    let jpeg = crops::encode_capped(encoder, pixels, (width, height), *max_side)
-        .map_err(GpuFault::Failed)?;
+    let jpeg = match how {
+        Encode::Capped => crops::encode_capped(encoder, pixels, (width, height), *max_side),
+        Encode::Bounded { min_side, max_side } => {
+            crops::encode_cut(encoder, pixels, (width, height), min_side, max_side)
+        }
+    }
+    .map_err(GpuFault::Failed)?;
     Ok(CropJpeg {
         data: bytes::Bytes::from(jpeg),
         copy_seconds: copied,
@@ -666,7 +679,22 @@ impl Device for Gpu {
         cancel: &CancelToken,
     ) -> JobResult<CropJpeg> {
         self.finish.submit(cancel, move |t: &mut FinishThread| {
-            crop_on_thread(t, frame, rect)
+            crop_on_thread(t, frame, rect, Encode::Capped)
+        })
+    }
+
+    fn cut_jpeg(
+        &self,
+        frame: Arc<Frame>,
+        cut: CutSpec,
+        cancel: &CancelToken,
+    ) -> JobResult<CropJpeg> {
+        self.finish.submit(cancel, move |t: &mut FinishThread| {
+            let how = Encode::Bounded {
+                min_side: cut.min_side,
+                max_side: cut.max_side,
+            };
+            crop_on_thread(t, frame, cut.rect, how)
         })
     }
 

@@ -11,6 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
 
+from src.config.region_state import RegionStatus
 from src.domain.claim_kinds import ClaimKind
 from src.domain.region_boxes import BOX_STATES
 
@@ -162,12 +163,28 @@ class SeenItemBox(Payload):
         return _checked_box(value)
 
 
+VERDICT_STATUSES: frozenset[str] = frozenset(
+    {
+        RegionStatus.NO_REGION_VISIBLE.value,
+        RegionStatus.VERIFY_REJECTED.value,
+        RegionStatus.FALSE_POSITIVE.value,
+    }
+)
+
+
 class RegionStatusSet(SeenItemBox):
     # The verdict a person gave over a set with no box: ``no_region_visible``, or the named status
     # (``verify_rejected``, ``false_positive``) kept as said (Q7).
-    status: Literal['no_region_visible', 'verify_rejected', 'false_positive']
+    status: str
     label_source: str
     region_seq: int = Field(ge=0)
+
+    @field_validator('status')
+    @classmethod
+    def _status_is_a_verdict(cls, value: str) -> str:
+        if value not in VERDICT_STATUSES:
+            raise ValueError(f'status must be one of {sorted(VERDICT_STATUSES)}')
+        return value
 
 
 class BoxCreated(SeenItemBox):

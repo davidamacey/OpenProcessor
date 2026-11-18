@@ -20,8 +20,9 @@ import numpy as np
 import pytest
 from PIL import Image
 
+from scripts.bench.gpu_decode_lib import centre_square_reference
 from src.domain import frame_engine_wire as wire
-from src.domain.image_geometry import crop_rect, whole_square_geometry
+from src.domain.image_geometry import crop_rect
 from src.utils.pe_preprocess import letterbox_crop_rgb
 
 
@@ -101,15 +102,6 @@ def _host_vectors(triton: Any, squares: list[np.ndarray]) -> np.ndarray:
     return v / np.linalg.norm(v, axis=1, keepdims=True)
 
 
-def _centre_square(crop: np.ndarray) -> np.ndarray:
-    import cv2
-
-    h, w = crop.shape[:2]
-    g = whole_square_geometry(w, h, SIZE)
-    r = cv2.resize(crop, (g.new_w, g.new_h), interpolation=cv2.INTER_LINEAR)
-    return r[g.top : g.top + SIZE, g.left : g.left + SIZE]
-
-
 def _cos(a: np.ndarray, b: np.ndarray) -> np.ndarray:
     a = a / np.linalg.norm(a, axis=1, keepdims=True)
     return (a * b).sum(1)
@@ -150,6 +142,6 @@ def test_a_wide_box_is_not_cut_to_its_centre_square(engine: Any, triton: Any) ->
     crop = np.asarray(img)[y1:y2, x1:x2]
     got = _engine_vectors(engine, data, [(x1, y1, x2, y2)], (w, h))
     letterbox, centre = _host_vectors(
-        triton, [letterbox_crop_rgb(crop, SIZE), _centre_square(crop)]
+        triton, [letterbox_crop_rgb(crop, SIZE), centre_square_reference(crop, SIZE)]
     )
     assert _cos(got, letterbox[None])[0] - _cos(got, centre[None])[0] > 0.05

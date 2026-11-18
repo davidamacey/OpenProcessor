@@ -13,23 +13,23 @@ use super::rounds::Work;
 use super::{Stop, engine, job_failed};
 use crate::branches::derivatives::{self, Rendered, RenditionJob};
 use crate::fault::GpuFault;
-use crate::wire::EnginePlan;
+use crate::wire::plan::RenditionSpec;
 
 /// The rendition job in flight.
 pub(super) type RenditionsInFlight = JobHandle<Result<Rendered, GpuFault>>;
 
 impl<D: Device> Work<'_, D> {
-    /// Start the plan's renditions of `frame` on the launch pool; `None` when it asks for none.
+    /// Start the renditions `specs` of `frame` on the launch pool; `None` when there are none.
     pub fn start_renditions(
         &mut self,
-        plan: &EnginePlan,
+        specs: &[RenditionSpec],
         frame: &Arc<D::Frame>,
     ) -> Result<Option<RenditionsInFlight>, Stop> {
-        if plan.derivatives.is_empty() {
+        if specs.is_empty() {
             return Ok(None);
         }
         let (w, h) = self.size;
-        let renditions = derivatives::plan(w, h, &plan.derivatives).map_err(engine)?;
+        let renditions = derivatives::plan(w, h, specs).map_err(engine)?;
         let job = RenditionJob {
             frame: Arc::clone(frame),
             renditions,
@@ -41,7 +41,8 @@ impl<D: Device> Work<'_, D> {
             .map_err(|e| Stop::Fail(job_failed(DERIVATIVE_RENDER, &e)))
     }
 
-    /// Finish (`derivatives`): the JPEGs, and the job's seconds per stage.
+    /// Finish (`derivatives`): the JPEGs, answered or, for a request with `derived`, written as
+    /// its thumbnails; and the job's seconds per stage.
     pub async fn finish_renditions(&mut self, job: RenditionsInFlight) -> Result<(), Stop> {
         self.clock.enter(DERIVATIVE_JPEG);
         let rendered = job
@@ -49,6 +50,9 @@ impl<D: Device> Work<'_, D> {
             .await
             .map_err(|e| Stop::Fail(job_failed(DERIVATIVE_JPEG, &e)))??;
         self.clock.merge(rendered.stages);
+        if self.derived.is_some() {
+            return self.write_renditions(rendered.jpegs).await;
+        }
         self.answers.out.push(derivatives::output(rendered.jpegs));
         Ok(())
     }

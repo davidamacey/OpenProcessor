@@ -104,6 +104,72 @@ pub fn check_detections(answer: &Answer, expected: &Value) {
     assert_eq!(hex(&letterbox), bytes_of(expected, "letterbox").unwrap());
     let sums: Vec<i64> = d.blur_sums.iter().flatten().copied().collect();
     assert_eq!(le_i64(&sums), bytes_of(expected, "blur_sums").unwrap());
+    assert_eq!(le_i32(&d.source), bytes_of(expected, "det_source").unwrap());
+    let rows: Vec<u8> = d
+        .letterboxes
+        .iter()
+        .flat_map(|l| [l.scale, l.pad_w, l.pad_h])
+        .flat_map(f64::to_le_bytes)
+        .collect();
+    assert_eq!(hex(&rows), bytes_of(expected, "det_letterbox").unwrap());
+    check_shape(expected, "det_letterbox", &[d.letterboxes.len(), 3]);
+    let errors: Vec<(u32, &str)> = d
+        .errors
+        .iter()
+        .map(|e| (e.detector, e.error.as_str()))
+        .collect();
+    let text = String::from_utf8(hex_bytes(
+        expected["outputs"]["detector_errors"]["items_hex"][0]
+            .as_str()
+            .unwrap(),
+    ))
+    .unwrap();
+    let want: Vec<Value> = serde_json::from_str(&text).unwrap();
+    let want: Vec<(u32, &str)> = want
+        .iter()
+        .map(|e| {
+            (
+                u32::try_from(e["detector"].as_u64().unwrap()).unwrap(),
+                e["error"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(errors, want);
+}
+
+fn le_f64(values: &[f64]) -> String {
+    hex(&values
+        .iter()
+        .flat_map(|v| v.to_le_bytes())
+        .collect::<Vec<u8>>())
+}
+
+fn hex_bytes(text: &str) -> Vec<u8> {
+    (0..text.len() / 2)
+        .map(|i| u8::from_str_radix(&text[2 * i..2 * i + 2], 16).unwrap())
+        .collect()
+}
+
+fn check_regions(answer: &Answer, expected: &Value) {
+    let Some(r) = &answer.regions else {
+        assert!(bytes_of(expected, "region_boxes").is_none());
+        return;
+    };
+    let boxes: Vec<f64> = r.boxes.iter().flatten().copied().collect();
+    assert_eq!(le_f64(&boxes), bytes_of(expected, "region_boxes").unwrap());
+    check_shape(expected, "region_boxes", &[r.boxes.len(), 4]);
+    assert_eq!(
+        le_f64(&r.scores),
+        bytes_of(expected, "region_scores").unwrap()
+    );
+    assert_eq!(
+        le_i32(&r.classes),
+        bytes_of(expected, "region_classes").unwrap()
+    );
+    assert_eq!(
+        le_i32(&r.counts),
+        bytes_of(expected, "region_counts").unwrap()
+    );
 }
 
 pub fn check_vectors(answer: &Answer, expected: &Value) {
@@ -125,6 +191,11 @@ pub fn check_vectors(answer: &Answer, expected: &Value) {
         );
         let flags: Vec<u8> = crops.embedded.iter().map(|b| u8::from(*b)).collect();
         assert_eq!(hex(&flags), bytes_of(expected, "crop_embedded").unwrap());
+    }
+    if let Some(blur) = &answer.box_blur_sums {
+        let sums: Vec<i64> = blur.iter().flatten().copied().collect();
+        assert_eq!(le_i64(&sums), bytes_of(expected, "blur_sums").unwrap());
+        check_shape(expected, "blur_sums", &[blur.len(), 3]);
     }
     if let Some(jpegs) = &answer.crop_jpegs {
         assert_eq!(items(jpegs), expected["outputs"]["crop_jpegs"]["items_hex"]);
@@ -262,6 +333,7 @@ fn every_python_answer_reads_the_same_in_rust() {
         check_detections(&answer, expected);
         check_vectors(&answer, expected);
         check_faces_and_text(&answer, expected);
+        check_regions(&answer, expected);
     }
 }
 

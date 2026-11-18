@@ -39,6 +39,7 @@ if TYPE_CHECKING:
 SCRIPT_REL = 'scripts/codegen/export_api_contracts.py'
 SOURCES = [
     'src/domain/frame_engine_wire.py',
+    'src/domain/frame_engine_detectors.py',
     'src/domain/derived_keys.py',
     'src/domain/decode_route.py',
     'src/clients/frame_engine.py',
@@ -62,7 +63,10 @@ SHAPES: dict[str, list[int]] = {
     'det_boxes': [-1, 4],
     'det_scores': [-1],
     'det_classes': [-1],
+    'det_source': [-1],
     'letterbox': [3],
+    'det_letterbox': [-1, 3],
+    'detector_errors': [1],
     'whole_embedding': [-1],
     'crop_embeddings': [-1, -1],
     'crop_embedded': [-1],
@@ -81,6 +85,10 @@ SHAPES: dict[str, list[int]] = {
     'ocr_char_min': [-1],
     'ocr_det_scores': [-1],
     'ocr_overflow': [1],
+    'region_boxes': [-1, 4],
+    'region_scores': [-1],
+    'region_classes': [-1],
+    'region_counts': [-1],
     'derivative_jpegs': [-1],
     'derived_names': [-1],
 }
@@ -262,6 +270,7 @@ def render_protocol() -> dict[str, Any]:
         'branches': list(wire.ENGINE_BRANCHES),
         'built_branches': sorted(wire.BUILT_BRANCHES),
         'branch_outputs': {name: list(names) for name, names in wire.BRANCH_OUTPUTS.items()},
+        'boxes_crops_outputs': list(wire.BOXES_CROPS_OUTPUTS),
         'crops_inline_outputs': list(wire.CROPS_OUTPUTS),
         'derivatives': {
             'field': wire.DERIVATIVES,
@@ -286,6 +295,8 @@ def render_protocol() -> dict[str, Any]:
             'ocr_det_limits': list(wire.DET_LIMITS),
             'ocr_max_batch': wire.OCR_MAX_BATCH,
             'ocr_max_det_side': wire.OCR_MAX_DET_SIDE,
+            'max_detectors': wire.MAX_DETECTORS,
+            'detector_outputs': list(wire.DETECTOR_OUTPUTS),
             'conditional_branches': sorted(CONDITIONAL),
             'json_rules': {
                 'version_is_the_integer': wire.PROTOCOL_VERSION,

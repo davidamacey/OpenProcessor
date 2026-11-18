@@ -86,17 +86,17 @@ def test_the_pair_shares_an_imohash_and_not_a_sha256() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_file_with_no_imohash_match_is_stored_without_a_sha256(
+async def test_a_file_with_no_imohash_match_is_stored_with_its_sha256(
     pg_registry, bound, photo_front: PhotoFront
 ) -> None:
     bound['project'] = project = await make_project()
     a, _ = _pair()
     results = await content_key.resolve_many_bound([ContentRef.of_bytes(a)])
-    assert results == [content_key.Verdict(None, content_imohash(a), None)]
+    assert results == [content_key.Verdict(None, content_imohash(a), content_sha256(a))]
     assert await _claim(a, _file(photo_front, 'a', a)) is None
 
     (row,) = await _rows(project, content_imohash(a))
-    assert row.content_sha256 is None
+    assert row.content_sha256 == content_sha256(a)  # the front hashed it at the door
     assert row.size_bytes == len(a)
     assert photo_front.calls == []  # no stored file had to be read
 
@@ -116,9 +116,8 @@ async def test_a_true_reupload_is_a_duplicate_of_the_first_image(
     assert await _claim(a, _file(photo_front, 'copy', a)) == first
 
     (row,) = await _rows(project, content_imohash(a))
-    assert row.content_sha256 == content_sha256(a)  # filled from the stored file
-    # the front hashed the stored file once; the row keeps its SHA-256 after that
-    assert photo_front.calls == [('fingerprint', ['source/source_root/a'])]
+    assert row.content_sha256 == content_sha256(a)
+    assert photo_front.calls == []  # the row had its SHA-256: no stored file was hashed
 
 
 @pytest.mark.asyncio
@@ -162,19 +161,54 @@ async def test_a_claim_with_a_stale_id_after_a_collision_is_refused(
 
 
 @pytest.mark.asyncio
-async def test_a_stored_file_that_is_gone_cannot_hold_a_duplicate(
+async def test_a_legacy_row_whose_file_is_gone_cannot_hold_a_duplicate(
     pg_registry, bound, photo_front: PhotoFront
 ) -> None:
     bound['project'] = project = await make_project()
     a, _ = _pair()
     stored = _file(photo_front, 'a', a)
-    assert await _claim(a, stored) is None
+    async with async_session_factory()() as session, project_tx(session, project):
+        await repo.insert_content(  # a row stored before the SHA-256 was kept
+            session,
+            project,
+            imohash=content_imohash(a),
+            sha256=None,
+            image_id=content_image_id(content_imohash(a)),
+            image_path=stored,
+            size_bytes=len(a),
+        )
     (photo_front.root / 'a').unlink()
 
     verdict = await _resolve(a)
     assert verdict.holder is None  # unconfirmable: kept as its own image, never lost
     (row,) = await _rows(project, content_imohash(a))
     assert row.content_sha256 is None
+
+
+@pytest.mark.asyncio
+async def test_a_legacy_row_is_filled_from_its_file_once(
+    pg_registry, bound, photo_front: PhotoFront
+) -> None:
+    bound['project'] = project = await make_project()
+    a, _ = _pair()
+    stored = _file(photo_front, 'a', a)
+    first = content_image_id(content_imohash(a))
+    async with async_session_factory()() as session, project_tx(session, project):
+        await repo.insert_content(
+            session,
+            project,
+            imohash=content_imohash(a),
+            sha256=None,
+            image_id=first,
+            image_path=stored,
+            size_bytes=len(a),
+        )
+
+    assert (await _resolve(a)).holder == first
+    assert (await _resolve(a)).holder == first
+    (row,) = await _rows(project, content_imohash(a))
+    assert row.content_sha256 == content_sha256(a)
+    assert photo_front.calls == [('fingerprint', ['source/source_root/a'])]
 
 
 @pytest.mark.asyncio

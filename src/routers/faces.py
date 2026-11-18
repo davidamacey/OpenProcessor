@@ -2,7 +2,7 @@
 Face Detection and Recognition Router.
 
 Provides face-related endpoints using SCRFD-10G for detection.
-All endpoints use CPU preprocessing for stability at high concurrency.
+The frame engine decodes each picture once; Triton runs the face models.
 
 Endpoints:
 - POST /faces/detect - Face detection only (SCRFD)
@@ -20,11 +20,10 @@ from pydantic import BaseModel, Field
 
 from src.config.faces import require_faces
 from src.core.dependencies import VisualSearchDep
-from src.core.exceptions import RequestRejectedError
+from src.core.exceptions import EngineUnavailableError, RequestRejectedError
 from src.schemas.detection import ImageMetadata
+from src.services import engine_inference
 from src.services.face_identity.image_search import identify_by_image, search_by_image
-from src.services.inference import InferenceService
-from src.utils.retry import RetryExhaustedError
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -148,7 +147,7 @@ class FaceIdentifyResponse(BaseModel):
 
 
 @router.post('/detect', response_model=FaceDetectResponse)
-def detect_faces(
+async def detect_faces(
     image: UploadFile = File(..., description='Image file (JPEG/PNG)'),
     confidence: float = Query(
         0.5,
@@ -161,9 +160,9 @@ def detect_faces(
     Detect faces in image using SCRFD-10G.
 
     Pipeline:
-    1. CPU image decode and preprocessing
+    1. Decode in the frame engine
     2. SCRFD face detection via TensorRT
-    3. CPU anchor decode + NMS
+    3. Anchor decode + NMS in the engine
     4. Returns face boxes, 5-point landmarks, and confidence scores
 
     Args:
@@ -174,10 +173,9 @@ def detect_faces(
         Face detections with normalized [0,1] coordinates and landmarks.
     """
     try:
-        image_bytes = image.file.read()
-        inference_service = InferenceService()
+        image_bytes = await image.read()
 
-        result = inference_service.detect_faces(image_bytes, confidence=confidence)
+        result = await engine_inference.detect_faces(image_bytes, confidence, embed=False)
 
         orig_h, orig_w = result['orig_shape']
 
@@ -199,7 +197,7 @@ def detect_faces(
 
     except HTTPException:
         raise
-    except (RetryExhaustedError, UpstreamError, RequestRejectedError):
+    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'Face detection failed: {e}')
@@ -207,7 +205,7 @@ def detect_faces(
 
 
 @router.post('/recognize', response_model=FaceRecognizeResponse)
-def recognize_faces(
+async def recognize_faces(
     image: UploadFile = File(..., description='Image file (JPEG/PNG)'),
     confidence: float = Query(
         0.5,
@@ -220,7 +218,7 @@ def recognize_faces(
     Detect faces and extract ArcFace identity embeddings.
 
     Pipeline:
-    1. CPU image decode and preprocessing
+    1. Decode in the frame engine
     2. SCRFD face detection via TensorRT
     3. Umeyama affine alignment (industry standard)
     4. ArcFace embedding extraction (512-dim L2-normalized)
@@ -237,10 +235,9 @@ def recognize_faces(
         Face detections with normalized [0,1] coordinates and 512-dim embeddings per face.
     """
     try:
-        image_bytes = image.file.read()
-        inference_service = InferenceService()
+        image_bytes = await image.read()
 
-        result = inference_service.detect_faces(image_bytes, confidence=confidence)
+        result = await engine_inference.detect_faces(image_bytes, confidence)
 
         orig_h, orig_w = result['orig_shape']
 
@@ -263,7 +260,7 @@ def recognize_faces(
 
     except HTTPException:
         raise
-    except (RetryExhaustedError, UpstreamError, RequestRejectedError):
+    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'Face recognition failed: {e}')
@@ -271,7 +268,7 @@ def recognize_faces(
 
 
 @router.post('/verify', response_model=FaceVerifyResponse)
-def verify_faces(
+async def verify_faces(
     image1: UploadFile = File(..., description='First image with face'),
     image2: UploadFile = File(..., description='Second image with face'),
     threshold: float = Query(
@@ -307,12 +304,11 @@ def verify_faces(
         Match decision, similarity score, and face info from both images.
     """
     try:
-        image1_bytes = image1.file.read()
-        image2_bytes = image2.file.read()
-        inference_service = InferenceService()
+        image1_bytes = await image1.read()
+        image2_bytes = await image2.read()
 
-        result1 = inference_service.detect_faces(image1_bytes, confidence=confidence)
-        result2 = inference_service.detect_faces(image2_bytes, confidence=confidence)
+        result1 = await engine_inference.detect_faces(image1_bytes, confidence)
+        result2 = await engine_inference.detect_faces(image2_bytes, confidence)
 
         if result1['num_faces'] == 0:
             raise HTTPException(400, 'No face detected in first image')
@@ -343,7 +339,7 @@ def verify_faces(
 
     except HTTPException:
         raise
-    except (RetryExhaustedError, UpstreamError, RequestRejectedError):
+    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'Face verification failed: {e}')
@@ -418,7 +414,7 @@ async def search_faces(
 
     except HTTPException:
         raise
-    except (RetryExhaustedError, UpstreamError, RequestRejectedError):
+    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'Face search failed: {e}')
@@ -497,7 +493,7 @@ async def identify_faces(
 
     except HTTPException:
         raise
-    except (RetryExhaustedError, UpstreamError, RequestRejectedError):
+    except (EngineUnavailableError, UpstreamError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'Face identification failed: {e}')

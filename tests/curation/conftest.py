@@ -265,13 +265,12 @@ def _no_live_loop_hold_offline(
 
 @pytest.fixture(autouse=True)
 def _default_project_has_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The bound test project is a record with no database behind it, so no ``lock_key``; the
-    engine's derived files are named by that key (``current_project_key``)."""
-    from src.config.project_context import try_current_project
+    """The ``default`` test record has no database behind it, so no ``lock_key``; the engine's
+    derived files are named by that key (``current_project_key``). A test that binds another
+    record gives it a key itself."""
+    from conftest import DEFAULT_RECORD
 
-    bound = try_current_project()
-    if bound is not None:
-        monkeypatch.setattr(bound.record, 'lock_key', 12, raising=False)
+    monkeypatch.setattr(DEFAULT_RECORD, 'lock_key', 12)
 
 
 @pytest.fixture

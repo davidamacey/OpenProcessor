@@ -59,6 +59,9 @@ def _ok_result(branch: str = 'ok') -> _Result:
             'det_classes': np.zeros(1, np.int32),
             'letterbox': np.array([1.0, 0.0, 0.0]),
             'blur_sums': np.zeros((2, 3), np.int64),
+            'det_source': np.zeros(1, np.int32),
+            'det_letterbox': np.array([[1.0, 0.0, 0.0]]),
+            'detector_errors': np.array([b'[]'], dtype=np.object_),
             'whole_embedding': np.ones(4, np.float32),
             'crop_jpegs': np.array([b'\xff\xd8x'], dtype=np.object_),
         }

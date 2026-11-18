@@ -4,6 +4,9 @@
     "decode_route",
     "branch_status"
   ],
+  "boxes_crops_outputs": [
+    "blur_sums"
+  ],
   "boxes_zero_rows_allowed": true,
   "branch_error_reasons": [
     "unsupported_branch",
@@ -17,7 +20,10 @@
       "det_scores",
       "det_classes",
       "letterbox",
-      "blur_sums"
+      "blur_sums",
+      "det_source",
+      "det_letterbox",
+      "detector_errors"
     ],
     "embed_crops": [
       "crop_embeddings",
@@ -44,6 +50,12 @@
       "ocr_char_min",
       "ocr_det_scores",
       "ocr_overflow"
+    ],
+    "region": [
+      "region_boxes",
+      "region_scores",
+      "region_classes",
+      "region_counts"
     ]
   },
   "branch_states": [
@@ -57,7 +69,8 @@
     "embed_crops",
     "faces",
     "face_embed",
-    "ocr"
+    "ocr",
+    "region"
   ],
   "built_branches": [
     "derivatives",
@@ -66,7 +79,8 @@
     "embed_frame",
     "face_embed",
     "faces",
-    "ocr"
+    "ocr",
+    "region"
   ],
   "check_order": [
     {
@@ -389,10 +403,32 @@
       ]
     },
     {
+      "datatype": "INT32",
+      "name": "det_source",
+      "shape": [
+        -1
+      ]
+    },
+    {
       "datatype": "FP64",
       "name": "letterbox",
       "shape": [
         3
+      ]
+    },
+    {
+      "datatype": "FP64",
+      "name": "det_letterbox",
+      "shape": [
+        -1,
+        3
+      ]
+    },
+    {
+      "datatype": "BYTES",
+      "name": "detector_errors",
+      "shape": [
+        1
       ]
     },
     {
@@ -529,6 +565,35 @@
       ]
     },
     {
+      "datatype": "FP64",
+      "name": "region_boxes",
+      "shape": [
+        -1,
+        4
+      ]
+    },
+    {
+      "datatype": "FP64",
+      "name": "region_scores",
+      "shape": [
+        -1
+      ]
+    },
+    {
+      "datatype": "INT32",
+      "name": "region_classes",
+      "shape": [
+        -1
+      ]
+    },
+    {
+      "datatype": "INT32",
+      "name": "region_counts",
+      "shape": [
+        -1
+      ]
+    },
+    {
       "datatype": "BYTES",
       "name": "derivative_jpegs",
       "shape": [
@@ -570,11 +635,16 @@
     ],
     "crop_fill_default": 128,
     "crop_recipes": [
-      "letterbox"
+      "letterbox",
+      "center_crop_bilinear"
     ],
     "crops_modes": [
       "inline",
       "none"
+    ],
+    "detector_outputs": [
+      "fused",
+      "raw"
     ],
     "faults": [
       "bad_json",
@@ -588,10 +658,13 @@
       "missing_dependency",
       "condition_on_unconditional",
       "boxes_with_detect",
-      "unused_boxes"
+      "unused_boxes",
+      "too_many_detectors",
+      "region_detector_needs_boxes"
     ],
     "frame_recipes": [
-      "whole_frame"
+      "whole_frame",
+      "whole_frame_bilinear"
     ],
     "json_rules": {
       "duplicate_keys": "bad_json",
@@ -599,6 +672,7 @@
       "version_is_the_integer": 1,
       "version_other_than_the_integer": "bad_version"
     },
+    "max_detectors": 8,
     "ocr_det_limits": [
       "min",
       "max"
@@ -720,6 +794,7 @@
   "size_output": "size",
   "sources": [
     "src/domain/frame_engine_wire.py",
+    "src/domain/frame_engine_detectors.py",
     "src/domain/derived_keys.py",
     "src/domain/decode_route.py",
     "src/clients/frame_engine.py",

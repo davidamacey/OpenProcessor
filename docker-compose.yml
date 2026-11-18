@@ -198,13 +198,7 @@ services:
       memlock: -1
     healthcheck:
       # Ready means Triton answers and the region is registered (KServe ServerReady).
-      test:
-        [
-          "CMD",
-          "python",
-          "-c",
-          "import sys, tritonclient.grpc as g; sys.exit(0 if g.InferenceServerClient('127.0.0.1:8001').is_server_ready(client_timeout=4) else 1)",
-        ]
+      test: ["CMD", "op-frame-engine", "health"]
       interval: 10s
       timeout: 5s
       start_period: 60s

@@ -1,6 +1,7 @@
-//! Every way the route refuses a request, with the status and JSON body the Python route
-//! answers (`src/routers/curation/ingest_upload.py`, `src/core/upload_limits.py`,
-//! `src/core/disk_space.py`, `src/core/error_handlers.py`, and the FastAPI and Starlette forms
+//! Every way the front's upload route (`POST /curation/projects/{project}/ingest/upload`, served by
+//! `op_api::upload`) refuses a request, with the status and JSON body the Python route it replaced
+//! answered (the limits and handlers still in `src/core/upload_limits.py`,
+//! `src/core/disk_space.py` and `src/core/error_handlers.py`, and the FastAPI and Starlette forms
 //! for what they reject before the route runs). Bodies that Python builds from an
 //! `HTTPException` carry only `detail`; the ones its own handlers build also carry `request_id`.
 

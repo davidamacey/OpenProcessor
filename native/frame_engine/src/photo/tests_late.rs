@@ -66,6 +66,7 @@ async fn late_bed<'a>(
         cancel: request.cancel_token().clone(),
         request,
         size: (1000, 750),
+        derived: None,
     };
     (work, frame)
 }

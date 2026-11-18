@@ -8,19 +8,20 @@ import numpy as np
 
 from src.clients.opensearch.client import OpenSearchClient
 from src.clients.opensearch.names import DetectionCategory, get_category
+from src.services import engine_inference
 from src.services.inference import InferenceService
 
 
 logger = logging.getLogger(__name__)
 
 
-def _detect_and_embed(image_bytes: bytes) -> dict[str, Any]:
-    """YOLO detection plus per-box MobileCLIP vectors on the sync Triton client (blocking;
-    callers run it off the event loop)."""
-    from src.services.sync_triton import YOLO_CLIP, routed_triton_client
-
-    client = routed_triton_client(*YOLO_CLIP)
-    return client.infer_yolo_clip_cpu(image_bytes)
+async def _detect_and_embed(image_bytes: bytes) -> dict[str, Any]:
+    """The detections with a crop vector each, from one engine call."""
+    plan = engine_inference.engine_plan(
+        ['detect', 'embed_crops'], detector=await engine_inference.default_detector()
+    )
+    eng = await engine_inference.run(image_bytes, plan)
+    return engine_inference.detection_result(eng, with_crops=True)
 
 
 class SearchMixin:
@@ -43,7 +44,7 @@ class SearchMixin:
         Like Google Photos "Find similar images" - matches overall visual similarity.
 
         Pipeline:
-        1. Encode query image via MobileCLIP
+        1. Encode the query image with the core encoder
         2. k-NN search on visual_search_global index
 
         Args:
@@ -54,9 +55,7 @@ class SearchMixin:
         Returns:
             List of similar images with scores
         """
-        query_embedding = await asyncio.to_thread(
-            self.inference.encode_image, image_bytes, use_cache=True
-        )
+        query_embedding = await engine_inference.encode_image(image_bytes)
         return await self.opensearch.search_global(
             query_embedding=query_embedding,
             top_k=top_k,
@@ -71,7 +70,7 @@ class SearchMixin:
         use_cache: bool = True,
     ) -> list[dict[str, Any]]:
         """
-        Text-to-image search using MobileCLIP text encoder.
+        Text-to-image search with the core encoder's text model (OP_CORE_ENCODER).
 
         Like Google Photos search - "beach sunset", "birthday party", etc.
 
@@ -119,7 +118,7 @@ class SearchMixin:
         Returns:
             dict with results and query box info
         """
-        result = await asyncio.to_thread(_detect_and_embed, image_bytes)
+        result = await _detect_and_embed(image_bytes)
 
         if result['num_dets'] == 0:
             return {'status': 'error', 'error': 'No objects detected', 'results': []}
@@ -204,7 +203,7 @@ class SearchMixin:
             dict with query_face info and search results
         """
         # Run face detection + recognition to get embeddings via InferenceService
-        result = await asyncio.to_thread(self.inference.recognize_faces, image_bytes)
+        result = await engine_inference.detect_faces(image_bytes, engine_inference.FACE_CONFIDENCE)
 
         if result.get('num_faces', 0) == 0:
             return {
@@ -223,7 +222,7 @@ class SearchMixin:
             }
 
         # Get query face info and embedding
-        query_embedding = np.array(result['face_embeddings'][face_index])
+        query_embedding = np.array(result['embeddings'][face_index])
         face_data = result['faces'][face_index]
         query_face = {
             'box': face_data['box'],

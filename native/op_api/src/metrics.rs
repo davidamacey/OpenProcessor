@@ -59,6 +59,8 @@ pub enum CallOutcome {
     ItemErrors,
     /// Refused as a whole (422).
     Rejected,
+    /// Could not be taken now (503 with `Retry-After`): no item was answered.
+    Unavailable,
 }
 
 impl CallOutcome {
@@ -67,6 +69,7 @@ impl CallOutcome {
             Self::Ok => "ok",
             Self::ItemErrors => "item_errors",
             Self::Rejected => "rejected",
+            Self::Unavailable => "unavailable",
         }
     }
 }
@@ -281,12 +284,14 @@ mod tests {
         let metrics = Metrics::new();
         metrics.photo_path_call("fingerprint", CallOutcome::Ok);
         metrics.photo_path_call("fingerprint", CallOutcome::ItemErrors);
+        metrics.photo_path_call("forget_originals", CallOutcome::Unavailable);
         metrics.upload_finished("ok");
         metrics.observe_uploaded_call(Duration::from_millis(30));
         let text = metrics.render().unwrap();
         for line in [
             "photo_path_calls_total{call=\"fingerprint\",outcome=\"ok\"} 1",
             "photo_path_calls_total{call=\"fingerprint\",outcome=\"item_errors\"} 1",
+            "photo_path_calls_total{call=\"forget_originals\",outcome=\"unavailable\"} 1",
             "uploads_total{outcome=\"ok\"} 1",
             "upload_uploaded_call_seconds_count 1",
         ] {

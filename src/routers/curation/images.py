@@ -169,7 +169,7 @@ async def image_file(
             description=(
                 'Cap the longest edge at this many pixels: the smallest stored thumbnail that is '
                 'at least this large up to 1600, above that a copy of the whole frame at this '
-                f'size (at most {derived_keys.MAX_SIDE}). Omit for the stored original, untouched.'
+                f'size (at most {derived_keys.MAX_CUT_MAX_SIDE}). Omit for the stored original, untouched.'
             ),
         ),
     ] = None,

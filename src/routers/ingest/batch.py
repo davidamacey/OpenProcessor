@@ -10,6 +10,7 @@ from fastapi import File, Form, HTTPException, UploadFile, status
 
 from src.core.dependencies import VisualSearchDep
 from src.core.disk_space import DISK_GUARD
+from src.core.exceptions import EngineUnavailableError, RequestRejectedError
 from src.routers._errors import server_error
 from src.routers.ingest._router import router
 from src.schemas.ingest import (
@@ -135,7 +136,7 @@ Batch ingest up to 64 images with optimized parallel processing.
 **Performance:** 3-5x faster than individual /ingest calls.
 - Parallel hash computation
 - Batch duplicate checking (msearch - 10x faster than sequential)
-- Batch Triton inference with dynamic batching
+- One frame-engine call per image, several at a time
 - Bulk OpenSearch indexing for images and faces
 - Near-duplicate candidates listed in one query (the groups come from the `near_dup_core_group` job)
 - Reduced HTTP overhead
@@ -174,7 +175,7 @@ async def ingest_batch(
     ),
     enable_detection: bool = Form(
         True,
-        description='Run YOLO object detection and index vehicle/person detections.',
+        description='Run object detection and index vehicle/person detections.',
     ),
     enable_faces: bool = Form(
         True,
@@ -183,7 +184,7 @@ async def ingest_batch(
     ),
     enable_clip: bool = Form(
         True,
-        description='Run MobileCLIP to generate global image embedding.',
+        description='Compute the global image embedding (the core encoder, OP_CORE_ENCODER).',
     ),
     defer_heavy_ops: bool = Form(
         False,
@@ -240,7 +241,7 @@ async def ingest_batch(
 
         return _response(result, len(images), elapsed_ms)
 
-    except HTTPException:
+    except (HTTPException, EngineUnavailableError, RequestRejectedError):
         raise
     except Exception as e:
         logger.error(f'Batch ingestion failed: {e}')

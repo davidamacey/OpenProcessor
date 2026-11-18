@@ -16,9 +16,12 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 
-use crate::fake_python::{self, BOUNDARY, Mode, Part, multipart, not_found_body, ok_answer};
+use crate::fake_python::{
+    self, BOUNDARY, Mode, Part, REFUSED_SLUGS, multipart, not_found_body, ok_answer, refusal_body,
+};
 use crate::support::{
-    Answer, Front, bounded, get_path, request, send, shared_folders, start_front, start_front_with,
+    Answer, Front, bounded, get_path, refusing_address, request, send, shared_folders, start_front,
+    start_front_with,
 };
 
 const ABC: &[u8] = b"abc";
@@ -281,11 +284,56 @@ async fn an_unknown_project_gets_pythons_404_and_nothing_lands() {
 }
 
 #[tokio::test]
+async fn python_refusals_of_the_project_other_than_404_are_relayed_with_their_status_and_body() {
+    bounded("python_refusals_of_the_project", async {
+        let (python, control) = fake_python::start(Mode::Ok).await;
+        let front = start_front(python, &[]).await;
+        for (slug, status) in REFUSED_SLUGS {
+            let answer = post_form(&front, slug, multipart(&[Part::File("a.jpg", ABC)])).await;
+            if status.is_server_error() {
+                // A 5xx other than 503 is Python's failure, not a refusal the client can act on.
+                assert_eq!(answer.status, StatusCode::INTERNAL_SERVER_ERROR, "{slug}");
+                assert_ne!(answer.json(), refusal_body(slug), "{slug}");
+            } else {
+                assert_eq!(answer.status, status, "{slug}");
+                assert_eq!(answer.json(), refusal_body(slug), "{slug}");
+                assert_eq!(answer.headers["content-type"], "application/json", "{slug}");
+            }
+            assert!(!answer.headers.contains_key("retry-after"), "{slug}");
+        }
+        assert!(control.uploaded.lock().unwrap().is_empty());
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn an_uploaded_call_that_times_out_is_a_503_with_retry_after_and_nothing_stays_landed() {
+    bounded("an_uploaded_call_that_times_out", async {
+        let (python, control) = fake_python::start(Mode::Ok).await;
+        control.gate.forget_permits(1 << 20);
+        let front = start_front(python, &[("OP_UPLOAD_COMMIT_TIMEOUT_S", "1")]).await;
+        let answer = post_form(&front, "p110", multipart(&[Part::File("a.jpg", ABC)])).await;
+        assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(
+            answer.headers.contains_key("retry-after"),
+            "{:?}",
+            answer.headers
+        );
+        assert_eq!(control.uploaded.lock().unwrap().len(), 1);
+        assert_eq!(landing_files(110), 0);
+        let metrics = metrics(&front).await;
+        assert!(
+            metrics.contains("uploads_total{outcome=\"unavailable\"} 1"),
+            "{metrics}"
+        );
+    })
+    .await;
+}
+
+#[tokio::test]
 async fn a_python_that_cannot_be_reached_is_a_503_with_retry_after() {
     bounded("a_python_that_cannot_be_reached", async {
-        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = closed.local_addr().unwrap();
-        drop(closed);
+        let (_refusing, addr) = refusing_address();
         let front = start_front(addr, &[]).await;
         let answer = post_form(&front, "p106", multipart(&[Part::File("a.jpg", ABC)])).await;
         assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);

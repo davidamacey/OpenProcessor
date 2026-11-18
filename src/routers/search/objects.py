@@ -51,11 +51,11 @@ async def search_by_object(
     ),
 ) -> ObjectSearchResponse:
     """
-    Find similar objects using per-detection MobileCLIP embeddings.
+    Find similar objects using per-detection crop embeddings.
 
     Pipeline:
     1. Run YOLO detection on query image
-    2. Extract MobileCLIP embedding for selected detection box
+    2. Take the crop embedding of the selected detection box
     3. Auto-route to appropriate index based on class:
        - Vehicles (car, truck, motorcycle, bus, boat) -> visual_search_vehicles
        - People -> visual_search_people

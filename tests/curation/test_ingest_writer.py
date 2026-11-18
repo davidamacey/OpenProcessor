@@ -6,11 +6,15 @@ import asyncio
 from typing import Any
 
 import pytest
+from _content_fake import offline_file
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from curation.occ_fakes import FakeIngestOpenSearch
 from src.config import get_curation_config
 from src.services.curation.ingest_writer import IngestWriter
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 GUARDS = ('label_source', 'class_source')
@@ -45,7 +49,7 @@ async def test_concurrent_images_share_one_set_of_requests() -> None:
 
     os_fake.mget = counting_mget
     results = await asyncio.gather(
-        *(svc.ingest_one(_jpeg_bytes(seed=i), f'/tmp/p{i}.jpg') for i in range(8))
+        *(svc.ingest_one(offline_file(_jpeg_bytes(seed=i)), f'/tmp/p{i}.jpg') for i in range(8))
     )
     assert [r.status for r in results] == ['success'] * 8
     assert [r.crops_created for r in results] == [1] * 8

@@ -183,7 +183,7 @@ def test_a_whole_frame_above_the_engine_bound_is_held_to_it(
     world: TestClient, derived_engine: FakeDerivedEngine
 ) -> None:
     assert world.get(f'{BASE}/images/{IMAGE_ID}/file', params={'max_dim': 8192}).status_code == 200
-    assert derived_engine.calls[0]['derived'].cuts[0].max_side == derived_keys.MAX_SIDE
+    assert derived_engine.calls[0]['derived'].cuts[0].max_side == derived_keys.MAX_CUT_MAX_SIDE
 
 
 def test_without_max_dim_the_stored_original_is_sent_untouched(

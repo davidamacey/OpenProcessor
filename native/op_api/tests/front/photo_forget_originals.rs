@@ -11,7 +11,8 @@ use http::StatusCode;
 use serde_json::{Value, json};
 
 use crate::support::{
-    Answer, Front, bounded, request, send, settings, shared_folders, start_both, start_stub,
+    Answer, Front, bounded, get_path, request, send, settings, shared_folders, start_both,
+    start_stub,
 };
 
 const HASH_A: &str = "ab00000000000000000000000000000000000000000000000000000000000001";
@@ -153,6 +154,34 @@ async fn a_call_that_breaks_a_rule_is_refused_whole_and_removes_nothing() {
             exists(&mine) && exists(&theirs),
             "a refused call removed something"
         );
+        internal.stop().await;
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn a_store_that_cannot_remove_a_key_is_a_503_counted_as_unavailable_not_as_item_errors() {
+    bounded("forget_store_failure", async {
+        let (stub, _control) = start_stub().await;
+        let (public, internal) = start_both(settings(stub, &[])).await;
+        // a folder under the key's name cannot be unlinked, whoever runs the test
+        let key = original(9307, HASH_A);
+        std::fs::create_dir_all(store().join(&key)).unwrap();
+
+        let answer = call(&internal, json!({"project_key": 9307, "keys": [key]})).await;
+
+        assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
+        assert!(answer.headers.contains_key("retry-after"));
+        assert_eq!(answer.json()["detail"]["error"], "store_failed");
+        let metrics =
+            String::from_utf8(get_path(&public, "/metrics/front").await.body.to_vec()).unwrap();
+        let counted = "photo_path_calls_total{call=\"forget_originals\",outcome=\"unavailable\"} 1";
+        assert!(metrics.contains(counted), "{metrics}");
+        assert!(
+            !metrics.contains("call=\"forget_originals\",outcome=\"item_errors\""),
+            "{metrics}"
+        );
+        public.stop().await;
         internal.stop().await;
     })
     .await;

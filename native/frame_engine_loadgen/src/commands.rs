@@ -102,6 +102,12 @@ pub struct EngineArgs {
     /// `<DIR>/a/b.jpg` is sent as the key `source/a/b.jpg` with its size and imohash.
     #[arg(long)]
     pub keys_root: Option<PathBuf>,
+    /// Ask the engine to write each photo's derived files (the crops of its objects and its
+    /// `grid_360` thumbnail) into its store under this folder, relative to the store root, for
+    /// example `projects/1/derived` (native engine only). The image id is the first 32 hex
+    /// characters of the photo's SHA-256.
+    #[arg(long)]
+    pub derived_dir: Option<String>,
 }
 
 /// Arguments of the `z` (models alone) mode.
@@ -301,12 +307,16 @@ async fn engine(a: EngineArgs, argv: Vec<String>) -> Result<ExitCode, Failure> {
     if !client::is_ready(&mut clients[0], client::MODEL, Duration::from_secs(5)).await? {
         return Err(format!("{} is not ready: nothing measured", a.url));
     }
-    let exchange = Arc::new(match &a.keys_root {
+    let client = match &a.keys_root {
         Some(root) => {
             let documents = source_documents(&p.list, root)?;
             EngineClient::by_key(clients, &documents, &p.plan.text, timeout)
         }
         None => EngineClient::new(clients, &p.list.photos, &p.plan.text, timeout),
+    };
+    let exchange = Arc::new(match &a.derived_dir {
+        Some(dir) => client.with_derived(dir, &p.list.photos),
+        None => client,
     });
     let setup = Setup {
         mode: "engine",
