@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Boxes by detector: on a photo found by two or more detectors, the photo overlay and the image editor show one switch per detector (name, and version when one name has two), from the served `detectors` list; switching one off hides its boxes, and in the editor also drops them from the object list and Tab order. The choice holds for the session and resets with the project.
 - Settings is a left sidebar (a select below 768 px) over one route per section: Project (General, Ingest policy, Open vocabulary, Embedding spaces, Cluster profiles, Assist-loop presets, Near-duplicate profiles), Labelling AI (Prompt packs, Region profiles, Models and VLM, Curation scores), Deployment (Serving profiles) and Personal (Keyboard shortcuts). A section whose feature the backend does not serve is absent. The sidebar search (`/` focuses it) filters a static index; each page shows its scope as a badge. Keyboard shortcuts is a searchable table with a sticky Save / Discard bar (`ui/SaveBar`).
 - Train: the training cohorts are one sortable, filterable table (a row per class, a column per cohort, empty rows hidden) from `GET /training_cohorts/summary`; a count opens its preview in a Drawer. The preflight folds the passing checks into one disclosure. New `ui/DataTable`.
 - Data quality (was Quality): URL-bound tabs, one empty state on an unaudited project, and each image duplicate group links to the Workspace filtered to it.

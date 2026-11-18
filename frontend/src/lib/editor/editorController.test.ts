@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync } from 'svelte';
 import { ApiError } from '$lib/api_errors';
 import { imageBox, imageDetail } from '$lib/test/fixtures/imageDetail';
+import { detectorVisibilityStore } from '$stores/detectorVisibility.svelte';
 import type { RegistryClass } from '$lib/types_classes';
 import type { ImageLocate } from '$lib/types_editor';
 import { editorApi as api, editorItem, resetEditorApi } from './editorApiMock';
@@ -114,6 +115,71 @@ describe('boxes', () => {
       ['c3', false, null, true],
     ]);
     expect(c.locks).toEqual({ c1: 'Placed' });
+  });
+});
+
+describe('boxes by detector', () => {
+  const detA = { id: 'det-a@1', name: 'det-a', version: '1', label: 'det-a', n_boxes: 1 };
+  const detB = { id: 'det-b@2', name: 'det-b', version: '2', label: 'det-b', n_boxes: 1 };
+  const twoDetectors = () =>
+    imageDetail({
+      items: [
+        editorItem({ crop_id: 'a' }),
+        editorItem({ crop_id: 'b' }),
+        editorItem({ crop_id: 'own' }),
+      ],
+      boxes: [
+        imageBox({ crop_id: 'a', detector: 'det-a', detector_version: '1' }),
+        imageBox({ crop_id: 'b', detector: 'det-b', detector_version: '2' }),
+        imageBox({ crop_id: 'own' }),
+      ],
+      detectors: [detA, detB],
+    });
+
+  beforeEach(() => detectorVisibilityStore.reset());
+
+  it('leaves a switched-off detector out of the boxes, the objects and Tab', async () => {
+    const { c } = await setup(where(), twoDetectors());
+    detectorVisibilityStore.toggle(detA.id);
+    expect(c.boxes.map((b) => b.crop_id)).toEqual(['b', 'own']);
+    expect(c.objects.map((o) => o.cropId)).toEqual(['b', 'own']);
+    c.selectNext();
+    c.selectNext();
+    c.selectNext();
+    expect(c.selectedCropId).toBe('b');
+  });
+
+  it('does not select a hidden object by id', async () => {
+    const { c } = await setup(where(), twoDetectors());
+    detectorVisibilityStore.toggle(detA.id);
+    c.select('a');
+    expect(c.selectedCropId).toBeNull();
+    c.select('b');
+    expect(c.selectedCropId).toBe('b');
+  });
+
+  it('clears the selection when its detector is switched off', async () => {
+    const { c } = await setup(where(), twoDetectors());
+    c.select('a');
+    expect(c.selectedCropId).toBe('a');
+    detectorVisibilityStore.toggle(detA.id);
+    flushSync();
+    expect(c.selectedCropId).toBeNull();
+    detectorVisibilityStore.toggle(detB.id);
+    flushSync();
+    detectorVisibilityStore.toggle(detA.id);
+    flushSync();
+    expect(c.selectedCropId).toBeNull();
+  });
+
+  it('keeps a box with no detector shown with every switch off', async () => {
+    const { c } = await setup(where(), twoDetectors());
+    detectorVisibilityStore.toggle(detA.id);
+    detectorVisibilityStore.toggle(detB.id);
+    expect(c.boxes.map((b) => b.crop_id)).toEqual(['own']);
+    expect(c.objects.map((o) => o.cropId)).toEqual(['own']);
+    c.select('own');
+    expect(c.selectedCropId).toBe('own');
   });
 });
 

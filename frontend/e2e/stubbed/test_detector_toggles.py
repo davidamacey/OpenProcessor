@@ -1,9 +1,12 @@
 """The source image overlay of a photo found by two detectors: one switch per detector hides or
-shows that detector's boxes; a photo with one detector has no switch; at 430 px nothing overflows."""
+shows that detector's boxes; a photo with one detector has no switch; at 430 px nothing overflows.
+The image editor has the same switch: a hidden detector's boxes are not drawn, not listed and not
+selectable, and a person's own box stays."""
 
 from __future__ import annotations
 
 from fixtures.contract import box_view, fill, image_detail
+from fixtures.image_editor import Editor
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.screens import shot
 from playwright.sync_api import expect
@@ -120,3 +123,69 @@ def test_a_photo_with_one_detector_has_no_switch(stub, page, app_url):
     )
     expect(page.get_by_test_id('detector-toggles')).to_have_count(0)
     shot(page, 'detector-toggles-one-detector', widths=(1440, 430))
+
+
+def _open_editor(stub, page, app_url) -> Editor:
+    ed = Editor(stub)
+    ed.boxes['c1'].update(detector='yolo11', detector_version='1')
+    ed.boxes['c2'].update(detector='yolo11', detector_version='2')
+    ed.add_item('c3', 'bus', [0.1, 0.6, 0.3, 0.9])
+    detectors = [
+        _detector('yolo11', '1', 'yolo11 (1)', 1),
+        _detector('yolo11', '2', 'yolo11 (2)', 1),
+    ]
+
+    def detail(request, match):
+        return {**ed.detail(request, match), 'detectors': detectors}
+
+    stub.on('GET', r'/images/img-\d$', detail)
+    page.set_viewport_size({'width': 1440, 'height': 1000})
+    ed.open(page, app_url)
+    return ed
+
+
+def _editor_drawn(page) -> list[str]:
+    boxes = page.get_by_test_id('overlay-box')
+    return sorted(boxes.nth(i).get_attribute('data-crop-id') for i in range(boxes.count()))
+
+
+def _editor_listed(page) -> list[str | None]:
+    rows = page.get_by_test_id('object-list').locator('li[data-crop-id]')
+    return [rows.nth(i).get_attribute('data-crop-id') for i in range(rows.count())]
+
+
+def test_the_editor_hides_the_boxes_of_a_switched_off_detector(stub, page, app_url):
+    _open_editor(stub, page, app_url)
+    toggles = page.get_by_test_id('detector-toggles')
+    expect(toggles.get_by_role('button')).to_have_count(2, timeout=ACTION_TIMEOUT_MS)
+    assert _editor_drawn(page) == ['c1', 'c2', 'c3']
+    shot(page, 'editor-detector-toggles-all-on', widths=(1440, 430))
+
+    page.set_viewport_size({'width': 1440, 'height': 1000})
+    page.keyboard.press('Tab')
+    expect(page.get_by_test_id('selected-box')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    toggles.get_by_role('button', name='yolo11 (1)').click()
+    expect(page.get_by_test_id('selected-box')).to_have_count(0)
+    assert _editor_drawn(page) == ['c2', 'c3']
+    assert _editor_listed(page) == ['c2', 'c3']
+    shot(page, 'editor-detector-toggles-one-off', widths=(1440, 430))
+
+    page.set_viewport_size({'width': 1440, 'height': 1000})
+    toggles.get_by_role('button', name='yolo11 (2)').click()
+    assert _editor_drawn(page) == ['c3']
+    assert _editor_listed(page) == ['c3']
+    toggles.get_by_role('button', name='yolo11 (1)').click()
+    toggles.get_by_role('button', name='yolo11 (2)').click()
+    assert _editor_drawn(page) == ['c1', 'c2', 'c3']
+    assert [e for e in stub.console_errors if e.startswith('pageerror')] == []
+
+
+def test_the_editor_switch_fits_at_430_px(stub, page, app_url):
+    _open_editor(stub, page, app_url)
+    toggles = page.get_by_test_id('detector-toggles')
+    expect(toggles).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.set_viewport_size({'width': 430, 'height': 900})
+    for i in range(toggles.get_by_role('button').count()):
+        b = toggles.get_by_role('button').nth(i).bounding_box()
+        assert b is not None and b['x'] >= 0 and b['x'] + b['width'] <= 430
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')

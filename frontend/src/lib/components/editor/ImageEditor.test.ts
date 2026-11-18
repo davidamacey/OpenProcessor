@@ -4,6 +4,8 @@ import { imageBox, imageDetail } from '$lib/test/fixtures/imageDetail';
 import { pointer, stubCanvasLayout } from '$lib/test/canvasLayout';
 import { editorApi as api, editorItem, resetEditorApi } from '$lib/editor/editorApiMock';
 import { classesStore } from '$stores/classes.svelte';
+import { detectorVisibilityStore } from '$stores/detectorVisibility.svelte';
+import { resetForProjectChange } from '$lib/projectChange';
 import type { RegistryClass } from '$lib/types_classes';
 
 const nav = vi.hoisted(() => ({ goto: vi.fn() }));
@@ -89,6 +91,7 @@ afterEach(() => {
   instance = undefined;
   target?.remove();
   classesStore.classes = [];
+  detectorVisibilityStore.reset();
   document.body.innerHTML = '';
 });
 
@@ -171,5 +174,66 @@ describe('ImageEditor', () => {
     document.body.appendChild(target);
     instance = mount(ImageEditor, { target, props: { imageId: 'img-1', search: '' } });
     await vi.waitFor(() => expect(target.textContent).toContain('No such image.'));
+  });
+
+  describe('boxes by detector', () => {
+    const detectors = [
+      { id: 'det-a@1', name: 'det-a', version: '1', label: 'det-a', n_boxes: 1 },
+      { id: 'det-b@2', name: 'det-b', version: '2', label: 'det-b', n_boxes: 1 },
+    ];
+    const twoDetectors = () =>
+      imageDetail({
+        image: { image_id: 'img-1', file_name: 'street.jpg', width: W, height: H },
+        items: [
+          editorItem({ crop_id: 'a' }),
+          editorItem({ crop_id: 'b' }),
+          editorItem({ crop_id: 'own' }),
+        ],
+        boxes: [
+          imageBox({ crop_id: 'a', detector: 'det-a', detector_version: '1' }),
+          imageBox({ crop_id: 'b', detector: 'det-b', detector_version: '2' }),
+          imageBox({ crop_id: 'own' }),
+        ],
+        detectors,
+      });
+    const listed = () =>
+      [...target.querySelectorAll('[data-testid="object-list"] li[data-crop-id]')].map(
+        (li) => li.getAttribute('data-crop-id'),
+      );
+    const drawn = () =>
+      [...target.querySelectorAll('[data-testid="overlay-box"]')].map((b) =>
+        b.getAttribute('data-crop-id'),
+      );
+    const toggle = (label: string) =>
+      [
+        ...target.querySelectorAll<HTMLButtonElement>(
+          '[data-testid="detector-toggles"] button',
+        ),
+      ].find((b) => b.textContent?.includes(label))!;
+
+    beforeEach(() => api.getImage.mockImplementation(async () => twoDetectors()));
+
+    it('has one switch per served detector that hides its boxes and objects', async () => {
+      await render();
+      expect(listed()).toEqual(['a', 'b', 'own']);
+      toggle('det-a').click();
+      flushSync();
+      expect(listed()).toEqual(['b', 'own']);
+      expect(drawn().sort()).toEqual(['b', 'own']);
+      toggle('det-b').click();
+      flushSync();
+      expect(listed()).toEqual(['own']);
+      expect(drawn()).toEqual(['own']);
+    });
+
+    it('keeps a choice made before the editor opened, until the project changes', async () => {
+      detectorVisibilityStore.toggle('det-a@1');
+      await render();
+      expect(listed()).toEqual(['b', 'own']);
+      expect(toggle('det-a').getAttribute('aria-pressed')).toBe('false');
+      resetForProjectChange();
+      flushSync();
+      expect(listed()).toEqual(['a', 'b', 'own']);
+    });
   });
 });

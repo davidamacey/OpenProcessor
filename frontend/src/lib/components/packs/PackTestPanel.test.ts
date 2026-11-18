@@ -122,6 +122,7 @@ describe('PackTestPanel', () => {
         image: { image_id: 'img_1', width: 10, height: 10 },
         items: [],
         boxes: [],
+        detectors: [],
       });
     });
     vi.stubGlobal('fetch', fetchMock);
@@ -268,6 +269,7 @@ describe('PackTestPanel', () => {
               image: { image_id: 'img_1', width: 10, height: 10 },
               items: [],
               boxes: [],
+              detectors: [],
             }),
       );
       vi.stubGlobal('fetch', fetchMock);

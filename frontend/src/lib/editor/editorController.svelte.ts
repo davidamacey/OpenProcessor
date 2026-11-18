@@ -10,6 +10,8 @@ import { resizeXyxy, translateXyxy } from '$lib/annotations/boxGeometry';
 import type { SlotSpec, XYXY } from '$lib/annotations/types';
 import type { EditorTool } from '$components/editor/EditorCanvas.svelte';
 import type { BoxTone, Crop } from '$lib/types';
+import { visibleBoxes } from '$lib/boxes/detectorVisibility';
+import { detectorVisibilityStore } from '$stores/detectorVisibility.svelte';
 import type { ImageBox, ImageDetailResponse } from '$lib/types_images';
 import type { RegistryClass } from '$lib/types_classes';
 import type { ImageLocate } from '$lib/types_editor';
@@ -113,8 +115,19 @@ export function createEditorController(deps: EditorDeps) {
   });
 
   const items = $derived(image?.items ?? []);
+  // What the person can see and move: the served boxes less those of a switched-off detector.
+  const shown = $derived(
+    visibleBoxes(
+      image?.boxes ?? [],
+      image?.detectors ?? [],
+      detectorVisibilityStore.hidden,
+    ),
+  );
+  const hiddenCropIds = $derived(
+    (image?.boxes ?? []).filter((b) => !shown.includes(b)).map((b) => b.crop_id),
+  );
   const objects = $derived.by<ObjectRow[]>(() => {
-    const boxes = image?.boxes ?? [];
+    const boxes = shown;
     return boxes
       .filter((b) => b.kind === 'item')
       .map((b) => {
@@ -145,7 +158,7 @@ export function createEditorController(deps: EditorDeps) {
     return cropId ? (items.find((i) => i.id === cropId) ?? null) : null;
   }
   function boxFor(cropId: string): ImageBox | null {
-    return image?.boxes.find((b) => b.kind === 'item' && b.crop_id === cropId) ?? null;
+    return shown.find((b) => b.kind === 'item' && b.crop_id === cropId) ?? null;
   }
 
   async function load(): Promise<void> {
@@ -193,8 +206,17 @@ export function createEditorController(deps: EditorDeps) {
   }
 
   function select(cropId: string | null): void {
+    if (cropId !== null && hiddenCropIds.includes(cropId)) return;
     selectedCropId = cropId;
   }
+
+  // Switching the selected object's detector off drops the selection; switching it back on does
+  // not bring it back.
+  const stopClearing = $effect.root(() => {
+    $effect(() => {
+      if (selectedCropId && hiddenCropIds.includes(selectedCropId)) selectedCropId = null;
+    });
+  });
 
   function cycle(step: 1 | -1): void {
     if (live.length === 0) return;
@@ -336,9 +358,9 @@ export function createEditorController(deps: EditorDeps) {
     get image() {
       return image;
     },
-    /** The boxes the server served for this image, exactly. */
+    /** The boxes the server served for this image, less those of a switched-off detector. */
     get boxes(): ImageBox[] {
-      return image?.boxes ?? [];
+      return shown;
     },
     get objects() {
       return objects;
@@ -443,6 +465,7 @@ export function createEditorController(deps: EditorDeps) {
     prevImage,
     escape,
     dispose() {
+      stopClearing();
       abort.abort();
     },
   };
