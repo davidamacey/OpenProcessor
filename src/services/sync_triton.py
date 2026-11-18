@@ -1,6 +1,6 @@
 """Synchronous Triton clients routed through the process's serving router.
 
-The sync call sites (inference, analyze, OCR, visual search) run on worker threads, so they use
+The sync call sites (the text encoders of ``inference``) run on worker threads, so they use
 the uncounted ``TritonRouter.choose`` (the in-flight counts belong to the event loop's callers).
 The router is the one the API (or job worker) pool already holds, so a serving-profile rebuild
 reaches these callers too; with no pool (a script) or no active profile it is the single default
@@ -17,16 +17,9 @@ from __future__ import annotations
 
 from functools import cache
 
-from src.clients.fast_face_client import FastFaceClient
 from src.clients.triton_client import TritonClient
 from src.clients.triton_router import TritonRouter
 from src.config import get_settings
-from src.config.faces import require_faces
-from src.config.settings import TritonModelConfig
-
-
-YOLO_CLIP = (TritonModelConfig.YOLO_MODEL, TritonModelConfig.CLIP_IMAGE_MODEL)
-FACE_MODELS = (TritonModelConfig.FACE_DETECT_MODEL, TritonModelConfig.ARCFACE_MODEL)
 
 
 def _process_router() -> TritonRouter:
@@ -49,17 +42,6 @@ def _triton_client(url: str) -> TritonClient:
     return TritonClient(url)
 
 
-@cache
-def _face_client(url: str) -> FastFaceClient:
-    return FastFaceClient(triton_url=url)
-
-
 def routed_triton_client(model: str, *with_models: str) -> TritonClient:
     """The sync client for a ready server holding every model the call uses."""
     return _triton_client(routed_url(model, *with_models))
-
-
-def routed_face_client() -> FastFaceClient:
-    """The face client for a ready server holding SCRFD and ArcFace; refuses when faces are off."""
-    require_faces()
-    return _face_client(routed_url(*FACE_MODELS))

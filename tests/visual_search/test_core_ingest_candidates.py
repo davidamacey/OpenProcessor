@@ -11,6 +11,7 @@ from fastapi.testclient import TestClient
 
 from src.core.dependencies import get_visual_search_service
 from src.services.visual_search import VisualSearchService
+from tests._engine_fake import install_scripted
 from visual_search.core_fakes import INDEX, FakeCoreOpenSearch
 
 
@@ -30,17 +31,15 @@ def opensearch(monkeypatch: pytest.MonkeyPatch) -> FakeCoreOpenSearch:
     for name, vector in (('close', CLOSE), ('near', NEAR), ('far', FAR)):
         fake.docs[INDEX][name] = {'image_id': name, 'global_embedding': _unit(vector)}
 
-    def infer(images: list[bytes], **_kw: Any) -> list[dict[str, Any]]:
+    async def infer(images: list[bytes], **_kw: Any) -> list[dict[str, Any]]:
         return [{'num_dets': 0, 'num_faces': 0, 'global_embedding': _unit(NEW)} for _ in images]
 
     monkeypatch.setattr('src.services.visual_search.ingest_batch.infer_batch', infer)
-    monkeypatch.setattr('src.services.sync_triton.routed_triton_client', lambda *_a: _Triton())
+    install_scripted(
+        monkeypatch,
+        {b'x': {'yolo': {'num_dets': 0, 'image_embedding': _unit(NEW), 'orig_shape': (10, 10)}}},
+    )
     return fake
-
-
-class _Triton:
-    def infer_yolo_clip_cpu(self, _data: bytes) -> dict[str, Any]:
-        return {'num_dets': 0, 'image_embedding': _unit(NEW), 'orig_shape': (10, 10)}
 
 
 def _service(fake: FakeCoreOpenSearch) -> VisualSearchService:

@@ -5,13 +5,14 @@ from __future__ import annotations
 
 import asyncio
 from types import SimpleNamespace
-from typing import Any
-
-import pytest
+from typing import TYPE_CHECKING, Any
 
 from src.services.visual_search.batch_documents import build_documents
 from src.services.visual_search.ingest_single import IngestSingleMixin
-from src.utils.upstream_errors import UpstreamError
+
+
+if TYPE_CHECKING:
+    import pytest
 
 
 def _faces(n: int, landmarks: int) -> dict[str, Any]:
@@ -73,42 +74,3 @@ def test_single_image_path_skips_only_the_face_without_landmarks(
     assert n == 1
     assert indexed == ['img_face_0']
     assert 'img_face_1: face_landmarks_length_mismatch' in caplog.text
-
-
-def _inference_service(monkeypatch: pytest.MonkeyPatch, faces: dict[str, Any]) -> Any:
-    import src.services.inference as inf
-
-    class FakeFace:
-        def recognize(self, *_a: Any, **_k: Any) -> dict[str, Any]:
-            return {'status': 'success', 'orig_shape': (10, 10), **faces}
-
-    class FakeTriton:
-        def infer_yolo_clip_cpu(self, _b: bytes) -> dict[str, Any]:
-            return {'image_embedding': [1.0]}
-
-        def format_detections(self, *_a: Any, **_k: Any) -> list:
-            return []
-
-    monkeypatch.setattr(inf, 'routed_face_client', lambda *_a, **_k: FakeFace())
-    monkeypatch.setattr(inf, 'routed_triton_client', lambda *_a, **_k: FakeTriton())
-    svc = inf.InferenceService.__new__(inf.InferenceService)
-    svc.settings = SimpleNamespace(triton_url='x')  # type: ignore[assignment]
-    return svc
-
-
-def test_detect_faces_refuses_the_response_with_the_reason(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    svc = _inference_service(monkeypatch, _faces(2, 1))
-    with pytest.raises(UpstreamError) as caught:
-        svc.detect_faces(b'x')
-    assert caught.value.reason.startswith('face_landmarks_length_mismatch')
-
-
-def test_recognize_faces_refuses_the_response_with_the_reason(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    svc = _inference_service(monkeypatch, _faces(2, 1))
-    with pytest.raises(UpstreamError) as caught:
-        svc.recognize_faces(b'x')
-    assert caught.value.reason.startswith('face_landmarks_length_mismatch')

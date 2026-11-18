@@ -71699,7 +71699,7 @@
     },
     "/curation/projects/{project}/search/image": {
       "post": {
-        "description": "kNN over the PE vectors using the encoded picture as the query.\n\nThe picture goes through the same crop preprocessing the indexed vectors were made with.\n``semantic_score`` is the similarity to the picture; with ``target=box`` each item also\ncarries ``matched_box_id``. Nothing is stored.",
+        "description": "kNN over the PE vectors using the encoded picture as the query.\n\nThe engine encodes the picture with the same crop preprocessing the indexed vectors were\nmade with.\n``semantic_score`` is the similarity to the picture; with ``target=box`` each item also\ncarries ``matched_box_id``. Nothing is stored.",
         "operationId": "search_image_curation_projects__project__search_image_post",
         "parameters": [
           {

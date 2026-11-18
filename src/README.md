@@ -23,7 +23,7 @@ src/
 ├── services/            # Logic with no FastAPI dependency
 │   ├── curation/, config_store/, projects/, labeling/ (VLM), detection/, training/
 │   ├── face_identity/, visual_search/, duplicate_detection/
-│   └── inference.py, embedding.py, ocr_service.py, analyze_pipeline.py, ...
+│   └── inference.py, embedding.py, analyze_pipeline.py, ...
 ├── clients/             # Triton clients and pool, OpenSearch (opensearch/,
 │                        #   curation_opensearch/), OCC helpers, PE encoder
 ├── domain/              # Pure rules shared by clients and services

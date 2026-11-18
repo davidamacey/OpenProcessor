@@ -161,3 +161,9 @@ _.profile_lanes  # scripts/codegen/frame_engine_lane_budget.py: the installer pr
 _.sized_megapixels  # scripts/codegen/frame_engine_lane_budget.py: the sizing arithmetic the recorded lane_budget.json is held to; its generator was deleted with the Python engine (lane A1, chapter 1)
 _.forget_derived  # src/clients/photo_path.py: the erase call of derived files: first caller lane D2 (chapter 1); entry removed by that lane
 _.has_work  # src/domain/frame_engine_wire.py: DerivedSpec.has_work, the derived_work flag of parse_plan: first caller lane D2 (chapter 1); entry removed by that lane
+_.format_detections  # TritonClient.format_detections: no caller since lane D3; lane D3b deletes the client and this entry
+_.infer_fused_detector  # TritonClient.infer_fused_detector: no caller since lane D3; lane D3b deletes the client and this entry
+_.infer_yolo_clip_cpu  # TritonClient.infer_yolo_clip_cpu: no caller since lane D3; lane D3b deletes the client and this entry
+_.get_jpeg_dimensions_fast  # src/utils/affine.py: no caller since lane D3; lane D3b deletes it and this entry
+_.validate_image  # src/utils/image_processing.py: no caller since lane D3; lane D3b deletes it and this entry
+_.FastFaceClient  # src/clients/fast_face_client.py: no caller since lane D3; lane D3b deletes the client and this entry

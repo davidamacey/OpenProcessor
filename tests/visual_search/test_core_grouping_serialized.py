@@ -36,13 +36,12 @@ VECTORS = {b'bytes-a': A, b'bytes-b': B}
 def opensearch(monkeypatch: pytest.MonkeyPatch) -> FakeCoreOpenSearch:
     fake = FakeCoreOpenSearch()
 
-    def infer(images: list[bytes], **_kw: Any) -> list[dict[str, Any]]:
+    async def infer(images: list[bytes], **_kw: Any) -> list[dict[str, Any]]:
         return [
             {'num_dets': 0, 'num_faces': 0, 'global_embedding': VECTORS[i].tolist()} for i in images
         ]
 
     monkeypatch.setattr('src.services.visual_search.ingest_batch.infer_batch', infer)
-    monkeypatch.setattr('src.services.sync_triton.routed_triton_client', lambda *_a: object())
     return fake
 
 

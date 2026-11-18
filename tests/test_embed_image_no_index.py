@@ -14,4 +14,9 @@ def test_embed_image_has_no_index_or_image_id_parameter() -> None:
 
 
 def test_embed_image_response_has_no_indexed_field() -> None:
-    assert set(ImageEmbeddingResponse.model_fields) == {'embedding', 'embedding_norm', 'status'}
+    assert set(ImageEmbeddingResponse.model_fields) == {
+        'embedding',
+        'embedding_norm',
+        'encoder',
+        'status',
+    }

@@ -1,10 +1,11 @@
 """Pins ``VisualSearchService.ingest_batch`` across its branches: the response, the
-documents handed to OpenSearch, which Triton/face/OCR calls each image makes, and the
-failure paths.
+documents handed to OpenSearch, which engine call each image makes, and the failure paths.
 
 The golden file was captured from the implementation before ``ingest_batch`` was
-decomposed. Triton, the face client, the OCR service and OpenSearch are scripted fakes;
-hashes are the real imohash of the scripted bytes.
+decomposed; the lane that moved the pictures to the frame engine changed only what the engine
+call changes (one call per image instead of three clients; the image size comes from the engine's
+answer, never from a JPEG header). The engine call and OpenSearch are scripted fakes; hashes are
+the real imohash of the scripted bytes.
 """
 
 from __future__ import annotations
@@ -19,6 +20,8 @@ import numpy as np
 import pytest
 
 from src.services.visual_search import VisualSearchService
+from src.utils.upstream_errors import UpstreamError
+from tests._engine_fake import install_scripted
 
 
 GOLDEN = Path(__file__).parent / 'golden' / 'ingest_batch_golden.json'
@@ -111,8 +114,6 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     },
     'inference_error_on_one': {'raise_for': ['c']},
     'inference_error_on_all': {'raise_for': ['a', 'b', 'c', 'd']},
-    'jpeg_header_fallback': {'jpeg_dims': 'ok'},
-    'jpeg_header_unreadable': {'jpeg_dims': 'fail'},
     'defer_heavy_ops': {'kwargs': {'defer_heavy_ops': True}},
     'near_duplicates_disabled': {'kwargs': {'detect_near_duplicates': False}},
     'stored_row_without_document': {'existing': ['b'], 'orphans': True},
@@ -125,40 +126,6 @@ SCENARIOS: dict[str, dict[str, Any]] = {
     'bulk_ingest_partial_result': {'bulk_result': {'global': 2}},
     'face_bulk_errors': {'face_bulk': {'indexed': 3, 'errors': ['x']}},
 }
-
-
-class FakeTriton:
-    def __init__(self, script: dict[str, dict[str, Any]], raise_for: set[str]) -> None:
-        self.script = {IMG[k]: v for k, v in script.items()}
-        self.raise_for = {IMG[k] for k in raise_for}
-        self.calls: list[str] = []
-
-    def infer_yolo_clip_cpu(self, data: bytes) -> dict[str, Any]:
-        self.calls.append(data.decode())
-        if data in self.raise_for:
-            msg = 'triton down'
-            raise RuntimeError(msg)
-        return self.script[data]['yolo']
-
-
-class FakeFace:
-    def __init__(self, script: dict[str, dict[str, Any]]) -> None:
-        self.script = {IMG[k]: v for k, v in script.items()}
-        self.calls: list[tuple[str, float]] = []
-
-    def recognize(self, data: bytes, confidence: float) -> dict[str, Any]:
-        self.calls.append((data.decode(), confidence))
-        return self.script[data]['face']
-
-
-class FakeOcr:
-    def __init__(self, script: dict[str, dict[str, Any]]) -> None:
-        self.script = {IMG[k]: v for k, v in script.items()}
-        self.calls: list[tuple[str, bool]] = []
-
-    def extract_text(self, data: bytes, filter_by_score: bool) -> dict[str, Any]:
-        self.calls.append((data.decode(), filter_by_score))
-        return self.script[data]['ocr']
 
 
 class FakeOpenSearch:
@@ -221,27 +188,18 @@ async def run_scenario(
 ) -> dict[str, Any]:
     sc = SCENARIOS[name]
     images = sc.get('images', IMAGES)
-    triton = FakeTriton(BASE_SCRIPT, set(sc.get('raise_for', [])))
-    face = FakeFace(BASE_SCRIPT)
-    ocr = FakeOcr(BASE_SCRIPT)
+    engine = install_scripted(
+        monkeypatch,
+        {IMG[k]: v for k, v in BASE_SCRIPT.items()},
+        fail={
+            IMG[k]: UpstreamError('frame_engine', 'detect_failed') for k in sc.get('raise_for', [])
+        },
+    )
     opensearch = FakeOpenSearch(sc)
     for image_hash, (image_id, path) in opensearch.existing.items():
         content_rows.core_rows[image_hash] = (image_id, path, None)
     for taken in sc.get('taken_ids', []):
         content_rows.core_rows[f'taken-{taken}'] = (taken, '/taken', b'other bytes')
-    monkeypatch.setattr('src.services.sync_triton.routed_triton_client', lambda *_a: triton)
-    monkeypatch.setattr('src.services.sync_triton.routed_face_client', lambda *_a: face)
-    monkeypatch.setattr('src.services.ocr_service.get_ocr_service', lambda: ocr)
-    if 'jpeg_dims' in sc:
-
-        def dims(data: bytes) -> tuple[int, int]:
-            if sc['jpeg_dims'] == 'fail':
-                msg = 'bad header'
-                raise ValueError(msg)
-            return (321, 123)
-
-        monkeypatch.setattr('src.utils.affine.get_jpeg_dimensions_fast', dims)
-
     svc = VisualSearchService.__new__(VisualSearchService)
     svc.opensearch = opensearch  # type: ignore[assignment]
     svc.inference = None  # type: ignore[assignment]
@@ -252,9 +210,7 @@ async def run_scenario(
             'opensearch': opensearch.calls,
             'pending': pending_calls.calls,
             'content_rows': sorted((v[0], v[1]) for v in content_rows.core_rows.values()),
-            'triton': sorted(triton.calls),
-            'face': sorted(face.calls),
-            'ocr': sorted(ocr.calls),
+            'engine_calls': sorted((photo.decode(), list(asked)) for photo, asked in engine.calls),
         }
     )
 
