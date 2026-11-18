@@ -20,7 +20,8 @@ use crate::fake_python::{
     self, BOUNDARY, Mode, Part, REFUSED_SLUGS, multipart, not_found_body, ok_answer, refusal_body,
 };
 use crate::support::{
-    Answer, Front, bounded, get_path, request, send, shared_folders, start_front, start_front_with,
+    Answer, Front, bounded, get_path, refusing_address, request, send, shared_folders, start_front,
+    start_front_with,
 };
 
 const ABC: &[u8] = b"abc";
@@ -332,9 +333,7 @@ async fn an_uploaded_call_that_times_out_is_a_503_with_retry_after_and_nothing_s
 #[tokio::test]
 async fn a_python_that_cannot_be_reached_is_a_503_with_retry_after() {
     bounded("a_python_that_cannot_be_reached", async {
-        let closed = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = closed.local_addr().unwrap();
-        drop(closed);
+        let (_refusing, addr) = refusing_address();
         let front = start_front(addr, &[]).await;
         let answer = post_form(&front, "p106", multipart(&[Part::File("a.jpg", ABC)])).await;
         assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);

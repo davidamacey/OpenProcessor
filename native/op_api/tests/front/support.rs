@@ -28,7 +28,7 @@ use op_api::serve::{ServeConfig, Stopped, serve};
 use op_api::settings::{ApiSettings, PY_API_URL};
 use op_config::Env;
 use serde_json::{Value, json};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpSocket};
 use tokio::sync::{Semaphore, mpsc, oneshot};
 use tokio_stream::wrappers::ReceiverStream;
 
@@ -359,6 +359,17 @@ pub fn shared_folders() -> &'static (PathBuf, PathBuf) {
             std::fs::canonicalize(sources).unwrap(),
         )
     })
+}
+
+/// A loopback address that refuses every connection, and the socket that holds it. A socket that
+/// is bound and never told to listen answers a connect with a reset, and while it lives nobody
+/// else can bind its port, so nothing can start to listen there between the bind and the test.
+/// (Binding a listener and dropping it frees the port for any other process or test.)
+pub fn refusing_address() -> (TcpSocket, SocketAddr) {
+    let socket = TcpSocket::new_v4().unwrap();
+    socket.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let addr = socket.local_addr().unwrap();
+    (socket, addr)
 }
 
 /// The settings a test front runs with: the upstream at `upstream`, one ExifTool process, the
