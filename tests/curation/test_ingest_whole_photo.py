@@ -22,10 +22,11 @@ from opensearchpy.exceptions import TransportError
 from curation.ingest_fakes import _jpeg_bytes, _make_service, adopted_context
 from curation.occ_fakes import FakeIngestOpenSearch
 from src.config import get_curation_config
+from src.domain.content_ref import imohash_hex
 from src.services.curation import ingest_writer, ops_metrics
 from src.services.curation.ingest_writer import REPAIR_AFTER_S, get_ingest_writer
 from src.services.near_duplicates import content_key
-from src.services.near_duplicates.content_key import content_image_id, content_imohash
+from src.services.near_duplicates.content_key import content_image_id
 
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
@@ -36,7 +37,7 @@ PATH = '/library/photo.jpg'
 
 
 def _image_id(data: bytes) -> str:
-    return content_image_id(content_imohash(data))
+    return content_image_id(imohash_hex(data))
 
 
 def _is_items_write(body: list[dict[str, Any]]) -> bool:
@@ -102,7 +103,7 @@ async def test_a_failed_items_step_keeps_the_claim_with_the_doc(content_rows: An
     image_id = _image_id(data)
     assert image_id in os_fake.images
     assert os_fake.items == {}
-    assert content_rows.rows == {content_imohash(data): image_id}
+    assert content_rows.rows == {imohash_hex(data): image_id}
 
 
 @pytest.mark.asyncio
@@ -269,7 +270,7 @@ async def test_an_image_without_the_field_is_legacy_and_complete(content_rows: A
         'image_path': PATH,
         'indexed_at': (datetime.now(UTC) - timedelta(days=400)).isoformat(),
     }
-    content_rows.rows[content_imohash(data)] = image_id
+    content_rows.rows[imohash_hex(data)] = image_id
 
     result = await svc.ingest_one(offline_file(data), '/other/copy.jpg')
 
@@ -386,7 +387,7 @@ async def test_a_409_on_an_incomplete_young_doc_answers_incomplete_and_keeps_the
     assert (result.status, result.error_kind) == ('failed', 'incomplete_write')
     assert os_fake.items == {}
     assert set(os_fake.images) == {image_id}
-    assert content_rows.rows == {content_imohash(data): image_id}, 'the doc exists: keep the claim'
+    assert content_rows.rows == {imohash_hex(data): image_id}, 'the doc exists: keep the claim'
 
 
 @pytest.mark.asyncio

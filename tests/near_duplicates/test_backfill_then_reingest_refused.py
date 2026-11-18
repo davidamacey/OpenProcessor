@@ -11,9 +11,8 @@ from curation.ingest_fakes import _jpeg_bytes, _make_service
 from curation.occ_fakes import FakeIngestOpenSearch
 
 from src.db.repos import image_contents as repo
-from src.domain.content_ref import ContentRef
+from src.domain.content_ref import ContentRef, imohash_hex
 from src.services.near_duplicates import content_key
-from src.services.near_duplicates.content_key import content_imohash
 from src.services.source_backfill import job
 from src.services.source_backfill.content import record_contents
 from src.tasks.runtime.context import JobResult
@@ -138,7 +137,7 @@ async def test_the_backfill_is_idempotent_and_reports_what_it_could_not_read(
     # a and b are recorded; c is tried again and gives the same answer
     assert (second.recorded, second.already, second.unreadable) == (0, 2, 1)
     async with scope_for(project)() as session:
-        rows = await repo.rows_for_imohash(session, project, content_imohash(b'one'))
+        rows = await repo.rows_for_imohash(session, project, imohash_hex(b'one'))
     assert [(r.image_id, r.content_sha256, r.size_bytes) for r in rows] == [
         ('a', None, 3),
         ('b', None, 3),

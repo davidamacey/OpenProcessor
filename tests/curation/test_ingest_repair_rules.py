@@ -24,10 +24,10 @@ from curation.test_ingest_concurrent_duplicates import _hold_writes_until_lookup
 from curation.test_ingest_whole_photo import PATH, TWO_BOXES, _image_id, _old, _writes_done
 from src.clients.image_counts_dirty import CountsMarkError
 from src.config import get_curation_config
+from src.domain.content_ref import imohash_hex
 from src.services.curation import ingest_writer
 from src.services.curation.ingest_writer import REPAIR_AFTER_S, IngestWriter, RepairTarget
 from src.services.curation.item_delete import delete_items
-from src.services.near_duplicates.content_key import content_imohash
 
 
 if TYPE_CHECKING:
@@ -324,7 +324,7 @@ async def test_a_holder_found_at_claim_time_is_a_duplicate_only_when_it_is_whole
         'item_ids': ['their-item'],
         'indexed_at': datetime.now(UTC).isoformat(),
     }
-    content_rows.rows[content_imohash(data)] = image_id
+    content_rows.rows[imohash_hex(data)] = image_id
 
     async def lookup_that_missed(content: ContentRef) -> Resolved:
         return Resolved(None, content.imohash)
@@ -527,7 +527,7 @@ async def test_a_holder_that_claimed_and_died_without_writing_is_stored_by_the_r
     svc, os_fake, _ = _make_service(detections=TWO_BOXES)
     data = _jpeg_bytes(seed=78)
     image_id = _image_id(data)
-    content_rows.rows[content_imohash(data)] = image_id  # claimed; no images doc, ever
+    content_rows.rows[imohash_hex(data)] = image_id  # claimed; no images doc, ever
     real_lookup = svc._lookup_image
 
     async def lookup_that_missed(content: ContentRef) -> Resolved:

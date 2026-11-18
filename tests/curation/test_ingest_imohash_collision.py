@@ -16,8 +16,8 @@ from _content_fake import offline_file, offline_files
 from curation.engine_fakes import engine_service, register
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from src.clients.photo_path import file_key
-from src.domain.content_ref import ContentRef, PhotoFile
-from src.services.near_duplicates.content_key import content_image_id, content_sha256
+from src.domain.content_ref import ContentRef, PhotoFile, sha256_hex
+from src.services.near_duplicates.content_key import content_image_id
 
 
 if TYPE_CHECKING:
@@ -32,7 +32,7 @@ SHARED = 'c' * 32
 
 
 def _shared(data: bytes) -> ContentRef:
-    return ContentRef(len(data), SHARED, content_sha256(data))
+    return ContentRef(len(data), SHARED, sha256_hex(data))
 
 
 @pytest.fixture(autouse=True)
@@ -51,7 +51,7 @@ async def test_a_colliding_file_is_its_own_image_and_a_copy_finds_it(content_row
 
     assert (a.status, b.status) == ('success', 'success')
     assert a.image_id == content_image_id(SHARED)
-    assert b.image_id == content_image_id(content_sha256(second))
+    assert b.image_id == content_image_id(sha256_hex(second))
     assert len(os_fake.images) == 2
     assert (await svc.ingest_one(offline_file(second), '/b-copy.jpg')).image_id == b.image_id
     again = await svc.ingest_one(offline_file(first), '/a-copy.jpg')
@@ -100,7 +100,7 @@ async def test_colliding_files_go_to_the_engine_in_separate_waves_and_a_copy_is_
     batch = await svc.ingest_batch(files, ['/a.jpg', '/b.jpg', '/a-copy.jpg'])
 
     assert [r.status for r in batch.results] == ['success', 'success', 'duplicate']
-    assert batch.results[1].image_id == content_image_id(content_sha256(second))
+    assert batch.results[1].image_id == content_image_id(sha256_hex(second))
     assert batch.results[2].image_id == batch.results[0].image_id
     assert waves == [1, 1]
     assert len(engine.calls) == 2

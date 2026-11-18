@@ -18,10 +18,11 @@ from opensearchpy.exceptions import OpenSearchException
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config.curation_accessors import get_curation_config
+from src.domain.content_ref import imohash_hex
 from src.domain.image_completeness import listed_item_ids, repair_in_progress, repairable
 from src.services.curation.image_completeness import forget_items, missing_items
 from src.services.curation.item_delete import delete_items
-from src.services.near_duplicates.content_key import content_image_id, content_imohash
+from src.services.near_duplicates.content_key import content_image_id
 
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
@@ -141,7 +142,7 @@ async def test_a_reprocess_that_removed_an_item_does_not_make_the_image_repairab
     )
     data = _jpeg_bytes(seed=31)
     await svc.ingest_one(offline_file(data), '/p/x.jpg')
-    image_id = content_image_id(content_imohash(data))
+    image_id = content_image_id(imohash_hex(data))
     victim = os_fake.images[image_id]['item_ids'][0]
     old = (datetime.now(UTC) - timedelta(days=30)).isoformat()
     os_fake.images[image_id]['indexed_at'] = old
@@ -181,10 +182,9 @@ async def test_a_batch_answers_each_photo_by_its_stored_image() -> None:
     svc, os_fake, _ = _make_service()
     whole, repair, young, fresh = (_jpeg_bytes(seed=40 + i) for i in range(4))
     for data in (whole, repair, young):
-        await svc.ingest_one(offline_file(data), f'/p/{content_imohash(data)[:6]}.jpg')
+        await svc.ingest_one(offline_file(data), f'/p/{imohash_hex(data)[:6]}.jpg')
     ids = {
-        name: content_image_id(content_imohash(d))
-        for name, d in (('repair', repair), ('young', young))
+        name: content_image_id(imohash_hex(d)) for name, d in (('repair', repair), ('young', young))
     }
     for name in ('repair', 'young'):
         for item_id in os_fake.images[ids[name]]['item_ids']:

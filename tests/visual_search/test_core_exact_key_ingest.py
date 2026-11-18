@@ -15,7 +15,7 @@ from typing import Any
 import pytest
 from fixtures.job_rows import sql
 
-from src.services.near_duplicates import content_key
+from src.domain.content_ref import imohash_hex
 from src.services.visual_search import VisualSearchService
 from visual_search.core_fakes import INDEX, FakeCoreOpenSearch
 
@@ -71,7 +71,7 @@ async def test_two_requests_with_one_file_index_it_once(pg, bound_async_engine, 
     assert sql(
         pg,
         'SELECT image_id FROM image_contents WHERE project_id IS NULL AND imohash = %s',
-        content_key.content_imohash(data),
+        imohash_hex(data),
     ) == [(stored,)]
 
 

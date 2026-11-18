@@ -13,14 +13,9 @@ from prometheus_client import REGISTRY
 
 from src.db.repos import image_contents as repo
 from src.db.session import async_session_factory, project_tx
-from src.domain.content_ref import ContentRef
+from src.domain.content_ref import ContentRef, imohash_hex, sha256_hex
 from src.services.near_duplicates import content_key
-from src.services.near_duplicates.content_key import (
-    ContentKeyChangedError,
-    content_image_id,
-    content_imohash,
-    content_sha256,
-)
+from src.services.near_duplicates.content_key import ContentKeyChangedError, content_image_id
 
 from .conftest import make_project
 
@@ -73,7 +68,7 @@ async def _resolve(data: bytes) -> content_key.Verdict:
 
 
 async def _claim(data: bytes, path: str, image_id: str | None = None) -> str | None:
-    key = content_imohash(data)
+    key = imohash_hex(data)
     return await content_key.claim_bound(
         image_id or content_image_id(key), path, ContentRef.of_bytes(data)
     )
@@ -82,7 +77,7 @@ async def _claim(data: bytes, path: str, image_id: str | None = None) -> str | N
 def test_the_pair_shares_an_imohash_and_not_a_sha256() -> None:
     a, b = _pair()
     assert imohash.hashfileobject(io.BytesIO(a)) == imohash.hashfileobject(io.BytesIO(b))
-    assert content_sha256(a) != content_sha256(b)
+    assert sha256_hex(a) != sha256_hex(b)
 
 
 @pytest.mark.asyncio
@@ -92,11 +87,11 @@ async def test_a_file_with_no_imohash_match_is_stored_with_its_sha256(
     bound['project'] = project = await make_project()
     a, _ = _pair()
     results = await content_key.resolve_many_bound([ContentRef.of_bytes(a)])
-    assert results == [content_key.Verdict(None, content_imohash(a), content_sha256(a))]
+    assert results == [content_key.Verdict(None, imohash_hex(a), sha256_hex(a))]
     assert await _claim(a, _file(photo_front, 'a', a)) is None
 
-    (row,) = await _rows(project, content_imohash(a))
-    assert row.content_sha256 == content_sha256(a)  # the front hashed it at the door
+    (row,) = await _rows(project, imohash_hex(a))
+    assert row.content_sha256 == sha256_hex(a)  # the front hashed it at the door
     assert row.size_bytes == len(a)
     assert photo_front.calls == []  # no stored file had to be read
 
@@ -107,16 +102,16 @@ async def test_a_true_reupload_is_a_duplicate_of_the_first_image(
 ) -> None:
     bound['project'] = project = await make_project()
     a, _ = _pair()
-    first = content_image_id(content_imohash(a))
+    first = content_image_id(imohash_hex(a))
     assert await _claim(a, _file(photo_front, 'a', a)) is None
     assert photo_front.calls == []
 
     verdict = await _resolve(a)
-    assert (verdict.holder, verdict.key) == (first, content_imohash(a))
+    assert (verdict.holder, verdict.key) == (first, imohash_hex(a))
     assert await _claim(a, _file(photo_front, 'copy', a)) == first
 
-    (row,) = await _rows(project, content_imohash(a))
-    assert row.content_sha256 == content_sha256(a)
+    (row,) = await _rows(project, imohash_hex(a))
+    assert row.content_sha256 == sha256_hex(a)
     assert photo_front.calls == []  # the row had its SHA-256: no stored file was hashed
 
 
@@ -126,21 +121,21 @@ async def test_an_imohash_collision_keeps_both_images(
 ) -> None:
     bound['project'] = project = await make_project()
     a, b = _pair()
-    shared = content_imohash(a)
+    shared = imohash_hex(a)
     before = _collisions()
     assert await _claim(a, _file(photo_front, 'a', a)) is None
 
     verdict = await _resolve(b)
     assert verdict.holder is None
-    assert verdict.key == content_sha256(b)  # the colliding file's id derives from its SHA-256
+    assert verdict.key == sha256_hex(b)  # the colliding file's id derives from its SHA-256
     b_id = content_image_id(verdict.key)
     assert b_id != content_image_id(shared)
     assert await _claim(b, _file(photo_front, 'b', b), b_id) is None
 
     rows = await _rows(project, shared)
     assert {r.image_id: r.content_sha256 for r in rows} == {
-        content_image_id(shared): content_sha256(a),
-        b_id: content_sha256(b),
+        content_image_id(shared): sha256_hex(a),
+        b_id: sha256_hex(b),
     }
     assert _collisions() == before + 1
     # each one is now a duplicate of itself, and neither of the other
@@ -157,7 +152,7 @@ async def test_a_claim_with_a_stale_id_after_a_collision_is_refused(
     assert await _claim(a, _file(photo_front, 'a', a)) is None
     with pytest.raises(ContentKeyChangedError):
         await _claim(b, _file(photo_front, 'b', b))  # id derived from the imohash: it is A's id
-    assert len(await _rows(project, content_imohash(a))) == 1
+    assert len(await _rows(project, imohash_hex(a))) == 1
 
 
 @pytest.mark.asyncio
@@ -171,9 +166,9 @@ async def test_a_legacy_row_whose_file_is_gone_cannot_hold_a_duplicate(
         await repo.insert_content(  # a row stored before the SHA-256 was kept
             session,
             project,
-            imohash=content_imohash(a),
+            imohash=imohash_hex(a),
             sha256=None,
-            image_id=content_image_id(content_imohash(a)),
+            image_id=content_image_id(imohash_hex(a)),
             image_path=stored,
             size_bytes=len(a),
         )
@@ -181,7 +176,7 @@ async def test_a_legacy_row_whose_file_is_gone_cannot_hold_a_duplicate(
 
     verdict = await _resolve(a)
     assert verdict.holder is None  # unconfirmable: kept as its own image, never lost
-    (row,) = await _rows(project, content_imohash(a))
+    (row,) = await _rows(project, imohash_hex(a))
     assert row.content_sha256 is None
 
 
@@ -192,12 +187,12 @@ async def test_a_legacy_row_is_filled_from_its_file_once(
     bound['project'] = project = await make_project()
     a, _ = _pair()
     stored = _file(photo_front, 'a', a)
-    first = content_image_id(content_imohash(a))
+    first = content_image_id(imohash_hex(a))
     async with async_session_factory()() as session, project_tx(session, project):
         await repo.insert_content(
             session,
             project,
-            imohash=content_imohash(a),
+            imohash=imohash_hex(a),
             sha256=None,
             image_id=first,
             image_path=stored,
@@ -206,8 +201,8 @@ async def test_a_legacy_row_is_filled_from_its_file_once(
 
     assert (await _resolve(a)).holder == first
     assert (await _resolve(a)).holder == first
-    (row,) = await _rows(project, content_imohash(a))
-    assert row.content_sha256 == content_sha256(a)
+    (row,) = await _rows(project, imohash_hex(a))
+    assert row.content_sha256 == sha256_hex(a)
     assert photo_front.calls == [('fingerprint', ['source/source_root/a'])]
 
 
@@ -217,14 +212,14 @@ async def test_concurrent_claims_of_one_file_store_it_once(
 ) -> None:
     bound['project'] = project = await make_project()
     a, _ = _pair()
-    image_id = content_image_id(content_imohash(a))
+    image_id = content_image_id(imohash_hex(a))
     results = await asyncio.gather(
         *[_claim(a, _file(photo_front, f'copy{i}', a), image_id) for i in range(8)]
     )
 
     assert results.count(None) == 1
     assert {r for r in results if r is not None} == {image_id}
-    assert len(await _rows(project, content_imohash(a))) == 1
+    assert len(await _rows(project, imohash_hex(a))) == 1
 
 
 @pytest.mark.asyncio
@@ -233,8 +228,8 @@ async def test_concurrent_claims_of_a_colliding_pair_store_each_once(
 ) -> None:
     bound['project'] = project = await make_project()
     a, b = _pair()
-    shared = content_imohash(a)
-    a_id, b_id = content_image_id(shared), content_image_id(content_sha256(b))
+    shared = imohash_hex(a)
+    a_id, b_id = content_image_id(shared), content_image_id(sha256_hex(b))
     assert await _claim(a, _file(photo_front, 'a', a)) is None
     jobs = [_claim(b, _file(photo_front, f'b{i}', b), b_id) for i in range(4)]
     jobs += [_claim(a, _file(photo_front, f'a{i}', a), a_id) for i in range(4)]
@@ -252,7 +247,7 @@ async def test_release_frees_the_content_for_a_new_image(
 ) -> None:
     bound['project'] = await make_project()
     a, _ = _pair()
-    image_id = content_image_id(content_imohash(a))
+    image_id = content_image_id(imohash_hex(a))
     path = _file(photo_front, 'a', a)
     assert await _claim(a, path) is None
     assert await content_key.release_bound([image_id]) == 1
@@ -279,7 +274,7 @@ async def test_a_copied_image_is_recorded_and_a_reupload_of_its_file_is_a_duplic
 ) -> None:
     bound['project'] = project = await make_project()
     a, _ = _pair()
-    key = content_imohash(a)
+    key = imohash_hex(a)
     copied = 'c' * 32  # a combine id names the path, not the content
     path = _file(photo_front, 'copied', a)
     await content_key.record_copy_bound(key, copied, path, len(a))

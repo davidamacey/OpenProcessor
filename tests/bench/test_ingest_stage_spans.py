@@ -64,11 +64,11 @@ def test_letterbox_is_timed_and_unchanged() -> None:
 
 
 def test_file_hash_is_timed() -> None:
-    from src.services.near_duplicates.content_key import content_imohash
+    from src.services.near_duplicates.content_key import content_ref_of
 
     data = _jpeg()
     before, nbytes = _count('hash'), _bytes('hash')
-    assert content_imohash(data) == content_imohash(data)
+    assert content_ref_of(data) == content_ref_of(data)
     assert _count('hash') - before == 2
     assert _bytes('hash') - nbytes == 2 * len(data)
 
