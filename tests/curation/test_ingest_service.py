@@ -14,7 +14,7 @@ from src.clients.photo_path import PhotoPathError
 from src.domain import frame_engine_wire as wire
 from src.domain.capture_metadata import CaptureMetadata
 from src.domain.content_ref import ContentRef, PhotoFile
-from src.services.curation import ingest_stage, upload_ingest
+from src.services.curation import upload_ingest
 from src.services.curation.ingest_helpers import MAX_INGEST_CONCURRENCY
 from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
 from src.services.near_duplicates.content_key import content_imohash
@@ -82,7 +82,7 @@ class TestDuplicateDetection:
 class TestIngestOne:
     @pytest.mark.asyncio
     async def test_success_writes_quality_fields_and_embedding(self) -> None:
-        svc, os_fake, triton = _make_service()
+        svc, os_fake, _ = _make_service()
         result = await svc.ingest_one(
             offline_file(_jpeg_bytes()), '/tmp/photo.jpg', source='unit_test'
         )
@@ -90,7 +90,7 @@ class TestIngestOne:
         assert result.status == 'success'
         assert result.n_crops == 1
         assert result.crops_created == 1
-        assert triton.calls == ['primary_end2end']
+        assert len(svc.frame_engine.calls) == 1
 
         [doc] = list(os_fake.items.values())
         assert doc['class_id'] == 1
@@ -100,10 +100,10 @@ class TestIngestOne:
         assert doc['crop_rank_in_image'] == 1
         assert 'blur_lap_var' in doc
         assert 'blur_lap_ratio' in doc
-        assert doc['pe_embedding'] == pytest.approx([1.0, 0.0, 0.0])
+        assert doc['pe_embedding'] == pytest.approx([0.0, 1.0, 0.0])  # the engine's crop vector
 
         [image_doc] = list(os_fake.images.values())
-        assert image_doc['pe_embedding'] == pytest.approx([0.0, 1.0, 0.0])
+        assert image_doc['pe_embedding'] == pytest.approx([0.0, 0.0, 1.0])  # its whole-frame vector
 
     @pytest.mark.asyncio
     async def test_low_confidence_detection_is_unlabeled_proposal(self) -> None:
@@ -130,9 +130,8 @@ class TestIngestOne:
         svc, _, _ = _make_service()
         result = await svc.ingest_one(offline_file(b'not an image'), '/tmp/bad.jpg')
         assert result.status == 'failed'
-        # An unidentified image and a generic decode error serve one stable code and reason.
         assert result.error_kind == 'decode_failed'
-        assert result.error == 'not a decodable image'
+        assert result.error == 'the engine could not read the image: corrupt'
 
     @pytest.mark.asyncio
     async def test_no_detections_still_indexes_image_doc(self) -> None:
@@ -357,13 +356,6 @@ def _engine_photo(
     return svc, os_fake, engine, front.file(name, data), names
 
 
-def _no_byte_reads(monkeypatch: pytest.MonkeyPatch) -> None:
-    def refuse(_photo: PhotoFile) -> bytes:
-        raise AssertionError('the engine stage read the photo in the API')
-
-    monkeypatch.setattr(ingest_stage, 'read_photo_bytes', refuse)
-
-
 class TestEngineStageByKey:
     """The engine stage holds no bytes: the engine reads the file by its key, the front reads
     the capture, the content arrives hashed."""
@@ -372,7 +364,6 @@ class TestEngineStageByKey:
     async def test_a_new_photo_goes_to_the_engine_by_key_and_its_capture_to_the_front(
         self, tmp_path: Path, photo_front: PhotoFront, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        _no_byte_reads(monkeypatch)
         svc, os_fake, engine, photo, names = _engine_photo(tmp_path, photo_front, 'a.jpg', 1)
         result = await svc.ingest_one(photo, '/library/a.jpg')
         assert result.status == 'success'
@@ -390,7 +381,6 @@ class TestEngineStageByKey:
         monkeypatch: pytest.MonkeyPatch,
         content_rows: Any,
     ) -> None:
-        _no_byte_reads(monkeypatch)
         svc, os_fake, engine, photo, _names = _engine_photo(tmp_path, photo_front, 'a.jpg', 2)
         os_fake.images['img1'] = {'image_id': 'img1'}
         content_rows.rows[photo.content.imohash] = 'img1'

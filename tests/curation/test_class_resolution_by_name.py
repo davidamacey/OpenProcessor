@@ -11,7 +11,7 @@ import pytest
 from _content_fake import offline_file
 from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 
-from curation.ingest_fakes import FakePEEncoder, FakeTritonPool, _jpeg_bytes
+from curation.ingest_fakes import FakePEEncoder, FakeTritonPool, _attach_engine, _jpeg_bytes
 from curation.occ_fakes import FakeIngestOpenSearch
 from src.config import CurationConfig, DetectionProfile
 from src.domain.ingest_class_sources import (
@@ -158,9 +158,11 @@ def _service(
         input_size=320,
         batch_limit=8,
     )
+    detections = [(0.05, 0.05, 0.6, 0.6, 0.9, 1), (0.1, 0.6, 0.4, 0.9, 0.8, 0)]
+    triton = FakeTritonPool(detections)
     svc = CurationIngestService(
         opensearch=os_fake,
-        triton_pool=FakeTritonPool([(0.05, 0.05, 0.6, 0.6, 0.9, 1), (0.1, 0.6, 0.4, 0.9, 0.8, 0)]),
+        triton_pool=triton,
         registry=cast('Any', registry or _Registry(_Entry(7, 'widget'))),
         profile=profile,
         pe_encoder=FakePEEncoder(),
@@ -168,6 +170,7 @@ def _service(
         policy=policy,
         class_ensurer=ensurer,
     )
+    _attach_engine(svc, triton, detections)
     return svc, os_fake
 
 

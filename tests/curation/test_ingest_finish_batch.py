@@ -22,7 +22,7 @@ import numpy as np
 import pytest
 from _content_fake import offline_files
 
-from curation.ingest_fakes import FakePEEncoder, FakeTritonPool, _jpeg_bytes
+from curation.ingest_fakes import FakePEEncoder, FakeTritonPool, _attach_engine, _jpeg_bytes
 from curation.ingest_session_fakes import Sessions, count_sessions
 from curation.occ_fakes import FakeIngestOpenSearch
 from src.config import CurationConfig, DetectionProfile
@@ -83,9 +83,11 @@ def _service(tmp_path: Path, ensurer: Any = None) -> tuple[CurationIngestService
         def get(self, _class_id: int) -> None:
             return None
 
+    detections = [(0.05, 0.05, 0.6, 0.6, 0.9, 1), (0.1, 0.6, 0.4, 0.9, 0.8, 0)]
+    triton = FakeTritonPool(detections)
     svc = CurationIngestService(
         opensearch=os_fake,
-        triton_pool=FakeTritonPool([(0.05, 0.05, 0.6, 0.6, 0.9, 1), (0.1, 0.6, 0.4, 0.9, 0.8, 0)]),
+        triton_pool=triton,
         registry=Registry(),  # type: ignore[arg-type]
         profile=profile,
         pe_encoder=FakePEEncoder(),
@@ -95,6 +97,7 @@ def _service(tmp_path: Path, ensurer: Any = None) -> tuple[CurationIngestService
         policy=IngestPolicy(),
         class_ensurer=ensurer,
     )
+    _attach_engine(svc, triton, detections)
     return svc, os_fake
 
 

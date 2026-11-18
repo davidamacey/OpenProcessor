@@ -131,19 +131,11 @@ def _attach_engine(
     """Every photo of an ingest goes through the frame engine: the fake one answers ``detections``
     (fractions of the network square, as ``FakeTritonPool`` takes them) for every photo, and
     Triton has the encoders loaded."""
-    from curation.engine_fakes import Engine
+    from curation.engine_fakes import DetectionsEngine
 
-    given = detections if detections is not None else [(0.05, 0.05, 0.6, 0.6, 0.9, 1)]
-    engine = Engine('ok', {})
-    engine.read_sizes = True
-    engine.detections = np.array(
-        [
-            [x1 * PRIMARY_NET, y1 * PRIMARY_NET, x2 * PRIMARY_NET, y2 * PRIMARY_NET, score, cls]
-            for x1, y1, x2, y2, score, cls in given
-        ],
-        np.float32,
-    ).reshape(-1, 6)
-    svc.frame_engine = engine
+    if detections is not None:
+        triton.detections = detections
+    svc.frame_engine = DetectionsEngine(triton, PRIMARY_NET)
 
     async def is_model_ready(_model: str) -> bool:
         return True
@@ -194,3 +186,34 @@ def _make_service(
     )
     _attach_engine(svc, triton, detections)
     return svc, os_fake, triton
+
+
+async def adopted_context(
+    svc: CurationIngestService,
+    file: Any,
+    image_path: str,
+    source: str,
+    items: list[Any],
+    *,
+    size: tuple[int, int] = (400, 300),
+) -> Any:
+    """The context a dataset import or a reprocess hands to ``index_items``: the file identified
+    with ``adopt_existing`` and the engine's products for the ``items`` boxes."""
+    from src.services.curation.engine_detect import frame_for_items
+    from src.services.curation.ingest import ImageIdentity
+
+    identity = await svc.identify(file.content, image_path, None, adopt_existing=True)
+    assert isinstance(identity, ImageIdentity)
+    ctx = svc.context_for(
+        identity, file.content, image_path, source, width=size[0], height=size[1], decode_route=''
+    )
+    ctx.gpu_frame = await frame_for_items(
+        svc,
+        file,
+        items,
+        width=size[0],
+        height=size[1],
+        image_id=ctx.image_id,
+        whole_frame=ctx.created,
+    )
+    return ctx

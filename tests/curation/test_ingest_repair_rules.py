@@ -127,13 +127,14 @@ async def test_two_repairs_of_one_image_at_once_leave_one_item_per_object(
     data = _jpeg_bytes(seed=65)
     image_id, _, _ = await _incomplete(svc, os_fake, data, keep=0)
     runs = iter(range(1, 100))
-    real_infer = triton.infer
+    engine = svc.frame_engine
+    real_infer = engine.infer
 
-    async def infer(model_name: str, inputs: list, outputs: list) -> Any:
+    async def infer(model: str, inputs: list, outputs: list, **kw: Any) -> Any:
         triton.detections = _shifted(TWO_BOXES, next(runs) * 2e-5)  # each run: other ids
-        return await real_infer(model_name, inputs, outputs)
+        return await real_infer(model, inputs, outputs, **kw)
 
-    triton.infer = infer
+    engine.infer = infer
     _hold_writes_until_lookups(os_fake, 2, monkeypatch)
 
     first, second = await asyncio.gather(

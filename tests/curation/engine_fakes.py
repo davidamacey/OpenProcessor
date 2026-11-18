@@ -216,6 +216,27 @@ class Engine:
         )
 
 
+class DetectionsEngine(Engine):
+    """An engine whose detections are the ones a test sets, at any time, on a fake Triton pool
+    (``triton.detections``: fractions of the ``net`` pixel network input)."""
+
+    def __init__(self, triton: Any, net: int) -> None:
+        super().__init__('ok', {})
+        self.read_sizes = True
+        self.triton = triton
+        self.net = net
+
+    async def infer(self, model: str, inputs: list, outputs: list, **kw: Any) -> _Result:
+        self.detections = np.array(
+            [
+                [x1 * self.net, y1 * self.net, x2 * self.net, y2 * self.net, score, cls]
+                for x1, y1, x2, y2, score, cls in self.triton.detections
+            ],
+            np.float32,
+        ).reshape(-1, 6)
+        return await super().infer(model, inputs, outputs, **kw)
+
+
 def engine_service(tmp_path: Any, *, status: str = 'ok', **service_kwargs: Any):
     """``(service, opensearch, triton, engine, sizes)``: the ingest service with the engine on."""
     svc, os_fake, triton = _make_service(**service_kwargs)

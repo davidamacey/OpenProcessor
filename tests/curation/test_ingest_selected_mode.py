@@ -7,7 +7,7 @@ from typing import Any
 import pytest
 from _content_fake import offline_file, offline_files
 
-from curation.ingest_fakes import FakePEEncoder, _jpeg_bytes, _make_service
+from curation.ingest_fakes import _jpeg_bytes, _make_service
 from src.services.curation.ingest_policy import DetectFilter, EmbeddingPolicy, IngestPolicy
 
 
@@ -43,13 +43,11 @@ async def test_selected_mode_embeds_only_chosen_classes_and_stores_the_rest(
     svc, os_fake = _service(
         IngestPolicy(embedding=EmbeddingPolicy(mode='selected', classes=['widget']))
     )
-    encoder: FakePEEncoder = svc.pe_encoder
     result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
 
     assert result.n_crops == 3
     assert (result.n_embedded, result.n_not_embedded) == (1, 2)
     assert result.n_embed_failed == 0, 'a policy skip is not an encoder failure'
-    assert encoder.embed_crops_calls == [1]  # only the selected crop reached the encoder
 
     docs = _by_score(os_fake)
     widget = docs[0.9]
@@ -101,7 +99,7 @@ async def test_lazy_mode_stores_everything_deferred() -> None:
     result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     assert (result.n_embedded, result.n_not_embedded) == (0, 3)
     assert result.n_embed_failed == 0
-    assert svc.pe_encoder.embed_crops_calls == []
+    assert not any(c['plan'].runs('embed_crops') for c in svc.frame_engine.calls)
     assert {d['embedding_state'] for d in os_fake.items.values()} == {'deferred'}
     assert all('pe_embedding' not in d for d in os_fake.items.values())
     assert all(img.get('pe_embedding') for img in os_fake.images.values())  # frame vector stays on

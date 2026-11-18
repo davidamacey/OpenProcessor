@@ -7,6 +7,7 @@ real code path that is meant to move it, using the existing fakes.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import json
 import os
 import re
@@ -103,10 +104,15 @@ def test_every_spec_metric_is_defined_and_nothing_else_is_added() -> None:
 # ---- ingest -----------------------------------------------------------------
 
 
+def _keyed(record: Any) -> Any:
+    """The engine names derived files by the project's ``lock_key``, which a test record lacks."""
+    return dataclasses.replace(record, lock_key=12)
+
+
 @pytest.mark.asyncio
 async def test_ingest_counts_images_and_items_per_project() -> None:
     svc, _, _ = _make_service()
-    with bind_project(default_project_record()):
+    with bind_project(_keyed(default_project_record())):
         before_ok = _sample('op_ingest_images_total', project='default', outcome='ok')
         before_items = _sample('op_ingest_items_total', project='default')
         before_fail = _sample('op_ingest_images_total', project='default', outcome='failed')
@@ -129,7 +135,7 @@ async def test_ingest_counts_images_and_items_per_project() -> None:
 async def test_batch_level_duplicates_count_as_skipped() -> None:
     svc, _, _ = _make_service()
     data = _jpeg_bytes()
-    with bind_project(default_project_record()):
+    with bind_project(_keyed(default_project_record())):
         before_skip = _sample('op_ingest_images_total', project='default', outcome='skipped')
         before_ok = _sample('op_ingest_images_total', project='default', outcome='ok')
         result = await svc.ingest_batch(offline_files([data, data]), ['/tmp/x.jpg', '/tmp/y.jpg'])
@@ -141,7 +147,7 @@ async def test_batch_level_duplicates_count_as_skipped() -> None:
 
 
 def test_project_label_is_bounded_and_deterministic(monkeypatch: pytest.MonkeyPatch) -> None:
-    base = default_project_record()
+    base = _keyed(default_project_record())
     records = [
         base.__class__(**{**base.__dict__, 'slug': s})
         for s in ('delta', 'alpha', 'charlie', 'bravo')
@@ -494,7 +500,7 @@ def test_project_label_of_a_project_the_snapshot_has_not_seen_yet() -> None:
 
 
 def test_project_label_cap_still_folds_projects_beyond_it(monkeypatch: pytest.MonkeyPatch) -> None:
-    base = default_project_record()
+    base = _keyed(default_project_record())
     records = [base.__class__(**{**base.__dict__, 'slug': s}) for s in ('alpha', 'bravo')]
     set_project_registry(StaticProjectRegistry(records))
     monkeypatch.setenv('OP_METRICS_MAX_PROJECT_LABELS', '2')
@@ -508,7 +514,7 @@ async def test_tombstones_sorting_before_a_live_project_do_not_push_it_to_other(
 ) -> None:
     """#124: deleted tombstones stay in the registry snapshot; ranking them used up the
     whole label cap so every live project was filed under ``other``."""
-    base = default_project_record()
+    base = _keyed(default_project_record())
 
     def rec(slug: str, status: str) -> Any:
         return base.__class__(**{**base.__dict__, 'slug': slug, 'status': status})
@@ -530,7 +536,7 @@ async def test_tombstones_sorting_before_a_live_project_do_not_push_it_to_other(
 def test_live_projects_beyond_the_cap_still_fold_to_other_with_tombstones_present(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    base = default_project_record()
+    base = _keyed(default_project_record())
     records = [
         base.__class__(**{**base.__dict__, 'slug': s, 'status': st})
         for s, st in (('aaa', 'deleted'), ('bravo', 'active'), ('charlie', 'active'))

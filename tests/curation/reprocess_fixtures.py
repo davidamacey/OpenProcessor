@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 from PIL import Image
 
-from curation.engine_fakes import Engine
+from curation.engine_fakes import DetectionsEngine
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config import DetectionProfile, RegionStatus, get_curation_config
 from src.config.region_fields import get_region_fields
@@ -154,24 +154,15 @@ class FakeTriton:
         return None
 
 
-class _TritonEngine(Engine):
+class _TritonEngine(DetectionsEngine):
     """The frame engine of the reprocess tests: it answers the detections the test sets on its
-    ``FakeTriton`` (fractions of the network input) and counts each photo as one call."""
+    ``FakeTriton`` and counts each photo as one call."""
 
     def __init__(self, triton: FakeTriton) -> None:
-        super().__init__('ok', {})
-        self.read_sizes = True
-        self.triton = triton
+        super().__init__(triton, NET)
 
     async def infer(self, model: str, inputs: list, outputs: list, **kw: Any) -> Any:
         self.triton.calls += 1
-        self.detections = np.array(
-            [
-                [x1 * NET, y1 * NET, x2 * NET, y2 * NET, score, cls]
-                for x1, y1, x2, y2, score, cls in self.triton.detections
-            ],
-            np.float32,
-        ).reshape(-1, 6)
         return await super().infer(model, inputs, outputs, **kw)
 
 

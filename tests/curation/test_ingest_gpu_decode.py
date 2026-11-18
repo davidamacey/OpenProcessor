@@ -224,41 +224,16 @@ async def test_a_branch_that_errored_fails_the_photo_as_detector_infer(
 
 
 @pytest.mark.asyncio
-async def test_a_letterbox_fill_of_three_values_runs_the_host_stage(tmp_path) -> None:
+async def test_a_letterbox_fill_of_three_values_is_refused_not_decoded_in_python(tmp_path) -> None:
     """The engine fills its canvas with one grey; another fill would change the detector input."""
     svc, os_fake, triton, engine, sizes = engine_service(tmp_path)
     svc.profile = dataclasses.replace(svc.profile, letterbox_fill=(114, 114, 0))
     big = register(sizes, _jpeg_bytes((640, 480), seed=4), (640, 480))
-    result = await svc.ingest_batch(offline_files([big]), ['/x/q.jpg'])
-    assert result.summary.successful == 1
+    with pytest.raises(EngineUnavailableError, match='letterbox'):
+        await svc.ingest_batch(offline_files([big]), ['/x/q.jpg'])
     assert engine.calls == []
-    assert _routes(result, os_fake) == {'/x/q.jpg': 'cpu_host'}
-    assert triton.calls == ['primary_end2end']
-
-
-@pytest.mark.asyncio
-async def test_gpu_decode_off_runs_the_host_stage_and_never_asks_the_engine(tmp_path) -> None:
-    svc, os_fake, triton, engine, sizes = engine_service(tmp_path)
-    svc.config = dataclasses.replace(svc.config, ingest_gpu_decode=False)
-    big = register(sizes, _jpeg_bytes((640, 480), seed=6), (640, 480))
-    small = _jpeg_bytes((320, 240), seed=15)
-    before = _route_sample('cpu_host')
-    result = await svc.ingest_batch(offline_files([big, small]), ['/x/a.jpg', '/x/b.jpg'])
-    assert engine.calls == []
-    assert engine.readiness_probes == 0
-    assert triton.loaded == []
-    assert _routes(result, os_fake) == {'/x/a.jpg': 'cpu_host', '/x/b.jpg': 'cpu_host'}
-    assert result.summary.decode_routes == {'cpu_host': 2}
-    assert _route_sample('cpu_host') == before + 2
-
-
-@pytest.mark.asyncio
-async def test_a_service_without_an_engine_client_runs_the_host_stage(tmp_path) -> None:
-    svc, os_fake, _triton, _engine, sizes = engine_service(tmp_path)
-    svc.frame_engine = None
-    big = register(sizes, _jpeg_bytes((640, 480), seed=24), (640, 480))
-    result = await svc.ingest_batch(offline_files([big]), ['/x/n.jpg'])
-    assert _routes(result, os_fake) == {'/x/n.jpg': 'cpu_host'}
+    assert triton.calls == []
+    assert not os_fake.images
 
 
 @pytest.mark.asyncio

@@ -15,22 +15,21 @@ from src.services.near_duplicates.content_key import content_imohash
 pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
-class TestHostStageDetectorCalls:
-    """The host stage (a service without the frame engine) runs the detector one photo at a time
-    and lets the model server's dynamic batcher group the concurrent calls; the client no longer
-    stacks a batch itself. The output is the same as for a photo ingested alone."""
+class TestEngineCalls:
+    """The frame engine takes one photo per call (it batches inside); a request's photos are as
+    many calls, and the output is the same as for a photo ingested alone."""
 
     @pytest.mark.asyncio
-    async def test_each_photo_is_one_single_image_detector_call(self) -> None:
-        svc, _, triton = _make_service(batch_limit=8)
+    async def test_each_photo_is_one_engine_call(self) -> None:
+        svc, _, _ = _make_service(batch_limit=8)
         images = [_jpeg_bytes(seed=s) for s in range(5)]
         paths = [f'/tmp/b{s}.jpg' for s in range(5)]
 
         result = await svc.ingest_batch(offline_files(images), paths)
 
         assert result.summary.successful == 5
-        assert triton.calls == ['primary_end2end'] * 5
-        assert triton.batch_sizes == [1] * 5
+        assert len(svc.frame_engine.calls) == 5
+        assert len({c['key'] for c in svc.frame_engine.calls}) == 5
 
     @pytest.mark.asyncio
     async def test_batch_skips_duplicates_before_inference(self, content_rows: Any) -> None:
@@ -38,7 +37,7 @@ class TestHostStageDetectorCalls:
         dup = _jpeg_bytes(seed=200)
         os_fake = FakeIngestOpenSearch(images={'existing': {'image_id': 'existing'}})
         content_rows.rows[content_imohash(dup)] = 'existing'
-        svc, _, triton = _make_service(opensearch=os_fake, batch_limit=8)
+        svc, _, _ = _make_service(opensearch=os_fake, batch_limit=8)
         images = [dup, _jpeg_bytes(seed=201), _jpeg_bytes(seed=202)]
         paths = ['/tmp/dup.jpg', '/tmp/d1.jpg', '/tmp/d2.jpg']
 
@@ -46,7 +45,7 @@ class TestHostStageDetectorCalls:
 
         assert result.summary.duplicates == 1
         assert result.summary.successful == 2
-        assert triton.batch_sizes == [1, 1]
+        assert len(svc.frame_engine.calls) == 2
 
     @pytest.mark.asyncio
     async def test_batch_output_matches_per_image_output(self) -> None:
@@ -75,19 +74,18 @@ class TestHostStageDetectorCalls:
         assert _comparable(os_batch.items) == _comparable(os_single.items)
 
     @pytest.mark.asyncio
-    async def test_a_detector_that_fails_for_one_photo_fails_that_photo_only(self) -> None:
-        svc, os_fake, triton = _make_service(batch_limit=8, fail_on_batch_gt=0)
-        real_infer = triton.infer
+    async def test_an_engine_branch_that_fails_for_one_photo_fails_that_photo_only(self) -> None:
+        svc, os_fake, _ = _make_service(batch_limit=8)
+        engine = svc.frame_engine
+        real_infer = engine.infer
         calls = [0]
 
         async def infer(*args: Any, **kwargs: Any) -> Any:
             calls[0] += 1
-            if calls[0] == 2:
-                raise RuntimeError('model server refused this call')
+            engine.failed_branch = 'detect' if calls[0] == 2 else None
             return await real_infer(*args, **kwargs)
 
-        triton.fail_on_batch_gt = None
-        triton.infer = infer
+        engine.infer = infer
         images = [_jpeg_bytes(seed=400 + s) for s in range(3)]
         result = await svc.ingest_batch(offline_files(images), [f'/tmp/f{s}.jpg' for s in range(3)])
 
