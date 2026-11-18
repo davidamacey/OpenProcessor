@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from src.domain.near_dup import order_pair
+from src.domain.similarity import clamp_cosine
 
 
 if TYPE_CHECKING:
@@ -73,7 +74,7 @@ def exact_edges(
             for score, other in zip(row_scores, row_neighbours, strict=True):
                 if other < 0 or score < min_cosine or ids[other] == source:
                     continue
-                found[order_pair(source, ids[other])] = float(score)
+                found[order_pair(source, ids[other])] = clamp_cosine(score)
     return sorted((a, b, s) for (a, b), s in found.items())
 
 
@@ -122,7 +123,7 @@ async def knn_edges(
                     continue
                 if accept is not None and not accept(member, hit['_source']):
                     continue
-                cosine = float(unit_rows([other_vector])[0] @ members[member])
+                cosine = clamp_cosine(unit_rows([other_vector])[0] @ members[member])
                 if cosine >= min_cosine:
                     found[order_pair(member, other)] = cosine
     return sorted((a, b, s) for (a, b), s in found.items())
