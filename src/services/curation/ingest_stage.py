@@ -89,7 +89,7 @@ def _prepared_or_result(
 _CAPTURE_OUTAGE = 'failed'
 
 
-async def _capture(job: PhotoJob, *, new_photo: bool) -> CaptureMetadata | IngestResult | None:
+async def read_capture(job: PhotoJob, *, new_photo: bool) -> CaptureMetadata | IngestResult | None:
     """The capture metadata of a new photo from the front (``None`` for a stored one). An outage
     (the front unreachable, or its item error ``failed``) is an unknown capture, which the capture
     backfill reads again; any other item error says the file cannot be read: the photo fails."""
@@ -129,7 +129,7 @@ async def stage_engine(
     produced, capture = await run_all(
         [
             run_engine_stage(service, job.file, identity.image_id),
-            _capture(job, new_photo=identity.resolved.existing is None),
+            read_capture(job, new_photo=identity.resolved.existing is None),
         ]
     )
     assert isinstance(produced, EngineStaged | EngineFailure)
@@ -162,4 +162,4 @@ async def stage_engine(
     return _prepared_or_result(prepared, ctx, detected.n_filtered)
 
 
-__all__ = ['StagedPhoto', 'failed_result', 'stage_engine']
+__all__ = ['StagedPhoto', 'failed_result', 'read_capture', 'stage_engine']

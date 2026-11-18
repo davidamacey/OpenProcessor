@@ -87,4 +87,21 @@ def detector_errors(
     return errors
 
 
-__all__ = ['DetectorSourceError', 'detector_errors', 'items_for_detectors']
+def decode_detector_answer(
+    outputs: Mapping[str, Any], detectors: Sequence[WholeImageDetector]
+) -> tuple[list[DetectedItem], list[DetectorError]]:
+    """The items of the answer's boxes and the later detectors that failed: what every caller of
+    a detect plan reads from the engine's outputs.
+
+    Raises:
+        DetectorSourceError: see :func:`items_for_detectors`.
+    """
+    return items_for_detectors(outputs, detectors), detector_errors(outputs, detectors)
+
+
+__all__ = [
+    'DetectorSourceError',
+    'decode_detector_answer',
+    'detector_errors',
+    'items_for_detectors',
+]
