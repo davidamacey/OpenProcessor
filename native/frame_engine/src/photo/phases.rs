@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use super::calls::CallId;
 use super::cut::Cut;
+use super::derived_flow::{CutsInFlight, rendition_specs};
 use super::device::Device;
 use super::faces::FaceRound2;
 use super::renditions::RenditionsInFlight;
@@ -59,6 +60,7 @@ pub(super) struct Later {
     faces: Option<FaceRound2>,
     text: Option<TextRound2>,
     renditions: Option<RenditionsInFlight>,
+    cuts: CutsInFlight,
     embed_frame: Option<CallId>,
 }
 
@@ -81,6 +83,7 @@ impl<D: Device> Work<'_, D> {
         let plan = &photo.plan;
         let early = |b: &str| !late.contains(&b);
         let cut = self.settle_cut(photo, runs, &round1, &sent).await?;
+        self.note_plain_boxes(photo, cut.as_ref());
         let settled = self
             .settle_conditional(plan, &mut round1.faces, &sent, early)
             .await?;
@@ -102,7 +105,8 @@ impl<D: Device> Work<'_, D> {
             },
         };
         let first = self.round2_conditional(plan, runs, settled, &frame).await?;
-        let renditions = self.start_renditions(plan, &frame)?;
+        let renditions = self.start_renditions(&rendition_specs(photo), &frame)?;
+        let cuts = self.start_cuts(&frame)?;
         let settled = self
             .settle_conditional(plan, &mut round1.faces, &sent, |b| !early(b))
             .await?;
@@ -114,6 +118,7 @@ impl<D: Device> Work<'_, D> {
             faces: first.faces.or(then.faces),
             text: first.text.or(then.text),
             renditions,
+            cuts,
             embed_frame: call_of(&sent, "embed_frame"),
         })
     }
@@ -202,6 +207,7 @@ impl Later {
         if let Some(job) = self.renditions {
             work.finish_renditions(job).await?;
         }
+        work.finish_cuts(self.cuts).await?;
         work.finish(runs, self.cut, self.round2, self.embed_frame)
             .await
     }

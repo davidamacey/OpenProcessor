@@ -81,6 +81,53 @@ pub fn encode_capped(
     }
 }
 
+/// The size a `w x h` cut is encoded at: its long side enlarged to `min_side` when smaller, else
+/// shrunk to `max_side` when larger (0 for no bound), each side rounded half to even and at least
+/// 1 (`target_scale` of `src/services/curation/crop_preview.py`, the cut this one replaces).
+pub fn cut_size(w: usize, h: usize, min_side: u32, max_side: u32) -> (usize, usize) {
+    let side = w.max(h);
+    let (min, max) = (min_side as usize, max_side as usize);
+    let scale = if side < min {
+        min as f64 / side as f64
+    } else if max > 0 && side > max {
+        max as f64 / side as f64
+    } else {
+        return (w, h);
+    };
+    let dim = |v: usize| ((v as f64 * scale).round_ties_even() as usize).max(1);
+    (dim(w), dim(h))
+}
+
+/// The JPEG of a cut's `width x height` RGB pixels scaled by [`cut_size`] with the Lanczos filter
+/// (`image::imageops::resize`, `FilterType::Lanczos3`: <https://docs.rs/image/0.25.10/image/imageops/fn.resize.html>),
+/// the filter the preview of a small box has always used for enlarging.
+///
+/// # Errors
+///
+/// The pixels do not fill `width x height`, or the encoder fails.
+pub fn encode_cut(
+    c: &mut Compressor,
+    pixels: &[u8],
+    (width, height): (usize, usize),
+    min_side: u32,
+    max_side: u32,
+) -> Result<Vec<u8>, String> {
+    let (w, h) = cut_size(width, height, min_side, max_side);
+    if (w, h) == (width, height) {
+        return encode(c, pixels, w, h);
+    }
+    let to_u32 = |v: usize| u32::try_from(v).map_err(|e| e.to_string());
+    let source = image::RgbImage::from_raw(to_u32(width)?, to_u32(height)?, pixels.to_vec())
+        .ok_or_else(|| format!("{} bytes do not fill {width} x {height} RGB", pixels.len()))?;
+    let scaled = image::imageops::resize(
+        &source,
+        to_u32(w)?,
+        to_u32(h)?,
+        image::imageops::FilterType::Lanczos3,
+    );
+    encode(c, scaled.as_raw(), w, h)
+}
+
 #[cfg(test)]
 mod tests {
     use sha2::{Digest, Sha256};
@@ -133,6 +180,35 @@ mod tests {
                 "quality {quality}"
             );
         }
+    }
+
+    #[test]
+    fn a_cut_is_enlarged_to_the_minimum_or_shrunk_to_the_maximum_and_otherwise_kept() {
+        for (size, min, max, want) in [
+            ((20, 10), 40, 0, (40, 20)),
+            ((20, 10), 0, 10, (10, 5)),
+            ((20, 10), 0, 0, (20, 10)),
+            ((20, 10), 8, 30, (20, 10)),
+            ((3, 1), 10, 0, (10, 3)),
+            ((200, 1), 0, 7, (7, 1)),
+        ] {
+            assert_eq!(
+                cut_size(size.0, size.1, min, max),
+                want,
+                "{size:?} {min} {max}"
+            );
+        }
+    }
+
+    #[test]
+    fn an_encoded_cut_decodes_to_the_asked_size() {
+        let mut c = encoder(90).expect("encoder");
+        for (min, max, size) in [(30, 0, (17, 30)), (0, 6, (3, 6)), (0, 0, (5, 9))] {
+            let jpeg = encode_cut(&mut c, &pattern(5, 9), (5, 9), min, max).expect("encode");
+            let image = turbojpeg::decompress(&jpeg, PixelFormat::RGB).expect("decode");
+            assert_eq!((image.width, image.height), size, "{min} {max}");
+        }
+        assert!(encode_cut(&mut c, &[0; 7], (5, 9), 20, 0).is_err());
     }
 
     #[test]

@@ -2,16 +2,18 @@
 //! file. The names are the key rule of `src/domain/derived_keys.py`; `contracts/json/
 //! derived_key_cases.json` holds the two to it case by case (`tests/derived_key_cases.rs`).
 //!
-//! This module only names things: it holds the store handle and the pure naming functions. The
-//! writes are the photo flow's.
+//! It holds the store handle, the pure naming functions and the one write of a derived file
+//! ([`DerivedStore::write`]); which files a photo makes is the photo flow's (`derived_flow.rs`).
 
 use std::path::Path;
 use std::sync::Arc;
 
+use bytes::Bytes;
 use op_config::Env;
 use op_storage::derived::Derived;
 use op_storage::durable::{Durable, STORAGE_URL_KEY};
-use op_storage::keys::{ImageId, ProjectId};
+use op_storage::error::{KeyError, StorageError};
+use op_storage::keys::{DerivedKind, ImageId, ProjectId, StorageKey};
 use op_storage::local::LocalRoots;
 use sha2::{Digest, Sha256};
 
@@ -104,6 +106,62 @@ impl DerivedStore {
         let durable = Durable::from_settings(env, &roots).map_err(|e| e.to_string())?;
         Ok(Some(Arc::new(Self::new(durable))))
     }
+
+    /// Write one derived file of the request's photo under `kind`, unless it is already there:
+    /// a file named by its content (box and variant) or by its rendition holds the same bytes
+    /// whenever it is made, so an existing one is left alone. The write itself is
+    /// [`Derived::put`]: a staging file and a rename, synced, so a reader never sees half a file.
+    ///
+    /// # Errors
+    ///
+    /// [`WriteError::Key`] when the name or the request's parts do not make a store key,
+    /// [`WriteError::Store`] when the store fails (the photo then answers `derived_failed`).
+    pub async fn write(
+        &self,
+        request: &DerivedRequest,
+        kind: DerivedKind,
+        name: &str,
+        bytes: Bytes,
+    ) -> Result<(), WriteError> {
+        let key = StorageKey::derived(request.project, kind, &request.image, name)?;
+        if self.durable.exists(&key).await? {
+            return Ok(());
+        }
+        self.derived.put(&key, bytes).await?;
+        Ok(())
+    }
+}
+
+/// Why a derived file was not written.
+#[derive(Debug)]
+pub enum WriteError {
+    /// The name or the request's parts do not make a store key (`bad_key`).
+    Key(KeyError),
+    /// The store failed to answer or to write (`derived_write_failed`).
+    Store(StorageError),
+}
+
+impl std::fmt::Display for WriteError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Key(e) => write!(f, "bad_key: {e}"),
+            Self::Store(e) => write!(f, "derived_write_failed: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for WriteError {}
+
+impl From<KeyError> for WriteError {
+    fn from(e: KeyError) -> Self {
+        Self::Key(e)
+    }
+}
+
+impl From<StorageError> for WriteError {
+    fn from(e: StorageError) -> Self {
+        Self::Store(e)
+    }
 }
 
 /// One crop of a request's `cuts`: a normalised box with the three numbers of its variant.
@@ -141,21 +199,34 @@ impl DerivedRequest {
         !self.cuts.is_empty() || !self.renditions.is_empty()
     }
 
-    /// The names of the files this request writes for a photo whose detected or stored boxes are
-    /// `boxes`: the plain crops in box order (when `crops`), then the cuts in the order given,
-    /// then the thumbnails. A name can repeat; the file is then written once.
+    /// The files this request writes for a photo whose detected or stored boxes are `boxes`, each
+    /// with its kind: the plain crops in box order (when `crops`), then the cuts in the order
+    /// given, then the thumbnails. A name can repeat; the file is then written once.
     #[must_use]
-    pub fn names(&self, boxes: &[[f64; 4]]) -> Vec<String> {
+    pub fn files(&self, boxes: &[[f64; 4]]) -> Vec<(DerivedKind, String)> {
+        let crop = |name| (DerivedKind::Crops, name);
         let plain = boxes
             .iter()
             .filter(|_| self.crops)
-            .map(|b| crop_name(*b, 0.0, 0, 0));
+            .map(|b| crop(crop_name(*b, 0.0, 0, 0)));
         let cuts = self
             .cuts
             .iter()
-            .map(|c| crop_name(c.bbox, c.pad, c.min_side, c.max_side));
-        let thumbs = self.renditions.iter().map(rendition_file_name);
+            .map(|c| crop(crop_name(c.bbox, c.pad, c.min_side, c.max_side)));
+        let thumbs = self
+            .renditions
+            .iter()
+            .map(|r| (DerivedKind::Thumbs, rendition_file_name(r)));
         plain.chain(cuts).chain(thumbs).collect()
+    }
+
+    /// The names of [`DerivedRequest::files`], in the same order.
+    #[must_use]
+    pub fn names(&self, boxes: &[[f64; 4]]) -> Vec<String> {
+        self.files(boxes)
+            .into_iter()
+            .map(|(_, name)| name)
+            .collect()
     }
 }
 
@@ -204,82 +275,5 @@ pub fn rendition_file_name(rendition: &Rendition) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    struct Dirs {
-        _root: tempfile::TempDir,
-        store: std::path::PathBuf,
-        landing: std::path::PathBuf,
-        sources: std::path::PathBuf,
-    }
-
-    fn dirs() -> Dirs {
-        let root = tempfile::tempdir().expect("a directory");
-        let make = |name: &str| {
-            let dir = root.path().join(name);
-            std::fs::create_dir(&dir).expect("made");
-            dir
-        };
-        Dirs {
-            store: make("store"),
-            landing: make("landing"),
-            sources: make("sources"),
-            _root: root,
-        }
-    }
-
-    fn env_of(store: &Path) -> Env {
-        Env::from_pairs([(STORAGE_URL_KEY, format!("file://{}", store.display()))])
-    }
-
-    #[test]
-    fn with_no_storage_url_the_engine_has_no_store() {
-        let d = dirs();
-        let built =
-            DerivedStore::from_settings(&Env::default(), Some(&d.landing), Some(&d.sources));
-        assert!(matches!(built, Ok(None)));
-    }
-
-    #[test]
-    fn a_storage_url_with_a_root_unset_is_refused_naming_both_variables() {
-        let d = dirs();
-        for (landing, sources) in [
-            (None, Some(d.sources.as_path())),
-            (Some(d.landing.as_path()), None),
-            (None, None),
-        ] {
-            let err = DerivedStore::from_settings(&env_of(&d.store), landing, sources)
-                .expect_err("refused");
-            assert!(
-                err.contains(LANDING_ROOT) && err.contains(SOURCE_ROOT),
-                "{err}"
-            );
-        }
-    }
-
-    #[test]
-    fn a_missing_store_directory_or_root_refuses_the_start() {
-        let d = dirs();
-        let gone = d.store.join("not_here");
-        let err = DerivedStore::from_settings(&env_of(&gone), Some(&d.landing), Some(&d.sources))
-            .expect_err("refused");
-        assert!(err.contains("not_here"), "{err}");
-        let err = DerivedStore::from_settings(
-            &env_of(&d.store),
-            Some(&d.landing.join("nope")),
-            Some(&d.sources),
-        )
-        .expect_err("refused");
-        assert!(err.contains("nope"), "{err}");
-    }
-
-    #[test]
-    fn a_good_url_builds_the_store_once() {
-        let d = dirs();
-        let built =
-            DerivedStore::from_settings(&env_of(&d.store), Some(&d.landing), Some(&d.sources))
-                .expect("built");
-        assert!(built.is_some());
-    }
-}
+#[path = "derived_files_tests.rs"]
+mod tests;

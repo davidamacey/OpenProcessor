@@ -17,7 +17,7 @@ use gpu_frame::{
 use tokio::time::Instant;
 
 use super::device::{
-    DecodeJob, Decoded, Device, JobResult, LaunchJob, Launched, ModelCall, WarpKind,
+    CutSpec, DecodeJob, Decoded, Device, JobResult, LaunchJob, Launched, ModelCall, WarpKind,
 };
 use super::source::Origin;
 use crate::branches::crops::CropJpeg;
@@ -118,6 +118,8 @@ pub struct Fake {
     pool: WorkerPool<()>,
     pub script: Mutex<Script>,
     pub log: Mutex<Vec<Event>>,
+    /// The variant cuts asked of the device, in order.
+    pub cuts: Mutex<Vec<CutSpec>>,
     pub frames: Arc<AtomicUsize>,
     pub lost: AtomicBool,
     pub wakes: AtomicUsize,
@@ -136,6 +138,7 @@ impl Fake {
             pool: WorkerPool::new("fake", threads, |_| Ok::<(), String>(())).expect("pool"),
             script: Mutex::new(Script::default()),
             log: Mutex::new(Vec::new()),
+            cuts: Mutex::new(Vec::new()),
             frames: Arc::new(AtomicUsize::new(0)),
             lost: AtomicBool::new(false),
             wakes: AtomicUsize::new(0),
@@ -380,6 +383,26 @@ impl Device for Fake {
             let _frame = frame;
             Ok(CropJpeg {
                 data: Bytes::from(format!("jpeg {rect:?}")),
+                copy_seconds: 0.001,
+                encode_seconds: 0.002,
+            })
+        })
+    }
+
+    fn cut_jpeg(
+        &self,
+        frame: Arc<Frame>,
+        cut: CutSpec,
+        cancel: &CancelToken,
+    ) -> JobResult<CropJpeg> {
+        self.cuts.lock().expect("cuts").push(cut);
+        self.submit(cancel, move || {
+            let _frame = frame;
+            Ok(CropJpeg {
+                data: Bytes::from(format!(
+                    "cut {:?} {} {}",
+                    cut.rect, cut.min_side, cut.max_side
+                )),
                 copy_seconds: 0.001,
                 encode_seconds: 0.002,
             })

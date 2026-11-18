@@ -14,6 +14,7 @@ use super::clock::{
     BLUR, CROP_COPY, CROP_JPEG, DETECT, EMBED_CROPS, EMBED_FRAME, EMBED_PE, LETTERBOX, StageClock,
 };
 use super::cut::Cut;
+use super::derived_flow::DerivedWork;
 use super::device::{Device, LaunchJob, Launched, Write};
 use super::late::LateCall;
 use super::{Answers, Runs, Stop, engine, job_failed, settle_job_time};
@@ -63,6 +64,8 @@ pub(super) struct Work<'a, D: Device> {
     pub cancel: CancelToken,
     /// The oriented frame size.
     pub size: (u32, u32),
+    /// The derived files this photo writes, when its request carries `derived`.
+    pub derived: Option<DerivedWork>,
 }
 
 impl<D: Device> Work<'_, D> {
@@ -432,6 +435,9 @@ impl<D: Device> Work<'_, D> {
         self.clock.add(CROP_COPY, copy);
         if !data.is_empty() {
             self.clock.add(CROP_JPEG, encode);
+        }
+        if self.derived.is_some() {
+            return self.write_crops(data).await;
         }
         self.answers.out.push(("crop_jpegs", Tensor::Bytes(data)));
         Ok(())

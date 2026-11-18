@@ -140,6 +140,7 @@ async fn scenario(status: &str) -> PhotoAnswer {
             (b, jpeg(1000, 750, 1))
         }
         "decoder" => (bed(), corpus("damaged_truncated_half_small.jpg")),
+        "derived_failed" => return super::derived::answer_of_a_refused_write().await,
         other => panic!("no scenario answers {other}: add one with the status's producer"),
     };
     b.flow
@@ -152,9 +153,7 @@ async fn scenario(status: &str) -> PhotoAnswer {
 async fn every_photo_status_of_the_contract_has_its_producer() {
     let statuses = &contract().photo_statuses;
     assert!(!statuses.is_empty());
-    // `derived_failed` is answered when a derived file cannot be written; the photo flow does not
-    // write them yet, so the lane that adds the writes adds its scenario and drops this filter
-    for status in statuses.iter().filter(|s| *s != "derived_failed") {
+    for status in statuses {
         let answer = scenario(status).await;
         assert_eq!(&answer.status, status);
         let refused = status != "ok";
