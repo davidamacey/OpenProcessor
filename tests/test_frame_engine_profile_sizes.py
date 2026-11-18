@@ -7,8 +7,8 @@ with, one decode lane and one worker.
 ``setup-openprocessor.sh`` mirrors the values (``_frame_engine_sizes_for_profile``) and
 ``openprocessor gpu plan`` sizes the engine from them (``scripts/lib/cli_gpu.sh``).
 
-The minimal profile's models take its whole 8 GB budget, so the idle engine (a core service) runs
-about 0.35 GB over it at the smallest sizes; docs-site/docs/deployment/gpu-sizing.mdx states that allowance.
+The minimal profile's models take its whole 8 GB budget, so the engine (a core service) runs
+about 1.1 GB over it at its working size; docs-site/docs/deployment/gpu-sizing.mdx states that allowance.
 """
 
 from __future__ import annotations
