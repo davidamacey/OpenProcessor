@@ -178,19 +178,18 @@ already in the bucket.
 
 ## Try it against a throwaway MinIO
 
-`docker/test/compose.s3.yml` adds a MinIO server (loopback port 5392) and points `api-py` (the Python API) at
-it. Use it only on a stack you may write to, under its own project name, with credentials
+`docker/test/compose.s3.yml` adds a MinIO server (loopback port 5392) to the live-test harness and points the
+front (`front`) and the Python API (`api`) of the harness at it. Use it only under its own project name, with credentials
 in a gitignored file:
 
 ```bash
-C="docker compose -p <name> -f docker-compose.yml -f docker-compose.dev.yml -f docker/test/compose.s3.yml --profile s3test"
+C="docker compose -p <name> -f docker/test/compose.yml -f docker/test/compose.s3.yml --profile s3test"
 $C up -d --no-deps minio
-$C up -d --no-deps api-py
+$C up -d --no-deps api front
 ```
 
 Create a bucket and upload with the `mc` client, then add a source as in section 4.
-Teardown: delete the project, `$C rm -sfv minio`, remove the `<name>_s3test_data` volume,
-and recreate `api` without the overlay.
+Teardown: delete the project, `$C rm -sfv minio`, and remove the `<name>_s3test_data` volume.
 
 ## Limits
 

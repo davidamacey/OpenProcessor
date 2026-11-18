@@ -7,7 +7,6 @@ nothing. The writers' services are covered one by one in
 
 from __future__ import annotations
 
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -29,13 +28,14 @@ from src.routers.curation import ingest_objects
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterator
+    from pathlib import Path
 
+    from _content_fake import PhotoFront
     from fastapi.testclient import TestClient
 
 pytestmark = pytest.mark.integration
 
 PREFIX = '/curation/projects/default'
-PHOTO = Path('/tmp/refuse_wrong_space.jpg')
 
 
 @pytest.fixture
@@ -55,11 +55,11 @@ def client(
     opensearch: FakeOpenSearch,
     store: FakeObjectStore,
     embedding_registry: Any,
+    photo_front: PhotoFront,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
 ) -> Iterator[TestClient]:
     embedding_registry.add(new_space(Target.ITEM, 'older_encoder'), primary=True)
-    PHOTO.write_bytes(jpeg_bytes(1))
     monkeypatch.setenv('OP_S3_ALLOWED', 'imgs/in/')
     monkeypatch.setattr(ingest_objects, 'get_object_store', lambda: store)
     install_object_front(store, tmp_path, monkeypatch)
@@ -67,23 +67,28 @@ def client(
         opensearch, FakeTritonPool(), monkeypatch, pe_encoder=FakePEEncoder(), engine=file_engine()
     ) as c:
         yield c
-    PHOTO.unlink(missing_ok=True)
 
 
-def _batch(c: TestClient) -> Any:
-    return c.post(f'{PREFIX}/ingest/batch', json={'items': [{'path': str(PHOTO), 'source': 's'}]})
+@pytest.fixture
+def photo(photo_front: PhotoFront) -> str:
+    """A photo under the configured source root, which the route can name and the front can read."""
+    return photo_front.put('refuse_wrong_space.jpg', jpeg_bytes(1))
 
 
-def _image(c: TestClient) -> Any:
-    return c.post(f'{PREFIX}/ingest/image', json={'path': str(PHOTO), 'source': 's'})
+def _batch(c: TestClient, photo: str) -> Any:
+    return c.post(f'{PREFIX}/ingest/batch', json={'items': [{'path': photo, 'source': 's'}]})
 
 
-def _objects(c: TestClient) -> Any:
+def _image(c: TestClient, photo: str) -> Any:
+    return c.post(f'{PREFIX}/ingest/image', json={'path': photo, 'source': 's'})
+
+
+def _objects(c: TestClient, _photo: str) -> Any:
     ref = {'bucket': 'imgs', 'key': 'in/a0.jpg'}
     return c.post(f'{PREFIX}/ingest/objects', json={'items': [ref]})
 
 
-ROUTES: list[tuple[str, Callable[[TestClient], Any]]] = [
+ROUTES: list[tuple[str, Callable[[TestClient, str], Any]]] = [
     ('ingest/batch', _batch),
     ('ingest/image', _image),
     ('ingest/objects', _objects),
@@ -92,9 +97,13 @@ ROUTES: list[tuple[str, Callable[[TestClient], Any]]] = [
 
 @pytest.mark.parametrize(('name', 'call'), ROUTES, ids=[n for n, _ in ROUTES])
 def test_an_ingest_route_answers_409_with_the_remedy_and_stores_nothing(
-    client: TestClient, opensearch: FakeOpenSearch, name: str, call: Callable[[Any], Any]
+    client: TestClient,
+    opensearch: FakeOpenSearch,
+    photo: str,
+    name: str,
+    call: Callable[[TestClient, str], Any],
 ) -> None:
-    resp = call(client)
+    resp = call(client, photo)
     assert resp.status_code == 409, f'{name}: {resp.status_code} {resp.text}'
     detail = resp.json()['detail']
     assert detail['error'] == 'embedding_model_unavailable', resp.text

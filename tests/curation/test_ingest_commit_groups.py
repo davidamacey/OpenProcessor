@@ -23,7 +23,7 @@ from curation.ingest_fakes import _jpeg_bytes, _make_service
 from curation.ingest_session_fakes import Sessions, count_sessions
 from src.domain.content_ref import ContentRef
 from src.services.clustering.assign import Placement
-from src.services.curation import ingest_index
+from src.services.curation import ingest_finish, ingest_index
 from src.services.curation.ingest_index import IndexOutcome
 from src.services.curation.ingest_models import IngestResult
 from src.services.curation.ingest_policy import IngestPolicy
@@ -313,6 +313,10 @@ async def test_a_cancelled_commit_still_releases_and_announces_what_it_stored(
         return 1
 
     monkeypatch.setattr(content_key, 'release_bound', release)
+    # One commit group: with three, the photo that is staged first (the order depends on the
+    # scheduler) is committed alone, and photo 2 would then wait for two photos that are not yet
+    # in a transaction.
+    monkeypatch.setattr(ingest_finish, 'COMMIT_GROUPS', 1)
     svc, os_fake, _ = _make_service(detections=[(0.1, 0.1, 0.5, 0.5, 0.9, 1)])
     real_bulk = svc._bulk_index
     stored, failed, hung = asyncio.Event(), asyncio.Event(), asyncio.Event()
