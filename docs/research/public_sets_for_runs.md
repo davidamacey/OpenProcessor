@@ -62,3 +62,18 @@ order are at most 10 seconds apart (the burst window of run R4).
   so group size is not the number of near-identical frames; R4 and R5 must cut long chains.
 - At least 300 groups exist, so the private list is registered as `setp_bursts` (21,008 groups, on
   the NVMe drive, mode 600). A vote for R7 (same plate over a burst) can be measured on these groups.
+
+## Personal library: burst ids and Live Photo pairs
+
+Method: `scripts/research/scan_privlib_bursts.py`, ExifTool tags only (Apple burst id and content
+identifier from the maker notes, capture time, make, model); no picture was opened or viewed. Counts only;
+the maps are private files on the NVMe drive (mode 600), registered as `privlib_bursts` and
+`privlib_live_pairs`.
+
+- 280,294 files scanned in 4,623 folders (none left, no unreadable line); 277,152 have a capture time.
+- **Burst ids:** 7,198 files carry one; they form 645 groups, 622 of 3 or more, holding 7,178 photos in
+  those groups. Most groups (522) hold 10 shots; the largest hold 177, 120 and 100.
+- **No picked-photo tag exists in the files**, so the burst list cannot say which shot Apple marked as
+  picked. R4 measures grouping against the burst ids; R5's best-shot judge stays on set P.
+- **Live Photo pairs:** 50,979 still plus movie pairs by content identifier; 83 stills and 29 movies
+  have no partner.
