@@ -96,8 +96,8 @@ def _pixel_box(
 
 def _run_detectors(service: CurationIngestService) -> list[tuple[str, str | None]]:
     """The ``(model, version)`` of every detector this run asks, the origin its items carry."""
-    profiles = (service.profile, service.secondary_profile)
-    return [(p.detector_model, p.detector_version) for p in profiles if p is not None]
+    profiles = (service.profile, *service.later_profiles)
+    return [(p.detector_model, p.detector_version) for p in profiles]
 
 
 def _note_chain(note: str) -> Callable[[dict[str, Any]], dict[str, Any]]:

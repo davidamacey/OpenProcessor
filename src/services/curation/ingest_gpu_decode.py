@@ -6,16 +6,17 @@ inside the engine for every other image), runs the detector on the letterbox, em
 whole-frame square and every detection's square with PE, computes the blur sums and encodes the
 crop JPEGs; only boxes, vectors, sums and JPEGs come back (:mod:`src.clients.frame_engine`, one
 request per image with a plan naming the profile's detector and the PE encoder). The API turns the
-detector rows into items with the same :meth:`WholeImageDetector.decode_primary_row` the host
-stage uses and reads every other per-image product from the returned :class:`GpuDecodeFrame`. It
-never decodes the photo.
+detector rows into items with :meth:`WholeImageDetector.decode_primary_row` of the detector that
+gave each box and reads every other per-image product from the returned :class:`GpuDecodeFrame`. It
+never decodes the photo. The plan carries the main detector and the later ones; every detector keeps all
+of its own boxes (:mod:`src.services.curation.ingest_detector_items`).
 
 There is no fallback to API-side decoding: a photo the engine cannot answer ends as a value,
 :class:`EngineFailure`, and the ingest maps it to an error kind (:func:`engine_failure_kind`):
 ``engine_unavailable`` for an engine that is down, not ready or still overloaded after its
 deadline, ``decode_failed`` for a file the engine cannot read, ``detector_infer`` for a branch
-that errored. A deployment with ``OP_INGEST_GPU_DECODE=0``, a project with a secondary detector
-and one whose letterbox fill is not one grey run the host stage instead
+that errored. A deployment with ``OP_INGEST_GPU_DECODE=0`` and a project whose main detector's letterbox
+fill is not one grey run the host stage instead
 (:func:`engine_stage_applies`, :mod:`src.services.curation.ingest_stage`); each photo's route
 (:mod:`src.domain.decode_route`) is stored on its images document as ``decode_route``.
 
@@ -40,6 +41,7 @@ from src.core.logging import get_logger
 from src.domain import frame_engine_wire as wire
 from src.domain.derived_keys import RENDITIONS
 from src.services.curation.detector_vocabulary import detector_labels
+from src.services.curation.ingest_detector_items import detector_error_text, items_for_detectors
 from src.services.curation.ingest_models import (
     ERROR_KIND_DECODE_FAILED,
     ERROR_KIND_DETECTOR_INFER,
@@ -53,6 +55,7 @@ from src.utils.retry import TRITON_CALL_ERRORS
 
 
 if TYPE_CHECKING:
+    from src.config import DetectionProfile
     from src.domain.content_ref import PhotoFile
     from src.services.curation.ingest import CurationIngestService
     from src.services.curation.item_doc import DetectedItem
@@ -124,6 +127,8 @@ class EngineStaged:
     frame: GpuDecodeFrame
     items: list[DetectedItem]
     decode_route: str
+    detector_error: str | None = None
+    """The later detectors that failed (``detector <model>: <error>``), the others' boxes stand."""
 
 
 @dataclass(frozen=True)
@@ -147,7 +152,12 @@ def engine_failure_kind(failure: EngineFailure) -> str:
 
 #: What a readiness probe can raise besides the Triton client errors: a pool not initialized.
 _PROBE_ERRORS: tuple[type[Exception], ...] = (*TRITON_CALL_ERRORS, RuntimeError)
-_READY: dict[tuple[str, int, int], float] = {}
+_READY: dict[tuple[tuple[str, int, int], ...], float] = {}
+
+
+class LaterDetectorFillError(ValueError):
+    """A later detector's letterbox fill is not one grey: the engine fills its canvas with one
+    value, and there is no host stage to fall back to."""
 
 
 def embed_spec() -> wire.EmbedSpec:
@@ -171,15 +181,40 @@ def detector_spec(service: CurationIngestService) -> wire.DetectorSpec | None:
     return wire.DetectorSpec(p.detector_model, p.input_size, p.letterbox_fill[0])
 
 
+def later_detector_specs(
+    service: CurationIngestService, *, embed_crops: bool
+) -> tuple[wire.ExtraDetectorSpec, ...]:
+    """The detectors after the main one as the engine runs them, one per later profile. With
+    ``embed_crops`` each carries its own class ids that get a crop vector (by class name).
+
+    Raises:
+        LaterDetectorFillError: a later profile's letterbox fill is not one grey.
+    """
+    specs = []
+    for profile in service.later_profiles:
+        if len(set(profile.letterbox_fill)) != 1:
+            raise LaterDetectorFillError(
+                f'the later detector {profile.detector_model!r} has the letterbox fill '
+                f'{profile.letterbox_fill}; the engine fills its canvas with one grey'
+            )
+        specs.append(
+            wire.ExtraDetectorSpec(
+                model=profile.detector_model,
+                input_size=profile.input_size,
+                letterbox_fill=profile.letterbox_fill[0],
+                confidence_floor=profile.confidence_floor,
+                output=profile.detector_output,
+                embed_classes=_embed_class_ids(service, profile) if embed_crops else None,
+            )
+        )
+    return tuple(specs)
+
+
 def engine_stage_applies(service: CurationIngestService) -> bool:
     """Whether this service's photos take the engine stage: the deployment enables it, the service
-    has an engine client, no secondary detector (that one needs the host frame) and a one-grey
-    letterbox fill. Otherwise they take the host stage."""
-    if (
-        not service.config.ingest_gpu_decode
-        or service.frame_engine is None
-        or service.detector.secondary_profile is not None
-    ):
+    has an engine client and the main detector's letterbox fill is one grey. Otherwise they take
+    the host stage."""
+    if not service.config.ingest_gpu_decode or service.frame_engine is None:
         return False
     if detector_spec(service) is None:
         logger.warning('ingest_engine_fill_not_uniform', fill=service.profile.letterbox_fill)
@@ -195,7 +230,11 @@ async def engine_ready(service: CurationIngestService) -> bool:
     det = detector_spec(service)
     if det is None or service.frame_engine is None:
         return False
-    key = (det.model, det.input_size, det.letterbox_fill)
+    specs: tuple[wire.DetectorSpec | wire.ExtraDetectorSpec, ...] = (
+        det,
+        *later_detector_specs(service, embed_crops=False),
+    )
+    key = tuple((spec.model, spec.input_size, spec.letterbox_fill) for spec in specs)
     verdict = _READY.get(key)
     if verdict is not None and time.monotonic() - verdict < READY_TTL_S:
         return True
@@ -216,7 +255,7 @@ async def engine_ready(service: CurationIngestService) -> bool:
         _READY.pop(key, None)
         return False
     try:
-        for model in (det.model, PE_IMAGE_MODEL, PE_CROP_MODEL):
+        for model in (*(model for model, _size, _fill in key), PE_IMAGE_MODEL, PE_CROP_MODEL):
             if not await service.triton_pool.is_model_ready(model):
                 await service.triton_pool.load_model(model)
     except _PROBE_ERRORS as exc:
@@ -276,8 +315,10 @@ async def call_frame_engine(
     return out
 
 
-def _embed_class_ids(service: CurationIngestService) -> frozenset[int] | None:
-    """The detector class ids whose crops can be embedded at all: the labels that pass the detect
+def _embed_class_ids(
+    service: CurationIngestService, profile: DetectionProfile
+) -> frozenset[int] | None:
+    """The class ids of ``profile``'s detector whose crops can be embedded at all: the labels that pass the detect
     filter's class lists and, for the policy ``selected``, its class list (class identity by NAME;
     the ids are only the engine's addressing). ``None`` when no list restricts the classes, or the
     detector has no label names to match them with."""
@@ -293,12 +334,12 @@ def _embed_class_ids(service: CurationIngestService) -> frozenset[int] | None:
     drop = {normalize_class_name(n) for n in policy.detect.exclude_classes}
     if keep is None and not drop:
         return None
-    labels = detector_labels(service.profile)
+    labels = detector_labels(profile)
     if not labels:
         return None
     ids = set()
     for class_id in range(max(label.class_id for label in labels) + 1):
-        slug = normalize_class_name(model_class_name(service.profile, class_id) or str(class_id))
+        slug = normalize_class_name(model_class_name(profile, class_id) or str(class_id))
         if (keep is None or slug in keep) and slug not in drop:
             ids.add(class_id)
     return frozenset(ids)
@@ -316,7 +357,7 @@ def ingest_engine_plan(service: CurationIngestService) -> wire.EnginePlan:
     if service.policy.embedding.mode not in ('lazy', 'none'):
         branches.append('embed_crops')
         crop_embed = crop_embed_spec()
-        embed_classes = _embed_class_ids(service)
+        embed_classes = _embed_class_ids(service, service.profile)
     return wire.EnginePlan(
         branches=tuple(branches),
         detector=det,
@@ -324,6 +365,7 @@ def ingest_engine_plan(service: CurationIngestService) -> wire.EnginePlan:
         crop_embed=crop_embed,
         embed_classes=embed_classes,
         crops='inline',
+        more_detectors=later_detector_specs(service, embed_crops=crop_embed is not None),
     )
 
 
@@ -372,12 +414,9 @@ async def run_engine_stage(
     plan_has_crops = wire.CROP_EMBEDDINGS in answer.outputs
     out = answer.outputs
     width, height = (int(v) for v in out[wire.SIZE])
-    scale, pad_w, pad_h = (float(v) for v in out[wire.LETTERBOX])
-    boxes = out[wire.DET_BOXES].reshape(-1, 4)
-    n = boxes.shape[0]
-    items = service.detector.decode_primary_row(
-        boxes, out[wire.DET_SCORES], out[wire.DET_CLASSES], scale, (pad_w, pad_h)
-    )
+    n = out[wire.DET_BOXES].reshape(-1, 4).shape[0]
+    detectors = (service.detector, *service.later_detectors)
+    items = items_for_detectors(out, detectors)
     whole = out[wire.WHOLE_EMBEDDING].astype(np.float32)
     crops, embedded = _crop_rows(out, n) if plan_has_crops and n else (None, None)
     frame = GpuDecodeFrame(
@@ -389,7 +428,7 @@ async def run_engine_stage(
         det_of={id(item): i for i, item in enumerate(items)},
         embedded=embedded,
     )
-    return EngineStaged(frame, items, answer.decode_route)
+    return EngineStaged(frame, items, answer.decode_route, detector_error_text(out, detectors))
 
 
 def count_route(route: str) -> None:

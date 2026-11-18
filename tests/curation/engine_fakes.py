@@ -95,6 +95,8 @@ def engine_result(
     derived: wire.DerivedSpec | None = None,
     detections: np.ndarray | None = None,
     box_count: int | None = None,
+    det_source: np.ndarray | None = None,
+    detector_errors: list[dict[str, object]] | None = None,
 ) -> _Result:
     """The tensors of one answer as the client reads them (the text ones as one BYTES element)."""
     answer = (
@@ -112,6 +114,8 @@ def engine_result(
             derived=derived,
             detections=detections,
             box_count=box_count,
+            det_source=det_source,
+            detector_errors=detector_errors,
         )
     )
     return _Result(
@@ -121,7 +125,7 @@ def engine_result(
             wire.BRANCH_STATUS: _text(wire.encode_branch_status(answer.branches)),
             **{
                 name: np.array(value, dtype=np.object_)
-                if name in (wire.CROP_JPEGS, wire.DERIVED_NAMES)
+                if name in (wire.CROP_JPEGS, wire.DERIVED_NAMES, wire.DETECTOR_ERRORS)
                 else np.asarray(value)
                 for name, value in answer.outputs.items()
             },
@@ -152,6 +156,10 @@ class Engine:
         #: rows ``x1, y1, x2, y2, score, class`` in canvas pixels answered to a ``detect`` plan
         #: (``None``: the one fixed detection)
         self.detections: np.ndarray | None = None
+        #: the detector index of each row of ``detections`` (``None``: all the main detector's)
+        self.det_source: np.ndarray | None = None
+        #: failed later detectors, ``{"detector": 2, "error": "..."}``
+        self.detector_errors: list[dict[str, object]] | None = None
 
     async def probe_model_ready(
         self, model: str, *, channel: int = 0, timeout: float | None = None
@@ -202,6 +210,8 @@ class Engine:
             det_class=self.det_class,
             derived=derived,
             detections=self.detections,
+            det_source=self.det_source,
+            detector_errors=self.detector_errors,
             box_count=named[wire.BOXES].shape()[0] if wire.BOXES in named else None,
         )
 

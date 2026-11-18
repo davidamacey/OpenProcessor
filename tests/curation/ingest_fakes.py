@@ -132,6 +132,7 @@ def _make_service(
     batch_limit: int = 8,
     fail_on_batch_gt: int | None = None,
     detector_version: str = '1',
+    later_profiles: tuple[DetectionProfile, ...] = (),
 ) -> tuple[CurationIngestService, FakeIngestOpenSearch, FakeTritonPool]:
     os_fake = opensearch or FakeIngestOpenSearch()
     triton = FakeTritonPool(
@@ -154,6 +155,7 @@ def _make_service(
         triton_pool=triton,
         registry=cast('Any', reg),
         profile=profile,
+        later_profiles=later_profiles,
         pe_encoder=FakePEEncoder(),
         config=CurationConfig(),
     )

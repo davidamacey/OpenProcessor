@@ -3,7 +3,7 @@
 The dataset import and the ``detect`` reprocess scope used to open the file in the API. Now each
 asks the engine, which reads the file by its key (``INTERFACE.md`` section 5):
 
-* :func:`detect_file`: the project's main detector over the photo (a plan with the ``detect``
+* :func:`detect_file`: the project's detectors (the main one and the later ones) over the photo (a plan with the ``detect``
   branch only) and the project's detect filter.
 * :func:`size_of_file`: the oriented size of the photo, for an import that runs no detector
   (a plan with no branch, which the engine accepts for the grid thumbnail it then writes).
@@ -33,6 +33,7 @@ from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.domain import frame_engine_wire as wire
 from src.domain.content_ref import PhotoFile
+from src.services.curation.ingest_detector_items import detector_error_text, items_for_detectors
 from src.services.curation.ingest_gpu_decode import (
     GRID_RENDITION,
     EngineFailure,
@@ -43,6 +44,7 @@ from src.services.curation.ingest_gpu_decode import (
     embed_spec,
     engine_failure_kind,
     engine_ready,
+    later_detector_specs,
 )
 from src.services.curation.ingest_items import DetectResult
 from src.services.curation.ingest_models import ERROR_KIND_ENGINE_UNAVAILABLE, IngestResult
@@ -129,21 +131,23 @@ async def detect_file(service: CurationIngestService, file: PhotoFile) -> FileDe
     await _ready_engine(service)
     det = detector_spec(service)
     assert det is not None  # engine_ready answers False without one
-    plan = wire.EnginePlan(branches=('detect',), detector=det)
+    plan = wire.EnginePlan(
+        branches=('detect',),
+        detector=det,
+        more_detectors=later_detector_specs(service, embed_crops=False),
+    )
     answer = await call_engine(service.frame_engine, file, plan, caller='detect_file')
     if isinstance(answer, EngineFailure):
         _raise_failure(answer)
     out = answer.outputs
     width, height = (int(v) for v in out[wire.SIZE])
-    scale, pad_w, pad_h = (float(v) for v in out[wire.LETTERBOX])
-    items = service.detector.decode_primary_row(
-        out[wire.DET_BOXES].reshape(-1, 4),
-        out[wire.DET_SCORES],
-        out[wire.DET_CLASSES],
-        scale,
-        (pad_w, pad_h),
+    detectors = (service.detector, *service.later_detectors)
+    result = await service.filter_detections(
+        items_for_detectors(out, detectors),
+        width,
+        height,
+        detector_error_text(out, detectors),
     )
-    result = await service.filter_detections(items, width, height)
     return FileDetection(
         result.items,
         result.secondary_detector_error,
