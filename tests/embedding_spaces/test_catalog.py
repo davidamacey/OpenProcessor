@@ -20,8 +20,8 @@ from src.services.embedding_spaces.catalog import (
 from tests.embedding_spaces._seed import shipped_engines
 
 
-def _version(model_key: str = 'pe_core_l14_336') -> repo.ModelVersionRow:
-    e = next(e for e in load_catalog() if e.model_key == model_key)
+def _version(model_key: str = 'pe_core_l14_336', version: int = 1) -> repo.ModelVersionRow:
+    e = next(e for e in load_catalog() if (e.model_key, e.version) == (model_key, version))
     return repo.ModelVersionRow(
         id=uuid.uuid4(),
         model_key=e.model_key,
@@ -50,6 +50,7 @@ def test_the_shipped_catalog_lists_every_model() -> None:
         ('pe_core_l14_crop224', 1, 1024),
         ('pe_core_l14_crop336', 1, 1024),
         ('mobileclip2_s2', 1, 512),
+        ('mobileclip2_s2', 2, 512),
     }
 
 
@@ -114,7 +115,18 @@ def test_an_input_spec_that_differs_from_the_engine_contract_is_refused() -> Non
 def test_the_two_shipped_models_are_available() -> None:
     engines = shipped_engines()
     assert availability(_version('pe_core_l14_336'), engines).available
-    assert availability(_version('mobileclip2_s2'), engines).available
+    assert availability(_version('mobileclip2_s2', 2), engines).available
+
+
+def test_mobileclip_version_2_takes_uint8_and_version_1_is_retired() -> None:
+    by_key = {(e.model_key, e.version): e for e in load_catalog()}
+    one, two = by_key[('mobileclip2_s2', 1)], by_key[('mobileclip2_s2', 2)]
+    assert (one.status, two.status) == ('retired', 'available')
+    assert (one.input_spec['image']['dtype'], two.input_spec['image']['dtype']) == ('fp32', 'uint8')
+    assert two.input_spec['image']['normalize'] == 'in_graph'
+    same = ('modalities', 'native_dim', 'weights_ref', 'weights_sha256', 'triton_image_model')
+    assert [getattr(one, k) for k in same] == [getattr(two, k) for k in same]
+    assert not availability(_version('mobileclip2_s2', 1), shipped_engines()).available
 
 
 def test_a_deprecated_version_cannot_back_a_space() -> None:
@@ -139,6 +151,7 @@ def test_sync_inserts_once_and_refuses_a_drifted_row(pg, tmp_path: Path) -> None
         'pe_core_l14_crop224_v1',
         'pe_core_l14_crop336_v1',
         'mobileclip2_s2_v1',
+        'mobileclip2_s2_v2',
     }
     with Session(pg.engine('app')) as session:
         assert sync_catalog(session).inserted == ()

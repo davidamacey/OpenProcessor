@@ -1,7 +1,7 @@
 # MobileCLIP2-S2 Image Encoder - TensorRT
 # Converts preprocessed images to 512-dim L2-normalized embeddings
 #
-# Input: [B, 3, 256, 256] FP32, normalized [0, 1]
+# Input: [B, 3, 256, 256] UINT8 RGB pixels; the engine's graph does v / 255
 # Output: [B, 512] FP32, L2-normalized
 
 name: "mobileclip2_s2_image_encoder"
@@ -11,7 +11,7 @@ max_batch_size: 64
 input [
   {
     name: "images"
-    data_type: TYPE_FP32
+    data_type: TYPE_UINT8
     dims: [ 3, 256, 256 ]
   }
 ]

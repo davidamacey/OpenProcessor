@@ -15,7 +15,8 @@ Key steps:
 1. Load model with proper configuration (image_mean=0, image_std=1)
 2. CRITICAL: Call reparameterize_model() before export
 3. Export to ONNX with dynamic batch size
-4. Convert to TensorRT plan for maximum throughput
+4. Convert to TensorRT plan for maximum throughput; the plan takes UINT8 pixels (the frame engine
+   sends uint8 like for every model it calls) and does ``v / 255`` in its graph
 5. Validate output matches PyTorch
 
 Run from: api container
@@ -73,8 +74,9 @@ class MobileCLIPImageEncoder(nn.Module):
     Wrapper for MobileCLIP2-S2 image encoder with L2 normalization.
 
     This wrapper:
-    1. Takes preprocessed images [B, 3, 256, 256] in [0, 1] range
-    2. Encodes to 768-dim embedding
+    1. Takes preprocessed images [B, 3, 256, 256] in [0, 1] range (the build puts the
+       uint8 input and ``/ 255`` in front of this graph)
+    2. Encodes to 512-dim embedding
     3. L2-normalizes output (critical for cosine similarity)
     """
 
@@ -305,6 +307,12 @@ def _build_engine(
         print('  Baking FP16 (onnxconverter-common, TRT 11 typed builds)...')
         onnx_path = bake_fp16_onnx(onnx_path)
 
+    # After the bake, which keeps the graph input float32; ``v / 255`` is MobileCLIP2-S2's whole
+    # normalisation (mean 0, std 1), so no mean and std.
+    from uint8_input import add_uint8_input
+
+    onnx_path = add_uint8_input(onnx_path, Path(onnx_path).with_suffix('.u8.onnx'))
+
     print('  Parsing ONNX model...')
     with Path(onnx_path).open('rb') as f:
         if not parser.parse(f.read()):
@@ -520,7 +528,7 @@ def main() -> None:
         print(f'  TensorRT: {plan_path}')
 
     print('\nModel specifications:')
-    print(f'  - Input: images [B, 3, {IMAGE_SIZE}, {IMAGE_SIZE}] FP32, normalized [0, 1]')
+    print(f'  - Input: images [B, 3, {IMAGE_SIZE}, {IMAGE_SIZE}] UINT8 (v / 255 in the graph)')
     print(f'  - Output: image_embeddings [B, {EMBEDDING_DIM}] FP32, L2-normalized')
     print(f'  - Dynamic batch: 1 to {args.max_batch_size}')
 
@@ -530,9 +538,13 @@ def main() -> None:
         print('  Plan file: 1/model.plan')
         print('\n  Next: Create config.pbtxt and restart Triton')
     else:
-        print('\nTo convert ONNX to TensorRT plan in Triton container:')
+        print('\nTo convert ONNX to TensorRT plan in Triton container (the plan takes UINT8):')
+        print(
+            f'  python export/uint8_input.py {onnx_output} '
+            f'/models/{checkpoint_name}_image_encoder.u8.onnx'
+        )
         print('  docker compose exec triton-server trtexec \\')
-        print(f'    --onnx=/models/{checkpoint_name}_image_encoder.onnx \\')
+        print(f'    --onnx=/models/{checkpoint_name}_image_encoder.u8.onnx \\')
         print(f'    --saveEngine=/models/{checkpoint_name}_image_encoder/1/model.plan \\')
         # TRT 11.1 is strongly typed: trtexec has no --fp16 flag anymore.
         # Bake reduced precision into the ONNX first (ModelOpt AutoCast)

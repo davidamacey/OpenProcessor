@@ -119,19 +119,25 @@ def test_arcface_embeds_the_aligned_face_to_a_stable_unit_vector(fake) -> None:
 
 def test_mobileclip_image_vector_is_nearest_to_its_own_picture(fake) -> None:
     _module, client, _http = fake
-    red, blue = (np.zeros((1, 3, 256, 256), np.float32) for _ in range(2))
-    red[:, 0] = 2.0
-    blue[:, 2] = 2.0
+    red, blue = (np.full((1, 3, 256, 256), 8, np.uint8) for _ in range(2))
+    red[:, 0] = 255
+    blue[:, 2] = 255
 
     def vec(array: np.ndarray) -> np.ndarray:
         result = _infer(
-            client, 'mobileclip2_s2_image_encoder', 'images', array, 'FP32', ['image_embeddings']
+            client, 'mobileclip2_s2_image_encoder', 'images', array, 'UINT8', ['image_embeddings']
         )
         return result.as_numpy('image_embeddings')[0]
 
     assert vec(red).shape == (512,)
     assert float(vec(red) @ vec(red)) == pytest.approx(1.0, abs=1e-5)
     assert float(vec(red) @ vec(blue)) < 0.5
+
+
+def test_the_fake_mobileclip_image_model_declares_a_uint8_input(fake) -> None:
+    _module, client, _http = fake
+    meta = client.get_model_metadata('mobileclip2_s2_image_encoder', as_json=True)
+    assert [(i['name'], i['datatype']) for i in meta['inputs']] == [('images', 'UINT8')]
 
 
 def test_mobileclip_text_vector_is_a_function_of_the_tokens(fake) -> None:

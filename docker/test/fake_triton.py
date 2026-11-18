@@ -125,7 +125,7 @@ _MODELS: dict[str, tuple[int, list[_Tensor], list[_Tensor]]] = {
     ),
     'mobileclip2_s2_image_encoder': (
         64,
-        [_tensor('images', 'FP32', [-1, 3, 256, 256])],
+        [_tensor('images', 'UINT8', [-1, 3, 256, 256])],
         [_tensor('image_embeddings', 'FP32', [-1, CLIP_DIM])],
     ),
     'mobileclip2_s2_text_encoder': (
