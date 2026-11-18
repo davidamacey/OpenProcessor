@@ -49,7 +49,7 @@ class ContentRows:
     def _decide(self, content: ContentRef) -> Verdict:
         holder = self.rows.get(content.imohash)
         if holder is None:
-            return Verdict(None, content.imohash, None)
+            return Verdict(None, content.imohash, content.sha256)
         stored = self.files.get(holder)
         sha = content.sha256
         if stored is None or stored.sha256 == sha:
@@ -95,7 +95,7 @@ class ContentRows:
         return outcomes
 
     async def record_copy_bound(
-        self, imohash: str, image_id: str, _image_path: str, _size: int
+        self, imohash: str, image_id: str, _image_path: str, _size: int, _sha256: str | None = None
     ) -> None:
         self.rows.setdefault(imohash, image_id)
 

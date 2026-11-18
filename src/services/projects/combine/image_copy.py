@@ -284,6 +284,19 @@ async def _place_file(ctx: CopyContext, source_index: int, source_file: Path, tp
     ctx.counts[f'files_{linked}'] += 1
 
 
+def _kept_sha256(ctx: CopyContext, source_index: int, link_src: Path | None) -> str | None:
+    """The SHA-256 of a kept original (its file name is the content key). Only when the copy is
+    deduplicated by content: the SHA-256 is unique in a project, and without dedup the same bytes
+    can arrive as two images."""
+    if (
+        link_src is None
+        or ctx.request.dedup != 'content_hash'
+        or not is_store_original(link_src, project_originals(ctx.sources[source_index]))
+    ):
+        return None
+    return link_src.name
+
+
 async def _copy_image(
     ctx: CopyContext, source_index: int, image: SourceImage
 ) -> list[dict[str, Any]]:
@@ -293,7 +306,11 @@ async def _copy_image(
         await _place_file(ctx, source_index, link_src, tpath)
     with bind_project(ctx.target):
         await content_key.record_copy_bound(
-            image.imohash, tid, tpath, (await asyncio.to_thread(Path(tpath).stat)).st_size
+            image.imohash,
+            tid,
+            tpath,
+            (await asyncio.to_thread(Path(tpath).stat)).st_size,
+            _kept_sha256(ctx, source_index, link_src),
         )
     negative_for = (
         map_negative_for(list(image.doc.get('negative_for') or []), ctx, project)
