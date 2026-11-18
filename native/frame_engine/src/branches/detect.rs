@@ -12,7 +12,7 @@
 use bytes::Bytes;
 use gpu_frame::OutputTensor;
 
-use super::{InputSpec, fp32_output};
+use super::{InputSpec, fp32_output, raw_suppress};
 use crate::geometry::{
     GeometryError, Letterbox, blur_rect, crop_rect, letterbox_geometry, undo_letterbox,
 };
@@ -104,6 +104,56 @@ pub fn settle(
         return Err(format!("{OUTPUT} rows have {cols} values, not 6"));
     }
     let per_batch = usize::try_from(shape[1]).unwrap_or(0) * 6;
+    let (rows, _) = values[..per_batch.min(values.len())].as_chunks::<6>();
+    Ok(detections_of(
+        lb,
+        w,
+        h,
+        rows.iter()
+            .filter(|r| r[4] > 0.0)
+            // numpy's astype(np.int32) truncates toward zero
+            .map(|r| ([r[0], r[1], r[2], r[3]], r[4], r[5] as i32)),
+    ))
+}
+
+/// The settle of a `raw` detector: the first batch's `[N, 5 + nc]` rows, suppressed by
+/// [`raw_suppress::suppress`] with the detector's confidence floor, then mapped to the frame as
+/// the fused rows are.
+///
+/// # Errors
+///
+/// The output tensor is missing, is not FP32, or is not `[batch, N, 5 + nc]` with a class.
+pub fn settle_raw(
+    outputs: &[OutputTensor],
+    lb: &Letterbox,
+    w: u32,
+    h: u32,
+    floor: f64,
+) -> Result<Detections, String> {
+    let (shape, values) = fp32_output(outputs, OUTPUT)?;
+    let (Some(&cols), true) = (shape.last(), shape.len() == 3) else {
+        return Err(format!(
+            "{OUTPUT} has shape {shape:?}, not [batch, rows, 5 + classes]"
+        ));
+    };
+    let cols = usize::try_from(cols).unwrap_or(0);
+    let per_batch = usize::try_from(shape[1]).unwrap_or(0) * cols;
+    let kept = raw_suppress::suppress(&values[..per_batch.min(values.len())], cols, floor)?;
+    Ok(detections_of(
+        lb,
+        w,
+        h,
+        kept.iter().map(|k| (k.rect, k.score, k.class)),
+    ))
+}
+
+/// The detections of `rows` (`box`, score, class), each box mapped to a frame rectangle.
+fn detections_of(
+    lb: &Letterbox,
+    w: u32,
+    h: u32,
+    rows: impl Iterator<Item = ([f32; 4], f32, i32)>,
+) -> Detections {
     let mut d = Detections {
         boxes: Vec::new(),
         scores: Vec::new(),
@@ -111,17 +161,14 @@ pub fn settle(
         rects: Vec::new(),
         letterbox: *lb,
     };
-    let (rows, _) = values[..per_batch.min(values.len())].as_chunks::<6>();
-    for row in rows.iter().filter(|r| r[4] > 0.0) {
-        let b = [row[0], row[1], row[2], row[3]];
+    for (b, score, class) in rows {
         d.rects
             .push(crop_rect(frame_box(&b, lb), i64::from(w), i64::from(h)));
         d.boxes.push(b);
-        d.scores.push(row[4]);
-        // numpy's astype(np.int32) truncates toward zero
-        d.classes.push(row[5] as i32);
+        d.scores.push(score);
+        d.classes.push(class);
     }
-    Ok(d)
+    d
 }
 
 /// The rectangles the blur kernel sums: the frame, then each detection's clamped rectangle that

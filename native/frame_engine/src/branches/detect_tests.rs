@@ -255,3 +255,59 @@ fn blur_rectangles_follow_each_box_under_its_own_detectors_letterbox() {
         "the same canvas numbers cut different frame pixels at another input size"
     );
 }
+
+/// `output0` of a raw detector: `[1, rows, 5 + classes]`.
+fn raw_answer(rows: &[Vec<f32>]) -> Vec<OutputTensor> {
+    let cols = rows.first().map_or(6, Vec::len);
+    let data: Vec<u8> = rows
+        .iter()
+        .flatten()
+        .flat_map(|v| v.to_le_bytes())
+        .collect();
+    vec![OutputTensor {
+        name: OUTPUT.into(),
+        datatype: "FP32".into(),
+        shape: vec![1, rows.len() as i64, cols as i64],
+        data: Bytes::from(data),
+    }]
+}
+
+#[test]
+fn a_raw_answer_is_suppressed_and_mapped_to_the_frame_like_a_fused_one() {
+    let lb = letterbox_geometry(1000, 750, 640).expect("geometry");
+    let rows = vec![
+        // two overlapping boxes of class 1 (the better one survives) and one of class 0
+        vec![200.0, 200.0, 100.0, 100.0, 0.9, 0.1, 0.9],
+        vec![205.0, 200.0, 100.0, 100.0, 0.8, 0.1, 0.9],
+        vec![500.0, 300.0, 60.0, 60.0, 0.9, 0.8, 0.1],
+        // below the floor
+        vec![50.0, 50.0, 20.0, 20.0, 0.2, 0.9, 0.9],
+    ];
+    let d = settle_raw(&raw_answer(&rows), &lb, 1000, 750, 0.4).expect("settle");
+    assert_eq!(d.classes, [1, 0]);
+    assert_eq!(d.boxes[0], [150.0, 150.0, 250.0, 250.0]);
+    assert_eq!(d.scores[0], 0.9 * 0.9);
+    let frame = settle(
+        &answer(&[[150.0, 150.0, 250.0, 250.0, 0.81, 1.0]]),
+        &lb,
+        1000,
+        750,
+    )
+    .expect("fused");
+    assert_eq!(
+        d.rects[0], frame.rects[0],
+        "the same mapping as a fused row"
+    );
+    assert_eq!(d.letterbox, lb);
+}
+
+#[test]
+fn a_raw_answer_with_no_class_column_is_an_error() {
+    let lb = letterbox_geometry(1000, 750, 640).expect("geometry");
+    let rows = vec![vec![1.0, 1.0, 1.0, 1.0, 0.9]];
+    assert!(settle_raw(&raw_answer(&rows), &lb, 1000, 750, 0.4).is_err());
+    assert!(
+        settle_raw(&answer(&[]), &lb, 1000, 750, 2.0).is_err(),
+        "floor above 1"
+    );
+}

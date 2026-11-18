@@ -13,6 +13,7 @@ pub mod detect;
 pub mod embed;
 pub mod faces;
 pub mod ocr;
+pub mod raw_suppress;
 
 use gpu_frame::OutputTensor;
 
