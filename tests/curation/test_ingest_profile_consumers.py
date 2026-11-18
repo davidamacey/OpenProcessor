@@ -149,6 +149,70 @@ def test_the_deployments_secondary_applies_only_while_no_profile_is_active(
     assert project_ingest_profiles().secondary is None
 
 
+def test_every_later_entry_lays_over_the_secondary_settings(
+    world: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.curation.ingest_detector import project_ingest_profiles
+
+    client, _, pool, _ = world
+    monkeypatch.setenv('OP_INGEST_PRIMARY_BATCH_LIMIT', '7')
+    monkeypatch.setenv('OP_INGEST_SECONDARY_BATCH_LIMIT', '5')
+    monkeypatch.setenv('OP_INGEST_SECONDARY_INPUT_SIZE', '320')
+    pool.outputs['cls'] = ['output0']
+    third = {'model': 'cars', 'output': 'fused', 'input_size': 1024}
+    listed = {'detectors': [{'model': 'birds'}, {'model': 'cls', 'output': 'raw'}, third]}
+    assert client.post(PROFILES, json={'name': 'trio', 'body': listed}).status_code == 201
+    pool.shapes['cars'] = (300, 6)
+    active = client.get(f'{PROFILES}/active').json()['active']
+    assert (
+        client.post(f'{PROFILES}/trio/activate', json={'expected_active': active}).status_code
+        == 200
+    )
+
+    resolved = project_ingest_profiles()
+    first, second, last = resolved.detectors
+    assert [d.detector_model for d in resolved.detectors] == ['birds', 'cls', 'cars']
+    assert (first.name, first.batch_limit, first.detector_output) == ('item', 7, 'fused')
+    assert (second.name, second.batch_limit, second.input_size) == ('secondary', 5, 320)
+    assert second.detector_output == 'raw'
+    assert (last.name, last.batch_limit, last.input_size) == ('secondary', 5, 1024)
+    assert last.detector_output == 'fused'
+    assert resolved.primary is first
+    assert resolved.secondary is second
+
+
+def test_with_no_active_profile_the_deployment_list_is_the_primary_and_a_raw_secondary(
+    world: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.services.curation.ingest_detector import project_ingest_profiles
+
+    client, *_ = world
+    client.get(f'{PROFILES}/active')
+    alone = project_ingest_profiles()
+    assert [d.detector_model for d in alone.detectors] == ['env_model']
+    assert alone.detectors[0].detector_output == 'fused'
+    monkeypatch.setenv('OP_INGEST_SECONDARY_DETECTOR_MODEL', 'env_secondary')
+    monkeypatch.setenv('OP_INGEST_SECONDARY_DETECTOR_OUTPUT', 'fused')
+    both = project_ingest_profiles()
+    assert [d.detector_model for d in both.detectors] == ['env_model', 'env_secondary']
+    assert both.detectors[1].detector_output == 'raw'
+
+
+def test_the_cap_setting_defaults_to_four_and_stops_the_start_above_eight(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.config.curation import CurationConfig
+    from src.config.env import EnvError
+
+    assert CurationConfig.from_env().ingest_max_detectors == 4
+    monkeypatch.setenv('OP_INGEST_MAX_DETECTORS', '8')
+    assert CurationConfig.from_env().ingest_max_detectors == 8
+    for bad in ('9', '0'):
+        monkeypatch.setenv('OP_INGEST_MAX_DETECTORS', bad)
+        with pytest.raises(EnvError, match='OP_INGEST_MAX_DETECTORS'):
+            CurationConfig.from_env()
+
+
 def test_deactivating_returns_to_the_env_profile(world: Any) -> None:
     from src.services.curation.ingest_detector import project_ingest_profiles
 

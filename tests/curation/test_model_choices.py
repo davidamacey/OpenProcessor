@@ -173,9 +173,7 @@ def test_an_active_ingest_profile_makes_the_ingest_rows_project_scoped(
     from src.services.curation.ingest_detector import IngestProfiles
 
     primary = DetectionProfile.from_env('OP_INGEST_PRIMARY', name='primary')
-    stored = IngestProfiles(
-        primary=primary, secondary=primary, source='stored', ref=('house_profile', 3)
-    )
+    stored = IngestProfiles(detectors=(primary, primary), source='stored', ref=('house_profile', 3))
     monkeypatch.setattr(mc, 'project_ingest_profiles', lambda: stored)
     rows = _rows()
     for role in ('item_detector', 'secondary_classifier'):

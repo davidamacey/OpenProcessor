@@ -48,7 +48,7 @@ def _reset() -> Iterator[None]:
 
 
 def _body(model: str) -> dict[str, Any]:
-    return {'primary': {'model': model}}
+    return {'detectors': [{'model': model}]}
 
 
 async def _seed_source(source: ProjectRecord) -> None:

@@ -45,6 +45,10 @@ if TYPE_CHECKING:
 # 1.0 nats is a reasonable default for a handful-of-classes cohort.
 PROBE_ENTROPY_REVIEW_MIN = 1.0
 
+# The engine's own limit on detectors per photo (INTERFACE section 8); the product
+# setting ``OP_INGEST_MAX_DETECTORS`` may be lower, never higher.
+MAX_INGEST_DETECTORS_LIMIT = 8
+
 
 # Identity sentinel: "derive this path from ``state_dir``" (compared with
 # ``is`` in ``CurationConfig.__post_init__``, never by value).
@@ -234,6 +238,11 @@ class CurationConfig:
     # profiles whose card has no room for it, which runs the host stage instead).
     ingest_gpu_decode: bool = True
 
+    # The most detectors one ingest profile may list (the engine takes at most
+    # ``MAX_INGEST_DETECTORS_LIMIT``). Read by Python only; every detector adds one
+    # model call per photo.
+    ingest_max_detectors: int = 4
+
     # --- Project-scoped fields (see ``PROJECT_SCOPED_FIELDS`` in
     # ``src.config.curation_accessors`` and
     # the project-isolation design §2.2/§3.3).
@@ -250,6 +259,13 @@ class CurationConfig:
     model_prefix: str = ''
 
     def __post_init__(self) -> None:
+        if not 1 <= self.ingest_max_detectors <= MAX_INGEST_DETECTORS_LIMIT:
+            msg = (
+                f'OP_INGEST_MAX_DETECTORS={self.ingest_max_detectors} is outside '
+                f'1..{MAX_INGEST_DETECTORS_LIMIT}: the engine runs at most '
+                f'{MAX_INGEST_DETECTORS_LIMIT} detectors on a photo'
+            )
+            raise ValueError(msg)
         if not 1 <= self.region_max_boxes_per_write <= MAX_BOXES_PER_ITEM_DEFAULT_SPACE:
             msg = (
                 f'OP_REGION_MAX_BOXES_PER_WRITE={self.region_max_boxes_per_write} is outside '
@@ -383,6 +399,12 @@ class CurationConfig:
                 'REGION_MAX_BOXES_PER_WRITE', defaults.region_max_boxes_per_write
             ),
             ingest_gpu_decode=_bool('INGEST_GPU_DECODE', defaults.ingest_gpu_decode),
+            ingest_max_detectors=env_int(
+                f'{prefix}INGEST_MAX_DETECTORS',
+                defaults.ingest_max_detectors,
+                minimum=1,
+                maximum=MAX_INGEST_DETECTORS_LIMIT,
+            ),
         )
 
 
