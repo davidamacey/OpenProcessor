@@ -30,10 +30,10 @@ use serde_json::{Value, json};
 use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use uuid::Uuid;
 
-use crate::errors::{ApiError, Loc, ValidationIssue};
+use crate::errors::ApiError;
 use crate::metrics::CallOutcome;
 use crate::photo_path::items::MAX_ITEMS;
-use crate::photo_path::wire::{ErrorKind, ItemError, ItemResults};
+use crate::photo_path::wire::{ErrorKind, ItemError, ItemResults, body_field_refusal};
 use crate::settings::{SettingsError, positive};
 use crate::state::AppState;
 
@@ -240,9 +240,9 @@ async fn land(
     State(state): State<AppState>,
     Json(request): Json<LandRequest>,
 ) -> Result<Json<ItemResults>, ApiError> {
-    if let Some(issue) = refusal(&request) {
+    if let Some(refused) = refusal(&request) {
         state.metrics.photo_path_call(CALL, CallOutcome::Rejected);
-        return Err(ApiError::validation(&[issue]));
+        return Err(refused);
     }
     let call = LandCall {
         land: &state.land,
@@ -288,22 +288,19 @@ async fn entry(call: &LandCall<'_>, index: usize, object: &ObjectRef) -> (Value,
     }
 }
 
-fn refusal(request: &LandRequest) -> Option<ValidationIssue> {
-    let issue = |field: &str, msg: String, kind: &str| ValidationIssue {
-        loc: vec![Loc::Field("body".into()), Loc::Field(field.into())],
-        msg,
-        kind: kind.into(),
-    };
+fn refusal(request: &LandRequest) -> Option<ApiError> {
     if request.project_key < 1 {
-        return Some(issue(
+        return Some(body_field_refusal(
             "project_key",
-            "must be at least 1".into(),
+            None,
+            "must be at least 1",
             "greater_than_equal",
         ));
     }
     (request.objects.len() > MAX_ITEMS).then(|| {
-        issue(
+        body_field_refusal(
             "objects",
+            None,
             format!(
                 "at most {MAX_ITEMS} objects per call, got {}",
                 request.objects.len()
