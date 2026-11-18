@@ -562,10 +562,27 @@ def test_faces_off_drops_exactly_the_face_models_from_the_setup_wait(bash) -> No
     )
     waited = bash(script).stdout.split()
     assert not FACE_MODELS & set(waited)
-    assert all(m.startswith(('yolov11', 'mobileclip2', 'paddleocr')) for m in waited)
+    assert all(m.startswith(('yolov11', 'pe_', 'paddleocr')) for m in waited)
     assert {'paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8'} <= set(waited)
     on = bash(script.replace('=false', '=true')).stdout.split()
     assert set(on) >= FACE_MODELS
+
+
+def test_the_setup_wait_follows_the_core_encoder(bash) -> None:
+    """A default install waits for the PE models it builds and not for MobileCLIP, which it
+    does not build; OP_CORE_ENCODER=mobileclip adds both MobileCLIP models."""
+    script = (
+        'set -euo pipefail; PROJECT_DIR=/nonexistent; source scripts/lib/setup_services.sh; '
+        '_setup_required_models'
+    )
+    default = bash(script).stdout.split()
+    assert {'pe_image_encoder', 'pe_crop_encoder'} <= set(default)
+    assert 'pe_text_encoder' not in default
+    assert not {m for m in default if m.startswith('mobileclip2')}
+    chosen = bash(f'export OP_CORE_ENCODER=mobileclip; {script}').stdout.split()
+    assert {'pe_image_encoder', 'mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encoder'} <= (
+        set(chosen)
+    )
 
 
 def test_a_malformed_faces_switch_fails_the_group_list(bash) -> None:
