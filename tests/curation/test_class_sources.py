@@ -61,6 +61,35 @@ def test_proposer_primary_with_secondary(clean_env: pytest.MonkeyPatch) -> None:
     assert 'coco_yolo11_low_conf' not in by_id
 
 
+def test_the_three_words_of_a_later_detector_are_served_with_labels(
+    clean_env: pytest.MonkeyPatch,
+) -> None:
+    from src.domain import ingest_class_sources as cs
+
+    before = set(_ids(class_source_catalog()))
+    clean_env.setenv('OP_INGEST_SECONDARY_DETECTOR_MODEL', 'item_classifier_trt')
+    by_id = {e['id']: e for e in class_source_catalog()}
+    words = {
+        'secondary_proposal': 'proposal',
+        'secondary_low_conf': 'low_conf',
+        'secondary_model': 'model',
+    }
+    for word, role in words.items():
+        assert by_id[word]['role'] == role
+        assert 'item_classifier_trt' in by_id[word]['label']
+        assert by_id[word]['short_label']
+    assert 'secondary_model' in cs.classifier_class_sources()
+    assert {'secondary_proposal', 'secondary_low_conf'} <= cs.unlabeled_proposal_class_sources()
+    assert not {'secondary_proposal', 'secondary_low_conf'} & cs.classifier_class_sources()
+    assert set(by_id) - before == {'secondary_model', 'secondary_proposal', 'secondary_low_conf'}
+
+
+def test_no_later_detector_serves_none_of_the_three_words(clean_env: pytest.MonkeyPatch) -> None:
+    assert not {'secondary_proposal', 'secondary_low_conf', 'secondary_model'} & set(
+        _ids(class_source_catalog())
+    )
+
+
 def test_assigning_primary_writes_model_and_low_conf(clean_env: pytest.MonkeyPatch) -> None:
     clean_env.setenv('OP_INGEST_PRIMARY_NAME', 'det')
     clean_env.setenv('OP_INGEST_PRIMARY_ASSIGNS_CLASS', 'true')

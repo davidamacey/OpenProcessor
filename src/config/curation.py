@@ -323,8 +323,10 @@ class CurationConfig:
         def _optional_str(name: str, default: str | None) -> str | None:
             return env_optional_str(f'{prefix}{name}') or default
 
-        def _int(name: str, default: int) -> int:
-            return env_int(f'{prefix}{name}', default)
+        def _int(
+            name: str, default: int, *, minimum: int | None = None, maximum: int | None = None
+        ) -> int:
+            return env_int(f'{prefix}{name}', default, minimum=minimum, maximum=maximum)
 
         def _float(name: str, default: float) -> float:
             return env_float(f'{prefix}{name}', default)
@@ -399,7 +401,12 @@ class CurationConfig:
                 'REGION_MAX_BOXES_PER_WRITE', defaults.region_max_boxes_per_write
             ),
             ingest_gpu_decode=_bool('INGEST_GPU_DECODE', defaults.ingest_gpu_decode),
-            ingest_max_detectors=_int('INGEST_MAX_DETECTORS', defaults.ingest_max_detectors),
+            ingest_max_detectors=_int(
+                'INGEST_MAX_DETECTORS',
+                defaults.ingest_max_detectors,
+                minimum=1,
+                maximum=MAX_INGEST_DETECTORS_LIMIT,
+            ),
         )
 
 

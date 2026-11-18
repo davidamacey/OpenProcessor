@@ -45,7 +45,7 @@ def _core_models() -> tuple[tuple[str, str, str, str], ...]:
     # from OP_INGEST_PRIMARY_*/OP_INGEST_SECONDARY_* (ingest_profiles.py),
     # never hardcoded.
     ingest = project_ingest_profiles()
-    primary = ingest.primary
+    primary, *later = ingest.detectors
     if primary.detector_model:
         entries.append(
             (
@@ -55,16 +55,16 @@ def _core_models() -> tuple[tuple[str, str, str, str], ...]:
                 'TensorRT detection',
             )
         )
-    secondary = ingest.secondary
-    if secondary is not None and secondary.detector_model:
-        entries.append(
-            (
-                secondary.detector_model,
-                'Secondary Classifier',
-                'Classifies proposed item boxes.',
-                'TensorRT classification',
-            )
+    entries.extend(
+        (
+            extra.detector_model,
+            'Secondary Classifier',
+            'Classifies proposed item boxes.',
+            'TensorRT classification',
         )
+        for extra in later
+        if extra.detector_model
+    )
     region = get_active_region_profile()
     if region is not None and region.detector_model:
         entries.append(

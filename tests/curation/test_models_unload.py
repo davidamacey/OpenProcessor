@@ -362,8 +362,7 @@ def _ingest_detector(monkeypatch: pytest.MonkeyPatch, model: str | None) -> None
 
     resolved = SimpleNamespace(
         source='env' if model is None else 'stored',
-        primary=SimpleNamespace(detector_model=model or 'env_model'),
-        secondary=None,
+        detectors=(SimpleNamespace(detector_model=model or 'env_model'),),
     )
     monkeypatch.setattr(
         'src.routers.curation.models.refreshed_ingest_profiles',

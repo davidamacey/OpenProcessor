@@ -113,14 +113,14 @@ def ingest_class_source(doc: dict[str, Any], ingest: IngestProfiles) -> str | No
     class state is inconsistent with what that detector writes)."""
     detector = doc.get('class_detector')
     has_class = doc.get('class_id') is not None
-    primary = ingest.primary
+    primary, *later = ingest.detectors
     if detector in {primary.detector_model, primary.name}:
         if not primary.assigns_class:
             return None if has_class else f'{primary.name}_proposal'
         return f'{primary.name}_model' if has_class else f'{primary.name}_low_conf'
-    secondary = ingest.secondary
-    if secondary is not None and detector in {secondary.detector_model, secondary.name}:
-        return f'{secondary.name}_model' if has_class else None
+    for secondary in later:
+        if detector in {secondary.detector_model, secondary.name}:
+            return f'{secondary.name}_model' if has_class else None
     return None
 
 

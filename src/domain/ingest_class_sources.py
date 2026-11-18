@@ -5,7 +5,8 @@ Ingest stamps items from :mod:`src.config.ingest_profiles`:
 * primary, non-assigning (``assigns_class`` false): ``{primary}_proposal``
 * primary, assigning, below its floor: ``{primary}_low_conf``
 * primary, assigning, confident: ``{primary}_model``
-* secondary classifier hit: ``{secondary}_model``
+* every later detector, whatever its output: ``{secondary}_proposal`` while the profile
+  assigns no class, ``{secondary}_model`` or ``{secondary}_low_conf`` when it does
 
 Consumers that ask "did a classifier label this?" or "is this still an
 unlabeled proposal?" read these helpers instead of hardcoding one
@@ -61,7 +62,16 @@ def unlabeled_proposal_class_sources() -> frozenset[str]:
     """Sources of items no one has decided a class for yet: what the ingest
     detectors left without a class, and the open-vocabulary pass's hits."""
     name = ingest_primary_name()
-    return frozenset({f'{name}_proposal', f'{name}_low_conf', OPEN_VOCAB_CLASS_SOURCE})
+    later = ingest_secondary_name()
+    return frozenset(
+        {
+            f'{name}_proposal',
+            f'{name}_low_conf',
+            f'{later}_proposal',
+            f'{later}_low_conf',
+            OPEN_VOCAB_CLASS_SOURCE,
+        }
+    )
 
 
 def classifier_class_sources() -> frozenset[str]:

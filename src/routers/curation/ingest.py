@@ -262,7 +262,7 @@ async def ingest_config() -> IngestConfigResponse:
     cfg = get_curation_config()
     policy = await get_ingest_policy()
     try:
-        detector = _detector_info((await refreshed_ingest_profiles()).primary)
+        detector = _detector_info((await refreshed_ingest_profiles()).detectors[0])
     except (ValueError, IngestProfileUnresolvedError) as exc:
         raise server_error(503, 'ingest misconfigured', exc) from exc
     return IngestConfigResponse(

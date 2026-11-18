@@ -30,11 +30,7 @@ class Pool:
 def body(
     model: str = 'birds',
     primary: dict[str, Any] | None = None,
-    secondary: dict[str, Any] | None = None,
     **extra: Any,
 ) -> dict[str, Any]:
-    """A stored body: the main detector, and a second raw-output one when ``secondary`` is given."""
-    detectors = [{'model': model, **(primary or {})}]
-    if secondary is not None:
-        detectors.append({'output': 'raw', **secondary})
-    return {'detectors': detectors, **extra}
+    """A stored body with one detector; a longer list is written out as ``detectors``."""
+    return {'detectors': [{'model': model, **(primary or {})}], **extra}

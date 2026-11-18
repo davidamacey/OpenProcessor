@@ -392,8 +392,8 @@ async def unload_model(
                 'could not read the active ingest profile to see whether this is the ingest '
                 'detector; retry, or pass force',
             ) from exc
-        own = (ingest.primary, ingest.secondary) if ingest.source == 'stored' else ()
-        if any(p is not None and p.detector_model == model_name for p in own):
+        own = ingest.detectors if ingest.source == 'stored' else ()
+        if any(p.detector_model == model_name for p in own):
             raise api_error(
                 409,
                 'detector_in_use',

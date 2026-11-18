@@ -51,16 +51,6 @@ class IngestProfiles:
     source: Literal['env', 'stored']
     ref: tuple[str, int] | None = None
 
-    @property
-    def primary(self) -> DetectionProfile:
-        """The first detector (bridge for readers that move to the list in lane D7c)."""
-        return self.detectors[0]
-
-    @property
-    def secondary(self) -> DetectionProfile | None:
-        """The second detector, or ``None`` (bridge for readers that move to the list in lane D7c)."""
-        return self.detectors[1] if len(self.detectors) > 1 else None
-
 
 def lay_spec(base: DetectionProfile, spec: IngestDetectorSpec) -> DetectionProfile:
     """``base`` with the stored detector spec laid over it; fields the spec leaves

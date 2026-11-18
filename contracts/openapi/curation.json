@@ -15600,6 +15600,17 @@
             "title": "Config Revision",
             "type": "integer"
           },
+          "main_change_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Main Change Sentence"
+          },
           "previous": {
             "anyOf": [
               {
@@ -15787,6 +15798,10 @@
             ],
             "title": "Cloned From"
           },
+          "cost_sentence": {
+            "title": "Cost Sentence",
+            "type": "string"
+          },
           "created_at": {
             "anyOf": [
               {
@@ -15805,6 +15820,21 @@
           "etag": {
             "title": "Etag",
             "type": "string"
+          },
+          "main_change_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Main Change Sentence"
+          },
+          "model_calls_per_photo": {
+            "title": "Model Calls Per Photo",
+            "type": "integer"
           },
           "name": {
             "title": "Name",
@@ -15856,6 +15886,8 @@
           }
         },
         "required": [
+          "model_calls_per_photo",
+          "cost_sentence",
           "name",
           "source",
           "read_only",
@@ -15869,6 +15901,14 @@
       },
       "IngestProfileFieldSchema": {
         "properties": {
+          "choices": {
+            "default": [],
+            "items": {
+              "type": "string"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
           "default": {
             "title": "Default"
           },
@@ -15909,8 +15949,8 @@
           },
           "scope": {
             "enum": [
-              "primary",
-              "secondary"
+              "main",
+              "later"
             ],
             "title": "Scope",
             "type": "string"
@@ -16080,7 +16120,7 @@
         "type": "object"
       },
       "IngestProfileSchema": {
-        "description": "One row per detector field, for both the ``primary`` and ``secondary``\ndetector, so a form renders each control with its range. A field left null\ninherits the deployment's ``OP_INGEST_*`` value.",
+        "description": "One row per detector field, for the ``main`` detector and for a ``later`` one,\nso a form renders each control with its range. A field left null inherits the\ndeployment's ``OP_INGEST_*`` value. ``max_detectors`` is the cap on the list.",
         "properties": {
           "fields": {
             "items": {
@@ -16088,10 +16128,15 @@
             },
             "title": "Fields",
             "type": "array"
+          },
+          "max_detectors": {
+            "title": "Max Detectors",
+            "type": "integer"
           }
         },
         "required": [
-          "fields"
+          "fields",
+          "max_detectors"
         ],
         "title": "IngestProfileSchema",
         "type": "object"
@@ -16117,12 +16162,15 @@
             "title": "Etag",
             "type": "string"
           },
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
-            "type": "string"
-          },
-          "primary_model": {
-            "title": "Primary Model",
             "type": "string"
           },
           "read_only": {
@@ -16139,17 +16187,6 @@
               }
             ],
             "title": "Revision"
-          },
-          "secondary_model": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Secondary Model"
           },
           "source": {
             "enum": [
@@ -16177,7 +16214,7 @@
           "read_only",
           "revision",
           "etag",
-          "primary_model",
+          "models",
           "active"
         ],
         "title": "IngestProfileSummary",
@@ -16185,16 +16222,19 @@
       },
       "IngestProfileTemplateSummary": {
         "properties": {
+          "models": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Models",
+            "type": "array"
+          },
           "name": {
             "title": "Name",
             "type": "string"
           },
           "path": {
             "title": "Path",
-            "type": "string"
-          },
-          "primary_model": {
-            "title": "Primary Model",
             "type": "string"
           },
           "read_only": {
@@ -16213,7 +16253,7 @@
         "required": [
           "name",
           "path",
-          "primary_model"
+          "models"
         ],
         "title": "IngestProfileTemplateSummary",
         "type": "object"
@@ -16239,6 +16279,61 @@
           "body"
         ],
         "title": "IngestProfileValidateRequest",
+        "type": "object"
+      },
+      "IngestProfileValidation": {
+        "properties": {
+          "cost_sentence": {
+            "title": "Cost Sentence",
+            "type": "string"
+          },
+          "errors": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssue"
+            },
+            "title": "Errors",
+            "type": "array"
+          },
+          "force_allowed": {
+            "default": false,
+            "title": "Force Allowed",
+            "type": "boolean"
+          },
+          "main_change_sentence": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Main Change Sentence"
+          },
+          "model_calls_per_photo": {
+            "title": "Model Calls Per Photo",
+            "type": "integer"
+          },
+          "ok": {
+            "title": "Ok",
+            "type": "boolean"
+          },
+          "warnings": {
+            "default": [],
+            "items": {
+              "$ref": "#/components/schemas/ValidationIssue"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "model_calls_per_photo",
+          "cost_sentence",
+          "ok"
+        ],
+        "title": "IngestProfileValidation",
         "type": "object"
       },
       "IngestRegionDrainConfig": {
@@ -60076,7 +60171,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ValidationReport"
+                  "$ref": "#/components/schemas/IngestProfileValidation"
                 }
               }
             },

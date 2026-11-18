@@ -404,6 +404,17 @@ and activation is checked against the other settings before it applies.
 | POST | `/open_vocab/{name}/clone` | Copy a set or template, optionally from another project |
 | GET | `/open_vocab/{name}/revisions` | Revision history; `/revisions/{revision}` returns one |
 
+An ingest profile lists the detectors of an ingest (see
+[Ingest profiles](../guides/ingest-profiles.mdx)). Its summaries in
+`GET /ingest_profiles` carry `models`, the model of every detector in order. Its
+read, create, save and clone answers and `POST /ingest_profiles/validate` carry
+`model_calls_per_photo`, `cost_sentence` (one plain sentence about the cost) and
+`main_change_sentence` (null unless the first detector differs from the first
+detector of the project's active profile; a warning, never a refusal). The activate
+answer carries `main_change_sentence` too. `GET /ingest_profiles/schema` serves the
+field rows of the `main` and the `later` detectors, an `output` row with the choices
+`fused` and `raw`, and `max_detectors`, the cap on the list.
+
 The test routes read stored crops and write nothing. They are limited to
 2 concurrent VLM runs and 4 concurrent segmenter calls (`429 test_busy`),
 a 60 s bound (`504 test_timeout`) and a crop cap (`422 too_many_crops`).
