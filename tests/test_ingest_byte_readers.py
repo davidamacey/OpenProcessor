@@ -38,6 +38,7 @@ CLOSED_REASONS = frozenset(
         'judge_sheet',  # pastes already-cut crops into one numbered sheet for the VLM judge
         'not_a_picture_read',  # a label file, a manifest, run files for a hash
         'test_fixture_maker',  # draws test pictures for the live harness
+        'probe_on_cut_crop',  # the in-process probe model runs on a crop the engine already cut
     }
 )
 #: What a temporary entry is for (the stage B reasons of the interface file, section 6.1).
@@ -111,8 +112,8 @@ PICTURE_LIBRARY_MODULES: dict[str, str] = {
     'src/services/curation/ingest_index.py': 'temporary:host_stage:D7b',
     'src/services/curation/ingest_items.py': 'temporary:host_stage:D7b',
     'src/services/curation/open_vocab_test_run.py': 'temporary:read_time:D4c',
-    'src/services/curation/probe_models.py': 'temporary:read_time:D4c',
-    'src/services/curation/probe_predictions.py': 'temporary:read_time:D4c',
+    'src/services/curation/probe_models.py': 'probe_on_cut_crop',
+    'src/services/curation/probe_predictions.py': 'probe_on_cut_crop',
     'src/services/curation/reprocess_embed.py': 'temporary:reprocess:D7b',
     'src/services/curation/source_image_cache.py': 'temporary:read_time:D4b',
     'src/services/detection/cascade_detect/ocr_recognizer.py': 'temporary:read_time:D4a',

@@ -272,6 +272,13 @@ def _model_class_names(model: Any) -> list[str]:
     return list(names.values()) if isinstance(names, dict) else list(names)
 
 
+def _predictor_input_size(predictor: Any) -> int:
+    """The long side the ultralytics predictor letterboxes to (its ``imgsz``: one number or a
+    height and width)."""
+    imgsz = predictor.args.imgsz
+    return int(max(imgsz)) if isinstance(imgsz, list | tuple) else int(imgsz)
+
+
 def _build_yolo11_predictor(model_path: Path) -> tuple[_PredictFn, str]:
     """``(predict_fn, default_version_tag)`` for an ultralytics-family probe
     checkpoint (the primary, validated path)."""
@@ -285,6 +292,7 @@ def _build_yolo11_predictor(model_path: Path) -> tuple[_PredictFn, str]:
         return _summarize_prediction_raw(raw_results, model)
 
     predict.class_names = tuple(_model_class_names(model))  # type: ignore[attr-defined]
+    predict.input_size = _predictor_input_size(raw_predictor)  # type: ignore[attr-defined]
     return predict, model_path.name
 
 
@@ -392,6 +400,7 @@ def _build_yolov5_objectness_predictor(model_path: Path) -> tuple[_PredictFn, st
         return _summarize_prediction_yolov5_objectness_raw(raw, class_names)
 
     predict.class_names = tuple(class_names.values())  # type: ignore[attr-defined]
+    predict.input_size = input_size  # type: ignore[attr-defined]
     return predict, model_path.name
 
 

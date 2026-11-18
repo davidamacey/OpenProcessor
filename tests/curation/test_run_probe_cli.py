@@ -11,6 +11,7 @@ exercised end to end rather than asserted structurally.
 from __future__ import annotations
 
 import importlib.util
+import io
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, cast
@@ -102,14 +103,21 @@ def _docs() -> list[dict[str, Any]]:
     return [
         {
             'crop_id': 'a',
+            'image_id': 'ab' * 16,
             'image_path': 'a.jpg',
             'bbox_norm': [0.0, 0.0, 1.0, 1.0],
             'class_name': 'car',
             'probe_model_version': 'run-7',
         },
-        {'crop_id': 'b', 'image_path': 'b.jpg', 'bbox_norm': [0.0, 0.0, 1.0, 1.0]},
+        {
+            'crop_id': 'b',
+            'image_id': 'cd' * 16,
+            'image_path': 'b.jpg',
+            'bbox_norm': [0.0, 0.0, 1.0, 1.0],
+        },
         {
             'crop_id': 'c',
+            'image_id': 'ef' * 16,
             'image_path': 'c.jpg',
             'bbox_norm': [0.0, 0.0, 1.0, 1.0],
             'test_holdout': True,
@@ -118,11 +126,14 @@ def _docs() -> list[dict[str, Any]]:
 
 
 @pytest.fixture
-def canned_probe(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
+def canned_probe(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, photo_front: Any) -> Path:
+    from curation.open_vocab_fixtures import install_cutting_engine
     from src.services.curation import probe_predictions as pp
 
-    image = tmp_path / 'frame.jpg'
-    Image.new('RGB', (32, 32), (1, 2, 3)).save(image)
+    install_cutting_engine(tmp_path, monkeypatch)
+    buf = io.BytesIO()
+    Image.new('RGB', (32, 32), (1, 2, 3)).save(buf, format='JPEG')
+    image = Path(photo_front.put('frame.jpg', buf.getvalue()))
     monkeypatch.setattr(
         pp,
         '_build_predictor',
