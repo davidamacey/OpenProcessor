@@ -169,8 +169,12 @@ async fn resolve_project(
 
 fn lookup_refusal(lookup: ProjectLookup, request_id: &str) -> Response {
     match lookup {
-        ProjectLookup::NotFound { body, content_type } => {
-            let mut response = (http::StatusCode::NOT_FOUND, body).into_response();
+        ProjectLookup::Refused {
+            status,
+            body,
+            content_type,
+        } => {
+            let mut response = (status, body).into_response();
             if let Some(content_type) = content_type {
                 response.headers_mut().insert(CONTENT_TYPE, content_type);
             }

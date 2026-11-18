@@ -16,7 +16,9 @@ use serde_json::{Value, json};
 use tokio::io::AsyncWriteExt;
 use tokio::net::TcpStream;
 
-use crate::fake_python::{self, BOUNDARY, Mode, Part, multipart, not_found_body, ok_answer};
+use crate::fake_python::{
+    self, BOUNDARY, Mode, Part, REFUSED_SLUGS, multipart, not_found_body, ok_answer, refusal_body,
+};
 use crate::support::{
     Answer, Front, bounded, get_path, request, send, shared_folders, start_front, start_front_with,
 };
@@ -276,6 +278,29 @@ async fn an_unknown_project_gets_pythons_404_and_nothing_lands() {
         assert_eq!(answer.headers["content-type"], "application/json");
         assert!(control.uploaded.lock().unwrap().is_empty());
         assert_eq!(landing_files(0), before);
+    })
+    .await;
+}
+
+#[tokio::test]
+async fn python_refusals_of_the_project_other_than_404_are_relayed_with_their_status_and_body() {
+    bounded("python_refusals_of_the_project", async {
+        let (python, control) = fake_python::start(Mode::Ok).await;
+        let front = start_front(python, &[]).await;
+        for (slug, status) in REFUSED_SLUGS {
+            let answer = post_form(&front, slug, multipart(&[Part::File("a.jpg", ABC)])).await;
+            if status.is_server_error() {
+                // A 5xx other than 503 is Python's failure, not a refusal the client can act on.
+                assert_eq!(answer.status, StatusCode::INTERNAL_SERVER_ERROR, "{slug}");
+                assert_ne!(answer.json(), refusal_body(slug), "{slug}");
+            } else {
+                assert_eq!(answer.status, status, "{slug}");
+                assert_eq!(answer.json(), refusal_body(slug), "{slug}");
+                assert_eq!(answer.headers["content-type"], "application/json", "{slug}");
+            }
+            assert!(!answer.headers.contains_key("retry-after"), "{slug}");
+        }
+        assert!(control.uploaded.lock().unwrap().is_empty());
     })
     .await;
 }

@@ -21,8 +21,11 @@ const UNREACHABLE_DETAIL: &str = "The ingest service is not reachable; retry sho
 /// Why the project of an upload request could not be resolved.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProjectLookup {
-    /// Python answered 404: its body and content type are relayed unchanged.
-    NotFound {
+    /// Python answered a 4xx (404 for an unknown project, 409 for one being deleted, built,
+    /// failed or archived): its status, body and content type are relayed unchanged.
+    Refused {
+        /// Python's status.
+        status: StatusCode,
         /// Python's body.
         body: Bytes,
         /// Python's content type.
@@ -44,7 +47,7 @@ impl PyCall {
     ///
     /// # Errors
     ///
-    /// [`ProjectLookup`]: `NotFound` for Python's 404, `Unavailable` for its 503 or an
+    /// [`ProjectLookup`]: `Refused` for any 4xx of Python, `Unavailable` for its 503 or an
     /// unreachable service, `Failed` for anything else.
     pub async fn project_key(&self, slug: &str) -> Result<ProjectId, ProjectLookup> {
         let url = self.url(&["internal", "ingest", "v1", "projects", slug]);
@@ -67,13 +70,17 @@ impl PyCall {
                 .map_err(|e| {
                     ProjectLookup::Failed(format!("the project answer is not valid: {e}"))
                 }),
-            StatusCode::NOT_FOUND => {
+            status if status.is_client_error() => {
                 let content_type = response.headers().get(CONTENT_TYPE).cloned();
                 let body = response
                     .bytes()
                     .await
                     .map_err(|e| ProjectLookup::Failed(e.to_string()))?;
-                Err(ProjectLookup::NotFound { body, content_type })
+                Err(ProjectLookup::Refused {
+                    status,
+                    body,
+                    content_type,
+                })
             }
             StatusCode::SERVICE_UNAVAILABLE => {
                 let (detail, code) = unavailable(response).await;
