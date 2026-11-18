@@ -40,6 +40,7 @@ beforeEach(() => {
     image: { width: 800, height: 600 },
     items: [],
     boxes: [],
+    detectors: [],
   });
   mocks.testOpenVocab.mockResolvedValue(testResponseFixture());
 });

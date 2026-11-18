@@ -15,7 +15,7 @@ describe('detectorVisibilityStore', () => {
   });
 
   it('is cleared by a project change', () => {
-    store.toggle('plates');
+    store.toggle('parts');
     resetForProjectChange();
     expect(store.hidden.size).toBe(0);
   });

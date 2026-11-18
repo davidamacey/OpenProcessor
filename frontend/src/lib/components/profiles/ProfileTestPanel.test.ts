@@ -87,6 +87,7 @@ function serve(response: () => Response) {
             },
           ],
           boxes: [],
+          detectors: [],
         });
       }
       return json({}, 404);

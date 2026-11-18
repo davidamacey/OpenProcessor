@@ -17,18 +17,18 @@ const v2: DetectorView = {
   label: 'yolo (2)',
   n_boxes: 1,
 };
-const plates: DetectorView = {
-  id: 'plates',
-  name: 'plates',
+const parts: DetectorView = {
+  id: 'parts',
+  name: 'parts',
   version: null,
-  label: 'plates',
+  label: 'parts',
   n_boxes: 1,
 };
-const detectors = [v1, v2, plates];
+const detectors = [v1, v2, parts];
 
 const a = imageBox({ crop_id: 'a', detector: 'yolo', detector_version: '1' });
 const b = imageBox({ crop_id: 'b', detector: 'yolo', detector_version: '2' });
-const c = imageBox({ crop_id: 'c', detector: 'plates', detector_version: null });
+const c = imageBox({ crop_id: 'c', detector: 'parts', detector_version: null });
 const drawn = imageBox({ crop_id: 'drawn', detector: null, detector_version: null });
 const boxes = [a, b, c, drawn];
 const ids = (list: { crop_id: string }[]) => list.map((x) => x.crop_id);
@@ -39,7 +39,7 @@ describe('visibleBoxes', () => {
   });
 
   it('hides only the boxes of a switched-off detector id', () => {
-    expect(ids(visibleBoxes(boxes, detectors, new Set(['plates'])))).toEqual([
+    expect(ids(visibleBoxes(boxes, detectors, new Set(['parts'])))).toEqual([
       'a',
       'b',
       'drawn',

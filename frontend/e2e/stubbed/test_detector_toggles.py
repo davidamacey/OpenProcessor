@@ -57,14 +57,14 @@ def _two_versions() -> dict:
             _box('v1-a', 'yolo11', '1', 0.05),
             _box('v1-b', 'yolo11', '1', 0.3),
             _box('v2-a', 'yolo11', '2', 0.55),
-            _box('plates-a', 'plates', '3', 0.75),
+            _box('parts-a', 'parts', '3', 0.75),
             _box('drawn', None, None, 0.45),
         ],
     )
     detail['detectors'] = [
         _detector('yolo11', '1', 'yolo11 (1)', 2),
         _detector('yolo11', '2', 'yolo11 (2)', 1),
-        _detector('plates', '3', 'plates', 1),
+        _detector('parts', '3', 'parts', 1),
     ]
     return detail
 
@@ -79,7 +79,7 @@ def test_a_switch_hides_only_the_boxes_of_its_detector_version(stub, page, app_u
     toggles = page.get_by_test_id('detector-toggles')
     expect(toggles).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     expect(toggles.get_by_role('button')).to_have_count(3)
-    assert _drawn(page) == ['drawn', 'plates-a', 'v1-a', 'v1-b', 'v2-a']
+    assert _drawn(page) == ['drawn', 'parts-a', 'v1-a', 'v1-b', 'v2-a']
     shot(page, 'detector-toggles-all-on', widths=(1440, 430))
 
     page.set_viewport_size({'width': 1440, 'height': 1000})
@@ -87,11 +87,11 @@ def test_a_switch_hides_only_the_boxes_of_its_detector_version(stub, page, app_u
     expect(toggles.get_by_role('button', name='yolo11 (1)')).to_have_attribute(
         'aria-pressed', 'false'
     )
-    assert _drawn(page) == ['drawn', 'plates-a', 'v2-a']
+    assert _drawn(page) == ['drawn', 'parts-a', 'v2-a']
     shot(page, 'detector-toggles-one-off', widths=(1440, 430))
 
     page.set_viewport_size({'width': 1440, 'height': 1000})
-    toggles.get_by_role('button', name='plates').click()
+    toggles.get_by_role('button', name='parts').click()
     assert _drawn(page) == ['drawn', 'v2-a']
     toggles.get_by_role('button', name='yolo11 (1)').click()
     assert _drawn(page) == ['drawn', 'v1-a', 'v1-b', 'v2-a']
