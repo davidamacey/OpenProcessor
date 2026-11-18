@@ -160,6 +160,7 @@ RETIRED_ENV: dict[str, str] = {
     'OP_INGEST_READ_THREADS': (
         f'{_REMOVED} the front hashes a photo and the engine reads it by key; the API reads no photo file'
     ),
+    'OP_SEARCH_IMAGE_MAX_PIXELS': (f"{_REMOVED} the engine's size limit answers the 413"),
 }
 
 
