@@ -31,7 +31,13 @@ INGEST_CLASS_LABELER = 'ingest'
 
 # Written by ingest from the detection itself and by no other writer, so the
 # detector's answer stays comparable with whatever class later replaces it.
-DETECTOR_FIELDS = ('detector_class_name', 'detector_class_id', 'detector_confidence')
+DETECTOR_FIELDS = (
+    'detector_class_name',
+    'detector_class_id',
+    'detector_confidence',
+    'box_detector',
+    'box_detector_version',
+)
 
 
 def region_seed_status(item: DetectedItem | None = None) -> RegionStatus | None:
@@ -75,6 +81,13 @@ class DetectedItem:
     detector_class_name: str | None = None
     detector_class_id: int | None = None
     detector_confidence: float | None = None
+    # Which detector found the BOX (its profile model name and version label), main detector
+    # included; ``class_detector`` says where the class came from and changes. A person's move
+    # clears the pair; a drawn or imported item has none.
+    box_detector: str | None = None
+    box_detector_version: str | None = None
+    # Index of the detector in the run's list (0 is the main one); picks the object id, never stored.
+    det_source: int = 0
     pe_embedding: Any | None = None  # np.ndarray | None, kept loose to avoid a numpy import here
     # Why there is no ``pe_embedding``; ignored when the vector is present.
     embedding_state: str | None = None

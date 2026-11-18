@@ -25,6 +25,8 @@ DETECTOR_MAPPING: dict[str, Any] = {
     'detector_class_name': {'type': 'keyword'},
     'detector_class_id': {'type': 'integer'},
     'detector_confidence': {'type': 'float'},
+    'box_detector': {'type': 'keyword'},
+    'box_detector_version': {'type': 'keyword'},
 }
 
 # The accuracy audit's sample marker and verdict

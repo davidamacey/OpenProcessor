@@ -224,4 +224,4 @@ async def test_mapping_migration_adds_the_fields_to_existing_indexes() -> None:
 
     client = SimpleNamespace(indices=SimpleNamespace(put_mapping=AsyncMock(return_value={})))
     result = await ensure_items_detector_fields(cast('Any', client))
-    assert set(result['fields_added']) == set(FIELDS)
+    assert set(result['fields_added']) == {*FIELDS, 'box_detector', 'box_detector_version'}

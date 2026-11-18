@@ -75,6 +75,8 @@ GEOMETRY_FIELDS: tuple[str, ...] = (
     'geometry_source',
     'detector_bbox_norm',
     'crop_rank_in_image',
+    'box_detector',
+    'box_detector_version',
 )
 """What a box edit replaces. ``geometry_revision`` is not one: a restore is itself a change, so it
 moves forward from the stored revision, as ``region_revision`` does."""
