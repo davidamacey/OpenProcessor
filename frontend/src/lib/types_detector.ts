@@ -249,11 +249,14 @@ export interface IngestProfileDoc extends IngestProfileCost {
 /** `IngestProfileValidation`: `POST /ingest_profiles/validate` (the report and the served cost). */
 export interface IngestProfileValidation extends ValidationReport, IngestProfileCost {}
 
-/** `IngestProfileCreateRequest`: `POST /ingest_profiles`. */
+/** `IngestProfileCreateRequest`: `POST /ingest_profiles`. A field an entry leaves out takes the
+ *  backend's own default. */
 export interface IngestProfileCreateRequest {
   name: string;
   description: string;
-  body: IngestProfileBody;
+  body: {
+    detectors: Array<Pick<IngestDetectorSpec, 'model'> & Partial<IngestDetectorSpec>>;
+  };
 }
 
 /** `IngestProfileActivateResponse`: the activation answer plus the served main-detector warning. */

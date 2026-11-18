@@ -27,39 +27,39 @@
     view: 'loading' | 'error' | 'ready';
     error?: string | null;
     onretry?: () => void;
-    detectors: IngestDetectorSpec[];
+    detectors?: IngestDetectorSpec[];
     /** The served `output` rows of the main and the later scope. */
-    mainOutputRow: IngestProfileFieldSchema | null;
-    laterOutputRow: IngestProfileFieldSchema | null;
+    mainOutputRow?: IngestProfileFieldSchema | null;
+    laterOutputRow?: IngestProfileFieldSchema | null;
     /** The served cap on the list. */
-    maxDetectors: number | null;
-    modelChoices: Choice[];
+    maxDetectors?: number | null;
+    modelChoices?: Choice[];
     modelError?: string | null;
-    cost: IngestProfileCost | null;
+    cost?: IngestProfileCost | null;
     /** The served report's issues, errors first. */
-    issues: ValidationIssue[];
-    editable: boolean;
-    saveState: 'idle' | 'unsaved' | 'saving' | 'saved';
-    onadd: (model: string) => void;
-    onremove: (index: number) => void;
-    onmove: (index: number, to: number) => void;
-    onoutput: (index: number, output: IngestDetectorOutput) => void;
+    issues?: ValidationIssue[];
+    editable?: boolean;
+    saveState?: 'idle' | 'unsaved' | 'saving' | 'saved';
+    onadd?: (model: string) => void;
+    onremove?: (index: number) => void;
+    onmove?: (index: number, to: number) => void;
+    onoutput?: (index: number, output: IngestDetectorOutput) => void;
   }
 
   let {
     view,
     error = null,
     onretry,
-    detectors,
-    mainOutputRow,
-    laterOutputRow,
-    maxDetectors,
-    modelChoices,
+    detectors = [],
+    mainOutputRow = null,
+    laterOutputRow = null,
+    maxDetectors = null,
+    modelChoices = [],
     modelError = null,
-    cost,
-    issues,
-    editable,
-    saveState,
+    cost = null,
+    issues = [],
+    editable = false,
+    saveState = 'idle',
     onadd,
     onremove,
     onmove,
@@ -96,13 +96,13 @@
 
   function add(): void {
     if (chosen === '') return;
-    onadd(chosen);
+    onadd?.(chosen);
     chosen = '';
   }
 
   async function move(index: number, to: number, focus: 'up' | 'down'): Promise<void> {
     if (to < 0 || to >= detectors.length) return;
-    onmove(index, to);
+    onmove?.(index, to);
     await tick();
     const row = list?.querySelectorAll('[data-testid="detector-row"]')[to];
     const buttons = [focus, focus === 'up' ? 'down' : 'up'].map((k) =>
@@ -136,7 +136,7 @@
       </p>
     {/if}
 
-    {#if cost}
+    {#if cost && detectors.length > 0}
       <div class="flex flex-col gap-2" data-testid="detector-cost">
         <p class="text-body text-fg-2" data-testid="cost-sentence">
           {cost.cost_sentence}
@@ -171,75 +171,80 @@
             data-model={d.model}
             data-main={i === 0}
           >
-            <div class="flex flex-wrap items-center gap-x-3 gap-y-2">
-              <span class="w-6 text-right text-meta tabular-nums text-fg-3">{i + 1}</span>
-              <code class="min-w-0 break-all text-fg-1" data-testid="detector-model"
-                >{d.model}</code
-              >
-              {#if i === 0}
-                <Badge tone="accent">Main detector</Badge>
-              {/if}
-              <span class="grow"></span>
-              <label class="flex items-center gap-2 text-meta text-fg-2">
-                Output
+            <div class="flex flex-wrap items-center justify-between gap-x-3 gap-y-2">
+              <div class="flex min-w-0 items-center gap-x-3">
+                <span class="w-6 shrink-0 text-right text-meta tabular-nums text-fg-3"
+                  >{i + 1}</span
+                >
+                <code class="min-w-0 break-all text-fg-1" data-testid="detector-model"
+                  >{d.model}</code
+                >
                 {#if i === 0}
-                  <span class="text-fg-1" data-testid="detector-output-fixed"
-                    >{words(mainOutput ?? d.output)}</span
-                  >
-                {:else}
-                  <select
-                    class="select-sm max-sm:min-h-11"
-                    disabled={!editable}
-                    value={d.output}
-                    data-testid="detector-output"
-                    onchange={(e) =>
-                      onoutput(
-                        i,
-                        (e.currentTarget as HTMLSelectElement)
-                          .value as IngestDetectorOutput,
-                      )}
-                  >
-                    {#each laterOutputRow?.choices ?? [d.output] as c (c)}
-                      <option value={c}>{words(c)}</option>
-                    {/each}
-                  </select>
+                  <Badge tone="accent">Main detector</Badge>
                 {/if}
-              </label>
-              <span class="flex items-center gap-1">
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon="arrow-up"
-                  class="max-sm:min-h-11 max-sm:min-w-11"
-                  aria-label="Move {d.model} up"
-                  title="Move up"
-                  data-move="up"
-                  disabled={!editable || i === 0}
-                  onclick={() => void move(i, i - 1, 'up')}
-                />
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon="arrow-down"
-                  class="max-sm:min-h-11 max-sm:min-w-11"
-                  aria-label="Move {d.model} down"
-                  title="Move down"
-                  data-move="down"
-                  disabled={!editable || i === detectors.length - 1}
-                  onclick={() => void move(i, i + 1, 'down')}
-                />
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  icon="trash"
-                  class="max-sm:min-h-11 max-sm:min-w-11"
-                  aria-label="Remove {d.model}"
-                  title="Remove from this profile"
-                  data-testid="detector-remove"
-                  disabled={!editable}
-                  onclick={() => onremove(i)}
-                />
-              </span>
+              </div>
+              <div class="flex items-center gap-2">
+                <label class="flex items-center gap-2 text-meta text-fg-2">
+                  Output
+                  {#if i === 0}
+                    <span class="text-fg-1" data-testid="detector-output-fixed"
+                      >{words(mainOutput ?? d.output)}</span
+                    >
+                  {:else}
+                    <select
+                      class="select-sm max-sm:min-h-11"
+                      disabled={!editable}
+                      value={d.output}
+                      data-testid="detector-output"
+                      onchange={(e) =>
+                        onoutput?.(
+                          i,
+                          (e.currentTarget as HTMLSelectElement)
+                            .value as IngestDetectorOutput,
+                        )}
+                    >
+                      {#each laterOutputRow?.choices ?? [d.output] as c (c)}
+                        <option value={c}>{words(c)}</option>
+                      {/each}
+                    </select>
+                  {/if}
+                </label>
+                <span class="flex items-center gap-1">
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon="arrow-up"
+                    class="max-sm:min-h-11 max-sm:min-w-11"
+                    aria-label="Move {d.model} up"
+                    title="Move up"
+                    data-move="up"
+                    disabled={!editable || i === 0}
+                    onclick={() => void move(i, i - 1, 'up')}
+                  />
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon="arrow-down"
+                    class="max-sm:min-h-11 max-sm:min-w-11"
+                    aria-label="Move {d.model} down"
+                    title="Move down"
+                    data-move="down"
+                    disabled={!editable || i === detectors.length - 1}
+                    onclick={() => void move(i, i + 1, 'down')}
+                  />
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    icon="trash"
+                    class="max-sm:min-h-11 max-sm:min-w-11"
+                    aria-label="Remove {d.model}"
+                    title="Remove from this profile"
+                    data-testid="detector-remove"
+                    disabled={!editable}
+                    onclick={() => onremove?.(i)}
+                  />
+                </span>
+              </div>
             </div>
             <ConfigIssueList issues={rowIssues} showField />
           </li>
