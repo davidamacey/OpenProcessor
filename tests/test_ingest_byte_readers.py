@@ -113,7 +113,7 @@ PICTURE_LIBRARY_MODULES: dict[str, str] = {
     'src/services/curation/assist/verify.py': 'temporary:read_time:D4c',
     'src/services/curation/bulk_ingest/preflight.py': 'temporary:read_time:D4c',
     'src/services/curation/crop_bytes.py': 'temporary:read_time:D4b',
-    'src/services/curation/crop_preview.py': 'temporary:read_time:D2',
+    'src/services/curation/crop_preview.py': 'temporary:read_time:D4b',
     'src/services/curation/dataset_import/proposals.py': 'temporary:dataset_import:D6',
     'src/services/curation/dataset_import/scan.py': 'temporary:dataset_import:D6',
     'src/services/curation/export_support.py': 'temporary:read_time:D4c',

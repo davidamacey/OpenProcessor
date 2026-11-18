@@ -1,25 +1,10 @@
 """Image-serving primitives for the curation labeling pipeline.
 
-The labeler frontend needs two things:
-
-1. Stream a source JPEG from disk (any mounted volume — NAS, NVM, object
-   store passthrough, etc.), optionally downscaled.
-2. Crop+resize a 128px thumbnail of a single item bbox, cached LRU
-   (2000 entries ~50MB). Used by cluster grids.
-
-This module used to also burn bbox overlays into the full-resolution
-source image server-side (the "expand to source" view). Every served
-image is now the clean source render (resize + EXIF transpose + crop,
-never a drawn box or label) — the frontend draws its own boxes from the
-geometry ``GET {prefix}/images/{image_id}`` already serves in
-source-image-normalized coordinates. There is no overlay flag to opt
-back into: the drawing code was removed, not hidden behind a query
-param.
-
-Why the API service and not a static file server: it is the only service
-with both OpenSearch metadata and the source files mounted, so the crop
-endpoint can derive the thumbnail from ``bbox_norm + JPEG`` without a
-second hop.
+What the picture routes still use from here: the safe path of a stored original, its source
+root and the typed ``source_missing`` answer, and the item lookup. The pictures themselves (crops,
+thumbnails, previews) are files the engine writes, served by
+:mod:`src.services.curation.derived_files`. :class:`ThumbnailCache` stays for the modules that
+still render crops in process (lane D4b removes it).
 
 The OpenSearch item lookup is intentionally factored into a private
 ``_fetch_crop()`` helper so unit tests can mock it easily.
@@ -45,8 +30,8 @@ from src.config import CurationConfig, get_curation_config
 from src.config.project_context import ProjectHasNoKeyError, ProjectNotBound, current_project_key
 from src.config.storage import configured_source_roots
 from src.core.exceptions import RequestRejectedError
-from src.services.curation.crop_preview import pixel_box, render_preview
-from src.utils.cpu_pool import run_cpu
+from src.domain.preview_geometry import pixel_box
+from src.services.curation.crop_preview import render_preview
 
 
 if TYPE_CHECKING:
@@ -307,23 +292,6 @@ class ThumbnailCache:
             self._misses += 1
         return thumb_bytes
 
-    async def get_or_compute_offloaded(
-        self,
-        image_path: Path,
-        bbox_norm: tuple[float, ...] | list[float],
-        size: int = 128,
-    ) -> bytes:
-        """:meth:`get_or_compute` for async handlers: a hit is served in place, a miss
-        decodes on the CPU pool. Concurrent misses for one key may each compute it once
-        (a per-process cache; the last write wins)."""
-        key = (str(image_path), self._normalize_bbox(bbox_norm), int(size))
-        with self._lock:
-            cached: bytes | None = self._cache.get(key)
-            if cached is not None:
-                self._hits += 1
-                return cached
-        return await run_cpu(self.get_or_compute, image_path, bbox_norm, size)
-
     @staticmethod
     def _render_thumbnail(
         image_path: Path,
@@ -345,7 +313,6 @@ class ThumbnailCache:
                     pad=SMALL_CROP_PAD,
                     min_side=size,
                     max_side=size,
-                    outline=False,
                 )
             # PIL.Image.thumbnail() preserves aspect ratio — fits the largest
             # dimension to ``size`` and scales the other proportionally. The
@@ -387,67 +354,6 @@ THUMBNAIL_CACHE = ThumbnailCache()
 
 
 # =============================================================================
-# Clean source-image rendering (no server-side overlays)
-# =============================================================================
-
-
-def _maybe_downscale(img: Image.Image, max_dim: int | None) -> Image.Image:
-    """Resize ``img`` so its longest edge is <= ``max_dim`` (Lanczos).
-
-    For full-res sources (e.g. 5472x3648) Lanczos on the decoded buffer
-    costs ~600 ms by itself. Callers that open the image with
-    ``Image.draft('RGB', (max_dim, max_dim))`` before calling here pay
-    a fraction of that because the JPEG decoder hands back a 4x or 8x
-    pre-scaled buffer; this function then tightens it the rest of the
-    way.
-    """
-    if max_dim is None or max_dim <= 0:
-        return img
-    w, h = img.size
-    longest = max(w, h)
-    if longest <= max_dim:
-        return img
-    scale = max_dim / longest
-    new_size = (max(1, int(w * scale)), max(1, int(h * scale)))
-    return img.resize(new_size, Image.Resampling.LANCZOS)
-
-
-async def render_source_image(
-    image_path: Path,
-    max_dim: int | None = None,
-) -> bytes:
-    """Render the clean source image as JPEG bytes on the CPU pool (see
-    :func:`_render_source_image`)."""
-    return await run_cpu(_render_source_image, image_path, max_dim)
-
-
-def _render_source_image(image_path: Path, max_dim: int | None) -> bytes:
-    """Render the clean source image as JPEG bytes: EXIF-transpose,
-    RGB-convert, optionally downscale, re-encode. No box, label or other
-    overlay is ever drawn — the frontend draws every box itself from
-    the geometry ``GET {prefix}/images/{image_id}`` serves.
-
-    Pass ``max_dim`` to cap the longest side so the labeler can pull a
-    review-friendly preview (~1024px) instead of the full-resolution
-    source — the JPEG drops from ~2.2 MB to ~200 KB.
-    """
-    with Image.open(image_path) as src:
-        # JPEG draft mode lets the decoder return a pre-scaled buffer
-        # directly — for a 5472x3648 source asked to fit in 1280px the
-        # decoder hands back a 1368x912 image without a separate resize
-        # pass. ``_maybe_downscale`` then tightens it to the exact cap.
-        if max_dim and src.format == 'JPEG':
-            src.draft('RGB', (max_dim, max_dim))
-        img = ImageOps.exif_transpose(src)
-        if img.mode != 'RGB':
-            img = img.convert('RGB')
-        img = _maybe_downscale(img, max_dim)
-        buf = io.BytesIO()
-        img.save(buf, format='JPEG', quality=88)
-        return buf.getvalue()
-
-
-# =============================================================================
 # OpenSearch crop fetcher (stub-friendly)
 # =============================================================================
 
@@ -456,7 +362,7 @@ def _crop_source_includes() -> list[str]:
     """``_source_includes`` for :func:`_fetch_crop`.
 
     Every field any ``crops_router`` route actually reads off the
-    returned doc: ``image_path`` (all three routes), ``bbox_norm``
+    returned doc: ``image_id`` and ``image_path`` (all routes), ``bbox_norm``
     (``crop_thumbnail``), and the region box list (``crop_region_thumbnail``
     renders one box by id). Without this narrowed list, a bare ``.get()``
     also decompresses the item's embedding vectors + nested history JSON,
@@ -464,7 +370,7 @@ def _crop_source_includes() -> list[str]:
     """
     from src.config import get_region_fields
 
-    return ['image_path', 'bbox_norm', get_region_fields().boxes]
+    return ['image_id', 'image_path', 'bbox_norm', get_region_fields().boxes]
 
 
 async def _fetch_crop(

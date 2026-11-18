@@ -40,6 +40,7 @@ if TYPE_CHECKING:
 MAX_CUTS_PER_CALL = 512
 #: The engine plan of a render on a miss: no branch, only the ``derived`` work.
 _NO_BRANCH_PLAN = wire.EnginePlan(branches=())
+_WHOLE_FRAME = (0.0, 0.0, 1.0, 1.0)
 #: What a client is told to wait when the engine could not take the render (seconds).
 RETRY_AFTER_SECONDS = 5
 _BUSY_REASONS = frozenset({OVERLOADED, CALL_FAILED, DERIVED_FAILED})
@@ -201,6 +202,19 @@ async def rendition_store_key(photo: DerivedPhoto, size: int) -> str:
     return key
 
 
+async def whole_frame_store_key(photo: DerivedPhoto, max_dim: int) -> str:
+    """The store key of the whole photo with its long side at most ``max_dim``.
+
+    Up to the largest thumbnail that is :func:`rendition_store_key`; above it a whole-frame crop
+    variant (box ``[0, 0, 1, 1]``, no padding, ``max_side`` of ``max_dim`` held to the engine's
+    bound), written once on a miss. A photo smaller than that is served at its own size.
+    """
+    largest = derived_keys.RENDITIONS[-1]
+    if max_dim <= largest.long_side:
+        return await rendition_store_key(photo, max_dim)
+    return await crop_store_key(photo, _WHOLE_FRAME, max_side=min(max_dim, derived_keys.MAX_SIDE))
+
+
 def derived_bytes(key: str) -> bytes:
     """The bytes of a derived file in the store (blocking: callers off the loop use a thread)."""
     _check_derived_key(key)
@@ -237,4 +251,5 @@ __all__ = [
     'rendition_for',
     'rendition_store_key',
     'served_file',
+    'whole_frame_store_key',
 ]

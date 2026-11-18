@@ -297,35 +297,6 @@ def test_thumbnail_cache_uses_pil_correctly(
 # =============================================================================
 
 
-def test_render_source_image_returns_jpeg(sample_image: Path) -> None:
-    jpeg = asyncio.run(svc.render_source_image(sample_image))
-    assert jpeg.startswith(b'\xff\xd8'), 'must be JPEG magic bytes'
-    assert jpeg.endswith(b'\xff\xd9'), 'must be JPEG end-of-image marker'
-
-
-def test_render_source_image_is_pixel_identical_to_a_clean_manual_render(
-    sample_image: Path,
-) -> None:
-    """K6: `render_source_image` must never draw a box/label — its output
-    must be pixel-identical to the same EXIF-transpose+RGB-convert+encode
-    pipeline applied with no drawing step at all."""
-    from PIL import Image, ImageOps
-
-    jpeg = asyncio.run(svc.render_source_image(sample_image))
-    got = Image.open(io.BytesIO(jpeg))
-
-    with Image.open(sample_image) as src:
-        expected_img = ImageOps.exif_transpose(src)
-        if expected_img.mode != 'RGB':
-            expected_img = expected_img.convert('RGB')
-        buf = io.BytesIO()
-        expected_img.save(buf, format='JPEG', quality=88)
-        expected = Image.open(io.BytesIO(buf.getvalue()))
-
-    assert got.size == expected.size
-    assert list(got.getdata()) == list(expected.getdata())
-
-
 def test_render_source_image_has_no_overlay_drawing_helpers_left() -> None:
     """K6: the drawing helpers themselves must be gone, not just unused —
     guards against a future caller quietly re-wiring an overlay back in."""
@@ -341,12 +312,64 @@ def test_render_source_image_has_no_overlay_drawing_helpers_left() -> None:
         assert not hasattr(svc, name), f'{name} should have been removed (K6)'
 
 
-def test_render_source_image_downscales_with_max_dim(sample_image: Path) -> None:
-    jpeg = asyncio.run(svc.render_source_image(sample_image, max_dim=8))
-    from PIL import Image
+# =============================================================================
+# A box under 32 px is served with its surroundings (ThumbnailCache until lane D4b removes it)
+# =============================================================================
 
-    img = Image.open(io.BytesIO(jpeg))
-    assert max(img.size) <= 8
+TINY = (0.5, 0.5, 0.5 + 7 / 400, 0.5 + 7 / 300)  # 7 x 7 px in a 400 x 300 photo
+
+
+@pytest.fixture
+def small_photo(tmp_path: Path) -> Path:
+    import numpy as np
+
+    path = tmp_path / 'photo.jpg'
+    rng = np.random.default_rng(1)
+    Image.fromarray(rng.integers(0, 255, (300, 400, 3), dtype=np.uint8)).save(path, quality=95)
+    return path
+
+
+def _size(jpeg: bytes) -> tuple[int, int]:
+    with Image.open(io.BytesIO(jpeg)) as img:
+        return img.size
+
+
+def test_the_thumbnail_of_a_tiny_box_is_the_padded_context_at_the_thumbnail_size(
+    small_photo: Path,
+) -> None:
+    """A 7 px cut shown as a 7 px image is a black tile in a 128 px card; below 32 px the
+    thumbnail is the box with its surroundings at the requested size instead."""
+    assert max(_size(svc.ThumbnailCache._render_thumbnail(small_photo, TINY, 384))) == 384
+
+
+def test_a_box_of_32_px_or_more_keeps_the_plain_thumbnail(small_photo: Path) -> None:
+    box = (0.5, 0.5, 0.5 + 32 / 400 + 1e-6, 0.5 + 20 / 300 + 1e-6)
+    assert _size(svc.ThumbnailCache._render_thumbnail(small_photo, box, 384)) == (32, 20)
+    just_under = (0.5, 0.5, 0.5 + 31 / 400 + 1e-6, 0.5 + 20 / 300 + 1e-6)
+    assert max(_size(svc.ThumbnailCache._render_thumbnail(small_photo, just_under, 384))) == 384
+
+
+def test_a_box_under_one_pixel_wide_still_renders_instead_of_a_400(small_photo: Path) -> None:
+    """int() truncation collapsed a sub-pixel box to no area: the card showed a broken image."""
+    sliver = (0.5004, 0.5, 0.5009, 0.52)  # both x edges map to pixel 200
+    assert max(_size(svc.ThumbnailCache._render_thumbnail(small_photo, sliver, 128))) == 128
+
+
+@pytest.mark.parametrize(
+    ('box', 'pad', 'low', 'high', 'longest'),
+    [
+        (TINY, 0.6, 320, 1024, 320),  # a tiny box is enlarged to the minimum side
+        ((0.0, 0.0, 1.0, 1.0), 0.6, 100, 200, 200),  # a large context is shrunk to the maximum
+        ((0.25, 0.25, 0.75, 0.75), 0.0, 100, 1024, 200),  # inside the limits it keeps its size
+    ],
+)
+def test_the_context_cut_is_scaled_into_its_side_bounds(
+    small_photo: Path, box: tuple[float, ...], pad: float, low: int, high: int, longest: int
+) -> None:
+    from src.services.curation.crop_preview import render_preview
+
+    jpeg = render_preview(small_photo, box, pad=pad, min_side=low, max_side=high)
+    assert max(_size(jpeg)) == longest
 
 
 # =============================================================================
@@ -374,7 +397,7 @@ class _FakeOSClient:
 
 
 def test_fetch_crop_returns_source() -> None:
-    src = {'image_path': 'archive/foo.jpg', 'bbox_norm': [0.1, 0.1, 0.5, 0.5]}
+    src = {'image_id': 'a' * 32, 'image_path': 'archive/foo.jpg', 'bbox_norm': [0.1, 0.1, 0.5, 0.5]}
     client = _FakeOSClient(source=src)
     result = asyncio.run(svc._fetch_crop('crop_1', client))
     assert result == src
@@ -412,17 +435,17 @@ def test_fetch_crop_uses_configured_items_index() -> None:
 def test_fetch_crop_uses_source_includes_covering_every_caller_field() -> None:
     """No embeddings/history round-trip — only the fields any
     ``crops_router`` route actually reads off the returned doc."""
-    src = {'image_path': 'archive/foo.jpg', 'bbox_norm': [0.1, 0.1, 0.5, 0.5]}
+    src = {'image_id': 'a' * 32, 'image_path': 'archive/foo.jpg', 'bbox_norm': [0.1, 0.1, 0.5, 0.5]}
     client = _FakeOSClient(source=src)
     asyncio.run(svc._fetch_crop('crop_1', client))
     assert client.last_call is not None
     includes = client.last_call['_source_includes']
     assert includes is not None
-    # image_path: all three crops_router routes.
-    # bbox_norm: crop_thumbnail.
+    # image_id and image_path: every crops_router route (they name the derived file).
+    # bbox_norm: the item's own crop and preview.
     # region box list: crop_region_thumbnail (renders one box by id).
     # class_name is deliberately NOT in this list: no crop route draws a label.
-    for field in ('image_path', 'bbox_norm', get_region_fields().boxes):
+    for field in ('image_id', 'image_path', 'bbox_norm', get_region_fields().boxes):
         assert field in includes, f'{field!r} missing from _source_includes: {includes}'
     assert 'class_name' not in includes
 

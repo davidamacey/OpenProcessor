@@ -131,6 +131,12 @@ class ImageIdentity:
     resolved: Resolved
     adopt_existing: bool = False
 
+    @property
+    def image_id(self) -> str:
+        """The photo's wire id: the stored one, or the id its content gets."""
+        existing = self.resolved.existing
+        return content_image_id(self.resolved.key) if existing is None else existing['image_id']
+
 
 class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
     """Generic per-image ingest orchestrator.
@@ -258,11 +264,10 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         resolved = identity.resolved
         existing = resolved.existing
         repair: RepairTarget | None = None
+        image_id = identity.image_id
         if existing is None:
-            image_id = content_image_id(resolved.key)
             resolved_path = image_path
         else:
-            image_id = existing['image_id']
             resolved_path = existing.get('image_path') or image_path
             if not identity.adopt_existing:  # an incomplete image nobody is writing: complete it
                 repair = RepairTarget(image_id)

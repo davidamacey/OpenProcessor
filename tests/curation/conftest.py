@@ -264,9 +264,33 @@ def _no_live_loop_hold_offline(
 
 
 @pytest.fixture(autouse=True)
-def _ingest_project_has_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The bound test project is a record with no database behind it, so no ``lock_key``; an ingest
-    names its derived files by that key (``ingest_derived_spec``)."""
-    from src.services.curation import ingest_gpu_decode
+def _default_project_has_a_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The bound test project is a record with no database behind it, so no ``lock_key``; the
+    engine's derived files are named by that key (``current_project_key``)."""
+    from src.config.project_context import try_current_project
 
-    monkeypatch.setattr(ingest_gpu_decode, 'current_project_key', lambda: 12)
+    bound = try_current_project()
+    if bound is not None:
+        monkeypatch.setattr(bound.record, 'lock_key', 12, raising=False)
+
+
+@pytest.fixture
+def derived_store(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """An empty local store the derived-file readers look in (``OP_STORAGE_URL``)."""
+    root = tmp_path / 'store'
+    root.mkdir()
+    monkeypatch.setenv('OP_STORAGE_URL', f'file://{root}')
+    return root
+
+
+@pytest.fixture
+def derived_engine(derived_store: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The engine of a render on a miss: it writes into ``derived_store`` and records its calls."""
+    from curation.derived_fakes import FakeDerivedEngine
+    from src.app.resources import AppResources
+    from src.services.curation import derived_files
+
+    fake = FakeDerivedEngine(derived_store)
+    monkeypatch.setattr(derived_files, 'call_engine', fake)
+    monkeypatch.setattr(AppResources, 'frame_engine_pool', object())
+    return fake
