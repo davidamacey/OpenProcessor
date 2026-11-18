@@ -62,9 +62,20 @@ pub struct IngestImageResponse {
     /// The client's identifier for the photo.
     #[serde(default)]
     pub source_identifier: Option<String>,
-    /// The secondary detector's failure, when it failed and was skipped.
+    /// The later detectors that failed on this photo; the other detectors' boxes stand.
     #[serde(default)]
-    pub secondary_detector_error: Option<String>,
+    pub detector_errors: Vec<DetectorError>,
+}
+
+/// A later detector that failed on one photo (`DetectorError`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DetectorError {
+    /// The detector's index in the plan (0 is the main one).
+    pub detector: u32,
+    /// The detector's model name.
+    pub model: String,
+    /// What the engine said.
+    pub error: String,
 }
 
 impl IngestImageResponse {
@@ -86,7 +97,7 @@ impl IngestImageResponse {
             error: Some(error),
             error_kind: Some(error_kind.to_string()),
             source_identifier: Some(identifier.to_string()),
-            secondary_detector_error: None,
+            detector_errors: Vec::new(),
         }
     }
 
@@ -118,9 +129,9 @@ pub struct BatchSummary {
     /// Crops stored.
     #[serde(default)]
     pub crops_indexed: u64,
-    /// Photos where the secondary detector failed and was skipped.
+    /// Photos where a later detector failed.
     #[serde(default)]
-    pub secondary_detector_failures: u64,
+    pub detector_failures: u64,
     /// Crops stored with a vector.
     #[serde(default)]
     pub n_embedded: u64,
@@ -182,7 +193,7 @@ pub fn merge(early: Vec<IngestImageResponse>, batch: Option<SinkBatch>) -> Batch
         summary.duplicates += b.duplicates;
         summary.failed += b.failed;
         summary.crops_indexed += b.crops_indexed;
-        summary.secondary_detector_failures += b.secondary_detector_failures;
+        summary.detector_failures += b.detector_failures;
         summary.n_embedded += b.n_embedded;
         summary.n_not_embedded += b.n_not_embedded;
         summary.n_embed_failed += b.n_embed_failed;
