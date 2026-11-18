@@ -33,7 +33,6 @@ def test_defaults_use_path_types() -> None:
     assert isinstance(cfg.class_registry_path, Path)
     assert isinstance(cfg.source_root, Path)
     assert isinstance(cfg.state_dir, Path)
-    assert isinstance(cfg.crop_cache_dir, Path)
     assert isinstance(cfg.bakeoff_eval_root, Path)
 
 

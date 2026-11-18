@@ -66,8 +66,6 @@ def _project_scoped_dirs(record: ProjectRecord) -> list[tuple[Path, Path]]:
         (record.resources.project_state_dir, state_projects_root),
         (record.resources.upload_root, state_projects_root),
         (record.resources.bakeoff_results_dir, state_projects_root),
-        # The tmpfs crop cache keys its files per project (<crop_cache_dir>/<slug>).
-        (base.crop_cache_dir / record.slug, base.crop_cache_dir),
     ]
 
 

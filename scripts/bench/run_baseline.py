@@ -382,9 +382,6 @@ def build_parser() -> argparse.ArgumentParser:
         help='the frame engine metrics endpoint (stage counters), e.g. http://127.0.0.1:4613/metrics',
     )
     p.add_argument(
-        '--crop-cache-dir', type=Path, help='host directory of the crop cache, sized at the end'
-    )
-    p.add_argument(
         '--gpu-interval',
         type=float,
         default=1.0,
@@ -483,11 +480,9 @@ def run(
         total_ok = sum(b.ok for b in batches)
         storage: dict[str, float] = {}
         if args.opensearch_url:
-            cache = _dir_bytes(args.crop_cache_dir) if args.crop_cache_dir else 0
             storage = storage_summary(
                 images=total_ok,
                 store_bytes=_settle_store_bytes(client, args.opensearch_url.rstrip('/'), slug),
-                crop_cache_bytes=cache,
             )
 
     load_end = loadavg()

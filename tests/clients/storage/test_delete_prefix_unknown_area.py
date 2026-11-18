@@ -21,7 +21,7 @@ def _store(tmp_path: Path):
             source=tmp_path / 's',
             projects=tmp_path / 'p',
             models=tmp_path / 'm',
-            cache=tmp_path / 'c',
+            staging=tmp_path / 'c',
             upgrade=tmp_path / 'u',
             bakeoff_results=tmp_path / 'b',
             pytorch_models=tmp_path / 'pt',

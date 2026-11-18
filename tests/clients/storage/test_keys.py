@@ -45,7 +45,7 @@ def test_root_names_are_the_plan_roots() -> None:
         'source',
         'projects',
         'models',
-        'cache',
+        'staging',
         'upgrade',
         'bakeoff_results',
         'store',
@@ -76,3 +76,11 @@ def test_rust_key_and_python_key_are_inverse_on_an_original() -> None:
 def test_the_other_keys_are_left_alone(key: str) -> None:
     assert rust_key(key) == key
     assert python_key(key) == key
+
+
+def test_cache_is_not_a_root_and_its_keys_are_refused() -> None:
+    assert 'cache' not in ROOT_NAMES
+    with pytest.raises(ValueError, match='unknown storage root'):
+        make_key('cache', 'vlm_batch')
+    with pytest.raises(ValueError, match='unknown storage root'):
+        parse_key('cache/vlm_batch/x')

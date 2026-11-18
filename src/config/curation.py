@@ -112,22 +112,15 @@ class CurationConfig:
     # OP_PHOTO_PATH_URL: the Rust front's internal listener; empty where nothing needs it.
     photo_path_url: str = ''
     state_dir: Path = Path('/var/lib/openprocessor')
-    crop_cache_dir: Path = Path('/dev/shm/openprocessor_crops')  # nosec B108 — intentional tmpfs cache
-    # ST-1: crop-cache prune threshold. write_crop_cache had no cap, so a
-    # tmpfs mount without an OS-level size limit grows unbounded. 0 disables
-    # pruning (op.periodic.cache_prune becomes a no-op).
-    # One cap over every project's directory under crop_cache_dir; an evicted
-    # crop is a cache miss (re-cropped from the source image), not an error.
-    crop_cache_max_bytes: int = 3 * 1024**3
     # Long-side caps in pixels. 0 = off (the crop at source size, the VLM payload at
-    # crop_bytes.VLM_CROP_SIZE).
+    # vlm_batch.VLM_CROP_SIZE).
     crop_max_side: int = 0
     vlm_crop_max_side: int = 0
     # BA-1: server-managed, content-addressed root for uploaded image
     # bytes (POST /ingest/upload). Added to _configured_roots() (see
     # image_serving.py) so the path guards accept it. Default lives
-    # under state_dir, following the crop_cache_dir precedent for a
-    # server-owned data directory that isn't a mounted source archive.
+    # under state_dir, as a server-owned data directory that isn't a
+    # mounted source archive.
     upload_root: Path = _FROM_DEFAULT_PROJECT_PATH
 
     # BA-2/BA-5: /ingest/upload + /ingest/batch request limits, served on
@@ -342,8 +335,6 @@ class CurationConfig:
             ),
             photo_path_url=_str('PHOTO_PATH_URL', defaults.photo_path_url),
             state_dir=_path('STATE_DIR', defaults.state_dir),
-            crop_cache_dir=_path('CROP_CACHE_DIR', defaults.crop_cache_dir),
-            crop_cache_max_bytes=_int('CROP_CACHE_MAX_BYTES', defaults.crop_cache_max_bytes),
             crop_max_side=_int('CROP_MAX_SIDE', defaults.crop_max_side),
             vlm_crop_max_side=_int('VLM_CROP_MAX_SIDE', defaults.vlm_crop_max_side),
             upload_max_images_per_request=_int(

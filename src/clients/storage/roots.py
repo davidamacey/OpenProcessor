@@ -105,7 +105,7 @@ def build_rooted_store(paths: StorageRootPaths) -> RootedStore:
         'source': paths.source,
         'projects': paths.projects,
         'models': paths.models,
-        'cache': paths.cache,
+        'staging': paths.staging,
         'upgrade': paths.upgrade,
         'bakeoff_results': paths.bakeoff_results,
         PYTORCH_MODELS_PART: paths.pytorch_models,

@@ -13,7 +13,6 @@ test runs against the per-photo code too.
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 import uuid
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
@@ -91,9 +90,7 @@ def _service(tmp_path: Path, ensurer: Any = None) -> tuple[CurationIngestService
         registry=Registry(),  # type: ignore[arg-type]
         profile=profile,
         pe_encoder=FakePEEncoder(),
-        config=dataclasses.replace(
-            CurationConfig(), crop_cache_dir=tmp_path / 'crops', crop_cache_max_bytes=0
-        ),
+        config=CurationConfig(),
         policy=IngestPolicy(),
         class_ensurer=ensurer,
     )

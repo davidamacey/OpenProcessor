@@ -235,7 +235,7 @@ reports when the two disagree.
 
 **Several hosts.** Job state, events and claims are in PostgreSQL and Valkey, so API and worker
 replicas can run on more than one host against one control plane. They need a shared POSIX volume
-for the state directory, the crop cache, exports and `data/projects`. The GPU-arbiter overlay is
+for the state directory, exports and `data/projects`. The GPU-arbiter overlay is
 single-host (it needs the local Docker socket).
 
 **Upgrades are stop-the-world in 0.7.0:** old and new processes never run together, and

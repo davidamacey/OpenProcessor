@@ -203,7 +203,6 @@ def build_stack(vlm_api: VlmApi, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 
     import src.config.curation_accessors as curation_config_mod
 
-    monkeypatch.setenv('OP_CROP_CACHE_DIR', str(tmp_path / 'crop_cache'))
     _install_derived_engine(tmp_path, monkeypatch)
     monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
 

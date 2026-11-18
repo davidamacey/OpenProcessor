@@ -8,7 +8,6 @@ from placing items in clusters and the background retrains from running.
 from __future__ import annotations
 
 import asyncio
-import dataclasses
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
@@ -60,9 +59,7 @@ def _index(policy: IngestPolicy, tmp_path: Any) -> tuple[list[dict[str, Any]], A
     service = SimpleNamespace(
         policy=policy,
         profile=SimpleNamespace(batch_limit=16),
-        config=dataclasses.replace(
-            CurationConfig(), crop_cache_dir=tmp_path / 'crops', crop_cache_max_bytes=0
-        ),
+        config=CurationConfig(),
         region_seed_status=None,
         _bulk_index=_bulk_index,
         _publish_created=_no_publish,

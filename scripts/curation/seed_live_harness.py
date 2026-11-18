@@ -492,7 +492,7 @@ async def _seed(args: argparse.Namespace) -> int:
                     await client.indices.delete(index=name, ignore=[404])
                 except OpenSearchException as exc:
                     print(f'  (wipe) {name}: {exc}')
-            for sub in ('projects', 'state', 'crop_cache'):
+            for sub in ('projects', 'state'):
                 target = Path(args.data_root) / sub
                 if target.is_dir():
                     shutil.rmtree(target)

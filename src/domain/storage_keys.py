@@ -13,7 +13,7 @@ from src.domain import derived_keys
 
 
 ROOT_NAMES = frozenset(
-    {'source', 'projects', 'models', 'cache', 'upgrade', 'bakeoff_results', 'store'}
+    {'source', 'projects', 'models', 'staging', 'upgrade', 'bakeoff_results', 'store'}
 )
 
 # The Rust store names a kept original ``projects/<key>/originals/...``; Python reads it under its

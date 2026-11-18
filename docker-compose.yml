@@ -318,10 +318,6 @@ services:
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       - ./cache/huggingface:/home/appuser/.cache/huggingface  # HuggingFace tokenizers (appuser)
-      # ST-1: shared tmpfs item-crop cache with curation-detection-worker.
-      # curation-vlm-worker doesn't need it -- it reads crops through the
-      # API's /vlm/label_batch.
-      - openprocessor-crop-cache:/var/cache/openprocessor/crops
       # G-06: source image root for curation ingest (OP_SOURCE_ROOT below).
       # Must be mounted at the SAME container path in curation-detection-worker
       # -- the worker resolves item paths against the same root the API used
@@ -374,7 +370,6 @@ services:
       # HuggingFace cache configuration (appuser home directory)
       - HF_HOME=/home/appuser/.cache/huggingface
       - HF_HUB_CACHE=/home/appuser/.cache/huggingface/hub
-      - OP_CROP_CACHE_DIR=/var/cache/openprocessor/crops
       # Project delete soft-deletes the project's MLflow experiment over
       # REST (the API image has no mlflow package); unset = reported as
       # mlflow_cleanup: skipped_not_configured.
@@ -652,7 +647,6 @@ services:
       - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
-      - openprocessor-crop-cache:/var/cache/openprocessor/crops
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
       # The promote job writes the served model under the Triton repository.
@@ -783,7 +777,6 @@ services:
       # reaches Triton's HTTP (8000) and metrics (8002) ports over triton_net.
       - OP_TRITON_MODEL_REPO=/models
       - OP_TRITON_HTTP_URL=http://triton-server:8000
-      - OP_CROP_CACHE_DIR=/var/cache/openprocessor/crops
       # db_backup tick: pg_dump as the owner role, straight to Postgres (never a pooler), into a
       # mounted directory that does not share the Postgres volume.
       - OP_DB_DIRECT_HOST=${OP_DB_DIRECT_HOST:-postgres}
@@ -800,8 +793,6 @@ services:
       - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
-      # cache_prune prunes the same crop cache that ingest fills.
-      - openprocessor-crop-cache:/var/cache/openprocessor/crops
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
       - ./models:/models:ro
@@ -865,7 +856,6 @@ services:
       - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
-      - openprocessor-crop-cache:/var/cache/openprocessor/crops
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
     healthcheck:
@@ -1245,8 +1235,6 @@ services:
       - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
-      # ST-1: shared with api -- see that service's mount comment.
-      - openprocessor-crop-cache:/var/cache/openprocessor/crops
       # G-06: same source root, same container path, as api -- the
       # worker resolves item source paths written at ingest time against
       # this mount. See docs/CURATION.md "Mounting your image source".
@@ -1271,7 +1259,6 @@ services:
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
       - TRITON_URL=triton-server:8001
       - OPENSEARCH_URL=http://opensearch:9200
-      - OP_CROP_CACHE_DIR=/var/cache/openprocessor/crops
       - OP_SOURCE_ROOT=${OP_SOURCE_ROOT:-/data/source}
       # D5: the segmenter leg is opt-in. Empty OP_SEGMENTER_URL makes it a
       # documented no-op (see scripts/curation/worker/client.py
@@ -2140,14 +2127,3 @@ volumes:
   openprocessor-pg:
   openprocessor-queue:
   mlflow_data:
-  # ST-1: shared tmpfs item-crop cache (api + curation-detection-worker).
-  # Size is the OS-level ceiling; OP_CROP_CACHE_MAX_BYTES (default 3 GiB,
-  # see CurationConfig.crop_cache_max_bytes) prunes the *content* down
-  # before this fills. Files sit under <mount>/<project slug>/; the cap covers
-  # every project together and a project delete removes its own directory.
-  openprocessor-crop-cache:
-    driver: local
-    driver_opts:
-      type: tmpfs
-      device: tmpfs
-      o: "size=4g,uid=1000,gid=999,mode=0770"

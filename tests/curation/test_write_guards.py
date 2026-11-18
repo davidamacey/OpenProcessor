@@ -327,21 +327,8 @@ class TestVlmLabelBatchHumanGuard:
         per-crop ``is_locked_class`` check, a human-owned crop's
         class_source/label_source could get silently overwritten by
         whatever the VLM returned.
-
-        A real crop-cache JPEG is planted so the crop reaches the same
-        "ready to send to the VLM" point the unguarded code would —
-        without it, an unrelated jpeg-fetch failure would make this test
-        pass for the wrong reason regardless of the guard.
         """
-        import io
-
-        from PIL import Image
-
-        monkeypatch.setenv('OP_CROP_CACHE_DIR', str(tmp_path))
         crop_id = 'human-crop-1'
-        buf = io.BytesIO()
-        Image.new('RGB', (64, 64), (10, 20, 30)).save(buf, format='JPEG')
-        (tmp_path / f'{crop_id}.jpg').write_bytes(buf.getvalue())
 
         import src.services.curation.vlm_batch as vlm_mod
         from src.services.curation.vlm_batch import run_label_batch

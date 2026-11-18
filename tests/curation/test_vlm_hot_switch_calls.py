@@ -76,7 +76,6 @@ def stack(vlm_api, tmp_path, monkeypatch: pytest.MonkeyPatch, reference_region_p
             'class_validated': False,
         }
     items = QueryFakeOpenSearch({ITEMS: docs})
-    monkeypatch.setenv('OP_CROP_CACHE_DIR', str(tmp_path))
     import src.config.curation_accessors as curation_config_mod
     import src.services.curation.vlm_batch as vlm_mod
 

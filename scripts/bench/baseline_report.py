@@ -196,12 +196,10 @@ def ingest_summary(
     }
 
 
-def storage_summary(*, images: int, store_bytes: int, crop_cache_bytes: int) -> dict[str, float]:
+def storage_summary(*, images: int, store_bytes: int) -> dict[str, float]:
     return {
         'store_bytes': store_bytes,
-        'crop_cache_bytes': crop_cache_bytes,
         'store_bytes_per_image': store_bytes / images if images else 0.0,
-        'crop_cache_bytes_per_image': crop_cache_bytes / images if images else 0.0,
     }
 
 

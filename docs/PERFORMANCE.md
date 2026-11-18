@@ -422,7 +422,7 @@ peak memory per GPU from `nvidia-smi` (skipped if absent); the change in every
 `op_*` series of the API, optionally the worker (`--worker-metrics-url`) and
 the Triton metrics endpoint (`--triton-metrics-url`, whose `compute_input`
 counters are the host-to-device time); store bytes per image after a refresh
-and force-merge (`--opensearch-url`) and crop-cache bytes (`--crop-cache-dir`).
+and force-merge (`--opensearch-url`).
 
 The per-stage timers are the `op_pipeline_stage_seconds` histogram and the
 `op_pipeline_stage_bytes_total` counter, labelled `stage`. The stages are `decode`,

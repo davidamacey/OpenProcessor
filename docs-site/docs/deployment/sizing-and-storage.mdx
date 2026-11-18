@@ -89,7 +89,6 @@ see [GPU sizing](./gpu-sizing.mdx) and the plan it prints.
 | MLflow | named volume `mlflow_data` |
 | Prometheus, Grafana, Loki | named volumes (monitoring profile) |
 | Images, exports, models, caches | the install directory (`data/`, `models/`, `cache/`) |
-| Crop cache | tmpfs, rebuilt on restart |
 
 `./openprocessor upgrade` backs up release files, `.env` and state to
 `backups/<UTC timestamp>/` first; it does not copy the OpenSearch volume or `data/`.

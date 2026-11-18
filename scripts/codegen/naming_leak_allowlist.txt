@@ -75,7 +75,6 @@ src/services/training/preflight_checks.py:lpr_single_class # comment explaining 
 
 # Historical/provenance docstrings describing what a field or alias used to
 # be (not a live hardcoded value).
-tests/curation/test_crop_cache_dir_consistency.py:GEMMA_CROP_CACHE_DIR # historical: documents the pre-fix env-var mismatch this test guards against
 tests/curation/test_crops_browse_params.py:hdd_source # negative test: asserts the retired hdd_source query param is gone
 tests/curation/test_router_wireup.py:plate_meta # historical: names the reference test file's pre-port route name
 tests/records/test_holdout_freeze_route_pg.py:v6_original_label|hdd_user_label # historical: documents the retired label_source filter this fix removed

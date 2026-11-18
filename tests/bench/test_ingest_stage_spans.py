@@ -7,7 +7,6 @@ turning back into unattributed API CPU.
 
 from __future__ import annotations
 
-import dataclasses
 import io
 from types import SimpleNamespace
 
@@ -106,9 +105,7 @@ def index_service(tmp_path):
         policy=IngestPolicy(),
         profile=SimpleNamespace(batch_limit=16),
         pe_encoder=_Encoder(),
-        config=dataclasses.replace(
-            CurationConfig(), crop_cache_dir=tmp_path / 'crops', crop_cache_max_bytes=0
-        ),
+        config=CurationConfig(),
         region_seed_status=None,
         _bulk_index=_bulk_index,
         _publish_created=_no_publish,

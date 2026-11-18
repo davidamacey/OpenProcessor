@@ -89,7 +89,7 @@ RETIRED_ENV: dict[str, str] = {
     'SAM_WORKER_GEMMA_VISIBLE_CONCURRENCY': 'OP_REGION_WORKER_VLM_VISIBLE_CONCURRENCY',
     'SAM_WORKER_METRICS_PORT': 'OP_REGION_WORKER_METRICS_PORT',
     'OP_REGION_DETECTION_SAM_TEXT_PROMPT': 'OP_REGION_DETECTION_SEGMENTER_TEXT_PROMPT',
-    'GEMMA_CROP_CACHE_DIR': 'OP_CROP_CACHE_DIR',
+    'GEMMA_CROP_CACHE_DIR': f'{_REMOVED} derived files live in the store; there is no crop cache',
     # The backbone embedding field and its dual-head export were removed.
     'OP_BACKBONE_EMBEDDING_DIM': f'{_REMOVED} the backbone_embedding field no longer exists',
     # DetectionProfile.feature_output went with the backbone embedding.
@@ -167,6 +167,9 @@ RETIRED_ENV: dict[str, str] = {
     'OP_INGEST_GPU_DECODE': (
         f'{_REMOVED} the frame engine decodes every photo; the API has no host stage to fall back to'
     ),
+    # The tmpfs crop cache is gone: the engine writes crops and thumbnails into the store.
+    'OP_CROP_CACHE_DIR': f'{_REMOVED} derived files live in the store; there is no crop cache',
+    'OP_CROP_CACHE_MAX_BYTES': f'{_REMOVED} derived files live in the store; there is no crop cache',
 }
 
 
