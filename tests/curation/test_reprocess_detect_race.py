@@ -12,6 +12,9 @@ from curation.test_reprocess_detect import D1, HUMAN, _factory, _req, _world
 from src.services.curation.reprocess import apply_reprocess
 
 
+pytestmark = pytest.mark.usefixtures('offline_photos')
+
+
 @pytest.mark.asyncio
 async def test_detect_keeps_an_item_a_human_labeled_during_detection(tmp_path, monkeypatch) -> None:
     fake, triton, service, image_id, (crop_id,) = await _world(tmp_path, monkeypatch, [D1])

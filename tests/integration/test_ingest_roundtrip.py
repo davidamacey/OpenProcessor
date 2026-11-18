@@ -30,6 +30,7 @@ from integration.ingest_fakes import (
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from _content_fake import PhotoFront
     from curation.engine_fakes import Engine
     from fastapi.testclient import TestClient
 
@@ -58,25 +59,32 @@ def client(
     fake_triton: FakeTritonPool,
     engine: Engine,
     monkeypatch: pytest.MonkeyPatch,
+    photo_front: PhotoFront,
 ) -> Iterator[TestClient]:
     with curation_app(fake_opensearch, fake_triton, monkeypatch, engine=engine) as c:
         yield c
 
 
 def test_ingest_batch_then_crops_and_status(
-    client: TestClient, fake_opensearch: FakeOpenSearch, fake_triton: FakeTritonPool, engine: Engine
+    client: TestClient,
+    fake_opensearch: FakeOpenSearch,
+    fake_triton: FakeTritonPool,
+    engine: Engine,
+    photo_front: PhotoFront,
 ) -> None:
+    # Real files under the configured source root, so the route can name and the front can read them.
     body = {
         'items': [
-            {'path': '/tmp/roundtrip_a.jpg', 'source': 'roundtrip_test'},
-            {'path': '/tmp/roundtrip_b.jpg', 'source': 'roundtrip_test'},
+            {
+                'path': photo_front.put('roundtrip_a.jpg', _jpeg_bytes(1)),
+                'source': 'roundtrip_test',
+            },
+            {
+                'path': photo_front.put('roundtrip_b.jpg', _jpeg_bytes(2)),
+                'source': 'roundtrip_test',
+            },
         ]
     }
-    # Write real files so the router's Path(...).read_bytes() succeeds.
-    from pathlib import Path
-
-    Path('/tmp/roundtrip_a.jpg').write_bytes(_jpeg_bytes(1))
-    Path('/tmp/roundtrip_b.jpg').write_bytes(_jpeg_bytes(2))
 
     resp = client.post('/curation/projects/default/ingest/batch', json=body)
     assert resp.status_code == 200, resp.text
@@ -117,7 +125,9 @@ def test_ingest_batch_then_crops_and_status(
     assert fake_triton.batch_sizes == []
 
 
-def test_ingest_batch_rejects_the_removed_label_fields(client: TestClient) -> None:
+def test_ingest_batch_rejects_the_removed_label_fields(
+    client: TestClient, photo_front: PhotoFront
+) -> None:
     """``label_txt_path``/``label_source``/``detect_mismatches`` are
     removed from ``/ingest/batch`` outright (no back-compat) -- ingesting
     an already-labeled dataset is ``POST /datasets/imports`` now. The old
@@ -125,15 +135,12 @@ def test_ingest_batch_rejects_the_removed_label_fields(client: TestClient) -> No
     (``test_ingest_batch_imports_companion_labels``) lives on as
     ``tests/curation/dataset_import/test_job_import.py`` and
     ``tests/integration/test_class_identity_e2e.py``."""
-    from pathlib import Path
-
-    image_path = Path('/tmp/roundtrip_labeled.jpg')
-    image_path.write_bytes(_jpeg_bytes(7))
+    image_path = photo_front.put('roundtrip_labeled.jpg', _jpeg_bytes(7))
 
     resp = client.post(
         '/curation/projects/default/ingest/batch',
         json={
-            'items': [{'path': str(image_path), 'source': 'roundtrip_test', 'label_txt_path': 'x'}],
+            'items': [{'path': image_path, 'source': 'roundtrip_test', 'label_txt_path': 'x'}],
         },
     )
     assert resp.status_code == 422, resp.text

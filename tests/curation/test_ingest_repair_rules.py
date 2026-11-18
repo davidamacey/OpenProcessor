@@ -16,6 +16,7 @@ from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _content_fake import offline_file
 from opensearchpy.exceptions import TransportError
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
@@ -34,6 +35,9 @@ if TYPE_CHECKING:
     from src.domain.content_ref import ContentRef
 
 
+pytestmark = pytest.mark.usefixtures('offline_photos')
+
+
 def _shifted(boxes: list[tuple[float, ...]], by: float) -> list[tuple[float, ...]]:
     """The same objects as the detector sees them on another run: boxes a hair apart, so the
     6-decimal crop id differs."""
@@ -46,7 +50,7 @@ async def _incomplete(
     """Ingest ``data`` whole, then lose all but the first ``keep`` items (a kill between the two
     bulks, or a failed items step) and make the doc older than a live writer can be.
     Returns ``(image id, surviving ids, lost ids)``."""
-    await svc.ingest_one(data, PATH)
+    await svc.ingest_one(offline_file(data), PATH)
     image_id = _image_id(data)
     ids = sorted(os_fake.items)
     lost = ids[keep:]
@@ -67,7 +71,7 @@ async def test_a_repair_never_rewrites_an_item_that_exists_holdout_without_a_cla
     doc.update(test_holdout=True, bbox_norm=[0.06, 0.06, 0.41, 0.41], blur_lap_var=123.0)
     before = copy.deepcopy(doc)
 
-    assert (await svc.ingest_one(data, PATH)).status == 'success'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'success'
 
     assert os_fake.items[survivor] == before
 
@@ -82,7 +86,7 @@ async def test_a_repair_keeps_a_box_a_person_moved_and_its_vector() -> None:
     )
     before = copy.deepcopy(os_fake.items[survivor])
 
-    assert (await svc.ingest_one(data, PATH)).status == 'success'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'success'
 
     assert os_fake.items[survivor] == before
 
@@ -95,7 +99,7 @@ async def test_a_repair_keeps_the_machine_work_of_an_item_that_exists() -> None:
     os_fake.items[survivor].update(vlm_class_name='machine-label', cluster_uid='c-1')
     before = copy.deepcopy(os_fake.items[survivor])
 
-    assert (await svc.ingest_one(data, PATH)).status == 'success'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'success'
 
     assert os_fake.items[survivor] == before
     assert set(lost) <= set(os_fake.items), 'the lost items are created again'
@@ -108,7 +112,7 @@ async def test_a_detection_that_differs_in_the_sixth_decimal_creates_no_second_i
     image_id, (survivor,), lost = await _incomplete(svc, os_fake, data)
     triton.detections = _shifted(TWO_BOXES, 3e-5)  # the same objects, other crop ids
 
-    assert (await svc.ingest_one(data, PATH)).status == 'success'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'success'
 
     assert survivor in os_fake.items, 'the stored item is kept, not replaced by a new id'
     assert len(os_fake.items) == 2, 'one item per object'
@@ -134,7 +138,8 @@ async def test_two_repairs_of_one_image_at_once_leave_one_item_per_object(
     _hold_writes_until_lookups(os_fake, 2, monkeypatch)
 
     first, second = await asyncio.gather(
-        svc.ingest_one(data, '/a/x.jpg'), svc.ingest_one(data, '/b/x.jpg')
+        svc.ingest_one(offline_file(data), '/a/x.jpg'),
+        svc.ingest_one(offline_file(data), '/b/x.jpg'),
     )
 
     assert sorted((first.status, second.status)) == ['failed', 'success']
@@ -154,14 +159,16 @@ async def test_a_repair_in_progress_holds_the_image_even_when_it_is_marked() -> 
         ingest_incomplete=True, repair_started_at=datetime.now(UTC).isoformat()
     )
 
-    held = await svc.ingest_one(data, PATH)
+    held = await svc.ingest_one(offline_file(data), PATH)
 
     assert (held.status, held.error_kind) == ('failed', 'incomplete_write')
     assert os_fake.items == {}
     os_fake.images[image_id]['repair_started_at'] = (
         datetime.now(UTC) - timedelta(seconds=REPAIR_AFTER_S + 60)
     ).isoformat()
-    assert (await svc.ingest_one(data, PATH)).status == 'success', 'an old lease is a dead repair'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'success', (
+        'an old lease is a dead repair'
+    )
 
 
 @pytest.mark.asyncio
@@ -181,14 +188,16 @@ async def test_a_repair_that_fails_gives_the_lease_back_and_marks_the_photo() ->
 
     os_fake.bulk = bulk
 
-    failed = await svc.ingest_one(data, PATH)
+    failed = await svc.ingest_one(offline_file(data), PATH)
     await _writes_done(svc)
 
     assert (failed.status, failed.error_kind) == ('failed', 'bulk_index')
     doc = os_fake.images[image_id]
     assert doc['ingest_incomplete'] is True
     assert not doc.get('repair_started_at')
-    assert (await svc.ingest_one(data, PATH)).status == 'success', 'the retry need not wait'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'success', (
+        'the retry need not wait'
+    )
 
 
 @pytest.mark.asyncio
@@ -219,13 +228,15 @@ async def test_an_item_deleted_while_it_is_repaired_is_not_listed_again() -> Non
 
     os_fake.bulk = bulk
 
-    assert (await svc.ingest_one(data, PATH)).status == 'success'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'success'
 
     (gone,) = deleted
     assert gone not in os_fake.items
     assert gone not in os_fake.images[image_id]['item_ids']
     os_fake.bulk = real
-    assert (await svc.ingest_one(data, PATH)).status == 'duplicate', 'not repaired again'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'duplicate', (
+        'not repaired again'
+    )
 
 
 async def _always(_crop_id: str, _doc: dict[str, Any]) -> bool:
@@ -320,11 +331,11 @@ async def test_a_holder_found_at_claim_time_is_a_duplicate_only_when_it_is_whole
 
     monkeypatch.setattr(svc, '_lookup_image', lookup_that_missed)
 
-    result = await svc.ingest_one(data, PATH)
+    result = await svc.ingest_one(offline_file(data), PATH)
 
     assert (result.status, result.error_kind) == ('failed', 'incomplete_write')
     os_fake.items['their-item'] = {'crop_id': 'their-item', 'image_id': image_id}
-    assert (await svc.ingest_one(data, PATH)).status == 'duplicate'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'duplicate'
 
 
 def _cache_in(svc: Any, tmp_path: Any) -> Any:
@@ -342,7 +353,7 @@ async def test_an_item_written_a_moment_ago_and_not_listed_is_matched_too() -> N
         detections=TWO_BOXES, opensearch=FakeIngestOpenSearch(near_real_time_search=True)
     )
     data = _jpeg_bytes(seed=70)
-    await svc.ingest_one(data, PATH)
+    await svc.ingest_one(offline_file(data), PATH)
     image_id = _image_id(data)
     first, *_ = sorted(os_fake.items)
     drawn_box = os_fake.items[first]['bbox_norm']
@@ -355,7 +366,7 @@ async def test_an_item_written_a_moment_ago_and_not_listed_is_matched_too() -> N
         'geometry_source': 'human',
     }
 
-    assert (await svc.ingest_one(data, PATH)).status == 'success'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'success'
 
     assert 'drawn-1' in os_fake.items
     assert len(os_fake.items) == 2, 'the drawn box stands for its object; the other is created'
@@ -378,7 +389,7 @@ async def test_a_counts_mark_error_after_the_items_exist_does_not_fail_the_photo
 
     monkeypatch.setattr(ingest_writer, 'mark_items_created', refuse)
 
-    assert (await svc.ingest_one(data, PATH)).status == 'success'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'success'
     await _writes_done(svc)
 
     assert len(os_fake.items) == 2
@@ -399,7 +410,9 @@ async def test_an_unexpected_error_in_a_repair_gives_the_lease_back_and_marks_th
 
     monkeypatch.setattr(IngestWriter, '_create_missing', boom)
 
-    failed = await svc.ingest_one(data, PATH)  # the error reaches the photo as a failed answer
+    failed = await svc.ingest_one(
+        offline_file(data), PATH
+    )  # the error reaches the photo as a failed answer
     await _writes_done(svc)
 
     assert (failed.status, failed.error_kind) == ('failed', 'bulk_index')
@@ -408,7 +421,9 @@ async def test_an_unexpected_error_in_a_repair_gives_the_lease_back_and_marks_th
     assert not doc.get('repair_started_at'), 'the lease is not held for the repair age'
     assert doc['ingest_incomplete'] is True
     monkeypatch.setattr(IngestWriter, '_create_missing', real)
-    assert (await svc.ingest_one(data, PATH)).status == 'success', 'the retry need not wait'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'success', (
+        'the retry need not wait'
+    )
 
 
 @pytest.mark.asyncio
@@ -424,7 +439,7 @@ async def test_an_unexpected_error_before_the_lease_marks_the_photo(
 
     monkeypatch.setattr(ingest_writer, 'plan_repair', boom)
 
-    failed = await svc.ingest_one(data, PATH)
+    failed = await svc.ingest_one(offline_file(data), PATH)
     await _writes_done(svc)
 
     assert (failed.status, failed.error_kind) == ('failed', 'bulk_index')
@@ -438,14 +453,14 @@ async def test_a_repair_that_matched_everything_reports_and_caches_nothing(tmp_p
     svc, os_fake, _ = _make_service(detections=TWO_BOXES)
     cache = _cache_in(svc, tmp_path)
     data = _jpeg_bytes(seed=74)
-    await svc.ingest_one(data, PATH)
+    await svc.ingest_one(offline_file(data), PATH)
     image_id = _image_id(data)
     os_fake.images[image_id]['item_ids'] = [*os_fake.images[image_id]['item_ids'], 'never-written']
     _old(os_fake, image_id)
     for path in cache.glob('*.jpg'):
         path.unlink()
 
-    result = await svc.ingest_one(data, PATH)
+    result = await svc.ingest_one(offline_file(data), PATH)
 
     assert result.status == 'success'
     assert (result.n_crops, result.crops_created) == (0, 0)
@@ -461,7 +476,7 @@ async def test_a_repair_reports_and_caches_the_items_it_created(tmp_path: Any) -
     for path in cache.glob('*.jpg'):
         path.unlink()
 
-    result = await svc.ingest_one(data, PATH)
+    result = await svc.ingest_one(offline_file(data), PATH)
 
     assert (result.n_crops, result.crops_created) == (1, 1)
     assert {p.stem for p in cache.glob('*.jpg')} == {lost}
@@ -475,7 +490,7 @@ async def test_a_second_repair_after_a_dead_one_leaves_one_item_per_object() -> 
     items that exist."""
     svc, os_fake, triton = _make_service(detections=TWO_BOXES)
     data = _jpeg_bytes(seed=76)
-    await svc.ingest_one(data, PATH)
+    await svc.ingest_one(offline_file(data), PATH)
     image_id = _image_id(data)
     first, second = sorted(os_fake.items)
     dead_first = os_fake.items.pop(first)
@@ -488,12 +503,12 @@ async def test_a_second_repair_after_a_dead_one_leaves_one_item_per_object() -> 
     )
     triton.detections = _shifted(TWO_BOXES, 4e-5)
 
-    assert (await svc.ingest_one(data, PATH)).status == 'success'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'success'
 
     assert len(os_fake.items) == 2
     assert 'dead-1' in os_fake.items
     assert os_fake.images[image_id]['item_ids'] == sorted(os_fake.items)
-    assert (await svc.ingest_one(data, PATH)).status == 'duplicate'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'duplicate'
 
 
 @pytest.mark.asyncio
@@ -503,7 +518,7 @@ async def test_two_overlapping_objects_are_both_kept_when_both_are_detected() ->
     outer, inner = (0.10, 0.10, 0.60, 0.60, 0.9, 1), (0.15, 0.15, 0.62, 0.62, 0.9, 1)
     svc, os_fake, _ = _make_service(detections=[outer, inner])
     data = _jpeg_bytes(seed=77)
-    await svc.ingest_one(data, PATH)
+    await svc.ingest_one(offline_file(data), PATH)
     stored = sorted(os_fake.items.values(), key=lambda d: d['bbox_norm'])
     assert len(stored) == 2
     from src.services.detection.geometry import iou
@@ -513,7 +528,7 @@ async def test_two_overlapping_objects_are_both_kept_when_both_are_detected() ->
     del os_fake.items[stored[1]['crop_id']]
     _old(os_fake, image_id)
 
-    assert (await svc.ingest_one(data, PATH)).status == 'success'
+    assert (await svc.ingest_one(offline_file(data), PATH)).status == 'success'
 
     assert sorted(os_fake.items) == sorted(d['crop_id'] for d in stored)
 
@@ -534,12 +549,12 @@ async def test_a_holder_that_claimed_and_died_without_writing_is_stored_by_the_r
         return Resolved(None, content.imohash)
 
     monkeypatch.setattr(svc, '_lookup_image', lookup_that_missed)
-    held = await svc.ingest_one(data, PATH)
+    held = await svc.ingest_one(offline_file(data), PATH)
     assert (held.status, held.error_kind) == ('failed', 'incomplete_write')
     assert os_fake.images == {}
 
     monkeypatch.setattr(svc, '_lookup_image', real_lookup)  # the resend looks the content up
-    stored = await svc.ingest_one(data, PATH)
+    stored = await svc.ingest_one(offline_file(data), PATH)
 
     assert stored.status == 'success', 'the lookup released the claim of a doc that never came'
     assert set(os_fake.images) == {image_id}

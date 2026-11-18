@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _content_fake import offline_file, offline_files
 
 from curation.engine_fakes import engine_service, register
 from curation.ingest_fakes import _jpeg_bytes, _make_service
@@ -23,6 +24,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from _content_fake import PhotoFront
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 SHARED = 'c' * 32
 
@@ -42,15 +46,15 @@ async def test_a_colliding_file_is_its_own_image_and_a_copy_finds_it(content_row
     first, second = _jpeg_bytes(seed=1), _jpeg_bytes(seed=2)
     svc, os_fake, _ = _make_service()
 
-    a = await svc.ingest_one(first, '/a.jpg')
-    b = await svc.ingest_one(second, '/b.jpg')
+    a = await svc.ingest_one(offline_file(first), '/a.jpg')
+    b = await svc.ingest_one(offline_file(second), '/b.jpg')
 
     assert (a.status, b.status) == ('success', 'success')
     assert a.image_id == content_image_id(SHARED)
     assert b.image_id == content_image_id(content_sha256(second))
     assert len(os_fake.images) == 2
-    assert (await svc.ingest_one(second, '/b-copy.jpg')).image_id == b.image_id
-    again = await svc.ingest_one(first, '/a-copy.jpg')
+    assert (await svc.ingest_one(offline_file(second), '/b-copy.jpg')).image_id == b.image_id
+    again = await svc.ingest_one(offline_file(first), '/a-copy.jpg')
     assert (again.status, again.image_id) == ('duplicate', a.image_id)
 
 
@@ -61,7 +65,9 @@ async def test_colliding_files_in_one_batch_are_stored_and_a_repeat_is_a_duplica
     first, second = _jpeg_bytes(seed=1), _jpeg_bytes(seed=2)
     svc, os_fake, _ = _make_service()
 
-    batch = await svc.ingest_batch([first, second, first], ['/a.jpg', '/b.jpg', '/a-copy.jpg'])
+    batch = await svc.ingest_batch(
+        offline_files([first, second, first]), ['/a.jpg', '/b.jpg', '/a-copy.jpg']
+    )
 
     assert [r.status for r in batch.results] == ['success', 'success', 'duplicate']
     assert batch.results[2].image_id == batch.results[0].image_id

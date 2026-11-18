@@ -301,17 +301,14 @@ def content_rows(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
     return fake
 
 
-@pytest.fixture(autouse=True)
+@pytest.fixture
 def offline_photos(
-    request: pytest.FixtureRequest,
-    tmp_path_factory: pytest.TempPathFactory,
-    monkeypatch: pytest.MonkeyPatch,
+    tmp_path_factory: pytest.TempPathFactory, monkeypatch: pytest.MonkeyPatch
 ) -> object:
-    """No Rust front and no mounted photo roots outside the live harness
-    (``_content_fake.OfflinePhotos``): the front's photo calls answer from real files, and a photo
-    given as bytes under a path no root holds is written where the byte bridge can name it."""
-    if request.node.get_closest_marker('live') is not None:
-        return None
+    """Photos under a temporary folder no configured root holds (``_content_fake.OfflinePhotos``):
+    ``.file(data)`` writes one and returns its :class:`PhotoFile`; the key resolves to that file and
+    the front's photo calls answer from it. A test that needs a photo asks for this fixture or for
+    ``photo_front``; nothing is patched for the others."""
     from _content_fake import OfflinePhotos
 
     offline = OfflinePhotos(lambda: tmp_path_factory.mktemp('offline-photos'))

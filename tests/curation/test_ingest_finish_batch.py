@@ -20,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
+from _content_fake import offline_files
 
 from curation.ingest_fakes import FakePEEncoder, FakeTritonPool, _jpeg_bytes
 from curation.ingest_session_fakes import Sessions, count_sessions
@@ -38,6 +39,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from src.domain.content_ref import ContentRef
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 @pytest.fixture
@@ -102,7 +106,7 @@ def _labels_inside_the_model_repository(tmp_path: Path, monkeypatch: pytest.Monk
 async def _ingest(tmp_path: Path, n: int, ensurer: Any = None) -> tuple[Any, Any]:
     svc, os_fake = _service(tmp_path, ensurer)
     images = [_jpeg_bytes(seed=i + 1) for i in range(n)]
-    result = await svc.ingest_batch(images, [f'/p/{i}.jpg' for i in range(n)])
+    result = await svc.ingest_batch(offline_files(images), [f'/p/{i}.jpg' for i in range(n)])
     assert [r.status for r in result.results] == ['success'] * n
     return result, os_fake
 
@@ -144,7 +148,7 @@ async def test_a_second_batch_does_not_create_the_class_again(
     svc, _ = _service(tmp_path, ensurer)
     for round_ in range(2):
         images = [_jpeg_bytes(seed=100 * round_ + i + 1) for i in range(4)]
-        await svc.ingest_batch(images, [f'/p/{round_}-{i}.jpg' for i in range(4)])
+        await svc.ingest_batch(offline_files(images), [f'/p/{round_}-{i}.jpg' for i in range(4)])
     assert len(ensurer.calls) == 1
 
 
@@ -181,7 +185,7 @@ async def test_a_failed_batch_claim_falls_back_to_one_transaction_per_photo(
     monkeypatch.setattr(content_key, 'claim_bound', claim)
     svc, os_fake = _service(tmp_path)
     images = [_jpeg_bytes(seed=i + 1) for i in range(5)]
-    result = await svc.ingest_batch(images, [f'/p/{i}.jpg' for i in range(5)])
+    result = await svc.ingest_batch(offline_files(images), [f'/p/{i}.jpg' for i in range(5)])
 
     assert [r.status for r in result.results] == [
         'success',
@@ -194,7 +198,10 @@ async def test_a_failed_batch_claim_falls_back_to_one_transaction_per_photo(
     assert result.results[2].error == 'refused'
     assert sorted(seen) == [f'/p/{i}.jpg' for i in range(5)]  # each photo had its own claim
     assert len(os_fake.images) == 4  # the refused photo wrote nothing
-    assert counted == [('claim', 'OperationalError')]
+    # one count per commit group that fell back; how many groups the committer cuts depends on how
+    # many photos wait in its inbox (at most three, ingest_finish.py)
+    assert 1 <= len(counted) <= 3
+    assert set(counted) == {('claim', 'OperationalError')}
     assert result.summary.failed == 1
     assert result.summary.successful == 4
 
@@ -218,7 +225,7 @@ async def test_a_pool_timeout_of_the_batch_claim_is_not_retried_per_photo(
     monkeypatch.setattr(ingest_claim, 'claim_and_mark_each', claim_each)
     svc, _ = _service(tmp_path)
     with pytest.raises(PoolTimeoutError):
-        await svc.ingest_batch([_jpeg_bytes(seed=1)], ['/p/0.jpg'])
+        await svc.ingest_batch(offline_files([_jpeg_bytes(seed=1)]), ['/p/0.jpg'])
     assert each == []
 
 
@@ -243,7 +250,7 @@ async def test_a_failed_write_releases_its_claim_and_keeps_its_pending_rows(
 
     monkeypatch.setattr(svc, '_bulk_index', bulk)
     images = [_jpeg_bytes(seed=i + 1) for i in range(3)]
-    result = await svc.ingest_batch(images, [f'/p/{i}.jpg' for i in range(3)])
+    result = await svc.ingest_batch(offline_files(images), [f'/p/{i}.jpg' for i in range(3)])
     assert [r.status for r in result.results] == ['success', 'failed', 'success']
     assert result.results[1].error_kind == 'bulk_index'
     # one release for the whole batch, of the failed photo's claim only

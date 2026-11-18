@@ -31,6 +31,9 @@ if TYPE_CHECKING:
     from src.services.detection.cascade_detect.candidate import RegionCandidate
 
 
+pytestmark = pytest.mark.usefixtures('offline_photos')
+
+
 @pytest.fixture
 def registry(monkeypatch: pytest.MonkeyPatch) -> StatefulRegistry:
     reg = StatefulRegistry()

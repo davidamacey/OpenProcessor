@@ -5,9 +5,13 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from _content_fake import offline_file, offline_files
 
 from curation.ingest_fakes import FakePEEncoder, _jpeg_bytes, _make_service
 from src.services.curation.ingest_policy import DetectFilter, EmbeddingPolicy, IngestPolicy
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 # class 0 and 1 of a registry-aligned model: gadget / widget, plus an unlabeled
@@ -40,7 +44,7 @@ async def test_selected_mode_embeds_only_chosen_classes_and_stores_the_rest(
         IngestPolicy(embedding=EmbeddingPolicy(mode='selected', classes=['widget']))
     )
     encoder: FakePEEncoder = svc.pe_encoder
-    result = await svc.ingest_one(_jpeg_bytes(), '/tmp/a.jpg')
+    result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
 
     assert result.n_crops == 3
     assert (result.n_embedded, result.n_not_embedded) == (1, 2)
@@ -81,7 +85,7 @@ async def test_selected_mode_still_places_an_embedded_unclassed_item(
             embedding=EmbeddingPolicy(mode='selected', min_confidence=0.2, max_per_image=3)
         )
     )
-    await svc.ingest_one(_jpeg_bytes(), '/tmp/a.jpg')
+    await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     unclassed = _by_score(os_fake)[0.3]
     assert unclassed['embedding_state'] == 'embedded'
     assert unclassed['cluster_uid'] == str(cluster)
@@ -94,7 +98,7 @@ async def test_selected_mode_still_places_an_embedded_unclassed_item(
 @pytest.mark.asyncio
 async def test_lazy_mode_stores_everything_deferred() -> None:
     svc, os_fake = _service(IngestPolicy(embedding=EmbeddingPolicy(mode='lazy')))
-    result = await svc.ingest_one(_jpeg_bytes(), '/tmp/a.jpg')
+    result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     assert (result.n_embedded, result.n_not_embedded) == (0, 3)
     assert result.n_embed_failed == 0
     assert svc.pe_encoder.embed_crops_calls == []
@@ -106,7 +110,7 @@ async def test_lazy_mode_stores_everything_deferred() -> None:
 @pytest.mark.asyncio
 async def test_default_policy_embeds_everything() -> None:
     svc, _ = _service(IngestPolicy())
-    result = await svc.ingest_one(_jpeg_bytes(), '/tmp/a.jpg')
+    result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     assert (result.n_embedded, result.n_not_embedded, result.n_filtered) == (3, 0, 0)
 
 
@@ -114,7 +118,7 @@ async def test_default_policy_embeds_everything() -> None:
 async def test_detect_filter_drops_before_storing_and_counts_in_batch() -> None:
     svc, os_fake = _service(IngestPolicy(detect=DetectFilter(exclude_classes=['gadget'])))
     batch = await svc.ingest_batch(
-        [_jpeg_bytes(seed=1), _jpeg_bytes(seed=2)], ['/tmp/a.jpg', '/tmp/b.jpg']
+        offline_files([_jpeg_bytes(seed=1), _jpeg_bytes(seed=2)]), ['/tmp/a.jpg', '/tmp/b.jpg']
     )
     assert batch.summary.crops_indexed == 2  # the widget on each image
     assert batch.summary.n_filtered == 4  # both gadget boxes on each image

@@ -13,11 +13,15 @@ from pathlib import Path
 
 import numpy as np
 import pytest
+from _content_fake import offline_files
 from PIL import Image
 
 from curation.ingest_fakes import FakePEEncoder, _jpeg_bytes, _make_service
 from src.domain.image_geometry import crop_rect
 from src.services.curation.ingest_index import crop_pil
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 W, H = 100, 80
@@ -100,7 +104,7 @@ async def test_ingest_embeds_the_crop_of_the_stored_box(tmp_path) -> None:
     pe = _RecordingPE()
     svc.pe_encoder = pe
     data = _jpeg_bytes((400, 300), seed=5)
-    result = await svc.ingest_batch([data], ['/x/edge.jpg'])
+    result = await svc.ingest_batch(offline_files([data]), ['/x/edge.jpg'])
     assert result.summary.successful == 1
     img = Image.open(io.BytesIO(data)).convert('RGB')
     assert len(os_fake.items) == len(pe.crops) == 2

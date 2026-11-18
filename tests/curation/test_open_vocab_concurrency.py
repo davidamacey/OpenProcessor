@@ -19,6 +19,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+pytestmark = pytest.mark.usefixtures('offline_photos')
+
+
 class OverlapSegmenter(FakeSegmenter):
     """Records the most calls in flight at once."""
 
