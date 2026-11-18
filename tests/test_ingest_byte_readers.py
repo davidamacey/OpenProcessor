@@ -132,7 +132,6 @@ PICTURE_LIBRARY_MODULES: dict[str, str] = {
     'src/services/curation/probe_models.py': 'temporary:read_time:D4c',
     'src/services/curation/probe_predictions.py': 'temporary:read_time:D4c',
     'src/services/curation/reprocess_embed.py': 'temporary:reprocess:D7b',
-    'src/services/curation/semantic_search_image.py': 'temporary:inference:D3',
     'src/services/curation/source_image_cache.py': 'temporary:read_time:D4b',
     'src/services/curation/vlm_class_batch.py': 'temporary:read_time:D4c',
     'src/services/detection/cascade_detect/ocr_recognizer.py': 'temporary:read_time:D4a',

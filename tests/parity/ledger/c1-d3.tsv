@@ -55,4 +55,13 @@ tests/test_triton_unavailable_503.py::test_ocr_predict_returns_503_when_triton_u
 tests/test_triton_unavailable_503.py::test_triton_unavailable_is_not_the_generic_500	python: tests/test_engine_routes.py::test_a_busy_engine_is_a_503_with_retry_after
 tests/test_visual_search_face_lengths.py::test_detect_faces_refuses_the_response_with_the_reason	gone: the engine answers one landmark row per face by construction; the face client whose answer needed this check is no longer called
 tests/test_visual_search_face_lengths.py::test_recognize_faces_refuses_the_response_with_the_reason	gone: the engine answers one landmark row per face by construction; the face client whose answer needed this check is no longer called
+tests/curation/test_search_image.py::test_box_crops_before_encoding	python: tests/curation/test_search_image.py::test_a_box_goes_to_the_engine_as_the_boxes_input
+tests/curation/test_search_image.py::test_encoder_failure_is_503_never_an_empty_200	python: tests/curation/test_search_image.py::test_a_busy_engine_is_503_never_an_empty_200
+tests/curation/test_search_image.py::test_exif_orientation_is_applied_before_the_crop	rust: native/frame_engine/src/kernels_tests.rs::every_exif_orientation_moves_the_pixels_as_the_python_engine_does
+tests/curation/test_search_image.py::test_happy_path_encodes_once_as_a_crop_and_returns_the_text_shape	python: tests/curation/test_search_image.py::test_happy_path_sends_the_engine_one_call_with_the_pe_crop_plan
+tests/curation/test_search_image.py::test_missing_encoder_is_503	gone: the route has no host encoder to be missing; an engine that cannot answer is the 503 of test_a_busy_engine_is_503_never_an_empty_200
+tests/curation/test_search_image.py::test_oversize_bytes_are_413_before_any_decode	python: tests/curation/test_search_image.py::test_oversize_bytes_are_413_before_the_engine_is_asked
+tests/curation/test_search_image.py::test_referenced_image_is_read_from_the_project_and_boxed	python: tests/curation/test_search_image.py::test_referenced_image_goes_to_the_engine_as_a_file_and_boxed
+tests/curation/test_search_image.py::test_rgba_and_grayscale_become_three_channels	rust: native/frame_engine/src/host/modes.rs::alpha_is_dropped_not_composited
+tests/curation/test_search_image.py::test_too_many_pixels_are_413_before_full_decode	python: tests/curation/test_search_image.py::test_a_picture_the_engine_calls_too_large_is_413
 tests/test_faces_disabled_routes.py::test_face_client_factory_refuses_when_off	gone: the sync face client factory is deleted with the face client; the engine plan refuses face branches with faces_disabled (processing_plan.resolve)

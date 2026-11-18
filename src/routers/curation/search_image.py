@@ -10,7 +10,7 @@ from __future__ import annotations
 import uuid
 from typing import Annotated, Any
 
-from fastapi import File, Form, HTTPException, Query, Request, UploadFile
+from fastapi import File, Form, HTTPException, Query, UploadFile
 
 from src.config import get_curation_config
 from src.core.exceptions import RequestRejectedError
@@ -20,7 +20,6 @@ from src.routers.curation._common import OpenSearchDep, router
 from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.routers.curation._page_models import SearchImageResponse
 from src.routers.curation._search_params import SearchWindowQuery, checked_filter_join
-from src.routers.curation.search import _get_pe_encoder
 from src.schemas.curation.config_common import ApiErrorResponse
 from src.schemas.curation.search_target import SearchTarget
 from src.services.curation import semantic_search_image
@@ -42,7 +41,6 @@ from src.services.rejections import rejection
     },
 )
 async def search_image(
-    request: Request,
     opensearch: OpenSearchDep,
     item_filter: ItemFilterQuery,
     window: SearchWindowQuery,
@@ -63,7 +61,8 @@ async def search_image(
 ) -> dict[str, Any]:
     """kNN over the PE vectors using the encoded picture as the query.
 
-    The picture goes through the same crop preprocessing the indexed vectors were made with.
+    The engine encodes the picture with the same crop preprocessing the indexed vectors were
+    made with.
     ``semantic_score`` is the similarity to the picture; with ``target=box`` each item also
     carries ``matched_box_id``. Nothing is stored.
     """
@@ -81,7 +80,6 @@ async def search_image(
     try:
         return await semantic_search_image.semantic_image_search(
             opensearch=opensearch,
-            pe_encoder=_get_pe_encoder(request),
             data=data,
             image_id=image_id,
             box=semantic_search_image.parse_box(box),
