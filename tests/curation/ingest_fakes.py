@@ -7,9 +7,7 @@ from dataclasses import dataclass
 from typing import Any, cast
 
 import numpy as np
-from fused_output import GpuDecodeAbsent, fused_tensor
 from PIL import Image
-from tritonclient.utils import InferenceServerException
 
 from curation.occ_fakes import FakeIngestOpenSearch
 from src.config import CurationConfig, DetectionProfile
@@ -41,58 +39,16 @@ class FakeClassRegistry:
         return None
 
 
-class FakeInferResult:
-    def __init__(self, outputs: dict[str, np.ndarray]) -> None:
-        self._outputs = outputs
+class FakeTritonPool:
+    """The model server of an ingest test. Detection runs in the frame engine, so the pool only
+    reports its models loaded; ``detections`` (``(x1, y1, x2, y2, score, class_id)``, box
+    coordinates as fractions of the network input square) is what the test's fake engine answers
+    (``DetectionsEngine``), and ``calls`` stays empty: the API calls no detector."""
 
-    def as_numpy(self, name: str) -> np.ndarray:
-        return self._outputs[name]
-
-
-class FakeTritonPool(GpuDecodeAbsent):
-    """Returns the pre-scripted fused ``output0`` tensor for the primary detector.
-
-    ``detections`` is a list of ``(x1, y1, x2, y2, score, class_id)`` with
-    box coordinates as fractions of the network input square; the fake scales
-    them to the letterbox pixels (``net`` = the primary profile's ``input_size``)
-    the real engine emits.
-
-    The fake honors the *request's* batch dimension — it replies with one
-    detection row per input image, exactly as Triton would. Tests assert
-    on ``calls`` (one entry per Triton round-trip) and ``batch_sizes`` to
-    prove the batch path issues one call for N images rather than N calls.
-    """
-
-    def __init__(
-        self,
-        detections: list[tuple[float, float, float, float, float, int]],
-        *,
-        fail_on_batch_gt: int | None = None,
-    ) -> None:
+    def __init__(self, detections: list[tuple[float, float, float, float, float, int]]) -> None:
         self.detections = detections
         self.calls: list[str] = []
         self.batch_sizes: list[int] = []
-        self.fail_on_batch_gt = fail_on_batch_gt
-
-    async def is_model_ready(self, model_name: str) -> bool:
-        return False
-
-    async def load_model(self, model_name: str) -> None:
-        # The GPU image-prep model is not in this fake repository: the CPU decode path runs.
-        raise InferenceServerException(f'{model_name}: not in the repository')
-
-    async def get_model_input_datatype(self, model_name: str) -> str:
-        return 'UINT8'
-
-    async def infer(self, model_name: str, inputs: list, outputs: list) -> FakeInferResult:
-        batch = int(inputs[0].shape()[0]) if hasattr(inputs[0], 'shape') else 1
-        if self.fail_on_batch_gt is not None and batch > self.fail_on_batch_gt:
-            raise RuntimeError(f'model does not support batch={batch}')
-        self.calls.append(model_name)
-        self.batch_sizes.append(batch)
-        return FakeInferResult(
-            {'output0': fused_tensor(self.detections, net=PRIMARY_NET, batch=batch)}
-        )
 
 
 class FakePEEncoder:
@@ -155,14 +111,12 @@ def _make_service(
     registry: FakeClassRegistry | None = None,
     confidence_floor: float = 0.5,
     batch_limit: int = 8,
-    fail_on_batch_gt: int | None = None,
     detector_version: str = '1',
     later_profiles: tuple[DetectionProfile, ...] = (),
 ) -> tuple[CurationIngestService, FakeIngestOpenSearch, FakeTritonPool]:
     os_fake = opensearch or FakeIngestOpenSearch()
     triton = FakeTritonPool(
         detections if detections is not None else [(0.05, 0.05, 0.6, 0.6, 0.9, 1)],
-        fail_on_batch_gt=fail_on_batch_gt,
     )
     reg = registry or FakeClassRegistry([_FakeClassEntry(1, 'widget')])
     # These tests exercise a primary whose label space IS the registry.
