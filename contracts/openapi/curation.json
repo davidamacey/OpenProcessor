@@ -3881,6 +3881,30 @@
             "title": "Crop Id",
             "type": "string"
           },
+          "detector": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The detector that found the box (its stored box origin, not where the class came from); null for a region box, a drawn or moved box and an object with no stored origin.",
+            "title": "Detector"
+          },
+          "detector_version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The version of `detector`; null with it, or when it has none.",
+            "title": "Detector Version"
+          },
           "geometry_revision": {
             "anyOf": [
               {
@@ -11416,6 +11440,49 @@
         "title": "DetectorUnavailableResponse",
         "type": "object"
       },
+      "DetectorView": {
+        "description": "One detector of a photo and how many of the photo's boxes it found.",
+        "properties": {
+          "id": {
+            "description": "The served text of the detector: `<name>@<version>`, or the name alone; send it back as it is.",
+            "title": "Id",
+            "type": "string"
+          },
+          "label": {
+            "description": "The text to show; it carries the version when the photo holds more than one version of this name.",
+            "title": "Label",
+            "type": "string"
+          },
+          "n_boxes": {
+            "description": "How many boxes of the photo this detector found.",
+            "title": "N Boxes",
+            "type": "integer"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "label",
+          "n_boxes"
+        ],
+        "title": "DetectorView",
+        "type": "object"
+      },
       "DisagreementsWire": {
         "properties": {
           "counts": {
@@ -14490,7 +14557,7 @@
         "type": "object"
       },
       "ImageDetail": {
-        "description": "One image and everything detected on it. `items` are wire items ordered by\n`crop_rank_in_image` (at most 500, `items_truncated` says when there were more); `boxes` draws\nall of them in image coordinates.",
+        "description": "One image and everything detected on it. `items` are wire items ordered by\n`crop_rank_in_image` (at most 500, `items_truncated` says when there were more); `boxes` draws\nall of them in image coordinates; `detectors` lists the detectors that found them, with box\ncounts.",
         "properties": {
           "boxes": {
             "items": {
@@ -14501,6 +14568,13 @@
           },
           "counts": {
             "$ref": "#/components/schemas/ImageCounts"
+          },
+          "detectors": {
+            "items": {
+              "$ref": "#/components/schemas/DetectorView"
+            },
+            "title": "Detectors",
+            "type": "array"
           },
           "image": {
             "$ref": "#/components/schemas/ImageInfo"
@@ -14522,6 +14596,7 @@
           "counts",
           "items",
           "boxes",
+          "detectors",
           "items_truncated"
         ],
         "title": "ImageDetail",

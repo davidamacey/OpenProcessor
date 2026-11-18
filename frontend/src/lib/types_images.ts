@@ -19,6 +19,18 @@ export interface ImageBox {
   locked: boolean;
   lock_label: string | null;
   geometry_revision: number | null;
+  /** The detector that found the box; null for a region box, a drawn or moved box and an object with no stored origin. */
+  detector: string | null;
+  detector_version: string | null;
+}
+
+/** One detector of a photo; `id` is the served text to send back, `label` the text to show. */
+export interface DetectorView {
+  id: string;
+  name: string;
+  version: string | null;
+  label: string;
+  n_boxes: number;
 }
 
 export interface ImageCounts {
@@ -58,6 +70,7 @@ export interface ImageDetailResponse {
   counts: ImageCounts;
   items: Crop[];
   boxes: ImageBox[];
+  detectors: DetectorView[];
   items_truncated: boolean;
 }
 export type LabelState = 'has_unlabeled' | 'all_labeled' | 'no_items';

@@ -7,8 +7,9 @@ from typing import TYPE_CHECKING, Any, Final, cast
 
 from src.clients.occ_locks import is_locked_box, lock_includes
 from src.config import get_region_fields
+from src.domain.detector_ids import detector_id
 from src.domain.region_boxes import read_boxes
-from src.schemas.curation.images import BoxLabelKind, BoxTone, BoxView
+from src.schemas.curation.images import BoxLabelKind, BoxTone, BoxView, DetectorView
 from src.services.curation.geometry_wire import (
     geometry_lock_label,
     is_editor_locked,
@@ -46,6 +47,8 @@ def box_source_fields() -> list[str]:
                 'class_excluded',
                 'test_holdout',
                 'geometry_revision',
+                'box_detector',
+                'box_detector_version',
                 *lock_includes(),
                 *DISPLAY_NAME_FIELDS,
             ]
@@ -97,6 +100,8 @@ def item_box_views(
                 locked=is_editor_locked(src),
                 lock_label=geometry_lock_label(src),
                 geometry_revision=int(src.get('geometry_revision') or 0),
+                detector=_text(src.get('box_detector')),
+                detector_version=_text(src.get('box_detector_version')),
             )
         )
     for ordinal, box in enumerate(read_boxes(src, f), start=1):
@@ -125,6 +130,36 @@ def item_box_views(
     return views
 
 
+def _text(value: object) -> str | None:
+    return str(value) if value else None
+
+
 def boxes_of(docs: Iterable[tuple[str, dict[str, Any]]]) -> list[BoxView]:
     """Every box of ``(crop_id, stored item)`` pairs, in the order given."""
     return [view for crop_id, src in docs for view in item_box_views(src, crop_id)]
+
+
+def detectors_of(boxes: Iterable[BoxView]) -> list[DetectorView]:
+    """The detectors of a photo's boxes in order of first appearance, with their box counts.
+
+    A detector is a name and a version; a box with no stored origin (a region box, a drawn or moved
+    box) belongs to none. The label carries the version only when the photo holds more than one
+    version of that name."""
+    counts: dict[tuple[str, str | None], int] = {}
+    for box in boxes:
+        if box.detector is not None:
+            key = (box.detector, box.detector_version)
+            counts[key] = counts.get(key, 0) + 1
+    versions_of: dict[str, int] = {}
+    for name, _version in counts:
+        versions_of[name] = versions_of.get(name, 0) + 1
+    return [
+        DetectorView(
+            id=detector_id(name, version),
+            name=name,
+            version=version,
+            label=f'{name} ({version})' if version and versions_of[name] > 1 else name,
+            n_boxes=n,
+        )
+        for (name, version), n in counts.items()
+    ]

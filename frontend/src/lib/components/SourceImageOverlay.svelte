@@ -34,13 +34,18 @@
   /**
    * Draws the boxes `GET {API_PREFIX}/images/{id}` serves (`boxes`: coordinates, label, tone)
    * over the clean pixels of `GET {API_PREFIX}/images/{id}/file`; nothing is burned in and no
-   * label or colour is derived here (see `BoxLayer`).
+   * label or colour is derived here (see `BoxLayer`). A photo found by two or more detectors gets
+   * one switch per detector (`DetectorToggles`); the boxes of a switched-off detector are left
+   * out of the layer.
    */
   import { getImage, getImageFileUrl } from '$lib/api_images';
   import { fetchSourceMissing, type SourceMissing } from '$lib/sourceMissing';
   import SourceMissingBadge from './SourceMissingBadge.svelte';
   import type { OverlayShape } from '$lib/configTest/overlayShapes';
   import BoxLayer from './boxes/BoxLayer.svelte';
+  import DetectorToggles from './boxes/DetectorToggles.svelte';
+  import { visibleBoxes } from '$lib/boxes/detectorVisibility';
+  import { detectorVisibilityStore } from '$stores/detectorVisibility.svelte';
 
   interface Props {
     /** Which image (its pixels and every item detected on it) to draw. */
@@ -90,6 +95,11 @@
   let naturalH = $state<number | null>(null);
 
   const context = $derived(providedContext ?? fetchedContext);
+  const drawnBoxes = $derived(
+    context
+      ? visibleBoxes(context.boxes, context.detectors, detectorVisibilityStore.hidden)
+      : [],
+  );
 
   $effect(() => {
     if (providedContext) return;
@@ -161,6 +171,9 @@
         </button>
       {/if}
     </div>
+    {#if showBoxes && context}
+      <DetectorToggles detectors={context.detectors} />
+    {/if}
     <div
       class="flex min-h-0 flex-1 justify-center {align === 'start'
         ? 'items-start'
@@ -195,7 +208,7 @@
             data-testid="overlay-layer"
           >
             <BoxLayer
-              boxes={context.boxes}
+              boxes={drawnBoxes}
               {selectedCropId}
               {onselect}
               {allRegions}

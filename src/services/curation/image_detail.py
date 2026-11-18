@@ -12,7 +12,7 @@ from src.config.project_context import project_api_base
 from src.core.logging import get_logger
 from src.schemas.curation.images import BoxView, ImageCounts, ImageInfo
 from src.services.curation.engine_detect import oriented_size, photo_file_for_path
-from src.services.curation.image_boxes import boxes_of
+from src.services.curation.image_boxes import boxes_of, detectors_of
 from src.services.curation.image_counts import item_facts
 from src.services.curation.image_facts import (
     IMAGE_SOURCE_FIELDS,
@@ -92,7 +92,7 @@ async def image_boxes_and_counts(
 
 
 async def image_detail(opensearch: Any, image_id: str, policy: str) -> dict[str, Any] | None:
-    """``{image, counts, items, boxes, items_truncated}`` or ``None`` for an unknown image.
+    """``{image, counts, items, boxes, detectors, items_truncated}`` or ``None`` for an unknown image.
 
     Items are wire items ordered by ``crop_rank_in_image``, at most 500; ``boxes`` draws every
     one of them (excluded and held-out items included, each with its own tone)."""
@@ -132,5 +132,6 @@ async def image_detail(opensearch: Any, image_id: str, policy: str) -> dict[str,
         'counts': counts.model_dump(mode='json'),
         'items': items,
         'boxes': [b.model_dump(mode='json') for b in boxes],
+        'detectors': [d.model_dump(mode='json') for d in detectors_of(boxes)],
         'items_truncated': int(resp['hits']['total']['value']) > len(hits),
     }

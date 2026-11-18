@@ -1,10 +1,15 @@
 /** A served `GET /images/{id}` body (`ImageDetailResponse`) for component tests: every key
- *  present, `image`, `items` and `boxes` taken from the test. */
+ *  present, `image`, `items`, `boxes` and `detectors` taken from the test. */
 import type { Crop } from '$lib/types';
-import type { ImageBox, ImageDetailResponse } from '$lib/types_images';
+import type { DetectorView, ImageBox, ImageDetailResponse } from '$lib/types_images';
 
 export function imageDetail(
-  over: { image?: Record<string, unknown>; items?: Crop[]; boxes?: ImageBox[] } = {},
+  over: {
+    image?: Record<string, unknown>;
+    items?: Crop[];
+    boxes?: ImageBox[];
+    detectors?: DetectorView[];
+  } = {},
 ): ImageDetailResponse {
   return {
     image: {
@@ -25,6 +30,7 @@ export function imageDetail(
     counts: { items: 0, labeled: 0, validated: 0, unlabeled: 0, in_holdout: 0 },
     items: over.items ?? [],
     boxes: over.boxes ?? [],
+    detectors: over.detectors ?? [],
     items_truncated: false,
   };
 }
@@ -44,6 +50,8 @@ export function imageBox(over: Partial<ImageBox> = {}): ImageBox {
     locked: false,
     lock_label: null,
     geometry_revision: null,
+    detector: null,
+    detector_version: null,
     ...over,
   };
 }

@@ -17,6 +17,8 @@ function box(over: Partial<ImageBox> = {}): ImageBox {
     locked: false,
     lock_label: null,
     geometry_revision: null,
+    detector: null,
+    detector_version: null,
     ...over,
   };
 }

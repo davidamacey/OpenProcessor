@@ -396,7 +396,7 @@ def test_image_detail_serves_the_image_its_items_and_boxes(
     r = _client(_detail_fake(), monkeypatch).get(f'{BASE}/images/img-a')
     assert r.status_code == 200, r.text
     body = r.json()
-    assert set(body) == {'image', 'counts', 'items', 'boxes', 'items_truncated'}
+    assert set(body) == {'image', 'counts', 'items', 'boxes', 'detectors', 'items_truncated'}
     image = body['image']
     assert (image['width'], image['height'], image['file_name']) == (1920, 1080, 'img-a.jpg')
     assert image['file_url'] == f'{BASE}/images/img-a/file'

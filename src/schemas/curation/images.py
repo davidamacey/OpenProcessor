@@ -44,6 +44,27 @@ class BoxView(BaseModel):
     geometry_revision: int | None = Field(
         default=None, description='The item box revision an edit sends back; null for a region.'
     )
+    detector: str | None = Field(
+        default=None,
+        description='The detector that found the box (its stored box origin, not where the class came from); null for a region box, a drawn or moved box and an object with no stored origin.',
+    )
+    detector_version: str | None = Field(
+        default=None, description='The version of `detector`; null with it, or when it has none.'
+    )
+
+
+class DetectorView(BaseModel):
+    """One detector of a photo and how many of the photo's boxes it found."""
+
+    id: str = Field(
+        description='The served text of the detector: `<name>@<version>`, or the name alone; send it back as it is.'
+    )
+    name: str
+    version: str | None = None
+    label: str = Field(
+        description='The text to show; it carries the version when the photo holds more than one version of this name.'
+    )
+    n_boxes: int = Field(description='How many boxes of the photo this detector found.')
 
 
 class CropPreviewBox(BaseModel):
