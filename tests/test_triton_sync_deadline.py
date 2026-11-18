@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import grpc
 import pytest
 from fastapi.testclient import TestClient
@@ -91,3 +93,41 @@ def test_the_text_search_route_answers_504(monkeypatch: pytest.MonkeyPatch) -> N
     response = TestClient(app).post('/search/text', params={'text': 'a red car'})
     assert response.status_code == 504
     assert response.json()['error_type'] == 'TritonDeadlineError'
+
+
+def _image_search_with(monkeypatch: pytest.MonkeyPatch, error: Exception) -> TestClient:
+    from src.core.dependencies import get_visual_search_service
+    from src.main import app
+    from src.services.visual_search.search import SearchMixin
+
+    class _Service(SearchMixin):
+        async def search_by_image(
+            self, image_bytes: bytes, top_k: int = 10, min_score: float | None = None
+        ) -> list[dict[str, Any]]:
+            raise error
+
+    monkeypatch.setitem(app.dependency_overrides, get_visual_search_service, _Service)
+    return TestClient(app, raise_server_exceptions=False)
+
+
+def _post_image(client: TestClient):
+    return client.post('/search/image', files={'image': ('q.jpg', b'x', 'image/jpeg')})
+
+
+def test_the_image_search_route_answers_504(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = _image_search_with(monkeypatch, TritonDeadlineError('Deadline Exceeded'))
+    response = _post_image(client)
+    assert response.status_code == 504
+    assert response.json()['error_type'] == 'TritonDeadlineError'
+
+
+def test_the_image_search_route_answers_503_with_retry_after_when_the_engine_is_down(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.core.exceptions import EngineUnavailableError
+
+    client = _image_search_with(monkeypatch, EngineUnavailableError('not ready'))
+    response = _post_image(client)
+    assert response.status_code == 503
+    assert response.json()['code'] == 'engine_unavailable'
+    assert 'Retry-After' in response.headers

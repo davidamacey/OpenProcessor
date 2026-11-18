@@ -6,6 +6,7 @@ import time
 from fastapi import File, HTTPException, Query, UploadFile, status
 
 from src.core.dependencies import VisualSearchDep
+from src.core.exceptions import EngineUnavailableError
 from src.routers._errors import server_error
 from src.routers.search._router import router
 from src.routers.search.models import SearchResponse, SearchResult
@@ -65,6 +66,8 @@ async def search_by_image(
     Raises:
         HTTPException 400: Empty or invalid image file
         HTTPException 500: Search or embedding generation failed
+        503: the image engine cannot take the photo now (with ``Retry-After``)
+        504: Triton missed its deadline for the image encoder
     """
     start_time = time.perf_counter()
 
@@ -104,7 +107,7 @@ async def search_by_image(
             search_time_ms=round(search_time_ms, 2),
         )
 
-    except (HTTPException, UpstreamError):
+    except (HTTPException, UpstreamError, EngineUnavailableError, RetryExhaustedError):
         raise
     except Exception as e:
         logger.error(f'Image search failed: {e}')
