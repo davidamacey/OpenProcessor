@@ -17,7 +17,12 @@ from src.domain.region_boxes import (
     read_boxes,
 )
 from src.services.curation.reprocess_locks import region_set_locked
-from src.services.detection.geometry import box_area, crop_id as make_crop_id, iou
+from src.services.detection.geometry import (
+    box_area,
+    crop_id as make_crop_id,
+    iou,
+    source_detector_id,
+)
 
 
 if TYPE_CHECKING:
@@ -132,7 +137,7 @@ def _standalone(
 ) -> dict[str, Any]:
     bbox = list(item['bbox_norm'])
     doc: dict[str, Any] = {
-        'crop_id': make_crop_id(image_id, bbox),
+        'crop_id': make_crop_id(image_id, bbox, detector=source_detector_id(item)),
         'image_id': image_id,
         'image_path': image_path,
         'bbox_norm': bbox,
