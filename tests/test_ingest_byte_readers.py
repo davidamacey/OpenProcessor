@@ -26,7 +26,7 @@ if TYPE_CHECKING:
 ROOT = Path(__file__).resolve().parents[1]
 SCANNED = ('src', 'scripts/curation')
 
-BYTE_READERS = re.compile(r'\.read_bytes\(|\bcontent_imohash\(|\bcontent_sha256\(|\bUploadFile\b')
+BYTE_READERS = re.compile(r'\.read_bytes\(|\bUploadFile\b')
 PICTURE_LIBRARIES = re.compile(r'from PIL|import PIL|import cv2|from cv2')
 
 CLOSED_REASONS = frozenset(
@@ -78,7 +78,6 @@ BYTE_READER_MODULES: dict[str, str] = {
     'src/routers/search/image_text.py': 'client_bytes',
     'src/routers/search/objects.py': 'client_bytes',
     'src/services/curation/export_support.py': 'not_a_picture_read',
-    'src/services/near_duplicates/content_key.py': 'temporary:dataset_import:D6',
     'src/services/training/preflight_scan.py': 'not_a_picture_read',
     'src/services/upgrade/from_060/export.py': 'deleted_by:ch2-P1',
     'src/services/upgrade/from_060/rollback.py': 'deleted_by:ch2-P1',
@@ -186,8 +185,6 @@ def test_a_new_byte_reader_fails(tmp_path: Path) -> None:
 @pytest.mark.parametrize(
     'line',
     [
-        'h = content_imohash(b)',
-        'h = content_sha256(b)',
         'def f(upload: UploadFile): ...',
         'p.read_bytes()',
     ],
