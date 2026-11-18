@@ -48,8 +48,10 @@ SETTINGS = ('region_mib', 'pool_mib', 'budget_mib', 'lanes', 'workers')
 MODELS_MIB = {'minimal': 8192, 'small': 10240, 'standard': 12288, 'full': 17408}
 WORKING = (1024, 4096, 2048, 16, 16)
 SMALLEST = (16, 64, 64, 1, 1)
-#: The documented overrun of the minimal profile's model budget by the idle engine (gpu-sizing).
-MINIMAL_ALLOWANCE_MIB = 360
+#: The documented overrun of the minimal profile's model budget by the engine's working size
+#: (gpu-sizing). 1024 MiB was measured on the Python engine (CuPy, NVRTC); the native engine's
+#: working size is re-measured at the chapter 1 gate and this value follows that measurement.
+MINIMAL_ALLOWANCE_MIB = 1104
 SIZING_DOC = ROOT / 'docs-site' / 'docs' / 'deployment' / 'gpu-sizing.mdx'
 
 
@@ -121,7 +123,7 @@ def test_the_engine_at_the_profile_sizes_fits_beside_the_models_on_the_profiles_
     assert MODELS_MIB[name] + _resident_mib(name) <= floor_gb[name] * 1024 + allowance
 
 
-def test_the_minimal_overrun_is_the_measured_idle_engine_and_is_documented() -> None:
+def test_the_minimal_overrun_is_the_engines_working_size_and_is_documented() -> None:
     over = (
         MODELS_MIB['minimal']
         + _resident_mib('minimal')
@@ -130,7 +132,7 @@ def test_the_minimal_overrun_is_the_measured_idle_engine_and_is_documented() -> 
     assert 0 < over <= MINIMAL_ALLOWANCE_MIB
     text = ' '.join(SIZING_DOC.read_text().split())
     assert f'{over} MiB' in text
-    assert 'about 0.35 GB over' in text
+    assert 'about 1.1 GB over' in text
 
 
 @pytest.mark.parametrize('name', NAMES)

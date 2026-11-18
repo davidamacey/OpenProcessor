@@ -37,9 +37,10 @@ profile into `.env` (`OP_FRAME_ENGINE_REGION_MIB`, `OP_FRAME_ENGINE_POOL_MIB`,
 `OP_FRAME_ENGINE_BUDGET_MIB`, `OP_FRAME_ENGINE_LANES`, `OP_FRAME_ENGINE_WORKERS`).
 
 The frame engine is a core service, so it runs on `minimal` too, where the models take the whole
-8 GB budget (8,192 MiB). There the idle engine holds 342 MiB (measured on an RTX A6000: 16 MiB
-region, 64 MiB frame budget, one lane, one worker), so `minimal` runs **about 0.35 GB over** its
-8 GB model budget; `./openprocessor gpu plan` shows the engine's share.
+8 GB budget (8,192 MiB). There the engine's working size at the `minimal` sizes is 1104 MiB (1,024 MiB
+region plus the frame budget, one lane and one worker; measured on the Python engine, CuPy and NVRTC; the
+native engine's working size is re-measured at the chapter gate), so `minimal` runs **about 1.1 GB over**
+its 8 GB model budget; `./openprocessor gpu plan` shows the engine's share.
 A photo tagged with a wide-gamut colour profile (Display P3, Adobe RGB) is converted to sRGB on
 the card through a 48 MiB table per profile, built when the first such photo arrives and kept for
 at most `OP_FRAME_ENGINE_COLOUR_TABLES` profiles (default 2, so at most 96 MiB more, from the

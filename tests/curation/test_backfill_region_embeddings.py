@@ -1,8 +1,8 @@
 """Tests for scripts/curation/backfill_region_embeddings.py (per-box vectors).
 
 The OpenSearch fake is the shared query-semantics one (nested box queries,
-mget, conditional bulk); Triton, the PE encoder and the disk-crop helper
-are monkeypatched to fakes local to this file.
+mget, conditional bulk); the frame-engine pool and the vector source are
+monkeypatched to fakes local to this file.
 """
 
 from __future__ import annotations
@@ -18,6 +18,7 @@ import pytest
 from PIL import Image
 
 from curation.query_fakes import QueryFakeOpenSearch, matches
+from curation.reprocess_fixtures import FakeEngineRoute
 from src.config import get_region_fields
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.services.curation import image_serving, reprocess_embed
@@ -45,11 +46,13 @@ class _OS(QueryFakeOpenSearch):
             return None
 
 
-class _FakeTritonPool:
-    def __init__(self, *_args: Any, **_kwargs: Any) -> None: ...
+class _FakeEnginePool:
+    """The frame-engine pool the script opens and closes."""
 
-    async def initialize(self) -> None:
-        return None
+    closed = False
+
+    async def close(self) -> None:
+        self.closed = True
 
 
 class _FakePE:
@@ -92,8 +95,12 @@ def _patch(monkeypatch: pytest.MonkeyPatch, client: _OS, *, root: Path | None) -
             (resolved / f'{cid}.jpg').write_bytes(_tiny_jpeg())
             doc['image_path'] = str(resolved / f'{cid}.jpg')
     monkeypatch.setattr(backfill_script, 'make_script_opensearch', MagicMock(return_value=client))
-    monkeypatch.setattr(backfill_script, 'AsyncTritonPool', _FakeTritonPool)
-    monkeypatch.setattr(backfill_script, 'PEEncoder', lambda **_kw: fake_pe)
+
+    async def open_pool(**_kw: Any) -> _FakeEnginePool:
+        return _FakeEnginePool()
+
+    monkeypatch.setattr(backfill_script.frame_engine, 'open_pool', open_pool)
+    monkeypatch.setattr(backfill_script, 'GpuEmbedRoute', lambda _pool: FakeEngineRoute(fake_pe))
     monkeypatch.setattr(backfill_script, 'get_curation_config', _Cfg)
     monkeypatch.setattr(reprocess_embed, 'get_curation_config', _Cfg)
     return fake_pe
@@ -105,17 +112,17 @@ class _Cfg:
 
 
 async def _run(*, apply: bool) -> int:
-    return await backfill_script._run('http://fake:9200', 'fake:8001', apply=apply, max_docs=None)
+    return await backfill_script._run('http://fake:9200', apply=apply, max_docs=None)
 
 
 @pytest.mark.asyncio
-async def test_dry_run_does_not_touch_triton_or_write(
+async def test_dry_run_does_not_open_the_engine_or_write(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:
     client = _OS({INDEX: {'c1': _item('c1', [_box('b1')])}})
     _patch(monkeypatch, client, root=tmp_path)
-    ctor = MagicMock(side_effect=AssertionError('Triton must not be touched in dry-run'))
-    monkeypatch.setattr(backfill_script, 'AsyncTritonPool', ctor)
+    ctor = MagicMock(side_effect=AssertionError('the engine must not be opened in dry-run'))
+    monkeypatch.setattr(backfill_script.frame_engine, 'open_pool', ctor)
 
     assert await _run(apply=False) == 0
 

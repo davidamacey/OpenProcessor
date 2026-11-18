@@ -17,7 +17,15 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.derived_fakes import IMAGE_ID, PROJECT_KEY
-from curation.reprocess_fixtures import FakePE, box, item, jpeg_bytes, make_fake, servable_root
+from curation.reprocess_fixtures import (
+    FakePE,
+    box,
+    item,
+    jpeg_bytes,
+    make_fake,
+    servable_root,
+    set_vector_source,
+)
 from src.clients import photo_path
 from src.config import IndexRole, get_region_fields, index_name
 from src.config.curation_accessors import base_curation_config
@@ -66,7 +74,7 @@ def _client(fake: Any, pe: Any) -> TestClient:
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
-    app.state.pe_encoder = pe
+    set_vector_source(pe)
     return TestClient(app)
 
 
