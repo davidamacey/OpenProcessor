@@ -2,11 +2,8 @@
 
 from __future__ import annotations
 
-import io
-
 import numpy as np
 import pytest
-from PIL import Image
 from prometheus_client import REGISTRY
 
 from src.utils import stage_timing
@@ -59,19 +56,6 @@ def test_timer_records_on_exception_and_does_not_swallow_it(
 def test_unknown_stage_is_rejected() -> None:
     with pytest.raises(ValueError, match='unknown stage'):
         stage_timing.stage_timer('not_a_stage')
-
-
-def test_jpeg_crop_cache_write_is_timed_and_bytes_identical(tmp_path) -> None:
-    from src.services.curation.source_image_cache import write_crop_cache
-
-    crop = Image.fromarray(np.full((32, 32, 3), 120, dtype=np.uint8))
-    expected = io.BytesIO()
-    crop.save(expected, format='JPEG', quality=90)
-    before = _hist_count('jpeg_encode')
-    write_crop_cache('abc', crop, tmp_path, quality=90)
-    assert (tmp_path / 'abc.jpg').read_bytes() == expected.getvalue()
-    assert _hist_count('jpeg_encode') - before == 1
-    assert _bytes('jpeg_encode') >= len(expected.getvalue())
 
 
 def test_embed_crops_times_preprocess_and_embed_and_keeps_output() -> None:

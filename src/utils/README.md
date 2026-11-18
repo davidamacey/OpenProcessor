@@ -3,7 +3,7 @@
 Shared helpers used across `src/`. They import only the standard library,
 third-party packages and `src/config`; the layer rules are in
 [CONTRIBUTING.md](../../CONTRIBUTING.md#guards-and-baselines). Import from the
-submodule (`from src.utils.image_processing import decode_image`); the
+submodule (`from src.utils.stage_timing import stage_timer`); the
 package `__init__` exports nothing. Each module's docstring is the reference
 for its functions.
 
@@ -11,11 +11,9 @@ for its functions.
 
 | Module | What it does |
 |---|---|
-| `image_processing.py` | `decode_image` (cv2 fast path, PIL fallback) and `validate_image` (dimension bounds, 16 to 16384 pixels by default) |
 | `affine.py` | Letterbox affine math: `inverse_letterbox_coords`, `format_detections_from_triton` |
 | `cache.py` | `EmbeddingCache` (LRU with TTL), the shared image and text caches, the CLIP tokenizer |
 | `cpu_pool.py` | Per-process thread pool for per-image CPU work |
-| `pe_preprocess.py` | Canonical PE-Core-L14-336 image preprocessing for whole-frame embeddings |
 | `class_names.py` | Class id to name resolution per model, class-name normalization and by-name matching, `confine_labels_path` (a labels file must sit inside the model repository) |
 | `face_response.py` | Consistency check on a face-recognition response |
 | `uint8_input.py` | Turn a float image input of an ONNX graph into a uint8 input with the `/255` scaling inside the graph (used when promoting a model) |

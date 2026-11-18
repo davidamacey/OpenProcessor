@@ -1,10 +1,10 @@
-"""The geometry of a crop preview: padding, the size bounds and where the box sits in the cut."""
+"""The geometry of a crop preview: padding and where the box sits in the cut."""
 
 from __future__ import annotations
 
 import pytest
 
-from src.domain.preview_geometry import box_in_preview, long_side, padded_pixel_box, target_scale
+from src.domain.preview_geometry import box_in_preview, long_side, padded_pixel_box
 
 
 def test_the_padding_is_a_share_of_the_box_and_stops_at_the_image_edge() -> None:
@@ -22,11 +22,6 @@ def test_a_box_with_no_area_is_refused() -> None:
         padded_pixel_box((0.5, 0.5, 0.5, 0.5), 400, 300, 0.6)
     with pytest.raises(ValueError, match='invalid bbox'):
         box_in_preview((0.5, 0.5, 0.5, 0.5), 400, 300, 0.6)
-
-
-@pytest.mark.parametrize(('longest', 'expected'), [(10, 32.0), (500, 1.0), (4000, 0.25)])
-def test_the_scale_brings_the_longest_side_into_range(longest: int, expected: float) -> None:
-    assert target_scale(longest, 320, 1000) == pytest.approx(expected)
 
 
 def test_a_box_in_the_middle_sits_in_the_middle_of_its_padded_cut() -> None:

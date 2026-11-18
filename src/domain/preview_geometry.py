@@ -55,16 +55,6 @@ def padded_pixel_box(
     return context, (bx1, by1, bx2, by2)
 
 
-def target_scale(longest: int, min_side: int, max_side: int) -> float:
-    """The factor that brings the context's longest side into ``[min_side, max_side]``: up to
-    ``min_side`` when smaller, down to ``max_side`` when larger, else 1."""
-    if longest < min_side:
-        return min_side / longest
-    if longest > max_side:
-        return max_side / longest
-    return 1.0
-
-
 def box_in_preview(
     bbox_norm: Sequence[float], width: int, height: int, pad: float
 ) -> tuple[float, float, float, float]:

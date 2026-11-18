@@ -26,7 +26,6 @@ from src.services.curation.open_vocab_run import (
 )
 from src.services.detection.open_vocab_set import decode_open_vocab_set
 from src.services.detection.segmenter_gate import RUN, GateDecision
-from src.utils.image_processing import MAX_IMAGE_DIMENSION
 
 
 if TYPE_CHECKING:
@@ -37,6 +36,8 @@ if TYPE_CHECKING:
 
 #: Largest uploaded image (decoded bytes) a test accepts.
 MAX_UPLOAD_BYTES = 12 * 1024 * 1024
+#: Longest accepted side, in pixels, of an image under test (16K: out-of-memory guard).
+MAX_IMAGE_DIMENSION = 16384
 _JPEG_QUALITY = 90
 
 

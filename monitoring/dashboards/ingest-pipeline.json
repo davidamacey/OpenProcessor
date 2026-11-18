@@ -73,7 +73,7 @@
         "type": "custom",
         "name": "stage",
         "label": "Stage",
-        "query": "decode,pe_preprocess,crop,embed,jpeg_encode,opensearch_write,hash,persist,letterbox,triton_request,whole_frame_preprocess,blur,doc_build,bulk_serialize,admission_wait,file_read,gpu_decode,capture,class_create,placement,claim,release,publish,crop_cache",
+        "query": "decode,pe_preprocess,crop,embed,jpeg_encode,opensearch_write,hash,persist,letterbox,triton_request,whole_frame_preprocess,blur,doc_build,bulk_serialize,admission_wait,file_read,gpu_decode,capture,class_create,placement,claim,release,publish",
         "multi": true,
         "includeAll": true,
         "allValue": ".*",
@@ -111,7 +111,7 @@
       },
       "options": {
         "mode": "markdown",
-        "content": "Each stage of the ingest path (decode, pe_preprocess, crop, embed, jpeg_encode, opensearch_write, hash, persist, letterbox, triton_request, whole_frame_preprocess, blur, doc_build, bulk_serialize, admission_wait, file_read; and, per photo and per commit group of the flow, gpu_decode for the engine call, capture, class_create, placement, claim, release, publish and crop_cache). Series are empty until the API has processed images. All API workers are aggregated."
+        "content": "Each stage of the ingest path (decode, pe_preprocess, crop, embed, jpeg_encode, opensearch_write, hash, persist, letterbox, triton_request, whole_frame_preprocess, blur, doc_build, bulk_serialize, admission_wait, file_read; and, per photo and per commit group of the flow, gpu_decode for the engine call, capture, class_create, placement, claim, release and publish). Series are empty until the API has processed images. All API workers are aggregated."
       },
       "transparent": true
     },
@@ -838,208 +838,6 @@
         "w": 8,
         "x": 8,
         "y": 34
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "Thumbnail cache hit ratio",
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${ds}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${ds}"
-          },
-          "expr": "sum(rate(op_thumbnail_cache_hits_total[$__rate_interval])) / clamp_min(sum(rate(op_thumbnail_cache_hits_total[$__rate_interval])) + sum(rate(op_thumbnail_cache_misses_total[$__rate_interval])), 1e-9)",
-          "legendFormat": "hit ratio",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 12,
-            "showPoints": "never",
-            "spanNulls": false,
-            "stacking": {
-              "mode": "none"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "min": 0,
-          "max": 1
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max",
-            "lastNotNull"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 17,
-      "gridPos": {
-        "h": 8,
-        "w": 8,
-        "x": 16,
-        "y": 34
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "Shared-memory crop cache",
-      "description": "Frequent evictions mean the crop cache is too small for the working set.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${ds}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${ds}"
-          },
-          "expr": "sum(rate(op_shm_crop_cache_hits_total[$__rate_interval]))",
-          "legendFormat": "hits",
-          "refId": "A"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${ds}"
-          },
-          "expr": "sum(rate(op_shm_crop_cache_misses_total[$__rate_interval]))",
-          "legendFormat": "misses",
-          "refId": "B"
-        },
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${ds}"
-          },
-          "expr": "sum(rate(op_shm_crop_cache_evictions_total[$__rate_interval]))",
-          "legendFormat": "evictions",
-          "refId": "C"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "ops",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 12,
-            "showPoints": "never",
-            "spanNulls": false,
-            "stacking": {
-              "mode": "none"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max",
-            "lastNotNull"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 18,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 42
-      }
-    },
-    {
-      "type": "timeseries",
-      "title": "Crop cache hit ratio",
-      "description": "",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${ds}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${ds}"
-          },
-          "expr": "sum(rate(op_shm_crop_cache_hits_total[$__rate_interval])) / clamp_min(sum(rate(op_shm_crop_cache_hits_total[$__rate_interval])) + sum(rate(op_shm_crop_cache_misses_total[$__rate_interval])), 1e-9)",
-          "legendFormat": "hit ratio",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "percentunit",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 12,
-            "showPoints": "never",
-            "spanNulls": false,
-            "stacking": {
-              "mode": "none"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          },
-          "min": 0,
-          "max": 1
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max",
-            "lastNotNull"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 19,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 12,
-        "y": 42
       }
     },
     {

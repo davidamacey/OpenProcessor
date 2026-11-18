@@ -106,14 +106,6 @@ class _StageTimer:
             _BYTES_BY_STAGE[self._stage].inc(self._nbytes)
 
 
-def add_stage_bytes(stage: str, nbytes: int) -> None:
-    """Count ``nbytes`` for ``stage`` when the size is only known after the block."""
-    if stage not in _BYTES_BY_STAGE:
-        raise ValueError(f'unknown stage {stage!r}; expected one of {STAGES}')
-    if nbytes > 0:
-        _BYTES_BY_STAGE[stage].inc(nbytes)
-
-
 def stage_timer(stage: str, *, nbytes: int = 0) -> _StageTimer:
     """Context manager that records the block's wall time (and ``nbytes``) for ``stage``."""
     if stage not in _SECONDS_BY_STAGE:

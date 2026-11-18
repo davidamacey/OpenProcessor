@@ -88,6 +88,17 @@ class TestCropNormToSourceNorm:
         assert sx2 == pytest.approx(0.5)
 
 
+def test_crop_norm_to_source_norm_inverse_returns_the_region() -> None:
+    parent = (0.2, 0.1, 0.8, 0.7)
+    region = (0.25, 0.5, 0.75, 1.0)
+    got = crop_norm_to_source_norm(region, parent)
+    assert got == pytest.approx((0.35, 0.4, 0.65, 0.7))
+    inv = tuple(
+        (g - parent[i % 2]) / (parent[2 + i % 2] - parent[i % 2]) for i, g in enumerate(got)
+    )
+    assert inv == pytest.approx(region)
+
+
 def test_reference_profile_secondary_shape_groups_empty_by_default() -> None:
     """The shipped example profile leaves ``secondary_shape_groups`` empty
     (G-20): a private deployment's motorcycle-subtype taxonomy isn't

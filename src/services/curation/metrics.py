@@ -64,25 +64,6 @@ OP_VLM_COMBINED_PARSE_FAILURE = Counter(
 )
 
 # ---------------------------------------------------------------------------
-# Shared-memory crop cache
-# ---------------------------------------------------------------------------
-
-OP_SHM_CROP_CACHE_HITS = Counter(
-    'op_shm_crop_cache_hits',
-    'Crop lookups served from the shared-memory crop cache.',
-)
-
-OP_SHM_CROP_CACHE_MISSES = Counter(
-    'op_shm_crop_cache_misses',
-    'Crop lookups that missed the shared-memory crop cache.',
-)
-
-OP_SHM_CROP_CACHE_EVICTIONS = Counter(
-    'op_shm_crop_cache_evictions',
-    'Entries evicted from the shared-memory crop cache.',
-)
-
-# ---------------------------------------------------------------------------
 # Source-image prefetch + decode counters
 # ---------------------------------------------------------------------------
 
@@ -99,20 +80,6 @@ OP_SOURCE_IMAGE_PREFETCH_MISSES = Counter(
 OP_SOURCE_IMAGE_DECODE_COUNT = Counter(
     'op_source_image_decode_count',
     'Total source-image decodes performed.',
-)
-
-# ---------------------------------------------------------------------------
-# Thumbnail cache
-# ---------------------------------------------------------------------------
-
-OP_THUMBNAIL_CACHE_HITS = Counter(
-    'op_thumbnail_cache_hits',
-    'Thumbnail requests served from the in-memory cache.',
-)
-
-OP_THUMBNAIL_CACHE_MISSES = Counter(
-    'op_thumbnail_cache_misses',
-    'Thumbnail requests that missed the cache and were regenerated.',
 )
 
 # ---------------------------------------------------------------------------
@@ -298,9 +265,6 @@ __all__ = [
     'OP_SEGMENTER_REQUEST_RESPONSE_SECONDS',
     'OP_SEGMENTER_REQUEST_RETRIES_TOTAL',
     'OP_SEGMENTER_REQUEST_WAIT_SECONDS',
-    'OP_SHM_CROP_CACHE_EVICTIONS',
-    'OP_SHM_CROP_CACHE_HITS',
-    'OP_SHM_CROP_CACHE_MISSES',
     'OP_SOURCE_IMAGE_DECODE_COUNT',
     'OP_SOURCE_IMAGE_PREFETCH_HITS',
     'OP_SOURCE_IMAGE_PREFETCH_MISSES',
@@ -308,8 +272,6 @@ __all__ = [
     'OP_STAGE_A_VLM_VISIBLE_DURATION_SECONDS',
     'OP_STAGE_B_VLM_VERIFY_DURATION_SECONDS',
     'OP_STAGE_REGION_DETECTOR_DURATION_SECONDS',
-    'OP_THUMBNAIL_CACHE_HITS',
-    'OP_THUMBNAIL_CACHE_MISSES',
     'OP_VLM_CALL_COMBINED_COUNT',
     'OP_VLM_CALL_SEPARATE_COUNT',
     'OP_VLM_COMBINED_PARSE_FAILURE',
