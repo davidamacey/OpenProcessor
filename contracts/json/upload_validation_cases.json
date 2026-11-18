@@ -10,6 +10,7 @@
    "batch": null,
    "early": [
     {
+     "detector_errors": [],
      "error": "empty upload",
      "error_kind": "empty",
      "image_id": "",
@@ -21,7 +22,6 @@
      "n_filtered": 0,
      "n_not_embedded": 0,
      "n_regions": 0,
-     "secondary_detector_error": null,
      "source_identifier": "bad.gif",
      "status": "failed"
     }
@@ -30,6 +30,7 @@
    "response": {
     "results": [
      {
+      "detector_errors": [],
       "error": "empty upload",
       "error_kind": "empty",
       "image_id": "",
@@ -41,7 +42,6 @@
       "n_filtered": 0,
       "n_not_embedded": 0,
       "n_regions": 0,
-      "secondary_detector_error": null,
       "source_identifier": "bad.gif",
       "status": "failed"
      }
@@ -49,13 +49,13 @@
     "status": "error",
     "summary": {
      "crops_indexed": 0,
+     "detector_failures": 0,
      "duplicates": 0,
      "failed": 1,
      "n_embed_failed": 0,
      "n_embedded": 0,
      "n_filtered": 0,
      "n_not_embedded": 0,
-     "secondary_detector_failures": 0,
      "successful": 0
     }
    }
@@ -69,13 +69,13 @@
     "status": "success",
     "summary": {
      "crops_indexed": 0,
+     "detector_failures": 0,
      "duplicates": 0,
      "failed": 0,
      "n_embed_failed": 0,
      "n_embedded": 0,
      "n_filtered": 0,
      "n_not_embedded": 0,
-     "secondary_detector_failures": 0,
      "successful": 0
     }
    }
@@ -84,6 +84,7 @@
    "batch": {
     "results": [
      {
+      "detector_errors": [],
       "error": null,
       "error_kind": null,
       "image_id": "id",
@@ -95,11 +96,11 @@
       "n_filtered": 1,
       "n_not_embedded": 0,
       "n_region_queued": 1,
-      "secondary_detector_error": null,
       "source_identifier": "a.jpg",
       "status": "success"
      },
      {
+      "detector_errors": [],
       "error": null,
       "error_kind": null,
       "image_id": "id",
@@ -111,20 +112,19 @@
       "n_filtered": 1,
       "n_not_embedded": 0,
       "n_region_queued": 1,
-      "secondary_detector_error": null,
       "source_identifier": "a.jpg",
       "status": "success"
      }
     ],
     "summary": {
      "crops_indexed": 4,
+     "detector_failures": 0,
      "duplicates": 0,
      "failed": 0,
      "n_embed_failed": 0,
      "n_embedded": 4,
      "n_filtered": 2,
      "n_not_embedded": 0,
-     "secondary_detector_failures": 0,
      "successful": 2
     }
    },
@@ -133,6 +133,7 @@
    "response": {
     "results": [
      {
+      "detector_errors": [],
       "error": null,
       "error_kind": null,
       "image_id": "id",
@@ -144,11 +145,11 @@
       "n_filtered": 1,
       "n_not_embedded": 0,
       "n_regions": 1,
-      "secondary_detector_error": null,
       "source_identifier": "a.jpg",
       "status": "success"
      },
      {
+      "detector_errors": [],
       "error": null,
       "error_kind": null,
       "image_id": "id",
@@ -160,7 +161,6 @@
       "n_filtered": 1,
       "n_not_embedded": 0,
       "n_regions": 1,
-      "secondary_detector_error": null,
       "source_identifier": "a.jpg",
       "status": "success"
      }
@@ -168,13 +168,13 @@
     "status": "success",
     "summary": {
      "crops_indexed": 4,
+     "detector_failures": 0,
      "duplicates": 0,
      "failed": 0,
      "n_embed_failed": 0,
      "n_embedded": 4,
      "n_filtered": 2,
      "n_not_embedded": 0,
-     "secondary_detector_failures": 0,
      "successful": 2
     }
    }
@@ -183,6 +183,7 @@
    "batch": {
     "results": [
      {
+      "detector_errors": [],
       "error": null,
       "error_kind": null,
       "image_id": "id",
@@ -194,25 +195,25 @@
       "n_filtered": 1,
       "n_not_embedded": 0,
       "n_region_queued": 1,
-      "secondary_detector_error": null,
       "source_identifier": "a.jpg",
       "status": "success"
      }
     ],
     "summary": {
      "crops_indexed": 2,
+     "detector_failures": 0,
      "duplicates": 0,
      "failed": 0,
      "n_embed_failed": 0,
      "n_embedded": 2,
      "n_filtered": 0,
      "n_not_embedded": 0,
-     "secondary_detector_failures": 0,
      "successful": 1
     }
    },
    "early": [
     {
+     "detector_errors": [],
      "error": "empty upload",
      "error_kind": "empty",
      "image_id": "",
@@ -224,7 +225,6 @@
      "n_filtered": 0,
      "n_not_embedded": 0,
      "n_regions": 0,
-     "secondary_detector_error": null,
      "source_identifier": "bad.gif",
      "status": "failed"
     }
@@ -233,6 +233,7 @@
    "response": {
     "results": [
      {
+      "detector_errors": [],
       "error": "empty upload",
       "error_kind": "empty",
       "image_id": "",
@@ -244,11 +245,11 @@
       "n_filtered": 0,
       "n_not_embedded": 0,
       "n_regions": 0,
-      "secondary_detector_error": null,
       "source_identifier": "bad.gif",
       "status": "failed"
      },
      {
+      "detector_errors": [],
       "error": null,
       "error_kind": null,
       "image_id": "id",
@@ -260,7 +261,6 @@
       "n_filtered": 1,
       "n_not_embedded": 0,
       "n_regions": 1,
-      "secondary_detector_error": null,
       "source_identifier": "a.jpg",
       "status": "success"
      }
@@ -268,13 +268,13 @@
     "status": "partial",
     "summary": {
      "crops_indexed": 2,
+     "detector_failures": 0,
      "duplicates": 0,
      "failed": 1,
      "n_embed_failed": 0,
      "n_embedded": 2,
      "n_filtered": 0,
      "n_not_embedded": 0,
-     "secondary_detector_failures": 0,
      "successful": 1
     }
    }
@@ -283,6 +283,7 @@
    "batch": {
     "results": [
      {
+      "detector_errors": [],
       "error": null,
       "error_kind": null,
       "image_id": "d",
@@ -294,20 +295,19 @@
       "n_filtered": 1,
       "n_not_embedded": 0,
       "n_region_queued": 1,
-      "secondary_detector_error": null,
       "source_identifier": "d.jpg",
       "status": "duplicate"
      }
     ],
     "summary": {
      "crops_indexed": 0,
+     "detector_failures": 0,
      "duplicates": 1,
      "failed": 0,
      "n_embed_failed": 0,
      "n_embedded": 0,
      "n_filtered": 0,
      "n_not_embedded": 0,
-     "secondary_detector_failures": 0,
      "successful": 0
     }
    },
@@ -316,6 +316,7 @@
    "response": {
     "results": [
      {
+      "detector_errors": [],
       "error": null,
       "error_kind": null,
       "image_id": "d",
@@ -327,7 +328,6 @@
       "n_filtered": 1,
       "n_not_embedded": 0,
       "n_regions": 1,
-      "secondary_detector_error": null,
       "source_identifier": "d.jpg",
       "status": "duplicate"
      }
@@ -335,13 +335,13 @@
     "status": "success",
     "summary": {
      "crops_indexed": 0,
+     "detector_failures": 0,
      "duplicates": 1,
      "failed": 0,
      "n_embed_failed": 0,
      "n_embedded": 0,
      "n_filtered": 0,
      "n_not_embedded": 0,
-     "secondary_detector_failures": 0,
      "successful": 0
     }
    }
@@ -350,6 +350,7 @@
    "batch": {
     "results": [
      {
+      "detector_errors": [],
       "error": "decode failed",
       "error_kind": "decode_failed",
       "image_id": "id",
@@ -361,20 +362,19 @@
       "n_filtered": 1,
       "n_not_embedded": 0,
       "n_region_queued": 1,
-      "secondary_detector_error": null,
       "source_identifier": "a.jpg",
       "status": "failed"
      }
     ],
     "summary": {
      "crops_indexed": 0,
+     "detector_failures": 0,
      "duplicates": 0,
      "failed": 1,
      "n_embed_failed": 0,
      "n_embedded": 0,
      "n_filtered": 0,
      "n_not_embedded": 0,
-     "secondary_detector_failures": 0,
      "successful": 0
     }
    },
@@ -383,6 +383,7 @@
    "response": {
     "results": [
      {
+      "detector_errors": [],
       "error": "decode failed",
       "error_kind": "decode_failed",
       "image_id": "id",
@@ -394,7 +395,6 @@
       "n_filtered": 1,
       "n_not_embedded": 0,
       "n_regions": 1,
-      "secondary_detector_error": null,
       "source_identifier": "a.jpg",
       "status": "failed"
      }
@@ -402,13 +402,13 @@
     "status": "error",
     "summary": {
      "crops_indexed": 0,
+     "detector_failures": 0,
      "duplicates": 0,
      "failed": 1,
      "n_embed_failed": 0,
      "n_embedded": 0,
      "n_filtered": 0,
      "n_not_embedded": 0,
-     "secondary_detector_failures": 0,
      "successful": 0
     }
    }
@@ -417,6 +417,7 @@
    "batch": {
     "results": [
      {
+      "detector_errors": [],
       "error": null,
       "error_kind": null,
       "image_id": "id",
@@ -428,11 +429,11 @@
       "n_filtered": 1,
       "n_not_embedded": 0,
       "n_region_queued": 1,
-      "secondary_detector_error": null,
       "source_identifier": "a.jpg",
       "status": "success"
      },
      {
+      "detector_errors": [],
       "error": null,
       "error_kind": null,
       "image_id": "d",
@@ -444,11 +445,11 @@
       "n_filtered": 1,
       "n_not_embedded": 0,
       "n_region_queued": 1,
-      "secondary_detector_error": null,
       "source_identifier": "d.jpg",
       "status": "duplicate"
      },
      {
+      "detector_errors": [],
       "error": "decode failed",
       "error_kind": "decode_failed",
       "image_id": "id",
@@ -460,25 +461,25 @@
       "n_filtered": 1,
       "n_not_embedded": 0,
       "n_region_queued": 1,
-      "secondary_detector_error": null,
       "source_identifier": "a.jpg",
       "status": "failed"
      }
     ],
     "summary": {
      "crops_indexed": 2,
+     "detector_failures": 1,
      "duplicates": 1,
      "failed": 1,
      "n_embed_failed": 1,
      "n_embedded": 2,
      "n_filtered": 1,
      "n_not_embedded": 1,
-     "secondary_detector_failures": 1,
      "successful": 1
     }
    },
    "early": [
     {
+     "detector_errors": [],
      "error": "empty upload",
      "error_kind": "empty",
      "image_id": "",
@@ -490,11 +491,11 @@
      "n_filtered": 0,
      "n_not_embedded": 0,
      "n_regions": 0,
-     "secondary_detector_error": null,
      "source_identifier": "bad.gif",
      "status": "failed"
     },
     {
+     "detector_errors": [],
      "error": "empty upload",
      "error_kind": "empty",
      "image_id": "",
@@ -506,7 +507,6 @@
      "n_filtered": 0,
      "n_not_embedded": 0,
      "n_regions": 0,
-     "secondary_detector_error": null,
      "source_identifier": "bad.gif",
      "status": "failed"
     }
@@ -515,6 +515,7 @@
    "response": {
     "results": [
      {
+      "detector_errors": [],
       "error": "empty upload",
       "error_kind": "empty",
       "image_id": "",
@@ -526,11 +527,11 @@
       "n_filtered": 0,
       "n_not_embedded": 0,
       "n_regions": 0,
-      "secondary_detector_error": null,
       "source_identifier": "bad.gif",
       "status": "failed"
      },
      {
+      "detector_errors": [],
       "error": "empty upload",
       "error_kind": "empty",
       "image_id": "",
@@ -542,11 +543,11 @@
       "n_filtered": 0,
       "n_not_embedded": 0,
       "n_regions": 0,
-      "secondary_detector_error": null,
       "source_identifier": "bad.gif",
       "status": "failed"
      },
      {
+      "detector_errors": [],
       "error": null,
       "error_kind": null,
       "image_id": "id",
@@ -558,11 +559,11 @@
       "n_filtered": 1,
       "n_not_embedded": 0,
       "n_regions": 1,
-      "secondary_detector_error": null,
       "source_identifier": "a.jpg",
       "status": "success"
      },
      {
+      "detector_errors": [],
       "error": null,
       "error_kind": null,
       "image_id": "d",
@@ -574,11 +575,11 @@
       "n_filtered": 1,
       "n_not_embedded": 0,
       "n_regions": 1,
-      "secondary_detector_error": null,
       "source_identifier": "d.jpg",
       "status": "duplicate"
      },
      {
+      "detector_errors": [],
       "error": "decode failed",
       "error_kind": "decode_failed",
       "image_id": "id",
@@ -590,7 +591,6 @@
       "n_filtered": 1,
       "n_not_embedded": 0,
       "n_regions": 1,
-      "secondary_detector_error": null,
       "source_identifier": "a.jpg",
       "status": "failed"
      }
@@ -598,13 +598,13 @@
     "status": "partial",
     "summary": {
      "crops_indexed": 2,
+     "detector_failures": 1,
      "duplicates": 1,
      "failed": 3,
      "n_embed_failed": 1,
      "n_embedded": 2,
      "n_filtered": 1,
      "n_not_embedded": 1,
-     "secondary_detector_failures": 1,
      "successful": 1
     }
    }
@@ -613,6 +613,13 @@
    "batch": {
     "results": [
      {
+      "detector_errors": [
+       {
+        "detector": 1,
+        "error": "timeout",
+        "model": "m"
+       }
+      ],
       "error": null,
       "error_kind": null,
       "image_id": "id",
@@ -624,28 +631,34 @@
       "n_filtered": 1,
       "n_not_embedded": 0,
       "n_region_queued": 1,
-      "secondary_detector_error": "timeout",
       "source_identifier": "a.jpg",
       "status": "success"
      }
     ],
     "summary": {
      "crops_indexed": 0,
+     "detector_failures": 1,
      "duplicates": 0,
      "failed": 0,
      "n_embed_failed": 0,
      "n_embedded": 0,
      "n_filtered": 0,
      "n_not_embedded": 0,
-     "secondary_detector_failures": 1,
      "successful": 1
     }
    },
    "early": [],
-   "name": "secondary_detector_error_kept",
+   "name": "detector_errors_kept",
    "response": {
     "results": [
      {
+      "detector_errors": [
+       {
+        "detector": 1,
+        "error": "timeout",
+        "model": "m"
+       }
+      ],
       "error": null,
       "error_kind": null,
       "image_id": "id",
@@ -657,7 +670,6 @@
       "n_filtered": 1,
       "n_not_embedded": 0,
       "n_regions": 1,
-      "secondary_detector_error": "timeout",
       "source_identifier": "a.jpg",
       "status": "success"
      }
@@ -665,13 +677,13 @@
     "status": "success",
     "summary": {
      "crops_indexed": 0,
+     "detector_failures": 1,
      "duplicates": 0,
      "failed": 0,
      "n_embed_failed": 0,
      "n_embedded": 0,
      "n_filtered": 0,
      "n_not_embedded": 0,
-     "secondary_detector_failures": 1,
      "successful": 1
     }
    }
@@ -1837,6 +1849,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -1848,7 +1861,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.gif",
        "status": "failed"
       }
@@ -1856,13 +1868,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -16518,6 +16530,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -16529,7 +16542,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.gif",
        "status": "failed"
       }
@@ -16537,13 +16549,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -16568,6 +16580,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -16579,7 +16592,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.gif",
        "status": "failed"
       }
@@ -16587,13 +16599,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -16618,6 +16630,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -16629,7 +16642,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.gif",
        "status": "failed"
       }
@@ -16637,13 +16649,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -16668,6 +16680,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -16679,7 +16692,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.gif",
        "status": "failed"
       }
@@ -16687,13 +16699,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -16718,6 +16730,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "empty upload",
        "error_kind": "empty",
        "image_id": "",
@@ -16729,7 +16742,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.jpg",
        "status": "failed"
       }
@@ -16737,13 +16749,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -16764,6 +16776,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "empty upload",
        "error_kind": "empty",
        "image_id": "",
@@ -16775,7 +16788,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.gif",
        "status": "failed"
       }
@@ -16783,13 +16795,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -16810,6 +16822,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -16821,7 +16834,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.gif",
        "status": "failed"
       }
@@ -16829,13 +16841,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -16856,6 +16868,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.webp' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -16867,7 +16880,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "x/a.webp",
        "status": "failed"
       }
@@ -16875,13 +16887,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -16906,6 +16918,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -16917,7 +16930,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "x/a",
        "status": "failed"
       }
@@ -16925,13 +16937,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -16956,6 +16968,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -16967,7 +16980,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "A.GIF",
        "status": "failed"
       }
@@ -16975,13 +16987,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -17002,6 +17014,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "\".j'pg\" is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17013,7 +17026,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.j'pg",
        "status": "failed"
       }
@@ -17021,13 +17033,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -17048,6 +17060,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.j\\'p\"g' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17059,7 +17072,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.j'p\"g",
        "status": "failed"
       }
@@ -17067,13 +17079,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -17098,6 +17110,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.é中' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17109,7 +17122,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.é中",
        "status": "failed"
       }
@@ -17117,13 +17129,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -17148,6 +17160,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.\\x01' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17159,7 +17172,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.\u0001",
        "status": "failed"
       }
@@ -17167,13 +17179,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -17198,6 +17210,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.\\xa0x' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17209,7 +17222,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a. x",
        "status": "failed"
       }
@@ -17217,13 +17229,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -17248,6 +17260,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.😀' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17259,7 +17272,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.😀",
        "status": "failed"
       }
@@ -17267,13 +17279,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -17298,6 +17310,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.x' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17309,7 +17322,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": ".jpg",
        "status": "failed"
       }
@@ -17317,13 +17329,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -17348,6 +17360,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.x' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17359,7 +17372,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.",
        "status": "failed"
       }
@@ -17367,13 +17379,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -17398,6 +17410,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17409,7 +17422,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "dir.gif/",
        "status": "failed"
       }
@@ -17417,13 +17429,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -17448,6 +17460,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17459,7 +17472,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.tar.gif",
        "status": "failed"
       }
@@ -17467,13 +17479,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -17498,6 +17510,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17509,7 +17522,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "c:\\pics\\a.gif",
        "status": "failed"
       }
@@ -17517,13 +17529,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -17548,6 +17560,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17559,11 +17572,11 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.gif",
        "status": "failed"
       },
       {
+       "detector_errors": [],
        "error": "empty upload",
        "error_kind": "empty",
        "image_id": "",
@@ -17575,7 +17588,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "b.jpg",
        "status": "failed"
       }
@@ -17583,13 +17595,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 2,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -17615,6 +17627,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17626,11 +17639,11 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "first",
        "status": "failed"
       },
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17642,7 +17655,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "second",
        "status": "failed"
       }
@@ -17650,13 +17662,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 2,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -17686,6 +17698,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17697,7 +17710,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "only.gif",
        "status": "failed"
       }
@@ -17705,13 +17717,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -17790,6 +17802,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17801,11 +17814,11 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.gif",
        "status": "failed"
       },
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17817,7 +17830,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "b.gif",
        "status": "failed"
       }
@@ -17825,13 +17837,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 2,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -17857,6 +17869,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17868,11 +17881,11 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.gif",
        "status": "failed"
       },
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17884,7 +17897,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "b.gif",
        "status": "failed"
       }
@@ -17892,13 +17904,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 2,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -17975,6 +17987,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.jpg' is not an accepted extension (.gif, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -17986,11 +17999,11 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.jpg",
        "status": "failed"
       },
       {
+       "detector_errors": [],
        "error": "'.jpeg' is not an accepted extension (.gif, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -18002,7 +18015,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "b.jpeg",
        "status": "failed"
       }
@@ -18010,13 +18022,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 2,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -18044,6 +18056,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -18055,7 +18068,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "y.gif",
        "status": "failed"
       }
@@ -18063,13 +18075,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -18098,6 +18110,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -18109,7 +18122,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.gif",
        "status": "failed"
       }
@@ -18117,13 +18129,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -18148,6 +18160,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -18159,7 +18172,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.gif",
        "status": "failed"
       }
@@ -18167,13 +18179,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },
@@ -18223,6 +18235,7 @@
     "body": {
      "results": [
       {
+       "detector_errors": [],
        "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
        "error_kind": "unsupported_type",
        "image_id": "",
@@ -18234,7 +18247,6 @@
        "n_filtered": 0,
        "n_not_embedded": 0,
        "n_regions": 0,
-       "secondary_detector_error": null,
        "source_identifier": "a.gif",
        "status": "failed"
       }
@@ -18242,13 +18254,13 @@
      "status": "error",
      "summary": {
       "crops_indexed": 0,
+      "detector_failures": 0,
       "duplicates": 0,
       "failed": 1,
       "n_embed_failed": 0,
       "n_embedded": 0,
       "n_filtered": 0,
       "n_not_embedded": 0,
-      "secondary_detector_failures": 0,
       "successful": 0
      }
     },

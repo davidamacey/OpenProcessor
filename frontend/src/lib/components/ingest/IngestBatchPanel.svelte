@@ -47,8 +47,8 @@
   const notEmbedded = $derived(
     result ? result.results.filter((r) => r.n_not_embedded > 0) : [],
   );
-  const secondaryFailures = $derived(
-    result ? result.results.filter((r) => r.secondary_detector_error) : [],
+  const detectorFailures = $derived(
+    result ? result.results.filter((r) => r.detector_errors.length > 0) : [],
   );
   const errorKindCounts = $derived.by(() => {
     // eslint-disable-next-line svelte/prefer-svelte-reactivity -- local tally map consumed synchronously within this computation, never stored in reactive state
@@ -152,11 +152,11 @@
             .n_embed_failed}{/if}{#if result.summary.n_filtered > 0}
           · filtered out {result.summary.n_filtered}{/if}</span
       >
-      {#if (result.summary.secondary_detector_failures ?? 0) > 0}
+      {#if result.summary.detector_failures > 0}
         <span
           class="chip border-warn-line text-warn-text"
           data-testid="batch-secondary-failures"
-          >secondary detector failed {result.summary.secondary_detector_failures}</span
+          >detector failed {result.summary.detector_failures}</span
         >
       {/if}
     </div>
@@ -178,15 +178,15 @@
       </ul>
     {/if}
 
-    {#if secondaryFailures.length > 0}
-      <!-- d72cc63: these images ingested with primary-detector crops only. -->
+    {#if detectorFailures.length > 0}
+      <!-- These images ingested with the boxes of the detectors that did not fail. -->
       <ul class="max-h-32 overflow-y-auto text-meta" data-testid="batch-secondary-list">
-        {#each secondaryFailures as r, i (i)}
+        {#each detectorFailures as r, i (i)}
           <li class="border-b border-line py-1">
             <code>{r.image_path}</code>
-            <span class="text-warn-text">
-              — secondary detector: {r.secondary_detector_error}</span
-            >
+            {#each r.detector_errors as e (e.detector)}
+              <span class="text-warn-text"> — detector {e.model} failed: {e.error}</span>
+            {/each}
           </li>
         {/each}
       </ul>

@@ -1889,9 +1889,9 @@ under `store_coarse` cells are at most precision 15 and markers are rounded to 0
 
 - `IngestImageResponse`: `status` (`success`, `duplicate`, `failed`),
   `image_id`, `image_path`, `source_identifier`, `imohash`, `n_crops`,
-  `n_regions`, `error`, `error_kind`, `secondary_detector_error` (set when a
-  configured secondary detector call failed; the image still ingests on the
-  primary detector's output).
+  `n_regions`, `error`, `error_kind`, `detector_errors` (a list of
+  `{detector, model, error}` for each later detector that failed on the photo, `detector` being its index in the
+  plan; the image still ingests with the boxes of the other detectors; empty when none failed).
 - `error_kind` is one of `empty`, `unservable_path`, `unsupported_type`,
   `decode_failed`, `detector_infer`, `bulk_index`, `blur_failed`, `incomplete_write`,
   `engine_unavailable`, `database_busy`. It is present with `error` when `status` is `failed`.
@@ -1908,7 +1908,7 @@ under `store_coarse` cells are at most precision 15 and markers are rounded to 0
   ingest of the same bytes (`success`) and never answered `duplicate`.
 - `BatchIngestResponse`: `status` (`success`, `partial`, `error`),
   `summary` (`successful`, `duplicates`, `failed`, `crops_indexed`,
-  `secondary_detector_failures`, `decode_routes`) and `results[]`.
+  `detector_failures` (photos with a failed later detector), `decode_routes`) and `results[]`.
 - Duplicates are detected by content hash (`imohash`) against the project's
   stored contents and within a batch; a file that shares an `imohash` with a
   stored file is compared by SHA-256, and only an equal SHA-256 is a duplicate

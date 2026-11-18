@@ -177,11 +177,8 @@ def _summarize(results: list[IngestResult]) -> IngestSummary:
             summary.n_filtered += res.n_filtered
         else:
             summary.failed += 1
-        # an otherwise-'successful' ingest that silently skipped a
-        # configured secondary detector call must still be visible in the
-        # batch summary, not just a per-item field a caller has to notice.
-        if res.secondary_detector_error:
-            summary.secondary_detector_failures += 1
+        if res.detector_errors:
+            summary.detector_failures += 1
         if res.decode_route is not None:
             summary.decode_routes[res.decode_route] = (
                 summary.decode_routes.get(res.decode_route, 0) + 1

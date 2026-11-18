@@ -31,6 +31,7 @@ function successResponse(identifiers: string[]): BatchIngestResponse {
       n_not_embedded: 0,
       n_embed_failed: 0,
       n_filtered: 0,
+      detector_failures: 0,
     },
     results: identifiers.map((image_path) => ({
       status: 'success',
@@ -43,6 +44,7 @@ function successResponse(identifiers: string[]): BatchIngestResponse {
       n_not_embedded: 0,
       n_embed_failed: 0,
       n_filtered: 0,
+      detector_errors: [],
       error: null,
       error_kind: null,
       source_identifier: image_path,
@@ -252,6 +254,7 @@ describe('createIngestRun — response handling', () => {
         n_not_embedded: 0,
         n_embed_failed: 0,
         n_filtered: 0,
+        detector_failures: 0,
       },
       results: [
         {
@@ -265,6 +268,7 @@ describe('createIngestRun — response handling', () => {
           n_not_embedded: 0,
           n_embed_failed: 0,
           n_filtered: 0,
+          detector_errors: [],
           error: null,
           error_kind: null,
           source_identifier: 'src/a.jpg',
@@ -280,6 +284,7 @@ describe('createIngestRun — response handling', () => {
           n_not_embedded: 0,
           n_embed_failed: 0,
           n_filtered: 0,
+          detector_errors: [],
           error: null,
           error_kind: null,
           source_identifier: 'src/b.jpg',
@@ -295,6 +300,7 @@ describe('createIngestRun — response handling', () => {
           n_not_embedded: 0,
           n_embed_failed: 0,
           n_filtered: 0,
+          detector_errors: [],
           error: 'decode error',
           error_kind: 'decode_failed',
           source_identifier: 'src/c.jpg',
@@ -341,6 +347,7 @@ describe('createIngestRun — response handling', () => {
           n_not_embedded: 0,
           n_embed_failed: 0,
           n_filtered: 0,
+          detector_failures: 0,
         },
         results: req.identifiers.map((identifier, i) => ({
           status: 'success' as const,
@@ -355,6 +362,7 @@ describe('createIngestRun — response handling', () => {
           n_not_embedded: 0,
           n_embed_failed: 0,
           n_filtered: 0,
+          detector_errors: [],
           error: null,
           error_kind: null,
           source_identifier: identifier,
@@ -398,6 +406,7 @@ describe('createIngestRun — response handling', () => {
           n_not_embedded: 0,
           n_embed_failed: 0,
           n_filtered: 0,
+          detector_failures: 0,
         },
         results: [
           {
@@ -411,6 +420,7 @@ describe('createIngestRun — response handling', () => {
             n_not_embedded: 0,
             n_embed_failed: 0,
             n_filtered: 0,
+            detector_errors: [],
             error: null,
             error_kind: null,
             source_identifier: req.identifiers[0]!,
@@ -426,6 +436,7 @@ describe('createIngestRun — response handling', () => {
             n_not_embedded: 0,
             n_embed_failed: 0,
             n_filtered: 0,
+            detector_errors: [],
             error: null,
             error_kind: null,
             // The live-backend bug this fallback defends against.
@@ -591,6 +602,7 @@ describe('createIngestRun — retry failed', () => {
             n_not_embedded: 0,
             n_embed_failed: 0,
             n_filtered: 0,
+            detector_failures: 0,
           },
           results: [
             {
@@ -604,6 +616,7 @@ describe('createIngestRun — retry failed', () => {
               n_not_embedded: 0,
               n_embed_failed: 0,
               n_filtered: 0,
+              detector_errors: [],
               error: null,
               error_kind: null,
               source_identifier: 'src/a.jpg',
@@ -619,6 +632,7 @@ describe('createIngestRun — retry failed', () => {
               n_not_embedded: 0,
               n_embed_failed: 0,
               n_filtered: 0,
+              detector_errors: [],
               error: 'transient',
               error_kind: 'detector_infer',
               source_identifier: 'src/b.jpg',

@@ -143,7 +143,7 @@ impl PartSink for FakeSink {
                 error: None,
                 error_kind: None,
                 source_identifier: Some(s.identifier.clone()),
-                secondary_detector_error: None,
+                detector_errors: Vec::new(),
             })
             .collect();
         let summary = BatchSummary {

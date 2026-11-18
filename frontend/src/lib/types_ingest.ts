@@ -54,12 +54,17 @@ export interface IngestImageResult {
    *  not selected or deferred by the policy). */
   n_embed_failed: number;
   n_filtered: number;
-  /**
-   * OpenProcessor d72cc63: set when the image itself ingested but the
-   * optional secondary detector failed on it (so it carries only the
-   * primary detector's crops). Null otherwise.
-   */
-  secondary_detector_error?: string | null;
+  /** The later detectors that failed on this photo; the other detectors' boxes were stored.
+   *  Empty when none failed. */
+  detector_errors: DetectorError[];
+}
+
+/** A later detector that failed on one photo: its index in the plan, its model and the engine's
+ *  text. */
+export interface DetectorError {
+  detector: number;
+  model: string;
+  error: string;
 }
 
 export interface BatchIngestSummary {
@@ -75,8 +80,8 @@ export interface BatchIngestSummary {
    *  not selected or deferred by the policy). */
   n_embed_failed: number;
   n_filtered: number;
-  /** d72cc63: how many results carry a `secondary_detector_error`. */
-  secondary_detector_failures?: number;
+  /** How many results carry a non-empty `detector_errors`. */
+  detector_failures: number;
 }
 
 export interface BatchIngestResponse {

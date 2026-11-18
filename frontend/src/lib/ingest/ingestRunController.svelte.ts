@@ -51,8 +51,8 @@ export interface IngestTotals {
   duplicates: number;
   failed: number;
   crops_indexed: number;
-  /** d72cc63: sum of the served `summary.secondary_detector_failures`. */
-  secondary_detector_failures: number;
+  /** Sum of the served `summary.detector_failures`. */
+  detector_failures: number;
   /** v0.4.0: sums of the served per-image embedding counts. */
   n_embedded: number;
   n_not_embedded: number;
@@ -105,7 +105,7 @@ function emptyTotals(): IngestTotals {
     duplicates: 0,
     failed: 0,
     crops_indexed: 0,
-    secondary_detector_failures: 0,
+    detector_failures: 0,
     n_embedded: 0,
     n_not_embedded: 0,
     n_embed_failed: 0,
@@ -242,7 +242,7 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
   }
 
   function addSummaryTotals(summary: BatchIngestResponse['summary'] | undefined): void {
-    totals.secondary_detector_failures += summary?.secondary_detector_failures ?? 0;
+    totals.detector_failures += summary?.detector_failures ?? 0;
     totals.n_embedded += summary?.n_embedded ?? 0;
     totals.n_not_embedded += summary?.n_not_embedded ?? 0;
     totals.n_embed_failed += summary?.n_embed_failed ?? 0;
@@ -268,7 +268,7 @@ export function createIngestRun(deps: IngestRunDeps): IngestRun {
         kind: 'ingested',
         image_id: r.image_id,
         n_crops: r.n_crops,
-        secondary_detector_error: r.secondary_detector_error ?? null,
+        detector_errors: r.detector_errors,
         n_embedded: r.n_embedded,
         n_not_embedded: r.n_not_embedded,
         n_embed_failed: r.n_embed_failed,

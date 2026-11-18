@@ -4,7 +4,8 @@
 use std::collections::BTreeSet;
 
 use op_ingest::upload::{
-    BatchResponse, BatchStatus, BatchSummary, ImageStatus, IngestImageResponse, merge,
+    BatchResponse, BatchStatus, BatchSummary, DetectorError, ImageStatus, IngestImageResponse,
+    SinkBatch, merge,
 };
 use serde_json::Value;
 
@@ -108,4 +109,45 @@ fn the_summary_and_the_batch_are_the_contract_s() {
     .collect();
     assert_eq!(statuses, enum_values(schema, "status"));
     let _: BatchResponse = serde_json::from_value(served).unwrap();
+}
+
+#[test]
+fn a_detector_error_is_the_contract_s() {
+    let schemas = schemas();
+    let served = serde_json::to_value(DetectorError {
+        detector: 1,
+        model: "m".into(),
+        error: "timeout".into(),
+    })
+    .unwrap();
+    check(&schemas["DetectorError"], &served);
+}
+
+#[test]
+fn a_python_answer_with_detector_errors_reads_and_the_merge_sums_the_count() {
+    let answer = |failed: bool| {
+        let errors = if failed {
+            serde_json::json!([{"detector": 2, "model": "later", "error": "boom"}])
+        } else {
+            serde_json::json!([])
+        };
+        serde_json::json!({
+            "results": [{
+                "status": "success", "image_path": "/p", "detector_errors": errors
+            }],
+            "summary": {"successful": 1, "detector_failures": u64::from(failed)}
+        })
+    };
+    let batch = |failed| serde_json::from_value::<SinkBatch>(answer(failed)).unwrap();
+    let first = batch(true);
+    assert_eq!(first.results[0].detector_errors[0].detector, 2);
+    assert_eq!(first.results[0].detector_errors[0].model, "later");
+    assert_eq!(first.results[0].detector_errors[0].error, "boom");
+    assert!(batch(false).results[0].detector_errors.is_empty());
+    let mut both = first.clone();
+    both.results.extend(batch(false).results);
+    both.summary.detector_failures += batch(true).summary.detector_failures;
+    let merged = merge(Vec::new(), Some(both));
+    assert_eq!(merged.summary.detector_failures, 2);
+    assert_eq!(merged.results.len(), 2);
 }

@@ -34,6 +34,7 @@ from src.services.curation.ingest_models import (
     ERROR_KIND_BLUR,
     ERROR_KIND_BULK_INDEX,
     ERROR_KIND_INCOMPLETE_WRITE,
+    DetectorError,
     IngestResult,
 )
 from src.services.curation.ingest_policy import select_for_embedding
@@ -274,7 +275,7 @@ class PreparedImage:
     box_vars: list[float | None]
     whole_frame_embedding: Any
     seed_region: bool
-    secondary_detector_error: str | None
+    detector_errors: list[DetectorError]
 
 
 async def prepare_image(
@@ -283,7 +284,7 @@ async def prepare_image(
     items: list[DetectedItem],
     *,
     seed_region: bool = True,
-    secondary_detector_error: str | None = None,
+    detector_errors: list[DetectorError] | None = None,
 ) -> PreparedImage | IndexOutcome:
     """Embed, score and name the items of one decoded image; a failed result when the blur
     cannot be computed."""
@@ -321,7 +322,7 @@ async def prepare_image(
     box_vars: list[float | None] = [frame.box_var(item) for item in items]
     return PreparedImage(
         ctx, items, cids, bnorms, areas, rank_by_idx, full_var, box_vars,
-        whole_frame_embedding, seed_region, secondary_detector_error,
+        whole_frame_embedding, seed_region, detector_errors or [],
     )  # fmt: skip
 
 
@@ -508,7 +509,7 @@ async def write_prepared(
             crops_preserved_human=bulk_result.get('crops_preserved_human', 0),
             crops_final_conflicts=bulk_result.get('crops_final_conflicts', 0),
             n_region_queued=bulk_result.get('region_queued', 0),
-            secondary_detector_error=p.secondary_detector_error,
+            detector_errors=p.detector_errors,
         ),
         crop_ids=cids,
         created_ids=created_ids,
@@ -650,7 +651,7 @@ async def index_items(
     items: list[DetectedItem],
     *,
     seed_region: bool = True,
-    secondary_detector_error: str | None = None,
+    detector_errors: list[DetectorError] | None = None,
 ) -> IndexOutcome:
     """Embed, score, place and bulk-index ``items`` (plus the images doc
     when ``ctx.created``) for one decoded image.
@@ -666,7 +667,7 @@ async def index_items(
         ctx,
         items,
         seed_region=seed_region,
-        secondary_detector_error=secondary_detector_error,
+        detector_errors=detector_errors,
     )
     if isinstance(prepared, IndexOutcome):
         return prepared

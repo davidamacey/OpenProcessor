@@ -45,6 +45,7 @@ describe('IngestRunPanel', () => {
         n_not_embedded: 0,
         n_embed_failed: 0,
         n_filtered: 0,
+        detector_failures: 0,
       },
       results: [
         {
@@ -58,6 +59,7 @@ describe('IngestRunPanel', () => {
           n_not_embedded: 0,
           n_embed_failed: 0,
           n_filtered: 0,
+          detector_errors: [],
           error: 'decode failed',
           error_kind: 'decode_failed',
           source_identifier: 'upload/a.jpg',
@@ -95,6 +97,7 @@ describe('IngestRunPanel', () => {
         n_not_embedded: 0,
         n_embed_failed: 0,
         n_filtered: 0,
+        detector_failures: 0,
       },
       results: [
         {
@@ -108,6 +111,7 @@ describe('IngestRunPanel', () => {
           n_not_embedded: 0,
           n_embed_failed: 0,
           n_filtered: 0,
+          detector_errors: [],
           error: 'decode failed',
           error_kind: 'decode_failed',
           source_identifier: 'upload/a.jpg',
@@ -176,7 +180,7 @@ describe('IngestRunPanel', () => {
     expect(target.textContent).toContain('upload/a.jpg');
   });
 
-  it('d72cc63: shows the served secondary-detector failures on ingested files', async () => {
+  it('shows the served failures of later detectors on ingested files', async () => {
     vi.mocked(ingestPathLookup).mockResolvedValue({ known_paths: {} });
     vi.mocked(ingestUpload).mockResolvedValue({
       status: 'success',
@@ -189,7 +193,7 @@ describe('IngestRunPanel', () => {
         n_not_embedded: 0,
         n_embed_failed: 0,
         n_filtered: 0,
-        secondary_detector_failures: 1,
+        detector_failures: 1,
       },
       results: [
         {
@@ -206,7 +210,9 @@ describe('IngestRunPanel', () => {
           error: null,
           error_kind: null,
           source_identifier: 'upload/a.jpg',
-          secondary_detector_error: 'DEADLINE_EXCEEDED after 30s',
+          detector_errors: [
+            { detector: 1, model: 'coarse_model', error: 'DEADLINE_EXCEEDED after 30s' },
+          ],
         },
       ],
     });
@@ -225,11 +231,12 @@ describe('IngestRunPanel', () => {
       flushSync();
       expect(
         target.querySelector('[data-testid="ingest-secondary-failures"]')?.textContent,
-      ).toContain('secondary detector failed 1');
+      ).toContain('detector failed 1');
     });
     expect(target.textContent).toContain(
-      'secondary detector: DEADLINE_EXCEEDED after 30s',
+      'detector coarse_model failed: DEADLINE_EXCEEDED after 30s',
     );
+    expect(target.textContent).not.toContain('secondary detector');
   });
 
   it('shows the served embedding totals and the not-embedded files', async () => {
@@ -245,6 +252,7 @@ describe('IngestRunPanel', () => {
         n_not_embedded: 2,
         n_embed_failed: 1,
         n_filtered: 4,
+        detector_failures: 0,
       },
       results: [
         {
@@ -258,6 +266,7 @@ describe('IngestRunPanel', () => {
           n_not_embedded: 2,
           n_embed_failed: 1,
           n_filtered: 4,
+          detector_errors: [],
           error: null,
           error_kind: null,
           source_identifier: 'upload/a.jpg',

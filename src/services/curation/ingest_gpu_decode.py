@@ -41,11 +41,12 @@ from src.core.logging import get_logger
 from src.domain import frame_engine_wire as wire
 from src.domain.derived_keys import RENDITIONS
 from src.services.curation.detector_vocabulary import detector_labels
-from src.services.curation.ingest_detector_items import detector_error_text, items_for_detectors
+from src.services.curation.ingest_detector_items import detector_errors, items_for_detectors
 from src.services.curation.ingest_models import (
     ERROR_KIND_DECODE_FAILED,
     ERROR_KIND_DETECTOR_INFER,
     ERROR_KIND_ENGINE_UNAVAILABLE,
+    DetectorError,
 )
 from src.services.curation.ops_metrics import count_decode_route, count_engine_probe
 from src.services.detection.crop_quality import variance_from_sums
@@ -127,8 +128,8 @@ class EngineStaged:
     frame: GpuDecodeFrame
     items: list[DetectedItem]
     decode_route: str
-    detector_error: str | None = None
-    """The later detectors that failed (``detector <model>: <error>``), the others' boxes stand."""
+    detector_errors: list[DetectorError] = field(default_factory=list)
+    """The later detectors that failed, the others' boxes stand."""
 
 
 @dataclass(frozen=True)
@@ -433,7 +434,7 @@ async def run_engine_stage(
         det_of={id(item): i for i, item in enumerate(items)},
         embedded=embedded,
     )
-    return EngineStaged(frame, items, answer.decode_route, detector_error_text(out, detectors))
+    return EngineStaged(frame, items, answer.decode_route, detector_errors(out, detectors))
 
 
 def count_route(route: str) -> None:

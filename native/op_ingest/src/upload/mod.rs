@@ -72,7 +72,8 @@ pub use form::{
 pub use refusal::{RETRY_AFTER_SECONDS, Refusal};
 pub use sink::{PartSink, ReceivedPart, SinkError, UploadEnd};
 pub use wire::{
-    BatchResponse, BatchStatus, BatchSummary, ImageStatus, IngestImageResponse, SinkBatch, merge,
+    BatchResponse, BatchStatus, BatchSummary, DetectorError, ImageStatus, IngestImageResponse,
+    SinkBatch, merge,
 };
 
 /// The route's path. The mounting slice adds a layer that resolves `{project}` and inserts the

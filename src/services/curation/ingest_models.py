@@ -45,19 +45,23 @@ TRANSIENT_ERROR_KINDS = frozenset(
 )
 
 
+class DetectorError(BaseModel):
+    """A later detector the engine reported as failed for one photo; the other detectors' boxes
+    stand. ``detector`` is the detector's index in the plan (0 is the main one)."""
+
+    detector: int
+    model: str
+    error: str
+
+
 class IngestSummary(BaseModel):
     successful: int = 0
     duplicates: int = 0
     failed: int = 0
     crops_indexed: int = 0
-    # a configured secondary detector (OP_INGEST_SECONDARY_DETECTOR_MODEL)
-    # that errors (e.g. DEADLINE_EXCEEDED) per-item used to be swallowed --
-    # logged at 'warning' only, with the image otherwise ingesting
-    # 'successful' via the primary detector alone. A misconfigured or
-    # unreachable secondary model was therefore invisible in the response.
-    # Count of images where the secondary call failed (ingest still
-    # succeeds on the primary detector's output alone).
-    secondary_detector_failures: int = 0
+    # Count of images where a later detector failed (the image still ingests with the boxes of
+    # the other detectors).
+    detector_failures: int = 0
     # Stored items with / without a vector; of the latter, n_embed_failed are the
     # encoder failures (the rest were not embedded by policy: see embedding_state).
     n_embedded: int = 0
@@ -99,12 +103,8 @@ class IngestResult(BaseModel):
     # The client-supplied identifier, for a byte-upload ingest
     # where image_path is now the server-persisted path.
     source_identifier: str | None = None
-    # set when a configured secondary detector call failed for this
-    # image (ingest still succeeds using the primary detector alone). Was
-    # previously logged at 'warning' only and dropped -- invisible on the
-    # wire even though the operator asked for a secondary classifier and
-    # it never ran.
-    secondary_detector_error: str | None = None
+    # The later detectors that failed for this image (ingest still succeeds with the others' boxes).
+    detector_errors: list[DetectorError] = Field(default_factory=list)
     # How this image's pixels were decoded (src/domain/decode_route.py); null for a duplicate or
     # an image that failed before decode.
     decode_route: str | None = None
@@ -123,6 +123,7 @@ __all__ = [
     'ERROR_KIND_INCOMPLETE_WRITE',
     'TRANSIENT_ERROR_KINDS',
     'BatchIngestResult',
+    'DetectorError',
     'IngestResult',
     'IngestSummary',
 ]
