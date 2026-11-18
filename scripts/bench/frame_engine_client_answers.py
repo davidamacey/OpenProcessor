@@ -75,7 +75,7 @@ async def run(args: argparse.Namespace) -> int:
         letterbox_fill=(args.fill,) * 3,
     )
     # the plan builder reads only the profile and the policy of the service
-    service: Any = SimpleNamespace(profile=profile, policy=IngestPolicy())
+    service: Any = SimpleNamespace(profile=profile, policy=IngestPolicy(), later_profiles=())
     plan = ingest_gpu_decode.ingest_engine_plan(service)
     pool = await frame_engine.open_pool(pool_size=1, max_concurrent=1)
     failed = 0

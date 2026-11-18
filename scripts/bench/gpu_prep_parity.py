@@ -98,6 +98,7 @@ def build_plan(
             embedding=SimpleNamespace(mode='all', classes=None),
             detect=SimpleNamespace(classes=None, exclude_classes=()),
         ),
+        later_profiles=(),
     )
     built: Any = ingest_engine_plan(service)  # type: ignore[arg-type]
     if plan == 'frame':
