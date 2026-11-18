@@ -89,7 +89,7 @@ request first, then runs the detector over the whole request, then indexes image
 |---|---|---|---|---|---|---|
 | 1 | Hash | `ingest_helpers._imohash_bytes` | JPEG bytes | imohash | n/a | under 0.5 / 28 |
 | 2 | Decode 1 | `ingest_helpers._decode_image` | JPEG bytes | Pillow RGB frame, EXIF applied (`ImageOps.exif_transpose`, which also copies the frame) | full | 4.9 / 304 |
-| 3 | Detector letterbox | `geometry.letterbox_to_square` via `ingest_detect.run_primary_batch` | frame (2) | uint8 `[1,3,640,640]`, Pillow `BILINEAR` (antialiased on downscale), fill 114, paste at `int(pad)` | 640 | 5.1 / 93 |
+| 3 | Detector letterbox | `scripts/bench/letterbox.letterbox_to_square` via `ingest_detect.run_primary_batch` | frame (2) | uint8 `[1,3,640,640]`, Pillow `BILINEAR` (antialiased on downscale), fill 114, paste at `int(pad)` | 640 | 5.1 / 93 |
 | 3b | Secondary letterbox (only with a secondary profile) | same, `run_secondary_raw_batch` | frame (2) | `input_size` letterbox | profile | off in the generic stack |
 | 4 | Detector | Triton `yolov11_small_trt_end2end` | letterbox (3) | boxes in network pixels, un-mapped with `undo_letterbox` | | GPU 1-5 ms |
 | 5 | Item crops | `ingest_index.crop_pil` | frame (2) + boxes (4) | Pillow crop per item, `round()` rectangle, zeros outside the frame | full-resolution crop | 0.5 / 8 |

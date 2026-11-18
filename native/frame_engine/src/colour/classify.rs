@@ -1,5 +1,5 @@
 //! What an embedded profile is and, for one that moves colours, its conversion table: a port of
-//! `src/utils/icc_srgb.py` (`tag_verdict`, `classify`) over Little CMS 2.19, the version Pillow
+//! `scripts/bench/icc_srgb.py` (`tag_verdict`, `classify`) over Little CMS 2.19, the version Pillow
 //! 13.0.0 bundles, through the `lcms2` crate built from that source.
 //!
 //! The transform is Pillow's `ImageCms.buildTransform(profile, sRGB, 'RGB', 'RGB')`: the built-in

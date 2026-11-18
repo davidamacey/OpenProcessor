@@ -124,7 +124,7 @@ class PeSquare(NamedTuple):
 
 def pe_square_geometry(w: int, h: int, target: int = 336) -> PeSquare:
     """The spike's square: resize the shorter edge to ``target``, centre crop (the frame square of
-    ``image_geometry.whole_square_geometry``; the product no longer cuts crops this way)."""
+    ``whole_square_geometry`` of ``native/frame_engine``; the product no longer cuts crops this way)."""
     scale = target / min(h, w)
     nh, nw = max(target, round(h * scale)), max(target, round(w * scale))
     return PeSquare(nw, nh, (nh - target) // 2, (nw - target) // 2)

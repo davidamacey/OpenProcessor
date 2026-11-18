@@ -43,8 +43,8 @@ ultralytics==8.4.208
 transformers==5.22.2
 
 # cv2 import sites: src/clients/triton_client.py, fast_face_client.py,
-# src/utils/face_align.py, image_processing.py, src/utils/cpu_preprocess.py,
-# src/services/detection/{pe_preprocess,crop_quality}.py
+# image_processing.py, src/utils/cpu_preprocess.py, src/services/detection/crop_quality.py,
+# scripts/bench/pe_preprocess.py
 opencv-python==5.0.0.93
 # models/ocr_pipeline/1/ocr_postprocess.py (DB unclip), imported by the BLS tests
 pyclipper==1.4.0

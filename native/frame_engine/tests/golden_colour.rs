@@ -1,4 +1,4 @@
-//! The colour rule's port against what `src/utils/icc_srgb.py` answered through Pillow's Little
+//! The colour rule's port against what `scripts/bench/icc_srgb.py` answered through Pillow's Little
 //! CMS (`tests/golden/colour.json`, `scripts/codegen/frame_engine_colour_goldens.py`): the same
 //! tag verdict, the numbers it rests on, the same kind and, for `convert`, a table equal to the
 //! byte. The COCO corpus (85 profiles, kept out of the tree) runs through the same check with

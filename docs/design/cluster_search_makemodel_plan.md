@@ -45,7 +45,7 @@ K = n // 6 gives 6 to 8 crops per cluster and row-order dependence); one global 
 AHC on raw vectors reaches 0.92 / 0.20 on COCO, matching the in-sample tuned Leiden + CHAMELEON
 (0.944 / 0.195, which leaves 9.8 % unassigned). Above recall about 0.3 the neighbourhoods are the
 limit (P@10 0.82; 0.78 under 32 px; 0.74 for crops longer than 2:1). The PE crop preprocessing
-resizes then centre-crops (`src/utils/pe_preprocess.py`), so elongated crops lose their ends. The
+resizes then centre-crops (`scripts/bench/pe_preprocess.py`), so elongated crops lose their ends. The
 space is anisotropic (mean random-pair cosine 0.50 COCO, 0.63 set P; effective rank 104 to 122),
 so a fixed cosine threshold means different things per project: every threshold is calibrated per
 project and space.
