@@ -150,8 +150,9 @@ services:
   # The frame engine (docker/frame-engine/): decodes each photo
   # once on the GPU, cuts every model input from that frame and calls the
   # TensorRT models above as a Triton client, so a fault in decode or prep
-  # never reaches the model server. The API reaches it at
-  # OP_FRAME_ENGINE_URL (KServe v2 gRPC, model frame_engine). Same card as
+  # never reaches the model server. Every Python process finds it
+  # at OP_FRAME_ENGINE_URL (KServe v2 gRPC, model frame_engine; default frame-engine:8001,
+  # set in src/clients/frame_engine.py). Same card as
   # Triton by default: the inputs travel as slices of a CUDA shared-memory
   # region registered with this card's Triton.
   frame-engine:
@@ -838,6 +839,8 @@ services:
         required: false
     environment:
       - OP_STORAGE_URL=file:///data/store
+      # Derived files: a miss fingerprints the photo through the front.
+      - OP_PHOTO_PATH_URL=http://api:8001
       - REMAP_SIGTERM=SIGQUIT
       - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
