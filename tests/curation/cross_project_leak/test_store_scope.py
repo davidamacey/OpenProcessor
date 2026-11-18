@@ -4,7 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from curation.cross_project_leak._store_scope import added_outside_project, store_files
+from curation.cross_project_leak._store_scope import (
+    added_outside_project,
+    files_of_project,
+    store_files,
+)
 
 
 if TYPE_CHECKING:
@@ -44,3 +48,10 @@ def test_a_file_that_was_already_there_is_not_an_addition(tmp_path: Path) -> Non
     _put(tmp_path, 'projects/8/derived/crops/a/b.jpg')
     before = store_files(tmp_path)
     assert added_outside_project(before, store_files(tmp_path), 7) == []
+
+
+def test_the_files_of_a_project_are_those_under_its_own_key_only(tmp_path: Path) -> None:
+    _put(tmp_path, 'projects/7/derived/crops/a/b.jpg')
+    _put(tmp_path, 'projects/70/derived/crops/a/b.jpg')
+    _put(tmp_path, 'projects/8/derived/crops/a/b.jpg')
+    assert files_of_project(tmp_path, 7) == {'projects/7/derived/crops/a/b.jpg'}

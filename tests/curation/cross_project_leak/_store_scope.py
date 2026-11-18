@@ -21,3 +21,9 @@ def added_outside_project(
     """The files added between two listings that do not lie under ``projects/<project_key>/``."""
     prefix = f'projects/{project_key}/'
     return sorted(p for p in after - before if not p.startswith(prefix))
+
+
+def files_of_project(store: Path, project_key: int) -> frozenset[str]:
+    """The files under ``projects/<project_key>/`` of ``store``."""
+    prefix = f'projects/{project_key}/'
+    return frozenset(p for p in store_files(store) if p.startswith(prefix))
