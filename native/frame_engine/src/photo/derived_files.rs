@@ -110,7 +110,7 @@ impl DerivedStore {
     /// Write one derived file of the request's photo under `kind`, unless it is already there:
     /// a file named by its content (box and variant) or by its rendition holds the same bytes
     /// whenever it is made, so an existing one is left alone. The write itself is
-    /// [`Derived::put`]: a staging file and a rename, synced, so a reader never sees half a file.
+    /// [`Derived::put`]: a staging file moved into place, synced, so a reader never sees half a file.
     ///
     /// # Errors
     ///
