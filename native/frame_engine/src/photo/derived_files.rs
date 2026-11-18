@@ -14,8 +14,10 @@ use crate::pyfmt::repr_float;
 
 /// Largest `pad` of a cut, as a share of the box.
 pub const MAX_PAD: f64 = 2.0;
-/// Largest `min_side` or `max_side` of a cut, in pixels.
-pub const MAX_SIDE: u32 = 4096;
+/// Largest `min_side` of a cut, in pixels.
+pub const MAX_CUT_MIN_SIDE: u32 = 4096;
+/// Largest `max_side` of a cut, in pixels (the image editor zooms to 8192).
+pub const MAX_CUT_MAX_SIDE: u32 = 8192;
 /// The variant of the plain, source-size crop.
 pub const PLAIN_VARIANT: &str = "0";
 

@@ -1925,10 +1925,10 @@
         0.26750883275385084,
         0.5824609142723108
       ],
-      "max_side": 0,
-      "min_side": 0,
-      "name": "d29bfc300412dca1_0.jpg",
-      "pad": 0.0
+      "max_side": 8192,
+      "min_side": 4096,
+      "name": "d29bfc300412dca1_0b25c969.jpg",
+      "pad": 0.6
     },
     {
       "box": [
@@ -1937,9 +1937,9 @@
         0.7332299492258041,
         0.6888334121202565
       ],
-      "max_side": 0,
+      "max_side": 8192,
       "min_side": 0,
-      "name": "b28d621f4a203393_0.jpg",
+      "name": "b28d621f4a203393_9baec01d.jpg",
       "pad": 0.0
     },
     {
@@ -1949,10 +1949,10 @@
         0.22235595229903302,
         0.8590910761385973
       ],
-      "max_side": 1024,
+      "max_side": 8192,
       "min_side": 0,
-      "name": "059874dce984aa45_24e6b3b5.jpg",
-      "pad": 0.0
+      "name": "059874dce984aa45_764d2ee9.jpg",
+      "pad": 0.6
     },
     {
       "box": [
@@ -1962,8 +1962,8 @@
         0.5233706289445346
       ],
       "max_side": 0,
-      "min_side": 320,
-      "name": "6f8639c43c97fad2_24123035.jpg",
+      "min_side": 0,
+      "name": "6f8639c43c97fad2_0.jpg",
       "pad": 0.0
     },
     {
@@ -1973,9 +1973,9 @@
         0.6911563539609256,
         0.5257518957794445
       ],
-      "max_side": 1024,
-      "min_side": 320,
-      "name": "ad900d69630d22c3_6cf45354.jpg",
+      "max_side": 0,
+      "min_side": 0,
+      "name": "ad900d69630d22c3_0.jpg",
       "pad": 0.0
     },
     {
@@ -1985,9 +1985,9 @@
         0.22240739883343522,
         0.6194604936169157
       ],
-      "max_side": 64,
-      "min_side": 32,
-      "name": "3e987dcc959f5008_9755bb48.jpg",
+      "max_side": 1024,
+      "min_side": 0,
+      "name": "3e987dcc959f5008_24e6b3b5.jpg",
       "pad": 0.0
     },
     {
@@ -1998,9 +1998,9 @@
         0.7417038310871786
       ],
       "max_side": 0,
-      "min_side": 0,
-      "name": "3eedd3f28e075d47_ad3a474e.jpg",
-      "pad": 0.1
+      "min_side": 320,
+      "name": "3eedd3f28e075d47_24123035.jpg",
+      "pad": 0.0
     },
     {
       "box": [
@@ -2010,9 +2010,9 @@
         0.955529235150255
       ],
       "max_side": 1024,
-      "min_side": 0,
-      "name": "902417c581b030c8_c0dbb828.jpg",
-      "pad": 0.1
+      "min_side": 320,
+      "name": "902417c581b030c8_6cf45354.jpg",
+      "pad": 0.0
     },
     {
       "box": [
@@ -2021,10 +2021,10 @@
         0.7732261893858284,
         0.6384029972268634
       ],
-      "max_side": 0,
-      "min_side": 320,
-      "name": "d798aa13f688be52_e93ec8bb.jpg",
-      "pad": 0.1
+      "max_side": 64,
+      "min_side": 32,
+      "name": "d798aa13f688be52_9755bb48.jpg",
+      "pad": 0.0
     },
     {
       "box": [
@@ -2033,9 +2033,9 @@
         0.548277515593422,
         0.9678691901992716
       ],
-      "max_side": 1024,
-      "min_side": 320,
-      "name": "f72d732e108df28e_047caeda.jpg",
+      "max_side": 0,
+      "min_side": 0,
+      "name": "f72d732e108df28e_ad3a474e.jpg",
       "pad": 0.1
     },
     {
@@ -2045,9 +2045,9 @@
         0.7257891040182542,
         0.2289954315126643
       ],
-      "max_side": 64,
-      "min_side": 32,
-      "name": "c79e514e3e65534a_738e9541.jpg",
+      "max_side": 1024,
+      "min_side": 0,
+      "name": "c79e514e3e65534a_c0dbb828.jpg",
       "pad": 0.1
     }
   ],
@@ -2540,6 +2540,24 @@
       "min_side": 4096,
       "pad": 0.6,
       "variant": "5ce87877"
+    },
+    {
+      "max_side": 8192,
+      "min_side": 4096,
+      "pad": 0.6,
+      "variant": "0b25c969"
+    },
+    {
+      "max_side": 8192,
+      "min_side": 0,
+      "pad": 0.0,
+      "variant": "9baec01d"
+    },
+    {
+      "max_side": 8192,
+      "min_side": 0,
+      "pad": 0.6,
+      "variant": "764d2ee9"
     }
   ]
 }
