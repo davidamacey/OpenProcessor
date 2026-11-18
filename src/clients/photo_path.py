@@ -100,6 +100,14 @@ class PhotoPathError:
 
 
 @dataclass(frozen=True)
+class Fingerprint(ContentRef):
+    """A :class:`ContentRef` and the oriented size of the picture, read from its header."""
+
+    width: int
+    height: int
+
+
+@dataclass(frozen=True)
 class KeptFile:
     """One file kept in the durable store; ``key`` is in the Python form ``store/projects/...``."""
 
@@ -236,6 +244,16 @@ def _content_of(entry: Mapping[str, Any]) -> ContentRef:
     return ContentRef(size=entry['size'], imohash=entry['imohash'], sha256=entry['sha256'])
 
 
+def _fingerprint_of(entry: Mapping[str, Any]) -> Fingerprint:
+    return Fingerprint(
+        size=entry['size'],
+        imohash=entry['imohash'],
+        sha256=entry['sha256'],
+        width=entry['width'],
+        height=entry['height'],
+    )
+
+
 def _batches[T](items: Sequence[T]) -> list[Sequence[T]]:
     return [items[start : start + MAX_ITEMS] for start in range(0, len(items), MAX_ITEMS)]
 
@@ -348,10 +366,11 @@ class PhotoPathClient:
             entries.extend(results)
         return entries
 
-    async def fingerprint(self, keys: Sequence[str]) -> list[ContentRef | PhotoPathError]:
-        """Size, ``imohash`` and SHA-256 of each file, in input order."""
+    async def fingerprint(self, keys: Sequence[str]) -> list[Fingerprint | PhotoPathError]:
+        """Size, ``imohash``, SHA-256 and oriented width and height of each file, in input order.
+        A file whose header cannot be read is a ``not_readable`` error value."""
         entries = await self._results('fingerprint', {}, 'keys', [rust_key(k) for k in keys])
-        return [_error_of(e, k) or _content_of(e) for e, k in zip(entries, keys, strict=True)]
+        return [_error_of(e, k) or _fingerprint_of(e) for e, k in zip(entries, keys, strict=True)]
 
     async def capture(self, keys: Sequence[str]) -> list[CaptureMetadata | PhotoPathError]:
         """The capture metadata of each file, before the location policy."""
