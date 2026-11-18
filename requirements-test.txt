@@ -42,13 +42,11 @@ ultralytics==8.4.208
 # transformers import site: src/utils/cache.py (CLIP tokenizer)
 transformers==5.22.2
 
-# cv2 import sites: src/clients/triton_client.py, fast_face_client.py,
-# image_processing.py, src/utils/cpu_preprocess.py, src/services/detection/crop_quality.py,
-# scripts/bench/pe_preprocess.py
+# cv2 import sites (scripts and tests only): scripts/bench/gpu_decode_bench.py,
+# scripts/curation/bakeoff/, scripts/validation/, tests/_image_helpers.py
 opencv-python==5.0.0.93
-# src/utils/image_decode.py
-simplejpeg==1.9.0
-# src/utils/image_processing.py, src/services/curation/image_serving.py
+# PIL import sites: src/services/labeling/contact_sheet.py, region_overlay.py,
+# vlm_endpoint_probe.py and src/services/curation/probe_models.py, probe_predictions.py
 pillow==13.0.0
 
 numpy==2.5.4
