@@ -1,6 +1,6 @@
 //! A fake of the two Python calls the upload route makes (`INTERFACE.md` sections 4.1 and 4.2),
 //! and a multipart body builder. The project `p<number>` has the project key `<number>`;
-//! `missing` is unknown.
+//! `missing` is unknown, and the slugs of [`REFUSED_SLUGS`] get the refusal named with them.
 
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex};
@@ -47,7 +47,23 @@ pub fn not_found_body() -> Value {
     json!({"detail": "Project 'missing' not found"})
 }
 
+/// Slugs the lookup refuses, with the status each gets: a project being deleted (409), a status
+/// that is neither 404 nor 409 (422), and one that is a server error (500).
+pub const REFUSED_SLUGS: [(&str, StatusCode); 3] = [
+    ("deleting", StatusCode::CONFLICT),
+    ("malformed", StatusCode::UNPROCESSABLE_ENTITY),
+    ("broken", StatusCode::INTERNAL_SERVER_ERROR),
+];
+
+/// The body of the refusal of `slug` in [`REFUSED_SLUGS`].
+pub fn refusal_body(slug: &str) -> Value {
+    json!({"detail": format!("Project '{slug}' is refused"), "code": "project_refused"})
+}
+
 async fn project(Path(slug): Path<String>) -> Response {
+    if let Some((_, status)) = REFUSED_SLUGS.iter().find(|(name, _)| *name == slug) {
+        return (*status, axum::Json(refusal_body(&slug))).into_response();
+    }
     match slug.strip_prefix('p').and_then(|n| n.parse::<i64>().ok()) {
         Some(key) => axum::Json(json!({"project_key": key})).into_response(),
         None => (StatusCode::NOT_FOUND, axum::Json(not_found_body())).into_response(),

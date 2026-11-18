@@ -30,8 +30,8 @@ pub mod settings;
 
 pub use answer::{
     Answer, AnswerError, BranchError, BranchName, BranchState, CpuReason, CropEmbeddings,
-    DecodeRoute, Detections, FaceEmbeddings, Faces, FrameSize, Letterbox, Matrix, PhotoStatus,
-    TextLines,
+    DecodeRoute, Detections, DetectorError, FaceEmbeddings, Faces, FrameSize, Letterbox, Matrix,
+    PhotoStatus, Regions, TextLines,
 };
 pub use client::{EngineClient, MODEL, Readiness};
 pub use error::{ConfigError, EngineError};
@@ -40,7 +40,8 @@ pub use model_server::{LoadError, ModelServer};
 pub use observer::{CallObserver, ProbeOutcome};
 pub use plan::{
     Branch, CROP_FILL, CropEmbedSpec, CropRecipe, CropVectors, CropsMode,
-    DEFAULT_RENDITION_QUALITY, DetLimit, DetectorSpec, EmbedSpec, EncoderModels, EnginePlan,
-    FaceSpec, FrameRecipe, IngestPlan, OcrSpec, ProtocolVersion, RenditionFormat, RenditionSpec,
+    DEFAULT_RENDITION_QUALITY, DetLimit, DetectorOutput, DetectorSpec, EmbedSpec, EncoderModels,
+    EnginePlan, ExtraDetectorSpec, FaceSpec, FrameRecipe, IngestPlan, OcrSpec, ProtocolVersion,
+    RegionDetectorSpec, RenditionFormat, RenditionSpec,
 };
 pub use settings::{EngineSettings, ModelServerSettings};

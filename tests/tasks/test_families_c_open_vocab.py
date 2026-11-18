@@ -23,7 +23,7 @@ from src.services.curation.open_vocab_ingest import start_drain
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
 
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'offline_photos')]
 
 
 @pytest.fixture

@@ -38,7 +38,7 @@ Examples assume `API=http://localhost:4603`.
 | Indexes | `<OP_PROJECT_INDEX_PREFIX><slug>__<role>` (default prefix `op_prj_`) |
 | Class registry, config documents, settings, jobs | PostgreSQL rows carrying the project id |
 | Exports, bake-off eval sets | `<OP_PROJECTS_DATA_ROOT>/<slug>/exports/`, `.../bakeoff_eval/` |
-| Uploads | `<OP_STATE_DIR>/projects/<slug>/uploads/` |
+| Uploads (dataset-import copies and photos uploaded before the native engine; new uploads are in the store) | `<OP_STATE_DIR>/projects/<slug>/uploads/` |
 | MLflow experiment | `openprocessor-<slug>` |
 | Promoted model prefix | `<slug>__` (`default` uses none) |
 

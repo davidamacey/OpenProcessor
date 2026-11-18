@@ -24,9 +24,6 @@ from src.config.env import env_bool, env_int, env_str
 if TYPE_CHECKING:
     from datetime import datetime
 
-DEFAULT_INFLIGHT_MB = 256
-DEFAULT_MAX_OBJECT_MB = 256
-DEFAULT_FETCH_WORKERS = 8
 DEFAULT_LIST_WORKERS = 8
 LIST_PAGE_SIZE = 1000
 
@@ -118,14 +115,6 @@ class ObjectStore(Protocol):
         self, bucket: str, prefix: str, *, token: str | None, delimiter: str | None
     ) -> ListPage: ...
 
-    def get(self, ref: ObjectRef) -> tuple[ObjectRef, bytes]:
-        """The object's bytes with the reference it actually had (the etag of the
-        bytes returned, which differs from ``ref`` if the object changed after it was
-        listed)."""
-        ...
-
-    def head(self, ref: ObjectRef) -> ObjectRef: ...
-
     def presign(self, ref: ObjectRef, expires_in: int) -> str: ...
 
 
@@ -135,18 +124,11 @@ class S3Config:
     endpoint_url: str | None = None
     region: str | None = None
     path_style: bool = False
-    inflight_mb: int = DEFAULT_INFLIGHT_MB
-    max_object_mb: int = DEFAULT_MAX_OBJECT_MB
-    fetch_workers: int = DEFAULT_FETCH_WORKERS
     list_workers: int = DEFAULT_LIST_WORKERS
 
     @property
     def configured(self) -> bool:
         return bool(self.allowed)
-
-    @property
-    def max_object_bytes(self) -> int:
-        return self.max_object_mb * 1024 * 1024
 
     def check(self, bucket: str, key_or_prefix: str = '') -> None:
         """Raise unless ``bucket`` and the key or prefix lie inside the allow-list."""
@@ -173,9 +155,6 @@ class S3Config:
             endpoint_url=env_str('OP_S3_ENDPOINT_URL') or None,
             region=env_str('OP_S3_REGION') or None,
             path_style=env_bool('OP_S3_PATH_STYLE'),
-            inflight_mb=env_int('OP_S3_INFLIGHT_MB', DEFAULT_INFLIGHT_MB, minimum=1),
-            max_object_mb=env_int('OP_S3_MAX_OBJECT_MB', DEFAULT_MAX_OBJECT_MB, minimum=1),
-            fetch_workers=env_int('OP_S3_FETCH_WORKERS', DEFAULT_FETCH_WORKERS, minimum=1),
             list_workers=env_int('OP_S3_LIST_WORKERS', DEFAULT_LIST_WORKERS, minimum=1),
         )
 
@@ -207,7 +186,7 @@ class Boto3ObjectStore:
         import boto3
         from botocore.config import Config
 
-        pool = config.fetch_workers + config.list_workers + 4
+        pool = config.list_workers + 4
         self._client = boto3.client(
             's3',
             endpoint_url=config.endpoint_url,
@@ -244,40 +223,6 @@ class Boto3ObjectStore:
         ]
         prefixes = [p['Prefix'] for p in resp.get('CommonPrefixes', [])]
         return ListPage(objects, prefixes, resp.get('NextContinuationToken'))
-
-    def get(self, ref: ObjectRef) -> tuple[ObjectRef, bytes]:
-        params: dict[str, Any] = {'Bucket': ref.bucket, 'Key': ref.key}
-        if ref.version_id:
-            params['VersionId'] = ref.version_id
-        try:
-            resp = self._client.get_object(**params)
-            body = resp['Body'].read()
-        except Exception as exc:
-            raise classify_client_error(exc) from exc
-        actual = ObjectRef(
-            ref.bucket,
-            ref.key,
-            _strip_etag(resp.get('ETag')) or ref.etag,
-            resp.get('VersionId') or ref.version_id,
-            len(body),
-        )
-        return actual, body
-
-    def head(self, ref: ObjectRef) -> ObjectRef:
-        params: dict[str, Any] = {'Bucket': ref.bucket, 'Key': ref.key}
-        if ref.version_id:
-            params['VersionId'] = ref.version_id
-        try:
-            resp = self._client.head_object(**params)
-        except Exception as exc:
-            raise classify_client_error(exc) from exc
-        return ObjectRef(
-            ref.bucket,
-            ref.key,
-            _strip_etag(resp.get('ETag')) or ref.etag,
-            resp.get('VersionId') or ref.version_id,
-            resp.get('ContentLength'),
-        )
 
     def presign(self, ref: ObjectRef, expires_in: int) -> str:
         params: dict[str, Any] = {'Bucket': ref.bucket, 'Key': ref.key}

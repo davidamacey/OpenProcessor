@@ -7,6 +7,7 @@ import io
 from typing import TYPE_CHECKING, Any
 
 from _class_registry_fake import InMemoryRegistry
+from _content_fake import offline_file
 from PIL import Image
 
 from curation.reprocess_fixtures import (
@@ -121,7 +122,7 @@ async def ingested_world(
     for i in range(n):
         path = root / f'{i}.jpg'
         path.write_bytes(jpeg_bytes(size, seed=i))
-        res = await service.ingest_one(path.read_bytes(), str(path))
+        res = await service.ingest_one(offline_file(path.read_bytes()), str(path))
         assert res.status == 'success'
         ids.append(res.image_id)
     return fake, service, ids

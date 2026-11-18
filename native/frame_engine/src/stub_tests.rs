@@ -41,6 +41,37 @@ async fn a_plain_photo_gets_every_tensor_of_its_plan_with_the_contracts_types() 
     }
 }
 
+#[tokio::test]
+async fn given_boxes_get_the_frames_blur_row_then_one_per_box() {
+    const BOXES: &str = r#"{"version": 1, "branches": ["embed_crops"], "crops": "inline", "crop_embed": {"model": "c", "size": 224, "batch": 32}}"#;
+    let stub = StubPipeline::new(None);
+    let boxes = vec![[0.0, 0.0, 0.5, 0.5], [0.5, 0.5, 1.0, 1.0]];
+    let answer = stub
+        .process(photo(b"\xff\xd8x", BOXES, Some(boxes)))
+        .await
+        .expect("answer");
+    let names: Vec<&str> = answer.outputs.iter().map(|(n, _)| n.as_str()).collect();
+    assert_eq!(
+        names,
+        [
+            "size",
+            "crop_embeddings",
+            "crop_embedded",
+            "blur_sums",
+            "crop_jpegs"
+        ]
+    );
+    let Some((_, Tensor::Int64 { shape, data })) =
+        answer.outputs.iter().find(|(n, _)| n == "blur_sums")
+    else {
+        panic!("blur_sums is INT64")
+    };
+    assert_eq!(shape, &vec![3, 3]);
+    let pixels: Vec<i64> = data.chunks(3).map(|r| r[0]).collect();
+    let (w, h) = (i64::from(super::FRAME.0), i64::from(super::FRAME.1));
+    assert_eq!(pixels, [w * h, (w / 2) * (h / 2), (w / 2) * (h / 2)]);
+}
+
 /// What the API does with an answer (`src/services/curation/ingest_gpu_decode.py`): it
 /// divides by the blur pixel counts, L2-normalises the vectors and stores them in indexes of
 /// fixed width, and indexes the crop JPEGs by detection row.

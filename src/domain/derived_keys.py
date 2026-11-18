@@ -34,7 +34,9 @@ CROP_NAME = re.compile(r'[0-9a-f]{16}_(?:0|[0-9a-f]{8})\.jpg')
 
 #: Bounds of the three numbers of a crop variant; the engine refuses a cut outside them.
 MAX_PAD = 2.0
-MAX_SIDE = 4096
+MAX_CUT_MIN_SIDE = 4096
+#: The image editor zooms to 8192 (``frontend/src/lib/components/editor/EditorCanvas.svelte``).
+MAX_CUT_MAX_SIDE = 8192
 
 
 class Rendition(NamedTuple):
@@ -80,9 +82,12 @@ def check_cut(pad: float, min_side: int, max_side: int) -> None:
     """``ValueError`` unless the three numbers of a crop variant are inside the bounds."""
     if not (isinstance(pad, int | float) and not isinstance(pad, bool) and 0 <= pad <= MAX_PAD):
         raise ValueError(f'pad is a number from 0 to {MAX_PAD}, got {pad!r}')
-    for name, side in (('min_side', min_side), ('max_side', max_side)):
-        if isinstance(side, bool) or not isinstance(side, int) or not 0 <= side <= MAX_SIDE:
-            raise ValueError(f'{name} is an int from 0 to {MAX_SIDE}, got {side!r}')
+    for name, side, bound in (
+        ('min_side', min_side, MAX_CUT_MIN_SIDE),
+        ('max_side', max_side, MAX_CUT_MAX_SIDE),
+    ):
+        if isinstance(side, bool) or not isinstance(side, int) or not 0 <= side <= bound:
+            raise ValueError(f'{name} is an int from 0 to {bound}, got {side!r}')
 
 
 def variant(pad: float = 0.0, min_side: int = 0, max_side: int = 0) -> str:

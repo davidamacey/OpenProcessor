@@ -11,6 +11,13 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ## [Unreleased]
 
+### Changed
+
+- The frame engine is Rust (`native/frame_engine`). The Python engine (`frame_engine/`) is removed.
+- Uploads are received by the Rust front and kept in the store by content hash, no longer in the
+  project's upload folder. The upload folder now holds only dataset-import copies and photos
+  uploaded before this change.
+
 ### Added
 
 - **The native frame engine's settings, metrics and lane count are held to the Python engine's** (plan 17 N2). `scripts/codegen/frame_engine_parity_goldens.py` runs the Python settings reader on 278 environments and reads its metric registry; the Rust tests replay them (same defaults, ranges and refusal text for all 24 settings; same metric names, types and labels, `process_*` included). The reviewed differences: `OP_FRAME_ENGINE_SWITCH_INTERVAL_MS` is refused, `OP_FRAME_ENGINE_EXPECT_BUS_ID` and two nvJPEG gauges exist only in the native engine. The native engine's `OP_FRAME_ENGINE_LANES` default is now the CPU cores lowered to the lanes whose nvJPEG buffers fit in the card's free memory (8.1 MiB per megapixel of the largest photo per lane, measured; it warns when not even one fits); a set value is used as it is. The vendored C libraries of the native image are listed in `docker/frame-engine-native/vendored-c-libraries.cdx.json` for `trivy sbom`.

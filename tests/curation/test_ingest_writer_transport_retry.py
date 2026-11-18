@@ -15,12 +15,16 @@ import asyncio
 from typing import Any
 
 import pytest
+from _content_fake import offline_file
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from curation.occ_fakes import FakeIngestOpenSearch
 from src.clients.curation_opensearch.bodies_core import _images_body
 from src.config import get_curation_config
 from src.services.curation.ingest_writer import WRITE_ID_FIELD, IngestWriter
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 def _lose_first_images_response(os_fake: FakeIngestOpenSearch) -> list[int]:
@@ -91,7 +95,7 @@ async def test_an_ingest_whose_images_response_was_lost_succeeds() -> None:
     svc, os_fake, _ = _make_service()
     _lose_first_images_response(os_fake)
 
-    result = await svc.ingest_one(_jpeg_bytes(seed=21), '/a/photo.jpg')
+    result = await svc.ingest_one(offline_file(_jpeg_bytes(seed=21)), '/a/photo.jpg')
 
     assert result.status == 'success'
     assert result.crops_created == 1

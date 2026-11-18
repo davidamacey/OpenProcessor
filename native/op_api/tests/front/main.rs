@@ -31,6 +31,8 @@ mod photo_capture;
 #[cfg(test)]
 mod photo_fingerprint;
 #[cfg(test)]
+mod photo_forget_derived;
+#[cfg(test)]
 mod photo_forget_originals;
 #[cfg(test)]
 mod photo_keep;

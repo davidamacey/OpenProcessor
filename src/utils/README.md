@@ -17,7 +17,6 @@ for its functions.
 | `cpu_pool.py` | Per-process thread pool and the in-flight memory gate for per-image CPU work (`OP_INGEST_INFLIGHT_MB`) |
 | `cpu_preprocess.py` | CPU center crop and per-box crop embedding from full-resolution pixels |
 | `pe_preprocess.py` | Canonical PE-Core-L14-336 image preprocessing for whole-frame embeddings |
-| `file_read.py` | Read a batch's source files in parallel on a small thread pool |
 | `class_names.py` | Class id to name resolution per model, class-name normalization and by-name matching, `confine_labels_path` (a labels file must sit inside the model repository) |
 | `scrfd_decode.py` | SCRFD face detector pre- and post-processing (CPU numpy) |
 | `face_align.py` | ArcFace alignment by similarity transform (Umeyama) |

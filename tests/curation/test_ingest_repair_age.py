@@ -15,6 +15,7 @@ import inspect
 from typing import Any
 
 import pytest
+from _content_fake import offline_file
 from opensearchpy import AsyncTransport
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
@@ -22,6 +23,9 @@ from src.config.settings import Settings
 from src.services.curation import image_completeness, ingest_writer as w
 from src.services.near_duplicates import content_key
 from src.tasks import b4_project, jobs_c
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 def test_the_attempts_of_one_request_are_the_transports_retries_plus_one() -> None:
@@ -78,7 +82,7 @@ async def test_a_unit_that_hits_every_conflict_makes_no_more_requests_than_the_b
         detections=[(0.05, 0.05, 0.4, 0.4, 0.9, 1), (0.5, 0.5, 0.9, 0.9, 0.9, 1)]
     )
     data = _jpeg_bytes(seed=51)
-    await svc.ingest_one(data, '/p/a.jpg')
+    await svc.ingest_one(offline_file(data), '/p/a.jpg')
     (image_id,) = os_fake.images
     first_item = os_fake.images[image_id]['item_ids'][0]
     os_fake.items.clear()
@@ -103,6 +107,6 @@ async def test_a_unit_that_hits_every_conflict_makes_no_more_requests_than_the_b
     # No content row: this ingest claims and creates, and its create meets the doc (the 409 path).
     await content_key.release_bound([image_id])
     before = counted['n']
-    await asyncio.wait_for(svc.ingest_one(data, '/p/b.jpg'), timeout=20)
+    await asyncio.wait_for(svc.ingest_one(offline_file(data), '/p/b.jpg'), timeout=20)
 
     assert counted['n'] - before <= w.SEQUENTIAL_REQUESTS

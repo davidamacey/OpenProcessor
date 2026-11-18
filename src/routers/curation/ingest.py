@@ -19,20 +19,26 @@ module ships no domain-specific class taxonomy or detector weights.
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Annotated, Any
+import asyncio
+from typing import TYPE_CHECKING, Annotated
 
 from fastapi import HTTPException, Query
 from pydantic import BaseModel, ConfigDict, Field
 
+from src.clients import photo_path
+from src.config.storage import configured_source_roots
 from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
+from src.core.exceptions import EngineUnavailableError
+from src.domain.content_ref import PhotoFile
 from src.routers._errors import server_error
 from src.routers.curation._common import OpenSearchDep, RegistryDep, router
 from src.routers.curation._common_models import (
-    BatchIngestSummaryResponse as _BatchIngestSummaryResponse,
     CurationBatchIngestResponse as _BatchIngestResponse,
     IngestImageRequest,
     IngestImageResponse,
+    batch_response,
+    image_response,
 )
 from src.routers.curation._ingest_config_models import (
     IngestBatchConfig,
@@ -58,11 +64,26 @@ from src.services.curation.ingest_policy_store import get_ingest_policy
 from src.services.curation.ingest_reads import ingest_summary, known_image_paths
 from src.services.curation.ingest_service_factory import get_ingest_service
 from src.services.curation.open_vocab_ingest import schedule_open_vocab_after_ingest
-from src.utils.file_read import read_files
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from src.config import DetectionProfile
+
+
+async def _fingerprints(paths: Sequence[str]) -> list[PhotoFile | photo_path.PhotoPathError]:
+    """The file of each servable path, described by the front (one ``fingerprint`` call); an item
+    the front cannot read is its :class:`~src.clients.photo_path.PhotoPathError`."""
+    keys = await asyncio.to_thread(lambda: [photo_path.file_key(p) for p in paths])
+    try:
+        answers = await photo_path.get_photo_path_client().fingerprint(keys)
+    except photo_path.PhotoPathUnavailableError as exc:
+        raise EngineUnavailableError(str(exc)) from exc
+    return [
+        a if isinstance(a, photo_path.PhotoPathError) else PhotoFile(k, a)
+        for a, k in zip(answers, keys, strict=True)
+    ]
 
 
 class IngestBatchItem(IngestImageRequest):
@@ -92,33 +113,16 @@ async def curation_ingest_image(
     """Ingest a single image from a path already reachable inside the container."""
     if not is_servable_image_path(body.path):
         raise HTTPException(status_code=422, detail=f'{body.path}: {UNSERVABLE_PATH_ERROR}')
-    [image_bytes] = await read_files([body.path])
-    if isinstance(image_bytes, OSError):
-        raise HTTPException(
-            status_code=404, detail=f'cannot read {body.path}: {image_bytes}'
-        ) from None
+    [file] = await _fingerprints([body.path])
+    if isinstance(file, photo_path.PhotoPathError):
+        raise HTTPException(status_code=404, detail=f'cannot read {body.path}: {file.detail}')
 
     service = await get_ingest_service(opensearch, registry)
-    result = await service.ingest_one(image_bytes, body.path, source=body.source)
+    result = await service.ingest_one(file, body.path, source=body.source)
     await service.refresh_indexes()
     if result.status == 'success' and result.image_id:
         await schedule_open_vocab_after_ingest(opensearch, [result.image_id])
-    return IngestImageResponse(
-        status=result.status,
-        image_id=result.image_id,
-        image_path=result.image_path,
-        imohash=result.imohash,
-        n_crops=result.n_crops,
-        n_regions=result.n_region_queued,
-        n_embedded=result.n_embedded,
-        n_not_embedded=result.n_not_embedded,
-        n_embed_failed=result.n_embed_failed,
-        n_filtered=result.n_filtered,
-        error=result.error,
-        error_kind=result.error_kind,
-        source_identifier=result.source_identifier,
-        secondary_detector_error=result.secondary_detector_error,
-    )
+    return image_response(result)
 
 
 @router.post('/ingest/batch', dependencies=[DISK_GUARD], response_model=_BatchIngestResponse)
@@ -148,7 +152,7 @@ async def curation_ingest_batch(
         )
     service = await get_ingest_service(opensearch, registry)
 
-    images: list[bytes] = []
+    files: list[PhotoFile] = []
     paths: list[str] = []
     failed_early: list[IngestImageResponse] = []
     servable = []
@@ -164,18 +168,19 @@ async def curation_ingest_batch(
                     error_kind=ERROR_KIND_UNSERVABLE_PATH,
                 )
             )
-    for item, data in zip(servable, await read_files([i.path for i in servable]), strict=True):
-        if isinstance(data, OSError):
+    answers = await _fingerprints([i.path for i in servable]) if servable else []
+    for item, file in zip(servable, answers, strict=True):
+        if isinstance(file, photo_path.PhotoPathError):
             failed_early.append(
                 IngestImageResponse(
                     status='failed',
                     image_path=item.path,
-                    error=str(data),
+                    error=f'cannot read {item.path}: {file.detail}',
                     error_kind=ERROR_KIND_DECODE_FAILED,
                 )
             )
         else:
-            images.append(data)
+            files.append(file)
             paths.append(item.path)
 
     # The service stamps one source per call; honour the per-item tag when
@@ -183,12 +188,12 @@ async def curation_ingest_batch(
     sources = {item.source for item in body.items}
     batch_result = (
         await service.ingest_batch(
-            images,
+            files,
             paths,
             source=sources.pop() if len(sources) == 1 else 'batch',
             ingest_run_id=body.ingest_run_id,
         )
-        if images
+        if files
         else None
     )
     if batch_result is not None:
@@ -196,53 +201,7 @@ async def curation_ingest_batch(
             opensearch,
             [r.image_id for r in batch_result.results if r.status == 'success' and r.image_id],
         )
-    return _batch_response(batch_result, failed_early)
-
-
-def _batch_response(
-    batch_result: Any,
-    failed_early: list[IngestImageResponse],
-) -> _BatchIngestResponse:
-    """Merge per-item pre-flight failures with a service ``BatchIngestResult``."""
-    results = list(failed_early)
-    summary = _BatchIngestSummaryResponse(failed=len(failed_early))
-    if batch_result is not None:
-        results.extend(
-            IngestImageResponse(
-                status=r.status,
-                image_id=r.image_id,
-                image_path=r.image_path,
-                imohash=r.imohash,
-                n_crops=r.n_crops,
-                n_regions=r.n_region_queued,
-                n_embedded=r.n_embedded,
-                n_not_embedded=r.n_not_embedded,
-                n_embed_failed=r.n_embed_failed,
-                n_filtered=r.n_filtered,
-                error=r.error,
-                error_kind=r.error_kind,
-                source_identifier=r.source_identifier,
-                secondary_detector_error=r.secondary_detector_error,
-            )
-            for r in batch_result.results
-        )
-        summary.successful += batch_result.summary.successful
-        summary.duplicates += batch_result.summary.duplicates
-        summary.failed += batch_result.summary.failed
-        summary.crops_indexed += batch_result.summary.crops_indexed
-        summary.secondary_detector_failures += batch_result.summary.secondary_detector_failures
-        summary.n_embedded += batch_result.summary.n_embedded
-        summary.n_not_embedded += batch_result.summary.n_not_embedded
-        summary.n_embed_failed += batch_result.summary.n_embed_failed
-        summary.n_filtered += batch_result.summary.n_filtered
-
-    if summary.failed == 0:
-        status: Any = 'success'
-    elif summary.successful == 0:
-        status = 'error'
-    else:
-        status = 'partial'
-    return _BatchIngestResponse(status=status, summary=summary, results=results)
+    return batch_response(batch_result, failed_early)
 
 
 @router.get('/ingest/status', response_model=IngestStatusResponse)
@@ -295,7 +254,6 @@ async def ingest_config() -> IngestConfigResponse:
     stability verdict uses.
     """
     from src.config import get_curation_config
-    from src.services.curation.image_serving import _configured_roots
     from src.services.curation.region_drain import (
         region_drain_poll_interval_s,
         region_drain_stable_polls,
@@ -316,7 +274,7 @@ async def ingest_config() -> IngestConfigResponse:
         ),
         batch=IngestBatchConfig(
             max_items=cfg.batch_max_items_per_request,
-            source_roots=[str(r) for r in _configured_roots(cfg)],
+            source_roots=[str(r) for r in configured_source_roots(cfg)],
         ),
         region_drain=IngestRegionDrainConfig(
             poll_interval_s=region_drain_poll_interval_s(),

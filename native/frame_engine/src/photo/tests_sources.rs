@@ -38,7 +38,13 @@ async fn stored_boxes_stand_in_for_the_detector_in_the_requests_order() {
     let names: Vec<&str> = answer.outputs.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
         names,
-        ["size", "crop_embeddings", "crop_embedded", "crop_jpegs"]
+        [
+            "size",
+            "crop_embeddings",
+            "crop_embedded",
+            "blur_sums",
+            "crop_jpegs"
+        ]
     );
     assert_eq!(
         shape(output(&answer, "crop_embeddings").expect("vectors")),
@@ -49,14 +55,28 @@ async fn stored_boxes_stand_in_for_the_detector_in_the_requests_order() {
         ["jpeg [10, 10, 50, 50]", "jpeg [99, 0, 100, 20]"]
     );
     assert_eq!(b.fake.calls(), [("pe_crop".to_owned(), [2, 3, 224, 224])]);
+    assert_eq!(
+        blur_rows(&answer),
+        [[10_000, 0, 100], [1_600, 10, 50], [20, 99, 100]],
+        "the frame, then each given box in the request's order"
+    );
     assert!(
         b.fake
             .events()
-            .iter()
-            .all(|e| !matches!(e, Event::Launch { blur, .. } if *blur > 0)),
-        "no blur sums without the detector"
+            .contains(&Event::Launch { writes: 1, blur: 3 }),
+        "the blur rectangles ride the first crop launch"
     );
     assert_released(&b).await;
+}
+
+/// `blur_sums` as rows of (pixels, sum, sum of squares); the fake device sums a rectangle as
+/// `(x1, x2)`.
+fn blur_rows(a: &PhotoAnswer) -> Vec<[i64; 3]> {
+    let Some(Tensor::Int64 { shape, data }) = output(a, "blur_sums") else {
+        panic!("blur_sums is INT64");
+    };
+    assert_eq!(shape[1], 3);
+    data.chunks(3).map(|r| [r[0], r[1], r[2]]).collect()
 }
 
 #[tokio::test]
@@ -74,6 +94,11 @@ async fn zero_stored_boxes_answer_empty_crop_outputs_without_a_call() {
     );
     assert_eq!(shape(output(&answer, "crop_embedded").expect("mask")), [0]);
     assert_eq!(jpeg_names(&answer), Vec::<String>::new());
+    assert_eq!(
+        blur_rows(&answer),
+        [[10_000, 0, 100]],
+        "the frame's row alone"
+    );
     assert_eq!(b.fake.calls(), []);
     assert_released(&b).await;
 }
@@ -93,6 +118,11 @@ async fn stored_boxes_with_crops_alone_still_encode_every_crop() {
     assert_eq!(
         jpeg_names(&answer),
         ["jpeg [0, 0, 100, 100]", "jpeg [25, 50, 75, 100]"]
+    );
+    assert_eq!(
+        blur_rows(&answer),
+        [[10_000, 0, 100], [10_000, 0, 100], [2_500, 25, 75]],
+        "crops alone answer the given boxes' blur sums too"
     );
     assert_eq!(b.fake.calls(), [("pe".to_owned(), [1, 3, 336, 336])]);
     assert_released(&b).await;
@@ -224,4 +254,18 @@ async fn a_host_route_photo_with_a_converting_profile_is_gathered_after_its_uplo
     assert_eq!(gathers(&b), 1, "an sRGB profile or none: left as decoded");
     assert_eq!(colour_count(&b, "srgb"), 2);
     assert_released(&b).await;
+}
+
+#[test]
+fn only_a_plan_that_cuts_crops_asks_for_the_given_boxes_blur_rectangles() {
+    let boxes = [[0.1, 0.1, 0.5, 0.5], [1.2, -0.3, 1.5, 0.2]];
+    let with = cut::Cut::stored(&boxes, (100, 100), true).expect("cut");
+    let (summed, clamped) = with.blur.expect("blur rectangles");
+    assert_eq!(
+        summed,
+        [[0, 0, 100, 100], [10, 10, 50, 50], [99, 0, 100, 20]]
+    );
+    assert_eq!(clamped, [Some([10, 10, 50, 50]), Some([99, 0, 100, 20])]);
+    let without = cut::Cut::stored(&boxes, (100, 100), false).expect("cut");
+    assert!(without.blur.is_none());
 }

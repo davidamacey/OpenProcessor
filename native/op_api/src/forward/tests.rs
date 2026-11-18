@@ -11,7 +11,7 @@ use http::uri::{Authority, Scheme};
 use http::{Method, StatusCode};
 use http_body_util::BodyExt;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpSocket};
 use tokio::task::JoinHandle;
 
 use super::Forwarder;
@@ -39,6 +39,24 @@ fn forwarder(addr: SocketAddr) -> Forwarder {
         RETRY,
         Arc::new(Metrics::new()),
     )
+}
+
+/// An upstream address that can be taken down and brought back without anyone else being able to
+/// take it in between: `serving` listens, `placeholder` is bound to the same port (both set
+/// `SO_REUSEPORT`, which lets a second socket bind a port that is in use,
+/// <https://man7.org/linux/man-pages/man7/socket.7.html>) and does not listen. While `serving` is
+/// open connections go to it; once it is dropped every connection is refused, since a socket that
+/// is bound and not listening answers with a reset, and the port is never free. Calling `listen`
+/// on the placeholder brings the upstream back on the same address.
+fn restartable_upstream() -> (TcpListener, TcpSocket, SocketAddr) {
+    let first = TcpSocket::new_v4().unwrap();
+    first.set_reuseport(true).unwrap();
+    first.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    let addr = first.local_addr().unwrap();
+    let placeholder = TcpSocket::new_v4().unwrap();
+    placeholder.set_reuseport(true).unwrap();
+    placeholder.bind(addr).unwrap();
+    (first.listen(16).unwrap(), placeholder, addr)
 }
 
 /// Answers each connection once with the request body it was sent, then closes it.
@@ -114,8 +132,7 @@ async fn bounded<T>(what: &str, work: impl std::future::Future<Output = T>) -> T
 #[tokio::test]
 async fn a_request_waits_for_an_upstream_that_was_up_and_comes_back() {
     bounded("comes back", async {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
+        let (listener, placeholder, addr) = restartable_upstream();
         let front = forwarder(addr);
         let stub = echo_upstream(listener);
         assert_eq!(send(&front, "first").await.0, StatusCode::OK);
@@ -124,7 +141,7 @@ async fn a_request_waits_for_an_upstream_that_was_up_and_comes_back() {
 
         let back = tokio::spawn(async move {
             tokio::time::sleep(Duration::from_millis(400)).await;
-            serve(TcpListener::bind(addr).await.unwrap()).await;
+            serve(placeholder.listen(16).unwrap()).await;
         });
         let (status, _, body) = send(&front, "after the restart").await;
         assert_eq!(status, StatusCode::OK);
@@ -137,8 +154,7 @@ async fn a_request_waits_for_an_upstream_that_was_up_and_comes_back() {
 #[tokio::test]
 async fn the_wait_is_bounded_and_ends_in_the_503_with_retry_after() {
     bounded("bounded wait", async {
-        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = listener.local_addr().unwrap();
+        let (listener, _placeholder, addr) = restartable_upstream();
         let front = forwarder(addr);
         let stub = echo_upstream(listener);
         assert_eq!(send(&front, "first").await.0, StatusCode::OK);
@@ -162,9 +178,9 @@ async fn the_wait_is_bounded_and_ends_in_the_503_with_retry_after() {
 #[tokio::test]
 async fn an_upstream_that_was_never_reachable_is_answered_at_once() {
     bounded("never reachable", async {
-        let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
-        let addr = closed.local_addr().unwrap();
-        drop(closed);
+        let refusing = TcpSocket::new_v4().unwrap();
+        refusing.bind("127.0.0.1:0".parse().unwrap()).unwrap();
+        let addr = refusing.local_addr().unwrap();
         let front = forwarder(addr);
 
         let started = Instant::now();

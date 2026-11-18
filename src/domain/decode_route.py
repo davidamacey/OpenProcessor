@@ -1,10 +1,10 @@
 """The closed vocabulary of decode routes: how one photo's pixels were decoded.
 
-``gpu`` is the frame engine's nvJPEG decode (``frame_engine/``). Every other name starts with
+``gpu`` is the frame engine's nvJPEG decode (``native/frame_engine/``). Every other name starts with
 ``cpu_`` and says why the photo was decoded on a CPU. Two places decode on the CPU:
 
-* inside the frame engine (``frame_engine/host_decode.py``), for an image nvJPEG does not take: the
-  reason is one of :data:`CPU_REASONS` (``frame_engine/prep_geometry.py`` ``route``), and the
+* inside the frame engine (``native/frame_engine/src/host/``), for an image nvJPEG does not take: the
+  reason is one of :data:`CPU_REASONS` (``native/frame_engine/src/jpeg_header.rs`` ``route``), and the
   engine's answer carries ``cpu_<reason>`` as its ``decode_route``;
 * in the API, by the host stage (``cpu_host``): a project with a secondary detector or a letterbox
   fill that is not one grey, a deployment with ``OP_INGEST_GPU_DECODE=0``, a dataset import. A
@@ -13,8 +13,7 @@
   per photo (``call_failed``, ``box_count``, :data:`PREP_STATUSES`).
 
 The Prometheus counter ``op_decode_route_total``, the images document's ``decode_route`` and the
-run tallies all use these names; :func:`prep_status_route` and :func:`cpu_reason_route` reject a
-name outside the list.
+run tallies all use these names; :func:`prep_status_route` rejects a name outside the list.
 """
 
 from __future__ import annotations
@@ -26,7 +25,7 @@ CPU_CALL_FAILED = 'cpu_call_failed'
 CPU_BOX_COUNT = 'cpu_box_count'
 
 #: Why the engine decodes an image on the host (the ``reason`` of a ``cpu`` route in
-#: ``frame_engine/prep_geometry.py``).
+#: ``native/frame_engine/src/jpeg_header.rs``).
 CPU_REASONS: tuple[str, ...] = (
     'not_jpeg',
     'precision',
@@ -66,12 +65,3 @@ def prep_status_route(status: str) -> str:
     """The route of a photo the prep model answered with ``status`` (``call_failed`` is the
     API's own word for a call that raised)."""
     return check_route(f'cpu_{status}')
-
-
-def cpu_reason_route(reason: str) -> str:
-    """The ``decode_route`` of an image the engine decoded on the host for ``reason``."""
-    if reason not in CPU_REASONS:
-        raise ValueError(
-            f'unknown decode route reason {reason!r}; the closed list is {CPU_REASONS}'
-        )
-    return f'cpu_{reason}'

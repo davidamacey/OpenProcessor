@@ -201,6 +201,7 @@ impl Runs {
         let mut out = Vec::new();
         if let (true, Some(d)) = (self.detect, &plan.detector) {
             out.push(d.input_size);
+            out.extend(plan.more_detectors.iter().map(|m| m.input_size));
         }
         if let (true, Some(e)) = (self.embed_frame, &plan.embed) {
             out.push(e.size);

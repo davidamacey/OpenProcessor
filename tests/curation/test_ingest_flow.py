@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
+from _content_fake import offline_files
 from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 
 from curation.engine_fakes import engine_service, register
@@ -24,6 +25,9 @@ from src.services.near_duplicates import ingest_claim
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 @pytest.fixture(autouse=True)
@@ -83,7 +87,7 @@ async def test_the_first_photo_is_written_before_the_last_photos_engine_answer(
 
     releaser = asyncio.create_task(release_the_last_photo_once_a_document_exists())
     async with asyncio.timeout(20):  # a barrier would wait for the last answer: it never comes
-        result = await svc.ingest_batch(photos, _paths(6))
+        result = await svc.ingest_batch(offline_files(photos), _paths(6))
     await releaser
     assert written_before_last_answer
     assert written_before_last_answer[0] >= 1
@@ -107,7 +111,7 @@ async def test_sessions_per_request_follow_the_formula_whatever_the_photo_count(
         return await real_commit_group(service, prepared)
 
     monkeypatch.setattr('src.services.curation.ingest_finish.commit_group', counted)
-    result = await svc.ingest_batch(_photos(sizes, n), _paths(n))
+    result = await svc.ingest_batch(offline_files(_photos(sizes, n)), _paths(n))
     assert result.summary.successful == n
     assert len(os_fake.images) == n
     assert 1 <= len(groups) <= 3
@@ -126,7 +130,7 @@ async def test_a_duplicate_rich_batch_opens_the_sessions_of_its_distinct_photos(
     _one_at_a_time(engine)
     distinct = _photos(sizes, 8)
     batch = [*distinct, *distinct, *distinct, *distinct]
-    result = await svc.ingest_batch(batch, _paths(len(batch)))
+    result = await svc.ingest_batch(offline_files(batch), _paths(len(batch)))
     assert result.summary.successful == 8
     assert result.summary.duplicates == 24
     assert sessions.opened <= 5
@@ -144,7 +148,7 @@ async def test_a_pool_timeout_in_the_first_group_is_a_503_with_nothing_stored(
 
     monkeypatch.setattr(ingest_claim, 'claim_and_mark_in_session', busy)
     with pytest.raises(PoolTimeoutError):  # through run_all's unwrap: the 503 handler answers
-        await svc.ingest_batch(_photos(sizes, 3), _paths(3))
+        await svc.ingest_batch(offline_files(_photos(sizes, 3)), _paths(3))
     assert not os_fake.images
 
 
@@ -179,7 +183,7 @@ async def test_a_pool_timeout_in_the_second_group_keeps_the_first_groups_photos(
             engine.gates[data].set()
 
     releaser = asyncio.create_task(release_the_rest_after_the_first_group())
-    result = await svc.ingest_batch(photos, _paths(6))
+    result = await svc.ingest_batch(offline_files(photos), _paths(6))
     await releaser
     by_status = [(r.status, r.error_kind) for r in result.results]
     assert by_status[:2] == [('success', None)] * 2
@@ -191,14 +195,11 @@ async def test_a_pool_timeout_in_the_second_group_keeps_the_first_groups_photos(
 
 @pytest.mark.asyncio
 async def test_open_vocabulary_is_scheduled_for_the_stored_photos_of_a_partial_answer(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, offline_photos: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from src.services.curation import upload_ingest
 
     svc, os_fake, _triton, engine, sizes = engine_service(tmp_path)
-    svc.config = dataclasses.replace(
-        svc.config, upload_root=tmp_path / 'uploads', upload_accepted_extensions=('.jpg',)
-    )
     photos = _photos(sizes, 6)
     for data in photos[2:]:
         engine.gates[data] = asyncio.Event()
@@ -226,13 +227,15 @@ async def test_open_vocabulary_is_scheduled_for_the_stored_photos_of_a_partial_a
             engine.gates[data].set()
 
     releaser = asyncio.create_task(release())
-    entries = [upload_ingest.StagedEntry(f'u{i}', data, '.jpg') for i, data in enumerate(photos)]
-    result, early = await upload_ingest.stage_and_ingest(
-        os_fake, svc, entries, config=svc.config, source='upload', run_id=None
+    result = await upload_ingest.ingest_landed(
+        svc,
+        [offline_photos.file(data) for data in photos],
+        image_paths=[f'/u{i}.jpg' for i in range(len(photos))],
+        source='upload',
+        identifiers=[f'u{i}' for i in range(len(photos))],
+        run_id=None,
     )
     await releaser
-    assert not early
-    assert result is not None
     stored = sorted(r.image_id for r in result.results if r.status == 'success')
     assert len(stored) == 2
     assert [sorted(ids) for ids in scheduled] == [stored]
@@ -252,7 +255,7 @@ async def test_a_failure_of_one_photo_never_cancels_the_photos_around_it(tmp_pat
         return await original(model, inputs, outputs, **k)
 
     engine.infer = infer
-    result = await svc.ingest_batch(photos, _paths(5))
+    result = await svc.ingest_batch(offline_files(photos), _paths(5))
     assert sorted(r.status for r in result.results) == [
         'failed',
         'success',
@@ -279,7 +282,7 @@ async def test_the_finish_survives_two_cancellations_of_the_request(tmp_path: Pa
 
     svc._publish_created = publish
     (photo,) = _photos(sizes, 1)
-    task = asyncio.create_task(svc.ingest_batch([photo], _paths(1)))
+    task = asyncio.create_task(svc.ingest_batch(offline_files([photo]), _paths(1)))
     async with asyncio.timeout(10):
         await started.wait()
     task.cancel()
@@ -350,7 +353,7 @@ async def test_the_embedding_mask_and_the_region_seed_equal_resolving_classes_fi
     expected_state = select_for_embedding(reference, svc.policy.embedding, 640, 480)[0]
     expected_region = item_doc.region_seed_status(reference[0])
 
-    result = await svc.ingest_batch([photo], _paths(1))
+    result = await svc.ingest_batch(offline_files([photo]), _paths(1))
     assert result.summary.successful == 1
     [doc] = list(os_fake.items.values())
     assert doc['embedding_state'] == expected_state
@@ -372,7 +375,7 @@ async def test_a_plan_that_skips_a_class_leaves_that_crop_without_a_vector_and_u
         tmp_path, assigns_class=False, mode='selected', classes=classes
     )
     (photo,) = _photos(sizes, 1)
-    result = await svc.ingest_batch([photo], _paths(1))
+    result = await svc.ingest_batch(offline_files([photo]), _paths(1))
     assert result.summary.successful == 1
     [call] = engine.calls
     assert call['plan'].embed_classes == (frozenset({1}) if embedded else frozenset({0}))

@@ -6,9 +6,9 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use op_engine_client::{
-    Branch, CropVectors, CropsMode, DecodeRoute, DetectorSpec, EncoderModels, EngineClient,
-    EngineError, EnginePlan, FaceSpec, IngestPlan, MODEL, OcrSpec, PhotoStatus, ProbeOutcome,
-    RenditionSpec,
+    Branch, CropVectors, CropsMode, DecodeRoute, DetectorOutput, DetectorSpec, EncoderModels,
+    EngineClient, EngineError, EnginePlan, ExtraDetectorSpec, FaceSpec, IngestPlan, MODEL, OcrSpec,
+    PhotoStatus, ProbeOutcome, RegionDetectorSpec, RenditionSpec,
 };
 use tonic::Code;
 
@@ -86,8 +86,12 @@ async fn a_photo_with_stored_boxes_skips_the_detector_and_may_have_no_box_at_all
     ];
     let answer = client.process(PHOTO, &plan, Some(&boxes)).await.unwrap();
     assert!(answer.ok() && answer.detections.is_none());
+    let blur = answer.box_blur_sums.as_ref().unwrap();
+    assert_eq!(blur.len(), 4, "the frame, then each given box");
+    assert!(blur.iter().all(|row| row[0] > 0));
     assert_eq!(answer.crop_embeddings.unwrap().vectors.rows, 3);
     let none = client.process(PHOTO, &plan, Some(&[])).await.unwrap();
+    assert_eq!(none.box_blur_sums.unwrap().len(), 1, "the frame alone");
     assert_eq!(none.crop_embeddings.unwrap().vectors.rows, 0);
 }
 
@@ -354,4 +358,58 @@ async fn a_photo_that_cannot_get_a_permit_before_its_deadline_is_overloaded() {
         .unwrap_err();
     assert!(error.overloaded(), "{error}");
     assert!(held.await.unwrap().unwrap().ok());
+}
+
+#[tokio::test]
+async fn a_plan_with_later_detectors_gets_every_detectors_boxes_and_one_letterbox_row_each() {
+    let stub = Stub::start(None, 8).await;
+    let (client, _) = client(&stub).await;
+    let mut plan = ingest(CropVectors::Every);
+    plan.more_detectors = vec![ExtraDetectorSpec {
+        model: "det_b".into(),
+        input_size: 320,
+        letterbox_fill: 114,
+        confidence_floor: 0.25,
+        output: DetectorOutput::Raw,
+        embed_classes: None,
+    }];
+    let answer = client.process(PHOTO, &plan, None).await.unwrap();
+    assert!(answer.ok());
+    let detections = answer.detections.unwrap();
+    assert_eq!(detections.source, [0, 0, 1, 1]);
+    assert_eq!(detections.boxes.len(), 4);
+    assert_eq!(detections.letterboxes.len(), 2);
+    assert_eq!(detections.letterboxes[0], detections.letterbox);
+    assert!(detections.letterboxes[1].scale < detections.letterbox.scale);
+    assert!(detections.errors.is_empty());
+    assert_eq!(
+        detections.blur_sums.len(),
+        5,
+        "the frame and every kept box"
+    );
+    assert_eq!(answer.crop_embeddings.unwrap().vectors.rows, 4);
+}
+
+#[tokio::test]
+async fn the_branch_region_answers_one_detection_inside_each_given_box() {
+    let stub = Stub::start(None, 8).await;
+    let (client, _) = client(&stub).await;
+    let plan = EnginePlan {
+        branches: BTreeSet::from([Branch::Region]),
+        region_detector: Some(RegionDetectorSpec {
+            model: "det_region".into(),
+            input_size: 320,
+            letterbox_fill: 114,
+            confidence_floor: 0.3,
+            output: DetectorOutput::Fused,
+        }),
+        ..EnginePlan::default()
+    };
+    let boxes = [[0.1, 0.1, 0.5, 0.6], [0.5, 0.3, 0.9, 0.9]];
+    let answer = client.process(PHOTO, &plan, Some(&boxes)).await.unwrap();
+    assert!(answer.ok());
+    let regions = answer.regions.unwrap();
+    assert_eq!(regions.counts, [1, 1]);
+    assert_eq!(regions.boxes.len(), 2);
+    assert_eq!((regions.scores.len(), regions.classes.len()), (2, 2));
 }

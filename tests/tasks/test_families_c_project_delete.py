@@ -19,7 +19,7 @@ from src.services.projects import delete as delete_mod, lifecycle
 from src.services.projects.registry import ProjectRegistry, set_project_registry
 
 
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'fake_photo_path')]
 
 
 @pytest.fixture(autouse=True)

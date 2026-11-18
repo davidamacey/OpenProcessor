@@ -12,9 +12,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
+from src.config.region_state import RegionStatus
 from src.domain.claim_builders import HUMAN_ACTOR, ItemView, human_draft
 from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
 from src.domain.claim_payloads import (
+    VERDICT_STATUSES,
     BoxCreated,
     BoxDeleted,
     BoxMoved,
@@ -84,7 +86,7 @@ def _claims_for_result(
     region_seq: int,
     op_id: str | None,
     every_state: bool,
-    verdict_status: str = 'no_region_visible',
+    verdict_status: str = RegionStatus.NO_REGION_VISIBLE.value,
 ) -> list[ClaimDraft]:
     by_id = {b.box_id: b for b in shown}
     drafts: list[ClaimDraft] = []
@@ -149,7 +151,9 @@ def _claims_for_result(
 
 def _verdict(status: str | None) -> str:
     """The status a verdict over a set with no box records: the one the person said (Q7)."""
-    return status if status in ('verify_rejected', 'false_positive') else 'no_region_visible'
+    if status in VERDICT_STATUSES and status != RegionStatus.NO_REGION_VISIBLE.value:
+        return status
+    return RegionStatus.NO_REGION_VISIBLE.value
 
 
 def _write(
@@ -161,7 +165,7 @@ def _write(
     region_seq: int,
     op_id: str | None,
     every_state: bool,
-    verdict_status: str = 'no_region_visible',
+    verdict_status: str = RegionStatus.NO_REGION_VISIBLE.value,
 ) -> RegionWrite:
     # An edit that leaves no box proposed closes the set: every box gets a state claim, so the
     # closed set is entirely claims and a later region re-run cannot change what the person saw.

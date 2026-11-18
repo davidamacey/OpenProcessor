@@ -1,10 +1,9 @@
-"""Pixel geometry shared by the CPU paths and the frame engine (``frame_engine/``).
+"""Pixel geometry shared by the CPU paths and the frame engine (``native/frame_engine/src/geometry.rs``).
 
 Pure arithmetic on sizes and boxes, standard library only: the frame engine's image carries
 ``src/domain`` and nothing else of ``src``.
 
-Crops for the encoder are letterboxed (:data:`CROP_FILL`); frames keep the shorter-edge centre
-square of :func:`whole_square_geometry`.
+Crops for the encoder are letterboxed (:data:`CROP_FILL`).
 
 The resample of a crop onto its fitted rectangle (the one rule of the frame engine's kernel,
 ``antialias=True``, and of the API's host copy, Pillow ``BILINEAR``): a triangle filter whose
@@ -53,21 +52,6 @@ def letterbox_geometry(w: int, h: int, target: int) -> Letterbox:
     left = (target - new_w) // 2
     top = (target - new_h) // 2
     return Letterbox(new_w, new_h, left, top, float(scale), float(left), float(top))
-
-
-class Square(NamedTuple):
-    new_w: int
-    new_h: int
-    left: int
-    top: int
-
-
-def whole_square_geometry(w: int, h: int, target: int) -> Square:
-    """Shorter edge to ``target``, centre crop (the whole-frame embedding input only: a crop is
-    letterboxed, :func:`letterbox_geometry`)."""
-    scale = target / min(h, w)
-    nw, nh = max(target, round(w * scale)), max(target, round(h * scale))
-    return Square(nw, nh, (nw - target) // 2, (nh - target) // 2)
 
 
 def undo_letterbox(

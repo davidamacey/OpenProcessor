@@ -20,7 +20,6 @@ from src.core.logging import get_logger
 from src.db.engine import dispose_engines
 from src.services.curation.capture_read import shutdown_capture_pool, start_capture_pool
 from src.utils.cpu_pool import shutdown_cpu_executor
-from src.utils.file_read import shutdown_read_executor
 from src.utils.metrics_processes import forget_process
 
 
@@ -33,6 +32,12 @@ def _preflight() -> None:
     from src.config.retired_env import reject_retired_env
 
     reject_retired_env()
+
+    # Ingest, combine and project delete call the front and read the kept photos: both settings
+    # are needed from the first request on, not from the first photo.
+    from src.clients.photo_path import require_front_settings
+
+    require_front_settings()
 
     # A malformed OP_FACES_ENABLED refuses startup instead of guessing a privacy switch.
     from src.config.faces import faces_enabled
@@ -269,7 +274,6 @@ async def _run_shutdown() -> None:
         ('triton_pool', _close_triton_pool),
         # the ingest CPU pool: let running pixel work finish
         ('cpu_executor', shutdown_cpu_executor),
-        ('read_executor', shutdown_read_executor),
         ('capture_pool', shutdown_capture_pool),
         ('shared_executor', _shutdown_shared_executor),
         ('triton_clients', TritonClientFactory.close_all),

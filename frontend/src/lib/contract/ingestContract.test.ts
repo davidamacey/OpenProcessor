@@ -4,10 +4,11 @@
  * what the generic `endpointCatalog.test.ts` path/method/query-param
  * sweep already covers: the `_PathLookupRequest.image_paths.maxItems`
  * value, the ingest response property sets, the `IngestItemStatus`
- * enum, and the multipart body's field names.
+ * enum, and the multipart body's field names (read from the recorded upload requests).
  */
 import { describe, expect, it } from 'vitest';
 import openapi from '$contracts/openapi/curation.json';
+import uploadCasesJson from '$contracts/json/upload_validation_cases.json';
 import { PATH_LOOKUP_MAX } from '$lib/ingest/ingestConfig';
 import type {
   BatchIngestResponse,
@@ -17,6 +18,8 @@ import type {
   RegionDependencyStatus,
   RegionDrain,
 } from '$lib/types_ingest';
+
+const uploadCases = uploadCasesJson as { requests: { parts?: { name: string }[] }[] };
 
 type Schemas = Record<string, { properties?: Record<string, unknown> }>;
 const schemas = (openapi as { components: { schemas: Schemas } }).components.schemas;
@@ -102,21 +105,17 @@ describe('ingest contract', () => {
     expect(served).toEqual([...client].sort());
   });
 
-  it('the upload multipart body field names match the served request schema', () => {
-    // P1 projects cutover: the operation moved to the scoped path
-    // (`/curation/projects/{project}/ingest/upload`), which changes
-    // FastAPI's auto-generated schema name to match.
-    const schema =
-      schemas[
-        'Body_curation_ingest_upload_curation_projects__project__ingest_upload_post'
-      ];
-    // BA-4 added an optional `run_id` form field (client identifier for
-    // an upload run, echoed on `GET /ingest/status?run_id=`) — not sent
-    // by `ingestUpload()` today (no run_id UI yet), but it's a real,
-    // served field on the request schema this test mirrors.
-    expect(Object.keys(schema.properties ?? {}).sort()).toEqual(
-      ['image_paths', 'images', 'run_id', 'source'].sort(),
+  it('the upload multipart body field names are used by the recorded upload requests', () => {
+    // The route is served by the Rust front, so no generated schema holds its body; the front's
+    // receiver is tested against these recorded requests.
+    const used = new Set(
+      uploadCases.requests.flatMap((request) =>
+        (request.parts ?? []).map((part) => part.name),
+      ),
     );
+    for (const name of ['images', 'image_paths', 'source']) {
+      expect(used.has(name)).toBe(true);
+    }
   });
 
   it('IngestConfig (types_ingest.ts) has exactly the served IngestConfigResponse shape', () => {

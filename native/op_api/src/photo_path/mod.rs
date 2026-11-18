@@ -4,6 +4,7 @@
 
 pub mod capture;
 pub mod fingerprint;
+pub mod forget_derived;
 pub mod forget_originals;
 pub mod items;
 pub mod keep;
@@ -19,6 +20,7 @@ pub fn router(state: &AppState) -> Router {
     Router::<AppState>::new()
         .merge(capture::routes())
         .merge(fingerprint::routes())
+        .merge(forget_derived::route())
         .merge(forget_originals::route())
         .merge(keep::route())
         .merge(land::route())

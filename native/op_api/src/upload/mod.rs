@@ -23,7 +23,7 @@ use op_storage::landing::Landing;
 use reqwest::Url;
 
 use crate::middleware::request_id;
-use crate::settings::{PY_API_URL, SettingsError, UPSTREAM_CONNECT_TIMEOUT_S};
+use crate::settings::{PY_API_URL, SettingsError, UPSTREAM_CONNECT_TIMEOUT_S, seconds};
 use crate::state::AppState;
 use python::ProjectLookup;
 use sink::UploadSink;
@@ -63,16 +63,6 @@ impl PyCallSettings {
             connect_timeout: seconds(env, UPSTREAM_CONNECT_TIMEOUT_S, DEFAULT_CONNECT_TIMEOUT_S)?,
             commit_timeout: seconds(env, COMMIT_TIMEOUT_S, DEFAULT_COMMIT_TIMEOUT_S)?,
         })
-    }
-}
-
-fn seconds(env: &Env, key: &'static str, default: u64) -> Result<Duration, SettingsError> {
-    match env.get(key, default)? {
-        0 => Err(SettingsError::Invalid {
-            key,
-            reason: "must be at least 1".into(),
-        }),
-        n => Ok(Duration::from_secs(n)),
     }
 }
 
@@ -169,8 +159,12 @@ async fn resolve_project(
 
 fn lookup_refusal(lookup: ProjectLookup, request_id: &str) -> Response {
     match lookup {
-        ProjectLookup::NotFound { body, content_type } => {
-            let mut response = (http::StatusCode::NOT_FOUND, body).into_response();
+        ProjectLookup::Refused {
+            status,
+            body,
+            content_type,
+        } => {
+            let mut response = (status, body).into_response();
             if let Some(content_type) = content_type {
                 response.headers_mut().insert(CONTENT_TYPE, content_type);
             }

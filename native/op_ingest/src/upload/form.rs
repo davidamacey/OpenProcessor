@@ -1,6 +1,7 @@
-//! The pure rules of the upload form, ported from `src/routers/curation/ingest_upload.py` and
-//! `src/services/curation/upload_ingest.py`: which identifier a photo gets, which extension it is
-//! judged by, and the per-photo refusals with their messages.
+//! The pure rules of the form of the front's upload route
+//! (`POST /curation/projects/{project}/ingest/upload`), ported from the Python route it replaced
+//! and from `src/services/curation/upload_ingest.py`: which identifier a photo gets, which
+//! extension it is judged by, and the per-photo refusals with their messages.
 
 use serde_json::Value;
 use unicode_general_category::{GeneralCategory, get_general_category};

@@ -15,6 +15,7 @@ from fastapi import Query
 
 from src.config import get_curation_config
 from src.config.project_context import current_project_id
+from src.config.storage import configured_source_roots
 from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
 from src.core.exceptions import RequestRejectedError
@@ -31,7 +32,6 @@ from src.routers.curation._ingest_bulk_models import (
 from src.routers.curation._ingest_bulk_wire import open_run, run_wire, slug
 from src.routers.curation.ingest_bulk_preview import preview_config
 from src.routers.curation.ingest_sources import resolve_bulk_source, start_run_now
-from src.services.curation import image_serving
 from src.services.curation.bulk_ingest import limits
 from src.services.curation.bulk_ingest.runs import failures as run_failures, list_runs
 from src.services.curation.bulk_ingest.source import (
@@ -48,7 +48,7 @@ from src.services.jobs.service import cancel_job
 async def bulk_ingest_config() -> BulkIngestConfig:
     """The roots a source must lie under and the run-option defaults and bounds."""
     return BulkIngestConfig(
-        source_roots=[str(r) for r in image_serving._configured_roots(get_curation_config())],
+        source_roots=[str(r) for r in configured_source_roots(get_curation_config())],
         default_extensions=list(limits.DEFAULT_EXTENSIONS),
         default_batch_size=limits.DEFAULT_BATCH_SIZE,
         default_concurrency=limits.DEFAULT_CONCURRENCY,

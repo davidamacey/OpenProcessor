@@ -70,17 +70,20 @@ pub enum Branch {
     FaceEmbed,
     /// Text lines.
     Ocr,
+    /// The detector run inside each of the request's `boxes`.
+    Region,
 }
 
 impl Branch {
     /// Every branch, in vocabulary order.
-    pub const ALL: [Branch; 6] = [
+    pub const ALL: [Branch; 7] = [
         Branch::Detect,
         Branch::EmbedFrame,
         Branch::EmbedCrops,
         Branch::Faces,
         Branch::FaceEmbed,
         Branch::Ocr,
+        Branch::Region,
     ];
 
     /// The name the plan, the contract and `branch_status` use.
@@ -93,8 +96,55 @@ impl Branch {
             Branch::Faces => "faces",
             Branch::FaceEmbed => "face_embed",
             Branch::Ocr => "ocr",
+            Branch::Region => "region",
         }
     }
+}
+
+/// How a detector's rows reach the boxes (`DETECTOR_OUTPUTS`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DetectorOutput {
+    /// Rows of boxes ready to use.
+    Fused,
+    /// Raw output the engine suppresses itself.
+    Raw,
+}
+
+/// A detector after the main one (`ExtraDetectorSpec`): the engine keeps every box it gives.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ExtraDetectorSpec {
+    /// The model server's name of the detector; served once in a plan.
+    pub model: String,
+    /// The square the frame is letterboxed into.
+    pub input_size: u32,
+    /// The grey of the letterbox's pad.
+    pub letterbox_fill: u8,
+    /// For a raw output, a box is kept when its score is above this (strictly); a fused output
+    /// has no floor.
+    pub confidence_floor: f64,
+    /// Fused rows or raw output.
+    pub output: DetectorOutput,
+    /// That detector's class ids that get a crop vector; `None` is every box it keeps.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub embed_classes: Option<BTreeSet<u32>>,
+}
+
+/// The detector the branch `region` runs inside each given box (`RegionDetectorSpec`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct RegionDetectorSpec {
+    /// The model server's name of the detector.
+    pub model: String,
+    /// The square the box is letterboxed into.
+    pub input_size: u32,
+    /// The grey of the letterbox's pad.
+    pub letterbox_fill: u8,
+    /// A box is kept when its score is at least this.
+    pub confidence_floor: f64,
+    /// Fused rows or raw output.
+    pub output: DetectorOutput,
 }
 
 /// Whether the answer carries the crop JPEGs (`CropsMode`).
@@ -147,6 +197,12 @@ pub struct EnginePlan {
     /// The stored renditions; they are reported in `branch_status` as `derivatives`.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub derivatives: Vec<RenditionSpec>,
+    /// The detectors after the main one, in answer order.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub more_detectors: Vec<ExtraDetectorSpec>,
+    /// The region detector, when `region` runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub region_detector: Option<RegionDetectorSpec>,
 }
 
 impl EnginePlan {

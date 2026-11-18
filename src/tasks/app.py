@@ -57,10 +57,20 @@ def _require_current_schema() -> None:
     schema_check.require_current_schema()
 
 
+def _require_front_settings() -> None:
+    # Imported here for the same reason as above. Only the ``jobs`` queue's tasks (ingest, combine,
+    # project delete) call the front; the queues are set before ``worker_init`` is sent.
+    if TaskQueues.JOBS in app.amqp.queues.consume_from:
+        from src.clients.photo_path import require_front_settings
+
+        require_front_settings()
+
+
 @worker_init.connect(weak=False)
 def _on_worker_init(**_: Any) -> None:
     reject_retired_env()
     _require_current_schema()
+    _require_front_settings()
 
 
 @beat_init.connect(weak=False)

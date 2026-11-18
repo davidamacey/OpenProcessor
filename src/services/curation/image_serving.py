@@ -32,9 +32,7 @@ archive or a training-corpus mount).
 
 from __future__ import annotations
 
-import hashlib
 import io
-import os
 from pathlib import Path
 from threading import Lock
 from typing import TYPE_CHECKING, Any
@@ -42,7 +40,10 @@ from typing import TYPE_CHECKING, Any
 from cachetools import LRUCache
 from PIL import Image, ImageOps
 
+from src.clients.photo_path import originals_dir
 from src.config import CurationConfig, get_curation_config
+from src.config.project_context import ProjectHasNoKeyError, ProjectNotBound, current_project_key
+from src.config.storage import configured_source_roots
 from src.core.exceptions import RequestRejectedError
 from src.services.curation.crop_preview import pixel_box, render_preview
 from src.utils.cpu_pool import run_cpu
@@ -108,19 +109,26 @@ logger = get_logger(__name__)
 # =============================================================================
 
 
-def _configured_roots(config: CurationConfig | None = None) -> tuple[Path, ...]:
-    """All configured source roots for a deployment.
+def _bound_originals_dir() -> Path | None:
+    """The kept originals of the bound project; ``None`` (fail closed) with no project bound,
+    a project without a key, or a store that is not a local folder."""
+    try:
+        return originals_dir(current_project_key())
+    except (ProjectNotBound, ProjectHasNoKeyError):
+        return None
 
-    The primary ``source_root`` plus every ``source_path_aliases`` value.
+
+def _configured_roots(config: CurationConfig | None = None) -> tuple[Path, ...]:
+    """Every root a photo of the bound project may be served from: the roots of
+    :func:`~src.config.storage.configured_source_roots` plus the project's kept originals.
+
     Consulted by :func:`resolve_safe_path`'s absolute-path branch and by
-    :func:`resolve_crop_root` — anything outside this list is rejected /
-    unmatched.
+    :func:`resolve_crop_root` — anything outside this list is rejected / unmatched. The folder
+    a run walks is only ``configured_source_roots``: a run is never pointed at the originals.
     """
-    cfg = config or get_curation_config()
-    # The upload root is a server-managed root too -- an uploaded
-    # item's persisted image_path must pass the same servability guard
-    # as any mounted source root.
-    return (cfg.source_root, cfg.upload_root, *cfg.source_path_aliases.values())
+    roots = configured_source_roots(config or get_curation_config())
+    kept = _bound_originals_dir()
+    return roots if kept is None else (*roots, kept)
 
 
 def is_servable_image_path(path: str) -> bool:
@@ -147,45 +155,6 @@ UNSERVABLE_PATH_ERROR = (
     'image path is not under a configured source root (OP_SOURCE_ROOT / '
     'OP_SOURCE_PATH_ALIASES), so its images could not be served'
 )
-
-
-def persist_uploaded_bytes(
-    payload: bytes,
-    *,
-    imohash: str,
-    extension: str,
-    config: CurationConfig | None = None,
-) -> Path:
-    """Persist uploaded image bytes under ``CurationConfig.upload_root``,
-    content-addressed.
-
-    Path shape: ``<upload_root>/<imohash[:2]>/<imohash><extension>`` -- the same bytes
-    always resolve to the same path, so re-uploading the same image is a no-op write (dedup by
-    content hash) and the file is written atomically (temp file + ``os.replace``) so a concurrent
-    reader never observes a partial file. ``imohash`` samples the file, so a path that is taken
-    by other bytes (an ``imohash`` collision) is detected by comparing the stored file, and the
-    payload goes to a path named by its SHA-256 instead. Returns the absolute destination path;
-    the caller stores this as the item's ``image_path`` (it is guaranteed servable --
-    ``upload_root`` is one of :func:`_configured_roots`).
-    """
-    cfg = config or get_curation_config()
-    root = cfg.upload_root
-    dest = _upload_dest(root, imohash, extension)
-    if dest.exists():
-        if dest.stat().st_size == len(payload) and dest.read_bytes() == payload:
-            return dest
-        dest = _upload_dest(root, hashlib.sha256(payload).hexdigest(), extension)
-        if dest.exists():
-            return dest
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    tmp = dest.parent / f'.{dest.name}.{os.getpid()}.tmp'
-    tmp.write_bytes(payload)
-    tmp.replace(dest)
-    return dest
-
-
-def _upload_dest(root: Path, key: str, extension: str) -> Path:
-    return root / key[:2] / f'{key}{extension}'
 
 
 # =============================================================================
@@ -591,7 +560,7 @@ SOURCE_MISSING = 'source_missing'
 
 def source_root_name(root: Path, config: CurationConfig | None = None) -> str:
     """The operator-facing name of a configured root: its ``source_path_aliases``
-    key, ``upload_root`` or ``source_root``. Names only; host paths stay out of
+    key, ``upload_root``, ``store`` (the bound project's kept originals) or ``source_root``. Names only; host paths stay out of
     the answer."""
     cfg = config or get_curation_config()
     for alias, alias_root in cfg.source_path_aliases.items():
@@ -599,6 +568,8 @@ def source_root_name(root: Path, config: CurationConfig | None = None) -> str:
             return alias
     if root == cfg.upload_root:
         return 'upload_root'
+    if root == _bound_originals_dir():
+        return 'store'
     return 'source_root'
 
 

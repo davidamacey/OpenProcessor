@@ -348,7 +348,7 @@ class _StubContext:
         return None
 
 
-def test_delete_finish_publishes_project_deleted(events, producer) -> None:
+def test_delete_finish_publishes_project_deleted(events, producer, fake_photo_path) -> None:
     """The DELETE route queues the ``project_delete`` job; the job's handler runs the finish and
     publishes ``project.deleted`` once the tombstone is written."""
     from fastapi import Response

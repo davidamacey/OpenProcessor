@@ -1,13 +1,12 @@
 """Read-your-writes, by caller. A batch ingest refreshes nothing (a bulk run reads none of its
 writes by search; a photo is searchable within the refresh interval). The callers that promise it
-refresh once before they answer: ``/ingest/image`` (in the route), ``/ingest/upload`` and
-``/ingest/objects`` (in ``stage_and_ingest``). A refresh failure never fails an ingest. The
+refresh once before they answer: ``/ingest/image`` (in the route), and the landed-file flow of the
+upload receiver and ``/ingest/objects`` (``ingest_landed``). A refresh failure never fails an ingest. The
 open-vocabulary stamps are written in one bulk with ``refresh=wait_for``, so the drain's search
 sees every stamped image."""
 
 from __future__ import annotations
 
-import dataclasses
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
@@ -19,7 +18,7 @@ from src.services.curation import open_vocab_ingest, upload_ingest
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from _content_fake import PhotoFront
 
 
 class _Indices:
@@ -34,21 +33,29 @@ class _Indices:
         return {}
 
 
-def _upload_world(tmp_path: Path, *, fail: bool = False) -> tuple[Any, Any, Any]:
+def _upload_world(*, fail: bool = False) -> tuple[Any, Any]:
     svc, os_fake, _ = _make_service()
-    svc.config = dataclasses.replace(
-        svc.config, upload_root=tmp_path / 'uploads', upload_accepted_extensions=('.jpg',)
-    )
     os_fake.indices = _Indices(fail=fail)
-    return svc, os_fake, [upload_ingest.StagedEntry('a', _jpeg_bytes(seed=1), '.jpg')]
+    return svc, os_fake
+
+
+async def _land(svc: Any, offline_photos: Any) -> Any:
+    return await upload_ingest.ingest_landed(
+        svc,
+        [offline_photos.file(_jpeg_bytes(seed=1))],
+        image_paths=['/a.jpg'],
+        source='upload',
+        identifiers=['a'],
+        run_id=None,
+    )
 
 
 @pytest.mark.asyncio
-async def test_a_batch_ingest_refreshes_nothing() -> None:
+async def test_a_batch_ingest_refreshes_nothing(offline_photos: Any) -> None:
     svc, os_fake, _ = _make_service()
     os_fake.indices = _Indices()
     batch = await svc.ingest_batch(
-        [_jpeg_bytes(seed=1), _jpeg_bytes(seed=2), _jpeg_bytes(seed=3)],
+        [offline_photos.file(_jpeg_bytes(seed=s)) for s in (1, 2, 3)],
         ['/tmp/a.jpg', '/tmp/b.jpg', '/tmp/c.jpg'],
     )
     assert batch.summary.successful == 3
@@ -56,13 +63,10 @@ async def test_a_batch_ingest_refreshes_nothing() -> None:
 
 
 @pytest.mark.asyncio
-async def test_an_upload_refreshes_once_covering_both_indexes(tmp_path: Path) -> None:
-    svc, os_fake, entries = _upload_world(tmp_path)
-    result, early = await upload_ingest.stage_and_ingest(
-        os_fake, svc, entries, config=svc.config, source='upload', run_id=None
-    )
-    assert result is not None
-    assert not early
+async def test_landed_files_refresh_once_covering_both_indexes(offline_photos: Any) -> None:
+    svc, os_fake = _upload_world()
+    result = await _land(svc, offline_photos)
+    assert result.summary.successful == 1
     assert len(os_fake.indices.calls) == 1
     assert set(os_fake.indices.calls[0].split(',')) == {
         svc.config.images_index,
@@ -71,19 +75,16 @@ async def test_an_upload_refreshes_once_covering_both_indexes(tmp_path: Path) ->
 
 
 @pytest.mark.asyncio
-async def test_a_failing_refresh_does_not_fail_the_upload(tmp_path: Path) -> None:
-    svc, os_fake, entries = _upload_world(tmp_path, fail=True)
-    result, _early = await upload_ingest.stage_and_ingest(
-        os_fake, svc, entries, config=svc.config, source='upload', run_id=None
-    )
-    assert result is not None
+async def test_a_failing_refresh_does_not_fail_the_landed_ingest(offline_photos: Any) -> None:
+    svc, os_fake = _upload_world(fail=True)
+    result = await _land(svc, offline_photos)
     assert result.status == 'success'
     assert len(os_fake.indices.calls) == 1
 
 
 @pytest.mark.asyncio
 async def test_the_single_image_route_refreshes_before_it_answers(
-    monkeypatch: pytest.MonkeyPatch,
+    photo_front: PhotoFront, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from src.routers.curation import ingest as route
 
@@ -93,18 +94,15 @@ async def test_the_single_image_route_refreshes_before_it_answers(
     async def service(_opensearch: Any, _registry: Any) -> Any:
         return svc
 
-    async def read(_paths: list[str]) -> list[bytes]:
-        return [_jpeg_bytes(seed=9)]
-
     async def schedule(_opensearch: Any, _ids: list[str]) -> bool:
         return False
 
     monkeypatch.setattr(route, 'get_ingest_service', service)
-    monkeypatch.setattr(route, 'read_files', read)
-    monkeypatch.setattr(route, 'is_servable_image_path', lambda _p: True)
     monkeypatch.setattr(route, 'schedule_open_vocab_after_ingest', schedule)
     answer = await route.curation_ingest_image(
-        route.IngestImageRequest(path='/tmp/one.jpg'), os_fake, cast('Any', SimpleNamespace())
+        route.IngestImageRequest(path=photo_front.put('one.jpg', _jpeg_bytes(seed=9))),
+        os_fake,
+        cast('Any', SimpleNamespace()),
     )
     assert answer.status == 'success'
     assert len(os_fake.indices.calls) == 1

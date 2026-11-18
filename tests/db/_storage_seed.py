@@ -116,7 +116,7 @@ def seed_world(conn: Any, slug: str) -> dict[str, Any]:
         (it, project, det),
     )
     conn.execute(
-        "INSERT INTO raw_label_clusters (project_id, raw_label, analyser_id, cluster_id, cluster_name) VALUES (%s, 'sedan', %s, 1, 'car')",
+        "INSERT INTO raw_label_clusters (project_id, raw_label, analyser_id, label_cluster_id, cluster_name) VALUES (%s, 'sedan', %s, 1, 'car')",
         (project, det),
     )
     conn.execute(

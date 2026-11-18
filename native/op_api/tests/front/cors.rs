@@ -14,8 +14,8 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 use crate::support::{
-    Answer, Front, bounded, get_path, permit, request, send, settings, start_front,
-    start_front_with, start_stub,
+    Answer, Front, bounded, get_path, permit, refusing_address, request, send, settings,
+    start_front, start_front_with, start_stub,
 };
 
 const ORIGIN: &str = "http://localhost:5184";
@@ -54,9 +54,7 @@ async fn the_503_for_an_upstream_that_is_down_is_readable_by_an_allowed_origin()
     bounded(
         "the_503_for_an_upstream_that_is_down_is_readable_by_an_allowed_origin",
         async {
-            let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let nobody_home = closed.local_addr().unwrap();
-            drop(closed);
+            let (_refusing, nobody_home) = refusing_address();
             let front = start_front(nobody_home, &[]).await;
             let answer = with_origin(&front, "POST", "/echo", ORIGIN).await;
             assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);
@@ -203,9 +201,7 @@ async fn a_request_without_an_origin_gets_only_vary_origin_on_a_front_built_answ
     bounded(
         "a_request_without_an_origin_gets_only_vary_origin_on_a_front_built_answer",
         async {
-            let closed = TcpListener::bind("127.0.0.1:0").await.unwrap();
-            let nobody_home = closed.local_addr().unwrap();
-            drop(closed);
+            let (_refusing, nobody_home) = refusing_address();
             let front = start_front(nobody_home, &[]).await;
             let answer = get_path(&front, "/echo").await;
             assert_eq!(answer.status, StatusCode::SERVICE_UNAVAILABLE);

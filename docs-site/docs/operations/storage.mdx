@@ -91,8 +91,6 @@ it. The old volumes are kept; remove them (`docker volume rm`) only after you ar
 
 ## Ingest settings that depend on where the files are
 
-- `OP_INGEST_READ_THREADS` (default 8): threads per API worker that read a batch's source files in
-  parallel. One read after another from a share ran at 155 MB/s; 16 in parallel at 700 MB/s.
 - `OP_INGEST_INFLIGHT_MB` (default 1024): decoded megabytes one worker holds. Photos the GPU
   decode takes are counted by their encoded size, so a 16-photo request of 20 MP no longer fills
   the whole budget.

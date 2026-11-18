@@ -149,9 +149,6 @@ def route_bodies(slug: str, export_root: Path) -> dict[tuple[str, str], dict[str
         ('PUT', '/vlm/policy'): {
             'json': {'expected_revision': 0, 'scope': 'uncertain', 'max_crops_per_day': 7}
         },
-        ('POST', '/ingest/upload'): {
-            'files': [('images', (f'{slug}-up.jpg', jpeg_bytes(len(slug)), 'image/jpeg'))],
-        },
         ('POST', '/probe/run'): {'json': {'job_id': route_params(slug)['partition_id']}},
         ('POST', '/datasets/preview'): {'json': {'source': {'path': source}}},
         ('POST', '/datasets/imports'): {'json': {'source': {'path': source}}},

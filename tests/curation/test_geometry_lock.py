@@ -21,6 +21,9 @@ from src.clients.occ_locks import (
 if TYPE_CHECKING:
     from pathlib import Path
 
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
+
 MACHINE: dict[str, Any] = {'class_source': 'unlabeled_proposal', 'class_validated': False}
 DELETED: dict[str, Any] = {
     'class_excluded': True,

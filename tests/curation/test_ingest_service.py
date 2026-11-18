@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _content_fake import offline_file, offline_files
 
 from curation.engine_fakes import engine_service, register
 from curation.ingest_fakes import _jpeg_bytes, _make_service
@@ -23,6 +24,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from _content_fake import PhotoFront
+
+
+pytestmark = pytest.mark.usefixtures('offline_photos')
 
 
 del MAX_INGEST_CONCURRENCY  # imported only to confirm the module exports it
@@ -60,7 +64,7 @@ class TestDuplicateDetection:
         os_fake = FakeIngestOpenSearch(images={'img1': {'image_id': 'img1'}})
         content_rows.rows[content_imohash(data)] = 'img1'
         svc, _, _ = _make_service(opensearch=os_fake)
-        result = await svc.ingest_one(data, '/tmp/a.jpg')
+        result = await svc.ingest_one(offline_file(data), '/tmp/a.jpg')
         assert result.status == 'duplicate'
         assert result.image_id == 'img1'
 
@@ -68,7 +72,7 @@ class TestDuplicateDetection:
     async def test_a_stored_image_holds_its_content_row(self, content_rows: Any) -> None:
         data = _jpeg_bytes(seed=4)
         svc, os_fake, _ = _make_service()
-        result = await svc.ingest_one(data, '/tmp/a.jpg')
+        result = await svc.ingest_one(offline_file(data), '/tmp/a.jpg')
         assert result.status == 'success'
         assert result.imohash == content_imohash(data)
         assert content_rows.rows == {content_imohash(data): result.image_id}
@@ -79,7 +83,9 @@ class TestIngestOne:
     @pytest.mark.asyncio
     async def test_success_writes_quality_fields_and_embedding(self) -> None:
         svc, os_fake, triton = _make_service()
-        result = await svc.ingest_one(_jpeg_bytes(), '/tmp/photo.jpg', source='unit_test')
+        result = await svc.ingest_one(
+            offline_file(_jpeg_bytes()), '/tmp/photo.jpg', source='unit_test'
+        )
 
         assert result.status == 'success'
         assert result.n_crops == 1
@@ -104,7 +110,7 @@ class TestIngestOne:
         svc, os_fake, _ = _make_service(
             detections=[(0.05, 0.05, 0.6, 0.6, 0.1, 1)], confidence_floor=0.5
         )
-        result = await svc.ingest_one(_jpeg_bytes(), '/tmp/photo.jpg')
+        result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/photo.jpg')
         assert result.status == 'success'
         [doc] = list(os_fake.items.values())
         assert 'class_id' not in doc
@@ -115,14 +121,14 @@ class TestIngestOne:
     @pytest.mark.asyncio
     async def test_empty_bytes_fails_cleanly(self) -> None:
         svc, _, _ = _make_service()
-        result = await svc.ingest_one(b'', '/tmp/empty.jpg')
+        result = await svc.ingest_one(offline_file(b''), '/tmp/empty.jpg')
         assert result.status == 'failed'
         assert result.error_kind == 'empty'
 
     @pytest.mark.asyncio
     async def test_undecodable_bytes_fails_cleanly(self) -> None:
         svc, _, _ = _make_service()
-        result = await svc.ingest_one(b'not an image', '/tmp/bad.jpg')
+        result = await svc.ingest_one(offline_file(b'not an image'), '/tmp/bad.jpg')
         assert result.status == 'failed'
         # An unidentified image and a generic decode error serve one stable code and reason.
         assert result.error_kind == 'decode_failed'
@@ -131,7 +137,7 @@ class TestIngestOne:
     @pytest.mark.asyncio
     async def test_no_detections_still_indexes_image_doc(self) -> None:
         svc, os_fake, _ = _make_service(detections=[])
-        result = await svc.ingest_one(_jpeg_bytes(), '/tmp/empty_scene.jpg')
+        result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/empty_scene.jpg')
         assert result.status == 'success'
         assert result.n_crops == 0
         assert len(os_fake.images) == 1
@@ -145,7 +151,7 @@ class TestClassProvenance:
     @pytest.mark.asyncio
     async def test_confident_detection_records_primary_detector(self) -> None:
         svc, os_fake, _ = _make_service(detector_version='7')
-        await svc.ingest_one(_jpeg_bytes(), '/tmp/photo.jpg')
+        await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/photo.jpg')
 
         [doc] = list(os_fake.items.values())
         assert doc['class_detector'] == 'primary_end2end'
@@ -160,7 +166,7 @@ class TestClassProvenance:
         svc, os_fake, _ = _make_service(
             detections=[(0.05, 0.05, 0.6, 0.6, 0.1, 1)], confidence_floor=0.5
         )
-        await svc.ingest_one(_jpeg_bytes(), '/tmp/photo.jpg')
+        await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/photo.jpg')
 
         [doc] = list(os_fake.items.values())
         assert 'class_id' not in doc
@@ -171,7 +177,7 @@ class TestClassProvenance:
     async def test_reingest_never_overwrites_human_class_provenance(self) -> None:
         data = _jpeg_bytes()
         svc, os_fake, _ = _make_service()
-        await svc.ingest_one(data, '/tmp/photo.jpg')
+        await svc.ingest_one(offline_file(data), '/tmp/photo.jpg')
         [crop_id] = list(os_fake.items.keys())
 
         os_fake.items[crop_id].update(
@@ -185,7 +191,7 @@ class TestClassProvenance:
             }
         )
         os_fake.images.clear()
-        await svc.ingest_one(data, '/tmp/photo.jpg')
+        await svc.ingest_one(offline_file(data), '/tmp/photo.jpg')
 
         doc = os_fake.items[crop_id]
         assert doc['class_detector'] == 'human'
@@ -200,7 +206,7 @@ class TestClassProvenance:
         claim a detector produced a human's label."""
         data = _jpeg_bytes()
         svc, os_fake, _ = _make_service()
-        await svc.ingest_one(data, '/tmp/photo.jpg')
+        await svc.ingest_one(offline_file(data), '/tmp/photo.jpg')
         [crop_id] = list(os_fake.items.keys())
         doc = os_fake.items[crop_id]
         for key in ('class_detector', 'class_detector_version', 'class_labeler'):
@@ -209,7 +215,7 @@ class TestClassProvenance:
         doc.update({'class_source': 'human', 'label_source': 'human'})
         os_fake.images.clear()
 
-        await svc.ingest_one(data, '/tmp/photo.jpg')
+        await svc.ingest_one(offline_file(data), '/tmp/photo.jpg')
 
         doc = os_fake.items[crop_id]
         assert 'class_detector' not in doc
@@ -224,7 +230,7 @@ class TestOccUpsertHumanGuards:
         data = _jpeg_bytes()
         svc, os_fake, _ = _make_service(detections=[(0.05, 0.05, 0.6, 0.6, 0.9, 1)])
 
-        first = await svc.ingest_one(data, '/tmp/photo.jpg')
+        first = await svc.ingest_one(offline_file(data), '/tmp/photo.jpg')
         assert first.status == 'success'
         [crop_id] = list(os_fake.items.keys())
 
@@ -238,7 +244,7 @@ class TestOccUpsertHumanGuards:
         os_fake.items[crop_id]['class_name'] = 'human_relabel'
         os_fake.images.clear()
 
-        second = await svc.ingest_one(data, '/tmp/photo.jpg')
+        second = await svc.ingest_one(offline_file(data), '/tmp/photo.jpg')
         assert second.status == 'success'
         assert second.crops_preserved_human >= 1
         # The guarded provenance fields survive the re-ingest untouched —
@@ -258,7 +264,9 @@ class TestBatchIngest:
         svc, _, _ = _make_service(opensearch=os_fake)
 
         data_b = _jpeg_bytes(seed=2)
-        result = await svc.ingest_batch([data_a, data_b], ['/tmp/a.jpg', '/tmp/b.jpg'])
+        result = await svc.ingest_batch(
+            offline_files([data_a, data_b]), ['/tmp/a.jpg', '/tmp/b.jpg']
+        )
 
         assert result.summary.duplicates == 1
         assert result.summary.successful == 1
@@ -274,7 +282,7 @@ class TestBatchIngest:
         data = _jpeg_bytes(seed=7)
         svc, os_fake, _ = _make_service()
 
-        result = await svc.ingest_batch([data, data], ['/tmp/x.jpg', '/tmp/y.jpg'])
+        result = await svc.ingest_batch(offline_files([data, data]), ['/tmp/x.jpg', '/tmp/y.jpg'])
 
         assert result.summary.successful == 1
         assert result.summary.duplicates == 1
@@ -296,7 +304,7 @@ class TestBatchIngest:
         svc, _, _ = _make_service()
 
         result = await svc.ingest_batch(
-            [data, data],
+            offline_files([data, data]),
             ['/tmp/a.jpg', '/tmp/b.jpg'],
             source_identifiers=['req-a', 'req-b'],
         )
@@ -320,7 +328,7 @@ class TestBatchIngest:
         svc, _, _ = _make_service(opensearch=os_fake)
 
         result = await svc.ingest_batch(
-            [data],
+            offline_files([data]),
             ['/tmp/c.jpg'],
             source_identifiers=['req-c'],
         )
@@ -422,58 +430,6 @@ class TestEngineStageByKey:
         result = await svc.ingest_one(photo, '/library/a.jpg')
         assert (result.status, result.error_kind) == ('failed', 'decode_failed')
         assert os_fake.images == {}
-
-
-class TestByteBridge:
-    """Lane B4 removes it: bytes given with the path they were read from are that file."""
-
-    @pytest.mark.asyncio
-    async def test_bytes_and_their_file_give_the_same_result(
-        self, tmp_path: Path, photo_front: PhotoFront
-    ) -> None:
-        def run(seed: int) -> Any:
-            svc, _os, _triton, engine, sizes = engine_service(tmp_path / str(seed))
-            return svc, engine, register(sizes, _jpeg_bytes((64, 48), seed=seed), (64, 48))
-
-        svc, engine, data = run(6)
-        as_bytes = await svc.ingest_one(data, photo_front.put('b.jpg', data))
-        svc2, engine2, _ = run(6)
-        photo = photo_front.file('f.jpg', data)
-        as_file = await svc2.ingest_one(photo, str(photo_front.root / 'f.jpg'))
-
-        def view(r: IngestResult) -> tuple[Any, ...]:
-            return (r.status, r.image_id, r.imohash, r.n_crops, r.n_embedded)
-
-        assert view(as_bytes) == view(as_file)
-        assert (len(engine.calls), len(engine2.calls)) == (1, 1)
-
-    @pytest.mark.asyncio
-    async def test_a_batch_of_bytes_is_the_batch_of_their_files(
-        self, tmp_path: Path, photo_front: PhotoFront
-    ) -> None:
-        a, b = _jpeg_bytes(seed=11), _jpeg_bytes(seed=12)
-        paths = [photo_front.put('a.jpg', a), photo_front.put('b.jpg', b)]
-        svc, _os, _ = _make_service()
-        by_bytes = await svc.ingest_batch([a, b, a], [*paths, paths[0]])
-        svc2, _os2, _ = _make_service()
-        files = [photo_front.file('a.jpg', a), photo_front.file('b.jpg', b)]
-        by_files = await svc2.ingest_batch([*files, files[0]], [*paths, paths[0]])
-        assert [(r.status, r.image_id) for r in by_bytes.results] == [
-            (r.status, r.image_id) for r in by_files.results
-        ]
-        assert [r.status for r in by_files.results] == ['success', 'success', 'duplicate']
-
-    @pytest.mark.asyncio
-    async def test_bytes_under_a_path_no_root_holds_are_refused(
-        self, photo_front: PhotoFront, offline_photos: Any, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        from src.clients.photo_path import UnservablePathError
-        from src.services.curation import ingest
-
-        monkeypatch.setattr(ingest, 'photo_files', offline_photos.real_photo_files)
-        svc, _os, _ = _make_service()
-        with pytest.raises(UnservablePathError):
-            await svc.ingest_one(_jpeg_bytes(seed=13), '/nowhere/a.jpg')
 
 
 class _Batch:

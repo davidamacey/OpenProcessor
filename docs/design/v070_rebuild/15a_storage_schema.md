@@ -273,7 +273,7 @@ CREATE TABLE class_opinions (                -- machine class opinions: one per 
 CREATE TABLE raw_label_clusters (            -- clustering of VLM raw label strings (today vlm_label_cluster_* on every item)
   project_id uuid NOT NULL REFERENCES projects(id) ON DELETE CASCADE, raw_label text NOT NULL,
   analyser_id integer NOT NULL REFERENCES analysers(analyser_id),
-  cluster_id integer NOT NULL, cluster_name text NOT NULL, distance real NULL,
+  label_cluster_id integer NOT NULL, cluster_name text NOT NULL, distance real NULL,
   PRIMARY KEY (project_id, raw_label)
 );
 CREATE TABLE item_region_results (           -- the region stage's item-level outcome; replaced on re-run
@@ -1061,7 +1061,7 @@ named source. Today's fields from inventory 1.1 and 1.2, checked against
 | open_vocab_set, open_vocab_revision | I | read: the open-vocabulary detection's `analysers` row |
 | vlm_confidence, vlm_raw_label, vlm_raw_label_conf, vlm_raw_class, vlm_proposed_class, vlm_class_attempted_at, vlm_class_empty_reason, vlm_verify_completed_at | M/I | `class_opinions.confidence_cat, raw_label, raw_label_conf, raw_class, proposed_class`, `analysis_ledger.updated_at` (kind `vlm`, M17), `class_opinions.empty_reason`, `created_at` where `via = 'combined'` |
 | vlm_endpoint, vlm_model, vlm_prompt_pack | I | read: the VLM opinion's `analysers` row (name, version, config) |
-| vlm_label_cluster_id, vlm_label_cluster_name, vlm_label_cluster_distance | M | `raw_label_clusters.cluster_id, cluster_name, distance`, joined on `raw_label` |
+| vlm_label_cluster_id, vlm_label_cluster_name, vlm_label_cluster_distance | M | `raw_label_clusters.label_cluster_id, cluster_name, distance`, joined on `raw_label` |
 | vlm_dismissed_class_id, vlm_dismissed_class_name, vlm_dismissed_at | H | `claims` (`vlm_dismissed` payload, `at`); flag `item_state.vlm_suggestion_dismissed` |
 | needs_new_class_note, needs_new_class_at (written but unmapped, `crops_write.py:237-239`) | H | `claims.payload.note`, `claims.at` |
 | probe_dismissed_at, probe_dismissed_class, probe_dismissed_model_version | H | `claims` (`probe_dismissed`); `item_state.probe_dismissed_class` |

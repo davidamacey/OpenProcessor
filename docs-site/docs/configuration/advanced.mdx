@@ -35,7 +35,7 @@ What a project owns, resolved from those variables and the roots below:
 | Class registry, config documents, settings, jobs | PostgreSQL rows carrying the project id (a legacy `{OP_PROJECTS_DATA_ROOT}/{slug}/class_registry.json` is loaded by the 0.7.0 upgrade) |
 | Exports | `{OP_PROJECTS_DATA_ROOT}/{slug}/exports/` |
 | Bake-off eval sets | `{OP_PROJECTS_DATA_ROOT}/{slug}/bakeoff_eval/{curated,public,sample}` |
-| Uploads | `{OP_STATE_DIR}/projects/{slug}/uploads/` |
+| Uploads (dataset-import copies and photos uploaded before the native engine; new uploads are in the store) | `{OP_STATE_DIR}/projects/{slug}/uploads/` |
 | MLflow experiment | `openprocessor-{slug}` |
 | Promoted-model prefix | `{slug}__` (empty for `default`) |
 

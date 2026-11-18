@@ -235,7 +235,8 @@ fn storage_env(env: &Env) -> Result<Env, EnvError> {
     Ok(Env::from_pairs(pairs))
 }
 
-fn bound(env: &Env, key: &'static str, default: u64) -> Result<u64, SettingsError> {
+/// The number of `key`, `default` when it is not set; zero is refused, by name.
+pub(crate) fn positive(env: &Env, key: &'static str, default: u64) -> Result<u64, SettingsError> {
     match env.get(key, default)? {
         0 => Err(SettingsError::Invalid {
             key,
@@ -246,14 +247,19 @@ fn bound(env: &Env, key: &'static str, default: u64) -> Result<u64, SettingsErro
 }
 
 fn count(env: &Env, key: &'static str, default: u64) -> Result<usize, SettingsError> {
-    usize::try_from(bound(env, key, default)?).map_err(|_| SettingsError::Invalid {
+    usize::try_from(positive(env, key, default)?).map_err(|_| SettingsError::Invalid {
         key,
         reason: "too large".into(),
     })
 }
 
-fn seconds(env: &Env, key: &'static str, default: u64) -> Result<Duration, SettingsError> {
-    bound(env, key, default).map(Duration::from_secs)
+/// The seconds of `key`, as [`positive`].
+pub(crate) fn seconds(
+    env: &Env,
+    key: &'static str,
+    default: u64,
+) -> Result<Duration, SettingsError> {
+    positive(env, key, default).map(Duration::from_secs)
 }
 
 fn parse_upstream(text: &str) -> Result<Upstream, SettingsError> {

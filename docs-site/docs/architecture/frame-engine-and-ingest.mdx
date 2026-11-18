@@ -14,23 +14,23 @@ and the plans 13, 13a and 15 beside it. This page describes what is merged.
 
 ## The engine
 
-`frame_engine/` is a separate process (service `frame-engine`, image
-`openprocessor-frame-engine`, `docker/frame-engine/`). It is a KServe v2 gRPC server (model name
+`native/frame_engine/` is a separate process written in Rust (service `frame-engine`, image
+`openprocessor-frame-engine`, `docker/frame-engine/`; the binary is `op-frame-engine`). It is a KServe v2 gRPC server (model name
 `frame_engine`, protocol version 1, wire constants in `src/domain/frame_engine_wire.py`) and a
 Triton **client**: a fault in decode or kernels never reaches the model server.
 
 One request is one photo and a **plan** (`EnginePlan`): which branches to run, the detector and
-encoder to call, optional stored boxes. Per photo (`frame_engine/engine.py`):
+encoder to call, optional stored boxes. Per photo (`native/frame_engine/src/engine/`, `photo/`):
 
-1. **Route by header** (`prep_geometry.route`): a baseline 8-bit JPEG goes to nvJPEG on the GPU;
+1. **Route by header** (`jpeg_header::route`): a baseline 8-bit JPEG goes to nvJPEG on the GPU;
    any other readable image (PNG, WebP, progressive or CMYK JPEG, a JPEG under
    `OP_FRAME_ENGINE_MIN_MEGAPIXELS`) is decoded on the host inside the engine
-   (`host_decode.py`, the API's `decode_image`); an unreadable file or one over
+   (`host/`, the Rust port of the API's former host decode); an unreadable file or one over
    `OP_FRAME_ENGINE_MAX_MEGAPIXELS` answers with a status and decodes nothing.
-2. **Reserve the frame's bytes** from the device budget (`prep_budget.py`, bounded wait; a
+2. **Reserve the frame's bytes** from the device budget (`photo/budget.rs`, bounded wait; a
    timeout is the overload answer).
 3. **Decode once**; EXIF orientation and the embedded colour profile are applied on the card
-   (`colour.py`): every branch reads an upright sRGB frame. The `decode_route` of the answer says
+   (`colour/`): every branch reads an upright sRGB frame. The `decode_route` of the answer says
    which route made it (`src/domain/decode_route.py`).
 4. **Round 1**: branches that need only the frame stage their inputs and all calls go out after
    one stream wait (detector letterbox, whole-frame square). **Settle**: the detector's boxes
@@ -39,22 +39,21 @@ encoder to call, optional stored boxes. Per photo (`frame_engine/engine.py`):
 5. **Finish**: blur sums, outputs. A branch fails on its own (`model_error`,
    `dependency_failed`); the photo is answered `ok` with per-branch states.
 
-Branches live in `frame_engine/branches/` (`detect`, `embed`, `crops`, `derivatives`, `faces`,
+Branches live in `native/frame_engine/src/branches/` (`detect`, `embed`, `crops`, `derivatives`, `faces`,
 `ocr`); a branch can be conditional on detected classes (`if_detected`). Model inputs travel as
 slices of one CUDA shared-memory region registered with this card's Triton
-(`transport.py`, `slab.py`), so no pixels cross the host. `OP_FRAME_ENGINE_TRANSPORT=body` sends
+(`settings.rs`, `OP_FRAME_ENGINE_TRANSPORT=cuda`), so no pixels cross the host. `OP_FRAME_ENGINE_TRANSPORT=body` sends
 them in the request instead.
 
 **Readiness and reconnect.** Ready means Triton answers and the region is registered
-(`front.py`). A model-server restart is survived without an engine restart: a call that finds the
+(`health.rs`, `front/`). A model-server restart is survived without an engine restart: a call that finds the
 region missing re-registers once and is resent, and the health check re-registers too. A failed
 call asks for a health probe; readiness follows the probe, not the failed call. A lost CUDA
 context refuses work as retryable, turns readiness false and exits for a restart. Every model call
 has a deadline (`OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS`) and every request one
 (`OP_FRAME_ENGINE_REQUEST_DEADLINE_SECONDS`); the API client's call timeout (120 s) is longer.
 
-**Reading a photo by key (native engine only).** Besides `image`, the Rust engine (`native/frame_engine`,
-not yet the one the stack runs) accepts an optional `source` input: a JSON document naming a
+**Reading a photo by key.** Besides `image`, the engine (`native/frame_engine`) accepts an optional `source` input: a JSON document naming a
 landing-zone or source-folder key with the size and `imohash` the server holds for the file. The
 engine reads the file itself from a read-only mount, so the photo is not read into a request message
 and copied again. Exactly one of `image` and `source` travels in a request. The key rule and the
@@ -125,19 +124,20 @@ an attempt**; a `Retry-After` can lengthen the wait.
 
 | Area | Path |
 |---|---|
-| Engine process, entry, settings | `frame_engine/__main__.py`, `settings.py` (every `OP_FRAME_ENGINE_*`) |
-| Per-photo pipeline, branches | `frame_engine/engine.py`, `branches/`, `faces/`, `ocr/` |
-| GPU kernels, geometry, budget | `prep_kernels.py`, `prep_geometry.py`, `prep_budget.py`, `nvjpeg_*.py`, `colour.py` |
-| Transport, front, metrics | `transport.py`, `slab.py`, `front.py`, `stage_metrics.py` |
-| Wire and routes | `src/domain/frame_engine_wire.py`, `src/domain/decode_route.py` |
+| Engine process, entry, settings | `native/frame_engine/src/main.rs`, `settings.rs` (every `OP_FRAME_ENGINE_*`) |
+| Per-photo pipeline, branches | `native/frame_engine/src/engine/`, `pipeline.rs`, `branches/`, `photo/` |
+| GPU kernels, geometry, budget | `kernels.rs`, `geometry.rs`, `photo/budget.rs`, `jpeg_header.rs`, `colour/` |
+| Host decode | `native/frame_engine/src/host/` |
+| Front, health, metrics | `front/`, `health.rs`, `metrics.rs` |
+| Wire and routes | `src/domain/frame_engine_wire.py`, `src/domain/decode_route.py`, `native/frame_engine/src/wire/` |
 | API client and ingest | `src/clients/frame_engine.py`, `src/services/curation/ingest_*.py` |
 | Image and compose | `docker/frame-engine/`, `docker-compose.yml` (service `frame-engine`) |
 
 ## Tests
 
 ```bash
-# Offline: geometry, budget, transport, settings, branches (no GPU, no Docker); about 70 s
-.venv/bin/python -m pytest tests/frame_engine_tests -q --no-cov
+# Offline: geometry, budget, transport, settings, branches (no GPU, no Docker)
+cd native && cargo test -p frame_engine
 # Ingest flow: tests/curation/ (unit); database tier: make test-db
 # GPU parity against a running Triton and engine (docker/test/README.md): -m gpu
 OP_TEST_TRITON_GRPC=127.0.0.1:4601 OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:<port> \
@@ -155,6 +155,6 @@ OP_TEST_TRITON_GRPC=127.0.0.1:4601 OP_TEST_FRAME_ENGINE_GRPC=127.0.0.1:<port> \
 - **Class identity is the name.** Detector classes cross the engine boundary and every later one
   by name, never by index.
 - **Every call has a deadline**, and a branch failure never fails the others.
-- **Settings are read once** in `frame_engine/settings.py`; a malformed value refuses startup.
+- **Settings are read once** in `native/frame_engine/src/settings.rs`; a malformed value refuses startup.
 - A run that waits for a transient cause must not use an attempt; do not add file locks or
   in-process locks for shared state (leases, OCC, the database).

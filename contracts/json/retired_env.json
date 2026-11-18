@@ -130,6 +130,10 @@
       "was": "removed: the profile feature_output field was removed"
     },
     {
+      "name": "OP_INGEST_READ_THREADS",
+      "was": "removed: the front hashes a photo and the engine reads it by key; the API reads no photo file"
+    },
+    {
       "name": "OP_INGEST_SECONDARY_FEATURE_OUTPUT",
       "was": "removed: the profile feature_output field was removed"
     },

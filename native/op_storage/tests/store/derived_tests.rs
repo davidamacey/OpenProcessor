@@ -56,6 +56,34 @@ async fn a_derived_file_is_written_read_replaced_and_deleted_by_prefix() {
 }
 
 #[tokio::test]
+async fn delete_file_removes_one_file_and_leaves_its_sibling() {
+    let w = world();
+    let d = derived(&w, Some(1 << 20));
+    let (gone, kept) = (thumb(7, "a.jpg"), thumb(7, "b.jpg"));
+    d.put(&gone, Bytes::from_static(b"a")).await.unwrap();
+    d.put(&kept, Bytes::from_static(b"b")).await.unwrap();
+    d.get(&gone).await.unwrap();
+    assert!(cache_file(&w, &gone).exists());
+
+    d.delete_file(&gone).await.unwrap();
+    d.delete_file(&gone).await.unwrap();
+
+    assert!(matches!(
+        d.get(&gone).await,
+        Err(StorageError::NotFound { .. })
+    ));
+    assert!(!cache_file(&w, &gone).exists());
+    assert_eq!(d.get(&kept).await.unwrap(), "b");
+    for refused in ["landing/1/abc", "projects/1/originals/ab/cd"] {
+        let key = StorageKey::parse(refused).unwrap();
+        assert!(matches!(
+            d.delete_file(&key).await,
+            Err(StorageError::Refused { .. })
+        ));
+    }
+}
+
+#[tokio::test]
 async fn only_derived_keys_are_accepted() {
     let w = world();
     let d = derived(&w, None);

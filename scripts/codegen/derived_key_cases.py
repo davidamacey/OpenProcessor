@@ -55,6 +55,8 @@ def _variants() -> list[dict[str, Any]]:
         for min_side, max_side in [(0, 0), (0, 1024), (320, 0), (320, 1024), (32, 64)]:
             out.append({'pad': pad, 'min_side': min_side, 'max_side': max_side})
     out.extend({'pad': 0.6, 'min_side': side, 'max_side': 4096} for side in sides)
+    out.append({'pad': 0.6, 'min_side': 4096, 'max_side': 8192})
+    out.extend({'pad': pad, 'min_side': 0, 'max_side': 8192} for pad in (0.0, 0.6))
     return out
 
 

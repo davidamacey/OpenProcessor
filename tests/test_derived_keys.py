@@ -52,6 +52,12 @@ def test_the_variant_is_zero_for_the_plain_crop_else_eight_hex_characters() -> N
     assert dk.variant(0.0, 0, 1) != '0'
 
 
+def test_a_cut_may_reach_8192_on_the_max_side_and_4096_on_the_min_side() -> None:
+    assert (dk.MAX_CUT_MIN_SIDE, dk.MAX_CUT_MAX_SIDE) == (4096, 8192)
+    assert dk.variant(0.5, 4096, 8192) != dk.variant(0.5, 4096, 4096)
+    assert dk.variant(0.0, 0, 8192) != '0'
+
+
 def test_the_rendition_table_is_the_contracts_three_names() -> None:
     assert [(r.name, r.long_side, r.quality) for r in dk.RENDITIONS] == [
         ('grid_360', 360, 80),
@@ -71,7 +77,8 @@ def test_the_rendition_table_is_the_contracts_three_names() -> None:
         lambda: dk.variant(-0.1),
         lambda: dk.variant(2.1),
         lambda: dk.variant(0.5, -1),
-        lambda: dk.variant(0.5, 0, 4097),
+        lambda: dk.variant(0.5, 0, 8193),
+        lambda: dk.variant(0.5, 4097, 8192),
         lambda: dk.variant(True),
         lambda: dk.derived_dir(0),
         lambda: dk.check_image_id('ABCDEF0123456789ABCDEF0123456789'),

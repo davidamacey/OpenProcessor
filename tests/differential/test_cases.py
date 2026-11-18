@@ -214,7 +214,7 @@ def test_a_file_part_of_any_shape_can_be_summarised(part: object) -> None:
 
 
 def test_the_multipart_upload_operation_generates_both_modes() -> None:
-    label = 'POST /curation/projects/{project}/ingest/upload'
+    label = 'POST /curation/projects/{project}/datasets/uploads'
     generated = build(label)
     assert {c.mode for c in generated.cases} == {'positive', 'negative'}
     assert any(c.body is not None and c.body[0] == 'files' for c in generated.cases)

@@ -33,6 +33,9 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
+pytestmark = pytest.mark.usefixtures('offline_photos')
+
+
 @pytest.fixture
 def registry(monkeypatch: pytest.MonkeyPatch) -> StatefulRegistry:
     reg = StatefulRegistry()

@@ -137,12 +137,16 @@ def test_the_python_api_keeps_its_gpu_and_replica_settings() -> None:
 
 
 def test_the_s3_tryout_overlay_configures_the_container_that_reads_s3() -> None:
-    """boto3 runs in the Python API; the front reads none of OP_S3_*."""
+    """The overlay is for the live harness: its front reads the objects (``op_storage``) and its
+    Python API (service ``api`` there) lists and checks them."""
     overlay = _load_yaml(REPO_ROOT / 'docker/test/compose.s3.yml')['services']
     readers = [name for name, spec in overlay.items() if 'environment' in spec]
-    assert readers == ['api-py']
-    assert any('OP_S3_ENDPOINT_URL' in entry for entry in overlay['api-py']['environment'])
-    assert set(overlay) - {'minio'} <= set(_services())
+    assert readers == ['api', 'front']
+    for name in readers:
+        assert any('OP_S3_ENDPOINT_URL' in entry for entry in overlay[name]['environment'])
+        assert overlay[name]['env_file'] == ['../../artifacts_local/minio-live.env']
+    harness = _load_yaml(REPO_ROOT / 'docker/test/compose.yml')['services']
+    assert set(overlay) - {'minio'} <= set(harness)
 
 
 def test_the_front_has_the_folder_and_listener_variables() -> None:

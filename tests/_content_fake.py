@@ -3,8 +3,7 @@ photo calls (over real files) and for the mounted photo roots of a deployment (`
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from src.clients import photo_path
 from src.clients.photo_path import PhotoPathError, file_key
@@ -22,6 +21,7 @@ from src.services.near_duplicates.content_key import (
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
+    from pathlib import Path
 
     import pytest
 
@@ -49,7 +49,7 @@ class ContentRows:
     def _decide(self, content: ContentRef) -> Verdict:
         holder = self.rows.get(content.imohash)
         if holder is None:
-            return Verdict(None, content.imohash, None)
+            return Verdict(None, content.imohash, content.sha256)
         stored = self.files.get(holder)
         sha = content.sha256
         if stored is None or stored.sha256 == sha:
@@ -95,7 +95,7 @@ class ContentRows:
         return outcomes
 
     async def record_copy_bound(
-        self, imohash: str, image_id: str, _image_path: str, _size: int
+        self, imohash: str, image_id: str, _image_path: str, _size: int, _sha256: str | None = None
     ) -> None:
         self.rows.setdefault(imohash, image_id)
 
@@ -183,78 +183,61 @@ class PhotoFront(FrontCalls):
         return PhotoFile(file_key(self.put(name, data)), ContentRef.of_bytes(data))
 
 
+def _content_of(data: bytes) -> ContentRef:
+    """What the service itself would hash the bytes to (a test may replace ``content_ref_of`` there)."""
+    from src.services.curation import ingest
+
+    return ingest.content_ref_of(data)
+
+
 #: The root name of the keys :class:`OfflinePhotos` makes (no deployment has a root of that name).
 OFFLINE_ROOT = 'offline'
 
 
+#: The :class:`OfflinePhotos` of the running test (set by its ``install``, undone by monkeypatch).
+_ACTIVE: OfflinePhotos | None = None
+
+
+def offline_file(data: bytes) -> PhotoFile:
+    """The :class:`PhotoFile` of ``data`` written by the test's ``offline_photos`` fixture, for a
+    test that hands the ingest service a photo's bytes: ``svc.ingest_one(offline_file(data), path)``."""
+    if _ACTIVE is None:
+        msg = 'offline_file needs the offline_photos fixture (pytest.mark.usefixtures)'
+        raise RuntimeError(msg)
+    return _ACTIVE.file(data)
+
+
+def offline_files(photos: Sequence[bytes]) -> list[PhotoFile]:
+    """:func:`offline_file` of each photo, in order."""
+    return [offline_file(data) for data in photos]
+
+
 class OfflinePhotos(FrontCalls):
-    """The offline tier has no mounted photo roots. A test that gives the ingest service a photo's
-    bytes under a path no root holds (``/tmp/a.jpg``, ``a``) gets the file the byte bridge needs:
-    the bytes are written to a temporary folder and named ``source/offline/<n>``, a key only this
-    fake resolves; the recorded ``image_path`` stays the test's. Paths under a configured root,
-    and photos given as files, take the real bridge. A stored absolute path no root holds (a
-    test's ``tmp_path`` file) gets an ``offline`` key too, so the front can read it. It is also
-    the front's client."""
+    """Photos for the offline tier, which has no mounted photo roots: :meth:`file` writes the bytes
+    to a temporary folder and names the file ``source/offline/<n>``, a key only :meth:`install`'s
+    ``key_path`` resolves. It is also the front's client for the test."""
 
     def __init__(self, make_root: Callable[[], Path]) -> None:
         super().__init__()
         self._make_root = make_root
         self._root: Path | None = None  # made on the first photo
         self.paths: dict[str, Path] = {}
-        self.real_photo_files: Callable[..., Any] | None = None
-        """The byte bridge without this fake (set by :meth:`install`)."""
 
-    def _offline_key(self, path: Path) -> str:
-        key = f'source/{OFFLINE_ROOT}/{len(self.paths)}'
-        self.paths[key] = path
-        return key
-
-    def _offline_file(self, data: bytes) -> PhotoFile:
-        from src.services.curation import ingest
-
+    def file(self, data: bytes) -> PhotoFile:
         if self._root is None:
             self._root = self._make_root()
         path = self._root / str(len(self.paths))
         path.write_bytes(data)
-        return PhotoFile(self._offline_key(path), ingest.content_ref_of(data))  # as the bridge
+        key = f'source/{OFFLINE_ROOT}/{len(self.paths)}'
+        self.paths[key] = path
+        return PhotoFile(key, _content_of(data))
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        from src.services.curation import ingest
-
-        real_files, real_key_path = ingest.photo_files, photo_path.key_path
-        real_file_key = photo_path.file_key
-        self.real_photo_files = real_files
-
-        def servable(path: str) -> bool:
-            try:
-                real_file_key(path)
-            except photo_path.UnservablePathError:
-                return False
-            return True
-
-        def any_file_key(path: str, config: Any = None) -> str:
-            try:
-                return real_file_key(path, config)
-            except photo_path.UnservablePathError:
-                if not path.startswith('/'):
-                    raise
-                return self._offline_key(Path(path))
-
-        async def photo_files(
-            photos: Sequence[bytes | PhotoFile], image_paths: Sequence[str]
-        ) -> list[PhotoFile]:
-            given = [
-                self._offline_file(photo)
-                if isinstance(photo, bytes) and not servable(path)
-                else photo
-                for photo, path in zip(photos, image_paths, strict=True)
-            ]
-            return await real_files(given, image_paths)
+        real_key_path = photo_path.key_path
 
         def key_path(key: str) -> Path:
             return self.paths[key] if key in self.paths else real_key_path(key)
 
-        monkeypatch.setattr(ingest, 'photo_files', photo_files)
         monkeypatch.setattr(photo_path, 'key_path', key_path)
-        monkeypatch.setattr(photo_path, 'file_key', any_file_key)
         monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: self)
+        monkeypatch.setattr('_content_fake._ACTIVE', self)
