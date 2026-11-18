@@ -27,9 +27,12 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from PIL import Image, ImageOps
 
+from src.clients import photo_path
 from src.clients.occ import occ_skip_on_conflict_bulk
+from src.clients.storage.roots import RootNotConfiguredError
 from src.config import get_curation_config
 from src.core.logging import get_logger
+from src.domain.content_ref import PhotoFile
 from src.domain.embedding_spaces import Target
 from src.domain.embedding_state import EMBEDDED
 from src.domain.region_boxes import read_boxes
@@ -120,6 +123,24 @@ def _read_image(path: str) -> bytes | None:
         return None
 
 
+async def _photo_file(path: str) -> PhotoFile | None:
+    """The stored photo as the Rust front describes it (key, size, hashes), for the engine to read
+    by its key; ``None`` when the path is unservable or its file is gone (the photo is reported as
+    missing, as an unreadable file always was)."""
+    try:
+        key = await asyncio.to_thread(photo_path.file_key, path)
+    except (photo_path.UnservablePathError, RootNotConfiguredError) as exc:
+        logger.warning('reembed_image_unreadable', path=path, error=str(exc))
+        return None
+    [answer] = await photo_path.get_photo_path_client().fingerprint([key])
+    if isinstance(answer, photo_path.PhotoPathError):
+        logger.warning(
+            'reembed_image_unreadable', path=path, error=f'{answer.kind}: {answer.detail}'
+        )
+        return None
+    return PhotoFile(key, answer)
+
+
 def _decode_image(data: bytes, path: str) -> Image.Image | None:
     """The EXIF-transposed RGB image encoded in ``data``, ``None`` when undecodable."""
     try:
@@ -179,7 +200,7 @@ def _key(box: Sequence[float]) -> tuple[float, ...]:
 
 async def _gpu_vectors(
     gpu: GpuEmbedRoute,
-    data: bytes,
+    photo: PhotoFile,
     crop_boxes: list[Sequence[float]],
     region_boxes: list[Sequence[float]],
     *,
@@ -188,7 +209,7 @@ async def _gpu_vectors(
     """The GPU decode's vectors (a box asked twice, crop and region, is embedded once), or
     ``None`` when this photo takes the CPU path."""
     keys = list(dict.fromkeys(_key(b) for b in [*crop_boxes, *region_boxes]))
-    found = await embed_on_gpu(gpu, data, keys)
+    found = await embed_on_gpu(gpu, photo, keys)
     if found is None:
         return None
     row = {k: found.boxes[i] for i, k in enumerate(keys)}
@@ -208,14 +229,18 @@ async def _target_vectors(
     *,
     frame: bool,
 ) -> _Vectors | None:
-    """The vectors of the photo at ``path``, or ``None`` when it cannot be read or decoded."""
+    """The vectors of the photo at ``path``, or ``None`` when it cannot be read or decoded. The GPU
+    route sends the engine the photo's key; the bytes are read here only for the CPU path."""
+    if gpu is not None:
+        photo = await _photo_file(path)
+        if photo is None:
+            return None
+        found = await _gpu_vectors(gpu, photo, crop_boxes, region_boxes, frame=frame)
+        if found is not None:
+            return found
     data = await asyncio.to_thread(_read_image, path)
     if data is None:
         return None
-    if gpu is not None:
-        found = await _gpu_vectors(gpu, data, crop_boxes, region_boxes, frame=frame)
-        if found is not None:
-            return found
     img = await asyncio.to_thread(_decode_image, data, path)
     if img is None:
         return None
