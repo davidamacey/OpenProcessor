@@ -12,7 +12,9 @@ use op_storage::keys::{ImageId, ProjectId};
 
 use super::json::{self, Json};
 use super::request::RequestError;
-use crate::photo::derived_files::{Cut, DerivedRequest, MAX_PAD, MAX_SIDE, RENDITIONS, Rendition};
+use crate::photo::derived_files::{
+    Cut, DerivedRequest, MAX_CUT_MAX_SIDE, MAX_CUT_MIN_SIDE, MAX_PAD, RENDITIONS, Rendition,
+};
 
 /// The only fields a derived document has.
 const FIELDS: [&str; 5] = ["crops", "cuts", "dir", "image_id", "renditions"];
@@ -56,9 +58,9 @@ fn object<'a>(value: &'a Json, names: &[&str], subject: &str) -> Result<Fields<'
     Ok(fields)
 }
 
-fn side(fields: Fields<'_>, name: &str, subject: &str) -> Result<u32, RequestError> {
+fn side(fields: Fields<'_>, name: &str, subject: &str, bound: u32) -> Result<u32, RequestError> {
     get(fields, name)
-        .int_in(0, i64::from(MAX_SIDE))
+        .int_in(0, i64::from(bound))
         .and_then(|v| u32::try_from(v).ok())
         .ok_or_else(|| bad_field(&format!("{subject}.{name}")))
 }
@@ -88,8 +90,8 @@ fn cut(value: &Json, index: usize) -> Result<Cut, RequestError> {
     Ok(Cut {
         bbox,
         pad,
-        min_side: side(fields, "min_side", &subject)?,
-        max_side: side(fields, "max_side", &subject)?,
+        min_side: side(fields, "min_side", &subject, MAX_CUT_MIN_SIDE)?,
+        max_side: side(fields, "max_side", &subject, MAX_CUT_MAX_SIDE)?,
     })
 }
 
@@ -211,6 +213,16 @@ mod tests {
     }
 
     #[test]
+    fn a_max_side_up_to_8192_and_a_min_side_up_to_4096_are_read() {
+        let got = parse_derived(&doc(|v| {
+            v["cuts"][0]["max_side"] = 8192.into();
+            v["cuts"][0]["min_side"] = 4096.into();
+        }))
+        .expect("at the bounds");
+        assert_eq!((got.cuts[0].min_side, got.cuts[0].max_side), (4096, 8192));
+    }
+
+    #[test]
     fn the_names_are_crops_then_cuts_then_thumbnails() {
         let got = parse_derived(&doc(|_| {})).expect("good");
         let detected = [[0.0, 0.0, 1.0, 1.0], [0.25, 0.25, 0.75, 0.75]];
@@ -253,7 +265,7 @@ mod tests {
 
     #[test]
     fn a_field_that_is_unknown_missing_or_wrong_is_bad_derived_field_naming_it() {
-        let cases: [(Patch, &str); 20] = [
+        let cases: [(Patch, &str); 21] = [
             (Box::new(|v| v["extra"] = 1.into()), "extra"),
             (
                 Box::new(|v| drop(v.as_object_mut().unwrap().remove("crops"))),
@@ -303,8 +315,12 @@ mod tests {
                 "cuts[0].min_side",
             ),
             (
-                Box::new(|v| v["cuts"][0]["max_side"] = 4097.into()),
+                Box::new(|v| v["cuts"][0]["max_side"] = 8193.into()),
                 "cuts[0].max_side",
+            ),
+            (
+                Box::new(|v| v["cuts"][0]["min_side"] = 4097.into()),
+                "cuts[0].min_side",
             ),
             (
                 Box::new(|v| v["renditions"] = "grid_360".into()),

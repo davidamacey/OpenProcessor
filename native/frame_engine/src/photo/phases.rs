@@ -25,7 +25,7 @@ use crate::pipeline::Photo;
 use crate::wire::EnginePlan;
 
 /// The id of `owner`'s call among those sent.
-fn call_of(sent: &[(&str, CallId)], owner: &str) -> Option<CallId> {
+pub(super) fn call_of(sent: &[(&str, CallId)], owner: &str) -> Option<CallId> {
     sent.iter().find(|(o, _)| *o == owner).map(|(_, id)| *id)
 }
 
@@ -84,7 +84,7 @@ impl<D: Device> Work<'_, D> {
         let settled = self
             .settle_conditional(plan, &mut round1.faces, &sent, early)
             .await?;
-        let classes = cut.as_ref().and_then(|c| c.classes.as_deref());
+        let classes = cut.as_ref().and_then(Cut::main_classes);
         let running = self.check_conditions(plan, late, classes);
         let late_calls = round1
             .late
@@ -128,9 +128,13 @@ impl<D: Device> Work<'_, D> {
         sent: &[(&'static str, CallId)],
     ) -> Result<Option<Cut>, Stop> {
         let cut = match &photo.boxes {
-            Some(boxes) => Some(Cut::stored(boxes, self.size)?),
+            Some(boxes) => Some(Cut::stored(
+                boxes,
+                self.size,
+                runs.embed_crops || runs.crops,
+            )?),
             None => self
-                .settle_detect(call_of(sent, "detect"), round1.canvas.as_ref())
+                .settle_detect(&photo.plan, round1, sent)
                 .await?
                 .map(|d| Cut::detected(&d, self.size)),
         };

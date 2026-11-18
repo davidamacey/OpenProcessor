@@ -64,17 +64,28 @@ fn the_branches_and_their_outputs_are_the_contracts() {
             branches: BTreeSet::from([branch]),
             ..EnginePlan::default()
         };
-        let want = strings(&contract["branch_outputs"][branch.name()]);
+        let mut want = strings(&contract["branch_outputs"][branch.name()]);
+        if branch == Branch::EmbedCrops {
+            // without `detect` the crops are cut from given boxes, whose blur sums are answered
+            want.extend(strings(&contract["boxes_crops_outputs"]));
+        }
         assert_eq!(expected_outputs(&plan), want, "{}", branch.name());
     }
     let crops = EnginePlan {
         crops: CropsMode::Inline,
         ..EnginePlan::default()
     };
-    assert_eq!(
-        expected_outputs(&crops),
-        strings(&contract["crops_inline_outputs"])
-    );
+    let mut want = strings(&contract["boxes_crops_outputs"]);
+    want.extend(strings(&contract["crops_inline_outputs"]));
+    assert_eq!(expected_outputs(&crops), want, "crops cut from given boxes");
+    let with_detect = EnginePlan {
+        branches: BTreeSet::from([Branch::Detect]),
+        crops: CropsMode::Inline,
+        ..EnginePlan::default()
+    };
+    let mut want = strings(&contract["branch_outputs"]["detect"]);
+    want.extend(strings(&contract["crops_inline_outputs"]));
+    assert_eq!(expected_outputs(&with_detect), want, "blur_sums only once");
     let renditions = EnginePlan {
         derivatives: vec![
             serde_json::from_str::<RenditionSpec>(r#"{"name": "t", "side": 64}"#).unwrap(),

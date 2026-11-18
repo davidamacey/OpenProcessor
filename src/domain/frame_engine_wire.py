@@ -32,6 +32,12 @@ from typing import TYPE_CHECKING, Any, Literal, NoReturn, cast
 
 from src.domain import derived_keys
 from src.domain.decode_route import GPU
+from src.domain.frame_engine_detectors import (
+    DETECTOR_OUTPUTS,
+    MAX_DETECTORS,
+    ExtraDetectorSpec,
+    RegionDetectorSpec,
+)
 from src.domain.image_geometry import CROP_FILL
 from src.domain.processing_plan import BRANCHES, CONDITIONAL, Branch
 
@@ -59,7 +65,15 @@ SIZE = 'size'
 DET_BOXES = 'det_boxes'
 DET_SCORES = 'det_scores'
 DET_CLASSES = 'det_classes'
+#: Per kept box, the index of the detector that gave it (0 is the main one).
+DET_SOURCE = 'det_source'
 LETTERBOX = 'letterbox'
+#: One ``[scale, pad_w, pad_h]`` row per detector of the plan, in plan order (row 0 equals
+#: ``letterbox``); a detector that failed has a zero row.
+DET_LETTERBOX = 'det_letterbox'
+#: A JSON list ``[{"detector": 2, "error": "<text>"}]`` of the later detectors that failed; ``[]``
+#: when none did.
+DETECTOR_ERRORS = 'detector_errors'
 WHOLE_EMBEDDING = 'whole_embedding'
 CROP_EMBEDDINGS = 'crop_embeddings'
 CROP_EMBEDDED = 'crop_embedded'
@@ -78,6 +92,10 @@ OCR_SCORES = 'ocr_scores'
 OCR_CHAR_MIN = 'ocr_char_min'
 OCR_DET_SCORES = 'ocr_det_scores'
 OCR_OVERFLOW = 'ocr_overflow'
+REGION_BOXES = 'region_boxes'
+REGION_SCORES = 'region_scores'
+REGION_CLASSES = 'region_classes'
+REGION_COUNTS = 'region_counts'
 DERIVATIVE_JPEGS = 'derivative_jpegs'
 DERIVED_NAMES = 'derived_names'
 
@@ -97,7 +115,10 @@ OUTPUT_DATATYPES: Mapping[str, str] = {
     DET_BOXES: 'FP32',
     DET_SCORES: 'FP32',
     DET_CLASSES: 'INT32',
+    DET_SOURCE: 'INT32',
     LETTERBOX: 'FP64',
+    DET_LETTERBOX: 'FP64',
+    DETECTOR_ERRORS: 'BYTES',
     WHOLE_EMBEDDING: 'FP32',
     CROP_EMBEDDINGS: 'FP32',
     CROP_EMBEDDED: 'BOOL',
@@ -116,6 +137,10 @@ OUTPUT_DATATYPES: Mapping[str, str] = {
     OCR_CHAR_MIN: 'FP32',
     OCR_DET_SCORES: 'FP32',
     OCR_OVERFLOW: 'INT32',
+    REGION_BOXES: 'FP64',
+    REGION_SCORES: 'FP64',
+    REGION_CLASSES: 'INT32',
+    REGION_COUNTS: 'INT32',
     DERIVATIVE_JPEGS: 'BYTES',
     DERIVED_NAMES: 'BYTES',
 }
@@ -147,19 +172,33 @@ ENGINE_ERROR_PREFIX = 'frame engine: '
 DECODED_GPU = GPU
 DECODED_NONE = 'none'
 
-EngineBranch = Literal['detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr']
+EngineBranch = Literal[
+    'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'ocr', 'region'
+]
 ENGINE_BRANCHES: tuple[EngineBranch, ...] = cast(
     'tuple[EngineBranch, ...]',
-    tuple(b for b in BRANCHES if b not in ('near_duplicates', 'region')),
+    tuple(b for b in BRANCHES if b != 'near_duplicates'),
 )
 #: Branches this engine runs; the others in the plan vocabulary answer ``unsupported_branch``.
 BUILT_BRANCHES: frozenset[str] = frozenset(
-    {'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'derivatives', 'ocr'}
+    {'detect', 'embed_frame', 'embed_crops', 'faces', 'face_embed', 'derivatives', 'ocr', 'region'}
 )
 DERIVATIVES = 'derivatives'
 
 BRANCH_OUTPUTS: Mapping[str, tuple[str, ...]] = {
-    'detect': (DET_BOXES, DET_SCORES, DET_CLASSES, LETTERBOX, BLUR_SUMS),
+    # boxes of every detector, the main one's first, each in the letterboxed input pixels of its own
+    # detector (``det_source`` names it, ``det_letterbox`` has its letterbox); ``detector_errors``
+    # names the later detectors that failed. A one-detector plan answers them too.
+    'detect': (
+        DET_BOXES,
+        DET_SCORES,
+        DET_CLASSES,
+        LETTERBOX,
+        BLUR_SUMS,
+        DET_SOURCE,
+        DET_LETTERBOX,
+        DETECTOR_ERRORS,
+    ),
     'embed_frame': (WHOLE_EMBEDDING,),
     'embed_crops': (CROP_EMBEDDINGS, CROP_EMBEDDED),
     # boxes [n, 4] and landmarks [n, 10] (five x, y) in source pixels of the oriented frame, best
@@ -173,8 +212,15 @@ BRANCH_OUTPUTS: Mapping[str, tuple[str, ...]] = {
     # lowest), ``ocr_det_scores`` [n] (the detector's mean map value in the box); ``ocr_overflow``
     # [1]: lines past ``max_lines`` that were detected and dropped (the lowest detector scores).
     'ocr': (OCR_QUADS, OCR_TEXTS, OCR_SCORES, OCR_CHAR_MIN, OCR_DET_SCORES, OCR_OVERFLOW),
+    # the detector run inside each given box (the request input ``boxes``): rows of 4 normalised to
+    # the given box, a score and a class each, and how many rows each given box has
+    'region': (REGION_BOXES, REGION_SCORES, REGION_CLASSES, REGION_COUNTS),
 }
 CROPS_OUTPUTS: tuple[str, ...] = (CROP_JPEGS,)
+#: The frame's blur row, then one per given box in input order (``detect::blur_sums``), answered by
+#: a plan that cuts crops from the request's ``boxes`` (it runs ``embed_crops`` or has ``crops:
+#: inline``, and not ``detect``, whose answer already holds ``blur_sums``).
+BOXES_CROPS_OUTPUTS: tuple[str, ...] = (BLUR_SUMS,)
 
 CropsMode = Literal['inline', 'none']
 #: Shorter side to ``size``, centre crop, antialiased bilinear (Pillow ``BILINEAR``):
@@ -204,6 +250,8 @@ PlanFault = Literal[
     'condition_on_unconditional',
     'boxes_with_detect',
     'unused_boxes',
+    'too_many_detectors',
+    'region_detector_needs_boxes',
 ]
 
 _TOP_FIELDS = frozenset(
@@ -219,6 +267,8 @@ _TOP_FIELDS = frozenset(
         'ocr',
         'crops',
         DERIVATIVES,
+        'more_detectors',
+        'region_detector',
     }
 )
 
@@ -415,6 +465,9 @@ class EnginePlan:
     faces: FaceSpec | None = None
     ocr: OcrSpec | None = None
     derivatives: tuple[RenditionSpec, ...] = ()
+    #: The detectors after the main one, in answer order (1 to ``MAX_DETECTORS - 1``, or none).
+    more_detectors: tuple[ExtraDetectorSpec, ...] = ()
+    region_detector: RegionDetectorSpec | None = None
 
     def runs(self, branch: str) -> bool:
         return branch in self.branches
@@ -488,6 +541,10 @@ class EnginePlan:
             }
         if self.derivatives:
             body[DERIVATIVES] = [r.to_json() for r in self.derivatives]
+        if self.more_detectors:
+            body['more_detectors'] = [e.to_json() for e in self.more_detectors]
+        if self.region_detector is not None:
+            body['region_detector'] = self.region_detector.to_json()
         return json.dumps(body, sort_keys=True)
 
 
@@ -560,6 +617,66 @@ def _detector(raw: Any) -> DetectorSpec:
             _need(d, 'letterbox_fill', 'detector.letterbox_fill'), 'detector.letterbox_fill', 0, 255
         ),
     )
+
+
+_DETECTOR_FIELDS = frozenset(
+    {'model', 'input_size', 'letterbox_fill', 'confidence_floor', 'output'}
+)
+
+
+def _detector_fields(d: dict[str, Any], where: str) -> tuple[str, int, int, float, str]:
+    """The five fields a later or a region detector shares, checked in the order they are written."""
+    return (
+        _str(_need(d, 'model', f'{where}.model'), f'{where}.model'),
+        _int(_need(d, 'input_size', f'{where}.input_size'), f'{where}.input_size', 32, 4096),
+        _int(
+            _need(d, 'letterbox_fill', f'{where}.letterbox_fill'),
+            f'{where}.letterbox_fill',
+            0,
+            255,
+        ),
+        _float(
+            _need(d, 'confidence_floor', f'{where}.confidence_floor'),
+            f'{where}.confidence_floor',
+            0.0,
+            1.0,
+        ),
+        _str(_need(d, 'output', f'{where}.output'), f'{where}.output', DETECTOR_OUTPUTS),
+    )
+
+
+def _more_detectors(raw: Any) -> tuple[ExtraDetectorSpec, ...]:
+    if not isinstance(raw, list) or not raw:
+        raise EnginePlanError('bad_field', 'more_detectors')
+    if len(raw) > MAX_DETECTORS - 1:
+        raise EnginePlanError('too_many_detectors', 'more_detectors')
+    specs: list[ExtraDetectorSpec] = []
+    for i, entry in enumerate(raw):
+        where = f'more_detectors[{i}]'
+        e = _obj(entry, where, _DETECTOR_FIELDS | {'embed_classes'})
+        model, size, fill, floor, output = _detector_fields(e, where)
+        classes = e.get('embed_classes')
+        specs.append(
+            ExtraDetectorSpec(
+                model=model,
+                input_size=size,
+                letterbox_fill=fill,
+                confidence_floor=floor,
+                output=output,
+                embed_classes=(
+                    None
+                    if classes is None
+                    else frozenset(_class_ids(classes, f'{where}.embed_classes'))
+                ),
+            )
+        )
+    return tuple(specs)
+
+
+def _region_detector(raw: Any) -> RegionDetectorSpec:
+    r = _obj(raw, 'region_detector', _DETECTOR_FIELDS)
+    model, size, fill, floor, output = _detector_fields(r, 'region_detector')
+    return RegionDetectorSpec(model, size, fill, floor, output)
 
 
 def _embed(raw: Any) -> EmbedSpec:
@@ -678,11 +795,32 @@ def _check_settings(
         raise EnginePlanError('bad_field', name)
 
 
+def _check_detectors(plan: EnginePlan) -> None:
+    """The later detectors come with ``detect``, each model is served once, and a plan with no
+    branch (valid with ``derived`` work only) holds no detector settings and no renditions."""
+    if plan.more_detectors and not plan.runs('detect'):
+        raise EnginePlanError('bad_field', 'more_detectors')
+    seen = {plan.detector.model} if plan.detector is not None else set()
+    for i, extra in enumerate(plan.more_detectors):
+        if extra.model in seen:
+            raise EnginePlanError('bad_field', f'more_detectors[{i}].model')
+        seen.add(extra.model)
+        if extra.embed_classes is not None and not plan.runs('embed_crops'):
+            raise EnginePlanError('bad_field', f'more_detectors[{i}].embed_classes')
+    if not plan.branches:
+        if plan.detector is not None:
+            raise EnginePlanError('bad_field', 'detector')
+        if plan.derivatives:
+            raise EnginePlanError('bad_field', DERIVATIVES)
+
+
 def _check_dependencies(plan: EnginePlan, *, has_boxes: bool) -> None:
     runs = plan.runs
     if has_boxes and runs('detect'):
         raise EnginePlanError('boxes_with_detect')
-    if has_boxes and not (runs('embed_crops') or plan.crops == 'inline'):
+    if runs('region') and not has_boxes:
+        raise EnginePlanError('region_detector_needs_boxes')
+    if has_boxes and not (runs('embed_crops') or runs('region') or plan.crops == 'inline'):
         raise EnginePlanError('unused_boxes')
     rects = runs('detect') or has_boxes
     if runs('embed_crops') and not rects:
@@ -697,6 +835,8 @@ def _check_dependencies(plan: EnginePlan, *, has_boxes: bool) -> None:
         raise EnginePlanError('missing_field', 'detector')
     _check_settings(plan, 'embed_frame', plan.embed, field='embed')
     _check_settings(plan, 'embed_crops', plan.crop_embed, field='crop_embed')
+    _check_settings(plan, 'region', plan.region_detector, field='region_detector')
+    _check_detectors(plan)
     if plan.embed_classes is not None and (not runs('embed_crops') or has_boxes):
         raise EnginePlanError('bad_field', 'embed_classes')
     for name in plan.if_detected:
@@ -767,6 +907,10 @@ def parse_plan(text: str | bytes, *, has_boxes: bool, derived_work: bool = False
         faces=_faces(body['faces']) if 'faces' in body else None,
         ocr=_ocr(body['ocr']) if 'ocr' in body else None,
         derivatives=_renditions(derivatives),
+        more_detectors=_more_detectors(body['more_detectors']) if 'more_detectors' in body else (),
+        region_detector=(
+            _region_detector(body['region_detector']) if 'region_detector' in body else None
+        ),
     )
     _check_dependencies(plan, has_boxes=has_boxes)
     return plan
@@ -803,6 +947,8 @@ def expected_outputs(plan: EnginePlan, *, derived: bool = False) -> tuple[str, .
     names: list[str] = []
     for branch in plan.branches:
         names.extend(BRANCH_OUTPUTS.get(branch, ()))
+    if not plan.runs('detect') and (plan.runs('embed_crops') or plan.crops == 'inline'):
+        names.extend(BOXES_CROPS_OUTPUTS)
     if plan.crops == 'inline' and not derived:
         names.extend(CROPS_OUTPUTS)
     if plan.derivatives and not derived:
@@ -813,10 +959,13 @@ def expected_outputs(plan: EnginePlan, *, derived: bool = False) -> tuple[str, .
 
 
 __all__ = [
+    'BOXES_CROPS_OUTPUTS',
     'BUILT_BRANCHES',
     'DERIVED_FAULTS',
+    'DETECTOR_OUTPUTS',
     'ENGINE_BRANCHES',
     'ENGINE_ERROR_PREFIX',
+    'MAX_DETECTORS',
     'MODEL_NAME',
     'PROTOCOL_VERSION',
     'Branch',
@@ -827,8 +976,10 @@ __all__ = [
     'EmbedSpec',
     'EnginePlan',
     'EnginePlanError',
+    'ExtraDetectorSpec',
     'FaceSpec',
     'OcrSpec',
+    'RegionDetectorSpec',
     'RenditionSpec',
     'decode_branch_status',
     'encode_branch_status',
