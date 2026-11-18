@@ -30,7 +30,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 - The settings `OP_SEARCH_IMAGE_MAX_PIXELS` (the engine's size limit answers the 413),
   `OP_INGEST_GPU_DECODE` and `OP_INGEST_INFLIGHT_MB` (the engine decodes every photo; the API holds no
-  decoded pixels), and `OP_CROP_CACHE_DIR`, `OP_CROP_CACHE_MAX_BYTES` and `GEMMA_CROP_CACHE_DIR`
+  decoded pixels), and `OP_CROP_CACHE_DIR` and `OP_CROP_CACHE_MAX_BYTES`
   (derived files live in the store; there is no crop cache). The tmpfs volume
   `openprocessor-crop-cache` is gone from the compose file. Each variable is on the retired list
   (`src/config/retired_env.py`): a process that still sets one refuses to start and names it.
