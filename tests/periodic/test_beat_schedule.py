@@ -21,7 +21,6 @@ EXPECTED = {
     'job_stats',
     'vlm_batch_staging_sweep',
     'upload_sweep',
-    'cache_prune',
     'reload_promoted',
     'serving_inventory',
     'resource_reachability',

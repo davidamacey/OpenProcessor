@@ -1,7 +1,6 @@
 {
   "advisory_locks": {
     "BEAT": 1,
-    "CACHE_PRUNE": 12,
     "CLUSTER_REFRESH": 14,
     "DB_BACKUP": 19,
     "GPU_ARBITER": 13,

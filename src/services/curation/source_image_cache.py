@@ -30,8 +30,6 @@ from __future__ import annotations
 import contextlib
 import logging
 import os
-import stat
-import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -47,14 +45,6 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 DEFAULT_CROP_CACHE_QUALITY = 90
-
-# ST-1: prune the tmpfs crop cache back down to this fraction of the cap
-# once it's exceeded, so a big ingest batch doesn't retrigger a prune on
-# every single write.
-DEFAULT_PRUNE_TARGET_FRACTION = 0.9
-# Skip .tmp.* partial writes younger than this — an in-flight write, not
-# an orphan from a crashed process.
-_TMP_FILE_MIN_AGE_S = 60.0
 
 
 def project_crop_cache_dir(cache_root: str | Path | None) -> Path | None:
@@ -120,95 +110,3 @@ def write_crop_cache(
         add_stage_bytes('jpeg_encode', out.stat().st_size)
     except (OSError, ValueError) as exc:
         logger.warning('write_crop_cache failed for crop_id=%s: %s', crop_id, exc)
-
-
-def _scan_crop_cache(cache_root: Path) -> tuple[list[tuple[float, int, Path]], int]:
-    """``([(mtime, size, path)] of every cached .jpg, total bytes)`` over the whole cache:
-    every project's directory counts toward the one cap. Dot entries and in-flight
-    ``.tmp.`` writes younger than ``_TMP_FILE_MIN_AGE_S`` are left out."""
-    now = time.time()
-    entries: list[tuple[float, int, Path]] = []
-    total_bytes = 0
-    for dirpath, dirnames, filenames in os.walk(cache_root):
-        dirnames[:] = [d for d in dirnames if not d.startswith('.')]
-        for name in filenames:
-            if name.startswith('.'):
-                continue
-            path = Path(dirpath) / name
-            try:
-                st = path.lstat()
-            except OSError:
-                continue
-            if not stat.S_ISREG(st.st_mode):
-                continue
-            if '.tmp.' in name and (now - st.st_mtime) < _TMP_FILE_MIN_AGE_S:
-                continue
-            total_bytes += st.st_size
-            if name.endswith('.jpg'):
-                entries.append((st.st_mtime, st.st_size, path))
-    return entries, total_bytes
-
-
-def prune_crop_cache(
-    cache_dir: str | Path,
-    max_bytes: int,
-    *,
-    target_fraction: float = DEFAULT_PRUNE_TARGET_FRACTION,
-) -> tuple[int, int]:
-    """Evict the oldest crop-cache entries until the total size is back
-    under ``target_fraction * max_bytes``.
-
-    ``max_bytes <= 0`` disables pruning (returns ``(0, 0)`` immediately) --
-    ST-1's ``CurationConfig.crop_cache_max_bytes`` uses ``0`` as the
-    explicit opt-out.
-
-    One caller at a time: ``op.periodic.cache_prune`` holds the ``CACHE_PRUNE`` advisory
-    lock while it runs. ``*.tmp.*`` partial writes younger than
-    ``_TMP_FILE_MIN_AGE_S`` are skipped (an in-flight write, not an
-    orphan).
-
-    Returns ``(files_removed, bytes_removed)``. Increments
-    :data:`~src.services.curation.metrics.OP_SHM_CROP_CACHE_EVICTIONS` by
-    the file count on removal.
-    """
-    if max_bytes <= 0:
-        return (0, 0)
-
-    cache_root = Path(cache_dir)
-    if not cache_root.is_dir():
-        return (0, 0)
-
-    entries, total_bytes = _scan_crop_cache(cache_root)
-
-    if total_bytes <= max_bytes:
-        return (0, 0)
-
-    target_bytes = int(max_bytes * target_fraction)
-    entries.sort(key=lambda e: e[0])  # oldest mtime first
-
-    removed_files = 0
-    removed_bytes = 0
-    remaining = total_bytes
-    for _mtime, size, path in entries:
-        if remaining <= target_bytes:
-            break
-        try:
-            path.unlink()
-        except OSError as exc:
-            logger.debug('prune_crop_cache unlink failed for %s: %s', path, exc)
-            continue
-        remaining -= size
-        removed_files += 1
-        removed_bytes += size
-
-    if removed_files:
-        from src.services.curation.metrics import OP_SHM_CROP_CACHE_EVICTIONS
-
-        OP_SHM_CROP_CACHE_EVICTIONS.inc(removed_files)
-        logger.info(
-            'prune_crop_cache removed %d files (%d bytes), cache_dir=%s',
-            removed_files,
-            removed_bytes,
-            cache_root,
-        )
-    return (removed_files, removed_bytes)

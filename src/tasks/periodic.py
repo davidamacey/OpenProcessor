@@ -8,7 +8,6 @@ slow one is killed rather than overlapping the next.
 from __future__ import annotations
 
 from src.services.periodic import (
-    cache_prune,
     cluster_refresh,
     db_backup,
     gpu_arbiter,
@@ -77,12 +76,6 @@ def near_dup_full_build_tick() -> None:
 def near_dup_core_group_tick() -> None:
     """Start the core near-duplicate grouping job when core ingest left pending rows."""
     run_periodic('near_dup_core_group', near_dup_ticks.core_group_tick())
-
-
-@app.task(name='op.periodic.cache_prune', **_TICK)
-def cache_prune_tick() -> None:
-    """Evict the oldest crops once the tmpfs crop cache is over its cap."""
-    run_periodic('cache_prune', cache_prune.tick())
 
 
 @app.task(name='op.periodic.serving_inventory', **_TICK)
