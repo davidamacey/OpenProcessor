@@ -3,7 +3,7 @@
 // and `DetectionsSummary` schemas of the vendored contract
 // (`contracts/openapi/curation.json`), pinned key for key by
 // `contract/detectorContract.test.ts`.
-import type { ActiveRef } from '$lib/types_config';
+import type { ActivateResponse, ActiveRef, ValidationReport } from '$lib/types_config';
 import type { ReprocessRequest } from '$lib/types_import';
 
 /** `IngestDetectorLabel`: one class the deployment's detector can emit. */
@@ -191,9 +191,74 @@ export interface IngestProfileCost {
   main_change_sentence: string | null;
 }
 
-/** `IngestProfileSchema`: `GET /ingest_profiles/schema` (the cap the editor reads). */
+/** How a detector's boxes reach the engine: `fused` boxes are ready to use, `raw` ones need suppression. */
+export type IngestDetectorOutput = 'fused' | 'raw';
+
+/** `IngestDetectorSpec`: one entry of a profile's detector list. A null knob inherits the deployment value. */
+export interface IngestDetectorSpec {
+  model: string;
+  version: string;
+  input_size: number | null;
+  labels_path: string;
+  confidence_floor: number | null;
+  batch_limit: number | null;
+  output: IngestDetectorOutput;
+}
+
+/** `IngestProfileBody`: the detectors an ingest runs, main detector first. */
+export interface IngestProfileBody extends Record<string, unknown> {
+  detectors: IngestDetectorSpec[];
+}
+
+/** `IngestProfileFieldSchema`: one served row per detector field and scope. */
+export interface IngestProfileFieldSchema {
+  scope: 'main' | 'later';
+  field: string;
+  label: string;
+  type: 'string' | 'int' | 'float';
+  default: string | number | null;
+  min: number | null;
+  max: number | null;
+  help: string;
+  choices: string[];
+}
+
+/** `IngestProfileSchema`: `GET /ingest_profiles/schema` (the rows and the cap the editor reads). */
 export interface IngestProfileSchema {
+  fields: IngestProfileFieldSchema[];
   max_detectors: number;
+}
+
+/** `IngestProfileDoc`: `GET /ingest_profiles/{name}`, a revision, and the save answer. */
+export interface IngestProfileDoc extends IngestProfileCost {
+  name: string;
+  source: 'stored' | 'template';
+  read_only: boolean;
+  revision: number | null;
+  etag: string;
+  description: string;
+  body: IngestProfileBody;
+  created_at: string | null;
+  updated_at: string | null;
+  cloned_from: string | null;
+  active: boolean;
+  active_revision: number | null;
+  validation: ValidationReport | null;
+}
+
+/** `IngestProfileValidation`: `POST /ingest_profiles/validate` (the report and the served cost). */
+export interface IngestProfileValidation extends ValidationReport, IngestProfileCost {}
+
+/** `IngestProfileCreateRequest`: `POST /ingest_profiles`. */
+export interface IngestProfileCreateRequest {
+  name: string;
+  description: string;
+  body: IngestProfileBody;
+}
+
+/** `IngestProfileActivateResponse`: the activation answer plus the served main-detector warning. */
+export interface IngestProfileActivateResponse extends ActivateResponse {
+  main_change_sentence: string | null;
 }
 
 /** `IngestProfileList`: `GET /ingest_profiles` (the fields the picker reads). */

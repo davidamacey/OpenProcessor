@@ -6,12 +6,20 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { API_PREFIX, setScopedPrefix } from '$lib/api';
 import { ApiError } from '$lib/api_errors';
 import {
+  createIngestProfile,
   detectorErrorLines,
   getDetectionsSummary,
   getIngestPolicy,
+  getIngestProfile,
+  getIngestProfileRevision,
+  getIngestProfileRevisions,
+  getIngestProfileSchema,
   previewIngestPolicy,
   putIngestPolicy,
+  rollbackIngestProfile,
+  saveIngestProfile,
   seedFromDetector,
+  validateIngestProfile,
 } from '$lib/api_detector';
 
 function json(body: unknown, status = 200): Response {
@@ -88,6 +96,88 @@ describe('ingest policy', () => {
       url: `${PROJECT}/ingest/policy/preview`,
       method: 'POST',
       body: { embedding: { mode: 'all' } },
+    });
+  });
+});
+
+const BODY = {
+  detectors: [
+    {
+      model: 'yolo11_small_trt',
+      version: '1',
+      input_size: null,
+      labels_path: '',
+      confidence_floor: null,
+      batch_limit: null,
+      output: 'fused' as const,
+    },
+  ],
+};
+
+describe('ingest profile editor routes', () => {
+  it('reads the schema, one profile, its revisions and one revision', async () => {
+    setScopedPrefix(PROJECT);
+    let last = capture({ fields: [], max_detectors: 3 });
+    await getIngestProfileSchema();
+    expect(last()).toMatchObject({
+      url: `${PROJECT}/ingest_profiles/schema`,
+      method: 'GET',
+    });
+    last = capture({});
+    await getIngestProfile('my profile');
+    expect(last().url).toBe(`${PROJECT}/ingest_profiles/my%20profile`);
+    last = capture({});
+    await getIngestProfileRevisions('p');
+    expect(last().url).toBe(`${PROJECT}/ingest_profiles/p/revisions`);
+    last = capture({});
+    await getIngestProfileRevision('p', 2);
+    expect(last().url).toBe(`${PROJECT}/ingest_profiles/p/revisions/2`);
+  });
+
+  it('create POSTs name, description and body', async () => {
+    setScopedPrefix(PROJECT);
+    const last = capture({}, 201);
+    await createIngestProfile({ name: 'p', description: '', body: BODY });
+    expect(last()).toEqual({
+      url: `${PROJECT}/ingest_profiles`,
+      method: 'POST',
+      body: { name: 'p', description: '', body: BODY },
+    });
+  });
+
+  it('save PUTs the list with expected_revision', async () => {
+    setScopedPrefix(PROJECT);
+    const last = capture({});
+    await saveIngestProfile('p', { expected_revision: 4, description: null, body: BODY });
+    expect(last()).toEqual({
+      url: `${PROJECT}/ingest_profiles/p`,
+      method: 'PUT',
+      body: { expected_revision: 4, description: null, body: BODY },
+    });
+  });
+
+  it('validate POSTs the draft and says whether it is for activation', async () => {
+    setScopedPrefix(PROJECT);
+    let last = capture({});
+    await validateIngestProfile({ name: null, body: BODY });
+    expect(last()).toEqual({
+      url: `${PROJECT}/ingest_profiles/validate?for_activation=false`,
+      method: 'POST',
+      body: { name: null, body: BODY },
+    });
+    last = capture({});
+    await validateIngestProfile({ name: null, body: BODY }, true);
+    expect(last().url).toBe(`${PROJECT}/ingest_profiles/validate?for_activation=true`);
+  });
+
+  it('rollback POSTs expected_active', async () => {
+    setScopedPrefix(PROJECT);
+    const last = capture({});
+    await rollbackIngestProfile({ expected_active: { name: 'p', revision: 1 } });
+    expect(last()).toEqual({
+      url: `${PROJECT}/ingest_profiles/active/rollback`,
+      method: 'POST',
+      body: { expected_active: { name: 'p', revision: 1 } },
     });
   });
 });
