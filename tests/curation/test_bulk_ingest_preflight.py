@@ -4,14 +4,17 @@ refuses, and every estimate figure is a measured one from docs/PERFORMANCE.md.""
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
 import os
 import re
 import threading
 import time
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
+from _content_fake import PhotoFront
 from _fake_object_store import FakeObjectStore
 from PIL import Image
 
@@ -21,6 +24,9 @@ from src.services.curation.bulk_ingest.object_store import S3Config, S3NotAllowe
 from src.services.curation.bulk_ingest.source import BulkSource, InvalidSourceError, validate_source
 from src.services.curation.bulk_ingest.walk import WalkStats, iter_image_paths
 
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 REPO = Path(__file__).resolve().parents[2]
 
@@ -32,6 +38,19 @@ def _roots(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
         '_configured_roots',
         lambda config=None: (tmp_path.resolve(),),
     )
+
+
+@pytest.fixture(autouse=True)
+def front(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> PhotoFront:
+    """The photo front over ``tmp_path``: the sampled sizes come from its ``fingerprint``."""
+    from src.clients import photo_path
+    from src.config import curation_accessors
+
+    monkeypatch.setenv('OP_SOURCE_ROOT', str(tmp_path))
+    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    fake = PhotoFront(tmp_path)
+    monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: fake)
+    return fake
 
 
 def _img(path: Path, size: tuple[int, int] = (64, 48)) -> None:
@@ -50,7 +69,7 @@ def _folder(tmp_path: Path) -> Path:
 
 
 def _preview(source: BulkSource, **kw: object) -> preflight.PreviewResult:
-    return preflight.preview_source(source, **kw)  # type: ignore[arg-type]
+    return asyncio.run(preflight.preview_source(source, **kw))  # type: ignore[arg-type]
 
 
 def test_folder_counts_bytes_and_extensions(tmp_path: Path) -> None:
@@ -197,6 +216,66 @@ def test_the_megapixel_sample_buckets_headers_without_decoding(tmp_path: Path) -
     assert not gone & set(PreviewMegapixelsWire.model_fields)
     assert not gone & set(BulkPreviewConfig.model_fields)
     assert sum(sample.histogram.values()) == 6
+
+
+def test_sizes_are_the_fronts_answers_in_batched_fingerprint_calls(
+    tmp_path: Path, front: PhotoFront, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import dataclasses as dc
+
+    root = tmp_path / 'many'
+    for i in range(120):
+        _img(root / f'{i}.jpg', (200, 100))  # 0.02 MP on disk
+    real = front.fingerprint
+
+    async def twelve_megapixels(keys: Sequence[str]) -> list[object]:
+        return [dc.replace(a, width=4000, height=3000) for a in await real(keys)]
+
+    monkeypatch.setattr(front, 'fingerprint', twelve_megapixels)
+
+    result = _preview(BulkSource('folder', str(root)))
+
+    assert (result.megapixels.sampled, result.megapixels.unreadable) == (120, 0)
+    assert result.megapixels.histogram == {'8-16': 120}
+    calls = [keys for call, keys in front.calls if call == 'fingerprint']
+    assert [len(keys) for keys in calls] == [50, 50, 20]
+
+
+def test_a_file_the_front_cannot_read_is_counted_unreadable(
+    tmp_path: Path, front: PhotoFront, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.clients.photo_path import PhotoPathError
+
+    root = _folder(tmp_path)
+    real = front.fingerprint
+
+    async def one_unreadable(keys: Sequence[str]) -> list[object]:
+        answers = await real(keys)
+        answers[0] = PhotoPathError(keys[0], 'not_readable', 'bad header')
+        return answers
+
+    monkeypatch.setattr(front, 'fingerprint', one_unreadable)
+
+    result = _preview(BulkSource('folder', str(root)))
+
+    assert (result.megapixels.sampled, result.megapixels.unreadable) == (4, 1)
+
+
+def test_a_front_that_cannot_answer_fails_the_preview_it_guesses_no_sizes(
+    tmp_path: Path, front: PhotoFront, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.clients.photo_path import PhotoPathUnavailableError
+    from src.core.exceptions import EngineUnavailableError
+
+    root = _folder(tmp_path)
+
+    async def down(_keys: Sequence[str]) -> list[object]:
+        raise PhotoPathUnavailableError('front is down')
+
+    monkeypatch.setattr(front, 'fingerprint', down)
+
+    with pytest.raises(EngineUnavailableError):
+        _preview(BulkSource('folder', str(root)))
 
 
 def test_the_sample_is_bounded(tmp_path: Path) -> None:

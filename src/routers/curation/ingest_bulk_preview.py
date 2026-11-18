@@ -47,7 +47,7 @@ from src.services.curation.bulk_ingest.sources import load_source
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Awaitable, Callable
 
     from src.services.curation.bulk_ingest.preflight import PreviewResult
 
@@ -99,7 +99,7 @@ def _wire(
 
 async def _plan(
     body: BulkPreviewRequest,
-) -> tuple[str, str, tuple[str, ...], Callable[..., PreviewResult]]:
+) -> tuple[str, str, tuple[str, ...], Callable[..., Awaitable[PreviewResult]]]:
     """``(kind, target, extensions, run)`` for the request; ``run`` takes ``should_stop``."""
     config = get_curation_config()
     gpu_decode = config.ingest_gpu_decode
@@ -126,7 +126,7 @@ async def _plan(
         s3 = body.s3
         prefix = s3.prefix.lstrip('/')
 
-        def run_s3(should_stop: Callable[[], bool]) -> PreviewResult:
+        def list_s3(should_stop: Callable[[], bool]) -> PreviewResult:
             s3_config = S3Config.from_env()
             s3_config.check(s3.bucket, prefix)
             return preflight.preview_s3(
@@ -140,13 +140,16 @@ async def _plan(
                 gpu_decode=gpu_decode,
             )
 
+        async def run_s3(should_stop: Callable[[], bool]) -> PreviewResult:
+            return await asyncio.to_thread(list_s3, should_stop)
+
         return 's3', f's3://{s3.bucket}/{prefix}', extensions, run_s3
     kind = 'folder' if body.folder is not None else 'manifest'
     path = body.folder or body.manifest or ''
     source = BulkSource(kind, path, extensions)  # type: ignore[arg-type]
 
-    def run_path(should_stop: Callable[[], bool]) -> PreviewResult:
-        return preflight.preview_source(
+    async def run_path(should_stop: Callable[[], bool]) -> PreviewResult:
+        return await preflight.preview_source(
             source,
             limits=PREVIEW_LIMITS,
             should_stop=should_stop,
@@ -174,7 +177,7 @@ async def preview_bulk_ingest(body: BulkPreviewRequest, request: Request) -> Bul
 
     watcher = asyncio.create_task(watch_disconnect())
     try:
-        result = await asyncio.to_thread(run, cancelled.is_set)
+        result = await run(cancelled.is_set)
     except InvalidSourceError as exc:
         raise api_error(422, 'bulk_ingest_invalid_source', str(exc), project=slug()) from None
     except S3NotConfiguredError as exc:

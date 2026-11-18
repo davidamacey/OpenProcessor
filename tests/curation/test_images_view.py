@@ -25,6 +25,15 @@ from src.services.curation.wire import ITEM_WIRE_KEYS
 if TYPE_CHECKING:
     from pathlib import Path
 
+
+def _jpeg(size: tuple[int, int]) -> bytes:
+    import io
+
+    out = io.BytesIO()
+    Image.new('RGB', size).save(out, format='JPEG')
+    return out.getvalue()
+
+
 CFG = base_curation_config()
 ITEMS = CFG.items_index
 IMAGES = index_name(CFG, IndexRole.IMAGES)
@@ -428,57 +437,50 @@ def test_image_detail_unknown_image_is_404(monkeypatch: pytest.MonkeyPatch) -> N
     assert _client(_detail_fake(), monkeypatch).get(f'{BASE}/images/nope').status_code == 404
 
 
-def test_image_detail_fills_missing_pixel_size_from_the_file_header(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import src.config.curation as curation_config_mod
-    import src.config.curation_accessors as curation_accessors_mod
-
-    img_path = tmp_path / 'a.jpg'
-    Image.new('RGB', (321, 233)).save(img_path, format='JPEG')
-    monkeypatch.setattr(
-        curation_accessors_mod,
-        '_default_curation_config',
-        curation_config_mod.CurationConfig(source_root=tmp_path),
-    )
-    fake = QueryFakeOpenSearch(
+def _legacy_image_world(path: str) -> QueryFakeOpenSearch:
+    return QueryFakeOpenSearch(
         {
             ITEMS: {},
             IMAGES: {
                 'img-a': {
                     **_image('img-a', '2026-09-01T00:00:00'),
-                    'image_path': str(img_path),
+                    'image_path': path,
                     'width': None,
                     'height': None,
                 }
             },
         }
     )
-    image = _client(fake, monkeypatch).get(f'{BASE}/images/img-a').json()['image']
-    assert (image['width'], image['height']) == (321, 233)
 
 
-@pytest.mark.parametrize('exc', [SyntaxError('broken PNG chunk'), TypeError('malformed EXIF')])
-def test_pixel_size_from_header_is_none_for_every_pillow_decode_error(
-    exc: Exception, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def test_image_detail_fills_missing_pixel_size_from_the_photo_front(
+    monkeypatch: pytest.MonkeyPatch, photo_front: Any
 ) -> None:
-    import src.config.curation as curation_config_mod
-    import src.config.curation_accessors as curation_accessors_mod
-    from src.services.curation.image_detail import _pixel_size_from_header
+    path = photo_front.put('a.jpg', _jpeg((321, 233)))
+    image = _client(_legacy_image_world(path), monkeypatch).get(f'{BASE}/images/img-a').json()
+    assert (image['image']['width'], image['image']['height']) == (321, 233)
+    assert [call for call, _keys in photo_front.calls] == ['fingerprint']
 
-    img_path = tmp_path / 'a.png'
-    Image.new('RGB', (4, 4)).save(img_path, format='PNG')
-    monkeypatch.setattr(
-        curation_accessors_mod,
-        '_default_curation_config',
-        curation_config_mod.CurationConfig(source_root=tmp_path),
-    )
 
-    def _broken(*_a: Any, **_k: Any) -> Any:
-        raise exc
+@pytest.mark.parametrize('case', ['unservable', 'gone', 'front_down'])
+def test_image_detail_has_no_size_when_the_photo_front_cannot_give_one(
+    case: str, monkeypatch: pytest.MonkeyPatch, photo_front: Any
+) -> None:
+    from src.clients import photo_path
 
-    monkeypatch.setattr(Image, 'open', _broken)
-    assert _pixel_size_from_header(str(img_path)) is None
+    path = {
+        'unservable': '/etc/hostname',
+        'gone': str(photo_front.root / 'gone.jpg'),
+        'front_down': photo_front.put('a.jpg', _jpeg((8, 8))),
+    }[case]
+    if case == 'front_down':
+
+        async def down(_keys: Any) -> Any:
+            raise photo_path.PhotoPathUnavailableError('front is down')
+
+        monkeypatch.setattr(photo_front, 'fingerprint', down)
+    image = _client(_legacy_image_world(path), monkeypatch).get(f'{BASE}/images/img-a').json()
+    assert (image['image']['width'], image['image']['height']) == (None, None)
 
 
 def test_detail_items_carry_their_outline(monkeypatch: pytest.MonkeyPatch) -> None:

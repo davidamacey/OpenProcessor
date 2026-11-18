@@ -95,6 +95,19 @@ async def photo_file_for_path(path: str) -> PhotoFile | None:
     return PhotoFile(key, answer)
 
 
+def oriented_size(file: PhotoFile) -> tuple[int, int]:
+    """The oriented ``(width, height)`` the front read from the header of ``file`` (the
+    fingerprint :func:`photo_file_for_path` holds).
+
+    Raises:
+        ValueError: the front gave no readable size.
+    """
+    content = file.content
+    if not isinstance(content, photo_path.Fingerprint) or min(content.width, content.height) < 1:
+        raise ValueError(f'the photo front gave no size for {file.key}')
+    return content.width, content.height
+
+
 def _raise_failure(failure: EngineFailure) -> NoReturn:
     if engine_failure_kind(failure) == ERROR_KIND_ENGINE_UNAVAILABLE:
         raise EngineUnavailableError(failure.detail)
@@ -282,6 +295,7 @@ __all__ = [
     'FileSize',
     'detect_file',
     'frame_for_items',
+    'oriented_size',
     'photo_file_for_path',
     'reprocess_context',
     'size_of_file',

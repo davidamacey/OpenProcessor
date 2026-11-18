@@ -28,7 +28,6 @@ from typing import TYPE_CHECKING, Any, Protocol
 from opensearchpy.exceptions import OpenSearchException
 
 from src.clients.occ_locks import lock_includes
-from src.clients.photo_path import Fingerprint
 from src.config import get_curation_config
 from src.core.logging import get_logger
 from src.domain.derived_keys import MAX_CUT_MAX_SIDE
@@ -45,6 +44,7 @@ from src.services.curation.derived_files import (
 )
 from src.services.curation.engine_detect import (
     frame_for_items,
+    oriented_size,
     photo_file_for_path,
     reprocess_context,
 )
@@ -165,16 +165,19 @@ async def load_stored_frame(image_id: str, image_doc: dict[str, Any], max_side: 
     if not is_servable_image_path(path):
         raise ValueError(f'image path is not under a configured source root: {path!r}')
     file = await photo_file_for_path(path)
-    size = file.content if file is not None else None
-    if file is None or not isinstance(size, Fingerprint) or min(size.width, size.height) < 1:
+    if file is None:
         raise ValueError(f'the stored image could not be read: {path!r}')
+    try:
+        width, height = oriented_size(file)
+    except ValueError as exc:
+        raise ValueError(f'the stored image could not be read: {path!r}') from exc
     cut = CropCut(_WHOLE_FRAME, max_side=min(max_side, MAX_CUT_MAX_SIDE))
     try:
         [key] = await crop_store_keys(DerivedPhoto(image_id, path), [cut])
         jpeg = await asyncio.to_thread(derived_bytes, key)
     except (FileNotFoundError, DerivedRenderError, OSError) as exc:
         raise ValueError(f'the stored image could not be read: {path!r}') from exc
-    return StoredFrame(jpeg, size.width, size.height, file)
+    return StoredFrame(jpeg, width, height, file)
 
 
 def _existing_includes() -> list[str]:

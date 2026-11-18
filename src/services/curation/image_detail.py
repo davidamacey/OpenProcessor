@@ -2,17 +2,16 @@
 
 from __future__ import annotations
 
-import asyncio
 from typing import Any, Final
 
 from opensearchpy.exceptions import NotFoundError
-from PIL import Image
 
+from src.clients.photo_path import PhotoPathUnavailableError
 from src.config.curation_accessors import images_index, items_index
 from src.config.project_context import project_api_base
-from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
 from src.schemas.curation.images import BoxView, ImageCounts, ImageInfo
+from src.services.curation.engine_detect import oriented_size, photo_file_for_path
 from src.services.curation.image_boxes import boxes_of
 from src.services.curation.image_counts import item_facts
 from src.services.curation.image_facts import (
@@ -24,28 +23,24 @@ from src.services.curation.image_facts import (
     served_capture,
     taken_at,
 )
-from src.services.curation.image_serving import resolve_crop_root, resolve_safe_path
 from src.services.curation.wire import item_context_source_excludes, serialize_item
 from src.services.embedding_spaces.readers import item_state_fields, vector_source_excludes
-from src.utils.image_decode import IMAGE_DECODE_ERRORS
 
 
 logger = get_logger(__name__)
 
 ITEMS_MAX: Final = 500
-# An unservable path or anything Pillow raises on a file it cannot read.
-_UNREADABLE_IMAGE: tuple[type[Exception], ...] = (RequestRejectedError, *IMAGE_DECODE_ERRORS)
 
 
-def _pixel_size_from_header(image_path: str) -> tuple[int, int] | None:
-    """Best-effort ``(width, height)`` from the image file header, for an images-index document
-    that predates width and height. ``None`` on any resolution or decode failure."""
+async def _pixel_size(image_path: str) -> tuple[int, int] | None:
+    """Best-effort ``(width, height)`` from the photo front's fingerprint, for an images-index
+    document that predates width and height. ``None`` when the path is unservable, the file is
+    gone or unreadable, or the front cannot answer (logged; the page shows no size)."""
     try:
-        safe_path = resolve_safe_path(image_path, resolve_crop_root(image_path))
-        with Image.open(safe_path) as img:
-            return img.size
-    except _UNREADABLE_IMAGE as exc:
-        logger.debug('image_pixel_size_failed', image_path=image_path, error=str(exc))
+        file = await photo_file_for_path(image_path)
+        return oriented_size(file) if file is not None else None
+    except (ValueError, PhotoPathUnavailableError) as exc:
+        logger.warning('image_pixel_size_failed', image_path=image_path, error=str(exc))
         return None
 
 
@@ -106,7 +101,7 @@ async def image_detail(opensearch: Any, image_id: str, policy: str) -> dict[str,
         return None
     width, height = src.get('width'), src.get('height')
     if (width is None or height is None) and src.get('image_path'):
-        size = await asyncio.to_thread(_pixel_size_from_header, str(src['image_path']))
+        size = await _pixel_size(str(src['image_path']))
         if size is not None:
             width, height = size
     resp = await image_item_hits(opensearch, image_id)
