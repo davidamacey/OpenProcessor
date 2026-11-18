@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- The breadcrumb of an ingest profile editor links to Ingest policy (which lists the profiles), and the Settings sidebar marks Ingest policy there instead of General.
+
 ### Added
 
 - Boxes by detector: on a photo found by two or more detectors, the photo overlay and the image editor show one switch per detector (name, and version when one name has two), from the served `detectors` list; switching one off hides its boxes, and in the editor also drops them from the object list and Tab order. The choice holds for the session and resets with the project.
