@@ -36,7 +36,6 @@ class ImportContext:
     service: CurationIngestService
     images_index: str
     items_index: str
-    crop_cache_dir: str | Path | None
     upload_root: Path
     export_root: Path | None
     freeze_test: bool

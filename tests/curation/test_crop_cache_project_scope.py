@@ -15,7 +15,6 @@ from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
 from src.config.projects import ProjectRecord, resources_for_new
 from src.services.curation import crop_bytes
-from src.services.curation.item_delete import delete_items
 from src.services.curation.source_image_cache import project_crop_cache_dir, write_crop_cache
 from src.services.projects.delete_paths import _delete_dirs, _validate_delete_paths
 
@@ -82,32 +81,6 @@ def test_deleting_a_project_removes_its_cache_files_and_only_those(cache_root: P
 
     with bind_project(_record('alpha')):
         assert [p for p in cache_root.rglob('*.jpg') if p.parent.name == 'alpha'] == []
-        assert crop_bytes.crop_jpeg_from_cache('shared-id') is None
-    with bind_project(_record('beta')):
-        assert crop_bytes.crop_jpeg_from_cache('shared-id') == b'beta'
-
-
-def test_deleting_items_drops_only_the_bound_projects_cached_crop(cache_root: Path) -> None:
-    _cache_crop(cache_root, 'alpha', 'shared-id', b'alpha')
-    _cache_crop(cache_root, 'beta', 'shared-id', b'beta')
-
-    class _Gone:
-        async def mget(self, **_kw: object) -> dict[str, object]:
-            return {'docs': []}  # already absent: the cached crop is dropped
-
-    async def _deletable(_cid: str, _src: dict[str, object]) -> bool:
-        return True
-
-    with bind_project(_record('alpha')):
-        asyncio.run(
-            delete_items(
-                _Gone(),  # type: ignore[arg-type]
-                ['shared-id'],
-                items_index='items',
-                crop_cache_dir=cache_root,
-                deletable=_deletable,
-            )
-        )
         assert crop_bytes.crop_jpeg_from_cache('shared-id') is None
     with bind_project(_record('beta')):
         assert crop_bytes.crop_jpeg_from_cache('shared-id') == b'beta'

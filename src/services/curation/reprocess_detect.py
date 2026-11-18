@@ -152,7 +152,6 @@ async def _apply_plan(
         opensearch,
         stale,
         items_index=cfg.items_index,
-        crop_cache_dir=cfg.crop_cache_dir,
         deletable=still_unlocked,
     )
     if result['errors']:

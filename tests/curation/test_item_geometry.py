@@ -9,18 +9,20 @@ the other edit histories.
 from __future__ import annotations
 
 import asyncio
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from curation.derived_fakes import IMAGE_ID, PROJECT_KEY
 from curation.reprocess_fixtures import FakePE, box, item, jpeg_bytes, make_fake, servable_root
+from src.clients import photo_path
 from src.config import IndexRole, get_region_fields, index_name
 from src.config.curation_accessors import base_curation_config
+from src.domain import derived_keys
 from src.services.curation import item_geometry as geometry_service
-from src.services.curation.source_image_cache import crop_cache_file
 
 
 if TYPE_CHECKING:
@@ -186,20 +188,42 @@ def test_a_failed_embed_leaves_no_vector_on_a_moved_box(world: Any) -> None:
     assert doc['bbox_norm'] == MOVED
 
 
-def test_crop_cache_file_is_evicted(
-    world: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    cache = tmp_path / 'cache'
-    cached = crop_cache_file(cache, 'it-1')
-    cached.parent.mkdir(parents=True)
-    cached.write_bytes(b'old crop')
-    monkeypatch.setattr(
-        geometry_service,
-        'get_curation_config',
-        lambda: SimpleNamespace(items_index=ITEMS, crop_cache_dir=str(cache)),
-    )
+@pytest.fixture
+def front(world: Any, monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """The photo front, and the photo of ``it-1`` under its wire id."""
+    world.docs(ITEMS)['it-1']['image_id'] = IMAGE_ID
+    client = MagicMock()
+    client.forget_derived = AsyncMock(return_value=1)
+    monkeypatch.setattr(geometry_service.photo_path, 'get_photo_path_client', lambda: client)
+    return client
+
+
+def _name(box: list[float]) -> str:
+    return derived_keys.crop_name(box)
+
+
+def test_a_move_erases_the_plain_crop_file_of_the_old_box(world: Any, front: MagicMock) -> None:
     assert _patch(_client(world, FakePE()), MOVED, 0).status_code == 200
-    assert not cached.exists()
+    front.forget_derived.assert_awaited_once_with(PROJECT_KEY, names={IMAGE_ID: [_name(ORIGINAL)]})
+
+
+def test_an_undo_erases_the_crop_file_of_the_box_it_leaves(world: Any, front: MagicMock) -> None:
+    client = _client(world, FakePE())
+    _patch(client, MOVED, 0)
+    front.forget_derived.reset_mock()
+    assert _undo(client, 1).status_code == 200
+    front.forget_derived.assert_awaited_once_with(PROJECT_KEY, names={IMAGE_ID: [_name(MOVED)]})
+
+
+def test_a_move_to_the_same_box_erases_nothing(world: Any, front: MagicMock) -> None:
+    assert _patch(_client(world, FakePE()), ORIGINAL, 0).status_code == 200
+    front.forget_derived.assert_not_awaited()
+
+
+def test_a_failed_erase_leaves_the_move_stored(world: Any, front: MagicMock) -> None:
+    front.forget_derived.side_effect = photo_path.PhotoPathUnavailableError('front is down')
+    assert _patch(_client(world, FakePE()), MOVED, 0).status_code == 200
+    assert world.docs(ITEMS)['it-1']['bbox_norm'] == MOVED
 
 
 def test_regions_outside_are_refused_unless_dropped(world: Any) -> None:
@@ -336,28 +360,6 @@ def test_moving_a_human_deleted_box_keeps_the_detector_anchor(world: Any) -> Non
     )
     assert _patch(_client(world, FakePE()), MOVED, 0).status_code == 200
     assert world.docs(ITEMS)['it-1']['detector_bbox_norm'] == ORIGINAL
-
-
-def test_a_crop_read_after_the_move_never_writes_the_cache_back(
-    world: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """Only ingest writes crops into the cache, and it skips a geometry-locked item; a read between
-    the move and the eviction can therefore not put the old crop back under the same id."""
-    from src.services.curation import crop_bytes
-
-    cache = tmp_path / 'cache'
-    cached = crop_cache_file(cache, 'it-1')
-    cached.parent.mkdir(parents=True)
-    cached.write_bytes(b'old crop')
-    cfg = SimpleNamespace(items_index=ITEMS, crop_cache_dir=str(cache), crop_max_side=0)
-    monkeypatch.setattr(geometry_service, 'get_curation_config', lambda: cfg)
-    monkeypatch.setattr(crop_bytes, 'get_curation_config', lambda: cfg)
-    assert _patch(_client(world, FakePE()), MOVED, 0).status_code == 200
-    path = world.docs(ITEMS)['it-1']['image_path']
-    fresh = crop_bytes.load_item_crop_jpeg('it-1', path, tuple(MOVED))  # type: ignore[arg-type]
-    assert fresh is not None
-    assert fresh != b'old crop'
-    assert not cached.exists()
 
 
 class _SecondMovePE(FakePE):

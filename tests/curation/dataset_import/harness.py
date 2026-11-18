@@ -291,7 +291,6 @@ class Harness:
             service=self.service,
             images_index=self.cfg.images_index,
             items_index=self.cfg.items_index,
-            crop_cache_dir=self.cfg.crop_cache_dir,
             upload_root=self.tmp / 'uploads',
             export_root=None,
             freeze_test=runner.freeze_default(prepared, request),
@@ -376,7 +375,6 @@ class Harness:
             service=self.service,
             images_index=self.cfg.images_index,
             items_index=self.cfg.items_index,
-            crop_cache_dir=self.cfg.crop_cache_dir,
             upload_root=self.tmp / 'uploads',
             export_root=None,
             freeze_test=bool(record.scan.get('freeze_test')),
@@ -395,7 +393,6 @@ class Harness:
             opensearch=self.os,
             images_index=self.cfg.images_index,
             items_index=self.cfg.items_index,
-            crop_cache_dir=self.cfg.crop_cache_dir,
             region_fields=get_region_fields(),
             registry=self.registry,
         )

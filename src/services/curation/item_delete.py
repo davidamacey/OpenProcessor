@@ -31,14 +31,11 @@ from src.core.logging import get_logger
 from src.domain import derived_keys
 from src.services.curation.image_completeness import forget_items
 from src.services.curation.image_counts_refresh import enqueue_image_counts
-from src.services.curation.source_image_cache import evict_crop_cache
 from src.services.embedding_spaces.readers import vector_source_excludes
 from src.services.near_duplicates import content_key, pending as near_dup_pending
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from opensearchpy import AsyncOpenSearch
 
 logger = get_logger(__name__)
@@ -57,7 +54,6 @@ async def delete_items(
     ids: list[str],
     *,
     items_index: str,
-    crop_cache_dir: str | Path | None,
     deletable: Deletable,
 ) -> dict[str, Any]:
     """Delete each of ``ids`` from ``items_index`` that is still
@@ -78,7 +74,7 @@ async def delete_items(
             if not pending:
                 break
             done, missing, conflicted = await _delete_round(
-                opensearch, pending, items_index, crop_cache_dir, deletable, skipped, errors
+                opensearch, pending, items_index, deletable, skipped, errors
             )
             deleted += done
             gone += missing
@@ -105,7 +101,6 @@ async def _delete_round(
     opensearch: AsyncOpenSearch,
     page: list[str],
     index: str,
-    crop_cache_dir: str | Path | None,
     deletable: Deletable,
     skipped: list[str],
     errors: list[dict[str, Any]],
@@ -123,7 +118,6 @@ async def _delete_round(
     for cid in page:
         if cid not in fresh:
             gone += 1
-            evict_crop_cache(crop_cache_dir, cid)
             continue
         source, seq_no, term = fresh[cid]
         if not await deletable(cid, source):
@@ -158,7 +152,6 @@ async def _delete_round(
         if status in (200, 404):
             deleted += 1
             removed.append(cid)
-            evict_crop_cache(crop_cache_dir, cid)
         elif status == 409:
             conflicted.append(cid)
         else:

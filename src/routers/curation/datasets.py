@@ -388,7 +388,6 @@ async def undo_dataset_import(
             opensearch=getattr(opensearch, 'client', opensearch),
             images_index=cfg.images_index,
             items_index=cfg.items_index,
-            crop_cache_dir=cfg.crop_cache_dir,
             region_fields=get_region_fields(),
             registry=registry,
         )

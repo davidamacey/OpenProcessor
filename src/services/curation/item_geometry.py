@@ -14,9 +14,14 @@ from typing import TYPE_CHECKING, Any
 
 from opensearchpy.exceptions import NotFoundError
 
+from src.clients import photo_path
 from src.clients.occ import occ_skip_on_conflict_bulk, occ_update_one
 from src.config import get_curation_config, get_region_fields
+from src.config.env import EnvError
+from src.config.project_context import current_project_key
 from src.core.exceptions import RequestRejectedError
+from src.core.logging import get_logger
+from src.domain import derived_keys
 from src.domain.item_geometry import (
     GEOMETRY_SOURCE_HUMAN,
     ItemBoxError,
@@ -39,7 +44,6 @@ from src.services.curation.edit_undo import edit_undo_update
 from src.services.curation.item_embed_inline import EmbedOutcome, embed_item_inline
 from src.services.curation.region_box_embeddings import prune_box_embeddings
 from src.services.curation.reprocess_targets import items_by_terms
-from src.services.curation.source_image_cache import evict_crop_cache
 from src.services.curation.wire import serialize_item
 from src.services.detection.geometry import box_area
 from src.services.embedding_spaces.readers import (
@@ -54,6 +58,8 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
 
     from opensearchpy import AsyncOpenSearch
+
+logger = get_logger(__name__)
 
 #: A region box counts as inside the item box up to this slack.
 INSIDE_TOLERANCE = 1e-4
@@ -227,19 +233,59 @@ async def rerank_image_items(opensearch: AsyncOpenSearch, image_id: str) -> None
     )
 
 
+def _remember_old_box(
+    merger: Callable[[dict[str, Any]], dict[str, Any]], seen: list[Any]
+) -> Callable[[dict[str, Any]], dict[str, Any]]:
+    """``merger`` that also keeps the box of the document it was last given: the box the write
+    replaced (a conflict retry calls it again on the newer document)."""
+
+    def _merge(current: dict[str, Any]) -> dict[str, Any]:
+        seen[:] = [current.get('bbox_norm')]
+        return merger(current)
+
+    return _merge
+
+
+async def _forget_old_crop(image_id: str, old_box: Any, new_box: Any) -> None:
+    """Erase the plain crop file of the box the item left. The file is named by its box, so a
+    stale one is never served for the new box; a failed erase is logged and the edit stands."""
+    try:
+        wire_id = derived_keys.check_image_id(image_id)
+        name = derived_keys.crop_name(old_box or ())
+        if name == derived_keys.crop_name(new_box or ()):
+            return
+    except ValueError:
+        return
+    try:
+        front = photo_path.get_photo_path_client()
+        await front.forget_derived(current_project_key(), names={wire_id: [name]})
+    except (
+        photo_path.PhotoPathCallError,
+        photo_path.PhotoPathUnavailableError,
+        EnvError,
+    ) as exc:
+        logger.warning('forget_derived_failed', image_id=wire_id, error=str(exc))
+
+
 async def _finish(
-    opensearch: AsyncOpenSearch, pe: Any | None, crop_id: str, *, dropped_regions: bool
+    opensearch: AsyncOpenSearch,
+    pe: Any | None,
+    crop_id: str,
+    *,
+    old_box: Any,
+    dropped_regions: bool,
 ) -> GeometryResult:
-    """After the conditional write: the old crop picture goes, ranks follow the new area, the item
+    """After the conditional write: the old crop file goes, ranks follow the new area, the item
     is embedded (a failure leaves it ``deferred``) and the stored item is read back."""
     cfg = get_curation_config()
-    evict_crop_cache(cfg.crop_cache_dir, crop_id)
     if dropped_regions:
         await prune_box_embeddings(opensearch, index=cfg.items_index, crop_ids=[crop_id])
     stored = await opensearch.get(
         index=cfg.items_index, id=crop_id, _source_excludes=await vector_source_excludes()
     )
-    await rerank_image_items(opensearch, str(stored['_source'].get('image_id') or ''))
+    image_id = str(stored['_source'].get('image_id') or '')
+    await _forget_old_crop(image_id, old_box, stored['_source'].get('bbox_norm'))
+    await rerank_image_items(opensearch, image_id)
     embed = await embed_item_inline(opensearch, pe, crop_id)
     final = await opensearch.get(
         index=cfg.items_index, id=crop_id, _source_excludes=await vector_source_excludes()
@@ -259,11 +305,15 @@ async def edit_geometry(
     """Move or resize ``crop_id``'s box. Raises :class:`GeometryConflictError`,
     :class:`RegionsOutsideItemError`, :class:`~src.domain.item_geometry.ItemBoxError` or a 404
     :class:`~src.core.exceptions.RequestRejectedError`."""
-    merger = geometry_edit_merger(
-        bbox,
-        expected_revision=expected_revision,
-        drop_region_box_ids=drop_region_box_ids,
-        resets=await item_vector_resets(),
+    old_box: list[Any] = []
+    merger = _remember_old_box(
+        geometry_edit_merger(
+            bbox,
+            expected_revision=expected_revision,
+            drop_region_box_ids=drop_region_box_ids,
+            resets=await item_vector_resets(),
+        ),
+        old_box,
     )
     try:
         update = await occ_update_one(
@@ -288,7 +338,11 @@ async def edit_geometry(
             ),
         ) from exc
     return await _finish(
-        opensearch, pe, crop_id, dropped_regions=get_region_fields().boxes in update
+        opensearch,
+        pe,
+        crop_id,
+        old_box=old_box[0],
+        dropped_regions=get_region_fields().boxes in update,
     )
 
 
@@ -298,12 +352,16 @@ async def undo_geometry(
     """Put back the geometry before the newest un-undone edit, if the item is still at
     ``expected_revision``. Raises a 404, 409 ``geometry_conflict``, ``nothing_to_undo`` or
     ``regions_changed`` :class:`~src.core.exceptions.RequestRejectedError`."""
+    old_box: list[Any] = []
     try:
         update = await occ_update_one(
             opensearch,
             doc_id=crop_id,
-            merger=geometry_undo_merger(
-                await item_vector_resets(), expected_revision=expected_revision
+            merger=_remember_old_box(
+                geometry_undo_merger(
+                    await item_vector_resets(), expected_revision=expected_revision
+                ),
+                old_box,
             ),
             vector_excludes=await vector_source_excludes(),
             refresh='wait_for',
@@ -326,5 +384,9 @@ async def undo_geometry(
             409, error_body('nothing_to_undo', f'nothing to undo for crop geometry {crop_id}')
         ) from exc
     return await _finish(
-        opensearch, pe, crop_id, dropped_regions=get_region_fields().boxes in update
+        opensearch,
+        pe,
+        crop_id,
+        old_box=old_box[0],
+        dropped_regions=get_region_fields().boxes in update,
     )

@@ -41,8 +41,6 @@ from src.services.embedding_spaces.readers import vector_source_excludes
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from src.config.region_fields import RegionFields
     from src.services.classes.registry import ClassRegistry
     from src.services.curation.dataset_import.rows import Ledger
@@ -98,7 +96,6 @@ class UndoContext:
     opensearch: Any
     images_index: str
     items_index: str
-    crop_cache_dir: str | Path | None
     region_fields: RegionFields
     registry: ClassRegistry | None = None
 
@@ -375,7 +372,6 @@ async def _delete_decided(
         ctx.opensearch,
         list(to_delete),
         items_index=ctx.items_index,
-        crop_cache_dir=ctx.crop_cache_dir,
         deletable=still_import_only,
     )
     skipped = set(result['skipped'])
@@ -469,7 +465,6 @@ async def _undo_images(
         ctx.opensearch,
         created,
         items_index=ctx.images_index,
-        crop_cache_dir=None,
         deletable=nothing_else_on,
     )
     report.images_deleted += result['deleted']
