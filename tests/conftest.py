@@ -52,6 +52,7 @@ pytest_plugins = [
     '_records_world',
     '_ocr_model_module',
     'projects.clone_state_fixture',
+    'projects.photo_path_fixture',
     'curation.activation_state_fixtures',
     'curation.cross_project_leak._env',
     'curation.dataset_import.db_fixture',
@@ -730,6 +731,17 @@ def pg_registry(pg: Any, pg_env: Any, bound_async_engine: Any, api_async_engine:
     with Session(pg.engine('app')) as session:
         sync_catalog(session)
     return pg_env
+
+
+@pytest.fixture(autouse=True)
+def _forget_resolved_project_ids() -> None:
+    """A test that makes its own ``default`` project row must not meet the id an earlier test of the
+    same worker resolved for that slug (the cache is per process and the earlier row is gone)."""
+    import sys
+
+    module = sys.modules.get('src.services.config_store.bound_project')
+    if module is not None:
+        module._IDS.clear()  # test-only cache reset
 
 
 @pytest.fixture(autouse=True)
