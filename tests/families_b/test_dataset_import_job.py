@@ -13,11 +13,12 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from _content_fake import serve_photos_from
 from curation.dataset_import.harness import write_yolo
 from curation.query_fakes import QueryFakeOpenSearch
 from families_b.support import bind_worker_to, project
 from fixtures.job_rows import seed_default_spaces, sql
-from integration.ingest_fakes import FakePEEncoder, FakeTritonPool
+from integration.ingest_fakes import FakePEEncoder, FakeTritonPool, file_engine
 
 from src.config import DetectionProfile
 from src.services.curation.dataset_import import job as import_job, runner
@@ -32,15 +33,10 @@ pytestmark = pytest.mark.db
 
 @pytest.fixture(autouse=True)
 def _environment(pg, monkeypatch, tmp_path):
-    from src.services.curation import image_serving
-
     monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
-    monkeypatch.setattr(
-        image_serving,
-        '_configured_roots',
-        lambda config=None: (tmp_path.resolve(),),
-    )
+    # the import names each file to the engine by its key under the photo root
+    serve_photos_from(monkeypatch, tmp_path)
 
 
 @pytest.fixture
@@ -64,7 +60,7 @@ def worker(app, pg, worker_app, monkeypatch, tmp_path):
         from src.services.classes.registry import get_class_registry
         from src.services.curation.ingest import CurationIngestService
 
-        return CurationIngestService(
+        svc = CurationIngestService(
             opensearch=opensearch,
             triton_pool=runtime.pool,
             registry=await get_class_registry().snapshot(),
@@ -73,6 +69,8 @@ def worker(app, pg, worker_app, monkeypatch, tmp_path):
             ),
             pe_encoder=runtime.pe_encoder,
         )
+        svc.frame_engine = file_engine()
+        return svc
 
     monkeypatch.setattr(import_job, 'open_ingest_runtime', open_runtime)
     monkeypatch.setattr(import_job, '_import_service', service)

@@ -219,6 +219,21 @@ class PhotoFront(FrontCalls):
         return PhotoFile(file_key(self.put(name, data)), ContentRef.of_bytes(data))
 
 
+def serve_photos_from(monkeypatch: pytest.MonkeyPatch, root: Path) -> PhotoFront:
+    """Make ``root`` the one configured photo root and answer every photo call from the files under
+    it: a ``db`` test that runs the engine stage needs a root the keys resolve under."""
+    from src.config import curation_accessors
+    from src.services.curation import image_serving
+
+    resolved = root.resolve()
+    monkeypatch.setenv('OP_SOURCE_ROOT', str(resolved))
+    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    monkeypatch.setattr(image_serving, '_configured_roots', lambda *_a, **_k: (resolved,))
+    front = PhotoFront(resolved)
+    monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: front)
+    return front
+
+
 def _content_of(data: bytes) -> ContentRef:
     """What the service itself would hash the bytes to."""
     from src.services.near_duplicates import content_key

@@ -215,11 +215,12 @@ async def test_a_whole_frame_up_to_1600_is_the_smallest_rendition_that_fits(
 async def test_a_whole_frame_above_1600_is_a_whole_frame_crop_made_once(
     derived_engine: FakeDerivedEngine, photo: DerivedPhoto
 ) -> None:
+    # 2560 is above the largest rendition, so it snaps up to the next whole-frame step (lane FDs).
     key = await whole_frame_store_key(photo, 2560)
-    assert key.endswith(f'/crops/{IMAGE_ID}/{derived_keys.crop_name((0, 0, 1, 1), 0, 0, 2560)}')
+    assert key.endswith(f'/crops/{IMAGE_ID}/{derived_keys.crop_name((0, 0, 1, 1), 0, 0, 4096)}')
     [call] = derived_engine.calls
     [cut] = call['derived'].cuts
-    assert (cut.box, cut.pad, cut.min_side, cut.max_side) == ((0.0, 0.0, 1.0, 1.0), 0.0, 0, 2560)
+    assert (cut.box, cut.pad, cut.min_side, cut.max_side) == ((0.0, 0.0, 1.0, 1.0), 0.0, 0, 4096)
     assert call['derived'].renditions == ()
     assert await whole_frame_store_key(photo, 2560) == key
     assert len(derived_engine.calls) == 1

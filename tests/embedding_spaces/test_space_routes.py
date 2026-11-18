@@ -27,7 +27,7 @@ pytestmark = [
     pytest.mark.usefixtures('bound_async_engine', 'api_async_engine'),
 ]
 
-REGISTER = {'model_key': 'mobileclip2_s2', 'model_version': 1, 'target': 'item'}
+REGISTER = {'model_key': 'mobileclip2_s2', 'model_version': 2, 'target': 'item'}
 
 
 class FakeCapacity:
@@ -141,7 +141,7 @@ async def test_register_starts_a_build_with_a_run_and_an_estimate(app, pg, clien
     r = await client.post(url(alpha, '/spaces'), json=REGISTER)
     assert r.status_code == 202, r.text
     body = r.json()
-    assert body['space_key'] == 'mobileclip2_s2_v1'
+    assert body['space_key'] == 'mobileclip2_s2_v2'
     assert body['bytes_estimate'] > 0
     run = await client.get(url(alpha, f'/reindex-runs/{body["run_id"]}'))
     assert run.status_code == 200
@@ -149,7 +149,7 @@ async def test_register_starts_a_build_with_a_run_and_an_estimate(app, pg, clien
     assert run.json()['job_status'] == 'queued'
     listed = (await client.get(url(alpha, '/spaces'))).json()['spaces']
     assert [(s['space_key'], s['status'], s['role']) for s in listed] == [
-        ('mobileclip2_s2_v1', 'pending', 'candidate')
+        ('mobileclip2_s2_v2', 'pending', 'candidate')
     ]
 
 
@@ -165,7 +165,7 @@ async def test_a_second_build_while_one_is_active_is_job_busy(app, pg, client) -
     alpha = project(app, pg, 'alpha')
     assert (await client.post(url(alpha, '/spaces'), json=REGISTER)).status_code == 202
     again = await client.post(
-        url(alpha, '/spaces/mobileclip2_s2_v1/build?target=item'), json={'mode': 'build'}
+        url(alpha, '/spaces/mobileclip2_s2_v2/build?target=item'), json={'mode': 'build'}
     )
     assert again.status_code == 409
     assert again.json()['detail']['error'] == 'job_busy'
@@ -202,7 +202,7 @@ async def test_another_projects_spaces_and_runs_are_not_reachable(app, pg, clien
     assert (await client.get(url(beta, '/spaces'))).json() == {'spaces': []}
     run = await client.get(url(beta, f'/reindex-runs/{started["run_id"]}'))
     assert run.status_code == 404
-    promote = await client.post(url(beta, '/spaces/mobileclip2_s2_v1/promote?target=item'), json={})
+    promote = await client.post(url(beta, '/spaces/mobileclip2_s2_v2/promote?target=item'), json={})
     assert promote.status_code == 404
     assert promote.json()['detail']['error'] == 'embedding_space_not_found'
 
@@ -211,8 +211,8 @@ async def test_build_and_retire_of_another_projects_space_are_404(app, pg, clien
     alpha = project(app, pg, 'alpha')
     beta = project(app, pg, 'beta')
     await client.post(url(alpha, '/spaces'), json=REGISTER)
-    build = await client.post(url(beta, '/spaces/mobileclip2_s2_v1/build?target=item'), json={})
-    retire = await client.post(url(beta, '/spaces/mobileclip2_s2_v1/retire?target=item'))
+    build = await client.post(url(beta, '/spaces/mobileclip2_s2_v2/build?target=item'), json={})
+    retire = await client.post(url(beta, '/spaces/mobileclip2_s2_v2/retire?target=item'))
     assert (build.status_code, retire.status_code) == (404, 404)
     assert build.json()['detail']['error'] == 'embedding_space_not_found'
     assert retire.json()['detail']['error'] == 'embedding_space_not_found'
@@ -340,7 +340,7 @@ async def test_evaluations_list_the_runs_and_mark_the_one_against_the_primary(
     pid = app.state.records[alpha].id
     seed_default_spaces(pg, pid)
     await client.post(url(alpha, '/spaces'), json=REGISTER)
-    path = url(alpha, '/spaces/mobileclip2_s2_v1/evaluations?target=item')
+    path = url(alpha, '/spaces/mobileclip2_s2_v2/evaluations?target=item')
     empty = (await client.get(path)).json()
     assert (empty['evaluations'], empty['evaluated_against_primary']) == ([], False)
     primary = empty['primary_space_key']
@@ -352,7 +352,7 @@ async def test_evaluations_list_the_runs_and_mark_the_one_against_the_primary(
         '%s::jsonb, %s::jsonb, %s, %s)',
         pid,
         _space_id(pg, alpha, primary),
-        _space_id(pg, alpha, 'mobileclip2_s2_v1'),
+        _space_id(pg, alpha, 'mobileclip2_s2_v2'),
         '{"seed": 7, "n": 2000}',
         '{"recall_at_10": {"baseline": 0.71, "candidate": 0.78}}',
         'better',
@@ -363,7 +363,7 @@ async def test_evaluations_list_the_runs_and_mark_the_one_against_the_primary(
     [only] = body['evaluations']
     assert (only['baseline_space_key'], only['candidate_space_key']) == (
         primary,
-        'mobileclip2_s2_v1',
+        'mobileclip2_s2_v2',
     )
     assert (only['verdict'], only['counts_for_promote']) == ('better', True)
     assert only['metrics']['recall_at_10']['candidate'] == 0.78
@@ -374,6 +374,6 @@ async def test_another_projects_space_evaluations_are_404(app, pg, client) -> No
     alpha = project(app, pg, 'alpha')
     beta = project(app, pg, 'beta')
     await client.post(url(alpha, '/spaces'), json=REGISTER)
-    r = await client.get(url(beta, '/spaces/mobileclip2_s2_v1/evaluations?target=item'))
+    r = await client.get(url(beta, '/spaces/mobileclip2_s2_v2/evaluations?target=item'))
     assert r.status_code == 404
     assert r.json()['detail']['error'] == 'embedding_space_not_found'

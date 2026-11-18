@@ -30,11 +30,13 @@ from unittest.mock import AsyncMock, patch
 
 import httpx
 import pytest
+from _content_fake import serve_photos_from
 from curation.config_test_stack import SEGMENTER_URL, Upstream
+from curation.open_vocab_fixtures import install_cutting_engine
 from PIL import Image
 from projects.conftest import fake_ensure_indexes
 
-from integration.ingest_fakes import FakeTritonPool, curation_app
+from integration.ingest_fakes import FakeTritonPool, curation_app, planted_box_engine
 from integration.wheel_worker import run_region_worker
 from integration.wheel_world import WRITE_OPS, RoutedOpenSearch
 from scripts.datasets import build_import_fixture as fx
@@ -76,7 +78,7 @@ def _worker_side(monkeypatch: pytest.MonkeyPatch, cluster: RoutedOpenSearch) -> 
 
     class Runtime:
         pool = FakeTritonPool()
-        engine = FakeTritonPool()
+        engine = planted_box_engine()
         pe_encoder = FakePEEncoder()
 
         async def close(self) -> None:
@@ -136,6 +138,10 @@ def world(
     from src.services.projects.bootstrap import bootstrap_default_project
 
     monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
+    # the import names each fixture file to the engine by its key under the photo root
+    serve_photos_from(monkeypatch, tmp_path)
+    # the export asks the engine for each crop; the fake cuts the real fixture files into a store
+    install_cutting_engine(tmp_path, monkeypatch)
     monkeypatch.setattr(curation_mod, '_default_curation_config', None)
     capacity_mod._cache = None
     index_bootstrap._INDEXES_BOOTSTRAPPED.clear()

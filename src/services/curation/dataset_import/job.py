@@ -91,8 +91,8 @@ async def _import_service(opensearch: Any, runtime: IngestRuntime, *, need_detec
         raise ImportRunError('this import runs the detector; none is configured')
     return CurationIngestService(
         opensearch=opensearch,
-        triton_pool=runtime.pool if need_detector else None,
-        frame_engine=runtime.engine if need_detector else None,
+        triton_pool=runtime.pool,
+        frame_engine=runtime.engine,
         registry=await get_class_registry().snapshot(),
         profile=profile,
         later_profiles=later,

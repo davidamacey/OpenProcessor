@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from curation.cross_project_leak._constants import SCOPED
+from curation.cross_project_leak._constants import SCOPED, image_id
 
 
 if TYPE_CHECKING:
@@ -35,11 +35,11 @@ READ_CROP_FOR: dict[tuple[str, str], str] = {
     ('GET', '/crops/{crop_id}/region_thumbnail'): 'item-0004'
 }
 
-# Reads of an image other than ``-img-0001``: the one whose file the seed wrote under the shared
+# Reads of an image other than image 1: the one whose file the seed wrote under the shared
 # source root, so the pixel routes reach the file.
-READ_IMAGE_FOR: dict[tuple[str, str], str] = {
-    ('GET', '/images/{image_id}/file'): 'img-0002',
-    ('GET', '/images/{image_id}/thumbnail'): 'img-0002',
+READ_IMAGE_FOR: dict[tuple[str, str], int] = {
+    ('GET', '/images/{image_id}/file'): 2,
+    ('GET', '/images/{image_id}/thumbnail'): 2,
 }
 
 # Reads whose query names one of the bound project's own files or rows, so it cannot be a fixed
@@ -49,7 +49,7 @@ SLUG_QUERIES: dict[tuple[str, str], Callable[[str], dict[str, dict[str, str]]]] 
     ('GET', '/near_duplicates/groups'): lambda _slug: {'params': {'level': 'image'}},
     ('GET', '/near_duplicates/groups/{group_id}'): lambda _slug: {'params': {'level': 'image'}},
     ('GET', '/review/{tab}/locate'): lambda slug: {'params': {'crop_id': f'{slug}-item-0001'}},
-    ('GET', '/images/locate'): lambda slug: {'params': {'target_image_id': f'{slug}-img-0001'}},
+    ('GET', '/images/locate'): lambda slug: {'params': {'target_image_id': image_id(slug)}},
     ('GET', '/crops/locate'): lambda slug: {'params': {'crop_id': f'{slug}-item-0001'}},
     ('GET', '/search/similar'): lambda slug: {'params': {'crop_id': f'{slug}-item-0001'}},
     ('GET', '/search/text'): lambda _slug: {'params': {'q': 'truck'}},
