@@ -30,7 +30,6 @@ class FakeClient:
 class Store(IngestMixin):
     def __init__(self, client: FakeClient) -> None:
         self.client = client  # type: ignore[assignment]
-        self.embedding_dim = 3
 
 
 class Assigner:

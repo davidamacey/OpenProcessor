@@ -24,7 +24,6 @@ class OcrMixin:
     """OCR index writes and text search."""
 
     client: AsyncOpenSearch
-    embedding_dim: int
 
     # =========================================================================
     # OCR Index Operations

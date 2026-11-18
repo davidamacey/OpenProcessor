@@ -7,6 +7,7 @@ index cache, the training metadata, ``index_dir`` and the lazily imported ``fais
 
 import json
 import logging
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any, Protocol
 
@@ -49,7 +50,9 @@ class IndexPersistenceMixin:
     """Save and load one index and its training metadata under ``index_dir``."""
 
     index_dir: Path
-    embedding_dim: int
+
+    embedding_dim_of: Callable[[ClusterIndex], int]
+
     faiss: Any
     _unloadable: set[ClusterIndex]
     _indexes: dict[ClusterIndex, FaissIvfIndex]
@@ -96,10 +99,11 @@ class IndexPersistenceMixin:
 
         try:
             index = self.faiss.read_index(str(index_path))
-            if getattr(index, 'd', None) != self.embedding_dim or not index.is_trained:
+            dim = self.embedding_dim_of(index_name)
+            if getattr(index, 'd', None) != dim or not index.is_trained:
                 raise ValueError(
                     f'index d={getattr(index, "d", None)} trained={index.is_trained}, '
-                    f'expected d={self.embedding_dim} trained'
+                    f'expected d={dim} trained'
                 )
             metadata: dict = {}
             if metadata_path.exists():

@@ -24,7 +24,6 @@ class SearchMixin:
     """Category k-NN search and index statistics."""
 
     client: AsyncOpenSearch
-    embedding_dim: int
 
     # =========================================================================
     # Category-Specific Search Methods

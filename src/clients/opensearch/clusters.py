@@ -25,7 +25,6 @@ class ClustersMixin:
     """Embedding extraction and cluster album queries."""
 
     client: AsyncOpenSearch
-    embedding_dim: int
 
     # =========================================================================
     # Embedding Extraction (for Cluster Training/Rebalancing)
