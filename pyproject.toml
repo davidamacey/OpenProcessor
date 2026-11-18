@@ -137,7 +137,6 @@ line-length = 100
 include = [
     "src/**/*.py",
     "export/**/*.py",
-    "models/**/*.py",
     "scripts/**/*.py",
     "tests/**/*.py",
     # Side-car container sources (trainer watcher, segmenter server, test
