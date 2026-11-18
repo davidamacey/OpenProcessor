@@ -122,8 +122,16 @@
       "was": "removed: the API finds the trainer as a consumer of the gpu_train queue"
     },
     {
+      "name": "OP_INGEST_GPU_DECODE",
+      "was": "removed: the frame engine decodes every photo; the API has no host stage to fall back to"
+    },
+    {
       "name": "OP_INGEST_GPU_MIN_MEGAPIXELS",
       "was": "removed: the frame engine decodes every image; OP_FRAME_ENGINE_MIN_MEGAPIXELS sets where its nvJPEG route starts"
+    },
+    {
+      "name": "OP_INGEST_INFLIGHT_MB",
+      "was": "removed: the engine decodes every photo; the API holds no decoded pixels to bound"
     },
     {
       "name": "OP_INGEST_PRIMARY_FEATURE_OUTPUT",

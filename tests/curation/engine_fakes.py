@@ -219,9 +219,7 @@ class Engine:
 def engine_service(tmp_path: Any, *, status: str = 'ok', **service_kwargs: Any):
     """``(service, opensearch, triton, engine, sizes)``: the ingest service with the engine on."""
     svc, os_fake, triton = _make_service(**service_kwargs)
-    svc.config = dataclasses.replace(
-        svc.config, ingest_gpu_decode=True, crop_cache_dir=tmp_path / 'crops'
-    )
+    svc.config = dataclasses.replace(svc.config, crop_cache_dir=tmp_path / 'crops')
     sizes: dict[bytes, tuple[int, int]] = {}
     engine = Engine(status, sizes)
     svc.frame_engine = engine

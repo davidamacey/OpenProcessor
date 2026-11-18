@@ -198,7 +198,7 @@ def test_the_megapixel_sample_buckets_headers_without_decoding(tmp_path: Path) -
         _img(root / f'small{i}.jpg', (100, 100))  # 0.01 MP
     for i in range(2):
         _img(root / f'big{i}.jpg', (2400, 1600))  # 3.84 MP, a large photo
-    result = _preview(BulkSource('folder', str(root)), gpu_decode=True)
+    result = _preview(BulkSource('folder', str(root)))
     sample = result.megapixels
     assert sample.sampled == 6
     assert sample.unreadable == 0
@@ -294,7 +294,7 @@ def test_estimate_uses_the_measured_rates_and_footprint_only(tmp_path: Path) -> 
     for i in range(4):
         _img(root / f's{i}.jpg', (100, 100))
     rates = {r.route: r for r in preflight_rates.RATES}
-    result = _preview(BulkSource('folder', str(root)), gpu_decode=True)
+    result = _preview(BulkSource('folder', str(root)))
     est = result.estimate
     assert est.basis == 'megapixel_sample'
     assert (
@@ -306,18 +306,8 @@ def test_estimate_uses_the_measured_rates_and_footprint_only(tmp_path: Path) -> 
     assert est.opensearch_bytes == round(4 * preflight_rates.OPENSEARCH_BYTES_PER_IMAGE.value)
 
 
-def test_large_photos_use_the_cpu_rate_when_gpu_decode_is_off(tmp_path: Path) -> None:
-    root = tmp_path / 'm'
-    _img(root / 'big.jpg', (2400, 1600))
-    rates = {r.route: r for r in preflight_rates.RATES}
-    on = _preview(BulkSource('folder', str(root)), gpu_decode=True)
-    off = _preview(BulkSource('folder', str(root)), gpu_decode=False)
-    assert on.estimate.duration_s_min == pytest.approx(1 / rates['gpu_large'].images_per_s)
-    assert off.estimate.duration_s_min == pytest.approx(1 / rates['cpu_large'].images_per_s)
-
-
 def test_without_headers_the_estimate_is_a_range_across_the_measured_routes() -> None:
-    est = preflight_rates.estimate(files=100, share_large=None, gpu_decode=True)
+    est = preflight_rates.estimate(files=100, share_large=None)
     rates = [r.images_per_s for r in preflight_rates.RATES]
     assert est.basis == 'rate_range'
     assert est.duration_s_min == pytest.approx(100 / max(rates))

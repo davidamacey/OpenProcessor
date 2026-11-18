@@ -124,7 +124,6 @@ async def _repeat(
 
 async def create_drawn_item(
     opensearch: AsyncOpenSearch,
-    pe: Any | None,
     *,
     image_id: str,
     bbox: Sequence[float],
@@ -208,5 +207,5 @@ async def create_drawn_item(
     await enqueue_image_counts(opensearch, [image_id])
     await rerank_image_items(opensearch, image_id)
     await near_dup_pending.enqueue_pending_bound('item', [crop_id], 'added')
-    embed = await embed_item_inline(opensearch, pe, crop_id)
+    embed = await embed_item_inline(opensearch, crop_id)
     return DrawnItem(await _stored(opensearch, crop_id, excludes) or {}, True, embed)

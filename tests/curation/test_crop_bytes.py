@@ -132,11 +132,11 @@ def test_a_cache_miss_cuts_the_same_rectangle_as_ingest(
 ) -> None:
     """The miss path cuts the stored box the way ingest cut the cached crop
     (``geometry.crop_rect``): clamped to the frame, never a padded column past the edge."""
-    from src.services.curation.ingest_index import crop_pil
+    from src.domain.image_geometry import crop_rect
 
-    img = Image.open(source_image).convert('RGB')
     x1, y1, x2, y2 = bbox
-    want = crop_pil(img, (x1 * 200, y1 * 100, x2 * 200, y2 * 100))
+    left, top, right, bottom = crop_rect((x1 * 200, y1 * 100, x2 * 200, y2 * 100), 200, 100)
+    want = Image.open(source_image).convert('RGB').crop((left, top, right, bottom))
 
     out = crop_bytes.crop_jpeg_from_disk(str(source_image), bbox)
 

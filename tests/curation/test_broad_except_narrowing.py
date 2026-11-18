@@ -65,9 +65,3 @@ async def test_prune_box_embeddings_propagates_a_programming_error() -> None:
 
     with pytest.raises(TypeError):
         await prune_box_embeddings(cast('Any', _Bug()), index='idx', crop_ids=['c1'])
-
-
-def test_undecodable_image_bytes_are_none_not_an_exception() -> None:
-    from src.services.curation import reprocess_embed
-
-    assert reprocess_embed._decode_image(b'not an image', 'x') is None

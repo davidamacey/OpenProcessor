@@ -37,8 +37,8 @@ def _shared(data: bytes) -> ContentRef:
 
 @pytest.fixture(autouse=True)
 def _every_file_has_one_imohash(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The bytes a test gives are hashed by the service (the byte bridge and the host stage)."""
-    monkeypatch.setattr('src.services.curation.ingest.content_ref_of', _shared)
+    """The bytes a test gives are hashed by the service."""
+    monkeypatch.setattr('src.services.near_duplicates.content_key.content_ref_of', _shared)
 
 
 @pytest.mark.asyncio

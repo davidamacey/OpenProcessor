@@ -159,7 +159,7 @@ def test_parallel_identical_creates_make_one_item(world: Any) -> None:
 
     async def draw() -> Any:
         return await create_drawn_item(
-            fake, FakePE(), image_id=image_id, bbox=BOX, class_name='car', request_id=request_id
+            fake, image_id=image_id, bbox=BOX, class_name='car', request_id=request_id
         )
 
     async def both() -> list[Any]:

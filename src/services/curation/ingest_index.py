@@ -17,7 +17,6 @@ from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-import cv2
 import numpy as np
 from opensearchpy.exceptions import OpenSearchException
 from sqlalchemy.exc import SQLAlchemyError, TimeoutError as PoolTimeoutError
@@ -27,12 +26,10 @@ from src.core.logging import get_logger, get_request_id
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Target
 from src.domain.embedding_state import EMBEDDED, FAILED
-from src.domain.image_geometry import crop_rect
 from src.domain.location_policy import apply_location_policy
 from src.services.clustering.assign import place_new
 from src.services.config_store.bound_project import bound_project_id
 from src.services.curation.image_completeness import holders_completeness
-from src.services.curation.ingest_gpu_decode import GpuDecodeFrame
 from src.services.curation.ingest_models import (
     ERROR_KIND_BLUR,
     ERROR_KIND_BULK_INDEX,
@@ -49,34 +46,33 @@ from src.services.curation.item_doc import (
     region_seed_status,
 )
 from src.services.curation.ops_metrics import count_batch_fallback, count_whole_event
-from src.services.detection.crop_quality import blur_ratio, crop_lap_var, image_lap_var
+from src.services.detection.crop_quality import blur_ratio
 from src.services.detection.geometry import bbox_norm as _bbox_norm_fn
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
 from src.services.embedding_spaces.readers import WriteFields, frame_vector_field, item_write_fields
 from src.services.near_duplicates import content_key, ingest_claim
 from src.services.near_duplicates.content_key import ClaimOutcome, ContentClaim
 from src.services.near_duplicates.ingest_claim import PhotoWrite
-from src.utils.cpu_pool import run_cpu
 from src.utils.retry import TRITON_CALL_ERRORS
 from src.utils.stage_timing import stage_timer
 from src.utils.task_group import run_all
 
 
-# What the Laplacian-variance maths raises: OpenCV, a missing host frame, a degenerate frame.
-BLUR_ERRORS = (cv2.error, ValueError, ArithmeticError)
+# What the Laplacian-variance maths raises: a missing engine frame, a degenerate frame.
+BLUR_ERRORS = (ValueError, ArithmeticError)
 
 
 if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
 
-    from PIL import Image
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.capture_metadata import CaptureMetadata
     from src.domain.content_ref import ContentRef
     from src.services.clustering.assign import Placement
     from src.services.curation.ingest import CurationIngestService
+    from src.services.curation.ingest_gpu_decode import GpuDecodeFrame
 
 
 logger = get_logger(__name__)
@@ -84,9 +80,9 @@ logger = get_logger(__name__)
 
 @dataclass
 class ImageContext:
-    """One decoded image, ready for :func:`index_items`.
+    """One image the engine decoded, ready for :func:`index_items`.
 
-    ``created`` is False when ``ingest_image`` resolved the bytes to an
+    ``created`` is False when the content lookup resolved the file to an
     image doc that already exists (exact-content dedup): its ``image_id`` and
     ``image_path`` are the existing doc's, and ``index_items`` writes no
     images doc for it.
@@ -95,8 +91,6 @@ class ImageContext:
     image_id: str
     image_path: str
     created: bool
-    pil: Image.Image | None
-    """The decoded frame; ``None`` when the GPU decode decoded the image (``gpu_frame``)."""
     width: int
     height: int
     imohash: str
@@ -106,8 +100,6 @@ class ImageContext:
     source: str
     source_identifier: str | None = None
     ingest_run_id: str | None = None
-    rgb: np.ndarray | None = None
-    """``pil``'s pixels as an HWC uint8 array when the decoder produced one (no copy for blur)."""
     gpu_frame: GpuDecodeFrame | None = None
     dataset_split: str | None = None
     """The split the images doc is filed under (a dataset import's); items
@@ -124,12 +116,13 @@ class ImageContext:
     incomplete by an ingest that failed or was killed). Its items are written and its list set;
     no other field of the doc is written."""
 
-    def require_pil(self) -> Image.Image:
-        """The host-side frame; raises when the GPU decode kept the pixels on the device."""
-        if self.pil is None:
-            msg = f'image {self.image_id} was decoded on the GPU and has no host frame'
+    def require_frame(self) -> GpuDecodeFrame:
+        """The engine's frame; raises when none was attached (a context is indexed only after the
+        engine answered for it)."""
+        if self.gpu_frame is None:
+            msg = f'image {self.image_id} has no engine frame to index'
             raise ValueError(msg)
-        return self.pil
+        return self.gpu_frame
 
 
 @dataclass
@@ -137,43 +130,6 @@ class IndexOutcome:
     result: IngestResult
     crop_ids: list[str] = field(default_factory=list)
     created_ids: list[str] = field(default_factory=list)
-
-
-def crop_pil(img: Image.Image, bbox_pixel: tuple[float, float, float, float]) -> Image.Image:
-    """The pixels of the box that is stored: ``bbox_pixel`` cut to the frame, so the crop (and its
-    PE vector) never carries the zero padding Pillow adds past the edge (#259)."""
-    rect = crop_rect(bbox_pixel, *img.size)
-    with stage_timer('crop'):
-        return img.crop(rect)
-
-
-def _box_bytes(items: list[DetectedItem]) -> int:
-    """RGB bytes of the item boxes: what cutting, blur-scoring and encoding the crops touch."""
-    return int(
-        sum(
-            max(0.0, x2 - x1) * max(0.0, y2 - y1) * 3
-            for x1, y1, x2, y2 in (i.bbox_pixel for i in items)
-        )
-    )
-
-
-def _crop_all(img: Image.Image, items: list[DetectedItem]) -> list[Image.Image]:
-    return [crop_pil(img, item.bbox_pixel) for item in items]
-
-
-def _full_frame_blur(img: Image.Image, rgb: np.ndarray | None) -> tuple[np.ndarray, float]:
-    """The RGB frame and its Laplacian variance (the denominator of every box's ratio)."""
-    with stage_timer('blur'):
-        if rgb is None:
-            rgb = np.asarray(img if img.mode == 'RGB' else img.convert('RGB'))
-        return rgb, image_lap_var(rgb, 'rgb')
-
-
-def _box_blurs(
-    rgb: np.ndarray, boxes: list[tuple[float, float, float, float]]
-) -> list[float | None]:
-    with stage_timer('blur'):
-        return [crop_lap_var(rgb, box, 'rgb') for box in boxes]
 
 
 async def place_vectors(item_ids: Sequence[str], vectors: np.ndarray) -> list[Placement]:
@@ -230,7 +186,7 @@ async def place_prepared(
 async def embed_items(
     service: CurationIngestService,
     items: list[DetectedItem],
-    crops: list[Image.Image] | GpuDecodeFrame,
+    crops: GpuDecodeFrame,
     width: int,
     height: int,
     image_path: str,
@@ -248,15 +204,8 @@ async def embed_items(
             items[i].embedding_state = state
             items[i].pe_embedding = None
     try:
-        if isinstance(crops, GpuDecodeFrame):
-            for i in wanted:
-                items[i].pe_embedding = crops.crop_embedding(items[i])
-        elif wanted:
-            embeddings = await service.pe_encoder.embed_crops(
-                [np.asarray(crops[i]) for i in wanted], max_batch=service.profile.batch_limit
-            )
-            for i, emb in zip(wanted, embeddings, strict=False):
-                items[i].pe_embedding = emb
+        for i in wanted:
+            items[i].pe_embedding = crops.crop_embedding(items[i])
     except TRITON_CALL_ERRORS as exc:
         logger.warning('ingest_embed_crops_failed', path=image_path, error=str(exc))
     for i in wanted:
@@ -270,10 +219,7 @@ async def _whole_frame_vector(service: CurationIngestService, ctx: ImageContext)
     if service.policy.embedding.mode == 'none':
         return None
     try:
-        if ctx.gpu_frame is not None:
-            return ctx.gpu_frame.whole_embedding
-        assert ctx.pil is not None
-        return await service.pe_encoder.embed_whole_frame_image(ctx.pil)
+        return ctx.require_frame().whole_embedding
     except TRITON_CALL_ERRORS as exc:
         logger.warning('ingest_embed_whole_frame_failed', path=ctx.image_path, error=str(exc))
         return None
@@ -341,27 +287,15 @@ async def prepare_image(
 ) -> PreparedImage | IndexOutcome:
     """Embed, score and name the items of one decoded image; a failed result when the blur
     cannot be computed."""
-    img, frame = ctx.pil, ctx.gpu_frame
+    frame = ctx.require_frame()
     full_w, full_h = ctx.width, ctx.height
     image_path = ctx.image_path
-    if frame is not None:
-        await embed_items(service, items, frame, full_w, full_h, image_path)
-    else:
-        assert img is not None
-        crops = await run_cpu(_crop_all, img, items, nbytes=_box_bytes(items))
-        await embed_items(service, items, crops, full_w, full_h, image_path)
+    await embed_items(service, items, frame, full_w, full_h, image_path)
 
     whole_frame_embedding = await _whole_frame_vector(service, ctx) if ctx.created else None
-    rgb_frame = None
     full_var = 0.0
     try:
-        if frame is not None:
-            full_var = frame.full_var()
-        else:
-            assert img is not None
-            rgb_frame, full_var = await run_cpu(
-                _full_frame_blur, img, ctx.rgb, nbytes=full_w * full_h * 3
-            )
+        full_var = frame.full_var()
     except BLUR_ERRORS as exc:
         logger.error('ingest_blur_failed', path=image_path, error=str(exc))
         return IndexOutcome(
@@ -384,15 +318,7 @@ async def prepare_image(
             sorted(range(len(items)), key=lambda i: (-areas[i], cids[i])), start=1
         )
     }
-    box_vars: list[float | None]
-    if frame is not None:
-        box_vars = [frame.box_var(item) for item in items]
-    elif rgb_frame is not None:
-        box_vars = await run_cpu(
-            _box_blurs, rgb_frame, [item.bbox_pixel for item in items], nbytes=_box_bytes(items)
-        )
-    else:
-        box_vars = [None] * len(items)
+    box_vars: list[float | None] = [frame.box_var(item) for item in items]
     return PreparedImage(
         ctx, items, cids, bnorms, areas, rank_by_idx, full_var, box_vars,
         whole_frame_embedding, seed_region, secondary_detector_error,
@@ -756,7 +682,6 @@ __all__ = [
     'PreparedImage',
     'commit_batch',
     'commit_group',
-    'crop_pil',
     'doc_context',
     'finish_commit',
     'index_items',

@@ -4628,10 +4628,6 @@
             "title": "Files",
             "type": "integer"
           },
-          "gpu_decode": {
-            "title": "Gpu Decode",
-            "type": "boolean"
-          },
           "kind": {
             "enum": [
               "folder",
@@ -4720,8 +4716,7 @@
           "symlinks_skipped",
           "missing",
           "outside_roots",
-          "unreadable_files",
-          "gpu_decode"
+          "unreadable_files"
         ],
         "title": "BulkPreview",
         "type": "object"
@@ -4731,10 +4726,6 @@
         "properties": {
           "embeddings_per_image": {
             "$ref": "#/components/schemas/PreviewMeasuredWire"
-          },
-          "gpu_decode": {
-            "title": "Gpu Decode",
-            "type": "boolean"
           },
           "header_sample": {
             "title": "Header Sample",
@@ -4767,7 +4758,6 @@
           "max_files",
           "max_seconds",
           "header_sample",
-          "gpu_decode",
           "rates",
           "embeddings_per_image",
           "opensearch_bytes_per_image",
@@ -26521,7 +26511,6 @@
           "route": {
             "enum": [
               "cpu_small",
-              "cpu_large",
               "gpu_large"
             ],
             "title": "Route",

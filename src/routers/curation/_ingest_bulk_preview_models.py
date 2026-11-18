@@ -71,11 +71,10 @@ class BulkPreview(BaseModel):
     missing: int
     outside_roots: int
     unreadable_files: int
-    gpu_decode: bool
 
 
 class PreviewRateWire(BaseModel):
-    route: Literal['cpu_small', 'cpu_large', 'gpu_large']
+    route: Literal['cpu_small', 'gpu_large']
     images_per_s: float
     source_section: str
     measured_on: str
@@ -95,7 +94,6 @@ class BulkPreviewConfig(BaseModel):
     max_files: int
     max_seconds: float
     header_sample: int
-    gpu_decode: bool
     rates: list[PreviewRateWire]
     embeddings_per_image: PreviewMeasuredWire
     opensearch_bytes_per_image: PreviewMeasuredWire

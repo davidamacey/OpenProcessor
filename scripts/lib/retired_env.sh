@@ -27,6 +27,8 @@ RETIRED_REMOVED_ENV=(
     "OP_FRAME_ENGINE_SWITCH_INTERVAL_MS|the engine is native and has no interpreter lock to tune"
     "OP_INGEST_READ_THREADS|the front hashes a photo and the engine reads it by key; the API reads no photo file"
     "OP_SEARCH_IMAGE_MAX_PIXELS|the engine's size limit answers the 413"
+    "OP_INGEST_INFLIGHT_MB|the engine decodes every photo; the API holds no decoded pixels to bound"
+    "OP_INGEST_GPU_DECODE|the frame engine decodes every photo; the API has no host stage to fall back to"
 )
 
 # refuse_retired_env FILE -- exit 2 naming the new variable for every retired name set in FILE

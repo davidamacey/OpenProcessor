@@ -148,7 +148,7 @@ in front of PostgreSQL.
   code takes the shared client, never builds its own.
 - **Preprocessing** (letterbox, normalization) runs in the API on CPU before
   the request. Keep the API layer to validation and decoding; the models own the
-  rest. The exception is photo ingest: with `OP_INGEST_GPU_DECODE` on, every photo goes
+  rest. The exception is photo ingest: every photo goes
   to the frame engine (`frame-engine`), which decodes it once (on the GPU for a baseline
   JPEG, on the CPU inside the engine for any other image), builds the detector input,
   the PE vectors, the blur scores and the crop JPEGs there and calls the models in

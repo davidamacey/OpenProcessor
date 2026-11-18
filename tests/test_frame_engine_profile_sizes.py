@@ -1,14 +1,14 @@
 """The frame engine's sizes per installer profile.
 
-The engine runs on Triton's card in every profile. A profile whose card has room for the GPU
-decode gives it its working sizes (the region every model input is a slice of, the CuPy pool cap,
-the frame budget); one without room sets ``ingest_gpu_decode`` false and runs the engine at the
-smallest sizes it starts with and one decode lane and one worker, where it is never called.
+The engine runs on Triton's card in every profile, and every photo of an ingest goes through it.
+A profile whose card has room gives it its working sizes (the region every model input is a slice
+of, the CuPy pool cap, the frame budget); one without room runs it at the smallest sizes it starts
+with, one decode lane and one worker.
 ``setup-openprocessor.sh`` mirrors the values (``_frame_engine_sizes_for_profile``) and
 ``openprocessor gpu plan`` sizes the engine from them (``scripts/lib/cli_gpu.sh``).
 
 The minimal profile's models take its whole 8 GB budget, so the idle engine (a core service) runs
-about 0.35 GB over it; docs-site/docs/deployment/gpu-sizing.mdx states that allowance.
+about 0.35 GB over it at the smallest sizes; docs-site/docs/deployment/gpu-sizing.mdx states that allowance.
 """
 
 from __future__ import annotations
@@ -70,20 +70,13 @@ def _cli_gpu_mib(name: str) -> int:
 
 
 def _engine_mib(sizes: tuple[int, ...]) -> int:
-    """Working (the GPU decode on): context, region and pool cap."""
+    """Context, region and pool cap."""
     region, pool = sizes[0], sizes[1]
     return _cli_gpu_mib('FRAME_ENGINE_CONTEXT_MIB') + region + pool
 
 
-def _idle_engine_mib(sizes: tuple[int, ...]) -> int:
-    """Never called (the GPU decode off): idle context, region and the frame budget it reserves."""
-    region, budget = sizes[0], sizes[2]
-    return _cli_gpu_mib('FRAME_ENGINE_IDLE_CONTEXT_MIB') + region + budget
-
-
 def _resident_mib(name: str) -> int:
-    sizes = _sizes(name)
-    return _engine_mib(sizes) if _profile(name)['ingest_gpu_decode'] else _idle_engine_mib(sizes)
+    return _engine_mib(_sizes(name))
 
 
 def _sh(script: str) -> str:
@@ -101,7 +94,8 @@ def _sh(script: str) -> str:
 def test_every_profile_sizes_the_engine_and_has_no_prep_instances(name: str) -> None:
     profile = _profile(name)
     assert 'gpu_image_prep_instances' not in profile
-    assert _sizes(name) == (WORKING if profile['ingest_gpu_decode'] else SMALLEST)
+    assert 'ingest_gpu_decode' not in profile
+    assert _sizes(name) == (WORKING if name == 'full' else SMALLEST)
 
 
 @pytest.mark.parametrize('name', NAMES)
@@ -111,15 +105,6 @@ def test_the_engine_starts_with_the_profile_sizes(name: str) -> None:
         limits = SETTING_RANGES[field]
         assert limits['kind'] == 'int'
         assert limits['lo'] <= value <= limits['hi'], f'{field}={value}'
-
-
-@pytest.mark.parametrize('name', NAMES)
-def test_the_decode_is_on_exactly_where_the_working_engine_fits_the_smallest_card(
-    name: str,
-) -> None:
-    floor = int(_sh(f'_profile_min_free_gb {name}')) * 1024
-    fits = MODELS_MIB[name] + _engine_mib(WORKING) <= floor
-    assert _profile(name)['ingest_gpu_decode'] is fits
 
 
 @pytest.mark.parametrize('name', NAMES)
@@ -157,12 +142,12 @@ def test_the_setup_mirror_equals_the_profile_file(name: str) -> None:
 
 @pytest.mark.parametrize('name', NAMES)
 def test_each_profiles_lanes_are_what_the_lane_arithmetic_gives(name: str) -> None:
-    """One lane where the decode is off; else what fits on the profile's smallest card beside its
+    """One lane at the smallest sizes; else what fits on the profile's smallest card beside its
     models (``frame_engine_lane_budget.profile_lanes``), at most the cap."""
     profile = _profile(name)
     floor_mib = int(_sh(f'_profile_min_free_gb {name}')) * 1024
     want = lane_budget.profile_lanes(
-        profile['ingest_gpu_decode'],
+        _sizes(name) == WORKING,
         floor_mib,
         MODELS_MIB[name],
         profile['frame_engine_region_mib'],

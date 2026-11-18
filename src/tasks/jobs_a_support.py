@@ -53,7 +53,6 @@ class WorkerIngest:
         from src.app.resources import AppResources
         from src.clients.pe_encoder import PEEncoder
         from src.services.classes.registry import get_class_registry
-        from src.services.curation.capture_read import read_capture
         from src.services.curation.detector_class_map import ensure_detector_classes
         from src.services.curation.ingest import CurationIngestService
         from src.services.curation.ingest_detector import refreshed_ingest_profiles
@@ -81,11 +80,9 @@ class WorkerIngest:
             triton_pool=self._pool,
             registry=await get_class_registry().snapshot(),
             profile=profile,
-            secondary_profile=later[0] if later else None,
             later_profiles=later,
             pe_encoder=PEEncoder(triton_pool=self._pool),
             policy=await get_ingest_policy(),
-            capture_reader=read_capture,
             location_policy=get_location_policy,
             class_ensurer=ensure_detector_classes,
             frame_engine=self._engine,

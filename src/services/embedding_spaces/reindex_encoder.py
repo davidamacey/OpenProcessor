@@ -1,9 +1,8 @@
 """The encoder side of the re-index job: one decode per image through the reprocess decode path.
 
 ``encode`` resolves each document to its image file, groups the documents by image, and calls the
-reprocess embed path (``reprocess_embed._target_vectors``: servable-path check, GPU decode for
-large photos, CPU decode otherwise, then the shared ``PEEncoder`` on Triton), so there is no
-second Triton client and no second decode. Only the models the shared ``PEEncoder`` serves can be
+reprocess embed path (``reprocess_embed._target_vectors``: the frame engine decodes the photo by
+its stored key and embeds its boxes), so there is no second engine client and no second decode. Only the models the shared ``PEEncoder`` serves can be
 built here (the frame encoder for a frame space, the crop encoder for an item or box space); a space of any other model is refused (fail closed) until its encoder is registered.
 """
 
@@ -32,19 +31,17 @@ if TYPE_CHECKING:
 
 
 class ReindexEncoder(Encoder):
-    """``opensearch`` resolves documents to images; ``pe`` is the shared ``PEEncoder``."""
+    """``opensearch`` resolves documents to images; ``gpu`` is the frame-engine route."""
 
     def __init__(
         self,
         opensearch: Any,
-        pe: Any,
-        gpu: GpuEmbedRoute | None = None,
+        gpu: GpuEmbedRoute,
         *,
         owned: Sequence[Any] = (),
     ) -> None:
         self._owned = list(owned)
         self._os = opensearch
-        self._pe = pe
         self._gpu = gpu
         self._gate = new_image_gate()
         self._checked: set[tuple[Any, Target]] = set()
@@ -113,7 +110,6 @@ class ReindexEncoder(Encoder):
                 return
             async with self._gate:
                 vectors = await _target_vectors(
-                    self._pe,
                     self._gpu,
                     images[image_id]['image_path'],
                     boxes if space.target is Target.ITEM else [],

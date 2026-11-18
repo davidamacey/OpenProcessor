@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any, cast
 import numpy as np
 import pytest
 import structlog.testing
-from _class_registry_fake import InMemoryRegistry
 
 from src.clients.curation_opensearch import RegistryClassEntry
 from src.config import DetectionProfile
@@ -100,26 +99,6 @@ class _NoSettingsDoc:
 
 
 @pytest.mark.asyncio
-async def test_ingest_service_receives_the_secondary_profile(
-    clean_env: pytest.MonkeyPatch,
-) -> None:
-    import src.app.resources as resources_module
-    import src.main as main_module
-
-    clean_env.setenv('OP_INGEST_PRIMARY_DETECTOR_MODEL', 'item_proposer')
-    clean_env.setenv('OP_INGEST_SECONDARY_DETECTOR_MODEL', 'ensemble_classifier')
-    clean_env.setattr(resources_module, 'get_async_triton_pool', object)
-    clean_env.setattr(resources_module, 'get_frame_engine_pool', object)
-    clean_env.setattr(main_module.app.state, 'pe_encoder', object(), raising=False)
-
-    service = await get_ingest_service(_NoSettingsDoc(), InMemoryRegistry())
-    assert service.profile.detector_model == 'item_proposer'
-    assert service.secondary_profile is not None
-    assert service.secondary_profile.detector_model == 'ensemble_classifier'
-    assert service.detector.secondary_profile is service.secondary_profile
-
-
-@pytest.mark.asyncio
 async def test_ingest_service_503s_on_retired_prefix(clean_env: pytest.MonkeyPatch) -> None:
     import src.main as main_module
     from src.core.exceptions import RequestRejectedError
@@ -138,9 +117,7 @@ class _Registry:
 
 
 def _decode(profile: DetectionProfile, classes: list[int]) -> list[Any]:
-    detector = WholeImageDetector(
-        triton_pool=None, registry=cast('Any', _Registry()), profile=profile
-    )
+    detector = WholeImageDetector(registry=cast('Any', _Registry()), profile=profile)
     n = len(classes)
     return detector.decode_primary_row(
         np.array([[64.0, 64.0, 320.0, 320.0]] * n, dtype=np.float32),
@@ -193,9 +170,7 @@ def test_default_primary_does_not_assign_class(tmp_path: Any) -> None:
     labels = tmp_path / 'labels.txt'
     labels.write_text('person\nbicycle\ncar\n')
     profile = DetectionProfile(name='item', labels_path=str(labels))
-    detector = WholeImageDetector(
-        triton_pool=None, registry=cast('Any', _DomainRegistry()), profile=profile
-    )
+    detector = WholeImageDetector(registry=cast('Any', _DomainRegistry()), profile=profile)
     items = detector.decode_primary_row(
         np.array([[64.0, 64.0, 320.0, 320.0]] * 2, dtype=np.float32),
         np.array([0.99, 0.2], dtype=np.float32),
@@ -218,9 +193,7 @@ def test_assigning_primary_labels_with_the_registry_class_of_the_same_name(
     labels = tmp_path / 'labels.txt'
     labels.write_text('person\nbicycle\ncar\n')
     profile = DetectionProfile(name='item', assigns_class=True, labels_path=str(labels))
-    detector = WholeImageDetector(
-        triton_pool=None, registry=_named_registry(('car', 7)), profile=profile
-    )
+    detector = WholeImageDetector(registry=_named_registry(('car', 7)), profile=profile)
     items = detector.decode_primary_row(
         np.array([[64.0, 64.0, 320.0, 320.0]], dtype=np.float32),
         np.array([0.99], dtype=np.float32),

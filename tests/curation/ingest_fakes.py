@@ -123,6 +123,39 @@ def _two_class_registry() -> FakeClassRegistry:
     return FakeClassRegistry([_FakeClassEntry(0, 'gadget'), _FakeClassEntry(1, 'widget')])
 
 
+def _attach_engine(
+    svc: CurationIngestService,
+    triton: FakeTritonPool,
+    detections: list[tuple[float, float, float, float, float, int]] | None,
+) -> None:
+    """Every photo of an ingest goes through the frame engine: the fake one answers ``detections``
+    (fractions of the network square, as ``FakeTritonPool`` takes them) for every photo, and
+    Triton has the encoders loaded."""
+    from curation.engine_fakes import Engine
+
+    given = detections if detections is not None else [(0.05, 0.05, 0.6, 0.6, 0.9, 1)]
+    engine = Engine('ok', {})
+    engine.read_sizes = True
+    engine.detections = np.array(
+        [
+            [x1 * PRIMARY_NET, y1 * PRIMARY_NET, x2 * PRIMARY_NET, y2 * PRIMARY_NET, score, cls]
+            for x1, y1, x2, y2, score, cls in given
+        ],
+        np.float32,
+    ).reshape(-1, 6)
+    svc.frame_engine = engine
+
+    async def is_model_ready(_model: str) -> bool:
+        return True
+
+    async def load_model(_model: str) -> None:
+        return None
+
+    loose = cast('Any', triton)
+    loose.is_model_ready = is_model_ready
+    loose.load_model = load_model
+
+
 def _make_service(
     *,
     detections: list[tuple[float, float, float, float, float, int]] | None = None,
@@ -159,4 +192,5 @@ def _make_service(
         pe_encoder=FakePEEncoder(),
         config=CurationConfig(),
     )
+    _attach_engine(svc, triton, detections)
     return svc, os_fake, triton

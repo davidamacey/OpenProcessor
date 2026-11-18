@@ -20,6 +20,7 @@ from curation.reprocess_fixtures import (
     items_index,
     jpeg_bytes,
     servable_root,
+    set_vector_source,
 )
 from curation.test_regions_router import _FakeRegionOS
 from src.domain.region_boxes import read_boxes
@@ -70,13 +71,18 @@ def _world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, **extra: Any) -> Que
     )
 
 
+async def _refresh(fake: Any, pe: Any) -> dict[str, int]:
+    set_vector_source(pe)
+    return await refresh_box_embeddings(fake, ['c1'])
+
+
 @pytest.mark.asyncio
 async def test_new_and_moved_boxes_are_embedded_and_valid_ones_left_alone(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     fake = _world(tmp_path, monkeypatch)
     pe = FakePE()
-    result = await refresh_box_embeddings(fake, ['c1'], pe=pe)
+    result = await _refresh(fake, pe)
 
     assert result == {'embedded': 2, 'pending': 0}
     assert pe.crop_calls == 2  # new + moved; kept has a valid vector, proposed is not embeddable
@@ -96,7 +102,7 @@ async def test_a_deleted_box_leaves_no_entry(
     doc[F.box_embeddings].append(
         {'box_id': 'gone', 'bbox_norm': [0.1, 0.1, 0.2, 0.2], 'embedding': [1.0, 1.0, 1.0]}
     )
-    await refresh_box_embeddings(fake, ['c1'], pe=FakePE())
+    await _refresh(fake, FakePE())
     assert 'gone' not in {e['box_id'] for e in docs(fake)['c1'][F.box_embeddings]}
 
 
@@ -109,7 +115,7 @@ async def test_an_encoder_failure_leaves_the_boxes_pending_and_raises_nothing(
             raise RuntimeError('triton down')
 
     fake = _world(tmp_path, monkeypatch)
-    result = await refresh_box_embeddings(fake, ['c1'], pe=Broken())
+    result = await _refresh(fake, Broken())
     assert result == {'embedded': 0, 'pending': 2}
     assert 'new' not in current_vectors(docs(fake)['c1'])
 
@@ -118,7 +124,6 @@ async def test_an_encoder_failure_leaves_the_boxes_pending_and_raises_nothing(
 async def test_without_an_encoder_the_boxes_are_pending(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr('src.services.curation.region_box_refresh._encoder', lambda: None)
     fake = _world(tmp_path, monkeypatch)
     assert await refresh_box_embeddings(fake, ['c1']) == {'embedded': 0, 'pending': 2}
 
@@ -129,9 +134,9 @@ async def test_nothing_missing_means_no_encoder_call(
 ) -> None:
     fake = _world(tmp_path, monkeypatch)
     pe = FakePE()
-    await refresh_box_embeddings(fake, ['c1'], pe=pe)
+    await _refresh(fake, pe)
     pe.crop_calls = 0
-    assert await refresh_box_embeddings(fake, ['c1'], pe=pe) == {'embedded': 0, 'pending': 0}
+    assert await _refresh(fake, pe) == {'embedded': 0, 'pending': 0}
     assert pe.crop_calls == 0
     assert read_boxes(docs(fake)['c1'], F)  # the box list itself was never rewritten
 

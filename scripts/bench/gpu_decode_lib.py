@@ -3,7 +3,7 @@ geometry the GPU path must reproduce exactly, the tensor-level gate (T of the pa
 section 7), the CPU/GPU routing crossover and the end-to-end ceiling arithmetic.
 
 No GPU, no network, no filesystem: the probes that touch the machine are in
-``gpu_decode_bench.py`` and ``gpu_decode_parity.py``; every number they report goes through a
+``gpu_decode_bench.py``; every number they report goes through a
 function here that ``tests/bench/test_gpu_decode_lib.py`` pins down.
 """
 
@@ -128,54 +128,6 @@ def pe_square_geometry(w: int, h: int, target: int = 336) -> PeSquare:
     scale = target / min(h, w)
     nh, nw = max(target, round(h * scale)), max(target, round(w * scale))
     return PeSquare(nw, nh, (nh - target) // 2, (nw - target) // 2)
-
-
-def centre_square_reference(rgb: np.ndarray, target: int = 336) -> np.ndarray:
-    """The CPU reference of the spike's ``pe_square_u8``: OpenCV ``INTER_LINEAR`` on
-    :func:`pe_square_geometry`. Bench-only: no product path cuts a crop this way."""
-    import cv2
-
-    g = pe_square_geometry(rgb.shape[1], rgb.shape[0], target)
-    resized = cv2.resize(rgb, (g.new_w, g.new_h), interpolation=cv2.INTER_LINEAR)
-    return resized[g.top : g.top + target, g.left : g.left + target]
-
-
-# ---------------------------------------------------------------------------- tensor gate
-
-
-class TensorDiff(NamedTuple):
-    best_shift: tuple[int, int]
-    mean_abs: float
-    max_abs: int
-    share_diff: float
-
-
-def _overlap(a: np.ndarray, b: np.ndarray, dy: int, dx: int) -> tuple[np.ndarray, np.ndarray]:
-    h, w = a.shape[:2]
-    ya, yb = (slice(dy, h), slice(0, h - dy)) if dy >= 0 else (slice(0, h + dy), slice(-dy, h))
-    xa, xb = (slice(dx, w), slice(0, w - dx)) if dx >= 0 else (slice(0, w + dx), slice(-dx, w))
-    return a[ya, xa].astype(np.int16), b[yb, xb].astype(np.int16)
-
-
-def tensor_diff(ref: np.ndarray, cand: np.ndarray, max_shift: int = 1) -> TensorDiff:
-    """Compare two HWC uint8 tensors; the shift (rows, cols) of ``cand`` that best matches.
-
-    The shift search catches an off-by-one pad or crop offset, which a mean difference alone
-    would report as blur.
-    """
-    if ref.shape != cand.shape:
-        msg = f'shape mismatch: {ref.shape} vs {cand.shape}'
-        raise ValueError(msg)
-    best: tuple[float, tuple[int, int]] | None = None
-    for dy in range(-max_shift, max_shift + 1):
-        for dx in range(-max_shift, max_shift + 1):
-            a, b = _overlap(cand, ref, dy, dx)
-            score = float(np.abs(a - b).mean())
-            if best is None or score < best[0] - 1e-12:
-                best = (score, (dy, dx))
-    assert best is not None
-    full = np.abs(ref.astype(np.int16) - cand.astype(np.int16))
-    return TensorDiff(best[1], float(full.mean()), int(full.max()), float((full > 0).mean()))
 
 
 # --------------------------------------------------------------------- stats and ceilings

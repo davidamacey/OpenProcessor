@@ -89,12 +89,6 @@ echo "OP_DATA_DIR=$D" >> .env
 Check `curl -s localhost:4607/_cluster/health` and the project document counts before you rely on
 it. The old volumes are kept; remove them (`docker volume rm`) only after you are satisfied.
 
-## Ingest settings that depend on where the files are
-
-- `OP_INGEST_INFLIGHT_MB` (default 1024): decoded megabytes one worker holds. Photos the GPU
-  decode takes are counted by their encoded size, so a 16-photo request of 20 MP no longer fills
-  the whole budget.
-
 Index-level levers that were tried and are not recommended for bulk runs on this index type
 (`refresh_interval` -1 or 30 s were 28 percent slower, because the HNSW graph is then built in
 one large flush; `translog.durability: async` gained 3 to 12 percent and gives up the crash

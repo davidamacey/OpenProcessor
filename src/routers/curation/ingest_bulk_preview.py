@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING
 
 from fastapi import Request
 
-from src.config import get_curation_config
 from src.routers._errors import server_error
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import router
@@ -57,12 +56,10 @@ _POLL_DISCONNECT_S = 0.5
 
 def preview_config() -> BulkPreviewConfig:
     """Served inside ``GET /ingest/bulk/config``."""
-    config = get_curation_config()
     return BulkPreviewConfig(
         max_files=PREVIEW_LIMITS.max_files,
         max_seconds=PREVIEW_LIMITS.max_seconds,
         header_sample=PREVIEW_LIMITS.header_sample,
-        gpu_decode=config.ingest_gpu_decode,
         rates=[PreviewRateWire(**asdict(r)) for r in preflight_rates.RATES],
         embeddings_per_image=PreviewMeasuredWire(**asdict(preflight_rates.EMBEDDINGS_PER_IMAGE)),
         opensearch_bytes_per_image=PreviewMeasuredWire(
@@ -93,7 +90,6 @@ def _wire(
         missing=result.missing,
         outside_roots=result.outside_roots,
         unreadable_files=result.unreadable_files,
-        gpu_decode=result.gpu_decode,
     )
 
 
@@ -101,8 +97,6 @@ async def _plan(
     body: BulkPreviewRequest,
 ) -> tuple[str, str, tuple[str, ...], Callable[..., Awaitable[PreviewResult]]]:
     """``(kind, target, extensions, run)`` for the request; ``run`` takes ``should_stop``."""
-    config = get_curation_config()
-    gpu_decode = config.ingest_gpu_decode
     if body.source_id is not None:
         defn = await load_source(body.source_id)
         if defn is None:
@@ -137,7 +131,6 @@ async def _plan(
                 extensions,
                 limits=PREVIEW_LIMITS,
                 should_stop=should_stop,
-                gpu_decode=gpu_decode,
             )
 
         async def run_s3(should_stop: Callable[[], bool]) -> PreviewResult:
@@ -153,7 +146,6 @@ async def _plan(
             source,
             limits=PREVIEW_LIMITS,
             should_stop=should_stop,
-            gpu_decode=gpu_decode,
         )
 
     return kind, path, extensions, run_path

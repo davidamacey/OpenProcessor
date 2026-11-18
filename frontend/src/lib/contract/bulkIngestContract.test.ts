@@ -81,7 +81,6 @@ describe('bulk ingest contract', () => {
         'max_files',
         'max_seconds',
         'header_sample',
-        'gpu_decode',
         'rates',
         'embeddings_per_image',
         'opensearch_bytes_per_image',
@@ -116,7 +115,6 @@ describe('bulk ingest contract', () => {
         'missing',
         'outside_roots',
         'unreadable_files',
-        'gpu_decode',
       ],
       'BulkPreview',
     );

@@ -201,12 +201,12 @@ def _stored_boxes(
 
     async def capture(
         _pool: Any, _data: bytes, plan: Any, _boxes: Any = None, **_named: Any
-    ) -> str:
+    ) -> Any:
         captured.append(plan)
-        return 'corrupt'  # the function then takes the CPU path and returns None
+        return ingest_gpu_decode.EngineFailure('corrupt', 'captured')  # the function answers None
 
-    original = reprocess.call_frame_engine
-    reprocess.call_frame_engine = capture
+    original = reprocess.call_engine
+    reprocess.call_engine = capture
     out = []
     try:
         for image_model, crop_model, crop_size in encoders:
@@ -227,7 +227,7 @@ def _stored_boxes(
                 }
             )
     finally:
-        reprocess.call_frame_engine = original
+        reprocess.call_engine = original
     return out
 
 

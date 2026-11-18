@@ -74,9 +74,7 @@ class PreviewResult:
     by_extension: dict[str, ExtensionTotals] = field(default_factory=dict)
     megapixels: MegapixelSample = field(default_factory=MegapixelSample)
     estimate: preflight_rates.Estimate = field(
-        default_factory=lambda: preflight_rates.estimate(
-            files=0, share_large=None, gpu_decode=False
-        )
+        default_factory=lambda: preflight_rates.estimate(files=0, share_large=None)
     )
     partial: bool = False
     stop_reason: StopReason | None = None
@@ -88,7 +86,6 @@ class PreviewResult:
     outside_roots: int = 0
     # Files that could not be statted.
     unreadable_files: int = 0
-    gpu_decode: bool = False
 
 
 class _Budget:
@@ -201,16 +198,11 @@ def _finish(
     budget: _Budget,
     sample: MegapixelSample,
     share_large: float | None,
-    *,
-    gpu_decode: bool,
 ) -> PreviewResult:
     result.megapixels = sample
-    result.gpu_decode = gpu_decode
     result.partial = budget.reason is not None
     result.stop_reason = budget.reason
-    result.estimate = preflight_rates.estimate(
-        files=result.files, share_large=share_large, gpu_decode=gpu_decode
-    )
+    result.estimate = preflight_rates.estimate(files=result.files, share_large=share_large)
     return result
 
 
@@ -255,7 +247,6 @@ async def preview_source(
     limits: PreviewLimits = PreviewLimits(),  # noqa: B008 - frozen defaults
     should_stop: Callable[[], bool] = lambda: False,
     clock: Callable[[], float] = time.monotonic,
-    gpu_decode: bool = True,
     walk_workers: int = 8,
 ) -> PreviewResult:
     """Preview a folder or manifest: the walk runs on a worker thread, the sampled sizes come from
@@ -265,7 +256,7 @@ async def preview_source(
         raise InvalidSourceError(f'cannot preview a {source.kind} source')
     scan = await asyncio.to_thread(_scan_source, source, limits, should_stop, clock, walk_workers)
     sample, share_large = await _sample_headers(scan.sample_paths, should_stop)
-    return _finish(scan.result, scan.budget, sample, share_large, gpu_decode=gpu_decode)
+    return _finish(scan.result, scan.budget, sample, share_large)
 
 
 def _preview_folder(
@@ -332,7 +323,6 @@ def preview_s3(
     limits: PreviewLimits = PreviewLimits(),  # noqa: B008 - frozen defaults
     should_stop: Callable[[], bool] = lambda: False,
     clock: Callable[[], float] = time.monotonic,
-    gpu_decode: bool = True,
 ) -> PreviewResult:
     """Preview a bucket/prefix by listing it (sizes and keys only, no object is read).
     Raises the allow-list errors of :meth:`S3Config.check` and the store's classified
@@ -354,7 +344,7 @@ def preview_s3(
         token = page.next_token
         if token is None or budget.reason is not None:
             break
-    return _finish(result, budget, MegapixelSample(), None, gpu_decode=gpu_decode)
+    return _finish(result, budget, MegapixelSample(), None)
 
 
 __all__ = [

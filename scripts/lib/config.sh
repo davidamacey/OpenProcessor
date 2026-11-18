@@ -285,18 +285,12 @@ generate_env_file() {
     [[ -f "$env_file" ]] && workers="$(sed -n 's/^API_WORKERS=//p' "$env_file" | tail -n1)"
     [[ -n "$workers" ]] || workers="$(api_workers_for_host)" || { log_error "could not read the CPU count to size API_WORKERS"; return 1; }
 
-    # An explicit GPU decode choice survives a forced regeneration too.
-    local gpu_decode="$PROFILE_INGEST_GPU_DECODE" kept_gpu_decode=""
-    [[ -f "$env_file" ]] && kept_gpu_decode="$(sed -n 's/^OP_INGEST_GPU_DECODE=//p' "$env_file" | tail -n1)"
-    [[ -n "$kept_gpu_decode" ]] && gpu_decode="$kept_gpu_decode"
-
     log_step "Generating .env file..."
 
     # --force re-applies the profile and GPU; every other value already in the file is kept.
     env_generate "$PROJECT_DIR/env.template" "$env_file" >/dev/null || return 1
     env_set_key "$env_file" GPU_PROFILE "$profile" \
         && env_set_key "$env_file" GPU_ID "$gpu_id" \
-        && env_set_key "$env_file" OP_INGEST_GPU_DECODE "$gpu_decode" \
         && env_set_key "$env_file" OP_FRAME_ENGINE_REGION_MIB "$PROFILE_FRAME_ENGINE_REGION_MIB" \
         && env_set_key "$env_file" OP_FRAME_ENGINE_POOL_MIB "$PROFILE_FRAME_ENGINE_POOL_MIB" \
         && env_set_key "$env_file" OP_FRAME_ENGINE_BUDGET_MIB "$PROFILE_FRAME_ENGINE_BUDGET_MIB" \
@@ -314,7 +308,7 @@ generate_env_file() {
 # =============================================================================
 
 # apply_profile_to_env PROFILE -- set the profile keys something reads (GPU_PROFILE,
-# OP_INGEST_GPU_DECODE, the frame engine's sizes) in the existing .env, leaving every other
+# the frame engine's sizes) in the existing .env, leaving every other
 # line alone. generate_env_file never rewrites an existing .env.
 apply_profile_to_env() {
     local profile="${1:-standard}"
@@ -324,11 +318,10 @@ apply_profile_to_env() {
     [[ -f "$env_file" ]] || { log_error "no .env at $env_file to update"; return 1; }
 
     local key value
-    for key in GPU_PROFILE OP_INGEST_GPU_DECODE OP_FRAME_ENGINE_REGION_MIB OP_FRAME_ENGINE_POOL_MIB \
+    for key in GPU_PROFILE OP_FRAME_ENGINE_REGION_MIB OP_FRAME_ENGINE_POOL_MIB \
             OP_FRAME_ENGINE_BUDGET_MIB OP_FRAME_ENGINE_LANES OP_FRAME_ENGINE_WORKERS; do
         case "$key" in
             GPU_PROFILE) value="$profile" ;;
-            OP_INGEST_GPU_DECODE) value="$PROFILE_INGEST_GPU_DECODE" ;;
             OP_FRAME_ENGINE_REGION_MIB) value="$PROFILE_FRAME_ENGINE_REGION_MIB" ;;
             OP_FRAME_ENGINE_POOL_MIB) value="$PROFILE_FRAME_ENGINE_POOL_MIB" ;;
             OP_FRAME_ENGINE_BUDGET_MIB) value="$PROFILE_FRAME_ENGINE_BUDGET_MIB" ;;
@@ -341,5 +334,5 @@ apply_profile_to_env() {
             printf '%s=%s\n' "$key" "$value" >> "$env_file"
         fi
     done
-    log_success ".env updated: GPU_PROFILE=$profile OP_INGEST_GPU_DECODE=$PROFILE_INGEST_GPU_DECODE"
+    log_success ".env updated: GPU_PROFILE=$profile"
 }

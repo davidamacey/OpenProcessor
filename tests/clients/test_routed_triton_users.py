@@ -107,9 +107,24 @@ async def test_the_import_job_opens_a_routed_pool(routed: list[dict[str, Any]]) 
     assert runtime.pe_encoder.triton_pool is runtime.pool
 
 
+@pytest.fixture
+def engine_pools(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """Every pool a caller opens on the frame engine (the pool itself is a stub)."""
+    from src.clients import frame_engine
+
+    asked: list[dict[str, Any]] = []
+
+    async def open_pool(**kwargs: Any) -> object:
+        asked.append(kwargs)
+        return object()
+
+    monkeypatch.setattr(frame_engine, 'open_pool', open_pool)
+    return asked
+
+
 @pytest.mark.asyncio
-async def test_the_reindex_encoder_opens_a_routed_pool(
-    monkeypatch: pytest.MonkeyPatch, routed: list[dict[str, Any]]
+async def test_the_reindex_encoder_opens_an_engine_pool(
+    monkeypatch: pytest.MonkeyPatch, engine_pools: list[dict[str, Any]]
 ) -> None:
     from src.tasks import embedding_reindex
 
@@ -118,13 +133,15 @@ async def test_the_reindex_encoder_opens_a_routed_pool(
 
     monkeypatch.setattr(embedding_reindex, 'opensearch_client', opensearch)
     await embedding_reindex._encoder()
-    assert routed == [{'pool_size': 4, 'max_concurrent': 64}]
+    assert engine_pools == [{'pool_size': 4, 'max_concurrent': 64}]
 
 
 @pytest.mark.asyncio
-async def test_the_embed_missing_stage_opens_a_routed_pool(routed: list[dict[str, Any]]) -> None:
-    from src.services.curation.autolabel.embed_stage import _owned_encoder
+async def test_the_embed_missing_stage_opens_an_engine_pool(
+    engine_pools: list[dict[str, Any]],
+) -> None:
+    from src.services.curation.autolabel.embed_stage import _owned_engine
 
-    pool, encoder = await _owned_encoder()
-    assert routed == [{'pool_size': 1, 'max_concurrent': 8}]
-    assert encoder.triton_pool is pool
+    pool, route = await _owned_engine()
+    assert engine_pools == [{'pool_size': 1, 'max_concurrent': 8}]
+    assert route.frame_engine is pool

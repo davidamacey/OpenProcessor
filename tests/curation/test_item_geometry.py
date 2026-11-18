@@ -149,7 +149,7 @@ def test_two_editors_with_the_same_revision_one_wins(world: Any) -> None:
     async def edit(bbox: list[float]) -> str:
         try:
             await edit_geometry(
-                world, FakePE(), 'it-1', bbox=bbox, expected_revision=0, drop_region_box_ids=[]
+                world, 'it-1', bbox=bbox, expected_revision=0, drop_region_box_ids=[]
             )
         except RequestRejectedError as exc:
             return 'conflict' if exc.status_code == 409 else 'error'

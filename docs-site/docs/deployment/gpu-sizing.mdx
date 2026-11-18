@@ -21,12 +21,12 @@ A profile (`minimal`, `small`, `standard` or `full`) is a set of **Triton model 
 does not choose which models exist. `scripts/setup.sh` and the installer detect your
 GPU and pick one from its VRAM.
 
-| Profile | VRAM | Example GPUs | Triton instances per model | Max batch | `ocr_pipeline` instances | GPU decode written to `.env` |
+| Profile | VRAM | Example GPUs | Triton instances per model | Max batch | `ocr_pipeline` instances | Frame engine sizes written to `.env` |
 |---|---|---|---|---|---|---|
-| `minimal` | under 12 GB | RTX 3060 8 GB, RTX 4060 | 1 | 16 | 1 | `OP_INGEST_GPU_DECODE=0` |
-| `small` | 12-15 GB | RTX 3080 Ti, RTX 3060 12 GB | 1 | 16 | 1 | `0` |
-| `standard` | 16-39 GB | RTX 4080, RTX 4090, 32 GB cards | 2 | 32 | 2 | `0` |
-| `full` | 40 GB+ | A6000, A100 | 4 | 64 | 4 | `1` |
+| `minimal` | under 12 GB | RTX 3060 8 GB, RTX 4060 | 1 | 16 | 1 | smallest |
+| `small` | 12-15 GB | RTX 3080 Ti, RTX 3060 12 GB | 1 | 16 | 1 | smallest |
+| `standard` | 16-39 GB | RTX 4080, RTX 4090, 32 GB cards | 2 | 32 | 2 | smallest |
+| `full` | 40 GB+ | A6000, A100 | 4 | 64 | 4 | working |
 
 The installer picks `full` only when the Triton card has **40 GB or more free**: the profile's
 models take 17,408 MiB and the frame engine (the GPU decode, on the same card) about 6 GB more at
@@ -74,9 +74,8 @@ What a profile changes, and what it does not:
   PaddleOCR models and `ocr_pipeline`: instance count, batch sizes and the GPU id
   (`gpus: [ 0 ]`). These are tracked files, so switching a profile in a checkout shows up
   in `git status`. The PE encoders are not touched. Triton reads them when it starts.
-- **It writes `GPU_PROFILE` and `OP_INGEST_GPU_DECODE` to `.env`**: the installer and
-  `scripts/setup.sh` when there is no `.env` yet, `./openprocessor profile` into the existing one. The installer uses `GPU_PROFILE` for its model setup, and the API reads
-  `OP_INGEST_GPU_DECODE`.
+- **It writes `GPU_PROFILE` and the frame engine's sizes to `.env`**: the installer and
+  `scripts/setup.sh` when there is no `.env` yet, `./openprocessor profile` into the existing one. The installer uses `GPU_PROFILE` for its model setup,.
 - **It does not change the model list.** The Triton load list is fixed in
   `docker-compose.yml` (the opt-in `OP_LOAD_PROFILE=ingest` replaces it, see above). A model that was never exported stays unloaded and the server
   keeps running (`--exit-on-error=false`). `scripts/setup.sh --profile=minimal` exports the
@@ -90,7 +89,7 @@ What a profile changes, and what it does not:
 ### Switching profile later
 
 `./openprocessor profile <name>` needs a checkout. It regenerates the Triton configs and sets
-`GPU_PROFILE` and `OP_INGEST_GPU_DECODE` in the existing `.env`, leaving the other lines alone:
+`GPU_PROFILE` and the frame engine's sizes in the existing `.env`, leaving the other lines alone:
 
 ```bash
 ./openprocessor profile standard      # rewrites models/*/config.pbtxt, updates .env

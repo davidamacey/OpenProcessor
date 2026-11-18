@@ -7,11 +7,9 @@ turning back into unattributed API CPU.
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 import io
 from types import SimpleNamespace
-from typing import Any, cast
 
 import numpy as np
 import pytest
@@ -76,53 +74,6 @@ def test_file_hash_is_timed() -> None:
     assert _bytes('hash') - nbytes == 2 * len(data)
 
 
-def test_whole_frame_preprocess_and_request_build_are_timed() -> None:
-    from src.clients.pe_encoder import PEEncoder
-
-    class _Result:
-        def as_numpy(self, _name: str) -> np.ndarray:
-            return np.ones((1, 1024), dtype=np.float32)
-
-    class _Pool:
-        async def infer(self, _model, _inputs, **_kw):
-            return _Result()
-
-    encoder = PEEncoder(triton_pool=_Pool())  # type: ignore[arg-type]
-    whole, built = _count('whole_frame_preprocess'), _count('triton_request')
-    vector = asyncio.run(
-        encoder.embed_whole_frame_image(Image.open(io.BytesIO(_jpeg())).convert('RGB'))
-    )
-    assert vector is not None
-    assert vector.shape == (1024,)
-    assert _count('whole_frame_preprocess') - whole == 1
-    assert _count('triton_request') - built == 1
-
-
-def test_detector_request_build_is_timed() -> None:
-    from src.config import DetectionProfile
-    from src.services.curation.ingest_detect import WholeImageDetector
-
-    class _Result:
-        def as_numpy(self, name: str) -> np.ndarray:
-            return {'output0': np.zeros((1, 1, 6), dtype=np.float32)}[name]
-
-    class _Pool:
-        async def get_model_input_datatype(self, _model):
-            return 'UINT8'
-
-        async def infer(self, _model, _inputs, **_kw):
-            return _Result()
-
-    detector = WholeImageDetector(
-        triton_pool=_Pool(),
-        registry=cast('Any', SimpleNamespace(get=lambda _i: None)),
-        profile=DetectionProfile(name='item', detector_model='det', input_size=64),
-    )
-    built = _count('triton_request')
-    assert asyncio.run(detector.run_primary(Image.new('RGB', (80, 50)))) == []
-    assert _count('triton_request') - built == 1
-
-
 def test_opensearch_serializer_is_timed_and_encodes_like_the_stock_one() -> None:
     from opensearchpy.serializer import JSONSerializer
 
@@ -162,29 +113,3 @@ def index_service(tmp_path):
         _bulk_index=_bulk_index,
         _publish_created=_no_publish,
     )
-
-
-def test_index_items_times_blur_and_document_build(index_service) -> None:
-    from src.domain.content_ref import ContentRef
-    from src.services.curation.ingest_index import ImageContext, index_items
-    from src.services.curation.item_doc import DetectedItem
-    from src.services.near_duplicates.content_key import content_image_id
-
-    data = _jpeg(128, 96)
-    ctx = ImageContext(
-        image_id=content_image_id('h'),
-        image_path='/x.jpg',
-        created=True,
-        pil=Image.open(io.BytesIO(data)).convert('RGB'),
-        width=128,
-        height=96,
-        imohash='h',
-        content=ContentRef(1, 'h', 'f' * 64),
-        source='t',
-    )
-    items = [DetectedItem(bbox_pixel=(10.0, 10.0, 60.0, 50.0), score=0.9)]
-    blur, docs = _count('blur'), _count('doc_build')
-    outcome = asyncio.run(index_items(index_service, ctx, items))
-    assert outcome.result.status == 'success'
-    assert _count('blur') - blur == 2  # the whole frame, then the one box
-    assert _count('doc_build') - docs == 2  # the images document, then the one item

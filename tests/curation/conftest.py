@@ -297,3 +297,28 @@ def derived_engine(derived_store: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     monkeypatch.setattr(derived_files, 'call_engine', fake)
     monkeypatch.setattr(AppResources, 'frame_engine_pool', object())
     return fake
+
+
+@pytest.fixture(autouse=True)
+def _fake_embed_engine(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The embed pass makes its vectors from a ``FakePE`` instead of calling a frame engine (a
+    module that sends a real engine call through a fake server overrides this fixture with a
+    no-op). ``set_vector_source`` names the source the edit routes embed through."""
+    from curation import reprocess_fixtures as fx
+    from src.services.curation import (
+        item_embed_inline,
+        region_box_refresh,
+        reprocess_embed,
+        reprocess_images,
+    )
+
+    fx.set_vector_source(None)
+
+    async def route_of(service: Any) -> Any:
+        return fx.FakeEngineRoute(service.pe_encoder)
+
+    monkeypatch.setattr(reprocess_embed, 'embed_on_gpu', fx.fake_embed_on_gpu)
+    monkeypatch.setattr(reprocess_embed, 'photo_file_for_path', fx.fake_photo_file_for_path)
+    monkeypatch.setattr(reprocess_images, 'gpu_embed_route', route_of)
+    monkeypatch.setattr(item_embed_inline, 'app_embed_route', fx.source_route)
+    monkeypatch.setattr(region_box_refresh, 'app_embed_route', fx.source_route)

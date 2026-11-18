@@ -26,7 +26,7 @@ LARGE_PHOTO_MEGAPIXELS = 3.0
 
 @dataclass(frozen=True)
 class Rate:
-    route: Literal['cpu_small', 'cpu_large', 'gpu_large']
+    route: Literal['cpu_small', 'gpu_large']
     images_per_s: float
     source_section: str
     measured_on: str
@@ -46,12 +46,6 @@ RATES: tuple[Rate, ...] = (
         29.0,
         DECODE_SECTION,
         'COCO frames (0.3 MP), CPU decode, detect + embed, /ingest/batch, 1 x A6000',
-    ),
-    Rate(
-        'cpu_large',
-        27.0,
-        DECODE_SECTION,
-        'Commons photos (12 to 24 MP), CPU decode, detect + embed, /ingest/batch, 1 x A6000',
     ),
     Rate(
         'gpu_large',
@@ -82,7 +76,7 @@ class Estimate:
     opensearch_bytes: int
 
 
-def estimate(*, files: int, share_large: float | None, gpu_decode: bool) -> Estimate:
+def estimate(*, files: int, share_large: float | None) -> Estimate:
     """Duration and footprint for ``files`` images. ``share_large`` is the sampled share
     of images at or above :data:`LARGE_PHOTO_MEGAPIXELS`, or ``None`` when no sizes are known."""
     rates = {r.route: r.images_per_s for r in RATES}
@@ -91,7 +85,7 @@ def estimate(*, files: int, share_large: float | None, gpu_decode: bool) -> Esti
         basis: Literal['megapixel_sample', 'rate_range'] = 'rate_range'
         low, high = files / fastest, files / slowest
     else:
-        large_rate = rates['gpu_large'] if gpu_decode else rates['cpu_large']
+        large_rate = rates['gpu_large']
         large = files * share_large
         low = high = (files - large) / rates['cpu_small'] + large / large_rate
         basis = 'megapixel_sample'

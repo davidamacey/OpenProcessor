@@ -14,11 +14,9 @@ photos are brought to the flow.
    collapse onto a single representative (``batch_dup_of``). Copies in *concurrent* requests are
    kept apart at write time: the images doc is created under a content-derived id, and the copy
    that loses the create is a ``duplicate``.
-2. **Admission**: a request of the host stage charges the decoded megabytes of its new photos
-   against the process's in-flight cap, so more clients queue here; a photo of the engine stage
-   holds nothing in the API (the engine reads and decodes the file) and is not charged. When the
-   project uses the frame engine and the request has a new photo but the engine is not ready, the
-   request answers 503 before any work.
+2. **Admission**: a photo holds nothing in the API (the engine reads and decodes the file). When
+   the request has a new photo but the engine is not ready, the request answers 503 before any
+   work.
 3. **One flow per wave**: every new photo moves on its own from the engine's answer to its write
    (:mod:`~src.services.curation.ingest_finish`): the API never decodes it (the engine does), and
    the database work is at most three commit groups. Photos of one ``imohash`` that cannot be
@@ -37,18 +35,13 @@ and the caller resends.
 
 from __future__ import annotations
 
-import asyncio
-import contextlib
-import time
 from typing import TYPE_CHECKING, Literal
 
-from src.clients import photo_path
-from src.clients.storage.roots import RootNotConfiguredError
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.services.curation.ingest_dedup import held_back_result
 from src.services.curation.ingest_finish import PhotoJob
-from src.services.curation.ingest_gpu_decode import engine_ready, engine_stage_applies
+from src.services.curation.ingest_gpu_decode import engine_ready, require_engine_stage
 from src.services.curation.ingest_models import (
     ERROR_KIND_ENGINE_UNAVAILABLE,
     TRANSIENT_ERROR_KINDS,
@@ -57,8 +50,6 @@ from src.services.curation.ingest_models import (
     IngestSummary,
 )
 from src.services.curation.ops_metrics import record_ingest_result
-from src.utils.cpu_pool import encoded_nbytes, ingest_gate, mib
-from src.utils.stage_timing import observe_stage
 
 
 if TYPE_CHECKING:
@@ -172,20 +163,6 @@ def _copies_to_retry(
     return retry
 
 
-def _decoded_mib(files: Sequence[PhotoFile], indices: list[int]) -> int:
-    """The decoded megabytes the host stage will hold for ``indices``, from each file's header
-    (a file whose header cannot be read counts 1; the host stage fails it)."""
-    total = 0
-    for i in indices:
-        try:
-            path = str(photo_path.key_path(files[i].key))
-        except (photo_path.UnservablePathError, RootNotConfiguredError):
-            total += mib(None)
-            continue
-        total += mib(encoded_nbytes(path))
-    return total
-
-
 def _summarize(results: list[IngestResult]) -> IngestSummary:
     summary = IngestSummary()
     for res in results:
@@ -250,47 +227,40 @@ async def run_ingest_batch(
 
     batch_dup_of, non_dup = _group_batch(hashes, files, existing_ids)
 
-    # A host-stage request holds the decoded megabytes it will bring against the process's
-    # in-flight cap, so more clients queue here instead of all working at once (#241). A photo
-    # of the engine stage is never read or decoded in the API: it holds nothing.
-    use_engine = engine_stage_applies(service)
-    if use_engine and non_dup and not await engine_ready(service):
+    require_engine_stage(service)
+    if non_dup and not await engine_ready(service):
         msg = 'the image engine is not ready'
         raise EngineUnavailableError(msg)
-    held = 0 if use_engine or not non_dup else await asyncio.to_thread(_decoded_mib, files, non_dup)
-    wait_start = time.perf_counter()
-    async with ingest_gate().hold(held) if held else contextlib.nullcontext():
-        observe_stage('admission_wait', time.perf_counter() - wait_start)
 
-        def job(i: int, looked_up: Resolved | None = None) -> PhotoJob:
-            # Clients match results to request entries by source_identifier, so
-            # every duplicate carries its own, even though image_id is shared.
-            return PhotoJob(
-                files[i],
-                image_paths[i],
-                source,
-                source_identifier=source_identifiers[i] if source_identifiers else None,
-                ingest_run_id=ingest_run_id,
-                resolved=looked_up,
-            )
+    def job(i: int, looked_up: Resolved | None = None) -> PhotoJob:
+        # Clients match results to request entries by source_identifier, so
+        # every duplicate carries its own, even though image_id is shared.
+        return PhotoJob(
+            files[i],
+            image_paths[i],
+            source,
+            source_identifier=source_identifiers[i] if source_identifiers else None,
+            ingest_run_id=ingest_run_id,
+            resolved=looked_up,
+        )
 
-        for n, wave in enumerate(_rounds(non_dup, hashes)):
-            # The first wave's files were resolved above, before anything of this batch was
-            # stored; a later wave resolves again, now that the earlier file it waited for is.
-            looked_up = (
-                [resolved[i] for i in wave]
-                if n == 0
-                else await service.resolve_contents([files[i].content for i in wave])
-            )
-            jobs = [job(i, r) for i, r in zip(wave, looked_up, strict=True)]
-            stored.update(zip(wave, await service.ingest_photos(jobs), strict=True))
-        if non_dup and all(stored[i].error_kind == ERROR_KIND_ENGINE_UNAVAILABLE for i in non_dup):
-            msg = 'the image engine took none of the new photos of this request'
-            raise EngineUnavailableError(msg)
-        retry = _copies_to_retry(batch_dup_of, stored, image_paths, source_identifiers)
-        for again in _rounds(retry, hashes):
-            jobs = [job(i) for i in again]
-            stored.update(zip(again, await service.ingest_photos(jobs), strict=True))
+    for n, wave in enumerate(_rounds(non_dup, hashes)):
+        # The first wave's files were resolved above, before anything of this batch was
+        # stored; a later wave resolves again, now that the earlier file it waited for is.
+        looked_up = (
+            [resolved[i] for i in wave]
+            if n == 0
+            else await service.resolve_contents([files[i].content for i in wave])
+        )
+        jobs = [job(i, r) for i, r in zip(wave, looked_up, strict=True)]
+        stored.update(zip(wave, await service.ingest_photos(jobs), strict=True))
+    if non_dup and all(stored[i].error_kind == ERROR_KIND_ENGINE_UNAVAILABLE for i in non_dup):
+        msg = 'the image engine took none of the new photos of this request'
+        raise EngineUnavailableError(msg)
+    retry = _copies_to_retry(batch_dup_of, stored, image_paths, source_identifiers)
+    for again in _rounds(retry, hashes):
+        jobs = [job(i) for i in again]
+        stored.update(zip(again, await service.ingest_photos(jobs), strict=True))
 
     results = [
         _result_of(i, image_paths, hashes, source_identifiers, existing_ids, batch_dup_of, stored)

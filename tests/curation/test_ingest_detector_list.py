@@ -113,7 +113,7 @@ def test_a_later_fill_that_is_not_one_grey_refuses_the_plan_by_name(tmp_path: Pa
     )
     with pytest.raises(ingest_gpu_decode.LaterDetectorFillError, match='later_a'):
         ingest_gpu_decode.ingest_engine_plan(svc)
-    assert ingest_gpu_decode.engine_stage_applies(svc)  # the main fill is fine: no host stage
+    ingest_gpu_decode.require_engine_stage(svc)  # the main fill is fine: the engine takes it
 
 
 @pytest.mark.asyncio
@@ -239,8 +239,8 @@ def _detectors(
     )
     sec = DetectionProfile(name='secondary', detector_model='sec', labels_path=labels, **later)
     return (
-        WholeImageDetector(triton_pool=None, registry=registry, profile=main),
-        WholeImageDetector(triton_pool=None, registry=registry, profile=sec),
+        WholeImageDetector(registry=registry, profile=main),
+        WholeImageDetector(registry=registry, profile=sec),
     )
 
 

@@ -210,10 +210,10 @@ class PhotoFront(FrontCalls):
 
 
 def _content_of(data: bytes) -> ContentRef:
-    """What the service itself would hash the bytes to (a test may replace ``content_ref_of`` there)."""
-    from src.services.curation import ingest
+    """What the service itself would hash the bytes to."""
+    from src.services.near_duplicates import content_key
 
-    return ingest.content_ref_of(data)
+    return content_key.content_ref_of(data)
 
 
 #: The root name of the keys :class:`OfflinePhotos` makes (no deployment has a root of that name).

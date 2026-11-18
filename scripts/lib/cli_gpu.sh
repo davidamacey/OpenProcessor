@@ -10,10 +10,8 @@ _CLI_GPU_SH_LOADED=1
 
 # The frame engine's GPU memory besides its region (measured on an A6000, frame engine image,
 # 2026-11-14). Working: the CUDA context, CuPy, NVRTC and the nvJPEG lane buffers it grows once it
-# decodes, on top of its CuPy pool cap. Idle (never called, OP_INGEST_GPU_DECODE=0): the context
-# on top of the frame budget it reserves at start; 342 MiB at 16/64/64 MiB, 1 lane, 1 worker.
+# decodes, on top of its CuPy pool cap.
 FRAME_ENGINE_CONTEXT_MIB=1024
-FRAME_ENGINE_IDLE_CONTEXT_MIB=262
 
 # MiB one instance of MODEL takes on its card: the registry's measured value when the database
 # is up (model_engines.device_mib_measured), else the GPU_MIB_PER_INSTANCE the model ships in
@@ -96,37 +94,18 @@ _gpu_plan_placement() {
     return "$rc"
 }
 
-# Say whether the GPU decode is on and why. Refuses nothing: the frame engine runs on Triton's
-# card in every profile and ingest falls back to the CPU path per image, so a forced-on card
-# without room only warns. Its size (.env, else the engine's defaults): working, the context plus
-# its region plus its pool cap; idle (decode off, never called), the idle context plus its region
-# plus its frame budget.
+# Say what the frame engine takes on the primary card: every photo of an ingest goes through it, so
+# there is no off switch. Refuses nothing: a card without room for the engine's size (.env, else the
+# engine's defaults: the context plus its region plus its pool cap) only warns.
 _gpu_plan_decode() {
-    local ids="$1" table="$2" running="$3" primary_mib="$4" setting profile source primary
-    local decode_mib idle_mib region pool budget
-    setting="$(_env_value OP_INGEST_GPU_DECODE)"
+    local ids="$1" table="$2" running="$3" primary_mib="$4" profile primary
+    local decode_mib region pool
     profile="$(_env_value GPU_PROFILE)"
     profile="${profile:-standard}"
     region="$(_env_value OP_FRAME_ENGINE_REGION_MIB)"
     pool="$(_env_value OP_FRAME_ENGINE_POOL_MIB)"
-    budget="$(_env_value OP_FRAME_ENGINE_BUDGET_MIB)"
     decode_mib=$(( FRAME_ENGINE_CONTEXT_MIB + ${region:-1024} + ${pool:-4096} ))
-    idle_mib=$(( FRAME_ENGINE_IDLE_CONTEXT_MIB + ${region:-1024} + ${budget:-2048} ))
-    if [[ -n "$setting" ]]; then
-        source="OP_INGEST_GPU_DECODE=${setting} in .env"
-    else
-        setting=1
-        source="code default (on); the installer writes 0 for profiles without room"
-    fi
-    case "${setting,,}" in
-        1|true|yes|on) setting=1 ;;
-        *) setting=0 ;;
-    esac
-    if (( setting == 0 )); then
-        echo "  GPU decode (ingest): off (${source}); photos decode on the CPU. The frame engine holds about ${idle_mib} MiB on the primary card at its current sizes"
-        return 0
-    fi
-    echo "  GPU decode (ingest): on (${source}); the frame engine holds about ${decode_mib} MiB more on the primary card"
+    echo "  Frame engine (ingest): the frame engine holds about ${decode_mib} MiB on the primary card"
     primary="$(tr ',' '\n' <<< "$ids" | sort -n | head -1)"
     local idx name total used cc need=$(( primary_mib + decode_mib )) have
     # shellcheck disable=SC2034  # name and cc are positional fields of the nvidia-smi row
@@ -135,7 +114,7 @@ _gpu_plan_decode() {
         # A running Triton already holds its models, so only the card's total can be judged then.
         if [[ "$running" == 1 ]]; then have=$total; else have=$(( total - used )); fi
         if (( have < need )); then
-            log_warn "GPU ${idx} has ${have} MiB $([[ "$running" == 1 ]] && echo total || echo free); the ${profile} profile's models (${primary_mib} MiB) plus the frame engine (${decode_mib} MiB) need about ${need} MiB. Without room the engine cannot hold its frames and ingest stays on the CPU path; set OP_INGEST_GPU_DECODE=0 and the profile's small engine sizes (openprocessor profile) to silence this"
+            log_warn "GPU ${idx} has ${have} MiB $([[ "$running" == 1 ]] && echo total || echo free); the ${profile} profile's models (${primary_mib} MiB) plus the frame engine (${decode_mib} MiB) need about ${need} MiB. Without room the engine cannot hold its frames and ingest answers 503 engine_unavailable; use the profile's small engine sizes (openprocessor profile)"
         fi
     done <<< "$table"
 }

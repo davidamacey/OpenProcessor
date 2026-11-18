@@ -134,12 +134,6 @@ get_profile_description() {
     esac
 }
 
-# 1 when the profile file turns the GPU decode on (it needs about 8.5 GB more on the
-# Triton card), else 0. A missing key is 0: never grow a card's footprint by omission.
-profile_ingest_gpu_decode() {
-    if grep -Eq '"ingest_gpu_decode"[[:space:]]*:[[:space:]]*true' "$1"; then echo 1; else echo 0; fi
-}
-
 # Load profile configuration from JSON
 load_profile() {
     local profile="${1:-$SELECTED_PROFILE}"
@@ -164,9 +158,7 @@ load_profile() {
     PROFILE_FRAME_ENGINE_LANES=$(grep -o '"frame_engine_lanes"[[:space:]]*:[[:space:]]*[0-9]*' "$profile_file" | grep -o '[0-9]*$')
     PROFILE_FRAME_ENGINE_WORKERS=$(grep -o '"frame_engine_workers"[[:space:]]*:[[:space:]]*[0-9]*' "$profile_file" | grep -o '[0-9]*$')
 
-    PROFILE_INGEST_GPU_DECODE=$(profile_ingest_gpu_decode "$profile_file")
-
-    export PROFILE_NAME PROFILE_INSTANCE_COUNT PROFILE_MAX_BATCH PROFILE_OCR_PIPELINE_INSTANCES PROFILE_INGEST_GPU_DECODE \
+    export PROFILE_NAME PROFILE_INSTANCE_COUNT PROFILE_MAX_BATCH PROFILE_OCR_PIPELINE_INSTANCES \
         PROFILE_FRAME_ENGINE_REGION_MIB PROFILE_FRAME_ENGINE_POOL_MIB PROFILE_FRAME_ENGINE_BUDGET_MIB \
         PROFILE_FRAME_ENGINE_LANES PROFILE_FRAME_ENGINE_WORKERS
 

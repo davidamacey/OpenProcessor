@@ -1,18 +1,15 @@
-"""The embed pass on the GPU decode (#259): decode a stored photo once on the GPU and embed its
-stored boxes there.
+"""The embed pass on the engine: a stored photo is decoded once by the frame engine and its stored
+boxes are embedded there.
 
-The ``embed`` reprocess scope decoded every photo in the API, cut the stored boxes and resized
-them on the CPU: a 21 MP photo costs about 0.5 CPU-s there while the GPU sits 10 to 16 % busy.
-With the ingest engine stage usable (:func:`~src.services.curation.ingest_gpu_decode.engine_stage_applies`
-and :func:`~src.services.curation.ingest_gpu_decode.engine_ready`), every photo is sent to the frame
-engine (which decodes any image) with its stored ``bbox_norm`` boxes (the ``boxes`` input of protocol version 1, a plan of
-``embed_frame`` and ``embed_crops``): the engine decodes it once (nvJPEG, EXIF orientation), cuts
-each box by the rectangle the CPU pass cuts and returns the whole-frame vector and one vector per
-box. Only vectors come back.
+Every photo is sent to the frame engine (which decodes any image) by its stored key with its
+stored ``bbox_norm`` boxes (the ``boxes`` input of protocol version 1, a plan of ``embed_frame``
+and ``embed_crops``): the engine decodes it once (nvJPEG, EXIF orientation), cuts each box and
+returns the whole-frame vector and one vector per box. Only vectors come back.
 
-Fail closed, photo by photo: a status other than ``ok`` (corrupt, decoder, ...), an engine still
-overloaded after its deadline, a failed call or an answer with the wrong row count take the CPU
-path, counted in ``op_decode_route_total``.
+Fail closed: an engine that cannot take the call raises :class:`EngineUnavailableError` (the
+request answers 503 ``engine_unavailable``, the job fails with that text); a photo the engine
+cannot read answers ``None`` (counted ``missing_image``); an answer with the wrong row count is a
+``ValueError``. There is no other decode path.
 """
 
 from __future__ import annotations
@@ -23,15 +20,19 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from src.clients.pe_encoder import _l2_normalize
+from src.core.exceptions import EngineUnavailableError
 from src.domain import frame_engine_wire as wire
-from src.domain.decode_route import CPU_BOX_COUNT, GPU, prep_status_route
+from src.domain.decode_route import GPU
 from src.services.curation.ingest_gpu_decode import (
-    call_frame_engine,
+    EngineFailure,
+    call_engine,
     crop_embed_spec,
     embed_spec,
+    engine_failure_kind,
     engine_ready,
-    engine_stage_applies,
+    require_engine_stage,
 )
+from src.services.curation.ingest_models import ERROR_KIND_ENGINE_UNAVAILABLE
 from src.services.curation.ops_metrics import count_decode_route
 
 
@@ -44,58 +45,88 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class GpuEmbedRoute:
-    """Where the embed pass uses the GPU decode."""
+    """The frame-engine pool the embed pass sends photos to."""
 
     frame_engine: Any
 
 
 @dataclass(frozen=True)
 class StoredBoxVectors:
-    """L2-normalized vectors of one photo: the whole frame and one row per box sent, in order."""
+    """L2-normalized vectors of one photo: the whole frame (``None`` when not asked) and one row per
+    box sent, in order."""
 
-    frame: np.ndarray
+    frame: np.ndarray | None
     boxes: np.ndarray
 
 
-async def gpu_embed_route(service: CurationIngestService) -> GpuEmbedRoute | None:
-    """The route when photos of the embed pass go to the GPU decode, else ``None`` (every photo
-    then takes the CPU path): the ingest readiness rule."""
-    if not engine_stage_applies(service) or not await engine_ready(service):
-        return None
+async def gpu_embed_route(service: CurationIngestService) -> GpuEmbedRoute:
+    """The route of ``service``'s frame engine.
+
+    Raises:
+        EngineUnavailableError: no engine client, a letterbox fill that is not one grey, or an
+            engine that is not ready.
+    """
+    require_engine_stage(service)
+    if not await engine_ready(service):
+        msg = 'the image engine is not ready; retry later'
+        raise EngineUnavailableError(msg)
     return GpuEmbedRoute(service.frame_engine)
 
 
-def _count(route: str) -> None:
-    count_decode_route(route, 'reprocess')
+def app_embed_route() -> GpuEmbedRoute | None:
+    """The route of the running app's frame-engine pool, or ``None`` before it is open: what an
+    edit request embeds through (the engine call itself is the readiness check)."""
+    from src.app.resources import AppResources
+
+    pool = AppResources.frame_engine_pool
+    return None if pool is None else GpuEmbedRoute(pool)
 
 
 async def embed_on_gpu(
-    route: GpuEmbedRoute, data: bytes | PhotoFile, boxes: Sequence[Sequence[float]]
+    route: GpuEmbedRoute,
+    data: bytes | PhotoFile,
+    boxes: Sequence[Sequence[float]],
+    *,
+    frame: bool = True,
 ) -> StoredBoxVectors | None:
-    """The vectors of the encoded photo ``data`` and its ``boxes`` (stored ``bbox_norm``), or
-    ``None`` when this photo takes the CPU path."""
+    """The vectors of the photo ``data``: its whole frame when ``frame`` and one row per box of
+    ``boxes`` (stored ``bbox_norm``); ``None`` when the engine cannot read the photo.
+
+    Raises:
+        EngineUnavailableError: the engine is overloaded or the call failed.
+        ValueError: the engine answered a different number of rows than boxes sent.
+    """
     rows = np.asarray(boxes, np.float64).reshape(-1, 4)
+    branches = (*(('embed_frame',) if frame else ()), *(('embed_crops',) if len(rows) else ()))
     plan = wire.EnginePlan(
-        branches=('embed_frame', 'embed_crops'), embed=embed_spec(), crop_embed=crop_embed_spec()
+        branches=branches,
+        embed=embed_spec() if frame else None,
+        crop_embed=crop_embed_spec() if len(rows) else None,
     )
-    answer = await call_frame_engine(route.frame_engine, data, plan, rows, caller='reprocess_embed')
-    if isinstance(answer, str):
-        _count(prep_status_route(answer))
+    answer = await call_engine(
+        route.frame_engine, data, plan, rows if len(rows) else None, caller='reprocess_embed'
+    )
+    if isinstance(answer, EngineFailure):
+        if engine_failure_kind(answer) == ERROR_KIND_ENGINE_UNAVAILABLE:
+            raise EngineUnavailableError(answer.detail)
         return None
-    frame = answer.outputs[wire.WHOLE_EMBEDDING].astype(np.float32)
-    vectors = answer.outputs[wire.CROP_EMBEDDINGS].astype(np.float32)
-    if (
-        vectors.ndim != 2 or vectors.shape[0] != rows.shape[0]
-    ):  # one row per box, the crop encoder's width
-        _count(CPU_BOX_COUNT)
-        return None
-    _count(GPU)
-    return StoredBoxVectors(frame=_l2_normalize(frame), boxes=_l2_normalize(vectors))
+    whole = (
+        _l2_normalize(answer.outputs[wire.WHOLE_EMBEDDING].astype(np.float32)) if frame else None
+    )
+    vectors = np.zeros((0, 0), np.float32)
+    if len(rows):
+        vectors = _l2_normalize(answer.outputs[wire.CROP_EMBEDDINGS].astype(np.float32))
+        if vectors.ndim != 2 or vectors.shape[0] != rows.shape[0]:
+            msg = f'the engine answered {vectors.shape} embeddings for {rows.shape[0]} boxes'
+            raise ValueError(msg)
+    count_decode_route(GPU, 'reprocess')
+    return StoredBoxVectors(frame=whole, boxes=vectors)
 
 
 __all__ = [
     'GpuEmbedRoute',
     'StoredBoxVectors',
+    'app_embed_route',
     'embed_on_gpu',
     'gpu_embed_route',
 ]

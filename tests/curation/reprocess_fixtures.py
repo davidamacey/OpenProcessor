@@ -188,6 +188,53 @@ class FakePE:
         return np.array([0.0, 1.0, 0.0], dtype=np.float32)
 
 
+class FakeEngineRoute:
+    """The embed pass's route in a test: no engine call is made; ``pe`` makes the vectors (its
+    ``embed_whole_frame_image`` answers the frame, its ``embed_crops`` one row per box; each box
+    arrives as a ``(1, 1, 4)`` array of its stored ``bbox_norm``)."""
+
+    frame_engine = None
+
+    def __init__(self, pe: Any) -> None:
+        self.pe = pe
+
+
+_VECTOR_SOURCE: list[Any] = []
+
+
+def set_vector_source(pe: Any | None) -> None:
+    """The vector source the edit routes embed through (``None``: no engine is open)."""
+    _VECTOR_SOURCE[:] = [pe]
+
+
+def source_route() -> FakeEngineRoute | None:
+    pe = _VECTOR_SOURCE[0] if _VECTOR_SOURCE else None
+    return None if pe is None else FakeEngineRoute(pe)
+
+
+async def fake_embed_on_gpu(route: Any, _photo: Any, boxes: Any, *, frame: bool = True) -> Any:
+    from src.services.curation.reprocess_gpu_embed import StoredBoxVectors
+
+    whole = await route.pe.embed_whole_frame_image(None) if frame else None
+    rows = (
+        np.asarray(
+            await route.pe.embed_crops([np.asarray(b, np.float32).reshape(1, 1, 4) for b in boxes])
+        )
+        if len(boxes)
+        else np.zeros((0, 0), np.float32)
+    )
+    return StoredBoxVectors(frame=whole, boxes=rows)
+
+
+async def fake_photo_file_for_path(path: str) -> Any:
+    """A file the test wrote under the servable root; ``None`` for any other path."""
+    from pathlib import Path
+
+    from src.services.curation.image_serving import is_servable_image_path
+
+    return object() if is_servable_image_path(path) and Path(path).is_file() else None
+
+
 class _Entry:
     def __init__(self, class_id: int, class_name: str) -> None:
         self.class_id = class_id

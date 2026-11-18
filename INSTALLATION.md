@@ -360,7 +360,7 @@ directory created. Run `./openprocessor help` for the list.
 | `train-mode on\|off` | stop (and later restart) the local VLM, plus the segmenter when it shares the training GPU, around a training run |
 | `upgrade [--version vX.Y.Z]`, `repair`, `uninstall [...]` | run this install's own `setup-openprocessor.sh` against this directory (installed directories only) |
 | `update` | in a checkout: pull images and rebuild; in an install directory: same as `upgrade` |
-| `profile [minimal\|small\|standard\|full] [gpu_id]` | show the Triton instance profile in `.env`, or switch to one: rewrites `models/*/config.pbtxt` and sets `GPU_PROFILE` and `OP_INGEST_GPU_DECODE` in `.env` (checkout only; restart `triton-server` after; see [GPU sizing](docs-site/docs/deployment/gpu-sizing.mdx#switching-profile-later)) |
+| `profile [minimal\|small\|standard\|full] [gpu_id]` | show the Triton instance profile in `.env`, or switch to one: rewrites `models/*/config.pbtxt` and sets `GPU_PROFILE` and the frame engine's sizes in `.env` (checkout only; restart `triton-server` after; see [GPU sizing](docs-site/docs/deployment/gpu-sizing.mdx#switching-profile-later)) |
 | `test [quick\|full\|visual]` | smoke test, `tests/test_full_system.py`, or visual validation (checkout only; `full` and `visual` need `.venv`) |
 | `clean [cache\|models\|exports\|all]` | remove caches, downloaded weights, or TensorRT plans (asks first) |
 | `setup [flags]` | run `scripts/setup.sh` (checkout only) |

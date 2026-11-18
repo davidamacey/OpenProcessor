@@ -11,7 +11,7 @@ import time
 import numpy as np
 import pytest
 
-from src.utils.cpu_pool import InflightGate, cpu_executor, offload_always, run_cpu
+from src.utils.cpu_pool import cpu_executor, offload_always, run_cpu
 
 
 def test_run_cpu_runs_off_the_loop_thread() -> None:
@@ -99,75 +99,6 @@ def test_embed_crops_preprocessing_does_not_block_the_loop(monkeypatch: pytest.M
     assert asyncio.run(main()) < 0.1
 
 
-def test_gate_admits_up_to_capacity_and_queues_the_rest_in_order() -> None:
-    async def main() -> list[str]:
-        gate = InflightGate(4)
-        order: list[str] = []
-        release = asyncio.Event()
-
-        async def request(name: str, units: int) -> None:
-            async with gate.hold(units):
-                order.append(f'in:{name}')
-                await release.wait()
-            order.append(f'out:{name}')
-
-        tasks = [
-            asyncio.create_task(request('a', 3)),
-            asyncio.create_task(request('b', 3)),  # does not fit beside a
-            asyncio.create_task(request('c', 1)),  # fits, but must not jump the queue past b
-        ]
-        await asyncio.sleep(0.05)
-        assert order == ['in:a']
-        assert gate.queued == 2
-        release.set()
-        await asyncio.gather(*tasks)
-        assert gate.queued == 0
-        return order
-
-    order = asyncio.run(main())
-    assert order.index('in:b') > order.index('out:a')
-    assert order.index('in:c') > order.index('in:b')
-
-
-def test_gate_clamps_a_request_larger_than_the_whole_capacity() -> None:
-    async def main() -> bool:
-        gate = InflightGate(2)
-        async with gate.hold(10):
-            return True
-
-    assert asyncio.run(main())
-
-
-def test_gate_gives_units_back_when_a_waiter_is_cancelled() -> None:
-    async def main() -> None:
-        gate = InflightGate(2)
-        release = asyncio.Event()
-
-        async def holder() -> None:
-            async with gate.hold(2):
-                await release.wait()
-
-        first = asyncio.create_task(holder())
-        await asyncio.sleep(0.01)
-        waiter = asyncio.create_task(holder())
-        await asyncio.sleep(0.01)
-        assert gate.queued == 1
-        waiter.cancel()
-        await asyncio.gather(waiter, return_exceptions=True)
-        assert gate.queued == 0
-        release.set()
-        await first
-        async with gate.hold(2):  # all units are free again
-            pass
-
-    asyncio.run(main())
-
-
-def test_gate_rejects_a_capacity_below_one() -> None:
-    with pytest.raises(ValueError, match='at least 1'):
-        InflightGate(0)
-
-
 def test_small_work_runs_in_place_and_large_or_unknown_work_runs_on_the_pool() -> None:
     from src.utils.cpu_pool import OFFLOAD_MIN_BYTES
 
@@ -205,16 +136,3 @@ def test_a_failure_in_place_propagates_like_one_on_the_pool() -> None:
     for nbytes in (1, None):
         with pytest.raises(ValueError, match='boom'):
             asyncio.run(main(nbytes))
-
-
-def test_encoded_nbytes_reads_only_the_header() -> None:
-    import io
-
-    from PIL import Image
-
-    from src.utils.cpu_pool import encoded_nbytes
-
-    buf = io.BytesIO()
-    Image.new('RGB', (200, 100)).save(buf, 'JPEG')
-    assert encoded_nbytes(buf.getvalue()) == 200 * 100 * 3
-    assert encoded_nbytes(b'not an image') is None

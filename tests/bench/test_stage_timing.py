@@ -61,18 +61,6 @@ def test_unknown_stage_is_rejected() -> None:
         stage_timing.stage_timer('not_a_stage')
 
 
-def test_decode_output_is_unchanged_by_the_timer() -> None:
-    from src.services.curation.ingest_helpers import _decode_image
-
-    buf = io.BytesIO()
-    Image.fromarray(np.arange(48 * 64 * 3, dtype=np.uint8).reshape(48, 64, 3)).save(buf, 'PNG')
-    before = _hist_count('decode')
-    img = _decode_image(buf.getvalue()).pil
-    assert (img.width, img.height, img.mode) == (64, 48, 'RGB')
-    assert np.asarray(img)[0, 1, 0] == 3
-    assert _hist_count('decode') - before == 1
-
-
 def test_jpeg_crop_cache_write_is_timed_and_bytes_identical(tmp_path) -> None:
     from src.services.curation.source_image_cache import write_crop_cache
 
@@ -84,16 +72,6 @@ def test_jpeg_crop_cache_write_is_timed_and_bytes_identical(tmp_path) -> None:
     assert (tmp_path / 'abc.jpg').read_bytes() == expected.getvalue()
     assert _hist_count('jpeg_encode') - before == 1
     assert _bytes('jpeg_encode') >= len(expected.getvalue())
-
-
-def test_crop_and_resize_helpers_are_timed() -> None:
-    from src.services.curation.ingest_index import crop_pil
-
-    img = Image.new('RGB', (100, 80))
-    before = _hist_count('crop')
-    out = crop_pil(img, (10.0, 10.0, 50.0, 40.0))
-    assert out.size == (40, 30)
-    assert _hist_count('crop') - before == 1
 
 
 def test_embed_crops_times_preprocess_and_embed_and_keeps_output() -> None:

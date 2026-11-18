@@ -48,21 +48,13 @@ from src.config.settings import TritonModelConfig
 from src.core.logging import get_logger
 from src.domain.embedding_spaces import EncoderBuild, Target
 from src.utils.cpu_pool import run_cpu
-from src.utils.pe_preprocess import (
-    PE_SIZE,
-    letterbox_crop_rgb,
-    to_chw,
-    to_chw_into,
-    whole_frame_rgb_from_image,
-)
+from src.utils.pe_preprocess import PE_SIZE, letterbox_crop_rgb, to_chw_into
 from src.utils.retry import retry_sync
 from src.utils.search_timing import search_annotate
 from src.utils.stage_timing import stage_timer
 
 
 if TYPE_CHECKING:
-    from PIL import Image
-
     from src.clients.triton_pool_core import AsyncTritonPool
 
 # Chunk size for embed_crops -- respects the PE Triton model's configured
@@ -107,14 +99,6 @@ def _preprocess_crops(crops: list[np.ndarray]) -> np.ndarray:
         for slot, crop in zip(batch, crops, strict=True):
             to_chw_into(slot, letterbox_crop_rgb(crop, PE_CROP_SIZE))
         return batch
-
-
-def _timed_whole_frame(preprocess: Any, source: Any) -> np.ndarray:
-    """``preprocess(source)`` (a whole-frame square, decoding a path first) under the stage timer."""
-    nbytes = len(source) if isinstance(source, bytes) else 0
-    with stage_timer('whole_frame_preprocess', nbytes=nbytes):
-        typed: np.ndarray = preprocess(source)
-        return typed
 
 
 def _l2_normalize(matrix: np.ndarray) -> np.ndarray:
@@ -232,19 +216,6 @@ class PEEncoder:
             chunk = chws[start : start + max_batch]
             rows.append(await self.encode_images(chunk, PE_CROP_MODEL))
         return np.concatenate(rows, axis=0)
-
-    async def embed_whole_frame_image(self, img: Image.Image) -> np.ndarray:
-        """PE-Core whole-frame embedding of a decoded frame (EXIF orientation applied).
-
-        Goes through :func:`src.utils.pe_preprocess.whole_frame_rgb_from_image`, the
-        one whole-frame preprocessing, so ingest, re-embedding and any backfill share a space.
-        The caller passes the frame it already decoded: a photo is decoded once.
-        """
-        w, h = img.size
-        rgb = await run_cpu(_timed_whole_frame, whole_frame_rgb_from_image, img, nbytes=w * h * 3)
-        embedding = await self.encode_images(to_chw(rgb)[None, ...])
-        typed: np.ndarray = embedding[0]
-        return typed
 
     # ------------------------------------------------------------------
     # Text path: Triton's pe_text_encoder, LRU-cached per query

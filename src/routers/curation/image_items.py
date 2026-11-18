@@ -4,12 +4,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import Request
 from fastapi.responses import JSONResponse
 
 from src.routers.curation._common import OpenSearchDep, router
 from src.routers.curation._item_write_models import ItemCreated
-from src.routers.curation.search import _get_pe_encoder
 from src.schemas.curation.config_common import ApiErrorResponse
 from src.schemas.curation.images import ItemCreateRequest
 from src.services.curation.image_detail import image_boxes_and_counts
@@ -34,7 +32,6 @@ from src.services.embedding_spaces.readers import item_state_fields
 async def create_item(
     image_id: str,
     payload: ItemCreateRequest,
-    request: Request,
     opensearch: OpenSearchDep,
 ) -> dict[str, Any] | JSONResponse:
     """Create an item from a box a person drew. The class is resolved by name (an unknown or
@@ -45,7 +42,6 @@ async def create_item(
     carrying the stored item."""
     drawn = await create_drawn_item(
         opensearch,
-        _get_pe_encoder(request),
         image_id=image_id,
         bbox=payload.bbox_norm,
         class_name=payload.class_name,

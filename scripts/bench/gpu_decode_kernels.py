@@ -7,11 +7,9 @@ Each function names the product function it stands in for and how close it is:
   un-map; Pillow's antialiased bilinear resampling is reproduced by ``F.interpolate(...,
   antialias=True)`` in float (Pillow rounds in fixed point), so pixels differ by about one
   grey level (gate T).
-* ``pe_square_u8``  ``gpu_decode_lib.centre_square_reference``: identical geometry; OpenCV's
-  ``INTER_LINEAR`` (fixed point, no antialiasing) by bilinear without antialiasing (gate T).
-* ``crop_u8``       ``ingest_index.crop_pil``: bit-identical, zeros outside the frame.
-* ``gray_u8``, ``lap_var``  ``crop_quality.image_lap_var`` / ``crop_lap_var``: bit-identical
-  (OpenCV's fixed-point grey weights, the integer Laplacian, the integer variance formula).
+* ``pe_square_u8``  the whole-frame square: OpenCV's ``INTER_LINEAR`` (fixed point, no
+  antialiasing) by bilinear without antialiasing (gate T).
+* ``gray_u8``       OpenCV's fixed-point grey weights, bit-identical.
 * ``whole_frame_u8``  ``pe_preprocess.whole_frame_rgb``: **not** the same pixels. The product
   decodes the whole frame a second time at 1/8 scale in the DCT domain (OpenCV
   ``IMREAD_REDUCED_COLOR_8``); a GPU path that decodes once resizes the full frame instead.
@@ -65,17 +63,6 @@ def pe_square_u8(rgb: torch.Tensor, target: int = 336) -> torch.Tensor:
     return _to_u8(out).permute(1, 2, 0).contiguous()
 
 
-def crop_u8(frame: torch.Tensor, rect: tuple[int, int, int, int]) -> torch.Tensor:
-    """The pixels of ``rect`` (``x1, y1, x2, y2``, x2/y2 exclusive), zeros outside the frame."""
-    x1, y1, x2, y2 = rect
-    h, w = int(frame.shape[0]), int(frame.shape[1])
-    out = torch.zeros((y2 - y1, x2 - x1, 3), dtype=torch.uint8, device=frame.device)
-    sx2, sy2 = min(x2, w), min(y2, h)
-    if sx2 > x1 and sy2 > y1:
-        out[: sy2 - y1, : sx2 - x1] = frame[y1:sy2, x1:sx2]
-    return out
-
-
 def gray_u8(rgb: torch.Tensor) -> torch.Tensor:
     """OpenCV ``COLOR_RGB2GRAY`` for uint8: fixed-point weights, 15 fractional bits, rounded
     (checked bit for bit against OpenCV 4.10 of the API image and 5.0)."""
@@ -115,16 +102,6 @@ def lap_sums(rgb: torch.Tensor, rows_per_chunk: int = 0) -> tuple[int, int, int]
     return lap_sums_gray(gray_u8(rgb), rows_per_chunk)
 
 
-def var_from_sums(n: int, total: int, squares: int) -> float:
-    """``crop_quality.laplacian_var``'s integer variance formula, rounded to 2 decimals."""
-    return round((n * squares - total * total) / (n * n), 2)
-
-
-def lap_var(rgb: torch.Tensor) -> float:
-    """``crop_quality.laplacian_var`` of the grey plane of ``rgb``, rounded to 2 decimals."""
-    return var_from_sums(*lap_sums(rgb))
-
-
 def whole_frame_u8(frame: torch.Tensor, target: int = 336, mode: str = 'antialias') -> torch.Tensor:
     """The PE whole-frame square from the full decoded frame (one decode for everything).
 
@@ -149,15 +126,3 @@ def whole_frame_u8(frame: torch.Tensor, target: int = 336, mode: str = 'antialia
         r = F.interpolate(x, size=(g.new_h, g.new_w), mode='area')
     out = r[0, :, g.top : g.top + target, g.left : g.left + target]
     return _to_u8(out).permute(1, 2, 0).contiguous()
-
-
-def apply_orientation(frame: torch.Tensor, orientation: int) -> torch.Tensor:
-    """Re-orient an HWC frame by its EXIF tag as ``ImageOps.exif_transpose`` does (for
-    decoders that ignore the tag)."""
-    t = frame
-    if orientation in (5, 6, 7, 8):
-        t = t.permute(1, 0, 2)
-    flips = {2: [1], 3: [0, 1], 4: [0], 6: [1], 7: [0, 1], 8: [0]}.get(orientation)
-    if flips:
-        t = t.flip(flips)
-    return t.contiguous()

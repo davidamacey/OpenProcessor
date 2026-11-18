@@ -35,19 +35,12 @@ BULK_CONFIG = {
         'max_files': 200000,
         'max_seconds': 60.0,
         'header_sample': 300,
-        'gpu_decode': True,
         'gpu_min_megapixels': 3.0,
         'rates': [
             {
                 'route': 'cpu_small',
                 'images_per_s': 29.0,
                 'measured_on': 'COCO frames (0.3 MP), CPU decode',
-                'source_section': 'Decode once and the GPU decode (#217)',
-            },
-            {
-                'route': 'cpu_large',
-                'images_per_s': 27.0,
-                'measured_on': 'Commons photos (12 to 24 MP), CPU decode',
                 'source_section': 'Decode once and the GPU decode (#217)',
             },
             {

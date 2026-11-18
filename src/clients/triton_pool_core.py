@@ -59,31 +59,6 @@ def uint8_images_input(tensor: np.ndarray) -> grpcclient.InferInput:
     return inp
 
 
-def images_input(tensor: np.ndarray, datatype: str) -> grpcclient.InferInput:
-    """The Triton ``images`` input in the datatype the model declares.
-
-    ``UINT8`` sends the pixels as they are (built-in engines scale in the graph); ``FP32``
-    sends the same pixels divided by 255 (a promoted project model takes RGB in [0, 1]).
-
-    Raises:
-        ValueError: ``datatype`` is neither ``UINT8`` nor ``FP32``.
-        TypeError: ``tensor`` is not uint8.
-    """
-    if datatype == 'UINT8':
-        return uint8_images_input(tensor)
-    if datatype != 'FP32':
-        msg = f'model declares images datatype {datatype or "<none>"!r}; only UINT8 and FP32 are supported'
-        raise ValueError(msg)
-    if tensor.dtype != np.uint8:
-        msg = f'images must be uint8 pixels, got {tensor.dtype}'
-        raise TypeError(msg)
-    scaled = tensor.astype(np.float32) / np.float32(255.0)
-    with stage_timer('triton_request', nbytes=scaled.nbytes):
-        inp = grpcclient.InferInput('images', list(scaled.shape), 'FP32')
-        inp.set_data_from_numpy(scaled)
-    return inp
-
-
 # =============================================================================
 # gRPC Channel Options - Optimized for High Throughput ML Inference
 # =============================================================================
@@ -228,7 +203,6 @@ class AsyncTritonPool:
         self._lock: asyncio.Lock | None = None
         self._initialized = False
         self._stats = PoolStats()
-        self._input_datatypes: dict[tuple[str, str], tuple[float, str]] = {}
         self._output_shapes: dict[tuple[str, str], tuple[float, tuple[int, ...]]] = {}
 
     @property
@@ -450,29 +424,6 @@ class AsyncTritonPool:
         Raises on any Triton error — callers decide how to degrade.
         """
         return await self._metadata_names(model_name, 'outputs', timeout)
-
-    async def get_model_input_datatype(
-        self, model_name: str, timeout: float = 10.0, *, input_name: str = 'images'
-    ) -> str:
-        """The datatype of the model's ``input_name`` input (``UINT8``, ``FP32``, ...), cached per
-        input for ``MODEL_INFO_TTL_S``. Raises when the model has no such input."""
-        now = time.monotonic()
-        key = (model_name, input_name)
-        cached = self._input_datatypes.get(key)
-        if cached is not None and cached[0] > now:
-            return cached[1]
-        if not self._initialized:
-            raise RuntimeError('AsyncTritonPool not initialized. Call initialize() first.')
-        client = await self._next_client(model_name)
-        await ensure_loaded(client, model_name)
-        metadata = await client.get_model_metadata(model_name, as_json=True, client_timeout=timeout)
-        for tensor in metadata.get('inputs', []):
-            if tensor.get('name') == input_name:
-                datatype = str(tensor.get('datatype', ''))
-                self._input_datatypes[key] = (now + MODEL_INFO_TTL_S, datatype)
-                return datatype
-        msg = f"model '{model_name}' declares no '{input_name}' input"
-        raise ValueError(msg)
 
     async def get_model_output_shape(
         self, model_name: str, output_name: str, timeout: float = 10.0

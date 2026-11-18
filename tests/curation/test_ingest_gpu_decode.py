@@ -320,13 +320,6 @@ async def test_a_batch_with_some_photos_unanswered_is_partial_not_a_503(tmp_path
     assert len(os_fake.images) == 1
 
 
-def test_the_gpu_decode_is_on_by_default() -> None:
-    from src.config.curation import CurationConfig
-
-    assert CurationConfig().ingest_gpu_decode is True
-    assert not hasattr(CurationConfig(), 'ingest_gpu_min_megapixels')
-
-
 @pytest.mark.asyncio
 async def test_a_model_that_fails_to_load_is_not_ready_and_is_asked_again(tmp_path) -> None:
     """Triton out of memory for the detector or the encoder the engine calls: the load raises,

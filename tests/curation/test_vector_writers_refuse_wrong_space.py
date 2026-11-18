@@ -14,7 +14,15 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from _embedding_registry_fake import new_space
 
-from curation.reprocess_fixtures import docs, item, jpeg_bytes, make_fake, servable_root
+from curation.reprocess_fixtures import (
+    FakeEngineRoute,
+    docs,
+    item,
+    jpeg_bytes,
+    make_fake,
+    servable_root,
+    set_vector_source,
+)
 from scripts.curation.worker import bulk_writer
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.domain.embedding_state import DEFERRED
@@ -75,7 +83,7 @@ async def test_the_embed_pass_writes_no_crop_vector_into_an_old_item_space(
     fake, targets = _world(tmp_path, monkeypatch)
     pe = CountingPE()
     with pytest.raises(EmbeddingSpaceError) as err:
-        await reembed_items(fake, pe, targets, parts=frozenset({'crop'}))
+        await reembed_items(fake, FakeEngineRoute(pe), targets, parts=frozenset({'crop'}))
     assert 'older_encoder_image' in err.value.detail
     assert pe.calls == 0  # refused before any GPU work
     assert not [k for k in docs(fake)['c0'] if 'embedding' in k and k != 'embedding_state']
@@ -88,7 +96,7 @@ async def test_the_embed_pass_writes_no_region_vector_into_an_old_box_space(
     fake, targets = _world(tmp_path, monkeypatch)
     pe = CountingPE()
     with pytest.raises(EmbeddingSpaceError):
-        await reembed_items(fake, pe, targets, parts=frozenset({'region'}))
+        await reembed_items(fake, FakeEngineRoute(pe), targets, parts=frozenset({'region'}))
     assert pe.calls == 0
 
 
@@ -98,7 +106,7 @@ async def test_an_old_box_space_does_not_stop_the_item_vectors(
 ) -> None:
     fake, targets = _world(tmp_path, monkeypatch)
     pe = CountingPE()
-    counts = await reembed_items(fake, pe, targets, parts=frozenset({'crop'}))
+    counts = await reembed_items(fake, FakeEngineRoute(pe), targets, parts=frozenset({'crop'}))
     assert counts['crop_written'] == 1
 
 
@@ -108,7 +116,8 @@ async def test_a_drawn_box_is_kept_and_served_deferred_with_the_refusal(
 ) -> None:
     fake, _ = _world(tmp_path, monkeypatch)
     pe = CountingPE()
-    outcome = await embed_item_inline(fake, pe, 'c0')
+    set_vector_source(pe)
+    outcome = await embed_item_inline(fake, 'c0')
     assert outcome.state == DEFERRED
     assert outcome.message is not None
     assert 'older_encoder_image' in outcome.message

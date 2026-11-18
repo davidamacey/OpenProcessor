@@ -10,7 +10,15 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 
-from curation.reprocess_fixtures import FakePE, docs, item, jpeg_bytes, make_fake, servable_root
+from curation.reprocess_fixtures import (
+    FakeEngineRoute,
+    FakePE,
+    docs,
+    item,
+    jpeg_bytes,
+    make_fake,
+    servable_root,
+)
 from src.services.curation.autolabel.embed_stage import run_embed_missing_stage, stage_request
 from src.services.curation.autolabel.progress import STAGES
 from src.services.curation.autolabel.selection import unvalidated_count_query, vlm_selection_query
@@ -77,14 +85,14 @@ async def test_the_stage_embeds_only_the_run_scope(
     fake = _world(tmp_path, monkeypatch)
     pe = FakePE()
     out = await run_embed_missing_stage(
-        fake, class_id=3, cluster_uid=None, item_filter=None, encoder=pe
+        fake, class_id=3, cluster_uid=None, item_filter=None, route=FakeEngineRoute(pe)
     )
     assert out == {'images': 1, 'images_failed': 0, 'embedded': 2}
     after = docs(fake)
     assert after['car1']['embedding_state'] == after['car2']['embedding_state'] == 'embedded'
     assert 'pe_embedding' not in after['dog1']  # other class: out of scope
     assert after['done']['pe_embedding'] == [9.0, 9.0, 9.0]  # already embedded: left alone
-    assert pe.crop_calls == 2
+    assert pe.crop_calls == 1  # both items carry one box: one engine row
 
 
 @pytest.mark.asyncio
@@ -97,7 +105,7 @@ async def test_the_item_filter_narrows_the_scope_further(
         class_id=None,
         cluster_uid=None,
         item_filter={'class_names': ['dog']},
-        encoder=FakePE(),
+        route=FakeEngineRoute(FakePE()),
     )
     assert out['embedded'] == 1
     assert docs(fake)['dog1']['embedding_state'] == 'embedded'
@@ -140,13 +148,13 @@ async def test_cancel_at_the_stage_boundary_stops_the_run(
             cluster_uid=None,
             item_filter=None,
             progress=Cancelled(),
-            encoder=pe,
+            route=FakeEngineRoute(pe),
         )
     assert pe.crop_calls == 0
 
 
 @pytest.mark.asyncio
-async def test_an_encoder_outage_is_reported_and_does_not_fail_the_run(
+async def test_an_embed_failure_is_reported_and_does_not_fail_the_run(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     class Down(FakePE):
@@ -155,7 +163,7 @@ async def test_an_encoder_outage_is_reported_and_does_not_fail_the_run(
 
     fake = _world(tmp_path, monkeypatch)
     out = await run_embed_missing_stage(
-        fake, class_id=None, cluster_uid=None, item_filter=None, encoder=Down()
+        fake, class_id=None, cluster_uid=None, item_filter=None, route=FakeEngineRoute(Down())
     )
     assert out['embedded'] == 0
     assert out['images_failed'] == 1
