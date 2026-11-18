@@ -7,6 +7,12 @@
 //! (`letterbox_geometry`), antialiased when the rectangle is larger than the square and plain
 //! bilinear when it is smaller (the same filter, `filter_weights`). The squares go to the
 //! encoder in calls of the plan's batch; `embed_classes` picks which detections get one.
+//!
+//! MobileCLIP's two recipes cut the same way with OpenCV's plain bilinear instead:
+//! `whole_frame_bilinear` is the whole-frame square with `Filter::Bilinear`, and
+//! `center_crop_bilinear` cuts the box, takes its shorter side to the size and keeps the centred
+//! square (`whole_square_geometry` of the box), so every byte of the square is written and no
+//! fill is needed.
 
 use std::collections::BTreeSet;
 
@@ -23,6 +29,72 @@ pub const INPUT: &str = "images";
 /// Name of the embedding model's output tensor, `[rows, dim]` float32.
 pub const OUTPUT: &str = "image_embeddings";
 
+/// The filter of the frame square under a `frame_recipe` word.
+fn frame_filter(recipe: &str) -> Result<Filter, GeometryError> {
+    match recipe {
+        "whole_frame" => Ok(Filter::Antialias),
+        "whole_frame_bilinear" => Ok(Filter::Bilinear),
+        // the wire has checked the word against the contract; a word that got here is refused
+        _ => Err(GeometryError::EmptyWindow),
+    }
+}
+
+/// How a box becomes its square: the `crop_recipe` words.
+#[derive(Clone, Copy)]
+enum BoxCut {
+    /// The whole box scaled to fit, on the fill.
+    Letterbox,
+    /// The shorter side to the size, the centred square kept.
+    CenterCrop,
+}
+
+impl BoxCut {
+    fn of(recipe: &str) -> Result<Self, GeometryError> {
+        match recipe {
+            "letterbox" => Ok(Self::Letterbox),
+            "center_crop_bilinear" => Ok(Self::CenterCrop),
+            // as `frame_filter`
+            _ => Err(GeometryError::EmptyWindow),
+        }
+    }
+
+    /// The resample of the `k`-th rectangle of a chunk into its square of `t x t` pixels.
+    fn resample(self, rect: &[i64; 4], k: usize, t: i64) -> Result<Resample, GeometryError> {
+        let [x1, y1, x2, y2] = *rect;
+        let (rw, rh) = (x2 - x1, y2 - y1);
+        let square = usize_of(3 * t * t)?;
+        let (g, window, offset, filter) = match self {
+            Self::Letterbox => {
+                let g = letterbox_geometry(rw, rh, t)?;
+                (
+                    (g.new_w, g.new_h),
+                    [0, 0, g.new_w, g.new_h],
+                    usize_of(g.top * t + g.left)?,
+                    Filter::Antialias,
+                )
+            }
+            Self::CenterCrop => {
+                let g = whole_square_geometry(rw, rh, t)?;
+                (
+                    (g.new_w, g.new_h),
+                    [g.left, g.top, t, t],
+                    0,
+                    Filter::Bilinear,
+                )
+            }
+        };
+        Ok(Resample {
+            roi: [x1, y1, rw, rh],
+            size: [g.0, g.1],
+            window,
+            dst_offset: k * square + offset,
+            plane: t * t,
+            row_stride: t,
+            filter,
+        })
+    }
+}
+
 fn usize_of(v: i64) -> Result<usize, GeometryError> {
     usize::try_from(v).map_err(|_| GeometryError::EmptyWindow)
 }
@@ -31,7 +103,8 @@ fn usize_of(v: i64) -> Result<usize, GeometryError> {
 ///
 /// # Errors
 ///
-/// The frame has a degenerate size or the square window is empty.
+/// The frame has a degenerate size, the square window is empty or the recipe is not one of the
+/// contract's.
 pub fn frame_square(
     spec: &EmbedSpec,
     w: u32,
@@ -51,7 +124,7 @@ pub fn frame_square(
             dst_offset: 0,
             plane: t * t,
             row_stride: t,
-            filter: Filter::Antialias,
+            filter: frame_filter(&spec.frame_recipe)?,
         },
     ))
 }
@@ -83,7 +156,8 @@ pub struct CropPlan {
 ///
 /// # Errors
 ///
-/// A picked rectangle has a degenerate size, or the square size does not fit the address range.
+/// A picked rectangle has a degenerate size, the square size does not fit the address range, or
+/// the recipe is not one of the contract's.
 pub fn crop_plan(
     spec: &CropEmbedSpec,
     embed_classes: &[Option<&BTreeSet<u32>>],
@@ -107,7 +181,7 @@ pub fn crop_plan(
         None => vec![true; rects.len()],
     };
     let t = i64::from(spec.size);
-    let square = usize_of(3 * t * t)?;
+    let cut = BoxCut::of(&spec.crop_recipe)?;
     let batch = usize::try_from(spec.batch.max(1)).unwrap_or(1);
     let chosen: Vec<&[i64; 4]> = rects
         .iter()
@@ -117,18 +191,8 @@ pub fn crop_plan(
     let mut chunks = Vec::new();
     for group in chosen.chunks(batch) {
         let mut resamples = Vec::with_capacity(group.len());
-        for (k, [x1, y1, x2, y2]) in group.iter().copied().enumerate() {
-            let (rw, rh) = (x2 - x1, y2 - y1);
-            let g = letterbox_geometry(rw, rh, t)?;
-            resamples.push(Resample {
-                roi: [*x1, *y1, rw, rh],
-                size: [g.new_w, g.new_h],
-                window: [0, 0, g.new_w, g.new_h],
-                dst_offset: k * square + usize_of(g.top * t + g.left)?,
-                plane: t * t,
-                row_stride: t,
-                filter: Filter::Antialias,
-            });
+        for (k, rect) in group.iter().copied().enumerate() {
+            resamples.push(cut.resample(rect, k, t)?);
         }
         chunks.push(Chunk {
             input: InputSpec {

@@ -26,7 +26,7 @@ from src.services.core_encoder import core_index_spec
 
 
 PE_FRAME = 'pe_core_l14_336_v1@core:global_embedding'
-CLIP_FRAME = 'mobileclip2_s2_v1@core:global_embedding'
+CLIP_FRAME = 'mobileclip2_s2_v2@core:global_embedding'
 
 
 class _Store:
@@ -95,7 +95,7 @@ async def test_another_stamp_with_documents_refuses_naming_both_spaces_and_the_s
         await _Client(store).create_global_index()
     text = str(caught.value)
     assert 'hold vectors of pe_core_l14_336_v1,' in text
-    assert 'OP_CORE_ENCODER=mobileclip makes mobileclip2_s2_v1' in text
+    assert 'OP_CORE_ENCODER=mobileclip makes mobileclip2_s2_v2' in text
     assert CORE_REINDEX_STEP in text
     assert 'ingest the photos again' in text
     assert store.deleted == []

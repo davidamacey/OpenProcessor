@@ -240,9 +240,55 @@ def test_step_logs_never_default_to_the_working_directory(tmp_path: Path, bash) 
 
 def test_groups_follow_the_tiers(bash) -> None:
     core = bash(_source('model_setup_groups_for_tiers "core"')).stdout.split()
-    assert core == ['preflight', 'base', 'yolo', 'mobileclip', 'faces', 'ocr']
+    assert core == ['preflight', 'base', 'yolo', 'faces', 'ocr', 'pe']
     cur = bash(_source('model_setup_groups_for_tiers "core curation"')).stdout.split()
-    assert cur[-1] == 'pe'
+    assert cur == core
+    only = bash(_source('model_setup_groups_for_tiers "curation"')).stdout.split()
+    assert only == ['pe']
+
+
+def test_mobileclip_installs_only_when_the_core_encoder_is_chosen(bash) -> None:
+    chosen = bash(
+        _source('OP_CORE_ENCODER=mobileclip model_setup_groups_for_tiers "core"')
+    ).stdout.split()
+    assert chosen == ['preflight', 'base', 'yolo', 'mobileclip', 'faces', 'ocr', 'pe']
+    explicit = bash(
+        _source('OP_CORE_ENCODER=pe model_setup_groups_for_tiers "core"')
+    ).stdout.split()
+    assert 'mobileclip' not in explicit
+    curation = bash(
+        _source('OP_CORE_ENCODER=mobileclip model_setup_groups_for_tiers "curation"')
+    ).stdout.split()
+    assert curation == ['pe']
+
+
+def test_required_models_follow_the_core_encoder(bash) -> None:
+    default = bash(_source('model_setup_required_models "core"')).stdout.strip().split(',')
+    assert 'pe_image_encoder' in default
+    assert not {m for m in default if m.startswith('mobileclip2')}
+    chosen = (
+        bash(_source('OP_CORE_ENCODER=mobileclip model_setup_required_models "core"'))
+        .stdout.strip()
+        .split(',')
+    )
+    assert {'pe_image_encoder', 'mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encoder'} <= (
+        set(chosen)
+    )
+
+
+def test_a_core_encoder_that_is_not_known_fails_the_group_list(bash) -> None:
+    result = bash(_source('OP_CORE_ENCODER=clip model_setup_groups_for_tiers "core"'))
+    assert result.returncode != 0
+    assert 'OP_CORE_ENCODER=clip: not one of pe, mobileclip' in result.stderr
+
+
+def test_the_mobileclip_group_downloads_its_weights_before_the_export() -> None:
+    steps = (REPO_ROOT / LIB).read_text()
+    download = steps.index('download_model mobileclip_s2.pt')
+    assert download < steps.index('/app/export/export_mobileclip_image_encoder.py')
+    essential = (REPO_ROOT / 'scripts/lib/download.sh').read_text()
+    listed = essential.split('local models=(', 1)[1].split(')', 1)[0]
+    assert 'mobileclip_s2.pt' not in listed
 
 
 def test_a_failed_group_does_not_stop_later_groups(tmp_path: Path, bash) -> None:
@@ -250,7 +296,7 @@ def test_a_failed_group_does_not_stop_later_groups(tmp_path: Path, bash) -> None
         f'source {LIB}; OP_DIR="{tmp_path}"; mkdir -p "{tmp_path}/.install"; sleep() {{ :; }}; '
         'triton_load_and_wait() { return 0; }; '
         'dc() { if [[ "$*" == *export_mobileclip_image* ]]; then echo "ModuleNotFoundError: x"; return 1; fi; return 0; }; '
-        'model_setup_run_groups "core"; echo "rc=$?"'
+        'export OP_CORE_ENCODER=mobileclip; model_setup_run_groups "core"; echo "rc=$?"'
     )
     result = bash(script)
     assert 'failed_groups=mobileclip' in result.stdout
@@ -498,7 +544,7 @@ def _faces_off(extra: str) -> str:
 
 def test_faces_off_skips_the_faces_group(bash) -> None:
     got = bash(_faces_off('model_setup_groups_for_tiers "core"')).stdout.split()
-    assert got == ['preflight', 'base', 'yolo', 'mobileclip', 'ocr']
+    assert got == ['preflight', 'base', 'yolo', 'ocr', 'pe']
 
 
 def test_faces_off_leaves_the_face_models_out_of_the_required_list(bash) -> None:
@@ -516,10 +562,27 @@ def test_faces_off_drops_exactly_the_face_models_from_the_setup_wait(bash) -> No
     )
     waited = bash(script).stdout.split()
     assert not FACE_MODELS & set(waited)
-    assert all(m.startswith(('yolov11', 'mobileclip2', 'paddleocr')) for m in waited)
+    assert all(m.startswith(('yolov11', 'pe_', 'paddleocr')) for m in waited)
     assert {'paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8'} <= set(waited)
     on = bash(script.replace('=false', '=true')).stdout.split()
     assert set(on) >= FACE_MODELS
+
+
+def test_the_setup_wait_follows_the_core_encoder(bash) -> None:
+    """A default install waits for the PE models it builds and not for MobileCLIP, which it
+    does not build; OP_CORE_ENCODER=mobileclip adds both MobileCLIP models."""
+    script = (
+        'set -euo pipefail; PROJECT_DIR=/nonexistent; source scripts/lib/setup_services.sh; '
+        '_setup_required_models'
+    )
+    default = bash(script).stdout.split()
+    assert {'pe_image_encoder', 'pe_crop_encoder'} <= set(default)
+    assert 'pe_text_encoder' not in default
+    assert not {m for m in default if m.startswith('mobileclip2')}
+    chosen = bash(f'export OP_CORE_ENCODER=mobileclip; {script}').stdout.split()
+    assert {'pe_image_encoder', 'mobileclip2_s2_image_encoder', 'mobileclip2_s2_text_encoder'} <= (
+        set(chosen)
+    )
 
 
 def test_a_malformed_faces_switch_fails_the_group_list(bash) -> None:

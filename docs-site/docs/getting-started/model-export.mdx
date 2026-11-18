@@ -45,10 +45,10 @@ in `docker-compose.yml`:
 
 | Step | Target | What it does |
 |---|---|---|
-| Base weights | `make download-models` | Fetches `yolo11s.pt`, `scrfd_10g_bnkps.onnx`, `arcface_w600k_r50.onnx` and `mobileclip_s2.pt` into `pytorch_models/` |
+| Base weights | `make download-models` | Fetches `yolo11s.pt`, `scrfd_10g_bnkps.onnx` and `arcface_w600k_r50.onnx` into `pytorch_models/`; MobileCLIP's weights are not part of it (see the CLIP row) |
 | YOLO11 detection | `make export-models` | Exports YOLO11 small to one fused TensorRT engine (`output0` `[300, 6]`, boxes in letterboxed input pixels), writes `labels.txt` and `config.pbtxt` |
 | Faces | `make setup-face-pipeline` | `download-face-models`, `export-face-recognition` (ArcFace) and `export-scrfd` (SCRFD-10G), then loads both |
-| CLIP embeddings | `make export-mobileclip` | Exports the MobileCLIP image and text encoders, then restarts Triton |
+| CLIP embeddings | `make export-mobileclip` | Downloads `mobileclip_s2.pt` (Apple's research licence, see `ATTRIBUTION.md`), exports the MobileCLIP image and text encoders, then restarts Triton. A core install builds them only with `OP_CORE_ENCODER=mobileclip`; the default core encoder is PE |
 | OCR | `make setup-ocr` | `download-paddleocr` (PP-OCRv6 ONNX + dictionaries), `export-paddleocr` (det + rec to TensorRT), then restarts Triton |
 
 `make export-all` builds nano through xlarge, which takes a long time;

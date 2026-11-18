@@ -420,6 +420,7 @@ _ms_run_group_steps() {
             "$runner" yolo_stamp _ms_record_group_stamps yolo || return 1
             ;;
         mobileclip)
+            "$runner" mobileclip_weights _ms_export bash -c 'source scripts/lib/download.sh && download_model mobileclip_s2.pt' || return 1
             "$runner" mobileclip_image _ms_export python /app/export/export_mobileclip_image_encoder.py || return 1
             "$runner" mobileclip_text _ms_export python /app/export/export_mobileclip_text_encoder.py || return 1
             "$runner" mobileclip_stamp _ms_record_group_stamps mobileclip || return 1

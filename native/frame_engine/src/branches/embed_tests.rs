@@ -169,3 +169,74 @@ fn the_vectors_of_every_call_are_joined_and_nothing_picked_is_zero_by_zero() {
     );
     assert!(whole_embedding(&answer(0, 3, 0.0)).is_err());
 }
+
+fn frame_spec(recipe: &str) -> EmbedSpec {
+    EmbedSpec {
+        model: "m".into(),
+        size: 256,
+        frame_recipe: recipe.into(),
+    }
+}
+
+#[test]
+fn whole_frame_stays_antialiased_and_whole_frame_bilinear_is_the_plain_triangle() {
+    let (_, kept) = frame_square(&frame_spec("whole_frame"), 1000, 750).expect("square");
+    let (_, plain) = frame_square(&frame_spec("whole_frame_bilinear"), 1000, 750).expect("square");
+    assert_eq!(kept.filter, Filter::Antialias);
+    assert_eq!(plain.filter, Filter::Bilinear);
+    assert_eq!(
+        Resample {
+            filter: Filter::Antialias,
+            ..plain
+        },
+        kept,
+        "only the filter differs"
+    );
+    assert!(frame_square(&frame_spec("whole"), 1000, 750).is_err());
+}
+
+#[test]
+fn center_crop_bilinear_writes_the_whole_centred_square_of_each_box_and_needs_no_fill() {
+    let mut spec = crop_spec(2);
+    spec.size = 256;
+    spec.crop_recipe = "center_crop_bilinear".into();
+    spec.fill = 0;
+    let plan = crop_plan(&spec, &[None], &RECTS, None, &[]).expect("plan");
+    let square = 3 * 256 * 256;
+    let [first, second] = &plan.chunks[0].resamples[..] else {
+        panic!("two squares in the first call");
+    };
+    // whole_square_geometry(312, 418, 256): 256 x 343 (rounded half to even), the window from row 43
+    assert_eq!(first.roi, [158, 84, 312, 418]);
+    assert_eq!((first.size, first.window), ([256, 343], [0, 43, 256, 256]));
+    assert_eq!((first.dst_offset, first.filter), (0, Filter::Bilinear));
+    // (48, 16) is 768 x 256 scaled, the window from column 256
+    assert_eq!(second.size, [768, 256]);
+    assert_eq!(second.window, [256, 0, 256, 256]);
+    assert_eq!(second.dst_offset, square);
+    for r in plan.chunks.iter().flat_map(|c| &c.resamples) {
+        assert_eq!((r.plane, r.row_stride), (256 * 256, 256));
+        assert_eq!(
+            r.extent(),
+            Some(r.dst_offset + square),
+            "every byte written"
+        );
+    }
+}
+
+#[test]
+fn letterbox_keeps_its_fill_window_and_antialias() {
+    let plan = crop_plan(&crop_spec(32), &[None], &RECTS, None, &[]).expect("plan");
+    for r in &plan.chunks[0].resamples {
+        assert_eq!(r.filter, Filter::Antialias);
+        assert_eq!(r.window[..2], [0, 0]);
+    }
+    assert_eq!(plan.chunks[0].fill, 128);
+}
+
+#[test]
+fn an_unknown_recipe_is_refused() {
+    let mut spec = crop_spec(32);
+    spec.crop_recipe = "centre".into();
+    assert!(crop_plan(&spec, &[None], &RECTS, None, &[]).is_err());
+}

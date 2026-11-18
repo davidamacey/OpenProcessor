@@ -71,9 +71,11 @@ def test_the_pe_group_lists_the_crop_encoder_in_every_table(bash) -> None:
     assert 'pe_text_encoder' not in out.splitlines()[-1]
 
 
-def test_the_core_tier_does_not_require_the_crop_encoder(bash) -> None:
+def test_the_core_tier_requires_the_frame_and_crop_encoders(bash) -> None:
+    """PE is the default core encoder, so every core install builds it and waits for it."""
     out = bash(f'source {LIB}; OP_DIR=/x; model_setup_required_models "core"').stdout
-    assert CROP not in out
+    assert {FRAME, CROP} <= set(out.strip().split(','))
+    assert 'pe_text_encoder' not in out
 
 
 def test_the_group_exports_the_crop_onnx_through_the_documented_path(tmp_path: Path, bash) -> None:

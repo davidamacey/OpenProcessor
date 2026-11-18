@@ -85,3 +85,9 @@ def test_mobileclip_exporters_do_not_write_configs(model: str) -> None:
             'Create config.pbtxt and restart Triton', ''
         )
     assert (ROOT / 'models' / model / 'config.pbtxt').exists()
+
+
+def test_the_mobileclip_image_encoder_takes_uint8_like_every_model_the_engine_calls() -> None:
+    text = (ROOT / 'models/mobileclip2_s2_image_encoder/config.pbtxt').read_text()
+    assert text.count('TYPE_UINT8') == 1
+    assert 'TYPE_FP32\n    dims: [ 3, 256, 256 ]' not in text

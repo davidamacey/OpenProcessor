@@ -141,6 +141,8 @@ def test_the_catalogued_encoders_are_available_with_the_seeded_engines(pg) -> No
     served_crop_row = CROP_ENCODERS[TritonModelConfig.PE_CROP_SIZE][0]
     other_crop_rows = {key for key, _ in CROP_ENCODERS.values()} - {served_crop_row}
     for entry in load_catalog():
+        if entry.status == 'retired':  # a retired version's contract is no longer served
+            continue
         wanted = EncoderInputSpec.model_validate(entry.input_spec).image
         engine = EngineInputContract.model_validate(ready[entry.triton_image_model])  # type: ignore[index]
         state = availability(cast('Any', entry), ready)
