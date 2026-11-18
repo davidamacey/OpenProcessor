@@ -88,7 +88,7 @@ class RegionDetector:
 
         rows = np.asarray(boxes, np.float64).reshape(-1, 4)
         answer = await call_engine(
-            get_frame_engine_pool(), photo, self._plan(), rows, caller='region_detector'
+            get_frame_engine_pool(), photo, self._plan(), rows, caller='region_stage'
         )
         if isinstance(answer, EngineFailure):
             logger.warning('region_infer_failed: %s', answer.detail)
