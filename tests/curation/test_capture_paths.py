@@ -10,19 +10,13 @@ from __future__ import annotations
 import json
 import logging
 import re
-import subprocess
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
 from _content_fake import offline_file, offline_files
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
-from src.services.curation.capture_read import read_capture
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
@@ -212,51 +206,3 @@ async def test_no_log_record_carries_a_coordinate(
     _wire(svc, offline_photos)
     await svc.ingest_one(offline_file(_jpeg_bytes(seed=70)), '/tmp/a.jpg')
     assert not _leaks(caplog.text)
-
-
-def _with_exif(tmp_path: Path, data: bytes, *tags: str) -> bytes:
-    path = tmp_path / 'f.jpg'
-    path.write_bytes(data)
-    subprocess.run(
-        ['exiftool', '-overwrite_original', '-q', *tags, str(path)], check=True, timeout=60
-    )
-    return path.read_bytes()
-
-
-@pytest.mark.asyncio
-async def test_the_real_reader_end_to_end_on_a_generated_gps_jpeg(
-    tmp_path: Path, offline_photos: Any
-) -> None:
-    data = _with_exif(
-        tmp_path,
-        _jpeg_bytes(seed=80),
-        '-DateTimeOriginal=2024:03:05 14:22:11',
-        '-OffsetTimeOriginal=+01:00',
-        '-GPSLatitude=47.123456',
-        '-GPSLatitudeRef=N',
-        '-GPSLongitude=8.987654',
-        '-GPSLongitudeRef=E',
-    )
-    svc, os_fake, _ = _make_service()
-
-    async def capture(keys: Any) -> Any:
-        return [await read_capture(offline_photos.paths[key].read_bytes()) for key in keys]
-
-    offline_photos.capture = capture
-
-    async def policy_source() -> str:
-        return 'store'
-
-    svc._location_policy = policy_source
-    result = await svc.ingest_one(offline_file(data), '/tmp/gps.jpg')
-
-    assert result.status == 'success'
-    [image] = os_fake.images.values()
-    assert image['capture']['taken_utc'] == '2024-03-05T13:22:11'
-    assert image['capture']['location'] == {
-        'lat': pytest.approx(CANARY_LAT),
-        'lon': pytest.approx(CANARY_LON),
-    }
-    [item] = os_fake.items.values()
-    assert item['capture_taken_utc'] == '2024-03-05T13:22:11'
-    assert not _leaks(item)

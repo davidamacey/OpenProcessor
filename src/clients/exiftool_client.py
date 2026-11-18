@@ -1,43 +1,29 @@
-"""Read capture tags with ExifTool, one long-lived process per worker.
+"""Write GPS-free copies of photos with ExifTool, one long-lived process per worker.
 
-``exiftool`` is Phil Harvey's reference metadata reader (https://exiftool.org/); it is driven
+The capture read moved to the Rust front (``POST /internal/photo-path/v1/capture``); what stays in
+Python is the export's lossless GPS strip (:meth:`ExifToolClient.strip_gps`).
+
+``exiftool`` is Phil Harvey's reference metadata tool (https://exiftool.org/); it is driven
 through PyExifTool (https://sylikc.github.io/pyexiftool/), whose ``ExifToolHelper`` keeps one
 ``exiftool -stay_open True -@ -`` process and sends it batches of arguments, the documented way to
-avoid paying the Perl start-up cost per file. The process starts on the first read, is shared by
+avoid paying the Perl start-up cost per file. The process starts on the first strip, is shared by
 every thread of the worker (a lock serialises the pipe, not any shared state between workers), and
 is restarted after a failure.
-
-A photo that is only in memory reaches the process through a named pipe (:meth:`read_bytes`), not
-through a whole-file temporary file: ``-stay_open ... -@ -`` takes its commands on standard input
-(https://exiftool.org/exiftool_pod.html, ``-stay_open``), so the file cannot also arrive there. A
-short-lived thread writes the bytes into the pipe and ends quietly when ExifTool stops reading
-(``-fast`` stops after the metadata segments, which closes the pipe early); every wait of that
-thread is bounded by the same ``timeout_s`` and the same watchdog.
 
 The process is started without ``preexec_fn`` (:class:`_ExifToolHelper`). PyExifTool passes
 ``preexec_fn`` to ``subprocess.Popen`` to arm the parent-death signal, and the Python
 documentation (https://docs.python.org/3/library/subprocess.html, ``preexec_fn``) warns it "is NOT
 SAFE to use in the presence of threads" and forces a real ``fork()``; gRPC does not support
 ``fork()`` while its threads have calls in flight (gRPC Python fork support,
-https://github.com/grpc/grpc/blob/master/doc/fork_support.md), and a start-up between two engine
-calls corrupted the connection of a call in flight in the 2026-11-13 speed chain. Without it,
-``Popen`` uses ``vfork()`` on Linux "when it is safe to do so" (same page, "Disable use of
-posix_spawn()"), which runs no fork handlers. The parent-death signal comes from ``setpriv
---pdeathsig TERM`` (util-linux, setpriv(1)), which sets it and executes ExifTool in place; it is
-needed because ExifTool does not exit when its standard input closes. The pool starts its
-processes before the process opens any gRPC channel
-(:func:`src.services.curation.capture_read.start_capture_pool`); a process that is replaced later
-is started the same way.
+https://github.com/grpc/grpc/blob/master/doc/fork_support.md). Without it, ``Popen`` uses
+``vfork()`` on Linux "when it is safe to do so" (same page, "Disable use of posix_spawn()"),
+which runs no fork handlers. The parent-death signal comes from ``setpriv --pdeathsig TERM``
+(util-linux, setpriv(1)), which sets it and executes ExifTool in place; it is needed because
+ExifTool does not exit when its standard input closes.
 
-Every read is bounded by ``timeout_s``. PyExifTool has no timeout of its own and keeps reading a
-dead pipe forever, so a watchdog kills the process on expiry and replaces the pipe it reads with a
-descriptor that cannot be read, which ends the read with an ``OSError``.
-
-Failures are typed: :class:`ExifToolError` means the reader itself failed (binary missing, process
-died, timed out, unparseable answer), an outage the caller records as "capture unknown". A file
-ExifTool cannot read is not an outage: its dictionary carries ``ExifTool:Error``. Messages and
-log records name the exception type only: PyExifTool's own exception text embeds ExifTool's
-output, which can hold a coordinate.
+Failures are typed: :class:`ExifToolError` means the strip failed (binary missing, process died,
+non-zero exit). Messages and log records name the exception type only: PyExifTool's own exception
+text embeds ExifTool's output, which can hold a coordinate.
 """
 
 from __future__ import annotations
@@ -45,38 +31,18 @@ from __future__ import annotations
 import contextlib
 import functools
 import os
-import select
 import shutil
 import subprocess
-import tempfile
 import threading
-import time
 import warnings
-import weakref
-from pathlib import Path
-from typing import TYPE_CHECKING, Any, Final
+from typing import TYPE_CHECKING, Final
 
 from exiftool import ExifToolHelper
 from exiftool.exceptions import ExifToolException, ExifToolVersionError
 
-from src.core.logging import get_logger
-from src.domain.capture_metadata import EXIFTOOL_TAGS, FILE_ERROR_KEY
-
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
-logger = get_logger(__name__)
-
-DEFAULT_TIMEOUT_S: Final = 10.0
-#: ``-fast`` stops reading a JPEG after the metadata segments (exiftool.org, option ``-fast``).
-_ARGS: Final = ('-fast',)
-_PIPE_CHUNK: Final = 1 << 20
-#: How often the writer looks again for a reader that has not opened the pipe yet, and for the
-#: end of the read it serves.
-_PIPE_POLL_S: Final = 0.002
-_FEED_JOIN_S: Final = 5.0
-
+    from pathlib import Path
 
 #: The process ExifTool runs under: it sets the parent-death signal, then executes ExifTool in
 #: place (``setpriv --pdeathsig <signal> <program>``, setpriv(1): "set or clear parent death
@@ -157,63 +123,22 @@ def _discard(proc: subprocess.Popen[bytes] | None) -> None:
                 pipe.close()
 
 
-def _feed_pipe(path: Path, data: bytes, done: threading.Event, deadline: float) -> None:
-    """Write ``data`` into the named pipe ``path`` until ExifTool has read what it wants.
-
-    The pipe is opened non-blocking and retried until a reader is there: a blocking open would
-    wait forever for a process that never opens it. A reader that goes away (``-fast`` stops
-    after the metadata) is the normal end: ``BrokenPipeError`` is not an error. The thread also
-    ends when ``done`` is set (the read ended some other way) or at ``deadline``."""
-    fd = -1
-    try:
-        while fd < 0:
-            if done.is_set() or time.monotonic() > deadline:
-                return
-            try:
-                fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK)
-            except OSError:  # ENXIO: no reader yet
-                done.wait(_PIPE_POLL_S)
-        view = memoryview(data)
-        while view:
-            if done.is_set() or time.monotonic() > deadline:
-                return
-            try:
-                view = view[os.write(fd, view[:_PIPE_CHUNK]) :]
-            except BlockingIOError:
-                select.select([], [fd], [], _PIPE_POLL_S * 10)
-            except OSError:  # the reader closed its end (EPIPE), or the pipe is gone
-                return
-    finally:
-        if fd >= 0:
-            os.close(fd)
-
-
-def _remove_tree(directory: Path, owner_pid: int) -> None:
-    """Remove ``directory`` unless this is a forked child of the process that made it."""
-    if os.getpid() == owner_pid:
-        shutil.rmtree(directory, ignore_errors=True)
-
-
 class ExifToolClient:
-    """One shared ``-stay_open`` ExifTool process; ``read`` returns the capture tags of a file."""
+    """One shared ``-stay_open`` ExifTool process that writes GPS-free copies."""
 
-    def __init__(self, *, executable: str | None = None, timeout_s: float = DEFAULT_TIMEOUT_S):
+    def __init__(self, *, executable: str | None = None):
         self._executable = executable
-        self._timeout_s = timeout_s
         self._lock = threading.Lock()
         self._helper: ExifToolHelper | None = None
-        self._aborted = threading.Event()
-        self._pipe_path: Path | None = None
-        self._pipe_cleanup: weakref.finalize | None = None
 
     def _process(self) -> subprocess.Popen[bytes] | None:
-        # PyExifTool exposes no handle on its subprocess; the watchdog needs it to kill a hung one.
+        # PyExifTool exposes no handle on its subprocess; a reset needs it to kill a broken one.
         return getattr(self._helper, '_process', None)
 
-    def pid(self) -> int | None:
-        """The running process's id, or ``None`` when none is running."""
+    def _reset(self) -> None:
         proc = self._process()
-        return proc.pid if proc is not None and proc.poll() is None else None
+        self._helper = None
+        _discard(proc)
 
     def _start(self) -> ExifToolHelper:
         # -n: numeric values, GPS as signed decimals; -G: group-prefixed keys. The same two
@@ -225,116 +150,6 @@ class ExifToolClient:
         self._helper = helper
         helper.run()
         return helper
-
-    def start(self) -> None:
-        """Start the process now (a no-op when it runs). Call it from a thread that lives as long
-        as the process, before any gRPC channel is opened (module doc). Raises
-        :class:`ExifToolError` when it cannot start."""
-        with self._lock:
-            if self._helper is not None and self._helper.running:
-                return
-            try:
-                self._start()
-            except (ExifToolException, OSError, ValueError, RuntimeError) as exc:
-                self._reset()
-                msg = f'exiftool failed to start ({type(exc).__name__})'
-                raise ExifToolError(msg) from exc
-
-    def _run_once(self, path: str) -> dict[str, Any]:
-        self._aborted.clear()
-        timer = threading.Timer(self._timeout_s, self._abort)
-        timer.start()
-        try:
-            helper = self._helper or self._start()
-            rows = helper.get_tags(path, [*EXIFTOOL_TAGS, FILE_ERROR_KEY], params=list(_ARGS))
-        finally:
-            timer.cancel()
-            # The timer's thread holds ``self._abort`` until it exits; wait for it so a read never
-            # returns while a thread still keeps the client (and its pipe directory) alive.
-            timer.join()
-        return dict(rows[0]) if rows else {}
-
-    def _abort(self) -> None:
-        self._aborted.set()
-        proc = self._process()
-        if proc is not None:
-            _kill(proc)
-
-    def _reset(self) -> None:
-        proc = self._process()
-        self._helper = None
-        _discard(proc)
-
-    def _attempts(self, run: Callable[[], dict[str, Any]]) -> dict[str, Any]:
-        """``run`` under the lock with one fresh process tried when the first attempt failed; a
-        timeout is not retried. Raises :class:`ExifToolError` on an outage."""
-        for attempt in (1, 2):
-            try:
-                return run()
-            except (ExifToolException, OSError, ValueError, RuntimeError) as exc:
-                timed_out = self._aborted.is_set()
-                self._reset()
-                logger.warning(
-                    'exiftool_read_failed',
-                    attempt=attempt,
-                    timed_out=timed_out,
-                    error=type(exc).__name__,
-                )
-                if timed_out or attempt == 2 or isinstance(exc, FileNotFoundError):
-                    msg = f'exiftool failed ({type(exc).__name__})'
-                    raise ExifToolError(msg) from exc
-        raise AssertionError  # unreachable: the loop returns or raises
-
-    def read(self, path: str | Path) -> dict[str, Any]:
-        """The capture tags of the file at ``path``. Raises :class:`ExifToolError` on an outage;
-        one fresh process is tried when the first attempt failed, a timeout is not retried."""
-        target = str(path)
-        with self._lock:
-            return self._attempts(lambda: self._run_once(target))
-
-    def _pipe(self) -> Path:
-        """This process's named pipe, in a private directory made on first use."""
-        if self._pipe_path is None or not self._pipe_path.exists():
-            self._drop_pipe()
-            directory = Path(tempfile.mkdtemp(prefix='op-exiftool-'))  # mode 0700
-            # Removed at close, at garbage collection and at interpreter exit (weakref.finalize
-            # runs its callback at exit by default); not in a forked child, which does not own it.
-            self._pipe_cleanup = weakref.finalize(self, _remove_tree, directory, os.getpid())
-            self._pipe_path = directory / 'photo'
-            os.mkfifo(self._pipe_path, 0o600)
-        return self._pipe_path
-
-    def _run_fed(self, data: bytes) -> dict[str, Any]:
-        pipe = self._pipe()
-        done = threading.Event()
-        feeder = threading.Thread(
-            target=_feed_pipe,
-            args=(pipe, data, done, time.monotonic() + self._timeout_s),
-            name='exiftool-feed',
-            daemon=True,
-        )
-        feeder.start()
-        try:
-            return self._run_once(str(pipe))
-        finally:
-            done.set()
-            feeder.join(_FEED_JOIN_S)
-            if feeder.is_alive():  # unreachable by the writer's own bounds; never leave one behind
-                logger.error('exiftool_feeder_stuck')
-                self._reset()
-                self._drop_pipe()
-
-    def read_bytes(self, data: bytes) -> dict[str, Any]:
-        """The capture tags of in-memory file ``data``, handed to the process through its named
-        pipe (no temporary copy of the file). Raises :class:`ExifToolError` on an outage."""
-        with self._lock:
-            return self._attempts(lambda: self._run_fed(data))
-
-    def _drop_pipe(self) -> None:
-        if self._pipe_cleanup is not None:
-            self._pipe_cleanup()
-            self._pipe_cleanup = None
-        self._pipe_path = None
 
     def strip_gps(self, src: str | Path, dest: str | Path) -> None:
         """Write ``dest`` as ``src`` without any GPS tag, losslessly (no re-encode; every other
@@ -361,12 +176,11 @@ class ExifToolClient:
                 with contextlib.suppress(ExifToolException, OSError):
                     helper.terminate(timeout=5)
             _discard(proc)
-            self._drop_pipe()
 
 
 @functools.cache
 def get_exiftool_client() -> ExifToolClient:
-    """The process-wide client: one ExifTool process per worker process, started on first read."""
+    """The process-wide client: one ExifTool process per worker process, started on first strip."""
     return ExifToolClient()
 
 
@@ -384,7 +198,6 @@ os.register_at_fork(after_in_child=_forget_inherited_process)
 
 
 __all__ = [
-    'DEFAULT_TIMEOUT_S',
     'ExifToolClient',
     'ExifToolError',
     'get_exiftool_client',
