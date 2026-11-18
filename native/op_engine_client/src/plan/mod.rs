@@ -121,7 +121,8 @@ pub struct ExtraDetectorSpec {
     pub input_size: u32,
     /// The grey of the letterbox's pad.
     pub letterbox_fill: u8,
-    /// A box whose score is not above this is dropped.
+    /// For a raw output, a box is kept when its score is above this (strictly); a fused output
+    /// has no floor.
     pub confidence_floor: f64,
     /// Fused rows or raw output.
     pub output: DetectorOutput,
@@ -140,7 +141,7 @@ pub struct RegionDetectorSpec {
     pub input_size: u32,
     /// The grey of the letterbox's pad.
     pub letterbox_fill: u8,
-    /// A box whose score is not above this is dropped.
+    /// A box is kept when its score is at least this.
     pub confidence_floor: f64,
     /// Fused rows or raw output.
     pub output: DetectorOutput,

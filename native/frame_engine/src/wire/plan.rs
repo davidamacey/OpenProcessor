@@ -102,7 +102,9 @@ pub struct ExtraDetectorSpec {
     pub input_size: u32,
     /// Letterbox padding value, 0 to 255.
     pub letterbox_fill: u32,
-    /// A box whose score is not above this is dropped, 0 to 1.
+    /// For a `raw` output, a box is kept when its score is above this (strictly, as
+    /// `apply_ensemble_nms` does); a `fused` output is decoded as the main detector's and has no
+    /// floor. 0 to 1.
     pub confidence_floor: f64,
     /// `fused` rows are boxes ready to use; `raw` output is suppressed by the engine.
     pub output: String,
@@ -120,7 +122,7 @@ pub struct RegionDetectorSpec {
     pub input_size: u32,
     /// Letterbox padding value, 0 to 255.
     pub letterbox_fill: u32,
-    /// A box whose score is not above this is dropped, 0 to 1.
+    /// A box is kept when its score is at least this, 0 to 1.
     pub confidence_floor: f64,
     /// `fused` or `raw`, as for the later detectors.
     pub output: String,
