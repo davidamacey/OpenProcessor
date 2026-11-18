@@ -46,6 +46,7 @@ from src.config.region_state import RegionStatus
 from src.core.logging import get_logger
 from src.domain.item_text import item_text_update
 from src.domain.region_boxes import has_human_text, new_box_placeholder
+from src.services.detection.cascade_detect.ocr_recognizer import OcrUnavailableError
 from src.services.detection.cascade_detect.sanity import is_plausible_region_bbox
 from src.services.detection.region_text import (
     TEXT_BOX_ATTRS,
@@ -62,7 +63,6 @@ from src.services.detection.region_text import (
     resolve_region_text,
 )
 from src.services.detection.region_text_rules import RegionTextRules, region_text_rules
-from src.utils.retry import TRITON_CALL_ERRORS
 
 
 if TYPE_CHECKING:
@@ -94,10 +94,6 @@ def candidate_detector(t: _ItemTask, profile: DetectionProfile) -> tuple[str, st
     }.get(t.candidate_source, (t.candidate_source or 'unknown', '1'))
 
 
-# A region file the text reader cannot decode (it raises ``ValueError``) or the model server fails on.
-_REGION_OCR_ERRORS: tuple[type[Exception], ...] = (*TRITON_CALL_ERRORS, ValueError)
-
-
 async def read_item_lines(
     ocr: PaddleOcrTextRecognizer, crop_jpeg: bytes, crop_id: str
 ) -> list[OcrLine] | None:
@@ -105,7 +101,7 @@ async def read_item_lines(
     caller then writes no item text, so the next pass retries)."""
     try:
         return await ocr.read_lines(crop_jpeg)
-    except TRITON_CALL_ERRORS as exc:
+    except OcrUnavailableError as exc:
         logger.warning('item_text_ocr_failed', crop_id=crop_id, error=str(exc))
         return None
 
@@ -143,7 +139,7 @@ async def read_region_text(
         return None
     try:
         lines = await ocr.read_region_lines(region_jpeg, min_height=profile.text_crop_min_height)
-    except _REGION_OCR_ERRORS as exc:
+    except OcrUnavailableError as exc:
         logger.warning('region_text_ocr_failed', crop_id=crop_id, error=str(exc))
         return None
     return read_dominant_text(lines, DominantTextConfig.from_profile(profile))

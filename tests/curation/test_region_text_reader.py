@@ -4,16 +4,8 @@ from __future__ import annotations
 
 import pytest
 from _region_profile_fixture import NEUTRAL_REGION_PROFILE
-from PIL import Image
 
 from src.config import DetectionProfile
-from src.services.detection.cascade_detect.ocr_recognizer import (
-    OCR_DET_MAX_SIDE,
-    OCR_DET_MIN_SIDE,
-    _unframe_line,
-    frame_for_ocr,
-    ocr_det_input_size,
-)
 from src.services.detection.region_text import (
     DominantTextConfig,
     OcrLine,
@@ -246,39 +238,3 @@ class TestTextFreeMode:
     def test_profile_property(self) -> None:
         assert DetectionProfile(name='p', text_reader='none').reads_text is False
         assert DetectionProfile(name='p').reads_text is True
-
-
-class TestOcrFraming:
-    @pytest.mark.parametrize(
-        ('w', 'h'), [(39, 25), (640, 256), (4000, 100), (50, 3000), (960, 960)]
-    )
-    def test_det_input_size_is_inside_the_engine_window(self, w: int, h: int) -> None:
-        dw, dh = ocr_det_input_size(w, h)
-        for side in (dw, dh):
-            assert OCR_DET_MIN_SIDE <= side <= OCR_DET_MAX_SIDE
-            assert side % 32 == 0
-
-    @pytest.mark.parametrize(('w', 'h'), [(39, 25), (12, 7), (300, 120), (2000, 60)])
-    def test_frame_upscales_small_crops_and_round_trips_boxes(self, w: int, h: int) -> None:
-        img = Image.new('RGB', (w, h), (200, 200, 200))
-        canvas, (ox, oy, sw, sh) = frame_for_ocr(img, min_height=56)
-        cw, ch = canvas.size
-        assert OCR_DET_MIN_SIDE <= cw <= OCR_DET_MAX_SIDE
-        assert OCR_DET_MIN_SIDE <= ch <= OCR_DET_MAX_SIDE
-        assert cw % 32 == 0
-        assert ch % 32 == 0
-        assert ox + sw <= cw
-        assert oy + sh <= ch
-        if h < 56 and w * 56 / h <= OCR_DET_MAX_SIDE - 64:
-            assert sh == 56
-        # A box covering the pasted crop maps back to the whole crop.
-        line = OcrLine('X', (ox / cw, oy / ch, (ox + sw) / cw, (oy + sh) / ch), 0.9)
-        back = _unframe_line(line, (cw, ch), (ox, oy, sw, sh))
-        assert back is not None
-        assert back.box == pytest.approx((0.0, 0.0, 1.0, 1.0))
-
-    def test_line_entirely_in_the_padding_is_dropped(self) -> None:
-        img = Image.new('RGB', (40, 20))
-        canvas, placement = frame_for_ocr(img, min_height=56)
-        line = OcrLine('X', (0.0, 0.0, 0.01, 0.01), 0.9)
-        assert _unframe_line(line, canvas.size, placement) is None

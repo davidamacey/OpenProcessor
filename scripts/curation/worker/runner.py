@@ -267,7 +267,6 @@ async def run(args: argparse.Namespace) -> int:
                     registry=registry_store,
                     holder=runtime_holder,
                     slug=record.slug,
-                    pool=pool,
                     args=args,
                     queues=[in_q, vlm_visible_q, sam_q, combined_q, out_q],
                     get_active_profile=get_active_region_profile,

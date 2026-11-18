@@ -114,7 +114,7 @@ async def test_two_project_worker_alpha_activation_swaps_alpha_only() -> None:
     detector_calls: dict[str, int] = {'alpha': 0, 'beta': 0}
     segmenter_calls: dict[str, int] = {'alpha': 0, 'beta': 0}
 
-    def _counting_detector(pool: Any, profile: Any) -> Any:
+    def _counting_detector(profile: Any) -> Any:
         from src.config.project_context import current_project
 
         detector_calls[current_project().record.slug] += 1

@@ -117,8 +117,6 @@ PICTURE_LIBRARY_MODULES: dict[str, str] = {
     'src/services/curation/reprocess_embed.py': 'temporary:reprocess:D7b',
     'src/services/curation/source_image_cache.py': 'temporary:read_time:D4b',
     'src/services/curation/vlm_class_batch.py': 'temporary:read_time:D4c',
-    'src/services/detection/cascade_detect/ocr_recognizer.py': 'temporary:read_time:D4a',
-    'src/services/detection/cascade_detect/preprocess.py': 'temporary:read_time:D4a',
     'src/services/detection/crop_quality.py': 'temporary:read_time:D7b',
     'src/services/detection/crop_sizing.py': 'temporary:read_time:D4b',
     'src/services/detection/geometry.py': 'temporary:read_time:D7b',

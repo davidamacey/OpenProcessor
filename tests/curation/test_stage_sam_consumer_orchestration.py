@@ -13,7 +13,6 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import structlog
-from tritonclient.utils import InferenceServerException
 
 from scripts.curation.worker import stage_sam, verify_choice
 from scripts.curation.worker.client import SegmenterUnavailable
@@ -370,16 +369,6 @@ async def test_text_hint_prefers_stored_ocr_lines(h: Harness) -> None:
     await h.run(t)
     h.ocr.regions_from_lines.assert_called_once_with([{'line': 1}])
     h.ocr.detect_regions.assert_not_awaited()
-
-
-@pytest.mark.asyncio
-async def test_text_hint_ocr_failure_counts_as_no_regions(h: Harness) -> None:
-    h.rt.text_hint_on = True
-    h.ocr.detect_regions = AsyncMock(side_effect=InferenceServerException('ocr down'))
-    t = _task()
-    await h.run(t)
-    assert t.detection_trace == ['rec-x:text_hint:miss']
-    assert h.out() == [t]
 
 
 @pytest.mark.asyncio
