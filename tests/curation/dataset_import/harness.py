@@ -15,14 +15,17 @@ from pathlib import Path
 from typing import Any
 
 from _class_registry_fake import InMemoryRegistry
+from _content_fake import PhotoFront
 from fixtures.job_rows import sql
-from integration.ingest_fakes import FakePEEncoder, FakeTritonPool
+from integration.ingest_fakes import FakePEEncoder, FakeTritonPool, file_engine
 from PIL import Image
 
 from curation.query_fakes import QueryFakeOpenSearch
+from src.clients import photo_path
 from src.config import CurationConfig, DetectionProfile, get_curation_config
 from src.config.project_context import current_project_id
 from src.db.models.datasets import DatasetImport
+from src.domain.content_ref import ContentRef, PhotoFile
 from src.services.curation.dataset_import import rows as import_rows, runner
 from src.services.curation.dataset_import.context import ImportContext
 from src.services.curation.dataset_import.job import ImportRunError, finish
@@ -177,6 +180,7 @@ class Harness:
         import src.config.curation_accessors as curation_config_mod
 
         monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
+        monkeypatch.setenv('OP_SOURCE_ROOT', str((root or tmp_path).resolve()))
         monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
         monkeypatch.setattr(
             image_serving,
@@ -205,9 +209,22 @@ class Harness:
             pe_encoder=self.pe,
             config=self.cfg,
         )
+        # the import reads no picture: the front names each file's key and the engine reads it
+        front = PhotoFront((root or tmp_path).resolve())
+        monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: front)
+        self.front = front
+        self.engine = file_engine()
+        self.service.frame_engine = self.engine
         self.guard = dataset_path_guard()
         self.last_store: ImportHandle | None = None
         self.pending: list[str] = []
+
+    def photo(self, path: Path) -> PhotoFile:
+        """The stored file at ``path`` as the front describes it, for ``ingest_one``."""
+        resolved = path.resolve()
+        return PhotoFile(
+            photo_path.file_key(str(resolved)), ContentRef.of_bytes(resolved.read_bytes())
+        )
 
     @property
     def items(self) -> dict[str, dict[str, Any]]:

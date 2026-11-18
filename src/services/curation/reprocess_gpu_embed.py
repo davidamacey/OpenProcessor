@@ -38,6 +38,7 @@ from src.services.curation.ops_metrics import count_decode_route
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from src.domain.content_ref import PhotoFile
     from src.services.curation.ingest import CurationIngestService
 
 
@@ -69,7 +70,7 @@ def _count(route: str) -> None:
 
 
 async def embed_on_gpu(
-    route: GpuEmbedRoute, data: bytes, boxes: Sequence[Sequence[float]]
+    route: GpuEmbedRoute, data: bytes | PhotoFile, boxes: Sequence[Sequence[float]]
 ) -> StoredBoxVectors | None:
     """The vectors of the encoded photo ``data`` and its ``boxes`` (stored ``bbox_norm``), or
     ``None`` when this photo takes the CPU path."""

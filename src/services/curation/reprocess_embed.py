@@ -33,6 +33,7 @@ from src.core.logging import get_logger
 from src.domain.embedding_spaces import Target
 from src.domain.embedding_state import EMBEDDED
 from src.domain.region_boxes import read_boxes
+from src.services.curation.engine_detect import photo_file_for_path
 from src.services.curation.image_serving import is_servable_image_path
 from src.services.curation.ingest_index import crop_pil, place_vectors
 from src.services.curation.item_doc import placement_fields
@@ -62,6 +63,7 @@ if TYPE_CHECKING:
     from opensearchpy import AsyncOpenSearch
 
     from src.clients.pe_encoder import PEEncoder
+    from src.domain.content_ref import PhotoFile
     from src.domain.region_boxes import RegionBox
     from src.services.curation.reprocess_gpu_embed import GpuEmbedRoute
 
@@ -179,7 +181,7 @@ def _key(box: Sequence[float]) -> tuple[float, ...]:
 
 async def _gpu_vectors(
     gpu: GpuEmbedRoute,
-    data: bytes,
+    photo: PhotoFile,
     crop_boxes: list[Sequence[float]],
     region_boxes: list[Sequence[float]],
     *,
@@ -188,7 +190,7 @@ async def _gpu_vectors(
     """The GPU decode's vectors (a box asked twice, crop and region, is embedded once), or
     ``None`` when this photo takes the CPU path."""
     keys = list(dict.fromkeys(_key(b) for b in [*crop_boxes, *region_boxes]))
-    found = await embed_on_gpu(gpu, data, keys)
+    found = await embed_on_gpu(gpu, photo, keys)
     if found is None:
         return None
     row = {k: found.boxes[i] for i, k in enumerate(keys)}
@@ -208,14 +210,18 @@ async def _target_vectors(
     *,
     frame: bool,
 ) -> _Vectors | None:
-    """The vectors of the photo at ``path``, or ``None`` when it cannot be read or decoded."""
+    """The vectors of the photo at ``path``, or ``None`` when it cannot be read or decoded. The GPU
+    route sends the engine the photo's key; the bytes are read here only for the CPU path."""
+    if gpu is not None:
+        photo = await photo_file_for_path(path)
+        if photo is None:
+            return None
+        found = await _gpu_vectors(gpu, photo, crop_boxes, region_boxes, frame=frame)
+        if found is not None:
+            return found
     data = await asyncio.to_thread(_read_image, path)
     if data is None:
         return None
-    if gpu is not None:
-        found = await _gpu_vectors(gpu, data, crop_boxes, region_boxes, frame=frame)
-        if found is not None:
-            return found
     img = await asyncio.to_thread(_decode_image, data, path)
     if img is None:
         return None

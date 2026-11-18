@@ -51,6 +51,11 @@ def _photo_bytes(inp: Any) -> bytes:
     return _one_bytes(inp)
 
 
+def _source_key(inp: Any) -> str | None:
+    """The key a ``source`` input names (``None`` for bytes sent as ``image``)."""
+    return json.loads(_one_bytes(inp))['key'] if inp.name() == wire.SOURCE else None
+
+
 def _derived_spec(raw: bytes) -> wire.DerivedSpec:
     body = json.loads(raw)
     return wire.DerivedSpec(
@@ -88,6 +93,8 @@ def engine_result(
     det_class: int = 1,
     embed_dim: int = 3,
     derived: wire.DerivedSpec | None = None,
+    detections: np.ndarray | None = None,
+    box_count: int | None = None,
 ) -> _Result:
     """The tensors of one answer as the client reads them (the text ones as one BYTES element)."""
     answer = (
@@ -103,6 +110,8 @@ def engine_result(
             det_class=det_class,
             embed_dim=embed_dim,
             derived=derived,
+            detections=detections,
+            box_count=box_count,
         )
     )
     return _Result(
@@ -140,6 +149,9 @@ class Engine:
         self.read_sizes = False
         self.embed_dim = 3
         self.det_class = 1
+        #: rows ``x1, y1, x2, y2, score, class`` in canvas pixels answered to a ``detect`` plan
+        #: (``None``: the one fixed detection)
+        self.detections: np.ndarray | None = None
 
     async def probe_model_ready(
         self, model: str, *, channel: int = 0, timeout: float | None = None
@@ -160,7 +172,15 @@ class Engine:
             has_boxes=wire.BOXES in named,
             derived_work=derived is not None and derived.has_work,
         )
-        self.calls.append({'nbytes': len(data), 'plan': plan, 'derived': derived})
+        self.calls.append(
+            {
+                'nbytes': len(data),
+                'plan': plan,
+                'derived': derived,
+                'boxes': named[wire.BOXES].shape()[0] if wire.BOXES in named else None,
+                'key': _source_key(inputs[0]),
+            }
+        )
         if self.raises is not None:
             raise self.raises
         gate = self.gates.get(data)
@@ -181,6 +201,8 @@ class Engine:
             embed_dim=self.embed_dim,
             det_class=self.det_class,
             derived=derived,
+            detections=self.detections,
+            box_count=named[wire.BOXES].shape()[0] if wire.BOXES in named else None,
         )
 
 

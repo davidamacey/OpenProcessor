@@ -40,7 +40,8 @@ Pipeline, per image:
    active, new items are seeded ``pending_detection`` (never overwriting
    an existing region status) so the region-detection worker picks them
    up — see :func:`~src.services.curation.item_doc.region_seed_status`.
-7. Crop-cache write (:func:`~src.services.curation.source_image_cache.write_crop_cache`).
+7. Derived files: the engine writes each object's crop and the grid thumbnail to the store in the
+   same call (the ``derived`` input); Python writes no crop file.
 8. After a successful write, one advisory ``crop.created`` event per
    newly created item on the in-process event hub
    (:func:`~src.services.events.publish.apublish_crops_created`).

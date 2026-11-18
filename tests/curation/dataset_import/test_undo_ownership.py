@@ -98,7 +98,7 @@ async def test_undo_of_a_relabel_keeps_a_holdout_a_curator_set_afterwards(
     root = tmp_path / 'ds'
     write_yolo(root, names=['car'], images={'a': [SAME]})
     image = root / 'images/train/a.jpg'
-    result = await h.service.ingest_one(image.read_bytes(), str(image.resolve()))
+    result = await h.service.ingest_one(h.photo(image), str(image.resolve()))
     assert result.status == 'success'
     (cid,) = h.items
     store, _ = await h.run(h.request(root, map_all(h.registry, 'car')))

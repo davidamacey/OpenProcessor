@@ -1,4 +1,4 @@
-"""Getting one dataset image's bytes into the project.
+"""Getting one dataset image's file into the project.
 
 An image under a configured source root (or the upload root) is ingested at
 its own path. One that is only readable because it sits under the project's
@@ -10,16 +10,19 @@ never point into one.
 
 from __future__ import annotations
 
+import asyncio
 import shutil
 from typing import TYPE_CHECKING
 
 from src.services.curation.dataset_import.paths import resolve_ref
+from src.services.curation.engine_detect import photo_file_for_path
 from src.services.curation.image_serving import is_servable_image_path
 
 
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from src.domain.content_ref import PhotoFile
     from src.services.curation.dataset_import.context import ImportContext
     from src.services.curation.dataset_import.scan import ScanEntry
 
@@ -46,28 +49,30 @@ def stored_path(ctx: ImportContext, entry: ScanEntry) -> Path:
     return dest
 
 
-def load_image_bytes(ctx: ImportContext, entry: ScanEntry) -> tuple[bytes, Path]:
-    """``(bytes, stored_path)``; copies an export-root image into the upload
-    root the first time. Raises :class:`ImageLoadError`."""
+def _copy_into_place(source: Path, dest: Path) -> None:
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    tmp = dest.with_name(f'.{dest.name}.tmp')
+    shutil.copyfile(source, tmp)
+    tmp.replace(dest)
+
+
+async def load_photo(ctx: ImportContext, entry: ScanEntry) -> tuple[PhotoFile, Path]:
+    """``(photo, stored_path)``: the Rust front's description of the stored file (its key and
+    hashes); copies an export-root image into the upload root the first time. No byte of the
+    picture is read here. Raises :class:`ImageLoadError`."""
     source = entry.abs_image_path.resolve()
     dest = stored_path(ctx, entry)
     try:
-        if source.stat().st_size > MAX_IMAGE_BYTES:
+        if (await asyncio.to_thread(source.stat)).st_size > MAX_IMAGE_BYTES:
             raise ImageLoadError('image_unreadable', f'{entry.rel_path}: over the image size cap')
-        data = source.read_bytes()
+        if dest != source and not dest.exists():
+            await asyncio.to_thread(_copy_into_place, source, dest)
     except OSError as exc:
         raise ImageLoadError('image_unreadable', f'{entry.rel_path}: {exc}') from exc
-    if dest != source and not dest.exists():
-        try:
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            tmp = dest.with_name(f'.{dest.name}.tmp')
-            shutil.copyfile(source, tmp)
-            tmp.replace(dest)
-        except OSError as exc:
-            raise ImageLoadError(
-                'image_unreadable', f'{entry.rel_path}: copy failed: {exc}'
-            ) from exc
-    return data, dest
+    photo = await photo_file_for_path(str(dest))
+    if photo is None:
+        raise ImageLoadError('image_unreadable', f'{entry.rel_path}: the file cannot be read')
+    return photo, dest
 
 
-__all__ = ['MAX_IMAGE_BYTES', 'ImageLoadError', 'load_image_bytes', 'stored_path']
+__all__ = ['MAX_IMAGE_BYTES', 'ImageLoadError', 'load_photo', 'stored_path']

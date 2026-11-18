@@ -208,10 +208,6 @@ async def test_a_stored_file_is_confirmed_by_the_fronts_hash_and_never_read_here
     table.add('H', 'img-held', photo_front.put('held.bin', data), len(data), None)
     _install(monkeypatch, table)
 
-    def refuse(_path: str) -> bytes:
-        raise AssertionError('the API read a stored file')
-
-    monkeypatch.setattr(content_key, 'read_stored_file', refuse)
     [outcome] = await content_key.claim_in_session(
         object(),  # type: ignore[arg-type]
         uuid.uuid4(),

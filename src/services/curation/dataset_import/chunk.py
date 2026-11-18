@@ -11,7 +11,6 @@ keeps ``created`` vs ``updated`` truthful across that re-run.
 
 from __future__ import annotations
 
-import asyncio
 import dataclasses
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -20,7 +19,7 @@ from src.clients.occ import occ_update_one
 from src.core.logging import get_logger
 from src.domain.nested_limit import ERROR_CODE, NestedLimitError
 from src.services.curation.dataset_import import reconcile, region_labels
-from src.services.curation.dataset_import.image_load import ImageLoadError, load_image_bytes
+from src.services.curation.dataset_import.image_load import ImageLoadError, load_photo
 from src.services.curation.dataset_import.image_plan import (
     ImagePlan,
     NewItems,
@@ -39,15 +38,21 @@ from src.services.curation.dataset_import.op_export_stems import (
 )
 from src.services.curation.dataset_import.proposals import note_matches
 from src.services.curation.dataset_import.report import ImportReport
-from src.services.curation.ingest_index import ImageContext
+from src.services.curation.engine_detect import detect_file, frame_for_items, size_of_file
+from src.services.curation.ingest_finish import PhotoJob
+from src.services.curation.ingest_models import ERROR_KIND_DECODE_FAILED, IngestResult
+from src.services.curation.ingest_stage import _capture
 from src.services.curation.proposal_merge import count_disagreements
 from src.services.embedding_spaces.readers import vector_source_excludes
 from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
+    from src.domain.content_ref import ContentRef, PhotoFile
     from src.services.curation.dataset_import.context import ImportContext
     from src.services.curation.dataset_import.scan import LabelBox, ScanEntry
+    from src.services.curation.ingest_index import ImageContext
+    from src.services.curation.item_doc import DetectedItem
     from src.services.curation.proposal_merge import MergePlan
 
 logger = get_logger(__name__)
@@ -112,33 +117,69 @@ class _Rejected:
     message: str = ''
 
 
+@dataclasses.dataclass
+class _Loaded:
+    """An entry's photo, identified and sized by the engine: ``detections`` are the project's
+    detector boxes when the import runs one (the engine's detect call also sized the photo)."""
+
+    img: ImageContext
+    file: PhotoFile
+    detections: list[DetectedItem]
+
+
 async def _ingest_entry_image(
     ctx: ImportContext, entry: ScanEntry, stored: dict[str, Any] | None
-) -> ImageContext | _Rejected:
-    """Load and ingest the entry's image; a load error, an unreadable image or a
-    declared size that disagrees with the pixels rejects the entry. ``stored`` is the image
-    already known to hold these bytes, when the caller has it."""
+) -> _Loaded | _Rejected:
+    """Load, identify and size the entry's image; a load error, an unreadable image or a declared
+    size that disagrees with the engine's rejects the entry. ``stored`` is the image already known
+    to hold this content, when the caller has it."""
     try:
-        data, path = load_image_bytes(ctx, entry)
+        file, path = await load_photo(ctx, entry)
     except ImageLoadError as exc:
         return _Rejected('failed', exc.kind, str(exc))
 
-    known = stored or await _seen_copy(ctx, data)
-    img = await ctx.service.ingest_image(
-        data,
+    service = ctx.service
+    identity = await service.identify(
+        file.content,
+        str(path),
+        None,
+        adopt_existing=True,
+        known_existing=stored or _seen_copy(ctx, file.content),
+    )
+    if isinstance(identity, IngestResult):
+        return _Rejected('failed', identity.error_kind or 'image_unreadable', identity.error or '')
+    detections: list[DetectedItem] = []
+    try:
+        if ctx.uses_detector:
+            found = await detect_file(service, file)
+            detections = found.items
+            width, height, route = found.width, found.height, found.decode_route
+        else:
+            size = await size_of_file(service, file, identity.image_id)
+            width, height, route = size.width, size.height, size.decode_route
+    except ValueError as exc:
+        return _Rejected('failed', ERROR_KIND_DECODE_FAILED, str(exc))
+    if entry.declared_size is not None and (width, height) != entry.declared_size:
+        return _Rejected('skipped', 'image_size_mismatch')
+    capture = None
+    if identity.resolved.existing is None:
+        job = PhotoJob(file, str(path), ctx.options.source_tag)
+        got = await _capture(job, new_photo=True)
+        if isinstance(got, IngestResult):
+            return _Rejected('failed', got.error_kind or 'image_unreadable', got.error or '')
+        capture = got
+    img = service.context_for(
+        identity,
+        file.content,
         str(path),
         ctx.options.source_tag,
+        width=width,
+        height=height,
+        decode_route=route,
+        capture=capture,
         ingest_run_id=ctx.import_id,
-        adopt_existing=True,
-        known_existing=known,
     )
-    if not isinstance(img, ImageContext):
-        return _Rejected('failed', img.error_kind or 'image_unreadable', img.error or '')
-    if entry.declared_size is not None:
-        actual = (img.width, img.height)
-        if actual != entry.declared_size:
-            return _Rejected('skipped', 'image_size_mismatch')
-    return img
+    return _Loaded(img, file, detections)
 
 
 async def _reject(
@@ -228,17 +269,30 @@ async def _import_one(
     if state == 'labeled' and not boxes.items and not boxes.regions:
         state = 'unlabeled'  # every box was skipped: says nothing about the frame
 
-    img = await _ingest_entry_image(ctx, entry, stored)
-    if isinstance(img, _Rejected):
-        return await _reject(ctx, base, img, report)
+    loaded = await _ingest_entry_image(ctx, entry, stored)
+    if isinstance(loaded, _Rejected):
+        return await _reject(ctx, base, loaded, report)
+    img = loaded.img
     created_image = prior.get('image_created') if prior else img.created
     img.image_extra = _image_stamp(ctx, entry, state, {})
     now = now_iso()
 
-    plan = await plan_image(ctx, entry, boxes, state, img, prior)
+    plan = await plan_image(ctx, entry, boxes, state, img, prior, loaded.detections)
     plans = plan.plans
     new = new_items(ctx, entry, plan, img, state, now)
     parent_keys = {c.key for c in plan.parent_cands}
+    try:
+        img.gpu_frame = await frame_for_items(
+            ctx.service,
+            loaded.file,
+            new.all(),
+            width=img.width,
+            height=img.height,
+            image_id=img.image_id,
+            whole_frame=img.created,
+        )
+    except ValueError as exc:
+        return await _failed(ctx, base, ERROR_KIND_DECODE_FAILED, str(exc), report)
 
     row = _pending_row(base, img, created_image, plan)
     if ctx.enqueue_pending is not None:
@@ -258,7 +312,11 @@ async def _import_one(
             outcome.result.error or '',
             report,
         )
-    ctx.seen_images[img.imohash] = {'image_id': img.image_id, 'image_path': img.image_path}
+    ctx.seen_images[img.imohash] = {
+        'image_id': img.image_id,
+        'image_path': img.image_path,
+        'sha256': img.content.sha256,
+    }
     try:
         if not img.created:
             await _stamp_existing_image(ctx, img.image_id, entry, state)
@@ -325,17 +383,14 @@ async def _import_onto_stored(
     return await _import_one(ctx, entry, prior, stored)
 
 
-async def _seen_copy(ctx: ImportContext, data: bytes) -> dict[str, Any] | None:
-    """The image this import already stored with exactly these bytes, or None. ``imohash`` only
-    picks the candidate; its stored file is compared, so another file that shares the
-    ``imohash`` is never taken for it."""
-    from src.services.near_duplicates.content_key import content_imohash, read_stored_file
-
-    seen = ctx.seen_images.get(content_imohash(data))
-    if seen is None:
+def _seen_copy(ctx: ImportContext, content: ContentRef) -> dict[str, Any] | None:
+    """The image this import already stored with exactly this content, or None. ``imohash`` only
+    picks the candidate; the SHA-256 recorded when that image was stored confirms it, so another
+    file that shares the ``imohash`` is never taken for it."""
+    seen = ctx.seen_images.get(content.imohash)
+    if seen is None or seen.get('sha256') != content.sha256:
         return None
-    stored = await asyncio.to_thread(read_stored_file, str(seen.get('image_path') or ''))
-    return seen if stored == data else None
+    return seen
 
 
 def _count_plans(

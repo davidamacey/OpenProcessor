@@ -41,7 +41,7 @@ async def test_an_import_onto_an_item_over_the_limit_reports_the_image_failed(
     root = tmp_path / 'ds'
     write_yolo(root, names=['car'], images={'a': [SAME]})
     image = root / 'images/train/a.jpg'
-    result = await h.service.ingest_one(image.read_bytes(), str(image.resolve()))
+    result = await h.service.ingest_one(h.photo(image), str(image.resolve()))
     assert result.status == 'success', result
     (cid,) = h.items
     h.items[cid][F.boxes] = _boxes(75)
