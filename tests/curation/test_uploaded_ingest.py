@@ -71,12 +71,24 @@ def fakes(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             ]
 
     async def ingest_landed(_service: Any, files: Any, **kw: Any) -> BatchIngestResult:
+        """The flow's side: a file whose key it has already seen in this call is a duplicate. Each
+        result names the identifier it was given, so the merge is what a test can check."""
         state['ingested'].append(list(files))
-        results = [
-            IngestResult(status='success' if i == 0 else 'duplicate', image_path=p)
-            for i, p in enumerate(kw['image_paths'])
-        ]
-        summary = IngestSummary(successful=1, duplicates=len(results) - 1)
+        seen: set[str] = set()
+        results = []
+        for file, path, identifier in zip(files, kw['image_paths'], kw['identifiers'], strict=True):
+            results.append(
+                IngestResult(
+                    status='duplicate' if file.key in seen else 'success',
+                    image_path=path,
+                    source_identifier=identifier,
+                )
+            )
+            seen.add(file.key)
+        summary = IngestSummary(
+            successful=sum(r.status == 'success' for r in results),
+            duplicates=sum(r.status == 'duplicate' for r in results),
+        )
         return BatchIngestResult(status='success', summary=summary, results=results)
 
     async def service(_o: Any, _r: Any) -> object:
@@ -90,16 +102,33 @@ def fakes(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
 
 
 @pytest.mark.asyncio
-async def test_two_equal_photos_in_one_request_go_to_the_flow_as_one_kept_file(
+async def test_equal_photos_are_all_sent_to_the_flow_and_each_gets_its_own_result(
     fakes: dict[str, Any],
 ) -> None:
-    same = [photo(0, 'a', ident='one.jpg'), photo(1, 'a', ident='two.jpg')]
-    result = await ingest_uploaded(request(*same), opensearch=None, registry=None)
+    """Three photos, the first not kept, the other two with the same bytes: the flow gets the two
+    kept files (both with the one kept key), and each request photo gets the result of its own
+    file, in request order, with the duplicate counted once."""
+    photos = [
+        photo(0, 'c', ident='lost.jpg'),
+        photo(1, 'a', ident='one.jpg'),
+        photo(2, 'a', ident='two.jpg'),
+    ]
+    fakes['keep_errors'] = {photos[0]['key']}
+    result = await ingest_uploaded(request(*photos), opensearch=None, registry=None)
 
     (files,) = fakes['ingested']
+    assert len(files) == 2
     assert files[0].key == files[1].key
-    assert [r.status for r in result.results] == ['success', 'duplicate']
-    assert (result.summary.successful, result.summary.duplicates) == (1, 1)
+    assert [(r.source_identifier, r.status) for r in result.results] == [
+        ('lost.jpg', 'failed'),
+        ('one.jpg', 'success'),
+        ('two.jpg', 'duplicate'),
+    ]
+    assert (result.summary.successful, result.summary.duplicates, result.summary.failed) == (
+        1,
+        1,
+        1,
+    )
 
 
 @pytest.mark.asyncio
@@ -110,8 +139,11 @@ async def test_results_are_in_request_order_and_the_totals_count_the_unkept_phot
     fakes['keep_errors'] = {photos[0]['key']}
     result = await ingest_uploaded(request(*photos), opensearch=None, registry=None)
 
-    assert [r.status for r in result.results] == ['failed', 'success', 'duplicate']
-    assert result.results[0].source_identifier == 'IMG_0.jpg'
+    assert [(r.source_identifier, r.status) for r in result.results] == [
+        ('IMG_0.jpg', 'failed'),
+        ('IMG_1.jpg', 'success'),
+        ('IMG_2.jpg', 'success'),
+    ]
     assert result.summary.failed == 1
     assert result.status == 'partial'
 

@@ -1,3 +1,4 @@
 # Lane FBp (chapter 1): two renamed db tests of the content key (the SHA-256 is stored with a new row).
 tests/near_duplicates/test_exact_key_imohash.py::test_a_file_with_no_imohash_match_is_stored_without_a_sha256	python: tests/near_duplicates/test_exact_key_imohash.py::test_a_file_with_no_imohash_match_is_stored_with_its_sha256
 tests/near_duplicates/test_exact_key_imohash.py::test_a_stored_file_that_is_gone_cannot_hold_a_duplicate	python: tests/near_duplicates/test_exact_key_imohash.py::test_a_legacy_row_whose_file_is_gone_cannot_hold_a_duplicate
+tests/curation/test_uploaded_ingest.py::test_two_equal_photos_in_one_request_go_to_the_flow_as_one_kept_file	python: tests/curation/test_uploaded_ingest.py::test_equal_photos_are_all_sent_to_the_flow_and_each_gets_its_own_result
