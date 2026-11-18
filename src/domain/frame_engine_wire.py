@@ -223,14 +223,18 @@ CROPS_OUTPUTS: tuple[str, ...] = (CROP_JPEGS,)
 BOXES_CROPS_OUTPUTS: tuple[str, ...] = (BLUR_SUMS,)
 
 CropsMode = Literal['inline', 'none']
-#: Shorter side to ``size``, centre crop, antialiased bilinear (Pillow ``BILINEAR``):
-#: ``src.utils.pe_preprocess.whole_frame_rgb_from_image``.
-FRAME_RECIPES = ('whole_frame',)
-#: The crop rectangle, the whole box scaled to fit the square (aspect kept; antialiased when the box
-#: is larger than the square, plain bilinear when smaller), the rest of the square ``fill``:
+#: ``whole_frame``: shorter side to ``size``, centre crop, antialiased bilinear (Pillow ``BILINEAR``):
+#: ``src.utils.pe_preprocess.whole_frame_rgb_from_image``. ``whole_frame_bilinear``: the same cut with
+#: OpenCV's plain bilinear (``Filter::Bilinear``), MobileCLIP's rule (``mobileclip2_s2`` in
+#: ``examples/embedding/catalog.tsv``).
+FRAME_RECIPES = ('whole_frame', 'whole_frame_bilinear')
+#: ``letterbox``: the crop rectangle, the whole box scaled to fit the square (aspect kept; antialiased
+#: when the box is larger than the square, plain bilinear when smaller), the rest of the square ``fill``:
 #: ``src.domain.image_geometry.letterbox_geometry`` is the geometry and the rule beside it the
 #: resample on every path (the engine's kernels and the API's host copy, ``src.utils.pe_preprocess``).
-CROP_RECIPES = ('letterbox',)
+#: ``center_crop_bilinear``: the box cut to its shorter side, the centred square scaled to ``size``
+#: with plain bilinear, no fill (MobileCLIP's rule; the engine holds it, ``branches/embed.rs``).
+CROP_RECIPES = ('letterbox', 'center_crop_bilinear')
 
 BranchState = Literal['ok', 'error', 'not_run']
 UNSUPPORTED_BRANCH = 'unsupported_branch'

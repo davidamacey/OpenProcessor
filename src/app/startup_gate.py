@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING
 import httpx
 
 from src.clients import task_queue
+from src.clients.opensearch.indexes import stamp_mismatch
+from src.clients.opensearch.names import IndexName
 from src.db.schema_check import (
     Clock,
     ProbeFailed,
@@ -20,6 +22,7 @@ from src.db.schema_check import (
     database_probe,
     wait_for_dependencies,
 )
+from src.services.core_encoder import core_index_spec
 
 
 if TYPE_CHECKING:
@@ -48,6 +51,37 @@ def _opensearch_probe(url: str) -> Callable[[], None]:
     return probe
 
 
+def _core_index_encoder_probe(url: str) -> Callable[[], None]:
+    """The global index holds vectors of the encoder ``OP_CORE_ENCODER`` makes (or none at all).
+
+    A stamp of another encoder on an index with documents is not a transient failure: it raises
+    :class:`~src.clients.opensearch.indexes.CoreIndexEncoderMismatchError` at once, which names both
+    spaces and the way out. An index that is not there yet passes (``db-migrate`` makes it).
+    """
+
+    def probe() -> None:
+        spec = core_index_spec()
+        index = f'{url}/{IndexName.GLOBAL.value}'
+        try:
+            mapping = httpx.get(f'{index}/_mapping', timeout=PROBE_TIMEOUT_S)
+            if mapping.status_code == 404:
+                return
+            mapping.raise_for_status()
+            found = next(iter(mapping.json().values()))['mappings'].get('_meta', {}).get('space')
+            if found == spec.frame_stamp:
+                return
+            count = httpx.get(f'{index}/_count', timeout=PROBE_TIMEOUT_S)
+            count.raise_for_status()
+            documents = int(count.json()['count'])
+        except (httpx.HTTPError, KeyError, StopIteration, ValueError) as exc:
+            raise ProbeFailed(type(exc).__name__) from exc
+        refusal = stamp_mismatch(found, spec.frame_stamp, spec.encoder, documents=documents)
+        if refusal is not None:
+            raise refusal
+
+    return probe
+
+
 def _triton_probe(url: str) -> Callable[[], None]:
     def probe() -> None:
         from tritonclient import grpc as triton_grpc
@@ -70,6 +104,7 @@ def startup_probes(settings: Settings) -> dict[str, Callable[[], None]]:
         'database': database_probe,
         'queue': _queue_probe,
         'opensearch': _opensearch_probe(settings.opensearch_url),
+        'core_index_encoder': _core_index_encoder_probe(settings.opensearch_url),
         'triton': _triton_probe(settings.triton_url),
     }
 

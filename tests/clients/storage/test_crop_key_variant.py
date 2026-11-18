@@ -45,7 +45,7 @@ def test_the_name_must_be_a_crop_name(name: str) -> None:
         crop_key(12, IMAGE, name)
 
 
-@pytest.mark.parametrize('max_side', [-1, 1.5, True, 4097])
+@pytest.mark.parametrize('max_side', [-1, 1.5, True, 8193])
 def test_max_side_must_be_a_non_negative_int(max_side: object) -> None:
     with pytest.raises(ValueError, match='max_side'):
         derived_keys.crop_name(BOX, 0.6, 320, max_side)  # type: ignore[arg-type]

@@ -635,7 +635,8 @@
     ],
     "crop_fill_default": 128,
     "crop_recipes": [
-      "letterbox"
+      "letterbox",
+      "center_crop_bilinear"
     ],
     "crops_modes": [
       "inline",
@@ -662,7 +663,8 @@
       "region_detector_needs_boxes"
     ],
     "frame_recipes": [
-      "whole_frame"
+      "whole_frame",
+      "whole_frame_bilinear"
     ],
     "json_rules": {
       "duplicate_keys": "bad_json",

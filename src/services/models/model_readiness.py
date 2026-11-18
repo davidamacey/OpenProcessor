@@ -12,14 +12,15 @@ from typing import Any
 from src.config import get_settings
 from src.config.env import env_str
 from src.config.faces import face_model_names, faces_enabled
+from src.services.core_encoder import core_encoder
 
 
 def required_model_names() -> list[str]:
     """Models whose absence makes the API unable to serve its core routes.
 
     ``OP_REQUIRED_MODELS`` (comma list) replaces the default. The default is
-    the always-exported inference set plus the PE image encoder that curation
-    search and scoring need; OCR is left out because the minimal profile skips it.
+    the always-exported inference set, the models of the core encoder (``OP_CORE_ENCODER``)
+    and the PE image and crop encoders that curation search and scoring need; OCR is left out because the minimal profile skips it.
     With ``OP_FACES_ENABLED=false`` the face models are dropped from either list, so a
     list written before faces were switched off cannot hold readiness hostage.
     """
@@ -35,15 +36,19 @@ def _configured_or_default() -> list[str]:
     if configured:
         return configured
     models = get_settings().models
-    return [
+    core = core_encoder()
+    # The PE models stay: curation and the gallery are PE only whatever the core encoder is.
+    wanted = [
         models.YOLO_MODEL,
         models.FACE_DETECT_MODEL,
         models.ARCFACE_MODEL,
-        models.CLIP_IMAGE_MODEL,
-        models.CLIP_TEXT_MODEL,
+        core.frame.model,
+        core.crop.model,
+        core.text_model,
         models.PE_IMAGE_MODEL,
         models.PE_CROP_MODEL,
     ]
+    return list(dict.fromkeys(wanted))
 
 
 def crop_input_problem(config: dict[str, Any] | None, model: str, size: int) -> str | None:
@@ -65,6 +70,23 @@ def crop_input_problem(config: dict[str, Any] | None, model: str, size: int) -> 
             'set PE_CROP_SIZE to the size of the engine, or rebuild it at that size (./openprocessor models install --only pe)'
         )
     return None
+
+
+def encoder_input_problem(config: dict[str, Any] | None, model: str) -> str | None:
+    """Why the image encoder ``model`` takes no UINT8 ``images`` input, else ``None``.
+
+    The engine sends every model UINT8 pixels (the ``/255`` is in the graph). A MobileCLIP build
+    from before that change takes FP32 and would receive bytes it cannot read. ``config`` is
+    the answer of ``GET /v2/models/<model>/config`` (``data_type`` is ``TYPE_UINT8``).
+    """
+    inputs = (config or {}).get('input') or []
+    kind = next((i.get('data_type') for i in inputs if i.get('name') == 'images'), None)
+    if kind == 'TYPE_UINT8':
+        return None
+    return (
+        f"{model}: its 'images' input is {kind or 'not in the configuration'}, the engine sends "
+        'TYPE_UINT8; rebuild it: `make export-mobileclip`'
+    )
 
 
 def models_not_ready(

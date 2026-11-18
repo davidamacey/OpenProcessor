@@ -20,7 +20,7 @@ Usage:
     # Initialize client with clustering
     from src.services.visual_search.clustering import get_clustering_service
 
-    client = OpenSearchClient(hosts=["http://localhost:9200"])
+    client = OpenSearchClient(hosts=["http://localhost:9200"], core=core_index_spec())
     clustering = get_clustering_service()
 
     # Create all indexes
@@ -30,8 +30,8 @@ Usage:
     await client.ingest_image(
         image_id="img_001",
         image_path="/path/to/image.jpg",
-        global_embedding=np.array([...]),  # 512-dim
-        box_embeddings=np.array([[...]]),  # [N, 512]
+        global_embedding=np.array([...]),  # the core encoder's width
+        box_embeddings=np.array([[...]]),  # [N, the core encoder's width]
         normalized_boxes=np.array([[...]]),  # [N, 4]
         det_classes=[0, 2, 7],  # person, car, truck
         det_scores=[0.95, 0.87, 0.76],
@@ -58,7 +58,7 @@ from opensearchpy.exceptions import OpenSearchException
 
 from src.clients.opensearch.bulk import BulkMixin
 from src.clients.opensearch.clusters import ClustersMixin
-from src.clients.opensearch.indexes import IndexesMixin
+from src.clients.opensearch.indexes import CoreIndexSpec, IndexesMixin
 from src.clients.opensearch.ingest import IngestMixin
 from src.clients.opensearch.ocr import OcrMixin
 from src.clients.opensearch.search import SearchMixin
@@ -71,7 +71,7 @@ logger = logging.getLogger(__name__)
 
 class OpenSearchClient(IndexesMixin, IngestMixin, BulkMixin, SearchMixin, ClustersMixin, OcrMixin):
     """
-    Async OpenSearch client for multi-index visual search with MobileCLIP embeddings.
+    Async OpenSearch client for multi-index visual search with the core encoder's embeddings.
 
     Supports four category-specific indexes:
     - visual_search_global: Whole image embeddings
@@ -87,6 +87,7 @@ class OpenSearchClient(IndexesMixin, IngestMixin, BulkMixin, SearchMixin, Cluste
         verify_certs: bool = False,
         ssl_show_warn: bool = False,
         timeout: int = 30,
+        core: CoreIndexSpec | None = None,
     ):
         """
         Initialize OpenSearch async client.
@@ -97,6 +98,8 @@ class OpenSearchClient(IndexesMixin, IngestMixin, BulkMixin, SearchMixin, Cluste
             verify_certs: Whether to verify SSL certificates
             ssl_show_warn: Whether to show SSL warnings
             timeout: Request timeout in seconds
+            core: The core encoder's widths and stamps, from ``src.services.core_encoder``;
+                needed only by a caller that creates the core indexes
         """
         # Use OPENSEARCH_HOSTS env var if set (for Docker), otherwise localhost
         import json
@@ -130,7 +133,7 @@ class OpenSearchClient(IndexesMixin, IngestMixin, BulkMixin, SearchMixin, Cluste
         from src.services.projects.registry import get_project_registry
 
         install_project_guard(self.client, get_project_registry())
-        self.embedding_dim = 512  # MobileCLIP2-S2
+        self.core = core
 
     async def close(self) -> None:
         """Close the OpenSearch client connection."""

@@ -13,6 +13,7 @@ from src.clients.opensearch.names import IndexName
 from src.config.project_context import current_project
 from src.domain import near_dup as rules
 from src.domain.embedding_spaces import Target
+from src.services.core_encoder import core_space
 from src.services.embedding_spaces.resolve import embedding_space
 
 
@@ -84,16 +85,16 @@ async def level_plan(profile: ActiveProfile, level: str) -> LevelPlan:
 
 
 def core_plan() -> LevelPlan:
-    """The plan of the core global index: MobileCLIP ``global_embedding``, one cut, no profile.
+    """The plan of the core global index: the core encoder's ``global_embedding``, one cut, no profile.
 
     The core index belongs to no project, so there is no embedding-space registry entry to
-    resolve and no profile to read: the cut is the code default and the space is a constant.
+    resolve and no profile to read: the cut is the code default and the space is the core encoder's (``core_space``).
     """
     return LevelPlan(
         level=rules.CORE,
         index=IndexName.GLOBAL.value,
         field='global_embedding',
-        space_key=rules.CORE_SPACE,
+        space_key=core_space('frame'),
         dedup_cosine=rules.DEFAULT_CORE_DEDUP_COSINE,
         leak_cosine=rules.DEFAULT_CORE_DEDUP_COSINE,
         k=rules.DEFAULT_K,
