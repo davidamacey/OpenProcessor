@@ -12,6 +12,7 @@ import { flushSync, mount, unmount } from 'svelte';
 import type { Crop } from '$lib/types';
 import { imageBox, imageDetail } from '$lib/test/fixtures/imageDetail';
 import { regionStatusesStore } from '$stores/regionStatuses.svelte';
+import { detectorVisibilityStore } from '$stores/detectorVisibility.svelte';
 
 vi.mock('$lib/api', () => ({ activeProjectKey: vi.fn(() => 'default') }));
 vi.mock('$lib/api_images', () => ({
@@ -44,6 +45,7 @@ afterEach(() => {
   target?.remove();
   // The detail cache is keyed by image id and every test draws on the same one.
   resetForProjectChange();
+  detectorVisibilityStore.reset();
   vi.mocked(getImage).mockReset();
 });
 
@@ -173,6 +175,65 @@ describe('SourceImageOverlay', () => {
 
     expect(getImage).not.toHaveBeenCalled();
     expect(el.querySelectorAll('[data-testid="overlay-box"]').length).toBe(1);
+  });
+});
+
+describe('SourceImageOverlay detector switches', () => {
+  const v1 = { id: 'yolo@1', name: 'yolo', version: '1', label: 'yolo (1)', n_boxes: 1 };
+  const v2 = { id: 'yolo@2', name: 'yolo', version: '2', label: 'yolo (2)', n_boxes: 1 };
+  const boxes = () => [
+    imageBox({ crop_id: 'a', detector: 'yolo', detector_version: '1' }),
+    imageBox({ crop_id: 'b', detector: 'yolo', detector_version: '2' }),
+    imageBox({ crop_id: 'drawn' }),
+  ];
+  const drawn = (el: HTMLElement) =>
+    [...el.querySelectorAll<HTMLElement>('[data-testid="overlay-box"]')].map(
+      (b) => b.dataset.cropId,
+    );
+
+  it('draws one switch per detector and hides only the boxes of the one switched off', async () => {
+    vi.mocked(getImage).mockResolvedValue(
+      imageDetail({ boxes: boxes(), detectors: [v1, v2] }),
+    );
+    const el = await render({ imageId: 'img-1' });
+    const switches = el.querySelectorAll<HTMLButtonElement>(
+      '[data-testid="detector-toggles"] button',
+    );
+    expect([...switches].map((b) => b.textContent!.trim())).toEqual([
+      expect.stringContaining('yolo (1)'),
+      expect.stringContaining('yolo (2)'),
+    ]);
+    expect(drawn(el)).toEqual(['a', 'b', 'drawn']);
+
+    switches[0]!.click();
+    flushSync();
+    expect(drawn(el)).toEqual(['b', 'drawn']);
+    expect(detectorVisibilityStore.isHidden('yolo@1')).toBe(true);
+
+    switches[0]!.click();
+    flushSync();
+    expect(drawn(el)).toEqual(['a', 'b', 'drawn']);
+  });
+
+  it('has no switch for a photo with one detector', async () => {
+    vi.mocked(getImage).mockResolvedValue(
+      imageDetail({
+        boxes: [imageBox({ crop_id: 'a', detector: 'yolo', detector_version: '1' })],
+        detectors: [v1],
+      }),
+    );
+    const el = await render({ imageId: 'img-1' });
+    expect(el.querySelector('[data-testid="detector-toggles"]')).toBeNull();
+    expect(drawn(el)).toEqual(['a']);
+  });
+
+  it('keeps a choice made on one photo when another photo of the session opens', async () => {
+    vi.mocked(getImage).mockResolvedValue(
+      imageDetail({ boxes: boxes(), detectors: [v1, v2] }),
+    );
+    detectorVisibilityStore.toggle('yolo@2');
+    const el = await render({ imageId: 'img-2' });
+    expect(drawn(el)).toEqual(['a', 'drawn']);
   });
 });
 

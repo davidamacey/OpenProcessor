@@ -82,6 +82,30 @@ describe('image contract', () => {
         locked: true,
         lock_label: true,
         geometry_revision: true,
+        detector: true,
+        detector_version: true,
+      }),
+    );
+  });
+
+  it('DetectorView and ImageDetail have the declared keys', () => {
+    expect(served('DetectorView')).toEqual(
+      keys<keyof T.DetectorView>({
+        id: true,
+        name: true,
+        version: true,
+        label: true,
+        n_boxes: true,
+      }),
+    );
+    expect(served('ImageDetail')).toEqual(
+      keys<keyof T.ImageDetailResponse>({
+        image: true,
+        counts: true,
+        items: true,
+        boxes: true,
+        detectors: true,
+        items_truncated: true,
       }),
     );
   });
