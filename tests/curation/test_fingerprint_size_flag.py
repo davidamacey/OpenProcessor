@@ -16,11 +16,22 @@ from src.services.curation.engine_detect import oriented_size, photo_file_for_pa
 async def test_the_stored_photo_for_the_engine_is_read_with_its_size(photo_front: Any) -> None:
     path = photo_front.put('a.jpg', jpeg_bytes((40, 30)))
 
-    file = await photo_file_for_path(path)
+    file = await photo_file_for_path(path, dimensions=True)
 
     assert file is not None
     assert oriented_size(file) == (40, 30)
     assert len(photo_front.sized) == 1
+
+
+@pytest.mark.asyncio
+async def test_the_stored_photo_is_read_without_its_size_by_default(photo_front: Any) -> None:
+    path = photo_front.put('a.jpg', jpeg_bytes((40, 30)))
+
+    file = await photo_file_for_path(path)
+
+    assert file is not None
+    assert file.content.size > 0
+    assert photo_front.sized == []
 
 
 @pytest.mark.asyncio

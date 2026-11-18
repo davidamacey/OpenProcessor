@@ -80,17 +80,22 @@ class FileSize:
     decode_route: str
 
 
-async def photo_file_for_path(path: str) -> PhotoFile | None:
-    """The stored photo as the Rust front describes it (key, size, hashes and the oriented size of
-    its header, which :func:`oriented_size` reads), for the engine to read by its key; ``None`` when the path is unservable or its file is gone (the caller reports the
-    photo as unreadable, as an unreadable file always was). A front that is down raises
+async def photo_file_for_path(path: str, *, dimensions: bool = False) -> PhotoFile | None:
+    """The stored photo as the Rust front describes it (key, size and hashes; with ``dimensions``
+    also the oriented size of its header, which :func:`oriented_size` reads, at the cost of one
+    ExifTool read), for the engine to read by its key; ``None`` when the path is unservable or its
+    file is gone (the caller reports the photo as unreadable, as an unreadable file always was). A
+    front that is down raises
     :class:`~src.clients.photo_path.PhotoPathUnavailableError`: nothing is known about the photo."""
     try:
         key = await asyncio.to_thread(photo_path.file_key, path)
     except (photo_path.UnservablePathError, RootNotConfiguredError) as exc:
         logger.warning('photo_file_unreadable', path=path, error=str(exc))
         return None
-    [answer] = await photo_path.get_photo_path_client().fingerprint([key], dimensions=True)
+    front = photo_path.get_photo_path_client()
+    [answer] = await (
+        front.fingerprint([key], dimensions=True) if dimensions else front.fingerprint([key])
+    )
     if isinstance(answer, photo_path.PhotoPathError):
         logger.warning('photo_file_unreadable', path=path, error=f'{answer.kind}: {answer.detail}')
         return None

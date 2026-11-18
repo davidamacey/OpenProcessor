@@ -2500,7 +2500,7 @@ items is `422`. Response: `n_frozen`, `n_classes_covered`,
 | GET | `/crops/{crop_id}/preview_box` | `{"box": [x1, y1, x2, y2]}`: the item's box inside that preview, each edge a share of its width or height (same `pad`, `min_side`, `max_side`); the client draws the outline. `409 image_size_unknown` |
 | GET | `/crops/{crop_id}/region_thumbnail` | see [Regions](#region-browse-clusters-and-false-positives) |
 | GET | `/images/{image_id}` | `ImageDetail`: the image's facts, its items (wire items, at most 500, with `mask_polygon`) and the boxes to draw, in image coordinates |
-| GET | `/images/{image_id}/file` | the clean pixels, nothing drawn on them: the stored original untouched without `max_dim`; with it a JPEG the engine wrote once (the smallest stored thumbnail at least that large up to 1600, above that a whole-frame copy of at most 4096). A file that cannot be reached answers the typed `source_missing` 404; a busy engine 503 with `Retry-After` |
+| GET | `/images/{image_id}/file` | the clean pixels, nothing drawn on them: the stored original untouched without `max_dim`; with it a JPEG the engine wrote once (the smallest stored thumbnail at least that large up to 1600, above that a whole-frame copy at 2048, 4096 or 8192, the smallest step that holds it). A file that cannot be reached answers the typed `source_missing` 404; a busy engine 503 with `Retry-After` |
 
 The server serves clean images and database metadata. A client draws boxes,
 labels and styling itself.
