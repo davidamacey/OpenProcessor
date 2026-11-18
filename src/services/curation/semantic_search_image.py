@@ -126,6 +126,11 @@ async def _query_vector(photo: Photo, box: Box | None) -> np.ndarray:
     except engine_inference.ImageRejectedError as exc:
         if exc.too_large:
             raise _too_large('picture', "the image engine's size limit") from exc
+        if isinstance(photo, PhotoFile):
+            # The request is valid; the stored file is what the engine cannot read.
+            raise rejection(
+                404, 'image_not_found', 'the stored file of this image cannot be decoded'
+            ) from exc
         raise rejection(400, 'image_unreadable', str(exc)) from exc
     except UpstreamError as exc:
         logger.warning('search_image_encode_failed', error=str(exc))

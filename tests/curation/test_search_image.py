@@ -334,6 +334,27 @@ def test_referenced_image_the_front_cannot_find_is_404(
     assert not client.engine.calls
 
 
+def test_referenced_image_the_engine_cannot_decode_is_404_not_400(
+    client, tmp_path, monkeypatch: pytest.MonkeyPatch
+):
+    """The client's request is valid; the stored file is what is broken."""
+    _stored(client, monkeypatch, tmp_path)
+    client.engine.status = 'corrupt'
+    resp = _post(client, form={'image_id': 'img1'})
+    assert resp.status_code == 404
+    assert resp.json()['detail']['error'] == 'image_not_found'
+
+
+@pytest.mark.parametrize('status', ['huge', 'over_budget'])
+def test_referenced_image_the_engine_calls_too_large_is_still_413(
+    client, tmp_path, monkeypatch: pytest.MonkeyPatch, status: str
+):
+    _stored(client, monkeypatch, tmp_path)
+    client.engine.status = status
+    resp = _post(client, form={'image_id': 'img1'})
+    assert resp.status_code == 413
+
+
 def test_referenced_image_over_the_byte_cap_is_413(
     client, tmp_path, monkeypatch: pytest.MonkeyPatch
 ):
