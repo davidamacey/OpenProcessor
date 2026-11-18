@@ -4,7 +4,7 @@ uvicorn[standard]==0.54.0
 python-multipart==0.0.33
 orjson==3.13.0  # 2-3x faster JSON encoding/decoding vs stdlib json
 pydantic==2.14.3  # same pin as requirements-test.txt: fastapi only floors it and the OpenAPI contract depends on the exact release
-pydantic-settings==2.16.2  # Pydantic v2 settings management
+pydantic-settings==2.16.3  # Pydantic v2 settings management
 
 # YOLO and Triton
 ultralytics==8.4.208  # exact, and the same release in every image (API, export, trainer): the export head changed inside 8.4.x (#447), so a range lets builds differ; keep requirements-test.txt, pyproject.toml and docker/trainer/Dockerfile (ULTRALYTICS_VERSION) on it (tests/test_requirements_contract.py)

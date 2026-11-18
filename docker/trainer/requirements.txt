@@ -62,7 +62,7 @@ tenacity==9.2.1
 # (requirements.txt). psycopg[c] is built from source in the builder stage (libpq-dev) and runs on
 # libpq5.
 pydantic==2.14.3
-pydantic-settings==2.16.2
+pydantic-settings==2.16.3
 SQLAlchemy[asyncio]==2.1.8
 psycopg[c]==3.3.8
 celery[redis]==5.7.0
