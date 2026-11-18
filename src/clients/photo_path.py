@@ -13,6 +13,7 @@ the front cannot take at all raises :class:`PhotoPathUnavailableError`.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 from dataclasses import dataclass
 from functools import lru_cache
@@ -254,10 +255,19 @@ class PhotoPathClient:
         self._http: httpx.AsyncClient | None = None
         self._loop: asyncio.AbstractEventLoop | None = None
 
-    def _client(self) -> httpx.AsyncClient:
-        """The httpx client of the running event loop; a connection pool is not shared across loops."""
+    async def _client(self) -> httpx.AsyncClient:
+        """The httpx client of the running event loop; a connection pool is not shared across loops.
+
+        A worker that starts a loop per task would leak one pool per task, so the client of the
+        previous loop is closed first (``AsyncClient.aclose``). Its loop is usually gone, and a
+        transport that cannot close on a closed loop only loses its sockets to the garbage collector.
+        """
         loop = asyncio.get_running_loop()
         if self._http is None or self._loop is not loop:
+            previous, self._http, self._loop = self._http, None, None
+            if previous is not None:
+                with contextlib.suppress(RuntimeError):  # 'Event loop is closed'
+                    await previous.aclose()
             self._http = httpx.AsyncClient(
                 base_url=self.base_url,
                 transport=self._transport,
@@ -291,9 +301,8 @@ class PhotoPathClient:
                 reraise=True,
             ):
                 with attempt:
-                    response = await self._client().post(
-                        f'{API_PREFIX}/{call}', json=body, timeout=timeout
-                    )
+                    client = await self._client()
+                    response = await client.post(f'{API_PREFIX}/{call}', json=body, timeout=timeout)
                     if response.status_code == httpx.codes.SERVICE_UNAVAILABLE:
                         raise _BusyError
         except (httpx.TransportError, _BusyError) as exc:

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from _content_fake import FrontCalls
 
 from src.clients.photo_path import KeptFile, LandedObject, PhotoPathError
+from src.config.env import env_int
 from src.domain.content_ref import ContentRef
 from src.domain.storage_keys import python_key
 from src.services.curation.bulk_ingest.object_store import (
@@ -17,7 +18,6 @@ from src.services.curation.bulk_ingest.object_store import (
     ObjectForbiddenError,
     ObjectGoneError,
     ObjectRef,
-    S3Config,
 )
 
 
@@ -43,7 +43,8 @@ class ObjectFront(FrontCalls):
         self, project_key: int, objects: Sequence[ObjectLike]
     ) -> list[LandedObject | PhotoPathError]:
         self.calls.append(('land', [f'{o.bucket}/{o.key}' for o in objects]))
-        limit = S3Config.from_env().max_object_mb * 1024 * 1024
+        # the Rust front reads OP_S3_MAX_OBJECT_MB (INTERFACE 3.4); this fake mimics it
+        limit = env_int('OP_S3_MAX_OBJECT_MB', 256, minimum=1) * 1024 * 1024
         out: list[LandedObject | PhotoPathError] = []
         for index, obj in enumerate(objects):
             subject = f's3://{obj.bucket}/{obj.key}'
