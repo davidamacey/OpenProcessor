@@ -119,6 +119,10 @@ unwrap_used = "deny"
 [profile.release]
 panic = "unwind"
 
+# Line tables only: half the build folder and a faster cold build (stage 0 measurement).
+[profile.dev]
+debug = "line-tables-only"
+
 # The golden tests hash tens of thousands of weight sets: unoptimised, the digest and the
 # weights' arithmetic dominate every test run.
 [profile.dev.package.frame_engine]
