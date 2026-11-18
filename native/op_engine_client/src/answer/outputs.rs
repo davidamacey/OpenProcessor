@@ -132,6 +132,7 @@ const REGION: [&str; 4] = [
 ];
 const EMBED_FRAME: [&str; 1] = ["whole_embedding"];
 const EMBED_CROPS: [&str; 2] = ["crop_embeddings", "crop_embedded"];
+const BOXES_CROPS: [&str; 1] = ["blur_sums"];
 const CROPS: [&str; 1] = ["crop_jpegs"];
 const FACES: [&str; 5] = [
     "face_boxes",
@@ -151,8 +152,15 @@ const OCR: [&str; 6] = [
 ];
 const DERIVATIVES: [&str; 1] = ["derivative_jpegs"];
 
+/// Whether `plan` cuts its crops from the request's `boxes` (it runs `embed_crops` or has `crops:
+/// inline`, and not `detect`), so the engine answers the given boxes' blur sums.
+fn cuts_given_boxes(plan: &EnginePlan) -> bool {
+    !plan.runs(Branch::Detect) && (plan.runs(Branch::EmbedCrops) || plan.crops == CropsMode::Inline)
+}
+
 /// The outputs a decoded answer to `plan` carries besides the four always present, in the order of
-/// `frame_engine_wire.expected_outputs` (the branches in vocabulary order, crops, renditions).
+/// `frame_engine_wire.expected_outputs` (the branches in vocabulary order, the given boxes' blur
+/// sums, crops, renditions).
 #[must_use]
 pub fn expected_outputs(plan: &EnginePlan) -> Vec<&'static str> {
     let mut names: Vec<&'static str> = Vec::new();
@@ -166,6 +174,9 @@ pub fn expected_outputs(plan: &EnginePlan) -> Vec<&'static str> {
             Branch::Ocr => OCR.as_slice(),
             Branch::Region => REGION.as_slice(),
         });
+    }
+    if cuts_given_boxes(plan) {
+        names.extend(BOXES_CROPS);
     }
     if plan.crops == CropsMode::Inline {
         names.extend(CROPS);
@@ -338,6 +349,9 @@ pub(super) fn read_into(
             })
         })?;
     }
+    if cuts_given_boxes(plan) {
+        answer.box_blur_sums = group(t, &BOXES_CROPS, || t.rows::<i64, 3>("blur_sums"))?;
+    }
     if plan.crops == CropsMode::Inline {
         answer.crop_jpegs = group(t, &CROPS, || t.byte_items("crop_jpegs"))?;
     }
@@ -382,6 +396,11 @@ pub(super) fn require_all(answer: &Answer, plan: &EnginePlan) -> Result<(), Answ
             plan.runs(Branch::EmbedCrops),
             answer.crop_embeddings.is_some(),
             EMBED_CROPS[0],
+        ),
+        (
+            cuts_given_boxes(plan),
+            answer.box_blur_sums.is_some(),
+            BOXES_CROPS[0],
         ),
         (
             plan.crops == CropsMode::Inline,

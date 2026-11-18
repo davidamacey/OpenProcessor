@@ -128,7 +128,11 @@ impl<D: Device> Work<'_, D> {
         sent: &[(&'static str, CallId)],
     ) -> Result<Option<Cut>, Stop> {
         let cut = match &photo.boxes {
-            Some(boxes) => Some(Cut::stored(boxes, self.size)?),
+            Some(boxes) => Some(Cut::stored(
+                boxes,
+                self.size,
+                runs.embed_crops || runs.crops,
+            )?),
             None => self
                 .settle_detect(&photo.plan, round1, sent)
                 .await?

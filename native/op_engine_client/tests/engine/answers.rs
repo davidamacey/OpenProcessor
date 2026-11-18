@@ -192,6 +192,11 @@ pub fn check_vectors(answer: &Answer, expected: &Value) {
         let flags: Vec<u8> = crops.embedded.iter().map(|b| u8::from(*b)).collect();
         assert_eq!(hex(&flags), bytes_of(expected, "crop_embedded").unwrap());
     }
+    if let Some(blur) = &answer.box_blur_sums {
+        let sums: Vec<i64> = blur.iter().flatten().copied().collect();
+        assert_eq!(le_i64(&sums), bytes_of(expected, "blur_sums").unwrap());
+        check_shape(expected, "blur_sums", &[blur.len(), 3]);
+    }
     if let Some(jpegs) = &answer.crop_jpegs {
         assert_eq!(items(jpegs), expected["outputs"]["crop_jpegs"]["items_hex"]);
     }

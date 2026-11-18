@@ -4,6 +4,9 @@
     "decode_route",
     "branch_status"
   ],
+  "boxes_crops_outputs": [
+    "blur_sums"
+  ],
   "boxes_zero_rows_allowed": true,
   "branch_error_reasons": [
     "unsupported_branch",

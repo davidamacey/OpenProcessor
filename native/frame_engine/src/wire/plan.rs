@@ -299,6 +299,9 @@ impl EnginePlan {
                 names.extend(outputs.iter().map(String::as_str));
             }
         }
+        if !self.runs("detect") && (self.runs("embed_crops") || self.crops == Crops::Inline) {
+            names.extend(c.boxes_crops_outputs.iter().map(String::as_str));
+        }
         if self.crops == Crops::Inline {
             names.extend(c.crops_inline_outputs.iter().map(String::as_str));
         }

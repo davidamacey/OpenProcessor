@@ -270,6 +270,7 @@ def render_protocol() -> dict[str, Any]:
         'branches': list(wire.ENGINE_BRANCHES),
         'built_branches': sorted(wire.BUILT_BRANCHES),
         'branch_outputs': {name: list(names) for name, names in wire.BRANCH_OUTPUTS.items()},
+        'boxes_crops_outputs': list(wire.BOXES_CROPS_OUTPUTS),
         'crops_inline_outputs': list(wire.CROPS_OUTPUTS),
         'derivatives': {
             'field': wire.DERIVATIVES,

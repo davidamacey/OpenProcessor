@@ -77,12 +77,35 @@ pub(super) fn detect_tensor(name: &str, found: &Found, frame: (u32, u32)) -> Opt
     if name != "blur_sums" {
         return None;
     }
-    let (rects, clamped) = detect::blur_rects_of(&found.parts(), frame.0, frame.1);
-    let sums: Vec<[i64; 2]> = rects
+    blur_tensor(
+        detect::blur_rects_of(&found.parts(), frame.0, frame.1),
+        frame,
+    )
+}
+
+/// `blur_sums` over `(summed, clamped)` rectangles, each summed as the stub's flat photo does.
+fn blur_tensor(
+    (summed, clamped): (Vec<[i64; 4]>, Vec<Option<[i64; 4]>>),
+    frame: (u32, u32),
+) -> Option<Tensor> {
+    let sums: Vec<[i64; 2]> = summed
         .iter()
         .map(|[x1, y1, x2, y2]| super::sums_of((x2 - x1) * (y2 - y1)))
         .collect();
     detect::blur_sums(frame.0, frame.1, &clamped, &sums).ok()
+}
+
+/// `blur_sums` of the request's given boxes: the frame's row, then one per box, from the
+/// rectangles `stored_box_rects` made.
+pub(super) fn given_blur_tensor(
+    name: &str,
+    rects: &[[i64; 4]],
+    frame: (u32, u32),
+) -> Option<Tensor> {
+    if name != "blur_sums" {
+        return None;
+    }
+    blur_tensor(detect::blur_rects_given(rects, frame.0, frame.1), frame)
 }
 
 /// The answers of the branch `region`: one box inside each given box, the same for every one.

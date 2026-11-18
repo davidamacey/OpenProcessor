@@ -217,6 +217,10 @@ BRANCH_OUTPUTS: Mapping[str, tuple[str, ...]] = {
     'region': (REGION_BOXES, REGION_SCORES, REGION_CLASSES, REGION_COUNTS),
 }
 CROPS_OUTPUTS: tuple[str, ...] = (CROP_JPEGS,)
+#: The frame's blur row, then one per given box in input order (``detect::blur_sums``), answered by
+#: a plan that cuts crops from the request's ``boxes`` (it runs ``embed_crops`` or has ``crops:
+#: inline``, and not ``detect``, whose answer already holds ``blur_sums``).
+BOXES_CROPS_OUTPUTS: tuple[str, ...] = (BLUR_SUMS,)
 
 CropsMode = Literal['inline', 'none']
 #: Shorter side to ``size``, centre crop, antialiased bilinear (Pillow ``BILINEAR``):
@@ -947,6 +951,8 @@ def expected_outputs(plan: EnginePlan, *, derived: bool = False) -> tuple[str, .
     names: list[str] = []
     for branch in plan.branches:
         names.extend(BRANCH_OUTPUTS.get(branch, ()))
+    if not plan.runs('detect') and (plan.runs('embed_crops') or plan.crops == 'inline'):
+        names.extend(BOXES_CROPS_OUTPUTS)
     if plan.crops == 'inline' and not derived:
         names.extend(CROPS_OUTPUTS)
     if plan.derivatives and not derived:
@@ -957,6 +963,7 @@ def expected_outputs(plan: EnginePlan, *, derived: bool = False) -> tuple[str, .
 
 
 __all__ = [
+    'BOXES_CROPS_OUTPUTS',
     'BUILT_BRANCHES',
     'DERIVED_FAULTS',
     'DETECTOR_OUTPUTS',

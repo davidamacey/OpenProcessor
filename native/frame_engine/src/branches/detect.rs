@@ -205,7 +205,20 @@ pub fn blur_rects_of(
     (summed, clamped)
 }
 
-/// `blur_sums`, `int64 [1 + detections, 3]`: (pixels, sum, sum of squares) of the frame, then
+/// [`blur_rects`] for the rectangles of the request's given boxes, which `stored_box_rects` made
+/// at least one pixel wide and high inside the frame: none is empty.
+pub fn blur_rects_given(
+    rects: &[[i64; 4]],
+    w: u32,
+    h: u32,
+) -> (Vec<[i64; 4]>, Vec<Option<[i64; 4]>>) {
+    let mut summed = vec![[0, 0, i64::from(w), i64::from(h)]];
+    summed.extend(rects);
+    (summed, rects.iter().copied().map(Some).collect())
+}
+
+/// `blur_sums`, `int64 [1 + detections, 3]` (`[1 + n, 3]` for the `n` given boxes of a plan that cuts crops
+/// from them): (pixels, sum, sum of squares) of the frame, then
 /// of each detection, `(0, 0, 0)` for one whose rectangle is empty. `sums` holds one pair per
 /// summed rectangle, in [`blur_rects`] order.
 ///

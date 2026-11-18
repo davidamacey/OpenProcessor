@@ -3,8 +3,8 @@
 //! (`_branches`: `photo.rects = stored_box_rects(...)`), scaled from normalised coordinates of the
 //! oriented frame, rounded half to even, cut to the frame and at least one pixel wide and high
 //! ([`crate::geometry::stored_box_rects`]), in the request's order. Stored boxes carry no classes
-//! (so no `embed_classes`, which the plan refuses beside `boxes`) and no detector answer (so no
-//! blur sums, which belong to `detect`).
+//! (so no `embed_classes`, which the plan refuses beside `boxes`); a plan that cuts crops from them
+//! also gets the blur sums of the frame and of each given box.
 
 use super::{Stop, engine};
 use crate::branches::detect::{self, Detected};
@@ -26,7 +26,7 @@ pub struct Cut {
     pub sources: Vec<usize>,
     /// How many leading rectangles the main detector gave.
     main: usize,
-    /// The blur sums' rectangles (`detect::blur_rects`), for the detector's rectangles only.
+    /// The blur sums' rectangles of the frame and of each rectangle (`detect::blur_rects`).
     pub blur: Option<BlurRects>,
 }
 
@@ -57,23 +57,26 @@ impl Cut {
             .map(|c| &c[..self.main.min(c.len())])
     }
 
-    /// The stored boxes' rectangles.
+    /// The stored boxes' rectangles, with the blur rectangles of the frame and of each box when
+    /// `with_blur` (the plan runs `embed_crops` or has `crops: inline`).
     ///
     /// # Errors
     ///
     /// A coordinate that is not a finite number fails the photo, as Python's `round` raises on it.
-    pub fn stored(boxes: &[[f64; 4]], (w, h): (u32, u32)) -> Result<Self, Stop> {
+    pub fn stored(boxes: &[[f64; 4]], (w, h): (u32, u32), with_blur: bool) -> Result<Self, Stop> {
         if boxes.iter().flatten().any(|v| !v.is_finite()) {
             return Err(engine(
                 "stored boxes hold a coordinate that is not a finite number",
             ));
         }
+        let rects = stored_box_rects(boxes, i64::from(w), i64::from(h));
+        let blur = with_blur.then(|| detect::blur_rects_given(&rects, w, h));
         Ok(Self {
-            rects: stored_box_rects(boxes, i64::from(w), i64::from(h)),
+            rects,
             classes: None,
             sources: Vec::new(),
             main: 0,
-            blur: None,
+            blur,
         })
     }
 }

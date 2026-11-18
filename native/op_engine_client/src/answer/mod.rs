@@ -47,6 +47,10 @@ pub struct Answer {
     pub whole_embedding: Option<Vec<f32>>,
     /// `embed_crops`: one vector per picked box, and which boxes were picked.
     pub crop_embeddings: Option<CropEmbeddings>,
+    /// A plan that cuts crops from the request's `boxes` (`embed_crops` or `crops` inline, no
+    /// `detect`): `[pixels, sum, sum of squares]` of the Laplacian, row 0 the whole frame, then one
+    /// row per given box in the request's order.
+    pub box_blur_sums: Option<Vec<[i64; 3]>>,
     /// `crops` inline: one JPEG per box, as slices of the response.
     pub crop_jpegs: Option<Vec<Bytes>>,
     /// `faces`: boxes, scores, landmarks and blur sums.
@@ -108,6 +112,7 @@ impl Answer {
             detections: None,
             whole_embedding: None,
             crop_embeddings: None,
+            box_blur_sums: None,
             crop_jpegs: None,
             faces: None,
             face_embeddings: None,

@@ -86,8 +86,12 @@ async fn a_photo_with_stored_boxes_skips_the_detector_and_may_have_no_box_at_all
     ];
     let answer = client.process(PHOTO, &plan, Some(&boxes)).await.unwrap();
     assert!(answer.ok() && answer.detections.is_none());
+    let blur = answer.box_blur_sums.as_ref().unwrap();
+    assert_eq!(blur.len(), 4, "the frame, then each given box");
+    assert!(blur.iter().all(|row| row[0] > 0));
     assert_eq!(answer.crop_embeddings.unwrap().vectors.rows, 3);
     let none = client.process(PHOTO, &plan, Some(&[])).await.unwrap();
+    assert_eq!(none.box_blur_sums.unwrap().len(), 1, "the frame alone");
     assert_eq!(none.crop_embeddings.unwrap().vectors.rows, 0);
 }
 

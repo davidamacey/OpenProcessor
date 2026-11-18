@@ -52,7 +52,7 @@ use tokio::sync::Notify;
 
 use crate::admission::Overload;
 use crate::branches::detect::Detections;
-use crate::geometry::{crop_rect, letterbox_geometry, undo_letterbox};
+use crate::geometry::{crop_rect, letterbox_geometry, stored_box_rects, undo_letterbox};
 use crate::photo::derived_files::{DerivedRequest, DerivedStore};
 use crate::photo::read::KeyedRoots;
 use crate::pipeline::{ImageInput, Photo, PhotoAnswer, Pipeline, PipelineError, Tensor};
@@ -67,7 +67,7 @@ use std::sync::Arc;
 
 #[path = "stub_detectors.rs"]
 mod detectors;
-use detectors::{Found, detect_tensor, region_tensor};
+use detectors::{Found, detect_tensor, given_blur_tensor, region_tensor};
 
 const PREFIX: &[u8] = b"stub:";
 /// The number of detections the stub finds, and of faces, text lines and vectors it makes.
@@ -239,6 +239,7 @@ fn tensor(
     rows: usize,
     plan: &EnginePlan,
     det: Option<&Found>,
+    given: Option<&[[i64; 4]]>,
     pic: Option<&Rendered>,
 ) -> Tensor {
     let n = i64::try_from(rows).unwrap_or(0);
@@ -251,6 +252,7 @@ fn tensor(
     let frame = pic.map_or(FRAME, |p| p.frame);
     if let Some(t) = det
         .and_then(|det| detect_tensor(name, det, frame))
+        .or_else(|| given.and_then(|rects| given_blur_tensor(name, rects, frame)))
         .or_else(|| face_tensor(name))
         .or_else(|| region_tensor(name, rows))
     {
@@ -353,11 +355,18 @@ fn plain_answer(photo: &Photo, pic: Option<&Rendered>) -> Result<PhotoAnswer, Pi
     let answered = |name: &&str| {
         photo.derived.is_none() || !matches!(*name, "crop_jpegs" | "derivative_jpegs")
     };
+    let given = photo
+        .boxes
+        .as_ref()
+        .map(|boxes| stored_box_rects(boxes, i64::from(frame.0), i64::from(frame.1)));
     outputs.extend(
         plan.expected_outputs()
             .into_iter()
             .filter(answered)
-            .map(|name| (name.to_owned(), tensor(name, rows, plan, det.as_ref(), pic))),
+            .map(|name| {
+                let t = tensor(name, rows, plan, det.as_ref(), given.as_deref(), pic);
+                (name.to_owned(), t)
+            }),
     );
     if let Some(derived) = &photo.derived {
         let names = derived.names(&normalised_boxes(photo, det.as_ref(), frame));
@@ -639,6 +648,37 @@ mod tests {
                 assert_eq!(tensor.datatype(), declared.datatype, "{name}");
             }
         }
+    }
+
+    #[tokio::test]
+    async fn given_boxes_get_the_frames_blur_row_then_one_per_box() {
+        const BOXES: &str = r#"{"version": 1, "branches": ["embed_crops"], "crops": "inline", "crop_embed": {"model": "c", "size": 224, "batch": 32}}"#;
+        let stub = StubPipeline::new(None);
+        let boxes = vec![[0.0, 0.0, 0.5, 0.5], [0.5, 0.5, 1.0, 1.0]];
+        let answer = stub
+            .process(photo(b"\xff\xd8x", BOXES, Some(boxes)))
+            .await
+            .expect("answer");
+        let names: Vec<&str> = answer.outputs.iter().map(|(n, _)| n.as_str()).collect();
+        assert_eq!(
+            names,
+            [
+                "size",
+                "crop_embeddings",
+                "crop_embedded",
+                "blur_sums",
+                "crop_jpegs"
+            ]
+        );
+        let Some((_, Tensor::Int64 { shape, data })) =
+            answer.outputs.iter().find(|(n, _)| n == "blur_sums")
+        else {
+            panic!("blur_sums is INT64")
+        };
+        assert_eq!(shape, &vec![3, 3]);
+        let pixels: Vec<i64> = data.chunks(3).map(|r| r[0]).collect();
+        let (w, h) = (i64::from(super::FRAME.0), i64::from(super::FRAME.1));
+        assert_eq!(pixels, [w * h, (w / 2) * (h / 2), (w / 2) * (h / 2)]);
     }
 
     /// What the API does with an answer (`src/services/curation/ingest_gpu_decode.py`): it

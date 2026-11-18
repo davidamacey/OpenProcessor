@@ -28,6 +28,9 @@ pub struct Contract {
     pub branches: Vec<String>,
     /// For each branch, the output tensors it answers.
     pub branch_outputs: BTreeMap<String, Vec<String>>,
+    /// Outputs added by a plan that cuts crops from the request's `boxes` (it runs `embed_crops`
+    /// or has `crops: inline`, and not `detect`).
+    pub boxes_crops_outputs: Vec<String>,
     /// Outputs added by `crops: inline`.
     pub crops_inline_outputs: Vec<String>,
     /// The rendition (`derivatives`) field name, output and limits.

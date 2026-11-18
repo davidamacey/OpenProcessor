@@ -611,3 +611,32 @@ def test_a_plan_with_no_branch_holds_no_detector_settings_and_no_renditions(
     assert (caught.value.fault, caught.value.detail) == ('bad_field', detail)
     bare = wire.parse_plan('{"version": 1, "branches": []}', has_boxes=False, derived_work=True)
     assert bare.branches == ()
+
+
+@pytest.mark.parametrize(
+    ('over', 'names'),
+    [
+        (
+            {'branches': ['embed_crops'], 'detector': None, 'crops': 'none'},
+            ('crop_embeddings', 'crop_embedded', 'blur_sums'),
+        ),
+        (
+            {'branches': ['embed_frame', 'embed_crops'], 'detector': None},
+            ('whole_embedding', 'crop_embeddings', 'crop_embedded', 'blur_sums', 'crop_jpegs'),
+        ),
+        ({'branches': ['region'], 'detector': None, 'crops': 'inline', 'region_detector': REGION},
+         ('region_boxes', 'region_scores', 'region_classes', 'region_counts', 'blur_sums', 'crop_jpegs')),
+        ({'branches': ['region'], 'detector': None, 'crops': 'none', 'region_detector': REGION},
+         ('region_boxes', 'region_scores', 'region_classes', 'region_counts')),
+    ],
+)  # fmt: skip
+def test_blur_sums_answer_the_given_boxes_of_a_plan_that_cuts_crops_from_them(
+    over: dict[str, Any], names: tuple[str, ...]
+) -> None:
+    plan = wire.parse_plan(_plan(**over), has_boxes=True)
+    assert wire.expected_outputs(plan) == names
+
+
+def test_a_plan_with_detect_names_blur_sums_once() -> None:
+    plan = wire.parse_plan(_plan(), has_boxes=False)
+    assert wire.expected_outputs(plan).count('blur_sums') == 1
