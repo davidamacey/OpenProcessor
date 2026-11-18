@@ -48,7 +48,7 @@ import pytest
 from _route_helpers import api_routes
 from fastapi.testclient import TestClient
 
-from curation.cross_project_leak._constants import API, CLASS_NAMES, SCOPED, SLUGS
+from curation.cross_project_leak._constants import API, CLASS_NAMES, SCOPED, SLUGS, image_id
 from curation.cross_project_leak._route_bodies import route_bodies, route_params
 from curation.cross_project_leak._route_tables import (
     CROP_FOR,
@@ -110,7 +110,7 @@ def _fill(
     if key in CROP_FOR or key in READ_CROP_FOR:
         params['crop_id'] = f'{slug}-{(CROP_FOR | READ_CROP_FOR)[key]}'
     if key in READ_IMAGE_FOR:
-        params['image_id'] = f'{slug}-{READ_IMAGE_FOR[key]}'
+        params['image_id'] = image_id(slug, READ_IMAGE_FOR[key])
     if key in NAME_FOR:
         params['name'] = NAME_FOR[key]
     if key in UUID_JOB_ID:
@@ -150,6 +150,12 @@ def _markers(slug: str) -> tuple[str, ...]:
         ),
         CLASS_NAMES[slug],
     )
+
+
+def _written_tree(env: LeakEnv) -> dict[str, str]:
+    """What a route may have written under the sweep's root: everything but the derived-file store,
+    which holds the engine's cache of cuts a read made (the cut is not a write of the project)."""
+    return _dir_digest([p for p in env.root.iterdir() if p.name != 'store'])
 
 
 def _dir_digest(dirs: list[Path]) -> dict[str, str]:
@@ -221,7 +227,7 @@ def _sweep(
         )
         if key in PREPARE:
             PREPARE[key](env, slug)
-        tree_before = _dir_digest([env.root]) if method != 'GET' else {}
+        tree_before = _written_tree(env) if method != 'GET' else {}
         kwargs = bodies.get(key) or READ_QUERIES.get(key)
         if key in SLUG_QUERIES:
             kwargs = SLUG_QUERIES[key](slug)
@@ -270,10 +276,7 @@ def _sweep(
                 leaks.append(f'{tag}: unmapped body (422 {body[:200]})')
             # A write is an OpenSearch write to its own index or any file it
             # created/changed (another project's dirs are checked apart).
-            if (
-                any(w in own_indexes for w in route_writes)
-                or _dir_digest([env.root]) != tree_before
-            ):
+            if any(w in own_indexes for w in route_writes) or _written_tree(env) != tree_before:
                 wrote.add(key)
             elif key not in NO_WRITE and key not in UNSEEDED_WRITES:
                 leaks.append(

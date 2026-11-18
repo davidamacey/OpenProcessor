@@ -26,9 +26,11 @@ from curation.cross_project_leak._transport import (
     _FakeTransport,
     _RecordingTransport,
 )
+from curation.derived_fakes import FakeDerivedEngine
 from curation.engine_fakes import Engine
 from src.clients import photo_path
 from src.config.settings import TritonModelConfig
+from src.services.curation import derived_files, semantic_search_image
 
 
 if TYPE_CHECKING:
@@ -322,9 +324,16 @@ def leak_env(
     monkeypatch.setattr(resources_module, 'get_frame_engine_pool', lambda: engine)
     # The route names a photo by its key and asks the front (fingerprint, capture): the fake front
     # answers from the seeded files under the source root.
-    monkeypatch.setattr(
-        photo_path, 'get_photo_path_client', lambda: PhotoFront(tmp_path / 'images')
-    )
+    front = PhotoFront(tmp_path / 'images')
+    monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: front)
+    # search-by-picture imported the getter by name, so it needs the fake too
+    monkeypatch.setattr(semantic_search_image, 'get_photo_path_client', lambda: front)
+    # A picture route that misses asks the engine to write the file once: the fake engine writes
+    # it into a local store, where the reader looks (the store the front would serve).
+    store_root = tmp_path / 'store'
+    store_root.mkdir()
+    monkeypatch.setenv('OP_STORAGE_URL', f'file://{store_root}')
+    monkeypatch.setattr(derived_files, 'call_engine', FakeDerivedEngine(store_root))
 
     # The repository index is the server's own list of models; with no server the control
     # service fails closed (503 triton_unavailable), so the sweep serves an empty repository.

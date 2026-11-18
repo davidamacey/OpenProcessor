@@ -9,7 +9,12 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 from integration.ingest_fakes import jpeg_bytes
 
-from curation.cross_project_leak._constants import CLASS_NAMES, EMBED_DIM, cluster_uid
+from curation.cross_project_leak._constants import (
+    CLASS_NAMES,
+    EMBED_DIM,
+    cluster_uid,
+    image_id as wire_image_id,
+)
 
 
 if TYPE_CHECKING:
@@ -50,13 +55,14 @@ def _docs(slug: str) -> dict[str, dict[str, dict[str, Any]]]:
     from src.services.curation.edit_history import EDIT_HISTORY_FIELD, EditKind, record_edit
 
     F = get_region_fields()
-    image_id = f'{slug}-img-0001'
+    image_id = wire_image_id(slug)
+    image_path = f'{_source_root()}/{slug}/{slug}-img-0001.jpg'
 
     def crop(n: int, **fields: Any) -> dict[str, Any]:
         return {
             'crop_id': f'{slug}-item-{n:04d}',
             'image_id': image_id,
-            'image_path': f'{slug}/{image_id}.jpg',
+            'image_path': image_path,
             'class_id': 1,
             'class_name': CLASS_NAMES[slug],
             'class_source': 'human',
@@ -141,14 +147,21 @@ def _docs(slug: str) -> dict[str, dict[str, dict[str, Any]]]:
         # the residual pool must clear the clustering floor (32) for the UMAP refit to run
         *(crop(n, **unlabeled, cluster_id=None, cluster_uid=None) for n in range(12, 48)),
     ]
-    labeled_image = f'{slug}-img-0002'
+    labeled_image = wire_image_id(slug, 2)
     return {
         'items': {doc['crop_id']: doc for doc in items},
         'images': {
-            image_id: {'image_id': image_id, 'image_path': f'{slug}/{image_id}.jpg'},
+            image_id: {
+                'image_id': image_id,
+                'image_path': image_path,
+                'width': 400,
+                'height': 300,
+            },
             labeled_image: {
                 'image_id': labeled_image,
                 'image_path': own_image_path(slug),
+                'width': 400,
+                'height': 300,
             },
         },
     }
