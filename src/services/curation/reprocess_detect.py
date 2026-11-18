@@ -17,8 +17,6 @@ as a failed image.
 
 from __future__ import annotations
 
-import asyncio
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from src.clients.occ import occ_update_one
@@ -32,7 +30,6 @@ from src.services.curation.engine_detect import (
     photo_file_for_path,
     reprocess_context,
 )
-from src.services.curation.image_serving import is_servable_image_path
 from src.services.curation.ingest_index import ImageContext, index_items
 from src.services.curation.item_delete import delete_items
 from src.services.curation.proposal_merge import (
@@ -159,27 +156,6 @@ async def _apply_plan(
     return list(result['skipped'])
 
 
-async def load_image_context(
-    service: CurationIngestService, image_id: str, image_doc: dict[str, Any]
-) -> ImageContext:
-    """The stored image ``image_id`` decoded for re-indexing (the one reader
-    every image-unit reprocess scope uses). Raises ``ValueError`` on an
-    unservable path or an undecodable image."""
-    path = image_doc.get('image_path') or ''
-    if not is_servable_image_path(path):
-        raise ValueError(f'image path is not under a configured source root: {path!r}')
-    data = await asyncio.to_thread(Path(path).read_bytes)
-    ctx = await service.ingest_image(data, path, REPROCESS_SOURCE, adopt_existing=True)
-    if not isinstance(ctx, ImageContext):
-        raise ValueError(ctx.error or 'image could not be decoded')
-    # Dedup may resolve the bytes to a different image doc with the same
-    # content; this reprocess is for the requested one.
-    ctx.image_id = image_id
-    ctx.image_path = path
-    ctx.created = False
-    return ctx
-
-
 async def redetect_image(
     opensearch: AsyncOpenSearch,
     service: CurationIngestService,
@@ -240,4 +216,4 @@ async def redetect_image(
     }
 
 
-__all__ = ['REPROCESS_SOURCE', 'load_image_context', 'redetect_image']
+__all__ = ['REPROCESS_SOURCE', 'redetect_image']
