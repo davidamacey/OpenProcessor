@@ -46,8 +46,6 @@ from src.services.labeling.region_overlay import VlmBoxVerdict
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from scripts.curation.worker.verify import TaskBoxInput
     from src.config import DetectionProfile
     from src.services.labeling.vlm_labeler import VlmLabeler
@@ -91,9 +89,7 @@ def _ms(started: float) -> float:
     return round((time.perf_counter() - started) * 1000.0, 2)
 
 
-async def _detector_leg(
-    source: dict[str, Any], profile: DetectionProfile, jpeg: bytes, pool: Callable[[], Any]
-) -> Leg:
+async def _detector_leg(source: dict[str, Any], profile: DetectionProfile, jpeg: bytes) -> Leg:
     leg = Leg(
         leg='detector',
         status='skipped',
@@ -106,7 +102,7 @@ async def _detector_leg(
         return leg
     started = time.perf_counter()
     try:
-        found = await RegionDetector(pool(), profile).detect_multi(jpeg)
+        found = await RegionDetector(profile).detect_multi(jpeg)
     except Exception as exc:
         leg.status, leg.reason, leg.elapsed_ms = (
             'error',
@@ -224,7 +220,6 @@ async def run_region_test(
     stamp_revision: int | None,
     segmenter_prompt: str,
     segmenter_url: str | None,
-    triton_pool: Callable[[], Any],
     verify: VerifyContext | None,
 ) -> RegionRun:
     """The legs, and the item as the worker would leave it. ``stamp_name`` /
@@ -234,7 +229,7 @@ async def run_region_test(
     from scripts.curation.worker.verify import item_verification_fields, verdicts_to_boxes
 
     state_fields = await item_state_fields()
-    detector = await _detector_leg(source, profile, jpeg, triton_pool)
+    detector = await _detector_leg(source, profile, jpeg)
     detector_hit = bool(detector.selection and detector.selection.selection.selected)
     segmenter = await _segmenter_leg(
         source,
@@ -308,7 +303,7 @@ async def run_region_test(
             profile=profile,
             rules=region_text_rules(profile),
             ocr=None,
-            crop_jpeg=jpeg,
+            cuts=None,
             crop_id=crop_id,
         )
         if resolution.outcome == 'no_verdict':

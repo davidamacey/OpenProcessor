@@ -11,12 +11,13 @@ from unittest.mock import AsyncMock, MagicMock
 
 from _fake_project_registry import install_static_project_registry
 from _image_helpers import make_jpeg
-from tritonclient.utils import InferenceServerException
 
+from curation.derived_boundary import patch_derived_boundary
 from curation.vlm_opt_in import project_opts_in_to_env_vlm
-from scripts.curation.worker import runner as runner_mod, stage_a as stage_a_mod
+from scripts.curation.worker import runner as runner_mod
 from scripts.curation.worker.__main__ import parse_args
 from src.config import get_region_fields
+from src.services.detection.cascade_detect.ocr_recognizer import OcrUnavailableError
 from src.services.detection.profile_registry import get_active_region_profile, register_profile
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_labeler import VlmLabeler
@@ -296,12 +297,12 @@ async def _drive_worker(
     monkeypatch.setattr(runner_mod, 'RegionDetector', MagicMock(return_value=primary_det))
     ocr = MagicMock()
     # Item/region OCR is not scripted here: a read that raises means "no text read", as before.
-    ocr.read_lines = AsyncMock(side_effect=InferenceServerException('ocr not scripted'))
-    ocr.read_region_lines = AsyncMock(side_effect=InferenceServerException('ocr not scripted'))
+    ocr.read_lines = AsyncMock(side_effect=OcrUnavailableError('ocr not scripted'))
+    ocr.read_region_lines = AsyncMock(side_effect=OcrUnavailableError('ocr not scripted'))
     ocr.detect_regions = AsyncMock(return_value=[])
     ocr.pick_best_text_region = MagicMock(return_value=None)
     monkeypatch.setattr(runner_mod, 'PaddleOcrTextRecognizer', MagicMock(return_value=ocr))
-    monkeypatch.setattr(stage_a_mod, '_crop_jpeg_for_task', lambda *_a: _jpeg())
+    patch_derived_boundary(monkeypatch, _jpeg())
 
     seg = MagicMock(aclose=AsyncMock())
     seg.segment = AsyncMock(return_value=segmenter_list[0] if segmenter_list else None)

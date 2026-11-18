@@ -11,15 +11,21 @@ import os
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from src.config import TERMINAL_STATUSES, RegionStatus, get_region_fields
+from src.config import TERMINAL_STATUSES, RegionStatus, get_curation_config, get_region_fields
 from src.core.logging import get_logger
 from src.domain.nested_limit import ERROR_CODE
-from src.services.curation.crop_bytes import CROP_JPEG_QUALITY, load_item_crop_jpeg
+from src.services.curation.derived_files import (
+    DerivedPhoto,
+    DerivedRenderError,
+    crop_store_key,
+    derived_bytes,
+)
 from src.services.detection.profile_registry import get_active_region_profile
 from src.services.jobs.gpu_pause import vlm_paused
 
 
 if TYPE_CHECKING:
+    from scripts.curation.worker.region_cuts import ItemCuts
     from scripts.curation.worker.verify import TaskBoxInput
     from src.config import DetectionProfile
     from src.domain.region_boxes import RegionBox
@@ -44,7 +50,6 @@ DEFAULT_SEGMENTER_URL = os.environ.get('OP_SEGMENTER_URL', 'http://sam3:8000')
 # the parallelism across GPUs adds up. OP_SEGMENTER_URL is the
 # single-URL fallback when OP_SEGMENTER_URLS is unset.
 DEFAULT_SEGMENTER_URLS = os.environ.get('OP_SEGMENTER_URLS', '').strip()
-JPEG_QUALITY = CROP_JPEG_QUALITY
 
 
 class RegionProfileNotConfiguredError(RuntimeError):
@@ -132,8 +137,12 @@ class _ItemTask:
     region_run_verify: str | None = None
     region_run_id: str | None = None
     policy_verify: str = 'vlm'
-    # Cropped JPEG bytes — built lazily so we don't load images we'd skip.
+    # The photo's wire id (its derived files are keyed by it).
+    image_id: str = ''
+    # The object's crop (the derived file's bytes), read lazily so we don't load pictures we'd skip.
     crop_jpeg: bytes | None = None
+    # The cuts inside the object, made on first use (``region_cuts.cuts_of``).
+    cuts: ItemCuts | None = None
     # Two-stage pipeline state — Stage A (primary/secondary/OCR-det)
     # writes these, Stage B (VLM verify) consumes them.
     candidate_source: str = (
@@ -360,11 +369,24 @@ def vlm_unavailable_update(task: _ItemTask) -> dict[str, Any]:
     }
 
 
-def _crop_jpeg_for_task(
-    crop_id: str, image_path: str, bbox: tuple[float, float, float, float]
-) -> bytes | None:
-    """Cache-first crop fetch (the one implementation lives in ``crop_bytes``)."""
-    return load_item_crop_jpeg(crop_id, image_path, bbox)
+async def _crop_jpeg_for_task(task: _ItemTask) -> bytes | None:
+    """The object's crop: the bytes of its derived file (the engine writes it on a miss).
+
+    ``None`` when the photo, the file or the photo's wire id is missing, so the item is written
+    as unreadable. A busy engine raises
+    :class:`~src.services.curation.derived_files.DerivedBusyError`: the item is retried later.
+    """
+    if not task.image_id:
+        return None
+    photo = DerivedPhoto(task.image_id, task.image_path)
+    try:
+        key = await crop_store_key(
+            photo, task.item_bbox_norm, max_side=get_curation_config().crop_max_side
+        )
+        return await asyncio.to_thread(derived_bytes, key)
+    except (FileNotFoundError, DerivedRenderError, ValueError, OSError) as exc:
+        logger.warning('item_crop_unreadable', crop_id=task.crop_id, error=str(exc))
+        return None
 
 
 async def _is_secondary_shape(task: _ItemTask) -> bool:

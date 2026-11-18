@@ -1,30 +1,20 @@
-"""#220: the OCR pipeline takes uint8 pixels (a quarter of the bytes) from both callers.
+"""#220: the ``ocr_pipeline`` BLS takes uint8 pixels and normalizes the detector input itself.
 
-``ocr_images`` and ``original_image`` are sent as UINT8 CHW BGR; the ``ocr_pipeline`` BLS
-normalizes the detector input itself. A pipeline model still declaring FP32 is refused with the
-repair command (no FP32 fallback). The arithmetic is checked bit-for-bit against the old
-client-side float path, so the change cannot move OCR output.
+The pool reads a model input's datatype by name, and the BLS refuses a float input. The arithmetic
+is checked bit-for-bit against the old client-side float path, so the change cannot move OCR output.
 """
 
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import numpy as np
 import pytest
-from _image_helpers import png_bytes as _png
-from _ocr_fakes import EmptyOcrResponse
 from _ocr_model_module import FakeTensor
-from PIL import Image
 
-from src.clients import triton_ocr
 from src.clients.triton_pool_core import AsyncTritonPool
-from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
 
-
-if TYPE_CHECKING:
-    from tritonclient.grpc import InferInput
 
 RNG = np.random.default_rng(7)
 BGR = RNG.integers(0, 256, (70, 90, 3), dtype=np.uint8)
@@ -32,72 +22,6 @@ BGR = RNG.integers(0, 256, (70, 90, 3), dtype=np.uint8)
 
 class _StopError(Exception):
     """Raised by the stubs to end a call once the inputs were captured."""
-
-
-def _values(inp: InferInput) -> np.ndarray:
-    dtypes = {'UINT8': np.uint8, 'FP32': np.float32, 'INT32': np.int32}
-    return np.frombuffer(inp._get_content(), dtype=dtypes[inp.datatype()]).reshape(inp.shape())
-
-
-def _run_client(datatype: str, image: bytes) -> list[Any]:
-    sent: list[Any] = []
-
-    def infer(_model: str, inputs: list, _outputs: list) -> EmptyOcrResponse:
-        sent.extend(inputs)
-        return EmptyOcrResponse()
-
-    triton_ocr.infer_ocr(infer, image, lambda _name: datatype)
-    return sent
-
-
-class TestSyncClient:
-    def test_sends_uint8_chw_pixels(self) -> None:
-        by_name = {i.name(): i for i in _run_client('UINT8', _png(BGR))}
-        assert by_name['ocr_images'].datatype() == 'UINT8'
-        assert by_name['original_image'].datatype() == 'UINT8'
-        assert by_name['original_image'].shape() == [3, 70, 90]
-        # Exactly H*W*3 bytes: a quarter of the old float tensor.
-        assert len(by_name['original_image']._get_content()) == 70 * 90 * 3
-        assert np.array_equal(_values(by_name['original_image']), BGR.transpose(2, 0, 1))
-
-    @pytest.mark.parametrize('datatype', ['FP32', ''])
-    def test_non_uint8_model_is_refused_before_any_request(self, datatype: str) -> None:
-        called: list[Any] = []
-
-        def infer(*a: Any) -> None:
-            called.append(a)
-
-        with pytest.raises(ValueError, match=r"'ocr_images'.*models repair"):
-            triton_ocr.infer_ocr(infer, _png(BGR), lambda _n: datatype)
-        assert called == []
-
-    def test_second_input_is_checked_too(self) -> None:
-        with pytest.raises(ValueError, match="'original_image'"):
-            triton_ocr.infer_ocr(
-                lambda *_a: None,
-                _png(BGR),
-                lambda n: 'UINT8' if n == 'ocr_images' else 'FP32',
-            )
-
-    def test_sixteen_bit_png_is_scaled_to_uint8(self) -> None:
-        wide = np.full((40, 40, 3), 65535, dtype=np.uint16)
-        sent = _run_client('UINT8', _png(wide))
-        orig = next(i for i in sent if i.name() == 'original_image')
-        assert set(np.unique(_values(orig))) == {255}
-
-    def test_grey_input_becomes_three_channels(self) -> None:
-        grey = RNG.integers(0, 256, (40, 50), dtype=np.uint8)
-        sent = _run_client('UINT8', _png(grey))
-        orig = next(i for i in sent if i.name() == 'original_image')
-        assert orig.shape() == [3, 40, 50]
-        assert np.array_equal(_values(orig)[0], grey)
-
-    def test_detector_input_normalizes_like_the_old_client_side_float_tensor(self) -> None:
-        sent = _run_client('UINT8', _png(BGR))
-        det = _values(next(i for i in sent if i.name() == 'ocr_images'))
-        old = det.transpose(1, 2, 0).astype(np.float32) / 127.5 - 1.0
-        new = det.astype(np.float32) / 127.5 - 1.0
-        assert np.array_equal(old.transpose(2, 0, 1), new)
 
 
 class _MetaClient:
@@ -147,51 +71,6 @@ class TestPoolDatatypeByInput:
         pool, _ = _pool(monkeypatch)
         with pytest.raises(ValueError, match='nope'):
             asyncio.run(pool.get_model_input_datatype('m', input_name='nope'))
-
-
-class _PoolStub:
-    def __init__(self, datatype: str) -> None:
-        self.datatype = datatype
-        self.sent: list[Any] = []
-
-    async def get_model_input_datatype(self, _m: str, *, input_name: str) -> str:
-        return self.datatype
-
-    async def infer(self, _m: str, inputs: list, outputs: list) -> Any:
-        self.sent = inputs
-        raise _StopError
-
-
-def _recognizer(datatype: str) -> tuple[PaddleOcrTextRecognizer, _PoolStub]:
-    pool = _PoolStub(datatype)
-    rec = PaddleOcrTextRecognizer.__new__(PaddleOcrTextRecognizer)
-    rec.triton_pool = pool  # type: ignore[assignment]
-    rec.model_name = 'ocr_pipeline'
-    return rec, pool
-
-
-class TestWorkerClient:
-    IMG = Image.fromarray(BGR[:, :, ::-1])
-
-    def test_preprocess_is_uint8_bgr_chw(self) -> None:
-        rec, _ = _recognizer('UINT8')
-        det, orig, shape = rec._preprocess(self.IMG)
-        assert det.dtype == np.uint8
-        assert orig.dtype == np.uint8
-        assert np.array_equal(orig, BGR.transpose(2, 0, 1))
-        assert shape.tolist() == [70, 90]
-
-    def test_sends_uint8(self) -> None:
-        rec, pool = _recognizer('UINT8')
-        with pytest.raises(_StopError):
-            asyncio.run(rec._infer_lines(self.IMG))
-        assert [i.datatype() for i in pool.sent[:2]] == ['UINT8', 'UINT8']
-
-    def test_fp32_pipeline_is_refused(self) -> None:
-        rec, pool = _recognizer('FP32')
-        with pytest.raises(ValueError, match='models repair'):
-            asyncio.run(rec._infer_lines(self.IMG))
-        assert pool.sent == []
 
 
 class _Request:

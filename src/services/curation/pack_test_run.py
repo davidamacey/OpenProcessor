@@ -203,7 +203,7 @@ async def _combined(
                 profile=profile,
                 rules=region_text_rules(profile),
                 ocr=None,
-                crop_jpeg=jpegs[crop.crop_id],
+                cuts=None,
                 crop_id=crop.crop_id,
             )
             if resolution.outcome == 'no_verdict':

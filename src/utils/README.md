@@ -11,7 +11,7 @@ for its functions.
 
 | Module | What it does |
 |---|---|
-| `image_processing.py` | `decode_image` (cv2 fast path, PIL fallback), `decode_ocr_image` (EXIF-oriented decode for OCR) and `validate_image` (dimension bounds, 16 to 16384 pixels by default) |
+| `image_processing.py` | `decode_image` (cv2 fast path, PIL fallback) and `validate_image` (dimension bounds, 16 to 16384 pixels by default) |
 | `affine.py` | Letterbox affine math: `inverse_letterbox_coords`, `format_detections_from_triton` |
 | `cache.py` | `EmbeddingCache` (LRU with TTL), the shared image and text caches, the CLIP tokenizer |
 | `cpu_pool.py` | Per-process thread pool and the in-flight memory gate for per-image CPU work (`OP_INGEST_INFLIGHT_MB`) |

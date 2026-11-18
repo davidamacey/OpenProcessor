@@ -14,10 +14,10 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
 
 from _fake_project_registry import install_static_project_registry
-from tritonclient.utils import InferenceServerException
 
 from scripts.curation.worker import runner as runner_mod
 from scripts.curation.worker.__main__ import parse_args
+from src.services.detection.cascade_detect.ocr_recognizer import OcrUnavailableError
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmCombinedReply
@@ -103,8 +103,8 @@ async def run_region_worker(
     monkeypatch.setattr(runner_mod, 'RegionDetector', MagicMock(return_value=primary_det))
     ocr = MagicMock()
     # Item/region OCR is not scripted here: a read that raises means "no text read", as before.
-    ocr.read_lines = AsyncMock(side_effect=InferenceServerException('ocr not scripted'))
-    ocr.read_region_lines = AsyncMock(side_effect=InferenceServerException('ocr not scripted'))
+    ocr.read_lines = AsyncMock(side_effect=OcrUnavailableError('ocr not scripted'))
+    ocr.read_region_lines = AsyncMock(side_effect=OcrUnavailableError('ocr not scripted'))
     ocr.detect_regions = AsyncMock(return_value=[])
     ocr.pick_best_text_region = MagicMock(return_value=None)
     monkeypatch.setattr(runner_mod, 'PaddleOcrTextRecognizer', MagicMock(return_value=ocr))

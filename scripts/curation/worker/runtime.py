@@ -2,9 +2,8 @@
 sec 4.5; per-project; the VLM endpoint is part of the swap).
 
 :func:`build_runtime` is the extracted build block that used to live
-inline in ``runner.py``: given a Triton
-pool, an already-resolved ``(profile, pack)`` pair and the worker's CLI
-args, it builds every heavy-IO object one profile activation needs
+inline in ``runner.py``: given an already-resolved ``(profile, pack)``
+pair and the worker's CLI args, it builds every heavy-IO object one profile activation needs
 (detector, segmenter, OCR recognizer, text rules, VLM) and returns them
 as one immutable :class:`RegionRuntime`.
 
@@ -133,7 +132,6 @@ def applied_config_revision(
 
 
 async def build_runtime(
-    pool: Any,
     profile: DetectionProfile,
     pack: PromptPack,
     args: argparse.Namespace,
@@ -170,8 +168,8 @@ async def build_runtime(
 
     _logger = _get_logger('curation_worker')
 
-    detector = region_detector_cls(pool, profile)
-    ocr_recognizer = ocr_recognizer_cls(pool, profile)
+    detector = region_detector_cls(profile)
+    ocr_recognizer = ocr_recognizer_cls(profile)
 
     segmenter_url = getattr(args, 'segmenter_url', '') or ''
     if segmenter_url and not profile.segmenter_text_prompt:
@@ -276,7 +274,6 @@ async def quiesce_and_swap(
     slug: str,
     store: ConfigStore,
     registry: ConfigStore,
-    pool: Any,
     args: argparse.Namespace,
     want: Want,
     get_active_profile: Any,
@@ -324,7 +321,6 @@ async def quiesce_and_swap(
     profile_ref, pack_ref, _vlm_ref, _marker = want
     old = holder.get(slug)
     new_runtime = await build_runtime(
-        pool,
         new_profile,
         new_pack,
         args,
@@ -359,7 +355,6 @@ async def maybe_hot_reload(
     registry: ConfigStore,
     holder: RuntimeHolder,
     slug: str,
-    pool: Any,
     args: argparse.Namespace,
     queues: list[asyncio.Queue[Any]],
     get_active_profile: Any,
@@ -400,7 +395,6 @@ async def maybe_hot_reload(
         slug=slug,
         store=store,
         registry=registry,
-        pool=pool,
         args=args,
         want=want,
         get_active_profile=get_active_profile,

@@ -89,7 +89,6 @@ tests/curation/test_backfill_region_embeddings.py	2	suppressions recorded when t
 tests/curation/test_export_readiness.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/curation/test_pipeline.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/curation/test_probe_predictions.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/curation/test_region_embed_stage.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/curation/test_resolve_effective_default.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/db/test_config_repo.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/fixtures/postgres.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower

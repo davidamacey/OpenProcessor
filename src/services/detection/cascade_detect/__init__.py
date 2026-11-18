@@ -17,9 +17,9 @@ domain. See ``examples/region_profiles/`` for a worked example a
 deployment can point ``OP_REGION_PROFILE_PATH`` at.
 
 Modules: ``candidate`` (:class:`RegionCandidate`), ``sanity`` (geometry
-guard, provenance, frame transform), ``preprocess`` (decode + letterbox),
-``region_detector`` (YOLO decode + :class:`RegionDetector`) and
-``ocr_recognizer`` (OCR pipeline reader). Import symbols from the module that defines them.
+guard, provenance, frame transform),
+``region_detector`` (:class:`RegionDetector`, the engine's ``region`` branch) and
+``ocr_recognizer`` (OCR reader, the engine's ``ocr`` branch). Import symbols from the module that defines them.
 """
 
 from __future__ import annotations

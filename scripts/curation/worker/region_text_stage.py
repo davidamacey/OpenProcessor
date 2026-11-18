@@ -26,9 +26,8 @@ from __future__ import annotations
 import dataclasses
 from typing import TYPE_CHECKING, Any
 
-from PIL import Image
-
-from scripts.curation.worker.cascade import _crop_region_jpeg, _expand_bbox
+from scripts.curation.worker.cascade import _expand_bbox
+from scripts.curation.worker.region_cuts import cuts_of
 from scripts.curation.worker.verify import (
     candidate_actor,
     candidate_box,
@@ -47,6 +46,7 @@ from src.config.region_state import RegionStatus
 from src.core.logging import get_logger
 from src.domain.item_text import item_text_update
 from src.domain.region_boxes import has_human_text, new_box_placeholder
+from src.services.detection.cascade_detect.ocr_recognizer import OcrUnavailableError
 from src.services.detection.cascade_detect.sanity import is_plausible_region_bbox
 from src.services.detection.region_text import (
     TEXT_BOX_ATTRS,
@@ -63,10 +63,10 @@ from src.services.detection.region_text import (
     resolve_region_text,
 )
 from src.services.detection.region_text_rules import RegionTextRules, region_text_rules
-from src.utils.retry import TRITON_CALL_ERRORS
 
 
 if TYPE_CHECKING:
+    from scripts.curation.worker.region_cuts import Box, ItemCuts
     from scripts.curation.worker.state import _ItemTask
     from src.config import DetectionProfile
     from src.domain.region_boxes import RegionBox
@@ -94,15 +94,6 @@ def candidate_detector(t: _ItemTask, profile: DetectionProfile) -> tuple[str, st
     }.get(t.candidate_source, (t.candidate_source or 'unknown', '1'))
 
 
-# The region crop is cut with Pillow before the OCR call.
-_REGION_OCR_ERRORS: tuple[type[Exception], ...] = (
-    *TRITON_CALL_ERRORS,
-    SyntaxError,
-    ValueError,
-    Image.DecompressionBombError,
-)
-
-
 async def read_item_lines(
     ocr: PaddleOcrTextRecognizer, crop_jpeg: bytes, crop_id: str
 ) -> list[OcrLine] | None:
@@ -110,7 +101,7 @@ async def read_item_lines(
     caller then writes no item text, so the next pass retries)."""
     try:
         return await ocr.read_lines(crop_jpeg)
-    except TRITON_CALL_ERRORS as exc:
+    except OcrUnavailableError as exc:
         logger.warning('item_text_ocr_failed', crop_id=crop_id, error=str(exc))
         return None
 
@@ -122,24 +113,33 @@ def item_text_fields(lines: list[OcrLine] | None, *, min_confidence: float) -> d
     return item_text_update(lines, min_confidence=min_confidence)
 
 
+def text_region_box(profile: DetectionProfile, region_in_crop: Box) -> Box:
+    """The box the text reader looks at for a region: the region grown by the profile's margin."""
+    margin = max(0.0, profile.text_crop_margin)
+    return _expand_bbox(region_in_crop, 1.0 + 2.0 * margin) if margin else region_in_crop
+
+
 async def read_region_text(
     ocr: PaddleOcrTextRecognizer,
-    crop_jpeg: bytes,
-    region_in_crop: tuple[float, float, float, float],
+    cuts: ItemCuts,
+    region_in_crop: Box,
     profile: DetectionProfile,
     crop_id: str,
 ) -> DominantTextReading | None:
-    """OCR the region (cut from the item crop) and pick its dominant text.
+    """OCR the region (a cut of the object's photo) and pick its dominant text.
 
-    ``None`` when the OCR call failed -- distinct from a reading with no
-    text, which is a real "nothing legible" answer.
+    ``None`` when the cut is unreadable or the OCR call failed -- distinct from a reading with no
+    text, which is a real "nothing legible" answer. A caller with several regions loads them with
+    one ``cuts.load`` first, so each read here finds its file.
     """
-    margin = max(0.0, profile.text_crop_margin)
-    box = _expand_bbox(region_in_crop, 1.0 + 2.0 * margin) if margin else region_in_crop
+    box = text_region_box(profile, region_in_crop)
+    await cuts.load([box])
+    region_jpeg = cuts.jpeg(box)
+    if region_jpeg is None:
+        return None
     try:
-        region_jpeg = _crop_region_jpeg(crop_jpeg, box)
         lines = await ocr.read_region_lines(region_jpeg, min_height=profile.text_crop_min_height)
-    except _REGION_OCR_ERRORS as exc:
+    except OcrUnavailableError as exc:
         logger.warning('region_text_ocr_failed', crop_id=crop_id, error=str(exc))
         return None
     return read_dominant_text(lines, DominantTextConfig.from_profile(profile))
@@ -154,8 +154,8 @@ async def apply_region_text(
     doc: dict[str, Any],
     *,
     ocr: PaddleOcrTextRecognizer,
-    crop_jpeg: bytes | None,
-    region_in_crop: tuple[float, float, float, float],
+    cuts: ItemCuts | None,
+    region_in_crop: Box,
     profile: DetectionProfile,
     crop_id: str,
     vlm_text: str | None,
@@ -184,10 +184,10 @@ async def apply_region_text(
     rules = rules or region_text_rules(profile)
     vlm_usable = vlm_text if vlm_text and rules.invalid_reason(vlm_text) is None else None
     reading = None
-    if crop_jpeg is not None and ocr_needed(
+    if cuts is not None and ocr_needed(
         profile.text_reader, vlm_text=vlm_usable, vlm_available=vlm_available
     ):
-        reading = await read_region_text(ocr, crop_jpeg, region_in_crop, profile, crop_id)
+        reading = await read_region_text(ocr, cuts, region_in_crop, profile, crop_id)
     fields = resolve_region_text(
         profile.text_reader,
         vlm_text=vlm_text,
@@ -276,6 +276,9 @@ async def accept_without_vlm(
         msg = f'accept_without_vlm needs at least one candidate and crop bytes (crop {t.crop_id})'
         raise ValueError(msg)
     F = get_region_fields()
+    cuts = cuts_of(t)
+    if profile.reads_text:
+        await cuts.load([text_region_box(profile, c.bbox_in_crop) for c in t.candidates])
     boxes: list[RegionBox] = []
     for i, cand in enumerate(t.candidates):
         actor = candidate_actor(cand)
@@ -300,7 +303,7 @@ async def accept_without_vlm(
             await apply_region_text(
                 text_doc,
                 ocr=ocr,
-                crop_jpeg=t.crop_jpeg,
+                cuts=cuts,
                 region_in_crop=cand.bbox_in_crop,
                 profile=profile,
                 crop_id=t.crop_id,
@@ -367,4 +370,5 @@ __all__ = [
     'read_item_lines',
     'read_region_text',
     'resolve_rejected_box_text',
+    'text_region_box',
 ]

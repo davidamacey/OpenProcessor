@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import asyncio
 import time
 from typing import Any
 
@@ -35,6 +34,7 @@ from src.config import get_region_fields
 from src.config.region_source import CANDIDATE_DETECTOR
 from src.config.region_state import RegionStatus
 from src.core.logging import get_logger
+from src.services.curation.engine_detect import photo_file_for_path
 from src.services.curation.metrics import (
     OP_STAGE_A_VLM_VISIBLE_DURATION_SECONDS,
     OP_STAGE_REGION_DETECTOR_DURATION_SECONDS,
@@ -43,6 +43,27 @@ from src.services.labeling.vlm_models import RegionCrop
 
 
 logger = get_logger('curation_worker')
+
+
+async def _detector_candidates(rt: Any, t: _ItemTask) -> list[Any] | None:
+    """The region detector's candidates inside the item's box, timed; ``None`` when the front
+    cannot read the photo (the item is written as unreadable)."""
+    photo = await photo_file_for_path(t.image_path)
+    if photo is None:
+        return None
+    started = time.monotonic()
+    try:
+        results = await rt.detector.detect_batch_multi(photo, [t.item_bbox_norm])
+    except Exception:
+        OP_STAGE_REGION_DETECTOR_DURATION_SECONDS.labels(outcome='error').observe(
+            time.monotonic() - started
+        )
+        raise
+    found: list[Any] = results[0] if results else []
+    OP_STAGE_REGION_DETECTOR_DURATION_SECONDS.labels(outcome='hit' if found else 'miss').observe(
+        time.monotonic() - started
+    )
+    return found
 
 
 async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
@@ -93,12 +114,7 @@ async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
             rt = _rt_for(t)
             # Load JPEG (parallel HDD reads across all consumers).
             if t.crop_jpeg is None:
-                t.crop_jpeg = await asyncio.to_thread(
-                    _crop_jpeg_for_task,
-                    t.crop_id,
-                    t.image_path,
-                    t.item_bbox_norm,
-                )
+                t.crop_jpeg = await _crop_jpeg_for_task(t)
             if t.crop_jpeg is None:
                 t.update_doc = unreadable_crop_update(t)
                 await out_q.put(t)
@@ -200,18 +216,12 @@ async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
                 and not is_secondary
                 and rt.profile.detector_model
             ):
-                _detector_t0 = time.monotonic()
-                try:
-                    detector_results = await rt.detector.detect_batch_multi([t.crop_jpeg])
-                except Exception:
-                    OP_STAGE_REGION_DETECTOR_DURATION_SECONDS.labels(outcome='error').observe(
-                        time.monotonic() - _detector_t0
-                    )
-                    raise
-                raw_cands = detector_results[0] if detector_results else []
-                OP_STAGE_REGION_DETECTOR_DURATION_SECONDS.labels(
-                    outcome='hit' if raw_cands else 'miss'
-                ).observe(time.monotonic() - _detector_t0)
+                raw_cands = await _detector_candidates(rt, t)
+                if raw_cands is None:
+                    t.update_doc = unreadable_crop_update(t)
+                    await out_q.put(t)
+                    in_q.task_done()
+                    continue
                 if raw_cands:
                     t.detection_trace.append(f'{rt.profile.detector_model}:hit')
                     t.candidates = _select_candidates(

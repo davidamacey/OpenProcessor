@@ -21,6 +21,7 @@ from scripts.curation.worker.region_text_stage import (
     apply_region_text,
     apply_text_hint_fallback,
     resolve_rejected_box_text,
+    text_region_box,
 )
 from scripts.curation.worker.verify import (
     _combined_class_update,
@@ -39,6 +40,7 @@ from src.services.labeling.region_overlay import VlmBoxVerdict
 
 
 if TYPE_CHECKING:
+    from scripts.curation.worker.region_cuts import ItemCuts
     from scripts.curation.worker.verify import TaskBoxInput
     from src.config import DetectionProfile
     from src.domain.region_boxes import RegionBox
@@ -111,7 +113,7 @@ async def resolve_combined_reply(
     profile: DetectionProfile,
     rules: RegionTextRules,
     ocr: PaddleOcrTextRecognizer | None,
-    crop_jpeg: bytes | None,
+    cuts: ItemCuts | None,
     crop_id: str,
     force_resolve: bool = False,
     slot_meta: RunMeta | None = None,
@@ -198,6 +200,14 @@ async def resolve_combined_reply(
     # Per-box text (VLM + OCR fallback) for every accepted box, using that
     # box's own crop-frame bbox. A non-accepted box never carries a raw,
     # unvalidated VLM text reply.
+    if cuts is not None and profile.reads_text:
+        await cuts.load(
+            [
+                text_region_box(profile, cand.bbox_in_crop)
+                for box, cand in zip(boxes, candidates, strict=True)
+                if box.state == 'accepted' and not has_human_text(box)
+            ]
+        )
     resolved: list[RegionBox] = []
     for box, cand in zip(boxes, candidates, strict=True):
         if box.state != 'accepted':
@@ -210,7 +220,7 @@ async def resolve_combined_reply(
         await apply_region_text(
             text_doc,
             ocr=ocr,  # type: ignore[arg-type]  # only read when the profile reads text
-            crop_jpeg=crop_jpeg,
+            cuts=cuts,
             region_in_crop=cand.bbox_in_crop,
             profile=profile,
             crop_id=crop_id,

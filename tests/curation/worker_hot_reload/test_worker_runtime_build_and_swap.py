@@ -30,7 +30,6 @@ async def test_build_runtime_returns_refs() -> None:
     pack = resolve_prompt_pack()
 
     rt = await build_runtime(
-        pool=MagicMock(),
         profile=profile,
         pack=pack,
         args=_fake_args(),
@@ -63,14 +62,11 @@ async def test_build_runtime_uses_the_passed_in_constructors_not_fresh_imports()
     ctors = _fake_ctors()
     args = _fake_args()
     endpoint = MagicMock()
-    pool = MagicMock()
 
-    rt = await build_runtime(
-        pool=pool, profile=profile, pack=pack, args=args, vlm_endpoint=endpoint, **ctors
-    )
+    rt = await build_runtime(profile=profile, pack=pack, args=args, vlm_endpoint=endpoint, **ctors)
 
-    ctors['region_detector_cls'].assert_called_once_with(pool, profile)
-    ctors['ocr_recognizer_cls'].assert_called_once_with(pool, profile)
+    ctors['region_detector_cls'].assert_called_once_with(profile)
+    ctors['ocr_recognizer_cls'].assert_called_once_with(profile)
     ctors['segmenter_cls'].assert_called_once()
     ctors['build_vlm'].assert_called_once_with(endpoint, pack)
     assert rt.detector is ctors['region_detector_cls'].return_value
@@ -109,7 +105,6 @@ async def test_quiesce_and_swap_drains_queues_before_building() -> None:
             holder=holder,
             slug='alpha',
             store=store,
-            pool=MagicMock(),
             args=_fake_args(),
             want=current_want(store, get_global_config_store(mode='pinned')),
             get_active_profile=lambda: profile,
@@ -162,7 +157,6 @@ async def test_quiesce_and_swap_pins_before_resolving_active_profile() -> None:
             holder=holder,
             slug='alpha',
             store=store,
-            pool=MagicMock(),
             args=_fake_args(),
             want=current_want(store, get_global_config_store(mode='pinned')),
             get_active_profile=_get_active_profile,

@@ -146,23 +146,9 @@ def letterbox_to_square(
         return chw, lb.scale, (lb.pad_w, lb.pad_h)
 
 
-def crop_to_jpeg(crop: Image.Image, quality: int = 90) -> bytes:
-    """Encode a PIL crop to JPEG bytes.
-
-    Quality 90 balances small transfer size against preserving the
-    high-frequency detail a downstream sub-region detector relies on.
-    """
-    import io
-
-    buf = io.BytesIO()
-    crop.save(buf, format='JPEG', quality=quality)
-    return buf.getvalue()
-
-
 __all__ = [
     'bbox_norm',
     'crop_id',
-    'crop_to_jpeg',
     'iou',
     'letterbox_params',
     'letterbox_to_square',

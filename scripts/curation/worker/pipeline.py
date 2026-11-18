@@ -52,7 +52,7 @@ class PipelineContext:
     stop_event: asyncio.Event
     opensearch: Any
     started_at: float
-    region_embed_pe: Any
+    region_embed_engine: Any
     project_registry: Any
     fairness_scheduler: FairnessScheduler
     runtime_holder: RuntimeHolder

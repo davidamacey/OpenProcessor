@@ -18,6 +18,7 @@ from scripts.curation.worker.pipeline import (
     _drain_chunk,
     _should_classify,
 )
+from scripts.curation.worker.region_cuts import cuts_of
 from scripts.curation.worker.state import (
     RegionProfileNotConfiguredError,
     _ItemTask,
@@ -274,7 +275,7 @@ async def _resolve_task(
         profile=rt.profile,
         rules=rt.text_rules,
         ocr=rt.ocr_recognizer,
-        crop_jpeg=t.crop_jpeg,
+        cuts=cuts_of(t),
         crop_id=t.crop_id,
     )
     resolution = await resolve()

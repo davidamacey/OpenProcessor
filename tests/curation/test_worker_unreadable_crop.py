@@ -47,5 +47,5 @@ def test_stages_never_maps_a_missing_crop_to_no_region_box() -> None:
     for m in re.finditer(r'(t\.crop_jpeg is None|i in bad_indices):\n((?:[ \t]+.*\n){1,4})', src):
         body = m.group(2)
         assert 'NO_REGION_BOX' not in body, f'missing crop mapped to no_region_box:\n{m.group(0)}'
-    # The four stages that can hold an unreadable crop all use the helper.
-    assert src.count('t.update_doc = unreadable_crop_update(t)') == 4
+    # The stages that can hold an unreadable crop (or photo) all use the helper.
+    assert src.count('t.update_doc = unreadable_crop_update(t)') == 5

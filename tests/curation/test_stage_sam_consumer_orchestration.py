@@ -13,7 +13,6 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import structlog
-from tritonclient.utils import InferenceServerException
 
 from scripts.curation.worker import stage_sam, verify_choice
 from scripts.curation.worker.client import SegmenterUnavailable
@@ -85,7 +84,7 @@ class Harness:
             stop_event=asyncio.Event(),
             opensearch=MagicMock(),
             started_at=0.0,
-            region_embed_pe=None,
+            region_embed_engine=None,
             project_registry=MagicMock(),
             fairness_scheduler=MagicMock(),
             runtime_holder=MagicMock(),
@@ -279,7 +278,7 @@ async def test_confident_single_hit_skips_the_vlm_and_writes_an_accepted_box(h: 
     text_call = dict(h.calls)['apply_text']
     assert text_call['region_in_crop'] == (0.2, 0.2, 0.6, 0.5)
     assert text_call['vlm_available'] is True
-    assert text_call['crop_jpeg'] == b'jpeg'
+    assert text_call['cuts'].item_bbox_norm == t.item_bbox_norm
     h.gate.observe.assert_called_once()
     assert h.gate.observe.call_args.kwargs['hit'] is True
     h.sam_metric.labels.assert_called_once_with(outcome='hit')
@@ -373,16 +372,6 @@ async def test_text_hint_prefers_stored_ocr_lines(h: Harness) -> None:
 
 
 @pytest.mark.asyncio
-async def test_text_hint_ocr_failure_counts_as_no_regions(h: Harness) -> None:
-    h.rt.text_hint_on = True
-    h.ocr.detect_regions = AsyncMock(side_effect=InferenceServerException('ocr down'))
-    t = _task()
-    await h.run(t)
-    assert t.detection_trace == ['rec-x:text_hint:miss']
-    assert h.out() == [t]
-
-
-@pytest.mark.asyncio
 async def test_text_hint_regions_without_a_usable_shape(h: Harness) -> None:
     h.rt.text_hint_on = True
     h.ocr.detect_regions = AsyncMock(return_value=['region'])
@@ -426,7 +415,9 @@ async def test_text_hint_resegment_hit_builds_a_hinted_candidate(h: Harness) -> 
     # The crop box mapped into source coordinates through the item box.
     assert cand.bbox_in_source == pytest.approx((0.26, 0.26, 0.74, 0.58))
     assert t.candidate_text == 'AB12'
-    assert dict(h.calls)['resegment'] == (b'jpeg', (0.4, 0.4, 0.6, 0.5))
+    cuts, hint = dict(h.calls)['resegment']
+    assert cuts is t.cuts
+    assert hint == (0.4, 0.4, 0.6, 0.5)
 
 
 @pytest.mark.asyncio

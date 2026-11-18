@@ -2,113 +2,15 @@
 
 from __future__ import annotations
 
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock
-
-import numpy as np
 import pytest
-from _image_helpers import make_jpeg as _make_jpeg
-from _region_profile_fixture import (
-    EXAMPLE_LICENSE_PLATE_PROFILE as REFERENCE_LICENSE_PLATE_PROFILE,
-    NEUTRAL_REGION_PROFILE,
-)
+from _region_profile_fixture import EXAMPLE_LICENSE_PLATE_PROFILE as REFERENCE_LICENSE_PLATE_PROFILE
 
-from curation.cascade_detect_helpers import _make_mock_pool, _make_raw_output
-from src.services.detection.cascade_detect.candidate import RegionCandidate
-from src.services.detection.cascade_detect.region_detector import (
-    RegionDetector,
-    RegionHeadUnsupportedError,
-)
 from src.services.detection.cascade_detect.sanity import crop_norm_to_source_norm
 
 
 # =============================================================================
 # RegionDetector — single-crop API
 # =============================================================================
-
-
-class TestRegionDetectorSingle:
-    @pytest.mark.asyncio
-    async def test_detect_returns_candidate(self) -> None:
-        raw = _make_raw_output(cx_norm=0.5, cy_norm=0.5, w_norm=0.1, h_norm=0.05, score=0.85)
-        pool = _make_mock_pool(raw)
-        detector = RegionDetector(pool, NEUTRAL_REGION_PROFILE)
-
-        result = await detector.detect(_make_jpeg())
-        assert result is not None
-        assert isinstance(result, RegionCandidate)
-        assert result.source == NEUTRAL_REGION_PROFILE.detector_model
-        assert result.rectangularity is None
-        assert 0.0 <= result.bbox_norm[0] < result.bbox_norm[2] <= 1.0
-        assert 0.0 <= result.bbox_norm[1] < result.bbox_norm[3] <= 1.0
-
-    @pytest.mark.asyncio
-    async def test_uint8_model_gets_a_batched_uint8_pixel_tensor(self) -> None:
-        raw = _make_raw_output(cx_norm=0.5, cy_norm=0.5, w_norm=0.1, h_norm=0.05, score=0.85)
-        pool = _make_mock_pool(raw, input_datatype='UINT8')
-        detector = RegionDetector(pool, NEUTRAL_REGION_PROFILE)
-
-        assert await detector.detect(_make_jpeg()) is not None
-
-        sent = pool.infer.await_args.args[1][0]
-        size = NEUTRAL_REGION_PROFILE.input_size
-        assert sent.datatype() == 'UINT8'
-        assert list(sent.shape()) == [1, 3, size, size]
-        # The model scales in its graph: the pixels must stay 0-255, not 0-1.
-        assert int(np.frombuffer(sent._get_content(), dtype=np.uint8).max()) > 1
-
-    @pytest.mark.asyncio
-    async def test_fp32_model_gets_pixels_scaled_to_unit_range(self) -> None:
-        raw = _make_raw_output(cx_norm=0.5, cy_norm=0.5, w_norm=0.1, h_norm=0.05, score=0.85)
-        pool = _make_mock_pool(raw, input_datatype='FP32')
-        detector = RegionDetector(pool, NEUTRAL_REGION_PROFILE)
-
-        assert await detector.detect(_make_jpeg()) is not None
-
-        sent = pool.infer.await_args.args[1][0]
-        size = NEUTRAL_REGION_PROFILE.input_size
-        assert sent.datatype() == 'FP32'
-        assert list(sent.shape()) == [1, 3, size, size]
-        pixels = np.frombuffer(sent._get_content(), dtype=np.float32)
-        assert float(pixels.min()) >= 0.0
-        assert float(pixels.max()) <= 1.0
-
-    @pytest.mark.asyncio
-    async def test_detect_below_floor_returns_none(self) -> None:
-        raw = _make_raw_output(cx_norm=0.5, cy_norm=0.5, w_norm=0.1, h_norm=0.05, score=0.05)
-        pool = _make_mock_pool(raw)
-        detector = RegionDetector(pool, NEUTRAL_REGION_PROFILE)
-
-        assert await detector.detect(_make_jpeg()) is None
-
-    @pytest.mark.asyncio
-    async def test_detect_empty_bytes_returns_none(self) -> None:
-        pool = _make_mock_pool(np.zeros((1, 300, 6), dtype=np.float32))
-        detector = RegionDetector(pool, NEUTRAL_REGION_PROFILE)
-
-        assert await detector.detect(b'') is None
-        # Also: corrupt bytes don't raise, just degrade.
-        assert await detector.detect(b'\x00\x01\x02not-a-jpeg') is None
-
-    @pytest.mark.asyncio
-    async def test_detect_swallows_triton_error(self) -> None:
-        pool = _make_mock_pool(raises=RuntimeError('triton blew up'))
-        detector = RegionDetector(pool, NEUTRAL_REGION_PROFILE)
-
-        # Ingest must not crash on Triton failures.
-        assert await detector.detect(_make_jpeg()) is None
-
-    @pytest.mark.asyncio
-    async def test_detect_handles_missing_output(self) -> None:
-        class _NullResult:
-            def as_numpy(self, name: str) -> Any:
-                return None
-
-        pool = MagicMock()
-        pool.infer = AsyncMock(return_value=_NullResult())
-        detector = RegionDetector(pool, NEUTRAL_REGION_PROFILE)
-
-        assert await detector.detect(_make_jpeg()) is None
 
 
 # =============================================================================
@@ -196,45 +98,3 @@ def test_reference_profile_secondary_shape_groups_empty_by_default() -> None:
     values -- a stale name would otherwise silently never match and route
     those crops down the wrong path."""
     assert REFERENCE_LICENSE_PLATE_PROFILE.secondary_shape_groups == frozenset()
-
-
-class TestDeclaredHeadIsFusedOnly:
-    @pytest.mark.parametrize('declared', [(-1, 5, -1), (1, 5, 8400), (-1, 6, -1), (-1, 300, 5)])
-    @pytest.mark.asyncio
-    async def test_a_declared_raw_head_fails_closed_naming_the_export_command(
-        self, declared: tuple[int, ...]
-    ) -> None:
-        raw = _make_raw_output(cx_norm=0.5, cy_norm=0.5, w_norm=0.1, h_norm=0.05, score=0.85)
-        pool = _make_mock_pool(raw)
-        pool.get_model_output_shape.return_value = declared
-        detector = RegionDetector(pool, NEUTRAL_REGION_PROFILE)
-
-        for call in (detector.detect, detector.detect_multi):
-            with pytest.raises(RegionHeadUnsupportedError, match='export') as err:
-                await call(_make_jpeg())
-            assert str(list(declared)) in str(err.value)
-        pool.infer.assert_not_awaited()
-
-    @pytest.mark.asyncio
-    async def test_a_declared_raw_head_is_not_swallowed_by_the_batch_path(self) -> None:
-        raw = _make_raw_output(cx_norm=0.5, cy_norm=0.5, w_norm=0.1, h_norm=0.05, score=0.85)
-        pool = _make_mock_pool(raw)
-        pool.get_model_output_shape.return_value = (-1, 5, 8400)
-        detector = RegionDetector(pool, NEUTRAL_REGION_PROFILE)
-
-        with pytest.raises(RegionHeadUnsupportedError):
-            await detector.detect_batch_multi([_make_jpeg(), _make_jpeg()])
-
-    @pytest.mark.parametrize('declared', [(-1, 300, 6), (300, 6)])
-    @pytest.mark.asyncio
-    async def test_the_fused_head_decodes_xyxy_rows(self, declared: tuple[int, ...]) -> None:
-        size = NEUTRAL_REGION_PROFILE.input_size
-        raw = np.zeros((1, 300, 6), dtype=np.float32)
-        raw[0, 0] = (0.25 * size, 0.25 * size, 0.75 * size, 0.75 * size, 0.9, 0)
-        pool = _make_mock_pool(raw)
-        pool.get_model_output_shape.return_value = declared
-        detector = RegionDetector(pool, NEUTRAL_REGION_PROFILE)
-
-        got = await detector.detect_multi(_make_jpeg())
-        assert len(got) == 1
-        assert got[0].score == pytest.approx(0.9)

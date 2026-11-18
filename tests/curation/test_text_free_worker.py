@@ -9,12 +9,13 @@ empty ``detector_model`` means there is no detector leg at all.
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 
 from curation.region_cascade_helpers import _FakeOpenSearch, _item, _jpeg, _profile
 from src.config import get_region_fields
+from src.services.detection.cascade_detect import region_detector as region_detector_module
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.detection.cascade_detect.region_detector import RegionDetector
 from src.services.labeling.region_overlay import VlmBoxVerdict
@@ -219,14 +220,15 @@ class TestNoDetectorLeg:
         assert not any(e.startswith(':') or e.endswith(':miss') for e in chain), chain
 
     @pytest.mark.asyncio
-    async def test_detector_without_model_does_no_triton_io(self) -> None:
-        pool = MagicMock()
-        pool.infer = AsyncMock()
-        detector = RegionDetector(pool, _profile().__class__(name='p', detector_model=''))
-        assert await detector.detect(_jpeg()) is None
+    async def test_detector_without_model_makes_no_engine_call(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        engine = AsyncMock()
+        monkeypatch.setattr(region_detector_module, 'call_engine', engine)
+        detector = RegionDetector(_profile().__class__(name='p', detector_model=''))
         assert await detector.detect_multi(_jpeg()) == []
-        assert await detector.detect_batch_multi([_jpeg(), _jpeg()]) == [[], []]
-        pool.infer.assert_not_awaited()
+        assert await detector.detect_batch_multi(_jpeg(), [(0, 0, 1, 1)] * 2) == [[], []]
+        engine.assert_not_awaited()
 
 
 class TestTextFreeWriteHelpers:

@@ -17,6 +17,7 @@ from scripts.curation.worker.pipeline import (
     _select_candidates,
     _sync_singular_candidate,
 )
+from scripts.curation.worker.region_cuts import cuts_of
 from scripts.curation.worker.region_text_stage import _box_with_resolved_text, apply_region_text
 from scripts.curation.worker.state import _ItemTask, bind_task_project, unreadable_crop_update
 from scripts.curation.worker.verify import (
@@ -35,7 +36,6 @@ from src.services.curation.metrics import OP_STAGE_A_SEGMENTER_DURATION_SECONDS
 from src.services.curation.ops_metrics import record_segmenter_request
 from src.services.detection.cascade_detect.sanity import crop_norm_to_source_norm
 from src.services.detection.segmenter_gate import RUN
-from src.utils.retry import TRITON_CALL_ERRORS
 
 
 logger = get_logger('curation_worker')
@@ -234,7 +234,7 @@ async def _route_hits(
         await apply_region_text(
             text_doc,
             ocr=rt.ocr_recognizer,
-            crop_jpeg=t.crop_jpeg,
+            cuts=cuts_of(t),
             region_in_crop=top.bbox_in_crop,
             profile=rt.profile,
             crop_id=t.crop_id,
@@ -283,11 +283,7 @@ async def _text_hint_pass(
     if t.item_ocr_lines is not None:
         ocr_regions = rt.ocr_recognizer.regions_from_lines(t.item_ocr_lines)
     else:
-        try:
-            ocr_regions = await rt.ocr_recognizer.detect_regions(crop_jpeg)
-        except TRITON_CALL_ERRORS as exc:
-            logger.warning('text_hint_ocr_failed', crop_id=t.crop_id, error=str(exc))
-            ocr_regions = []
+        ocr_regions = await rt.ocr_recognizer.detect_regions(crop_jpeg)
     ocr_pick = rt.ocr_recognizer.pick_best_text_region(ocr_regions) if ocr_regions else None
     if ocr_pick is None:
         if ocr_regions:
@@ -298,7 +294,7 @@ async def _text_hint_pass(
     t.detection_trace.append(f'{rt.profile.ocr_rec_model}:text_hint:hit')
     try:
         sub_cand, _sub_box = await _resegment_from_text_hint(
-            crop_jpeg, ocr_pick.bbox_norm, rt.segmenter
+            cuts_of(t), ocr_pick.bbox_norm, rt.segmenter
         )
     except SegmenterUnavailable as exc:
         await _leave_pending_segmenter_down(ctx, consumer_id, t, exc)

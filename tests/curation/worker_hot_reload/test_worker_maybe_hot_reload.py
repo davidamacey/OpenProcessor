@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-from unittest.mock import MagicMock
-
 import pytest
 
 from curation.worker_hot_reload._helpers import _fake_args, _record, _swap_kw
@@ -46,7 +44,6 @@ async def test_maybe_hot_reload_never_swaps_when_activation_is_unchanged() -> No
                 store=store,
                 holder=holder,
                 slug='steady-project',
-                pool=MagicMock(),
                 args=_fake_args(),
                 queues=[],
                 get_active_profile=lambda: profile,
@@ -88,7 +85,6 @@ async def test_maybe_hot_reload_swaps_exactly_once_on_a_real_pinned_activation()
             store=store,
             holder=holder,
             slug='pinned-project',
-            pool=MagicMock(),
             args=_fake_args(),
             queues=[],
             get_active_profile=lambda: profile,
@@ -111,7 +107,6 @@ async def test_maybe_hot_reload_swaps_exactly_once_on_a_real_pinned_activation()
                 store=store,
                 holder=holder,
                 slug='pinned-project',
-                pool=MagicMock(),
                 args=_fake_args(),
                 queues=[],
                 get_active_profile=lambda: profile,
@@ -161,7 +156,6 @@ async def test_build_uses_the_activated_pack_not_the_env_default() -> None:
             store=store,
             holder=holder,
             slug='pack-project',
-            pool=MagicMock(),
             args=_fake_args(),
             queues=[],
             get_active_profile=lambda: profile,

@@ -7,9 +7,9 @@ from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
 
 from _fake_project_registry import install_static_project_registry
-from tritonclient.utils import InferenceServerException
 
 import scripts.curation.worker.state as worker_state
+from curation.derived_boundary import patch_derived_boundary
 from curation.region_cascade_helpers import (
     _capture_signal_handler,
     _FakeOpenSearch,
@@ -18,10 +18,11 @@ from curation.region_cascade_helpers import (
     class_group_answer,
 )
 from curation.vlm_opt_in import project_opts_in_to_env_vlm
-from scripts.curation.worker import runner as runner_mod, stage_a as stage_a_mod
+from scripts.curation.worker import runner as runner_mod
 from scripts.curation.worker.__main__ import parse_args
 from src.config.project_context import current_project
 from src.domain.region_boxes import RegionBox, boxes_write_fields
+from src.services.detection.cascade_detect.ocr_recognizer import OcrUnavailableError
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_models import VlmCombinedReply
 
@@ -131,12 +132,12 @@ async def _drive_text_hint_rescue(
 
     ocr = MagicMock()
     # Item/region OCR is not scripted here: a read that raises means "no text read", as before.
-    ocr.read_lines = AsyncMock(side_effect=InferenceServerException('ocr not scripted'))
-    ocr.read_region_lines = AsyncMock(side_effect=InferenceServerException('ocr not scripted'))
+    ocr.read_lines = AsyncMock(side_effect=OcrUnavailableError('ocr not scripted'))
+    ocr.read_region_lines = AsyncMock(side_effect=OcrUnavailableError('ocr not scripted'))
     ocr.detect_regions = AsyncMock(return_value=[ocr_pick])
     ocr.pick_best_text_region = MagicMock(return_value=ocr_pick)
     monkeypatch.setattr(runner_mod, 'PaddleOcrTextRecognizer', MagicMock(return_value=ocr))
-    monkeypatch.setattr(stage_a_mod, '_crop_jpeg_for_task', lambda *_a: _jpeg())
+    patch_derived_boundary(monkeypatch, _jpeg())
 
     seg = MagicMock(aclose=AsyncMock())
     seg.segment_multi = AsyncMock(return_value=[])  # global attempt always misses

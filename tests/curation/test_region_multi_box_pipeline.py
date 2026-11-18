@@ -16,10 +16,8 @@ computed from), never a rejected one.
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
-from unittest.mock import MagicMock
 
 import pytest
-from PIL import Image
 
 from curation.region_cascade_helpers import _drive_worker, _FakeOpenSearch, _item, _profile
 from src.config import get_region_fields
@@ -209,7 +207,7 @@ class TestPerBoxEmbeddings:
         produced for any output.
 
         Drives the real runner with the embed stage genuinely enabled
-        (``region_embed_ready=True`` + a stubbed ``PEEncoder``) and event
+        (``region_embed_ready=True`` + a stubbed engine) and event
         publishing genuinely enabled (a stubbed event client), then
         asserts directly on the item doc's ``region_box_embeddings`` and
         the published event body: ONLY the accepted box (the lower-scored
@@ -231,27 +229,22 @@ class TestPerBoxEmbeddings:
         import numpy as np
 
         import scripts.curation.worker.region_embed_stage as region_embed_stage_mod
-        import src.clients.pe_encoder as pe_encoder_mod
         from scripts.curation.worker import bulk_writer as bulk_writer_mod
+        from src.domain import frame_engine_wire as wire
 
-        class _FakePE:
-            async def embed_crops(self, crops: list[Any], max_batch: int = 32) -> Any:
-                return np.tile(np.array([0.0, 1.0, 0.0], dtype=np.float32), (len(crops), 1))
-
-        monkeypatch.setattr(pe_encoder_mod, 'PEEncoder', MagicMock(return_value=_FakePE()))
-
-        # Which source-frame boxes the embed stage cut from the decoded source pixels.
-        monkeypatch.setattr(
-            region_embed_stage_mod, 'decode_source_rgb', lambda _p: Image.new('RGB', (320, 240))
-        )
+        # Which source-frame boxes the embed stage asked the engine to embed.
         crop_calls: list[Any] = []
-        real_crop_arrays = region_embed_stage_mod.crop_arrays
 
-        def _recording_crop(img: Any, boxes: Any) -> Any:
-            crop_calls.extend(tuple(b) for b in boxes)
-            return real_crop_arrays(img, boxes)
+        async def _engine(_pool: Any, _photo: Any, _plan: Any, rows: Any, *, caller: str) -> Any:
+            crop_calls.extend(tuple(float(v) for v in r) for r in rows)
+            vectors = np.tile(np.array([0.0, 1.0, 0.0], dtype=np.float32), (len(rows), 1))
+            return type('Answer', (), {'outputs': {wire.CROP_EMBEDDINGS: vectors}})()
 
-        monkeypatch.setattr(region_embed_stage_mod, 'crop_arrays', _recording_crop)
+        async def _photo(path: str) -> str:
+            return path
+
+        monkeypatch.setattr(region_embed_stage_mod, 'call_frame_engine', _engine)
+        monkeypatch.setattr(region_embed_stage_mod, 'photo_file_for_path', _photo)
 
         published: list[dict[str, Any]] = []
 
