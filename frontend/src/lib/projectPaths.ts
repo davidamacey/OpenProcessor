@@ -105,6 +105,12 @@ const SUBPAGE_LABELS: Partial<Record<ProjectSection, Record<string, string>>> = 
   },
 };
 
+/** Sub-page segments that have no page of their own: the objects under them are listed on the
+ *  page named here, so their crumb says that page and links to it. */
+const SUBPAGE_HOMES: Partial<Record<ProjectSection, Record<string, string>>> = {
+  settings: { 'ingest-profiles': 'ingest-policy' },
+};
+
 export interface Crumb {
   label: string;
   /** An app path for `resolve()`; absent for the group (no page) and for the current page. */
@@ -149,11 +155,15 @@ export function breadcrumbOf(
   const labels = SUBPAGE_LABELS[section] ?? {};
   const segments = section === 'ingest' ? rest.slice(1) : rest;
   let path = `/${section}${section === 'ingest' ? '/imports' : ''}`;
+  const homes = SUBPAGE_HOMES[section] ?? {};
   segments.forEach((seg, i) => {
-    path += `/${seg}`;
     const last = i === segments.length - 1;
+    const home = last ? undefined : homes[seg];
+    path += `/${home ?? seg}`;
+    const shown = home ?? seg;
     crumbs.push({
-      label: last && objectName ? objectName : (labels[seg] ?? decodeURIComponent(seg)),
+      label:
+        last && objectName ? objectName : (labels[shown] ?? decodeURIComponent(shown)),
       ...(last ? {} : { href: projectHref(path as ProjectSubPath, slug) }),
     });
   });

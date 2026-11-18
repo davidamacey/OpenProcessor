@@ -21,6 +21,8 @@ export interface SettingsSection {
   /** Extra words the sidebar search matches. */
   keywords: string;
   needs?: SettingsNeed;
+  /** Other paths whose pages belong to this section (their objects are listed here). */
+  owns?: readonly ProjectSubPath[];
 }
 
 export const SETTINGS_GROUP_LABELS: Record<SettingsGroupId, string> = {
@@ -58,6 +60,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     group: 'project',
     scope: 'Project',
     keywords: 'detections embedding mode detector class',
+    owns: ['/settings/ingest-profiles'],
   },
   {
     id: 'open-vocab',
@@ -130,7 +133,9 @@ export function sectionOfPath(pathname: string): SettingsSection | null {
   const rel = pathname.replace(/^\/p\/[^/]+/, '');
   let best: SettingsSection | null = null;
   for (const s of SETTINGS_SECTIONS) {
-    const at = rel === s.path || rel.startsWith(`${s.path}/`);
+    const at = [s.path, ...(s.owns ?? [])].some(
+      (p) => rel === p || rel.startsWith(`${p}/`),
+    );
     if (at && (!best || s.path.length > best.path.length)) best = s;
   }
   return best;

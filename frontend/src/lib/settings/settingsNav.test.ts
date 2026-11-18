@@ -43,6 +43,12 @@ describe('settingsNav', () => {
     expect(sectionOfPath('/p/x/dashboard')).toBeNull();
   });
 
+  it('the ingest profile editor belongs to Ingest policy, not General', () => {
+    expect(sectionOfPath('/p/x/settings/ingest-profiles/yolo-large')?.id).toBe(
+      'ingest-policy',
+    );
+  });
+
   it('search matches every term over the label, keywords and scope', () => {
     expect(searchSections(SETTINGS_SECTIONS, 'hotkeys').map((s) => s.id)).toEqual([
       'keyboard',

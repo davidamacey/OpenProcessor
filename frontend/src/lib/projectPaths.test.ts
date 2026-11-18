@@ -179,6 +179,14 @@ describe('breadcrumbOf', () => {
     ]);
   });
 
+  it('links the middle crumb of an ingest profile to the Ingest policy page, which lists the profiles', () => {
+    expect(trail('/p/alpha/settings/ingest-profiles/yolo-large', 'yolo-large')).toEqual([
+      ['Settings', '/p/alpha/settings'],
+      ['Ingest policy', '/p/alpha/settings/ingest-policy'],
+      ['yolo-large', null],
+    ]);
+  });
+
   it('uses the served name of an object, falling back to the segment', () => {
     expect(trail('/p/alpha/images/img_1', 'street.jpg')).toEqual([
       ['Data', null],
