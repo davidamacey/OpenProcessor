@@ -175,6 +175,13 @@ _DYNAMIC_WRITES: dict[str, str | None] = {
     # class_label.py's ItemLabel.imported() class_source (the existing
     # "Imported label" catalog entry, class_sources.py's _FIXED_ENTRIES).
     'LABEL_IMPORT_CLASS_SOURCE': 'external_label',
+    # The fold's read model: decision.class_source and the opinion's wire
+    # source are the already-folded value of a claim, carried to the
+    # current-state row; the fold never originates a new vocabulary entry.
+    'decision.class_source': None,
+    'wire': None,
+    # The state repo persists the fold's row field as it was computed.
+    's.class_source': None,
 }
 
 
