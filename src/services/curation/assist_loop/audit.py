@@ -114,9 +114,15 @@ class AuditJudge:
             docs = await mget_crops(
                 self._os,
                 chunk,
-                source_includes=['image_path', 'bbox_norm', 'test_holdout', *DETECTOR_HINT_FIELDS],
+                source_includes=[
+                    'image_id',
+                    'image_path',
+                    'bbox_norm',
+                    'test_holdout',
+                    *DETECTOR_HINT_FIELDS,
+                ],
             )
-            crops = chunk_crops(docs, self._ctx)
+            crops = await chunk_crops(docs, self._ctx)
             with observe_usage() as seen:
                 preds = (
                     await self._ctx.labeler.label_or_propose_batch(

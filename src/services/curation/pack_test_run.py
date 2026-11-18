@@ -21,11 +21,6 @@ from pydantic import BaseModel
 from src.config import get_curation_config, get_region_fields
 from src.domain.region_boxes import read_boxes
 from src.services.curation.class_write_guard import class_state_token, class_write_locked
-from src.services.curation.crop_bytes import (
-    load_item_crop_jpeg,
-    load_region_jpeg,
-    load_vlm_item_jpeg,
-)
 from src.services.curation.label_batch_write import label_batch_merge, label_batch_update
 from src.services.curation.region_box_pass import (
     box_pass_update,
@@ -34,6 +29,7 @@ from src.services.curation.region_box_pass import (
 )
 from src.services.curation.region_preview import preview_item
 from src.services.curation.region_verify import BoxVerdict, verifiable_boxes, verify_regions_update
+from src.services.curation.vlm_batch import CropRequest, crop_jpegs, vlm_crop_jpegs
 from src.services.embedding_spaces.readers import item_state_fields
 from src.services.labeling.vlm_class_names import resolve_class_name
 from src.services.labeling.vlm_probe import ProbeCrop, probe
@@ -41,9 +37,8 @@ from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from src.config import DetectionProfile
+    from src.services.curation.derived_files import DerivedPhoto
     from src.services.labeling.vlm_labeler import VlmLabeler
     from src.services.labeling.vlm_probe import ProbeCall, ProbeResult
 
@@ -79,8 +74,8 @@ def _check_capacity(n_images: int, capacity: int) -> None:
 class CropInput:
     crop_id: str
     source: dict[str, Any]
-    #: The stored image path, already resolved under the crop root.
-    image_path: Path
+    #: The photo the item is cut from.
+    photo: DerivedPhoto
     bbox: tuple[float, float, float, float]
 
 
@@ -110,11 +105,18 @@ def jsonable(value: Any) -> dict[str, Any] | bool | None:
     return dict(value)
 
 
-def _jpeg(crop: CropInput) -> bytes:
-    jpeg = load_item_crop_jpeg(crop.crop_id, str(crop.image_path), crop.bbox)
-    if jpeg is None:
-        raise CropImageUnavailableError(crop.crop_id)
-    return jpeg
+async def _jpegs(crops: list[CropInput], *, at_vlm_size: bool) -> dict[str, bytes]:
+    """The JPEG of each crop by its id: the source-size crop, or the VLM payload's size. A crop
+    whose image cannot be read raises :class:`CropImageUnavailableError`."""
+    requests = [CropRequest(c.crop_id, c.photo, c.bbox) for c in crops]
+    if at_vlm_size:
+        found = await vlm_crop_jpegs(requests)
+    else:
+        found = await crop_jpegs(requests, max_side=get_curation_config().crop_max_side)
+    for c in crops:
+        if c.crop_id not in found:
+            raise CropImageUnavailableError(c.crop_id)
+    return found
 
 
 async def _combined(
@@ -136,7 +138,7 @@ async def _combined(
     _check_capacity(len(crops), capacity)
     state_fields = await item_state_fields()
     F = get_region_fields()
-    jpegs = {c.crop_id: _jpeg(c) for c in crops}
+    jpegs = await _jpegs(crops, at_vlm_size=False)
     candidates = {
         c.crop_id: (
             [task_box_from_stored(b, item_bbox_norm=c.bbox) for b in read_boxes(c.source, F)]
@@ -245,13 +247,8 @@ async def _classify(
 ) -> PackTestRun:
     _check_capacity(len(crops), capacity)
     state_fields = await item_state_fields()
-    cache_dir = get_curation_config().crop_cache_dir
-    probe_crops = []
-    for c in crops:
-        jpeg = load_vlm_item_jpeg(c.crop_id, str(c.image_path), c.bbox, cache_dir=cache_dir)
-        if jpeg is None:
-            raise CropImageUnavailableError(c.crop_id)
-        probe_crops.append(ProbeCrop(crop_id=c.crop_id, jpeg=jpeg))
+    jpegs = await _jpegs(crops, at_vlm_size=True)
+    probe_crops = [ProbeCrop(crop_id=c.crop_id, jpeg=jpegs[c.crop_id]) for c in crops]
     result = await probe(labeler, call, probe_crops, class_names=class_names)
     run = PackTestRun(probe=result)
     now = now_iso()
@@ -295,13 +292,8 @@ async def _assist(
     suggestion stored apart from the item's class and boxes, so there is no
     item write to preview."""
     _check_capacity(len(crops), capacity)
-    cache_dir = get_curation_config().crop_cache_dir
-    probe_crops = []
-    for c in crops:
-        jpeg = load_vlm_item_jpeg(c.crop_id, str(c.image_path), c.bbox, cache_dir=cache_dir)
-        if jpeg is None:
-            raise CropImageUnavailableError(c.crop_id)
-        probe_crops.append(ProbeCrop(crop_id=c.crop_id, jpeg=jpeg))
+    jpegs = await _jpegs(crops, at_vlm_size=True)
+    probe_crops = [ProbeCrop(crop_id=c.crop_id, jpeg=jpegs[c.crop_id]) for c in crops]
     result = await probe(labeler, call, probe_crops, class_names=class_names)
     run = PackTestRun(probe=result)
     run.results = [
@@ -322,13 +314,14 @@ async def _region_verify(
         raise NoRegionBoxError
     _check_capacity(len(owner), capacity)
     state_fields = await item_state_fields()
-    probe_crops = [
-        ProbeCrop(
-            crop_id=f'{c.crop_id}#{box.box_id}',
-            jpeg=load_region_jpeg(str(c.image_path), box.bbox_norm),
-        )
-        for c, box in owner
+    requests = [
+        CropRequest(f'{c.crop_id}#{box.box_id}', c.photo, box.bbox_norm) for c, box in owner
     ]
+    found = await vlm_crop_jpegs(requests)
+    for (c, _box), request in zip(owner, requests, strict=True):
+        if request.key not in found:
+            raise CropImageUnavailableError(c.crop_id)
+    probe_crops = [ProbeCrop(crop_id=r.key, jpeg=found[r.key]) for r in requests]
     result = await probe(labeler, 'region_verify', probe_crops)
     run = PackTestRun(probe=result)
     verdicts: dict[str, list[BoxVerdict]] = {}
@@ -372,10 +365,11 @@ async def _region_visible(
     labeler: VlmLabeler, crops: list[CropInput], *, capacity: int
 ) -> PackTestRun:
     _check_capacity(len(crops), capacity)
+    jpegs = await _jpegs(crops, at_vlm_size=False)
     result = await probe(
         labeler,
         'region_visible',
-        [ProbeCrop(crop_id=c.crop_id, jpeg=_jpeg(c)) for c in crops],
+        [ProbeCrop(crop_id=c.crop_id, jpeg=jpegs[c.crop_id]) for c in crops],
     )
     run = PackTestRun(probe=result)
     run.results = [

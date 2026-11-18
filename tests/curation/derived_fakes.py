@@ -2,9 +2,13 @@
 
 from __future__ import annotations
 
+import io
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from PIL import Image
+
+from src.clients import photo_path
 from src.clients.frame_engine import EngineAnswer
 from src.domain import derived_keys, frame_engine_wire as wire
 
@@ -69,3 +73,42 @@ class FakeDerivedEngine:
     def _write(self, kind: str, name: str, image_id: str) -> None:
         if not self.skip_writes:
             (derived_folder(self.store, kind, image_id) / name).write_bytes(JPEG)
+
+
+@dataclass
+class CuttingDerivedEngine(FakeDerivedEngine):
+    """A fake engine that cuts the real file: each crop holds the pixels of its box, the long side
+    held to ``max_side`` (never enlarged), as the engine's cut does."""
+
+    async def __call__(
+        self,
+        pool: object,
+        photo: PhotoFile,
+        plan: wire.EnginePlan,
+        boxes: object = None,
+        *,
+        caller: str,
+        derived: wire.DerivedSpec,
+    ) -> EngineAnswer | EngineFailure:
+        answer = await super().__call__(pool, photo, plan, boxes, caller=caller, derived=derived)
+        if isinstance(answer, EngineAnswer):
+            with Image.open(photo_path.key_path(photo.key)) as source:
+                frame = source.convert('RGB')
+            for cut in derived.cuts:
+                (derived_folder(self.store, 'crops', derived.image_id) / cut.name).write_bytes(
+                    _cut_jpeg(frame, cut)
+                )
+        return answer
+
+
+def _cut_jpeg(frame: Image.Image, cut: wire.CutSpec) -> bytes:
+    x1, y1, x2, y2 = cut.box
+    width, height = frame.size
+    part = frame.crop(
+        (round(x1 * width), round(y1 * height), round(x2 * width), round(y2 * height))
+    )
+    if cut.max_side:
+        part.thumbnail((cut.max_side, cut.max_side))
+    out = io.BytesIO()
+    part.save(out, format='JPEG')
+    return out.getvalue()

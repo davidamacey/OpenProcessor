@@ -9,13 +9,10 @@ labels) or in another class's cluster until the next clustering run.
 
 from __future__ import annotations
 
-import io
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
-from PIL import Image
 
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config.curation_accessors import base_curation_config
@@ -37,6 +34,7 @@ pytestmark = pytest.mark.usefixtures('vlm_env_active')
 def _item(crop_id: str, **extra: Any) -> dict[str, Any]:
     return {
         'crop_id': crop_id,
+        'image_id': f'img-{crop_id}',
         'image_path': f'/data/{crop_id}.jpg',
         'bbox_norm': [0.1, 0.1, 0.5, 0.5],
         'class_source': 'item_proposal',
@@ -53,14 +51,9 @@ async def test_label_batch_sets_the_class_and_leaves_clustering_alone(
     from src.services.curation.vlm_batch import run_label_batch
 
     answers = {'cand': 'widget', 'other_class': 'widget', 'unmatched': 'zeppelin'}
-    buf = io.BytesIO()
-    Image.new('RGB', (32, 32), (1, 2, 3)).save(buf, format='JPEG')
-    for cid in answers:
-        (tmp_path / 'default').mkdir(exist_ok=True)
-        (tmp_path / 'default' / f'{cid}.jpg').write_bytes(buf.getvalue())
-    monkeypatch.setattr(
-        vlm_mod, 'get_curation_config', lambda: SimpleNamespace(crop_cache_dir=tmp_path)
-    )
+    from curation.conftest import fake_photo_jpegs
+
+    monkeypatch.setattr(vlm_mod, '_photo_jpegs', fake_photo_jpegs())
     reg = InMemoryRegistry()
     reg.add('gadget')
     widget_id = reg.add('widget')

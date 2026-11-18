@@ -98,9 +98,11 @@ async def _label_chunk(
 
     # A single mget_crops call per chunk instead of per-crop opensearch.get.
     docs = await mget_crops(
-        run.opensearch, ids, source_includes=['image_path', 'bbox_norm', *DETECTOR_HINT_FIELDS]
+        run.opensearch,
+        ids,
+        source_includes=['image_id', 'image_path', 'bbox_norm', *DETECTOR_HINT_FIELDS],
     )
-    crops = chunk_crops(docs, ctx)
+    crops = await chunk_crops(docs, ctx)
     unreadable = len(docs) - len(crops)
     # No item classes yet (a fresh project, or only the region class): nothing to label as.
     if not crops or not ctx.class_names:

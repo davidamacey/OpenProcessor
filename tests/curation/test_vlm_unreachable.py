@@ -5,14 +5,12 @@ crops it held, reports why, and resumes once the endpoint answers again."""
 from __future__ import annotations
 
 import asyncio
-import io
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import httpx
 import pytest
 from _class_registry_fake import InMemoryRegistry
-from PIL import Image
 
 from curation.query_fakes import QueryFakeOpenSearch
 from scripts.curation import vlm_cli, vlm_worker
@@ -33,6 +31,7 @@ ITEMS = base_curation_config().items_index
 def _item(crop_id: str) -> dict[str, Any]:
     return {
         'crop_id': crop_id,
+        'image_id': f'img-{crop_id}',
         'image_path': f'/data/{crop_id}.jpg',
         'bbox_norm': [0.1, 0.1, 0.5, 0.5],
         'class_source': 'item_proposal',
@@ -45,16 +44,10 @@ async def _call_route(
 ) -> tuple[Any, QueryFakeOpenSearch]:
     """Run the route; ``failures[crop]`` is ``'request_failed'`` or ``None`` (answered)."""
     import src.services.curation.vlm_batch as vlm_mod
+    from curation.conftest import fake_photo_jpegs
     from src.services.curation.vlm_batch import run_label_batch
 
-    buf = io.BytesIO()
-    Image.new('RGB', (32, 32), (1, 2, 3)).save(buf, format='JPEG')
-    for cid in failures:
-        (tmp_path / 'default').mkdir(exist_ok=True)
-        (tmp_path / 'default' / f'{cid}.jpg').write_bytes(buf.getvalue())
-    monkeypatch.setattr(
-        vlm_mod, 'get_curation_config', lambda: SimpleNamespace(crop_cache_dir=tmp_path)
-    )
+    monkeypatch.setattr(vlm_mod, '_photo_jpegs', fake_photo_jpegs())
     reg = InMemoryRegistry()
     reg.add('widget')
     monkeypatch.setattr(vlm_mod, 'get_class_registry', lambda: reg)

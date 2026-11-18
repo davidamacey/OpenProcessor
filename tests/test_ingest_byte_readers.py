@@ -38,6 +38,7 @@ CLOSED_REASONS = frozenset(
         'judge_sheet',  # pastes already-cut crops into one numbered sheet for the VLM judge
         'not_a_picture_read',  # a label file, a manifest, run files for a hash
         'test_fixture_maker',  # draws test pictures for the live harness
+        'probe_on_cut_crop',  # the in-process probe model runs on a crop the engine already cut
     }
 )
 #: What a temporary entry is for (the stage B reasons of the interface file, section 6.1).
@@ -78,7 +79,7 @@ BYTE_READER_MODULES: dict[str, str] = {
     'src/routers/search/objects.py': 'client_bytes',
     'src/services/curation/capture_read.py': 'temporary:host_stage:D9',
     'src/services/curation/crop_bytes.py': 'temporary:read_time:D4b',
-    'src/services/curation/export_support.py': 'temporary:read_time:D4c',
+    'src/services/curation/export_support.py': 'not_a_picture_read',
     'src/services/curation/ingest_helpers.py': 'temporary:host_stage:D7b',
     'src/services/curation/reprocess_embed.py': 'temporary:reprocess:D7b',
     'src/services/near_duplicates/content_key.py': 'temporary:dataset_import:D6',
@@ -98,24 +99,17 @@ PICTURE_LIBRARY_MODULES: dict[str, str] = {
     'scripts/curation/bakeoff/throughput.py': 'sidecar',
     'scripts/curation/seed_live_harness.py': 'test_fixture_maker',
     'src/clients/pe_encoder.py': 'temporary:host_stage:D7b',
-    'src/services/curation/assist/box_attributes.py': 'temporary:read_time:D4c',
-    'src/services/curation/assist/verify.py': 'temporary:read_time:D4c',
-    'src/services/curation/bulk_ingest/preflight.py': 'temporary:read_time:D4c',
     'src/services/curation/crop_bytes.py': 'temporary:read_time:D4b',
     'src/services/curation/crop_preview.py': 'temporary:read_time:D4b',
-    'src/services/curation/export_support.py': 'temporary:read_time:D4c',
-    'src/services/curation/image_detail.py': 'temporary:read_time:D4c',
     'src/services/curation/image_serving.py': 'temporary:read_time:D4b',
     'src/services/curation/ingest_detect.py': 'temporary:host_stage:D7b',
     'src/services/curation/ingest_index.py': 'temporary:host_stage:D7b',
     'src/services/curation/ingest_items.py': 'temporary:host_stage:D7b',
-    'src/services/curation/open_vocab_run.py': 'temporary:read_time:D4c',
     'src/services/curation/open_vocab_test_run.py': 'temporary:read_time:D4c',
-    'src/services/curation/probe_models.py': 'temporary:read_time:D4c',
-    'src/services/curation/probe_predictions.py': 'temporary:read_time:D4c',
+    'src/services/curation/probe_models.py': 'probe_on_cut_crop',
+    'src/services/curation/probe_predictions.py': 'probe_on_cut_crop',
     'src/services/curation/reprocess_embed.py': 'temporary:reprocess:D7b',
     'src/services/curation/source_image_cache.py': 'temporary:read_time:D4b',
-    'src/services/curation/vlm_class_batch.py': 'temporary:read_time:D4c',
     'src/services/detection/crop_quality.py': 'temporary:read_time:D7b',
     'src/services/detection/crop_sizing.py': 'temporary:read_time:D4b',
     'src/services/detection/geometry.py': 'temporary:read_time:D7b',

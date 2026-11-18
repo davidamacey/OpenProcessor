@@ -1,14 +1,15 @@
-"""Split-assignment, atomic-write and image-pixel helpers shared by the
+"""Split-assignment, atomic-write and image-copy helpers shared by the
 curation dataset exporters.
 
 Both exporters (:mod:`src.services.curation.export` and
 :mod:`src.services.curation.export_single_class`) import these building
-blocks directly, so they share one sampler, one splitter, one resize worker
+blocks directly, so they share one sampler, one splitter, one image-copy stage
 and one atomic-write primitive rather than growing divergent copies.
 """
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import os
 import shutil
@@ -24,7 +25,14 @@ from opensearchpy.exceptions import OpenSearchException
 from src.clients.exiftool_client import ExifToolError, get_exiftool_client
 from src.config.env import env_optional_str
 from src.core.logging import get_logger
-from src.utils.image_decode import IMAGE_DECODE_ERRORS, decode_image
+from src.services.curation.derived_files import (
+    CropCut,
+    DerivedPhoto,
+    DerivedRenderError,
+    crop_store_keys,
+    derived_bytes,
+)
+from src.utils.task_group import run_all
 
 
 if TYPE_CHECKING:
@@ -346,90 +354,104 @@ def _resolve_source_path(image_path: str, config: CurationConfig) -> Path | None
     return None
 
 
-def _letterbox_pil(img: Any, target: int) -> Any:
-    from PIL import Image as _Image
+@dataclass(frozen=True)
+class ImageJob:
+    """One image of an export: the source file, the copy to write, the photo's wire id (the key of
+    its derived files) and, for a crop export, the normalised box to cut out."""
 
-    w, h = img.size
-    scale = min(target / w, target / h) if w and h else 1.0
-    new_w, new_h = max(1, round(w * scale)), max(1, round(h * scale))
-    resized = img.resize((new_w, new_h), _Image.Resampling.LANCZOS)
-    canvas = _Image.new('RGB', (target, target), (114, 114, 114))
-    canvas.paste(resized, ((target - new_w) // 2, (target - new_h) // 2))
-    return canvas
-
-
-def _crop_pil(img: Any, crop_norm: tuple[float, float, float, float]) -> Any:
-    """Crop ``img`` to a normalized ``(x1, y1, x2, y2)`` box.
-
-    Normalized (not pixel) coordinates so the box is scale-independent —
-    the same stored ``bbox_norm`` crops correctly whatever resolution the
-    source frame happens to be. A degenerate or out-of-bounds box leaves
-    the image untouched rather than raising: the caller already validated
-    geometry upstream, and an unexpected edge case should cost one
-    uncropped training image, not the whole export.
-    """
-    w, h = img.size
-    x1, y1, x2, y2 = crop_norm
-    left, top = max(0, int(x1 * w)), max(0, int(y1 * h))
-    right, bottom = min(w, int(x2 * w)), min(h, int(y2 * h))
-    if right <= left or bottom <= top:
-        return img
-    return img.crop((left, top, right, bottom))
+    src: str
+    dest: str
+    image_id: str
+    box: tuple[float, float, float, float] | None = None
 
 
-def _copy_or_resize_one(
-    src_path: str,
-    dest_path: str,
-    resize_mode: str | None,
-    target_size: int,
-    crop_norm: tuple[float, float, float, float] | None = None,
-    strip_gps: bool = False,
-) -> tuple[str, bool, str | None]:
-    """Worker-process body for the image copy/resize stage.
+_WHOLE_FRAME = (0.0, 0.0, 1.0, 1.0)
+_CopyOutcome = tuple[str, str | None]
 
-    Module-level (not a method / closure) so it is picklable for
-    ``ProcessPoolExecutor``. Never raises — a per-image failure is
-    reported back as ``(dest_path, False, error)`` so one bad source file
-    can't abort the whole export.
 
-    ``crop_norm`` (normalized ``x1,y1,x2,y2``) crops before resizing, for
-    the single-class exporter's ``item_crop`` image mode. It forces a
-    decode even when ``resize_mode`` is ``None``, since a byte copy
-    obviously can't crop.
+def _copy_file(job: ImageJob, strip_gps: bool) -> _CopyOutcome:
+    """Copy the file as it is (blocking); ``(dest, error)``, ``error`` None on success.
 
-    ``strip_gps`` (a ``drop`` project's export) makes the byte copy a lossless ExifTool write
-    without the GPS tags; a failed strip fails that image, it never falls back to a plain copy.
-    A re-encoded image (resize or crop) carries no EXIF at all, so it needs no strip.
-    """
+    ``strip_gps`` (a ``drop`` project's export) makes it a lossless ExifTool write without the GPS
+    tags; a failed strip fails that image, it never falls back to a plain copy."""
     try:
-        Path(dest_path).parent.mkdir(parents=True, exist_ok=True)
-        if resize_mode is None and crop_norm is None:
-            if strip_gps:
-                Path(dest_path).unlink(missing_ok=True)
-                get_exiftool_client().strip_gps(src_path, dest_path)
-            else:
-                shutil.copyfile(src_path, dest_path)
-            return dest_path, True, None
-        from PIL import Image
-
-        # Boxes are drawn on the upright frame, so the resize and crop start from it.
-        rgb = decode_image(Path(src_path).read_bytes()).pil
-        if crop_norm is not None:
-            rgb = _crop_pil(rgb, crop_norm)
-        if resize_mode == 'letterbox':
-            rgb = _letterbox_pil(rgb, target_size)
-        elif resize_mode == 'aspect':
-            rgb.thumbnail((target_size, target_size), Image.Resampling.LANCZOS)
-        elif resize_mode is not None:
-            msg = f'unknown resize_mode: {resize_mode!r}'
-            raise ValueError(msg)
-        rgb.save(dest_path, format='JPEG', quality=90)
-        return dest_path, True, None
-    except IMAGE_DECODE_ERRORS as exc:
-        return dest_path, False, str(exc)
+        Path(job.dest).parent.mkdir(parents=True, exist_ok=True)
+        if strip_gps:
+            Path(job.dest).unlink(missing_ok=True)
+            get_exiftool_client().strip_gps(job.src, job.dest)
+        else:
+            shutil.copyfile(job.src, job.dest)
+    except OSError as exc:
+        return job.dest, str(exc)
     except ExifToolError as exc:
-        Path(dest_path).unlink(missing_ok=True)
-        return dest_path, False, str(exc)
+        Path(job.dest).unlink(missing_ok=True)
+        return job.dest, str(exc)
+    return job.dest, None
+
+
+def _write_derived(keys: Sequence[str], dests: Sequence[str]) -> list[_CopyOutcome]:
+    """Write each derived file's bytes to its copy (blocking)."""
+    outcomes: list[_CopyOutcome] = []
+    for key, dest in zip(keys, dests, strict=True):
+        try:
+            data = derived_bytes(key)
+            Path(dest).parent.mkdir(parents=True, exist_ok=True)
+            Path(dest).write_bytes(data)
+        except OSError as exc:
+            outcomes.append((dest, str(exc)))
+        else:
+            outcomes.append((dest, None))
+    return outcomes
+
+
+async def _copy_photo(jobs: Sequence[ImageJob], max_side: int) -> list[_CopyOutcome]:
+    """The cuts of one photo: one ``crop_store_keys`` call, then each file written to its copy.
+    A photo that cannot be cut fails its images only; ``DerivedBusyError`` is not caught."""
+    photo = DerivedPhoto(jobs[0].image_id, jobs[0].src)
+    cuts = [CropCut(job.box or _WHOLE_FRAME, max_side=max_side) for job in jobs]
+    try:
+        keys = await crop_store_keys(photo, cuts)
+    except (FileNotFoundError, DerivedRenderError, ValueError, OSError) as exc:
+        return [(job.dest, f'{job.src}: {exc}') for job in jobs]
+    return await asyncio.to_thread(_write_derived, keys, [job.dest for job in jobs])
+
+
+async def copy_image_jobs(
+    jobs: Sequence[ImageJob], *, max_side: int, max_workers: int, strip_gps: bool = False
+) -> dict[str, Any]:
+    """Write the copy of every job; returns the manifest's ``image_copy`` block.
+
+    A job with no box and no ``max_side`` is a file copy. Any other is the engine's cut of the
+    photo (the whole frame, or the box) with its long side at most ``max_side`` (0 = the source
+    size): the crops of one photo are one engine call and the derived file is what is written, so
+    no picture is decoded here. At most ``max_workers`` copies run at once.
+    """
+    if not jobs:
+        return {'attempted': 0, 'copied': 0, 'failed': 0, 'errors': []}
+    gate = asyncio.Semaphore(max_workers)
+
+    async def one_copy(job: ImageJob) -> list[_CopyOutcome]:
+        async with gate:
+            return [await asyncio.to_thread(_copy_file, job, strip_gps)]
+
+    async def one_photo(group: list[ImageJob]) -> list[_CopyOutcome]:
+        async with gate:
+            return await _copy_photo(group, max_side)
+
+    plain = [job for job in jobs if job.box is None and max_side == 0]
+    by_photo: dict[str, list[ImageJob]] = {}
+    for job in jobs:
+        if job.box is not None or max_side > 0:
+            by_photo.setdefault(job.image_id, []).append(job)
+    work = [one_copy(job) for job in plain] + [one_photo(g) for g in by_photo.values()]
+    outcomes = [o for batch in await run_all(work) for o in batch]
+    errors = [error for _dest, error in outcomes if error]
+    return {
+        'attempted': len(jobs),
+        'copied': len(outcomes) - len(errors),
+        'failed': len(errors),
+        'errors': errors[:20],
+    }
 
 
 def allocate_export_dir(root: Path, now: datetime) -> Path:

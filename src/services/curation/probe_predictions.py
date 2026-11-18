@@ -63,19 +63,29 @@ convention ``_summarize_prediction_raw`` uses above.
 from __future__ import annotations
 
 import asyncio
+import io
 import math
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from opensearchpy.exceptions import OpenSearchException
+from PIL import Image
 
 from src.clients.opensearch.bulk import failed_bulk_items
 from src.config import CurationConfig, get_curation_config
 from src.core.logging import get_logger
+from src.services.curation.derived_files import (
+    CropCut,
+    DerivedPhoto,
+    DerivedRenderError,
+    crop_store_keys,
+    derived_bytes,
+)
 from src.services.curation.probe_models import _build_predictor, _PredictFn
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from pathlib import Path
 
     from opensearchpy import AsyncOpenSearch
@@ -100,37 +110,101 @@ async def _registry_class_ids() -> dict[str, int]:
     return {c.class_name: c.class_id for c in item_classes(reg.classes)}
 
 
-def _crop_and_predict(
-    image_path: str,
-    bbox: list[float],
-    predict_fn: _PredictFn,
-    cfg: CurationConfig,
-    crop_id: str,
-) -> tuple[str, float, float, float] | None:
-    """Crop one item from its source image and run the probe on it.
+@dataclass(frozen=True)
+class _Candidate:
+    """One item the probe scores: its photo, its box and the document it updates."""
 
-    ``None`` when the image is missing, unreadable, or the probe makes no
-    prediction. The probe bypasses NMS so it sees a real per-class
-    posterior (see the module docstring and ``_build_predictor``).
-    """
-    from PIL import Image
+    hit_id: str
+    crop_id: str
+    image_id: str
+    image_path: Path
+    bbox: tuple[float, float, float, float]
 
+
+_Prediction = tuple[str, float, float, float]
+#: Why a photo's crops cannot be made: the file is gone or unreadable, or a box the key rule
+#: refuses. A busy engine is not in the list: it stops the run (a retry resumes it).
+_UNREADABLE = (FileNotFoundError, DerivedRenderError, ValueError, OSError)
+
+
+def _predict_crops(
+    group: Sequence[_Candidate], keys: Sequence[str], predict_fn: _PredictFn
+) -> dict[str, _Prediction]:
+    """Run the probe on each derived crop (blocking: decode and inference). The probe model runs
+    in this process, so it needs decoded pixels of the crop the engine already cut; no original is
+    opened. A crop that cannot be decoded, or that the probe makes no prediction for, is left out."""
+    found: dict[str, _Prediction] = {}
+    for item, key in zip(group, keys, strict=True):
+        try:
+            with Image.open(io.BytesIO(derived_bytes(key))) as raw:
+                crop = raw.convert('RGB')
+        except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
+            logger.warning('probe_crop_failed', crop_id=item.crop_id, err=repr(exc))
+            continue
+        pred_cls, pred_conf, entropy, margin = predict_fn(crop)
+        if pred_cls is not None:
+            found[item.hit_id] = (pred_cls, pred_conf, entropy, margin)
+    return found
+
+
+async def _predict_photo(
+    group: Sequence[_Candidate], predict_fn: _PredictFn
+) -> dict[str, _Prediction]:
+    """The probe's answer for each item of one photo: one ``crop_store_keys`` call cuts the boxes
+    at the probe's input size (the bytes of the cut, never the original). A photo that cannot be
+    read gives no predictions; ``DerivedBusyError`` stops the run.
+
+    The probe bypasses NMS so it sees a real per-class posterior (see the module docstring and
+    ``_build_predictor``)."""
+    size = int(getattr(predict_fn, 'input_size', 0))
+    photo = DerivedPhoto(group[0].image_id, str(group[0].image_path))
+    try:
+        keys = await crop_store_keys(photo, [CropCut(item.bbox, max_side=size) for item in group])
+    except _UNREADABLE as exc:
+        logger.warning('probe_photo_unreadable', image_id=photo.image_id, err=repr(exc))
+        return {}
+    return await asyncio.to_thread(_predict_crops, group, keys, predict_fn)
+
+
+def _candidate(hit: dict[str, Any], cfg: CurationConfig) -> _Candidate | None:
+    """The item a scroll hit describes, ``None`` when it has no readable photo or box."""
+    src = hit.get('_source') or {}
+    image_id, image_path, bbox = src.get('image_id'), src.get('image_path'), src.get('bbox_norm')
+    if not image_id or not image_path or bbox is None or len(bbox) != 4:
+        return None
     resolved = _resolve_image(image_path, config=cfg)
     if resolved is None:
         return None
-    try:
-        with Image.open(resolved) as raw:
-            rgb = raw.convert('RGB')
-            w, h = rgb.size
-            x1, y1, x2, y2 = bbox
-            crop = rgb.crop((round(x1 * w), round(y1 * h), round(x2 * w), round(y2 * h)))
-    except (OSError, ValueError, SyntaxError, Image.DecompressionBombError) as exc:
-        logger.warning('probe_crop_failed', crop_id=crop_id, err=repr(exc))
-        return None
-    pred_cls, pred_conf, entropy, margin = predict_fn(crop)
-    if pred_cls is None:
-        return None
-    return pred_cls, pred_conf, entropy, margin
+    x1, y1, x2, y2 = bbox
+    return _Candidate(
+        hit['_id'],
+        src.get('crop_id') or hit['_id'],
+        str(image_id),
+        resolved,
+        (float(x1), float(y1), float(x2), float(y2)),
+    )
+
+
+@dataclass(frozen=True)
+class _PagePhotos:
+    """The items of one scroll page by hit id, and the page's items of each photo."""
+
+    items: dict[str, _Candidate]
+    photos: dict[str, list[_Candidate]]
+
+    def item(self, hit: dict[str, Any]) -> _Candidate | None:
+        return self.items.get(hit['_id'])
+
+    def photo(self, item: _Candidate) -> list[_Candidate]:
+        return self.photos[item.image_id]
+
+
+def _by_photo(hits: Sequence[dict[str, Any]], cfg: CurationConfig) -> _PagePhotos:
+    items = {c.hit_id: c for hit in hits if (c := _candidate(hit, cfg)) is not None}
+    photos: dict[str, list[_Candidate]] = {}
+    for item in items.values():
+        photos.setdefault(item.image_id, []).append(item)
+    return _PagePhotos(items, photos)
 
 
 async def run_probe_inference(
@@ -199,6 +273,7 @@ async def run_probe_inference(
         'query': probe_candidate_query(skip_version=version_tag if resume else None),
         '_source': [
             'crop_id',
+            'image_id',
             'image_path',
             'bbox_norm',
             'class_name',
@@ -219,22 +294,22 @@ async def run_probe_inference(
             # One bulk() per scroll page instead of one update() per
             # item — page_size items become 1 round-trip instead of N.
             bulk_body: list[dict[str, Any]] = []
+            by_photo = await asyncio.to_thread(_by_photo, hits, cfg)
+            predictions: dict[str, _Prediction] = {}
+            predicted: set[str] = set()
             for hit in hits:
                 if max_crops is not None and processed >= max_crops:
                     if bulk_body:
                         processed -= await _flush_bulk(opensearch, bulk_body)
                     return processed
                 src = hit.get('_source') or {}
-                crop_id = src.get('crop_id') or hit.get('_id')
-                image_path = src.get('image_path')
-                bbox = src.get('bbox_norm')
-                if not image_path or bbox is None or len(bbox) != 4:
+                item = by_photo.item(hit)
+                if item is None:
                     continue
-                # Image decode and inference are blocking; off the event loop
-                # so the worker keeps serving requests and its job heartbeat.
-                prediction = await asyncio.to_thread(
-                    _crop_and_predict, image_path, bbox, predict_fn, cfg, crop_id
-                )
+                if item.image_id not in predicted:
+                    predicted.add(item.image_id)
+                    predictions.update(await _predict_photo(by_photo.photo(item), predict_fn))
+                prediction = predictions.get(item.hit_id)
                 if prediction is None:
                     continue
                 pred_cls, pred_conf, entropy, margin = prediction

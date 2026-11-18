@@ -27,14 +27,13 @@ from src.config import get_curation_config
 from src.core.logging import get_logger
 from src.domain.item_geometry import stored_box
 from src.services.curation.engine_detect import (
-    FileDetection,
     detect_file,
     frame_for_items,
     photo_file_for_path,
+    reprocess_context,
 )
 from src.services.curation.image_serving import is_servable_image_path
 from src.services.curation.ingest_index import ImageContext, index_items
-from src.services.curation.ingest_models import IngestResult
 from src.services.curation.item_delete import delete_items
 from src.services.curation.proposal_merge import (
     ExistingItem,
@@ -182,35 +181,6 @@ async def load_image_context(
     return ctx
 
 
-async def _reprocess_context(
-    service: CurationIngestService,
-    image_id: str,
-    path: str,
-    file: PhotoFile,
-    detection: FileDetection,
-) -> ImageContext:
-    """The context of the stored image ``image_id`` for re-indexing its items, from the engine's
-    answer for ``file`` (no frame: the boxes about to be indexed get theirs)."""
-    identity = await service.identify(file.content, path, None, adopt_existing=True)
-    if isinstance(identity, IngestResult):
-        raise ValueError(identity.error or 'image could not be read')
-    ctx = service.context_for(
-        identity,
-        file.content,
-        path,
-        REPROCESS_SOURCE,
-        width=detection.width,
-        height=detection.height,
-        decode_route=detection.decode_route,
-    )
-    # Dedup may resolve the content to a different image doc with the same bytes; this
-    # reprocess is for the requested one.
-    ctx.image_id = image_id
-    ctx.image_path = path
-    ctx.created = False
-    return ctx
-
-
 async def redetect_image(
     opensearch: AsyncOpenSearch,
     service: CurationIngestService,
@@ -226,7 +196,16 @@ async def redetect_image(
     if file is None:
         raise ValueError(f'image path is not readable under a configured source root: {path!r}')
     detection = await detect_file(service, file)
-    ctx = await _reprocess_context(service, image_id, path, file, detection)
+    ctx = await reprocess_context(
+        service,
+        image_id,
+        path,
+        file,
+        REPROCESS_SOURCE,
+        width=detection.width,
+        height=detection.height,
+        decode_route=detection.decode_route,
+    )
 
     existing_docs = await items_by_terms(
         opensearch, 'image_id', [image_id], index=cfg.items_index, includes=_existing_includes()

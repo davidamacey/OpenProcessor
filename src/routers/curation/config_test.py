@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 from fastapi import HTTPException
 
 from src.config import get_curation_config
+from src.core.exceptions import RequestRejectedError
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import OpenSearchDep, get_class_registry, router
 from src.routers.curation._config_test_models import (
@@ -33,6 +34,7 @@ from src.routers.curation._config_test_models import (
     RegionTestResponse,
     RegionTestVerify,
 )
+from src.schemas.curation.config_common import error_body
 from src.services.config_store import (
     get_config_store,
     packs as pack_store,
@@ -49,7 +51,8 @@ from src.services.curation.config_test_limits import (
     bounded,
     reserve_slot,
 )
-from src.services.curation.crop_bytes import load_item_crop_jpeg, resolved_image_path
+from src.services.curation.derived_files import DerivedBusyError, DerivedPhoto
+from src.services.curation.image_serving import resolve_crop_root, resolve_safe_path
 from src.services.curation.pack_test_run import (
     CropImageUnavailableError,
     CropInput,
@@ -60,6 +63,7 @@ from src.services.curation.pack_test_run import (
 from src.services.curation.region_class import item_classes
 from src.services.curation.region_scope import out_of_scope_reason
 from src.services.curation.region_test_run import Leg, VerifyContext, run_region_test
+from src.services.curation.vlm_batch import CropRequest, crop_jpegs
 from src.services.detection.profile_registry import resolve_region_profile
 from src.services.detection.segmenter_health import configured_segmenter_health
 from src.services.detection.segmenter_http import first_segmenter_url
@@ -153,6 +157,12 @@ def _guard_errors(exc: Exception) -> Any:
         return api_error(504, 'test_timeout', 'the test run took too long and was stopped')
     if isinstance(exc, VlmTransportError):
         return api_error(502, 'vlm_transport_error', f'the VLM endpoint failed: {exc}')
+    if isinstance(exc, DerivedBusyError):
+        return HTTPException(
+            status_code=503,
+            detail=error_body('test_busy', 'the image engine is busy; retry shortly'),
+            headers={'Retry-After': str(exc.retry_after)},
+        )
     if isinstance(exc, CropImageUnavailableError):
         return api_error(404, 'image_not_found', f"crop {exc.crop_id!r}'s image could not be read")
     return exc
@@ -177,10 +187,11 @@ async def _load_crops(opensearch: Any, crop_ids: list[str]) -> list[CropInput]:
         if not image_path or not bbox or len(bbox) != 4:
             raise api_error(404, 'image_not_found', f'crop {crop_id!r} has no readable image')
         try:
-            path = resolved_image_path(image_path)
-        except HTTPException as exc:
+            resolve_safe_path(image_path, resolve_crop_root(image_path))
+        except RequestRejectedError as exc:
             raise api_error(404, 'image_not_found', f'crop {crop_id!r}: {exc.detail}') from exc
-        crops.append(CropInput(crop_id, source, path, (bbox[0], bbox[1], bbox[2], bbox[3])))
+        photo = DerivedPhoto(str(source.get('image_id') or ''), image_path)
+        crops.append(CropInput(crop_id, source, photo, (bbox[0], bbox[1], bbox[2], bbox[3])))
     return crops
 
 
@@ -285,6 +296,7 @@ async def test_prompt_pack(body: PackTestRequest, opensearch: OpenSearchDep) -> 
         ConfigTestTimeoutError,
         VlmTransportError,
         CropImageUnavailableError,
+        DerivedBusyError,
     ) as exc:
         raise _guard_errors(exc) from exc
     result = run.probe
@@ -429,7 +441,14 @@ async def test_region_profile(
             _vlm_ref(endpoint, draft=body.vlm_draft is not None, labeler=labeler),
         )
     (crop,) = await _load_crops(opensearch, [body.crop_id])
-    jpeg = load_item_crop_jpeg(crop.crop_id, str(crop.image_path), crop.bbox)
+    try:
+        jpegs = await crop_jpegs(
+            [CropRequest(crop.crop_id, crop.photo, crop.bbox)],
+            max_side=get_curation_config().crop_max_side,
+        )
+    except DerivedBusyError as exc:
+        raise _guard_errors(exc) from exc
+    jpeg = jpegs.get(crop.crop_id)
     if jpeg is None:
         raise api_error(404, 'image_not_found', f"crop {crop.crop_id!r}'s image could not be read")
     prompt = (

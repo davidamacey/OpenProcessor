@@ -23,7 +23,12 @@ from typing import TYPE_CHECKING, Any
 
 from src.services.curation.export_images import image_file_stem
 from src.services.curation.export_split import SPLITS
-from src.services.curation.export_support import _resolve_source_path, hash_split, scroll_hits
+from src.services.curation.export_support import (
+    ImageJob,
+    _resolve_source_path,
+    hash_split,
+    scroll_hits,
+)
 
 
 if TYPE_CHECKING:
@@ -132,7 +137,7 @@ def write_negative_frames(
     config: CurationConfig,
     split_counts: Any,
     test_stems: list[tuple[str | None, str]],
-    image_jobs: list[tuple[str, str]],
+    image_jobs: list[ImageJob],
     copy_images: bool,
 ) -> int:
     """Write one empty label file per planned frame (and queue its image
@@ -151,7 +156,7 @@ def write_negative_frames(
             src_path = _resolve_source_path(frame.image_path, config)
             if src_path is not None:
                 dest = images_root / split / f'{stem}{src_path.suffix or ".jpg"}'
-                image_jobs.append((str(src_path), str(dest)))
+                image_jobs.append(ImageJob(str(src_path), str(dest), frame.image_id))
     return written
 
 

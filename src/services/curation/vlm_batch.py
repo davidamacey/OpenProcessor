@@ -8,8 +8,10 @@ Region images reach the job through the storage seam, never through ``jobs.param
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from contextlib import asynccontextmanager
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from opensearchpy.exceptions import OpenSearchException
@@ -27,13 +29,19 @@ from src.services.curation.class_write_guard import (
     ClassWriteGuard,
     class_write_locked,
 )
-from src.services.curation.crop_bytes import load_vlm_item_jpeg
+from src.services.curation.derived_files import (
+    CropCut,
+    DerivedPhoto,
+    DerivedRenderError,
+    crop_store_keys,
+    derived_bytes,
+)
 from src.services.curation.label_batch_write import label_batch_merge, label_batch_update
-from src.services.curation.source_image_cache import crop_cache_file
 from src.services.embedding_spaces.readers import vector_source_excludes
 from src.services.labeling.detector_hint import DETECTOR_HINT_FIELDS, hinted_crop
 from src.services.labeling.run_labeler import vlm_stamp
 from src.services.labeling.vlm_models import VlmRequestRejectedError
+from src.utils.task_group import run_settled
 from src.utils.timeutil import now_iso
 
 
@@ -44,6 +52,67 @@ logger = get_logger(__name__)
 
 STAGING_ROOT = 'cache'
 STAGING_DIR = 'vlm_batch'
+
+#: Long edge of the crops sent to a VLM by the label and region routes.
+VLM_CROP_SIZE = 224
+#: Why a photo's crops could not be made: a file that is gone or unreadable, or a box the key rule
+#: refuses. A busy engine is not in the list: it is the caller's retry, never a missing crop.
+_UNREADABLE = (FileNotFoundError, DerivedRenderError, ValueError, OSError)
+
+
+def vlm_crop_size() -> int:
+    """The VLM payload's long edge: ``vlm_crop_max_side`` when set, else :data:`VLM_CROP_SIZE`."""
+    return get_curation_config().vlm_crop_max_side or VLM_CROP_SIZE
+
+
+@dataclass(frozen=True)
+class CropRequest:
+    """One crop to read: the caller's name for it, the photo it is cut from and its normalised box."""
+
+    key: str
+    photo: DerivedPhoto
+    box: Sequence[float]
+
+
+def _read_all(keys: Sequence[str]) -> list[bytes]:
+    return [derived_bytes(key) for key in keys]
+
+
+async def _photo_jpegs(group: Sequence[CropRequest], max_side: int) -> dict[str, bytes]:
+    """The crops of one photo: one engine call for the files that are missing."""
+    keys = await crop_store_keys(
+        group[0].photo,
+        [CropCut((r.box[0], r.box[1], r.box[2], r.box[3]), max_side=max_side) for r in group],
+    )
+    blobs = await asyncio.to_thread(_read_all, keys)
+    return {r.key: blob for r, blob in zip(group, blobs, strict=True)}
+
+
+async def crop_jpegs(requests: Sequence[CropRequest], *, max_side: int) -> dict[str, bytes]:
+    """The JPEG of each requested crop, by its request key, long side at most ``max_side`` (0 = the
+    source size). The crops of one photo are one ``crop_store_keys`` call. A crop that cannot be
+    made is left out and logged; a busy engine raises :class:`DerivedBusyError`."""
+    by_photo: dict[str, list[CropRequest]] = {}
+    for request in requests:
+        by_photo.setdefault(request.photo.image_id, []).append(request)
+    groups = list(by_photo.values())
+    outcomes = await run_settled([_photo_jpegs(group, max_side) for group in groups])
+    found: dict[str, bytes] = {}
+    for group, outcome in zip(groups, outcomes, strict=True):
+        if isinstance(outcome, dict):
+            found.update(outcome)
+        elif isinstance(outcome, _UNREADABLE):
+            logger.warning(
+                'crop_jpegs_unreadable', image_id=group[0].photo.image_id, error=str(outcome)
+            )
+        else:
+            raise outcome
+    return found
+
+
+async def vlm_crop_jpegs(requests: Sequence[CropRequest]) -> dict[str, bytes]:
+    """:func:`crop_jpegs` at the VLM payload size."""
+    return await crop_jpegs(requests, max_side=vlm_crop_size())
 
 
 def is_frozen_test_holdout(current_source: dict[str, Any]) -> bool:
@@ -113,18 +182,24 @@ async def _load_crops(
     token must be built from the same class state the write-time re-check compares."""
     from src.clients.curation_opensearch.crops import mget_crops
 
-    crop_cache_dir = str(get_curation_config().crop_cache_dir)
     docs_by_id = await mget_crops(
         opensearch,
         crop_ids,
         index=items_index(),
         source_includes=sorted(
-            {'class_source', 'class_validated', 'image_path', 'bbox_norm', *DETECTOR_HINT_FIELDS}
+            {
+                'class_source',
+                'class_validated',
+                'image_id',
+                'image_path',
+                'bbox_norm',
+                *DETECTOR_HINT_FIELDS,
+            }
             | set(CLASS_GUARD_SOURCE_FIELDS)
         ),
     )
-    crops = []
-    hits = misses = 0
+    wanted: list[tuple[str, dict[str, Any]]] = []
+    requests: list[CropRequest] = []
     for crop_id in crop_ids:
         doc = docs_by_id.get(crop_id)
         if doc is None:
@@ -136,26 +211,18 @@ async def _load_crops(
         if class_write_locked(src):
             continue
         guard.remember(crop_id, src)
-        image_path = src.get('image_path', '')
+        image_id, image_path = src.get('image_id', ''), src.get('image_path', '')
         bbox = src.get('bbox_norm')
-        if not image_path or not bbox or len(bbox) != 4:
+        if not image_id or not image_path or not bbox or len(bbox) != 4:
             continue
-        cache_path = crop_cache_file(crop_cache_dir, crop_id) if crop_cache_dir else None
-        if cache_path and cache_path.exists():
-            hits += 1
-        else:
-            misses += 1
-        jpeg = load_vlm_item_jpeg(crop_id, image_path, tuple(bbox), cache_dir=crop_cache_dir)
-        if jpeg is not None:
-            crops.append(hinted_crop(crop_id, jpeg, src, labeler._pack))
-    if hits + misses > 0:
-        logger.info(
-            'curation_vlm_label_batch_cache',
-            hits=hits,
-            misses=misses,
-            hit_rate=round(hits / (hits + misses), 3),
-        )
-    return crops
+        wanted.append((crop_id, src))
+        requests.append(CropRequest(crop_id, DerivedPhoto(image_id, image_path), bbox))
+    jpegs = await vlm_crop_jpegs(requests)
+    return [
+        hinted_crop(crop_id, jpegs[crop_id], src, labeler._pack)
+        for crop_id, src in wanted
+        if crop_id in jpegs
+    ]
 
 
 def _build_updates(

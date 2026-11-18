@@ -6,7 +6,6 @@ real one, over an in-memory item store."""
 from __future__ import annotations
 
 import asyncio
-import io
 import json
 from types import SimpleNamespace
 from typing import Any
@@ -14,7 +13,6 @@ from typing import Any
 import httpx
 import pytest
 from _class_registry_fake import InMemoryRegistry
-from PIL import Image
 
 from curation.conftest import ACTIVE, SCOPED, good_probe
 from curation.query_fakes import QueryFakeOpenSearch
@@ -67,14 +65,11 @@ def stack(vlm_api, tmp_path, monkeypatch: pytest.MonkeyPatch, reference_region_p
 
     vlm_api.dns['a.vlm.test'] = ['10.0.0.1']
     vlm_api.dns['b.vlm.test'] = ['10.0.0.2']
-    buf = io.BytesIO()
-    Image.new('RGB', (32, 32), (1, 2, 3)).save(buf, format='JPEG')
     docs = {}
     for cid in ('c1', 'c2', 'c3', 'c4'):
-        (tmp_path / 'default').mkdir(exist_ok=True)
-        (tmp_path / 'default' / f'{cid}.jpg').write_bytes(buf.getvalue())
         docs[cid] = {
             'crop_id': cid,
+            'image_id': f'img-{cid}',
             'image_path': f'/data/{cid}.jpg',
             'bbox_norm': [0.1, 0.1, 0.5, 0.5],
             'class_source': 'item_proposal',
@@ -86,9 +81,9 @@ def stack(vlm_api, tmp_path, monkeypatch: pytest.MonkeyPatch, reference_region_p
     import src.services.curation.vlm_batch as vlm_mod
 
     monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
-    monkeypatch.setattr(
-        vlm_mod, 'get_curation_config', lambda: SimpleNamespace(crop_cache_dir=tmp_path)
-    )
+    from curation.conftest import fake_photo_jpegs
+
+    monkeypatch.setattr(vlm_mod, '_photo_jpegs', fake_photo_jpegs())
     registry = InMemoryRegistry()
     registry.add('widget')
     monkeypatch.setattr(vlm_mod, 'get_class_registry', lambda: registry)

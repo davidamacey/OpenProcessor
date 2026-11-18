@@ -36,6 +36,7 @@ def _docs() -> dict[str, dict[str, Any]]:
     base = {
         'updated_at': '2026-09-01T00:00:00+00:00',
         'bbox_norm': [0, 0, 1, 1],
+        'image_id': 'img',
         'image_path': '/data/img.jpg',
         'pe_embedding': [0.1],
     }

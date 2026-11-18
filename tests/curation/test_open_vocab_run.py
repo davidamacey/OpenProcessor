@@ -292,6 +292,46 @@ async def test_a_small_image_is_never_upscaled(
 
 
 @pytest.mark.asyncio
+async def test_the_segmenter_picture_is_the_engines_whole_frame_cut(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registry: StatefulRegistry
+) -> None:
+    from src.services.curation import derived_files
+
+    fake, service, image_id, image_doc = await _world(tmp_path, monkeypatch, size=(400, 300))
+    seg = FakeSegmenter()
+    seg.by_prompt['traffic cone'] = [cand()]
+
+    await _run(fake, service, image_id, image_doc, make_set(image_max_side=256), seg)
+
+    [call] = derived_files.call_engine.calls  # type: ignore[attr-defined]
+    [cut] = call['derived'].cuts
+    assert (cut.box, cut.max_side, cut.pad) == ((0.0, 0.0, 1.0, 1.0), 256, 0.0)
+    assert call['derived'].image_id == image_id
+    # the boxes about to be indexed get their vectors from one engine call by the photo's key
+    engine: Any = service.frame_engine
+    assert engine.calls[-1]['boxes'] == 1
+    assert engine.calls[-1]['key'].startswith('source/')
+
+
+@pytest.mark.asyncio
+async def test_a_busy_engine_fails_the_image_before_any_segmenter_call(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registry: StatefulRegistry
+) -> None:
+    from src.services.curation import derived_files
+    from src.services.curation.ingest_gpu_decode import CALL_FAILED, EngineFailure
+
+    fake, service, image_id, image_doc = await _world(tmp_path, monkeypatch)
+    derived_files.call_engine.failure = EngineFailure(CALL_FAILED, 'busy')  # type: ignore[attr-defined]
+    seg = FakeSegmenter()
+
+    with pytest.raises(derived_files.DerivedBusyError):
+        await _run(fake, service, image_id, image_doc, make_set(), seg)
+
+    assert seg.calls == []
+    assert docs(fake) == {}
+
+
+@pytest.mark.asyncio
 async def test_an_unservable_image_fails_before_any_segmenter_call(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, registry: StatefulRegistry
 ) -> None:

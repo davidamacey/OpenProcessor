@@ -23,19 +23,17 @@ never counted.
 
 from __future__ import annotations
 
-import asyncio
 import hashlib
 import random
 import re
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
-from src.config.project_context import run_in_executor_bound
 from src.core.logging import get_logger
 from src.services.curation.export_readiness import NothingToExportError
 from src.services.curation.export_support import (
-    _copy_or_resize_one,
+    ImageJob,
+    copy_image_jobs,
     even_stratified_sample,
     scroll_hits,
 )
@@ -193,38 +191,22 @@ async def unlabeled_items_by_image(
 
 
 async def copy_export_images(
-    jobs: list[tuple[str, str]],
+    jobs: Sequence[ImageJob],
     *,
     resize_mode: Literal['aspect'] | None,
     image_size: int,
     max_workers: int,
     strip_gps: bool = False,
 ) -> dict[str, Any]:
-    """Copy (optionally aspect-resize) every ``(src, dest)`` pair in a
-    process pool; returns the ``image_copy`` manifest block. ``strip_gps`` removes the GPS tags
-    from byte copies (the project's ``drop`` location policy)."""
-    if not jobs:
-        return {'attempted': 0, 'copied': 0, 'failed': 0, 'errors': []}
-    loop = asyncio.get_running_loop()
-    copied = 0
-    failed = 0
-    errors: list[str] = []
-    with ProcessPoolExecutor(max_workers=max_workers) as pool:
-        futures = [
-            run_in_executor_bound(
-                loop, pool, _copy_or_resize_one, src, dest, resize_mode, image_size, None, strip_gps
-            )
-            for src, dest in jobs
-        ]
-        for fut in asyncio.as_completed(futures):
-            _dest, ok, err = await fut
-            if ok:
-                copied += 1
-            else:
-                failed += 1
-                if err:
-                    errors.append(err)
-    return {'attempted': len(jobs), 'copied': copied, 'failed': failed, 'errors': errors[:20]}
+    """Copy every image of ``jobs`` (``aspect`` resizes the long side down to ``image_size``, as
+    the engine's derived whole-frame cut) and return the ``image_copy`` manifest block.
+    ``strip_gps`` removes the GPS tags from byte copies (the project's ``drop`` location policy)."""
+    return await copy_image_jobs(
+        jobs,
+        max_side=image_size if resize_mode == 'aspect' else 0,
+        max_workers=max_workers,
+        strip_gps=strip_gps,
+    )
 
 
 async def select_export_images(

@@ -9,16 +9,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from PIL import Image
-
 from src.clients.curation_opensearch.crops import mget_crops
 from src.config.curation_accessors import items_index
 from src.config.region_fields import get_region_fields
-from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
 from src.services.curation.assist.chunk import ChunkOutcome
 from src.services.curation.assist.slot_write import RunMeta, write_box_attributes
-from src.services.curation.crop_bytes import load_region_jpeg
+from src.services.curation.derived_files import DerivedPhoto
+from src.services.curation.vlm_batch import CropRequest, vlm_crop_jpegs
 from src.services.labeling.vlm_models import ItemCrop
 
 
@@ -27,7 +25,6 @@ if TYPE_CHECKING:
 
 logger = get_logger(__name__)
 
-_READ_ERRORS = (RequestRejectedError, OSError, ValueError, Image.DecompressionBombError)
 _SEP = '#'
 
 
@@ -42,25 +39,28 @@ async def box_attributes_chunk(
     out = ChunkOutcome()
     F = get_region_fields()
     docs = await mget_crops(
-        opensearch, ids, index=items_index(), source_includes=[F.boxes, 'image_path']
+        opensearch, ids, index=items_index(), source_includes=[F.boxes, 'image_id', 'image_path']
     )
     crops: list[ItemCrop] = []
     from src.domain.region_boxes import read_boxes
 
+    requests: list[CropRequest] = []
     for crop_id in ids:
         src = (docs.get(crop_id) or {}).get('_source') or {}
         stored = {b.box_id: b for b in read_boxes(src, F)}
+        if not src.get('image_id') or not src.get('image_path'):
+            continue
+        photo = DerivedPhoto(src['image_id'], src['image_path'])
         for box_id in box_ids.get(crop_id, []):
             box = stored.get(box_id)
-            if box is None or not src.get('image_path'):
-                continue
-            try:
-                jpeg = load_region_jpeg(src['image_path'], tuple(box.bbox_norm))
-            except _READ_ERRORS as exc:
-                logger.warning('assist_box_thumb_failed', crop_id=crop_id, error=str(exc))
-                out.unreadable += 1
-                continue
-            crops.append(ItemCrop(img_id=f'{crop_id}{_SEP}{box_id}', jpeg_bytes=jpeg))
+            if box is not None:
+                requests.append(CropRequest(f'{crop_id}{_SEP}{box_id}', photo, box.bbox_norm))
+    jpegs = await vlm_crop_jpegs(requests)
+    for request in requests:
+        if request.key in jpegs:
+            crops.append(ItemCrop(img_id=request.key, jpeg_bytes=jpegs[request.key]))
+        else:
+            out.unreadable += 1
     if not crops:
         return out
     preds = await labeler.attributes_batch(crops, applies_to='box')

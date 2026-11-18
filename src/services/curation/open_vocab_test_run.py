@@ -9,19 +9,21 @@ class, no status.
 
 from __future__ import annotations
 
-import asyncio
 import base64
 import binascii
 import io
 import time
 from dataclasses import dataclass
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from PIL import Image, UnidentifiedImageError
 
-from src.services.curation.image_serving import is_servable_image_path
-from src.services.curation.open_vocab_run import GateContext, plan_open_vocab_image
+from src.services.curation.open_vocab_run import (
+    GateContext,
+    SegmenterFrame,
+    load_stored_frame,
+    plan_open_vocab_image,
+)
 from src.services.detection.open_vocab_set import decode_open_vocab_set
 from src.services.detection.segmenter_gate import RUN, GateDecision
 from src.utils.image_processing import MAX_IMAGE_DIMENSION
@@ -35,6 +37,7 @@ if TYPE_CHECKING:
 
 #: Largest uploaded image (decoded bytes) a test accepts.
 MAX_UPLOAD_BYTES = 12 * 1024 * 1024
+_JPEG_QUALITY = 90
 
 
 class TrialImageError(ValueError):
@@ -59,7 +62,16 @@ class TrialOutcome:
     elapsed_ms: float
 
 
-def decode_upload(image_base64: str) -> Image.Image:
+def _segmenter_jpeg(img: Image.Image, max_side: int) -> bytes:
+    """JPEG of ``img``, scaled down (never up) so its long side is at most ``max_side``."""
+    img = img.convert('RGB')
+    img.thumbnail((max_side, max_side))
+    buf = io.BytesIO()
+    img.save(buf, format='JPEG', quality=_JPEG_QUALITY)
+    return buf.getvalue()
+
+
+def decode_upload(image_base64: str, max_side: int) -> SegmenterFrame:
     try:
         data = base64.b64decode(image_base64, validate=True)
     except (binascii.Error, ValueError) as exc:
@@ -78,30 +90,25 @@ def decode_upload(image_base64: str) -> Image.Image:
         raise TrialImageError('the uploaded image is too large to decode') from exc
     except (UnidentifiedImageError, OSError) as exc:
         raise TrialImageError('the uploaded bytes are not a readable image') from exc
-    return img
+    return SegmenterFrame(_segmenter_jpeg(img, max_side), img.width, img.height)
 
 
-async def load_stored_image(image_doc: dict[str, Any]) -> Image.Image:
-    path = image_doc.get('image_path') or ''
-    if not is_servable_image_path(path):
-        raise TrialImageError(f'image path is not under a configured source root: {path!r}')
-
-    def read() -> Image.Image:
-        img = Image.open(Path(path))
-        img.load()
-        return img
-
+async def load_stored_image(
+    image_id: str, image_doc: dict[str, Any], max_side: int
+) -> SegmenterFrame:
+    """The stored photo for the segmenter (the engine's whole-frame cut); ``DerivedBusyError``
+    when the engine cannot write it now."""
     try:
-        return await asyncio.to_thread(read)
-    except (UnidentifiedImageError, OSError) as exc:
-        raise TrialImageError('the stored image could not be read') from exc
+        return await load_stored_frame(image_id, image_doc, max_side)
+    except ValueError as exc:
+        raise TrialImageError(str(exc)) from exc
 
 
 async def run_open_vocab_test(
     opensearch: AsyncOpenSearch,
     *,
     image_id: str,
-    pil: Image.Image,
+    frame: SegmenterFrame,
     target_body: dict[str, Any],
     image_max_side: int,
     dedup_iou: float,
@@ -123,7 +130,7 @@ async def run_open_vocab_test(
     plan = await plan_open_vocab_image(
         opensearch,
         image_id,
-        pil,
+        frame.jpeg,
         ov,
         ov.targets,
         segment=segment,
@@ -139,8 +146,8 @@ async def run_open_vocab_test(
     ]
     hits.sort(key=lambda t: -t.score)
     return TrialOutcome(
-        width=pil.width,
-        height=pil.height,
+        width=frame.width,
+        height=frame.height,
         gate=gate,
         hits=hits,
         elapsed_ms=round((time.monotonic() - started) * 1000, 1),

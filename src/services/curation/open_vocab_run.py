@@ -19,7 +19,6 @@ deleted: a hit overlapping one is skipped and counted.
 from __future__ import annotations
 
 import asyncio
-import io
 import time
 from collections import Counter
 from dataclasses import dataclass, field
@@ -31,10 +30,25 @@ from opensearchpy.exceptions import OpenSearchException
 from src.clients.occ_locks import lock_includes
 from src.config import get_curation_config
 from src.core.logging import get_logger
+from src.domain.derived_keys import MAX_CUT_MAX_SIDE
 from src.domain.ingest_class_sources import OPEN_VOCAB_CLASS_SOURCE, OPEN_VOCAB_TARGET_CLASS_SOURCE
 from src.domain.item_geometry import stored_box
 from src.services.classes.registry import get_class_registry
 from src.services.classes.resolve import ResolvedClass, ensure_class_by_name
+from src.services.curation.derived_files import (
+    CropCut,
+    DerivedPhoto,
+    DerivedRenderError,
+    crop_store_keys,
+    derived_bytes,
+)
+from src.services.curation.engine_detect import (
+    frame_for_items,
+    oriented_size,
+    photo_file_for_path,
+    reprocess_context,
+)
+from src.services.curation.image_serving import is_servable_image_path
 from src.services.curation.ingest_index import index_items
 from src.services.curation.item_delete import delete_items
 from src.services.curation.item_doc import DetectedItem
@@ -44,7 +58,7 @@ from src.services.curation.metrics import (
     OP_OPEN_VOCAB_ITEMS_WRITTEN_TOTAL,
     OP_SEGMENTER_GATE_DECISIONS_TOTAL,
 )
-from src.services.curation.reprocess_detect import load_image_context
+from src.services.curation.reprocess_detect import REPROCESS_SOURCE
 from src.services.curation.reprocess_locks import item_locked
 from src.services.curation.reprocess_targets import items_by_terms
 from src.services.detection import segmenter_latency
@@ -61,9 +75,9 @@ from src.utils.class_names import normalize_class_name
 
 if TYPE_CHECKING:
     from opensearchpy import AsyncOpenSearch
-    from PIL import Image
 
     from src.clients.curation_opensearch.open_vocab_fields import OpenVocabStatus
+    from src.domain.content_ref import PhotoFile
     from src.services.curation.ingest import CurationIngestService
     from src.services.curation.open_vocab_gate import VlmVisibleFn
     from src.services.detection.cascade_detect.candidate import RegionCandidate
@@ -76,8 +90,8 @@ OPEN_VOCAB_DETECTOR = 'sam3'
 OPEN_VOCAB_DETECTOR_VERSION = '1'
 #: Registry group of classes created by a prompt target.
 OPEN_VOCAB_CLASS_GROUP = 'open_vocab'
-_JPEG_QUALITY = 90
 _POLYGON_DECIMALS = 5
+_WHOLE_FRAME = (0.0, 0.0, 1.0, 1.0)
 
 
 class SegmentImage(Protocol):
@@ -120,20 +134,50 @@ class OpenVocabImageResult:
         }
 
 
-def encode_for_segmenter(pil: Image.Image, max_side: int) -> bytes:
-    """JPEG of ``pil``, scaled down (never up) so its long side is at most
-    ``max_side``. The frame is the whole image, so returned normalized
-    coordinates need no projection: scaling preserves them."""
-    img = pil.convert('RGB')
-    long_side = max(img.size)
-    if long_side > max_side:
-        scale = max_side / long_side
-        img = img.resize(
-            (max(1, round(img.width * scale)), max(1, round(img.height * scale))),
-        )
-    buf = io.BytesIO()
-    img.save(buf, format='JPEG', quality=_JPEG_QUALITY)
-    return buf.getvalue()
+@dataclass(frozen=True)
+class SegmenterFrame:
+    """The picture the segmenter is asked about: a JPEG of the whole photo, its long side at most
+    the set's ``image_max_side`` (never enlarged). It is the whole frame, so the normalized
+    coordinates the segmenter returns need no projection: scaling preserves them. ``width`` and
+    ``height`` are the photo's oriented size, not the JPEG's."""
+
+    jpeg: bytes
+    width: int
+    height: int
+
+
+@dataclass(frozen=True)
+class StoredFrame(SegmenterFrame):
+    """A stored photo as the segmenter sees it, with the file the engine reads by its key."""
+
+    file: PhotoFile
+
+
+async def load_stored_frame(image_id: str, image_doc: dict[str, Any], max_side: int) -> StoredFrame:
+    """The stored photo ``image_id`` for the segmenter: its oriented size from the photo front and
+    the whole-frame cut the engine writes (``derived_files``), read as bytes.
+
+    Raises:
+        ValueError: the path is not under a configured source root, or the photo cannot be read.
+        DerivedBusyError: the engine cannot write the cut now (a retry can succeed).
+    """
+    path = image_doc.get('image_path') or ''
+    if not is_servable_image_path(path):
+        raise ValueError(f'image path is not under a configured source root: {path!r}')
+    file = await photo_file_for_path(path)
+    if file is None:
+        raise ValueError(f'the stored image could not be read: {path!r}')
+    try:
+        width, height = oriented_size(file)
+    except ValueError as exc:
+        raise ValueError(f'the stored image could not be read: {path!r}') from exc
+    cut = CropCut(_WHOLE_FRAME, max_side=min(max_side, MAX_CUT_MAX_SIDE))
+    try:
+        [key] = await crop_store_keys(DerivedPhoto(image_id, path), [cut])
+        jpeg = await asyncio.to_thread(derived_bytes, key)
+    except (FileNotFoundError, DerivedRenderError, OSError) as exc:
+        raise ValueError(f'the stored image could not be read: {path!r}') from exc
+    return StoredFrame(jpeg, width, height, file)
 
 
 def _existing_includes() -> list[str]:
@@ -255,17 +299,16 @@ class ImagePlan:
 async def plan_open_vocab_image(
     opensearch: AsyncOpenSearch,
     image_id: str,
-    pil: Image.Image,
+    jpeg: bytes,
     ov: OpenVocabSet,
     targets: tuple[OpenVocabTarget, ...],
     *,
     segment: SegmentImage,
     gate: GateContext | None = None,
 ) -> ImagePlan:
-    """Gate, segment and select for ``targets`` on ``pil`` against the image's
-    items. Writes nothing. Raises ``SegmenterCallError`` on an outage."""
+    """Gate, segment and select for ``targets`` on ``jpeg`` (a :class:`SegmenterFrame`'s picture)
+    against the image's items. Writes nothing. Raises ``SegmenterCallError`` on an outage."""
     gate = gate or GateContext()
-    jpeg = await asyncio.to_thread(encode_for_segmenter, pil, ov.image_max_side)
     existing_docs = await items_by_terms(
         opensearch,
         'image_id',
@@ -375,17 +418,27 @@ async def run_open_vocab_image(
 ) -> OpenVocabImageResult:
     """Run ``targets`` (default: every enabled one) of ``ov`` on one stored
     image and write the surviving hits. Raises ``ValueError`` for an
-    unservable or undecodable image and ``SegmenterCallError`` on an outage;
-    in both cases nothing was written."""
+    unservable or unreadable image, ``DerivedBusyError`` or ``EngineUnavailableError`` when the
+    engine cannot take the photo now, and ``SegmenterCallError`` on an outage; in every case
+    nothing was written."""
     cfg = get_curation_config()
-    ctx = await load_image_context(service, image_id, image_doc)
     todo = ov.enabled_targets if targets is None else targets
     result = OpenVocabImageResult()
     if not todo:
         return result
+    frame = await load_stored_frame(image_id, image_doc, ov.image_max_side)
+    ctx = await reprocess_context(
+        service,
+        image_id,
+        image_doc.get('image_path') or '',
+        frame.file,
+        REPROCESS_SOURCE,
+        width=frame.width,
+        height=frame.height,
+    )
 
     plan = await plan_open_vocab_image(
-        opensearch, image_id, ctx.require_pil(), ov, todo, segment=segment, gate=gate
+        opensearch, image_id, frame.jpeg, ov, todo, segment=segment, gate=gate
     )
     selection, own, existing_ids = plan.selection, plan.own_ids, plan.existing_ids
     result.calls = len(plan.ran)
@@ -437,6 +490,15 @@ async def run_open_vocab_image(
 
     new_ids: list[str] = []
     if items:
+        ctx.gpu_frame = await frame_for_items(
+            service,
+            frame.file,
+            items,
+            width=ctx.width,
+            height=ctx.height,
+            image_id=image_id,
+            whole_frame=False,
+        )
         outcome = await index_items(service, ctx, items)
         if outcome.result.status != 'success':
             raise RuntimeError(outcome.result.error or 'index_items failed')
@@ -474,7 +536,9 @@ __all__ = [
     'ImagePlan',
     'OpenVocabImageResult',
     'SegmentImage',
-    'encode_for_segmenter',
+    'SegmenterFrame',
+    'StoredFrame',
+    'load_stored_frame',
     'plan_open_vocab_image',
     'run_open_vocab_image',
     'stamp_open_vocab_status',

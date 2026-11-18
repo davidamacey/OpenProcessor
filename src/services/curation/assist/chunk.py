@@ -135,6 +135,7 @@ async def process_chunk(
         opensearch,
         ids,
         source_includes=[
+            'image_id',
             'image_path',
             'bbox_norm',
             'test_holdout',
@@ -147,7 +148,7 @@ async def process_chunk(
     sources = {cid: d.get('_source') or {} for cid, d in docs.items()}
     for cid, source in sources.items():
         ctx.guard.remember(cid, source)
-    crops = chunk_crops(docs, ctx)
+    crops = await chunk_crops(docs, ctx)
     out.unreadable = len(docs) - len(crops)
     if not crops:
         return out

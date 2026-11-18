@@ -8,14 +8,11 @@ so each keeps its own writers here rather than sharing one.
 
 from __future__ import annotations
 
-import asyncio
 import json
-from concurrent.futures import ProcessPoolExecutor
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from src.config.project_context import run_in_executor_bound
 from src.core.logging import get_logger
 from src.services.curation.export_images import image_file_stem, yolo_line
 from src.services.curation.export_models import (
@@ -26,15 +23,16 @@ from src.services.curation.export_models import (
     SplitCounts,
 )
 from src.services.curation.export_support import (
-    _copy_or_resize_one,
+    ImageJob,
     _resolve_source_path,
     atomic_write_text,
+    copy_image_jobs,
     source_frozen_test_sha,
 )
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    from collections.abc import Iterable, Sequence
     from pathlib import Path
 
     from src.clients.curation_opensearch import ClassRegistryFile
@@ -149,36 +147,17 @@ def class_entries(
 
 
 async def copy_single_class_images(
-    jobs: list[tuple[str, str, Any]],
+    jobs: Sequence[ImageJob],
     *,
     max_workers: int,
     img_max_side: int,
     copy_images: bool,
 ) -> dict[str, Any]:
-    if not copy_images or not jobs:
+    # The long side is cut down without padding, so the normalized labels stay valid -- a
+    # letterbox offset here would silently shift every box in the dataset.
+    if not copy_images:
         return {'attempted': 0, 'copied': 0, 'failed': 0, 'errors': []}
-    loop = asyncio.get_running_loop()
-    copied = failed = 0
-    errors: list[str] = []
-    with ProcessPoolExecutor(max_workers=max_workers) as pool:
-        futures = [
-            # 'aspect' resizes the longest side down without padding, so
-            # the normalized labels stay valid -- a letterbox offset here
-            # would silently shift every box in the dataset.
-            run_in_executor_bound(
-                loop, pool, _copy_or_resize_one, src, dest, 'aspect', img_max_side, crop
-            )
-            for src, dest, crop in jobs
-        ]
-        for fut in asyncio.as_completed(futures):
-            _dest, ok, err = await fut
-            if ok:
-                copied += 1
-            else:
-                failed += 1
-                if err:
-                    errors.append(err)
-    return {'attempted': len(jobs), 'copied': copied, 'failed': failed, 'errors': errors[:20]}
+    return await copy_image_jobs(jobs, max_side=img_max_side, max_workers=max_workers)
 
 
 @dataclass
@@ -190,7 +169,7 @@ class WrittenLabels:
     per_class: dict[int, SplitCounts] = field(default_factory=dict)
     item_ids: list[str] = field(default_factory=list)
     holdout_item_ids: list[str] = field(default_factory=list)
-    image_jobs: list[tuple[str, str]] = field(default_factory=list)
+    image_jobs: list[ImageJob] = field(default_factory=list)
     # (import_source_stem, own label stem) of every test image, for the
     # manifest's source_frozen_test_sha.
     test_stems: list[tuple[str | None, str]] = field(default_factory=list)
@@ -231,7 +210,7 @@ def write_image_labels(
             if src_path is not None:
                 ext = src_path.suffix or '.jpg'
                 dest = images_root / split / f'{stem}{ext}'
-                written.image_jobs.append((str(src_path), str(dest)))
+                written.image_jobs.append(ImageJob(str(src_path), str(dest), image.image_id))
             else:
                 logger.warning(
                     'export_source_image_unresolved',

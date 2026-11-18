@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 from pathlib import Path
 
@@ -9,6 +10,7 @@ import pytest
 from PIL import Image
 
 from curation.export_fakes import FakeOpenSearch, make_region_item, single_class_service
+from curation.open_vocab_fixtures import install_cutting_engine
 from src.config.region_state import RegionStatus
 from src.services.curation.export_models import SingleClassExportProfile
 
@@ -109,6 +111,7 @@ async def test_item_crop_mode_reprojects_the_region_into_the_parent_crop(tmp_pat
         {
             **make_region_item(0, RegionStatus.DETECTED, region_bbox=[0.5, 0.25, 0.75, 0.75]),
             'bbox_norm': parent,
+            'image_id': 'ab' * 16,
         }
     ]
     profile = SingleClassExportProfile(box_source='region')
@@ -124,16 +127,19 @@ async def test_item_crop_mode_reprojects_the_region_into_the_parent_crop(tmp_pat
 
 
 @pytest.mark.asyncio
-async def test_item_crop_mode_crops_the_written_image(tmp_path):
-    source_root = tmp_path / 'images'
-    source_root.mkdir()
-    Image.new('RGB', (400, 400), (10, 20, 30)).save(source_root / '0.jpg')
+async def test_item_crop_mode_crops_the_written_image(tmp_path, monkeypatch, photo_front):
+    source_root = photo_front.root
+    install_cutting_engine(tmp_path, monkeypatch)
+    buf = io.BytesIO()
+    Image.new('RGB', (400, 400), (10, 20, 30)).save(buf, format='JPEG')
+    photo_front.put('0.jpg', buf.getvalue())
 
     parent = [0.0, 0.0, 0.5, 0.25]  # 200x100 px of the 400x400 source
     docs = [
         {
             **make_region_item(0, RegionStatus.DETECTED, region_bbox=[0.1, 0.05, 0.2, 0.1]),
             'bbox_norm': parent,
+            'image_id': 'ab' * 16,
         }
     ]
     profile = SingleClassExportProfile(box_source='region')
