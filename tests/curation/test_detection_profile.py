@@ -26,7 +26,6 @@ def test_defaults_match_reference_constants() -> None:
     assert profile.batch_limit == 16
     assert profile.segmenter_name == 'sam3'
     assert profile.segmenter_version == '1'
-    assert profile.ocr_pipeline_model == 'ocr_pipeline'
 
 
 def test_max_regions_per_item_defaults_to_1() -> None:
@@ -56,16 +55,11 @@ def test_is_frozen() -> None:
         profile.name = 'mutated'  # type: ignore[misc]
 
 
-def test_ocr_rec_model_defaults_to_the_real_triton_directory_name() -> None:
-    """This used to default to 'paddleocr_rec', but no model
-    directory of that name exists -- the real one (verified against
-    docker-compose.yml's --load-model list, scripts/setup.sh's
-    required_models, scripts/export_paddleocr.sh, and the models/ tree
-    on disk) is 'paddleocr_rec_trt'. GET /curation/models/status queries
-    Triton by this name; the old default made it permanently report a
-    missing model."""
+def test_ocr_rec_model_defaults_to_the_recogniser_the_engine_runs() -> None:
+    """The default names the model the engine's ``ocr`` branch calls; GET /curation/models/status
+    queries Triton by this name."""
     profile = DetectionProfile(name='license_plate')
-    assert profile.ocr_rec_model == 'paddleocr_rec_trt'
+    assert profile.ocr_rec_model == 'paddleocr_rec_trt_uint8'
 
 
 def test_from_env_overrides_every_field(monkeypatch) -> None:
@@ -95,7 +89,6 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
         'HUMAN_DETECTOR_VERSION': '4',
         'OCR_REC_MODEL': 'env_ocr_rec',
         'OCR_REC_VERSION': '6',
-        'OCR_PIPELINE_MODEL': 'env_ocr_pipeline',
         'TEXT_READER': 'both',
         'TEXT_CROP_MARGIN': '0.02',
         'TEXT_CROP_MIN_HEIGHT': '72',
@@ -166,7 +159,6 @@ def test_from_env_overrides_every_field(monkeypatch) -> None:
     assert profile.human_detector_version == '4'
     assert profile.ocr_rec_model == 'env_ocr_rec'
     assert profile.ocr_rec_version == '6'
-    assert profile.ocr_pipeline_model == 'env_ocr_pipeline'
     assert profile.text_reader == 'both'
     assert profile.text_crop_margin == 0.02
     assert profile.text_crop_min_height == 72
@@ -206,7 +198,7 @@ def test_from_env_overrides_only_set_vars_others_default(monkeypatch) -> None:
     assert profile.text_hint_aspect_min == 0.1
     # Unset vars fall back to the dataclass default.
     assert profile.name == 'region'
-    assert profile.ocr_rec_model == 'paddleocr_rec_trt'
+    assert profile.ocr_rec_model == 'paddleocr_rec_trt_uint8'
     assert profile.segmenter_name == 'sam3'
 
 

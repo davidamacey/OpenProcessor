@@ -66,7 +66,6 @@ unload_models_for_memory() {
     log_info "Unloading models to free GPU memory..."
 
     local models_to_unload=(
-        "ocr_pipeline"
         "paddleocr_det_trt"
         "paddleocr_rec_trt"
         "paddleocr_det_trt_uint8"

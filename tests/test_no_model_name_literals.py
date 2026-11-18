@@ -30,7 +30,6 @@ _LITERALS = (
     'arcface_w600k_r50',
     'mobileclip2_s2_image_encoder',
     'mobileclip2_s2_text_encoder',
-    'ocr_pipeline',
     'scrfd_10g_bnkps',
     'pe_image_encoder',
     'pe_crop_encoder',

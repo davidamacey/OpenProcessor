@@ -80,6 +80,7 @@ def register_profile(profile: DetectionProfile, *, default: bool = False) -> Non
 #: take the registry down.
 RETIRED_PROFILE_FIELDS = frozenset(
     {
+        'ocr_pipeline_model',
         'ocr_det_model',
         'ocr_det_version',
         'ocr_det_input_size',

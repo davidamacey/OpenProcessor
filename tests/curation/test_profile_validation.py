@@ -38,9 +38,9 @@ def _body(*, profile: DetectionProfile | None = None, **overrides: Any) -> dict[
 async def _always_reachable() -> list[dict[str, Any]]:
     return [
         {'name': 'my_detector', 'state': 'READY', 'version': '1'},
-        {'name': 'paddleocr_det_trt', 'state': 'READY', 'version': '1'},
-        {'name': 'paddleocr_rec_trt', 'state': 'READY', 'version': '1'},
-        {'name': 'ocr_pipeline', 'state': 'READY', 'version': '1'},
+        {'name': 'my_recogniser', 'state': 'READY', 'version': '1'},
+        {'name': 'paddleocr_det_trt_uint8', 'state': 'READY', 'version': '1'},
+        {'name': 'paddleocr_rec_trt_uint8', 'state': 'READY', 'version': '1'},
     ]
 
 
@@ -108,6 +108,7 @@ def test_profile_field_unknown() -> None:
 @pytest.mark.parametrize(
     'key',
     [
+        'ocr_pipeline_model',
         'ocr_det_model',
         'ocr_det_version',
         'ocr_det_input_size',
@@ -126,7 +127,9 @@ def test_retired_ocr_det_field_is_rejected_with_a_clear_message(key: str) -> Non
     assert 'retired' in errors[0].message
 
 
-@pytest.mark.parametrize('key', ['ocr_det_model', 'ocr_det_input_size', 'aspect_min', 'aspect_max'])
+@pytest.mark.parametrize(
+    'key', ['ocr_pipeline_model', 'ocr_det_model', 'ocr_det_input_size', 'aspect_min', 'aspect_max']
+)
 def test_stored_profile_with_retired_field_fails_to_load(key: str) -> None:
     from src.services.detection.profile_registry import region_profile_from_dict
 
@@ -425,22 +428,65 @@ def test_segmenter_unreachable_warns_then_errors_on_activation(
 
 
 def test_ocr_model_not_found() -> None:
-    body = _body(text_reader='ocr', ocr_pipeline_model='missing_pipeline', ocr_rec_model='')
+    body = _body(text_reader='ocr', ocr_rec_model='missing_recogniser')
     report = _run(validate_profile(None, body, get_repository_index=_always_reachable))
     assert any(e.code == 'ocr_model_not_found' for e in report.errors)
 
 
+def test_a_profile_naming_another_ready_recogniser_validates() -> None:
+    body = _body(text_reader='ocr', ocr_rec_model='my_recogniser')
+    index = _index_without('paddleocr_rec_trt_uint8')
+    report = _run(validate_profile(None, body, get_repository_index=index, for_activation=True))
+    assert not [e for e in report.errors if e.code.startswith('ocr_model_')]
+
+
+def test_a_text_profile_without_a_recogniser_is_refused() -> None:
+    body = _body(text_reader='ocr', ocr_rec_model='')
+    report = _run(validate_profile(None, body, get_repository_index=_always_reachable))
+    assert [
+        e for e in report.errors if e.code == 'ocr_model_not_found' and e.field == 'ocr_rec_model'
+    ]
+
+
+def _index_without(*names: str, state: str | None = None) -> Any:
+    async def index() -> list[dict[str, Any]]:
+        rows = await _always_reachable()
+        if state is None:
+            return [r for r in rows if r['name'] not in names]
+        return [{**r, 'state': state} if r['name'] in names else r for r in rows]
+
+    return index
+
+
+def test_text_profile_validates_on_the_engine_ocr_models_alone() -> None:
+    body = _body(text_reader='ocr')
+    report = _run(
+        validate_profile(None, body, get_repository_index=_always_reachable, for_activation=True)
+    )
+    assert not [e for e in report.errors if e.code.startswith('ocr_model_')]
+
+
+def test_text_profile_is_refused_naming_an_engine_ocr_model_that_is_missing() -> None:
+    body = _body(text_reader='ocr')
+    index = _index_without('paddleocr_rec_trt_uint8')
+    report = _run(validate_profile(None, body, get_repository_index=index))
+    errors = [e for e in report.errors if e.code == 'ocr_model_not_found']
+    assert [e for e in errors if 'paddleocr_rec_trt_uint8' in e.message]
+
+
+def test_text_profile_activation_is_refused_while_an_engine_ocr_model_is_not_ready() -> None:
+    body = _body(text_reader='ocr')
+    index = _index_without('paddleocr_det_trt_uint8', state='LOADING')
+    report = _run(validate_profile(None, body, get_repository_index=index, for_activation=True))
+    errors = [e for e in report.errors if e.code == 'ocr_model_not_ready']
+    assert [e for e in errors if 'paddleocr_det_trt_uint8' in e.message]
+
+
 def test_vlm_not_configured_warning(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv('OP_VLM_URL', raising=False)
-    body = _body(text_reader='vlm', ocr_pipeline_model='', ocr_rec_model='')
+    body = _body(text_reader='vlm', ocr_rec_model='')
     report = _run(validate_profile(None, body, get_repository_index=_always_reachable))
     assert any(w.code == 'vlm_not_configured' for w in report.warnings)
-
-
-def test_text_hint_inactive_no_ocr() -> None:
-    body = _body(text_hint_enabled=True, ocr_pipeline_model='')
-    report = _run(validate_profile(None, body, get_repository_index=_always_reachable))
-    assert any(w.code == 'text_hint_inactive_no_ocr' for w in report.warnings)
 
 
 def test_text_fields_ignored_when_text_reader_none() -> None:

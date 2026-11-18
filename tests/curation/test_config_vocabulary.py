@@ -37,7 +37,6 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
             {'name': 'my_detector', 'state': 'READY', 'version': '1'},
             {'name': 'paddleocr_det_trt', 'state': 'READY', 'version': '1'},
             {'name': 'paddleocr_rec_trt', 'state': 'READY', 'version': '1'},
-            {'name': 'ocr_pipeline', 'state': 'READY', 'version': '1'},
         ]
 
     monkeypatch.setattr(
@@ -74,7 +73,7 @@ def test_vocabulary_shape(app_client: TestClient) -> None:
 
 def test_vocabulary_ocr_lists_have_configured_first(app_client: TestClient) -> None:
     body = app_client.get('/curation/projects/default/config/vocabulary').json()
-    assert body['ocr']['pipeline_models'][0]['configured'] is True
+    assert 'pipeline_models' not in body['ocr']
     assert body['ocr']['det_models'][0]['configured'] is True
     assert body['ocr']['rec_models'][0]['configured'] is True
 

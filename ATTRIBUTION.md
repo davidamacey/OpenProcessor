@@ -122,9 +122,8 @@ models exported to ONNX/TensorRT.
 ### Usage in This Project
 - `export/export_paddleocr_det.py` / `export/export_paddleocr_rec.py`: TensorRT export of the detection/recognition ONNX models
 - `export/download_paddleocr.py`: fetches the ONNX source models
-- No PaddleOCR source file is vendored into this repository; only the exported model weights are used, served behind Triton's `ocr_pipeline` BLS
+- No PaddleOCR source file is vendored into this repository; only the exported model weights are used, served by Triton
 - The frame engine's `ocr` branch re-implements, in `native/frame_engine/src/branches/ocr/`, the algorithms of PaddleX release/3.3 (Apache-2.0, the code PaddleOCR 3.x runs): `DBPostProcess.boxes_from_bitmap`, `SortQuadBoxes`, `DetResizeForTest.resize_image_type0` (`db_boxes.py`, `det_input.py`), `get_rotate_crop_image` and `resize_norm_img` (`crop_geometry.py`, `kernels.py`), PaddleOCR's `predict_rec.py` batching (`batching.py`) and `CTCLabelDecode` (`ctc.py`). The offline tests compare against the reference's own outputs (`tests/frame_engine_tests/db_reference.npz`: synthetic maps and what the reference made of them)
-- `pyclipper` 1.4.0 (installed in the Triton image, the frame-engine image and the offline test requirements): Python wrapper of Angus Johnson's Clipper library, MIT License (Clipper itself: Boost Software License 1.0). `models/ocr_pipeline/1/ocr_postprocess.py` uses it for the DB unclip polygon offset, as PaddleOCR's `DBPostProcess` does. Not redistributed in this repository.
 
 ---
 
@@ -445,7 +444,7 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 | OpenSearch | Apache 2.0 | ✓ Yes |
 | OpenCLIP | MIT | ✓ Yes |
 | cachetools (bounded per-process TTL and LRU caches) | MIT | ✓ Yes |
-| pyclipper (Clipper polygon offset, OCR box unclip) | MIT (Clipper: Boost Software License 1.0) | ✓ Yes (this file) |
+| Clipper 6.4.2 (polygon offset, OCR box unclip, ported to Rust) | Boost Software License 1.0 | ✓ Yes (this file) |
 | PostgreSQL 18 (control-plane database, `postgres` image) | PostgreSQL License | ✓ Yes |
 | pgvector 0.8.7 (vector type of the record's per-space tables, in the `pgvector/pgvector` image) | PostgreSQL License | ✓ Yes |
 | Valkey 9 (task broker, `valkey` image) | BSD 3-Clause | ✓ Yes |
@@ -480,7 +479,7 @@ and the project stays AGPL-3.0-or-later and depends on the AGPL-3.0 `ultralytics
 | SCRFD-10G (`scrfd_10g_bnkps`), ArcFace w600k_r50 (`arcface_w600k_r50`) | InsightFace model zoo (`buffalo_l`) | Non-commercial research only | No — user downloads them |
 | MobileCLIP2-S2 image/text | `apple/MobileCLIP2-S2` (HF) | `apple-amlr` | No — user downloads them |
 | PE-Core-L14-336 (`pe_image_encoder`, text ONNX) | `facebook/PE-Core-L14-336` (HF, not gated) | Apache-2.0 | Yes |
-| PP-OCRv6 det/rec (`paddleocr_det_trt`, `paddleocr_rec_trt`, `ocr_pipeline`) | PaddleOCR (official PaddlePaddle ONNX exports) | Apache-2.0 | Yes |
+| PP-OCRv6 det/rec (`paddleocr_det_trt`, `paddleocr_rec_trt`) | PaddleOCR (official PaddlePaddle ONNX exports) | Apache-2.0 | Yes |
 | SAM 3 (segmenter) | `facebook/sam3` (HF, gated, needs `HF_TOKEN`) | SAM License | Yes, with the SAM License attached, but gated |
 | VLM (labeling assist, BYO -- see `OP_VLM_URL`/`OP_VLM_MODEL`) | Whatever OpenAI-compatible model you configure | Depends on your chosen model/quant | Verify the model card you deploy |
 | Local VLM catalog (`examples/vlm/catalog.tsv`, selected with `openprocessor vlm use`) | The catalog's `hf_repo` column | Each row's model card (the catalog marks which rows are tested) | Models are downloaded from their publisher at runtime, never redistributed here; check each model's license before use |

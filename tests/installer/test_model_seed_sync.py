@@ -46,16 +46,16 @@ def repos(tmp_path: Path) -> tuple[Path, Path]:
 
 def test_a_newer_seed_version_replaces_the_model_files(repos: tuple[Path, Path]) -> None:
     seed, dest = repos
-    _write(seed, 'ocr_pipeline/MODEL_VERSION', '2\n')
-    _write(seed, 'ocr_pipeline/1/model.py', 'new')
-    _write(seed, 'ocr_pipeline/config.pbtxt', 'new config')
-    _write(dest, 'ocr_pipeline/1/model.py', 'old')
-    _write(dest, 'ocr_pipeline/config.pbtxt', 'old config')
+    _write(seed, 'm/MODEL_VERSION', '2\n')
+    _write(seed, 'm/1/model.py', 'new')
+    _write(seed, 'm/config.pbtxt', 'new config')
+    _write(dest, 'm/1/model.py', 'old')
+    _write(dest, 'm/config.pbtxt', 'old config')
     updated = _load().sync(seed, dest)
-    assert updated == ['ocr_pipeline']
-    assert (dest / 'ocr_pipeline/1/model.py').read_text() == 'new'
-    assert (dest / 'ocr_pipeline/config.pbtxt').read_text() == 'new config'
-    assert (dest / 'ocr_pipeline/MODEL_VERSION').read_text().strip() == '2'
+    assert updated == ['m']
+    assert (dest / 'm/1/model.py').read_text() == 'new'
+    assert (dest / 'm/config.pbtxt').read_text() == 'new config'
+    assert (dest / 'm/MODEL_VERSION').read_text().strip() == '2'
 
 
 def test_an_install_without_a_version_file_is_version_zero(repos: tuple[Path, Path]) -> None:
@@ -97,11 +97,6 @@ def test_built_engines_beside_replaced_files_survive(repos: tuple[Path, Path]) -
     assert (dest / 'm/1/model.plan').read_text() == 'engine'
 
 
-def test_the_shipped_ocr_pipeline_carries_a_version() -> None:
-    text = (REPO_ROOT / 'models' / 'ocr_pipeline' / 'MODEL_VERSION').read_text()
-    assert int(text.strip()) >= 1
-
-
 def test_the_command_line_entry_point_reports_updated_models(repos: tuple[Path, Path]) -> None:
     seed, dest = repos
     _write(seed, 'm/MODEL_VERSION', '1')
@@ -130,21 +125,6 @@ def test_the_preflight_group_syncs_instead_of_cp_rn() -> None:
     seed = next(ln for ln in done.stdout.splitlines() if ln.startswith('STEP preflight_seed'))
     assert '/app/export/sync_model_seed.py /opt/openprocessor/model_repo_seed /app/models' in seed
     assert '-rn' not in seed
-
-
-def test_the_shipped_ocr_pipeline_replaces_an_unversioned_install(tmp_path: Path) -> None:
-    """The uint8 OCR inputs (#220) reach an upgraded install; engines beside it stay."""
-    seed = REPO_ROOT / 'models'
-    assert (seed / 'ocr_pipeline' / 'MODEL_VERSION').is_file()
-    dest = tmp_path / 'models'
-    _write(dest, 'ocr_pipeline/config.pbtxt', 'data_type: TYPE_FP32')
-    _write(dest, 'ocr_pipeline/1/model.py', 'old')
-    _write(dest, 'paddleocr_rec_trt/1/model.plan', 'engine')
-    updated = _load().sync(seed, dest)
-    assert 'ocr_pipeline' in updated
-    assert 'TYPE_UINT8' in (dest / 'ocr_pipeline/config.pbtxt').read_text()
-    assert (dest / 'ocr_pipeline/1/model.py').read_text() != 'old'
-    assert (dest / 'paddleocr_rec_trt/1/model.plan').read_text() == 'engine'
 
 
 def test_a_retired_model_directory_is_removed_from_the_install(repos: tuple[Path, Path]) -> None:

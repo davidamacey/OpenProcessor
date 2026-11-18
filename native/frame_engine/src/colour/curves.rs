@@ -1,5 +1,5 @@
 //! The tone curves of an ICC matrix/TRC profile, read from its tag table: a port of
-//! `src/utils/icc_curves.py`, which reads them as the ICC specification lays them out
+//! `scripts/bench/icc_curves.py`, which reads them as the ICC specification lays them out
 //! (ICC.1:2022, <https://www.color.org/specification/ICC.1-2022-05.pdf>: the tag table of section
 //! 7.3, `curveType` of section 10.6, `parametricCurveType` of section 10.18, function types 0 to
 //! 4). Everything is read from untrusted bytes: a tag, size or type that is not exactly as the

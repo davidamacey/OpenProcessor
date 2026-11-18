@@ -21,37 +21,38 @@ Complete guide for deploying and using PP-OCRv6 text detection and recognition o
 
 ## Architecture Overview
 
-The OCR pipeline consists of three Triton models working together:
+The text path is the frame engine's `ocr` branch, which calls two Triton models:
 
 ```
                               +-------------------+
-                              |   ocr_pipeline    |
-                              |   (Python BLS)    |
+                              |  frame engine     |
+                              |  `ocr` branch     |
                               +--------+----------+
                                        |
               +------------------------+------------------------+
               |                                                 |
-    +---------v----------+                          +-----------v---------+
-    | paddleocr_det_trt  |                          | paddleocr_rec_trt   |
-    |    (TensorRT)      |                          |    (TensorRT)       |
-    |   DB++ Detection   |                          | SVTR-LCNet Recog    |
-    +--------------------+                          +---------------------+
+    +---------v-----------------+              +----------------v----------+
+    | paddleocr_det_trt_uint8   |              | paddleocr_rec_trt_uint8   |
+    |    (TensorRT)             |              |    (TensorRT)             |
+    |   DB++ Detection          |              | SVTR-LCNet Recog          |
+    +---------------------------+              +---------------------------+
 ```
 
 ### Components
 
 | Model | Architecture | Purpose |
 |-------|-------------|---------|
-| `paddleocr_det_trt` | DB++ (Differentiable Binarization) | Detect text regions in images |
-| `paddleocr_rec_trt` | SVTR-LCNet | Recognize text within cropped regions |
-| `ocr_pipeline` | Python BLS (Backend Language Support) | Orchestrate detection and recognition |
+| `paddleocr_det_trt_uint8` | DB++ (Differentiable Binarization) | Detect text regions in images |
+| `paddleocr_rec_trt_uint8` | SVTR-LCNet | Recognize text within cropped regions |
+
+`paddleocr_det_trt` and `paddleocr_rec_trt` are the float-input builds the uint8 models are made from.
 
 ### Data Flow
 
 1. **Input**: Raw image bytes (JPEG/PNG), decoded once by the API; the same oriented frame is sent to Triton and reported as `image_size`
-2. **Preprocessing**: Decode with EXIF orientation applied (transparency composited onto white), scale so the long side is 640 to 960 px, then stretch each axis to its own multiple of 32 (no padding, as PaddleOCR's `DetResizeForTest`); the BLS normalizes with the ImageNet mean and std (`(x/255 - mean) / std`, the detector's `inference.yml`)
+2. **Preprocessing**: Decode with EXIF orientation applied (transparency composited onto white), scale so the long side is 640 to 960 px, then stretch each axis to its own multiple of 32 (no padding, as PaddleOCR's `DetResizeForTest`); the detector graph normalizes with the ImageNet mean and std (`(x/255 - mean) / std`, the detector's `inference.yml`)
 3. **Detection**: Probability map identifying text regions
-4. **Post-processing**: Threshold, contour detection, box expansion (unclip) with `pyclipper`, which is required: the `ocr_pipeline` model fails to load without it (`Dockerfile.triton` installs it)
+4. **Post-processing**: Threshold, contour detection, box expansion (unclip) in the engine (a port of Clipper's polygon offset, `native/frame_engine/src/branches/ocr/offset.rs`)
 5. **Cropping**: Perspective transform to extract text crops
 6. **Recognition**: CTC decoder produces text strings
 7. **Output**: Text strings with bounding boxes and confidence scores
@@ -67,7 +68,7 @@ The OCR pipeline consists of three Triton models working together:
 | **Model** | PP-OCRv6 Small Detection |
 | **Architecture** | DB++ (Differentiable Binarization) |
 | **Input Shape** | `[B, 3, H, W]` where H,W are multiples of 32, max 960 |
-| **Input Format** | FP32, BGR, normalized `(x/255 - mean) / std` with the ImageNet mean/std; the `ocr_pipeline` BLS builds this from the uint8 pixels it receives |
+| **Input Format** | FP32, BGR, normalized `(x/255 - mean) / std` with the ImageNet mean/std; the uint8 detector builds this in its graph from the uint8 pixels it receives |
 | **Output Shape** | `[B, 1, H, W]` probability map |
 | **Output Range** | [0, 1] sigmoid probabilities |
 | **Max Batch Size** | 4 |
@@ -154,9 +155,8 @@ wc -l models/paddleocr_rec_trt/ppocrv6_dict.txt
 docker compose restart triton-server
 
 # Or load specific models via API
-curl -X POST localhost:4600/v2/repository/models/paddleocr_det_trt/load
-curl -X POST localhost:4600/v2/repository/models/paddleocr_rec_trt/load
-curl -X POST localhost:4600/v2/repository/models/ocr_pipeline/load
+curl -X POST localhost:4600/v2/repository/models/paddleocr_det_trt_uint8/load
+curl -X POST localhost:4600/v2/repository/models/paddleocr_rec_trt_uint8/load
 ```
 
 #### Verify Models Loaded
@@ -167,9 +167,8 @@ curl -s localhost:4600/v2/models | jq '.models[] | select(.name | startswith("pa
 
 Expected output:
 ```json
-{"name": "paddleocr_det_trt", "state": "READY"}
-{"name": "paddleocr_rec_trt", "state": "READY"}
-{"name": "ocr_pipeline", "state": "READY"}
+{"name": "paddleocr_det_trt_uint8", "state": "READY"}
+{"name": "paddleocr_rec_trt_uint8", "state": "READY"}
 ```
 
 #### Run Tests
@@ -188,15 +187,14 @@ curl -X POST http://localhost:4603/ocr/predict -F "image=@your_image.jpg"
 The Triton configs are the source of truth; read them rather than a copy here.
 
 The batch size, instance count, GPU and queue delay of each model are in its file:
-`models/paddleocr_det_trt/config.pbtxt` and `models/paddleocr_rec_trt/config.pbtxt` (`tensorrt_plan`, dynamic
-batching) and `models/ocr_pipeline/config.pbtxt` (`python` BLS, `max_batch_size: 0` because the BLS batches
-itself, no dynamic batching). The recognizer ships one instance as a baseline for 12 GB cards.
+`models/paddleocr_det_trt_uint8/config.pbtxt` and `models/paddleocr_rec_trt_uint8/config.pbtxt` (`tensorrt_plan`, dynamic
+batching). The recognizer ships one instance as a baseline for 12 GB cards.
 
-The pipeline takes `ocr_images` (the resized UINT8 BGR frame), `original_image` (the full-size UINT8
-frame the crops are cut from) and `orig_shape`. It returns up to 128 texts per image:
-`num_texts`, `text_boxes` (`[128, 8]` quadrilaterals), `text_boxes_normalized` (`[128, 4]`),
-`texts`, `text_scores` (detection), `rec_scores` (recognition, the mean over a line's characters) and `rec_char_min` (the lowest single-character probability of each line; 0.0 for padded or empty slots, -1.0 when recognition failed). It is an internal pipeline output: the frame engine's OCR branch (`native/frame_engine/src/branches/ocr/`) hands it to the region cascade, which stores it as `text_conf_char_min` on a region box; the `/ocr/predict` and `/analyze` responses do not carry it (each line there has `det_score` and `rec_score` only). An FP32 pipeline config is
-refused at request time with the `./openprocessor models repair` hint. The installer GPU profiles set the instance counts.
+The branch returns up to `max_lines` texts per image: the quadrilaterals, texts, detection scores,
+recognition scores (the mean over a line's characters) and `ocr_char_min` (the lowest single-character probability
+of each line). The frame engine's OCR branch (`native/frame_engine/src/branches/ocr/`) hands them to the
+region cascade, which stores the last as `text_conf_char_min` on a region box; the `/ocr/predict` and `/analyze`
+responses do not carry it (each line there has `det_score` and `rec_score` only). The installer GPU profiles set the instance counts.
 
 ---
 
@@ -313,14 +311,13 @@ Measured `/ocr/predict` throughput and latency are in [PERFORMANCE.md](PERFORMAN
 ## The frame engine's `ocr` branch
 
 The frame engine (`native/frame_engine/`, see [ARCHITECTURE](ARCHITECTURE.md)) runs OCR as a branch of one photo's plan: the photo is decoded once on the GPU and
-the text detector's input and every text line are cut from that resident full-resolution frame by CUDA kernels. It does not replace the `ocr_pipeline`
-model above (the API's `/ocr` route still uses it); it is what the plan routes use.
+the text detector's input and every text line are cut from that resident full-resolution frame by CUDA kernels. The API's `/ocr` route and the region cascade both use it.
 
 | Step | Where | What |
 |---|---|---|
 | Detector input | GPU kernel | the frame resized as PaddleX `DetResizeForTest` does (`det_limit` `min` raises the shorter side to `det_side`, `max` caps the longer; never beyond `det_max_side`, the detector engine's profile, 1920), written as uint8 BGR |
 | Detector | `paddleocr_det_trt_uint8` | uint8 input, `(x/255 - mean)/std` in the graph, probability map out |
-| Text boxes | host, on the map | PaddleOCR's DB post-process (threshold 0.2, box score 0.45, unclip 1.4, `pyclipper`), reading order |
+| Text boxes | host, on the map | PaddleOCR's DB post-process (threshold 0.2, box score 0.45, unclip 1.4, Clipper polygon offset ported to Rust), reading order |
 | Line crops | GPU kernel | each quadrilateral warped from the full-resolution frame to 48 pixels high straight into the recogniser batch (perspective cut, quarter turn of a tall line, resize composed into one sampling) |
 | Recogniser | `paddleocr_rec_trt_uint8` | batches by PaddleOCR's recipe (sorted by width over height, padded to the widest, at least 320, at most `batch` lines), uint8 input, arg-max in the graph: a call returns `indices` and `scores` `[B, T]`, no `[B, T, 18710]` tensor |
 | Text | host | CTC collapse of the small tensor |
@@ -331,15 +328,15 @@ nothing else; past `max_lines` the lowest detector scores are dropped and counte
 Device memory (RTX A6000, TensorRT 11, the plans run at their profile maximum, and loaded into Triton with the shipped two instances each): the detector profile is 1 x 1920 x 1920 (one call per photo)
 and the recogniser's 16 x 48 x 2048 (`UINT8_MAX_BATCH` in the two exporters; the wire's `ocr.batch` and `ocr.det_max_side` are bounded by the same numbers). One execution context needs 385 MiB
 (detector) and 734 MiB (recogniser) on top of 32 MiB of weights each; the model server's process grew by 828 MiB for the detector and 1,552 MiB for the recogniser, 2.4 GB for the pair
-(1.2 GB at one instance each). Larger profiles only reserve memory the branch never uses: 4 x 1920 and 64 x 2048 cost 3.3 GB and 5.9 GB loaded (9.3 GB the pair). For comparison the pipeline's FP32 pair
+(1.2 GB at one instance each). Larger profiles only reserve memory the branch never uses: 4 x 1920 and 64 x 2048 cost 3.3 GB and 5.9 GB loaded (9.3 GB the pair). For comparison the FP32 pair
 needs 400 and 1,768 MiB per context at its maximum, and the recogniser's `[B, T, 18710]` output adds 1.2 GB of buffers at batch 64 that the arg-max build does not have.
 
-What differs from `ocr_pipeline`, one factor at a time on the 400 COCO-Text images of the public set (strict end-to-end F1 at recogniser confidence 0.8; the pipeline's own value is 0.186):
+What differed from the Python pipeline the branch replaced, one factor at a time on the 400 COCO-Text images of the public set (strict end-to-end F1 at recogniser confidence 0.8; that pipeline's own value was 0.186):
 
-| Difference | Pipeline | `ocr` branch (the reference: PaddleX release/3.3, the code PaddleOCR 3.x runs) | Effect alone |
+| Difference | Replaced pipeline | `ocr` branch (the reference: PaddleX release/3.3, the code PaddleOCR 3.x runs) | Effect alone |
 |---|---|---|---|
 | Detector size | long side to 960, up to 640 if smaller (`native/frame_engine/src/branches/ocr/`) | `DetResizeForTest`: the short side raised to 736, never shrunk, capped by the engine profile (1920) | 0.193 to 0.238 (spotted words 0.431 to 0.501) |
-| Channel order into the detector | RGB after normalising BGR (`models/ocr_pipeline/1/model.py`) | BGR, as the model's `inference.yml` (`DecodeImage img_mode: BGR`) | 0.186 to 0.193 |
+| Channel order into the detector | RGB after normalising BGR | BGR, as the model's `inference.yml` (`DecodeImage img_mode: BGR`) | 0.186 to 0.193 |
 | Box score and thresholds | centre pixel of the map, 0.4 / 1.5 / 1000 candidates, dilation | mean of the map inside the box, the model's 0.45 / 1.4 / 3000, no dilation | precision up, recall down, F1 equal |
 | Crop interpolation | linear | bicubic in the reference; the kernel samples the frame once, bilinear | none |
 | Recogniser batching | one call per crop | PaddleOCR's recipe (sorted, padded to the widest, at least 320) | +0.018 character accuracy on COCO-Text word crops (0.5706 against 0.5522) |
@@ -443,9 +440,8 @@ models/
 │   ├── 1/model.plan              # TensorRT recognition engine
 │   ├── config.pbtxt              # Triton config
 │   └── ppocrv6_dict.txt          # Character dictionary (18708 chars, multilingual)
-└── ocr_pipeline/
-    ├── 1/model.py                # Python BLS orchestrator
-    └── config.pbtxt              # Triton config
+├── paddleocr_det_trt_uint8/      # the engine's detector (config.pbtxt, built plan)
+└── paddleocr_rec_trt_uint8/      # the engine's recogniser (config.pbtxt, built plan)
 ```
 
 ### Source Files

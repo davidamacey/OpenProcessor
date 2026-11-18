@@ -178,7 +178,8 @@ def app_client_config_store(monkeypatch: pytest.MonkeyPatch) -> TestClient:
             {'name': 'license_plate_detector', 'state': 'READY', 'version': '1'},
             {'name': 'paddleocr_det_trt', 'state': 'READY', 'version': '1'},
             {'name': 'paddleocr_rec_trt', 'state': 'READY', 'version': '1'},
-            {'name': 'ocr_pipeline', 'state': 'READY', 'version': '1'},
+            {'name': 'paddleocr_det_trt_uint8', 'state': 'READY', 'version': '1'},
+            {'name': 'paddleocr_rec_trt_uint8', 'state': 'READY', 'version': '1'},
         ]
 
     monkeypatch.setattr(

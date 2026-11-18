@@ -36,8 +36,6 @@ export function choiceList(
       return vocab.registry_classes.map((e) => e.choice);
     case 'text_reader_modes':
       return vocab.text_reader_modes.map((e) => e.choice);
-    case 'ocr_pipeline_models':
-      return vocab.ocr.pipeline_models.map((e) => e.choice);
     case 'ocr_rec_models':
       return vocab.ocr.rec_models.map((e) => e.choice);
     default:

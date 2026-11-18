@@ -102,7 +102,6 @@ export type ProfileFieldType =
 export type ChoicesFrom =
   | 'detectors'
   | 'segmenters'
-  | 'ocr_pipeline_models'
   | 'ocr_rec_models'
   | 'registry_classes'
   | 'text_reader_modes'
@@ -287,7 +286,6 @@ export interface ConfigVocabulary {
   };
   ocr: {
     available: boolean;
-    pipeline_models: VocabModel[];
     det_models: VocabModel[];
     rec_models: VocabModel[];
   };

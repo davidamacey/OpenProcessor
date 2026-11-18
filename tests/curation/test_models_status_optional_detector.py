@@ -71,8 +71,8 @@ async def test_detector_missing_from_index_with_segmenter_is_optional_not_instal
             return httpx.Response(
                 200,
                 json=[
-                    {'name': 'paddleocr_det_trt', 'version': '1', 'state': 'READY'},
-                    {'name': 'paddleocr_rec_trt', 'version': '1', 'state': 'READY'},
+                    {'name': 'paddleocr_det_trt_uint8', 'version': '1', 'state': 'READY'},
+                    {'name': 'paddleocr_rec_trt_uint8', 'version': '1', 'state': 'READY'},
                 ],
             )
         if 'metrics' in request.url.path:
@@ -91,7 +91,7 @@ async def test_detector_missing_from_index_with_segmenter_is_optional_not_instal
     # A present-but-unloaded model (in the index but not READY) keeps the
     # unchanged 'not_ready' status -- confirms the new branch is scoped to
     # index-absence, not to "any non-ready state".
-    ocr_rec_entry = models_by_name['paddleocr_rec_trt']
+    ocr_rec_entry = models_by_name['paddleocr_rec_trt_uint8']
     assert ocr_rec_entry['status'] == 'ready'  # sanity: our mock lists it READY
 
     # Every non-detector, non-segmenter, non-VLM entry stays optional=False.

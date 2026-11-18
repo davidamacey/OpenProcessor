@@ -32,6 +32,8 @@ if TYPE_CHECKING:
 
     import pytest
 
+    from src.domain import frame_engine_wire as wire
+
 ITEMS = base_curation_config().items_index
 VLM_HOST = 'a.vlm.test'
 SEGMENTER_URL = 'http://seg.test:8000'
@@ -153,10 +155,11 @@ class Stack:
 class _PictureEngine(FakeDerivedEngine):
     """The fake engine writing real pictures, for the stages that decode a crop."""
 
-    def _write(self, kind: str, name: str, image_id: str) -> None:
+    def _write(self, kind: str, name: str, derived: wire.DerivedSpec) -> None:
         buf = io.BytesIO()
         Image.new('RGB', (64, 48), (90, 120, 150)).save(buf, format='JPEG')
-        (derived_folder(self.store, kind, image_id) / name).write_bytes(buf.getvalue())
+        folder = derived_folder(self.store, kind, derived.image_id, derived.project_key)
+        (folder / name).write_bytes(buf.getvalue())
 
 
 def _install_derived_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -242,7 +245,6 @@ def profile_body(**over: Any) -> dict[str, Any]:
         detector_model='',
         text_reader='none',
         text_hint_enabled=False,
-        ocr_pipeline_model='',
         segmenter_text_prompt='wheel',
         region_class_name='wheel',
         display_name='Wheels',

@@ -144,7 +144,7 @@ def _resolve(mode: str, vlm: str | None, ocr: Any) -> dict[str, Any]:
         vlm_confidence='high',
         vlm_engine='vlm-model',
         ocr=ocr,
-        ocr_reader=Reader('paddleocr_rec_trt', '1'),
+        ocr_reader=Reader('paddleocr_rec_trt_uint8', '1'),
         normalizer=REF_CFG.normalizer,
         confusables={},
         rules=REF_RULES,

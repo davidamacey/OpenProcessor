@@ -57,7 +57,7 @@ model_setup_group_models() {
         yolo) echo "yolov11_small_trt_end2end" ;;
         mobileclip) echo "mobileclip2_s2_image_encoder mobileclip2_s2_text_encoder" ;;
         faces) echo "scrfd_10g_bnkps arcface_w600k_r50 scrfd_10g_bnkps_uint8 arcface_w600k_r50_uint8" ;;
-        ocr) echo "paddleocr_det_trt paddleocr_rec_trt ocr_pipeline paddleocr_det_trt_uint8 paddleocr_rec_trt_uint8" ;;
+        ocr) echo "paddleocr_det_trt paddleocr_rec_trt paddleocr_det_trt_uint8 paddleocr_rec_trt_uint8" ;;
         pe) echo "pe_image_encoder pe_crop_encoder pe_text_encoder" ;;
         *) echo "" ;;
     esac
@@ -82,8 +82,7 @@ model_setup_group_outputs() {
 # model_setup_group_engines NAME -> one line per TensorRT engine the group builds, tab
 # separated: model, the ONNX (relative to OP_DIR) it is built from, the precision the
 # build is designed for. These are the engines that carry a build stamp
-# (.install/precision.tsv, see model_setup.sh); ocr_pipeline is a Python backend and
-# the PE text tower plan is parity-gated at build (export/pe_text_engine.py) but has no stamp: a changed
+# (.install/precision.tsv, see model_setup.sh); the PE text tower plan is parity-gated at build (export/pe_text_engine.py) but has no stamp: a changed
 # text-engine recipe is NOT detected by the stamp check; only the output-file check above rebuilds a missing plan.
 model_setup_group_engines() {
     local t=$'\t'

@@ -188,7 +188,6 @@ def unload_models_for_memory() -> None:
     print('\nFreeing GPU memory by unloading models...')
 
     models_to_unload = [
-        'ocr_pipeline',
         'paddleocr_det_trt',
         'paddleocr_rec_trt',
         'yolov11_small_trt_end2end',

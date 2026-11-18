@@ -179,13 +179,25 @@ async def _check_ocr_models(
     if not triton_reachable:
         severity = 'error' if for_activation else 'warning'
         issues.append(
-            _issue(
-                'triton_unreachable', severity, 'Triton is unreachable', field='ocr_pipeline_model'
-            )
+            _issue('triton_unreachable', severity, 'Triton is unreachable', field='text_reader')
         )
         return issues
-    for field in ('ocr_pipeline_model', 'ocr_rec_model'):
-        name = getattr(profile, field)
+    from src.services.engine_inference import OCR_DETECTOR
+
+    # The text runs on the engine's detector and on the recogniser the profile names.
+    if not profile.ocr_rec_model:
+        issues.append(
+            _issue(
+                'ocr_model_not_found',
+                'error',
+                'the profile reads text but names no OCR recogniser (ocr_rec_model is empty)',
+                field='ocr_rec_model',
+            )
+        )
+    for name, field in (
+        (profile.ocr_rec_model, 'ocr_rec_model'),
+        (OCR_DETECTOR, 'text_reader'),
+    ):
         if not name:
             continue
         if name not in states:

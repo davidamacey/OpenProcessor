@@ -225,15 +225,6 @@ def test_pydantic_is_declared_explicitly_in_every_runtime_manifest() -> None:
         assert specs.get('pydantic', '').startswith('=='), manifest
 
 
-def test_the_image_only_pin_files_carry_the_manifest_releases() -> None:
-    """Triton's torch pair and OpenCV are the same releases as requirements.txt."""
-    runtime = _file_specs('requirements.txt')
-    for path in ('docker/triton/requirements-torch.txt', 'docker/triton/requirements.txt'):
-        for name, spec in _file_specs(path).items():
-            if _family(name) in {'torch', 'torchvision', 'opencv-python'}:
-                assert runtime[_family(name)] == spec, (path, name)
-
-
 def test_mlflow_client_pins_equal_the_server_image_release() -> None:
     compose = (ROOT / 'docker-compose.yml').read_text(encoding='utf-8')
     (tag,) = re.findall(r'MLFLOW_IMAGE:-ghcr\.io/mlflow/mlflow:v(\S+?)\}', compose)

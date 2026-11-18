@@ -61,7 +61,10 @@ class TestRederive:
         assert target['text'] == 'VWY7977'
         assert target['text_source'] == 'ocr'
         assert target['text_confidence'] is None
-        assert (target['text_reader'], target['text_reader_version']) == ('paddleocr_rec_trt', '1')
+        assert (target['text_reader'], target['text_reader_version']) == (
+            'paddleocr_rec_trt_uint8',
+            '1',
+        )
         assert target['text_fold'] == 'VWY7977'
         assert target['text_choice'] == 'vlm_invalid'
         assert target['text_vlm_invalid'] == 'placeholder'

@@ -19,7 +19,6 @@ from __future__ import annotations
 from typing import Any, Protocol
 
 from src.config.env import env_str
-from src.config.settings import TritonModelConfig
 
 
 PROFILES = ('full', 'ingest')
@@ -28,15 +27,6 @@ PROFILES = ('full', 'ingest')
 class _SyncClient(Protocol):
     def is_model_ready(self, model_name: str) -> bool: ...
     def load_model(self, model_name: str) -> None: ...
-
-
-# Models that call other models inside Triton (BLS): those must be loaded before the caller.
-_CALLS = {
-    TritonModelConfig.OCR_PIPELINE_MODEL: (
-        TritonModelConfig.OCR_DET_MODEL,
-        TritonModelConfig.OCR_REC_MODEL,
-    ),
-}
 
 
 def on_demand() -> bool:
@@ -50,8 +40,6 @@ def on_demand() -> bool:
 def ensure_loaded_sync(client: _SyncClient, model_name: str) -> None:
     if not on_demand():
         return
-    for dep in _CALLS.get(model_name, ()):
-        ensure_loaded_sync(client, dep)
     if client.is_model_ready(model_name):
         return
     try:
@@ -65,8 +53,6 @@ async def ensure_loaded(client: Any, model_name: str) -> None:
     """``client`` is a ``tritonclient.grpc.aio`` client."""
     if not on_demand():
         return
-    for dep in _CALLS.get(model_name, ()):
-        await ensure_loaded(client, dep)
     if await client.is_model_ready(model_name):
         return
     try:

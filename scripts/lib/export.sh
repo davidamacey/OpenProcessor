@@ -99,7 +99,6 @@ unload_models_for_export() {
         "paddleocr_rec_trt"
         "paddleocr_det_trt_uint8"
         "paddleocr_rec_trt_uint8"
-        "ocr_pipeline"
     )
 
     # G-03: read the port THIS deployment's .env/shell actually set, not

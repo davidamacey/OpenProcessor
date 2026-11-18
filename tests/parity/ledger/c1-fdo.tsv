@@ -1,0 +1,34 @@
+# Lane FDo (chapter 1): the region profile no longer carries ocr_pipeline_model; the model it named is deleted.
+tests/curation/test_profile_validation.py::test_text_hint_inactive_no_ocr	gone: the warning and its gate on ocr_pipeline_model are deleted (lane FDo); the text hint follows text_hint_enabled and the segmenter
+tests/curation/test_region_vocabulary.py::test_regions_vocabulary_text_hint_needs_an_ocr_pipeline	gone: the text hint no longer depends on an OCR pipeline model (lane FDo); tests/curation/test_example_profiles.py keeps the text-free wheel profile off
+tests/test_model_residency.py::test_a_pipeline_model_loads_the_models_it_calls_first	gone: ocr_pipeline, the only model that called other models inside Triton, is deleted (lane FDo); model_residency no longer carries a calls table
+tests/test_model_residency.py::test_the_async_path_loads_pipeline_dependencies_too	gone: ocr_pipeline, the only model that called other models inside Triton, is deleted (lane FDo); model_residency no longer carries a calls table
+tests/ocr/test_ocrv6_swap.py::test_bls_loads_ocrv6_dictionary_and_det_normaliser	gone: the ocr_pipeline Python-backend model is deleted (lane FDo); the engine's ocr branch does detection, unclipping and recognition
+tests/ocr/test_ocrv6_swap.py::test_det_normalisation_values	gone: the ocr_pipeline Python-backend model is deleted (lane FDo); the engine's ocr branch does detection, unclipping and recognition
+tests/ocr/test_ocrv6_swap.py::test_model_version_bumped_for_char_min	gone: the ocr_pipeline Python-backend model is deleted (lane FDo); the engine's ocr branch does detection, unclipping and recognition
+tests/ocr/test_rec_char_min.py::test_call_recognition_returns_char_min_per_crop	gone: the ocr_pipeline Python-backend model is deleted (lane FDo); the engine's ocr branch does detection, unclipping and recognition
+tests/ocr/test_rec_char_min.py::test_char_min_is_the_minimum_over_decoded_characters	gone: the ocr_pipeline Python-backend model is deleted (lane FDo); the engine's ocr branch does detection, unclipping and recognition
+tests/ocr/test_rec_char_min.py::test_char_min_is_zero_for_a_line_with_no_decoded_characters	gone: the ocr_pipeline Python-backend model is deleted (lane FDo); the engine's ocr branch does detection, unclipping and recognition
+tests/ocr/test_rec_char_min.py::test_failed_recognition_uses_the_minus_one_sentinel_for_char_min	gone: the ocr_pipeline Python-backend model is deleted (lane FDo); the engine's ocr branch does detection, unclipping and recognition
+tests/ocr/test_rec_char_min.py::test_response_carries_rec_char_min_padded_with_zero	gone: the ocr_pipeline Python-backend model is deleted (lane FDo); the engine's ocr branch does detection, unclipping and recognition
+tests/ocr/test_rec_char_min.py::test_texts_and_rec_scores_are_byte_identical_to_the_old_decoder	gone: the ocr_pipeline Python-backend model is deleted (lane FDo); the engine's ocr branch does detection, unclipping and recognition
+tests/test_ocr_pipeline_rec_width.py::test_genuine_backend_failure_is_not_silently_scored_zero	gone: the ocr_pipeline Python-backend model is deleted (lane FDo); the engine's ocr branch does detection, unclipping and recognition
+tests/test_ocr_pipeline_rec_width.py::test_narrow_crop_clamped_to_engine_min_width	gone: the ocr_pipeline Python-backend model is deleted (lane FDo); the engine's ocr branch does detection, unclipping and recognition
+tests/test_ocr_uint8_inputs.py::TestPipelineBLS::test_crop_source_is_the_uint8_hwc_array	gone: the ocr_pipeline Python-backend model is deleted (lane FDo); the engine's ocr branch does detection, unclipping and recognition
+tests/test_ocr_uint8_inputs.py::TestPipelineBLS::test_float_input_is_refused	gone: the ocr_pipeline Python-backend model is deleted (lane FDo); the engine's ocr branch does detection, unclipping and recognition
+tests/test_ocr_uint8_inputs.py::TestPipelineBLS::test_uint8_is_normalized_for_the_detector	gone: the ocr_pipeline Python-backend model is deleted (lane FDo); the engine's ocr branch does detection, unclipping and recognition
+tests/test_ocr_unclip_pyclipper.py::TestDeclaredRequirement::test_offline_tests_install_pyclipper	gone: the ocr_pipeline Python-backend model is deleted (lane FDo); the engine's ocr branch does detection, unclipping and recognition
+tests/test_ocr_unclip_pyclipper.py::TestDeclaredRequirement::test_triton_image_installs_pyclipper_pinned	gone: the ocr_pipeline Python-backend model is deleted (lane FDo); the engine's ocr branch does detection, unclipping and recognition
+tests/test_ocr_unclip_pyclipper.py::TestMissingDependency::test_import_fails_loudly_without_pyclipper	gone: the ocr_pipeline Python-backend model is deleted (lane FDo); the engine's ocr branch does detection, unclipping and recognition
+tests/test_ocr_unclip_pyclipper.py::TestUnclip::test_line_grows_by_the_db_offset	gone: the ocr_pipeline Python-backend model is deleted (lane FDo); the engine's ocr branch does detection, unclipping and recognition
+tests/test_ocr_unclip_pyclipper.py::TestUnclip::test_square_grows_evenly	gone: the ocr_pipeline Python-backend model is deleted (lane FDo); the engine's ocr branch does detection, unclipping and recognition
+tests/test_requirements_contract.py::test_the_image_only_pin_files_carry_the_manifest_releases	gone: the Triton image has no torch or OpenCV install any more, every model is a TensorRT plan (lane FDo)
+tests/test_triton_instance_budget.py::test_ocr_pipeline_ships_more_than_one_instance	gone: ocr_pipeline, the only Python-backend model, is deleted (lane FDo)
+tests/test_triton_instance_budget.py::test_every_python_gpu_model_records_its_memory_per_instance	gone: no Python-backend model is left (lane FDo)
+tests/test_triton_instance_budget.py::test_profile_ocr_instances_fit_the_python_backend_budget	gone: the profiles carry no ocr_pipeline_instances or python_backend_budget_mib any more (lane FDo)
+tests/test_triton_instance_budget.py::test_committed_python_instances_fit_the_standard_budget	gone: no Python-backend model is left (lane FDo)
+tests/test_triton_instance_budget.py::test_profile_instances_grow_with_the_card	gone: the profiles carry no ocr_pipeline_instances any more (lane FDo)
+tests/test_triton_instance_budget.py::test_installer_applies_the_profile_count_to_ocr_pipeline	gone: the installer no longer generates a config for ocr_pipeline (lane FDo)
+tests/installer/test_model_seed_sync.py::test_the_shipped_ocr_pipeline_carries_a_version	gone: ocr_pipeline is deleted (lane FDo)
+tests/installer/test_model_seed_sync.py::test_the_shipped_ocr_pipeline_replaces_an_unversioned_install	gone: ocr_pipeline is deleted (lane FDo); the seed sync keeps its generic tests
+tests/curation/test_detection_profile.py::test_ocr_rec_model_defaults_to_the_real_triton_directory_name	python: tests/curation/test_detection_profile.py::test_ocr_rec_model_defaults_to_the_recogniser_the_engine_runs

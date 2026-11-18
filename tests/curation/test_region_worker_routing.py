@@ -290,7 +290,7 @@ class TestRouting:
         # text-hint write.
         assert box['detector'] == 'sam3'
         chain = doc.get(F.detector_chain) or []
-        assert any('paddleocr_rec_trt:text_hint:hit' in s for s in chain)
+        assert any('paddleocr_rec_trt_uint8:text_hint:hit' in s for s in chain)
         assert any('sam3:combined_verify_ok' in s for s in chain)
 
     @pytest.mark.asyncio

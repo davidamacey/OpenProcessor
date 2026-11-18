@@ -62,7 +62,6 @@ TEST_ROUTES: dict[tuple[str, str], dict[str, Any]] = {
             'detector_model': '',
             'text_reader': 'none',
             'text_hint_enabled': False,
-            'ocr_pipeline_model': '',
             'segmenter_text_prompt': 'wheel',
             'region_class_name': 'wheel',
             'display_name': 'Wheels',

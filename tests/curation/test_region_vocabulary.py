@@ -365,25 +365,6 @@ def test_regions_vocabulary_text_free_profile_serves_no_text_vocabulary(
     assert summary['text_hint_enabled'] is False
 
 
-def test_regions_vocabulary_text_hint_needs_an_ocr_pipeline(
-    client: TestClient, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from src.services.detection import profile_registry
-
-    monkeypatch.setenv('OP_REGION_PROFILE_PATH', EXAMPLE_LICENSE_PLATE_PROFILE_PATH)
-    monkeypatch.setenv('OP_REGION_DETECTION_OCR_PIPELINE_MODEL', '')
-    profile_registry._reset_registry_for_tests()
-    try:
-        body = client.get('/curation/projects/default/regions/vocabulary').json()
-        assert 'ocr' not in {d['role'] for d in body['detectors']}
-        assert 'segmenter_text_hint' not in {s['id'] for s in body['region_sources']}
-        # Text reading is independent of the hint.
-        assert body['region_profile']['reads_text'] is True
-        assert body['text_rules'] is not None
-    finally:
-        profile_registry._reset_registry_for_tests()
-
-
 @pytest.mark.usefixtures('reference_region_profile')
 def test_regions_vocabulary_text_reading_profile_summary(client: TestClient) -> None:
     summary = client.get('/curation/projects/default/regions/vocabulary').json()['region_profile']

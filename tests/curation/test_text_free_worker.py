@@ -150,7 +150,7 @@ class TestTextFreeWrites:
             primary=None,
             segmenter=SEG_BOX,
             vlm_url='',
-            profile_overrides={**TEXT_FREE, 'ocr_pipeline_model': ''},
+            profile_overrides=TEXT_FREE,
         )
         F = get_region_fields()
         doc = fake_os.live['c1']
@@ -180,7 +180,7 @@ class TestTextHintOptional:
             primary=None,
             segmenter=None,
             vlm_url='',
-            profile_overrides={**TEXT_FREE, 'ocr_pipeline_model': ''},
+            profile_overrides=TEXT_FREE,
         )
         F = get_region_fields()
         doc = fake_os.live['c1']
@@ -275,7 +275,7 @@ class TestLegacyCascade:
             primary=None,
             segmenter=None,
             vlm_url='',
-            profile_overrides={**TEXT_FREE, 'detector_model': '', 'ocr_pipeline_model': ''},
+            profile_overrides={**TEXT_FREE, 'detector_model': ''},
         )
         F = get_region_fields()
         doc = fake_os.live['c1']

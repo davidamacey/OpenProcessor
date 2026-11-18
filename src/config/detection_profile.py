@@ -65,9 +65,9 @@ class DetectionProfile:
     text_hint_len_max: int = 10
     # OCR text-hint re-pass after a segmenter miss: locate text on the item
     # crop and re-prompt the segmenter on a sub-crop around it. Runs only
-    # when this is on, ``ocr_pipeline_model`` is set and the segmenter leg
-    # is enabled (see ``text_hint_active``). Independent of ``text_reader``:
-    # the hint can locate a text-bearing region without storing its text.
+    # when this is on and the segmenter leg is enabled (see ``text_hint_active``).
+    # Independent of ``text_reader``: the hint can locate a text-bearing region
+    # without storing its text.
     text_hint_enabled: bool = True
     # Require both a letter and a digit in a text-hint candidate's text.
     # Off by default; a profile whose region text always mixes the two
@@ -84,9 +84,8 @@ class DetectionProfile:
     human_detector_version: str = '1'
 
     # OCR wiring.
-    ocr_rec_model: str = 'paddleocr_rec_trt'
+    ocr_rec_model: str = 'paddleocr_rec_trt_uint8'
     ocr_rec_version: str = '1'
-    ocr_pipeline_model: str = 'ocr_pipeline'
     # Region-text reader (src/services/detection/region_text.py). Which
     # reader fills ``region_text``: 'vlm' (the verify call's reading),
     # 'ocr' (the OCR pipeline on the region crop), 'vlm_then_ocr' (OCR
@@ -194,7 +193,7 @@ class DetectionProfile:
 
     def text_hint_active(self, segmenter_enabled: bool) -> bool:
         """Whether the OCR text-hint re-pass runs for this profile."""
-        return self.text_hint_enabled and bool(self.ocr_pipeline_model) and segmenter_enabled
+        return self.text_hint_enabled and segmenter_enabled
 
     @classmethod
     def from_env(

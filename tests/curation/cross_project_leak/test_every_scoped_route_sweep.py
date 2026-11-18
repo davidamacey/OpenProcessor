@@ -27,6 +27,9 @@ Per route, both passes assert:
 - a mutating route sends a valid body (a 422 means "unmapped body") and
   really writes (to the bound project's indexes or dirs) unless listed in
   ``NO_WRITE`` with a reason.
+- every file a request adds to the derived-file store lies under the bound
+  project's key (``projects/<key>/``); a read may cut a file, never under
+  another project's key.
 Across the second pass, the first project's directories are byte-for-byte
 unchanged.
 
@@ -67,6 +70,7 @@ from curation.cross_project_leak._route_tables import (
     UUID_JOB_ID,
 )
 from curation.cross_project_leak._seeders import NAME_FOR, PREPARE
+from curation.cross_project_leak._store_scope import added_outside_project, store_files
 
 
 if TYPE_CHECKING:
@@ -154,7 +158,8 @@ def _markers(slug: str) -> tuple[str, ...]:
 
 def _written_tree(env: LeakEnv) -> dict[str, str]:
     """What a route may have written under the sweep's root: everything but the derived-file store,
-    which holds the engine's cache of cuts a read made (the cut is not a write of the project)."""
+    which holds the engine's cache of cuts a read made (the cut is not a write of the project;
+    where a cut lands is checked in :func:`_sweep` against the bound project's key)."""
     return _dir_digest([p for p in env.root.iterdir() if p.name != 'store'])
 
 
@@ -194,6 +199,8 @@ def _sweep(
     route issued, counted per index role, the status each route answered)."""
     app, records = env.app, env.records
     own_indexes = set(records[slug].resources.indexes.values())
+    project_key = records[slug].lock_key
+    assert project_key is not None, f'{slug} has no lock_key'
     # An event names its project by the bound record's row id (a record without one by slug).
     own_event_targets = {slug, str(records[slug].id)}
     foreign_indexes = {
@@ -228,6 +235,7 @@ def _sweep(
         if key in PREPARE:
             PREPARE[key](env, slug)
         tree_before = _written_tree(env) if method != 'GET' else {}
+        store_before = store_files(env.root / 'store')
         kwargs = bodies.get(key) or READ_QUERIES.get(key)
         if key in SLUG_QUERIES:
             kwargs = SLUG_QUERIES[key](slug)
@@ -237,6 +245,12 @@ def _sweep(
         route_accesses = env.accesses[before_access:]
         route_writes = env.transport.writes[before_write:]
         route_events = env.events[before_events:]
+        leaks.extend(
+            f'[{slug}] {method} {key[1]}: added {path} to the store, outside projects/{project_key}/'
+            for path in added_outside_project(
+                store_before, store_files(env.root / 'store'), project_key
+            )
+        )
         tag = f'[{slug}] {method} {key[1]}'
         roles[key] = collections.Counter(
             shape

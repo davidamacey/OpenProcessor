@@ -86,9 +86,7 @@ models/
 │   ├── 1/model.plan
 │   └── config.pbtxt
 ├── paddleocr_det_trt_uint8/            # frame engine's detector (uint8 `x`, `--uint8`)
-├── paddleocr_rec_trt_uint8/            # frame engine's recogniser (uint8 `x`, arg-max in the graph, `--uint8`)
-└── ocr_pipeline/                       # OCR BLS pipeline (calls the two above)
-    └── config.pbtxt
+└── paddleocr_rec_trt_uint8/            # frame engine's recogniser (uint8 `x`, arg-max in the graph, `--uint8`)
 ```
 
 ## Usage

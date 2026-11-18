@@ -24464,13 +24464,6 @@
             "title": "Det Models",
             "type": "array"
           },
-          "pipeline_models": {
-            "items": {
-              "$ref": "#/components/schemas/OcrModelEntry"
-            },
-            "title": "Pipeline Models",
-            "type": "array"
-          },
           "rec_models": {
             "items": {
               "$ref": "#/components/schemas/OcrModelEntry"
@@ -24481,7 +24474,6 @@
         },
         "required": [
           "available",
-          "pipeline_models",
           "det_models",
           "rec_models"
         ],
@@ -30104,13 +30096,8 @@
             "title": "Max Regions Per Item",
             "type": "integer"
           },
-          "ocr_pipeline_model": {
-            "default": "ocr_pipeline",
-            "title": "Ocr Pipeline Model",
-            "type": "string"
-          },
           "ocr_rec_model": {
-            "default": "paddleocr_rec_trt",
+            "default": "paddleocr_rec_trt_uint8",
             "title": "Ocr Rec Model",
             "type": "string"
           },
@@ -30597,7 +30584,6 @@
                 "enum": [
                   "detectors",
                   "segmenters",
-                  "ocr_pipeline_models",
                   "ocr_rec_models",
                   "registry_classes",
                   "text_reader_modes"
@@ -42004,7 +41990,6 @@
               "ocr_model_not_found",
               "ocr_model_not_ready",
               "vlm_not_configured",
-              "text_hint_inactive_no_ocr",
               "text_fields_ignored",
               "display_name_missing",
               "parent_class_unknown",

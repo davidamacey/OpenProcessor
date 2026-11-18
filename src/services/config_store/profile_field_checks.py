@@ -219,15 +219,6 @@ def _check_text_mode(profile: DetectionProfile) -> list[ValidationIssue]:
         issues.append(
             _issue('vlm_not_configured', 'warning', 'no VLM is configured; falls back to OCR')
         )
-    if profile.text_hint_enabled and not profile.ocr_pipeline_model:
-        issues.append(
-            _issue(
-                'text_hint_inactive_no_ocr',
-                'warning',
-                'text_hint_enabled but ocr_pipeline_model is empty',
-                field='ocr_pipeline_model',
-            )
-        )
     return issues
 
 

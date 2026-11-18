@@ -161,11 +161,11 @@ def _vlm_rows() -> list[dict[str, Any]]:
 
 
 def build_model_choices(
-    *, detector_ids: list[str], ocr_pipeline_ids: list[str], promoted_ids: list[str]
+    *, detector_ids: list[str], ocr_rec_ids: list[str], promoted_ids: list[str]
 ) -> list[dict[str, Any]]:
     """The full table. ``detector_ids`` are the selectable detection models
-    (the Triton index plus promoted models), ``ocr_pipeline_ids`` the OCR
-    pipeline models, ``promoted_ids`` the promoted (trained) models."""
+    (the Triton index plus promoted models), ``ocr_rec_ids`` the OCR
+    recognition models, ``promoted_ids`` the promoted (trained) models."""
     from src.services.detection.profile_registry import get_active_region_profile
     from src.services.training.profiles import get_profiles
 
@@ -214,10 +214,10 @@ def build_model_choices(
             'region_ocr',
             'Region text (OCR)',
             'region_profile',
-            profile.ocr_pipeline_model if profile is not None else None,
+            profile.ocr_rec_model if profile is not None else None,
             settable=True,
-            settable_via='PUT /region_profiles/{name} ocr_pipeline_model / ocr_rec_model',
-            choices=ocr_pipeline_ids,
+            settable_via='PUT /region_profiles/{name} ocr_rec_model',
+            choices=ocr_rec_ids,
         ),
         *_vlm_rows(),
         _row(

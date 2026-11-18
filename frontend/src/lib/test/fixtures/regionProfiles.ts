@@ -521,7 +521,6 @@ export function vocabularyFixture(): ConfigVocabulary {
     },
     ocr: {
       available: true,
-      pipeline_models: [model('ocr_pipeline', { configured: true })],
       det_models: [model('ocr_det_v1', { configured: true }), model('ocr_det_v2')],
       rec_models: [model('ocr_rec_v1', { configured: true })],
     },

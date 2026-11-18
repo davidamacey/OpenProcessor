@@ -30,6 +30,10 @@
       "was": "removed: the GPU decode is the frame-engine service; the API finds it at OP_FRAME_ENGINE_URL"
     },
     {
+      "name": "OCR_PIPELINE_MODEL",
+      "was": "removed: the text runs on the frame engine; no OCR pipeline model is served"
+    },
+    {
       "name": "OPENWEBUI_API_KEY",
       "was": "renamed to OP_VLM_API_KEY"
     },
@@ -204,6 +208,10 @@
     {
       "name": "OP_REGION_DETECTION_FEATURE_OUTPUT",
       "was": "removed: the profile feature_output field was removed"
+    },
+    {
+      "name": "OP_REGION_DETECTION_OCR_PIPELINE_MODEL",
+      "was": "removed: the text runs on the frame engine; no OCR pipeline model is served"
     },
     {
       "name": "OP_REGION_DETECTION_SAM_TEXT_PROMPT",

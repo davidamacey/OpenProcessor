@@ -51,7 +51,6 @@ pytest_plugins = [
     'fixtures.postgres_events',
     'fixtures.job_fixtures',
     '_records_world',
-    '_ocr_model_module',
     'projects.clone_state_fixture',
     'projects.photo_path_fixture',
     'curation.activation_state_fixtures',

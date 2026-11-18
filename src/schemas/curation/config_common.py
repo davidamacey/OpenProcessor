@@ -250,7 +250,6 @@ ValidationCode = Literal[
     'ocr_model_not_found',
     'ocr_model_not_ready',
     'vlm_not_configured',
-    'text_hint_inactive_no_ocr',
     'text_fields_ignored',
     'display_name_missing',
     'parent_class_unknown',

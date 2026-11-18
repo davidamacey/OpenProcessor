@@ -78,10 +78,10 @@ def test_untracked_model_in_the_seed_fails() -> None:
 
 def test_pyc_is_accepted_only_next_to_its_tracked_source() -> None:
     audit = _load()
-    tracked = TRACKED | {'src/utils/retry.py', 'models/ocr_pipeline/1/model.py'}
+    tracked = TRACKED | {'src/utils/retry.py', 'models/yolo/1/model.py'}
     ok = '/app/src/utils/__pycache__/retry.cpython-312.pyc'
     assert audit.untracked_files(DOCKERFILE, '.', tracked, {ok}) == []
-    no_source = f'{SEED}/ocr_pipeline/1/__pycache__/foo.cpython-312.pyc'
+    no_source = f'{SEED}/yolo/1/__pycache__/foo.cpython-312.pyc'
     orphan = '/app/src/__pycache__/ghost.cpython-312.pyc'
     assert audit.untracked_files(DOCKERFILE, '.', tracked, {no_source, orphan}) == [
         orphan,
@@ -193,7 +193,7 @@ REAL_TRACKED = {
     'src/utils/cpu_pool.py',
     'src/utils/retry.py',
     'src/utils/vectors.py',
-    'models/ocr_pipeline/config.pbtxt',
+    'models/paddleocr_det_trt/config.pbtxt',
     'models/pe_image_encoder/config.pbtxt',
     'models/paddleocr_rec_trt/ppocrv6_dict.txt',
     'models/yolo26_small_trt/labels.txt',

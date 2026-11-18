@@ -192,7 +192,7 @@ async def build_runtime(
     from src.config import get_curation_config
 
     _cfg = get_curation_config()
-    item_text_enabled = _cfg.item_text_enabled and bool(profile.ocr_pipeline_model)
+    item_text_enabled = _cfg.item_text_enabled and profile.reads_text
     item_text_min_conf = _cfg.item_text_min_confidence
     vlm = build_vlm(vlm_endpoint, pack) if vlm_endpoint is not None else None
     vlm_available = vlm is not None
