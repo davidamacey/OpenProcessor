@@ -88,8 +88,9 @@ def test_no_product_file_names_the_retired_helper_or_recipe() -> None:
     assert offenders == []
 
 
-def test_the_centre_square_geometry_serves_the_frame_only() -> None:
-    """``whole_square_geometry`` is the whole-frame square; a crop never calls it."""
+def test_the_centre_square_geometry_serves_the_frame_and_mobileclip_only() -> None:
+    """``whole_square_geometry`` cuts the frame and MobileCLIP's ``center_crop_bilinear``; the
+    ``letterbox`` recipe of the PE crop encoder never calls it."""
     callers = {
         str(p.relative_to(ENGINE_SRC))
         for p in sorted(ENGINE_SRC.rglob('*.rs'))
@@ -98,10 +99,16 @@ def test_the_centre_square_geometry_serves_the_frame_only() -> None:
     }
     assert callers == {'branches/embed.rs'}, callers
     source = (ENGINE_SRC / 'branches/embed.rs').read_text().split('#[cfg(test)]')[0]
-    frame_part, _, crop_part = source.partition('pub struct Chunk')
-    assert 'whole_square_geometry(' in frame_part
-    assert 'whole_square_geometry(' not in crop_part
-    assert 'letterbox_geometry(' in crop_part
+    assert '"letterbox" => Ok(Self::Letterbox)' in source
+    letterbox_arm, _, rest = source.partition('Self::Letterbox =>')[2].partition(
+        'Self::CenterCrop =>'
+    )
+    centre_arm = rest.partition('};')[0]
+    assert 'letterbox_geometry(' in letterbox_arm
+    assert 'whole_square_geometry(' not in letterbox_arm
+    assert 'whole_square_geometry(' in centre_arm
+    assert 'whole_square_geometry(' in source.partition('pub fn frame_square')[2]
+    assert len(re.findall(r'(?<!fn )\bwhole_square_geometry\(', source)) == 2
 
 
 @pytest.mark.parametrize('size', [(200, 20), (20, 200), (3, 2), (1, 1), (64, 64), (333, 97)])
