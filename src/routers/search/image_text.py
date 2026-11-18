@@ -9,6 +9,7 @@ from src.core.dependencies import VisualSearchDep
 from src.routers._errors import server_error
 from src.routers.search._router import router
 from src.routers.search.models import SearchResponse, SearchResult
+from src.utils.retry import RetryExhaustedError
 from src.utils.upstream_errors import UpstreamError
 
 
@@ -172,6 +173,7 @@ async def search_by_text(
     Raises:
         HTTPException 400: Empty or invalid query text
         HTTPException 500: Search or embedding generation failed
+        504: Triton missed its deadline for the text encoder
     """
     start_time = time.perf_counter()
 
@@ -211,7 +213,7 @@ async def search_by_text(
             search_time_ms=round(search_time_ms, 2),
         )
 
-    except (HTTPException, UpstreamError):
+    except (HTTPException, UpstreamError, RetryExhaustedError):
         raise
     except Exception as e:
         logger.error(f'Text search failed: {e}')

@@ -20,6 +20,15 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 
+def _is_stale_mapping(message: str) -> bool:
+    """The k-NN plugin's two answers for an index whose vector field does not fit the query:
+    the field is not a ``knn_vector`` (dynamic mapping), or its dimension differs
+    (``KNNQueryBuilder``: "Query vector has invalid dimension: N. Dimension should be: M")."""
+    return ('knn_vector' in message and 'is not' in message) or (
+        'Query vector has invalid dimension' in message
+    )
+
+
 class SearchMixin:
     """Category k-NN search and index statistics."""
 
@@ -214,18 +223,18 @@ class SearchMixin:
 
         except Exception as e:
             message = str(e)
-            if 'knn_vector' in message and 'is not' in message:
+            if _is_stale_mapping(message):
                 # don't swallow this one -- an unmapped/misconfigured
                 # index is not the same thing as "no similar images", and
                 # the caller (a router that turns an unhandled exception
                 # into a 500) needs to see it as an error, not a success
                 # with an empty results list.
-                logger.error(f'{index_name}.{embedding_field} is not knn_vector-mapped: {e}')
+                logger.error(f'{index_name}.{embedding_field} has a stale mapping: {e}')
                 raise IndexMappingError(
                     f"'{index_name}' exists but '{embedding_field}' is not a knn_vector "
-                    f'field -- it was likely auto-created by a write before the index was '
-                    f'properly initialized. Delete it and restart the API (startup now '
-                    f'calls create_all_indexes on every boot), or call '
+                    f'field of the width the query has -- it was auto-created by a write before '
+                    f'the index was initialized, or created for another encoder. Delete it and '
+                    f'restart the API (startup calls create_all_indexes on every boot), or call '
                     f'OpenSearchClient.create_all_indexes(force_recreate=True) directly.'
                 ) from e
             logger.error(f'Search failed on {index_name}: {e}')
