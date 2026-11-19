@@ -1,0 +1,2 @@
+# Every lane appends its own lines to the vulture whitelist; keep both sides on merge (git built-in "union" driver).
+scripts/codegen/vulture_whitelist.py merge=union
