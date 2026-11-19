@@ -8,7 +8,8 @@ cannot answer, an engine that is not ready or a busy database make the whole req
 (503 with ``Retry-After``, nothing of it stored in the library).
 
 No database session is open while the front or the engine is called: the project lookup
-(:func:`slug_for_key`) opens a short session of its own and closes it before it returns.
+(:func:`~src.services.projects.store.slug_for_key`) is a short deployment transaction of its own,
+closed before it returns.
 """
 
 from __future__ import annotations
@@ -18,8 +19,6 @@ from typing import TYPE_CHECKING, Any, Literal
 from src.clients import photo_path
 from src.clients.photo_path import PhotoPathError, PhotoPathUnavailableError
 from src.core.exceptions import EngineUnavailableError
-from src.db.repos import projects as projects_repo
-from src.db.session import async_session_factory
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
 from src.services.curation.ingest_service_factory import get_ingest_service
@@ -32,16 +31,6 @@ if TYPE_CHECKING:
 
 #: The photo was not kept in the durable store; ``error`` carries the front's reason.
 ERROR_KIND_KEEP_FAILED = 'keep_failed'
-
-
-async def slug_for_key(project_key: int) -> str | None:
-    """The slug of the project the front names by its lock key; ``None`` when no project has it.
-
-    Opens its own session and closes it before returning, so nothing is held across the calls that
-    follow."""
-    async with async_session_factory()() as session:
-        row = await projects_repo.get_by_lock_key(session, project_key)
-    return None if row is None else row.slug
 
 
 async def _keep(request: UploadedRequest) -> list[KeptFile | PhotoPathError]:

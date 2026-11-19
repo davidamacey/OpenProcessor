@@ -17,7 +17,8 @@ from src.routers.curation._common import OpenSearchDep, RegistryDep
 from src.routers.curation._common_models import CurationBatchIngestResponse, batch_response
 from src.routers.curation._project_deps import bind_path_project
 from src.schemas.curation.internal_ingest import ProjectKeyAnswer, UploadedRequest
-from src.services.curation.uploaded_ingest import ingest_uploaded, slug_for_key
+from src.services.curation.uploaded_ingest import ingest_uploaded
+from src.services.projects.store import slug_for_key
 
 
 router = APIRouter(prefix='/internal/ingest/v1', include_in_schema=False)
