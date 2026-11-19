@@ -1,0 +1,168 @@
+"""The fold's context, built once from a project's active profile (15a Q12).
+
+Every caller of :func:`src.services.record.apply.apply` gets its :class:`FoldContext` here: the
+deployment values the fold needs and the reader consensus over the readings stored in
+``box_texts``, resolved under the project's ACTIVE region profile and prompt pack. The consensus
+is the one the region-text worker applies (:func:`src.domain.text_consensus.resolve_region_text`);
+the fold re-runs it, so a changed text rule takes effect at the next fold of an item.
+
+Fail closed: no active region profile, or one that no longer decodes, refuses the fold.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from src.config.ingest_profiles import ingest_primary_name
+from src.db.repos import config as repo
+from src.domain.fold_state import FoldSettings
+from src.domain.results import DEFAULT_PRECEDENCE, MachineText
+from src.domain.text_consensus import TEXT_SOURCE_VLM, VLM_READER, Reader, resolve_region_text
+from src.services.config_store.project_usage import UnreadableRegionProfileError
+from src.services.record.apply import FoldContext
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.config import DetectionProfile
+    from src.db.repos.fold_load import BoxReading, TextConsensus
+    from src.services.detection.region_text_rules import RegionTextRules
+
+OCR_READER = 'ocr'
+REGION_PROFILE_AXIS = 'detection_profile'
+PROMPT_PACK_AXIS = 'prompt_pack'
+
+
+class NoActiveRegionProfileError(ValueError):
+    """The project has no active region profile, so no text rule says what its readings mean."""
+
+    def __init__(self, project_id: uuid.UUID) -> None:
+        super().__init__(f'project {project_id} has no active region profile; the fold is refused')
+        self.project_id = project_id
+
+
+class UnreadablePromptPackError(ValueError):
+    """The project's active prompt pack no longer decodes."""
+
+    def __init__(self, project_id: uuid.UUID, pack: str, reason: str) -> None:
+        super().__init__(f'project {project_id} prompt pack {pack!r} cannot be read: {reason}')
+        self.project_id = project_id
+        self.pack = pack
+        self.reason = reason
+
+
+@dataclass(frozen=True)
+class _OcrVerdict:
+    """A stored OCR reading in the shape the consensus takes (``OcrReading``)."""
+
+    text: str | None
+    raw: str
+    confidence: float | None
+    char_min: float | None
+
+
+async def _active_document(
+    session: AsyncSession, project_id: uuid.UUID, axis: str
+) -> repo.ConfigDoc | None:
+    """The document an axis points at, at the revision pinned when it was activated."""
+    ref = await repo.get_activation(session, project_id, axis)
+    if ref is None or ref.state != 'active' or ref.config_id is None or ref.revision is None:
+        return None
+    return await repo.get_config_by_id(session, ref.config_id, ref.revision)
+
+
+async def _region_profile(session: AsyncSession, project_id: uuid.UUID) -> DetectionProfile:
+    from src.services.detection.profile_registry import region_profile_from_dict
+
+    doc = await _active_document(session, project_id, REGION_PROFILE_AXIS)
+    if doc is None:
+        raise NoActiveRegionProfileError(project_id)
+    try:
+        return region_profile_from_dict({**doc.body, 'name': doc.name}, source=doc.name)
+    except (ValueError, TypeError) as exc:
+        raise UnreadableRegionProfileError(str(project_id), doc.name, str(exc)) from exc
+
+
+async def _text_rules(
+    session: AsyncSession, project_id: uuid.UUID, profile: DetectionProfile
+) -> RegionTextRules:
+    """The profile's rules with the quoted examples of the project's active prompt pack; a
+    project that never activated one uses the deployment's default pack, as the worker does."""
+    from src.services.detection.region_text_rules import region_text_rules
+    from src.services.labeling.vlm_prompts import PromptPack
+
+    doc = await _active_document(session, project_id, PROMPT_PACK_AXIS)
+    if doc is None:
+        return region_text_rules(profile)
+    try:
+        pack = PromptPack.from_dict({**doc.body, 'name': doc.name})
+    except (ValueError, TypeError) as exc:
+        raise UnreadablePromptPackError(project_id, doc.name, str(exc)) from exc
+    return region_text_rules(profile, pack)
+
+
+def build_text_consensus(profile: DetectionProfile, rules: RegionTextRules) -> TextConsensus:
+    """The reader consensus of a box from its stored readings, under ``profile``.
+
+    ``None`` is no reading: a text-free profile, or no reader stored anything. A VLM reading keeps
+    the stored confidence number (the worker stored the category's number there).
+    """
+    mode = profile.text_reader
+    confusables = profile.text_confusables
+
+    def consensus(readings: Sequence[BoxReading]) -> MachineText | None:
+        by_reader = {r.reader: r for r in readings}
+        vlm = by_reader.get(VLM_READER)
+        ocr = by_reader.get(OCR_READER)
+        out = resolve_region_text(
+            mode,
+            vlm_text=vlm.text if vlm else None,
+            vlm_confidence=None,
+            vlm_engine=vlm.analyser_version if vlm else '',
+            ocr=_OcrVerdict(ocr.text, ocr.text_raw or '', ocr.confidence, ocr.conf_char_min)
+            if ocr
+            else None,
+            ocr_reader=Reader(ocr.analyser_name, ocr.analyser_version) if ocr else Reader('', ''),
+            normalizer=rules.normalizer,
+            confusables=confusables,
+            rules=rules,
+        )
+        if not out:
+            return None
+        source = out.get('text_source')
+        confidence = out.get('text_confidence')
+        if source == TEXT_SOURCE_VLM and vlm is not None and vlm.confidence is not None:
+            confidence = vlm.confidence
+        return MachineText(
+            text=out.get('text'),
+            source=source,
+            choice=out.get('text_choice'),
+            disagreement=out.get('text_disagreement'),
+            confidence=confidence,
+            fold=out.get('text_fold'),
+        )
+
+    return consensus
+
+
+async def fold_context(session: AsyncSession, project_id: uuid.UUID) -> FoldContext:
+    """The context ``apply`` folds under for ``project_id``.
+
+    Raises:
+        NoActiveRegionProfileError: the project has no active region profile.
+        UnreadableRegionProfileError: its active region profile no longer decodes.
+        UnreadablePromptPackError: its active prompt pack no longer decodes.
+    """
+    profile = await _region_profile(session, project_id)
+    rules = await _text_rules(session, project_id, profile)
+    settings = FoldSettings(
+        primary_detector_name=ingest_primary_name(),
+        precedence=DEFAULT_PRECEDENCE,
+        confusables=tuple(sorted(profile.text_confusables.items())),
+    )
+    return FoldContext(settings, build_text_consensus(profile, rules))
