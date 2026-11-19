@@ -116,7 +116,7 @@ models exported to ONNX/TensorRT.
   the PaddlePaddle organisation on Hugging Face (Apache-2.0),
   `PaddlePaddle/PP-OCRv6_small_det_onnx` and `PaddlePaddle/PP-OCRv6_small_rec_onnx`,
   downloaded via `export/download_paddleocr.py`. The recognition dictionary
-  (`models/paddleocr_rec_trt/ppocrv6_dict.txt`, 18708 characters) is the
+  (`models/paddleocr_rec_trt_uint8/ppocrv6_dict.txt`, 18708 characters) is the
   `character_dict` of that repo's `inference.yml`.
 
 ### Usage in This Project

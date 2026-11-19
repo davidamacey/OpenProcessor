@@ -140,7 +140,7 @@ The dictionary file must be in the recognition model directory:
 
 ```bash
 # Verify dictionary exists (should have 18708 lines, plus blank+space = 18710 total)
-wc -l models/paddleocr_rec_trt/ppocrv6_dict.txt
+wc -l models/paddleocr_rec_trt_uint8/ppocrv6_dict.txt
 
 # Expected output: 18708 lines
 # Total classes: 18710 (18708 dict + blank token + space token)
@@ -434,8 +434,8 @@ rm models/paddleocr_rec_trt_uint8/1/model.plan
 ```
 models/
 ├── paddleocr_det_trt_uint8/      # the engine's detector (config.pbtxt, built plan)
-├── paddleocr_rec_trt_uint8/      # the engine's recogniser (config.pbtxt, built plan)
-└── paddleocr_rec_trt/
+└── paddleocr_rec_trt_uint8/      # the engine's recogniser
+    ├── config.pbtxt, built plan
     └── ppocrv6_dict.txt          # Character dictionary (18708 chars, multilingual), committed; the engine image copies it
 ```
 

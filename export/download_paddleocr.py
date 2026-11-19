@@ -63,7 +63,7 @@ MODELS: dict[str, dict[str, Any]] = {
 }
 
 # The PP-OCRv6 dictionary (ppocrv6_dict.txt, 18708 chars) is committed to git in
-# models/paddleocr_rec_trt/; only the ONNX models are downloaded.
+# models/paddleocr_rec_trt_uint8/; only the ONNX models are downloaded.
 
 # Output directory
 OUTPUT_DIR = (

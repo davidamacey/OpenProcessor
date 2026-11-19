@@ -9,7 +9,7 @@ import pytest
 
 
 ROOT = Path(__file__).resolve().parents[2]
-DICT = ROOT / 'models/paddleocr_rec_trt/ppocrv6_dict.txt'
+DICT = ROOT / 'models/paddleocr_rec_trt_uint8/ppocrv6_dict.txt'
 # CTCLabelDecode adds a blank at the front and a space at the end of the dictionary.
 OCRV6_CLASSES = 18708 + 2
 
@@ -19,7 +19,7 @@ def test_dictionary_matches_model_class_count() -> None:
 
 
 def test_old_dictionary_is_gone() -> None:
-    assert not (ROOT / 'models/paddleocr_rec_trt/ppocrv5_dict.txt').exists()
+    assert not (ROOT / 'models/paddleocr_rec_trt_uint8/ppocrv5_dict.txt').exists()
 
 
 def test_export_script_class_count() -> None:
