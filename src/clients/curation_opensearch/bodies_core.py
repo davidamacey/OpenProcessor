@@ -357,7 +357,7 @@ def _items_body() -> dict[str, Any]:
                 # Laplacian variance. Used by the primary-subject label filters
                 # and the optional clustering gate.
                 'crop_area_norm': {'type': 'float'},
-                'crop_rank_in_image': {'type': 'byte'},
+                'crop_rank_in_image': {'type': 'short'},
                 'blur_lap_var': {'type': 'float'},
                 'blur_lap_ratio': {'type': 'float'},
                 'blur_full_var': {'type': 'float'},

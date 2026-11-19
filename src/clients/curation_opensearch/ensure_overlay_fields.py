@@ -136,7 +136,7 @@ async def ensure_items_quality_fields(
     body = {
         'properties': {
             'crop_area_norm': {'type': 'float'},
-            'crop_rank_in_image': {'type': 'byte'},
+            'crop_rank_in_image': {'type': 'short'},
             'blur_lap_var': {'type': 'float'},
             'blur_lap_ratio': {'type': 'float'},
             'blur_full_var': {'type': 'float'},

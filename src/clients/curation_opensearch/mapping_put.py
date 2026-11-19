@@ -32,8 +32,12 @@ async def put_properties(
         log_fn(
             'curation_mapping_migration_failed',
             index=index,
+            fields=fields,
             error=msg,
             recoverable=is_field_conflict,
+            hint='an index keeps a field type it was created with: a re-ingest gives the new one'
+            if is_field_conflict
+            else None,
         )
         return {'acknowledged': False, 'index': index, 'fields_added': fields, 'error': msg}
 

@@ -226,7 +226,7 @@ One document per crop. Field groups:
 
 | Group | Fields |
 |---|---|
-| Identity and geometry | `crop_id`, `image_id`, `image_path`, `source`, `request_id`, `bbox_norm` (4 floats, the crop in the source image), `crop_area_norm`, `crop_rank_in_image`, blur fields |
+| Identity and geometry | `crop_id`, `image_id`, `image_path`, `source`, `request_id`, `bbox_norm` (4 floats, the crop in the source image), `crop_area_norm`, `crop_rank_in_image` (`short`: a photo has up to 500 items; an index created before it was widened keeps `byte` and refuses a rank above 127 until its data is re-ingested into a new index), blur fields |
 | Class | `class_id`, `class_name`, `class_source`, `class_validated`, `class_detector`, `class_detector_version`, `class_labeler`, `class_labeled_at`, `confidence`, `proposal_name`, `detector_class_name` (keyword), `detector_class_id` (integer), `detector_confidence` (float), `label_source`, `label_op_id` (keyword: the bulk label or move operation that wrote the current label), `class_id_history` (stored, not indexed; entries carry `op_id`) |
 | VLM | `vlm_endpoint`, `vlm_model`, `vlm_prompt_pack`, `vlm_confidence`, `vlm_raw_class`, `vlm_proposed_class`, `needs_new_class`, `vlm_raw_label*`, label-cluster fields |
 | Clusters (the served partition) | `cluster_partition_id` (keyword), `cluster_uid` (keyword), `cluster_state` (`assigned`, `review`, `unassigned`), `cluster_score`, `cluster_margin` (float), `cluster_assigned_by` (keyword: the run or `incremental`). One projection writer owns them; a box element carries the same keys |
