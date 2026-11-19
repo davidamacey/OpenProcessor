@@ -31,6 +31,9 @@ pub struct Source {
     pub origin: Origin,
     /// `(width, height)` of the upright frame; a decode of another size is refused.
     pub size: (u32, u32),
+    /// The EXIF orientation 1 to 8 the frame's pixels were made in, answered as `frame`: the
+    /// header's on the GPU route, the one the host decode applies on the host route.
+    pub frame: u32,
     /// Bytes against `OP_FRAME_ENGINE_BUDGET_MIB` that decide `over_budget` (Python's need).
     pub need: u64,
     /// Bytes reserved: the need, or the frame and its resample scratch when that is more.
@@ -76,6 +79,7 @@ pub fn decide(
                     orientation: h.orientation,
                 },
                 size,
+                frame: h.orientation,
                 need: budget::need_bytes(&h, sides),
                 reserve: budget::reserve_bytes(&h, sides, &written(size)),
                 decode_route: "gpu".into(),
@@ -90,6 +94,7 @@ pub fn decide(
                 image: image.clone(),
                 origin: Origin::Host,
                 size: admitted.size,
+                frame: admitted.frame,
                 need,
                 reserve: budget::host_reserve_bytes(need, admitted.size, &written(admitted.size)),
                 decode_route: format!("cpu_{reason}"),

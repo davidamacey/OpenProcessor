@@ -41,6 +41,8 @@ pub enum RenderError {
 pub struct Rendered {
     /// Width and height of the upright frame.
     pub frame: (u32, u32),
+    /// The EXIF orientation 1 to 8 the decode applied (answered as `frame`).
+    pub orientation: u32,
     /// The one detection, for a plan with a detector and no request boxes.
     pub detections: Option<Detections>,
     whole: Option<Vec<f32>>,
@@ -136,6 +138,7 @@ pub fn render(
     };
     Ok(Rendered {
         frame: size,
+        orientation: frame.frame,
         detections,
         whole,
         crops,

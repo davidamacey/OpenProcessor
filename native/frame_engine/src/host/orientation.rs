@@ -107,6 +107,12 @@ pub fn orientation(exif: Option<&[u8]>, xmp: Option<&[u8]>) -> Result<u32, BadEx
         .unwrap_or(1))
 }
 
+/// The EXIF orientation 1 to 8 the pixels were made in: `tag` when the decode applies it, 1 for
+/// a value outside the range (the decode leaves such a frame in stored order).
+pub fn frame(tag: u32) -> u32 {
+    if (1..=8).contains(&tag) { tag } else { 1 }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -174,5 +180,14 @@ mod tests {
             Ok(3)
         );
         assert_eq!(orientation(None, None), Ok(1));
+    }
+
+    #[test]
+    fn the_frame_is_the_tag_in_range_and_stored_order_otherwise() {
+        assert_eq!(
+            [0, 1, 2, 6, 8, 9, 255].map(frame),
+            [1, 1, 2, 6, 8, 1, 1],
+            "a tag outside 1 to 8 moves no pixels"
+        );
     }
 }

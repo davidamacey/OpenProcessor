@@ -181,6 +181,7 @@ async fn a_plain_photo_is_answered_with_its_id_the_version_and_the_four_always_o
             "decode_route",
             "branch_status",
             "size",
+            "frame",
             "det_boxes",
             "det_scores",
             "det_classes",
@@ -203,7 +204,9 @@ async fn a_plain_photo_is_answered_with_its_id_the_version_and_the_four_always_o
         response.raw_output_contents[3].as_ref(),
         [96, 0, 0, 0, 64, 0, 0, 0]
     );
-    let letterbox = &response.raw_output_contents[7];
+    // frame is one little-endian int32: the stub's photo is in stored order
+    assert_eq!(response.raw_output_contents[4].as_ref(), [1, 0, 0, 0]);
+    let letterbox = &response.raw_output_contents[8];
     assert_eq!(letterbox.len(), 24);
     assert_eq!(
         f64::from_le_bytes(letterbox[16..24].try_into().expect("8 bytes")),
@@ -511,7 +514,7 @@ async fn metadata_is_the_contracts_tensors_and_an_unknown_model_is_not_found() {
                 .collect()
         )
     );
-    assert_eq!(answer.outputs.len(), 35);
+    assert_eq!(answer.outputs.len(), 36);
     let status = front
         .model_metadata(Request::new(ModelMetadataRequest {
             name: "x".into(),
