@@ -164,7 +164,7 @@ def test_dataset_import_skips_without_an_export(fake, tmp_path):
     assert by_name(data)['dataset_import']['status'] == 'skip', data
 
 
-def _combine_routes(*, target_classes: list[str]) -> dict:
+def _combine_routes(*, target_classes: list[str], preview_classes: list[str] | None = None) -> dict:
     second = f'{SLUG}-src2'
     routes = _import_routes(_classes('car', 'person'), fresh_classes=[])
     _extra_project_routes(routes, f'{SLUG}-imp', second)
@@ -178,7 +178,19 @@ def _combine_routes(*, target_classes: list[str]) -> dict:
     routes[('GET', f'{base}/imports/imp2')] = (200, {'status': 'completed'})
     routes[('POST', '/curation/projects/combine/preview')] = (
         200,
-        {'ok': True, 'preview_sha': 's1', 'suggested_mapping': {'a': []}},
+        {
+            'ok': True,
+            'preview_sha': 's1',
+            'suggested_mapping': {'a': []},
+            'target': {
+                'classes': [
+                    {'id': i, 'name': n}
+                    for i, n in enumerate(
+                        target_classes if preview_classes is None else preview_classes
+                    )
+                ]
+            },
+        },
     )
     routes[('POST', '/curation/projects/combine')] = (202, {'job_id': 'cj', 'target': 't'})
     routes[('GET', '/curation/projects/combine/cj')] = (200, {'status': 'completed'})
@@ -200,12 +212,18 @@ def test_combine_unions_the_sources_classes_by_name_and_leaves_them_alone(fake, 
     assert f.count('DELETE', f'/curation/projects/{SLUG}-src2') == 1
 
 
+def test_combine_passes_when_the_registry_equals_the_previews_classes_not_the_union(fake, tmp_path):
+    f = fake(_combine_routes(target_classes=['car'], preview_classes=['car']))
+    proc, data = run(f, tmp_path, '--only', 'combine')
+    assert by_name(data)['combine']['status'] == 'pass', proc.stdout + proc.stderr
+
+
 def test_combine_fails_when_the_target_misses_a_source_class(fake, tmp_path):
-    f = fake(_combine_routes(target_classes=['car']))
+    f = fake(_combine_routes(target_classes=['car'], preview_classes=['car', 'person']))
     _proc, data = run(f, tmp_path, '--only', 'combine')
     ph = by_name(data)['combine']
     assert ph['status'] == 'fail', data
-    assert 'union' in ph['message']
+    assert 'preview' in ph['message']
 
 
 _MAPPING = {
@@ -243,7 +261,12 @@ def test_combine_previews_again_with_the_suggested_mapping_when_the_first_is_ref
                 'suggested_mapping': _MAPPING,
                 'errors': [{'code': 'unmapped_class'}],
             },
-            {'ok': True, 'preview_sha': 'new', 'suggested_mapping': _MAPPING},
+            {
+                'ok': True,
+                'preview_sha': 'new',
+                'suggested_mapping': _MAPPING,
+                'target': {'classes': [{'id': 0, 'name': 'car'}, {'id': 1, 'name': 'person'}]},
+            },
         ],
         seen,
     )
@@ -276,7 +299,16 @@ def test_combine_previews_once_when_the_first_preview_is_ok(fake, tmp_path):
     routes = _combine_routes(target_classes=['car', 'person'])
     seen: list[dict] = []
     _preview_sequence(
-        routes, [{'ok': True, 'preview_sha': 's1', 'suggested_mapping': _MAPPING}], seen
+        routes,
+        [
+            {
+                'ok': True,
+                'preview_sha': 's1',
+                'suggested_mapping': _MAPPING,
+                'target': {'classes': [{'id': 0, 'name': 'car'}, {'id': 1, 'name': 'person'}]},
+            }
+        ],
+        seen,
     )
     f = fake(routes)
     _proc, data = run(f, tmp_path, '--only', 'combine')
