@@ -13,6 +13,7 @@ import uuid
 import psycopg
 import pytest
 from fixtures.job_rows import make_project
+from fixtures.postgres import install_scope_guard, remove_scope_guard
 from sqlalchemy.exc import DBAPIError
 
 from src.db.repos import projects as repo
@@ -36,9 +37,13 @@ def _project_with_indexes(pg) -> tuple[str, int]:
 async def test_a_bare_session_is_refused_for_a_project_that_has_index_rows(pg_env) -> None:
     """Why the old lookup passed here and failed in production: with index rows the bare read raises."""
     _, key = _project_with_indexes(pg_env)
-    async with async_session_factory()() as session:
-        with pytest.raises(DBAPIError, match='scope_not_set'):
-            await repo.get_by_lock_key(session, key)
+    remove_scope_guard()  # the test guard would refuse first; this asserts the database's own error
+    try:
+        async with async_session_factory()() as session:
+            with pytest.raises(DBAPIError, match='scope_not_set'):
+                await repo.get_by_lock_key(session, key)
+    finally:
+        install_scope_guard()
 
 
 @pytest.mark.asyncio
