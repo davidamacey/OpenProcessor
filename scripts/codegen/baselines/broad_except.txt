@@ -56,8 +56,6 @@ src/services/curation/clustering/umap_state.py	1	unpickling a stored reducer can
 src/services/curation/dataset_import/runner.py	1	chunk boundary: a failed chunk is recorded as a chunk_failed issue and the import continues
 src/services/curation/empty_vlm_answer_repair.py	1	per-item boundary: any write failure is counted in errors and the sweep continues
 src/services/curation/index_bootstrap.py	2	bootstrap boundary: any migration or index-create failure is logged and the project is reported as not bootstrapped (retried on the next request)
-src/services/curation/ingest_index.py	1	per-image boundary: a bulk-index failure marks the item failed and releases the claim, logged
-src/services/curation/ingest_writer.py	1	drain-loop boundary: a crash fails every pending caller with the same exception
 src/services/curation/item_delete.py	1	delete boundary: the failure is recorded per crop id in errors
 src/services/curation/open_vocab_ingest.py	1	best-effort scheduling: any failure (config, OpenSearch, drain start) must not fail the ingest, logged and returns False
 src/services/curation/ops_metrics_refresh.py	3	metrics refresh boundary: one bad project, chunk or tick is logged and must not stop the loop

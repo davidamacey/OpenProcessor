@@ -59,6 +59,24 @@ def vector_literal(values: Sequence[float]) -> str:
     return '[' + ','.join(repr(n) for n in numbers) + ']'
 
 
+async def missing_vector_tables(
+    session: AsyncSession, lock_key: int, space_keys: Iterable[str]
+) -> list[str]:
+    """The spaces among ``space_keys`` whose table does not exist (a project made before the record
+    store has none), one ``to_regclass`` statement."""
+    keys = sorted(set(space_keys))
+    if not keys:
+        return []
+    rows = await session.execute(
+        text(
+            'SELECT t.k FROM unnest(CAST(:keys AS text[]), CAST(:names AS text[])) AS t(k, n) '
+            'WHERE to_regclass(t.n) IS NULL ORDER BY t.k'
+        ),
+        {'keys': keys, 'names': [qualified(lock_key, k) for k in keys]},
+    )
+    return [r.k for r in rows]
+
+
 async def insert_vectors(
     session: AsyncSession,
     project_id: uuid.UUID,

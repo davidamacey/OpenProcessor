@@ -25,8 +25,6 @@ src/services/curation/eval_datasets.py (module container)	1	per-process cache ke
 src/services/curation/field_coverage.py (module container)	1	per-process cache with a TTL; coverage is advisory
 src/services/curation/index_bootstrap.py (module container)	1	per-process memo that an index exists; ensure-index is idempotent so a second process repeats it harmlessly
 src/services/curation/ingest_gpu_decode.py (module container)	1	per-process memo of a capability probe for this process GPU context
-src/services/curation/ingest_writer.py (create_task)	3	one writer per request or run: the drain and flush tasks are owned by the writer and awaited in close()
-src/services/curation/ingest_writer.py (module container)	1	one writer per request or run: the drain and flush tasks are owned by the writer and awaited in close()
 src/services/curation/reprocess_images.py (create_task)	2	tasks owned by one running reprocess job and awaited before it returns (read-ahead and in-flight set)
 src/services/detection/profile_registry.py (module container)	1	per-process copy of the detection profiles resolved from env at first use; env is identical for every process of a deployment
 src/services/detection/profile_registry.py (module lock)	1	per-process copy of the detection profiles resolved from env at first use; env is identical for every process of a deployment

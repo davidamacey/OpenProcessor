@@ -140,15 +140,6 @@ async def _clear_counts_at(opensearch: Any, image_ids: list[str]) -> None:
         raise CountsMarkError(msg)
 
 
-async def mark_items_created(opensearch: Any, index: str, image_ids: Iterable[str]) -> None:
-    """Mark the images that just got items in ``index``; a write to any index but the bound
-    project's items index changes no image count."""
-    from src.config.curation_accessors import items_index
-
-    if index == items_index():
-        await mark_dirty(opensearch, image_ids)
-
-
 class DirtyImages:
     """The drain's side of the set: claim, read a batch, remove a batch."""
 

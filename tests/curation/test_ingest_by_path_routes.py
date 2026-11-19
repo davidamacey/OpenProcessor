@@ -25,11 +25,7 @@ def world(photo_front: PhotoFront, monkeypatch: pytest.MonkeyPatch) -> Any:
     async def service(_opensearch: Any, _registry: Any) -> Any:
         return svc
 
-    async def schedule(_opensearch: Any, _ids: list[str]) -> bool:
-        return False
-
     monkeypatch.setattr(route, 'get_ingest_service', service)
-    monkeypatch.setattr(route, 'schedule_open_vocab_after_ingest', schedule)
     return SimpleNamespace(front=photo_front, os=os_fake, registry=cast('Any', SimpleNamespace()))
 
 

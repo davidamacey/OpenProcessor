@@ -12,6 +12,7 @@ unknown.
 
 from __future__ import annotations
 
+import datetime as dt
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -19,6 +20,8 @@ from src.clients import photo_path
 from src.clients.curation_opensearch.capture_fields import capture_image_block, capture_item_fields
 from src.clients.photo_path import PhotoPathError, UnservablePathError, file_key
 from src.config.curation_accessors import images_index, items_index
+from src.db.repos.analysers import get_or_create_analyser
+from src.domain.capture_metadata import PARSER_VERSION
 from src.domain.location_policy import apply_location_policy
 
 
@@ -26,6 +29,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from opensearchpy import AsyncOpenSearch
+    from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.capture_metadata import CaptureMetadata
 
@@ -43,6 +47,57 @@ _COPY_TO_ITEMS = (
     "if (f == null) { ctx.op = 'noop' } "
     'else { for (e in f.entrySet()) { ctx._source[e.getKey()] = e.getValue() } }'
 )
+
+
+#: The capture reader as an analyser: ``PARSER_VERSION`` is ``<name>@<version>``.
+CAPTURE_PARSER_NAME, _, CAPTURE_PARSER_VERSION = PARSER_VERSION.partition('@')
+
+
+async def capture_analyser(session: AsyncSession) -> int:
+    """The analyser a ``photo_capture`` row and its ledger entry name: the front's capture reader."""
+    return await get_or_create_analyser(
+        session, kind='capture_parser', name=CAPTURE_PARSER_NAME, version=CAPTURE_PARSER_VERSION,
+        params={},
+    )  # fmt: skip
+
+
+def _naive(text: str | None) -> dt.datetime | None:
+    return None if text is None else dt.datetime.fromisoformat(text)
+
+
+def capture_row(
+    meta: CaptureMetadata, policy: str, *, photo_key: int, analyser_id: int
+) -> dict[str, Any]:
+    """The ``photo_capture`` row of one photo's capture read, its position kept only as the
+    project's location ``policy`` allows (:func:`apply_location_policy`); ``has_location`` says
+    the file had a fix either way."""
+    kept = apply_location_policy(meta, policy)
+    place = kept.location
+    return {
+        'photo_key': photo_key,
+        'analyser_id': analyser_id,
+        'taken_local': _naive(kept.taken_local),
+        'taken_utc': _naive(kept.taken_utc),
+        'offset_minutes': kept.offset_minutes,
+        'time_source': kept.time_source,
+        'offset_source': kept.offset_source,
+        'time_precision': kept.time_precision,
+        'camera_make': kept.camera_make,
+        'camera_model': kept.camera_model,
+        'lens_model': kept.lens_model,
+        'focal_length_mm': kept.focal_length_mm,
+        'focal_length_35mm': kept.focal_length_35mm,
+        'orientation': kept.orientation,
+        'exif_status': kept.exif_status,
+        'has_location': kept.has_location,
+        'lat': None if place is None else place.latitude,
+        'lon': None if place is None else place.longitude,
+        'altitude_m': None if place is None else place.altitude_m,
+        'location_accuracy_m': None if place is None else place.accuracy_m,
+        'heading_deg': None if place is None else place.heading_deg,
+        'location_precision': None if place is None else place.precision,
+        'burst_id': None,
+    }
 
 
 class CaptureOutageError(RuntimeError):
@@ -172,9 +227,13 @@ async def record_captures(
 
 
 __all__ = [
+    'CAPTURE_PARSER_NAME',
+    'CAPTURE_PARSER_VERSION',
     'MAX_CONSECUTIVE_OUTAGES',
     'CaptureCounts',
     'CaptureOutageError',
     'CaptureWriteError',
+    'capture_analyser',
+    'capture_row',
     'record_captures',
 ]

@@ -60,6 +60,7 @@ DERIVED = 'derived'
 # Outputs, with their KServe datatypes
 STATUS = 'status'
 DECODE_ROUTE = 'decode_route'
+FRAME = 'frame'
 BRANCH_STATUS = 'branch_status'
 SIZE = 'size'
 DET_BOXES = 'det_boxes'
@@ -112,6 +113,7 @@ OUTPUT_DATATYPES: Mapping[str, str] = {
     DECODE_ROUTE: 'BYTES',
     BRANCH_STATUS: 'BYTES',
     SIZE: 'INT32',
+    FRAME: 'INT32',
     DET_BOXES: 'FP32',
     DET_SCORES: 'FP32',
     DET_CLASSES: 'INT32',

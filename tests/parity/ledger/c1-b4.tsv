@@ -1,6 +1,6 @@
 # Lane B4 (chapter 1): the Python upload route, the byte bridge, the object fetch and the file-read pool are deleted; each deleted test has its successor or its reason.
-tests/curation/test_ingest_read_your_writes.py::test_a_failing_refresh_does_not_fail_the_upload	python: tests/curation/test_ingest_read_your_writes.py::test_a_failing_refresh_does_not_fail_the_landed_ingest
-tests/curation/test_ingest_read_your_writes.py::test_an_upload_refreshes_once_covering_both_indexes	python: tests/curation/test_ingest_read_your_writes.py::test_landed_files_refresh_once_covering_both_indexes
+tests/curation/test_ingest_read_your_writes.py::test_a_failing_refresh_does_not_fail_the_upload	gone: ingest writes no search document, so there is nothing to refresh; a photo is on the record when its commit returns (lane S1a-ii)
+tests/curation/test_ingest_read_your_writes.py::test_an_upload_refreshes_once_covering_both_indexes	gone: ingest writes no search document, so there is nothing to refresh; a photo is on the record when its commit returns (lane S1a-ii)
 tests/curation/test_ingest_service.py::TestByteBridge::test_a_batch_of_bytes_is_the_batch_of_their_files	gone: the byte case of ingest_one and ingest_batch is deleted (lane B4); the service takes files only
 tests/curation/test_ingest_service.py::TestByteBridge::test_bytes_and_their_file_give_the_same_result	gone: the byte case of ingest_one and ingest_batch is deleted (lane B4); the service takes files only
 tests/curation/test_ingest_service.py::TestByteBridge::test_bytes_under_a_path_no_root_holds_are_refused	gone: the byte case of ingest_one and ingest_batch is deleted (lane B4); the service takes files only

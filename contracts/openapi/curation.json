@@ -7974,7 +7974,9 @@
               "audit_no_candidates",
               "audit_required",
               "audit_precision_low",
-              "not_a_queue"
+              "not_a_queue",
+              "project_predates_record",
+              "import_labels_not_moved"
             ],
             "title": "Error",
             "type": "string"
@@ -44766,7 +44768,7 @@
             ],
             "title": "Extra"
           },
-          "image_path": {
+          "image_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -44775,7 +44777,7 @@
                 "type": "null"
               }
             ],
-            "title": "Image Path"
+            "title": "Image Id"
           },
           "region_count": {
             "anyOf": [

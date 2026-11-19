@@ -88,7 +88,7 @@ class Rig:
             stored = await photos_repo.insert_photos(
                 session,
                 self.project,
-                [photos_repo.NewPhoto(f'{n:032x}', bytes([n % 250 + 1]) * 16, f'root/{n}.jpg', 10, 4, 3, 1, 'gpu', 'upload')],
+                [photos_repo.NewPhoto(f'{n:032x}', bytes([n % 250 + 1]) * 16, bytes([n % 250 + 1]) * 32, f'root/{n}.jpg', 10, 4, 3, 1, 'gpu', 'upload')],
             )  # fmt: skip
             (photo,) = stored.values()
             keys = await items_repo.insert_items(

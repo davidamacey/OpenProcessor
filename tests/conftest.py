@@ -254,16 +254,11 @@ def content_rows(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
     them in memory (``.rows``: imohash to image id), and a ``db`` test uses the real table."""
     from _content_fake import ContentRows
 
-    from src.services.near_duplicates import content_key, ingest_claim
+    from src.services.near_duplicates import content_key
 
     fake = ContentRows()
     if request.node.get_closest_marker('db') is None:
-        monkeypatch.setattr(
-            ingest_claim, 'claim_and_mark_in_session', fake.claim_and_mark_in_session
-        )
         for name in (
-            'resolve_many_bound',
-            'claim_bound',
             'record_copy_bound',
             'release_bound',
             'resolve_many_core',
@@ -309,51 +304,24 @@ def photo_front(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> object:
 
 
 @pytest.fixture(autouse=True)
-def _no_group_transaction_offline(
-    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """An ingest commit group runs its placement read, content claims and pending rows in one
-    PostgreSQL transaction. The offline tier has none: the session is a stand-in that holds
-    nothing, the claims are ``content_rows``', and the serving partition places nothing. A ``db``
-    test runs the real lookup."""
+def record_rows(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> object:
+    """Ingest commits a group of photos to the record in one PostgreSQL transaction. The offline
+    tier keeps that record in memory (``_record_fake.Record``: photos, items, rows, vectors, ledger,
+    pending marks, events) and the serving partition places nothing; a ``db`` test writes the real
+    rows."""
+    from _record_fake import Record
+
+    fake = Record()
     if request.node.get_closest_marker('db') is not None:
-        return
-    import uuid
-    from contextlib import asynccontextmanager
-    from types import SimpleNamespace
-
-    project = uuid.uuid4()
-
-    class _NoDbSession:
-        def __init__(self) -> None:
-            self.sync_session = SimpleNamespace(info={})
-
-        async def __aenter__(self) -> _NoDbSession:
-            return self
-
-        async def __aexit__(self, *_exc: object) -> None:
-            return None
-
-        def in_transaction(self) -> bool:
-            return False
-
-    @asynccontextmanager
-    async def no_tx(session: Any, _project: Any) -> Any:
-        yield session
-
-    async def bound() -> uuid.UUID:
-        return project
+        return fake
 
     async def no_placement(*_args: Any, **_kwargs: Any) -> list[Any]:
         return []
 
-    monkeypatch.setattr(
-        'src.services.curation.ingest_index.async_session_factory', lambda: _NoDbSession
-    )
-    monkeypatch.setattr('src.services.curation.ingest_index.project_tx', no_tx)
-    monkeypatch.setattr('src.services.curation.ingest_index.bound_project_id', bound)
+    fake.install(monkeypatch)
     monkeypatch.setattr('src.services.curation.ingest_index.place_new', no_placement)
     monkeypatch.setattr('src.services.curation.reprocess_embed.place_vectors', no_placement)
+    return fake
 
 
 @pytest.fixture(autouse=True)

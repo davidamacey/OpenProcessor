@@ -63,7 +63,6 @@ from src.services.curation.ingest_models import ERROR_KIND_DECODE_FAILED, ERROR_
 from src.services.curation.ingest_policy_store import get_ingest_policy
 from src.services.curation.ingest_reads import ingest_summary, known_image_paths
 from src.services.curation.ingest_service_factory import get_ingest_service
-from src.services.curation.open_vocab_ingest import schedule_open_vocab_after_ingest
 
 
 if TYPE_CHECKING:
@@ -119,9 +118,6 @@ async def curation_ingest_image(
 
     service = await get_ingest_service(opensearch, registry)
     result = await service.ingest_one(file, body.path, source=body.source)
-    await service.refresh_indexes()
-    if result.status == 'success' and result.image_id:
-        await schedule_open_vocab_after_ingest(opensearch, [result.image_id])
     return image_response(result)
 
 
@@ -196,11 +192,6 @@ async def curation_ingest_batch(
         if files
         else None
     )
-    if batch_result is not None:
-        await schedule_open_vocab_after_ingest(
-            opensearch,
-            [r.image_id for r in batch_result.results if r.status == 'success' and r.image_id],
-        )
     return batch_response(batch_result, failed_early)
 
 

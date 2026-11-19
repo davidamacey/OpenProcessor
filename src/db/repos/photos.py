@@ -44,6 +44,7 @@ __all__ = [
     'lock_original_hashes',
     'lock_photos',
     'photo_keys_by_image_id',
+    'photos_by_sha256',
     'set_content_sha256',
 ]
 
@@ -52,6 +53,7 @@ __all__ = [
 class NewPhoto:
     image_id: str
     imohash: bytes
+    content_sha256: bytes
     storage_key: str
     size_bytes: int
     width: int
@@ -86,6 +88,7 @@ def _values(project_id: uuid.UUID, photo: NewPhoto) -> dict[str, object]:
         'project_id': project_id,
         'image_id': to_uuid(photo.image_id),
         'imohash': photo.imohash,
+        'content_sha256': photo.content_sha256,
         'storage_key': photo.storage_key,
         'size_bytes': photo.size_bytes,
         'width': photo.width,
@@ -132,6 +135,26 @@ async def photo_keys_by_image_id(
         .order_by(Photo.photo_key)
     )
     return {to_wire(r.image_id): r.photo_key for r in rows}
+
+
+async def photos_by_sha256(
+    session: AsyncSession, project_id: uuid.UUID, sha256s: Iterable[bytes]
+) -> dict[bytes, tuple[int, str]]:
+    """The photos of the project that hold these exact bytes: SHA-256 to ``(photo_key, image_id)``
+    (one query on ``uq_photos_sha256``; ``= ANY`` implies the index's ``IS NOT NULL``)."""
+    wanted = sorted(set(sha256s))
+    if not wanted:
+        return {}
+    rows = await session.execute(
+        select(Photo.content_sha256, Photo.photo_key, Photo.image_id).where(
+            Photo.project_id == project_id, any_of(Photo.content_sha256, wanted)
+        )
+    )
+    return {
+        bytes(r.content_sha256): (r.photo_key, to_wire(r.image_id))
+        for r in rows
+        if r.content_sha256 is not None
+    }
 
 
 async def load_photos(

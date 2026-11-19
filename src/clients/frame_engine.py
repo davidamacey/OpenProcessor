@@ -262,7 +262,7 @@ def _answer(result: Any, plan: wire.EnginePlan, *, derived: bool) -> EngineAnswe
     outputs: dict[str, Any] = {}
     status = _text(result, wire.STATUS)
     if status == wire.STATUS_OK:
-        for name in (wire.SIZE, *wire.expected_outputs(plan, derived=derived)):
+        for name in (wire.SIZE, wire.FRAME, *wire.expected_outputs(plan, derived=derived)):
             value = result.as_numpy(name)
             if value is None:
                 continue  # the branch that makes it failed; its branch_status says so

@@ -81,6 +81,9 @@ class FoundObject:
 class AttachOutcome:
     item_keys: dict[str, int]
     """Each found object's own id to the key of the item it is attached to."""
+    item_ids: dict[str, str]
+    """Each found object's own id to the wire id of its item (the object's id, or the claim group's
+    id the object took)."""
     created: tuple[int, ...]
     """Items inserted now, in key order: the found objects' new items and items made from claims."""
     deleted: tuple[int, ...]
@@ -226,6 +229,7 @@ async def attach(
     deleted = await _delete_vanished(session, project, lock_key, applied.vanished)
     return AttachOutcome(
         item_keys=item_keys,
+        item_ids=dict(plan.item_of_object),
         created=created,
         deleted=deleted,
         missing_photos=missing,

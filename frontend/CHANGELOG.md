@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The live event stream reads the photo of a `crop.created` event by its `image_id` (the event no longer carries `image_path`).
 - Object lists (Matching items, Detections, Table): a total the server stopped counting at its cap reads "10,000+", one it could not count in time reads "many", and the note of items left out marks a capped count with a plus.
 - The item panel no longer shows the photo's server path (the "src:" line); the item and region rows carry no path field, and a photo is found by its id and the served image URLs.
 - The breadcrumb of an ingest profile editor links to Ingest policy (which lists the profiles), and the Settings sidebar marks Ingest policy there instead of General.

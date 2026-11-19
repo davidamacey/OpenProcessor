@@ -63,11 +63,6 @@ IMOHASH_COLLISIONS = Counter(
 )
 
 
-class ContentKeyChangedError(ValueError):
-    """The bytes resolved to another image id between the lookup and the claim (an ``imohash``
-    collision that another writer stored in between): nothing was written, a retry resolves it."""
-
-
 @dataclass(frozen=True)
 class Verdict:
     """What the content key says about one file."""
@@ -159,127 +154,6 @@ async def _decide(
     await repo.lock_imohash(session, project_id, content.imohash)
     rows = await repo.rows_for_imohash(session, project_id, content.imohash)
     return await _verdict(session, rows, content)
-
-
-async def resolve_many_bound(entries: Sequence[ContentRef]) -> list[Verdict]:
-    """One verdict per file. One query finds the imohashes the project stores; only those files
-    are compared, each in its own locked transaction."""
-    if not entries:
-        return []
-    project_id = await bound_project_id()
-    async with async_session_factory()() as session, project_tx(session, project_id):
-        known = await repo.imohashes_with_rows(session, project_id, (c.imohash for c in entries))
-    verdicts: list[Verdict] = []
-    for content in entries:
-        if content.imohash not in known:
-            verdicts.append(Verdict(None, content.imohash, content.sha256))
-            continue
-        async with async_session_factory()() as session, project_tx(session, project_id):
-            verdicts.append(await _decide(session, project_id, content))
-    return verdicts
-
-
-@dataclass(frozen=True)
-class ContentClaim:
-    """One image's claim on its content: what :func:`claim_bound` takes."""
-
-    image_id: str
-    image_path: str
-    content: ContentRef
-
-    @property
-    def imohash(self) -> str:
-        """The ``imohash`` the claim locks and is stored under."""
-        return self.content.imohash
-
-
-@dataclass(frozen=True)
-class ClaimOutcome:
-    """How one claim of :func:`claim_in_session` ended: stored now (both fields ``None``), held
-    by another image (``holder``), or refused for this image alone (``error``)."""
-
-    holder: str | None = None
-    error: Exception | None = None
-    """Why this image alone was refused (the content key's own refusals, or the database)."""
-
-
-async def claim_in_session(
-    session: AsyncSession, project_id: uuid.UUID, claims: Sequence[ContentClaim]
-) -> list[ClaimOutcome]:
-    """:func:`claim_bound` for several images in the caller's transaction: the same decision and
-    the same answers, one outcome per claim in order, and a refused claim never touches the others.
-
-    The ``imohash`` locks of all claims are taken first, in sorted order (a transaction that takes
-    several advisory locks takes them in one order everywhere, so concurrent batches cannot wait
-    on each other in a cycle: https://www.postgresql.org/docs/18/explicit-locking.html, "Deadlocks"),
-    the rows of all of them are read in one query and the new rows are inserted in one statement.
-    The claims must have distinct ``imohash`` values: copies of one content are decided one after
-    the other, never in one call.
-    """
-    imohashes = [c.imohash for c in claims]
-    if len(set(imohashes)) != len(imohashes):
-        msg = 'a batch claims each imohash once'
-        raise ValueError(msg)
-    await repo.lock_imohashes(session, project_id, sorted(imohashes))
-    rows = await repo.rows_for_imohashes(session, project_id, imohashes)
-    outcomes: list[ClaimOutcome | None] = [None] * len(claims)
-    staged: list[tuple[int, repo.NewContent, Verdict]] = []
-    for i, claim in enumerate(claims):
-        verdict = await _verdict(session, rows[claim.imohash], claim.content)
-        if verdict.holder is not None:
-            outcomes[i] = ClaimOutcome(holder=verdict.holder)
-        elif content_image_id(verdict.key) != claim.image_id:
-            msg = f'image {claim.image_id} no longer names these bytes (imohash collision stored first)'
-            outcomes[i] = ClaimOutcome(error=ContentKeyChangedError(msg))
-        else:
-            new = repo.NewContent(
-                claim.imohash,
-                verdict.sha256,
-                claim.image_id,
-                claim.image_path,
-                claim.content.size,
-            )
-            staged.append((i, new, verdict))
-    inserted = await repo.insert_contents(session, project_id, [new for _, new, _ in staged])
-    for i, new, verdict in staged:
-        holder: str | None = None
-        if new.image_id not in inserted:  # a retry of this image's own row, or a taken SHA-256
-            try:
-                holder = await repo.insert_content(
-                    session,
-                    project_id,
-                    imohash=new.imohash,
-                    sha256=new.sha256,
-                    image_id=new.image_id,
-                    image_path=new.image_path,
-                    size_bytes=new.size_bytes,
-                )
-            except repo.ContentKeyConflictError as exc:
-                outcomes[i] = ClaimOutcome(error=exc)
-                continue
-        if holder is None and verdict.key != new.imohash:
-            IMOHASH_COLLISIONS.inc()
-            logger.warning(
-                'exact_key_imohash_collision', imohash=new.imohash, image_id=new.image_id
-            )
-        outcomes[i] = ClaimOutcome(holder=holder)
-    return [o for o in outcomes if o is not None]
-
-
-async def claim_bound(image_id: str, image_path: str, content: ContentRef) -> str | None:
-    """Store the content for ``image_id``; ``None`` when stored now, else the holder's image id.
-
-    One claim of :func:`claim_in_session` in its own transaction. Raises
-    :class:`ContentKeyChangedError` when ``image_id`` is not the id this content now derives (an
-    ``imohash`` collision stored by another writer since the lookup).
-    """
-    project_id = await bound_project_id()
-    claim = ContentClaim(image_id, image_path, content)
-    async with async_session_factory()() as session, project_tx(session, project_id):
-        [outcome] = await claim_in_session(session, project_id, [claim])
-    if outcome.error is not None:
-        raise outcome.error
-    return outcome.holder
 
 
 async def record_copy_bound(

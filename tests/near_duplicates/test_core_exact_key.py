@@ -6,21 +6,39 @@ SHA-256 is stored with its row (a stored file could not be re-read to confirm it
 from __future__ import annotations
 
 import asyncio
+import io
 
+import imohash
 import pytest
 from prometheus_client import REGISTRY
 
 from src.db.repos import image_contents as repo
 from src.db.session import async_session_factory, core_tx
-from src.domain.content_ref import ContentRef
+from src.domain.content_ref import ContentRef, sha256_hex
 from src.services.near_duplicates import content_key
 from src.services.near_duplicates.content_key import CoreEntry
 
 from .conftest import make_project
-from .test_exact_key_imohash import _pair
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
+
+SIZE = 300_000
+
+
+def _pair() -> tuple[bytes, bytes]:
+    """Two same-size files that differ only outside the three sampled regions (start, middle,
+    end: 16 KiB each), so they share an ``imohash`` and not a SHA-256."""
+    a = bytes(range(256)) * (SIZE // 256) + bytes(SIZE % 256)
+    b = bytearray(a)
+    b[50_000] ^= 0xFF
+    return a, bytes(b)
+
+
+def test_the_pair_shares_an_imohash_and_not_a_sha256() -> None:
+    a, b = _pair()
+    assert imohash.hashfileobject(io.BytesIO(a)) == imohash.hashfileobject(io.BytesIO(b))
+    assert sha256_hex(a) != sha256_hex(b)
 
 
 def _imohash(data: bytes) -> str:

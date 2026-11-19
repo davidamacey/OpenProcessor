@@ -13,6 +13,12 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Changed
 
+- **Ingest writes the record store.** A commit group of photos is one PostgreSQL transaction or nothing: each new photo's row (its key, size and hashes from the file; its size, orientation frame and decode route from the engine), its objects as items with one detection row each (naming the analyser of the detector that found the box), its derived-files and capture rows, the vectors of its items and its whole frame (or the reason one is missing), the analysis ledger, the near-duplicate pending marks and one `crop.created` event per new item. Ingest writes no search document, so there is no half-stored photo to repair: the same bytes again answer `duplicate` (by SHA-256 on the project's photos), and a photo whose commit failed is stored whole by the retry.
+- An engine answer without the orientation `frame` (1 to 8) fails its photo with `decode_failed`; the frame is never read from EXIF in Python.
+- The `crop.created` event carries the photo's `image_id` instead of its `image_path`.
+- Ingest into a project created before the record store answers 409 `project_predates_record`: create a new project and ingest again.
+- A dataset import that carries labels answers 409 `import_labels_not_moved` until import labels move to the record store; an import without labels ingests its photos as an upload does. The release walk skips its dataset import and combine phases with that reason while the refusal stands.
+- The ingest routes no longer schedule the open-vocabulary pass for new photos; it returns on the record store.
 - A dataset import accepts a path under the export root of any project of the deployment (`<projects data root>/<slug>/exports/`), not only the importing project's own, so an export written by one project can be imported into another (read-only; symlinks are resolved first and `..` is still refused). Before, it answered 422 `dataset_path_not_allowed`.
 - A Celery job can import `scripts.*`: the `api` image stage sets `PYTHONPATH=/app` (dataset import failed with `No module named 'scripts'` in the jobs worker).
 - **The float-input OCR models are gone.** `paddleocr_det_trt` and `paddleocr_rec_trt` had no caller after `ocr_pipeline` was deleted, yet Triton loaded them (the recogniser holds 11.5 GB of card memory). The compose files, the model groups, the export scripts and `make load-ocr-models` build and load only `paddleocr_det_trt_uint8` and `paddleocr_rec_trt_uint8`, and the exporters have no `--uint8` flag (every build is the uint8 one). A region profile, or `OCR_DET_MODEL` / `OCR_REC_MODEL`, naming an OCR model whose `x` input is not `TYPE_UINT8` is refused (`ocr_model_unusable`; `/ready` names the model). An existing install can delete `models/paddleocr_det_trt/` and `models/paddleocr_rec_trt/1/`; `./openprocessor models install --only ocr` builds the uint8 pair.
@@ -32,6 +38,8 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Removed
 
+- The ingest repair of incompletely stored photos with its `error_kind` `incomplete_write`, the search-document writer of ingest, and the scripts `scripts/bench/ingest_consistency.py`, `scripts/bench/ingest_write_path.py` and `scripts/curation/backfill_item_ids.py`.
+- The image counts backfill job, its route and the five-second drain: a photo's counts follow every write on the record store.
 - The settings `OP_SEARCH_IMAGE_MAX_PIXELS` (the engine's size limit answers the 413),
   `OP_INGEST_GPU_DECODE` and `OP_INGEST_INFLIGHT_MB` (the engine decodes every photo; the API holds no
   decoded pixels), and `OP_CROP_CACHE_DIR` and `OP_CROP_CACHE_MAX_BYTES`

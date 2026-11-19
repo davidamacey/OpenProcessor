@@ -35,7 +35,7 @@ class _PublishEvent(BaseModel):
     class_source: str | None = None
     region_status: str | None = None
     region_count: int | None = None
-    image_path: str | None = None
+    image_id: str | None = None
     topic: str | None = None
     extra: dict[str, Any] | None = None
 
@@ -110,8 +110,8 @@ async def curation_events_publish(payload: _PublishEvent) -> dict[str, Any]:
         event[status_key] = payload.region_status
     if payload.region_count is not None:
         event['region_count'] = payload.region_count
-    if payload.image_path is not None:
-        event['image_path'] = payload.image_path
+    if payload.image_id is not None:
+        event['image_id'] = payload.image_id
     bound = get_curation_config().project_slug
     extra = dict(payload.extra or {})
     if 'project' in extra and extra.pop('project') != bound:

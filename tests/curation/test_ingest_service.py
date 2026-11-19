@@ -422,12 +422,10 @@ class TestEngineStageByKey:
 
 
 class _Batch:
-    """The service as ``ingest_landed`` sees it: one batch call, the refresh, the opensearch."""
+    """The service as ``ingest_landed`` sees it: one batch call."""
 
     def __init__(self) -> None:
-        self.opensearch = object()
         self.batches: list[tuple[list[Any], list[str], dict[str, Any]]] = []
-        self.refreshed = 0
 
     async def ingest_batch(self, files: Any, paths: Any, **kw: Any) -> BatchIngestResult:
         self.batches.append((list(files), list(paths), kw))
@@ -438,22 +436,10 @@ class _Batch:
         results[1] = IngestResult(status='duplicate', image_id='id-0', image_path=paths[1])
         return BatchIngestResult(results=results, summary=IngestSummary())
 
-    async def refresh_indexes(self) -> None:
-        self.refreshed += 1
-
 
 class TestIngestLanded:
     @pytest.mark.asyncio
-    async def test_files_in_results_in_order_one_refresh_one_open_vocab_schedule(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        scheduled: list[tuple[object, list[str]]] = []
-
-        async def schedule(opensearch: object, image_ids: list[str]) -> bool:
-            scheduled.append((opensearch, image_ids))
-            return True
-
-        monkeypatch.setattr(upload_ingest, 'schedule_open_vocab_after_ingest', schedule)
+    async def test_files_in_results_in_order(self) -> None:
         service = _Batch()
         files = [
             PhotoFile(f'store/projects/12/originals/{c}{c}/{c * 64}', _ref(c * 32)) for c in 'abc'
@@ -474,5 +460,3 @@ class TestIngestLanded:
             'ingest_run_id': 'run-1',
         }
         assert [r.image_path for r in result.results] == ['/s/a', '/s/b', '/s/c']
-        assert service.refreshed == 1
-        assert scheduled == [(service.opensearch, ['id-0', 'id-2'])]
