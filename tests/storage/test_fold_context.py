@@ -196,10 +196,21 @@ async def test_the_active_prompt_packs_examples_are_placeholders(
 
 
 @pytest.mark.asyncio
+async def test_no_active_profile_folds_items_without_readings(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _use(monkeypatch, {'detection_profile': None})
+    ctx = await fold_context(object(), PROJECT)  # type: ignore[arg-type]
+    assert ctx.settings.confusables == ()
+    assert ctx.text_consensus([]) is None
+
+
+@pytest.mark.asyncio
 async def test_no_active_profile_refuses(monkeypatch: pytest.MonkeyPatch) -> None:
     _use(monkeypatch, {'detection_profile': None})
+    ctx = await fold_context(object(), PROJECT)  # type: ignore[arg-type]
     with pytest.raises(NoActiveRegionProfileError, match=str(PROJECT)):
-        await fold_context(object(), PROJECT)  # type: ignore[arg-type]
+        ctx.text_consensus([_reading('vlm', 'AB1', 'AB1', 0.9)])
 
 
 @pytest.mark.asyncio

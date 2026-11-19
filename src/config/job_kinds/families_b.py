@@ -21,17 +21,6 @@ KINDS: tuple[JobKind, ...] = (
         exclusive_group='class_registry_write',
     ),
     JobKind(
-        name='class_projection_sync',
-        task_name='op.families_b.class_projection_sync',
-        queue=TaskQueues.JOBS,
-        project_scope='project',
-        soft_limit_s=3 * _H,
-        hard_limit_s=3 * _H + 900,
-        max_queue_wait_s=_QUEUE_WAIT_S,
-        exclusive_group='class_registry_write',
-        auto_resume=True,
-    ),
-    JobKind(
         name='combine',
         task_name='op.families_b.combine',
         queue=TaskQueues.JOBS,

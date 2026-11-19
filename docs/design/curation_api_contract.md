@@ -1436,13 +1436,15 @@ among active classes of a project. See [Class identity](#class-identity).
   hotkey_taken`). `""` on update clears. `reserved_hotkeys` are the single
   keys bound in contexts where class hotkeys are live in the project's
   effective keymap. A create that fails a hotkey rule writes nothing.
-- Merge relabels every non-holdout item of the source with `class_source:
-  class_merge` and keeps `class_validated`. `dry_run=true` returns
+- Merge writes `merged_into` on the source class, then a `class_merge` job
+  re-folds the items of the source in chunks of 1,000 through the record. It
+  adds no claim, so `class_source`, `label_source` and `class_validated` of
+  an item stay what its claims say. The counts of the dry run and of the
+  deprecate guard come from the summary tables. `dry_run=true` returns
   `{dry_run, source_id, target_id, would_relabel, validations_carried_over,
   holdout_blocking, blocked}` and writes nothing. `blocked` means the real
   merge would be `409` because of frozen test-holdout items. A self-merge or
-  an unknown id is `400`. The merge is recorded in `class_id_history`
-  (`writer: class_merge`). A merged class cannot be restored
+  an unknown id is `400`. A merged class cannot be restored
   (`409 class_merged`); relabel manually.
 - Deprecate retires a class that has no items and no confirmed labels. While
   items reference it, it is `409 class_still_referenced` with

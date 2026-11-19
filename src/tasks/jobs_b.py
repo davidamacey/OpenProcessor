@@ -12,7 +12,6 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any
 
 from src.services.curation.job_binding import opensearch_client
-from src.tasks.runtime.context import JobResult
 from src.tasks.runtime.register import register_job
 
 
@@ -47,18 +46,10 @@ async def _record(ctx: JobContext) -> Any:
 
 
 async def class_merge(ctx: JobContext) -> Any:
-    from src.services.classes.projection_sync import run_class_merge
+    from src.services.classes.merge_job import run_class_merge
 
     with _bound(await _record(ctx)):
-        outcome = await run_class_merge(ctx, await ctx.client('opensearch'))
-    return JobResult(outcome, with_errors=bool(outcome.get('errors')))
-
-
-async def class_projection_sync(ctx: JobContext) -> Any:
-    from src.services.classes.projection_sync import run_projection_sync
-
-    with _bound(await _record(ctx)):
-        return await run_projection_sync(ctx, await ctx.client('opensearch'))
+        return await run_class_merge(ctx)
 
 
 # --- dataset import ----------------------------------------------------------------------------
@@ -105,8 +96,7 @@ async def combine(ctx: JobContext) -> Any:
 
 _FACTORIES = {'opensearch': opensearch_client}
 register_job('dataset_upload_extract', dataset_upload_extract)
-register_job('class_merge', class_merge, client_factories=_FACTORIES)
-register_job('class_projection_sync', class_projection_sync, client_factories=_FACTORIES)
+register_job('class_merge', class_merge)
 register_job('combine', combine, client_factories=_FACTORIES)
 register_job(
     'dataset_import',

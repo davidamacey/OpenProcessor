@@ -22,7 +22,6 @@ from .conftest import (
     MERGE_SOURCE_CLASS,
     MERGE_TARGET_CLASS,
     crop_ids_in,
-    get_doc,
     refresh,
     request_when_free,
     run_near_duplicates,
@@ -218,18 +217,17 @@ def test_merge_is_refused_when_it_would_relabel_frozen_holdout_rows(
     assert _classes(api_client)[frozen_id]['deprecated'] is False
 
 
-def test_merge_success_relabels_items(
-    api_client: Any, opensearch: Any, class_ids: dict[str, int]
-) -> None:
+def test_merge_success_relabels_items(api_client: Any, class_ids: dict[str, int]) -> None:
     source_id = class_ids[MERGE_SOURCE_CLASS]
     target_id = class_ids[MERGE_TARGET_CLASS]
-    source_ids = crop_ids_in(opensearch, 'cls7', limit=40)
-    assert source_ids, 'precondition: the mergeable cohort must exist'
+    before = _classes(api_client)
+    on_source = before[source_id]['sample_count']
+    assert on_source, 'precondition: the mergeable cohort must exist'
+    expected = on_source + before[target_id]['sample_count']
 
     # The merge is a queued job (docs/design/curation_api_contract.md, class merge): 202 with the
-    # job, then the relabel lands when the worker finishes it.
-    # A rename earlier in this module queues a projection sync in the merge's exclusivity group
-    # (class_registry_write); the merge is answered 409 job_busy until that served job ends.
+    # job, then the items are re-folded onto the target when the worker finishes it. An earlier
+    # job of the class_registry_write group answers 409 job_busy until it ends.
     resp = request_when_free(
         lambda: api_client.post(
             '/classes/merge', json={'source_id': source_id, 'target_id': target_id}
@@ -243,26 +241,15 @@ def test_merge_success_relabels_items(
     assert body['params'] == {'source_id': source_id, 'target_id': target_id}
     job = wait_job(api_client, body['id'])
     assert job['status'] == 'completed', job
+    assert job['result']['relabelled'] == on_source, job
 
-    classes = _classes(api_client)
-    assert classes[source_id]['deprecated'] is True
-    assert classes[source_id]['merged_into'] == target_id
-
-    refresh(opensearch, INDEXES['items'])
-
-    still_source = opensearch.post(
-        f'/{INDEXES["items"]}/_count',
-        json={'query': {'term': {'class_id': source_id}}},
-    ).json()['count']
-    assert still_source == 0, 'every non-holdout item should have been relabeled'
-
-    sample = get_doc(opensearch, INDEXES['items'], source_ids[0])['_source']
-    assert sample['class_id'] == target_id
-    assert sample['class_source'] == 'class_merge'
-    # A merge keeps class_validated (contract: class merge); the cls7 cohort is unvalidated.
-    assert sample['class_validated'] is False
-    assert 'cluster_id' not in sample
-    assert sample['class_id_history'][-1]['writer'] == 'class_merge'
+    after = _classes(api_client)
+    assert after[source_id]['deprecated'] is True
+    assert after[source_id]['merged_into'] == target_id
+    assert after[source_id]['sample_count'] == 0, (
+        'every non-holdout item should have been relabeled'
+    )
+    assert after[target_id]['sample_count'] == expected
 
 
 def test_labeling_against_a_deprecated_class_is_refused(

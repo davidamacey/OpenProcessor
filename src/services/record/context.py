@@ -6,7 +6,8 @@ deployment values the fold needs and the reader consensus over the readings stor
 is the one the region-text worker applies (:func:`src.domain.text_consensus.resolve_region_text`);
 the fold re-runs it, so a changed text rule takes effect at the next fold of an item.
 
-Fail closed: no active region profile, or one that no longer decodes, refuses the fold.
+Fail closed: a profile that no longer decodes refuses the fold; with no active profile, readings
+are refused.
 """
 
 from __future__ import annotations
@@ -76,12 +77,12 @@ async def _active_document(
     return await repo.get_config_by_id(session, ref.config_id, ref.revision)
 
 
-async def _region_profile(session: AsyncSession, project_id: uuid.UUID) -> DetectionProfile:
+async def _region_profile(session: AsyncSession, project_id: uuid.UUID) -> DetectionProfile | None:
     from src.services.detection.profile_registry import region_profile_from_dict
 
     doc = await _active_document(session, project_id, REGION_PROFILE_AXIS)
     if doc is None:
-        raise NoActiveRegionProfileError(project_id)
+        return None
     try:
         return region_profile_from_dict({**doc.body, 'name': doc.name}, source=doc.name)
     except (ValueError, TypeError) as exc:
@@ -150,15 +151,36 @@ def build_text_consensus(profile: DetectionProfile, rules: RegionTextRules) -> T
     return consensus
 
 
+def _no_profile_consensus(project_id: uuid.UUID) -> TextConsensus:
+    """No active profile means no region stage ran, so no box has readings: an item without
+    readings folds (``None``); readings without a profile are refused, as before."""
+
+    def consensus(readings: Sequence[BoxReading]) -> MachineText | None:
+        if readings:
+            raise NoActiveRegionProfileError(project_id)
+        return None
+
+    return consensus
+
+
 async def fold_context(session: AsyncSession, project_id: uuid.UUID) -> FoldContext:
     """The context ``apply`` folds under for ``project_id``.
 
+    A project with no active region profile gets settings without confusables and a consensus that
+    refuses (``NoActiveRegionProfileError``) only if it is handed readings.
+
     Raises:
-        NoActiveRegionProfileError: the project has no active region profile.
         UnreadableRegionProfileError: its active region profile no longer decodes.
         UnreadablePromptPackError: its active prompt pack no longer decodes.
     """
     profile = await _region_profile(session, project_id)
+    if profile is None:
+        return FoldContext(
+            FoldSettings(
+                primary_detector_name=ingest_primary_name(), precedence=DEFAULT_PRECEDENCE
+            ),
+            _no_profile_consensus(project_id),
+        )
     rules = await _text_rules(session, project_id, profile)
     settings = FoldSettings(
         primary_detector_name=ingest_primary_name(),

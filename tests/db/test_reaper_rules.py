@@ -231,15 +231,12 @@ def test_rule_d_fails_a_job_that_waited_past_its_limit(env, broker) -> None:
     assert status(env, waiting) == 'queued'
 
 
-# --- rules e and i --------------------------------------------------------------------------
+# --- rule i ---------------------------------------------------------------------------------
 
 
 @pytest.fixture
 def sync_kinds(monkeypatch):
-    for name, group in (
-        ('class_projection_sync', 'class_registry_write'),
-        ('cluster_projection_sync', 'cluster_projection'),
-    ):
+    for name, group in (('cluster_projection_sync', 'cluster_projection'),):
         kind = JobKind(
             name=name,
             task_name=f'op.test.{name}',
@@ -253,7 +250,7 @@ def sync_kinds(monkeypatch):
         monkeypatch.setitem(KINDS, name, kind)
 
 
-def projection_task(env, project, kind='class_rename') -> uuid.UUID:
+def projection_task(env, project, kind='cluster_partition') -> uuid.UUID:
     [(task,)] = sql(
         env,
         "INSERT INTO search_projection_tasks (project_id, kind, payload) VALUES (%s, %s, '{}') RETURNING id",
@@ -263,7 +260,7 @@ def projection_task(env, project, kind='class_rename') -> uuid.UUID:
     return task
 
 
-def test_rule_e_starts_the_sync_job_of_a_projection_task_once(env, broker, sync_kinds) -> None:
+def test_rule_i_starts_the_sync_job_of_a_projection_task_once(env, broker, sync_kinds) -> None:
     project = make_project(env)
     task = projection_task(env, project)
     report = reaper(broker).tick()
@@ -274,28 +271,28 @@ def test_rule_e_starts_the_sync_job_of_a_projection_task_once(env, broker, sync_
         'JOIN jobs j ON j.id = t.job_id WHERE t.id = %s',
         task,
     )
-    assert (kind, key, requested_by) == ('class_projection_sync', f'e:{task}', 'reaper')
-    assert broker.sent == [('class_projection_sync', job_id)]
+    assert (kind, key, requested_by) == ('cluster_projection_sync', f'i:{task}', 'reaper')
+    assert broker.sent == [('cluster_projection_sync', job_id)]
     reaper(broker).tick()  # a second tick finds the task linked: no second job
-    assert sql(env, "SELECT count(*) FROM jobs WHERE kind = 'class_projection_sync'") == [(1,)]
+    assert sql(env, "SELECT count(*) FROM jobs WHERE kind = 'cluster_projection_sync'") == [(1,)]
 
 
-def test_rule_e_waits_while_the_group_is_busy(env, broker, sync_kinds) -> None:
+def test_rule_i_waits_while_the_group_is_busy(env, broker, sync_kinds) -> None:
     project = make_project(env)
     insert_row(
         env,
         project,
         'running',
-        kind='class_projection_sync',
-        exclusive_group='class_registry_write',
+        kind='cluster_projection_sync',
+        exclusive_group='cluster_projection',
     )
     task = projection_task(env, project)
     reaper(broker).tick()
     assert sql(env, 'SELECT job_id FROM search_projection_tasks WHERE id = %s', task) == [(None,)]
 
 
-def test_rule_e_does_nothing_for_a_kind_nobody_registered(env, broker, monkeypatch) -> None:
-    monkeypatch.delitem(KINDS, 'class_projection_sync')  # the real family registers it
+def test_rule_i_does_nothing_for_a_kind_nobody_registered(env, broker, monkeypatch) -> None:
+    monkeypatch.delitem(KINDS, 'cluster_projection_sync')  # the real family registers it
     project = make_project(env)
     task = projection_task(env, project)
     reaper(broker).tick()
@@ -303,17 +300,12 @@ def test_rule_e_does_nothing_for_a_kind_nobody_registered(env, broker, monkeypat
     assert broker.sent == []
 
 
-def test_rule_i_starts_the_cluster_projection_sync(env, broker, sync_kinds) -> None:
+def test_a_class_rename_or_merge_row_is_not_started_by_the_reaper(env, broker, sync_kinds) -> None:
     project = make_project(env)
-    task = projection_task(env, project, 'cluster_partition')
+    task = projection_task(env, project, 'class_rename')
     reaper(broker).tick()
-    [(kind, key)] = sql(
-        env,
-        'SELECT j.kind, j.idempotency_key FROM search_projection_tasks t JOIN jobs j ON j.id = t.job_id '
-        'WHERE t.id = %s',
-        task,
-    )
-    assert (kind, key) == ('cluster_projection_sync', f'i:{task}')
+    assert sql(env, 'SELECT job_id FROM search_projection_tasks WHERE id = %s', task) == [(None,)]
+    assert broker.sent == []
 
 
 # --- rule g ---------------------------------------------------------------------------------
