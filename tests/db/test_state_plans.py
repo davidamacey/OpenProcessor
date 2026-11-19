@@ -102,7 +102,17 @@ def test_the_box_upsert_arbitrates_on_the_item_and_box_key(planner) -> None:
 
 
 def test_the_tally_context_reads_photos_by_primary_key(planner) -> None:
-    conn, _project = planner
+    conn, project = planner
+    if not SEED_PROJECT:
+        # on three rows the primary key and X12 (project_id, storage_key, photo_key) cost the same and
+        # the planner may take either; a few thousand rows make the primary key the only cheap read
+        conn.execute(
+            'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
+            "frame, decode_route, source) SELECT %s, gen_random_uuid(), decode(md5(n::text), 'hex'), "
+            "'bulk/' || n, 10, 640, 480, 1, 'gpu', 'test' FROM generate_series(1, 5000) AS n",
+            (project,),
+        )
+        conn.execute('ANALYZE photos')
     statement = select(Photo.photo_key, Photo.source).where(any_of(Photo.photo_key, [1, 2, 3]))
     assert_indexed(explain(conn, statement), 'pk_photos')
 
