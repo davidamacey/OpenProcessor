@@ -31,7 +31,12 @@ from tenacity import (
 from src.clients.storage.roots import RootNotConfiguredError
 from src.config.curation_accessors import base_curation_config, get_curation_config
 from src.config.env import EnvError
-from src.config.storage import require_storage_url, store_local_dir
+from src.config.storage import (
+    PROJECT_STATE_ROOT,
+    SOURCE_ROOT_NAME,
+    require_storage_url,
+    store_local_dir,
+)
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
 from src.domain.content_ref import ContentRef
 from src.domain.derived_keys import check_image_id
@@ -43,8 +48,6 @@ if TYPE_CHECKING:
 
     from src.config.curation import CurationConfig
 
-PROJECT_STATE_ROOT = 'project_state'
-SOURCE_ROOT_NAME = 'source_root'
 PHOTO_PATH_URL_VAR = 'OP_PHOTO_PATH_URL'
 API_PREFIX = '/internal/photo-path/v1'
 #: The front refuses a call of more items (422); longer lists are sent in several calls.

@@ -101,7 +101,7 @@ def _client(fake: Any) -> TestClient:
 
 @pytest.fixture
 def fp_store_dir(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
-    monkeypatch.setattr('src.services.detection.fp_store.fp_store_dir', lambda *_a, **_k: tmp_path)
+    monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path))
     return tmp_path
 
 

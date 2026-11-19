@@ -20,16 +20,23 @@ from src.config.projects import projects_data_root
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
+
     from src.config.curation import CurationConfig
 
 
 PYTORCH_MODELS_DIR = Path('/app/pytorch_models')
+# The name the key of a photo under ``cfg.source_root`` carries, and the one for the project folders
+# of the state directory (dataset copies): ``source/<name>/<relative path>``.
+SOURCE_ROOT_NAME = 'source_root'
+PROJECT_STATE_ROOT = 'project_state'
 STORAGE_URL_VAR = 'OP_STORAGE_URL'
 
 
 @dataclass(frozen=True)
 class StorageRootPaths:
-    source: Path
+    # Root name to folder: the ``source/<root name>/...`` keys of photos read in place.
+    source_roots: Mapping[str, Path]
     projects: Path
     models: Path
     staging: Path
@@ -43,7 +50,7 @@ class StorageRootPaths:
 def storage_root_paths() -> StorageRootPaths:
     cfg = get_curation_config()
     return StorageRootPaths(
-        source=cfg.source_root,
+        source_roots=source_root_folders(cfg),
         projects=projects_data_root(),
         models=env_path('OP_TRITON_MODEL_REPO', '/app/models'),
         staging=staging_dir(cfg),
@@ -52,6 +59,16 @@ def storage_root_paths() -> StorageRootPaths:
         pytorch_models=PYTORCH_MODELS_DIR,
         store=store_local_dir(),
     )
+
+
+def source_root_folders(cfg: CurationConfig) -> dict[str, Path]:
+    """Root name to folder for the ``source`` keys: each ``source_path_aliases`` name, ``source_root``
+    and ``project_state`` (``<state dir>/projects``, where dataset copies live)."""
+    return {
+        **cfg.source_path_aliases,
+        SOURCE_ROOT_NAME: cfg.source_root,
+        PROJECT_STATE_ROOT: cfg.state_dir / 'projects',
+    }
 
 
 def staging_dir(cfg: CurationConfig) -> Path:

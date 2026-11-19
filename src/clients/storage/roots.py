@@ -10,6 +10,7 @@ from src.domain.storage_keys import make_key, parse_key
 
 
 if TYPE_CHECKING:
+    from collections.abc import Mapping
     from pathlib import Path
 
     from src.config.storage import StorageRootPaths
@@ -28,11 +29,20 @@ class RootNotConfiguredError(RuntimeError):
 
 
 class RootedStore:
-    """Keys carry their root (``projects/<slug>/...``); each root is its own ``LocalFsStore``."""
+    """Keys carry their root (``projects/<slug>/...``); each root is its own ``LocalFsStore``.
 
-    def __init__(self, roots: dict[str, Path]) -> None:
+    The ``source`` root is a set of folders: ``source/<root name>/<relative path>`` reaches the
+    folder of that root name (``source_roots``).
+    """
+
+    def __init__(
+        self, roots: dict[str, Path], source_roots: Mapping[str, Path] | None = None
+    ) -> None:
         self._stores: dict[str, BlobStore] = {
             name: LocalFsStore(p) for name, p in roots.items() if name != PYTORCH_MODELS_PART
+        }
+        self._sources: dict[str, BlobStore] = {
+            name: LocalFsStore(p) for name, p in (source_roots or {}).items()
         }
         self._pytorch_models: BlobStore | None = (
             LocalFsStore(roots[PYTORCH_MODELS_PART]) if PYTORCH_MODELS_PART in roots else None
@@ -54,12 +64,23 @@ class RootedStore:
             and len(parts) > 1
         ):
             return self._pytorch_models, '/'.join(parts[1:])
+        if parsed.root == 'source':
+            return self._source_route(key, parts)
         store = self._stores.get(parsed.root)
         if store is None:
             setting = _ROOT_SETTINGS.get(parsed.root, 'its setting')
             msg = f'storage root {parsed.root!r} has no directory here: set {setting}'
             raise RootNotConfiguredError(msg)
         return store, '/'.join(parts)
+
+    def _source_route(self, key: str, parts: tuple[str, ...]) -> tuple[BlobStore, str]:
+        name, *relative = parts
+        store = self._sources.get(name)
+        if store is None:
+            raise RootNotConfiguredError(f'storage key {key!r} names no source root {name!r} here')
+        if not relative:
+            raise ValueError(f'storage key names a source root, not an object: {key!r}')
+        return store, '/'.join(relative)
 
     def open_read(self, key: str) -> BinaryIO:
         store, rel = self._route(key)
@@ -82,7 +103,9 @@ class RootedStore:
         store, rel = self._route(prefix)
         root = parse_key(prefix).root
         found = [k.split('/') for k in store.list_prefix(rel)]
-        if root == 'bakeoff_results':
+        if root == 'source':
+            found = [[parse_key(prefix).parts[0], *k] for k in found]
+        elif root == 'bakeoff_results':
             n = len(BAKEOFF_RESULTS_LAYOUT)
             found = [[k[0], *k[n + 1 :]] for k in found]
         elif root == 'models' and store is self._pytorch_models:
@@ -95,14 +118,19 @@ class RootedStore:
         store, rel = self._route(prefix, write=True)
         return store.delete_prefix(rel)
 
-    def local_path(self, key: str) -> Path:
-        store, rel = self._route(key)
+    def local_path_for(self, key: str, *, write: bool = False) -> Path:
+        """The local path of ``key`` on the local backend: the one hand-out of a path, for code
+        whose tool cannot take a key. ``write=True`` asks for a path to write to and refuses a
+        read-only root, as every write does."""
+        store, rel = self._route(key, write=write)
         return store.local_path(rel)
+
+    def local_path(self, key: str) -> Path:
+        return self.local_path_for(key)
 
 
 def build_rooted_store(paths: StorageRootPaths) -> RootedStore:
     roots = {
-        'source': paths.source,
         'projects': paths.projects,
         'models': paths.models,
         'staging': paths.staging,
@@ -112,4 +140,4 @@ def build_rooted_store(paths: StorageRootPaths) -> RootedStore:
     }
     if paths.store is not None:
         roots['store'] = paths.store
-    return RootedStore(roots)
+    return RootedStore(roots, paths.source_roots)

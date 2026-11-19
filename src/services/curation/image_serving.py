@@ -16,11 +16,11 @@ from __future__ import annotations
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from src.clients.photo_path import UnservablePathError, key_path, originals_dir
-from src.clients.storage.roots import RootNotConfiguredError
+from src.clients.photo_path import originals_dir
+from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.config import CurationConfig, get_curation_config
 from src.config.project_context import ProjectHasNoKeyError, ProjectNotBound, current_project_key
-from src.config.storage import configured_source_roots
+from src.config.storage import configured_source_roots, storage_root_paths
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import photo_reads
 from src.db.session import project_tx
@@ -235,8 +235,8 @@ def derived_photo(source: PhotoSource) -> DerivedPhoto:
     Raises:
         RequestRejectedError: 404 when the key names no reachable root on this host."""
     try:
-        path = str(key_path(source.storage_key))
-    except (UnservablePathError, RootNotConfiguredError) as exc:
+        path = str(build_rooted_store(storage_root_paths()).local_path_for(source.storage_key))
+    except (ValueError, RootNotConfiguredError) as exc:
         raise RequestRejectedError(
             status_code=404, detail=f'image file not reachable: {source.image_id}'
         ) from exc

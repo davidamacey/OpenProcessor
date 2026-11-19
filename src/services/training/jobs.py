@@ -127,7 +127,7 @@ async def start_run(
         snapshot_key = run_object_key(prefix, REGISTRY_SNAPSHOT_NAME)
         store = run_store()
         await asyncio.to_thread(store.write_atomic, snapshot_key, registry_json.encode('utf-8'))
-        prepared.registry_snapshot_path = str(store.local_path(snapshot_key))
+        prepared.registry_snapshot_path = str(store.local_path_for(snapshot_key))
         prepared.campaign_id = campaign_id
         await tx.run_sync(
             lambda sync: runs_repo.insert_run(
