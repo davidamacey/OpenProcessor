@@ -193,7 +193,7 @@
       {/each}
     </div>
     <p data-testid="table-total">
-      <strong class="text-fg-1">{ctl.total.toLocaleString()}</strong> rows
+      <strong class="text-fg-1">{ctl.totalText}</strong> rows
       <HiddenItemsNote hidden={ctl.hidden} />
     </p>
     <DuplicatesControl value={ws.url.nearDup} onchange={(v) => ws.setNearDup(v)} />

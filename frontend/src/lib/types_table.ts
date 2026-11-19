@@ -47,6 +47,10 @@ export interface TablePage {
   items: TableRow[];
   next_cursor?: string | null;
   total: number;
+  /** `total` stopped at the cap: the table has more rows. */
+  total_capped: boolean;
+  /** The count did not finish in time: `total` means nothing. */
+  total_unknown: boolean;
   limit: number;
   sort_applied: string;
   sort_options: SortOption[];

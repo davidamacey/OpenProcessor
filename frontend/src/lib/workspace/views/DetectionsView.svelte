@@ -105,9 +105,7 @@
     class="flex shrink-0 flex-wrap items-center gap-3 px-4 pt-4 pb-3 text-meta text-fg-2"
   >
     <p data-testid="detections-header">
-      <strong class="text-fg-1" data-testid="detections-total"
-        >{pager.total.toLocaleString()}</strong
-      >
+      <strong class="text-fg-1" data-testid="detections-total">{pager.totalText}</strong>
       detection{pager.total === 1 ? '' : 's'}
       <HiddenItemsNote hidden={items.hidden} />
     </p>
@@ -150,7 +148,7 @@
         aria-hidden="true"
       ></div>
       <p class="mt-2 text-meta text-fg-3 tabular-nums" data-testid="detections-footer">
-        {pager.items.length.toLocaleString()} of {pager.total.toLocaleString()}
+        {pager.items.length.toLocaleString()} of {pager.totalText}
       </p>
     </ViewState>
     {#if status === 'empty'}

@@ -33,7 +33,7 @@ export function imagePage(
     join_truncated: false,
     sort_applied: 'indexed_at:desc',
     sort_options: [{ id: 'indexed_at:desc', label: 'Newest first' }],
-    hidden: { excluded: 0, test_holdout: 0 },
+    hidden: { excluded: 0, test_holdout: 0, capped: false },
     empty_reason: null,
     empty_message: null,
     ...over,

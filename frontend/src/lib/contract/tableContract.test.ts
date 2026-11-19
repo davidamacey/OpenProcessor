@@ -4,6 +4,7 @@
  */
 import { describe, expect, it } from 'vitest';
 import spec from '$contracts/openapi/curation.json';
+import type { HiddenCounts } from '$lib/types';
 import type * as T from '$lib/types_table';
 
 type Schema = { properties?: Record<string, unknown> };
@@ -40,6 +41,10 @@ const CASES: [string, string[]][] = [
     }),
   ],
   [
+    'HiddenCounts',
+    keys<keyof HiddenCounts>({ test_holdout: true, excluded: true, capped: true }),
+  ],
+  [
     'TablePage',
     keys<keyof T.TablePage>({
       rows: true,
@@ -47,6 +52,8 @@ const CASES: [string, string[]][] = [
       items: true,
       next_cursor: true,
       total: true,
+      total_capped: true,
+      total_unknown: true,
       limit: true,
       sort_applied: true,
       sort_options: true,

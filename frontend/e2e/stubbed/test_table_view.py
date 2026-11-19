@@ -53,7 +53,9 @@ def png(shade: int) -> bytes:
     )
 
 
-def table_page(shown: list[str], sort: str, rows: str = 'detections') -> dict:
+def table_page(
+    shown: list[str], sort: str, rows: str = 'detections', counts: dict | None = None
+) -> dict:
     cols = [c for c in COLUMNS if c['id'] in shown]
     items = [
         {
@@ -80,15 +82,18 @@ def table_page(shown: list[str], sort: str, rows: str = 'detections') -> dict:
         'items': items,
         'next_cursor': None,
         'total': 4,
+        'total_capped': False,
+        'total_unknown': False,
         'limit': 60,
         'sort_applied': sort,
         'sort_options': SORTS,
-        'hidden': {'test_holdout': 0, 'excluded': 0},
+        'hidden': {'test_holdout': 0, 'excluded': 0, 'capped': False},
         'join_truncated': False,
+        **(counts or {}),
     }
 
 
-def serve(stub) -> list[dict]:
+def serve(stub, counts: dict | None = None) -> list[dict]:
     seen: list[dict] = []
     stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': []})
 
@@ -97,7 +102,7 @@ def serve(stub) -> list[dict]:
         seen.append(q)
         shown = (q.get('columns') or 'thumbnail,class_name,detector_confidence').split(',')
         return table_page(
-            shown, q.get('sort', 'detector_confidence:desc'), q.get('rows', 'detections')
+            shown, q.get('sort', 'detector_confidence:desc'), q.get('rows', 'detections'), counts
         )
 
     stub.on(
@@ -128,6 +133,28 @@ def test_the_table_honours_near_dup_and_the_duplicates_control(stub, page, app_u
         page.get_by_role('radio', name='All photos').click()
     assert 'near_dup' not in seen[-1], seen[-1]
     wait_for_url_state(page, lacks=('near_dup',))
+
+
+def test_a_capped_total_reads_10000_plus_and_an_uncounted_one_reads_many(stub, page, app_url):
+    capped = {
+        'total': 10000,
+        'total_capped': True,
+        'hidden': {'test_holdout': 10000, 'excluded': 3, 'capped': True},
+    }
+    serve(stub, capped)
+    page.goto(f'{app_url}/p/default/workspace?view=table')
+    expect(page.get_by_test_id('table-total')).to_contain_text(
+        '10,000+ rows', timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.get_by_test_id('hidden-items-note')).to_contain_text('10,000+ test holdout')
+
+
+def test_a_count_that_did_not_finish_reads_many(stub, page, app_url):
+    serve(stub, {'total': 0, 'total_unknown': True})
+    page.goto(f'{app_url}/p/default/workspace?view=table')
+    expect(page.get_by_test_id('table-total')).to_contain_text(
+        'many rows', timeout=ACTION_TIMEOUT_MS
+    )
 
 
 def test_header_click_asks_for_the_served_sort(stub, page, app_url):
