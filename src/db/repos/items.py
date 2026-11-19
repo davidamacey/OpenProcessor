@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.items import Item
@@ -111,3 +111,14 @@ async def lock_items(session: AsyncSession, item_keys: Iterable[int]) -> list[in
         .with_for_update()
     )
     return [r.item_key for r in rows]
+
+
+async def delete_items(session: AsyncSession, item_keys: Iterable[int]) -> int:
+    """Delete identity rows (attach, for items the fold found with neither a detection nor a live
+    asserting claim); their result and state rows go by ``ON DELETE CASCADE``. The caller holds the
+    item locks (``apply`` took them), so the rows are deleted in the order they were locked."""
+    wanted = sorted(set(item_keys))
+    if not wanted:
+        return 0
+    result = await session.execute(delete(Item).where(any_of(Item.item_key, wanted)))
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result

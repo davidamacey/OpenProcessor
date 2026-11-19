@@ -58,6 +58,24 @@ _FOR_ITEMS = text(
     """  # nosec B608  column names come from the CLAIM_COLUMNS constant, values are bound
 ).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
 
+# The item and box claims of a set of photos and the withdraws naming them: what attach matches to a
+# run's objects (15a section 3.4), whether or not the item a group names still has a row (a dormant
+# group waits for a later detection). ``ix_claims_photo (photo_key, claim_id)`` serves the photo read,
+# ``uq_claims_withdraws`` the withdraws; a withdraw is returned under the photo of the claim it names.
+_OF_PHOTOS = text(
+    f"""
+    WITH body AS (
+      SELECT {_QUALIFIED} FROM claims c
+      WHERE c.photo_key = ANY(:photos) AND c.subject_kind IN ('item', 'box')
+    )
+    SELECT photo_key AS owner_photo, {_COLUMN_LIST} FROM body
+    UNION ALL
+    SELECT b.photo_key, {_W_QUALIFIED}
+    FROM body b JOIN claims w ON w.withdraws_claim_id = b.claim_id
+    ORDER BY owner_photo, claim_id
+    """  # nosec B608  column names come from the CLAIM_COLUMNS constant, values are bound
+).bindparams(bindparam('photos', type_=ARRAY(BigInteger())))
+
 _LIVE_OF_OPERATION = text(
     """
     SELECT c.claim_id, c.photo_key, c.subject_crop_id, i.item_key
@@ -107,6 +125,21 @@ async def load_claims_for_items(
     rows = await session.execute(_FOR_ITEMS, {'keys': wanted})
     for row in rows:
         claims[row.item_key].append(claim_from_row(row))
+    return claims
+
+
+async def load_subject_claims_of_photos(
+    session: AsyncSession, photo_keys: Iterable[int]
+) -> dict[int, list[Claim]]:
+    """The item and box claims of each photo, withdraws included, in claim order: what
+    :func:`src.domain.claim_match.match_items` groups by the item they name."""
+    wanted = sorted(set(photo_keys))
+    claims: dict[int, list[Claim]] = {k: [] for k in wanted}
+    if not wanted:
+        return claims
+    rows = await session.execute(_OF_PHOTOS, {'photos': wanted})
+    for row in rows:
+        claims[row.owner_photo].append(claim_from_row(row))
     return claims
 
 

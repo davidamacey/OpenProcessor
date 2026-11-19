@@ -161,3 +161,27 @@ def test_record_gaps_upserts_one_row_per_subject() -> None:
     assert written == 2
     assert 'INSERT INTO vector_gaps' in session.sql()
     assert 'ON CONFLICT (space_id, subject_key) DO UPDATE' in session.sql()
+
+
+def test_the_claims_of_photos_are_one_statement_by_the_photo_index() -> None:
+    from src.db.repos import claims
+
+    session = FakeSession()
+    found = asyncio.run(claims.load_subject_claims_of_photos(session, [9, 3, 9]))
+    assert found == {3: [], 9: []}
+    assert len(session.calls) == 1
+    statement, params = session.calls[0]
+    assert params == {'photos': [3, 9]}
+    assert "c.photo_key = ANY(:photos) AND c.subject_kind IN ('item', 'box')" in str(statement)
+    assert 'w.withdraws_claim_id = b.claim_id' in str(statement)
+    assert asyncio.run(claims.load_subject_claims_of_photos(FakeSession(), [])) == {}
+
+
+def test_delete_items_is_one_statement_on_the_primary_key() -> None:
+    from src.db.repos import items
+
+    session = FakeSession(FakeResult(rowcount=2))
+    assert asyncio.run(items.delete_items(session, [4, 2, 4])) == 2
+    assert len(session.calls) == 1
+    assert session.sql().startswith('DELETE FROM items WHERE items.item_key = ANY')
+    assert asyncio.run(items.delete_items(FakeSession(), [])) == 0
