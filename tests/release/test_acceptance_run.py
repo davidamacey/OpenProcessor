@@ -319,6 +319,42 @@ def test_near_dup_runs_both_levels_and_waits_until_fresh(fake, tmp_path):
     assert 'r-image' in json.dumps(by_name(data)['near_dup']['evidence'])
 
 
+def _busy_first(routes: dict, *, beat_job: str | None) -> list[int]:
+    """The first run POST of the phase answers 409 job_busy (naming ``beat_job``); the rest go on."""
+    inner = routes[('POST', f'{P}/near_duplicates/runs')][1]
+    calls: list[int] = []
+
+    def run_level(payload: str):
+        calls.append(1)
+        if len(calls) == 1:
+            detail = {'error': 'job_busy', 'active_job_id': beat_job}
+            return 409, {'detail': detail}
+        return inner(payload)
+
+    routes[('POST', f'{P}/near_duplicates/runs')] = (202, run_level)
+    return calls
+
+
+def test_near_dup_waits_for_the_busy_job_then_queues_again(fake, tmp_path):
+    routes, posted = _near_dup_routes(final_stale=False)
+    calls = _busy_first(routes, beat_job='j-beat')
+    routes[('GET', f'{P}/jobs/j-beat')] = (200, {'status': 'completed'})
+    proc, data = run(fake(routes), tmp_path, '--only', 'near_dup')
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert posted == ['image', 'item']
+    assert len(calls) == 3
+    assert 'j-beat' in json.dumps(by_name(data)['near_dup']['evidence'])
+
+
+def test_near_dup_job_busy_without_a_job_fails(fake, tmp_path):
+    routes, posted = _near_dup_routes(final_stale=False)
+    _busy_first(routes, beat_job=None)
+    proc, data = run(fake(routes), tmp_path, '--only', 'near_dup')
+    assert proc.returncode == 1
+    assert posted == []
+    assert 'names no job' in json.dumps(by_name(data)['near_dup']['evidence'])
+
+
 def test_near_dup_fails_when_groups_stay_stale(fake, tmp_path):
     routes, _ = _near_dup_routes(final_stale=True)
     proc, data = run(fake(routes), tmp_path, '--only', 'near_dup', '--phase-timeout', '1')
