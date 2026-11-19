@@ -6,8 +6,9 @@ decoded image, up to the record.
 and whole-frame PE vectors, blur quality, the object ids, then :func:`commit_group`, which stores a
 group of photos in ONE transaction of the bound project or none of it (15a section 7):
 
-1. the analysers the rows name (each detector of a box-origin pair, the renditions table, the
-   capture reader), before any lock;
+1. the analysers the rows name (each detector of a box-origin pair, the open-vocabulary run that
+   found a photo's objects, the renditions table, the capture reader), before any lock; an object
+   of any other origin fails its photo;
 2. the ``imohash`` locks of the new photos (rank 3), sorted;
 3. a stored photo with the same SHA-256 answers ``duplicate``; an id another photo took meanwhile
    (an ``imohash`` collision stored first) fails that photo, a retry resolves it;
@@ -90,7 +91,7 @@ _DATABASE_DOWN = (PoolTimeoutError, OperationalError)
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     import numpy as np
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -205,6 +206,23 @@ async def _whole_frame_vector(service: CurationIngestService, ctx: ImageContext)
         return None
 
 
+@dataclass(frozen=True)
+class OpenVocabOrigin:
+    """The open-vocabulary run that found an image's objects. Its analyser is a row of kind
+    ``open_vocab`` whose name and version are the set and its revision (15a section 2.3), with
+    ``params`` (the segmenter and the set's body) as its configuration. The run's objects name
+    ``(set, revision)`` as their box origin; the prompt (``source_prompt``) and the mask outline
+    (``mask_polygon``, points) of each ride in its ``extra_fields``."""
+
+    set_name: str
+    revision: str
+    params: Mapping[str, Any]
+
+    @property
+    def pair(self) -> tuple[str, str]:
+        return (self.set_name, self.revision)
+
+
 @dataclass
 class PreparedImage:
     """One image with everything computed before its record is written: vectors, blur, ids."""
@@ -217,6 +235,8 @@ class PreparedImage:
     box_vars: list[float | None]
     whole_frame_embedding: Any
     detector_errors: list[DetectorError]
+    open_vocab: OpenVocabOrigin | None = None
+    """The run that found the objects when it is an open-vocabulary run, not a detector."""
 
 
 def _result(ctx: ImageContext, status: str, **fields: Any) -> IngestResult:
@@ -239,6 +259,7 @@ async def prepare_image(
     items: list[DetectedItem],
     *,
     detector_errors: list[DetectorError] | None = None,
+    open_vocab: OpenVocabOrigin | None = None,
 ) -> PreparedImage | IndexOutcome:
     """Embed, score and name the items of one decoded image; a failed result when the blur
     cannot be computed."""
@@ -255,7 +276,7 @@ async def prepare_image(
     box_vars: list[float | None] = [frame.box_var(item) for item in items]
     return PreparedImage(
         ctx, items, cids, bnorms, full_var, box_vars, whole_frame_embedding,
-        detector_errors or [],
+        detector_errors or [], open_vocab,
     )  # fmt: skip
 
 
@@ -326,8 +347,41 @@ async def _detector_analysers(
     return out
 
 
-def _detection_row(p: PreparedImage, idx: int, analyser_id: int) -> dict[str, Any]:
+async def _open_vocab_analysers(
+    session: AsyncSession, prepared: Sequence[PreparedImage]
+) -> dict[int, int]:
+    """The ``open_vocab`` analyser of each photo an open-vocabulary run found, by photo index."""
+    out: dict[int, int] = {}
+    for i, p in enumerate(prepared):
+        if p.open_vocab is not None:
+            out[i] = await get_or_create_analyser(
+                session,
+                kind='open_vocab',
+                name=p.open_vocab.set_name,
+                version=p.open_vocab.revision,
+                params=p.open_vocab.params,
+            )
+    return out
+
+
+def _origin_analyser(
+    p: PreparedImage, item: DetectedItem, detectors: _Detectors, open_vocab: int | None
+) -> int | None:
+    """The analyser of an object's box origin: the photo's open-vocabulary run when the object
+    names it, else a detector of the service's list; ``None`` for any other origin."""
+    pair = (item.box_detector, item.box_detector_version)
+    if p.open_vocab is not None and open_vocab is not None and pair == p.open_vocab.pair:
+        return open_vocab
+    return detectors.get(pair)
+
+
+def _detection_row(
+    p: PreparedImage, idx: int, analyser_id: int, *, open_vocab: bool
+) -> dict[str, Any]:
+    """The object's ``detections`` row; every row names the open-vocabulary columns (attach
+    writes one column set per call), set only for an open-vocabulary run's object."""
     item, box_var = p.items[idx], p.box_vars[idx]
+    outline = item.extra_fields.get('mask_polygon') if open_vocab else None
     return {
         'analyser_id': analyser_id,
         'bbox': list(p.bnorms[idx]),
@@ -338,6 +392,8 @@ def _detection_row(p: PreparedImage, idx: int, analyser_id: int) -> dict[str, An
         'blur_lap_var': box_var,
         'blur_lap_ratio': blur_ratio(box_var, p.full_var),
         'blur_full_var': p.full_var,
+        'prompt': item.extra_fields.get('source_prompt') if open_vocab else None,
+        'mask_polygon': [float(c) for point in outline for c in point] if outline else None,
     }
 
 
@@ -376,10 +432,12 @@ class _Group:
         return [i for i in range(len(self.prepared)) if i not in self.outcomes]
 
 
-def _refuse_unknown_origins(group: _Group, detectors: _Detectors) -> None:
+def _refuse_unknown_origins(
+    group: _Group, detectors: _Detectors, open_vocab: dict[int, int]
+) -> None:
     for i in group.live():
         p = group.prepared[i]
-        if any((it.box_detector, it.box_detector_version) not in detectors for it in p.items):
+        if any(_origin_analyser(p, it, detectors, open_vocab.get(i)) is None for it in p.items):
             group.outcomes[i] = _failed(
                 p.ctx,
                 'an object names no detector of the project as its box origin',
@@ -515,12 +573,17 @@ async def _write_vectors(
     await record_gaps(session, project, spaces.frame.id, frame_gaps)
 
 
-def _found_objects(p: PreparedImage, detectors: _Detectors) -> list[FoundObject]:
+def _found_objects(
+    p: PreparedImage, detectors: _Detectors, open_vocab: int | None
+) -> list[FoundObject]:
     out: list[FoundObject] = []
     for n, (cid, item) in enumerate(zip(p.cids, p.items, strict=True)):
         x1, y1, x2, y2 = p.bnorms[n]
-        analyser = detectors[(item.box_detector, item.box_detector_version)]
-        out.append(FoundObject(cid, (x1, y1, x2, y2), _detection_row(p, n, analyser)))
+        analyser = _origin_analyser(p, item, detectors, open_vocab)
+        if analyser is None:  # _refuse_unknown_origins failed the photo before
+            raise RuntimeError('an object of an unknown box origin reached attach')
+        row = _detection_row(p, n, analyser, open_vocab=analyser == open_vocab)
+        out.append(FoundObject(cid, (x1, y1, x2, y2), row))
     return out
 
 
@@ -559,13 +622,17 @@ async def _store_group(
     context = await fold_context(session, project)
     group = _Group(prepared)
     detectors = await _detector_analysers(session, service, prepared)
+    open_vocab = await _open_vocab_analysers(session, prepared)
     renditions = await renditions_analyser(session)
     reader = await capture_analyser(session)
-    _refuse_unknown_origins(group, detectors)
+    _refuse_unknown_origins(group, detectors, open_vocab)
     await _insert_new(session, project, lock_key, group)
     await _find_stored(session, project, group)
     results, captures, ledger = _photo_rows(group, policy, renditions=renditions, reader=reader)
-    found = {group.photo_keys[i]: _found_objects(prepared[i], detectors) for i in group.photo_keys}
+    found = {
+        group.photo_keys[i]: _found_objects(prepared[i], detectors, open_vocab.get(i))
+        for i in group.photo_keys
+    }
     attached = await attach(
         session,
         project,
@@ -658,11 +725,15 @@ async def index_items(
     items: list[DetectedItem],
     *,
     detector_errors: list[DetectorError] | None = None,
+    open_vocab: OpenVocabOrigin | None = None,
 ) -> IndexOutcome:
     """Embed, score and store ``items`` (and the photo, when ``ctx.created``) for one decoded
-    image: a group of one through :func:`commit_group`."""
+    image: a group of one through :func:`commit_group`. ``open_vocab`` names the run when an
+    open-vocabulary run found the items."""
     await require_encoder_for(Target.ITEM)
-    prepared = await prepare_image(service, ctx, items, detector_errors=detector_errors)
+    prepared = await prepare_image(
+        service, ctx, items, detector_errors=detector_errors, open_vocab=open_vocab
+    )
     if isinstance(prepared, IndexOutcome):
         return prepared
     [outcome] = await commit_group(service, [prepared])
@@ -672,6 +743,7 @@ async def index_items(
 __all__ = [
     'ImageContext',
     'IndexOutcome',
+    'OpenVocabOrigin',
     'PreparedImage',
     'commit_group',
     'index_items',

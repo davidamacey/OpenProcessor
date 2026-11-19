@@ -21,6 +21,8 @@ from src.services.curation.open_vocab_ingest import drain_pending, schedule_open
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from _record_fake import Record
+
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
 
@@ -112,7 +114,7 @@ async def test_opted_in_images_are_stamped_pending_and_the_job_is_started_not_ru
 
 @pytest.mark.asyncio
 async def test_the_drain_processes_every_pending_image_including_ones_it_was_not_told_about(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record_rows: Record
 ) -> None:
     fake, service, ids = await _world(tmp_path, monkeypatch, n=3)
     seg = _seg()
@@ -123,12 +125,16 @@ async def test_the_drain_processes_every_pending_image_including_ones_it_was_not
     assert await drain_pending(fake, service, seg) == {'drained': 3, 'segmenter_down': 0}
     assert {_status(fake, i) for i in ids} == {'done'}
     assert len(seg.calls) == 3
-    assert {d['open_vocab_set'] for d in docs(fake).values()} == {'street'}
+    origin_of = {key: identity[:2] for identity, key in record_rows.analysers.items()}
+    assert {origin_of[d['analyser_id']] for d in record_rows.detections} == {
+        ('open_vocab', 'street')
+    }
+    assert all(record_rows.item_ids_of(i) for i in ids)
 
 
 @pytest.mark.asyncio
 async def test_an_outage_leaves_the_image_pending_for_a_later_drain(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record_rows: Record
 ) -> None:
     fake, service, ids = await _world(tmp_path, monkeypatch, n=4)
     seg = _seg()
@@ -142,6 +148,7 @@ async def test_an_outage_leaves_the_image_pending_for_a_later_drain(
     assert result['segmenter_down'] == 1  # three images in a row trip it
     assert {_status(fake, i) for i in ids} == {'pending'}
     assert docs(fake) == {}
+    assert record_rows.detections == []
 
 
 @pytest.mark.asyncio

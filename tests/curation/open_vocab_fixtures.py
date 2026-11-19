@@ -18,6 +18,7 @@ from curation.reprocess_fixtures import (
     jpeg_bytes,
     make_fake,
     make_service,
+    seed_search_from_record,
     servable_root,
 )
 from src.config import curation_accessors
@@ -169,3 +170,11 @@ def install_cutting_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> C
 
 def image_doc(fake: QueryFakeOpenSearch, image_id: str) -> dict[str, Any]:
     return fake.docs(images_index())[image_id]
+
+
+def mirror_record(fake: QueryFakeOpenSearch, record: Any, image_id: str) -> list[str]:
+    """The image's items on the record mirrored into the search index as ingest wrote them: a run
+    still reads its earlier output and the image's other items there (lane S8d moves that read)."""
+    photo = record.photos[image_id]
+    path = image_doc(fake, image_id)['image_path']
+    return seed_search_from_record(fake, record, image_id, path, (photo.width, photo.height))

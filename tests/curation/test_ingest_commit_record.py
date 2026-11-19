@@ -23,7 +23,12 @@ from src.domain.content_ref import ContentRef
 from src.domain.embedding_state import EMBEDDED, FAILED
 from src.services.curation import ingest_index
 from src.services.curation.ingest_gpu_decode import answered_frame
-from src.services.curation.ingest_index import ImageContext, PreparedImage, commit_group
+from src.services.curation.ingest_index import (
+    ImageContext,
+    OpenVocabOrigin,
+    PreparedImage,
+    commit_group,
+)
 from src.services.curation.ingest_policy import EmbeddingPolicy, IngestPolicy
 from src.services.curation.item_doc import DetectedItem
 from src.services.near_duplicates.content_key import content_image_id
@@ -243,6 +248,58 @@ async def test_an_object_of_no_detector_of_the_project_fails_its_photo(
     assert (stray.result.status, stray.result.error_kind) == ('failed', 'detector_infer')
     assert kept.result.status == 'success'
     assert len(record_rows.photos) == 1
+
+
+OV = OpenVocabOrigin('street', '3', {'segmenter': 'sam3'})
+
+
+def _hit(n: int, origin: tuple[str, str] = OV.pair) -> DetectedItem:
+    item = _item(n, origin)
+    item.extra_fields = {'source_prompt': 'cone', 'mask_polygon': [[0.1, 0.2], [0.3, 0.4]]}
+    return item
+
+
+@pytest.mark.asyncio
+async def test_an_open_vocab_run_stores_its_objects_under_its_analyser_with_prompt_and_mask(
+    record_rows: Record,
+) -> None:
+    run = _photo('ov', [_hit(1)], created=False)
+    run.open_vocab = OV
+    await _commit(_photo('ov', []))
+
+    [outcome] = await _commit(run)
+
+    assert outcome.result.status == 'success'
+    row = record_rows.detection_of('ov-0')
+    assert row['analyser_id'] == record_rows.analysers[('open_vocab', 'street', '3')]
+    assert (row['prompt'], row['mask_polygon']) == ('cone', [0.1, 0.2, 0.3, 0.4])
+
+
+@pytest.mark.asyncio
+async def test_an_open_vocab_run_still_refuses_an_object_of_another_origin(
+    record_rows: Record,
+) -> None:
+    mixed = _photo('mixed', [_hit(1), _hit(2, ('elsewhere', '9'))])
+    mixed.open_vocab = OV
+    unclaimed = _photo('unclaimed', [_hit(1)])  # names the set, but no run passed it
+
+    refused, also_refused = await _commit(mixed, unclaimed)
+
+    assert (refused.result.status, refused.result.error_kind) == ('failed', 'detector_infer')
+    assert (also_refused.result.status, also_refused.result.error_kind) == (
+        'failed',
+        'detector_infer',
+    )
+    assert record_rows.photos == {}
+    assert record_rows.detections == []
+
+
+@pytest.mark.asyncio
+async def test_a_detector_row_names_no_prompt_and_no_mask(record_rows: Record) -> None:
+    await _commit(_photo('plain', [_item(1)]))
+
+    row = record_rows.detection_of('plain-0')
+    assert (row['prompt'], row['mask_polygon']) == (None, None)
 
 
 @pytest.mark.asyncio

@@ -123,6 +123,23 @@ def docs(fake: QueryFakeOpenSearch) -> dict[str, dict[str, Any]]:
     return fake.docs(items_index())
 
 
+def _as_open_vocab_hit(found: Any, row: dict[str, Any], set_name: str, revision: str) -> None:
+    """The search fields an open-vocabulary hit's document carried (``open_vocab_run._detected``
+    before the record): the set and revision come from the run's ``open_vocab`` analyser."""
+    found.class_source = 'open_vocab_target' if row['class_name'] else 'open_vocab_proposal'
+    found.class_detector, found.class_detector_version = 'sam3', '1'
+    found.extra_fields = {
+        'source_prompt': row['prompt'],
+        'open_vocab_set': set_name,
+        'open_vocab_revision': int(revision),
+    }
+    outline = row['mask_polygon']
+    if outline:
+        found.extra_fields['mask_polygon'] = [
+            list(p) for p in zip(outline[::2], outline[1::2], strict=True)
+        ]
+
+
 def seed_search_from_record(
     fake: QueryFakeOpenSearch, record: Any, image_id: str, path: str, size: tuple[int, int]
 ) -> list[str]:
@@ -145,13 +162,13 @@ def seed_search_from_record(
         imohash=record.photos[image_id].imohash.hex(),
         now=NOW,
     )
-    detector_of = {key: name for (_kind, name, _version), key in record.analysers.items()}
-    version_of = {key: version for (_kind, _name, version), key in record.analysers.items()}
+    origin_of = {key: identity for identity, key in record.analysers.items()}
     ids = record.item_ids_of(image_id)
     for rank, crop_id in enumerate(ids):
-        row = next(d for d in record.detections if d['crop_id'] == crop_id)
+        # the latest row of the item: a re-run replaces its analyser's detection
+        row = [d for d in record.detections if d['crop_id'] == crop_id][-1]
         x1, y1, x2, y2 = row['bbox']
-        name, version = detector_of[row['analyser_id']], version_of[row['analyser_id']]
+        kind, name, version = origin_of[row['analyser_id']]
         found = DetectedItem(
             (x1 * width, y1 * height, x2 * width, y2 * height),
             row['confidence'],
@@ -164,6 +181,8 @@ def seed_search_from_record(
             class_detector=name if row['class_name'] else None,
             class_detector_version=version if row['class_name'] else None,
         )
+        if kind == 'open_vocab':
+            _as_open_vocab_hit(found, row, name, version)
         fake.docs(items_index())[crop_id] = build_item_doc(
             crop_id=crop_id,
             image_id=image_id,

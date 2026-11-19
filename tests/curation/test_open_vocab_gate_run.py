@@ -15,6 +15,7 @@ from curation.open_vocab_fixtures import (
     image_doc,
     ingested_world,
     make_set,
+    mirror_record,
 )
 from curation.reprocess_fixtures import docs
 from src.services.curation.open_vocab_gate import save_tracker
@@ -26,6 +27,8 @@ from src.services.detection.segmenter_gate import HitRateTracker
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from _record_fake import Record
 
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
@@ -93,7 +96,7 @@ async def test_tier1_parent_classes_skip_an_image_without_such_an_item(
 
 @pytest.mark.asyncio
 async def test_a_skipped_target_never_removes_its_earlier_output(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record_rows: Record
 ) -> None:
     fake, service, (image_id,) = await ingested_world(tmp_path, monkeypatch)
     ov = make_set(targets=TWO)
@@ -101,7 +104,8 @@ async def test_a_skipped_target_never_removes_its_earlier_output(
     seg.by_prompt = {'cone': [cand((0.1, 0.1, 0.3, 0.3))], 'cup': [cand((0.5, 0.5, 0.8, 0.8))]}
     doc = image_doc(fake, image_id)
     await run_open_vocab_image(fake, service, image_id, doc, ov, revision=1, segment=seg)
-    assert {d['source_prompt'] for d in docs(fake).values()} == {'cone', 'cup'}
+    assert {d['prompt'] for d in record_rows.detections} == {'cone', 'cup'}
+    mirror_record(fake, record_rows, image_id)
 
     vlm = _Vlm({'cup': False})
     gated = make_set(targets=TWO, gating={'tier2_vlm_precheck': True})
@@ -124,7 +128,7 @@ async def test_a_skipped_target_never_removes_its_earlier_output(
 
 @pytest.mark.asyncio
 async def test_a_target_removed_from_the_set_is_removed_once_something_ran(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record_rows: Record
 ) -> None:
     fake, service, (image_id,) = await ingested_world(tmp_path, monkeypatch)
     seg = _seg()
@@ -133,6 +137,7 @@ async def test_a_target_removed_from_the_set_is_removed_once_something_ran(
     await run_open_vocab_image(
         fake, service, image_id, doc, make_set(targets=TWO), revision=1, segment=seg
     )
+    mirror_record(fake, record_rows, image_id)
 
     only_cone = make_set(targets=TWO[:1])
     result = await run_open_vocab_image(
@@ -145,7 +150,7 @@ async def test_a_target_removed_from_the_set_is_removed_once_something_ran(
 
 @pytest.mark.asyncio
 async def test_when_every_target_is_skipped_nothing_is_written_or_removed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record_rows: Record
 ) -> None:
     fake, service, (image_id,) = await ingested_world(tmp_path, monkeypatch)
     seg = _seg()
@@ -154,7 +159,9 @@ async def test_when_every_target_is_skipped_nothing_is_written_or_removed(
     await run_open_vocab_image(
         fake, service, image_id, doc, make_set(targets=TWO), revision=1, segment=seg
     )
+    mirror_record(fake, record_rows, image_id)
     before = copy.deepcopy(docs(fake))
+    stored = copy.deepcopy(record_rows.detections)
     seg.calls.clear()
     # The new revision has dropped 'cup' and the gate skips the one target left:
     # nothing was looked at, so nothing (not even cup's output) is touched.
@@ -173,6 +180,7 @@ async def test_when_every_target_is_skipped_nothing_is_written_or_removed(
 
     assert (seg.calls, result.calls, result.written, result.removed) == ([], 0, 0, 0)
     assert docs(fake) == before
+    assert record_rows.detections == stored
 
 
 @pytest.mark.asyncio

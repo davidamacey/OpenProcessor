@@ -21,7 +21,7 @@ from __future__ import annotations
 import asyncio
 import time
 from collections import Counter
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -49,7 +49,7 @@ from src.services.curation.engine_detect import (
     reprocess_context,
 )
 from src.services.curation.image_serving import is_servable_image_path
-from src.services.curation.ingest_index import index_items
+from src.services.curation.ingest_index import OpenVocabOrigin, index_items
 from src.services.curation.item_delete import delete_items
 from src.services.curation.item_doc import DetectedItem
 from src.services.curation.metrics import (
@@ -200,22 +200,34 @@ def _polygon(candidate: RegionCandidate) -> list[list[float]] | None:
     ]
 
 
+def _open_vocab_origin(ov: OpenVocabSet, revision: int | None) -> OpenVocabOrigin:
+    """The run of ``ov`` at ``revision`` as its hits' box origin: the analyser of kind
+    ``open_vocab`` named by the set and revision, configured by the segmenter and the set's body."""
+    return OpenVocabOrigin(
+        set_name=ov.name,
+        revision='' if revision is None else str(revision),
+        params={
+            'segmenter': OPEN_VOCAB_DETECTOR,
+            'segmenter_version': OPEN_VOCAB_DETECTOR_VERSION,
+            'set': asdict(ov),
+        },
+    )
+
+
 def _detected(
     hit: Hit,
     target: OpenVocabTarget,
-    ov: OpenVocabSet,
-    revision: int | None,
+    origin: OpenVocabOrigin,
     registry_class: ResolvedClass | None,
     width: int,
     height: int,
 ) -> DetectedItem:
     x1, y1, x2, y2 = hit.candidate.bbox_norm
-    extra: dict[str, Any] = {'source_prompt': hit.prompt, 'open_vocab_set': ov.name}
-    if revision is not None:
-        extra['open_vocab_revision'] = revision
+    extra: dict[str, Any] = {'source_prompt': hit.prompt}
     polygon = _polygon(hit.candidate) if target.mask else None
     if polygon is not None:
         extra['mask_polygon'] = polygon
+    set_name, revision = origin.pair
     return DetectedItem(
         bbox_pixel=(x1 * width, y1 * height, x2 * width, y2 * height),
         score=hit.candidate.score,
@@ -224,6 +236,8 @@ def _detected(
         class_source=OPEN_VOCAB_TARGET_CLASS_SOURCE if registry_class else OPEN_VOCAB_CLASS_SOURCE,
         # Discovery mode: no class yet, the prompt names the proposal.
         proposal_name=None if hit.class_name else hit.prompt,
+        box_detector=set_name,
+        box_detector_version=revision,
         class_detector=OPEN_VOCAB_DETECTOR,
         class_detector_version=OPEN_VOCAB_DETECTOR_VERSION,
         extra_fields=extra,
@@ -475,12 +489,12 @@ async def run_open_vocab_image(
             group=OPEN_VOCAB_CLASS_GROUP,
             notes='created by an open-vocabulary pass',
         )
+    origin = _open_vocab_origin(ov, revision)
     items = [
         _detected(
             h,
             by_target[(h.prompt, h.class_name)],
-            ov,
-            revision,
+            origin,
             resolved.get(h.class_name),
             ctx.width,
             ctx.height,
@@ -499,7 +513,7 @@ async def run_open_vocab_image(
             image_id=image_id,
             whole_frame=False,
         )
-        outcome = await index_items(service, ctx, items)
+        outcome = await index_items(service, ctx, items, open_vocab=origin)
         if outcome.result.status != 'success':
             raise RuntimeError(outcome.result.error or 'index_items failed')
         new_ids = outcome.crop_ids

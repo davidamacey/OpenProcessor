@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from curation.open_vocab_fixtures import FakeSegmenter, StatefulRegistry, cand, ingested_world
-from curation.reprocess_fixtures import docs
 from src.services.config_store.snapshot import StoredConfig
 from src.services.config_store.store import get_config_store, reset_config_stores
 from src.services.curation.reprocess_images import process_images
@@ -17,6 +16,8 @@ from src.services.curation.reprocess_images import process_images
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from _record_fake import Record
 
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
@@ -62,7 +63,7 @@ def _activate(targets: list[dict[str, Any]]) -> None:
 @pytest.mark.parametrize(('limit', 'peak'), [('1', 1), ('3', 3)])
 @pytest.mark.asyncio
 async def test_images_overlap_up_to_the_concurrency_limit(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: str, peak: int
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, limit: str, peak: int, record_rows: Record
 ) -> None:
     fake, service, ids = await ingested_world(tmp_path, monkeypatch, n=6)
     monkeypatch.setenv('OP_OPEN_VOCAB_CONCURRENCY', limit)
@@ -77,7 +78,7 @@ async def test_images_overlap_up_to_the_concurrency_limit(
     assert not cancelled
     assert results[0].queued == 6
     assert seg.peak == peak
-    assert len({d['image_id'] for d in docs(fake).values()}) >= 1
+    assert sum(bool(record_rows.item_ids_of(i)) for i in ids) >= 1
 
 
 @pytest.mark.asyncio
