@@ -21,7 +21,7 @@ from src.services.curation.wire import (
     parse_xyxy,
     region_box_name,
 )
-from src.services.curation.wire_record import _record_box, serialize_records
+from src.services.curation.wire_record import record_box, serialize_records
 
 
 if TYPE_CHECKING:
@@ -166,7 +166,7 @@ def record_box_views(
                 )
             )
         for ordinal, stored in enumerate(record.boxes, start=1):
-            box = _record_box(stored)
+            box = record_box(stored)
             if (region_box := parse_xyxy(list(box.bbox_norm))) is None:
                 continue
             locked = is_locked_box(box)
