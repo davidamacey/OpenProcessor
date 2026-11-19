@@ -80,13 +80,22 @@ class World:
             self.calls.append(('delete_vectors', (lock_key, list(spaces), list(keys))))
             return 0
 
+        async def delete_box_vectors_of_items(
+            _s: Any, lock_key: int, spaces: Any, items: Any
+        ) -> int:
+            self.calls.append(
+                ('delete_box_vectors_of_items', (lock_key, list(spaces), list(items)))
+            )
+            return 0
+
         async def delete_items(_s: Any, keys: Any) -> int:
             self.calls.append(('delete_items', list(keys)))
             return len(keys)
 
         fakes = (
             lock_photos, load_photos, load_subject_claims_of_photos, item_keys_by_crop_id,
-            insert_items, item_keys_of_photos, apply, list_spaces, delete_vectors, delete_items,
+            insert_items, item_keys_of_photos, apply, list_spaces, delete_vectors,
+            delete_box_vectors_of_items, delete_items,
         )  # fmt: skip
         for fake in fakes:
             monkeypatch.setattr(attach_module, fake.__name__, fake)
@@ -191,6 +200,16 @@ def test_a_vanished_item_goes_with_its_vectors_in_the_item_spaces_only(world: Wo
     assert world.call('delete_vectors') == (LOCK_KEY, ['clip'], [9])
     assert world.call('delete_items') == [9]
     assert out.deleted == (9,)
+
+
+def test_a_vanished_items_box_vectors_go_by_its_boxes_before_the_item_row(world: World) -> None:
+    world.items['gone'] = (9, PHOTO)
+    world.vanish = (9,)
+    _run(world, {})
+    assert world.call('delete_box_vectors_of_items') == (LOCK_KEY, ['boxclip'], [9])
+    names = [n for n, _ in world.calls]
+    # the boxes go with the item row by cascade, so their keys are read before it is deleted
+    assert names.index('delete_box_vectors_of_items') < names.index('delete_items')
 
 
 def test_a_photo_erased_meanwhile_is_reported_and_nothing_is_attached_to_it(world: World) -> None:

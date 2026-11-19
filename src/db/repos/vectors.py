@@ -5,7 +5,8 @@ Every function takes a session already inside ``project_tx`` and never commits. 
 a name reaches a statement); the application role may select, insert and delete there, never update,
 so a vector is replaced whole. The table has no foreign key to its subject (the template cannot know
 which table its key points to): a writer that deletes a subject deletes its vectors in the same
-transaction through :func:`delete_vectors`.
+transaction through :func:`delete_vectors`, and the box vectors of a deleted item through
+:func:`delete_box_vectors_of_items`.
 
 A vector travels as pgvector's text form (``[x,y,...]``) inside one ``text[]`` parameter and is cast to
 ``halfvec`` by the server, so a group of any size is one statement with three bound arrays (``unnest``
@@ -106,6 +107,32 @@ async def delete_vectors(
                 'WHERE subject_key = ANY(CAST(:keys AS bigint[]))'
             ),
             {'keys': keys},
+        )
+        deleted += int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return deleted
+
+
+async def delete_box_vectors_of_items(
+    session: AsyncSession, lock_key: int, space_keys: Iterable[str], item_keys: Iterable[int]
+) -> int:
+    """Delete the box-space vectors of the boxes of items that are gone, one statement per box space
+    table; the rows deleted.
+
+    A box space's subject is ``region_boxes.box_key``; the boxes go with their item by cascade, so
+    the caller runs this before it deletes the items. The boxes are found by item through
+    ``uq_region_boxes_item_box`` (``item_key`` leads it), the vectors by the table's primary key."""
+    items = sorted(set(item_keys))
+    if not items:
+        return 0
+    deleted = 0
+    for space_key in sorted(set(space_keys)):
+        result = await session.execute(
+            text(
+                f'DELETE FROM {qualified(lock_key, space_key)} AS v '  # nosec B608  validated name
+                'USING region_boxes AS b WHERE v.subject_key = b.box_key '
+                'AND b.item_key = ANY(CAST(:items AS bigint[]))'
+            ),
+            {'items': items},
         )
         deleted += int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
     return deleted

@@ -152,6 +152,26 @@ def test_delete_vectors_is_one_statement_per_space_table() -> None:
     assert asyncio.run(vectors.delete_vectors(FakeSession(), 42, ['item_a'], [])) == 0
 
 
+def test_box_vectors_of_items_go_by_the_items_boxes_one_statement_per_box_space() -> None:
+    session = FakeSession(FakeResult(rowcount=2), FakeResult(rowcount=0))
+    deleted = asyncio.run(
+        vectors.delete_box_vectors_of_items(session, 42, ['box_b', 'box_a'], [9, 7, 9])
+    )
+    assert deleted == 2
+    statements = [' '.join(str(s).split()) for s, _ in session.calls]
+    assert [s.split(' USING')[0] for s in statements] == [
+        'DELETE FROM vec.v42_box_a AS v',
+        'DELETE FROM vec.v42_box_b AS v',
+    ]
+    assert all(
+        'USING region_boxes AS b WHERE v.subject_key = b.box_key '
+        'AND b.item_key = ANY(CAST(:items AS bigint[]))' in s
+        for s in statements
+    )
+    assert all(p == {'items': [7, 9]} for _, p in session.calls)
+    assert asyncio.run(vectors.delete_box_vectors_of_items(FakeSession(), 42, ['box_a'], [])) == 0
+
+
 def test_record_gaps_upserts_one_row_per_subject() -> None:
     session = FakeSession(FakeResult(rowcount=2))
     space = uuid.UUID('00000000-0000-0000-0000-0000000000b2')

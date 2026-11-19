@@ -13,8 +13,9 @@ run and an import reconcile call it with the objects a run found on some photos;
    ``photo_scope=True`` (rank 6, the items, inside), with the found objects' detection rows and the
    other result rows the caller gives;
 5. deletes the identity rows of the items ``apply`` reports vanished (neither a detection nor a live
-   asserting claim), with their vectors in the project's item spaces (15a section 6.1: the vector
-   tables have no foreign key to their subject).
+   asserting claim), with their vectors in the project's item spaces and their boxes' vectors in its
+   box spaces (15a section 6.1: the vector tables have no foreign key to their subject; the boxes
+   themselves go with the item by cascade).
 
 A run that replaces earlier results (a re-detect) removes the rows it replaces before it calls
 ``attach``; the fold of every item of the photos then finds the items that lost their last detection.
@@ -38,7 +39,7 @@ from src.db.repos.items import (
 )
 from src.db.repos.photos import load_photos, lock_photos
 from src.db.repos.results import ResultWrite
-from src.db.repos.vectors import delete_vectors
+from src.db.repos.vectors import delete_box_vectors_of_items, delete_vectors
 from src.domain.claim_match import DetectionRef, match_items
 from src.domain.embedding_spaces import Target
 from src.services.record.apply import apply
@@ -173,6 +174,9 @@ async def _delete_vanished(
     spaces = await list_spaces(session, project, live_only=True)
     await delete_vectors(
         session, lock_key, [s.space_key for s in spaces if s.target in ITEM_TARGETS], vanished
+    )
+    await delete_box_vectors_of_items(
+        session, lock_key, [s.space_key for s in spaces if s.target is Target.BOX], vanished
     )
     await delete_items(session, vanished)
     return tuple(sorted(vanished))
