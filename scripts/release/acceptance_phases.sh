@@ -65,23 +65,30 @@ ph_docs_selfhosted() {
     [[ -z "$ext" ]] || fail "openapi.json references external scripts: ${ext}"
 }
 
+# create_project_and_wait SLUG [STATE_KEY]: POST /projects answers 202 `building` and builds the
+# indexes in a job; waits for `active`, stops at `failed` or the phase timeout. STATE_KEY, when
+# given, is set to 1 as soon as the create is accepted (cleanup deletes what exists by then).
+create_project_and_wait() {
+    local slug="$1" key="${2:-}"
+    api_json POST "${API_PREFIX}/projects" \
+        "$(jq -nc --arg s "$slug" '{slug:$s, display_name:("Acceptance " + $s), description:"throwaway acceptance run"}')"
+    expect 202
+    [[ -z "$key" ]] || st_set "$key" 1
+    ev "create accepted (202, status $(jqb '.project.status')) for project ${slug}"
+    _project_active() {
+        api GET "${API_PREFIX}/projects/${slug}"
+        [[ "$HTTP_CODE" == 200 ]] || return 1
+        [[ "$(jqb '.status')" != failed ]] || fail "project ${slug} build failed: $(jqb '.error // "no error served"')"
+        [[ "$(jqb '.status')" == active ]]
+    }
+    poll "$PHASE_TIMEOUT" _project_active || fail "project ${slug} not active within ${PHASE_TIMEOUT}s: $(snippet)"
+    ev "project ${slug} active"
+}
+
 ph_project_create() {
     api GET "${PROJECT_API}"
     [[ "$HTTP_CODE" == 404 ]] || fail "project '${SLUG}' already exists (HTTP ${HTTP_CODE}); refusing to reuse and later delete it"
-    api_json POST "${API_PREFIX}/projects" \
-        "$(jq -nc --arg s "$SLUG" '{slug:$s, display_name:("Acceptance " + $s), description:"throwaway acceptance run"}')"
-    expect 202
-    st_set project_created 1
-    ev "create accepted (202, status $(jqb '.project.status')) for project ${SLUG}"
-    # create builds the indexes in a job: wait for active, stop at failed
-    _project_active() {
-        api GET "${PROJECT_API}"
-        [[ "$HTTP_CODE" == 200 ]] || return 1
-        [[ "$(jqb '.status')" != failed ]] || fail "project ${SLUG} build failed: $(jqb '.error // "no error served"')"
-        [[ "$(jqb '.status')" == active ]]
-    }
-    poll "$PHASE_TIMEOUT" _project_active || fail "project ${SLUG} not active within ${PHASE_TIMEOUT}s: $(snippet)"
-    ev "project ${SLUG} active"
+    create_project_and_wait "$SLUG" project_created
 }
 
 # image list: --images-dir, else the repo's public fixture
