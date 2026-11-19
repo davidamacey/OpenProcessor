@@ -16,7 +16,7 @@ from unittest.mock import AsyncMock
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError, NotFoundError
+from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 
 
 # The regions queue exists only while a region profile is active (GH #51).
@@ -77,7 +77,13 @@ def test_stats_classes_registry_failure_is_503(monkeypatch: pytest.MonkeyPatch) 
     assert r.status_code == 503, r.text
 
 
+@pytest.mark.db
+@pytest.mark.usefixtures('world')
 def test_missing_item_is_still_404() -> None:
-    fake = AsyncMock()
-    fake.get = AsyncMock(side_effect=NotFoundError(404, 'not_found', {}))
-    assert _client(fake).get('/curation/projects/default/crops/c1/history').status_code == 404
+    """The history is read from the item's claims, so an item that is not in the project is a 404
+    of the record (pending the wave run: a database)."""
+    missing = '00000000000000000000000000000001'
+    assert (
+        _client(AsyncMock()).get(f'/curation/projects/default/crops/{missing}/history').status_code
+        == 404
+    )
