@@ -55,7 +55,6 @@ export interface TablePage {
   sort_applied: string;
   sort_options: SortOption[];
   hidden: HiddenCounts;
-  join_truncated: boolean;
   empty_reason?: 'no_items' | 'no_match' | null;
   empty_message?: string | null;
 }

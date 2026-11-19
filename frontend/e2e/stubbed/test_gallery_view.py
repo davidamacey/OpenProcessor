@@ -45,7 +45,7 @@ def cards():
     ]
 
 
-def serve(stub, queries: list[dict]) -> None:
+def serve(stub, queries: list[dict], page_over: dict | None = None) -> None:
     stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': CLASSES})
     stub.on(
         'GET',
@@ -55,7 +55,7 @@ def serve(stub, queries: list[dict]) -> None:
 
     def images(request, _match):
         queries.append(parse_qs(urlparse(request.url).query))
-        return (200, image_page(*cards()))
+        return (200, image_page(*cards(), **(page_over or {})))
 
     stub.on('GET', r'/images(\?|$)', images)
     stub.on(
@@ -84,6 +84,22 @@ def test_gallery_is_the_default_and_draws_served_counts_and_boxes(stub, page, ap
     expect(first.get_by_test_id('chip-items')).to_contain_text('2')
     expect(first.get_by_test_id('overlay-box')).to_have_count(2)
     shot(page, 'gallery', widths=(1600, 430))
+
+
+def test_a_capped_total_reads_10000_plus_and_an_uncounted_one_reads_many(stub, page, app_url):
+    serve(stub, [], {'total': 10000, 'total_capped': True})
+    page.goto(f'{app_url}/p/default/workspace')
+    expect(page.get_by_test_id('gallery-total')).to_have_text('10,000+', timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('gallery-footer')).to_contain_text('3 of 10,000+')
+    expect(page.get_by_test_id('gallery-join-truncated')).to_have_count(0)
+    shot(page, 'gallery-capped', widths=(1440, 430))
+
+
+def test_a_count_that_did_not_finish_reads_many(stub, page, app_url):
+    serve(stub, [], {'total': 0, 'total_unknown': True})
+    page.goto(f'{app_url}/p/default/workspace')
+    expect(page.get_by_test_id('gallery-total')).to_have_text('many', timeout=ACTION_TIMEOUT_MS)
+    shot(page, 'gallery-uncounted', widths=(1440, 430))
 
 
 def test_class_filter_carries_and_the_unlabelled_chip_sends_label_state(stub, page, app_url):

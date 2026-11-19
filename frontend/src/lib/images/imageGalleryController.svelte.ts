@@ -30,7 +30,6 @@ export function createImageGalleryController(deps: ImageGalleryDeps) {
   let sortOptions = $state<SortOption[]>([]);
   let emptyMessage = $state<string | null>(null);
   let hidden = $state<HiddenCounts | null>(null);
-  let joinTruncated = $state(false);
   const selection = createSelection({ plainClick: 'replace' });
 
   const query = () =>
@@ -47,7 +46,6 @@ export function createImageGalleryController(deps: ImageGalleryDeps) {
       sortOptions = page.sort_options;
       emptyMessage = page.empty_message;
       hidden = page.hidden;
-      joinTruncated = page.join_truncated;
       return page;
     },
     keyOf: (c) => c.image_id,
@@ -94,8 +92,8 @@ export function createImageGalleryController(deps: ImageGalleryDeps) {
     get hidden() {
       return hidden;
     },
-    get joinTruncated() {
-      return joinTruncated;
+    get totalText() {
+      return pager.totalText;
     },
     get unlabeledOnly() {
       return unlabeledOnly;

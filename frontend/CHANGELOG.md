@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Gallery and image Table: the total reads "10,000+" when the server stopped counting at its cap and "many" when it could not count in time. The note "The item filter matched more images than can be listed; narrow it" is gone (a photo matches when any of its items does, with no cap), and the image Table sorts by unlabeled in both directions at any time (it was refused until every image was counted).
 - Map: the note "The filter matches more photos than the map can use at once" is gone: the item part of a filter is answered in the same read, with no cap on the photos it matches.
 - Object lists (Matching items, Detections, Table): a total the server stopped counting at its cap reads "10,000+", one it could not count in time reads "many", and the note of items left out marks a capped count with a plus.
 - The item panel no longer shows the photo's server path (the "src:" line); the item and region rows carry no path field, and a photo is found by its id and the served image URLs.
