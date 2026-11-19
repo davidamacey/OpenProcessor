@@ -46,7 +46,6 @@ import { toastStore } from '$stores/toast.svelte';
 function item(id: string): ReviewItem {
   return {
     id,
-    source_image_path: '/img.jpg',
     bbox_norm: { cx: 0.5, cy: 0.5, w: 0.4, h: 0.4 },
     class_id: null,
     class_name: null,

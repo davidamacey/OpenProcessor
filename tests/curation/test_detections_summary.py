@@ -10,8 +10,10 @@ from fastapi.testclient import TestClient
 
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config import get_curation_config
+from src.domain.item_filter import ItemFilter
 from src.routers.curation import _common
 from src.services.curation import index_bootstrap
+from src.services.curation.detections_summary import suggested_embed_request
 
 
 P = f'{_common.config.api_prefix}/projects/default'
@@ -60,58 +62,23 @@ def client(monkeypatch: pytest.MonkeyPatch) -> Any:
         yield c
 
 
-def test_counts_each_label_with_its_embedding_breakdown(client: TestClient) -> None:
-    body = client.get(f'{P}/detections/summary').json()
-    assert body['total'] == 7
-    assert body['embedding'] == {
-        'embedded': 2,
-        'not_embedded': 5,
-        'by_state': {'embedded': 2, 'not_selected': 2, 'failed': 1, 'deferred': 1, 'unknown': 1},
-    }
-    by = {label['name']: label for label in body['by_label']}
-    assert by['person']['count'] == 3
-    assert by['person']['embedding'] == {
-        'embedded': 1,
-        'not_embedded': 2,
-        'by_state': {'embedded': 1, 'not_selected': 2, 'deferred': 0, 'failed': 0, 'unknown': 0},
-    }
-    assert by['car']['embedding']['by_state'] == {
-        'embedded': 1,
-        'not_selected': 0,
-        'deferred': 0,
-        'failed': 1,
-        'unknown': 0,
-    }
-    assert by['(no label)']['count'] == 1
-    assert body['labels_truncated'] is False
-
-
-def test_the_shared_filter_scopes_the_summary(client: TestClient) -> None:
-    body = client.get(f'{P}/detections/summary', params={'class_name': 'person'}).json()
-    assert body['total'] == 3
-    assert [label['name'] for label in body['by_label']] == ['person']
+def test_the_summary_waits_for_the_vectors(client: TestClient) -> None:
+    """Every label count carries an embedding breakdown, which reads the vector tables (lane S3)."""
+    r = client.get(f'{P}/detections/summary', params={'class_name': 'person'})
+    assert r.status_code == 400
+    assert 'vectors filter has not moved' in r.json()['detail']
 
 
 def test_the_suggested_reprocess_is_postable_and_selects_the_missing(client: TestClient) -> None:
-    body = client.get(f'{P}/detections/summary', params={'class_name': 'person'}).json()
-    suggestion = body['suggested_reprocess']
-    assert suggestion['scopes'] == ['embed']
-    assert suggestion['embed']['only_missing'] is True
-    assert suggestion['dry_run'] is True
-    flt = suggestion['targets']['filter']
+    suggestion = suggested_embed_request(ItemFilter(class_names=['person']))
+    assert suggestion is not None
+    wire = suggestion.model_dump(mode='json')
+    assert wire['scopes'] == ['embed']
+    assert wire['embed']['only_missing'] is True
+    assert wire['dry_run'] is True
+    flt = wire['targets']['filter']
     assert flt['class_names'] == ['person']
     assert flt['embedding_state'] == ['not_selected', 'deferred', 'failed']
-    posted = client.post(f'{P}/reprocess', json=suggestion)
+    posted = client.post(f'{P}/reprocess', json=wire)
     assert posted.status_code == 200, posted.text
     assert posted.json()['dry_run'] is True
-
-
-def test_no_suggestion_when_everything_is_embedded(client: TestClient) -> None:
-    body = client.get(f'{P}/detections/summary', params={'embedding_state': 'embedded'}).json()
-    assert body['embedding']['not_embedded'] == 0
-    assert body['suggested_reprocess'] is None
-
-
-def test_a_malformed_band_is_a_400(client: TestClient) -> None:
-    r = client.get(f'{P}/detections/summary', params={'conf_min': '0.9', 'conf_max': '0.1'})
-    assert r.status_code == 400

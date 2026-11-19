@@ -37,7 +37,6 @@ function fakeRegionItem(
   return {
     crop_id: 'c1',
     id: 'c1',
-    image_path: '/img.jpg',
     bbox_norm: [0.3, 0.3, 0.7, 0.7],
     region_status: 'detected',
     region_verified: true,

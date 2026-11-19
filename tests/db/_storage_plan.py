@@ -276,6 +276,17 @@ FOREIGN_KEYS_0011 = {(t, 'project_id', 'projects', 'c') for t in TABLES_0011} | 
 }
 IDENTITY_KEYS_0011 = {'sum_deltas': 'delta_id'}
 
+# The owner-read search copies in schema txt (15a X7 and X25, 15b section 8, revision 3.1): one row per
+# item, deleted with the item and with the project (15a section 8 erasure table); not part of TABLES
+# because the schema comparisons read schema public.
+TXT_COPIES = ('item_box_text', 'item_line_text')
+POLICIES_TXT = {(t, f'p_{t}_project') for t in TXT_COPIES}
+FOREIGN_KEYS_TXT = {
+    (f'txt.{t}', column, ref, 'c')
+    for t in TXT_COPIES
+    for column, ref in (('item_key', 'items'), ('project_id', 'projects'))
+}
+
 ALL_PARTIAL_INDEXES = (
     PARTIAL_INDEXES
     | {f'ix_{t}_{c}' for t, c, partial in _ALL_FK_INDEXES if partial}
@@ -286,4 +297,4 @@ ALL_PLAIN_INDEXES = (
     | {f'ix_{t}_{c}' for t, c, partial in _ALL_FK_INDEXES if not partial}
     | PLAIN_INDEXES_0011
 ) - DROPPED_INDEXES_0011
-ALL_FOREIGN_KEYS = FOREIGN_KEYS | ADDED_FOREIGN_KEYS | FOREIGN_KEYS_0011
+ALL_FOREIGN_KEYS = FOREIGN_KEYS | ADDED_FOREIGN_KEYS | FOREIGN_KEYS_0011 | FOREIGN_KEYS_TXT

@@ -1,4 +1,5 @@
 import { apiErrorText } from '$lib/api_errors';
+import { formatTotal } from '$lib/format/count';
 /**
  * Accumulating cursor loader shared by the infinite-scroll grids.
  *
@@ -18,6 +19,10 @@ import { apiErrorText } from '$lib/api_errors';
 export interface PageResult<T> {
   items: T[];
   total?: number | null;
+  /** `total` stopped at the server's cap. */
+  total_capped?: boolean;
+  /** The count did not finish in time. */
+  total_unknown?: boolean;
   /** The cursor of the next page; null or absent on the last page. */
   next_cursor?: string | null;
 }
@@ -25,6 +30,12 @@ export interface PageResult<T> {
 export interface Pager<T> {
   items: T[];
   total: number;
+  /** `total` is the server's cap, not the whole list. */
+  readonly totalCapped: boolean;
+  /** The server could not count in time. */
+  readonly totalUnknown: boolean;
+  /** The total as the person reads it: "1,204", "10,000+" or "many". */
+  readonly totalText: string;
   error: string | null;
   readonly loading: boolean;
   readonly loadingMore: boolean;
@@ -64,9 +75,27 @@ export interface PagerOptions<T> {
   accept?: (item: T) => boolean;
 }
 
+interface TotalFlags {
+  capped: boolean;
+  unknown: boolean;
+}
+const EXACT: TotalFlags = { capped: false, unknown: false };
+
+/** What a page says about its total; a page that says nothing keeps `previous`. */
+function servedFlags(
+  res: { total_capped?: boolean; total_unknown?: boolean } | null | undefined,
+  previous: TotalFlags,
+): TotalFlags {
+  return {
+    capped: res?.total_capped ?? previous.capped,
+    unknown: res?.total_unknown ?? previous.unknown,
+  };
+}
+
 export function createPager<T>(opts: PagerOptions<T>): Pager<T> {
   let items = $state<T[]>([]);
   let total = $state<number>(0);
+  let count = $state<TotalFlags>(EXACT);
   let loaded = $state<boolean>(false);
   let firstIndex = $state<number>(0);
   let loading = $state<boolean>(false);
@@ -107,6 +136,7 @@ export function createPager<T>(opts: PagerOptions<T>): Pager<T> {
     error = null;
     items = [];
     total = 0;
+    count = EXACT;
     loaded = false;
     nextCursor = null;
     opts.onReset?.();
@@ -121,6 +151,7 @@ export function createPager<T>(opts: PagerOptions<T>): Pager<T> {
       seen = new Set(fresh.map(opts.keyOf));
       seenLength = fresh.length;
       total = res?.total ?? fresh.length;
+      count = servedFlags(res, EXACT);
       nextCursor = res?.next_cursor ?? null;
       startCursor = cursor;
       firstIndex = index;
@@ -148,6 +179,15 @@ export function createPager<T>(opts: PagerOptions<T>): Pager<T> {
     },
     set total(next: number) {
       total = next;
+    },
+    get totalCapped() {
+      return count.capped;
+    },
+    get totalUnknown() {
+      return count.unknown;
+    },
+    get totalText() {
+      return formatTotal(total, count.capped, count.unknown);
     },
     get error() {
       return error;
@@ -193,6 +233,7 @@ export function createPager<T>(opts: PagerOptions<T>): Pager<T> {
         items.push(...fresh);
         seenLength = items.length;
         total = res?.total ?? total;
+        count = servedFlags(res, count);
         nextCursor = res?.next_cursor ?? null;
       } catch (e) {
         if (myEpoch === epoch) error = apiErrorText(e);

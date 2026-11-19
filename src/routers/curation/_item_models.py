@@ -109,8 +109,6 @@ class ItemDoc(BaseModel):
     id: str
     crop_id: str
     image_id: str = ''
-    image_path: str = ''
-    source_image_path: str = ''
     bbox_norm: list[float] = Field(default_factory=list)
     class_id: int | None = None
     class_name: str | None = ''
@@ -313,7 +311,17 @@ class CropLocate(BaseModel):
     crop_id: str
     in_view: bool
     index: int | None = Field(description='0-based position in the list; null when not in it.')
-    total: int = Field(description='Items in the list.')
+    total: int = Field(description='Items in the list; at most 10,000 when `total_capped`.')
+    total_capped: bool = Field(
+        default=False, description='The list has more items than `total` says.'
+    )
+    total_unknown: bool = Field(
+        default=False, description='The count did not finish in time; `total` means nothing.'
+    )
+    index_capped: bool = Field(
+        default=False,
+        description='`index` is a lower bound: more than 10,000 items come before this one.',
+    )
     cursor_before: str | None = Field(
         description='Pass as `cursor` to `GET /crops` for the page that starts at this crop; '
         'null for the first row and when not in the list.'
@@ -328,7 +336,13 @@ class CropLocate(BaseModel):
 
 
 class CropsPageResponse(BaseModel):
-    total: int
+    total: int = Field(description='Items in the list; at most 10,000 when `total_capped`.')
+    total_capped: bool = Field(
+        default=False, description='The list has more items than `total` says.'
+    )
+    total_unknown: bool = Field(
+        default=False, description='The count did not finish in time; `total` means nothing.'
+    )
     next_cursor: str | None = Field(
         description='Pass as `cursor` for the next page; null on the last page, and for the computed '
         'orders `outliers` and `diverse`, which serve one bounded page.'
@@ -360,11 +374,6 @@ class CropsPageResponse(BaseModel):
     suggested_reprocess: ReprocessRequest | None = None
     hidden: HiddenCounts | None = Field(
         default=None, description='What this page hides; null for an id lookup.'
-    )
-    join_truncated: bool = Field(
-        default=False,
-        description='The area, location or group predicates matched more images than the join '
-        'could use, so the page may be incomplete.',
     )
 
 

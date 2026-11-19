@@ -56,14 +56,15 @@ def test_the_high_volume_keys_are_identity_columns_that_always_generate(catalog)
 def test_every_planned_foreign_key_index_exists_and_is_partial_exactly_when_the_column_is_nullable(
     catalog,
 ) -> None:
+    expected = plan.FOREIGN_KEY_INDEX_NAMES - plan.DROPPED_INDEXES_0011
     rows = catalog.execute(
         'SELECT i.relname, t.relname, a.attname, x.indpred IS NOT NULL, a.attnotnull '
         'FROM pg_index x JOIN pg_class i ON i.oid = x.indexrelid JOIN pg_class t ON t.oid = x.indrelid '
         'JOIN pg_attribute a ON a.attrelid = t.oid AND a.attnum = x.indkey[0] '
         'WHERE i.relname = ANY(%s)',
-        (sorted(plan.FOREIGN_KEY_INDEX_NAMES),),
+        (sorted(expected),),
     ).fetchall()
-    assert {r[0] for r in rows} == plan.FOREIGN_KEY_INDEX_NAMES
+    assert {r[0] for r in rows} == expected
     for name, table, column, partial, not_null in rows:
         assert name == f'ix_{table}_{column}'
         assert partial == (not not_null), name

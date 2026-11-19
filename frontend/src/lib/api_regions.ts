@@ -34,7 +34,6 @@ export interface RegionBrowseItem {
    *  row): key every list of these rows on it. */
   row_key: string;
   id: string;
-  image_path: string;
   /** The source image's id; targets an image Reprocess. */
   image_id?: string;
   bbox_norm: number[];

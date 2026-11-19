@@ -96,25 +96,17 @@
   {/if}
 </div>
 
-{#if crop.source_image_path || crop.updated_at}
-  <div class="mt-4 border-t border-line pt-3 text-caption text-fg-3">
-    {#if crop.source_image_path}
-      <div class="truncate" title={crop.source_image_path}>
-        <span class="text-fg-3">src:</span>
-        {crop.source_image_path}
-      </div>
-    {/if}
-    {#if crop.updated_at}
-      <div>
-        <span class="text-fg-3">updated:</span>
-        <span class="tabular-nums" title={crop.updated_at}
-          >{formatTimestamp(crop.updated_at)}</span
-        >
-      </div>
-    {/if}
+<div class="mt-4 border-t border-line pt-3 text-caption text-fg-3">
+  {#if crop.updated_at}
     <div>
-      <span class="text-fg-3">id:</span>
-      <code>{crop.id}</code>
+      <span class="text-fg-3">updated:</span>
+      <span class="tabular-nums" title={crop.updated_at}
+        >{formatTimestamp(crop.updated_at)}</span
+      >
     </div>
+  {/if}
+  <div>
+    <span class="text-fg-3">id:</span>
+    <code>{crop.id}</code>
   </div>
-{/if}
+</div>

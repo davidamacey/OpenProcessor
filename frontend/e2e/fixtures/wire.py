@@ -187,8 +187,6 @@ _EXPLICIT: dict[str, Any] = {
     'id': 'crop-fixture-001',
     'crop_id': 'crop-fixture-001',
     'image_id': 'image-fixture-777',
-    'image_path': '/fixtures/img-001.jpg',
-    'source_image_path': '/fixtures/img-001-src.jpg',
     'bbox_norm': _BBOX,
     'class_id': 42,
     'class_name': 'sedan',

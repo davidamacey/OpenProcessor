@@ -34,6 +34,7 @@ from src.services.curation.wire import (
     REGION_WIRE_KEYS,
     REVIEW_EXTRA_KEYS,
     SEARCH_EXTRA_KEYS,
+    SERVER_PATH_KEYS,
     TRAINING_CANDIDATE_EXTRA_KEYS,
 )
 
@@ -144,12 +145,6 @@ def _client(monkeypatch: pytest.MonkeyPatch, storage: RegionFields) -> TestClien
 def _endpoint_items(client: TestClient) -> dict[str, dict[str, Any]]:
     prefix = f'{_common.config.api_prefix}/projects/default'
     out: dict[str, dict[str, Any]] = {}
-    r = client.get(f'{prefix}/crops')
-    assert r.status_code == 200, r.text
-    out['crops'] = r.json()['crops'][0]
-    r = client.get(f'{prefix}/crops/crop-1')
-    assert r.status_code == 200, r.text
-    out['crop'] = r.json()
     r = client.get(f'{prefix}/review/to_label')
     assert r.status_code == 200, r.text
     out['review'] = r.json()['items'][0]
@@ -163,14 +158,15 @@ def _endpoint_items(client: TestClient) -> dict[str, dict[str, Any]]:
 
 
 _EXTRAS = {
-    'crops': frozenset(),
-    'crop': frozenset(),
     'review': REVIEW_EXTRA_KEYS,
     'regions': REGION_ROW_EXTRA_KEYS,
     'training_candidates': TRAINING_CANDIDATE_EXTRA_KEYS,
 }
 
 
+# The object list and GET /crops/{id} read the record (``serialize_record``, tests/curation/
+# test_wire_record.py); the endpoints below still serve the document serializer, which keeps the
+# two server-path keys (``SERVER_PATH_KEYS``) until lane S9a deletes it.
 def test_item_doc_model_documents_exactly_the_serializer_keys() -> None:
     assert set(ItemDoc.model_fields) == ITEM_WIRE_KEYS
 
@@ -198,14 +194,15 @@ def test_every_endpoint_emits_the_same_item_keys(monkeypatch: pytest.MonkeyPatch
     with _client(monkeypatch, RegionFields()) as client:
         items = _endpoint_items(client)
     for name, item in items.items():
-        assert set(item) == ITEM_WIRE_KEYS | _EXTRAS[name], name
+        assert set(item) - SERVER_PATH_KEYS == ITEM_WIRE_KEYS | _EXTRAS[name], name
     # Same data -> same values across endpoints on every shared key.
-    reference = items['crop']
+    reference = items['review']
     for name, item in items.items():
         for key in ITEM_WIRE_KEYS:
             assert item[key] == reference[key], (name, key)
 
 
+@pytest.mark.usefixtures('reference_region_profile')
 def test_semantic_search_item_matches(monkeypatch: pytest.MonkeyPatch) -> None:
     storage = RegionFields()
     hit = {'_id': 'crop-1', '_source': _stored_doc(storage), '_score': 0.77}
@@ -217,16 +214,17 @@ def test_semantic_search_item_matches(monkeypatch: pytest.MonkeyPatch) -> None:
         default_space(Target.ITEM),
         state_fields=DEFAULT_STATE_FIELDS,
     )
-    assert set(item) == ITEM_WIRE_KEYS | SEARCH_EXTRA_KEYS
+    assert set(item) - SERVER_PATH_KEYS == ITEM_WIRE_KEYS | SEARCH_EXTRA_KEYS
     assert item['semantic_score'] == 0.77
     with _client(monkeypatch, storage) as client:
-        crop = client.get(f'{_common.config.api_prefix}/projects/default/crops/crop-1').json()
-    assert {k: item[k] for k in ITEM_WIRE_KEYS} == crop
+        review = _endpoint_items(client)['review']
+    assert {k: item[k] for k in ITEM_WIRE_KEYS} == {k: review[k] for k in ITEM_WIRE_KEYS}
 
 
+@pytest.mark.usefixtures('reference_region_profile')
 def test_region_values_reach_the_wire(monkeypatch: pytest.MonkeyPatch) -> None:
     with _client(monkeypatch, RegionFields()) as client:
-        crop = client.get(f'{_common.config.api_prefix}/projects/default/crops/crop-1').json()
+        crop = _endpoint_items(client)['review']
     for attr, value in _region_values().items():
         assert crop[wire.region_wire_key(attr)] == value, attr
     assert crop['vlm_confidence'] == 'medium'
@@ -338,7 +336,7 @@ def test_region_write_responses_use_wire_names(monkeypatch: pytest.MonkeyPatch) 
     assert set(r.json()) == {'crop_id', 'item', 'vector_refresh'}
     # The post-write item is the shared wire item under the storage override.
     item = r.json()['item']
-    assert set(item) == ITEM_WIRE_KEYS
+    assert set(item) - SERVER_PATH_KEYS == ITEM_WIRE_KEYS
     assert item['region_status'] == 'detected'
     assert [b['bbox_norm'] for b in item['region_boxes']] == [[0.1, 0.1, 0.2, 0.2]]
     assert [b['bbox_norm'] for b in fake.doc[_OVERRIDE_STORAGE.boxes]] == [[0.1, 0.1, 0.2, 0.2]]

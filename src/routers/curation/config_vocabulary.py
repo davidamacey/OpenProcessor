@@ -361,7 +361,7 @@ async def _build_ocr() -> OcrBlock:
 
 
 def _build_text_reader_modes() -> list[TextReaderModeEntry]:
-    from src.services.detection.region_text import TEXT_READER_MODES
+    from src.domain.text_consensus import TEXT_READER_MODES
 
     return [
         TextReaderModeEntry(

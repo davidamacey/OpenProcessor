@@ -56,6 +56,8 @@ class SumKind:
     """A ``SELECT`` of the key columns and ``v0``.. from the state tables of project ``:p``."""
     conflict: tuple[str, ...]
     """The base table's primary key: ``project_id`` and the keys, or ``photo_key`` alone."""
+    recorded_where: str = ''
+    """An extra ``AND`` condition on the view's rows when they are compared with ``truth``."""
 
 
 # the no-class key is ``tallies.NO_CLASS`` (-1); tests/storage/test_tallies_offline.py holds the two together
@@ -127,6 +129,10 @@ SPECS: tuple[SumKind, ...] = (
             COUNTED=_ITEM_COUNT,
         ),
         ('photo_key',),
+        # an erased photo takes its base row with it (cascade) but leaves the pending deltas of writers
+        # that ran before the erasure; no reader asks for them and the compactor drops them, so they
+        # are not drift
+        'AND EXISTS (SELECT 1 FROM photos ph WHERE ph.photo_key = photo_counts_now.photo_key)',
     ),
 )  # fmt: skip
 _BY_KIND = {spec.kind: spec for spec in SPECS}
@@ -195,7 +201,7 @@ FROM (
   FROM (
     SELECT {keys}, {truth} FROM ({spec.truth}) tt
     UNION ALL
-    SELECT {keys}, {recorded} FROM {spec.view} WHERE project_id = :p
+    SELECT {keys}, {recorded} FROM {spec.view} WHERE project_id = :p {spec.recorded_where}
   ) x GROUP BY {keys}
 ) k WHERE {differs}"""  # nosec B608  built from the constant SPECS, no input
 
@@ -252,9 +258,19 @@ async def rebuild_tallies(
     return corrected
 
 
+_OWN_XID = text('SELECT pg_current_xact_id()::text')
+
+# A snapshot lists only the in-progress ids below its xmax, and xmax is the last COMPLETED id plus one:
+# a writer with the newest id is not listed. Every id from xmax up to this transaction's own (assigned
+# before the snapshot, so above every earlier writer) is therefore in flight by construction.
 _UNDRAINED = text(
-    'SELECT count(*) FROM pg_snapshot_xip(CAST(:snapshot AS pg_snapshot)) AS x(xid) '
-    "WHERE pg_xact_status(x.xid) = 'in progress'"
+    'SELECT count(*) FROM ('
+    ' SELECT x.xid FROM pg_snapshot_xip(CAST(:snapshot AS pg_snapshot)) AS x(xid)'
+    ' UNION ALL'
+    ' SELECT CAST(CAST(g.n AS text) AS xid8) FROM generate_series('
+    '  CAST(CAST(pg_snapshot_xmax(CAST(:snapshot AS pg_snapshot)) AS text) AS bigint),'
+    '  CAST(:own AS bigint) - 1) AS g(n)'
+    ') AS c(xid) WHERE c.xid < CAST(CAST(CAST(:own AS bigint) AS text) AS xid8) AND pg_xact_status(c.xid) = :running'
 )
 
 
@@ -262,13 +278,16 @@ async def wait_for_writers(session: AsyncSession, *, timeout_s: float) -> bool:
     """Wait until every transaction in flight now has ended (15b section 6.7, step 2).
 
     A writer that read the cluster activation row before it changed has already written its state
-    rows, so it holds a transaction id in ``pg_current_snapshot()``; once none of those is
-    ``in progress`` no such writer is left. ``False`` on timeout: the caller leaves its work pending.
+    rows, so it holds a transaction id below the id this transaction takes first; once none of the
+    ids from the snapshot's in-progress list and from its ``xmax`` up to that id is ``in progress``
+    no such writer is left. ``False`` on timeout: the caller leaves its work pending.
     """
+    own = (await session.execute(_OWN_XID)).scalar_one()
     snapshot = (await session.execute(text('SELECT pg_current_snapshot()::text'))).scalar_one()
     deadline = time.monotonic() + timeout_s
     while True:
-        running = (await session.execute(_UNDRAINED, {'snapshot': snapshot})).scalar_one()
+        params = {'snapshot': snapshot, 'own': own, 'running': 'in progress'}
+        running = (await session.execute(_UNDRAINED, params)).scalar_one()
         if not running:
             return True
         if time.monotonic() >= deadline:

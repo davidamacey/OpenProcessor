@@ -1,28 +1,59 @@
 """The totals a cursor-paged list pays for once.
 
 The first page (a request with no cursor, or one minted without counts such as a locate cursor)
-counts exactly and runs the hidden-count aggregation; every later page reads both from the cursor
-it was handed, so a page costs its one search whatever the depth. The totals are therefore those
-of the first page for the whole walk, which is what a scroll through one list reports anyway.
-Search ``track_total_hits``: https://docs.opensearch.org/latest/api-reference/search/
+counts, and runs the hidden counts; every later page reads both from the cursor it was handed, so a
+page costs its own read whatever the depth. The totals are therefore those of the first page for the
+whole walk, which is what a scroll through one list reports anyway.
+
+A total is exact when a summary answers it, else capped at ``TOTAL_CAP`` and unknown when the count
+did not finish inside its budget (``src/db/queries/totals.py``).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from src.services.curation.hidden_counts import hidden_counts
+from src.db.queries.totals import count_items, exact_total
+from src.db.repos.item_reads import HiddenResult
+from src.domain.list_totals import TOTAL_CAP, Total
+from src.services.curation.hidden_counts import hidden_in_record
 from src.services.curation.list_cursor import cursor_carry
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.queries.item_filter import FilterScope, FilterSql
+    from src.domain.item_filter import ItemFilter
 
 
 @dataclass(frozen=True)
 class CarriedCounts:
-    total: int
-    hidden: dict[str, int]
+    total: Total
+    hidden: HiddenResult
 
     def as_carry(self) -> dict[str, Any]:
-        return {'total': self.total, 'hidden': self.hidden}
+        return {
+            'total': self.total.n,
+            'total_capped': self.total.capped,
+            'total_unknown': self.total.unknown,
+            'hidden': {
+                'test_holdout': self.hidden.test_holdout,
+                'excluded': self.hidden.excluded,
+                'capped': self.hidden.capped,
+            },
+        }
+
+    def hidden_wire(self) -> dict[str, Any]:
+        return {
+            'test_holdout': self.hidden.test_holdout,
+            'excluded': self.hidden.excluded,
+            'capped': self.hidden.capped,
+        }
 
 
 def carried_counts(cursor: str | None, *, sort_id: str) -> CarriedCounts | None:
@@ -35,33 +66,80 @@ def carried_counts(cursor: str | None, *, sort_id: str) -> CarriedCounts | None:
     if carry is None:
         return None
     try:
-        hidden = {str(k): int(v) for k, v in dict(carry['hidden']).items()}
-        return CarriedCounts(total=int(carry['total']), hidden=hidden)
+        hidden = dict(carry['hidden'])
+        return CarriedCounts(
+            total=Total(
+                int(carry['total']),
+                capped=bool(carry['total_capped']),
+                unknown=bool(carry['total_unknown']),
+            ),
+            hidden=HiddenResult(
+                int(hidden['test_holdout']), int(hidden['excluded']), bool(hidden['capped'])
+            ),
+        )
     except (KeyError, TypeError, ValueError):
         return None
 
 
-async def page_hidden(
-    opensearch: Any,
-    carried: CarriedCounts | None,
-    filter_clauses: list[dict[str, Any]],
+async def list_total(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    f: ItemFilter,
+    scope: FilterScope,
+    where: FilterSql,
     *,
     include_test: bool,
     include_excluded: bool,
-) -> dict[str, int]:
-    """The carried hidden counts, or (first page) the aggregation over ``filter_clauses``."""
-    if carried is not None:
-        return carried.hidden
-    return await hidden_counts(
-        opensearch, filter_clauses, include_test=include_test, include_excluded=include_excluded
+) -> Total:
+    """The total of a list: a summary sum when the filter is summary keys, else a capped count.
+    ``where`` is the filter with the list's visibility, as the page reads it."""
+    exact = await exact_total(
+        session,
+        f,
+        scope,
+        project_id=project_id,
+        holdout=None if include_test else False,
+        excluded=None if include_excluded else False,
     )
+    if exact is not None:
+        return exact
+    return await count_items(session, project_id, where, cap=TOTAL_CAP)
 
 
-def page_counts(
-    carried: CarriedCounts | None, resp: dict[str, Any], hidden: dict[str, int]
+async def first_page_totals(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    f: ItemFilter,
+    scope: FilterScope,
+    where: FilterSql,
+    *,
+    include_test: bool,
+    include_excluded: bool,
 ) -> CarriedCounts:
-    """``carried``, or the exact total of the first page's ``resp`` with its ``hidden`` counts."""
-    if carried is not None:
-        return carried
-    total = ((resp.get('hits') or {}).get('total') or {}).get('value', 0)
-    return CarriedCounts(total=int(total), hidden=hidden)
+    """What a first page counts: its total and what the list hides."""
+    total = await list_total(
+        session,
+        project_id,
+        f,
+        scope,
+        where,
+        include_test=include_test,
+        include_excluded=include_excluded,
+    )
+    hidden = await hidden_in_record(
+        session,
+        project_id,
+        f,
+        scope,
+        include_test=include_test,
+        include_excluded=include_excluded,
+    )
+    return CarriedCounts(total, hidden)
+
+
+__all__: Sequence[str] = [
+    'CarriedCounts',
+    'carried_counts',
+    'first_page_totals',
+    'list_total',
+]

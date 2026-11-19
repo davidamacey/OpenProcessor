@@ -176,7 +176,7 @@ def region_vocabulary_catalog(*, max_boxes_per_write: int) -> dict[str, Any]:
             'rejection_reasons': [],
         }
 
-    from src.services.detection.region_text import TEXT_CHOICES
+    from src.domain.text_consensus import TEXT_CHOICES
 
     detectors = _detectors()
     region_sources = _region_sources(profile)

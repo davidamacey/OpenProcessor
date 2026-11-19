@@ -65,7 +65,7 @@ async def test_a_failed_count_fails_the_page_instead_of_reporting_zero() -> None
         await hidden_counts(fake, [], include_test=False, include_excluded=False)
 
 
-def test_crops_and_review_pages_serve_what_they_hide(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_review_page_serves_what_it_hides(monkeypatch: pytest.MonkeyPatch) -> None:
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
 
@@ -97,9 +97,5 @@ def test_crops_and_review_pages_serve_what_they_hide(monkeypatch: pytest.MonkeyP
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     client = TestClient(app)
-    crops = client.get('/curation/projects/default/crops').json()
-    assert crops['hidden'] == {'test_holdout': 25, 'excluded': 4}
-    shown = client.get('/curation/projects/default/crops', params={'include_test': True}).json()
-    assert shown['hidden'] == {'test_holdout': 0, 'excluded': 4}
     review = client.get('/curation/projects/default/review/to_label').json()
     assert review['hidden'] == {'test_holdout': 25, 'excluded': 4}

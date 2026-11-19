@@ -20,7 +20,6 @@ import { RAW_CROP_KEYS, type RawCrop } from '$lib/api_cropMap';
 const DEFAULT_ITEM: Required<RawCrop> = {
   crop_id: 'crop-fixture-001',
   image_id: 'image-fixture-777',
-  image_path: '/fixtures/img-001.jpg',
   bbox_norm: [0.1, 0.2, 0.6, 0.8],
   class_id: 42,
   class_name: 'widget_a',
