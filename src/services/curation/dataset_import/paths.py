@@ -12,13 +12,16 @@ one place that decides what a dataset may reach:
 * :func:`dataset_path_guard`: an *absolute* path (a source root, a
   ``data.yaml`` ``path:``, a list-file line) must, after symlinks are
   resolved, sit under a configured source root, the project's upload
-  root, or the project's export root (read-only).
+  root, or the export root of any project of this deployment
+  (read-only: exports are server-written).
 """
 
 from __future__ import annotations
 
 from collections.abc import Callable
 from pathlib import Path
+
+from src.config.projects import is_project_export_path
 
 
 PathGuard = Callable[[Path], bool]
@@ -53,9 +56,10 @@ def resolve_ref(base: Path, ref: str) -> Path | None:
 
 def dataset_path_guard(*extra_roots: Path | None) -> PathGuard:
     """A guard accepting a path whose symlink-resolved form is servable
-    (:func:`~src.services.curation.image_serving.is_servable_image_path`)
-    or lies under one of ``extra_roots`` (the project's export root: an
-    OpenProcessor export is re-importable where it was written)."""
+    (:func:`~src.services.curation.image_serving.is_servable_image_path`),
+    lies under an export root of any project of this deployment
+    (:func:`~src.config.projects.is_project_export_path`: an export is
+    importable into another project), or lies under one of ``extra_roots``."""
     from src.services.curation.image_serving import is_servable_image_path
 
     roots = [r.resolve() for r in extra_roots if r is not None]
@@ -65,7 +69,7 @@ def dataset_path_guard(*extra_roots: Path | None) -> PathGuard:
             resolved = path.resolve()
         except (OSError, RuntimeError):
             return False
-        if is_servable_image_path(str(resolved)):
+        if is_servable_image_path(str(resolved)) or is_project_export_path(resolved):
             return True
         for root in roots:
             try:

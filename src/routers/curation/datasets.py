@@ -60,10 +60,6 @@ def _slug() -> str:
     return get_curation_config().project_slug
 
 
-def _guard() -> Any:
-    return dataset_path_guard(get_curation_config().export_root)
-
-
 async def _open(import_id: str) -> ImportView:
     view = await control.view_of(import_id)
     if view is None:
@@ -74,7 +70,7 @@ async def _open(import_id: str) -> ImportView:
 async def _prepare(request: DatasetPreviewRequest, registry: ClassRegistry) -> PreparedImport:
     view = pin_project_view(await registry.snapshot())
     try:
-        return await prepare_import(request, view, path_guard=_guard())
+        return await prepare_import(request, view, path_guard=dataset_path_guard())
     except DatasetPathNotAllowedError as exc:
         raise api_error(
             422,

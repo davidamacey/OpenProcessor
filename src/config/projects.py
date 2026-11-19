@@ -50,6 +50,8 @@ RESERVED_SLUGS = frozenset(
 )
 
 DEFAULT_SLUG = 'default'
+# A project's export root is <projects data root>/<slug>/EXPORTS_DIR.
+EXPORTS_DIR = 'exports'
 
 _SLUG_PATTERN = re.compile(PROJECT_SLUG_RE)
 
@@ -119,6 +121,17 @@ def projects_data_root() -> Path:
     return env_path('OP_PROJECTS_DATA_ROOT', './data/projects')
 
 
+def is_project_export_path(resolved: Path) -> bool:
+    """Whether ``resolved`` (symlinks already resolved) is an export root of any project of this
+    deployment or lies under one: ``<projects data root>/<slug>/exports/...``, the layout
+    :func:`resources_from_stored` gives every project. Needs no project list."""
+    try:
+        parts = resolved.relative_to(projects_data_root().resolve()).parts
+    except ValueError:
+        return False
+    return len(parts) >= 2 and parts[1] == EXPORTS_DIR
+
+
 def resources_from_stored(
     slug: str,
     base: CurationConfig,
@@ -136,7 +149,7 @@ def resources_from_stored(
     return ProjectResources(
         indexes=by_role,
         class_registry_path=data_root / 'class_registry.json',
-        export_root=data_root / 'exports',
+        export_root=data_root / EXPORTS_DIR,
         upload_root=base.state_dir / 'projects' / slug / 'uploads',
         bakeoff_eval_root=data_root / 'bakeoff_eval',
         project_state_dir=base.state_dir / 'projects' / slug,
