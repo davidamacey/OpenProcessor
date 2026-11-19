@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from fixtures.contract import auto_label_job
+from fixtures.contract import auto_label_job, fill
 from fixtures.multipart import parse_multipart
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.waits import expect_handled
@@ -354,28 +354,30 @@ def test_server_path_batch_panel(stub, page, app_url):
     def batch_handler(request, _match):
         parsed = json.loads(request.post_data)
         batch_calls.append(parsed)
-        return {
-            'status': 'success',
-            'summary': {
-                'successful': 1,
-                'duplicates': 0,
-                'failed': 0,
-                'crops_indexed': 3,
-            },
-            'results': [
-                {
-                    'status': 'success',
-                    'image_id': 'img-1',
-                    'image_path': parsed['items'][0]['path'],
-                    'imohash': 'h',
-                    'n_crops': 3,
-                    'n_regions': 0,
-                    'error': None,
-                    'error_kind': None,
-                    'source_identifier': None,
-                }
+        return fill(
+            'CurationBatchIngestResponse',
+            status='success',
+            summary=fill(
+                'BatchIngestSummaryResponse',
+                successful=1,
+                duplicates=0,
+                failed=0,
+                crops_indexed=3,
+                detector_failures=0,
+            ),
+            results=[
+                fill(
+                    'IngestImageResponse',
+                    status='success',
+                    image_id='img-1',
+                    image_path=parsed['items'][0]['path'],
+                    imohash='h',
+                    n_crops=3,
+                    n_regions=0,
+                    detector_errors=[],
+                )
             ],
-        }
+        )
 
     stub.on('POST', r'/ingest/batch', batch_handler)
 
