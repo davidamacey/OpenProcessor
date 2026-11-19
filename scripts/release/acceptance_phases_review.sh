@@ -112,7 +112,7 @@ chosen_state() { # chosen_state IDS_JSON
 # Batch-label crops, find the operation by id, dry-run then really undo it, and
 # prove a second undo is refused and that holdout and validated items never moved.
 ph_label_ops() {
-    local target ids n op_id guard0 guard1 before after
+    local target ids n op_id job guard0 guard1 before after
     api GET "${PROJECT_API}/label_ops?limit=1"
     [[ "$HTTP_CODE" != 404 ]] || skip "label operations not served by this build (GET label_ops -> 404)"
     expect 200
@@ -129,10 +129,13 @@ ph_label_ops() {
 
     api_json PUT "${PROJECT_API}/crops/batch_label" \
         "$(jq -nc --argjson i "$ids" --argjson c "$target" '{crop_ids:$i, class_id:$c, label_source:"human"}')"
-    expect 200
+    expect 202
     op_id="$(jqb '.op_id // empty')"
     [[ -n "$op_id" ]] || fail "batch_label returned no op_id: $(snippet)"
-    ev "batch_label of ${n} crops -> op_id ${op_id}, updated=$(jqb '.updated')"
+    job="$(jqb '.job_id // empty')"
+    [[ -n "$job" ]] || fail "batch_label returned no job_id: $(snippet)"
+    poll "$PHASE_TIMEOUT" job_done "$job" || fail "batch_label job ${job} not finished in ${PHASE_TIMEOUT}s: $(snippet)"
+    ev "batch_label of ${n} crops -> op_id ${op_id}, job ${job}: $(jqb '.result.updated // "done"')"
 
     api GET "${PROJECT_API}/label_ops?limit=50"; expect 200
     [[ "$(jq -r --arg o "$op_id" '[.items[] | select(.op_id == $o and .undoable == true)] | length' "$BODY")" == 1 ]] \
@@ -150,9 +153,12 @@ ph_label_ops() {
     guard1="$(guard_snapshot "$ids")"
     [[ "$guard1" == "$guard0" ]] || fail "holdout or validated items changed after the batch label / dry run"
 
-    api_json POST "${PROJECT_API}/label_ops/${op_id}/undo" '{"dry_run":false}'; expect 200
-    [[ "$(jqb '.restored')" -ge 1 ]] || fail "real undo restored nothing: $(snippet)"
-    ev "undo restored $(jqb '.restored'), kept_changed=$(jqb '.kept_changed') kept_holdout=$(jqb '.kept_holdout')"
+    api_json POST "${PROJECT_API}/label_ops/${op_id}/undo" '{"dry_run":false}'; expect 202
+    job="$(jqb '.job_id // empty')"
+    [[ -n "$job" ]] || fail "real undo returned no job_id: $(snippet)"
+    poll "$PHASE_TIMEOUT" job_done "$job" || fail "undo job ${job} not finished in ${PHASE_TIMEOUT}s: $(snippet)"
+    [[ "$(jqb '.result.restored')" -ge 1 ]] || fail "real undo restored nothing: $(snippet)"
+    ev "undo job ${job} restored $(jqb '.result.restored'), kept_changed=$(jqb '.result.kept_changed') kept_holdout=$(jqb '.result.kept_holdout')"
     after="$(chosen_state "$ids")"
     [[ "$after" == "$before" ]] || fail "items are not back after undo: before=${before} after=${after}"
     [[ "$(guard_snapshot "$ids")" == "$guard0" ]] || fail "holdout or validated items changed by the undo"
