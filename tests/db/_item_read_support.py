@@ -96,7 +96,7 @@ class PlanSession:
 
         compiled = statement.compile(dialect=postgresql.dialect())
         sql, values = str(compiled), {**compiled.params, **(params or {})}
-        if not sql.startswith('SET LOCAL'):
+        if not sql.startswith(('SET LOCAL', 'EXPLAIN')):
             self.plans.append('\n'.join(r[0] for r in self._conn.execute('EXPLAIN ' + sql, values)))
         cursor = self._conn.execute(sql, values)
         return _Rows(cursor)

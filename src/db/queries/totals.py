@@ -8,11 +8,14 @@ to both the same way, so a total is the length of the list it heads.
 
 from __future__ import annotations
 
+import json
 from typing import TYPE_CHECKING, Any
 
 import psycopg.errors
 from sqlalchemy import column, func, literal_column, select, table, text
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.ext.compiler import compiles
+from sqlalchemy.sql.expression import ClauseElement, Executable
 
 from src.db.queries.item_filter import FilterScope, FilterSql, set_fields
 from src.db.queries.item_filter.scope import Binder
@@ -21,6 +24,7 @@ from src.domain.list_totals import COUNT_BUDGET_MS, Total
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Mapping
 
     from sqlalchemy import Select
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -105,6 +109,33 @@ def _canceled(exc: DBAPIError) -> bool:
     return isinstance(exc.orig, psycopg.errors.QueryCanceled)
 
 
+async def _scalar_in_budget(
+    session: AsyncSession, statement: Executable, params: Mapping[str, Any], budget_ms: int
+) -> Any | None:
+    """The first value of ``statement`` read inside ``budget_ms``, or ``None`` when it ran over.
+    A savepoint keeps the page's transaction usable after the cancel."""
+    try:
+        async with session.begin_nested():
+            await session.execute(text('SET LOCAL statement_timeout = ' + str(int(budget_ms))))
+            value = (await session.execute(statement, params)).scalar_one()
+    except DBAPIError as exc:
+        if not _canceled(exc):
+            raise
+        return None
+    await session.execute(text('SET LOCAL statement_timeout TO DEFAULT'))
+    return value
+
+
+def _matched(where: FilterSql, joins: str) -> Select[Any]:
+    """``SELECT 1 FROM item_state s <joins> WHERE project AND <filter>``: the rows a filter matches."""
+    conditions = ['s.project_id = :flt_project', *([where.where] if where.where else [])]
+    return (
+        select(literal_column('1'))
+        .select_from(text('item_state s ' + joins))
+        .where(text(' AND '.join(conditions)))
+    )
+
+
 async def count_items(
     session: AsyncSession,
     project_id: uuid.UUID,
@@ -117,23 +148,46 @@ async def count_items(
     """P4: how many items match ``where`` (over ``item_state s``, plus ``joins``), counted up to
     ``cap + 1`` inside ``budget_ms``. A count over budget answers ``Total.not_counted()`` and
     leaves the page's transaction usable (a savepoint), so the page still serves its rows."""
-    conditions = ['s.project_id = :flt_project', *([where.where] if where.where else [])]
-    matched = (
-        select(literal_column('1'))
-        .select_from(text('item_state s ' + joins))
-        .where(text(' AND '.join(conditions)))
-        .limit(cap + 1)
-        .subquery('t')
-    )
+    matched = _matched(where, joins).limit(cap + 1).subquery('t')
     statement: Select[Any] = select(func.count()).select_from(matched)
-    params = {**where.params, 'flt_project': project_id}
-    try:
-        async with session.begin_nested():
-            await session.execute(text('SET LOCAL statement_timeout = ' + str(int(budget_ms))))
-            n = int((await session.execute(statement, params)).scalar_one())
-    except DBAPIError as exc:
-        if not _canceled(exc):
-            raise
-        return Total.not_counted()
-    await session.execute(text('SET LOCAL statement_timeout TO DEFAULT'))
-    return Total.of_count(n, cap)
+    n = await _scalar_in_budget(
+        session, statement, {**where.params, 'flt_project': project_id}, budget_ms
+    )
+    return Total.not_counted() if n is None else Total.of_count(int(n), cap)
+
+
+class Explain(Executable, ClauseElement):
+    """``EXPLAIN (FORMAT JSON) <statement>``: the planner's plan, nothing executed."""
+
+    inherit_cache = False
+
+    def __init__(self, statement: Executable) -> None:
+        self.statement = statement
+
+
+@compiles(Explain)
+def _compile_explain(element: Explain, compiler: Any, **kw: Any) -> str:
+    return 'EXPLAIN (FORMAT JSON) ' + str(compiler.process(element.statement, **kw))
+
+
+async def estimate_matches(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    where: FilterSql,
+    *,
+    joins: str = '',
+    params: Mapping[str, Any] | None = None,
+    budget_ms: int = COUNT_BUDGET_MS,
+) -> int | None:
+    """The planner's row estimate of the items ``where`` matches (``EXPLAIN`` without ``ANALYZE``:
+    planning only, 15b section 7 step 3), or ``None`` when planning ran over ``budget_ms``."""
+    plan = await _scalar_in_budget(
+        session,
+        Explain(_matched(where, joins)),
+        {**where.params, **(params or {}), 'flt_project': project_id},
+        budget_ms,
+    )
+    if plan is None:
+        return None
+    parsed = json.loads(plan) if isinstance(plan, str) else plan
+    return int(parsed[0]['Plan']['Plan Rows'])

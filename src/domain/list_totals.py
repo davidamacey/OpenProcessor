@@ -7,7 +7,7 @@ count did not finish inside its time budget; the interface then shows "10,000+" 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import Any, Literal
 
 
 # The most a list's total reports; a count stops at this many matches plus one.
@@ -16,6 +16,23 @@ TOTAL_CAP = 10_000
 COUNT_BUDGET_MS = 50
 # Matches up to this many take the sort path of a list; more walk the sort's index (15b section 7).
 T_SORT = 40_000
+# A capped count says only "more than TOTAL_CAP": the planner's row estimate of the filter then
+# decides the path when it is far from T_SORT (15b section 7, step 3); in between the sort path's
+# own guard decides.
+ESTIMATE_WALK_ABOVE = 3 * T_SORT
+ESTIMATE_SORT_BELOW = T_SORT // 3
+
+
+def path_for_estimate(rows: int | None) -> Literal['walk', 'sort'] | None:
+    """The path a planner estimate of ``rows`` matches settles, or ``None`` when it is too close to
+    ``T_SORT`` (or missing) to settle one and the guarded sort path must read the page."""
+    if rows is None:
+        return None
+    if rows > ESTIMATE_WALK_ABOVE:
+        return 'walk'
+    if rows < ESTIMATE_SORT_BELOW:
+        return 'sort'
+    return None
 
 
 @dataclass(frozen=True)
