@@ -30,7 +30,8 @@ from src.config.region_rejection import (
 from src.config.region_state import BOX_STATE_ROUTES, RegionStatus
 from src.domain.region_boxes import RegionBox, RegionBoxWriteError, next_box_id, read_boxes
 from src.domain.region_text import match_fields
-from src.services.detection.region_text import TEXT_CHOICE_HUMAN, active_confusables
+from src.domain.text_consensus import TEXT_CHOICE_HUMAN
+from src.services.detection.region_text import active_confusables
 
 
 if TYPE_CHECKING:

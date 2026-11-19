@@ -4,7 +4,7 @@ A box can carry a VLM reading that is not text as its chosen ``text`` --
 the prompt's example value ("ABC123"), a "can't read it" word, a stock run
 ("999") -- when the profile's text rules changed after it was read, even
 where the OCR reader stored a valid reading. This re-runs the chooser
-(:func:`~src.services.detection.region_text.resolve_region_text`) on each
+(:func:`~src.domain.text_consensus.resolve_region_text`) on each
 box's *stored* readings -- ``text_vlm`` (or a VLM-sourced ``text``) and
 ``text_ocr`` -- with the deployment's current rules, and rewrites the
 chosen-text attributes (:data:`MANAGED_ATTRS`) of that box. The per-reader
@@ -27,14 +27,8 @@ from typing import TYPE_CHECKING, Any
 from src.clients.occ import occ_skip_on_conflict_bulk
 from src.config import get_region_fields
 from src.domain.region_boxes import RegionBox, box_query, boxes_write_fields, read_boxes
-from src.services.detection.region_text import (
-    TEXT_SOURCE_OCR,
-    TEXT_SOURCE_VLM,
-    DominantTextConfig,
-    DominantTextReading,
-    ocr_reader,
-    resolve_region_text,
-)
+from src.domain.text_consensus import TEXT_SOURCE_OCR, TEXT_SOURCE_VLM, resolve_region_text
+from src.services.detection.region_text import DominantTextConfig, DominantTextReading, ocr_reader
 from src.services.embedding_spaces.readers import vector_source_excludes
 
 

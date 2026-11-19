@@ -5,13 +5,8 @@ from __future__ import annotations
 import dataclasses
 
 from src.domain.region_boxes import RegionBox
-from src.services.detection.region_text import (
-    DominantTextConfig,
-    OcrLine,
-    Reader,
-    read_dominant_text,
-    resolve_region_text,
-)
+from src.domain.text_consensus import Reader, resolve_region_text
+from src.services.detection.region_text import DominantTextConfig, OcrLine, read_dominant_text
 
 
 CFG = DominantTextConfig()

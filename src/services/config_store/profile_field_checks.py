@@ -9,9 +9,9 @@ from typing import TYPE_CHECKING, Any
 from src.config.env import env_str
 from src.config.nested_limit import MAX_BOXES_PER_ITEM_DEFAULT_SPACE
 from src.domain.region_text import confusables_issue
+from src.domain.text_consensus import TEXT_READER_MODES
 from src.services.config_store.pack_validation import NAME_RE, RESERVED_NAMES
 from src.services.config_store.profile_issues import region_issue as _issue
-from src.services.detection.region_text import TEXT_READER_MODES
 from src.services.labeling.vlm_endpoints import vlm_configured
 
 

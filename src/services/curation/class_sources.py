@@ -30,8 +30,8 @@ from src.domain.ingest_class_sources import (
     VLM_CLASS_SOURCE,
     is_classifier_class_source,
 )
+from src.domain.text_consensus import VLM_TEXT_CONFIDENCE
 from src.services.curation.ingest_detector import project_ingest_profiles
-from src.services.detection.region_text import VLM_TEXT_CONFIDENCE
 
 
 if TYPE_CHECKING:
