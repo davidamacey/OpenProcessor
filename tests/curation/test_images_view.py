@@ -19,7 +19,7 @@ from src.config import IndexRole, index_name
 from src.config.curation_accessors import base_curation_config
 from src.routers.curation import images_view as route
 from src.schemas.curation.images import BoxView
-from src.services.curation.wire import ITEM_WIRE_KEYS
+from src.services.curation.wire import ITEM_WIRE_KEYS, SERVER_PATH_KEYS
 
 
 if TYPE_CHECKING:
@@ -134,7 +134,7 @@ def test_gallery_counts_equal_an_items_aggregate_and_hide_holdout_and_excluded(
         if not d.get('test_holdout') and not d.get('class_excluded')
     ]
     assert sum(c['counts']['items'] for c in body['items']) == len(visible)
-    assert body['hidden'] == {'test_holdout': 1, 'excluded': 1}
+    assert body['hidden'] == {'test_holdout': 1, 'excluded': 1, 'capped': False}
     assert body['total'] == 4
     assert body['join_truncated'] is False
     assert body['empty_reason'] is None
@@ -144,8 +144,8 @@ def test_hidden_counts_follow_the_item_filter(monkeypatch: pytest.MonkeyPatch) -
     client = _client(_world(), monkeypatch)
     sedans = client.get(f'{BASE}/images', params={'class_name': 'sedan', **ASC}).json()
     trucks = client.get(f'{BASE}/images', params={'class_name': 'truck', **ASC}).json()
-    assert sedans['hidden'] == {'test_holdout': 0, 'excluded': 1}
-    assert trucks['hidden'] == {'test_holdout': 1, 'excluded': 0}
+    assert sedans['hidden'] == {'test_holdout': 0, 'excluded': 1, 'capped': False}
+    assert trucks['hidden'] == {'test_holdout': 1, 'excluded': 0, 'capped': False}
 
 
 def test_include_test_counts_and_draws_the_held_out_items(
@@ -405,7 +405,7 @@ def test_image_detail_serves_the_image_its_items_and_boxes(
     assert image['in_holdout'] is True
     assert image['location'] == {'latitude': 47.123456, 'longitude': 8.654321, 'precision': None}
     assert [i['crop_id'] for i in body['items']] == ['a1', 'a2']
-    assert all(set(i) == ITEM_WIRE_KEYS for i in body['items'])
+    assert all(set(i) - SERVER_PATH_KEYS == ITEM_WIRE_KEYS for i in body['items'])
     assert body['counts'] == {
         'items': 2,
         'labeled': 1,

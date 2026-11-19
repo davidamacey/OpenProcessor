@@ -2,97 +2,126 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import uuid
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
-from curation.paging_fakes import AggregatingPagingOpenSearch, images_client
-from src.config.curation_accessors import base_curation_config
+from curation.crops_route_fakes import counts, record
+from src.db.queries.item_filter import FilterScope
+from src.db.repos.item_reads import ObjectSort, PageRows
+from src.domain.item_filter import ItemFilter
+from src.domain.list_totals import Total
+from src.services.curation import crop_listing
+from src.services.curation.list_counts import carried_counts
+from src.services.curation.list_cursor import encode_cursor
 
 
 if TYPE_CHECKING:
-    from fastapi.testclient import TestClient
+    from collections.abc import AsyncIterator, Mapping
 
-ITEMS = base_curation_config().items_index
-BASE = '/curation/projects/default'
-N = 23
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+PROJECT = uuid.UUID(int=1)
+NOW_ISO = '2026-01-01T00:00:00.000000+00:00'
 
 
-def _world() -> dict[str, dict[str, dict[str, Any]]]:
-    items = {}
-    for i in range(N):
-        items[f'c{i:03d}'] = {
-            'crop_id': f'c{i:03d}',
-            'image_id': f'img{i:03d}',
-            'image_path': f'/data/{i:03d}.jpg',
-            'bbox_norm': [0.1, 0.1, 0.5, 0.5],
-            'updated_at': f'2026-02-{(i % 9) + 1:02d}T00:00:00Z',
-            'test_holdout': i % 10 == 0,
-        }
-    return {ITEMS: items}
+def test_counts_ride_in_the_cursor_and_come_back_equal() -> None:
+    carried = counts(Total(10_000, capped=True), holdout=3, excluded=1, capped=True)
+    cursor = encode_cursor('updated_at:desc', [NOW_ISO, 'a' * 32], carried.as_carry())
+    assert carried_counts(cursor, sort_id='updated_at:desc') == carried
+    unknown = counts(Total.not_counted())
+    cursor = encode_cursor('updated_at:desc', [NOW_ISO, 'a' * 32], unknown.as_carry())
+    assert carried_counts(cursor, sort_id='updated_at:desc') == unknown
+
+
+@pytest.mark.parametrize(
+    'carry', [None, {}, {'total': 5}, {'total': 'x', 'hidden': {}}, {'total': 5, 'hidden': 3}]
+)
+def test_a_cursor_without_usable_counts_counts_for_itself(carry: dict[str, Any] | None) -> None:
+    cursor = encode_cursor('updated_at:desc', [NOW_ISO, 'a' * 32], carry)
+    assert carried_counts(cursor, sort_id='updated_at:desc') is None
+    assert carried_counts(None, sort_id='updated_at:desc') is None
+
+
+class _Seen:
+    def __init__(self) -> None:
+        self.counted = 0
+        self.totals_given: list[Total | None] = []
 
 
 @pytest.fixture
-def fake() -> AggregatingPagingOpenSearch:
-    return AggregatingPagingOpenSearch(_world())
+def seen(monkeypatch: pytest.MonkeyPatch) -> _Seen:
+    seen = _Seen()
+
+    @asynccontextmanager
+    async def tx(_session: Any, _project: Any) -> AsyncIterator[None]:
+        yield
+
+    async def scope(*_a: Any, **_k: Any) -> FilterScope:
+        return FilterScope()
+
+    async def first_page_totals(*_a: Any, **_k: Any) -> Any:
+        seen.counted += 1
+        return counts(Total.exact(23), holdout=2)
+
+    async def page(
+        _s: Any, _p: Any, _f: Any, _scope: Any, sort: ObjectSort, *, total: Total | None, **_k: Any
+    ) -> PageRows:
+        seen.totals_given.append(total)
+        rows: list[Mapping[str, Any]] = [
+            {'item_key': n, 'crop_id': uuid.UUID(int=n), 'k0': _when(), 'k1': uuid.UUID(int=n)}
+            for n in (3, 2, 1)
+        ]
+        return PageRows(rows, 'sort')
+
+    async def load(_s: Any, keys: Any, **_k: Any) -> list[Any]:
+        return [record(k) for k in keys]
+
+    monkeypatch.setattr(crop_listing, 'project_tx', tx)
+    monkeypatch.setattr(crop_listing, 'resolve_scope', scope)
+    monkeypatch.setattr(crop_listing, 'first_page_totals', first_page_totals)
+    monkeypatch.setattr(crop_listing, 'read_item_page', page)
+    monkeypatch.setattr(crop_listing, 'load_item_records', load)
+    return seen
 
 
-@pytest.fixture
-def client(fake: AggregatingPagingOpenSearch, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    return images_client(fake, monkeypatch)
+def _when() -> Any:
+    import datetime as dt
+
+    return dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
 
 
-def _walk(client: TestClient, fake: Any, url: str, rows_key: str, **params: Any) -> list[tuple]:
-    """``(body, searches issued)`` per page, following ``next_cursor`` to the end."""
-    pages, cursor = [], None
-    while True:
-        before = len(fake.bodies)
-        q = {**params, **({'cursor': cursor} if cursor else {})}
-        r = client.get(url, params=q)
-        assert r.status_code == 200, r.text
-        body = r.json()
-        pages.append((body, fake.bodies[before:]))
-        cursor = body['next_cursor']
-        if not cursor:
-            return pages
+async def _page(cursor: str | None, limit: int = 2) -> crop_listing.CropPage:
+    return await crop_listing.crop_page(
+        cast('AsyncSession', object()),
+        PROJECT,
+        ItemFilter(),
+        sort_id='updated_at:desc',
+        include_test=False,
+        include_excluded=False,
+        cursor=cursor,
+        limit=limit,
+    )
 
 
-def test_crops_cursor_pages_search_once_without_totals(
-    client: TestClient, fake: AggregatingPagingOpenSearch
-) -> None:
-    pages = _walk(client, fake, f'{BASE}/crops', 'crops', limit=5)
-    assert len(pages) > 2
-    first, first_searches = pages[0]
-    assert any(b.get('track_total_hits') is True for b in first_searches)
-    for body, searches in pages[1:]:
-        assert len(searches) == 1
-        assert searches[0]['track_total_hits'] is False
-        assert 'aggs' not in searches[0]
-        assert body['total'] == first['total']
-        assert body['hidden'] == first['hidden']
-    assert first['hidden']['test_holdout'] > 0
+@pytest.mark.asyncio
+async def test_the_first_page_counts_once_and_later_pages_read_the_cursor(seen: _Seen) -> None:
+    first = await _page(None)
+    assert seen.counted == 1
+    assert first.counts.total == Total.exact(23)
+    assert first.next_cursor is not None
+    assert [r.item_key for r in first.records] == [3, 2]
+    second = await _page(first.next_cursor)
+    assert seen.counted == 1
+    assert second.counts == first.counts
+    assert seen.totals_given[-1] == Total.exact(23)
 
 
-def test_table_cursor_pages_search_once_without_totals(
-    client: TestClient, fake: AggregatingPagingOpenSearch
-) -> None:
-    pages = _walk(client, fake, f'{BASE}/table', 'items', rows='detections', limit=5)
-    assert len(pages) > 2
-    first = pages[0][0]
-    for body, searches in pages[1:]:
-        assert len(searches) == 1
-        assert searches[0]['track_total_hits'] is False
-        assert 'aggs' not in searches[0]
-        assert body['total'] == first['total']
-        assert body['hidden'] == first['hidden']
-
-
-def test_a_cursor_without_counts_counts_for_itself(
-    client: TestClient, fake: AggregatingPagingOpenSearch
-) -> None:
-    from src.services.curation.list_cursor import encode_cursor
-
-    cursor = encode_cursor('updated_at:desc', ['2026-02-05T00:00:00Z', 'c004'])
-    r = client.get(f'{BASE}/crops', params={'cursor': cursor, 'limit': 5})
-    assert r.status_code == 200, r.text
-    assert r.json()['total'] > 0
+@pytest.mark.asyncio
+async def test_a_cursor_without_counts_counts_for_itself(seen: _Seen) -> None:
+    bare = encode_cursor('updated_at:desc', [NOW_ISO, 'a' * 32])
+    page = await _page(bare)
+    assert seen.counted == 1
+    assert page.counts.total == Total.exact(23)

@@ -130,11 +130,17 @@ def test_error_handlers_emit_no_deprecation_warning() -> None:
 
 @NO_DEPRECATION
 def test_curation_wire_route_emits_no_deprecation_warning() -> None:
-    from curation.test_review_dismissal import _client, _fake
+    import pytest
+    from curation.crops_route_fakes import BASE, Scripted, counts, record, scripted_client
 
-    r = _client(_fake()).get('/curation/projects/default/crops')
+    from src.domain.list_totals import Total
+    from src.services.curation.crop_listing import CropPage
+
+    page = CropPage([record(1), record(2)], None, counts(Total.exact(2)))
+    with pytest.MonkeyPatch.context() as monkeypatch:
+        r = scripted_client(monkeypatch, Scripted(page=page)).get(f'{BASE}/crops')
     assert r.status_code == 200, r.text
-    assert {i['crop_id'] for i in r.json()['crops']} >= {'a1', 'a2'}
+    assert {i['crop_id'] for i in r.json()['crops']} == {f'{n:032x}' for n in (1, 2)}
     assert r.headers['content-type'] == 'application/json'
 
 

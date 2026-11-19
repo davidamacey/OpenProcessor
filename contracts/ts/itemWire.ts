@@ -69,8 +69,6 @@ export interface ItemWire {
   id: string;
   crop_id: string;
   image_id: string;
-  image_path: string;
-  source_image_path: string;
   bbox_norm: number[];
   class_id: number | null;
   class_name: string | null;
@@ -200,8 +198,6 @@ export const ITEM_WIRE_KEYS = [
   'id',
   'crop_id',
   'image_id',
-  'image_path',
-  'source_image_path',
   'bbox_norm',
   'class_id',
   'class_name',

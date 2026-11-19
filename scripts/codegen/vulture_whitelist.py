@@ -159,11 +159,3 @@ _.import_item  # import and combine claim builders: wired by storage steps 2 to 
 _.DEFAULT_PRECEDENCE  # the machine class precedence order: wired by storage steps 2 to 4; entry removed by that lane
 _.profile_lanes  # scripts/codegen/frame_engine_lane_budget.py: the installer profile lane arithmetic the recorded lane_budget.json and tests/test_frame_engine_profile_sizes.py are held to; its generator was deleted with the Python engine (lane A1, chapter 1)
 _.sized_megapixels  # scripts/codegen/frame_engine_lane_budget.py: the sizing arithmetic the recorded lane_budget.json is held to; its generator was deleted with the Python engine (lane A1, chapter 1)
-
-# Lane S1b-i (chapter 2), step 2: names the object-list reads of step 3 call first
-_.load_item_records  # src/db/repos/item_records.py: the typed item loader: first caller lane S1b-i step 3 (chapter 2); entry removed by that lane
-_.keyset_clause  # src/services/curation/list_cursor.py: the keyset WHERE of a SQL page: first caller lane S1b-i step 3 (chapter 2); entry removed by that lane
-_.before_clause  # src/services/curation/list_cursor.py: the rows before an item, for locate: first caller lane S1b-i step 3 (chapter 2); entry removed by that lane
-_.decode_cursor_state  # src/services/curation/list_cursor.py: the typed state of a SQL-page cursor: first caller lane S1b-i step 3 (chapter 2); entry removed by that lane
-_.sort_spec  # src/services/curation/list_cursor.py: builds a SortSpec: first caller lane S1b-i step 3 (chapter 2); entry removed by that lane
-_.select_list  # src/services/curation/list_cursor.py: the sort keys as page columns: first caller lane S1b-i step 3 (chapter 2); entry removed by that lane

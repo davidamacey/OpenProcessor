@@ -134,9 +134,17 @@ def test_pending_review_is_a_literal_so_the_partial_index_can_serve_it() -> None
     assert sql.params == {}
 
 
-def test_a_class_name_with_no_registry_class_matches_no_class_id() -> None:
-    sql = item_filter_sql(ItemFilter(class_names=['ghost']), FilterScope())
-    assert [] in sql.params.values()
+def test_a_name_the_registry_lacks_is_a_proposal_on_items_with_no_class() -> None:
+    sql = item_filter_sql(
+        ItemFilter(class_names=['Ghost Car']), FilterScope(proposal_names=('Ghost Car',))
+    )
+    assert 's.class_id IS NULL AND EXISTS' in sql.where
+    assert ['ghost car', 'ghost-car', 'ghost_car'] in sql.params.values()
+    assert 's.class_id = ANY' not in sql.where
+
+
+def test_a_name_that_matches_nothing_matches_no_item() -> None:
+    assert item_filter_sql(ItemFilter(class_names=['x']), FilterScope()).where == 'FALSE'
 
 
 @pytest.mark.parametrize(

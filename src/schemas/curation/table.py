@@ -54,7 +54,13 @@ class TablePage(BaseModel):
     next_cursor: str | None = Field(
         default=None, description='Opaque; pass back as `cursor`. Null on the last page.'
     )
-    total: int
+    total: int = Field(description='Rows in the table; at most 10,000 when `total_capped`.')
+    total_capped: bool = Field(
+        default=False, description='The table has more rows than `total` says.'
+    )
+    total_unknown: bool = Field(
+        default=False, description='The count did not finish in time; `total` means nothing.'
+    )
     limit: int
     sort_applied: str
     sort_options: list[SortOption] = Field(

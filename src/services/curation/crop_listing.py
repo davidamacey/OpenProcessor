@@ -3,21 +3,47 @@ the ordered-id fetch. Kept out of the router so it stays a thin HTTP layer."""
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from src.config.curation_accessors import items_index
+from src.db.queries.item_filter import (
+    item_filter_sql,
+    refuse_pending,
+    visibility_clauses as visibility_sql,
+)
+from src.db.repos.item_reads import (
+    ObjectSort,
+    class_ids_by_name,
+    ids_to_item_keys,
+    object_sort,
+    read_item_page,
+    resolve_scope,
+)
+from src.db.repos.item_records import ItemRecord, load_item_records
+from src.db.session import project_tx
 from src.domain.item_filter import ItemFilter
 from src.services.curation.crop_browse import parse_crop_sort
 from src.services.curation.item_filter import item_filter_clauses, visibility_clauses
-from src.services.curation.list_cursor import page_body
+from src.services.curation.list_counts import (
+    CarriedCounts,
+    carried_counts,
+    first_page_totals,
+    list_total,
+)
+from src.services.curation.list_cursor import decode_cursor_state, split_rows
+from src.services.curation.list_locate import Absent, ListLocation, locate_in_record
 from src.services.curation.wire import item_list_source_excludes, serialize_items
 from src.services.embedding_spaces.readers import item_state_fields, vector_source_excludes
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Sequence
 
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.domain.list_totals import Total
     from src.services.curation.image_join import ImageJoin
     from src.services.embedding_spaces.readers import WriteFields
 
@@ -39,6 +65,18 @@ class CropListQuery:
     """The image-level join the area, location and group predicates resolved to."""
 
 
+def merge_crop_filter(
+    item_filter_params: dict[str, Any], route_params: dict[str, Any]
+) -> ItemFilter:
+    """The shared filter with the route's own params; one builder reads them all.
+
+    Raises ``ValueError`` for a malformed filter value."""
+    return ItemFilter(
+        **item_filter_params,
+        **{k: v for k, v in route_params.items() if v is not None},
+    )
+
+
 def build_crop_list_query(
     *,
     embedding: WriteFields,
@@ -54,11 +92,7 @@ def build_crop_list_query(
     Raises ``ValueError`` for a bad ``sort`` or filter value.
     """
     sort_id, sort_clause = parse_crop_sort(sort)
-    # The route's own params join the shared filter; one builder reads them all.
-    flt = ItemFilter(
-        **item_filter_params,
-        **{k: v for k, v in route_params.items() if v is not None},
-    )
+    flt = merge_crop_filter(item_filter_params, route_params)
     # Every clause is a pure predicate (term/exists/range/must_not), none
     # scores, so all of it lives in filter context, not must.
     filter_clauses = item_filter_clauses(flt, embedding=embedding, image_join=image_join)
@@ -83,37 +117,6 @@ def build_crop_list_query(
     )
 
 
-def crop_list_body(
-    query: CropListQuery,
-    *,
-    cursor: str | None,
-    limit: int,
-    vector_excludes: Sequence[str],
-    count_total: bool = True,
-) -> dict[str, Any]:
-    """The search body for one page of ``query``.
-
-    Raises :class:`~src.services.curation.list_cursor.CursorError` for a cursor of another sort."""
-    return page_body(
-        {
-            'query': query.query_clause,
-            # Exact total (not the default 10k cap) so the labeler shows real queue sizes, counted
-            # on the page that has to report it; later pages carry it in their cursor.
-            'track_total_hits': count_total,
-            # Never ship the 1024-d embedding vectors or class_id_history
-            # to the card grid (history is undo-only).
-            '_source': {'excludes': item_list_source_excludes(vector_excludes)},
-        },
-        sort=query.sort_clause,
-        # crop_id is a mapped keyword equal to _id; sorting on _id would need fielddata, which
-        # these indexes disable. Last, so ties on the sort key never repeat or skip a row.
-        tiebreak='crop_id',
-        cursor=cursor,
-        sort_id=query.sort_id,
-        limit=limit,
-    )
-
-
 async def crops_by_ids(opensearch: Any, ids: list[str]) -> list[dict[str, Any]]:
     """mget item docs preserving the supplied id order (drops missing)."""
     if not ids:
@@ -132,3 +135,130 @@ async def crops_by_ids(opensearch: Any, ids: list[str]) -> list[dict[str, Any]]:
         ],
         state_fields=state_fields,
     )
+
+
+async def bind_sort(session: AsyncSession, project_id: uuid.UUID, sort: ObjectSort) -> ObjectSort:
+    """``sort`` with the values it reads from the registry: the class ids in name order for the
+    ``class_name`` sort."""
+    if not sort.spec.sort_id.startswith('class_name:'):
+        return sort
+    ids = await class_ids_by_name(session, project_id)
+    return replace(sort, params={**(sort.params or {}), 'flt_ids_by_name': ids})
+
+
+@dataclass(frozen=True)
+class CropPage:
+    """One page of the object list: the records in page order, the next cursor, and what the first
+    page counted (carried by every later cursor)."""
+
+    records: list[ItemRecord]
+    next_cursor: str | None
+    counts: CarriedCounts
+
+
+async def crop_page(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    f: ItemFilter,
+    *,
+    sort_id: str,
+    include_test: bool,
+    include_excluded: bool,
+    cursor: str | None,
+    limit: int,
+) -> CropPage:
+    """A page of the items ``f`` matches in ``sort_id`` order, read from the record in one
+    transaction (statements of 15b P1, P2, P3, P4).
+
+    Raises :class:`~src.services.curation.list_cursor.CursorError` for a foreign cursor,
+    :class:`~src.db.queries.item_filter.FilterNotMovedError` and
+    :class:`~src.db.repos.item_reads.SortNotMovedError` for a family that has not moved, and
+    ``ValueError`` for a malformed filter or sort."""
+    refuse_pending(f)
+    sort = object_sort(sort_id)
+    state = None if cursor is None else decode_cursor_state(cursor, sort.spec)
+    carried = carried_counts(cursor, sort_id=sort_id)
+    extra = visibility_sql(include_test=include_test, include_excluded=include_excluded)
+    async with project_tx(session, project_id):
+        scope = await resolve_scope(session, project_id, f)
+        sort = await bind_sort(session, project_id, sort)
+        where = item_filter_sql(f, scope, extra=extra)
+        counts = carried or await first_page_totals(
+            session,
+            project_id,
+            f,
+            scope,
+            where,
+            include_test=include_test,
+            include_excluded=include_excluded,
+        )
+        page = await read_item_page(
+            session,
+            project_id,
+            f,
+            scope,
+            sort,
+            state=state,
+            limit=limit,
+            total=counts.total,
+            extra=extra,
+        )
+        kept, next_cursor = split_rows(
+            page.rows, sort.spec, limit, counts.as_carry(), path=page.path
+        )
+        records = await load_item_records(session, [int(r['item_key']) for r in kept])
+    return CropPage(records, next_cursor, counts)
+
+
+@dataclass(frozen=True)
+class CropLocation:
+    """Where a crop sits in its list, with the list's totals; or why it is not in it."""
+
+    where: ListLocation | Absent
+    total: Total
+
+
+async def crop_locate(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    f: ItemFilter,
+    *,
+    sort_id: str,
+    include_test: bool,
+    include_excluded: bool,
+    crop_id: uuid.UUID,
+) -> CropLocation:
+    """P5: the position of ``crop_id`` in the list ``crop_page`` serves for the same arguments."""
+    refuse_pending(f)
+    sort = object_sort(sort_id)
+    extra = visibility_sql(include_test=include_test, include_excluded=include_excluded)
+    async with project_tx(session, project_id):
+        scope = await resolve_scope(session, project_id, f)
+        sort = await bind_sort(session, project_id, sort)
+        where = item_filter_sql(f, scope, extra=extra)
+        total = await list_total(
+            session,
+            project_id,
+            f,
+            scope,
+            where,
+            include_test=include_test,
+            include_excluded=include_excluded,
+        )
+        found = await locate_in_record(
+            session, project_id, f, scope, sort, crop_id, total, extra=extra
+        )
+    return CropLocation(found, total)
+
+
+async def crop_records_by_ids(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    crop_ids: Sequence[uuid.UUID],
+    *,
+    with_masks: bool = False,
+) -> list[ItemRecord]:
+    """The records of the crops that exist, in the order asked, missing ids dropped."""
+    async with project_tx(session, project_id):
+        keys = await ids_to_item_keys(session, project_id, crop_ids)
+        return await load_item_records(session, keys, with_masks=with_masks)

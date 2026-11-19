@@ -14,11 +14,18 @@ from src.utils.class_names import normalize_class_name
 
 @dataclass(frozen=True)
 class FilterScope:
-    """Class families of one filter. An empty tuple matches no class."""
+    """Class families of one filter. An empty tuple matches no class.
+
+    A name the registry knows names its class family; a name it does not know is a detector
+    proposal (``proposal_names``), matched on items that have no class."""
 
     class_family: tuple[int, ...] = ()
+    proposal_names: tuple[str, ...] = ()
     exclude_family: tuple[int, ...] = ()
     class_id_family: tuple[int, ...] = ()
+    location_policy: str | None = None
+    """The bound project's ``location_policy`` (one of ``LOCATION_POLICIES``), read when the filter
+    has a location field; ``None`` when no field needs it."""
 
 
 @dataclass

@@ -1,6 +1,6 @@
 """The columns of the Table view and the cells built from the wire dicts of items and images.
 
-A cell is made from the same dict the list routes serve (`serialize_item`, `ImageCard`), so its
+A cell is made from the same dict the list routes serve (`serialize_record`, `ImageCard`), so its
 `value` is the wire value and its `text` is the only thing formatted here. Formatting lives in
 :func:`format_confidence` and :func:`format_date`; the browser shows `text` as it is.
 """
@@ -218,7 +218,7 @@ _IMAGE_CELLS: Final[dict[str, Callable[[dict[str, Any]], Cell]]] = {
 
 
 def detection_cells(wire: dict[str, Any], columns: list[str]) -> dict[str, TableCell]:
-    """The cells of one item (its `serialize_item` dict) for ``columns``."""
+    """The cells of one item (its `serialize_record` dict) for ``columns``."""
     return {c: _DETECTION_CELLS[c](wire) for c in columns}
 
 

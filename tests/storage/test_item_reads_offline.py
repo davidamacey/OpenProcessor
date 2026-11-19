@@ -1,0 +1,396 @@
+"""The statements of the object list's pages, locate and hidden counts, read as text (15b P1, P4, P5).
+
+Offline: a scripted session answers each statement. The plans (which index each uses) are
+``tests/db/test_item_reads.py``, run by the gate."""
+
+from __future__ import annotations
+
+import asyncio
+import datetime as dt
+import uuid
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, cast
+
+import pytest
+from sqlalchemy.dialects import postgresql
+
+from src.db.queries.item_filter import FilterScope, item_filter_sql, visibility_clauses
+from src.db.queries.keyset import CursorState, SortNotMovedError
+from src.db.repos.item_reads import (
+    MAX_CLASS_BRANCHES,
+    chosen_path,
+    hidden_counts_rows,
+    ids_to_item_keys,
+    locate_rows,
+    object_sort,
+    read_item_page,
+    resolve_scope,
+)
+from src.domain.item_filter import ItemFilter
+from src.domain.list_totals import T_SORT, TOTAL_CAP, Total
+from src.services.curation.crop_browse import CROP_SORT_FIELDS
+
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+PROJECT = uuid.UUID(int=1)
+EXTRA = visibility_clauses(include_test=False, include_excluded=False)
+NOW = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+
+
+class _Result:
+    def __init__(self, rows: list[dict[str, Any]]) -> None:
+        self._rows = [SimpleNamespace(_mapping=r, **r) for r in rows]
+
+    def __iter__(self) -> Any:
+        return iter(self._rows)
+
+    def all(self) -> list[Any]:
+        return self._rows
+
+    def scalar_one_or_none(self) -> Any:
+        return self._rows[0] if self._rows else None
+
+    def first(self) -> Any:
+        return self._rows[0] if self._rows else None
+
+    def scalar_one(self) -> Any:
+        return next(iter(self._rows[0]._mapping.values()))
+
+
+class _Session:
+    def __init__(self, *answers: list[dict[str, Any]]) -> None:
+        self.sql: list[str] = []
+        self.params: list[dict[str, Any]] = []
+        self._answers = list(answers)
+
+    def begin_nested(self) -> Any:
+        class _Savepoint:
+            async def __aenter__(self) -> None:
+                return None
+
+            async def __aexit__(self, *exc: Any) -> bool:
+                return False
+
+        return _Savepoint()
+
+    async def execute(self, statement: Any, params: Any = None) -> _Result:
+        compiled = statement.compile(dialect=postgresql.dialect())
+        self.sql.append(' '.join(str(compiled).split()))
+        self.params.append({**compiled.params, **(params or {})})
+        if self.sql[-1].startswith('SET LOCAL'):
+            return _Result([])
+        return _Result(self._answers.pop(0) if self._answers else [])
+
+
+def _run(coro: Any) -> Any:
+    return asyncio.run(asyncio.wait_for(coro, 10))
+
+
+def _page(session: _Session, f: ItemFilter, sort_id: str, **kw: Any):
+    scope = kw.pop('scope', FilterScope())
+    return _run(
+        read_item_page(
+            cast('AsyncSession', session),
+            PROJECT,
+            f,
+            scope,
+            object_sort(sort_id),
+            state=kw.pop('state', None),
+            limit=kw.pop('limit', 2),
+            total=kw.pop('total', Total.exact(5)),
+            extra=EXTRA,
+        )
+    )
+
+
+def _row(i: int, **keys: Any) -> dict[str, Any]:
+    return {'item_key': i, 'crop_id': uuid.UUID(int=i), 'k0': NOW, 'k1': uuid.UUID(int=i), **keys}
+
+
+@pytest.mark.parametrize('field', sorted(CROP_SORT_FIELDS))
+@pytest.mark.parametrize('direction', ['asc', 'desc'])
+def test_every_crop_sort_has_a_keyset_form(field: str, direction: str) -> None:
+    if field == 'cluster_score':
+        with pytest.raises(SortNotMovedError, match='cluster'):
+            object_sort(f'{field}:{direction}')
+        return
+    sort = object_sort(f'{field}:{direction}')
+    assert sort.spec.sort_id == f'{field}:{direction}'
+    assert sort.spec.keys[-1].direction == direction
+
+
+def test_an_unknown_sort_is_refused() -> None:
+    with pytest.raises(ValueError, match='unknown sort'):
+        object_sort('nope:asc')
+    with pytest.raises(ValueError, match='direction'):
+        object_sort('updated_at:sideways')
+
+
+def test_one_statement_reads_a_page_with_one_more_row_than_asked() -> None:
+    session = _Session([_row(3), _row(2), _row(1)])
+    page = _page(session, ItemFilter(), 'updated_at:desc')
+    assert len(page.rows) == 3
+    assert page.path == 'sort'
+    assert len(session.sql) == 1
+    sql = session.sql[0]
+    assert 'FROM item_state s' in sql
+    assert 'ORDER BY s.updated_at DESC, s.crop_id DESC' in sql
+    assert 'LIMIT %(param_1)s' in sql
+    assert session.params[0]['flt_project'] == PROJECT
+    assert 'OFFSET' not in sql
+
+
+def test_a_later_page_resumes_after_the_cursor_values() -> None:
+    state = CursorState([NOW, uuid.UUID(int=9)], 'v', 'sort')
+    session = _Session([])
+    _page(session, ItemFilter(), 'updated_at:desc', state=state)
+    assert (
+        '(s.updated_at, s.crop_id) < (CAST(%(ks0)s AS timestamptz), CAST(%(ks1)s AS uuid))'
+        in (session.sql[0])
+    )
+    assert session.params[0]['ks0'] == NOW
+
+
+def test_a_class_filter_of_few_classes_reads_one_branch_per_class_and_validated_value() -> None:
+    scope = FilterScope(class_family=(3, 9))
+    session = _Session([])
+    _page(session, ItemFilter(class_names=['car']), 'updated_at:desc', scope=scope)
+    sql = session.sql[0]
+    assert sql.count('UNION ALL') == 3
+    assert sql.count('s.class_validated = TRUE') == 2
+    assert sql.count('s.class_validated = FALSE') == 2
+    assert sql.count('LIMIT') == 5  # four branches and the outer page
+    assert 's.class_id = ANY' not in sql
+
+
+def test_many_classes_or_another_sort_read_one_statement() -> None:
+    many = FilterScope(class_family=tuple(range(MAX_CLASS_BRANCHES + 1)))
+    session = _Session([])
+    _page(session, ItemFilter(class_names=['x']), 'updated_at:desc', scope=many)
+    assert 'UNION ALL' not in session.sql[0]
+    session = _Session([])
+    _page(
+        session,
+        ItemFilter(class_names=['x']),
+        'created_at:desc',
+        scope=FilterScope(class_family=(1,)),
+    )
+    assert 'UNION ALL' not in session.sql[0]
+
+
+def test_a_missing_last_sort_reads_present_values_then_the_missing_ones() -> None:
+    present = [{**_row(1), 'k0': 0.4}]
+    missing = [{**_row(2), 'k0': None}, {**_row(3), 'k0': None}]
+    session = _Session(present, missing)
+    page = _page(session, ItemFilter(), 'confidence:desc', limit=2)
+    assert [r['item_key'] for r in page.rows] == [1, 2, 3]
+    assert 's.class_confidence IS NOT NULL' in session.sql[0]
+    assert 's.class_confidence IS NULL' in session.sql[1]
+    assert 'ORDER BY s.crop_id DESC' in session.sql[1]
+    assert session.params[1]['param_1'] == 2  # the page still lacks two rows
+
+
+def test_a_cursor_in_the_missing_segment_resumes_there() -> None:
+    state = CursorState([None, uuid.UUID(int=7)], 'n', 'sort')
+    session = _Session([])
+    _page(session, ItemFilter(), 'confidence:desc', state=state)
+    assert len(session.sql) == 1
+    assert 's.class_confidence IS NULL AND s.crop_id < CAST(%(ks1)s AS uuid)' in session.sql[0]
+
+
+def test_a_count_sort_joins_what_it_reads_and_a_class_name_sort_binds_the_order() -> None:
+    session = _Session([])
+    _page(session, ItemFilter(), 'mistakenness_score:desc')
+    assert 'LEFT JOIN item_scores sc' in session.sql[0]
+    assert session.params[0]['flt_score_kind'] == 'mistakenness'
+    assert 'sc.score IS NOT NULL' in session.sql[0]
+
+
+@pytest.mark.parametrize(
+    ('total', 'sort_id', 'expected'),
+    [
+        (Total.exact(500), 'updated_at:desc', 'sort'),
+        (Total(TOTAL_CAP, capped=True), 'updated_at:desc', 'guard'),
+        (Total(T_SORT + 1, capped=True), 'updated_at:desc', 'walk'),
+        (Total(TOTAL_CAP, capped=True), 'validated:desc', 'sort'),
+        (Total.not_counted(), 'updated_at:desc', 'guard'),
+    ],
+)
+def test_the_first_page_chooses_its_path(total: Total, sort_id: str, expected: str) -> None:
+    assert chosen_path(object_sort(sort_id), total, None) == expected
+
+
+def test_a_cursor_keeps_the_path_the_first_page_chose() -> None:
+    state = CursorState([NOW, uuid.UUID(int=1)], 'v', 'walk')
+    assert chosen_path(object_sort('updated_at:desc'), Total.exact(5), state) == 'walk'
+
+
+def test_a_capped_page_reads_inside_a_guard_and_switches_to_the_walk_when_it_trips() -> None:
+    tripped = [{**_row(1), 'm_n': T_SORT + 1}]
+    walk = [_row(1), _row(2)]
+    session = _Session(tripped, walk)
+    page = _page(session, ItemFilter(), 'updated_at:desc', total=Total(TOTAL_CAP, capped=True))
+    assert page.path == 'walk'
+    assert 'count(*) OVER () AS m_n' in session.sql[0]
+    assert session.params[0]['param_1'] == T_SORT + 1
+    assert 'count(*) OVER' not in session.sql[1]
+    assert [r['item_key'] for r in page.rows] == [1, 2]
+
+
+def test_a_guard_that_holds_serves_the_sort_path() -> None:
+    session = _Session([{**_row(1), 'm_n': 40}])
+    page = _page(session, ItemFilter(), 'updated_at:desc', total=Total(TOTAL_CAP, capped=True))
+    assert page.path == 'sort'
+    assert len(session.sql) == 1
+
+
+def test_names_resolve_to_a_class_family_and_unknown_names_are_proposals() -> None:
+    rows = [
+        {'class_id': 1, 'name_key': 'car', 'merged_into': None, 'deprecated': False},
+        {'class_id': 2, 'name_key': 'automobile', 'merged_into': 1, 'deprecated': True},
+        {'class_id': 3, 'name_key': 'bus', 'merged_into': None, 'deprecated': False},
+    ]
+    session = _Session(rows)
+    scope = _run(
+        resolve_scope(
+            cast('AsyncSession', session),
+            PROJECT,
+            ItemFilter(class_names=['Car', 'Ghost'], exclude_class_names=['bus'], class_id=1),
+        )
+    )
+    assert scope.class_family == (1, 2)
+    assert scope.proposal_names == ('Ghost',)
+    assert scope.exclude_family == (3,)
+    assert scope.class_id_family == (1, 2)
+
+
+def test_a_filter_with_no_class_terms_reads_no_registry() -> None:
+    session = _Session()
+    assert (
+        _run(resolve_scope(cast('AsyncSession', session), PROJECT, ItemFilter())) == FilterScope()
+    )
+    assert session.sql == []
+
+
+def test_locate_reads_the_item_then_the_rows_before_it_then_the_row_before() -> None:
+    own = {**_row(5), 'k0': NOW}
+    session = _Session([{'one': 1}], [own], [{'count': 3}], [_row(4)])
+    found = _run(
+        locate_rows(
+            cast('AsyncSession', session),
+            PROJECT,
+            ItemFilter(),
+            FilterScope(),
+            object_sort('updated_at:desc'),
+            uuid.UUID(int=5),
+            extra=EXTRA,
+        )
+    )
+    assert found.own is not None
+    assert found.before == Total(3)
+    assert found.previous is not None
+    queries = [q for q in session.sql if not q.startswith('SET LOCAL')]
+    assert 'FROM items' in queries[0]
+    assert '(s.updated_at, s.crop_id) > (' in queries[2]
+    assert 'LIMIT %(param_1)s' in queries[2]
+    assert 'ORDER BY s.updated_at ASC, s.crop_id ASC' in queries[3]
+    assert 'OFFSET' not in ' '.join(session.sql)
+
+
+def test_locate_of_an_absent_or_filtered_item_says_which() -> None:
+    session = _Session([])
+    gone = _run(
+        locate_rows(
+            cast('AsyncSession', session), PROJECT, ItemFilter(), FilterScope(),
+            object_sort('updated_at:desc'), uuid.UUID(int=5), extra=EXTRA,
+        )
+    )  # fmt: skip
+    assert not gone.exists
+    session = _Session([{'one': 1}], [])
+    hidden = _run(
+        locate_rows(
+            cast('AsyncSession', session), PROJECT, ItemFilter(), FilterScope(),
+            object_sort('updated_at:desc'), uuid.UUID(int=5), extra=EXTRA,
+        )
+    )  # fmt: skip
+    assert hidden.exists
+    assert hidden.own is None
+
+
+def test_hidden_counts_use_the_summary_for_summary_filters_and_a_capped_count_otherwise() -> None:
+    session = _Session([{'sum': 4}], [{'sum': 2}])
+    result = _run(
+        hidden_counts_rows(
+            cast('AsyncSession', session), PROJECT, ItemFilter(), FilterScope(),
+            include_test=False, include_excluded=False,
+        )
+    )  # fmt: skip
+    assert (result.test_holdout, result.excluded, result.capped) == (4, 2, False)
+    assert all('sum_items_now' in s for s in session.sql)
+    session = _Session([{'count': 7}])
+    result = _run(
+        hidden_counts_rows(
+            cast('AsyncSession', session), PROJECT, ItemFilter(origin=['detector']), FilterScope(),
+            include_test=False, include_excluded=True,
+        )
+    )  # fmt: skip
+    assert (result.test_holdout, result.excluded) == (7, 0)
+    assert any('s.holdout' in s for s in session.sql)
+
+
+def test_the_filter_text_in_a_page_is_the_filters_own_text() -> None:
+    f = ItemFilter(label_source='human')
+    where = item_filter_sql(f, FilterScope(), extra=EXTRA)
+    session = _Session([])
+    _page(session, f, 'updated_at:desc')
+    assert 's.label_source = %(flt0)s' in where.where.replace(':flt0', '%(flt0)s')
+    assert 's.label_source = %(flt0)s' in session.sql[0]
+
+
+def test_the_location_policy_is_read_only_for_a_filter_with_a_location_field(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[uuid.UUID] = []
+
+    async def settings(_session: Any, project_id: uuid.UUID) -> Any:
+        asked.append(project_id)
+        return SimpleNamespace(location_policy='store_coarse')
+
+    monkeypatch.setattr('src.db.repos.item_reads.settings_repo.get_settings', settings)
+    plain = _run(resolve_scope(cast('AsyncSession', _Session()), PROJECT, ItemFilter()))
+    assert plain.location_policy is None
+    assert asked == []
+    scope = _run(
+        resolve_scope(cast('AsyncSession', _Session()), PROJECT, ItemFilter(has_location=True))
+    )
+    assert scope.location_policy == 'store_coarse'
+    assert asked == [PROJECT]
+
+    async def no_row(_session: Any, _project_id: uuid.UUID) -> None:
+        return None
+
+    monkeypatch.setattr('src.db.repos.item_reads.settings_repo.get_settings', no_row)
+    absent = _run(
+        resolve_scope(cast('AsyncSession', _Session()), PROJECT, ItemFilter(has_location=False))
+    )
+    assert absent.location_policy == 'store'
+
+
+def test_crop_ids_become_keys_by_set_in_the_order_asked_with_missing_ids_dropped() -> None:
+    rows = [
+        {'item_key': 11, 'crop_id': uuid.UUID(int=1)},
+        {'item_key': 22, 'crop_id': uuid.UUID(int=2)},
+    ]
+    session = _Session(rows)
+    keys = _run(
+        ids_to_item_keys(
+            cast('AsyncSession', session),
+            PROJECT,
+            [uuid.UUID(int=2), uuid.UUID(int=9), uuid.UUID(int=1)],
+        )
+    )
+    assert keys == [22, 11]
+    assert len(session.sql) == 1
+    assert '= ANY' in session.sql[0]

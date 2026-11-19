@@ -3,7 +3,6 @@ for ``order=diverse``, ``k``."""
 
 from __future__ import annotations
 
-import contextlib
 import json
 from typing import Any
 
@@ -12,8 +11,14 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from curation.crops_route_fakes import Scripted, counts, record, scripted_client
+from src.db.queries.item_filter import FilterScope, item_filter_sql
+from src.db.repos.item_reads import object_sort
+from src.domain.item_filter import ItemFilter
+from src.domain.list_totals import Total
 from src.routers.curation import _common
 from src.services.curation import diverse_order, index_bootstrap
+from src.services.curation.crop_listing import CropPage
 
 
 class _RecordingOS:
@@ -48,6 +53,7 @@ def fake_os() -> _RecordingOS:
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS) -> Any:
     monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
+    from src.core.db_session import get_db
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
     app = FastAPI()
@@ -55,6 +61,11 @@ def client(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS) -> Any:
 
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+
+    async def no_database() -> Any:
+        yield None
+
+    app.dependency_overrides[get_db] = no_database
     with TestClient(app) as c:
         yield c
 
@@ -62,90 +73,88 @@ def client(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS) -> Any:
 P = f'{_common.config.api_prefix}/projects/default'
 
 
-def test_limit_sets_the_page_size(client: TestClient, fake_os: _RecordingOS) -> None:
-    r = client.get(f'{P}/crops', params={'limit': 2})
+@pytest.fixture
+def script(monkeypatch: pytest.MonkeyPatch) -> Scripted:
+    return Scripted()
+
+
+@pytest.fixture
+def listed(monkeypatch: pytest.MonkeyPatch, script: Scripted) -> TestClient:
+    return scripted_client(monkeypatch, script)
+
+
+def test_limit_sets_the_page_size(listed: TestClient, script: Scripted) -> None:
+    page = CropPage([record(1), record(2)], 'more', counts(Total.exact(5)))
+    script.page = page
+    r = listed.get(f'{P}/crops', params={'limit': 2})
     assert r.status_code == 200, r.text
-    # One row more than the page, to learn whether a next page exists.
-    assert fake_os.bodies[-1]['size'] == 3
+    assert script.page_calls[-1]['limit'] == 2
     body = r.json()
     assert body['limit'] == 2
     assert len(body['crops']) == 2
-    assert body['next_cursor']
+    assert body['next_cursor'] == 'more'
 
 
-def test_limit_is_bounded(client: TestClient) -> None:
-    assert client.get(f'{P}/crops', params={'limit': 0}).status_code == 422
-    assert client.get(f'{P}/crops', params={'limit': 501}).status_code == 422
+def test_limit_is_bounded(listed: TestClient) -> None:
+    assert listed.get(f'{P}/crops', params={'limit': 0}).status_code == 422
+    assert listed.get(f'{P}/crops', params={'limit': 501}).status_code == 422
 
 
-def test_default_sort_is_newest_first(client: TestClient, fake_os: _RecordingOS) -> None:
-    assert client.get(f'{P}/crops').status_code == 200
-    sort = fake_os.bodies[-1]['sort']
-    assert sort[0]['updated_at']['order'] == 'desc'
-    # Stable crop_id tiebreaker, always last.
-    assert sort[-1] == {'crop_id': {'order': 'asc'}}
+def test_default_sort_is_newest_first(listed: TestClient, script: Scripted) -> None:
+    assert listed.get(f'{P}/crops').status_code == 200
+    assert script.page_calls[-1]['sort_id'] == 'updated_at:desc'
+    assert object_sort('updated_at:desc').spec.keys[0].direction == 'desc'
 
 
-def test_sort_param_is_applied(client: TestClient, fake_os: _RecordingOS) -> None:
-    r = client.get(f'{P}/crops', params={'sort': 'confidence:asc'})
-    assert r.status_code == 200, r.text
-    sort = fake_os.bodies[-1]['sort']
-    assert sort[0]['confidence']['order'] == 'asc'
-    assert sort[-1] == {'crop_id': {'order': 'asc'}}
-    r = client.get(f'{P}/crops', params={'sort': 'updated_at:desc'})
-    assert r.status_code == 200
-    assert fake_os.bodies[-1]['sort'][0]['updated_at']['order'] == 'desc'
+def test_sort_param_is_applied(listed: TestClient, script: Scripted) -> None:
+    assert listed.get(f'{P}/crops', params={'sort': 'confidence:asc'}).status_code == 200
+    assert script.page_calls[-1]['sort_id'] == 'confidence:asc'
+    assert listed.get(f'{P}/crops', params={'sort': 'updated_at'}).status_code == 200
+    assert script.page_calls[-1]['sort_id'] == 'updated_at:desc'
 
 
 @pytest.mark.parametrize('bad', ['nope:asc', 'confidence:sideways', 'pe_embedding'])
-def test_unknown_sort_is_400(client: TestClient, bad: str) -> None:
-    r = client.get(f'{P}/crops', params={'sort': bad})
+def test_unknown_sort_is_400(listed: TestClient, bad: str) -> None:
+    r = listed.get(f'{P}/crops', params={'sort': bad})
     assert r.status_code == 400
     assert 'sort' in r.json()['detail']
 
 
-def test_confidence_band(client: TestClient, fake_os: _RecordingOS) -> None:
-    r = client.get(f'{P}/crops', params={'conf_min': 0.2, 'conf_max': 0.6})
+def test_confidence_band(listed: TestClient, script: Scripted) -> None:
+    r = listed.get(f'{P}/crops', params={'conf_min': 0.2, 'conf_max': 0.6})
     assert r.status_code == 200, r.text
-    filt = fake_os.bodies[-1]['query']['bool']['filter']
-    assert {'range': {'confidence': {'gte': 0.2, 'lte': 0.6}}} in filt
-    assert client.get(f'{P}/crops', params={'conf_min': 0.7, 'conf_max': 0.1}).status_code == 400
+    f = script.page_calls[-1]['filter']
+    assert (f.conf_min, f.conf_max) == (0.2, 0.6)
+    where = item_filter_sql(f, FilterScope()).where
+    assert 's.class_confidence >= ' in where
+    assert 's.class_confidence <= ' in where
+    with pytest.raises(ValueError, match='conf_min'):
+        item_filter_sql(ItemFilter(conf_min=0.7, conf_max=0.1), FilterScope())
 
 
-def test_source_param_filters_on_source_field(client: TestClient, fake_os: _RecordingOS) -> None:
-    """The only ingest-source query param is ``source``; it filters on
-    the stored ``source`` field. The old ``hdd_source`` param name is gone
-    (extra/unknown query params are simply ignored by FastAPI, so passing it
-    must NOT produce a filter clause)."""
-    r = client.get(f'{P}/crops', params={'source': 'disk_a'})
-    assert r.status_code == 200, r.text
-    filt = fake_os.bodies[-1]['query']['bool']['filter']
-    assert {'term': {'source': 'disk_a'}} in filt
-
-    r2 = client.get(f'{P}/crops', params={'hdd_source': 'disk_a'})
+def test_source_param_waits_for_the_photos_filter_and_the_old_name_is_ignored(
+    listed: TestClient, script: Scripted
+) -> None:
+    """The ingest source is a photo predicate (lane S1b-ii moves it); ``hdd_source`` is gone."""
+    r = listed.get(f'{P}/crops', params={'source': 'disk_a'})
+    assert r.status_code == 400
+    assert 'photos filter has not moved' in r.json()['detail']
+    r2 = listed.get(f'{P}/crops', params={'hdd_source': 'disk_a'})
     assert r2.status_code == 200, r2.text
-    filt2 = fake_os.bodies[-1]['query']['bool']['filter']
-    assert {'term': {'source': 'disk_a'}} not in filt2
-    assert {'term': {'hdd_source': 'disk_a'}} not in filt2
+    assert script.page_calls[-1]['filter'].source is None
 
 
-def test_class_crops_passes_real_defaults(client: TestClient, fake_os: _RecordingOS) -> None:
-    """/classes/{id}/crops calls list_crops directly; unset params must be
-    plain defaults, not FastAPI FieldInfo objects leaking into the query.
-
-    class_id/test_holdout/class_excluded are pure predicates and
-    live in filter context now, but the optional params this test cares
-    about (max_rank, min_blur_ratio, classifier_conf_lt, item_text,
-    confidence band) must still be absent when unset."""
-    r = client.get(f'{P}/classes/3/crops')
+def test_class_crops_passes_real_defaults(listed: TestClient, script: Scripted) -> None:
+    """/classes/{id}/crops calls list_crops directly; unset params must be plain defaults, not
+    FastAPI FieldInfo objects reaching the service."""
+    r = listed.get(f'{P}/classes/3/crops')
     assert r.status_code == 200, r.text
-    body = fake_os.bodies[-1]
-    assert body['size'] == 51
-    filt = body['query']['bool']['filter']
-    assert not any('range' in clause for clause in filt)
-    assert not any(
-        'should' in clause.get('bool', {}) for clause in filt if isinstance(clause, dict)
-    )
+    call = script.page_calls[-1]
+    assert call['filter'].class_id == 3
+    assert call['limit'] == 50
+    assert call['cursor'] is None
+    assert (call['include_test'], call['include_excluded']) == (False, False)
+    assert call['sort_id'] == 'updated_at:desc'
 
 
 def test_diverse_order_honors_k(
@@ -173,39 +182,3 @@ def test_diverse_order_honors_k(
 
     r = client.get(f'{P}/crops', params={'order': 'diverse'})
     assert r.json()['total'] == 6
-
-
-def test_crops_serve_the_clusters_display_no(
-    monkeypatch: pytest.MonkeyPatch, client: TestClient, fake_os: _RecordingOS
-) -> None:
-    uid = '00000000-0000-0000-0000-000000000007'
-    fake_os.docs = {
-        'c0': {'crop_id': 'c0', 'cluster_uid': uid, 'cluster_partition_id': 'p'},
-        'c1': {'crop_id': 'c1'},
-    }
-    lookups: list[list[str]] = []
-
-    async def numbers(_session: Any, uids: list[str]) -> dict[str, int]:
-        lookups.append(list(uids))
-        return {uid: 7}
-
-    @contextlib.asynccontextmanager
-    async def no_tx(_session: Any, _project: Any) -> Any:
-        yield
-
-    @contextlib.asynccontextmanager
-    async def no_session() -> Any:
-        yield None
-
-    monkeypatch.setattr(
-        'src.services.curation.cluster_cards.async_session_factory', lambda: no_session
-    )
-    monkeypatch.setattr('src.services.curation.cluster_cards.display_numbers', numbers)
-    monkeypatch.setattr('src.services.curation.cluster_cards.project_tx', no_tx)
-    monkeypatch.setattr('src.services.curation.cluster_cards.current_project_id', lambda: None)
-    r = client.get(f'{P}/crops')
-    assert r.status_code == 200, r.text
-    by_id = {c['id']: c for c in r.json()['crops']}
-    assert by_id['c0']['cluster']['display_no'] == 7
-    assert by_id['c1']['cluster'] is None
-    assert lookups == [[uid]]

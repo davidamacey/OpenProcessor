@@ -6,10 +6,15 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
+from curation.crops_route_fakes import Scripted, counts, record, scripted_client
 from curation.paging_fakes import AggregatingPagingOpenSearch, images_client
 from src.config import IndexRole, index_name
 from src.config.curation_accessors import base_curation_config
+from src.domain.list_totals import Total
 from src.services.curation import table_cells
+from src.services.curation.crop_listing import CropPage
+from src.services.curation.list_cursor import CursorError
+from src.services.curation.wire import serialize_records
 
 
 if TYPE_CHECKING:
@@ -77,7 +82,27 @@ def _world() -> dict[str, dict[str, dict[str, Any]]]:
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    return images_client(AggregatingPagingOpenSearch(_world()), monkeypatch)
+    """The image rows (lane S1b-ii moves them) over the OpenSearch double; no database."""
+    from src.core.db_session import get_db
+
+    client = images_client(AggregatingPagingOpenSearch(_world()), monkeypatch)
+
+    async def no_database() -> Any:
+        yield None
+
+    client.app.dependency_overrides[get_db] = no_database
+    return client
+
+
+@pytest.fixture
+def script() -> Scripted:
+    return Scripted()
+
+
+@pytest.fixture
+def detections(monkeypatch: pytest.MonkeyPatch, script: Scripted) -> TestClient:
+    """The detection rows over a scripted record reader: the table's own work."""
+    return scripted_client(monkeypatch, script)
 
 
 def _table(client: TestClient, **params: Any) -> dict[str, Any]:
@@ -99,10 +124,7 @@ def _row_id(rows: str, row: dict[str, Any]) -> str:
 
 
 CASES = [
-    (rows, column, direction)
-    for rows, ids in SORTABLE.items()
-    for column in ids
-    for direction in ('asc', 'desc')
+    ('images', column, direction) for column in SORTABLE['images'] for direction in ('asc', 'desc')
 ]
 
 
@@ -127,12 +149,33 @@ def test_every_sortable_column_sorts_server_side(
     assert len(set(map(str, values))) > 1, f'{column} fixture has no spread to sort'
 
 
-def test_cells_equal_the_item_wire(client: TestClient) -> None:
+@pytest.mark.parametrize(
+    ('column', 'direction'),
+    [(c, d) for c in SORTABLE['detections'] for d in ('asc', 'desc')],
+)
+def test_every_sortable_detection_column_asks_for_its_list_sort(
+    detections: TestClient, script: Scripted, column: str, direction: str
+) -> None:
+    got = detections.get(
+        f'{BASE}/table', params={'sort': f'{column}:{direction}', 'columns': column}
+    ).json()
+    field = table_cells.DETECTION_SORT_FIELD[column]
+    assert got['sort_applied'] == f'{column}:{direction}'
+    assert script.page_calls[-1]['sort_id'] == f'{field}:{direction}'
+    assert {o['id'] for o in got['sort_options']} >= {f'{column}:{direction}'}
+
+
+def test_detection_cells_equal_the_item_wire(detections: TestClient, script: Scripted) -> None:
+    records = [
+        record(1, class_name='car', class_validated=True, label_source='human', area=0.25, rank=2),
+        record(2, detector_class_name='bus', detector_confidence=0.9),
+    ]
+    script.page = CropPage(records, None, counts(Total.exact(2)))
     columns = [c.id for c in table_cells.DETECTION_COLUMNS]
-    got = _table(client, columns=','.join(columns), limit=200)
+    got = detections.get(f'{BASE}/table', params={'columns': ','.join(columns)}).json()
     assert [c['id'] for c in got['columns']] == columns
-    wires = {c['id']: c for c in client.get(f'{BASE}/crops', params={'limit': 200}).json()['crops']}
-    assert len(got['items']) == N
+    wires = {w['crop_id']: w for w in serialize_records(records)}
+    assert len(got['items']) == 2
     for row in got['items']:
         wire = wires[row['crop_id']]
         assert set(row['cells']) == set(columns)
@@ -143,10 +186,52 @@ def test_cells_equal_the_item_wire(client: TestClient) -> None:
             assert isinstance(cell['text'], str)
         assert row['image_id'] == wire['image_id']
         assert row['thumbnail_url'] == wire['thumbnail_url']
-    unlabeled = next(r for r in got['items'] if r['crop_id'] == 'c000')['cells']['class']
+    unlabeled = next(r for r in got['items'] if r['crop_id'] == f'{2:032x}')['cells']['class']
     assert (unlabeled['text'], unlabeled['tone']) == ('Unlabeled', 'unlabeled')
-    confidence = got['items'][0]['cells']['detector_confidence']
-    assert confidence['text'].endswith('%')
+    confidence = next(r for r in got['items'] if r['crop_id'] == f'{2:032x}')['cells']
+    assert confidence['detector_confidence']['text'].endswith('%')
+    assert (got['total'], got['total_capped'], got['total_unknown']) == (2, False, False)
+    assert got['join_truncated'] is False
+
+
+def test_detection_rows_carry_the_cursor_and_the_capped_total(
+    detections: TestClient, script: Scripted
+) -> None:
+    script.page = CropPage(
+        [record(1)], 'next', counts(Total(10_000, capped=True), holdout=4, capped=True)
+    )
+    got = detections.get(f'{BASE}/table', params={'limit': 1, 'cursor': 'abc'}).json()
+    assert got['next_cursor'] == 'next'
+    assert (got['total'], got['total_capped']) == (10_000, True)
+    assert got['hidden'] == {'test_holdout': 4, 'excluded': 0, 'capped': True}
+    call = script.page_calls[-1]
+    assert (call['cursor'], call['limit']) == ('abc', 1)
+    assert (call['include_test'], call['include_excluded']) == (False, False)
+
+
+def test_detection_rows_say_why_they_are_empty(detections: TestClient) -> None:
+    plain = detections.get(f'{BASE}/table').json()
+    assert (plain['items'], plain['empty_reason']) == ([], 'no_items')
+    narrowed = detections.get(f'{BASE}/table', params={'class_name': 'nope'}).json()
+    assert narrowed['empty_reason'] == 'no_match'
+    assert narrowed['empty_message']
+
+
+def test_the_item_filter_reaches_the_detection_reader(
+    detections: TestClient, script: Scripted
+) -> None:
+    detections.get(f'{BASE}/table', params={'class_name': 'car', 'review_status': 'excluded'})
+    call = script.page_calls[-1]
+    assert call['filter'].class_names == ['car']
+    assert call['include_excluded'] is True
+
+
+def test_a_photo_predicate_on_the_detection_rows_waits_for_the_photos_filter(
+    detections: TestClient,
+) -> None:
+    got = detections.get(f'{BASE}/table', params={'geo_bbox': '7,46,9,48'})
+    assert got.status_code == 400
+    assert 'photos filter has not moved' in got.json()['detail']
 
 
 def test_image_cells_equal_the_image_wire(client: TestClient) -> None:
@@ -167,7 +252,7 @@ def test_image_cells_equal_the_image_wire(client: TestClient) -> None:
         assert row['cells']['indexed_at']['value'] == card['indexed_at']
 
 
-@pytest.mark.parametrize('rows', ['detections', 'images'])
+@pytest.mark.parametrize('rows', ['images'])
 def test_cursor_walks_without_repeats(client: TestClient, rows: str) -> None:
     everything = [_row_id(rows, r) for r in _table(client, rows=rows, limit=200)['items']]
     seen: list[str] = []
@@ -191,9 +276,9 @@ def test_cursor_walks_without_repeats(client: TestClient, rows: str) -> None:
     assert pages == 5
 
 
-def test_a_cursor_of_another_sort_is_refused(client: TestClient) -> None:
-    cursor = _table(client, sort='rank:asc', limit=3)['next_cursor']
-    r = client.get(f'{BASE}/table', params={'sort': 'area:asc', 'cursor': cursor})
+def test_a_cursor_of_another_sort_is_refused(detections: TestClient, script: Scripted) -> None:
+    script.page = CursorError('cursor belongs to a different sort')
+    r = detections.get(f'{BASE}/table', params={'sort': 'area:asc', 'cursor': 'x'})
     assert r.status_code == 400
     assert r.json()['detail']['error'] == 'cursor_invalid'
 
@@ -220,13 +305,3 @@ def test_columns_route_serves_the_set_and_the_default(client: TestClient) -> Non
     assert {c['id'] for c in got['columns'] if c['sortable']} == set(SORTABLE['detections'])
     images = client.get(f'{BASE}/table/columns', params={'rows': 'images'}).json()
     assert {c['id'] for c in images['columns'] if c['sortable']} == set(SORTABLE['images'])
-
-
-def test_the_item_filter_narrows_the_table_like_crops(client: TestClient) -> None:
-    got = _table(client, class_name='car', limit=200)
-    crops = client.get(f'{BASE}/crops', params={'class_name': 'car', 'limit': 200}).json()
-    assert got['total'] == crops['total'] > 0
-    assert {r['crop_id'] for r in got['items']} == {c['id'] for c in crops['crops']}
-    empty = _table(client, class_name='nope')
-    assert (empty['items'], empty['empty_reason']) == ([], 'no_match')
-    assert empty['empty_message']

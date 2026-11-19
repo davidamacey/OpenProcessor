@@ -300,6 +300,23 @@ def crops_app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+
+    async def no_database():
+        yield None
+
+    from src.core.db_session import get_db
+
+    app.dependency_overrides[get_db] = no_database
+    monkeypatch.setattr('src.routers.curation.crops_list.current_project_id', lambda: None)
+
+    async def plain_page(*_a, **_k):
+        from curation.crops_route_fakes import counts, record
+        from src.domain.list_totals import Total
+        from src.services.curation.crop_listing import CropPage
+
+        return CropPage([record(1), record(2)], None, counts(Total.exact(2)))
+
+    monkeypatch.setattr('src.routers.curation.crops_list.crop_page', plain_page)
     client = _Client(app)
     client.fake_os = fake_os
     return client
