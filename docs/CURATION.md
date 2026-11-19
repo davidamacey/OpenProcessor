@@ -416,7 +416,7 @@ position (default `store`; a project upgraded from 0.6.0 starts at `drop`):
 
 A change to a policy that keeps less (or the same again) starts the `source_backfill` job with its
 `location_purge` step alone and answers its `purge_job_id`; the step removes or rounds every stored
-coordinate in bounded passes and records counts only. If a source backfill is already running the
+coordinate, one page of photos at a time, and records counts only. If a source backfill is already running the
 change is saved and the call answers `409 job_busy`; start the purge with `POST
 /source_backfill/runs` and `{"steps": ["location_purge"]}` when it ends. Loosening a policy restores
 nothing: a cleared coordinate is read again only by re-ingesting the file. A `drop` project's exports
@@ -424,8 +424,8 @@ strip the GPS tags from the copied image files losslessly (ExifTool); the stored
 bytes. `store` and `store_coarse` projects export the files as they are, embedded GPS included. A
 combine keeps a copied photo's position only as far as the target project's policy allows.
 
-`POST /source_backfill/runs` takes an optional `{"steps": [...]}` from `content` (the exact-content
-key), `capture` (reads the capture of images that have none, the upgrade path) and `location_purge`.
+`POST /source_backfill/runs` takes an optional `{"steps": [...]}` from `capture` (reads the capture of
+photos that have none, such as a photo whose ingest-time read met a reader outage) and `location_purge`.
 
 ### Map
 

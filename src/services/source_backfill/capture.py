@@ -1,13 +1,12 @@
-"""The capture step: each stored image's capture metadata into the images and items indexes.
+"""The capture step: each stored photo's capture data into the record (``photo_capture``).
 
-Images the 0.6.0 upgrade carried over, and images whose ingest-time read failed (a reader outage
-leaves no parser stamp), have no `capture.parser`. The step asks the front's `capture` call for
-each such file once, in one call per page (a missing file is counted, not
-failed), stores the `capture` block under the project's location policy, and copies
-`capture_taken_local` / `capture_taken_utc` onto the image's items in one `update_by_query` per
-page. It writes nothing for an image that already has a parser stamp, so a re-run is a no-op. A
-run of outage items from the front ends the step with an error rather than counting every file
-unknown.
+Photos whose ingest-time read failed (a reader outage leaves the ``capture_parser`` ledger entry
+``failed``) or that have no entry at all are the step's work list (``photos_needing``). The step asks
+the front's ``capture`` call for each such file once, in one call per page, and stores the row under
+the project's location policy through ``store_states(capture=...)`` with its ledger entry, so a
+re-run finds nothing to do. A file the front cannot find or read is counted and its entry says why.
+A run of outage items from the front ends the step with an error rather than counting every file
+unreadable. The front call runs between two transactions, never inside one.
 """
 
 from __future__ import annotations
@@ -17,37 +16,36 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.clients import photo_path
-from src.clients.curation_opensearch.capture_fields import capture_image_block, capture_item_fields
-from src.clients.photo_path import PhotoPathError, UnservablePathError, file_key
-from src.config.curation_accessors import images_index, items_index
-from src.db.repos.analysers import get_or_create_analyser
+from src.clients.photo_path import PhotoPathError
+from src.db.repos.analysers import (
+    LedgerEntry,
+    get_or_create_analyser,
+    photos_needing,
+    record_ledger,
+)
+from src.db.repos.photos import load_photos
+from src.db.repos.state import store_states
 from src.domain.capture_metadata import PARSER_VERSION
 from src.domain.location_policy import apply_location_policy
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Sequence
 
-    from opensearchpy import AsyncOpenSearch
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.capture_metadata import CaptureMetadata
 
+#: Photos per page of the walk (one front call and one write per page).
+PAGE = 200
 #: Consecutive outage items after which the step stops: the reader is down, not the files.
 MAX_CONSECUTIVE_OUTAGES = 3
 #: The ``failed`` item details the front gives a reader that is down or full (not the file).
 _OUTAGE_DETAILS = frozenset({'unavailable', 'busy'})
-
-_FILL_IMAGE = (
-    'if (ctx._source.capture == null || ctx._source.capture.parser == null) '
-    "{ ctx._source.capture = params.capture } else { ctx.op = 'noop' }"
-)
-_COPY_TO_ITEMS = (
-    'def f = params.by_image.get(ctx._source.image_id); '
-    "if (f == null) { ctx.op = 'noop' } "
-    'else { for (e in f.entrySet()) { ctx._source[e.getKey()] = e.getValue() } }'
-)
-
+#: The ledger reason of a read the front could not make for a reason of its own.
+OUTAGE_REASON = 'unavailable'
+KIND = 'capture_parser'
 
 #: The capture reader as an analyser: ``PARSER_VERSION`` is ``<name>@<version>``.
 CAPTURE_PARSER_NAME, _, CAPTURE_PARSER_VERSION = PARSER_VERSION.partition('@')
@@ -56,8 +54,7 @@ CAPTURE_PARSER_NAME, _, CAPTURE_PARSER_VERSION = PARSER_VERSION.partition('@')
 async def capture_analyser(session: AsyncSession) -> int:
     """The analyser a ``photo_capture`` row and its ledger entry name: the front's capture reader."""
     return await get_or_create_analyser(
-        session, kind='capture_parser', name=CAPTURE_PARSER_NAME, version=CAPTURE_PARSER_VERSION,
-        params={},
+        session, kind=KIND, name=CAPTURE_PARSER_NAME, version=CAPTURE_PARSER_VERSION, params={},
     )  # fmt: skip
 
 
@@ -104,20 +101,14 @@ class CaptureOutageError(RuntimeError):
     """The front's capture reader failed :data:`MAX_CONSECUTIVE_OUTAGES` photos in a row."""
 
 
-class CaptureWriteError(RuntimeError):
-    """The images index refused part of a capture write (a deleted image, 404, is not one)."""
-
-
 @dataclass
 class CaptureCounts:
     recorded: int = 0
-    already: int = 0
     missing: int = 0
     unreadable: int = 0
 
     def add(self, other: CaptureCounts) -> None:
         self.recorded += other.recorded
-        self.already += other.already
         self.missing += other.missing
         self.unreadable += other.unreadable
 
@@ -125,44 +116,34 @@ class CaptureCounts:
         return {f'capture_{k}': v for k, v in self.__dict__.items()}
 
 
-async def _write_images(client: AsyncOpenSearch, blocks: dict[str, dict[str, Any]]) -> None:
-    body: list[dict[str, Any]] = []
-    for image_id, block in blocks.items():
-        body.append({'update': {'_index': images_index(), '_id': image_id}})
-        body.append(
-            {
-                'script': {
-                    'lang': 'painless',
-                    'source': _FILL_IMAGE,
-                    'params': {'capture': block},
-                }
-            }
-        )
-    resp = await client.bulk(body=body, refresh=False)
-    failed = [
-        row['update']
-        for row in resp.get('items', [])
-        if row['update'].get('status', 200) >= 300 and row['update'].get('status') != 404
-    ]
-    if failed:
-        msg = f'capture write refused for {len(failed)} images'
-        raise CaptureWriteError(msg)
+@dataclass(frozen=True)
+class CaptureWrites:
+    """What one page stores: the capture rows and the ledger entries, and its counts."""
+
+    rows: list[dict[str, Any]]
+    ledger: list[LedgerEntry]
+    counts: CaptureCounts
 
 
-async def _copy_to_items(client: AsyncOpenSearch, by_image: dict[str, dict[str, Any]]) -> None:
-    await client.update_by_query(
-        index=items_index(),
-        body={
-            'query': {'terms': {'image_id': list(by_image)}},
-            'script': {
-                'lang': 'painless',
-                'source': _COPY_TO_ITEMS,
-                'params': {'by_image': by_image},
-            },
-        },
-        conflicts='proceed',
-        refresh=False,
-    )
+async def capture_page(
+    session: AsyncSession, project_id: uuid.UUID, reader: int, after_photo_key: int
+) -> list[tuple[int, str]]:
+    """``(photo_key, storage_key)`` of the next page of the work list, in key order."""
+    keys = await photos_needing(
+        session, project_id, kind=KIND, analyser_id=reader, after_photo_key=after_photo_key,
+        limit=PAGE,
+    )  # fmt: skip
+    return [(p.photo_key, p.storage_key) for p in await load_photos(session, project_id, keys)]
+
+
+async def read_captures(
+    photos: Sequence[tuple[int, str]],
+) -> list[CaptureMetadata | PhotoPathError]:
+    """The front's answer for each photo of the page, in order (the client splits a long list into
+    calls of at most :data:`photo_path.MAX_ITEMS`)."""
+    if not photos:
+        return []
+    return list(await photo_path.get_photo_path_client().capture([key for _, key in photos]))
 
 
 def _is_outage(answer: PhotoPathError) -> bool:
@@ -170,70 +151,64 @@ def _is_outage(answer: PhotoPathError) -> bool:
     return answer.kind == 'failed' and answer.detail in _OUTAGE_DETAILS
 
 
-async def _read_captures(
-    unstamped: Sequence[tuple[str, str]],
-) -> list[CaptureMetadata | PhotoPathError]:
-    """The front's answer for each ``(image_id, path)``, in order (the client splits a long list
-    into calls of at most :data:`photo_path.MAX_ITEMS`). A path no root holds is a missing file."""
-    keys: list[str] = []
-    answers: dict[int, CaptureMetadata | PhotoPathError] = {}
-    slots: list[int] = []
-    for n, (_image_id, path) in enumerate(unstamped):
-        try:
-            keys.append(file_key(path))
-            slots.append(n)
-        except UnservablePathError as exc:
-            answers[n] = PhotoPathError(path, 'not_found', str(exc))
-    client = photo_path.get_photo_path_client()
-    if keys:
-        got = await client.capture(keys)
-        answers.update(zip(slots, got, strict=True))
-    return [answers[n] for n in range(len(unstamped))]
-
-
-async def record_captures(
-    client: AsyncOpenSearch, policy: str, images: Sequence[tuple[str, str, bool]]
-) -> CaptureCounts:
-    """Record the capture of ``images`` (``(image_id, image_path, has_parser_stamp)``) of one page."""
+def capture_writes(
+    policy: str,
+    reader: int,
+    photos: Sequence[tuple[int, str]],
+    answers: Sequence[CaptureMetadata | PhotoPathError],
+) -> CaptureWrites:
+    """The rows and ledger entries of one page; raises :class:`CaptureOutageError` on a run of
+    outage items, before anything of the page is written."""
     counts = CaptureCounts()
-    blocks: dict[str, dict[str, Any]] = {}
-    item_fields: dict[str, dict[str, Any]] = {}
-    unstamped = [(image_id, path) for image_id, path, stamped in images if not stamped]
-    counts.already += len(images) - len(unstamped)
+    rows: list[dict[str, Any]] = []
+    ledger: list[LedgerEntry] = []
     outages = 0
-    answers = await _read_captures(unstamped) if unstamped else []
-    for (image_id, _path), answer in zip(unstamped, answers, strict=True):
-        if isinstance(answer, PhotoPathError):
-            if answer.kind == 'not_found':
-                counts.missing += 1
-                outages = 0
-                continue
-            counts.unreadable += 1
-            outages = outages + 1 if _is_outage(answer) else 0
-            if outages >= MAX_CONSECUTIVE_OUTAGES:
-                msg = f'the capture reader is down: {answer.kind} ({answer.detail})'
-                raise CaptureOutageError(msg)
+    for (photo_key, _key), answer in zip(photos, answers, strict=True):
+        if not isinstance(answer, PhotoPathError):
+            outages = 0
+            rows.append(capture_row(answer, policy, photo_key=photo_key, analyser_id=reader))
+            ledger.append(LedgerEntry(photo_key, KIND, reader, 'done'))
             continue
-        outages = 0
-        blocks[image_id] = capture_image_block(apply_location_policy(answer, policy))
-        if fields := capture_item_fields(answer):
-            item_fields[image_id] = fields
-    if blocks:
-        await _write_images(client, blocks)
-        counts.recorded += len(blocks)
-    if item_fields:
-        await _copy_to_items(client, item_fields)
-    return counts
+        if answer.kind == 'not_found':
+            counts.missing += 1
+            outages = 0
+            ledger.append(LedgerEntry(photo_key, KIND, reader, 'failed', 'not_found'))
+            continue
+        counts.unreadable += 1
+        outage = _is_outage(answer)
+        outages = outages + 1 if outage else 0
+        if outages >= MAX_CONSECUTIVE_OUTAGES:
+            msg = f'the capture reader is down: {answer.kind} ({answer.detail})'
+            raise CaptureOutageError(msg)
+        reason = OUTAGE_REASON if outage else answer.kind
+        ledger.append(LedgerEntry(photo_key, KIND, reader, 'failed', reason))
+    counts.recorded = len(rows)
+    return CaptureWrites(rows, ledger, counts)
+
+
+async def store_captures(
+    session: AsyncSession, project_id: uuid.UUID, writes: CaptureWrites
+) -> CaptureCounts:
+    """Store one page's capture rows (the ``located`` count moves with them) and its ledger."""
+    if writes.rows:
+        await store_states(session, project_id, capture=writes.rows)
+    if writes.ledger:
+        await record_ledger(session, project_id, writes.ledger)
+    return writes.counts
 
 
 __all__ = [
     'CAPTURE_PARSER_NAME',
     'CAPTURE_PARSER_VERSION',
     'MAX_CONSECUTIVE_OUTAGES',
+    'PAGE',
     'CaptureCounts',
     'CaptureOutageError',
-    'CaptureWriteError',
+    'CaptureWrites',
     'capture_analyser',
+    'capture_page',
     'capture_row',
-    'record_captures',
+    'capture_writes',
+    'read_captures',
+    'store_captures',
 ]

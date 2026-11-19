@@ -14,13 +14,13 @@ original's SHA-256 (class ``LIBRARY_ORIGINAL_HASH``) follow them, before any row
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select, text, update
+from sqlalchemy import Select, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.config.advisory_locks import LIBRARY_ORIGINAL_HASH
-from src.db.models.photos import Photo
+from src.db.models.photos import Photo, PhotoCapture
 from src.db.repos.state import store_states
 from src.db.repos.upserts import any_of
 from src.domain.wire_ids import to_uuid, to_wire
@@ -39,11 +39,13 @@ __all__ = [
     'PhotoRow',
     'insert_photos',
     'load_photos',
+    'located_captures',
     'lock_imohash',
     'lock_imohashes',
     'lock_original_hashes',
     'lock_photos',
     'photo_keys_by_image_id',
+    'photo_page',
     'photos_by_sha256',
     'set_content_sha256',
 ]
@@ -264,3 +266,46 @@ async def set_content_sha256(session: AsyncSession, photo_key: int, sha256: byte
         .values(content_sha256=sha256)
     )
     return bool(result.rowcount)  # type: ignore[attr-defined]
+
+
+def photo_page_statement(project_id: uuid.UUID, after_photo_key: int, limit: int) -> Select[Any]:
+    """The next ``limit`` photo keys of a project after ``after_photo_key``, in key order
+    (``ix_photos_project_photo``)."""
+    return (
+        select(Photo.photo_key)
+        .where(Photo.project_id == project_id, Photo.photo_key > after_photo_key)
+        .order_by(Photo.photo_key)
+        .limit(limit)
+    )
+
+
+async def photo_page(
+    session: AsyncSession, project_id: uuid.UUID, *, after_photo_key: int, limit: int
+) -> list[int]:
+    """A keyset page of the project's photo keys (a walk over every photo, one page a statement)."""
+    rows = await session.execute(photo_page_statement(project_id, after_photo_key, limit))
+    return [r.photo_key for r in rows]
+
+
+def located_captures_statement(photo_keys: Sequence[int]) -> Select[Any]:
+    """The capture rows of ``photo_keys`` that hold a position, locked for the rewrite
+    (the ``photo_capture`` primary key)."""
+    return (
+        select(PhotoCapture)
+        .where(any_of(PhotoCapture.photo_key, photo_keys), PhotoCapture.lat.is_not(None))
+        .order_by(PhotoCapture.photo_key)
+        .with_for_update()
+    )
+
+
+async def located_captures(
+    session: AsyncSession, photo_keys: Iterable[int]
+) -> list[dict[str, Any]]:
+    """The located capture rows of ``photo_keys`` as ``store_states(capture=...)`` rows (every column
+    but ``project_id``), locked until the caller's transaction ends."""
+    keys = sorted(set(photo_keys))
+    if not keys:
+        return []
+    columns = [c.key for c in PhotoCapture.__table__.columns if c.key != 'project_id']
+    found = await session.execute(located_captures_statement(keys))
+    return [{c: getattr(row, c) for c in columns} for row in found.scalars()]

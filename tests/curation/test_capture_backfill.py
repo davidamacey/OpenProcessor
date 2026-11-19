@@ -1,4 +1,4 @@
-"""The capture step of source_backfill for upgraded projects (CM-3)."""
+"""The capture step of source_backfill: photos with no capture data get it on the record (CM-3)."""
 
 from __future__ import annotations
 
@@ -6,10 +6,11 @@ from typing import Any, cast
 
 import pytest
 
-from curation.capture_backfill_fakes import BackfillCtx, FakeBackfillOpenSearch, bind_backfill
+from curation.capture_backfill_fakes import READER, BackfillCtx, CaptureRecord, bind_backfill
 from src.clients.photo_path import PhotoPathError, file_key
+from src.db.repos.analysers import LedgerEntry
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
-from src.services.source_backfill import job
+from src.services.source_backfill import capture, job
 from src.services.source_backfill.capture import CaptureOutageError
 from src.tasks.runtime.context import JobResult
 
@@ -31,142 +32,148 @@ def _gps_doc() -> CaptureMetadata:
     )
 
 
-def _image(front: Any, name: str) -> tuple[str, dict[str, Any]]:
-    path = front.put(name, b'x')
-    return file_key(path), {'image_id': name, 'image_path': path}
+def _photo(front: Any, record: CaptureRecord, photo_key: int) -> str:
+    key = file_key(front.put(f'p{photo_key}', b'x'))
+    record.photos[photo_key] = key
+    return key
+
+
+def _entry(photo_key: int, state: str = 'done', reason: str | None = None) -> LedgerEntry:
+    return LedgerEntry(photo_key, 'capture_parser', READER, state, reason)
 
 
 @pytest.mark.asyncio
-async def test_an_upgraded_project_gets_capture_on_images_and_items_and_a_rerun_writes_nothing(
+async def test_photos_without_capture_get_their_row_and_a_rerun_writes_nothing(
     photo_front: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    bind_backfill(monkeypatch, 'store')
-    key_a, doc_a = _image(photo_front, 'a')
-    key_b, doc_b = _image(photo_front, 'b')
-    key_c, doc_c = _image(photo_front, 'c')
-    photo_front.captures[key_a] = _gps_doc()
-    photo_front.captures[key_b] = _doc()
+    record = bind_backfill(monkeypatch, 'store')
+    photo_front.captures[_photo(photo_front, record, 1)] = _gps_doc()
+    photo_front.captures[_photo(photo_front, record, 2)] = _doc()
+    key_c = _photo(photo_front, record, 3)
     photo_front.captures[key_c] = PhotoPathError(key_c, 'not_found', 'no such file')
-    images = {'a': doc_a, 'b': doc_b, 'c': doc_c}
-    items: dict[str, dict[str, Any]] = {
-        'ia': {'image_id': 'a'},
-        'ib': {'image_id': 'b'},
-        'ic': {'image_id': 'c'},
-    }
-    client = FakeBackfillOpenSearch(images, items)
 
-    first = await job.run(BackfillCtx(client, ['capture']))
+    first = await job.run(BackfillCtx(['capture']))
 
     assert isinstance(first, JobResult)
     assert first.result is not None
-    assert first.result['capture_recorded'] == 2
-    assert first.result['capture_missing'] == 1
-    assert images['a']['capture']['location'] == {'lat': 47.5, 'lon': 8.25}
-    assert images['a']['capture']['taken_utc'] == '2024-03-05T13:22:11'
-    assert images['b']['capture']['exif_status'] == 'absent'
-    assert 'capture' not in images['c']
-    assert items['ia']['capture_taken_utc'] == '2024-03-05T13:22:11'
-    assert 'capture_taken_utc' not in items['ib']
+    assert (first.result['capture_recorded'], first.result['capture_missing']) == (2, 1)
+    a = record.captures[1]
+    assert (a['lat'], a['lon'], a['location_precision']) == (47.5, 8.25, 'exact')
+    assert a['taken_utc'].isoformat() == '2024-03-05T13:22:11'
+    assert a['analyser_id'] == READER
+    assert record.captures[2]['exif_status'] == 'absent'
+    assert 3 not in record.captures
+    assert record.ledger == {1: _entry(1), 2: _entry(2), 3: _entry(3, 'failed', 'not_found')}
 
-    bulks = client.bulk_calls
-    second = await job.run(BackfillCtx(client, ['capture']))
+    writes = record.capture_writes
+    second = await job.run(BackfillCtx(['capture']))
     assert isinstance(second, JobResult)
     assert second.result is not None
-    assert second.result['capture_recorded'] == 0
-    assert second.result['capture_already'] == 2
-    assert client.bulk_calls == bulks
+    assert (second.result['capture_recorded'], second.result['capture_missing']) == (0, 1)
+    assert record.capture_writes == writes
+    assert [keys for call, keys in photo_front.calls][-1] == [key_c]
 
 
 @pytest.mark.asyncio
 async def test_a_drop_project_backfills_capture_without_any_coordinate(
     photo_front: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    bind_backfill(monkeypatch, 'drop')
-    key, doc = _image(photo_front, 'a')
-    photo_front.captures[key] = CaptureMetadata(
+    record = bind_backfill(monkeypatch, 'drop')
+    photo_front.captures[_photo(photo_front, record, 1)] = CaptureMetadata(
         exif_status='ok',
         camera_make='Acme',
         location=CaptureLocation(47.5, 8.25),
         has_location=True,
     )
-    images = {'a': doc}
-    await job.run(BackfillCtx(FakeBackfillOpenSearch(images, {}), ['capture']))
+    await job.run(BackfillCtx(['capture']))
 
-    cap = images['a']['capture']
-    assert cap['camera_make'] == 'Acme'
-    assert cap['has_location'] is True
-    assert 'location' not in cap
-
-
-@pytest.mark.asyncio
-async def test_an_image_whose_ingest_read_failed_is_read_again(
-    photo_front: Any, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    bind_backfill(monkeypatch, 'store')
-    key, doc = _image(photo_front, 'a')
-    photo_front.captures[key] = _doc(camera_make='Acme')
-    images = {'a': {**doc, 'capture': {'exif_status': 'unknown'}}}
-    await job.run(BackfillCtx(FakeBackfillOpenSearch(images, {}), ['capture']))
-    assert images['a']['capture']['camera_make'] == 'Acme'
-    assert images['a']['capture']['parser'] == 'capture@1'
+    row = record.captures[1]
+    assert row['camera_make'] == 'Acme'
+    assert row['has_location'] is True
+    assert (row['lat'], row['lon'], row['altitude_m'], row['location_precision']) == (
+        None, None, None, None,
+    )  # fmt: skip
 
 
 @pytest.mark.asyncio
-async def test_a_page_of_600_images_is_one_capture_call_for_the_client_to_split(
+async def test_a_photo_whose_ingest_read_met_an_outage_is_read_again(
     photo_front: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    bind_backfill(monkeypatch, 'store')
-    images: dict[str, dict[str, Any]] = {}
-    for n in range(600):
-        key, doc = _image(photo_front, f'i{n:03}')
+    record = bind_backfill(monkeypatch, 'store')
+    photo_front.captures[_photo(photo_front, record, 1)] = _doc(camera_make='Acme')
+    record.ledger[1] = _entry(1, 'failed', 'unavailable')
+    await job.run(BackfillCtx(['capture']))
+    assert record.captures[1]['camera_make'] == 'Acme'
+    assert record.ledger[1] == _entry(1)
+
+
+@pytest.mark.asyncio
+async def test_a_list_of_600_photos_is_one_capture_call_for_the_client_to_split(
+    photo_front: Any,
+) -> None:
+    keys = [(n, file_key(photo_front.put(f'i{n:03}', b'x'))) for n in range(600)]
+    for _n, key in keys:
         photo_front.captures[key] = _doc(camera_make='Acme')
-        images[doc['image_id']] = doc
-    # a page of 600: the fake search serves `size` hits, so ask the step for them in one page
-    from src.services.source_backfill import capture
 
-    counts = await capture.record_captures(
-        FakeBackfillOpenSearch(images, {}),
-        'store',
-        [(i, d['image_path'], False) for i, d in images.items()],
-    )
+    answers = await capture.read_captures(keys)
 
-    assert [(call, len(keys)) for call, keys in photo_front.calls] == [('capture', 600)]
-    assert counts.recorded == 600
+    assert [(call, len(asked)) for call, asked in photo_front.calls] == [('capture', 600)]
+    assert len(answers) == 600
 
 
 @pytest.mark.asyncio
-async def test_consecutive_outage_items_stop_the_step_instead_of_stamping_images_unknown(
+async def test_the_walk_asks_the_front_once_a_page_between_two_transactions(
     photo_front: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    bind_backfill(monkeypatch, 'store')
-    images: dict[str, dict[str, Any]] = {}
+    record = bind_backfill(monkeypatch, 'store')
+    for n in range(1, capture.PAGE + 2):
+        photo_front.captures[_photo(photo_front, record, n)] = _doc()
+    ctx = BackfillCtx(['capture'])
+    open_at_call: list[int] = []
+
+    async def read(photos: Any) -> Any:
+        open_at_call.append(ctx.open)
+        return await capture.read_captures(photos)
+
+    monkeypatch.setattr(job, 'read_captures', read)
+    await job.run(ctx)
+    assert open_at_call == [0, 0]
+    assert [len(asked) for _call, asked in photo_front.calls] == [capture.PAGE, 1]
+    assert ctx.checkpoints[0]['after'] == capture.PAGE
+    assert len(record.captures) == capture.PAGE + 1
+
+
+@pytest.mark.asyncio
+async def test_consecutive_outage_items_stop_the_step_and_write_nothing_of_the_page(
+    photo_front: Any, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = bind_backfill(monkeypatch, 'store')
     for n in range(5):
-        key, doc = _image(photo_front, f'p{n}')
+        key = _photo(photo_front, record, n + 1)
         photo_front.captures[key] = PhotoPathError(
             key, 'failed', 'unavailable' if n % 2 else 'busy'
         )
-        images[doc['image_id']] = doc
     with pytest.raises(CaptureOutageError):
-        await job.run(BackfillCtx(FakeBackfillOpenSearch(images, {}), ['capture']))
-    assert all('capture' not in doc for doc in images.values())
+        await job.run(BackfillCtx(['capture']))
+    assert record.captures == {}
+    assert record.ledger == {}
 
 
 @pytest.mark.asyncio
 async def test_an_outage_item_between_good_ones_is_counted_and_does_not_stop_the_step(
     photo_front: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    bind_backfill(monkeypatch, 'store')
-    images: dict[str, dict[str, Any]] = {}
+    record = bind_backfill(monkeypatch, 'store')
     for n in range(4):
-        key, doc = _image(photo_front, f'p{n}')
+        key = _photo(photo_front, record, n + 1)
         photo_front.captures[key] = (
             PhotoPathError(key, 'failed', 'busy') if n % 2 else _doc(camera_make='Acme')
         )
-        images[doc['image_id']] = doc
-    result = await job.run(BackfillCtx(FakeBackfillOpenSearch(images, {}), ['capture']))
+    result = await job.run(BackfillCtx(['capture']))
     assert isinstance(result, JobResult)
     assert result.result is not None
     assert (result.result['capture_recorded'], result.result['capture_unreadable']) == (2, 2)
+    assert record.ledger[2] == _entry(2, 'failed', 'unavailable')
 
 
 @pytest.mark.asyncio
@@ -194,5 +201,6 @@ async def test_the_start_route_passes_the_chosen_steps_as_job_params(
         cast('Any', None), SourceBackfillRequest(steps=['location_purge'])
     )
     assert seen == [{}, {'steps': ['location_purge']}]
-    with pytest.raises(ValueError, match='steps'):
-        SourceBackfillRequest(steps=['frobnicate'])
+    for gone in ('frobnicate', 'content'):
+        with pytest.raises(ValueError, match='steps'):
+            SourceBackfillRequest(steps=[gone])

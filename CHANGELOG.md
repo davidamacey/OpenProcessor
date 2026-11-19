@@ -18,6 +18,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 - The `crop.created` event carries the photo's `image_id` instead of its `image_path`.
 - Ingest into a project created before the record store answers 409 `project_predates_record`: create a new project and ingest again.
 - A new project gets one vector table per embedding space when it is created, made by the `op_vector` database role; a project made before the record store gets none.
+- The `source_backfill` job reads and writes the record store: the `capture` step reads the capture data of every photo that has none and stores it with its ledger entry; the `location_purge` step rewrites the stored positions a page of photos at a time.
 - A dataset import that carries labels answers 409 `import_labels_not_moved` until import labels move to the record store; an import without labels ingests its photos as an upload does. The release walk skips its dataset import and combine phases with that reason while the refusal stands.
 - The ingest routes no longer schedule the open-vocabulary pass for new photos; it returns on the record store.
 - A dataset import accepts a path under the export root of any project of the deployment (`<projects data root>/<slug>/exports/`), not only the importing project's own, so an export written by one project can be imported into another (read-only; symlinks are resolved first and `..` is still refused). Before, it answered 422 `dataset_path_not_allowed`.
@@ -39,6 +40,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Removed
 
+- The `content` step of `source_backfill` (a photo row carries its hashes from ingest); `{"steps": ["content"]}` answers 422.
 - The ingest repair of incompletely stored photos with its `error_kind` `incomplete_write`, the search-document writer of ingest, and the scripts `scripts/bench/ingest_consistency.py`, `scripts/bench/ingest_write_path.py` and `scripts/curation/backfill_item_ids.py`.
 - The image counts backfill job, its route and the five-second drain: a photo's counts follow every write on the record store.
 - The settings `OP_SEARCH_IMAGE_MAX_PIXELS` (the engine's size limit answers the 413),

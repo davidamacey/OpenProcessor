@@ -39597,7 +39597,6 @@
               {
                 "items": {
                   "enum": [
-                    "content",
                     "capture",
                     "location_purge"
                   ],
@@ -39610,7 +39609,7 @@
                 "type": "null"
               }
             ],
-            "description": "`content`: the exact-content key; `capture`: EXIF time, camera and GPS under the project's location policy; `location_purge`: bring stored coordinates within the policy. Omitted: all three, in that order.",
+            "description": "`capture`: EXIF time, camera and GPS under the project's location policy, for every photo that has none; `location_purge`: bring stored coordinates within the policy. Omitted: both, in that order.",
             "title": "Steps"
           }
         },
