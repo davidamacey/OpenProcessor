@@ -16,6 +16,7 @@ from _msearch_fake import install_msearch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from curation.crops_route_fakes import assert_not_moved, refusing_client
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config import get_region_fields
 from src.config.curation_accessors import base_curation_config
@@ -98,12 +99,11 @@ def test_no_max_rank_serves_every_rank(tab: str, monkeypatch: pytest.MonkeyPatch
 
 
 @pytest.mark.parametrize('tab', sorted(_PRIMARY_FILTER_VALUES))
-def test_primary_filter_values_keep_their_rank_default(
+def test_primary_filter_values_wait_for_the_review_family(
     tab: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client = _client(QueryFakeOpenSearch({ITEMS: _docs(tab)}), monkeypatch)
-    r = client.get('/curation/projects/default/crops', params={'review_tab': tab})
-    assert {c['crop_id'] for c in r.json()['crops']} == {'rank1', 'rank2'}
+    # lane S2b moves the review tabs and restores the rank default of these two values
+    assert_not_moved(refusing_client(monkeypatch), 'review', 'review_tab', review_tab=tab)
 
 
 def test_locate_uses_the_same_max_rank(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -42,6 +42,6 @@ def test_clusters_serve_what_they_hide(monkeypatch: pytest.MonkeyPatch) -> None:
         '/curation/projects/default/clusters',
         params={'per_cluster': 0, 'class_name': 'van'},
     ).json()
-    assert body['hidden'] == {'test_holdout': 25, 'excluded': 4}
+    assert body['hidden'] == {'test_holdout': 25, 'excluded': 4, 'capped': False}
     assert body['total'] == 1
     assert 'van' in str(seen[0]['query'])

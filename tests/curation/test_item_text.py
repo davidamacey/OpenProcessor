@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import pytest
 from _embedding_registry_fake import DEFAULT_STATE_FIELDS
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
+from curation.crops_route_fakes import (
+    BASE,
+    Scripted,
+    assert_not_moved,
+    refusing_client,
+    scripted_client,
+)
 from src.clients.curation_opensearch.bodies_core import _items_body
 from src.domain.item_text import (
     ITEM_TEXT_LINES_FIELD,
@@ -18,8 +22,6 @@ from src.domain.item_text import (
     item_text_update,
     normalize_tokens,
 )
-from src.routers.curation import _common
-from src.services.curation import index_bootstrap
 from src.services.curation.wire import serialize_item
 from src.services.detection.region_text import OcrLine
 
@@ -135,49 +137,13 @@ class TestWireAndMapping:
         assert props[ITEM_TEXT_TOKENS_FIELD]['type'] == 'keyword'
 
 
-class _RecordingOS:
-    def __init__(self) -> None:
-        self.bodies: list[dict[str, Any]] = []
-
-    async def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:
-        json.dumps(body)
-        self.bodies.append(body)
-        return {'hits': {'total': {'value': 0}, 'hits': []}}
+def test_the_item_text_filter_waits_for_the_boxes_family(monkeypatch: pytest.MonkeyPatch) -> None:
+    # lane S4a moves the item text onto the record and restores the prefix rule of ``TestQuery``
+    assert_not_moved(refusing_client(monkeypatch), 'boxes', 'item_text', item_text='Smith mot')
 
 
-@pytest.fixture
-def fake_os() -> _RecordingOS:
-    return _RecordingOS()
-
-
-@pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS) -> Any:
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
-    with TestClient(app) as c:
-        yield c
-
-
-P = f'{_common.config.api_prefix}/projects/default'
-
-
-class TestCropsFilter:
-    def test_item_text_filter_is_applied(self, client: TestClient, fake_os: _RecordingOS) -> None:
-        r = client.get(f'{P}/crops', params={'item_text': 'Smith mot'})
-        assert r.status_code == 200, r.text
-        filt = fake_os.bodies[-1]['query']['bool']['filter']
-        assert item_text_query('Smith mot') in filt
-
-    def test_no_filter_without_param(self, client: TestClient, fake_os: _RecordingOS) -> None:
-        client.get(f'{P}/crops')
-        assert ITEM_TEXT_TOKENS_FIELD not in json.dumps(fake_os.bodies[-1])
-
-    def test_wordless_query_is_400(self, client: TestClient) -> None:
-        r = client.get(f'{P}/crops', params={'item_text': '!!'})
-        assert r.status_code == 400
+def test_no_item_text_param_is_no_item_text_constraint(monkeypatch: pytest.MonkeyPatch) -> None:
+    script = Scripted()
+    r = scripted_client(monkeypatch, script).get(f'{BASE}/crops')
+    assert r.status_code == 200, r.text
+    assert script.page_calls[-1]['filter'].item_text is None

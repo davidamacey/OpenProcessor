@@ -72,8 +72,9 @@ class Scripted:
     by_ids: list[ItemRecord] = field(default_factory=list)
 
 
-def scripted_client(monkeypatch: pytest.MonkeyPatch, script: Scripted) -> TestClient:
-    from src.core.db_session import get_db
+def script_services(monkeypatch: pytest.MonkeyPatch, script: Scripted) -> None:
+    """Replace the object list's service calls (page, locate, records by id) with ``script``, in
+    every module that imported them; the caller supplies the app and its session override."""
     from src.routers.curation import crops_list, table_view as table_route
     from src.services.curation import table_view as table_service
 
@@ -100,6 +101,12 @@ def scripted_client(monkeypatch: pytest.MonkeyPatch, script: Scripted) -> TestCl
     monkeypatch.setattr(table_route, 'current_project_id', lambda: uuid.UUID(int=77))
     monkeypatch.setattr(crops_list, 'crop_locate', crop_locate)
     monkeypatch.setattr(crops_list, 'crop_records_by_ids', by_ids)
+
+
+def scripted_client(monkeypatch: pytest.MonkeyPatch, script: Scripted) -> TestClient:
+    from src.core.db_session import get_db
+
+    script_services(monkeypatch, script)
     client = crops_client(PagingOpenSearch({}), monkeypatch)
 
     async def no_session() -> Any:
@@ -109,4 +116,42 @@ def scripted_client(monkeypatch: pytest.MonkeyPatch, script: Scripted) -> TestCl
     return client
 
 
-__all__ = ['BASE', 'ListLocation', 'Scripted', 'counts', 'record', 'scripted_client']
+def refusing_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    """The real list service over no session: a filter of a family that has not moved is refused
+    before any statement runs, so the answer is the one the route serves."""
+    from src.core.db_session import get_db
+    from src.routers.curation import crops_list
+
+    monkeypatch.setattr(crops_list, 'current_project_id', lambda: uuid.UUID(int=77))
+    client = crops_client(PagingOpenSearch({}), monkeypatch)
+
+    async def no_session() -> Any:
+        yield object()
+
+    client.app.dependency_overrides[get_db] = no_session
+    return client
+
+
+def assert_not_moved(
+    client: TestClient, family: str, field: str, *, path: str = '/crops', **params: Any
+) -> None:
+    """``GET {path}`` with ``params`` answers the served 400 that names ``field`` and its
+    ``family`` (``src/db/queries/item_filter/registry.py`` ``PENDING``)."""
+    r = client.get(f'{BASE}{path}', params=params)
+    assert r.status_code == 400, r.text
+    detail = r.json()['detail']
+    assert field in detail, detail
+    assert f'the {family} filter has not moved' in detail, detail
+
+
+__all__ = [
+    'BASE',
+    'ListLocation',
+    'Scripted',
+    'assert_not_moved',
+    'counts',
+    'record',
+    'refusing_client',
+    'script_services',
+    'scripted_client',
+]

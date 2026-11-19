@@ -7,7 +7,6 @@ asked for ``pe_embedding`` / ``embedding_state`` would count the retired space (
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 import pytest
@@ -15,6 +14,7 @@ from _embedding_registry_fake import new_space
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from curation.crops_route_fakes import assert_not_moved, refusing_client
 from src.domain.embedding_spaces import Target
 from src.routers.curation import _common
 from src.services.curation import index_bootstrap
@@ -59,39 +59,16 @@ def client(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS, embedding_reg
 P = f'{_common.config.api_prefix}/projects/default'
 
 
-def _last_query(fake_os: _RecordingOS) -> str:
-    """The query part of the last body (the ``_source`` excludes still list every live vector)."""
-    return json.dumps(fake_os.bodies[-1]['query'])
+def test_the_embedding_filters_wait_for_the_vectors_family(monkeypatch: pytest.MonkeyPatch) -> None:
+    # lane S3 moves them and restores the rule of the old cases: after a flip the filter asks for the
+    # primary space's vector and state, never the retired names
+    refusing = refusing_client(monkeypatch)
+    assert_not_moved(refusing, 'vectors', 'embedding_state', embedding_state='embedded')
+    assert_not_moved(refusing, 'vectors', 'embedding_state', embedding_state='failed')
 
 
-def test_the_embedded_filter_asks_for_the_primary_vector(
-    client: TestClient, fake_os: _RecordingOS
-) -> None:
-    r = client.get(f'{P}/crops', params={'embedding_state': 'embedded'})
-    assert r.status_code == 200, r.text
-    query = _last_query(fake_os)
-    assert VECTOR in query
-    assert 'pe_embedding' not in query
-
-
-def test_a_no_vector_reason_filters_on_the_primary_state_field(
-    client: TestClient, fake_os: _RecordingOS
-) -> None:
-    r = client.get(f'{P}/crops', params={'embedding_state': 'failed'})
-    assert r.status_code == 200, r.text
-    query = _last_query(fake_os)
-    assert STATE in query
-    assert '"embedding_state"' not in query
-
-
-def test_the_all_review_tab_asks_for_the_primary_vector(
-    client: TestClient, fake_os: _RecordingOS
-) -> None:
-    r = client.get(f'{P}/crops', params={'review_tab': 'all'})
-    assert r.status_code == 200, r.text
-    query = _last_query(fake_os)
-    assert VECTOR in query
-    assert 'pe_embedding' not in query
+def test_the_all_review_tab_waits_for_the_review_family(monkeypatch: pytest.MonkeyPatch) -> None:
+    assert_not_moved(refusing_client(monkeypatch), 'review', 'review_tab', review_tab='all')
 
 
 def test_semantic_search_requires_the_primary_vector(client: TestClient) -> None:
