@@ -17,4 +17,16 @@ KINDS: tuple[JobKind, ...] = (
         max_queue_wait_s=15 * 60,
         exclusive_group='sum_compact',
     ),
+    JobKind(
+        name='fold_rebuild',
+        task_name='op.record_derived.fold_rebuild',
+        queue=TaskQueues.JOBS,
+        project_scope='project',
+        soft_limit_s=30 * 60,
+        hard_limit_s=35 * 60,
+        max_queue_wait_s=24 * 3600,
+        exclusive_group='fold_rebuild',
+        auto_resume=True,
+        pausable=True,
+    ),
 )

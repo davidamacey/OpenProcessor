@@ -433,6 +433,23 @@
     },
     {
       "auto_resume": true,
+      "exclusive_group": "fold_rebuild",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 2100,
+      "max_attempts": 3,
+      "max_queue_wait_s": 86400,
+      "name": "fold_rebuild",
+      "pausable": true,
+      "project_scope": "project",
+      "queue": "jobs",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 1800,
+      "task_name": "op.record_derived.fold_rebuild"
+    },
+    {
+      "auto_resume": true,
       "exclusive_group": "image_counts_backfill",
       "exclusive_scope": "",
       "gpu_affinity": "none",

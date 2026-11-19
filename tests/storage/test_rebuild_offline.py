@@ -219,3 +219,65 @@ def test_the_walk_stops_at_a_chunk_boundary_and_resumes_at_the_next_key(
     assert world.after == [1000, 2000]
     assert (rest.items_seen, rest.last_key, rest.finished) == (1500, 2500, True)
     assert len(world.state) == 2500
+
+
+class FakeJob:
+    """The part of ``JobContext`` the job body reads."""
+
+    def __init__(self, world: World, *, resume_from: Any = None, pause_after: int | None = None):
+        self.project_id = PROJECT
+        self.resume_from = resume_from
+        self.session = world.open_session
+        self.checkpoints: list[Any] = []
+        self.progress_calls: list[tuple[int, Any]] = []
+        self._pause_after = pause_after
+
+    def cancelled(self) -> bool:
+        return False
+
+    def paused(self) -> bool:
+        return self._pause_after is not None and len(self.checkpoints) >= self._pause_after
+
+    async def checkpoint(self, cursor: Any) -> None:
+        self.checkpoints.append(cursor)
+
+    async def progress(self, done: int, total: Any = None, *_a: Any, **_k: Any) -> None:
+        self.progress_calls.append((done, total))
+
+
+def run_job(world: World, job: FakeJob, monkeypatch: pytest.MonkeyPatch) -> Any:
+    built: list[uuid.UUID] = []
+
+    async def fold_context(_session: Any, project: uuid.UUID) -> FoldContext:
+        built.append(project)
+        return CONTEXT
+
+    monkeypatch.setattr(rebuild_module, 'fold_context', fold_context)
+    result = asyncio.run(asyncio.wait_for(rebuild_module.run(job), 30))  # type: ignore[arg-type]
+    assert built == [PROJECT]  # the context is built once per job
+    return result
+
+
+def test_the_job_checkpoints_each_chunk_and_reports_the_totals(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World(monkeypatch, 2500)
+    job = FakeJob(world)
+    result = run_job(world, job, monkeypatch)
+    assert [c['after'] for c in job.checkpoints] == [1000, 2000, 2500]
+    assert result.result == {'rows_written': 2500, 'items_seen': 2500}
+
+
+def test_a_paused_job_resumes_above_its_checkpoint_and_keeps_its_counts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World(monkeypatch, 2500)
+    first = FakeJob(world, pause_after=1)
+    paused = run_job(world, first, monkeypatch)
+    assert isinstance(paused, rebuild_module.Paused)
+    assert first.checkpoints == [{'after': 1000, 'rows_written': 1000, 'items_seen': 1000}]
+    world.after.clear()
+    second = FakeJob(world, resume_from=first.checkpoints[-1])
+    result = run_job(world, second, monkeypatch)
+    assert world.after == [1000, 2000]
+    assert result.result == {'rows_written': 2500, 'items_seen': 2500}

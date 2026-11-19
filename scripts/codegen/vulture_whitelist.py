@@ -163,6 +163,4 @@ _.members_of  # src/db/repos/region_text.py: the vote-table reader; chapter 5 la
 _.FILES  # src/services/erasure/catalogue.py: the files an erased photo leaves; first caller lane ER-a (chapter 4); entry removed by that lane
 _.exc_type  # src/utils/stage_timing.py: a parameter of the context-manager protocol (__exit__)
 _.wait_for_writers  # the wait for in-flight writers of 15b section 6.7 (src/db/repos/sum_compact.py): first caller lane S6a (chapter 2); entry removed by that lane
-_.rebuild_states  # src/services/record/rebuild.py: the state rebuild; first caller lane S1c step 2 (chapter 2); entry removed by that lane
 _._compile_explain  # src/db/queries/totals.py: the SQLAlchemy @compiles hook of the Explain construct; SQLAlchemy calls it by registration
-_.fold_context  # the fold's context built from the project's active profile: first caller lane S1c step 2 / S1a-ii (chapter 2); entry removed by that lane
