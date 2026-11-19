@@ -62,8 +62,23 @@ def seed_items(conn: psycopg.Connection[Any], project: uuid.UUID, rows: int = RO
         'FROM items i WHERE i.project_id = %s',
         (CLASSES, project),
     )
+    fill_item_summary(conn, project)
     conn.execute('ANALYZE item_state')
     conn.execute('ANALYZE items')
+
+
+def fill_item_summary(conn: psycopg.Connection[Any], project: uuid.UUID) -> None:
+    """``sum_items`` as the write path leaves it for the project's ``item_state`` rows. The seed
+    writes the rows directly, so it states the summary itself; call it again after a test changes a
+    flag a summary key reads (holdout, excluded, class)."""
+    conn.execute('DELETE FROM sum_items WHERE project_id = %s', (project,))
+    conn.execute(
+        'INSERT INTO sum_items (project_id, source, class_id, class_source, label_source, '
+        "class_validated, excluded, holdout, n) SELECT project_id, 'camera', coalesce(class_id, -1), "
+        "coalesce(class_source, ''), coalesce(label_source, ''), class_validated, excluded, "
+        'holdout, count(*) FROM item_state WHERE project_id = %s GROUP BY 1, 2, 3, 4, 5, 6, 7, 8',
+        (project,),
+    )
 
 
 class PlanSession:
@@ -71,6 +86,9 @@ class PlanSession:
     repository sent, so the plan is the plan of the statement a request runs."""
 
     def __init__(self, conn: psycopg.Connection[Any]) -> None:
+        # A request's session is always inside its transaction (SQLAlchemy 2.0 autobegin), which
+        # SAVEPOINT and SET LOCAL need; the test's autocommit connection opens one the same way.
+        conn.execute('BEGIN')
         self._conn = conn
         self.plans: list[str] = []
 

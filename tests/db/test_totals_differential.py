@@ -42,13 +42,6 @@ def test_exact_totals_equal_a_group_by_and_capped_ones_are_min_of_count_and_cap(
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
         project = new_project(conn)
         seed_items(conn, project)
-        conn.execute(
-            'INSERT INTO sum_items (project_id, source, class_id, class_source, label_source, '
-            'class_validated, excluded, holdout, n) SELECT project_id, %s, coalesce(class_id, -1), '
-            "coalesce(class_source, ''), coalesce(label_source, ''), class_validated, excluded, "
-            'holdout, count(*) FROM item_state WHERE project_id = %s GROUP BY 1, 2, 3, 4, 5, 6, 7, 8',
-            ('camera', project),
-        )
     rng = random.Random(7)
 
     async def check() -> None:
