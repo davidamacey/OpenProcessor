@@ -142,3 +142,51 @@ async def test_an_unreadable_region_profile_refuses_instead_of_allowing(
     with pytest.raises(UnloadRefusedError) as info:
         await check_unload('birds', force=True)
     assert info.value.status_code == 503
+
+
+def _stored_region_profiles(monkeypatch: pytest.MonkeyPatch, stored: dict[str, dict]) -> None:
+    """Two projects' ACTIVE region profile bodies, as the config store serves them."""
+    from contextlib import asynccontextmanager
+
+    from src.db.repos.config import ActiveBody
+    from src.services.config_store import project_usage
+
+    @asynccontextmanager
+    async def _tx(_reason: str):
+        yield None
+
+    async def _active(_session: object, axis: str) -> list[ActiveBody]:
+        assert axis == 'detection_profile'
+        return [ActiveBody(slug, 'plates', 1, body) for slug, body in stored.items()]
+
+    monkeypatch.setattr(project_usage, 'tx', _tx)
+    monkeypatch.setattr(project_usage.repo, 'list_active_bodies', _active)
+
+
+@pytest.mark.asyncio
+async def test_one_unreadable_region_profile_is_refused_naming_the_project_not_retry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _projects_using(monkeypatch, {})
+    _stored_region_profiles(
+        monkeypatch,
+        {'alpha': {'detector_model': 'a_v1'}, 'beta': {'ocr_pipeline_model': 'retired_ocr'}},
+    )
+    with pytest.raises(UnloadRefusedError) as info:
+        await check_unload('birds', force=True)
+    assert info.value.status_code == 409
+    assert "'beta'" in info.value.detail
+    assert "'plates'" in info.value.detail
+    assert 'ocr_pipeline_model' in info.value.detail
+    assert 'retry' not in info.value.detail.replace('retrying does not help', '')
+
+
+@pytest.mark.asyncio
+async def test_readable_region_profiles_still_guard_their_models(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _projects_using(monkeypatch, {})
+    _stored_region_profiles(monkeypatch, {'alpha': {'detector_model': 'a_v1'}})
+    with pytest.raises(UnloadRefusedError) as info:
+        await check_unload('a_v1', force=True)
+    assert info.value.status_code == 403

@@ -27,7 +27,11 @@ from typing import TYPE_CHECKING
 
 from src.config.ingest_profiles import ingest_primary_profile, ingest_secondary_profile
 from src.config.settings import TritonModelConfig
-from src.services.config_store.project_usage import active_region_profiles, ingest_models_by_project
+from src.services.config_store.project_usage import (
+    UnreadableRegionProfileError,
+    active_region_profiles,
+    ingest_models_by_project,
+)
 from src.services.detection.profile_registry import get_active_region_profile
 from src.services.labeling.vlm_endpoints import available_vlm_endpoints
 
@@ -139,6 +143,14 @@ async def check_unload(model_name: str, *, force: bool, own_project: str | None 
     try:
         regions = list((await active_region_profiles()).values())
         by_project = await ingest_models_by_project()
+    except UnreadableRegionProfileError as exc:
+        raise UnloadRefusedError(
+            409,
+            f'cannot check whether another project runs {model_name!r}: project {exc.slug!r} has '
+            f'a stored region profile {exc.profile!r} that no longer decodes ({exc.reason}). '
+            'Every model delete is refused until that profile is fixed or replaced; retrying '
+            'does not help and force does not skip this check.',
+        ) from exc
     except Exception as exc:
         raise UnloadRefusedError(
             503,

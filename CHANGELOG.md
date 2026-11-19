@@ -39,6 +39,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 
 ### Fixed
 
+- **One project with an unreadable region profile no longer blocks every model delete with "retry".** The refusal is now a 409 that names the project, the profile and the decode error (a stored profile with a retired field, such as `ocr_pipeline_model`, was the cause); retrying never helped. It still refuses, `force` does not skip it.
 - **A photo with more than 127 objects indexes.** `crop_rank_in_image` is mapped `short` in new project indexes (it was `byte`, so the 128th item of a photo failed with a mapper error). An index created before this keeps `byte` until its data is re-ingested into a new index.
 - **`db-migrate` and project start-up work on projects made before the wider rank field.** The quality-field migration put `crop_rank_in_image` as `short` in the same request as four other fields, so an index that holds it as `byte` made OpenSearch refuse the request and the project was refused as not migrated. Each field is put alone now: the old index keeps `byte` and the other four fields are added.
 - A Celery job that needs a crop with no derived file yet (a VLM label batch, the assist loop) no longer fails with `frame engine pool not initialized`: the render opens an engine pool in the job and closes it.

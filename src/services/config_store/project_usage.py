@@ -37,18 +37,33 @@ async def active_detector_users(model_name: str) -> list[tuple[str, str]]:
     return sorted([*region_users, *ingest_users])
 
 
+class UnreadableRegionProfileError(ValueError):
+    """A project's stored active region profile no longer decodes (a retired or unknown field)."""
+
+    def __init__(self, slug: str, profile: str, reason: str) -> None:
+        super().__init__(f'project {slug!r} region profile {profile!r} cannot be read: {reason}')
+        self.slug = slug
+        self.profile = profile
+        self.reason = reason
+
+
 async def active_region_profiles() -> dict[str, DetectionProfile]:
     """``slug -> profile`` of every project's ACTIVE region profile (the revision it pinned).
 
-    A body that no longer decodes raises, so a caller that refuses on the result fails closed.
+    A body that no longer decodes raises :class:`UnreadableRegionProfileError` naming the project
+    and profile, so a caller that refuses on the result fails closed and can say which one.
     """
     from src.services.detection.profile_registry import region_profile_from_dict
 
     async with tx('active region profiles') as session:
         active = await repo.list_active_bodies(session, 'detection_profile')
-    return {
-        a.slug: region_profile_from_dict({**a.body, 'name': a.name}, source=a.name) for a in active
-    }
+    profiles: dict[str, DetectionProfile] = {}
+    for a in active:
+        try:
+            profiles[a.slug] = region_profile_from_dict({**a.body, 'name': a.name}, source=a.name)
+        except (ValueError, TypeError) as exc:
+            raise UnreadableRegionProfileError(a.slug, a.name, str(exc)) from exc
+    return profiles
 
 
 async def ingest_models_by_project() -> dict[str, frozenset[str]]:
@@ -87,6 +102,7 @@ async def model_dependents(owner_slug: str, models: list[str]) -> list[dict[str,
 
 __all__ = [
     'INGEST_DETECTOR_USER',
+    'UnreadableRegionProfileError',
     'active_detector_users',
     'active_region_profiles',
     'ingest_detector_users',
