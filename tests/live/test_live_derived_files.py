@@ -42,11 +42,15 @@ VARIANT = re.compile(r'^[0-9a-f]{16}_[0-9a-f]{8}\.jpg$')
 
 
 def _colour(i: int) -> tuple[int, int, int]:
-    return (30 + i % 200, 30 + i // 200 % 200, 30 + i * 29 % 200)
+    # Steps of 8: one level of difference encodes to the same JPEG at quality 90.
+    return (30 + 8 * (i % 25), 30 + 8 * (i // 25 % 25), 30 + 8 * (i // 625))
 
 
-# Content dedup refuses a repeated picture, so every photo of the run needs its own colour.
-assert len({_colour(i) for i in range(PHOTOS)}) == PHOTOS, 'PHOTOS exceeds the distinct colours'
+# Content dedup refuses a repeated picture, so every photo of the run needs its own bytes.
+assert max(_colour(PHOTOS - 1)) <= 255, 'PHOTOS exceeds the colour range'
+assert len({picture(_colour(i), size=PHOTO_SIZE) for i in range(PHOTOS)}) == PHOTOS, (
+    'PHOTOS exceeds the distinct encoded pictures'
+)
 
 
 def _project_keys() -> set[str]:
