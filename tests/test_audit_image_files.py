@@ -176,10 +176,18 @@ def test_model_roots_come_from_the_dockerfile_models_copy() -> None:
     assert '/srv/model_repo' in audit.model_roots(other)
 
 
-def test_the_checked_in_allowlist_is_empty() -> None:
+def test_every_checked_in_allowlist_entry_has_its_reason_on_the_line_above() -> None:
     audit = _load()
     allowlist = REPO_ROOT / 'scripts' / 'release' / 'image_audit_allowlist.txt'
-    assert audit.load_allowlist(allowlist) == []
+    lines = allowlist.read_text().splitlines()
+    entries = audit.load_allowlist(allowlist)
+    assert entries == [
+        '/opt/hpcx/nccl_spectrum-x_plugin/share/tuner-models/nccl_ml_tuner_v9.2.onnx'
+    ]
+    for entry in entries:
+        above = lines[lines.index(entry) - 1]
+        assert above.startswith('# '), entry
+        assert len(above) > 20, entry
 
 
 # The exact lines the 0.6.0 API and evaluator Dockerfiles use.

@@ -9,7 +9,6 @@ from __future__ import annotations
 import dataclasses
 import datetime as dt
 from pathlib import Path
-from types import SimpleNamespace
 from typing import Any
 
 import httpx
@@ -26,6 +25,7 @@ from src.core.error_handlers import engine_unavailable_response
 from src.core.exceptions import EngineUnavailableError
 from src.routers.curation import _common
 from src.routers.curation._project_deps import install_project_exception_handlers
+from src.routers.internal import ingest as ingest_router
 from src.routers.internal.ingest import router
 from src.services.curation import uploaded_ingest
 from src.services.curation.ingest_models import BatchIngestResult, IngestResult, IngestSummary
@@ -80,16 +80,9 @@ def fake_world(monkeypatch: pytest.MonkeyPatch, calls: Calls) -> dict[str, Any]:
         async def ensure_fresh(self) -> None:
             return None
 
-    class Session:
-        async def __aenter__(self) -> Session:
-            calls.events.append('session_open')
-            return self
-
-        async def __aexit__(self, *_exc: object) -> None:
-            calls.events.append('session_close')
-
-    async def get_by_lock_key(_session: Session, key: int) -> Any:
-        return SimpleNamespace(slug=SLUG) if key == PROJECT_KEY else None
+    async def slug_for_key(key: int) -> str | None:
+        calls.events.append('lookup')
+        return SLUG if key == PROJECT_KEY else None
 
     class Client:
         async def keep(self, project_key: int, keys: list[str]) -> list[Any]:
@@ -130,8 +123,7 @@ def fake_world(monkeypatch: pytest.MonkeyPatch, calls: Calls) -> dict[str, Any]:
 
     monkeypatch.setattr('src.routers.curation._project_deps.get_project_registry', Registry)
     monkeypatch.setattr('src.services.config_store.get_config_store', Store)
-    monkeypatch.setattr(uploaded_ingest, 'async_session_factory', lambda: Session)
-    monkeypatch.setattr(uploaded_ingest.projects_repo, 'get_by_lock_key', get_by_lock_key)
+    monkeypatch.setattr(ingest_router, 'slug_for_key', slug_for_key)
     monkeypatch.setattr(uploaded_ingest.photo_path, 'get_photo_path_client', Client)
     monkeypatch.setattr(
         uploaded_ingest.photo_path,
@@ -300,7 +292,7 @@ async def test_the_project_lookup_session_is_closed_before_keep_is_called(
     client: httpx.AsyncClient, calls: Calls
 ) -> None:
     await client.post('/internal/ingest/v1/uploaded', json=body(photo(0, 'a')))
-    assert calls.events == ['session_open', 'session_close', 'keep', 'ingest']
+    assert calls.events == ['lookup', 'keep', 'ingest']
 
 
 @pytest.mark.asyncio

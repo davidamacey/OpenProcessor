@@ -10,14 +10,21 @@ from fixtures.job_rows import make_project
 from sqlalchemy import event
 
 from src.db.repos import projects as repo
-from src.db.session import async_session_factory
+from src.db.session import async_session_factory, deployment_tx
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 
 def _lock_key_of(pg, project: uuid.UUID) -> int:
+    """The key of a project that also has an index row, as every created project does: the
+    row-level policy of ``project_indexes`` only runs for a row that exists, so a bare project
+    would let a read without a scope pass here and fail in production."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            "INSERT INTO project_indexes (project_id, role, index_name) VALUES (%s, 'images', %s)",
+            (project, f'{project.hex}__images'),
+        )
         row = conn.execute('SELECT lock_key FROM projects WHERE id = %s', (project,)).fetchone()
     assert row is not None
     return int(row[0])
@@ -29,7 +36,7 @@ async def test_the_row_of_a_known_key_and_none_for_an_unknown_key(pg_env) -> Non
     project = make_project(pg_env, slug)
     key = _lock_key_of(pg_env, project)
 
-    async with async_session_factory()() as session:
+    async with async_session_factory()() as session, deployment_tx(session, 'test'):
         found = await repo.get_by_lock_key(session, key)
         missing = await repo.get_by_lock_key(session, 2**31 - 1)
 
@@ -53,7 +60,7 @@ async def test_the_lookup_uses_the_unique_index_not_a_sequential_scan(pg_env) ->
         if 'FROM projects' in statement and 'lock_key' in statement:
             sent.append((statement, dict(parameters)))
 
-    async with async_session_factory()() as session:
+    async with async_session_factory()() as session, deployment_tx(session, 'test'):
         engine = session.get_bind()
         event.listen(engine, 'before_cursor_execute', capture)
         try:

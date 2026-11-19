@@ -81,6 +81,19 @@ async def get_row(slug: str) -> repo.ProjectRow:
     return await run_repo('read a project', read)
 
 
+async def slug_for_key(project_key: int) -> str | None:
+    """The slug of the project the Rust front names by its lock key; ``None`` when no project has it.
+
+    A deployment transaction of its own, closed before it returns: the caller binds the project
+    only after it knows the slug, so no project scope exists yet."""
+
+    async def read(session: AsyncSession) -> str | None:
+        row = await repo.get_by_lock_key(session, project_key)
+        return None if row is None else row.slug
+
+    return await run_repo('read a project by its lock key', read)
+
+
 #: The encoder version of the frame space; item and box spaces take the crop encoder's
 #: (:func:`crop_encoder`).
 FRAME_ENCODER = ('pe_core_l14_336', 1)
