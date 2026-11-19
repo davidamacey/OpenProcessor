@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import re
 
+from fixtures.contract import image_detail
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.waits import wait_for_url_state
 from playwright.sync_api import expect
@@ -42,11 +43,7 @@ def test_a_plain_click_focuses_the_card_and_a_ctrl_click_makes_the_details_count
 def test_the_view_overlay_keeps_the_selection(stub, page, app_url):
     serve(stub)
     stub.on('GET', r'/images/[^/]+/file$', (200, b'', 'image/jpeg'))
-    stub.on(
-        'GET',
-        r'/images/[^/]+$',
-        {'image': {'image_id': 'img-0', 'file_name': 'img-0.jpg'}, 'items': [], 'boxes': []},
-    )
+    stub.on('GET', r'/images/[^/]+$', image_detail('img-0'))
     _open(page, app_url)
     page.locator('[data-crop-id]').nth(1).click()
     expect(page.get_by_test_id('bulk-count')).to_have_text('1 selected')
