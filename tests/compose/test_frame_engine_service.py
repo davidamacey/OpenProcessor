@@ -50,3 +50,26 @@ def test_the_dev_overlay_builds_the_engine_from_the_repo_root() -> None:
         'additional_contexts': {'contracts_json': './contracts/json'},
         'args': {'OP_BUILD_SHA': '${OP_BUILD_SHA:-}'},
     }
+
+
+def test_every_size_the_installer_writes_reaches_the_engine() -> None:
+    """The installer writes five sizes into .env (``scripts/lib/config.sh``); the service passes
+    each one. The engine reads an empty lane count as unset (``settings.rs`` ``Env::raw``), so
+    the lanes keep their derived default (the cores, lowered to what fits on the card)."""
+    env = {e.split('=', 1)[0]: e.split('=', 1)[1] for e in _engine()['environment']}
+    assert {
+        name: env.get(name)
+        for name in (
+            'OP_FRAME_ENGINE_REGION_MIB',
+            'OP_FRAME_ENGINE_POOL_MIB',
+            'OP_FRAME_ENGINE_BUDGET_MIB',
+            'OP_FRAME_ENGINE_LANES',
+            'OP_FRAME_ENGINE_WORKERS',
+        )
+    } == {
+        'OP_FRAME_ENGINE_REGION_MIB': '${OP_FRAME_ENGINE_REGION_MIB:-1024}',
+        'OP_FRAME_ENGINE_POOL_MIB': '${OP_FRAME_ENGINE_POOL_MIB:-4096}',
+        'OP_FRAME_ENGINE_BUDGET_MIB': '${OP_FRAME_ENGINE_BUDGET_MIB:-2048}',
+        'OP_FRAME_ENGINE_LANES': '${OP_FRAME_ENGINE_LANES:-}',
+        'OP_FRAME_ENGINE_WORKERS': '${OP_FRAME_ENGINE_WORKERS:-16}',
+    }
