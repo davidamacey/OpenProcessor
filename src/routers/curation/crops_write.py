@@ -7,12 +7,10 @@ from typing import Any
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 
-from src.config.curation_accessors import items_index
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.db.session import project_tx
 from src.domain.history import HUMAN_LABEL_WRITER
-from src.routers._errors import server_error
 from src.routers.curation._common import OpenSearchDep, RegistryDep, get_class_registry, router
 from src.routers.curation._crop_write_models import (
     CropBatchLabelRequest,
@@ -30,7 +28,7 @@ from src.services.curation.label_ops.record import (
     write_recorded,
 )
 from src.services.curation.label_ops.store import NewLabelOp
-from src.utils.timeutil import now_iso
+from src.services.curation.new_class_resolve import flag_items
 
 
 @router.put('/crops/{crop_id}/label', response_model=CropLabelResponse)
@@ -200,36 +198,16 @@ async def move_crops(
 
 
 @router.post('/crops/flag_new_class')
-async def flag_new_class(
-    payload: CropFlagNewClassRequest,
-    opensearch: OpenSearchDep,
-) -> dict[str, Any]:
+async def flag_new_class(payload: CropFlagNewClassRequest) -> dict[str, Any]:
     """Flag crops as needing a new class label (curator queue).
 
     Source imagery can contain object types beyond the current class
     registry. Labelers flag a crop; a curator later batch-reviews the
     queue, decides if a new class warrants creation via
-    ``POST /curation/classes``, and labels the flagged crops.
+    ``POST /curation/classes``, and labels the flagged crops. Each flag is a claim
+    of one ``flag_new_class`` operation; ``errors`` counts the crops that no longer exist.
     """
     if not payload.crop_ids:
         return {'updated': 0}
-    now = now_iso()
-    bulk: list[dict[str, Any]] = []
-    for crop_id in payload.crop_ids:
-        bulk.append({'update': {'_index': items_index(), '_id': crop_id}})
-        bulk.append(
-            {
-                'doc': {
-                    'needs_new_class': True,
-                    'needs_new_class_note': payload.note,
-                    'needs_new_class_at': now,
-                    'updated_at': now,
-                }
-            }
-        )
-    try:
-        resp = await opensearch.bulk(body=bulk, refresh=False)
-    except Exception as exc:
-        raise server_error(503, 'opensearch error', exc) from exc
-    n_errors = sum(1 for it in resp.get('items', []) if any('error' in v for v in it.values()))
-    return {'flagged': len(payload.crop_ids) - n_errors, 'errors': n_errors}
+    done = await flag_items(payload.crop_ids, note=payload.note)
+    return {'flagged': len(done.flagged), 'errors': len(done.missing)}

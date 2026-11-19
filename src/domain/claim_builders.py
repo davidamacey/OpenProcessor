@@ -108,14 +108,20 @@ def label(
 
 
 def resolve_new_class(
-    view: ItemView, *, class_name: str, class_id_hint: int | None, op_id: str
+    view: ItemView,
+    *,
+    class_name: str,
+    class_id_hint: int | None,
+    op_id: str,
+    label_source: str = 'new_class_proposal',
 ) -> list[ClaimDraft]:
-    """``POST /review/new_class_proposals/resolve``: a label that also settles the proposal."""
+    """``POST /review/new_class_proposals/resolve``: a label that also settles the proposal.
+    ``label_source`` is the request's own (the route lets the person choose it)."""
     return label(
         view,
         class_name=class_name,
         class_id_hint=class_id_hint,
-        label_source='new_class_proposal',
+        label_source=label_source,
         via='resolve',
         op_id=op_id,
     )

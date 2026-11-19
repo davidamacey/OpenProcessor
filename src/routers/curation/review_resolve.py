@@ -20,22 +20,12 @@ from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.routers._errors import server_error
 from src.routers.curation._batch_job_models import BatchJobAccepted
-from src.routers.curation._class_models import (
-    ResolveConflict,
-    ResolveNewClassRequest,
-    ResolveNewClassResponse,
-    WriteFailure,
-)
+from src.routers.curation._class_models import ResolveNewClassRequest, ResolveNewClassResponse
 from src.routers.curation._common import OpenSearchDep, get_class_registry, router
 from src.routers.curation.classes_write import create_registry_class
 from src.services.classes.registry import ClassRegistryError
 from src.services.curation.export_support import scroll_hits
-from src.services.curation.new_class_resolve import (
-    queue_resolve_job,
-    refresh_items,
-    resolve_pending_proposals,
-    response_body,
-)
+from src.services.curation.new_class_resolve import queue_resolve_job, resolve_items, response_body
 from src.services.curation.new_class_terms import proposal_term_query
 
 
@@ -139,16 +129,13 @@ async def resolve_new_class_proposal(
     nothing matches, the class is still created (the operator asked for
     it) and ``matched`` reports ``0``.
 
-    Items are written through the paged bulk OCC loop (one read and one
-    conditional write per 500 ids), re-checking at write time that each is
-    still pending this exact proposal; an item whose state changed in the
+    The items are written as one ``resolve`` operation of claims, re-checking under each item's
+    lock that it is still pending this exact proposal; an item whose state changed in the
     meantime is reported in ``skipped``, not written. Above
     ``OP_BATCH_SYNC_MAX`` matching items (default 500) the write is queued
     instead: ``202`` with ``job_id``, and the same body is the job's
-    ``result`` at ``GET /jobs/{job_id}`` (without ``matched_ids``). Every write records
-    a restorable ``class_id_history`` snapshot, so
-    ``POST /crops/label/undo_batch`` on ``updated_ids`` puts the item
-    back exactly as a pending proposal.
+    ``result`` at ``GET /jobs/{job_id}`` (without ``matched_ids``). A step-back undo
+    (``POST /crops/label/undo_batch`` on ``updated_ids``) puts each item back as a pending proposal.
 
     ``?dry_run=true`` reports ``matched`` / ``matched_ids`` and writes or
     creates nothing (``class_id`` is ``null`` when ``create`` was given).
@@ -168,8 +155,6 @@ async def resolve_new_class_proposal(
             matched_ids=crop_ids,
             updated=0,
             updated_ids=[],
-            conflicts=[],
-            failed=[],
             skipped=[],
         )
 
@@ -184,22 +169,6 @@ async def resolve_new_class_proposal(
     if len(crop_ids) > batch_sync_max():
         return await _queue_resolve(session, params, crop_ids)
 
-    outcome = await resolve_pending_proposals(
-        opensearch,
-        crop_ids,
-        label=payload.label,
-        class_id=class_id,
-        class_name=class_name,
-        label_source=payload.label_source,
-    )
-    if outcome.updated_ids:
-        await refresh_items(opensearch)
+    outcome = await resolve_items(crop_ids, params)
     body = response_body(params, len(crop_ids), outcome)
-    return ResolveNewClassResponse(
-        **{
-            **body,
-            'conflicts': [ResolveConflict(**c) for c in outcome.conflicts],
-            'failed': [WriteFailure(**c) for c in outcome.failed],
-        },
-        matched_ids=crop_ids,
-    )
+    return ResolveNewClassResponse(**body, matched_ids=crop_ids)

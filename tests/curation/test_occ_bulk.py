@@ -246,14 +246,13 @@ class TestOccBulkRounds:
 
 @pytest.fixture
 def _items(monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.services.curation import crop_bulk, new_class_resolve
+    from src.services.curation import crop_bulk
 
     async def _no_excludes() -> list[str]:
         return VECTOR_EXCLUDES
 
-    for mod in (crop_bulk, new_class_resolve):
-        monkeypatch.setattr(mod, 'vector_source_excludes', _no_excludes)
-        monkeypatch.setattr(mod, 'items_index', lambda: 'op_prj_default__items')
+    monkeypatch.setattr(crop_bulk, 'vector_source_excludes', _no_excludes)
+    monkeypatch.setattr(crop_bulk, 'items_index', lambda: 'op_prj_default__items')
 
 
 def _bad_client() -> FakeOccOpenSearch:
@@ -272,25 +271,3 @@ async def test_relabel_reports_a_non_409_item_error_as_failed_not_conflict() -> 
     )
     assert out['conflicts'] == []
     assert out['failed'] == [{'crop_id': 'a', 'reason': 'write_failed'}]
-
-
-@pytest.mark.asyncio
-@pytest.mark.usefixtures('_items')
-async def test_resolve_reports_failed_apart_from_conflicts() -> None:
-    from src.services.curation.new_class_resolve import resolve_pending_proposals
-
-    client = FakeOccOpenSearch(
-        {
-            'a': {
-                'class_source': 'vlm_new_class_pending',
-                'vlm_proposed_class': 'sidecar',
-                'needs_new_class': True,
-            }
-        },
-        bulk_status={'a': (400, 'mapper_parsing_exception')},
-    )
-    out = await resolve_pending_proposals(
-        client, ['a'], label='sidecar', class_id=1, class_name='widget', label_source='human'
-    )
-    assert out.conflicts == []
-    assert out.failed == [{'crop_id': 'a', 'reason': 'write_failed'}]

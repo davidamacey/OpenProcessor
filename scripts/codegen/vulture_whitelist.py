@@ -146,10 +146,8 @@ _.without_replays  # claim payload and replay helpers: wired by storage steps 2 
 _.accept_machine  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
 _.accept_machine_eligible  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
 _.duplicate_verdict  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
-_.flag_new_class  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
 _.move_to_cluster  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
 _.probe_dismiss  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
-_.resolve_new_class  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
 _.unlabel  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
 _.vlm_dismiss  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
 _.combine_label  # import and combine claim builders: wired by storage steps 2 to 4; entry removed by that lane
