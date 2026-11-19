@@ -79,6 +79,8 @@ const PREFIX: &[u8] = b"stub:";
 const DETECTIONS: usize = 2;
 /// The stub's photo is this many pixels wide and high (the `size` answer).
 const FRAME: (u32, u32) = (96, 64);
+/// The orientation a photo with no pixels to read answers as `frame` (`tests/native/engines.py` `STUB_FRAME`).
+const STORED_ORDER: u32 = 1;
 /// Width of the frame and crop vectors: the width of the API's `pe_embedding` index field
 /// (`encoder_embedding_dim` in `src/config/curation.py`). The real pipeline takes it from the
 /// encoder's answer; the stub has no encoder, so it must say the width the API stores.
@@ -355,16 +357,26 @@ fn plain_answer(
         (None, Some(stored)) => stored.len(),
         (None, None) => DETECTIONS * det.as_ref().map_or(1, |f| 1 + f.later.len()),
     };
-    let mut outputs = vec![(
-        contract().size_output.clone(),
-        Tensor::Int32 {
-            shape: vec![2],
-            data: vec![
-                i32::try_from(frame.0).unwrap_or(0),
-                i32::try_from(frame.1).unwrap_or(0),
-            ],
-        },
-    )];
+    let orientation = pic.map_or(STORED_ORDER, |p| p.orientation);
+    let mut outputs = vec![
+        (
+            contract().size_output.clone(),
+            Tensor::Int32 {
+                shape: vec![2],
+                data: vec![
+                    i32::try_from(frame.0).unwrap_or(0),
+                    i32::try_from(frame.1).unwrap_or(0),
+                ],
+            },
+        ),
+        (
+            "frame".to_owned(),
+            Tensor::Int32 {
+                shape: vec![1],
+                data: vec![i32::try_from(orientation).unwrap_or(1)],
+            },
+        ),
+    ];
     // a request with `derived` has its crops and thumbnails written, not answered
     let answered = |name: &&str| {
         photo.derived.is_none() || !matches!(*name, "crop_jpegs" | "derivative_jpegs")

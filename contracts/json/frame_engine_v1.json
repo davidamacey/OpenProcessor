@@ -381,6 +381,13 @@
       ]
     },
     {
+      "datatype": "INT32",
+      "name": "frame",
+      "shape": [
+        1
+      ]
+    },
+    {
       "datatype": "FP32",
       "name": "det_boxes",
       "shape": [

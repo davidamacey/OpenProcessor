@@ -8,8 +8,15 @@ detections and the detector is not called; FP64 because the stored values are Py
 the rectangle each one cuts must not move by a rounded pixel) and the optional ``derived``
 (:class:`DerivedSpec`: the engine writes the photo's crops and thumbnails to the store and answers
 their names, ``derived_names``). Outputs: ``status``,
-``decode_route`` and ``branch_status`` always, ``size`` once the image decoded, then each branch's
-tensors (:data:`BRANCH_OUTPUTS`).
+``decode_route`` and ``branch_status`` always, ``size`` and ``frame`` once the image decoded, then
+each branch's tensors (:data:`BRANCH_OUTPUTS`).
+
+``frame`` (INT32 ``[1]``, 1 to 8) is the EXIF orientation the engine applied to make the pixels
+that the boxes, sizes and crops of the answer are in, and the frame a claim is matched in. A JPEG
+answers its header's orientation (1 when the tag is absent or not 1 to 8); on the host route
+(``cpu_<reason>``) the tag its decode read (EXIF, else XMP) and applied, 1 when there is none or
+it is outside 1 to 8, since the pixels are then in stored order. A ``none`` route answers no
+``frame``, as it answers no ``size``.
 
 ``branch_status`` is one JSON string, an object with exactly one entry per requested branch (and
 ``derivatives`` when the plan names renditions): ``{"status": "ok" | "not_run"}`` or
@@ -62,6 +69,7 @@ STATUS = 'status'
 DECODE_ROUTE = 'decode_route'
 BRANCH_STATUS = 'branch_status'
 SIZE = 'size'
+FRAME = 'frame'
 DET_BOXES = 'det_boxes'
 DET_SCORES = 'det_scores'
 DET_CLASSES = 'det_classes'
@@ -112,6 +120,7 @@ OUTPUT_DATATYPES: Mapping[str, str] = {
     DECODE_ROUTE: 'BYTES',
     BRANCH_STATUS: 'BYTES',
     SIZE: 'INT32',
+    FRAME: 'INT32',
     DET_BOXES: 'FP32',
     DET_SCORES: 'FP32',
     DET_CLASSES: 'INT32',
