@@ -85,6 +85,49 @@ def test_a_rebuild_of_an_unknown_kind_is_refused() -> None:
         asyncio.run(repo.rebuild_tallies(object(), PROJECT, kinds=[42]))  # type: ignore[arg-type]
 
 
+class RecordingSession:
+    """Stands in for an AsyncSession: records the order of what the rebuild does to it."""
+
+    def __init__(self, events: list[str]) -> None:
+        self.events = events
+        self.open = False
+
+    def in_transaction(self) -> bool:
+        return self.open
+
+    async def connection(self, *, execution_options: dict[str, str]) -> None:
+        self.open = True
+        self.events.append(f'connection:{execution_options["isolation_level"]}')
+
+    async def execute(self, statement: Any, _params: Any = None) -> Any:
+        self.events.append('execute:' + re.search(r'SELECT :p, (\d+)', str(statement)).group(1))  # type: ignore[union-attr]
+        return SimpleNamespace(rowcount=0)
+
+    async def commit(self) -> None:
+        self.events.append('commit')
+        self.open = False
+
+    async def rollback(self) -> None:
+        self.events.append('rollback')
+        self.open = False
+
+
+def test_every_kind_of_one_rebuild_is_read_in_one_repeatable_read_transaction() -> None:
+    events: list[str] = []
+    opened: list[int] = []
+
+    @contextlib.asynccontextmanager
+    async def factory() -> Any:
+        opened.append(1)
+        yield RecordingSession(events)
+
+    result = asyncio.run(repo.rebuild_tallies(factory, PROJECT))  # type: ignore[arg-type]
+    assert len(opened) == 1  # one session, so one connection and one snapshot
+    kinds = [spec.kind for spec in repo.SPECS]
+    assert events == ['connection:REPEATABLE READ', *(f'execute:{k}' for k in kinds), 'commit']
+    assert sorted(result) == kinds
+
+
 # --- the job loop ----------------------------------------------------------------------------------
 
 

@@ -8,12 +8,15 @@ installing even a trusted extension), so those two live here.
 ``ensure_roles`` runs as the bootstrap superuser, in the maintenance database, and is idempotent:
 it creates the schema owner (not a superuser; ``BYPASSRLS`` only so ``pg_dump`` sees every row),
 the application role (not the table owner, ``NOBYPASSRLS``) and the vector role (``op_vector``,
-``NOBYPASSRLS``, granted to nobody, 15a section 6.1), and sets the per-role session limits.
+``NOBYPASSRLS``, granted to nobody, 15a section 6.1), the text-search role (``op_text_owner``: no
+login, no attribute, 15b section 8) with the owner's membership ``WITH SET`` so a migration can
+``SET ROLE`` to it, and sets the per-role session limits.
 ``prepare_database`` runs as the superuser in the target database: the owner takes ``public``, the
-extensions ``pg_trgm`` and ``vector`` are installed, and the schema ``vec`` is created, owned by the
-owner role. ``apply_grants`` runs as the owner after the schema is at head and re-applies the
-application role's rights, so a table a new revision adds is covered without a default-privilege
-rule, and gives the vector role its schema and its reference to ``projects``.
+extensions ``pg_trgm``, ``btree_gin`` and ``vector`` are installed, and the schemas ``vec`` (owned by
+the owner role) and ``txt`` (owned by the text-search role) are created. ``apply_grants`` runs as the
+owner after the schema is at head and re-applies the application role's rights, so a table a new
+revision adds is covered without a default-privilege rule, and gives the vector role its schema and
+its reference to ``projects`` and the application role its way into ``txt``.
 """
 
 from __future__ import annotations
@@ -47,15 +50,20 @@ OWNER_ROLE_SETTINGS = {
 }
 
 
+TEXT_OWNER = 'op_text_owner'
+TEXT_SCHEMA = 'txt'
+
+
 class BootstrapError(RuntimeError):
     """A step only the superuser can take cannot be taken: the database is not usable."""
 
 
-# Both installed by ``prepare_database``. ``pg_trgm`` ships with PostgreSQL (contrib); ``vector``
-# (pgvector) ships in the ``pgvector/pgvector`` image the compose files pin (01_package_pins.md).
-# A server that offers either one fewer is not a server the record can run on.
+# All installed by ``prepare_database``. ``pg_trgm`` and ``btree_gin`` ship with PostgreSQL (contrib,
+# both "trusted"); ``vector`` (pgvector) ships in the ``pgvector/pgvector`` image the compose files pin
+# (01_package_pins.md). A server that offers one fewer is not a server the record can run on.
 _REQUIRED_EXTENSIONS = (
     ('pg_trgm', 'the text-search indexes'),
+    ('btree_gin', 'the project-led text-search indexes'),
     ('vector', 'the per-space vector tables'),
 )
 
@@ -82,6 +90,33 @@ def _apply_role_settings(conn: Connection, name: str, settings: dict[str, str]) 
         )
 
 
+def _ensure_text_owner(conn: Connection, settings: DatabaseSettings) -> None:
+    """The role that owns schema ``txt`` and the search copies; nothing can log in as it.
+
+    The creating role gets ``ADMIN`` on a role it creates with ``SET FALSE`` (PostgreSQL 18, role
+    attributes), so a non-superuser bootstrap (a managed service's master user) grants itself ``SET``
+    before it creates the schema the role owns. The owner role gets ``SET`` and nothing else.
+    """
+    if not _role_exists(conn, TEXT_OWNER):
+        conn.execute(
+            sql.SQL(
+                'CREATE ROLE {} NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOBYPASSRLS'
+            ).format(sql.Identifier(TEXT_OWNER))
+        )
+    superuser = conn.execute(
+        'SELECT rolsuper FROM pg_roles WHERE rolname = current_user'
+    ).fetchone()
+    if superuser is not None and not superuser[0]:
+        conn.execute(
+            sql.SQL('GRANT {} TO CURRENT_USER WITH SET TRUE').format(sql.Identifier(TEXT_OWNER))
+        )
+    conn.execute(
+        sql.SQL('GRANT {} TO {} WITH ADMIN FALSE, INHERIT FALSE, SET TRUE').format(
+            sql.Identifier(TEXT_OWNER), sql.Identifier(settings.owner_user)
+        )
+    )
+
+
 def ensure_roles(conn: Connection, settings: DatabaseSettings) -> None:
     """Create or refresh the owner and application roles. ``conn`` is a superuser, autocommit."""
     _upsert_role(
@@ -102,6 +137,7 @@ def ensure_roles(conn: Connection, settings: DatabaseSettings) -> None:
         settings.password('vector'),
         vector_ddl.ROLE_ATTRIBUTES,
     )
+    _ensure_text_owner(conn, settings)
     _apply_role_settings(conn, settings.owner_user, OWNER_ROLE_SETTINGS)
     _apply_role_settings(conn, settings.app_user, APP_ROLE_SETTINGS)
     _apply_role_settings(conn, settings.user('vector'), vector_ddl.ROLE_SETTINGS)
@@ -147,6 +183,11 @@ def prepare_database(conn: Connection, settings: DatabaseSettings) -> None:
     schema = sql.Identifier(vector_ddl.SCHEMA)
     conn.execute(sql.SQL('CREATE SCHEMA IF NOT EXISTS {} AUTHORIZATION {}').format(schema, owner))
     conn.execute(sql.SQL('ALTER SCHEMA {} OWNER TO {}').format(schema, owner))
+    text_schema, text_owner = sql.Identifier(TEXT_SCHEMA), sql.Identifier(TEXT_OWNER)
+    conn.execute(
+        sql.SQL('CREATE SCHEMA IF NOT EXISTS {} AUTHORIZATION {}').format(text_schema, text_owner)
+    )
+    conn.execute(sql.SQL('ALTER SCHEMA {} OWNER TO {}').format(text_schema, text_owner))
 
 
 def apply_grants(conn: Connection, settings: DatabaseSettings) -> None:
@@ -166,3 +207,44 @@ def apply_grants(conn: Connection, settings: DatabaseSettings) -> None:
     # The vector role makes tables in ``vec`` and references ``projects``; the owner owns both.
     for statement in vector_ddl.role_grants():
         conn.execute(sql.SQL(statement))
+    _grant_text_search(conn, app)
+
+
+# The seven definer functions of ``txt``, which ``src/db/sql/txt_search.sql`` creates and a test
+# compares with this list. The application is granted these and nothing on the two tables: it reads and
+# writes the copies through the functions only (15b section 8).
+TEXT_FUNCTIONS = (
+    'fragment_items(text, integer)',
+    'word_items(text[], integer)',
+    'fuzzy_items(text, real, integer)',
+    'box_text_has(bigint, text)',
+    'line_text_has(bigint, text[])',
+    'put_box_text(bigint[], text[])',
+    'put_line_text(bigint[], text[])',
+)
+
+
+def _grant_text_search(conn: Connection, app: sql.Identifier) -> None:
+    """``USAGE`` on ``txt`` and ``EXECUTE`` on its functions, given as the schema's owner.
+
+    The owner role is a member of the text-search role ``WITH SET``, so it ``SET ROLE``s to it for
+    the grants; the functions exist once ``0011`` has run, which is when this is called.
+    """
+    if not conn.execute(
+        'SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = %s',
+        (TEXT_SCHEMA,),
+    ).fetchone():
+        return
+    conn.execute(sql.SQL('SET ROLE {}').format(sql.Identifier(TEXT_OWNER)))
+    try:
+        conn.execute(
+            sql.SQL('GRANT USAGE ON SCHEMA {} TO {}').format(sql.Identifier(TEXT_SCHEMA), app)
+        )
+        for function in TEXT_FUNCTIONS:
+            conn.execute(
+                sql.SQL('GRANT EXECUTE ON FUNCTION {}.{} TO {}').format(
+                    sql.Identifier(TEXT_SCHEMA), sql.SQL(function), app
+                )
+            )
+    finally:
+        conn.execute('RESET ROLE')

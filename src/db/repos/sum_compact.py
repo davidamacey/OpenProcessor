@@ -9,10 +9,11 @@ the one transaction back: the deltas stay, readers sum base rows and pending del
 views and stay exact. This module is the only writer of a base summary table.
 
 :func:`rebuild_tallies` recounts every key from the state tables and inserts the difference to what the
-``_now`` views record as correcting deltas. Each kind is one statement, so its truth and its recorded
-count come from one snapshot ("a SELECT sees a snapshot as of the instant the query begins to run",
-transaction isolation page); a writer's state change and its delta commit together and compaction moves
-counts atomically, so the difference is exact without a lock. No lock is taken.
+``_now`` views record as correcting deltas. Every kind runs inside ONE transaction at ``REPEATABLE READ``
+("only sees data committed before the transaction began", transaction isolation page), so the tallies of
+different kinds come from one instant and agree with the delta log; a writer's state change and its delta
+commit together and compaction moves counts atomically, so the difference is exact without a lock. No
+lock is taken.
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import UUID
 
 from src.db.repos.upserts import fill_template
+from src.db.session import project_tx
 from src.domain import review_tabs, tallies
 
 
@@ -33,7 +35,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
 
-    from sqlalchemy.ext.asyncio import AsyncSession
+    from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 BATCH: Final = 10_000
 """Deltas one compactor transaction moves (round 3, M3: transaction p50 / p99 43 / 67 ms at 30 writers)."""
@@ -219,20 +221,34 @@ async def has_pending(session: AsyncSession, project: uuid.UUID) -> bool:
     return bool(result.scalar_one())
 
 
+REBUILD_ISOLATION: Final = 'REPEATABLE READ'
+
+
 async def rebuild_tallies(
-    session: AsyncSession, project: uuid.UUID, *, kinds: Sequence[int] = tallies.KINDS
+    factory: async_sessionmaker[AsyncSession],
+    project: uuid.UUID,
+    *,
+    kinds: Sequence[int] = tallies.KINDS,
 ) -> dict[int, int]:
     """Insert the correcting deltas of each kind in ``kinds``; the number of keys corrected per kind.
-    The compactor folds them in with the next batch."""
+
+    Opens its own project transaction at ``REPEATABLE READ`` and commits it: the isolation level is
+    set through ``Session.connection(execution_options=...)``, the only point at which SQLAlchemy lets
+    one transaction choose it (the scope statement of ``project_tx`` would already have taken the
+    snapshot, and ``SET TRANSACTION`` after a query is an error). It writes, so it is not read only.
+    The compactor folds the deltas in with the next batch.
+    """
     unknown = sorted(set(kinds) - set(_BY_KIND))
     if unknown:
         raise ValueError(f'no summary of kind {unknown}')
     corrected: dict[int, int] = {}
-    for kind in sorted(set(kinds)):
-        result = await session.execute(
-            text(rebuild_sql(_BY_KIND[kind])).bindparams(_P), {'p': project}
-        )
-        corrected[kind] = int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    async with factory() as session, project_tx(session, project):
+        await session.connection(execution_options={'isolation_level': REBUILD_ISOLATION})
+        for kind in sorted(set(kinds)):
+            result = await session.execute(
+                text(rebuild_sql(_BY_KIND[kind])).bindparams(_P), {'p': project}
+            )
+            corrected[kind] = int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
     return corrected
 
 

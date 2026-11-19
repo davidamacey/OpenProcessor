@@ -8,7 +8,7 @@ Two rules live in the statement, not in the callers: a VLM answer without a clas
 class opinion that has one (the attempt goes to the analysis ledger, 15a M17), and a row that carries
 ``op_id`` or ``import_id`` is not rebuildable (R2) and is only ever replaced by the same key.
 Append-only result families (``text_lines``, ``item_notes``) are written by their own lanes.
-``photo_capture`` is not a result table here: its writer is ``state.store_states`` (``apply(capture=...)``),
+A photo's capture row is not a result table here: ``state.store_states`` writes it (``apply(capture=...)``),
 because the located count moves with it (15b section 6.2).
 """
 

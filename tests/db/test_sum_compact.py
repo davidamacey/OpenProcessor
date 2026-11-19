@@ -78,8 +78,7 @@ def _summed(conn, view: str, project, keys: str) -> dict[tuple, int]:
 
 
 async def _rebuild_and_compact(world) -> dict[int, int]:
-    async with async_session_factory()() as session, project_tx(session, world['project']):
-        corrected = await sum_compact.rebuild_tallies(session, world['project'])
+    corrected = await sum_compact.rebuild_tallies(async_session_factory(), world['project'])
     while True:
         async with async_session_factory()() as session, project_tx(session, world['project']):
             if not await sum_compact.compact_batch(session, world['project']):

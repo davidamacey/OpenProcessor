@@ -14,23 +14,27 @@ foreign-key index ``ix_item_state_project_id`` of ``0010`` goes: X1 and X2 lead 
 November, beside the five of 15a section 2.6, so "objects of detector X" and the training-set choice
 read one index.
 
-Not here: the trigram indexes X7 and X25 on the ``txt`` search copies and their functions (they need
-the role ``op_text_owner`` and the schema ``txt``, which the bootstrap of ``src/db/roles.py`` does not
-create), and the cluster summaries (``0016``). The tables are empty when this runs, so the indexes are
-built inside the migration's transaction.
+Also here: the strict scope functions (``op_bound_project_strict``, and ``op_scope_project`` raising on
+an empty project id) and the text-search copies of schema ``txt`` with X7 and X25 and their seven definer
+functions, from the one file ``src/db/sql/txt_search.sql`` (``schema_0011/txt_search.py``); the role
+``op_text_owner``, the schema and ``btree_gin`` are the bootstrap's (``src/db/roles.py``). Not here: the
+cluster summaries (``0016``). The tables are empty when this runs, so the indexes are built inside the
+migration's transaction.
 
 Official documentation read: PostgreSQL 18 CREATE INDEX (partial, BRIN, GiST, NULLS LAST),
 CREATE VIEW (``security_invoker``), CREATE STATISTICS, ALTER TABLE (ADD COLUMN, SET STATISTICS, SET
-storage parameters), storage parameters of CREATE TABLE (fillfactor, autovacuum), and the HOT page
-(https://www.postgresql.org/docs/18/storage-hot.html); Alembic ``op.execute``.
+storage parameters), storage parameters of CREATE TABLE (fillfactor, autovacuum), the HOT page
+(https://www.postgresql.org/docs/18/storage-hot.html), CREATE FUNCTION ("Writing SECURITY DEFINER
+Functions Safely", https://www.postgresql.org/docs/18/sql-createfunction.html); Alembic ``op.execute``.
 """
 
 from __future__ import annotations
 
+import sqlalchemy as sa
 from alembic import op
 
 from src.db.migrations.schema_0010 import ddl, security
-from src.db.migrations.schema_0011 import indexes, summaries
+from src.db.migrations.schema_0011 import indexes, summaries, txt_search
 
 
 revision = '0011_storage_indexes'
@@ -41,8 +45,14 @@ depends_on = None
 _TABLES = tuple(table for table, _ in summaries.TABLES)
 
 
+def _run(statement: str) -> None:
+    # sa.text: a ``%`` in a pattern is escaped for the driver, and a statement with no ``:name`` binds nothing
+    op.execute(sa.text(statement))
+
+
 def upgrade() -> None:
     security.require_bootstrap()
+    _run(txt_search.BOOTSTRAP_SQL)
     for statement in indexes.COLUMN_STATEMENTS:
         op.execute(statement)
     for created, storage in summaries.TABLES:
@@ -58,9 +68,18 @@ def upgrade() -> None:
         op.execute(statement)
     for table in indexes.FILLFACTOR_TABLES:
         op.execute(f'ALTER TABLE {table} SET (fillfactor = {indexes.FILLFACTOR})')
+    _run(txt_search.STRICT_SCOPE_PROJECT_SQL)
+    _run(txt_search.BOUND_PROJECT_STRICT_SQL)
+    for statement in txt_search.GRANT_STATEMENTS:
+        op.execute(statement)
+    for part in txt_search.PARTS:
+        for statement in txt_search.statements(part):
+            _run(statement)
 
 
 def downgrade() -> None:
+    for statement in txt_search.DOWNGRADE_STATEMENTS:
+        _run(statement)
     for table in indexes.FILLFACTOR_TABLES:
         op.execute(f'ALTER TABLE {table} RESET (fillfactor)')
     op.execute('DROP STATISTICS st_item_state_class')

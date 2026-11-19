@@ -25,8 +25,12 @@ from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
 from src.db.repos import sum_compact as repo
 from src.db.session import async_session_factory, project_tx
-from src.services.jobs.service import start_job
-from src.services.periodic.runner import PeriodicTickError, TickReport, read_tick_projects
+from src.services.periodic.runner import (
+    PeriodicTickError,
+    TickReport,
+    read_tick_projects,
+    start_job_or_busy,
+)
 
 
 if TYPE_CHECKING:
@@ -46,7 +50,6 @@ PASS_PAUSE_S: Final = 0.2
 """The pause after a batch that was not full (the beat of round 3, M3)."""
 DEADLOCK_ATTEMPTS: Final = 3
 TICK_SLOT_S: Final = 5
-REQUESTER: Final = 'beat'
 _DEADLOCK: Final = '40P01'
 
 
@@ -93,20 +96,6 @@ async def run(ctx: JobContext) -> dict[str, Any]:
     return {'moved': moved, 'batches': batches}
 
 
-async def _start(project: uuid.UUID, key: str) -> bool:
-    """Start ``sum_compact``; ``False`` when a job of its group is already live."""
-    async with async_session_factory()() as session:
-        try:
-            await start_job(
-                session, 'sum_compact', project, requested_by=REQUESTER, idempotency_key=key
-            )
-        except RequestRejectedError as exc:
-            if isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy':
-                return False
-            raise
-    return True
-
-
 async def _each_project(
     body: Callable[[TickProject], Awaitable[object]], *, task: str
 ) -> TickReport:
@@ -134,7 +123,7 @@ async def compact_tick(*, now: float | None = None) -> TickReport:
         async with async_session_factory()() as session, project_tx(session, project.id):
             pending = await repo.has_pending(session, project.id)
         if pending:
-            await _start(project.id, f'sum_compact:{project.id}:{slot}')
+            await start_job_or_busy(project.id, 'sum_compact', f'sum_compact:{project.id}:{slot}')
 
     return await _each_project(one, task='op.periodic.sum_compact')
 
@@ -143,8 +132,7 @@ async def drift_tick() -> TickReport:
     """Recount every summary of each project and insert the corrections; log any (an alert)."""
 
     async def one(project: TickProject) -> None:
-        async with async_session_factory()() as session, project_tx(session, project.id):
-            corrected = await repo.rebuild_tallies(session, project.id)
+        corrected = await repo.rebuild_tallies(async_session_factory(), project.id)
         keys = {kind: n for kind, n in corrected.items() if n}
         if keys:
             logger.warning('summary_drift_corrected', project=project.slug, keys_by_kind=keys)

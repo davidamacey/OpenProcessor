@@ -147,8 +147,7 @@ class Rig:
             await sum_compact.compact_batch(session, self.project, batch=rng.choice([1, 3, 50]))
 
     async def drift(self) -> dict[int, int]:
-        async with async_session_factory()() as session, project_tx(session, self.project):
-            corrected = await sum_compact.rebuild_tallies(session, self.project)
+        corrected = await sum_compact.rebuild_tallies(async_session_factory(), self.project)
         return {k: n for k, n in corrected.items() if n}
 
 

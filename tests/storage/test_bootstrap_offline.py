@@ -8,6 +8,7 @@ server must answer (that PostgreSQL accepts each statement) is in the ``db`` tes
 
 from __future__ import annotations
 
+import re
 from typing import TYPE_CHECKING, cast
 
 import pytest
@@ -26,9 +27,16 @@ class RecordingConnection:
     """Stands for a psycopg connection: keeps every statement, answers the two catalog lookups."""
 
     def __init__(
-        self, *, existing_roles: set[str] | None = None, available: set[str] | None = None
+        self,
+        *,
+        existing_roles: set[str] | None = None,
+        available: set[str] | None = None,
+        text_functions: bool = False,
+        superuser: bool = True,
     ):
         self.statements: list[str] = []
+        self._text_functions = text_functions
+        self._superuser = superuser
         self._roles = set(existing_roles or ())
         self._available = set(available or ())
 
@@ -39,9 +47,13 @@ class RecordingConnection:
     def execute(self, query, params=None):
         text = query if isinstance(query, str) else query.as_string()
         self.statements.append(text)
-        row = None
-        if 'FROM pg_roles' in text:
+        row: tuple[object, ...] | None = None
+        if 'rolsuper' in text:
+            row = (self._superuser,)
+        elif 'FROM pg_roles' in text:
             row = (1,) if params and params[0] in self._roles else None
+        elif 'FROM pg_proc' in text:
+            row = (1,) if self._text_functions else None
         elif 'FROM pg_available_extensions' in text:
             row = (1,) if params and params[0] in self._available else None
         return _Result(row)
@@ -105,7 +117,7 @@ def test_a_rerun_alters_an_existing_vector_role(settings) -> None:
 
 
 def test_the_vector_role_is_never_granted_to_another_role(settings) -> None:
-    conn = RecordingConnection(available={'pg_trgm', 'vector'})
+    conn = RecordingConnection(available={'pg_trgm', 'btree_gin', 'vector'})
     roles.ensure_roles(conn.connection, settings)
     roles.prepare_database(conn.connection, settings)
     roles.apply_grants(conn.connection, settings)
@@ -115,19 +127,21 @@ def test_the_vector_role_is_never_granted_to_another_role(settings) -> None:
 
 
 def test_the_database_step_makes_what_the_owner_may_not_create(settings) -> None:
-    conn = RecordingConnection(available={'vector', 'pg_trgm'})
+    conn = RecordingConnection(available={'vector', 'pg_trgm', 'btree_gin'})
     roles.prepare_database(conn.connection, settings)
     sql = _joined(conn)
     # CREATE SCHEMA needs CREATE on the database, and CREATE EXTENSION does too even for a trusted one
     assert 'CREATE SCHEMA IF NOT EXISTS "vec" AUTHORIZATION "op_owner"' in sql
     assert 'CREATE EXTENSION IF NOT EXISTS "pg_trgm"' in sql
     assert 'CREATE EXTENSION IF NOT EXISTS "vector"' in sql
+    assert 'CREATE EXTENSION IF NOT EXISTS "btree_gin"' in sql
+    assert 'CREATE SCHEMA IF NOT EXISTS "txt" AUTHORIZATION "op_text_owner"' in sql
     assert 'GRANT CONNECT ON DATABASE "openprocessor" TO "op_vector"' in sql
 
 
-@pytest.mark.parametrize('missing', ['pg_trgm', 'vector'])
+@pytest.mark.parametrize('missing', ['pg_trgm', 'btree_gin', 'vector'])
 def test_a_server_without_either_extension_is_refused_naming_it(settings, missing: str) -> None:
-    conn = RecordingConnection(available={'pg_trgm', 'vector'} - {missing})
+    conn = RecordingConnection(available={'pg_trgm', 'btree_gin', 'vector'} - {missing})
     with pytest.raises(roles.BootstrapError, match=missing):
         roles.prepare_database(conn.connection, settings)
     assert 'CREATE SCHEMA IF NOT EXISTS "vec" AUTHORIZATION "op_owner"' not in _joined(conn)
@@ -142,3 +156,52 @@ def test_the_owner_grants_the_vector_role_its_schema_and_the_project_reference(s
     # the application role may use the schema and nothing more: it never creates a vector table
     assert 'GRANT USAGE ON SCHEMA vec TO "op_app"' in sql
     assert not any('CREATE' in s and 'vec' in s and 'op_app' in s for s in conn.statements)
+
+
+def test_the_text_search_role_cannot_log_in_or_bypass_and_the_owner_may_only_set_it(
+    settings,
+) -> None:
+    conn = RecordingConnection()
+    roles.ensure_roles(conn.connection, settings)
+    create = next(s for s in conn.statements if s.startswith('CREATE ROLE "op_text_owner"'))
+    for attribute in ('NOLOGIN', 'NOSUPERUSER', 'NOCREATEDB', 'NOCREATEROLE', 'NOBYPASSRLS'):
+        assert attribute in create
+    assert 'PASSWORD' not in create
+    assert (
+        'GRANT "op_text_owner" TO "op_owner" WITH ADMIN FALSE, INHERIT FALSE, SET TRUE'
+        in conn.statements
+    )
+    # a superuser bootstrap needs no membership of its own; a managed master user does
+    assert not any('TO CURRENT_USER' in s for s in conn.statements)
+    managed = RecordingConnection(superuser=False)
+    roles.ensure_roles(managed.connection, settings)
+    assert 'GRANT "op_text_owner" TO CURRENT_USER WITH SET TRUE' in managed.statements
+
+
+def test_the_application_gets_the_seven_text_functions_and_nothing_on_the_copies(settings) -> None:
+    conn = RecordingConnection(text_functions=True)
+    roles.apply_grants(conn.connection, settings)
+    start = conn.statements.index('SET ROLE "op_text_owner"')
+    end = conn.statements.index('RESET ROLE')
+    granted = conn.statements[start + 1 : end]
+    assert granted[0] == 'GRANT USAGE ON SCHEMA "txt" TO "op_app"'
+    assert len(granted) == 1 + len(roles.TEXT_FUNCTIONS) == 8
+    for function, statement in zip(roles.TEXT_FUNCTIONS, granted[1:], strict=True):
+        assert statement == f'GRANT EXECUTE ON FUNCTION "txt".{function} TO "op_app"'
+    assert not any('ON TABLE' in s and 'txt' in s for s in conn.statements)
+
+
+def test_no_text_grant_is_made_before_the_functions_exist(settings) -> None:
+    conn = RecordingConnection(text_functions=False)
+    roles.apply_grants(conn.connection, settings)
+    assert not any('op_text_owner' in s for s in conn.statements)
+
+
+def test_the_text_function_list_is_the_one_the_sql_file_creates() -> None:
+    from src.db.migrations.schema_0011 import txt_search
+
+    sql = '\n'.join(txt_search.statements('functions'))
+    created = re.findall(r'CREATE OR REPLACE FUNCTION txt\.(\w+)\(([^)]*)\)', sql)
+    assert sorted(name for name, _ in created) == sorted(
+        f.split('(')[0] for f in roles.TEXT_FUNCTIONS
+    )

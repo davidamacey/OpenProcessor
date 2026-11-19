@@ -1,6 +1,6 @@
 """The current state of an item and of its boxes: the fold's output (15a section 2.4).
 
-Both tables are derived (R7): :func:`src.db.repos.state.upsert_item_states` writes only rows that
+Both tables are derived (R7): :func:`src.db.repos.state.store_states` writes only rows that
 differ, and a rebuild refolds them in chunks. ``items`` is never emptied.
 """
 
