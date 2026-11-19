@@ -1,9 +1,9 @@
 # Fold oracle
 
 The verified behaviour of the Python fold (storage step 1, `int/storage` at `0d9412024`), frozen as data
-so the Rust fold can be tested against it. Do not edit by hand. Regenerate with
-`.venv/bin/python -m scripts.codegen.export_fold_oracle` (about 40 s); `manifest.json` holds the sha256
-of every file and the counts, and `tests/codegen/test_export_fold_oracle.py` checks it.
+so the Rust fold can be tested against it. Do not edit by hand. The files are frozen: the exporter and the
+document world it ran are gone, and the full 2,000 seeds are not kept. `manifest.json` holds the sha256
+of every file and the counts, and `tests/domain/test_fold_recorded.py` checks them.
 
 ## Encoding (the same in every file)
 
@@ -75,7 +75,7 @@ A **truth-table row**: `{row, classifier, acts, stopped, step}`. `acts` is the w
 acts), `step` is the step after the last act, with one more key `predicates`: `p_is_locked_class,
 p_is_human_deleted, p_has_human_geometry, p_has_import_geometry, p_is_locked_geometry, p_is_locked_item,
 p_is_human_owned_item, p_pinned` (booleans) and `p_is_locked_box` (one boolean per box of `boxes`),
-read off the folded state as `tests/domain/world_compare.py: fold_predicates` does. Rows of shorter
+read off the folded state as `tests/domain/fold_recorded.py: fold_predicates` does. Rows of shorter
 histories are the earlier steps of longer ones, so each step is stored once.
 
 ## `claim_match.json`
