@@ -279,24 +279,24 @@ def test_project_create_stops_waiting_at_the_phase_timeout(fake, tmp_path):
 def _near_dup_routes(*, final_stale: bool) -> tuple[dict, list[str]]:
     routes = _happy_routes()
     posted: list[str] = []
+    image_done = {'v': False}
 
     def run_level(payload: str):
-        posted.append(json.loads(payload)['level'])
+        level = json.loads(payload)['level']
+        if level == 'item' and not image_done['v']:  # the item run needs a finished image run
+            return 409, {'detail': {'error': 'no_image_run'}}
+        posted.append(level)
         return 202, {'job_id': 'j', 'kind': 'near_dup'}
 
     def status(_payload: str):
-        done = len(posted) == 2
-        if not done:  # image level never ran, item level has a run from earlier
-            levels = [
-                {'level': 'image', 'current_run': None, 'stale_reasons': ['no_run']},
-                {'level': 'item', 'current_run': {'id': 'r0'}, 'stale_reasons': []},
-            ]
-        else:
-            stale = ['pending'] if final_stale else []
-            levels = [
-                {'level': lv, 'current_run': {'id': f'r-{lv}'}, 'stale_reasons': stale}
-                for lv in ('image', 'item')
-            ]
+        image_done['v'] = 'image' in posted  # the image run finishes before the next poll
+        stale = ['pending'] if final_stale and len(posted) == 2 else []
+        levels = [
+            {'level': 'image', 'current_run': {'id': 'r-image'} if 'image' in posted else None,
+             'stale_reasons': stale if 'image' in posted else ['no_run']},
+            {'level': 'item', 'current_run': {'id': 'r-item'} if 'item' in posted else {'id': 'r0'},
+             'stale_reasons': stale},
+        ]  # fmt: skip
         return 200, {'profile': None, 'levels': levels}
 
     routes[('POST', f'{P}/near_duplicates/runs')] = (202, run_level)
