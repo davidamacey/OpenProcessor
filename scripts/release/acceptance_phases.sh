@@ -70,9 +70,18 @@ ph_project_create() {
     [[ "$HTTP_CODE" == 404 ]] || fail "project '${SLUG}' already exists (HTTP ${HTTP_CODE}); refusing to reuse and later delete it"
     api_json POST "${API_PREFIX}/projects" \
         "$(jq -nc --arg s "$SLUG" '{slug:$s, display_name:("Acceptance " + $s), description:"throwaway acceptance run"}')"
-    expect 201
+    expect 202
     st_set project_created 1
-    ev "created project ${SLUG}"
+    ev "create accepted (202, status $(jqb '.project.status')) for project ${SLUG}"
+    # create builds the indexes in a job: wait for active, stop at failed
+    _project_active() {
+        api GET "${PROJECT_API}"
+        [[ "$HTTP_CODE" == 200 ]] || return 1
+        [[ "$(jqb '.status')" != failed ]] || fail "project ${SLUG} build failed: $(jqb '.error // "no error served"')"
+        [[ "$(jqb '.status')" == active ]]
+    }
+    poll "$PHASE_TIMEOUT" _project_active || fail "project ${SLUG} not active within ${PHASE_TIMEOUT}s: $(snippet)"
+    ev "project ${SLUG} active"
 }
 
 # image list: --images-dir, else the repo's public fixture

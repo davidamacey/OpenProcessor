@@ -8,8 +8,12 @@ import subprocess
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import parse_qs, urlsplit
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -23,7 +27,31 @@ P = f'/curation/projects/{SLUG}'
 GOOD_DOCS = '<html><script src="/docs-assets/swagger-ui-bundle.js"></script></html>'
 
 
-def _happy_routes() -> dict[tuple[str, str], tuple[int, object]]:
+def _building_then_active(polls: int) -> str:
+    return 'building' if polls < 2 else 'active'
+
+
+def _happy_routes(
+    project_status: Callable[[int], str] = _building_then_active, project_error: object = None
+) -> dict[tuple[str, str], tuple[int, object]]:
+    # The project lives like the real one: absent, then the status `project_status(n)` serves on
+    # the n-th poll after the 202 create, then absent again once deleted.
+    life = {'created': False, 'polls': 0, 'deleted': False}
+
+    def create(_payload: str):
+        life['created'] = True
+        return 202, {'project': {'slug': SLUG, 'status': 'building'}, 'job_id': 'j1'}
+
+    def get_project(_payload: str):
+        if not life['created'] or life['deleted']:
+            return 404, {'detail': 'nf'}
+        life['polls'] += 1
+        return 200, {'slug': SLUG, 'status': project_status(life['polls']), 'error': project_error}
+
+    def delete_project(_payload: str):
+        life['deleted'] = True
+        return 200, {'deleted': True}
+
     return {
         ('GET', '/health'): (
             200,
@@ -48,8 +76,9 @@ def _happy_routes() -> dict[tuple[str, str], tuple[int, object]]:
         ('GET', '/openapi.json'): (200, {'openapi': '3.1.0', 'paths': {'/health': {}}}),
         ('GET', '/docs-assets/swagger-ui-bundle.js'): (200, 'x'),
         ('GET', '/docs-assets/redoc.standalone.js'): (200, 'x'),
-        ('POST', '/curation/projects'): (201, {'project': {'slug': SLUG}}),
-        ('DELETE', P): (200, {'deleted': True}),
+        ('POST', '/curation/projects'): (200, create),
+        ('GET', P): (200, get_project),
+        ('DELETE', P): (200, delete_project),
     }
 
 
@@ -218,6 +247,34 @@ def test_report_shape_and_happy_path(fake, tmp_path):
     assert 'PASS' in proc.stdout
 
 
+def test_project_create_waits_for_the_202_build_to_finish(fake, tmp_path):
+    f = fake()
+    proc, data = run(f, tmp_path, '--only', 'project_create')
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    ph = by_name(data)['project_create']
+    assert ph['status'] == 'pass', ph
+    assert 'active' in json.dumps(ph['evidence'])
+    # the precheck, one `building` poll and the `active` poll
+    assert f.count('GET', P) >= 3, f.requests
+
+
+def test_project_create_fails_when_the_build_fails(fake, tmp_path):
+    error = {'code': 'index_create', 'message': 'no shards'}
+    routes = _happy_routes(project_status=lambda _n: 'failed', project_error=error)
+    proc, data = run(fake(routes), tmp_path, '--only', 'project_create')
+    assert proc.returncode == 1
+    ph = by_name(data)['project_create']
+    assert ph['status'] == 'fail'
+    assert 'no shards' in json.dumps(ph['evidence'])
+
+
+def test_project_create_stops_waiting_at_the_phase_timeout(fake, tmp_path):
+    routes = _happy_routes(project_status=lambda _n: 'building')
+    proc, data = run(fake(routes), tmp_path, '--only', 'project_create', '--phase-timeout', '1')
+    assert proc.returncode == 1
+    assert 'not active within 1s' in json.dumps(by_name(data)['project_create']['evidence'])
+
+
 def test_failed_required_phase_exits_nonzero(fake, tmp_path):
     routes = _happy_routes()
     routes[('GET', '/health')] = (500, {'detail': 'boom'})
@@ -370,12 +427,13 @@ def test_bakeoff_skips_without_a_way_to_start_the_evaluator(fake, tmp_path):
 def test_cleanup_cancels_running_jobs_so_project_busy_does_not_block_teardown(fake, tmp_path):
     routes = _happy_routes()
     deletes = {'real': 0}
+    deleted = cast('Callable[[str], tuple[int, object]]', routes[('DELETE', P)][1])
 
-    def delete(_payload, query):
+    def delete(payload, query):
         if query.get('dry_run'):
             return 200, {'running_jobs': [{'kind': 'train', 'id': 'tr1'}]}
         deletes['real'] += 1
-        return (409, {'code': 'project_busy'}) if deletes['real'] == 1 else (200, {})
+        return (409, {'code': 'project_busy'}) if deletes['real'] == 1 else deleted(payload)
 
     routes[('DELETE', P)] = (200, delete)
     routes[('POST', f'{P}/train/cancel/tr1')] = (200, {})
@@ -538,15 +596,18 @@ def test_cluster_seeds_classes_for_real(fake, tmp_path):
 def test_teardown_accepts_async_202_delete_and_waits_for_404(fake, tmp_path):
     # live DELETE /projects/{slug} answers 202 (status "deleting"), then 404
     routes = _happy_routes()
-    state = {'gets': 0, 'deleted': False}
+    state = {'gets': 0, 'deleted': False, 'prechecked': False}
 
     def delete(_payload: str):
         state['deleted'] = True
         return 202, {'project': {'slug': SLUG, 'status': 'deleting'}}
 
     def get(_payload: str):
-        if not state['deleted']:
+        if not state['prechecked']:
+            state['prechecked'] = True
             return 404, {'detail': 'nf'}  # project_create precheck
+        if not state['deleted']:
+            return 200, {'status': 'active'}  # project_create waits for active
         state['gets'] += 1
         return (200, {'project': {'status': 'deleting'}}) if state['gets'] < 3 else (404, {})
 
