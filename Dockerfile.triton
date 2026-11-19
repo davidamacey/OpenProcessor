@@ -81,11 +81,12 @@ RUN actual="$(dpkg-query -W -f='${Version}' libnvinfer-bin)" \
 #   (build tooling) are uninstalled so `pip check` below passes.
 # - starlette, anyio, certifi, filelock in the image's python env lag their
 #   security fixes; docker/triton/requirements-security.txt carries the exact floors.
-COPY docker/triton/ /tmp/triton-requirements/
-RUN --mount=type=cache,target=/root/.cache/pip rm -rf /usr/local/cuda-*/NsightSystems-cli-* \
+#   The floors file is bind-mounted for this one RUN, so it lands in no layer.
+RUN --mount=type=cache,target=/root/.cache/pip \
+    --mount=type=bind,source=docker/triton,target=/tmp/triton-requirements \
+    rm -rf /usr/local/cuda-*/NsightSystems-cli-* \
     && pip install --upgrade -r /tmp/triton-requirements/requirements-security.txt \
     && pip uninstall -y virtualenv tritonfrontend tritonserver \
-    && rm -rf /tmp/triton-requirements \
     && python3 -m pip check
 
 HEALTHCHECK --interval=30s --timeout=10s --start-period=120s --retries=3 \
