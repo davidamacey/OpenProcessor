@@ -10,3 +10,12 @@
 export function formatCount(n: number | null | undefined): string {
   return n == null ? '—' : n.toLocaleString();
 }
+
+/**
+ * A list total as the person reads it: the exact count, "10,000+" when the server stopped
+ * counting at its cap (`total` then is the cap), "many" when the count did not finish in time.
+ */
+export function formatTotal(total: number, capped: boolean, unknown: boolean): string {
+  if (unknown) return 'many';
+  return capped ? `${total.toLocaleString()}+` : total.toLocaleString();
+}

@@ -27,7 +27,6 @@ const row = (id: string) => ({
   crop_id: id,
   id,
   image_id: 'img_1',
-  image_path: '/img.jpg',
   bbox_norm: [0.3, 0.3, 0.7, 0.7],
   region_status: 'detected',
   region_verified: false,

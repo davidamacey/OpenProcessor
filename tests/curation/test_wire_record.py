@@ -1,0 +1,210 @@
+"""The wire item of a typed record: the same keys as the document serializer, no server path."""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import uuid
+from dataclasses import fields
+from typing import Any
+
+from src.db.repos.item_records import (
+    AssistRecord,
+    BoxRecord,
+    BoxTextRecord,
+    CaptureRecord,
+    DetectionRecord,
+    ItemRecord,
+    ItemStateRecord,
+    ProbeRecord,
+    RegionResultRecord,
+    ScoreRecord,
+    TextLineRecord,
+)
+from src.routers.curation._item_models import ItemDoc
+from src.services.curation.wire import (
+    ITEM_WIRE_KEYS,
+    SERVER_PATH_KEYS,
+    serialize_record,
+    serialize_records,
+)
+
+
+NOW = dt.datetime(2026, 1, 2, 3, 4, 5, 123456, tzinfo=dt.UTC)
+
+
+def _state(**over: Any) -> ItemStateRecord:
+    base: dict[str, Any] = {
+        f.name: None for f in fields(ItemStateRecord)
+    } | {
+        'photo_key': 100, 'crop_id': uuid.UUID(int=7), 'bbox': [0.1, 0.2, 0.3, 0.4], 'area': 0.04,
+        'rank': 1, 'geometry_source': 'detector', 'geometry_revision': 2, 'class_validated': False,
+        'class_unresolved': False, 'vlm_suggestion_dismissed': False, 'needs_new_class': False,
+        'excluded': False, 'holdout': False, 'audit_sample': False, 'combine_conflict': False,
+        'region_validated': False, 'region_count': 0, 'region_rejected_count': 0,
+        'region_revision': 0, 'region_seen_seq': 0, 'geometry_pinned': False, 'created_at': NOW,
+        'updated_at': NOW, 'vlm_class_empty': False,
+    }  # fmt: skip
+    return ItemStateRecord(**(base | over))
+
+
+def _record(**over: Any) -> ItemRecord:
+    state = over.pop('state', None) or _state()
+    base: dict[str, Any] = {
+        'item_key': 5, 'crop_id': state.crop_id, 'photo_key': 100, 'image_id': uuid.UUID(int=9),
+        'photo_source': 'camera', 'class_name': 'car', 'state': state,
+    }  # fmt: skip
+    return ItemRecord(**(base | over))
+
+
+def test_the_record_wire_has_every_key_of_the_item_wire_but_the_server_paths() -> None:
+    wired = serialize_record(_record(), api_prefix='/p')
+    assert set(wired) == ITEM_WIRE_KEYS
+    assert set(ItemDoc.model_fields) == set(wired)
+
+
+def test_the_wire_serves_public_ids_and_no_server_path_or_key() -> None:
+    state = _state(class_id=3, class_source='human', class_validated=True)
+    wired = serialize_record(_record(state=state), api_prefix='/p')
+    assert wired['crop_id'] == uuid.UUID(int=7).hex
+    assert wired['image_id'] == uuid.UUID(int=9).hex
+    assert not SERVER_PATH_KEYS & set(wired)
+    assert 'item_key' not in wired
+    assert 'photo_key' not in wired
+    text = json.dumps(wired)
+    assert 'storage_key' not in text
+    assert wired['thumbnail_url'] == f'/p/crops/{wired["crop_id"]}/thumbnail?v=2'
+
+
+def test_the_class_comes_from_the_registry_name_and_the_state() -> None:
+    state = _state(class_id=3, class_source='human', class_validated=True, class_confidence=0.9)
+    wired = serialize_record(_record(state=state), api_prefix='')
+    assert wired['class_name'] == 'car'
+    assert wired['class_id'] == 3
+    assert wired['label_validated'] is True
+    assert wired['display_name'] == 'car'
+    assert wired['display_name_kind'] == 'class'
+    assert wired['class_confidence'] is None  # a person's label has no machine confidence
+
+
+def test_an_unclassed_item_is_named_by_the_detector() -> None:
+    state = _state(detector_class_name='traffic light', detector_confidence=0.7)
+    wired = serialize_record(_record(state=state, class_name=None), api_prefix='')
+    assert wired['class_name'] == ''
+    assert wired['display_name'] == 'traffic light'
+    assert wired['display_name_kind'] == 'detector'
+    assert wired['detector_confidence'] == 0.7
+
+
+def test_a_vlm_suggestion_is_proposed_until_a_person_dismisses_it() -> None:
+    state = _state(class_id=3, class_source='vlm', vlm_confidence='high')
+    wired = serialize_record(_record(state=state), api_prefix='')
+    assert wired['vlm_proposed_class_id'] == 3
+    assert wired['vlm_proposed_class_name'] == 'car'
+    assert wired['class_confidence_source'] == 'vlm'
+    dismissed = serialize_record(
+        _record(state=_state(class_id=3, class_source='vlm', vlm_suggestion_dismissed=True)),
+        api_prefix='',
+    )
+    assert dismissed['vlm_proposed_class_id'] is None
+    assert dismissed['proposed_class_name'] == ''
+
+
+def test_the_lock_rule_is_the_folded_state() -> None:
+    assert serialize_record(_record(), api_prefix='')['label_locked'] is False
+    held = serialize_record(_record(state=_state(holdout=True)), api_prefix='')
+    assert held['label_locked'] is True
+    assert held['test_holdout'] is True
+    assert held['lock_label'] == 'In the test holdout'
+    assert held['geometry_locked'] is True
+    drawn = serialize_record(_record(state=_state(geometry_source='human')), api_prefix='')
+    assert drawn['label_locked'] is True
+    assert drawn['geometry_locked'] is False
+    assert drawn['lock_label'] == 'Set by a person'
+
+
+def test_boxes_texts_capture_scores_and_lines_are_served() -> None:
+    box = BoxRecord(
+        box_id='b1', box_key=70, bbox=[0.1, 0.1, 0.2, 0.2], state='accepted', score=0.9,
+        detector='d', detector_version='1', source=None, bbox_correct=None, confidence=None,
+        rejection_reason=None, text='ABC123', text_source='ocr', text_choice=None,
+        text_disagreement=None, text_fold='abc123', ordinal=0, detected_at=NOW,
+        texts=(BoxTextRecord('ocr', 3, 'ABC123', 'abc 123', 'frame', None, 0.9, 0.8, None, None),),
+    )  # fmt: skip
+    record = _record(
+        boxes=(box,),
+        capture=CaptureRecord(
+            1, NOW, None, None, None, None, None, None, None, None, None, None, None, 'ok', False
+        ),
+        scores=(ScoreRecord('mistakenness', 4, 0.6, NOW), ScoreRecord('uniqueness', 4, 0.2, NOW)),
+        probe=ProbeRecord(4, 'bus', None, 1.2, 0.95, 0.5, NOW),
+        text_lines=(TextLineRecord(2, 0, 'hello', None, [0, 0, 1, 1], None, None, 0.8, 0.3, None),),
+        detections=(
+            DetectionRecord(
+                1, [0, 0, 1, 1], 'car', 3, 0.8, 'Car', None, 0.5, None, None, None, None
+            ),
+        ),
+    )
+    wired = serialize_record(record, api_prefix='/p', label='Plate')
+    assert wired['region_count'] == 0
+    [served] = wired['region_boxes']
+    assert served['box_id'] == 'b1'
+    assert served['text'] == 'ABC123'
+    assert served['text_ocr'] == 'ABC123'
+    assert served['text_reader'] == 'ocr'
+    assert served['thumbnail_url'].endswith('region_thumbnail?box_id=b1')
+    assert wired['capture'] == {
+        **dict.fromkeys(wired['capture']),
+        'taken_local': NOW.isoformat(),
+    }
+    assert wired['mistakenness_score'] == 0.6
+    assert wired['uniqueness_score'] == 0.2
+    assert wired['probe_pred_class'] == 'bus'
+    assert wired['probe_disagreement'] is True
+    assert wired['probe_actionable'] is True
+    assert wired['item_text_lines'] == [
+        {'text': 'hello', 'box_norm': [0, 0, 1, 1], 'confidence': 0.8, 'rel_height': 0.3}
+    ]
+    assert wired['proposal_name'] == 'Car'
+    assert wired['blur_lap_ratio'] == 0.5
+    assert wired['clarity_label'] is not None
+
+
+def test_region_status_and_the_assist_answer_come_from_their_rows() -> None:
+    result = RegionResultRecord(
+        5,
+        'accepted',
+        'ok',
+        True,
+        NOW,
+        'human',
+        'v1',
+        False,
+        True,
+        None,
+        None,
+        ['a', 'b'],
+        True,
+        NOW,
+    )
+    state = _state(region_status='accepted', region_verifier='human', region_validated=True)
+    assist = AssistRecord(
+        6, uuid.UUID(int=3), NOW, 'car', 'high', [{'key': 'k', 'value': 'v', 'confidence': 1}], []
+    )
+    wired = serialize_record(
+        _record(state=state, region_result=result, assist=assist), api_prefix=''
+    )
+    assert wired['region_status'] == 'accepted'
+    assert wired['region_reason'] == 'ok'
+    assert wired['region_detector_chain'] == ['a', 'b']
+    assert wired['region_verified_at'] == NOW.isoformat()
+    assert wired['assist']['class_name'] == 'car'
+    assert wired['assist']['run_id'] == uuid.UUID(int=3).hex
+    assert wired['label_locked'] is True
+
+
+def test_a_page_is_served_in_the_order_of_its_records() -> None:
+    first = _record(crop_id=uuid.UUID(int=1), state=_state(crop_id=uuid.UUID(int=1)))
+    second = _record(crop_id=uuid.UUID(int=2), state=_state(crop_id=uuid.UUID(int=2)))
+    pages = serialize_records([second, first])
+    assert [p['crop_id'] for p in pages] == [uuid.UUID(int=2).hex, uuid.UUID(int=1).hex]

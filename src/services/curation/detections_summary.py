@@ -12,31 +12,22 @@ from typing import TYPE_CHECKING
 
 from pydantic import BaseModel
 
+from src.db.queries.item_filter import FilterNotMovedError, refuse_pending
 from src.domain.embedding_state import DEFERRED, FAILED, NOT_SELECTED
-from src.services.curation.image_join import has_image_predicates, resolve_filter_join
-from src.services.curation.item_filter import item_filter_query
 from src.services.curation.reprocess_models import (
     EmbedOptions,
     ReprocessFilter,
     ReprocessRequest,
     ReprocessTargets,
 )
-from src.services.curation.stats_embedding import (
-    EmbeddingBreakdown,
-    embedding_aggregations,
-    embedding_summary,
-)
-from src.services.embedding_spaces.readers import item_write_fields
+from src.services.curation.stats_embedding import EmbeddingBreakdown
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
-
     from src.domain.item_filter import ItemFilter
 
-MAX_LABELS = 500
-NO_LABEL = '(no label)'
-_NAME_MISSING = '__none__'
+# Fields that read the photo, not the item: a reprocess of items cannot take them.
+_IMAGE_PREDICATES = ('geo_bbox', 'geo_polygon', 'has_location', 'near_dup_group')
 
 
 class LabelSummary(BaseModel):
@@ -60,7 +51,7 @@ def suggested_embed_request(flt: ItemFilter) -> ReprocessRequest | None:
     """The ``embed`` reprocess (dry run, only the missing) for ``flt``'s items
     that were stored without a vector for a recorded reason; ``None`` for a filter with
     image predicates (a reprocess cannot take them)."""
-    if has_image_predicates(flt):
+    if any(getattr(flt, name) is not None for name in _IMAGE_PREDICATES):
         return None
     missing = [NOT_SELECTED, DEFERRED, FAILED]
     selector = flt.model_copy(update={'embedding_state': missing})
@@ -72,43 +63,15 @@ def suggested_embed_request(flt: ItemFilter) -> ReprocessRequest | None:
     )
 
 
-async def detections_summary(
-    opensearch: AsyncOpenSearch, index: str, flt: ItemFilter
-) -> DetectionsSummary:
-    embedding = await item_write_fields()
-    join = await resolve_filter_join(opensearch, flt)
-    body = {
-        'size': 0,
-        'track_total_hits': True,
-        'query': item_filter_query(flt, embedding=embedding, image_join=join),
-        'aggs': {
-            **embedding_aggregations(embedding),
-            'by_label': {
-                'terms': {'field': 'proposal_name', 'size': MAX_LABELS, 'missing': _NAME_MISSING},
-                'aggs': embedding_aggregations(embedding),
-            },
-            'n_labels': {'cardinality': {'field': 'proposal_name'}},
-        },
-    }
-    resp = await opensearch.search(index=index, body=body)
-    total = int(((resp.get('hits') or {}).get('total') or {}).get('value', 0))
-    aggs = resp.get('aggregations') or {}
-    labels = [
-        LabelSummary(
-            name=NO_LABEL if b['key'] == _NAME_MISSING else str(b['key']),
-            count=int(b['doc_count']),
-            embedding=EmbeddingBreakdown(**embedding_summary(b, int(b['doc_count']))),
-        )
-        for b in (aggs.get('by_label') or {}).get('buckets') or []
-    ]
-    overall = EmbeddingBreakdown(**embedding_summary(aggs, total))
-    return DetectionsSummary(
-        total=total,
-        embedding=overall,
-        by_label=labels,
-        labels_truncated=int((aggs.get('n_labels') or {}).get('value', 0)) > MAX_LABELS,
-        suggested_reprocess=suggested_embed_request(flt) if overall.not_embedded else None,
-    )
+async def detections_summary(flt: ItemFilter) -> DetectionsSummary:
+    """Not available until the vectors move (lane S3): every label count carries an embedding
+    breakdown, which reads the vector tables.
+
+    Raises:
+        FilterNotMovedError: always: first the family of a filter field that has not moved, else
+            the vectors."""
+    refuse_pending(flt)
+    raise FilterNotMovedError('vectors', ('the detections summary',))
 
 
 __all__ = [

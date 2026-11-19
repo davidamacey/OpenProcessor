@@ -27,7 +27,6 @@ describe('mapRawCrop class_validated', () => {
       jsonResponse(
         makeItem({
           crop_id: '67fd954c',
-          image_path: '/img/1.jpg',
           bbox_norm: [0, 0, 0.4, 0.2],
           class_source: 'model',
           label_validated: true,
@@ -47,7 +46,6 @@ describe('mapRawCrop class_validated', () => {
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse({
         crop_id: 'c2',
-        image_path: '/img/2.jpg',
         bbox_norm: [0, 0, 0.4, 0.2],
       }),
     );

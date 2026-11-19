@@ -46,21 +46,23 @@ from src.config.region_state import RegionStatus
 from src.core.logging import get_logger
 from src.domain.item_text import item_text_update
 from src.domain.region_boxes import has_human_text, new_box_placeholder
+from src.domain.text_consensus import (
+    TEXT_CHOICE_OCR_ONLY,
+    TEXT_CHOICE_VLM_INVALID,
+    TEXT_SOURCE_OCR,
+    reading_fields,
+    resolve_region_text,
+)
 from src.services.detection.cascade_detect.ocr_recognizer import OcrUnavailableError
 from src.services.detection.cascade_detect.sanity import is_plausible_region_bbox
 from src.services.detection.region_text import (
     TEXT_BOX_ATTRS,
-    TEXT_CHOICE_OCR_ONLY,
-    TEXT_CHOICE_VLM_INVALID,
-    TEXT_SOURCE_OCR,
     DominantTextConfig,
     DominantTextReading,
     OcrLine,
     ocr_needed,
     ocr_reader,
     read_dominant_text,
-    reading_fields,
-    resolve_region_text,
 )
 from src.services.detection.region_text_rules import RegionTextRules, region_text_rules
 

@@ -44,7 +44,6 @@ export interface ItemTextLine {
 
 export interface Crop extends ItemProvenanceFields {
   id: string;
-  source_image_path: string;
   /** The source image's id (wire `image_id`); undefined on a legacy item
    *  that serves none. Targets an image Reprocess. */
   image_id?: string;
@@ -295,6 +294,8 @@ export interface Cluster {
 export interface HiddenCounts {
   test_holdout: number;
   excluded: number;
+  /** The counts above are lower bounds: they stopped at the cap or did not finish in time. */
+  capped: boolean;
 }
 
 /** A page of a search result (`GET /search/*`), numbered. */

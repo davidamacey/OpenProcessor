@@ -460,59 +460,6 @@ def test_health_region_profile_reflects_the_active_profile(
 # =============================================================================
 
 
-def test_crops_listing_filters_test_holdout_by_default(
-    app_client: Any, fake_opensearch: AsyncMock
-) -> None:
-    captured: dict[str, Any] = {}
-
-    async def fake_search(index: str, body: dict[str, Any], **_kw: Any) -> dict[str, Any]:
-        captured['body'] = body
-        captured['index'] = index
-        return {'hits': {'hits': [], 'total': {'value': 0}}}
-
-    fake_opensearch.search = AsyncMock(side_effect=fake_search)
-
-    r = app_client.get('/curation/projects/default/crops')
-    assert r.status_code == 200, r.text
-    # This is a pure predicate (must_not term), so it lives in
-    # filter context now, not must.
-    filt = captured['body']['query']['bool']['filter']
-    has_test_filter = any(
-        isinstance(m, dict)
-        and 'bool' in m
-        and 'must_not' in (m.get('bool') or {})
-        and m['bool']['must_not'].get('term', {}).get('test_holdout') is True
-        for m in filt
-    )
-    assert has_test_filter, 'test_holdout should be filtered out by default'
-
-
-def test_crops_listing_includes_test_when_requested(
-    app_client: Any, fake_opensearch: AsyncMock
-) -> None:
-    captured: dict[str, Any] = {}
-
-    async def fake_search(index: str, body: dict[str, Any], **_kw: Any) -> dict[str, Any]:
-        captured['body'] = body
-        return {'hits': {'hits': [], 'total': {'value': 0}}}
-
-    fake_opensearch.search = AsyncMock(side_effect=fake_search)
-
-    r = app_client.get('/curation/projects/default/crops?include_test=true')
-    assert r.status_code == 200
-    # When include_test=true, the test_holdout must_not filter should be absent.
-    body = captured.get('body', {})
-    must = (body.get('query') or {}).get('bool', {}).get('must', [])
-    has_test_filter = any(
-        isinstance(m, dict)
-        and 'bool' in m
-        and 'must_not' in (m.get('bool') or {})
-        and (m['bool']['must_not'].get('term', {}) or {}).get('test_holdout') is True
-        for m in must
-    )
-    assert not has_test_filter
-
-
 @pytest.mark.db
 @pytest.mark.usefixtures('world', 'fake_queue')
 def test_batch_label_rejects_more_than_5000_crop_ids(app_client: Any) -> None:

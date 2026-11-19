@@ -17,14 +17,9 @@ from _region_profile_fixture import NEUTRAL_REGION_PROFILE
 
 from curation.region_cascade_helpers import _FakeOpenSearch, _item
 from src.config import DetectionProfile, get_region_fields
+from src.domain.text_consensus import Reader, resolve_region_text
 from src.services.detection.cascade_detect.candidate import RegionCandidate
-from src.services.detection.region_text import (
-    DominantTextConfig,
-    OcrLine,
-    Reader,
-    read_dominant_text,
-    resolve_region_text,
-)
+from src.services.detection.region_text import DominantTextConfig, OcrLine, read_dominant_text
 from src.services.detection.region_text_rules import RegionTextRules, text_key
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_models import VlmCombinedReply

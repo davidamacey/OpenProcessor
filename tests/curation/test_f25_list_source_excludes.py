@@ -71,17 +71,6 @@ def client(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS) -> Any:
 P = f'{_common.config.api_prefix}/projects/default'
 
 
-def test_crops_list_excludes_class_id_history(client: TestClient, fake_os: _RecordingOS) -> None:
-    r = client.get(f'{P}/crops')
-    assert r.status_code == 200, r.text
-    excludes = fake_os.search_bodies[-1]['_source']['excludes']
-    assert 'class_id_history' in excludes
-    # Response shape: no crop in the list carries class_id_history at all
-    # (serialize_item never emits it for any endpoint -- the exclude is a
-    # network-cost fix, not a wire-shape change).
-    assert all('class_id_history' not in c for c in r.json()['crops'])
-
-
 def test_review_queue_excludes_class_id_history(client: TestClient, fake_os: _RecordingOS) -> None:
     r = client.get(f'{P}/review/to_label')
     assert r.status_code == 200, r.text
@@ -96,20 +85,6 @@ def test_regions_list_excludes_class_id_history(client: TestClient, fake_os: _Re
     assert r.status_code == 200, r.text
     excludes = fake_os.search_bodies[-1]['_source']['excludes']
     assert 'class_id_history' in excludes
-
-
-def test_crop_single_get_keeps_class_id_history_source_but_excludes_vectors(
-    client: TestClient, fake_os: _RecordingOS
-) -> None:
-    """GET /crops/{id} is a single-item view -- it may legitimately want
-    history, so it only drops the embedding vectors (matching every other
-    endpoint's behavior), not class_id_history."""
-    r = client.get(f'{P}/crops/c0')
-    assert r.status_code == 200, r.text
-    assert fake_os.get_calls
-    excludes = fake_os.get_calls[-1]['_source_excludes']
-    assert 'class_id_history' not in excludes
-    assert 'pe_embedding' in excludes
 
 
 def test_label_undo_internal_fetch_still_reads_class_id_history() -> None:
@@ -137,7 +112,7 @@ def _flip(embedding_registry: Any) -> None:
     embedding_registry.add(new_space(Target.BOX, 'mobileclip2_s2'), primary=True)
 
 
-@pytest.mark.parametrize('route', ['crops', 'review/to_label', 'regions'])
+@pytest.mark.parametrize('route', ['review/to_label', 'regions'])
 @pytest.mark.usefixtures('reference_region_profile')
 def test_list_routes_exclude_the_vectors_of_a_flipped_primary(
     client: TestClient, fake_os: _RecordingOS, embedding_registry: Any, route: str
@@ -147,12 +122,3 @@ def test_list_routes_exclude_the_vectors_of_a_flipped_primary(
     assert r.status_code == 200, r.text
     excludes = fake_os.search_bodies[-1]['_source']['excludes']
     assert {'vec_mobileclip2_s2_v1', 'boxvec_mobileclip2_s2_v1', 'pe_embedding'} <= set(excludes)
-
-
-def test_the_single_crop_get_excludes_the_vectors_of_a_flipped_primary(
-    client: TestClient, fake_os: _RecordingOS, embedding_registry: Any
-) -> None:
-    _flip(embedding_registry)
-    r = client.get(f'{P}/crops/c0')
-    assert r.status_code == 200, r.text
-    assert 'vec_mobileclip2_s2_v1' in fake_os.get_calls[-1]['_source_excludes']

@@ -106,6 +106,22 @@ async def test_the_rebuild_counts_every_kind_from_the_state_tables_and_a_second_
 
 
 @pytest.mark.asyncio
+async def test_a_pending_delta_of_an_erased_photo_is_not_drift(world) -> None:
+    """The erasure cascades the photo's base row away; a delta written before it stays until the
+    compactor drops it. No reader asks for that photo, so the rebuild must not correct it."""
+    await _rebuild_and_compact(world)
+    photo = world['photos'][1]
+    with _super(world) as conn:
+        conn.execute(
+            'INSERT INTO sum_deltas (project_id, kind, photo_key, n, m) VALUES (%s, %s, %s, -2, ARRAY[-1, 0, 0, 0])',
+            (world['project'], tallies.KIND_PHOTO_COUNTS, photo),
+        )
+        conn.execute('DELETE FROM photos WHERE photo_key = %s', (photo,))
+    corrected = await sum_compact.rebuild_tallies(async_session_factory(), world['project'])
+    assert corrected[tallies.KIND_PHOTO_COUNTS] == 0, corrected
+
+
+@pytest.mark.asyncio
 async def test_a_batch_moves_at_most_the_batch_and_the_views_never_change(world) -> None:
     await _rebuild_and_compact(world)
     project = world['project']

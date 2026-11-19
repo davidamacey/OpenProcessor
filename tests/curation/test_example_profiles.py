@@ -9,8 +9,8 @@ from pathlib import Path
 
 import pytest
 
+from src.domain.text_consensus import validate_text_reader
 from src.services.detection.profile_registry import region_profile_from_file
-from src.services.detection.region_text import validate_text_reader
 from src.services.labeling.vlm_prompts import (
     GENERIC_REGION_PACK,
     PromptPack,

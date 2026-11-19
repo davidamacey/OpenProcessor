@@ -1,6 +1,6 @@
 """The Table view: one page of detection rows or image rows with the requested columns.
 
-Detection rows are `GET /crops` rows (`build_crop_list_query`, `serialize_items`) and image rows are
+Detection rows are `GET /crops` rows (`crop_page`, `serialize_records`) and image rows are
 `GET /images` rows (`image_page`); the page differs only in its cells, which
 ``table_cells`` builds from the served wire dicts. Paging, the cursor and the filter are the
 shared ones, so the table lists exactly what the list routes list under the same request.
@@ -10,22 +10,20 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Final
 
-from src.config.curation_accessors import items_index
 from src.schemas.curation.table import TableColumn, TablePage, TableRow, TableRows
 from src.schemas.curation.views import SortOption
 from src.services.curation import table_cells
-from src.services.curation.cluster_cards import attach_item_display_nos
-from src.services.curation.crop_listing import crop_list_body
-from src.services.curation.image_join import join_truncated
+from src.services.curation.crop_listing import crop_page
 from src.services.curation.image_view import ImageQuery, image_page_counted
-from src.services.curation.list_counts import carried_counts, page_counts, page_hidden
-from src.services.curation.list_cursor import split_page
-from src.services.curation.wire import serialize_items
-from src.services.embedding_spaces.readers import item_state_fields, vector_source_excludes
+from src.services.curation.wire import serialize_records
 
 
 if TYPE_CHECKING:
-    from src.services.curation.crop_listing import CropListQuery
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.domain.item_filter import ItemFilter
     from src.services.embedding_spaces.readers import WriteFields
 
 LIMIT_MAX: Final = 200
@@ -107,40 +105,32 @@ def _page(
 
 
 async def detections_table(
-    opensearch: Any,
-    listing: CropListQuery,
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    item_filter: ItemFilter,
     columns: list[TableColumn],
     *,
     table_sort: str,
+    list_sort: str,
     cursor: str | None,
     limit: int,
 ) -> TablePage:
-    """A page of the items ``listing`` matches (raises ``CursorError`` for a foreign cursor)."""
-    carried = carried_counts(cursor, sort_id=listing.sort_id)
-    hidden = await page_hidden(
-        opensearch,
-        carried,
-        listing.filter_clauses,
+    """A page of the items ``item_filter`` matches, read from the record.
+
+    Raises :class:`~src.services.curation.list_cursor.CursorError` for a foreign cursor and
+    :class:`~src.db.queries.item_filter.FilterNotMovedError` for a filter of a family that has not
+    moved."""
+    page = await crop_page(
+        session,
+        project_id,
+        item_filter,
+        sort_id=list_sort,
         include_test=False,
-        include_excluded='excluded' in listing.item_filter.review_status,
-    )
-    body = crop_list_body(
-        listing,
+        include_excluded='excluded' in item_filter.review_status,
         cursor=cursor,
         limit=limit,
-        vector_excludes=await vector_source_excludes(),
-        count_total=carried is None,
     )
-    resp = await opensearch.search(index=items_index(), body=body)
-    counts = page_counts(carried, resp, hidden)
-    hits, next_cursor = split_page(
-        resp['hits']['hits'], sort_id=listing.sort_id, limit=limit, carry=counts.as_carry()
-    )
-    state_fields = await item_state_fields()
-    wires = serialize_items(
-        [(h.get('_id', ''), h.get('_source') or {}) for h in hits], state_fields=state_fields
-    )
-    await attach_item_display_nos(wires)
+    wires = serialize_records(page.records)
     ids = [c.id for c in columns]
     return _page(
         'detections',
@@ -154,13 +144,13 @@ async def detections_table(
             )
             for w in wires
         ],
-        narrowed=not listing.item_filter.is_empty(),
-        next_cursor=next_cursor,
-        total=counts.total,
+        narrowed=not item_filter.is_empty(),
+        next_cursor=page.next_cursor,
+        **page.counts.total.as_wire(),
         limit=limit,
         sort_applied=table_sort,
-        hidden=counts.hidden,
-        join_truncated=join_truncated(listing.image_join),
+        hidden=page.counts.hidden_wire(),
+        join_truncated=False,
     )
 
 
