@@ -19,7 +19,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.config import get_region_fields
-from src.services.curation.wire import ITEM_WIRE_KEYS
 
 
 F = get_region_fields()
@@ -385,20 +384,6 @@ def test_patch_region_meta_response_reports_wire_names(
     assert resp.status_code == 200, resp.text
     updated_fields = resp.json()['updated_fields']
     assert updated_fields == ['region_status']
-
-
-def test_get_crop_returns_shared_wire_item(app_client: TestClient, fake_os: _FakeRegionOS) -> None:
-    """``GET /crops/{id}`` returns the shared wire item, never the raw
-    OpenSearch ``_source``."""
-    app_client.patch(
-        '/curation/projects/default/crops/crop-1/region_meta',
-        json={'region_status': 'detected', 'region_label_source': 'human'},
-    )
-    resp = app_client.get('/curation/projects/default/crops/crop-1')
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body['region_status'] == 'detected'
-    assert set(body) == ITEM_WIRE_KEYS
 
 
 # ---------------------------------------------------------------------------

@@ -18,8 +18,6 @@
     "id",
     "crop_id",
     "image_id",
-    "image_path",
-    "source_image_path",
     "bbox_norm",
     "class_id",
     "class_name",
@@ -1099,11 +1097,6 @@
         "title": "Image Id",
         "type": "string"
       },
-      "image_path": {
-        "default": "",
-        "title": "Image Path",
-        "type": "string"
-      },
       "import_ids": {
         "items": {
           "type": "string"
@@ -1778,11 +1771,6 @@
       "source": {
         "default": "",
         "title": "Source",
-        "type": "string"
-      },
-      "source_image_path": {
-        "default": "",
-        "title": "Source Image Path",
         "type": "string"
       },
       "source_prompt": {

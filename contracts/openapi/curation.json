@@ -8833,6 +8833,12 @@
             "description": "0-based position in the list; null when not in it.",
             "title": "Index"
           },
+          "index_capped": {
+            "default": false,
+            "description": "`index` is a lower bound: more than 10,000 items come before this one.",
+            "title": "Index Capped",
+            "type": "boolean"
+          },
           "reason": {
             "anyOf": [
               {
@@ -8862,9 +8868,21 @@
             "title": "Reason Message"
           },
           "total": {
-            "description": "Items in the list.",
+            "description": "Items in the list; at most 10,000 when `total_capped`.",
             "title": "Total",
             "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more items than `total` says.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count did not finish in time; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
           }
         },
         "required": [
@@ -9125,12 +9143,6 @@
             ],
             "description": "What this page hides; null for an id lookup."
           },
-          "join_truncated": {
-            "default": false,
-            "description": "The area, location or group predicates matched more images than the join could use, so the page may be incomplete.",
-            "title": "Join Truncated",
-            "type": "boolean"
-          },
           "limit": {
             "title": "Limit",
             "type": "integer"
@@ -9204,8 +9216,21 @@
             ]
           },
           "total": {
+            "description": "Items in the list; at most 10,000 when `total_capped`.",
             "title": "Total",
             "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more items than `total` says.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count did not finish in time; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
           },
           "version": {
             "anyOf": [
@@ -14342,6 +14367,12 @@
       "HiddenCounts": {
         "description": "Items a list leaves out, counted over the items that match the request's filter.",
         "properties": {
+          "capped": {
+            "default": false,
+            "description": "A count above is a lower bound: it stopped at 10,000 or did not finish in time.",
+            "title": "Capped",
+            "type": "boolean"
+          },
           "excluded": {
             "description": "Items matching the filter that are ignored (0 when included).",
             "title": "Excluded",
@@ -17832,11 +17863,6 @@
             "title": "Image Id",
             "type": "string"
           },
-          "image_path": {
-            "default": "",
-            "title": "Image Path",
-            "type": "string"
-          },
           "import_ids": {
             "items": {
               "type": "string"
@@ -18461,11 +18487,6 @@
           "source": {
             "default": "",
             "title": "Source",
-            "type": "string"
-          },
-          "source_image_path": {
-            "default": "",
-            "title": "Source Image Path",
             "type": "string"
           },
           "source_prompt": {
@@ -31558,11 +31579,6 @@
             "title": "Image Id",
             "type": "string"
           },
-          "image_path": {
-            "default": "",
-            "title": "Image Path",
-            "type": "string"
-          },
           "import_ids": {
             "items": {
               "type": "string"
@@ -32228,11 +32244,6 @@
           "source": {
             "default": "",
             "title": "Source",
-            "type": "string"
-          },
-          "source_image_path": {
-            "default": "",
-            "title": "Source Image Path",
             "type": "string"
           },
           "source_prompt": {
@@ -35965,11 +35976,6 @@
             "title": "Image Id",
             "type": "string"
           },
-          "image_path": {
-            "default": "",
-            "title": "Image Path",
-            "type": "string"
-          },
           "import_ids": {
             "items": {
               "type": "string"
@@ -36599,11 +36605,6 @@
           "source": {
             "default": "",
             "title": "Source",
-            "type": "string"
-          },
-          "source_image_path": {
-            "default": "",
-            "title": "Source Image Path",
             "type": "string"
           },
           "source_prompt": {
@@ -38001,11 +38002,6 @@
             "title": "Image Id",
             "type": "string"
           },
-          "image_path": {
-            "default": "",
-            "title": "Image Path",
-            "type": "string"
-          },
           "import_ids": {
             "items": {
               "type": "string"
@@ -38678,11 +38674,6 @@
           "source": {
             "default": "",
             "title": "Source",
-            "type": "string"
-          },
-          "source_image_path": {
-            "default": "",
-            "title": "Source Image Path",
             "type": "string"
           },
           "source_prompt": {
@@ -40454,8 +40445,21 @@
             "type": "array"
           },
           "total": {
+            "description": "Rows in the table; at most 10,000 when `total_capped`.",
             "title": "Total",
             "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The table has more rows than `total` says.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count did not finish in time; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
           }
         },
         "required": [
@@ -51749,7 +51753,7 @@
     },
     "/curation/projects/{project}/crops/locate": {
       "get": {
-        "description": "Where ``crop_id`` sits in the list ``GET /crops`` serves for the same filters and sort.\n\n``index`` is the 0-based position; ``cursor_before`` starts a page at the crop (null for the\nfirst row) and ``cursor_after`` resumes right after it, so a deep link loads one page whatever\nthe depth. Not in the list: ``index`` and the cursors are null and ``reason`` is\n``not_found`` (no such crop) or ``filtered_out``. The computed orders have no stable position\nand answer 400.",
+        "description": "Where ``crop_id`` sits in the list ``GET /crops`` serves for the same filters and sort.\n\n``index`` is the 0-based position, ``index_capped`` when more than 10,000 items come before\nit; ``cursor_before`` starts a page at the crop (null for the first row) and ``cursor_after``\nresumes right after it, so a deep link loads one page whatever the depth. Not in the list:\n``index`` and the cursors are null and ``reason`` is ``not_found`` (no such crop) or\n``filtered_out``. The computed orders have no stable position and answer 400.",
         "operationId": "locate_crop_curation_projects__project__crops_locate_get",
         "parameters": [
           {
@@ -52828,7 +52832,7 @@
     },
     "/curation/projects/{project}/crops/{crop_id}": {
       "get": {
-        "description": "Return the authoritative item document by id.\n\nUsed by the labeler's review-queue \"Back\" path so the operator sees\nwhat was actually persisted (not a stale local snapshot). Same wire\nitem as ``GET /crops`` and ``GET /review/{tab}`` — never the raw\nOpenSearch ``_source``, whose region keys follow ``RegionFields``\nstorage names.",
+        "description": "Return the item by id, as stored now.\n\nUsed by the labeler's review-queue \"Back\" path so the operator sees what was actually\npersisted (not a stale local snapshot). Same wire item as ``GET /crops`` and\n``GET /review/{tab}``, with the whole capture block and the outlines of its boxes.",
         "operationId": "get_crop_curation_projects__project__crops__crop_id__get",
         "parameters": [
           {

@@ -8,6 +8,8 @@ from src.db.queries.item_filter.registry import (
     FilterSql,
     item_filter_sql,
     known_fields,
+    refuse_pending,
+    set_fields,
 )
 from src.db.queries.item_filter.scope import Binder, FilterScope
 
@@ -22,5 +24,7 @@ __all__ = [
     'FilterSql',
     'item_filter_sql',
     'known_fields',
+    'refuse_pending',
+    'set_fields',
     'visibility_clauses',
 ]

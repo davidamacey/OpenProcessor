@@ -238,23 +238,12 @@ class _FakeOS:
 
 
 def test_classifier_conf_lt_filter_uses_confidence_field() -> None:
-    fake = _FakeOS()
-    client = _crops_client(fake)
-    resp = client.get('/curation/projects/default/crops', params={'classifier_conf_lt': 0.5})
-    assert resp.status_code == 200, resp.text
+    from src.db.queries.item_filter import FilterScope, item_filter_sql
+    from src.domain.item_filter import ItemFilter
 
-    body = fake.bodies[-1]
-    assert not _has_field(body['query'], 'classifier_raw_confidence')
-    filt = body['query']['bool']['filter']
-    gate = next(c for c in filt if 'bool' in c and 'should' in c['bool'])
-    should = gate['bool']['should']
-    assert {'terms': {'class_source': sorted(unlabeled_proposal_class_sources())}} in should
-    classifier_branch = next(
-        c
-        for c in should
-        if 'bool' in c and any('class_source' in m.get('terms', {}) for m in c['bool']['filter'])
-    )
-    assert {'terms': {'class_source': sorted(classifier_class_sources())}} in classifier_branch[
-        'bool'
-    ]['filter']
-    assert {'range': {'confidence': {'lt': 0.5}}} in classifier_branch['bool']['filter']
+    sql = item_filter_sql(ItemFilter(classifier_conf_lt=0.5), FilterScope())
+    assert 'classifier_raw_confidence' not in sql.where
+    assert 's.class_confidence < ' in sql.where
+    assert sorted(classifier_class_sources()) in sql.params.values()
+    assert sorted(unlabeled_proposal_class_sources()) in sql.params.values()
+    assert 0.5 in sql.params.values()

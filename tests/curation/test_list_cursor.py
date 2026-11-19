@@ -8,22 +8,24 @@ from typing import Any
 
 import pytest
 
-from src.services.curation.list_cursor import (
-    CursorError,
+from src.db.queries.keyset import (
     CursorState,
     Segment,
     SortKey,
     SortSpec,
     before_clause,
+    keyset_clause,
+    order_by,
+    sort_spec,
+)
+from src.services.curation.list_cursor import (
+    CursorError,
     cursor_carry,
     cursor_for_row,
     decode_cursor,
     decode_cursor_state,
     encode_cursor,
-    keyset_clause,
-    order_by,
     page_body,
-    sort_spec,
     split_page,
     split_rows,
 )
@@ -392,3 +394,20 @@ def test_a_sort_with_two_nullable_keys_or_a_nullable_tiebreak_is_refused() -> No
         )
     with pytest.raises(ValueError, match='direction'):
         sort_spec('y', [], tiebreak='t', tiebreak_kind='bigint')
+
+
+def test_a_wall_clock_time_round_trips_as_a_timestamp_without_a_zone() -> None:
+    taken = sort_spec(
+        'taken_at:desc',
+        [SortKey('c.taken_local', 'timestamp', 'desc', nullable=True)],
+        tiebreak='p.photo_key',
+        tiebreak_kind='bigint',
+    )
+    wall = dt.datetime.fromisoformat('2026-03-04T05:06:07.250000')
+    state = decode_cursor_state(cursor_for_row(taken, {'k0': wall, 'k1': 9}), taken)
+    assert state.after == [wall, 9]
+    assert 'CAST(:ks0 AS timestamp)' in keyset_clause(taken, state.after).sql
+    with pytest.raises(CursorError, match='zone'):
+        decode_cursor_state(
+            encode_cursor('taken_at:desc', ['2026-03-04T05:06:07+00:00', 9], seg='v'), taken
+        )

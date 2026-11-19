@@ -69,16 +69,24 @@ def _is_set(column: str, wanted: bool) -> str:
     return f's.{column} IS NOT NULL' if wanted else f's.{column} IS NULL'
 
 
+def _class_names_clause(scope: FilterScope, b: Binder) -> str:
+    """A registry class by its family; a name the registry lacks, by the detector's proposal on
+    items that have no class."""
+    branches: list[str] = []
+    if scope.class_family:
+        branches.append(f's.class_id = ANY({b.bind(list(scope.class_family), cast="integer[]")})')
+    if scope.proposal_names:
+        proposals = b.bind(name_spellings(list(scope.proposal_names)), cast='text[]')
+        branches.append(
+            f's.class_id IS NULL AND EXISTS ({_ON_DETECTION} AND lower(d.proposal_name) = ANY({proposals}))'
+        )
+    return '(' + ' OR '.join(f'({x})' for x in branches) + ')' if branches else 'FALSE'
+
+
 def _class_clauses(f: ItemFilter, scope: FilterScope, b: Binder) -> list[str]:
     out: list[str] = []
     if f.class_names:
-        family = b.bind(list(scope.class_family), cast='integer[]')
-        proposals = b.bind(name_spellings(f.class_names), cast='text[]')
-        # A detector's proposal names an item only while the item has no class.
-        out.append(
-            f'(s.class_id = ANY({family}) OR (s.class_id IS NULL AND EXISTS ({_ON_DETECTION} '
-            f'AND lower(d.proposal_name) = ANY({proposals}))))'
-        )
+        out.append(_class_names_clause(scope, b))
     if f.exclude_class_names:
         family = b.bind(list(scope.exclude_family), cast='integer[]')
         out.append(f'NOT (coalesce(s.class_id, -1) = ANY({family}))')

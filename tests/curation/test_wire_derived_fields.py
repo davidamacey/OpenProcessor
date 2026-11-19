@@ -203,69 +203,6 @@ def test_probe_actionable_exactly_at_threshold_is_actionable() -> None:
     )
 
 
-# ------------------------------------------------------------- GET /crops?ids=
-
-
-def test_crops_by_ids_returns_items_in_request_order() -> None:
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-
-    from curation.query_fakes import QueryFakeOpenSearch
-    from src.config import get_curation_config
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-
-    items = get_curation_config().items_index
-    fake = QueryFakeOpenSearch(
-        {items: {k: {'crop_id': k, 'class_id': 1, 'class_source': 'vlm'} for k in 'abc'}}
-    )
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
-    with TestClient(app) as client:
-        r = client.get('/curation/projects/default/crops', params={'ids': 'c,gone,a'})
-        assert r.status_code == 200, r.text
-        body = r.json()
-        assert [c['crop_id'] for c in body['crops']] == ['c', 'a']
-        assert body['total'] == 2
-        assert body['crops'][0]['proposed_class_id'] == 1
-        too_many = ','.join(f'x{i}' for i in range(501))
-        assert (
-            client.get('/curation/projects/default/crops', params={'ids': too_many}).status_code
-            == 400
-        )
-
-
-def test_crops_needs_new_class_and_source_filters() -> None:
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-
-    from curation.query_fakes import QueryFakeOpenSearch
-    from src.config import get_curation_config
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-
-    items = get_curation_config().items_index
-    fake = QueryFakeOpenSearch(
-        {
-            items: {
-                'f': {'crop_id': 'f', 'needs_new_class': True, 'source': 'disk_a'},
-                'n': {'crop_id': 'n', 'source': 'disk_b'},
-            }
-        }
-    )
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
-    with TestClient(app) as client:
-        r = client.get('/curation/projects/default/crops', params={'needs_new_class': 'true'})
-        assert [c['crop_id'] for c in r.json()['crops']] == ['f']
-        r = client.get('/curation/projects/default/crops', params={'source': 'disk_b'})
-        assert [c['crop_id'] for c in r.json()['crops']] == ['n']
-
-
 # --------------------------------------------------------------- display name
 
 

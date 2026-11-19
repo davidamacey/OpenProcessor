@@ -88,7 +88,14 @@ def _is_set(f: ItemFilter, name: str) -> bool:
     return bool(getattr(f, name) != default)
 
 
-def _refuse_pending(f: ItemFilter) -> None:
+def set_fields(f: ItemFilter) -> frozenset[str]:
+    """The fields of ``f`` that differ from their default."""
+    return frozenset(name for name in ItemFilter.model_fields if _is_set(f, name))
+
+
+def refuse_pending(f: ItemFilter) -> None:
+    """Raise :class:`FilterNotMovedError` when ``f`` sets a field of a family that has not moved;
+    callers run it before they open a transaction."""
     for family, fields in PENDING.items():
         used = tuple(name for name in fields if _is_set(f, name))
         if used:
@@ -110,7 +117,7 @@ def item_filter_sql(
         FilterNotMovedError: a field of a family that has not moved is set.
         ValueError: a malformed band or id.
     """
-    _refuse_pending(f)
+    refuse_pending(f)
     binder = Binder()
     parts: list[str] = []
     for family in FAMILIES.values():

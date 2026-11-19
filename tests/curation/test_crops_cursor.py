@@ -1,32 +1,18 @@
-"""`GET /crops` sorts: the served options and the class, detector class and validated orders."""
+"""`GET /crops` sorts and cursors: the served options, the refusal of a foreign cursor, the empty
+states and the totals envelope. The order the rows come in is the database tests' (the keyset form
+of every sort: `tests/curation/test_list_cursor.py`, `tests/db/test_item_reads.py`)."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+import pytest
 
-from curation.paging_fakes import PagingOpenSearch, crops_client
-from src.config.curation_accessors import base_curation_config
+from curation.crops_route_fakes import BASE, Scripted, counts, record, scripted_client
+from src.db.queries.item_filter import FilterNotMovedError
+from src.db.queries.keyset import SortNotMovedError
+from src.domain.list_totals import Total
 from src.services.curation.crop_browse import CROP_SORT_FIELDS, CROP_SORT_LABELS
-
-
-if TYPE_CHECKING:
-    import pytest
-
-ITEMS = base_curation_config().items_index
-BASE = '/curation/projects/default'
-
-
-def _doc(n: int, **extra: Any) -> dict[str, Any]:
-    return {
-        'crop_id': f'c{n:05d}',
-        'image_id': f'img-{n}',
-        'bbox_norm': [0.1, 0.1, 0.5, 0.5],
-        **extra,
-    }
-
-
-def _ids(body: dict[str, Any]) -> list[str]:
-    return [c['id'] for c in body['crops']]
+from src.services.curation.crop_listing import CropPage
+from src.services.curation.list_cursor import CursorError
 
 
 def test_every_sort_field_labels_both_directions() -> None:
@@ -37,7 +23,8 @@ def test_every_sort_field_labels_both_directions() -> None:
 
 
 def test_sort_options_are_served_with_labels(monkeypatch: pytest.MonkeyPatch) -> None:
-    client = crops_client(PagingOpenSearch({ITEMS: {'a': _doc(1)}}), monkeypatch)
+    script = Scripted()
+    client = scripted_client(monkeypatch, script)
     body = client.get(f'{BASE}/crops').json()
     assert body['sort_applied'] == 'updated_at:desc'
     options = {o['id']: o['label'] for o in body['sort_options']}
@@ -46,96 +33,131 @@ def test_sort_options_are_served_with_labels(monkeypatch: pytest.MonkeyPatch) ->
     assert {'class_name:asc', 'detector_class_name:desc', 'validated:desc'} <= set(options)
     explicit = client.get(f'{BASE}/crops', params={'sort': 'confidence'}).json()
     assert explicit['sort_applied'] == 'confidence:desc'
+    assert script.page_calls[-1]['sort_id'] == 'confidence:desc'
 
 
-def test_sort_by_class_name_and_validated(monkeypatch: pytest.MonkeyPatch) -> None:
-    docs = {
-        'c1': _doc(1, class_name='truck', detector_class_name='bus', class_validated=True),
-        'c2': _doc(2, class_name='bike', detector_class_name='car', class_validated=False),
-        'c3': _doc(3),
-        'c4': _doc(4, class_name='car', detector_class_name='bike', class_validated=True),
-    }
-    client = crops_client(PagingOpenSearch({ITEMS: docs}), monkeypatch)
-
-    def ids(sort: str) -> list[str]:
-        r = client.get(f'{BASE}/crops', params={'sort': sort})
-        assert r.status_code == 200, r.text
-        return _ids(r.json())
-
-    assert ids('class_name:asc') == ['c00002', 'c00004', 'c00001', 'c00003']
-    assert ids('class_name:desc') == ['c00001', 'c00004', 'c00002', 'c00003']
-    assert ids('detector_class_name:asc') == ['c00004', 'c00001', 'c00002', 'c00003']
-    assert ids('validated:desc') == ['c00001', 'c00004', 'c00002', 'c00003']
-    assert ids('validated:asc') == ['c00002', 'c00001', 'c00004', 'c00003']
+def test_a_page_serves_its_records_totals_hidden_counts_and_cursor(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    page = CropPage(
+        [record(2, class_name='car'), record(1)],
+        'next-cursor',
+        counts(Total(10_000, capped=True), holdout=3, excluded=1, capped=True),
+    )
+    client = scripted_client(monkeypatch, Scripted(page=page))
+    body = client.get(f'{BASE}/crops', params={'limit': 2}).json()
+    assert [c['class_name'] for c in body['crops']] == ['car', '']
+    assert (body['total'], body['total_capped'], body['total_unknown']) == (10_000, True, False)
+    assert body['next_cursor'] == 'next-cursor'
+    assert body['hidden'] == {'test_holdout': 3, 'excluded': 1, 'capped': True}
+    assert 'join_truncated' not in body
+    assert all('image_path' not in c and 'source_image_path' not in c for c in body['crops'])
 
 
-def _big_client(monkeypatch: pytest.MonkeyPatch, n: int) -> Any:
-    docs = {
-        f'c{i:05d}': _doc(i, confidence=round((i % 97) / 97, 4), class_name=f'k{i % 5}')
-        for i in range(n)
-    }
-    return crops_client(PagingOpenSearch({ITEMS: docs}), monkeypatch)
+def test_an_unknown_total_is_served_as_unknown(monkeypatch: pytest.MonkeyPatch) -> None:
+    page = CropPage([record(1)], None, counts(Total.not_counted()))
+    body = scripted_client(monkeypatch, Scripted(page=page)).get(f'{BASE}/crops').json()
+    assert (body['total_unknown'], body['total_capped']) == (True, False)
 
 
-def test_reads_past_ten_thousand(monkeypatch: pytest.MonkeyPatch) -> None:
-    n = 10_050
-    client = _big_client(monkeypatch, n)
-    seen: list[str] = []
-    cursor = None
-    pages = 0
-    while True:
-        params: dict[str, Any] = {'limit': 500, 'sort': 'confidence:asc'}
-        if cursor:
-            params['cursor'] = cursor
-        r = client.get(f'{BASE}/crops', params=params)
-        assert r.status_code == 200, r.text
-        body = r.json()
-        assert 'page' not in body
-        assert body['total'] == n
-        seen += _ids(body)
-        cursor = body['next_cursor']
-        pages += 1
-        if cursor is None:
-            break
-    assert pages == 21
-    assert len(seen) == len(set(seen)) == n
+def test_the_filter_and_visibility_reach_the_service(monkeypatch: pytest.MonkeyPatch) -> None:
+    script = Scripted()
+    client = scripted_client(monkeypatch, script)
+    client.get(
+        f'{BASE}/crops',
+        params={
+            'class_name': 'car',
+            'include_test': 'true',
+            'review_status': 'excluded',
+            'limit': 7,
+        },
+    )
+    call = script.page_calls[-1]
+    assert call['filter'].class_names == ['car']
+    assert (call['include_test'], call['include_excluded'], call['limit']) == (True, True, 7)
+    assert call['cursor'] is None
+    client.get(f'{BASE}/crops')
+    plain = script.page_calls[-1]
+    assert (plain['include_test'], plain['include_excluded']) == (False, False)
 
 
 def test_cursor_of_another_sort_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
-    client = _big_client(monkeypatch, 30)
-    first = client.get(f'{BASE}/crops', params={'limit': 5, 'sort': 'confidence:asc'}).json()
-    for sort in ('confidence:desc', 'class_name:asc'):
-        r = client.get(
-            f'{BASE}/crops', params={'limit': 5, 'sort': sort, 'cursor': first['next_cursor']}
-        )
-        assert r.status_code == 400
-        assert r.json()['detail']['error'] == 'cursor_invalid'
-    assert client.get(f'{BASE}/crops', params={'cursor': '!!'}).status_code == 400
+    script = Scripted(page=CursorError('cursor belongs to a different sort'))
+    client = scripted_client(monkeypatch, script)
+    r = client.get(f'{BASE}/crops', params={'sort': 'confidence:desc', 'cursor': 'x'})
+    assert r.status_code == 400
+    assert r.json()['detail']['error'] == 'cursor_invalid'
+    assert script.page_calls[-1]['cursor'] == 'x'
 
 
-def test_a_sort_with_missing_values_pages_without_repeats(monkeypatch: pytest.MonkeyPatch) -> None:
-    docs = {
-        f'c{i:05d}': _doc(i, **({'class_name': f'k{i % 3}'} if i % 4 else {})) for i in range(40)
-    }
-    client = crops_client(PagingOpenSearch({ITEMS: docs}), monkeypatch)
-    seen: list[str] = []
-    cursor = None
-    while True:
-        params: dict[str, Any] = {'limit': 7, 'sort': 'class_name:asc'}
-        if cursor:
-            params['cursor'] = cursor
-        body = client.get(f'{BASE}/crops', params=params).json()
-        seen += _ids(body)
-        cursor = body['next_cursor']
-        if cursor is None:
-            break
-    assert len(seen) == len(set(seen)) == 40
+@pytest.mark.parametrize(
+    'refusal',
+    [
+        FilterNotMovedError('photos', ('source',)),
+        SortNotMovedError(
+            'Sorting by cluster fit is not available yet: the cluster filter has not moved.'
+        ),
+    ],
+)
+def test_a_family_that_has_not_moved_is_a_400_with_its_sentence(
+    monkeypatch: pytest.MonkeyPatch, refusal: Exception
+) -> None:
+    client = scripted_client(monkeypatch, Scripted(page=refusal))
+    r = client.get(f'{BASE}/crops')
+    assert r.status_code == 400
+    assert r.json()['detail'] == str(refusal)
+
+
+def test_a_text_match_on_another_box_has_not_moved(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = scripted_client(monkeypatch, Scripted())
+    r = client.get(f'{BASE}/crops', params={'same_text_as': f'{"a" * 32}:b1'})
+    assert r.status_code == 400
+    assert 'boxes' in r.json()['detail']
+
+
+def test_a_malformed_value_is_a_400(monkeypatch: pytest.MonkeyPatch) -> None:
+    script = Scripted(page=ValueError('unknown sort field'))
+    r = scripted_client(monkeypatch, script).get(f'{BASE}/crops', params={'sort': 'nope'})
+    assert r.status_code == 400
 
 
 def test_an_empty_list_says_why(monkeypatch: pytest.MonkeyPatch) -> None:
-    client = crops_client(PagingOpenSearch({ITEMS: {}}), monkeypatch)
+    client = scripted_client(monkeypatch, Scripted())
     plain = client.get(f'{BASE}/crops').json()
     assert (plain['empty_reason'], plain['next_cursor']) == ('no_items', None)
     assert plain['empty_message']
     narrowed = client.get(f'{BASE}/crops', params={'class_name': 'nothing'}).json()
     assert narrowed['empty_reason'] == 'no_match'
+
+
+def test_ids_are_read_by_set_in_the_order_asked_and_a_bad_id_is_a_400(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    script = Scripted(by_ids=[record(2), record(1)])
+    client = scripted_client(monkeypatch, script)
+    wanted = [f'{n:032x}' for n in (2, 1)]
+    body = client.get(f'{BASE}/crops', params={'ids': ','.join(wanted)}).json()
+    assert [c['id'] for c in body['crops']] == wanted
+    assert body['sort_applied'] == 'ids'
+    assert len(script.record_ids[-1]) == 2
+    assert client.get(f'{BASE}/crops', params={'ids': 'not-an-id'}).status_code == 400
+    too_many = ','.join(f'{n:032x}' for n in range(501))
+    assert client.get(f'{BASE}/crops', params={'ids': too_many}).status_code == 400
+
+
+def test_one_crop_is_read_by_its_id_with_the_outlines_and_the_whole_capture(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    script = Scripted(by_ids=[record(5, class_name='car')])
+    client = scripted_client(monkeypatch, script)
+    body = client.get(f'{BASE}/crops/{5:032x}').json()
+    assert body['crop_id'] == f'{5:032x}'
+    assert body['class_name'] == 'car'
+    assert 'image_path' not in body
+    assert script.record_masks == [True]
+
+
+def test_an_unknown_crop_is_a_404_and_a_malformed_id_a_400(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = scripted_client(monkeypatch, Scripted())
+    assert client.get(f'{BASE}/crops/{5:032x}').status_code == 404
+    assert client.get(f'{BASE}/crops/crop-1').status_code == 400

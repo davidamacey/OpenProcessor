@@ -168,13 +168,16 @@ def crops_page(
     n_pool: int | None = None,
     n_unembedded: int | None = None,
     suggested_reprocess: dict[str, Any] | None = None,
-    hidden: dict[str, int] | None = None,
-    join_truncated: bool = False,
+    hidden: dict[str, Any] | None = None,
+    total_capped: bool = False,
+    total_unknown: bool = False,
 ) -> dict[str, Any]:
     """``CropsPageResponse``-shaped envelope around serialized items."""
     reason, message = empty_state(total, narrowed=narrowed)
     return {
         'total': total,
+        'total_capped': total_capped,
+        'total_unknown': total_unknown,
         'next_cursor': next_cursor,
         'limit': limit,
         'crops': crops,
@@ -188,7 +191,6 @@ def crops_page(
         'n_unembedded': n_unembedded,
         'suggested_reprocess': suggested_reprocess,
         'hidden': hidden,
-        'join_truncated': join_truncated,
     }
 
 

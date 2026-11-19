@@ -1,83 +1,73 @@
-"""`GET /crops/locate`: where a crop sits in any `/crops` order, and the cursors around it."""
+"""`GET /crops/locate`: the route answers the service's position with the same filter and sort as
+the list. Positions and cursors against real rows are `tests/db/test_item_reads.py`."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
-
 import pytest
 
-from curation.paging_fakes import PagingOpenSearch, crops_client
-from src.config.curation_accessors import base_curation_config
+from curation.crops_route_fakes import BASE, ListLocation, Scripted, scripted_client
+from src.domain.list_totals import Total
+from src.services.curation.crop_listing import CropLocation
+from src.services.curation.list_locate import Absent
 
 
-if TYPE_CHECKING:
-    from fastapi.testclient import TestClient
-
-ITEMS = base_curation_config().items_index
-BASE = '/curation/projects/default'
-N = 40
+CROP = f'{5:032x}'
 
 
-def _docs() -> dict[str, dict[str, Any]]:
-    docs = {}
-    for i in range(N):
-        doc: dict[str, Any] = {
-            'crop_id': f'c{i:03d}',
-            'image_id': f'img-{i}',
-            'bbox_norm': [0.1, 0.1, 0.5, 0.5],
-            # ties on purpose: the crop_id tiebreak has to place equal values
-            'confidence': round((i % 7) / 7, 4),
-        }
-        if i % 5:
-            doc['class_name'] = 'car' if i % 2 else 'bus'
-        docs[doc['crop_id']] = doc
-    return docs
+def test_a_crop_in_view_serves_its_index_cursors_and_the_capped_flags(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    where = ListLocation(
+        index=10_000, total=10_000, cursor_before='before', cursor_after='after',
+        previous_id=f'{4:032x}', index_capped=True, total_capped=True,
+    )  # fmt: skip
+    script = Scripted(location=CropLocation(where, Total(10_000, capped=True)))
+    body = (
+        scripted_client(monkeypatch, script)
+        .get(
+            f'{BASE}/crops/locate',
+            params={'crop_id': CROP, 'sort': 'confidence:asc', 'class_name': 'car'},
+        )
+        .json()
+    )
+    assert body['in_view'] is True
+    assert (body['index'], body['index_capped']) == (10_000, True)
+    assert (body['total'], body['total_capped'], body['total_unknown']) == (10_000, True, False)
+    assert (body['cursor_before'], body['cursor_after']) == ('before', 'after')
+    assert body['reason'] is None
+    call = script.locate_calls[-1]
+    assert call['sort_id'] == 'confidence:asc'
+    assert call['filter'].class_names == ['car']
+    assert call['crop_id'].hex == CROP
 
 
-@pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    return crops_client(PagingOpenSearch({ITEMS: _docs()}), monkeypatch)
+@pytest.mark.parametrize(
+    ('reason', 'message'),
+    [('filtered_out', 'not in the current filtered view'), ('not_found', 'No such crop')],
+)
+def test_a_crop_not_in_the_list_says_why(
+    monkeypatch: pytest.MonkeyPatch, reason: str, message: str
+) -> None:
+    script = Scripted(location=CropLocation(Absent(reason), Total.exact(7)))  # type: ignore[arg-type]
+    body = (
+        scripted_client(monkeypatch, script)
+        .get(f'{BASE}/crops/locate', params={'crop_id': CROP})
+        .json()
+    )
+    assert body['in_view'] is False
+    assert body['index'] is None
+    assert (body['cursor_before'], body['cursor_after']) == (None, None)
+    assert body['reason'] == reason
+    assert message in body['reason_message']
+    assert body['total'] == 7
 
 
-def _ids(client: TestClient, **params: Any) -> list[str]:
-    r = client.get(f'{BASE}/crops', params=params)
-    assert r.status_code == 200, r.text
-    return [c['id'] for c in r.json()['crops']]
-
-
-@pytest.mark.parametrize('sort', ['confidence:asc', 'confidence:desc', 'class_name:asc'])
-def test_index_and_cursors(client: TestClient, sort: str) -> None:
-    everything = _ids(client, sort=sort, limit=500)
-    for target in ('c000', 'c013', 'c025', everything[-1]):
-        r = client.get(f'{BASE}/crops/locate', params={'crop_id': target, 'sort': sort})
-        assert r.status_code == 200, r.text
-        got = r.json()
-        position = everything.index(target)
-        assert got['in_view'] is True
-        assert got['index'] == position
-        assert got['total'] == N
-        assert got['reason'] is None
-        if position == 0:
-            assert got['cursor_before'] is None
-        else:
-            page = _ids(client, sort=sort, limit=5, cursor=got['cursor_before'])
-            assert page == everything[position : position + 5]
-        after = _ids(client, sort=sort, limit=5, cursor=got['cursor_after'])
-        assert after == everything[position + 1 : position + 6]
-
-
-def test_filtered_out(client: TestClient) -> None:
-    r = client.get(f'{BASE}/crops/locate', params={'crop_id': 'c005', 'class_name': 'car'})
-    assert r.status_code == 200, r.text
-    got = r.json()
-    assert (got['in_view'], got['index'], got['reason']) == (False, None, 'filtered_out')
-    assert got['cursor_before'] is None
-    assert got['cursor_after'] is None
-    assert got['reason_message']
-
-
-def test_an_unknown_crop_and_a_computed_order(client: TestClient) -> None:
-    missing = client.get(f'{BASE}/crops/locate', params={'crop_id': 'nope'}).json()
-    assert (missing['in_view'], missing['reason']) == (False, 'not_found')
-    r = client.get(f'{BASE}/crops/locate', params={'crop_id': 'c001', 'order': 'outliers'})
-    assert r.status_code == 400
+def test_a_computed_order_and_a_bad_crop_id_are_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = scripted_client(monkeypatch, Scripted())
+    assert (
+        client.get(
+            f'{BASE}/crops/locate', params={'crop_id': CROP, 'order': 'outliers'}
+        ).status_code
+        == 400
+    )
+    assert client.get(f'{BASE}/crops/locate', params={'crop_id': 'nope'}).status_code == 400

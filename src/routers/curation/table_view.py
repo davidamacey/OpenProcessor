@@ -7,11 +7,14 @@ from typing import Annotated
 
 from fastapi import HTTPException, Query
 
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
+from src.db.queries.item_filter import FilterNotMovedError
 from src.domain.image_query import ImageQuery, ImageQueryError
 from src.routers._errors import server_error
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import OpenSearchDep, router
-from src.routers.curation._crop_params import CropBrowse, resolve_listing
+from src.routers.curation._crop_params import CropBrowse, crop_filter
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._image_query_params import ImageViewQuery, image_query_refusal
 from src.routers.curation._item_filter_params import ItemFilterQuery
@@ -50,6 +53,7 @@ async def table_columns(opensearch: OpenSearchDep, rows: RowsQ = 'detections') -
 @router.get('/table', response_model=TablePage, tags=['Table'])
 async def table(
     opensearch: OpenSearchDep,
+    session: DbSessionDep,
     item_filter: ItemFilterQuery,
     view: ImageViewQuery,
     cursor: CursorQ = None,
@@ -83,12 +87,21 @@ async def table(
                 opensearch, q, await item_write_fields(), await get_location_policy(), shown
             )
             return page.model_copy(update={'sort_applied': table_sort})
-        listing = await resolve_listing(opensearch, item_filter, CropBrowse(sort=list_sort))
+        wanted_filter = crop_filter(item_filter, CropBrowse(sort=list_sort))
         return await detections_table(
-            opensearch, listing, shown, table_sort=table_sort, cursor=cursor, limit=limit
+            session,
+            current_project_id(),
+            wanted_filter,
+            shown,
+            table_sort=table_sort,
+            list_sort=list_sort,
+            cursor=cursor,
+            limit=limit,
         )
     except CursorError as exc:
         raise cursor_refused(exc) from exc
+    except FilterNotMovedError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ImageQueryError as exc:
         raise image_query_refusal(exc) from exc
     except HTTPException:
