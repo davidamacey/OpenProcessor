@@ -475,6 +475,18 @@ async def _serve_partition(client: Any, docs: list[dict[str, Any]]) -> int:
     return sum(1 for m in members if m.cluster_uid is not None)
 
 
+def empty_folder(folder: Path) -> None:
+    """Delete what is inside ``folder`` and keep the folder: the front and the frame engine
+    bind-mount these, and Docker re-creates a missing host folder as root."""
+    if not folder.is_dir():
+        return
+    for child in folder.iterdir():
+        if child.is_dir() and not child.is_symlink():
+            shutil.rmtree(child)
+        else:
+            child.unlink()
+
+
 async def _seed(args: argparse.Namespace) -> int:
     from src.config import get_curation_config, get_region_fields
     from src.services.classes.registry import get_class_registry
@@ -493,9 +505,7 @@ async def _seed(args: argparse.Namespace) -> int:
                 except OpenSearchException as exc:
                     print(f'  (wipe) {name}: {exc}')
             for sub in ('projects', 'state'):
-                target = Path(args.data_root) / sub
-                if target.is_dir():
-                    shutil.rmtree(target)
+                empty_folder(Path(args.data_root) / sub)
             jobs_dir = Path(args.data_root) / 'jobs'
             if jobs_dir.is_dir():
                 for stale_job in jobs_dir.iterdir():
