@@ -130,19 +130,19 @@ async def ensure_items_quality_fields(
     Adds ``crop_area_norm``, ``crop_rank_in_image``, ``blur_lap_var``,
     ``blur_lap_ratio`` and ``blur_full_var``. Additive
     ``PUT <index>/_mapping`` — idempotent. Mirrors the entries in
-    :func:`_items_body`; legacy items are populated by backfill scripts.
+    :func:`_items_body`; legacy items are populated by backfill scripts. One put per
+    field: an index created before the rank was mapped ``short`` keeps ``byte`` (a type
+    cannot change), and that conflict must not block the other four fields.
     """
     index = config.items_index
-    body = {
-        'properties': {
-            'crop_area_norm': {'type': 'float'},
-            'crop_rank_in_image': {'type': 'short'},
-            'blur_lap_var': {'type': 'float'},
-            'blur_lap_ratio': {'type': 'float'},
-            'blur_full_var': {'type': 'float'},
-        }
+    properties = {
+        'crop_area_norm': {'type': 'float'},
+        'crop_rank_in_image': {'type': 'short'},
+        'blur_lap_var': {'type': 'float'},
+        'blur_lap_ratio': {'type': 'float'},
+        'blur_full_var': {'type': 'float'},
     }
-    return await put_properties(client, index, body['properties'])
+    return await put_properties_one_by_one(client, index, properties)
 
 
 async def ensure_items_score_fields(

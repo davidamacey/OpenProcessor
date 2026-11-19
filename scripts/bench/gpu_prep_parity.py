@@ -23,7 +23,10 @@ At one photo in flight a change that does not touch arithmetic must give identic
 everything the engine controls. Model outputs that depend on the server's batch composition do not
 qualify even for an engine against itself, so the vector rows pass on a floor: the same engine
 against itself, at least two runs in the same hold (the hold takes three); the floor of each row
-is its worst value over every pair of those runs (plan 17 section 1.2).
+is its worst value over every pair of those runs (plan 17 section 1.2). With more than one photo
+in flight (``--in-flight 32``) the share of bit-identical vectors depends on how the photos are
+grouped into batches: it is reported and cannot fail, and the minimum cosines must reach the
+absolute bounds ``WHOLE_COS_MIN_IN_FLIGHT`` and ``CROP_COS_MIN_IN_FLIGHT`` (ruling R-GF5-1).
 """
 
 from __future__ import annotations
@@ -400,6 +403,17 @@ _FLOOR_SHARES = (
 )
 _FLOOR_MINIMA = ('whole_cos_min', 'crop_cos_min')
 
+# With more than one photo in flight the minimum cosines are bound absolutely: the lowest cosine of
+# the worst Python-against-Python pair of gate phase 2b (hold of 18 November, ``h1_pairs.txt``)
+# was 0.99983 for the whole-frame vector and 0.99975 for the crop vectors, and the native engine
+# against Python was in the same band.
+WHOLE_COS_MIN_IN_FLIGHT = 0.9998
+CROP_COS_MIN_IN_FLIGHT = 0.9997
+_COS_MIN_IN_FLIGHT = {
+    'whole_cos_min': WHOLE_COS_MIN_IN_FLIGHT,
+    'crop_cos_min': CROP_COS_MIN_IN_FLIGHT,
+}
+
 
 def _share_of(num: str, den: str) -> Callable[[dict[str, float]], float]:
     return lambda summary: _share(summary[num], summary[den])
@@ -425,9 +439,12 @@ def verdict(
 ) -> list[dict[str, Any]]:
     """The rows of plan 17 section 1.2 for this comparison. Exact rows must have no difference at
     any load; the detections must be exact at one photo in flight and not worse than the floor
-    above; the vector rows must be no worse than the floor (the share bit-identical and the
-    minimum cosine); crop JPEGs: same count, same decoded pixels, and bytes identical or sizes
-    within :data:`JPEG_SIZE_TOLERANCE`."""
+    above; crop JPEGs: same count, same decoded pixels, and bytes identical or sizes within
+    :data:`JPEG_SIZE_TOLERANCE`. The vector rows depend on the load. At one photo in flight they
+    must be no worse than the floor (the share bit-identical and the minimum cosine). With more
+    in flight the share bit-identical depends on how the photos fall into batches, not on the
+    code, so it is reported and cannot fail, and the minimum cosines (the measure of what a search
+    returns) must reach the absolute bounds below (ruling R-GF5-1)."""
     rows: list[dict[str, Any]] = []
 
     def row(name: str, value: float, bound: float, ok: bool, kind: str) -> None:
@@ -446,10 +463,18 @@ def verdict(
         ('whole_bit_identical_share', 'whole_bit_identical', 'compared'),
         ('crop_vectors_bit_identical_share', 'crop_vectors_bit_identical', 'crop_vectors'),
     ):
-        value, bound = _share(summary[num], summary[den]), _share(floor[num], floor[den])
-        row(name, value, bound, value >= bound, 'floor')
+        value = _share(summary[num], summary[den])
+        if in_flight > 1:
+            row(name, value, _share(floor[num], floor[den]), True, 'report')
+        else:
+            bound = _share(floor[num], floor[den])
+            row(name, value, bound, value >= bound, 'floor')
     for name in ('whole_cos_min', 'crop_cos_min'):
-        row(name, summary[name], floor[name], summary[name] >= floor[name], 'floor')
+        if in_flight > 1:
+            bound = _COS_MIN_IN_FLIGHT[name]
+            row(name, summary[name], bound, summary[name] >= bound, 'minimum')
+        else:
+            row(name, summary[name], floor[name], summary[name] >= floor[name], 'floor')
     bytes_ok = summary['jpeg_differs'] == 0 or summary['jpeg_size_ratio_max'] <= JPEG_SIZE_TOLERANCE
     row('crop_jpeg_bytes_or_size', summary['jpeg_size_ratio_max'], JPEG_SIZE_TOLERANCE, bytes_ok,
         f'bytes identical, else sizes within {JPEG_SIZE_TOLERANCE:.1%}')  # fmt: skip
@@ -603,7 +628,13 @@ def main(argv: list[str] | None = None) -> int:
         help='a run of the same engine, given at least twice: the floor is the worst value of '
         'each row over every pair of the runs',
     )
-    cmp_.add_argument('--in-flight', type=int, default=1, help='the load of the captures')
+    cmp_.add_argument(
+        '--in-flight',
+        type=int,
+        default=1,
+        help='photos in flight in the captures: 1 binds the vector rows to the floor, more binds '
+        'the minimum cosines to absolute bounds and only reports the bit-identical share',
+    )
     inp = sub.add_parser('compare-inputs', help='what two engines handed the capture models')
     inp.add_argument('dir_a', type=Path)
     inp.add_argument('dir_b', type=Path)

@@ -233,3 +233,63 @@ async def test_a_whole_frame_larger_than_the_engines_bound_is_held_to_it(
     await whole_frame_store_key(photo, 8192)
     [call] = derived_engine.calls
     assert call['derived'].cuts[0].max_side == derived_keys.MAX_CUT_MAX_SIDE
+
+
+class _WorkerPool:
+    """The engine pool a Celery job opens for itself: counts opens and closes."""
+
+    def __init__(self) -> None:
+        self.closed = 0
+
+    async def close(self) -> None:
+        self.closed += 1
+
+
+@pytest.mark.asyncio
+async def test_a_job_without_the_api_pool_renders_on_a_pool_it_opens_and_closes(
+    derived_engine: FakeDerivedEngine,
+    photo: DerivedPhoto,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A Celery worker has no lifespan, so ``AppResources.frame_engine_pool`` is unset: the render
+    opens one pool in the job's own event loop (a gRPC aio channel belongs to its loop) and
+    closes it."""
+    from src.app.resources import AppResources
+    from src.clients import frame_engine
+    from src.services.curation import derived_files
+
+    opened: list[_WorkerPool] = []
+    used: list[object] = []
+
+    async def open_pool(*, pool_size: int, max_concurrent: int) -> _WorkerPool:
+        opened.append(_WorkerPool())
+        return opened[-1]
+
+    async def call_engine(pool: object, *args: Any, **kwargs: Any) -> Any:
+        used.append(pool)
+        return await derived_engine(pool, *args, **kwargs)
+
+    monkeypatch.setattr(AppResources, 'frame_engine_pool', None)
+    monkeypatch.setattr(frame_engine, 'open_pool', open_pool)
+    monkeypatch.setattr(derived_files, 'call_engine', call_engine)
+
+    await crop_store_key(photo, BOX)
+
+    assert used == opened
+    assert [p.closed for p in opened] == [1]
+
+
+@pytest.mark.asyncio
+async def test_a_render_in_the_api_uses_its_pool_and_opens_none(
+    derived_engine: FakeDerivedEngine,
+    photo: DerivedPhoto,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.clients import frame_engine
+
+    async def open_pool(**_: Any) -> None:
+        raise AssertionError('the API has its pool open')
+
+    monkeypatch.setattr(frame_engine, 'open_pool', open_pool)
+    await crop_store_key(photo, BOX)
+    assert len(derived_engine.calls) == 1

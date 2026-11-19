@@ -192,13 +192,53 @@ def test_a_vector_row_passes_on_the_floor_and_fails_below_it() -> None:
     floor = summary_of(par.compare_pair(row(), noisy), par.compare_pair(row(), row()))
     equal = summary_of(par.compare_pair(row(), row()), par.compare_pair(row(), row()))
     # the engine against the floor engine: no worse
-    assert passed(par.verdict(equal, floor, 32))['crop_vectors_bit_identical_share']
+    assert passed(par.verdict(equal, floor, 1))['crop_vectors_bit_identical_share']
     # a native engine whose vectors differ more often than the floor's two runs do
     worse = row(crop_embeddings=np.array([[0.9, 0.1, 0.0], [0.0, 0.9, 0.1]], np.float32))
     bad = summary_of(par.compare_pair(row(), worse), par.compare_pair(row(), worse))
-    got = passed(par.verdict(bad, floor, 32))
+    got = passed(par.verdict(bad, floor, 1))
     assert not got['crop_vectors_bit_identical_share']
     assert not got['crop_cos_min']
+
+
+def _lines(rows: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    return {r['row']: r for r in rows}
+
+
+def test_at_32_in_flight_the_bit_identical_share_is_reported_and_cannot_fail() -> None:
+    clean = summary_of(par.compare_pair(row(), row()), par.compare_pair(row(), row()))
+    # every vector differs in the last bit only: the cosines are far above the bounds
+    nudged = row(crop_embeddings=np.array([[1.0, 0.0, 0.00001], [0.0, 1.0, 0.00001]], np.float32))
+    low_share = summary_of(par.compare_pair(row(), nudged), par.compare_pair(row(), nudged))
+    assert low_share['crop_vectors_bit_identical'] < clean['crop_vectors_bit_identical']
+    assert low_share['crop_cos_min'] >= par.CROP_COS_MIN_IN_FLIGHT
+    rows = _lines(par.verdict(low_share, clean, 32))
+    for name in ('whole_bit_identical_share', 'crop_vectors_bit_identical_share'):
+        assert (rows[name]['kind'], rows[name]['pass']) == ('report', True)
+    assert rows['crop_vectors_bit_identical_share']['value'] < 1.0
+    assert all(r['pass'] for r in rows.values()), rows
+
+
+@pytest.mark.parametrize(('name', 'bound'), [('whole_cos_min', 0.9998), ('crop_cos_min', 0.9997)])
+def test_at_32_in_flight_a_cosine_below_its_bound_fails_and_the_bound_passes(
+    name: str, bound: float
+) -> None:
+    clean = summary_of(par.compare_pair(row(), row()))
+    assert (par.WHOLE_COS_MIN_IN_FLIGHT, par.CROP_COS_MIN_IN_FLIGHT) == (0.9998, 0.9997)
+    at_bound = {**clean, name: bound}
+    below = {**clean, name: bound - 0.0001}
+    ok = _lines(par.verdict(at_bound, clean, 32))[name]
+    assert (ok['pass'], ok['bound'], ok['kind']) == (True, bound, 'minimum')
+    assert not _lines(par.verdict(below, clean, 32))[name]['pass']
+
+
+def test_at_one_in_flight_the_floor_still_fails_a_low_share_and_a_cosine_above_the_bound() -> None:
+    clean = summary_of(par.compare_pair(row(), row()))
+    nudged = row(crop_embeddings=np.array([[1.0, 0.0, 0.00001], [0.0, 1.0, 0.00001]], np.float32))
+    low_share = summary_of(par.compare_pair(row(), nudged), par.compare_pair(row(), nudged))
+    rows = _lines(par.verdict(low_share, clean, 1))
+    assert rows['crop_vectors_bit_identical_share']['kind'] == 'floor'
+    assert not rows['crop_vectors_bit_identical_share']['pass']
 
 
 def pair_summaries(runs: list[list[dict[str, np.ndarray]]]) -> list[dict[str, float]]:
@@ -222,8 +262,8 @@ def test_the_floor_is_the_values_of_the_noisiest_pair_of_three_runs() -> None:
     for key in ('crop_vectors', 'crop_vectors_bit_identical', 'crop_cos_min'):
         assert floor[key] == noisy_pair[key], key
     # a run no noisier than the floor passes; the clean pair alone as the floor would fail it
-    assert passed(par.verdict(noisy_pair, floor, 32))['crop_vectors_bit_identical_share']
-    assert not passed(par.verdict(noisy_pair, par.worst_floor([clean_pair]), 32))[
+    assert passed(par.verdict(noisy_pair, floor, 1))['crop_vectors_bit_identical_share']
+    assert not passed(par.verdict(noisy_pair, par.worst_floor([clean_pair]), 1))[
         'crop_vectors_bit_identical_share'
     ]
 

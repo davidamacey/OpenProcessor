@@ -46,16 +46,16 @@ pub struct Rendered {
     whole: Option<Vec<f32>>,
     crops: Vec<Vec<f32>>,
     jpegs: Option<Vec<Bytes>>,
+    rows: usize,
     dim: usize,
 }
 
 impl Rendered {
-    /// The number of crops: the request's boxes, or the detections.
+    /// The number of crops: the request's boxes, or the detections. A plan whose branches make no
+    /// crop output (the region branch) still answers one row per box.
     #[must_use]
     pub fn rows(&self) -> usize {
-        self.crops
-            .len()
-            .max(self.jpegs.as_ref().map_or(0, Vec::len))
+        self.rows
     }
 
     /// The tensor of `name` when it depends on the picture's pixels, else `None`.
@@ -140,6 +140,7 @@ pub fn render(
         whole,
         crops,
         jpegs,
+        rows: rects.len(),
         dim,
     })
 }
