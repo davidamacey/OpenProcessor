@@ -149,7 +149,9 @@ def test_cluster_fails_when_sort_is_not_applied(fake, tmp_path):
     assert 'size_asc' in json.dumps(by_name(data)['cluster']['evidence'])
 
 
-def _label_ops_world(*, undo_works=True, dry_run_writes=False, holdout_moves=False):
+def _label_ops_world(
+    *, undo_works=True, dry_run_writes=False, holdout_moves=False, undo_job='completed'
+):
     """A small stateful project: 6 unvalidated crops, one holdout, one validated."""
     items = {
         f'c{i}': {'crop_id': f'c{i}', 'class_id': 0, 'label_validated': False,
@@ -160,7 +162,7 @@ def _label_ops_world(*, undo_works=True, dry_run_writes=False, holdout_moves=Fal
                   'class_source': 'vlm', 'test_holdout': True}  # fmt: skip
     items['v'] = {'crop_id': 'v', 'class_id': 0, 'label_validated': True,
                   'class_source': 'human', 'test_holdout': False}  # fmt: skip
-    world = {'items': items, 'ops': [], 'undone': False, 'prior': {}}
+    world = {'items': items, 'ops': [], 'undone': False, 'prior': {}, 'undo_result': {}}
 
     def crops(_p, q):
         if q.get('ids'):
@@ -179,7 +181,7 @@ def _label_ops_world(*, undo_works=True, dry_run_writes=False, holdout_moves=Fal
         if holdout_moves:
             items['h']['class_id'] = 5
         world['ops'].append('op1')  # type: ignore[attr-defined]
-        return 200, {'updated': len(body['crop_ids']), 'op_id': 'op1', 'conflicts': []}
+        return 202, {'op_id': 'op1', 'job_id': 'jb', 'status': 'queued'}
 
     def listing(_p):
         return 200, {'items': [{'op_id': 'op1', 'undoable': not world['undone'],
@@ -197,8 +199,21 @@ def _label_ops_world(*, undo_works=True, dry_run_writes=False, holdout_moves=Fal
         if undo_works:
             for i, old in world['prior'].items():  # type: ignore[attr-defined]
                 items[i].update(old)
-        return 200, {'op_id': 'op1', 'dry_run': dry, 'restored': len(world['prior']),  # type: ignore[arg-type]
-                     'kept_changed': 0, 'kept_holdout': 0}  # fmt: skip
+        world['undo_result'] = {'op_id': 'op1', 'dry_run': False, 'restored': len(world['prior']),  # type: ignore[arg-type]
+                                'kept_changed': 0, 'kept_holdout': 0}  # fmt: skip
+        return 202, {'op_id': 'op1', 'job_id': 'ju', 'status': 'queued'}
+
+    def batch_job(_p):
+        return 200, {
+            'job_id': 'jb',
+            'status': 'completed',
+            'result': {'updated': len(world['prior'])},  # type: ignore[arg-type]
+        }
+
+    def undo_job_view(_p):
+        if undo_job != 'completed':
+            return 200, {'job_id': 'ju', 'status': undo_job, 'result': None}
+        return 200, {'job_id': 'ju', 'status': 'completed', 'result': world['undo_result']}
 
     routes = _happy_routes()
     routes[('GET', f'{P}/classes')] = (200, {'classes': [{'class_id': 7}]})
@@ -206,6 +221,8 @@ def _label_ops_world(*, undo_works=True, dry_run_writes=False, holdout_moves=Fal
     routes[('PUT', f'{P}/crops/batch_label')] = (200, batch)
     routes[('GET', f'{P}/label_ops')] = (200, listing)
     routes[('POST', f'{P}/label_ops/op1/undo')] = (200, undo)
+    routes[('GET', f'{P}/jobs/jb')] = (200, batch_job)
+    routes[('GET', f'{P}/jobs/ju')] = (200, undo_job_view)
     return routes, world
 
 
@@ -244,6 +261,12 @@ def test_label_ops_fails_when_holdout_item_changes(fake, tmp_path):
     assert 'holdout' in json.dumps(ph['evidence'])
 
 
+def test_label_ops_fails_when_the_undo_job_fails(fake, tmp_path):
+    _proc, ph, _f, _w = _label_ops_run(fake, tmp_path, undo_job='failed')
+    assert ph['status'] == 'fail'
+    assert 'job ju failed' in json.dumps(ph['evidence'])
+
+
 def test_label_ops_skips_when_route_absent(fake, tmp_path):
     routes = _happy_routes()  # GET label_ops -> 404
     _proc, data = run(fake(routes), tmp_path, '--only', 'label_ops')
@@ -252,7 +275,7 @@ def test_label_ops_skips_when_route_absent(fake, tmp_path):
 
 def test_label_ops_requires_an_op_id(fake, tmp_path):
     routes, _world = _label_ops_world()
-    routes[('PUT', f'{P}/crops/batch_label')] = (200, {'updated': 4, 'op_id': None})
+    routes[('PUT', f'{P}/crops/batch_label')] = (202, {'op_id': None, 'job_id': 'jb'})
     f = fake(routes)
     _proc, data = run(f, tmp_path, '--only', 'label_ops')
     assert by_name(data)['label_ops']['status'] == 'fail'
