@@ -318,6 +318,38 @@ class TestPaddleOcrTextRecognizer:
         assert lines[0].box == pytest.approx((0.1, 0.1, 0.5, 0.3))
 
     @pytest.mark.asyncio
+    async def test_a_stub_shaped_answer_keeps_its_lines(self, engine: FakeEngine) -> None:
+        from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
+
+        _say(
+            engine,
+            boxes=[[0.1, 0.1, 0.9, 0.9]] * 2,
+            texts=['STOP', 'caf\u00e9'],
+            det_scores=[0.7, 0.7],
+            rec_scores=[0.9, 0.9],
+        )
+        lines = await PaddleOcrTextRecognizer(NEUTRAL_REGION_PROFILE).read_lines(PICTURE)
+        assert [ln.text for ln in lines] == ['STOP', 'caf\u00e9']
+
+    @pytest.mark.asyncio
+    async def test_lines_all_dropped_as_degenerate_are_warned_about(
+        self, engine: FakeEngine, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
+
+        _say(
+            engine,
+            boxes=[[0.0, 0.0, 0.0, 0.0]] * 2,
+            texts=['STOP', 'GO'],
+            det_scores=[0.7, 0.7],
+            rec_scores=[0.9, 0.9],
+        )
+        with caplog.at_level('WARNING'):
+            lines = await PaddleOcrTextRecognizer(NEUTRAL_REGION_PROFILE).read_lines(PICTURE)
+        assert lines == []
+        assert any('2' in r.getMessage() and 'degenerate' in r.getMessage() for r in caplog.records)
+
+    @pytest.mark.asyncio
     async def test_the_stored_bytes_go_to_the_engine_as_they_are(self, engine: FakeEngine) -> None:
         from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRecognizer
 

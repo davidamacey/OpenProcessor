@@ -128,12 +128,14 @@ def _lines_of(eng: engine_inference.Engine) -> list[OcrLine]:
     )
     char_min = np.asarray(eng.outputs[wire.OCR_CHAR_MIN], np.float32).reshape(-1)
     lines: list[OcrLine] = []
+    degenerate = 0
     for i, text in enumerate(result['texts']):
         rec_score = float(result['rec_scores'][i])
         if not text.strip() or rec_score < 0.0:
             continue
         x1, y1, x2, y2 = (max(0.0, min(1.0, float(v))) for v in result['boxes_normalized'][i])
         if x2 <= x1 or y2 <= y1:
+            degenerate += 1
             continue
         lines.append(
             OcrLine(
@@ -143,6 +145,11 @@ def _lines_of(eng: engine_inference.Engine) -> list[OcrLine]:
                 det_score=float(result['det_scores'][i]),
                 char_min=float(char_min[i]),
             )
+        )
+    if degenerate and not lines:
+        logger.warning(
+            'ocr: all %d lines of the engine answer have a degenerate box and were dropped',
+            degenerate,
         )
     return lines
 
