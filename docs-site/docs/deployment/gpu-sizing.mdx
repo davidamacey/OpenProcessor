@@ -55,8 +55,10 @@ The frame engine is a core service, so it runs on `minimal` too, where the model
 context (a planning figure), 16 MiB region, 282 MiB pool cap and 211 MiB for one decode lane's
 nvJPEG buffers (outside the pool, 26 MP). So `minimal` runs **about 1.5 GB over** its 8 GB model budget, and an
 8 GB card (under 8,192 MiB usable) does not hold the models and the engine together; it needs
-9,725 MiB free. The engine's real share at these sizes is **to be measured at the
-chapter 1 gate** (the earlier sizes measured 312 MiB idle and 410 MiB peak, which failed photos).
+9,725 MiB free by that count. Measured at the chapter 1 gate (2026-11-19, 70 photos including 20 at
+20 MP, 0 failed) the engine at these sizes takes **312 MiB idle and 730 MiB at its peak**, so `minimal`
+needs about 8,922 MiB (about 9 GB): an 8 GB card is not supported for now. The 8,192 MiB of the models
+is the installer's planning figure, not a measurement; it is measured when the model lineup changes.
 `./openprocessor gpu plan` shows the engine's share.
 
 A photo tagged with a wide-gamut colour profile (Display P3, Adobe RGB) is converted to sRGB on

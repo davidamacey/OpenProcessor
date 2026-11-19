@@ -61,7 +61,7 @@ WORKING = (1024, 4096, 2048, 16, 16)
 SMALLEST = (16, 282, 185, 1, 1)
 #: The documented overrun of the minimal profile's model budget by the engine at the smallest sizes
 #: (gpu-sizing): context, region, pool cap and one decode lane's nvJPEG buffers (``_engine_mib``).
-#: The context is a planning figure; the chapter 1 gate measures the rest and this value follows.
+#: The context is a planning figure; the chapter 1 gate measured 730 MiB peak (gpu-sizing).
 MINIMAL_ALLOWANCE_MIB = 1533
 SIZING_DOC = ROOT / 'docs-site' / 'docs' / 'deployment' / 'gpu-sizing.mdx'
 RENDITIONS_GOLDEN = ROOT / 'native/frame_engine/tests/golden/renditions.json'
@@ -313,7 +313,7 @@ def _asserts_one_story(text: str) -> list[str]:
         'no claim that the engine is not called': 'never called' not in text
         and 'GPU decode off' not in text,
         'the smallest sizes': f'frame budget {SMALLEST[2]} MiB, pool cap {SMALLEST[1]} MiB' in text,
-        'the allowance is to be measured': 'to be measured at the chapter 1 gate' in text,
+        'the measured engine share': '312 MiB idle and 730 MiB at its peak' in text,
     }
     return [what for what, ok in wanted.items() if not ok]
 
