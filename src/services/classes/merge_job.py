@@ -16,27 +16,20 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.config.ingest_profiles import ingest_primary_name
 from src.config.project_context import current_project_id
 from src.db.repos.classes import ClassItemCounts, class_item_chunk, class_item_counts
 from src.db.session import project_tx
-from src.domain.fold_state import FoldSettings
-from src.domain.results import DEFAULT_PRECEDENCE
 from src.services.classes.registry import get_class_registry
-from src.services.detection.profile_registry import get_active_region_profile
-from src.services.detection.region_text import active_confusables
 from src.services.record.apply import FoldContext, apply
+from src.services.record.context import fold_context
 
 
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
-    from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.db.repos.fold_load import BoxReading
-    from src.domain.results import MachineText
     from src.tasks.runtime.context import JobContext
 
 CHUNK_ITEMS = 1000
@@ -56,32 +49,6 @@ async def class_counts(session: AsyncSession, class_id: int) -> ClassItemCounts:
     project = current_project_id()
     async with project_tx(session, project):
         return await class_item_counts(session, project, class_id)
-
-
-def _no_text_consensus(_readings: Sequence[BoxReading]) -> MachineText | None:
-    """The reading consensus is not in the fold yet (``fold_load`` says its wiring lane moves it):
-    an item with box readings fails the merge instead of being folded with a wrong text."""
-    raise ClassMergeError('an item with box readings cannot be re-folded: the consensus is unwired')
-
-
-def fold_context() -> FoldContext:
-    """The deployment values of the fold, read as the writers of the record read them."""
-    profile = get_active_region_profile()
-    human = (
-        {}
-        if profile is None
-        else {
-            'human_detector_name': profile.human_detector_name,
-            'human_detector_version': profile.human_detector_version,
-        }
-    )
-    settings = FoldSettings(
-        ingest_primary_name(),
-        DEFAULT_PRECEDENCE,
-        confusables=tuple(active_confusables().items()),
-        **human,
-    )
-    return FoldContext(settings, _no_text_consensus)
 
 
 async def _prepare_registry(
@@ -135,7 +102,7 @@ async def _relabel_pass(
     return folded, False
 
 
-async def run_class_merge(ctx: JobContext, context: FoldContext) -> dict[str, Any]:
+async def run_class_merge(ctx: JobContext) -> dict[str, Any]:
     """The job body: ``{source_id, target_id, relabelled, cancelled}``.
 
     ``ctx.params`` carries ``source_id`` and ``target_id``. The exclusive group of the job kind
@@ -146,6 +113,8 @@ async def run_class_merge(ctx: JobContext, context: FoldContext) -> dict[str, An
         raise ClassMergeError('a class merge runs inside a project')
     source_id = int(ctx.params['source_id'])
     target_id = int(ctx.params['target_id'])
+    async with ctx.session() as session:
+        context = await fold_context(session, project)
     expected = await _prepare_registry(ctx, project, source_id, target_id)
     await ctx.progress(0, expected, 'relabel')
     relabelled = 0

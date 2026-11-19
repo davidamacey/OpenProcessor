@@ -18,8 +18,11 @@ from families_b.support import project
 from fixtures.job_rows import sql
 
 from src.db.repos.classes import ClassItemCounts
+from src.domain.fold_state import FoldSettings
+from src.domain.results import DEFAULT_PRECEDENCE
 from src.services.classes import merge_job
 from src.services.classes.registry import ClassRegistry
+from src.services.record.apply import FoldContext
 
 
 # --- the job body, with the record replaced by a dictionary ---------------------------------------
@@ -45,6 +48,8 @@ class World:
         }
         self.chunks: list[list[int]] = []
         self.moves = True
+        self.contexts = 0
+        self.consensus = lambda _readings: None
 
     def on_source(self) -> int:
         return sum(1 for row in self.items.values() if row[0] == self.source)
@@ -67,6 +72,10 @@ class World:
             relabel=sum(1 for r in mine if not r[4]),
             validated=sum(1 for r in mine if r[1] and not r[4]),
         )
+
+    async def fold_context(self, _session, _project):
+        self.contexts += 1
+        return FoldContext(FoldSettings('primary', DEFAULT_PRECEDENCE), self.consensus)
 
     async def apply(self, _session, _project, *, item_keys, context):
         keys = sorted(item_keys)
@@ -109,6 +118,7 @@ def merge(monkeypatch):
     monkeypatch.setattr(merge_job, 'class_item_chunk', world.chunk)
     monkeypatch.setattr(merge_job, 'class_item_counts', world.counts)
     monkeypatch.setattr(merge_job, 'apply', world.apply)
+    monkeypatch.setattr(merge_job, 'fold_context', world.fold_context)
 
     def ctx_for(stop_after_chunks: int | None = None) -> FakeCtx:
         ctx = FakeCtx({'source_id': source, 'target_id': target}, stop_after_chunks)
@@ -123,7 +133,7 @@ async def test_the_job_folds_the_source_items_in_chunks_and_none_stays(merge) ->
     world, ctx_for, registry = merge
     ctx = ctx_for()
 
-    result = await merge_job.run_class_merge(ctx, None)  # type: ignore[arg-type]
+    result = await merge_job.run_class_merge(ctx)
 
     assert [len(c) for c in world.chunks] == [1000, 1000, 500]
     assert sorted(k for c in world.chunks for k in c) == list(range(1, 2501))  # each item once
@@ -141,14 +151,40 @@ async def test_the_job_folds_the_source_items_in_chunks_and_none_stays(merge) ->
 
 
 @pytest.mark.asyncio
+async def test_an_item_with_box_readings_folds_under_the_shared_text_consensus(
+    merge, monkeypatch
+) -> None:
+    world, ctx_for, _registry = merge
+    seen: list[Any] = []
+
+    def consensus(readings):
+        seen.append(readings)
+
+    world.consensus = consensus
+    applied = world.apply
+
+    async def apply_with_readings(session, project, *, item_keys, context):
+        context.text_consensus(['a box reading'])
+        return await applied(session, project, item_keys=item_keys, context=context)
+
+    monkeypatch.setattr(merge_job, 'apply', apply_with_readings)
+
+    result = await merge_job.run_class_merge(ctx_for())
+
+    assert result['relabelled'] == 2500
+    assert world.contexts == 1
+    assert seen
+
+
+@pytest.mark.asyncio
 async def test_a_job_killed_after_a_chunk_resumes_with_the_items_still_on_the_source(merge) -> None:
     world, ctx_for, _registry = merge
-    first = await merge_job.run_class_merge(ctx_for(stop_after_chunks=1), None)  # type: ignore[arg-type]
+    first = await merge_job.run_class_merge(ctx_for(stop_after_chunks=1))
     assert first['cancelled'] is True
     assert first['relabelled'] == 1000
     assert world.on_source() == 1500
 
-    second = await merge_job.run_class_merge(ctx_for(), None)  # type: ignore[arg-type]
+    second = await merge_job.run_class_merge(ctx_for())
 
     assert second['cancelled'] is False
     assert second['relabelled'] == 1500  # the replay does not touch the 1,000 already folded
@@ -160,10 +196,10 @@ async def test_a_job_killed_after_a_chunk_resumes_with_the_items_still_on_the_so
 @pytest.mark.asyncio
 async def test_a_replayed_merge_of_an_empty_source_folds_nothing(merge) -> None:
     world, ctx_for, _registry = merge
-    await merge_job.run_class_merge(ctx_for(), None)  # type: ignore[arg-type]
+    await merge_job.run_class_merge(ctx_for())
     world.chunks.clear()
 
-    again = await merge_job.run_class_merge(ctx_for(), None)  # type: ignore[arg-type]
+    again = await merge_job.run_class_merge(ctx_for())
 
     assert again['relabelled'] == 0
     assert world.chunks == []
@@ -175,7 +211,7 @@ async def test_frozen_holdout_items_refuse_the_merge_before_the_registry_changes
     world.items[7][4] = True
 
     with pytest.raises(merge_job.ClassMergeError, match='1 frozen test_holdout'):
-        await merge_job.run_class_merge(ctx_for(), None)  # type: ignore[arg-type]
+        await merge_job.run_class_merge(ctx_for())
 
     assert world.chunks == []
     source = registry.get(world.source)
@@ -190,7 +226,7 @@ async def test_an_unknown_class_fails_the_job(merge) -> None:
     ctx.params = {'source_id': 41, 'target_id': 42}
 
     with pytest.raises(merge_job.ClassMergeError, match='not in the registry'):
-        await merge_job.run_class_merge(ctx, None)  # type: ignore[arg-type]
+        await merge_job.run_class_merge(ctx)
 
 
 @pytest.mark.asyncio
@@ -199,7 +235,7 @@ async def test_items_a_fold_leaves_on_the_source_fail_the_job_instead_of_ending_
     world.moves = False
 
     with pytest.raises(merge_job.ClassMergeError, match='still has 2500 item'):
-        await merge_job.run_class_merge(ctx_for(), None)  # type: ignore[arg-type]
+        await merge_job.run_class_merge(ctx_for())
 
     assert len(world.chunks) == 3 * merge_job.MAX_PASSES
 

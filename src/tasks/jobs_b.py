@@ -46,10 +46,10 @@ async def _record(ctx: JobContext) -> Any:
 
 
 async def class_merge(ctx: JobContext) -> Any:
-    from src.services.classes.merge_job import fold_context, run_class_merge
+    from src.services.classes.merge_job import run_class_merge
 
     with _bound(await _record(ctx)):
-        return await run_class_merge(ctx, fold_context())
+        return await run_class_merge(ctx)
 
 
 # --- dataset import ----------------------------------------------------------------------------

@@ -135,6 +135,10 @@ def _counting_apply(m: Merging, context: FoldContext, monkeypatch) -> None:
         m.chunks += 1
         return await real(session, project, **{**kwargs, 'context': context})
 
+    async def shared_context(_session, _project):
+        return context
+
+    monkeypatch.setattr(merge_job, 'fold_context', shared_context)
     monkeypatch.setattr(merge_job, 'apply', counted)
 
 
@@ -145,7 +149,7 @@ async def test_after_a_merge_every_now_view_equals_the_group_by(merging, monkeyp
     monkeypatch.setattr(merge_job, 'CHUNK_ITEMS', 2)
     await _assert_views_equal_the_group_by(merging)
 
-    result = await merge_job.run_class_merge(merging, context)
+    result = await merge_job.run_class_merge(merging)
 
     assert result['relabelled'] == ITEMS
     assert merging.chunks == 3
@@ -161,7 +165,7 @@ async def test_a_merge_killed_after_a_chunk_resumes(merging, monkeypatch) -> Non
     _counting_apply(merging, context, monkeypatch)
     monkeypatch.setattr(merge_job, 'CHUNK_ITEMS', 2)
     merging.stop_after = 1
-    first = await merge_job.run_class_merge(merging, context)
+    first = await merge_job.run_class_merge(merging)
     assert first['cancelled'] is True
     assert await _by_class(
         merging, 'SELECT class_id, count(*) FROM item_state WHERE project_id = :p GROUP BY 1'
@@ -169,7 +173,7 @@ async def test_a_merge_killed_after_a_chunk_resumes(merging, monkeypatch) -> Non
     await _assert_views_equal_the_group_by(merging)
 
     merging.stop_after = None
-    second = await merge_job.run_class_merge(merging, context)
+    second = await merge_job.run_class_merge(merging)
 
     assert second['relabelled'] == 3
     await _assert_views_equal_the_group_by(merging)
