@@ -118,8 +118,7 @@ async def create_with_default_spaces(
     box from the crop encoder, frame from the frame encoder) and the default near-duplicate
     profile, active.
 
-    One transaction, so a failure in either leaves nothing behind. ``load_project`` (the upgrade)
-    does not call this: the upgrade writes its own spaces, with the knn method of each live index.
+    One transaction, so a failure in either leaves nothing behind.
     """
     row = await repo.create_project(session, new)
 

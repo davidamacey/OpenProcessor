@@ -11,7 +11,7 @@ from src.clients.curation_opensearch.bodies_core import _items_body
 from src.clients.curation_opensearch.lifecycle import INDEX_BODIES
 from src.config.curation_roles import IndexRole
 from src.services.upgrade.from_060 import analysis_settings
-from tests.upgrade._v060 import install
+from tests.upgrade_verify._fake_opensearch import install
 
 
 if TYPE_CHECKING:

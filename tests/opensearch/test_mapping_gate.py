@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 async def migrated(
     cluster: FakeCluster, global_client: FakeGlobalClient, records: list[ProjectRecord]
 ) -> list[str]:
-    await opensearch_migrate.migrate(cluster, global_client, records, upgrade_pending=False)
+    await opensearch_migrate.migrate(cluster, global_client, records)
     with bind_project(records[0]):
         return curation_index_names()
 

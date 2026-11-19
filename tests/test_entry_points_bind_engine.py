@@ -21,8 +21,6 @@ NO_ASYNC_SESSION = {
     'scripts/curation/ingest_upload.py': 'talks to the API over HTTP',
     'scripts/curation/prune_exports.py': 'works on the export files only',
     'scripts/curation/prune_training_runs.py': 'works on the run files only',
-    'scripts/db/rollback_to_060.py': 'restores a bundle with its own connections',
-    'scripts/db/upgrade_from_060.py': 'builds its own owner-role engine and passes sessions in',
 }
 
 

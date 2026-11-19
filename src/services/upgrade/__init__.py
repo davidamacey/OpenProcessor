@@ -1,3 +1,2 @@
-"""The 0.6.0 -> 0.7.0 upgrade: moves the control data out of OpenSearch and the job files into
-PostgreSQL. Run by ``scripts/db/upgrade_from_060.py``; the only place that names the deleted
-indexes and files."""
+"""``openprocessor db verify`` and its class reconciliation, plus the analysis-settings step of
+``scripts/opensearch/migrate.py``. Search-index code: deleted with the indexes (chapter 2, lane S9a)."""

@@ -22,7 +22,7 @@ if TYPE_CHECKING:
 async def _run(
     cluster: FakeCluster, global_client: FakeGlobalClient, records: list[ProjectRecord]
 ) -> opensearch_migrate.MigrateReport:
-    return await opensearch_migrate.migrate(cluster, global_client, records, upgrade_pending=False)
+    return await opensearch_migrate.migrate(cluster, global_client, records)
 
 
 @pytest.mark.asyncio

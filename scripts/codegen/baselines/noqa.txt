@@ -69,7 +69,6 @@ src/services/projects/guard_errors.py	3	suppressions recorded when the ratchet l
 src/services/projects/guard_policy.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/services/projects/lifecycle.py	4	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/services/projects/registry.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/upgrade/from_060/bundle.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/services/visual_search/clustering.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/tasks/runtime/gpu_app.py	3	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/tasks/runtime/hooks.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower

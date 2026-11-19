@@ -159,3 +159,6 @@ _.import_item  # import and combine claim builders: wired by storage steps 2 to 
 _.DEFAULT_PRECEDENCE  # the machine class precedence order: wired by storage steps 2 to 4; entry removed by that lane
 _.profile_lanes  # scripts/codegen/frame_engine_lane_budget.py: the installer profile lane arithmetic the recorded lane_budget.json and tests/test_frame_engine_profile_sizes.py are held to; its generator was deleted with the Python engine (lane A1, chapter 1)
 _.sized_megapixels  # scripts/codegen/frame_engine_lane_budget.py: the sizing arithmetic the recorded lane_budget.json is held to; its generator was deleted with the Python engine (lane A1, chapter 1)
+_.members_of  # src/db/repos/region_text.py: the vote-table reader; chapter 5 lane B0a deletes it with the vote tables, no caller until then
+_.FILES  # src/services/erasure/catalogue.py: the files an erased photo leaves; first caller lane ER-a (chapter 4); entry removed by that lane
+_.exc_type  # src/utils/stage_timing.py: a parameter of the context-manager protocol (__exit__)
