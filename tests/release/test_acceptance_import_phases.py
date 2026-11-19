@@ -206,3 +206,79 @@ def test_combine_fails_when_the_target_misses_a_source_class(fake, tmp_path):
     ph = by_name(data)['combine']
     assert ph['status'] == 'fail', data
     assert 'union' in ph['message']
+
+
+_MAPPING = {
+    'a': [
+        {
+            'dataset_class': 'car',
+            'action': 'create',
+            'class_id': None,
+            'new_class_name': 'car',
+            'new_class_group': None,
+        }
+    ]
+}
+
+
+def _preview_sequence(routes: dict, answers: list[dict], seen: list[dict]) -> None:
+    def preview(payload: str):
+        seen.append(json.loads(payload))
+        return 200, answers[min(len(seen), len(answers)) - 1]
+
+    routes[('POST', '/curation/projects/combine/preview')] = (200, preview)
+
+
+def test_combine_previews_again_with_the_suggested_mapping_when_the_first_is_refused(
+    fake, tmp_path
+):
+    routes = _combine_routes(target_classes=['car', 'person'])
+    seen: list[dict] = []
+    _preview_sequence(
+        routes,
+        [
+            {
+                'ok': False,
+                'preview_sha': 'old',
+                'suggested_mapping': _MAPPING,
+                'errors': [{'code': 'unmapped_class'}],
+            },
+            {'ok': True, 'preview_sha': 'new', 'suggested_mapping': _MAPPING},
+        ],
+        seen,
+    )
+    real: list[dict] = []
+
+    def combine(payload: str):
+        real.append(json.loads(payload))
+        return 202, {'job_id': 'cj', 'target': 't'}
+
+    routes[('POST', '/curation/projects/combine')] = (202, combine)
+    proc, data = run(fake(routes), tmp_path, '--only', 'combine')
+    assert by_name(data)['combine']['status'] == 'pass', proc.stdout + proc.stderr
+    assert 'class_mapping' not in seen[0]
+    assert seen[1]['class_mapping'] == _MAPPING
+    assert real[0]['class_mapping'] == _MAPPING
+    assert real[0]['expected_preview_sha'] == 'new'
+
+
+def test_combine_fails_when_the_preview_with_the_mapping_is_still_refused(fake, tmp_path):
+    routes = _combine_routes(target_classes=['car', 'person'])
+    refused = {'ok': False, 'preview_sha': 'x', 'suggested_mapping': _MAPPING}
+    _preview_sequence(routes, [refused, refused], [])
+    _proc, data = run(fake(routes), tmp_path, '--only', 'combine')
+    ph = by_name(data)['combine']
+    assert ph['status'] == 'fail', data
+    assert 'refused' in ph['message'], data
+
+
+def test_combine_previews_once_when_the_first_preview_is_ok(fake, tmp_path):
+    routes = _combine_routes(target_classes=['car', 'person'])
+    seen: list[dict] = []
+    _preview_sequence(
+        routes, [{'ok': True, 'preview_sha': 's1', 'suggested_mapping': _MAPPING}], seen
+    )
+    f = fake(routes)
+    _proc, data = run(f, tmp_path, '--only', 'combine')
+    assert by_name(data)['combine']['status'] == 'pass', data
+    assert len(seen) == 1
