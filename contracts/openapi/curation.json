@@ -7876,7 +7876,6 @@
               "invalid_transition",
               "cursor_invalid",
               "invalid_status",
-              "image_counts_not_ready",
               "unknown_column",
               "export_outside_project",
               "empty_val_split",
