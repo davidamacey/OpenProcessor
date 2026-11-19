@@ -17,7 +17,7 @@
 </script>
 
 <div
-  class="pointer-events-none fixed right-4 bottom-4 z-80 flex w-[360px] max-w-[95vw] flex-col gap-2"
+  class="pointer-events-none fixed right-4 bottom-4 z-80 flex w-[360px] max-w-[95vw] flex-col gap-2 max-md:top-14 max-md:right-2 max-md:bottom-auto"
   aria-live="polite"
   aria-atomic="true"
 >

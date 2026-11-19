@@ -10,11 +10,13 @@ identifier is the full relative path, not just the filename), and
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 from fixtures.contract import auto_label_job, fill
 from fixtures.multipart import parse_multipart
 from harness.constants import ACTION_TIMEOUT_MS
+from harness.screens import shot
 from harness.waits import expect_handled
 from playwright.sync_api import expect
 
@@ -392,6 +394,63 @@ def test_server_path_batch_panel(stub, page, app_url):
     page.wait_for_selector('text=successful 1')
     assert batch_calls
     assert batch_calls[0]['items'][0]['path'] == '/data/archive/img001.jpg'
+
+
+def test_a_partial_batch_warns_and_the_tab_has_one_primary_button(stub, page, app_url):
+    """The bulk ingest is the tab's one primary button; a partial batch answers with the warning
+    style, and at 430 px the message does not cover the result chips."""
+    _base_ingest_stubs(stub, batch_source_roots=['/data/archive'])
+    stub.on('POST', r'/ingest/path_lookup', {'known_paths': {}})
+
+    def partial(request, _match):
+        paths = [i['path'] for i in json.loads(request.post_data)['items']]
+        return fill(
+            'CurationBatchIngestResponse',
+            status='partial',
+            summary=fill(
+                'BatchIngestSummaryResponse',
+                successful=2,
+                duplicates=0,
+                failed=1,
+                crops_indexed=3,
+                detector_failures=1,
+            ),
+            results=[
+                fill('IngestImageResponse', status='success', image_path=p, detector_errors=[])
+                for p in paths[:2]
+            ]
+            + [
+                fill(
+                    'IngestImageResponse',
+                    status='failed',
+                    image_path=paths[2],
+                    error='not a servable path',
+                    error_kind='unservable_path',
+                    detector_errors=[],
+                )
+            ],
+        )
+
+    stub.on('POST', r'/ingest/batch', partial)
+    page.goto(f'{app_url}/p/default/ingest?tab=folder')
+    page.wait_for_selector('text=Server-path ingest')
+    page.locator('textarea').first.fill(
+        '/data/archive/a.jpg\n/data/archive/b.jpg\n/data/archive/c.jpg'
+    )
+    expect(page.locator('.btn-primary:visible')).to_have_count(1)
+    expect(page.get_by_test_id('bulk-start')).to_have_class(re.compile('btn-primary'))
+    page.set_viewport_size({'width': 430, 'height': 900})
+    page.get_by_role('button', name='Ingest 3 paths', exact=True).click()
+    toast = page.locator('[aria-live=polite] > div').first
+    expect(toast).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert 'text-warn-text' in (toast.get_attribute('class') or '')
+    assert 'text-success-text' not in (toast.get_attribute('class') or '')
+    chips = page.get_by_text('successful 2')
+    expect(chips).to_be_visible()
+    t, c = toast.bounding_box(), chips.bounding_box()
+    assert t is not None and c is not None
+    assert t['y'] + t['height'] <= c['y'] or c['y'] + c['height'] <= t['y'], (t, c)
+    shot(page, 'ingest-partial-batch', widths=(1440, 430), height=1400)
 
 
 def test_server_path_batch_panel_absent_without_source_roots(stub, page, app_url):

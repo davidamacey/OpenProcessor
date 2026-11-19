@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import IngestBatchPanel from './IngestBatchPanel.svelte';
 import { ingestBatch } from '$lib/api_ingest';
+import { toastStore } from '$stores/toast.svelte';
 import { resolveIngestConfig } from '$lib/ingest/ingestConfig';
 import { servedIngestConfig } from '$lib/test/fixtures/ingestConfig';
 import type { BatchIngestResponse } from '$lib/types_ingest';
@@ -358,6 +359,66 @@ describe('IngestBatchPanel', () => {
     await vi.waitFor(() => {
       flushSync();
       expect(target.querySelectorAll('ul.max-h-48 li').length).toBe(2);
+    });
+  });
+
+  describe('the act and its message', () => {
+    function mountPanel(): void {
+      instance = mount(IngestBatchPanel, {
+        target,
+        props: {
+          config: {
+            ...resolveIngestConfig(servedIngestConfig()),
+            batchSourceRoots: ['/data/archive'],
+          },
+        },
+      });
+      flushSync();
+    }
+
+    async function submitOnePath(): Promise<void> {
+      const ta = textarea();
+      ta.value = '/data/archive/a.jpg';
+      ta.dispatchEvent(new Event('input'));
+      flushSync();
+      [...target.querySelectorAll('button')]
+        .find((b) => b.textContent?.includes('Ingest 1 path'))!
+        .click();
+      await vi.waitFor(() => expect(ingestBatch).toHaveBeenCalled());
+      await vi.waitFor(() => expect(toastStore.toasts.length).toBeGreaterThan(0));
+    }
+
+    afterEach(() => {
+      toastStore.toasts = [];
+    });
+
+    it('is a secondary button: the bulk ingest above it is the one primary of the tab', () => {
+      mountPanel();
+      const submit = [...target.querySelectorAll('button')].find((b) =>
+        b.textContent?.includes('Ingest 0 paths'),
+      )!;
+      expect(submit.className).not.toContain('btn-primary');
+    });
+
+    it('answers a partial result with a warning, not a success message', async () => {
+      vi.mocked(ingestBatch).mockResolvedValue(servedResponse({ status: 'partial' }));
+      mountPanel();
+      await submitOnePath();
+      expect(toastStore.toasts.at(-1)!.kind).toBe('warn');
+    });
+
+    it('answers a full success with a success message', async () => {
+      vi.mocked(ingestBatch).mockResolvedValue(servedResponse({ status: 'success' }));
+      mountPanel();
+      await submitOnePath();
+      expect(toastStore.toasts.at(-1)!.kind).toBe('success');
+    });
+
+    it('answers an error result with an error message', async () => {
+      vi.mocked(ingestBatch).mockResolvedValue(servedResponse({ status: 'error' }));
+      mountPanel();
+      await submitOnePath();
+      expect(toastStore.toasts.at(-1)!.kind).toBe('error');
     });
   });
 });
