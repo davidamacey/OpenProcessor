@@ -28,12 +28,20 @@ create_extra_project() {
 }
 
 # import_dataset PROJECT SOURCE_JSON: preview, then import accepting the name-based suggestions;
-# waits for the job and leaves its id in IMPORT_ID.
+# a class the preview only suggests to create (never auto-accepted) is chosen as create, the way a
+# person confirms it; waits for the job and leaves its id in IMPORT_ID.
 import_dataset() {
-    local project="$1" source="$2" req status
+    local project="$1" source="$2" req status creates
     local base="${API_PREFIX}/projects/${project}"
     req="$(jq -nc --argjson s "$source" '{source:$s, accept_suggestions:true}')"
     api_json POST "${base}/datasets/preview" "$req"; expect 200
+    creates="$(jqb '[.classes[] | select(.suggestion.action == "create" and (.boxes // 0) > 0)
+        | {dataset_class, action:"create", new_class_name:.suggestion.class_name}]')"
+    if [[ "$(jq 'length' <<< "$creates")" != 0 ]]; then
+        req="$(jq -c --argjson m "$creates" '. + {mapping:$m}' <<< "$req")"
+        api_json POST "${base}/datasets/preview" "$req"; expect 200
+        ev "preview -> ${project}: $(jq 'length' <<< "$creates") classes chosen as create"
+    fi
     [[ "$(jqb '.blocking')" == false ]] || fail "preview is blocked: $(snippet)"
     ev "preview -> ${project}: $(jqb '[.classes[] | .dataset_class] | join(",")')"
     api_json POST "${base}/datasets/imports" \
