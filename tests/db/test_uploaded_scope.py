@@ -3,7 +3,7 @@
 ``project_indexes`` is row-level secured and ``op_scope_project()`` raises ``scope_not_set`` the
 first time a row is checked against an unset scope. A project with no index rows never reaches that
 check, so a test that seeds a bare ``projects`` row (``make_project``) cannot see a read that opens
-no scope. A real project has its index rows from creation; this test seeds one, as production has.
+no scope. ``make_project`` now writes the index rows a real project has from creation.
 """
 
 from __future__ import annotations
@@ -27,10 +27,6 @@ def _project_with_indexes(pg) -> tuple[str, int]:
     slug = f'us{uuid.uuid4().hex[:8]}'
     project = make_project(pg, slug)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        conn.execute(
-            "INSERT INTO project_indexes (project_id, role, index_name) VALUES (%s, 'images', %s)",
-            (project, f'{slug}__images'),
-        )
         row = conn.execute('SELECT lock_key FROM projects WHERE id = %s', (project,)).fetchone()
     assert row is not None
     return slug, int(row[0])
