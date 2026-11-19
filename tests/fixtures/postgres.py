@@ -15,16 +15,19 @@ from __future__ import annotations
 
 import itertools
 import os
+import re
+import sys
 import uuid
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
+import greenlet
 import psycopg
 import pytest
 from _pytest.mark.expression import Expression
 from psycopg import sql
-from sqlalchemy import create_engine
-from sqlalchemy.engine import URL, make_url
+from sqlalchemy import create_engine, event
+from sqlalchemy.engine import URL, Engine, make_url
 from sqlalchemy.orm import Session
 
 from scripts.db import migrate
@@ -34,8 +37,9 @@ from src.config.database import DatabaseSettings
 if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
+    from types import FrameType
 
-    from sqlalchemy.engine import Engine
+    from sqlalchemy.engine import Connection
     from sqlalchemy.ext.asyncio import AsyncEngine
 
 # The image and digest of the Postgres service in docker-compose.yml.
@@ -284,6 +288,133 @@ def _pg_template(
     )
 
 
+class UnscopedReadError(AssertionError):
+    """The application ran a statement on a row-level-secured table in a transaction with no scope."""
+
+
+@dataclass(frozen=True)
+class _Protected:
+    """What the guard needs to know about one database: its forced-RLS tables and bypass roles."""
+
+    pattern: re.Pattern[str]
+    bypass_roles: frozenset[str]
+
+
+# Keyed by database name; filled by the ``pg`` fixture, so a database the tests did not build
+# (and every non-db test) is never guarded.
+_PROTECTED: dict[str, _Protected] = {}
+_APPLIES_SCOPE = "set_config('op.scope'"  # the statement ``src.db.session`` runs after each begin
+_SCOPED_KEY = 'op_test_scope_applied'
+_SKIPPED_MODULES = ('sqlalchemy', 'asyncio', 'greenlet', 'fixtures.postgres', 'src.db.session')
+
+
+def _read_protected(conninfo: str) -> _Protected:
+    """The forced-RLS tables and the roles that bypass RLS, read once from the catalogs.
+
+    ``relforcerowsecurity`` is what makes a policy bind the owning role too; the application role
+    owns nothing, but a table without it would not be protected for the owner's own code.
+    https://www.postgresql.org/docs/18/catalog-pg-class.html
+    """
+    with psycopg.connect(conninfo, autocommit=True) as conn:
+        tables = [
+            row[0]
+            for row in conn.execute(
+                'SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace '
+                "WHERE c.relforcerowsecurity AND c.relkind IN ('r', 'p') "
+                "AND n.nspname NOT IN ('pg_catalog', 'information_schema')"
+            )
+        ]
+        bypass = frozenset(
+            row[0]
+            for row in conn.execute('SELECT rolname FROM pg_roles WHERE rolbypassrls OR rolsuper')
+        )
+    assert tables, 'no table has forced row-level security: the guard would protect nothing'
+    names = '|'.join(re.escape(name) for name in sorted(tables, key=len, reverse=True))
+    return _Protected(
+        re.compile(rf'(?<![\w.])(?:public\.)?"?({names})"?(?!\w)', re.IGNORECASE), bypass
+    )
+
+
+def _frame_chain(frame: FrameType | None) -> Iterator[FrameType]:
+    while frame is not None:
+        yield frame
+        frame = frame.f_back
+
+
+def _stack_frames() -> Iterator[FrameType]:
+    """This greenlet's frames, then the suspended frames of the greenlets awaiting it.
+
+    A statement the app awaits runs inside a SQLAlchemy greenlet whose own stack stops at the
+    session; the awaiting coroutine is in the parent greenlet.
+    """
+    yield from _frame_chain(sys._getframe(1))
+    parent = greenlet.getcurrent().parent
+    while parent is not None:
+        yield from _frame_chain(parent.gr_frame)
+        parent = parent.parent
+
+
+def _callers() -> str:
+    """The nearest application frame, and the nearest one outside ``src.db`` (the service)."""
+    nearest = outside = None
+    for frame in _stack_frames():
+        module = frame.f_globals.get('__name__', '')
+        if module.startswith(_SKIPPED_MODULES) or not module.startswith('src.'):
+            continue
+        here = f'{module}:{frame.f_lineno}'
+        nearest = nearest or here
+        if not module.startswith('src.db.'):
+            outside = here
+            break
+    return f'{nearest or "no src frame"}, called from {outside or "no service frame"}'
+
+
+def _mark_transaction_begin(conn: Connection) -> None:
+    conn.info[_SCOPED_KEY] = False
+
+
+def _refuse_unscoped_read(
+    conn: Connection, _cursor: object, statement: str, _parameters: object, *_rest: object
+) -> None:
+    """Raise when a guarded engine touches a protected table before its transaction has a scope."""
+    protected = _PROTECTED.get(conn.engine.url.database or '')
+    # Only engines the app builds (``src.db.engine`` names every session); a test's own engine
+    # is how the RLS tests assert the policy itself.
+    if protected is None or not conn.engine.url.query.get('application_name'):
+        return
+    if conn.engine.url.username in protected.bypass_roles:
+        return
+    if _APPLIES_SCOPE in statement:
+        conn.info[_SCOPED_KEY] = True
+        return
+    match = protected.pattern.search(statement)
+    if match is not None and not conn.info.get(_SCOPED_KEY, False):
+        msg = (
+            f'unscoped read of row-level-secured table {match.group(1)!r} from {_callers()}: '
+            'open the session in project_tx, deployment_tx or core_tx. A read of an empty table '
+            f'passes in PostgreSQL and fails in production.\nstatement: {statement[:300]}'
+        )
+        raise UnscopedReadError(msg)
+
+
+def install_scope_guard() -> None:
+    """Listen on every engine; ``_refuse_unscoped_read`` decides which statements it may refuse.
+
+    Class-level listeners (https://docs.sqlalchemy.org/en/20/core/events.html#sqlalchemy.events.ConnectionEvents)
+    also reach the sync engine under each ``AsyncEngine``. Idempotent.
+    """
+    if not event.contains(Engine, 'before_cursor_execute', _refuse_unscoped_read):
+        event.listen(Engine, 'before_cursor_execute', _refuse_unscoped_read)
+        event.listen(Engine, 'begin', _mark_transaction_begin)
+
+
+def remove_scope_guard() -> None:
+    """Take the guard off (for the test that shows what it catches)."""
+    if event.contains(Engine, 'before_cursor_execute', _refuse_unscoped_read):
+        event.remove(Engine, 'before_cursor_execute', _refuse_unscoped_read)
+        event.remove(Engine, 'begin', _mark_transaction_begin)
+
+
 _counter = itertools.count()
 
 
@@ -299,9 +430,13 @@ def pg(_pg_template: tuple[PgServer, str, Path]) -> Iterator[PgDatabase]:
             sql.Identifier(name), sql.Identifier(template)
         ),
     )
+    database = PgDatabase(server, _settings_for(server, name, secrets))
+    _PROTECTED[name] = _read_protected(database.conninfo('super'))
+    install_scope_guard()
     try:
-        yield PgDatabase(server, _settings_for(server, name, secrets))
+        yield database
     finally:
+        _PROTECTED.pop(name, None)
         _run_as_super(
             server,
             sql.SQL('DROP DATABASE IF EXISTS {} WITH (FORCE)').format(sql.Identifier(name)),
