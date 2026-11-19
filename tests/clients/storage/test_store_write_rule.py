@@ -1,0 +1,67 @@
+"""Python may write and delete three kinds of derived file in the store, nothing else."""
+
+from __future__ import annotations
+
+import re
+from pathlib import Path
+
+import pytest
+
+from src.clients.storage.base import ReadOnlyRootError
+from src.clients.storage.roots import RootedStore
+from src.domain.storage_keys import STORE_WRITABLE_KINDS, store_kind_key
+
+
+KEYS_RS = Path(__file__).parents[3] / 'native/op_storage/src/keys.rs'
+EXPORT = 'store/projects/12/derived/exports/run1'
+
+
+@pytest.fixture
+def rooted(tmp_path: Path) -> RootedStore:
+    return RootedStore({'store': tmp_path / 'store'})
+
+
+@pytest.mark.parametrize('kind', sorted(STORE_WRITABLE_KINDS))
+def test_a_write_and_a_delete_work_in_each_writable_kind(rooted: RootedStore, kind: str) -> None:
+    key = f'store/projects/12/derived/{kind}/run1/a.json'
+    rooted.write_atomic(key, b'{}')
+    assert rooted.local_path_for(key, write=True).read_bytes() == b'{}'
+    assert rooted.delete_prefix(f'store/projects/12/derived/{kind}/run1') == 1
+    assert not rooted.exists(key)
+
+
+@pytest.mark.parametrize(
+    'key',
+    [
+        'store/projects/12/derived/crops/img/a.jpg',
+        'store/projects/12/derived/thumbs/a.jpg',
+        'store/projects/12/originals/ab/abcdef',
+        'store/projects/12/derived/exports',
+        'store/projects/12/derived',
+        'store/projects/x/derived/exports/run1',
+        'store/projects/12/other/exports/run1',
+    ],
+)
+def test_other_store_keys_stay_read_only(rooted: RootedStore, key: str) -> None:
+    with pytest.raises(ReadOnlyRootError):
+        rooted.write_atomic(key, b'x')
+    with pytest.raises(ReadOnlyRootError):
+        rooted.delete_prefix(key)
+    with pytest.raises(ReadOnlyRootError):
+        rooted.local_path_for(key, write=True)
+
+
+def test_a_read_path_of_a_read_only_key_is_still_handed_out(rooted: RootedStore) -> None:
+    assert rooted.local_path_for('store/projects/12/derived/crops/img/a.jpg').name == 'a.jpg'
+
+
+def test_the_writable_kinds_are_the_engines_three() -> None:
+    source = KEYS_RS.read_text()
+    names = set(re.findall(r'Self::(?:Exports|Training|Snapshots) => "(\w+)"', source))
+    assert names == STORE_WRITABLE_KINDS
+
+
+def test_store_kind_key_builds_on_the_derived_folder() -> None:
+    assert store_kind_key('12', 'exports', 'a') == EXPORT.replace('run1', 'a')
+    with pytest.raises(ValueError, match='writable'):
+        store_kind_key('12', 'crops')

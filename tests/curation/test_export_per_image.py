@@ -32,6 +32,7 @@ from src.config import CurationConfig
 from src.domain.near_dup import Seat, collapse_drops
 from src.services.curation import export_images
 from src.services.curation.export import GenericYoloExportService, resolve_current_export_dir
+from src.services.curation.export_support import export_path, exports_key
 
 
 CLASS_NAMES = ['unused', 'alpha', 'beta']
@@ -348,7 +349,7 @@ async def test_require_fully_labeled_images_with_no_full_frame_is_nothing_to_exp
         await _service(tmp_path, docs).export_dataset(
             copy_images=False, require_fully_labeled_images=True
         )
-    assert not (tmp_path / 'exports' / 'current').exists()
+    assert not export_path(exports_key('current')).exists()
 
 
 def test_unlabeled_objects_preflight_check_warns_with_the_counts() -> None:
@@ -494,7 +495,7 @@ async def test_status_counts_match_the_files_on_disk(
     result = await service.export_dataset(seed=4, copy_images=False)
     monkeypatch.setattr(
         'src.routers.curation.export._resolve_current_export_dir',
-        lambda: resolve_current_export_dir(service.config),
+        lambda: resolve_current_export_dir(),
     )
     body = status_client.get('/curation/projects/default/export/status').json()
 
@@ -563,3 +564,6 @@ async def test_preview_of_an_empty_export_is_a_warning_not_an_error(tmp_path: Pa
     assert preview.image_count == 0
     assert preview.warning is not None
     assert 'fully labeled' in preview.warning
+
+
+pytestmark = pytest.mark.usefixtures('export_store')

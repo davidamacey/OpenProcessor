@@ -25,7 +25,7 @@ from src.services.curation.export_models import SingleClassExportProfile
 from src.services.curation.export_single_class import SingleClassExportService
 
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures('export_store')]
 
 
 def _neg(image_id: str, negative_for: list[str], **extra: Any) -> dict[str, Any]:

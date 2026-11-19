@@ -299,7 +299,7 @@ async def test_export_status_serves_the_completed_run(
     result = await service.export_dataset(version_tag='v-test', seed=42, copy_images=False)
     monkeypatch.setattr(
         'src.routers.curation.export._resolve_current_export_dir',
-        lambda: resolve_current_export_dir(service.config),
+        lambda: resolve_current_export_dir(),
     )
 
     body = status_client.get('/curation/projects/default/export/status').json()
@@ -360,3 +360,6 @@ def test_export_status_is_in_the_openapi_contract(status_client: TestClient) -> 
     schema = spec['components']['schemas'][ref.rsplit('/', 1)[-1]]
     for key in ('path', 'version_tag', 'dataset_sha', 'split_counts', 'class_split_counts'):
         assert key in schema['properties']
+
+
+pytestmark = pytest.mark.usefixtures('export_store')

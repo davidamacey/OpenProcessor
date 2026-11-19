@@ -134,6 +134,16 @@ def _front_settings_ready(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(photo_path, 'require_front_settings', lambda: None)
 
 
+@pytest.fixture
+def export_store(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
+    """A local store under ``tmp_path`` and a bound ``default`` project with the key 1: exports
+    and training files go to ``store/projects/1/derived/...``. Returns the store directory."""
+    store = tmp_path / 'op_store'
+    monkeypatch.setenv('OP_STORAGE_URL', f'file://{store}')
+    monkeypatch.setattr(DEFAULT_RECORD, 'lock_key', 1)
+    return store
+
+
 @pytest.fixture(autouse=True)
 def _reachability_valkey(monkeypatch: pytest.MonkeyPatch) -> None:
     """The settings routes read the published service reachability from Valkey; the Docker-free

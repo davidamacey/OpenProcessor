@@ -133,3 +133,6 @@ async def test_capped_export_is_reproducible_from_the_recorded_seed(tmp_path):
 
     assert result_a.dataset_sha == result_b.dataset_sha
     assert result_a.split_counts.to_dict() == result_b.split_counts.to_dict()
+
+
+pytestmark = pytest.mark.usefixtures('export_store')

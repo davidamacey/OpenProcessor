@@ -9,6 +9,7 @@ from fixtures.job_rows import sql
 
 from src.config.task_routes import ROUTES
 from src.db.session import async_session_factory
+from src.domain.training_keys import run_prefix
 from src.services.training import job_campaigns, jobs
 from src.services.training.job_models import CampaignRunSpec, TrainCampaignSpec, TrainJobSpec
 
@@ -43,7 +44,7 @@ async def test_a_start_writes_one_job_one_run_and_one_gpu_train_message(run_env)
     )
     assert family == 'yolo26'
     assert names == ['car', 'person']  # the model's output order: ids 0 and 2, densely
-    assert prefix == f'projects/{run_env.slug}/training/{job_id}'
+    assert prefix == run_prefix(run_env.lock_key, str(job_id))
     assert spec_json['dataset_sha'] == 'ds-sha'
     assert spec_json['registry_sha']
     assert spec_json['project'] == run_env.slug

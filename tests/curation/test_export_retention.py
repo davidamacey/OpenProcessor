@@ -9,18 +9,19 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+import pytest
+
 from src.services.curation import export_retention
 from src.services.curation.export_retention import (
     apply_export_prune,
     collect_export_pins,
     plan_export_prune,
 )
+from src.services.curation.export_support import export_path, exports_key
 
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import pytest
 
 
 def _make_export_dir(root: Path, name: str) -> Path:
@@ -39,8 +40,8 @@ class TestPlanExportPrune:
     def test_keeps_last_n_skips_pinned_never_touches_custom_or_current(
         self, tmp_path: Path
     ) -> None:
-        export_root = tmp_path / 'exports'
-        export_root.mkdir()
+        export_root = export_path(exports_key())
+        export_root.mkdir(parents=True)
         names = _timestamped_names(8)
         dirs = {name: _make_export_dir(export_root, name) for name in names}
         _make_export_dir(export_root, 'custom_named_export')  # custom-named, never touched
@@ -74,8 +75,8 @@ class TestPlanExportPrune:
         assert plan_names == expected
 
     def test_keep_last_zero_keeps_everything(self, tmp_path: Path) -> None:
-        export_root = tmp_path / 'exports'
-        export_root.mkdir()
+        export_root = export_path(exports_key())
+        export_root.mkdir(parents=True)
         for name in _timestamped_names(5):
             _make_export_dir(export_root, name)
         assert plan_export_prune(export_root, 0, set()) == []
@@ -88,8 +89,8 @@ class TestCollectExportPins:
     def test_collects_run_and_bakeoff_dataset_pins(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        export_root = tmp_path / 'exports'
-        export_root.mkdir()
+        export_root = export_path(exports_key())
+        export_root.mkdir(parents=True)
         run_export = _make_export_dir(export_root, '20260101T000000Z')
         bakeoff_export = _make_export_dir(export_root, '20260103T000000Z')
 
@@ -100,7 +101,7 @@ class TestCollectExportPins:
             lambda: [{'datasets': [{'path': str(bakeoff_export)}]}],
         )
 
-        pins = collect_export_pins(export_root=export_root)
+        pins = collect_export_pins()
         assert run_export.resolve() in pins
         assert bakeoff_export.resolve() in pins
 
@@ -109,16 +110,16 @@ class TestCollectExportPins:
     ) -> None:
         monkeypatch.setattr(export_retention, '_run_export_dirs', set)
         monkeypatch.setattr(export_retention, 'active_bakeoff_specs', list)
-        export_root = tmp_path / 'exports'
-        export_root.mkdir()
+        export_root = export_path(exports_key())
+        export_root.mkdir(parents=True)
 
-        assert collect_export_pins(export_root=export_root) == set()
+        assert collect_export_pins() == set()
 
 
 class TestApplyExportPrune:
     def test_removes_planned_dirs_and_reports_bytes(self, tmp_path: Path) -> None:
-        export_root = tmp_path / 'exports'
-        export_root.mkdir()
+        export_root = export_path(exports_key())
+        export_root.mkdir(parents=True)
         d = _make_export_dir(export_root, '20260101T000000Z')
         (d / 'images').mkdir()
         (d / 'images' / 'a.jpg').write_bytes(b'x' * 1000)
@@ -127,3 +128,6 @@ class TestApplyExportPrune:
         assert result['removed'] == 1
         assert result['removed_bytes'] >= 1000
         assert not d.exists()
+
+
+pytestmark = pytest.mark.usefixtures('export_store')

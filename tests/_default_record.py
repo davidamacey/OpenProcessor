@@ -34,7 +34,7 @@ class _EnvDefaultProjectRecord:
         from src.config.curation_accessors import base_curation_config
         from src.config.projects import resources_for_new
 
-        return resources_for_new('default', base_curation_config())
+        return resources_for_new('default', base_curation_config(), lock_key=self.lock_key)
 
 
 DEFAULT_RECORD = _EnvDefaultProjectRecord()

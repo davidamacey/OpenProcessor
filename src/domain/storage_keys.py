@@ -68,6 +68,35 @@ def crop_key(project_key: int, image_id: str, name: str) -> str:
     )
 
 
+# The kinds of derived file Python may write and delete in the store (the engine's ``DerivedKind``
+# names ``exports``, ``training`` and ``snapshots`` in ``native/op_storage/src/keys.rs``).
+STORE_WRITABLE_KINDS = frozenset({'exports', 'training', 'snapshots'})
+
+
+def store_kind_key(project_key: str, kind: str, *parts: str) -> str:
+    """``store/projects/<key>/derived/<kind>/<part>...``: a key in one of the writable kinds."""
+    if kind not in STORE_WRITABLE_KINDS:
+        raise ValueError(f'not a writable store kind: {kind!r}')
+    return make_key(
+        STORE_ROOT,
+        *derived_keys.derived_dir(int(project_key)).split('/'),
+        kind,
+        *parts,
+    )
+
+
+def is_store_writable(parts: tuple[str, ...]) -> bool:
+    """Whether ``parts`` (a ``store`` key without its root) is ``projects/<key>/derived/<kind>/<name>...``
+    with a writable kind and at least one part after it."""
+    return (
+        len(parts) >= 5
+        and parts[0] == 'projects'
+        and parts[1].isdecimal()
+        and parts[2] == 'derived'
+        and parts[3] in STORE_WRITABLE_KINDS
+    )
+
+
 def rust_key(key: str) -> str:
     """The key as the Rust services name it: the ``store/`` root name is dropped, any other key is kept."""
     return key.removeprefix(_STORE_PREFIX)

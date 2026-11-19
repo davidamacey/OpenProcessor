@@ -48,6 +48,7 @@ from src.services.curation.export_retention import (
     collect_export_pins,
     plan_export_prune,
 )
+from src.services.curation.export_support import export_path, exports_key
 
 
 if TYPE_CHECKING:
@@ -57,10 +58,9 @@ if TYPE_CHECKING:
 def _run_one_project(args: argparse.Namespace) -> int:
     """Prune exports for whatever project is currently bound.
     The pins come from the bound project's own training runs."""
-    config = get_curation_config()
-    export_root = Path(args.export_root) if args.export_root else config.export_root
+    export_root = export_path(exports_key())
 
-    pins = collect_export_pins(export_root=export_root)
+    pins = collect_export_pins()
     plan = plan_export_prune(export_root, args.keep_last, pins)
 
     if not plan:
@@ -83,17 +83,12 @@ def _run_one_project(args: argparse.Namespace) -> int:
 def build_parser() -> argparse.ArgumentParser:
     p = new_prune_parser(__doc__)
     p.add_argument('--keep-last', type=int, default=get_curation_config().export_keep_last)
-    p.add_argument('--export-root', default=None, help='Override CurationConfig.export_root.')
     return p
 
 
 def main() -> int:
     parser = build_parser()
     args = parser.parse_args()
-    if args.export_root and not args.project:
-        # One override dir pruned against every project's pins would
-        # delete exports another project still pins.
-        parser.error('--export-root needs --project')
     return asyncio.run(run_over_projects(args, _run_one_project))
 
 

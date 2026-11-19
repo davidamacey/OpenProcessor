@@ -10,6 +10,7 @@ from fixtures.job_rows import sql
 
 from src.db.repos import training_runs as runs_repo
 from src.db.session import async_session_factory, project_tx
+from src.domain.training_keys import run_prefix
 from src.services.training import job_campaigns, job_manifest, jobs
 from src.services.training.job_models import CampaignRunSpec, TrainCampaignSpec, TrainJobSpec
 
@@ -118,7 +119,7 @@ async def test_cancel_ends_a_queued_run_at_once_and_an_unknown_run_is_not_found(
 @pytest.mark.asyncio
 async def test_the_run_log_tail_reads_the_stored_log(run_env) -> None:
     job_id = await _start()
-    prefix = f'projects/{run_env.slug}/training/{job_id}'
+    prefix = run_prefix(run_env.lock_key, job_id)
     run_env.store.write_atomic(
         f'{prefix}/run.log', ''.join(f'line {i}\n' for i in range(50)).encode()
     )
@@ -195,7 +196,7 @@ async def test_the_status_never_carries_a_filesystem_path(run_env) -> None:
 @pytest.mark.asyncio
 async def test_artifacts_are_served_from_the_run_prefix_and_only_whitelisted(run_env) -> None:
     job_id = await _start()
-    prefix = f'projects/{run_env.slug}/training/{job_id}'
+    prefix = run_prefix(run_env.lock_key, job_id)
     run_env.store.write_atomic(f'{prefix}/confusion_matrix.png', b'png')
     run_env.store.write_atomic(f'{prefix}/best.pt', b'weights')
     served = await job_manifest.read_artifact(job_id, 'confusion_matrix.png')

@@ -28,6 +28,7 @@ def record_from_row(row: ProjectRow) -> ProjectRecord:
             model_prefix=row.model_prefix,
             mlflow_experiment=row.mlflow_experiment,
             indexes=row.indexes,
+            lock_key=row.lock_key,
         ),
         pre_delete_status=row.pre_delete_status,
         paused_at=row.paused_at.isoformat() if row.paused_at is not None else None,

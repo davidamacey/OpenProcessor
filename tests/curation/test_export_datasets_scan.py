@@ -6,13 +6,13 @@ import json
 from types import SimpleNamespace
 from typing import TYPE_CHECKING
 
+import pytest
+
 from src.services.curation import export_datasets
 
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-    import pytest
 
 
 def _export(root: Path, name: str) -> None:
@@ -20,6 +20,7 @@ def _export(root: Path, name: str) -> None:
     (root / name / 'manifest.json').write_text(json.dumps({'version_tag': name}))
 
 
+@pytest.mark.usefixtures('export_store')
 def test_every_manifest_under_the_export_root_is_one_dataset(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -36,6 +37,7 @@ def test_every_manifest_under_the_export_root_is_one_dataset(
     ]
 
 
+@pytest.mark.usefixtures('export_store')
 def test_no_export_root_is_no_dataset(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(
         export_datasets,

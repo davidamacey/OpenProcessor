@@ -136,7 +136,7 @@ async def dry_run_delete(client: Any, *, slug: str) -> dict[str, Any]:
         indexes.append({'name': name, 'docs': docs, 'store_bytes': None})
 
     dirs: list[dict[str, Any]] = []
-    for path, _shared_root in _project_scoped_dirs(record):
+    for path, _shared_root, _name in _project_scoped_dirs(record):
         size = 0
         try:
             if path.exists():

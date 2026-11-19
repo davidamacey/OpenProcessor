@@ -314,7 +314,7 @@ services:
       - ./pytorch_models:/app/pytorch_models
       - ./data:/app/data
       - openprocessor-state:/var/lib/openprocessor
-      - openprocessor-store:/data/store:ro
+      - openprocessor-store:/data/store
       - ./cache/huggingface:/home/appuser/.cache/huggingface  # HuggingFace tokenizers (appuser)
       # G-06: source image root for curation ingest (OP_SOURCE_ROOT below).
       # Must be mounted at the SAME container path in curation-detection-worker
@@ -1669,10 +1669,11 @@ services:
       # records `checkpoint_path` verbatim and promote resolves that exact
       # string from the API container.
       - openprocessor-state:/var/lib/openprocessor
-      - openprocessor-store:/data/store:ro
+      - openprocessor-store:/data/store
       # Frozen dataset exports, mounted at the same path api uses so the absolute
-      # `dataset_export_dir` in job.json resolves identically. Read-write: the run's artifacts
-      # (run.log, weights, metrics) are published under projects/<slug>/training/.
+      # `dataset_export_dir` in job.json resolves identically. The store mount above is
+      # read-write for the run's artifacts (run.log, weights, metrics), published under the
+      # store key projects/<project key>/derived/training/<job id>.
       - ./data:/app/data
       # Triton model repo, read-only — only so the incumbent comparison can
       # read a served model's labels.txt (OP_TRITON_MODEL_REPO).

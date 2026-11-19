@@ -68,8 +68,9 @@ def test_prune_plans_the_bound_projects_own_out_dir(
     assert seen == [record.resources.bakeoff_results_dir / 'out']
 
 
+@pytest.mark.usefixtures('export_store')
 def test_export_prune_after_write_pins_the_projects_own_training_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A training run of the project pins its export: the post-export prune reads the bound
     project's ``training_runs`` rows, not a flat directory no run is ever written to."""
@@ -77,19 +78,20 @@ def test_export_prune_after_write_pins_the_projects_own_training_run(
 
     from src.services.curation import export_retention
     from src.services.curation.export_retention import prune_exports_after_write
+    from src.services.curation.export_support import export_path, exports_key
 
     monkeypatch.setattr(export_retention, 'active_bakeoff_specs', list)
 
     names = [f'2026010{i}T000000Z' for i in range(1, 5)]
     for name in names:
-        (tmp_path / 'exports' / name).mkdir(parents=True)
-        (tmp_path / 'exports' / name / 'manifest.json').write_text('{}')
-    oldest = tmp_path / 'exports' / names[0]
+        export_path(exports_key(name), write=True).mkdir(parents=True)
+        (export_path(exports_key(name)) / 'manifest.json').write_text('{}')
+    oldest = export_path(exports_key(names[0]))
     monkeypatch.setattr(export_retention, '_run_export_dirs', lambda: {str(oldest)})
-    config = SimpleNamespace(export_keep_last=1, export_root=tmp_path / 'exports')
+    config = SimpleNamespace(export_keep_last=1)
     prune_exports_after_write(config)  # type: ignore[arg-type]
     assert oldest.is_dir(), 'pruned an export a training run still uses'
-    assert not (tmp_path / 'exports' / names[1]).exists()
+    assert not export_path(exports_key(names[1])).exists()
 
 
 def test_the_results_directory_keeps_its_on_disk_path(tmp_path: Path) -> None:
