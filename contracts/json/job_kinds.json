@@ -246,23 +246,6 @@
     },
     {
       "auto_resume": true,
-      "exclusive_group": "class_registry_write",
-      "exclusive_scope": "",
-      "gpu_affinity": "none",
-      "hard_limit_s": 11700,
-      "max_attempts": 3,
-      "max_queue_wait_s": 86400,
-      "name": "class_projection_sync",
-      "pausable": false,
-      "project_scope": "project",
-      "queue": "jobs",
-      "runtime": "python",
-      "slice_s": null,
-      "soft_limit_s": 10800,
-      "task_name": "op.families_b.class_projection_sync"
-    },
-    {
-      "auto_resume": true,
       "exclusive_group": "cluster_projection",
       "exclusive_scope": "scope_key",
       "gpu_affinity": "none",

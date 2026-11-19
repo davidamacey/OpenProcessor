@@ -53,8 +53,6 @@ REQUESTER = 'reaper'
 EVENT_BATCHES_PER_TICK = 10
 # Projection task kind -> (rule, the job kind that syncs it).
 PROJECTION_JOBS: dict[str, tuple[str, str]] = {
-    'class_rename': ('e', 'class_projection_sync'),
-    'class_merge': ('e', 'class_projection_sync'),
     'cluster_partition': ('i', 'cluster_projection_sync'),
     'near_dup_run': ('i', 'near_dup_projection_sync'),
 }
