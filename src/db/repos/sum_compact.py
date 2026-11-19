@@ -56,6 +56,8 @@ class SumKind:
     """A ``SELECT`` of the key columns and ``v0``.. from the state tables of project ``:p``."""
     conflict: tuple[str, ...]
     """The base table's primary key: ``project_id`` and the keys, or ``photo_key`` alone."""
+    recorded_where: str = ''
+    """An extra ``AND`` condition on the view's rows when they are compared with ``truth``."""
 
 
 # the no-class key is ``tallies.NO_CLASS`` (-1); tests/storage/test_tallies_offline.py holds the two together
@@ -127,6 +129,10 @@ SPECS: tuple[SumKind, ...] = (
             COUNTED=_ITEM_COUNT,
         ),
         ('photo_key',),
+        # an erased photo takes its base row with it (cascade) but leaves the pending deltas of writers
+        # that ran before the erasure; no reader asks for them and the compactor drops them, so they
+        # are not drift
+        'AND EXISTS (SELECT 1 FROM photos ph WHERE ph.photo_key = photo_counts_now.photo_key)',
     ),
 )  # fmt: skip
 _BY_KIND = {spec.kind: spec for spec in SPECS}
@@ -195,7 +201,7 @@ FROM (
   FROM (
     SELECT {keys}, {truth} FROM ({spec.truth}) tt
     UNION ALL
-    SELECT {keys}, {recorded} FROM {spec.view} WHERE project_id = :p
+    SELECT {keys}, {recorded} FROM {spec.view} WHERE project_id = :p {spec.recorded_where}
   ) x GROUP BY {keys}
 ) k WHERE {differs}"""  # nosec B608  built from the constant SPECS, no input
 
