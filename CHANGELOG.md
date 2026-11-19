@@ -19,6 +19,7 @@ history of this codebase and was never published. This release is `[0.6.0]`.
 - Uploads are received by the Rust front and kept in the store by content hash, no longer in the
   project's upload folder. The upload folder now holds only dataset-import copies and photos
   uploaded before this change.
+- **The frame engine's smallest sizes hold a 26 MP photo.** `minimal`, `small` and `standard` write a frame budget of 185 MiB and a pool cap of 282 MiB (were 64 and 64), which refused photos whose colour table or frame did not fit; `docker-compose.yml` passes `OP_FRAME_ENGINE_POOL_MIB` and `OP_FRAME_ENGINE_LANES` with the other three sizes, and `gpu plan` counts the decode lanes' buffers.
 - **Every photo goes through the frame engine.** The API no longer decodes a photo and has no host
   decode path to fall back to.
 - **A project can run several detectors.** Its ingest profile lists them, and each box keeps the name
