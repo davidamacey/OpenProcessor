@@ -13,7 +13,13 @@ import uuid
 
 import psycopg
 import pytest
-from _item_read_support import PlanSession, new_project, seed_items, seeded_project
+from _item_read_support import (
+    PlanSession,
+    fill_item_summary,
+    new_project,
+    seed_items,
+    seeded_project,
+)
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql, visibility_clauses
 from src.db.queries.totals import count_items, estimate_matches
@@ -215,16 +221,19 @@ def test_a_count_over_ten_thousand_rows_is_capped_and_a_summary_is_exact(pg_env)
         project = new_project(conn)
         seed_items(conn, project, rows=10_001)
 
-    async def first_page():
+    async def first_page(f: ItemFilter):
         async with async_session_factory()() as session:
             return await crop_page(
-                session, project, ItemFilter(), sort_id='updated_at:desc', include_test=False,
+                session, project, f, sort_id='updated_at:desc', include_test=False,
                 include_excluded=False, cursor=None, limit=5,
             )  # fmt: skip
 
-    page = asyncio.run(first_page())
-    assert page.counts.total.n == TOTAL_CAP
-    assert page.counts.total.capped is True
+    # No filter is a summary key set: the total is the summary's, exact beyond the cap (15b section 5).
+    assert asyncio.run(first_page(ItemFilter())).counts.total == Total(10_001)
+    # ``max_rank`` reads the row, so the total is a count that stops at the cap.
+    assert asyncio.run(first_page(ItemFilter(max_rank=1))).counts.total == Total(
+        TOTAL_CAP, capped=True
+    )
 
 
 def test_locate_agrees_with_the_page_that_follows(small_project) -> None:
@@ -259,6 +268,7 @@ def test_hidden_counts_follow_the_filter_and_leave_out_what_the_page_shows(small
             'item_state WHERE project_id = %s ORDER BY item_key LIMIT 300 OFFSET %s)',
             (project, offset),
         )
+    fill_item_summary(conn, project)
 
     async def first(**kw):
         async with async_session_factory()() as session:
