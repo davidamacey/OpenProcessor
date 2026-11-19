@@ -126,7 +126,7 @@ def _drop_clones(opensearch: Any) -> Any:
     yield
     opensearch.post(
         f'/{INDEXES["items"]}/_delete_by_query',
-        params={'refresh': 'true'},
+        params={'refresh': 'true', 'conflicts': 'proceed'},
         json={'query': {'prefix': {'crop_id': 'occ_extra_'}}},
     ).raise_for_status()
 

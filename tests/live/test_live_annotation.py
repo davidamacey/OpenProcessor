@@ -56,7 +56,8 @@ def test_move_bumps_the_revision_and_changes_the_crop(
     api_client: Any, opensearch: Any, drawn: dict[str, Any]
 ) -> None:
     crop_id = drawn['item']['crop_id']
-    before = api_client.get(f'/crops/{crop_id}/thumbnail').content
+    before = api_client.get(f'/crops/{crop_id}/thumbnail')
+    assert before.status_code == 200, before.text
     resp = api_client.patch(
         f'/crops/{crop_id}/geometry', json={'bbox_norm': MOVED, 'expected_geometry_revision': 1}
     )
@@ -64,7 +65,11 @@ def test_move_bumps_the_revision_and_changes_the_crop(
     assert resp.json()['item']['thumbnail_url'].endswith('?v=2')
     doc = _source(opensearch, crop_id)
     assert (doc['geometry_revision'], doc['bbox_norm']) == (2, MOVED)
-    assert api_client.get(f'/crops/{crop_id}/thumbnail').content != before
+    # The file is named by the box, so a moved box is a new stored file and a new ETag. Its bytes
+    # cannot differ here: the harness's stub engine writes the same JPEG for every file.
+    after = api_client.get(f'/crops/{crop_id}/thumbnail')
+    assert after.status_code == 200, after.text
+    assert after.headers['etag'] != before.headers['etag']
 
 
 def test_two_edits_with_the_same_revision_one_wins(api_client: Any, drawn: dict[str, Any]) -> None:
