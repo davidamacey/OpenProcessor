@@ -11,9 +11,14 @@ from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import Depends, HTTPException, Query
 
+from src.db.queries.item_filter import FilterNotMovedError, refuse_pending
 from src.domain.region_text import TextMatch
 from src.routers.curation._review_params import UnsetIfEmpty
-from src.services.curation.crop_listing import CropListQuery, build_crop_list_query
+from src.services.curation.crop_listing import (
+    CropListQuery,
+    build_crop_list_query,
+    merge_crop_filter,
+)
 from src.services.curation.diverse_limits import DIVERSE_BROWSE_MAX_K
 from src.services.curation.image_join import resolve_filter_join
 from src.services.curation.region_text_search import same_text_key
@@ -178,6 +183,52 @@ def crop_browse(
 CropBrowseQuery = Annotated[CropBrowse, Depends(crop_browse)]
 
 
+def _route_params(p: CropBrowse, region_text: str | None, region_text_match: str) -> dict[str, Any]:
+    return {
+        'label_source': p.label_source,
+        'class_source': p.class_source,
+        'label_validated': p.label_validated,
+        'dataset_split': p.dataset_split,
+        'on_negative_frame': p.on_negative_frame,
+        'proposed_by_import': p.proposed_by_import,
+        'source': p.source,
+        'needs_new_class': p.needs_new_class,
+        'review_dismissed': p.review_dismissed,
+        'min_blur_ratio': p.min_blur_ratio,
+        'classifier_conf_lt': p.classifier_conf_lt,
+        'item_text': p.item_text,
+        'region_text': region_text,
+        'region_text_match': region_text_match,
+        'open_vocab_set': p.open_vocab_set,
+        'source_prompt': p.source_prompt,
+    }
+
+
+def crop_filter(item_filter: ItemFilter, p: CropBrowse) -> ItemFilter:
+    """The filter a crops request means, for a read of the record.
+
+    Raises:
+        FilterNotMovedError: a field of a family that has not moved is set (``same_text_as``
+            reads a box's text, which has not moved).
+        HTTPException: 400 for a malformed filter value.
+    """
+    if p.same_text_as is not None:
+        if p.region_text is not None:
+            raise HTTPException(
+                status_code=400, detail='same_text_as and region_text are exclusive'
+            )
+        raise FilterNotMovedError('boxes', ('same_text_as',))
+    try:
+        merged = merge_crop_filter(
+            item_filter.model_dump(exclude_defaults=True),
+            _route_params(p, p.region_text, p.region_text_match),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    refuse_pending(merged)
+    return merged
+
+
 async def resolve_listing(opensearch: Any, item_filter: ItemFilter, p: CropBrowse) -> CropListQuery:
     """The query a crops request means, or the 400/404 that says why it cannot be built."""
     join = await resolve_filter_join(opensearch, item_filter)
@@ -199,24 +250,7 @@ async def resolve_listing(opensearch: Any, item_filter: ItemFilter, p: CropBrows
             embedding=await item_write_fields(),
             sort=p.sort,
             item_filter_params=item_filter.model_dump(exclude_defaults=True),
-            route_params={
-                'label_source': p.label_source,
-                'class_source': p.class_source,
-                'label_validated': p.label_validated,
-                'dataset_split': p.dataset_split,
-                'on_negative_frame': p.on_negative_frame,
-                'proposed_by_import': p.proposed_by_import,
-                'source': p.source,
-                'needs_new_class': p.needs_new_class,
-                'review_dismissed': p.review_dismissed,
-                'min_blur_ratio': p.min_blur_ratio,
-                'classifier_conf_lt': p.classifier_conf_lt,
-                'item_text': p.item_text,
-                'region_text': region_text,
-                'region_text_match': region_text_match,
-                'open_vocab_set': p.open_vocab_set,
-                'source_prompt': p.source_prompt,
-            },
+            route_params=_route_params(p, region_text, region_text_match),
             include_test=p.include_test,
             include_excluded=p.include_excluded,
             image_join=join,

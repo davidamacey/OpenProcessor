@@ -1,0 +1,123 @@
+"""A small project of items for the object-list plan tests, and the hook for the gate's big one.
+
+If ``OP_CH2_SEED_PROJECT`` names a project, the tests read that project's tables as they are (no
+set-up, no clean-up, planner settings untouched). Otherwise they build :data:`ROWS` items of their
+own and set ``enable_seqscan = off`` so a plan that could use an index must (the pattern of
+``test_events_cursor.py``).
+"""
+
+from __future__ import annotations
+
+import os
+import uuid
+from typing import TYPE_CHECKING, Any
+
+
+if TYPE_CHECKING:
+    import psycopg
+
+
+ROWS = 3000
+CLASSES = 5
+
+
+def seeded_project() -> uuid.UUID | None:
+    raw = os.environ.get('OP_CH2_SEED_PROJECT')
+    return uuid.UUID(raw) if raw else None
+
+
+def new_project(conn: psycopg.Connection[Any]) -> uuid.UUID:
+    project, slug = uuid.uuid4(), f'rd-{uuid.uuid4().hex[:8]}'
+    conn.execute('INSERT INTO project_slugs (slug) VALUES (%s)', (slug,))
+    conn.execute(
+        'INSERT INTO projects (id, slug, display_name, status, index_prefix, storage_prefix, '
+        "model_prefix, mlflow_experiment, created_by) VALUES (%s, %s, %s, 'active', %s, %s, %s, %s, 'test')",
+        (project, slug, slug, f'{slug}__', f'projects/{slug}', f'{slug}__', slug),
+    )
+    return project
+
+
+def seed_items(conn: psycopg.Connection[Any], project: uuid.UUID, rows: int = ROWS) -> None:
+    """``rows`` photos with one item each: five classes, half validated, a seventh without a
+    confidence, distinct update times."""
+    conn.execute(
+        'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
+        "frame, decode_route, source) SELECT %s, gen_random_uuid(), decode(repeat('00', 16), 'hex'), 'k' || g, 1, 1, 1, 1, "
+        "'x', 'camera' FROM generate_series(1, %s) g",
+        (project, rows),
+    )
+    conn.execute(
+        'INSERT INTO items (project_id, photo_key, crop_id) '
+        'SELECT project_id, photo_key, gen_random_uuid() FROM photos WHERE project_id = %s',
+        (project,),
+    )
+    conn.execute(
+        'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
+        'geometry_source, geometry_revision, class_id, class_validated, class_confidence, '
+        'region_revision, created_at, updated_at) '
+        "SELECT i.item_key, i.project_id, i.photo_key, i.crop_id, '{0,0,1,1}', random(), 1, "
+        "'detector', 0, (i.item_key %% %s)::int, i.item_key %% 2 = 0, "
+        'CASE WHEN i.item_key %% 7 = 0 THEN NULL ELSE random() END, 0, '
+        "now() - (i.item_key || ' seconds')::interval, now() - (i.item_key || ' seconds')::interval "
+        'FROM items i WHERE i.project_id = %s',
+        (CLASSES, project),
+    )
+    conn.execute('ANALYZE item_state')
+    conn.execute('ANALYZE items')
+
+
+class PlanSession:
+    """Runs each statement for real and keeps the plan of every one: the same text and values the
+    repository sent, so the plan is the plan of the statement a request runs."""
+
+    def __init__(self, conn: psycopg.Connection[Any]) -> None:
+        self._conn = conn
+        self.plans: list[str] = []
+
+    def begin_nested(self) -> Any:
+        conn = self._conn
+
+        class _Savepoint:
+            async def __aenter__(self) -> None:
+                conn.execute('SAVEPOINT plan_count')
+
+            async def __aexit__(self, kind: Any, exc: Any, tb: Any) -> bool:
+                conn.execute(
+                    'RELEASE SAVEPOINT plan_count'
+                    if exc is None
+                    else 'ROLLBACK TO SAVEPOINT plan_count'
+                )
+                return False
+
+        return _Savepoint()
+
+    async def execute(self, statement: Any, params: Any = None) -> Any:
+        from sqlalchemy.dialects import postgresql
+
+        compiled = statement.compile(dialect=postgresql.dialect())
+        sql, values = str(compiled), {**compiled.params, **(params or {})}
+        if not sql.startswith(('SET LOCAL', 'EXPLAIN')):
+            self.plans.append('\n'.join(r[0] for r in self._conn.execute('EXPLAIN ' + sql, values)))
+        cursor = self._conn.execute(sql, values)
+        return _Rows(cursor)
+
+
+class _Rows:
+    def __init__(self, cursor: psycopg.Cursor[Any]) -> None:
+        names = [c.name for c in cursor.description or []]
+        self._rows = [dict(zip(names, r, strict=True)) for r in cursor.fetchall()] if names else []
+
+    def __iter__(self) -> Any:
+        from types import SimpleNamespace
+
+        return iter([SimpleNamespace(_mapping=r, **r) for r in self._rows])
+
+    def all(self) -> list[Any]:
+        return list(self)
+
+    def first(self) -> Any:
+        rows = list(self)
+        return rows[0] if rows else None
+
+    def scalar_one(self) -> Any:
+        return next(iter(self._rows[0].values()))

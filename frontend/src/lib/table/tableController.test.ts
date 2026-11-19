@@ -53,13 +53,15 @@ function page(
     items,
     next_cursor: next,
     total: 3,
+    total_capped: false,
+    total_unknown: false,
     limit: 2,
     sort_applied: applied,
     sort_options: [
       { id: 'detector_confidence:desc', label: 'Confidence, high first' },
       { id: 'detector_confidence:asc', label: 'Confidence, low first' },
     ],
-    hidden: { test_holdout: 0, excluded: 0 },
+    hidden: { test_holdout: 0, excluded: 0, capped: false },
     join_truncated: false,
   };
 }
@@ -97,6 +99,22 @@ describe('table controller', () => {
     await c.load();
     expect(c.rows[0].cells.detector_confidence.text).toBe('0.91 (served)');
     expect(c.sortApplied).toBe('detector_confidence:desc');
+  });
+
+  it('reads a capped total as "10,000+" and an uncounted one as "many"', async () => {
+    fetchMock
+      .mockResolvedValueOnce(ok(VOCAB))
+      .mockResolvedValueOnce(
+        ok({ ...page([row('a', '1')], null), total: 10000, total_capped: true }),
+      )
+      .mockResolvedValueOnce(
+        ok({ ...page([row('a', '1')], null), total: 0, total_unknown: true }),
+      );
+    const { c } = make();
+    await c.load();
+    expect(c.totalText).toBe('10,000+');
+    await c.reload();
+    expect(c.totalText).toBe('many');
   });
 
   it('header click sends the served sort id', async () => {

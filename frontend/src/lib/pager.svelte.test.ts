@@ -13,6 +13,22 @@ const page = (items: Row[], next: string | null, total = 99): PageResult<Row> =>
 });
 
 describe('createPager', () => {
+  it('reads the served total as exact, capped ("10,000+") or not counted ("many")', async () => {
+    let served: PageResult<Row> = page(rows('a'), null, 1204);
+    const pager = createPager<Row>({ fetchPage: async () => served, keyOf: (r) => r.id });
+    await pager.loadFirst();
+    expect(pager.totalText).toBe('1,204');
+    expect(pager.totalCapped).toBe(false);
+    served = { ...page(rows('a'), null, 10000), total_capped: true };
+    await pager.loadFirst();
+    expect(pager.totalCapped).toBe(true);
+    expect(pager.totalText).toBe('10,000+');
+    served = { ...page(rows('a'), null, 0), total_unknown: true };
+    await pager.loadFirst();
+    expect(pager.totalUnknown).toBe(true);
+    expect(pager.totalText).toBe('many');
+  });
+
   it('loadFirst replaces the buffer and records the total and the next cursor', async () => {
     const pager = createPager<Row>({
       fetchPage: async () => page(rows('a', 'b'), 'c1', 5),

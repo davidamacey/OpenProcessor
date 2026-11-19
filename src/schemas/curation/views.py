@@ -16,6 +16,10 @@ class HiddenCounts(BaseModel):
     excluded: int = Field(
         description='Items matching the filter that are ignored (0 when included).'
     )
+    capped: bool = Field(
+        default=False,
+        description='A count above is a lower bound: it stopped at 10,000 or did not finish in time.',
+    )
 
 
 class SortOption(TypedDict):

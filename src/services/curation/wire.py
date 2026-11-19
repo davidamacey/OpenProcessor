@@ -24,7 +24,7 @@ from src.config.region_fields import RegionFields, get_region_fields
 from src.domain.audit_math import AUDIT_FIELDS
 from src.domain.item_labels import clarity_label, rank_label
 from src.domain.item_text import ITEM_TEXT_LINES_FIELD, item_text_lines_to_wire
-from src.domain.region_boxes import read_boxes, region_box_display_name
+from src.domain.region_boxes import RegionBox, read_boxes, region_box_display_name
 from src.services.curation.assist.item_wire import assist_to_wire
 from src.services.curation.capture_wire import item_capture_to_wire
 from src.services.curation.class_sources import (
@@ -39,7 +39,8 @@ from src.services.curation.geometry_wire import geometry_wire
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from src.domain.region_boxes import RegionBox
+    from src.db.repos.item_records import ItemRecord
+
 
 # Stock defaults double as the wire vocabulary. Never build this from env.
 WIRE_REGION_FIELDS = RegionFields()
@@ -562,7 +563,12 @@ def region_boxes_to_wire(
     }
 
 
-ITEM_WIRE_KEYS: frozenset[str] = frozenset(serialize_item({}, 'x', state_fields={}, api_prefix=''))
+# The document serializer still emits the two server-path keys until lane S9a deletes it; the
+# contract (``ItemDoc``) and the record serializer serve none (owner ruling F7).
+SERVER_PATH_KEYS: frozenset[str] = frozenset({'image_path', 'source_image_path'})
+ITEM_WIRE_KEYS: frozenset[str] = (
+    frozenset(serialize_item({}, 'x', state_fields={}, api_prefix='')) - SERVER_PATH_KEYS
+)
 
 # Endpoint-specific keys layered on top of the shared item. Everything
 # else is identical across endpoints.
@@ -597,6 +603,7 @@ __all__ = [
     'REGION_WIRE_KEYS',
     'REVIEW_EXTRA_KEYS',
     'SEARCH_EXTRA_KEYS',
+    'SERVER_PATH_KEYS',
     'TRAINING_CANDIDATE_EXTRA_KEYS',
     'WIRE_REGION_FIELDS',
     'box_thumbnail_url',
@@ -612,4 +619,26 @@ __all__ = [
     'region_to_wire',
     'region_wire_key',
     'serialize_item',
+    'serialize_record',
+    'serialize_records',
 ]
+
+
+def serialize_record(
+    record: ItemRecord, *, api_prefix: str | None = None, label: str | None = None
+) -> dict[str, Any]:
+    """The wire item of a typed record (:func:`src.services.curation.wire_record.serialize_record`).
+
+    The record serializer lives in its own module, which needs the helpers above; it is imported
+    when first called."""
+    from src.services.curation.wire_record import serialize_record as serialize
+
+    return serialize(record, api_prefix=api_prefix, label=label)
+
+
+def serialize_records(records: Sequence[ItemRecord]) -> list[dict[str, Any]]:
+    """:func:`serialize_record` over a page, with the project base and the region slot label looked
+    up once for the page."""
+    from src.services.curation.wire_record import serialize_records as serialize
+
+    return serialize(records)

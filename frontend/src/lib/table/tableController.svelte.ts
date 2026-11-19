@@ -47,7 +47,7 @@ export function createTableController(deps: TableDeps) {
   let sortApplied = $state('');
   let sortOptions = $state<SortOption[]>([]);
   let emptyMessage = $state<string | null>(null);
-  let hidden = $state<HiddenCounts>({ test_holdout: 0, excluded: 0 });
+  let hidden = $state<HiddenCounts>({ test_holdout: 0, excluded: 0, capped: false });
   const selected = new SvelteSet<string>();
   let focused = $state<string | null>(null);
 
@@ -106,6 +106,9 @@ export function createTableController(deps: TableDeps) {
     },
     get total() {
       return pager.total;
+    },
+    get totalText() {
+      return pager.totalText;
     },
     get loading() {
       return pager.loading;

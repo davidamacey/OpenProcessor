@@ -168,6 +168,8 @@ EXTRA_PARAMS: dict[str, dict[str, Any]] = {
     '/search/text': {'q': 'car'},
 }
 PATH_VALUES = {'tab': 'to_label'}
+# Routes that read the record: a photo predicate there answers 400 until the photos filter moves.
+OBJECT_LIST_ROUTES = {'/crops', '/crops/locate', '/table', '/detections/summary'}
 
 
 def _sent(fake: QueryFakeOpenSearch) -> str:
@@ -205,6 +207,10 @@ def test_geo_bbox_narrows_every_filter_route(
     got = _client(fake, monkeypatch).request(
         method, url, params={'geo_bbox': BOX, **EXTRA_PARAMS.get(path, {})}
     )
+    if path in OBJECT_LIST_ROUTES:  # the photo predicates move to the record in lane S1b-ii
+        assert got.status_code == 400, (path, got.text[:300])
+        assert 'not available yet' in got.text
+        return
     if path == '/pipeline/auto_label/start':  # a job's worker has no join: refused up front
         assert got.status_code == 422
         assert 'area, location or near-duplicate-group' in got.text
@@ -230,24 +236,25 @@ def test_every_filter_route_is_known() -> None:
     }
 
 
-def test_geo_bbox_returns_only_the_items_and_images_inside(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_geo_bbox_returns_only_the_images_inside(monkeypatch: pytest.MonkeyPatch) -> None:
     client = _client(_world(), monkeypatch)
-    crops = client.get(f'{BASE}/crops', params={'geo_bbox': BOX}).json()
-    assert sorted(c['crop_id'] for c in crops['crops']) == ['a1', 'b1']
-    assert crops['join_truncated'] is False
     images = client.get(f'{BASE}/images', params={'geo_bbox': BOX}).json()
     assert sorted(c['image_id'] for c in images['items']) == ['img-a', 'img-b']
     assert images['join_truncated'] is False
-    unlocated = client.get(f'{BASE}/crops', params={'has_location': 'false'}).json()
-    assert [c['crop_id'] for c in unlocated['crops']] == ['d1']
 
 
-def test_geo_polygon_matches_a_triangle(monkeypatch: pytest.MonkeyPatch) -> None:
-    # (8.0, 47.0) is inside the triangle; (8.2, 46.5) is inside too; (100, 10) is not.
-    crops = _client(_world(), monkeypatch).get(
-        f'{BASE}/crops', params={'geo_polygon': '7.9,46.0;8.1,46.0;8.0,47.5'}
-    )
-    assert sorted(c['crop_id'] for c in crops.json()['crops']) == ['a1']
+def test_the_object_list_refuses_a_photo_predicate_until_the_photos_filter_moves(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = _client(_world(), monkeypatch)
+    for params in (
+        {'geo_bbox': BOX},
+        {'has_location': 'false'},
+        {'geo_polygon': '7.9,46.0;8.1,46.0;8.0,47.5'},
+    ):
+        got = client.get(f'{BASE}/crops', params=params)
+        assert got.status_code == 400, params
+        assert 'photos filter has not moved' in got.json()['detail']
 
 
 @pytest.mark.parametrize('raw', ['1,2;3,4', 'a,b;c,d;e,f', '1,2;3,4;5,95'])
@@ -271,47 +278,33 @@ def test_filter_without_join_fails_closed() -> None:
     assert joined == [{'terms': {'image_id': ['x']}}]
 
 
-def test_join_truncated_is_served_past_the_cap(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(image_join, 'JOIN_MAX_IMAGES', 1)
-    crops = _client(_world(), monkeypatch).get(f'{BASE}/crops', params={'geo_bbox': BOX}).json()
-    assert crops['join_truncated'] is True
-    assert len(crops['crops']) == 1
-
-
 def test_area_filters_follow_the_location_policy_on_the_route(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    dropped = _client(_world(), monkeypatch, 'drop').get(f'{BASE}/crops', params={'geo_bbox': BOX})
-    assert dropped.json()['crops'] == []
+    dropped = _client(_world(), monkeypatch, 'drop').get(f'{BASE}/images', params={'geo_bbox': BOX})
+    assert dropped.json()['items'] == []
 
 
 def test_near_dup_group_matches_item_and_image_level_members(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     client = _client(_world(), monkeypatch)
-    crops = client.get(f'{BASE}/crops', params={'near_dup_group': str(GROUP)}).json()
-    # d1 carries the group itself; c1 is on img-c, which is in the group.
-    assert sorted(c['crop_id'] for c in crops['crops']) == ['c1', 'd1']
     images = client.get(f'{BASE}/images', params={'near_dup_group': str(GROUP)}).json()
     assert [c['image_id'] for c in images['items']] == ['img-c']
 
 
-@pytest.mark.parametrize(
-    ('method', 'path'), [r for r in _filter_routes() if r[1] in {'/crops', '/clusters'}]
-)
+@pytest.mark.parametrize(('method', 'path'), [r for r in _filter_routes() if r[1] in {'/clusters'}])
 def test_cluster_uids_narrows_every_filter_route(
     monkeypatch: pytest.MonkeyPatch, method: str, path: str
 ) -> None:
     fake = _recording_world()
-    got = _client(fake, monkeypatch).request(
+    _client(fake, monkeypatch).request(
         method,
         BASE + path,
         params={'cluster_uid': [str(CLUSTER_A), str(CLUSTER_B)]},
     )
     assert str(CLUSTER_A) in _sent(fake)
     assert str(CLUSTER_B) in _sent(fake)
-    if path == '/crops':
-        assert sorted(c['crop_id'] for c in got.json()['crops']) == ['a1', 'b1', 'c1']
 
 
 def test_a_reprocess_refuses_image_predicates_and_suggests_nothing_for_them() -> None:

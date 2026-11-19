@@ -116,11 +116,17 @@ async def test_same_text_key_refuses_a_malformed_ref() -> None:
 def test_same_text_as_with_region_text_is_400() -> None:
     from _curation_app import mount_curation_routers
 
+    from src.core.db_session import get_db
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: QueryFakeOpenSearch({ITEMS: {}})
+
+    async def no_database() -> Any:
+        yield None
+
+    app.dependency_overrides[get_db] = no_database
 
     resp = TestClient(app).get('/curation/projects/default/crops?same_text_as=a:b&region_text=x')
 

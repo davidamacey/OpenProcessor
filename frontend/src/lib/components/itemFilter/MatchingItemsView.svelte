@@ -76,9 +76,7 @@
   data-testid="matching-header"
 >
   <span class="text-fg-2">
-    <strong class="text-fg-1" data-testid="matching-total"
-      >{pager.total.toLocaleString()}</strong
-    >
+    <strong class="text-fg-1" data-testid="matching-total">{pager.totalText}</strong>
     matching item{pager.total === 1 ? '' : 's'}
   </span>
   <HiddenItemsNote hidden={matching.hidden} />
@@ -135,7 +133,7 @@
     aria-hidden="true"
   ></div>
   <p class="mt-2 text-meta text-fg-3 tabular-nums" data-testid="matching-footer">
-    {pager.items.length} / {pager.total}
+    {pager.items.length} / {pager.totalText}
   </p>
 {/if}
 

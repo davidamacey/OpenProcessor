@@ -295,6 +295,8 @@ export interface Cluster {
 export interface HiddenCounts {
   test_holdout: number;
   excluded: number;
+  /** The counts above are lower bounds: they stopped at the cap or did not finish in time. */
+  capped: boolean;
 }
 
 /** A page of a search result (`GET /search/*`), numbered. */

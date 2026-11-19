@@ -53,7 +53,9 @@ def png(shade: int) -> bytes:
     )
 
 
-def table_page(shown: list[str], sort: str, rows: str = 'detections') -> dict:
+def table_page(
+    shown: list[str], sort: str, rows: str = 'detections', counts: dict | None = None
+) -> dict:
     cols = [c for c in COLUMNS if c['id'] in shown]
     items = [
         {
@@ -80,15 +82,18 @@ def table_page(shown: list[str], sort: str, rows: str = 'detections') -> dict:
         'items': items,
         'next_cursor': None,
         'total': 4,
+        'total_capped': False,
+        'total_unknown': False,
         'limit': 60,
         'sort_applied': sort,
         'sort_options': SORTS,
-        'hidden': {'test_holdout': 0, 'excluded': 0},
+        'hidden': {'test_holdout': 0, 'excluded': 0, 'capped': False},
         'join_truncated': False,
+        **(counts or {}),
     }
 
 
-def serve(stub) -> list[dict]:
+def serve(stub, counts: dict | None = None) -> list[dict]:
     seen: list[dict] = []
     stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': []})
 
@@ -97,7 +102,7 @@ def serve(stub) -> list[dict]:
         seen.append(q)
         shown = (q.get('columns') or 'thumbnail,class_name,detector_confidence').split(',')
         return table_page(
-            shown, q.get('sort', 'detector_confidence:desc'), q.get('rows', 'detections')
+            shown, q.get('sort', 'detector_confidence:desc'), q.get('rows', 'detections'), counts
         )
 
     stub.on(
@@ -128,6 +133,30 @@ def test_the_table_honours_near_dup_and_the_duplicates_control(stub, page, app_u
         page.get_by_role('radio', name='All photos').click()
     assert 'near_dup' not in seen[-1], seen[-1]
     wait_for_url_state(page, lacks=('near_dup',))
+
+
+def test_a_capped_total_reads_10000_plus_and_an_uncounted_one_reads_many(stub, page, app_url):
+    capped = {
+        'total': 10000,
+        'total_capped': True,
+        'hidden': {'test_holdout': 10000, 'excluded': 3, 'capped': True},
+    }
+    serve(stub, capped)
+    page.goto(f'{app_url}/p/default/workspace?view=table')
+    expect(page.get_by_test_id('table-total')).to_contain_text(
+        '10,000+ rows', timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.get_by_test_id('matching-note')).to_contain_text('10,000+ matching')
+    expect(page.get_by_test_id('hidden-items-note').first).to_contain_text('10,000+ test holdout')
+
+
+def test_a_count_that_did_not_finish_reads_many(stub, page, app_url):
+    serve(stub, {'total': 0, 'total_unknown': True})
+    page.goto(f'{app_url}/p/default/workspace?view=table')
+    expect(page.get_by_test_id('table-total')).to_contain_text(
+        'many rows', timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.get_by_test_id('matching-note')).to_contain_text('many matching')
 
 
 def test_header_click_asks_for_the_served_sort(stub, page, app_url):
@@ -209,3 +238,29 @@ def test_screens(stub, page, app_url):
         )
         expect(rows).to_have_count(4, timeout=ACTION_TIMEOUT_MS)
         page.screenshot(path=str(out / f'table-images-{width}.png'), full_page=True)
+
+
+def test_screens_of_a_capped_and_an_uncounted_total(stub, page, app_url):
+    """The "10,000+" and "many" states at 1440 and 430 (viewed by hand)."""
+    states = {
+        'capped': {
+            'total': 10000,
+            'total_capped': True,
+            'hidden': {'test_holdout': 10000, 'excluded': 3, 'capped': True},
+        },
+        'uncounted': {'total': 0, 'total_unknown': True},
+    }
+    out = SCREENS / 'c2_s1b_i'
+    out.mkdir(parents=True, exist_ok=True)
+    counts: dict = {}
+    serve(stub, counts)
+    for name, served in states.items():
+        counts.clear()
+        counts.update(served)
+        for width in (1440, 430):
+            page.set_viewport_size({'width': width, 'height': 900})
+            page.goto(f'{app_url}/p/default/workspace?view=table')
+            expect(page.get_by_test_id('data-table-row')).to_have_count(
+                4, timeout=ACTION_TIMEOUT_MS
+            )
+            page.screenshot(path=str(out / f'table-{name}-{width}.png'), full_page=True)

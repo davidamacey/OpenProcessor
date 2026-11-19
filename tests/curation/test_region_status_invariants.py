@@ -28,7 +28,7 @@ from curation.test_regions_router import _FakeRegionOS
 from src.config import get_region_fields
 from src.config.region_state import RegionStatus
 from src.routers.curation._crop_write_models import HUMAN_REGION_STATUS_VALUES
-from src.services.curation.wire import ITEM_WIRE_KEYS, REGION_ROW_EXTRA_KEYS
+from src.services.curation.wire import ITEM_WIRE_KEYS, REGION_ROW_EXTRA_KEYS, SERVER_PATH_KEYS
 
 
 # No-profile gating contract: this file exercises region routes, which
@@ -336,7 +336,7 @@ def test_patch_meta_returns_post_write_item(client: TestClient) -> None:
         json={'region_status': 'no_region_visible'},
     )
     item = resp.json()['item']
-    assert set(item) == ITEM_WIRE_KEYS
+    assert set(item) - SERVER_PATH_KEYS == ITEM_WIRE_KEYS
     assert item['region_status'] == 'no_region_visible'
     assert item['region_boxes'] == []
     assert item['region_verified'] is False
@@ -351,7 +351,7 @@ def test_batch_status_returns_post_write_items(client: TestClient) -> None:
     items = resp.json()['items']
     assert [i['crop_id'] for i in items] == ['boxed-1', 'boxed-2']
     # Whole-set writes are item-level rows: the item plus `region_box_id: null`.
-    assert all(set(i) == ITEM_WIRE_KEYS | REGION_ROW_EXTRA_KEYS for i in items)
+    assert all(set(i) - SERVER_PATH_KEYS == ITEM_WIRE_KEYS | REGION_ROW_EXTRA_KEYS for i in items)
     assert all(i['region_box_id'] is None for i in items)
     assert all(i['region_status'] == 'false_positive' for i in items)
 
@@ -363,7 +363,7 @@ def test_put_regions_returns_post_write_item(client: TestClient) -> None:
     )
     assert resp.status_code == 200, resp.text
     item = resp.json()['item']
-    assert set(item) == ITEM_WIRE_KEYS
+    assert set(item) - SERVER_PATH_KEYS == ITEM_WIRE_KEYS
     assert item['region_status'] == 'detected'
     assert item['region_verified'] is True
     assert item['region_validated'] is True
