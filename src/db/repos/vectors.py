@@ -1,0 +1,130 @@
+"""Vectors of a project's embedding spaces, one table per space, and why a subject has none (15a section 6).
+
+Every function takes a session already inside ``project_tx`` and never commits. A space's table is
+``vec.v<lock_key>_<space_key>`` (:func:`src.db.vector_ddl.qualified`, which validates both parts before
+a name reaches a statement); the application role may select, insert and delete there, never update,
+so a vector is replaced whole. The table has no foreign key to its subject (the template cannot know
+which table its key points to): a writer that deletes a subject deletes its vectors in the same
+transaction through :func:`delete_vectors`.
+
+A vector travels as pgvector's text form (``[x,y,...]``) inside one ``text[]`` parameter and is cast to
+``halfvec`` by the server, so a group of any size is one statement with three bound arrays (``unnest``
+of several arrays zips them row by row: https://www.postgresql.org/docs/18/functions-array.html).
+A cast from a string type to any type is the type's input function
+(https://www.postgresql.org/docs/18/sql-createcast.html, "automatic I/O conversion casts"); the
+column's ``halfvec(<dim>)`` then checks the dimension (https://github.com/pgvector/pgvector, "Half-Precision
+Vectors").
+"""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from sqlalchemy import text
+
+from src.db.models.items import VectorGap
+from src.db.repos.upserts import upsert_distinct
+from src.db.vector_ddl import qualified
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Iterable, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+
+class VectorShapeError(ValueError):
+    """A vector that cannot be stored: empty, or a value that is not a finite number."""
+
+
+@dataclass(frozen=True)
+class VectorRow:
+    subject_key: int
+    embedding: Sequence[float]
+    input_rev: int = 0
+    """The subject's geometry or region revision the vector was computed from (15a section 6.1)."""
+
+
+def vector_literal(values: Sequence[float]) -> str:
+    """pgvector's text form of one vector; refuses what the server would refuse, before it goes out."""
+    if not values:
+        raise VectorShapeError('an empty vector cannot be stored')
+    numbers = [float(v) for v in values]
+    if not all(math.isfinite(n) for n in numbers):
+        raise VectorShapeError('a vector holds a value that is not a finite number')
+    return '[' + ','.join(repr(n) for n in numbers) + ']'
+
+
+async def insert_vectors(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    lock_key: int,
+    space_key: str,
+    rows: Sequence[VectorRow],
+) -> int:
+    """Insert one vector per new subject into the space's table, one statement; the rows inserted.
+
+    The subjects are new in the caller's transaction (ingest creates them), so a subject that already
+    has a vector is a writer's bug and fails the statement on the primary key; a re-computation
+    replaces through delete and insert (lane S3's ``replace_vectors``)."""
+    if not rows:
+        return 0
+    result = await session.execute(
+        text(
+            f'INSERT INTO {qualified(lock_key, space_key)} '  # nosec B608  name validated by qualified()
+            '(subject_key, project_id, input_rev, embedding) '
+            'SELECT t.k, CAST(:project AS uuid), t.r, CAST(t.e AS halfvec) '
+            'FROM unnest(CAST(:keys AS bigint[]), CAST(:revs AS integer[]), CAST(:vecs AS text[])) '
+            'AS t(k, r, e)'
+        ).execution_options(preserve_rowcount=True),
+        {
+            'project': project_id,
+            'keys': [r.subject_key for r in rows],
+            'revs': [r.input_rev for r in rows],
+            'vecs': [vector_literal(r.embedding) for r in rows],
+        },
+    )
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
+async def delete_vectors(
+    session: AsyncSession, lock_key: int, space_keys: Iterable[str], subject_keys: Iterable[int]
+) -> int:
+    """Delete the vectors of subjects that are gone, one ``DELETE ... = ANY`` per space table (each
+    table's primary key); the rows deleted."""
+    keys = sorted(set(subject_keys))
+    if not keys:
+        return 0
+    deleted = 0
+    for space_key in sorted(set(space_keys)):
+        result = await session.execute(
+            text(
+                f'DELETE FROM {qualified(lock_key, space_key)} '  # nosec B608  validated name
+                'WHERE subject_key = ANY(CAST(:keys AS bigint[]))'
+            ),
+            {'keys': keys},
+        )
+        deleted += int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+    return deleted
+
+
+async def record_gaps(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    space_id: uuid.UUID,
+    gaps: Sequence[tuple[int, str]],
+) -> int:
+    """Say why each subject has no vector in the space (``(subject_key, reason)``, reasons of
+    ``GAP_REASONS``); a gap that says what the table says writes nothing."""
+    return await upsert_distinct(
+        session,
+        VectorGap,
+        [
+            {'space_id': space_id, 'project_id': project_id, 'subject_key': key, 'reason': reason}
+            for key, reason in gaps
+        ],
+        key=('space_id', 'subject_key'),
+    )

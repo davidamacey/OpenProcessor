@@ -6,8 +6,8 @@ photo is its content-derived ``image_id`` (32 hex digits); the repository conver
 
 The duplicate check of ingest is the unique key itself: ``insert_photos`` answers the photos it
 stored, and a photo that already existed is absent from the answer (``ON CONFLICT DO NOTHING``).
-The sorted advisory locks on the imohash are the ones ``image_contents`` takes today (#358): one copy,
-imported from there until the ingest lane drops that table and moves them here.
+The sorted advisory locks on the imohash (#358) live here, rank 3 of the lock order; the core API's
+content key (``image_contents``) imports them back, so there is one copy.
 """
 
 from __future__ import annotations
@@ -15,11 +15,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from sqlalchemy import select, update
+from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.photos import Photo
-from src.db.repos.image_contents import lock_imohash, lock_imohashes
 from src.db.repos.state import store_states
 from src.db.repos.upserts import any_of
 from src.domain.wire_ids import to_uuid, to_wire
@@ -150,6 +149,40 @@ async def load_photos(
         )
         for p in rows.scalars()
     ]  # fmt: skip
+
+
+def _lock_key(project_id: uuid.UUID | None, imohash: str) -> str:
+    return f'image_contents:{project_id}:{imohash}'
+
+
+async def lock_imohash(session: AsyncSession, project_id: uuid.UUID | None, imohash: str) -> None:
+    """``pg_advisory_xact_lock`` on a 64-bit key of (project, imohash), held to the end of the
+    transaction. Two imohashes that share a hashed key only wait for each other."""
+    await session.execute(
+        text('SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))'),
+        {'key': _lock_key(project_id, imohash)},
+    )
+
+
+async def lock_imohashes(
+    session: AsyncSession, project_id: uuid.UUID | None, imohashes: Sequence[str]
+) -> None:
+    """:func:`lock_imohash` for every ``imohash``, taken one after the other in the order given
+    (callers pass them sorted, so two transactions that take several locks never wait on each
+    other in a cycle: https://www.postgresql.org/docs/18/explicit-locking.html, "Deadlocks").
+
+    One statement: the ordered subquery with ``OFFSET 0`` is the documented shape for a locking
+    function over a derived row set (same page, "Advisory Locks")."""
+    if not imohashes:
+        return
+    await session.execute(
+        text(
+            'SELECT pg_advisory_xact_lock(hashtextextended(q.k, 0)) FROM '
+            '(SELECT k FROM unnest(CAST(:keys AS text[])) WITH ORDINALITY AS t(k, n) '
+            'ORDER BY n OFFSET 0) AS q'
+        ),
+        {'keys': [_lock_key(project_id, h) for h in imohashes]},
+    )
 
 
 async def lock_photos(session: AsyncSession, photo_keys: Iterable[int]) -> list[int]:

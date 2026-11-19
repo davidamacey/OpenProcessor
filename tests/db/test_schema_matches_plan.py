@@ -211,6 +211,7 @@ POLICIES |= storage.POLICIES_0011
 POLICIES |= storage.POLICIES_TXT
 UNPROTECTED |= storage.UNPROTECTED
 FOREIGN_KEYS |= storage.ALL_FOREIGN_KEYS
+NAMED_CHECKS |= storage.NAMED_CHECKS_0012
 
 
 @pytest.fixture(scope='module')

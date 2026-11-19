@@ -16,7 +16,7 @@ import pytest
 from sqlalchemy import func, select, text
 
 from src.db.models.near_dup import ImageContent, NearDupPending
-from src.db.repos import image_contents as repo
+from src.db.repos import image_contents as repo, photos
 from src.db.session import async_session_factory, project_tx
 from src.domain.content_ref import ContentRef
 from src.services.near_duplicates import content_key, ingest_claim
@@ -173,7 +173,7 @@ async def _is_held(project: uuid.UUID, imohash: str) -> bool:
         free = (
             await session.execute(
                 text('SELECT pg_try_advisory_xact_lock(hashtextextended(:key, 0))'),
-                {'key': repo._lock_key(project, imohash)},
+                {'key': photos._lock_key(project, imohash)},
             )
         ).scalar_one()
     return not free

@@ -298,3 +298,13 @@ ALL_PLAIN_INDEXES = (
     | PLAIN_INDEXES_0011
 ) - DROPPED_INDEXES_0011
 ALL_FOREIGN_KEYS = FOREIGN_KEYS | ADDED_FOREIGN_KEYS | FOREIGN_KEYS_0011 | FOREIGN_KEYS_TXT
+
+# --- revision 0012_ingest_cutover (15c S1a-ii; chapter 2 interface section 10.10), written by hand ---
+# The closed set of analysers.kind gains 'renditions' (the CHECK is dropped and made again), and
+# image_contents keeps only the core API's rows.
+ANALYSER_KINDS_0012 = (
+    'detector', 'open_vocab', 'region_stage', 'text_reader', 'vlm', 'classifier', 'probe',
+    'score', 'projection', 'capture_parser', 'encoder', 'face_detector', 'assist',
+    'raw_label_clustering', 'import', 'renditions',
+)  # fmt: skip
+NAMED_CHECKS_0012 = {'ck_analysers_kind', 'ck_image_contents_core_only'}

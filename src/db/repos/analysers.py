@@ -18,6 +18,8 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.analysis import Analyser, AnalysisLedger
 from src.db.repos.upserts import upsert_distinct
+from src.domain.derived_keys import RENDITIONS
+from src.domain.frame_engine_wire import PROTOCOL_VERSION
 
 
 if TYPE_CHECKING:
@@ -78,6 +80,23 @@ async def get_or_create_analyser(
                 )
             )
         ).scalar_one()
+    )
+
+
+RENDITIONS_ANALYSER = 'frame_engine_renditions'
+
+
+async def renditions_analyser(session: AsyncSession) -> int:
+    """The analyser that names the engine's table of renditions (``photo_derivatives.analyser_id``).
+
+    The engine states no renditions version of its own, so the version is its protocol version and
+    the sizes and qualities of ``RENDITIONS`` are the parameters: a changed table is a new row."""
+    return await get_or_create_analyser(
+        session,
+        kind='renditions',
+        name=RENDITIONS_ANALYSER,
+        version=str(PROTOCOL_VERSION),
+        params={'renditions': [list(r) for r in RENDITIONS]},
     )
 
 

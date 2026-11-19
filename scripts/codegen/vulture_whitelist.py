@@ -165,3 +165,7 @@ _.exc_type  # src/utils/stage_timing.py: a parameter of the context-manager prot
 _.wait_for_writers  # the wait for in-flight writers of 15b section 6.7 (src/db/repos/sum_compact.py): first caller lane S6a (chapter 2); entry removed by that lane
 _._compile_explain  # src/db/queries/totals.py: the SQLAlchemy @compiles hook of the Explain construct; SQLAlchemy calls it by registration
 _.fold_context  # the fold's context built from the project's active profile: first caller lane S1c step 2 / S1a-ii (chapter 2); entry removed by that lane
+_.renditions_analyser  # src/db/repos/analysers.py, the analyser of a photo_derivatives row: first caller lane S1a-ii step 3 (chapter 2); entry removed by that step
+_.insert_vectors  # src/db/repos/vectors.py, the vectors of a commit group: first caller lane S1a-ii step 3 (chapter 2); entry removed by that step
+_.record_gaps  # src/db/repos/vectors.py, why a subject has no vector: first caller lane S1a-ii step 3 (chapter 2); entry removed by that step
+_.delete_vectors  # src/db/repos/vectors.py, the vectors of subjects attach deletes: first caller lane S1a-ii step 2 (chapter 2); entry removed by that step
