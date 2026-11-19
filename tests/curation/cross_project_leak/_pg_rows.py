@@ -1,5 +1,5 @@
-"""PostgreSQL rows (a job, a near-duplicate run and group) seeded per project, so the read
-routes that answer from the database get ids that exist."""
+"""PostgreSQL rows (a job, a near-duplicate run and group, and the record of photos and items)
+seeded per project, so the read routes that answer from the database get ids that exist."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 
 from curation.cross_project_leak._pg_world import finished_job, seed_world
+from curation.cross_project_leak._record_world import seed_record
 
 
 if TYPE_CHECKING:
@@ -70,6 +71,7 @@ def seed_pg_rows(pg: Any, records: Mapping[str, Any], root: Path) -> dict[str, d
                     "is_representative, cosine_to_rep) VALUES (%s, 'dedup', %s, %s, %s, 1)",
                     (run, f'{slug}-item-000{n}', group, rep),
                 )
+            seed_record(conn, slug, project, root)
             out[slug] = {
                 'job_id': str(finished_job(conn, project, 'noop')),
                 'run_id': str(run),
