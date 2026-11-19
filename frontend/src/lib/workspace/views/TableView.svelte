@@ -87,7 +87,8 @@
   );
 
   $effect(() => {
-    if (!ctl.loading) ws.matching = { total: ctl.total, hidden: ctl.hidden };
+    if (!ctl.loading)
+      ws.matching = { total: ctl.total, totalText: ctl.totalText, hidden: ctl.hidden };
     return () => {
       ws.matching = null;
     };

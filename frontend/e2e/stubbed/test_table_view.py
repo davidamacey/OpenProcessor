@@ -146,7 +146,8 @@ def test_a_capped_total_reads_10000_plus_and_an_uncounted_one_reads_many(stub, p
     expect(page.get_by_test_id('table-total')).to_contain_text(
         '10,000+ rows', timeout=ACTION_TIMEOUT_MS
     )
-    expect(page.get_by_test_id('hidden-items-note')).to_contain_text('10,000+ test holdout')
+    expect(page.get_by_test_id('matching-note')).to_contain_text('10,000+ matching')
+    expect(page.get_by_test_id('hidden-items-note').first).to_contain_text('10,000+ test holdout')
 
 
 def test_a_count_that_did_not_finish_reads_many(stub, page, app_url):
@@ -155,6 +156,7 @@ def test_a_count_that_did_not_finish_reads_many(stub, page, app_url):
     expect(page.get_by_test_id('table-total')).to_contain_text(
         'many rows', timeout=ACTION_TIMEOUT_MS
     )
+    expect(page.get_by_test_id('matching-note')).to_contain_text('many matching')
 
 
 def test_header_click_asks_for_the_served_sort(stub, page, app_url):
@@ -236,3 +238,29 @@ def test_screens(stub, page, app_url):
         )
         expect(rows).to_have_count(4, timeout=ACTION_TIMEOUT_MS)
         page.screenshot(path=str(out / f'table-images-{width}.png'), full_page=True)
+
+
+def test_screens_of_a_capped_and_an_uncounted_total(stub, page, app_url):
+    """The "10,000+" and "many" states at 1440 and 430 (viewed by hand)."""
+    states = {
+        'capped': {
+            'total': 10000,
+            'total_capped': True,
+            'hidden': {'test_holdout': 10000, 'excluded': 3, 'capped': True},
+        },
+        'uncounted': {'total': 0, 'total_unknown': True},
+    }
+    out = SCREENS / 'c2_s1b_i'
+    out.mkdir(parents=True, exist_ok=True)
+    counts: dict = {}
+    serve(stub, counts)
+    for name, served in states.items():
+        counts.clear()
+        counts.update(served)
+        for width in (1440, 430):
+            page.set_viewport_size({'width': width, 'height': 900})
+            page.goto(f'{app_url}/p/default/workspace?view=table')
+            expect(page.get_by_test_id('data-table-row')).to_have_count(
+                4, timeout=ACTION_TIMEOUT_MS
+            )
+            page.screenshot(path=str(out / f'table-{name}-{width}.png'), full_page=True)

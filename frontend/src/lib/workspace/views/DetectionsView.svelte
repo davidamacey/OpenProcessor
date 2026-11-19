@@ -45,7 +45,12 @@
   );
 
   $effect(() => {
-    if (!pager.loading) ws.matching = { total: pager.total, hidden: items.hidden };
+    if (!pager.loading)
+      ws.matching = {
+        total: pager.total,
+        totalText: pager.totalText,
+        hidden: items.hidden,
+      };
     return () => {
       ws.matching = null;
     };

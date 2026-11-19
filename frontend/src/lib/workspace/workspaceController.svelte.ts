@@ -70,7 +70,12 @@ export class WorkspaceController {
   readonly #wide =
     typeof matchMedia === 'function' ? new MediaQuery(DETAILS_MEDIA) : null;
   /** The active view's served total and what its filter leaves out, for the filter row. */
-  matching = $state<{ total: number; hidden: HiddenCounts | null } | null>(null);
+  /** The count of the open list, with the words for it when it is capped or uncounted. */
+  matching = $state<{
+    total: number;
+    totalText?: string;
+    hidden: HiddenCounts | null;
+  } | null>(null);
   /** The class picker the bulk bar owns; `workspace.class_picker` opens it. */
   pickerOpen = $state(false);
   /** Set when the whole open cluster is being labelled by key: once the label lands the host
