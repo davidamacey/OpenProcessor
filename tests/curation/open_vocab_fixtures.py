@@ -21,6 +21,7 @@ from curation.reprocess_fixtures import (
     servable_root,
 )
 from src.config import curation_accessors
+from src.services.curation.item_doc import build_image_doc
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.detection.open_vocab_set import decode_open_vocab_set
 from src.services.detection.segmenter_http import SegmenterCallError
@@ -117,7 +118,12 @@ def make_set(**kw: Any) -> Any:
 async def ingested_world(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, size: tuple[int, int] = (400, 300), n: int = 1
 ) -> tuple[QueryFakeOpenSearch, CurationIngestService, list[str]]:
-    """``n`` ingested images (no detections, so no items) in a fake project."""
+    """``n`` ingested images (no detections, so no items) in a fake project.
+
+    Ingest stores the photo on the record; open-vocabulary runs still read the images document
+    from the search index (lane S8d moves them), which ingest no longer writes, so it is seeded
+    here as ingest wrote it.
+    """
     root = servable_root(tmp_path, monkeypatch)
     monkeypatch.setenv('OP_SOURCE_ROOT', str(root))
     monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
@@ -129,6 +135,16 @@ async def ingested_world(
         path.write_bytes(jpeg_bytes(size, seed=i))
         res = await service.ingest_one(offline_file(path.read_bytes()), str(path))
         assert res.status == 'success'
+        fake.docs(images_index())[res.image_id] = build_image_doc(
+            vector_field='embedding',
+            image_id=res.image_id,
+            image_path=str(path),
+            source='directory',
+            width=size[0],
+            height=size[1],
+            imohash=f'imohash-{i}',
+            now='2026-11-19T00:00:00+00:00',
+        )
         ids.append(res.image_id)
     engine = Engine('ok', {})
     engine.read_sizes = True
