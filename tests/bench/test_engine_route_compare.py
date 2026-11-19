@@ -160,3 +160,43 @@ def test_the_model_test_route_is_asked_by_the_served_model_name() -> None:
     """``/models/{name}/test`` takes the served name; the route adds ``_trt_end2end`` itself."""
     args = erc._parser().parse_args(['record', '--photos', '/p', '--out', '/o'])
     assert args.detector_model == 'yolov11_small'
+
+
+def _diff_fields(old: Any, new: Any) -> list[str]:
+    out = erc.Diffs()
+    erc.diff(old, new, 'a', out, 0.0)
+    return out.fields
+
+
+def test_answers_that_differ_only_in_request_id_and_time_are_equal() -> None:
+    old = {'request_id': 'aaa', 'total_time_ms': 1.0, 'boxes': [{'x1': 0.1}]}
+    new = {'request_id': 'bbb', 'total_time_ms': 9.0, 'boxes': [{'x1': 0.1}]}
+    assert _diff_fields(old, new) == []
+
+
+def test_a_box_that_differs_is_still_a_difference() -> None:
+    old = {'request_id': 'aaa', 'boxes': [{'x1': 0.1}]}
+    new = {'request_id': 'bbb', 'boxes': [{'x1': 0.2}]}
+    assert _diff_fields(old, new) == ['a.boxes[0].x1: 0.1 became 0.2']
+
+
+def _det(x1: float, y1: float, x2: float, y2: float, name: str) -> dict[str, Any]:
+    return {'x1': x1, 'y1': y1, 'x2': x2, 'y2': y2, 'class_name': name}
+
+
+def test_detections_in_another_order_match_by_overlap() -> None:
+    car, dog = _det(0.1, 0.1, 0.4, 0.4, 'car'), _det(0.5, 0.5, 0.9, 0.9, 'dog')
+    assert _diff_fields({'detections': [car, dog]}, {'detections': [dog, car]}) == []
+
+
+def test_a_moved_detection_is_reported_against_its_overlapping_partner() -> None:
+    car, dog = _det(0.1, 0.1, 0.4, 0.4, 'car'), _det(0.5, 0.5, 0.9, 0.9, 'dog')
+    moved = _det(0.1, 0.1, 0.4, 0.45, 'car')
+    assert _diff_fields({'detections': [car, dog]}, {'detections': [dog, moved]}) == [
+        'a.detections[0].y2: 0.4 became 0.45'
+    ]
+
+
+def test_listed_boxes_of_a_box_field_match_by_overlap() -> None:
+    a, b = {'box': [0.1, 0.1, 0.4, 0.4]}, {'box': [0.5, 0.5, 0.9, 0.9]}
+    assert _diff_fields([a, b], [b, a]) == []

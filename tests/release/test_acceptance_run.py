@@ -478,18 +478,44 @@ def _write_images(tmp_path: Path, n: int) -> Path:
     return imgs
 
 
-def test_detect_embed_survives_many_images(fake, tmp_path):
-    # `collect_images | head -1` died of SIGPIPE once there were enough images
+def _embed_run(fake, tmp_path, answer):
     routes = _happy_routes()
     routes[('POST', '/detect')] = (200, {'detections': []})
-    routes[('POST', '/embed/image')] = (200, {'embedding': [0.0] * 512})
+    routes[('POST', '/embed/image')] = (200, answer)
     routes[('GET', f'{P}/crops')] = (200, {'total': 3, 'crops': [], 'n_unembedded': None})
     imgs = _write_images(tmp_path, 60)
     proc, data = run(
         fake(routes), tmp_path, '--only', 'detect_embed', '--images-dir', str(imgs),
         '--image-count', '60',
     )  # fmt: skip
-    assert by_name(data)['detect_embed']['status'] == 'pass', proc.stdout
+    return proc, by_name(data)['detect_embed']['status']
+
+
+def test_detect_embed_survives_many_images(fake, tmp_path):
+    # `collect_images | head -1` died of SIGPIPE once there were enough images
+    proc, status = _embed_run(
+        fake, tmp_path, {'embedding': [0.0] * 1024, 'encoder': 'pe_core_l14_336_v1'}
+    )
+    assert status == 'pass', proc.stdout
+
+
+def test_detect_embed_takes_the_width_of_the_served_encoder(fake, tmp_path):
+    proc, status = _embed_run(
+        fake, tmp_path, {'embedding': [0.0] * 512, 'encoder': 'mobileclip2_s2_v2'}
+    )
+    assert status == 'pass', proc.stdout
+
+
+def test_detect_embed_fails_when_the_width_is_not_the_encoders(fake, tmp_path):
+    proc, status = _embed_run(
+        fake, tmp_path, {'embedding': [0.0] * 512, 'encoder': 'pe_core_l14_336_v1'}
+    )
+    assert status == 'fail', proc.stdout
+
+
+def test_detect_embed_fails_on_an_encoder_the_catalogue_lacks(fake, tmp_path):
+    proc, status = _embed_run(fake, tmp_path, {'embedding': [0.0] * 512, 'encoder': 'clip_v9'})
+    assert status == 'fail', proc.stdout
 
 
 def test_cluster_seeds_classes_for_real(fake, tmp_path):

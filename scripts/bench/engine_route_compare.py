@@ -9,14 +9,14 @@ to every route the Python picture paths serve today and writes one ``<route>.jso
 against the stack that still decodes in Python: that is the baseline. ``compare`` sends the same
 requests to the running stack and fails (exit 1) when, for any route:
 
-* a status or a field of an answer differs (timing fields are skipped; ``--float-tol`` loosens
+* a status or a field of an answer differs (timing fields and the per-call ``request_id`` are skipped; lists of boxes are matched by overlap, not by position; ``--float-tol`` loosens
   plain numbers only and is 0 by default);
 * a vector (a list of at least 32 numbers) has a cosine to the recorded one below 0.995, or the
   median cosine over the route is below 0.999;
 * the median latency is above the recorded median (times ``--latency-slack``, 1.0 by default).
 
-The script talks HTTP only and imports nothing from ``src/``, so it runs from any checkout
-against any stack.
+The script talks HTTP only and imports one pure module of ``src/`` (``domain.box_overlap``), so it
+runs as ``python -m scripts.bench.engine_route_compare`` from a checkout against any stack.
 """
 
 from __future__ import annotations
@@ -35,6 +35,8 @@ from typing import TYPE_CHECKING, Any, Literal
 import httpx
 import numpy as np
 
+from src.domain.box_overlap import iou
+
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -48,6 +50,9 @@ MIN_COSINE = 0.995
 MIN_MEDIAN_COSINE = 0.999
 #: Fields that hold a duration or a clock reading; they differ on every call.
 TIMING = re.compile(r'(^|_)(ms|time|timestamp|elapsed|latency|duration)(_|$)')
+#: Fields that are new on every call without being a clock reading.
+PER_CALL = frozenset({'request_id'})
+BOX_EDGES = ('x1', 'y1', 'x2', 'y2')
 TEXTS = (
     'a photo of a dog',
     'a photo of a cat',
@@ -251,13 +256,43 @@ def _cosine(a: Sequence[float], b: Sequence[float]) -> float:
     return float(va @ vb / denom)
 
 
+def _box_of(item: object) -> list[float] | None:
+    """The ``(x1, y1, x2, y2)`` of a served box: four edge fields or a ``box`` list; else None."""
+    if not isinstance(item, dict):
+        return None
+    if all(_is_number(item.get(k)) for k in BOX_EDGES):
+        return [float(item[k]) for k in BOX_EDGES]
+    box = item.get('box')
+    if isinstance(box, list) and len(box) == len(BOX_EDGES) and all(_is_number(v) for v in box):
+        return [float(v) for v in box]
+    return None
+
+
+def _match_by_overlap(old: list[Any], new: list[Any]) -> list[Any]:
+    """``new`` reordered so each item sits against the recorded box it overlaps most.
+
+    Lists that are not all boxes, or differ in length, come back unchanged.
+    """
+    old_boxes = [_box_of(x) for x in old]
+    new_boxes = [_box_of(x) for x in new]
+    if len(old) != len(new) or None in old_boxes or None in new_boxes:
+        return new
+    free = list(range(len(new)))
+    ordered = []
+    for ob in old_boxes:
+        best = max(free, key=lambda j: iou(ob or [], new_boxes[j] or []))
+        free.remove(best)
+        ordered.append(new[best])
+    return ordered
+
+
 def diff(
     old: Any, new: Any, path: str, out: Diffs, tol: float
 ) -> None:  # cohesive: one walk over any JSON shape, a branch per shape
     """Walk two answers: vectors by cosine, everything else equal, timing fields skipped."""
     if isinstance(old, dict) and isinstance(new, dict):
         for key in sorted(set(old) | set(new)):
-            if TIMING.search(key):
+            if TIMING.search(key) or key in PER_CALL:
                 continue
             if key not in old or key not in new:
                 side = 'recorded' if key in old else 'new'
@@ -273,7 +308,7 @@ def diff(
         if len(old) != len(new):
             out.fields.append(f'{path}: {len(old)} items became {len(new)}')
             return
-        for i, (a, b) in enumerate(zip(old, new, strict=True)):
+        for i, (a, b) in enumerate(zip(old, _match_by_overlap(old, new), strict=True)):
             diff(a, b, f'{path}[{i}]', out, tol)
     elif _is_number(old) and _is_number(new):
         if abs(old - new) > tol:

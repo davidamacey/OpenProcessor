@@ -158,16 +158,28 @@ ph_ingest_folder() {
     ev "ingest status total reached +${ingested}"
 }
 
+# catalog_native_dim SPACE: the vector width of an embedding space (<model_key>_v<version>) from the
+# embedding catalogue, the one place that names it; empty when the catalogue has no such row.
+catalog_native_dim() {
+    local space="$1" catalog="${_ACC_DIR}/../../examples/embedding/catalog.tsv"
+    awk -F'\t' -v key="${space%_v*}" -v ver="${space##*_v}" \
+        '/^#/ || $1 == "model_key" {next} $1 == key && $2 == ver {print $4; exit}' "$catalog"
+}
+
 ph_detect_embed() {
     local img
     img="$(first_image)" || fail "no image"
     api POST /detect -F "image=@${img}"; expect 200
     ev "POST /detect -> 200, detections=$(jqb '(.detections // []) | length')"
     api POST /embed/image -F "image=@${img}"; expect 200
-    local dims
+    local dims space want
     dims="$(jqb '(.embedding // []) | length')"
-    [[ "$dims" == 512 ]] || fail "embedding dims ${dims}, wanted 512"
-    ev "POST /embed/image -> 512-dim"
+    space="$(jqb '.encoder // empty')"
+    [[ -n "$space" ]] || fail "/embed/image names no encoder: $(snippet)"
+    want="$(catalog_native_dim "$space")"
+    [[ -n "$want" ]] || fail "encoder ${space} is not a row of examples/embedding/catalog.tsv"
+    [[ "$dims" == "$want" ]] || fail "embedding dims ${dims}, wanted ${want} (the width of ${space})"
+    ev "POST /embed/image -> ${dims}-dim (${space})"
     _embedded() {
         api GET "${PROJECT_API}/crops?limit=1"
         [[ "$HTTP_CODE" == 200 ]] || return 1
