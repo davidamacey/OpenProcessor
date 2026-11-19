@@ -2,7 +2,7 @@
   /**
    * Settings: one left sidebar (a select below 768 px) over one route per section, the content
    * at 6xl. The sidebar search (`/` focuses it) filters the static navigation index in
-   * `$lib/settings/settingsNav`; each page shows its scope as a badge here, so a deployment-wide
+   * `$lib/settings/settingsNav`; each page shows its scope as a badge here (after its group heading, unless that is the same word), so a deployment-wide
    * page is never mistaken for a project one.
    *
    * Docs read: SvelteKit routing, nested layouts (svelte.dev/docs/kit/routing#layout).
@@ -105,8 +105,13 @@
 
   <div class="min-w-0 flex-1 overflow-x-auto" data-testid="settings-content">
     {#if current}
-      <div class="mb-3 flex items-center gap-2 text-meta text-fg-3">
-        <span>{SETTINGS_GROUP_LABELS[current.group]}</span>
+      <div
+        class="mb-3 flex items-center gap-2 text-meta text-fg-3"
+        data-testid="settings-scope"
+      >
+        {#if SETTINGS_GROUP_LABELS[current.group] !== current.scope}
+          <span>{SETTINGS_GROUP_LABELS[current.group]}</span>
+        {/if}
         <Badge tone={current.scope === 'Deployment' ? 'warn' : 'neutral'}
           >{current.scope}</Badge
         >

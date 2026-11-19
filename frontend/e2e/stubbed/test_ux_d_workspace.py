@@ -1,7 +1,7 @@
 """Workspace and Review fixes of UX wave 2 in a real browser (stubbed API).
 
 - details follow the view: a focus the next view cannot show is parked, Back restores it
-- Review asks the preview route and the Tight/Context toggle changes `pad`
+- Review asks the preview picture and its box route, and the Tight/Context toggle changes `pad`
 - cluster cards show the served display name, a detector name marked as the detector's
 - the Gallery's Duplicates control sends the served `near_dup` filter
 """
@@ -11,7 +11,7 @@ from __future__ import annotations
 import re
 
 import pytest
-from fixtures.contract import cluster_card, cluster_list
+from fixtures.contract import cluster_card, cluster_list, fill
 from harness.constants import ACTION_TIMEOUT_MS, review_url
 from harness.screens import shot
 from harness.waits import expect_handled, wait_for_url_state
@@ -112,19 +112,30 @@ def test_review_asks_the_preview_route_and_the_toggle_changes_pad(stub, page, ap
     _crops(stub, page, app_url)
     _review_queue(stub)
     urls: list[str] = []
+    box_urls: list[str] = []
     stub.on(
         'GET',
-        r'/crops/[^/]+/preview',
+        r'/crops/[^/]+/preview(\?|$)',
         lambda r, m: (urls.append(r.url), (200, b'', 'image/jpeg'))[1],
     )
-    with expect_handled(page, lambda r: '/preview' in r.url and 'pad=0.6' in r.url):
+
+    def serve_box(request, _match):
+        box_urls.append(request.url)
+        return 200, fill('CropPreviewBox', box=[0.2, 0.2, 0.8, 0.8])
+
+    stub.on('GET', r'/crops/[^/]+/preview_box(\?|$)', serve_box)
+    with expect_handled(page, lambda r: '/preview_box' in r.url and 'pad=0.6' in r.url):
         page.goto(review_url(app_url, 'to_label', 'crop-1'))
     expect(page.get_by_test_id('review-crop-panel')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
-    assert urls and 'pad=0.6' in urls[-1] and 'outline=true' in urls[-1], urls
+    assert urls and 'pad=0.6' in urls[-1], urls
+    assert box_urls and 'pad=0.6' in box_urls[-1], box_urls
     shot(page, 'review-context', widths=(1600, 430))
-    with expect_handled(page, lambda r: '/preview' in r.url and 'pad=0.6' not in r.url):
+    box_requests = len(box_urls)
+    with expect_handled(page, lambda r: '/preview?' in r.url and 'pad=0.6' not in r.url):
         page.get_by_role('radio', name='Tight').click()
     assert 'pad=0' in urls[-1] and 'pad=0.6' not in urls[-1], urls
+    # the box is drawn over the context picture only: Tight asks for no box
+    assert len(box_urls) == box_requests, box_urls
     shot(page, 'review-tight', widths=(1600, 430))
 
 

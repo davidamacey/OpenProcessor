@@ -7,6 +7,7 @@
    */
   import Chip from '$components/ui/Chip.svelte';
   import { detectorVisibilityStore } from '$stores/detectorVisibility.svelte';
+  import { detectorColorById } from '$lib/boxes/detectorColors';
   import type { DetectorView } from '$lib/types_images';
 
   interface Props {
@@ -24,6 +25,7 @@
   >
     <span class="text-meta text-fg-3">Boxes from</span>
     {#each detectors as d (d.id)}
+      {@const color = detectorColorById(detectors, d.id)}
       {@const shown = !detectorVisibilityStore.isHidden(d.id)}
       <Chip
         icon={shown ? 'eye' : 'eye-off'}
@@ -33,6 +35,13 @@
           : `Show the boxes ${d.label} found`}
         onclick={() => detectorVisibilityStore.toggle(d.id)}
       >
+        {#if color}
+          <span
+            class="size-2 shrink-0 rounded-full {color.dot}"
+            aria-hidden="true"
+            data-testid="detector-dot"
+          ></span>
+        {/if}
         {d.label} · {d.n_boxes.toLocaleString()}
       </Chip>
     {/each}

@@ -266,11 +266,17 @@ def test_every_state_at_two_widths(stub, page, app_url):
     stub_editor(stub, state, main_change=sentence)
     open_editor(page, app_url)
     expect(page.get_by_test_id('main-change-sentence')).to_contain_text(sentence)
+    # a profile with no saved revisions says so in the Revisions card
+    expect(page.get_by_test_id('revisions-empty')).to_contain_text('No revisions yet')
     look(page, 'editor-full')
 
     # loading: the document read is held
     held: list[Any] = []
-    page.route('**/ingest_profiles/street', held.append)
+
+    def hold(route: Any) -> None:
+        held.append(route)
+
+    page.route('**/ingest_profiles/street', hold)
     page.goto(f'{app_url}/p/default/settings/ingest-profiles/street')
     page.get_by_role('status', name='Loading').first.wait_for(timeout=ACTION_TIMEOUT_MS)
     look(page, 'editor-loading')
@@ -281,7 +287,9 @@ def test_every_state_at_two_widths(stub, page, app_url):
     # empty: a profile with no detectors
     state['doc'] = doc(detectors=[])
     page.goto(f'{app_url}/p/default/settings/ingest-profiles/street')
-    page.get_by_test_id('empty-state').wait_for(timeout=ACTION_TIMEOUT_MS)
+    page.get_by_test_id('empty-state').filter(has_text='no detectors').wait_for(
+        timeout=ACTION_TIMEOUT_MS
+    )
     look(page, 'editor-empty')
 
     # failed: the document read is refused with a served sentence

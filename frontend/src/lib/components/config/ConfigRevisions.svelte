@@ -4,6 +4,7 @@
    * served; "View" opens one read-only in the editor.
    */
   import type { ConfigEditorView } from '$lib/config/configEditor.svelte';
+  import EmptyState from '$components/ui/EmptyState.svelte';
   import { formatTimestamp } from '$lib/format/date';
 
   interface Props {
@@ -19,6 +20,14 @@
     {#if ed.revisionError}<p class="text-meta text-danger-text">
         {ed.revisionError}
       </p>{/if}
+    {#if ed.revisions.length === 0}
+      <div data-testid="revisions-empty">
+        <EmptyState
+          title="No revisions yet"
+          description="Each time you save a change, the saved version is listed here."
+        />
+      </div>
+    {/if}
     <ul class="space-y-1" data-testid="revisions">
       {#each ed.revisions as r (r.revision)}
         <li

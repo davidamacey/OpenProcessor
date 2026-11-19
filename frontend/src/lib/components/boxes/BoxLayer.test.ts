@@ -163,4 +163,79 @@ describe('BoxLayer', () => {
       expect(el.textContent).toContain('dog');
     });
   });
+
+  describe('detector colours', () => {
+    const detectors = [
+      { id: 'a@1', name: 'a', version: '1', label: 'a (1)', n_boxes: 1 },
+      { id: 'b', name: 'b', version: null, label: 'b', n_boxes: 1 },
+    ];
+    const boxes = [
+      box({ crop_id: 'fromA', detector: 'a', detector_version: '1' }),
+      box({ crop_id: 'fromB', detector: 'b' }),
+      box({ crop_id: 'drawn' }),
+    ];
+    const ring = (el: HTMLElement, id: string) =>
+      el.querySelector<HTMLElement>(`[data-crop-id="${id}"]`)!.className;
+
+    it('rings each box in the colour of the detector that found it', () => {
+      const el = render({ boxes, detectors });
+      expect(ring(el, 'fromA')).toContain('outline-detector-1');
+      expect(ring(el, 'fromB')).toContain('outline-detector-2');
+      expect(el.querySelector('[data-crop-id="fromA"] span')!.className).toContain(
+        'border-detector-1',
+      );
+    });
+
+    it('keeps the tone border and rings no box a person drew', () => {
+      const el = render({ boxes, detectors });
+      expect(ring(el, 'fromA')).toContain('border-success');
+      expect(ring(el, 'drawn')).not.toContain('outline-detector');
+    });
+
+    it('rings nothing when the photo has one detector', () => {
+      const el = render({ boxes, detectors: [detectors[0]] });
+      expect(ring(el, 'fromA')).not.toContain('outline-detector');
+    });
+  });
+
+  describe('labels', () => {
+    const near = [
+      box({ crop_id: 'one', label: 'first', bbox_norm: [0.1, 0.4, 0.3, 0.8] }),
+      box({ crop_id: 'two', label: 'second', bbox_norm: [0.15, 0.4, 0.35, 0.8] }),
+      box({ crop_id: 'far', label: 'far', bbox_norm: [0.8, 0.4, 0.9, 0.8] }),
+    ];
+    const lefts: Record<string, number> = { first: 40, second: 60, far: 300 };
+
+    function measured(): () => void {
+      const real = HTMLElement.prototype.getBoundingClientRect;
+      HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+        const left = lefts[this.textContent?.trim() ?? ''];
+        if (left === undefined || this.dataset.testid !== 'box-label')
+          return real.call(this);
+        const lift = Number(
+          /translateY\(-?([\d.]+)px\)/.exec(this.style.transform)?.[1] ?? 0,
+        );
+        return { left, top: 100 - lift, width: 50, height: 14 } as DOMRect;
+      };
+      return () => (HTMLElement.prototype.getBoundingClientRect = real);
+    }
+
+    it('lifts a label that would cover another and leaves the others in place', async () => {
+      const restore = measured();
+      try {
+        const el = render({ boxes: near });
+        await Promise.resolve();
+        flushSync();
+        const label = (text: string) =>
+          [...el.querySelectorAll<HTMLElement>('[data-testid="box-label"]')].find(
+            (l) => l.textContent?.trim() === text,
+          )!;
+        expect(label('first').style.transform).toBe('');
+        expect(label('second').style.transform).toMatch(/translateY\(-\d+(\.\d+)?px\)/);
+        expect(label('far').style.transform).toBe('');
+      } finally {
+        restore();
+      }
+    });
+  });
 });

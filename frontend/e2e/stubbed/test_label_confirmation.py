@@ -18,6 +18,7 @@ import json
 
 from fixtures.wire import labeled_stats, make_item, review_tab, review_tabs
 from harness.constants import ACTION_TIMEOUT_MS, review_url
+from harness.waits import expect_handled
 from playwright.sync_api import expect
 from test_dashboard_stats import open_pipeline_details
 
@@ -180,7 +181,8 @@ def test_disagreements_queue_shows_detector_class_and_item_wording(stub, page, a
             or {'items': [_disagreement_item()], 'total': 1, 'next_cursor': None, 'limit': 30}
         ),
     )
-    page.goto(review_url(app_url, 'disagreements'))
+    with expect_handled(page, lambda r: '/review/disagreements' in r.url):
+        page.goto(review_url(app_url, 'disagreements'))
     page.get_by_test_id('queue-counter').first.wait_for(timeout=ACTION_TIMEOUT_MS)
     assert seen, 'the queue must call GET /review/disagreements'
     # The item panel: detector class beside the VLM label, VLM wording.

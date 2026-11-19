@@ -75,10 +75,13 @@
       result = await ingestBatch({
         items: paths.map((path) => ({ path, source })),
       });
-      toastStore.success(
+      const text =
         `Batch ingest ${result.status}: ${result.summary.successful} ingested, ` +
-          `${result.summary.duplicates} duplicate, ${result.summary.failed} failed`,
-      );
+        `${result.summary.duplicates} duplicate, ${result.summary.failed} failed`;
+      // The served status picks the style: only a full success is a success message.
+      if (result.status === 'success') toastStore.success(text);
+      else if (result.status === 'partial') toastStore.warn(text);
+      else toastStore.error(text);
     } catch (e) {
       submitError = apiErrorText(e);
       toastStore.error(`Batch ingest failed: ${submitError}`);
@@ -123,7 +126,7 @@
 
   <div class="flex gap-2">
     <button
-      class="btn btn-primary btn-sm"
+      class="btn btn-sm"
       type="button"
       disabled={submitting || paths.length === 0 || overLimit}
       onclick={() => void submit()}

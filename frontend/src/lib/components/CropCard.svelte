@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Button from '$components/ui/Button.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import { sourceBadge } from '$lib/sourceBadge';
   import { sourceShortCode } from '$lib/cropCardText';
@@ -581,6 +582,16 @@
     scrim="bg-black/80"
     panelClass="max-h-full max-w-6xl"
   >
+    <div class="mb-1 flex justify-end">
+      <Button
+        variant="ghost"
+        size="sm"
+        icon="x"
+        aria-label="Close"
+        title="Close"
+        onclick={() => (expanded = false)}
+      />
+    </div>
     {#if crop.image_id}
       <SourceImageOverlay
         imageId={crop.image_id}
@@ -595,13 +606,5 @@
         />
       </div>
     {/if}
-    <button
-      type="button"
-      class="absolute -top-3 -right-3 rounded-full border border-line-strong bg-surface-1 px-2 py-1 text-body text-white"
-      onclick={() => (expanded = false)}
-      aria-label="Close"
-    >
-      <Icon name="x" size={14} />
-    </button>
   </Modal>
 {/if}

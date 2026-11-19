@@ -116,6 +116,13 @@ class Stub:
         )
         self.on('GET', r'/health$', {'status': 'ok', 'region_profile': REGION_PROFILE})
         self.on('GET', r'(thumbnail|region_thumbnail|preview|/source)(/|$|\?)', self._image)
+        # Where the box sits inside the preview picture (`CropPreviewBox`); a test that cares
+        # about the placement registers its own.
+        self.on(
+            'GET',
+            r'/crops/[^/]+/preview_box(\?|$)',
+            fill('CropPreviewBox', box=[0.25, 0.25, 0.75, 0.75]),
+        )
         # `/review`'s source panel (SourceImageOverlay.svelte) fetches
         # `/images/{id}` and then the clean `/images/{id}/file` on every
         # visit — same "every test needs this" rationale as the four

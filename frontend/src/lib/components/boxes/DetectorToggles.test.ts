@@ -65,4 +65,12 @@ describe('DetectorToggles', () => {
     expect(buttons[0]!.getAttribute('aria-pressed')).toBe('true');
     expect(buttons[1]!.getAttribute('title')).toBe('Show the boxes yolo (2) found');
   });
+
+  it('shows each switch in the colour its detector draws its boxes in', () => {
+    const buttons = render([one, two]).querySelectorAll('button');
+    const dot = (b: Element) => b.querySelector('[data-testid="detector-dot"]');
+    expect(dot(buttons[0]!)!.className).toContain('bg-detector-1');
+    expect(dot(buttons[1]!)!.className).toContain('bg-detector-2');
+    expect(dot(buttons[0]!)!.getAttribute('aria-hidden')).toBe('true');
+  });
 });
