@@ -21,7 +21,7 @@ if TYPE_CHECKING:
 @pytest.fixture
 def paths(tmp_path: Path) -> StorageRootPaths:
     return StorageRootPaths(
-        source=tmp_path / 'src',
+        source_roots={'source_root': tmp_path / 'src'},
         projects=tmp_path / 'proj',
         models=tmp_path / 'models',
         staging=tmp_path / 'staging',
@@ -42,15 +42,16 @@ def test_routes_by_first_segment(paths: StorageRootPaths) -> None:
 
 
 def test_source_root_is_read_only(paths: StorageRootPaths) -> None:
-    paths.source.mkdir()
-    (paths.source / 'x.jpg').write_bytes(b'z')
+    folder = paths.source_roots['source_root']
+    folder.mkdir()
+    (folder / 'x.jpg').write_bytes(b'z')
     store = build_rooted_store(paths)
-    assert store.exists('source/x.jpg')
+    assert store.exists('source/source_root/x.jpg')
     with pytest.raises(ReadOnlyRootError):
-        store.write_atomic('source/y.jpg', b'1')
+        store.write_atomic('source/source_root/y.jpg', b'1')
     with pytest.raises(ReadOnlyRootError):
-        store.delete_prefix('source/x.jpg')
-    assert store.exists('source/x.jpg')
+        store.delete_prefix('source/source_root/x.jpg')
+    assert store.exists('source/source_root/x.jpg')
 
 
 def test_a_bare_root_is_not_an_object(paths: StorageRootPaths) -> None:
@@ -70,7 +71,7 @@ def test_paths_come_from_the_existing_settings(
     assert got.projects == tmp_path / 'p'
     assert got.models == tmp_path / 'm'
     assert got.staging == tmp_path / 'st' / 'staging'
-    assert got.source == tmp_path / 's'
+    assert got.source_roots['source_root'] == tmp_path / 's'
     assert got.upgrade == tmp_path / 'st' / 'upgrade'
     assert got.bakeoff_results == tmp_path / 'st' / 'projects'
 
