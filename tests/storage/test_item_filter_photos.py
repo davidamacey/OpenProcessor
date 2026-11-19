@@ -1,0 +1,81 @@
+"""The photo family of the item filter: SQL text and bound values, offline."""
+
+from __future__ import annotations
+
+import datetime as dt
+import re
+
+import pytest
+
+from src.db.queries.item_filter import FAMILIES, PENDING, FilterScope, item_filter_sql
+from src.db.queries.item_filter.photos import FIELDS, photo_clauses, split_photo_fields
+from src.db.queries.item_filter.scope import Binder
+from src.domain.item_filter import ItemFilter
+
+
+SAMPLES: dict[str, object] = {
+    'source': 'camera',
+    'dataset_split': 'train',
+    'on_negative_frame': True,
+    'taken_from': dt.date(2024, 1, 1),
+    'taken_to': dt.date(2024, 2, 1),
+    'image_ids': ['a' * 32],
+    'geo_bbox': {'west': 0.0, 'south': 0.0, 'east': 1.0, 'north': 1.0},
+    'geo_polygon': [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)],
+    'has_location': True,
+}
+
+
+def test_the_photo_family_is_registered_and_no_longer_pending() -> None:
+    assert 'photos' in FAMILIES
+    assert 'photos' not in PENDING
+    assert set(SAMPLES) == FIELDS
+
+
+@pytest.mark.parametrize('name', sorted(SAMPLES))
+def test_a_photo_field_gives_bound_clauses(name: str) -> None:
+    sql = item_filter_sql(ItemFilter(**{name: SAMPLES[name]}), FilterScope())
+    assert sql.where
+    assert set(re.findall(r':(flt\d+)', sql.where)) == set(sql.params)
+
+
+def test_a_box_across_the_antimeridian_is_two_boxes() -> None:
+    f = ItemFilter(geo_bbox={'west': 170.0, 'south': 0.0, 'east': -170.0, 'north': 5.0})
+    where = ' '.join(photo_clauses(f, Binder(), key='p.photo_key'))
+    assert where.count('<@ box(') == 2
+    assert 'c.lat IS NOT NULL' in where
+
+
+def test_the_policy_drop_matches_no_position() -> None:
+    f = ItemFilter(has_location=True, geo_bbox=SAMPLES['geo_bbox'])
+    assert photo_clauses(f, Binder(), key='p.photo_key', policy='drop') == [
+        'EXISTS (SELECT 1 FROM photo_capture c WHERE c.photo_key = p.photo_key AND FALSE AND FALSE)'
+    ]
+
+
+def test_coarse_policy_rounds_the_box_outward() -> None:
+    b = Binder()
+    f = ItemFilter(geo_bbox={'west': 0.001, 'south': 0.001, 'east': 0.011, 'north': 0.011})
+    photo_clauses(f, b, key='p.photo_key', policy='store_coarse')
+    assert sorted(b.params.values()) == [0.0, 0.0, 0.02, 0.02]
+
+
+def test_an_inverted_date_band_and_a_bad_image_id_are_value_errors() -> None:
+    with pytest.raises(ValueError, match='taken_from'):
+        item_filter_sql(
+            ItemFilter(taken_from=dt.date(2024, 2, 1), taken_to=dt.date(2024, 1, 1)), FilterScope()
+        )
+    with pytest.raises(ValueError, match=r'.'):
+        item_filter_sql(ItemFilter(image_ids=['nope']), FilterScope())
+
+
+def test_the_list_asks_the_source_of_its_own_photo_row() -> None:
+    f = ItemFilter(source='camera')
+    assert photo_clauses(f, Binder(), key='p.photo_key', photo='p') == ['p.source = :flt0']
+
+
+def test_the_filter_splits_into_a_photo_part_and_an_item_part() -> None:
+    f = ItemFilter(source='camera', label_source='human')
+    photo, items = split_photo_fields(f)
+    assert photo == ItemFilter(source='camera')
+    assert items == ItemFilter(label_source='human')

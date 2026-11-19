@@ -1,0 +1,98 @@
+"""The photo page (P6) and map grid (P15) statements as text, offline; the plans are tested in
+tests/db/test_photo_reads.py."""
+
+from __future__ import annotations
+
+import uuid
+
+from src.db.repos.photo_reads import PageFilter, PageSegment, map_grid_statement, page_statement
+
+
+PROJECT = uuid.uuid4()
+
+
+def _segment(kind: str = 'photos', seg: str = 'v') -> PageSegment:
+    return PageSegment(
+        kind=kind,
+        seg=seg,
+        select_list='p.photo_key AS k0',
+        key_labels='pg.k0',
+        keyset_sql='p.photo_key < CAST(:ks0 AS bigint)',
+        keyset_params={'ks0': 7},
+        order_sql='p.photo_key DESC',
+        outer_order_sql='pg.k0 DESC',
+    )
+
+
+def _statement(flt: PageFilter, segment: PageSegment | None = None) -> str:
+    sql, _ = page_statement(
+        segment or _segment(), flt, project_id=PROJECT, limit=61, include_test=False
+    )
+    return sql
+
+
+def test_the_item_filter_sits_inside_the_limited_subquery() -> None:
+    sql = _statement(PageFilter(items='s.class_id = ANY(:flt0)', params={'flt0': [1]}))
+    inner = sql[sql.index('FROM (') : sql.index(') pg')]
+    assert 'EXISTS (SELECT 1 FROM item_state s WHERE s.photo_key = p.photo_key' in inner
+    assert 'LIMIT :lim' in inner
+
+
+def test_without_an_item_filter_there_is_no_semi_join() -> None:
+    inner = _statement(PageFilter()).split(') pg')[0]
+    assert 'item_state' not in inner
+
+
+def test_the_card_facts_join_the_page_only_and_the_boxes_are_a_lateral() -> None:
+    sql = _statement(PageFilter())
+    outer = sql.split(') pg')[1]
+    assert 'photo_counts_now' in outer
+    assert 'JOIN LATERAL' in outer
+    assert 'OFFSET' not in sql
+
+
+def test_a_page_binds_the_project_the_limit_and_the_keyset() -> None:
+    _, params = page_statement(
+        _segment(), PageFilter(), project_id=PROJECT, limit=61, include_test=True
+    )
+    assert params['project'] == PROJECT
+    assert params['lim'] == 61
+    assert params['ks0'] == 7
+    assert params['include_test'] is True
+
+
+def test_the_present_capture_times_drive_from_the_capture_index() -> None:
+    present = _statement(PageFilter(), _segment('taken', 'v'))
+    missing = _statement(PageFilter(), _segment('taken', 'n'))
+    assert 'FROM photo_capture c JOIN photos p' in present
+    assert 'c.project_id = :project' in present
+    assert 'FROM photos p LEFT JOIN photo_capture c' in missing
+
+
+def test_the_capture_cursor_compares_a_plain_timestamp() -> None:
+    segment = _segment('taken', 'v')
+    segment = PageSegment(
+        **{**segment.__dict__, 'keyset_sql': 'c.taken_local < CAST(:ks0 AS timestamptz)'}
+    )
+    assert 'CAST(:ks0 AS timestamp)' in _statement(PageFilter(), segment)
+
+
+def test_a_count_filter_joins_the_base_counts_once() -> None:
+    inner = _statement(PageFilter(counts=['pc.unlabeled > 0'])).split(') pg')[0]
+    assert inner.count('photo_counts pc') == 1
+
+
+def test_the_map_grid_is_one_group_by_over_the_located_photos() -> None:
+    sql = map_grid_statement(
+        box_sql='point(c.lon, c.lat) <@ box(a, b)', where=[], coarse=False, with_pin=False
+    )
+    assert 'GROUP BY 1, 2' in sql
+    assert 'c.lat IS NOT NULL' in sql
+    assert '<@ box(' in sql
+    assert 'round(' not in sql
+
+
+def test_a_coarse_policy_rounds_the_centroids_in_the_statement() -> None:
+    sql = map_grid_statement(box_sql='TRUE', where=[], coarse=True, with_pin=True)
+    assert sql.count('round(') == 2
+    assert 'min(c.photo_key) AS pin' in sql

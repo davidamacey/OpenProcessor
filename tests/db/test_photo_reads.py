@@ -1,0 +1,181 @@
+"""The photo page, the card counts, the map grid and the analyser names read by their index and
+never scan the large photo tables (15b P6 and P15, indexes X9, X12, X13, X14, X24).
+
+The gate runs it on the 10-million seed; here the tables are small and the planner is not allowed a
+sequential scan, so the test names the index each statement needs.
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+from typing import Any
+
+import psycopg
+import pytest
+
+from src.db.repos.photo_reads import PageFilter, PageSegment, map_grid_statement, page_statement
+
+
+pytestmark = pytest.mark.db
+
+ROWS = 2000
+FIRST_ROW = '0001'
+
+
+def _pg(sql: str) -> str:
+    return re.sub(r'(?<!:):([a-z_]\w*)', r'%(\1)s', sql)
+
+
+def _seed(conn: Any) -> uuid.UUID:
+    project, slug = uuid.uuid4(), f'ph-{uuid.uuid4().hex[:8]}'
+    conn.execute('INSERT INTO project_slugs (slug) VALUES (%s)', (slug,))
+    conn.execute(
+        'INSERT INTO projects (id, slug, display_name, status, index_prefix, storage_prefix, '
+        "model_prefix, mlflow_experiment, created_by) VALUES (%s, %s, %s, 'active', %s, %s, %s, %s, 'test')",
+        (project, slug, slug, f'{slug}__', f'projects/{slug}', f'{slug}__', slug),
+    )
+    conn.execute(
+        'INSERT INTO analysers (kind, name, version, config_sha256) VALUES '
+        "('exif', 'plan-test', '1', %s) ON CONFLICT DO NOTHING",
+        ('d' * 64,),
+    )
+    analyser = conn.execute(
+        "SELECT analyser_id FROM analysers WHERE name = 'plan-test'"
+    ).fetchone()[0]
+    conn.execute(
+        'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
+        "frame, decode_route, source) SELECT %s, gen_random_uuid(), decode(md5(g::text), 'hex'), "
+        "'root/' || lpad(g::text, 6, '0') || '.jpg', 10, 640, 480, 1, 'gpu', 'test' "
+        'FROM generate_series(1, %s) g',
+        (project, ROWS),
+    )
+    conn.execute(
+        'INSERT INTO photo_capture (photo_key, project_id, analyser_id, taken_local, exif_status, '
+        'lat, lon) SELECT photo_key, project_id, %s, now()::timestamp - photo_key * interval '
+        "'1 minute', 'ok', 10 + (photo_key % 50) * 0.1, 20 + (photo_key % 70) * 0.1 FROM photos "
+        'WHERE project_id = %s',
+        (analyser, project),
+    )
+    conn.execute(
+        'INSERT INTO photo_counts (photo_key, project_id, items, labeled, validated, unlabeled, '
+        'in_holdout) SELECT photo_key, project_id, 2, 1, 0, photo_key % 3, 0 FROM photos '
+        'WHERE project_id = %s',
+        (project,),
+    )
+    for table in ('photos', 'photo_capture', 'photo_counts'):
+        conn.execute(f'ANALYZE {table}')
+    return project
+
+
+def _segment(kind: str, seg: str, select: str, keyset: str, order: str, outer: str) -> PageSegment:
+    return PageSegment(kind, seg, select, 'pg.k0', keyset, {'ks0': 10**9}, order, outer)
+
+
+SEGMENTS = {
+    'indexed_at': (
+        _segment(
+            'photos',
+            'v',
+            'p.photo_key AS k0',
+            'p.photo_key < CAST(:ks0 AS bigint)',
+            'p.photo_key DESC',
+            'pg.k0 DESC',
+        ),
+        'ix_photos_project_photo',
+    ),
+    'file_name': (
+        _segment(
+            'photos',
+            'v',
+            'p.storage_key AS k0',
+            'p.storage_key > CAST(:ks0 AS text)',
+            'p.storage_key ASC, p.photo_key ASC',
+            'pg.k0 ASC',
+        ),
+        'ix_photos_storage_key',
+    ),
+    'taken_at': (
+        _segment(
+            'taken',
+            'v',
+            'c.taken_local AS k0',
+            'c.taken_local IS NOT NULL AND c.taken_local < CAST(:ks0 AS timestamptz)',
+            'c.taken_local DESC, p.photo_key DESC',
+            'pg.k0 DESC NULLS LAST',
+        ),
+        'ix_photo_capture_taken',
+    ),
+    'unlabeled_count': (
+        _segment(
+            'counts',
+            'v',
+            'pc.unlabeled AS k0',
+            'pc.unlabeled < CAST(:ks0 AS bigint)',
+            'pc.unlabeled DESC, p.photo_key DESC',
+            'pg.k0 DESC',
+        ),
+        'ix_photo_counts_unlabeled',
+    ),
+}
+
+
+@pytest.mark.parametrize('name', sorted(SEGMENTS))
+def test_a_photo_page_reads_its_sort_index(pg_env, name: str) -> None:
+    segment, index = SEGMENTS[name]
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        project = _seed(conn)
+        conn.execute('SET enable_seqscan = off')
+        sql, params = page_statement(
+            segment, PageFilter(), project_id=project, limit=61, include_test=False
+        )
+        plan = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + _pg(sql), params))
+    assert index in plan, plan
+    assert 'Seq Scan on photos' not in plan, plan
+    assert 'Seq Scan on photo_capture' not in plan, plan
+
+
+def test_the_card_counts_and_the_boxes_read_by_photo_key(pg_env) -> None:
+    segment, _ = SEGMENTS['indexed_at']
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        project = _seed(conn)
+        conn.execute('SET enable_seqscan = off')
+        sql, params = page_statement(
+            segment, PageFilter(), project_id=project, limit=61, include_test=False
+        )
+        plan = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + _pg(sql), params))
+    assert 'Index Scan using' in plan, plan
+    assert 'on photo_counts' in plan, plan
+    assert 'Seq Scan on photo_counts' not in plan, plan
+
+
+def test_the_map_grid_uses_the_position_index(pg_env) -> None:
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        project = _seed(conn)
+        conn.execute('SET enable_seqscan = off')
+        box = 'point(c.lon, c.lat) <@ box(point(20, 10), point(22, 12))'
+        sql = map_grid_statement(box_sql=box, where=[], coarse=False, with_pin=False)
+        plan = '\n'.join(
+            r[0]
+            for r in conn.execute(
+                'EXPLAIN ' + _pg(sql), {'project': project, 'z': 8, 'cells': 5001}
+            )
+        )
+    assert 'ix_photo_capture_location' in plan, plan
+    assert 'Seq Scan on photo_capture' not in plan, plan
+
+
+def test_the_analyser_names_read_the_primary_key(pg_env) -> None:
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        _seed(conn)
+        conn.execute('SET enable_seqscan = off')
+        plan = '\n'.join(
+            r[0]
+            for r in conn.execute(
+                'EXPLAIN SELECT analyser_id, name, version FROM analysers '
+                'WHERE analyser_id = ANY(%(ids)s)',
+                {'ids': [1, 2, 3]},
+            )
+        )
+    assert 'Seq Scan' not in plan, plan
+    assert 'analysers' in plan, plan
