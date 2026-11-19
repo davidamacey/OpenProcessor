@@ -42,7 +42,7 @@ def seed_items(conn: psycopg.Connection[Any], project: uuid.UUID, rows: int = RO
     confidence, distinct update times."""
     conn.execute(
         'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
-        "frame, decode_route, source) SELECT %s, gen_random_uuid(), '\\x00', 'k' || g, 1, 1, 1, 0, "
+        "frame, decode_route, source) SELECT %s, gen_random_uuid(), decode(repeat('00', 16), 'hex'), 'k' || g, 1, 1, 1, 1, "
         "'x', 'camera' FROM generate_series(1, %s) g",
         (project, rows),
     )
