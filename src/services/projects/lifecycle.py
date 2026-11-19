@@ -25,6 +25,8 @@ from src.config.projects import (
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
 from src.db.repos import projects as repo
+from src.db.repos.embedding_spaces import list_spaces
+from src.services.embedding_spaces.ddl import create_space_tables
 from src.services.jobs.service import StartResult, start_job
 from src.services.projects.capacity import capacity_status
 from src.services.projects.create_stages import CreateStages
@@ -167,6 +169,16 @@ def building_row_for(
     return write
 
 
+async def create_vector_tables(record: ProjectRecord) -> list[str]:
+    """The vector tables of the new project's spaces (the ones its create transaction stored), made
+    once here and never at write time; the tables created."""
+    if record.id is None or record.lock_key is None:
+        msg = f"project '{record.slug}' has no database row, so it cannot have vector tables"
+        raise RuntimeError(msg)
+    spaces = await run_repo('read the spaces of a new project', list_spaces, record.id)
+    return await create_space_tables(record.lock_key, spaces)
+
+
 async def create_project(
     client: Any,
     *,
@@ -248,6 +260,7 @@ async def build_project(
                 resources.upload_root.mkdir(parents=True, exist_ok=True)
                 resources.project_state_dir.mkdir(parents=True, exist_ok=True)
             with stages.stage('project_create_indexes'):
+                await create_vector_tables(record)
                 await ensure_indexes(client)
             from src.services.projects.vlm_default import pin_new_project_vlm_off
 
