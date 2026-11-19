@@ -5,8 +5,8 @@ project and per tick, whether to start one now. Pure logic with an injected cloc
 without a stack.
 
 * A run is requested once the item pool has grown by ``threshold`` past the pool of the newest
-  finished partition (``built``), or once a never-clustered project has any item. An empty project
-  requests nothing.
+  finished partition (``built``), or once a never-clustered project has enough items to partition
+  (``MIN_POOL``, the floor ``run.py`` refuses below). A smaller pool requests nothing.
 * It never starts while an assist loop runs on the project (the loop works on a pinned partition;
   a run would move its members). The request is kept and runs after.
 * It starts when ingest is quiet: the pool did not change since the previous tick, no region work
@@ -24,6 +24,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from enum import Enum
+
+from src.services.clustering.run import MIN_POOL
 
 
 ACTIVE_JOB_STATUSES = frozenset({'queued', 'running', 'paused', 'cancelling'})
@@ -86,8 +88,8 @@ def step(s: ProjectSchedule, o: Observation, now: float, p: Policy) -> Action:
             s.retry_not_before = now + p.retry_backoff_s
             return Action.NONE
 
-    # built == 0 means never clustered; an empty project has nothing to cluster.
-    crossed = o.count > 0 and (o.built == 0 or o.count - o.built >= p.threshold)
+    # built == 0 means never clustered; a pool under the partition minimum cannot be clustered.
+    crossed = o.count >= MIN_POOL and (o.built == 0 or o.count - o.built >= p.threshold)
     if crossed and s.pending_since is None:
         s.pending_since = now
     if not crossed and not in_flight:
