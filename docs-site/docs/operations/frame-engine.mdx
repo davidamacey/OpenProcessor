@@ -43,8 +43,10 @@ project, and a project of the other size is refused until then.
 ## What it needs
 
 - **GPU memory** on the Triton card: about 6 GB at the sizes the `full` profile uses, 3.3 GB idle
-  there, a few hundred MiB at the smallest sizes (the installer writes the sizes for your card).
-  A wide-gamut photo (Display P3, Adobe RGB) adds 48 MiB per profile, at most two profiles.
+  there; at the smallest sizes (region 16 MiB, pool 282 MiB, budget 185 MiB, one lane, one worker:
+  one photo of 26 MP) the planning figure is about 1.5 GB, to be measured at the chapter 1 gate
+  (the installer writes the sizes for your card). A wide-gamut photo (Display P3, Adobe RGB) adds
+  48 MiB per profile, at most two profiles, from the pool.
   See [GPU sizing](../deployment/gpu-sizing.mdx).
 - **Host memory:** 2 GB reserved.
 - On `minimal`, `small` and `standard` the installer writes the engine's smallest sizes. Every
@@ -125,9 +127,9 @@ comments is in `env.template`.
 | `OP_FRAME_ENGINE_WORKERS` | `16` | photos processed at once; lower it on a small card |
 | `OP_FRAME_ENGINE_MAX_IN_FLIGHT` | `128` | requests admitted at once; above it the engine answers overload and the API retries |
 | `OP_FRAME_ENGINE_LANES` | the CPU cores, lowered to what fits on the card | decode lanes; each one's nvJPEG memory grows to about 8.1 MiB per megapixel of the largest photo it decodes and is not part of the pool cap |
-| `OP_FRAME_ENGINE_BUDGET_MIB` | `2048` | decoded-frame memory; more for many 40 MP photos at once, less on a small card |
+| `OP_FRAME_ENGINE_BUDGET_MIB` | `2048` | decoded-frame memory; more for many 40 MP photos at once; a photo whose frame and resample scratch need more than this is refused `over_budget` (185 MiB, the smallest size, holds one 26 MP photo) |
 | `OP_FRAME_ENGINE_REGION_MIB` | `1024` | the shared-memory region to Triton; a photo with hundreds of detections wants more |
-| `OP_FRAME_ENGINE_POOL_MIB` | `4096` | cap of the engine's device-memory pool |
+| `OP_FRAME_ENGINE_POOL_MIB` | `4096` | cap of the engine's device-memory pool: the budget plus the colour tables (48 MiB each, `OP_FRAME_ENGINE_COLOUR_TABLES`, default 2) plus about 1 MiB of weight sets |
 | `OP_FRAME_ENGINE_MAX_MEGAPIXELS` | `100` | you have bigger images (or want a lower refusal limit) |
 | `OP_FRAME_ENGINE_MIN_MEGAPIXELS` | `0` | below it a JPEG is decoded on the host; `0` keeps every baseline JPEG on the GPU |
 | `OP_FRAME_ENGINE_TRITON_TIMEOUT_SECONDS` | `15` | a model call is cancelled after it |

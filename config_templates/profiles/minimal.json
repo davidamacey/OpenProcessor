@@ -5,8 +5,8 @@
   "max_batch_size": 16,
   "preferred_batch_sizes": [4, 8, 16],
   "frame_engine_region_mib": 16,
-  "frame_engine_pool_mib": 64,
-  "frame_engine_budget_mib": 64,
+  "frame_engine_pool_mib": 282,
+  "frame_engine_budget_mib": 185,
   "frame_engine_lanes": 1,
   "frame_engine_workers": 1,
   "models": [

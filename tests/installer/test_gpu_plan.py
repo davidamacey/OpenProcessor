@@ -365,10 +365,15 @@ def _cli_gpu_mib(name: str) -> int:
     return int(re.search(rf'^{name}=(\d+)$', text, re.M).group(1))  # type: ignore[union-attr]
 
 
-def _engine_mib(region: int, pool: int) -> int:
-    """The working frame engine on the Triton card: its context (scripts/lib/cli_gpu.sh), region
-    and pool cap."""
-    return _cli_gpu_mib('FRAME_ENGINE_CONTEXT_MIB') + region + pool
+def _engine_mib(region: int, pool: int, lanes: int) -> int:
+    """The frame engine on the Triton card: its context and one lane's buffers
+    (scripts/lib/cli_gpu.sh), region, pool cap and the lanes."""
+    return (
+        _cli_gpu_mib('FRAME_ENGINE_CONTEXT_MIB')
+        + region
+        + pool
+        + lanes * _cli_gpu_mib('FRAME_ENGINE_LANE_MIB')
+    )
 
 
 def _profile_json(name: str) -> dict:
@@ -380,7 +385,9 @@ def _planned_triton_mib(kv: dict[str, str]) -> int:
     profile = kv['GPU_PROFILE']
     models = {'minimal': 8192, 'small': 10240, 'standard': 12288, 'full': 17408}[profile]
     region = int(kv['OP_FRAME_ENGINE_REGION_MIB'])
-    return models + _engine_mib(region, int(kv['OP_FRAME_ENGINE_POOL_MIB']))
+    return models + _engine_mib(
+        region, int(kv['OP_FRAME_ENGINE_POOL_MIB']), int(kv['OP_FRAME_ENGINE_LANES'])
+    )
 
 
 HOSTS = {
@@ -437,7 +444,11 @@ def test_the_full_threshold_is_the_models_plus_the_working_engine() -> None:
     )
     floor_mib = int(done.stdout.strip()) * 1024
     full = _profile_json('full')
-    need = 17408 + _engine_mib(full['frame_engine_region_mib'], full['frame_engine_pool_mib'])
+    need = 17408 + _engine_mib(
+        full['frame_engine_region_mib'],
+        full['frame_engine_pool_mib'],
+        full['frame_engine_lanes'],
+    )
     assert need <= floor_mib
 
 

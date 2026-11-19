@@ -42,8 +42,10 @@ ENGINE_KEYS = {
     'frame_engine_lanes': 'OP_FRAME_ENGINE_LANES',
     'frame_engine_workers': 'OP_FRAME_ENGINE_WORKERS',
 }
-#: The engine at its working sizes (region 1024 MiB, pool cap 4096 MiB) and its context.
-ENGINE_MIB = CONTEXT_MIB + 1024 + 4096
+#: The engine at its working sizes (region 1024 MiB, pool cap 4096 MiB, 16 lanes) and its context.
+LANE_MIB = _cli_gpu_mib('FRAME_ENGINE_LANE_MIB')
+ENGINE_LANES = 16
+ENGINE_MIB = CONTEXT_MIB + 1024 + 4096 + ENGINE_LANES * LANE_MIB
 PROFILE_NAMES = ('minimal', 'small', 'standard', 'full')
 A6000 = '0, NVIDIA RTX A6000, 49140, 100, 8.6\n'
 TI_12GB = '0, NVIDIA GeForce RTX 3080 Ti, 12288, 100, 8.6\n'
@@ -141,6 +143,7 @@ def test_gpu_plan_warns_but_does_not_refuse_a_card_without_room(
         TRITON_GPU_ID='0',
         OP_FRAME_ENGINE_REGION_MIB='1024',
         OP_FRAME_ENGINE_POOL_MIB='4096',
+        OP_FRAME_ENGINE_LANES=str(ENGINE_LANES),
     )
     done = cli(shimmed, inst, 'gpu', 'plan')
     need = f'need about {12288 + ENGINE_MIB} MiB'
@@ -159,9 +162,25 @@ def test_gpu_plan_sizes_the_engine_from_its_settings(shimmed: Shimmed, inst: Pat
         TRITON_GPU_ID='0',
         OP_FRAME_ENGINE_REGION_MIB='1024',
         OP_FRAME_ENGINE_POOL_MIB='4096',
+        OP_FRAME_ENGINE_LANES=str(ENGINE_LANES),
     )
     done = cli(shimmed, inst, 'gpu', 'plan')
     assert f'the frame engine holds about {ENGINE_MIB} MiB on the primary card' in done.stdout
     set_env(inst, OP_FRAME_ENGINE_REGION_MIB='512', OP_FRAME_ENGINE_POOL_MIB='2048')
     done = cli(shimmed, inst, 'gpu', 'plan')
-    assert f'about {CONTEXT_MIB + 512 + 2048} MiB on the primary card' in done.stdout
+    assert f'about {ENGINE_MIB - 1024 - 4096 + 512 + 2048} MiB on the primary card' in done.stdout
+
+
+def test_gpu_plan_counts_the_decode_lanes_buffers(shimmed: Shimmed, inst: Path) -> None:
+    """A lane's nvJPEG buffers sit outside the pool cap, so the plan adds them per lane."""
+    shimmed.gpus(A6000)
+    set_env(
+        inst,
+        GPU_PROFILE='full',
+        TRITON_GPU_ID='0',
+        OP_FRAME_ENGINE_REGION_MIB='16',
+        OP_FRAME_ENGINE_POOL_MIB='282',
+        OP_FRAME_ENGINE_LANES='1',
+    )
+    done = cli(shimmed, inst, 'gpu', 'plan')
+    assert f'holds about {CONTEXT_MIB + 16 + 282 + LANE_MIB} MiB' in done.stdout
