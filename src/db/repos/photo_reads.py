@@ -18,6 +18,9 @@ from sqlalchemy import text
 
 from src.db.queries.item_filter import item_filter_sql, set_fields, visibility_clauses
 from src.db.queries.item_filter.photos import PhotoBinder, in_box, photo_clauses, split_photo_fields
+from src.db.queries.keyset import before_clause, column_label, order_terms
+from src.db.queries.totals import scalar_in_budget
+from src.domain.list_totals import COUNT_BUDGET_MS, Total
 from src.domain.wire_ids import to_wire
 
 
@@ -28,6 +31,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.queries.item_filter import FilterScope
+    from src.db.queries.keyset import SortSpec
     from src.domain.geo_box import GeoBox
     from src.domain.item_filter import ItemFilter
 
@@ -130,10 +134,16 @@ def _from(kind: str, seg: str, *, counts: bool) -> str:
     return f'FROM photos p{join_counts}'
 
 
-def _naive(sql: str, kind: str) -> str:
-    """The capture time is a plain timestamp: the cursor carries it with a zone, the comparison
-    does not, or the planner could not use index X13."""
-    return sql.replace('AS timestamptz)', 'AS timestamp)') if kind == 'taken' else sql
+def _conditions(flt: PageFilter) -> list[str]:
+    """The conjuncts every statement over the photo list shares: the project, the photo and counts
+    parts and the item semi-join."""
+    conds = ['p.project_id = :project', *flt.photo, *flt.counts]
+    if flt.items:
+        conds.append(
+            'EXISTS (SELECT 1 FROM item_state s WHERE s.photo_key = p.photo_key '  # nosec B608
+            f'AND s.project_id = :project AND {flt.items})'
+        )
+    return conds
 
 
 def page_statement(
@@ -148,16 +158,11 @@ def page_statement(
     caller asks for one more than it serves)."""
     kind, seg = segment.kind, segment.seg
     needs_counts = bool(flt.counts) or kind == 'counts'
-    conds = ['p.project_id = :project', *flt.photo, *flt.counts, segment.keyset_sql]
+    conds = [*_conditions(flt), segment.keyset_sql]
     if kind == 'taken' and seg == 'v':
         conds.append('c.project_id = :project')
     if kind == 'counts':
         conds.append('pc.project_id = :project')
-    if flt.items:
-        conds.append(
-            'EXISTS (SELECT 1 FROM item_state s WHERE s.photo_key = p.photo_key '  # nosec B608
-            f'AND s.project_id = :project AND {flt.items})'
-        )
     inner = (
         f'SELECT p.photo_key, {segment.select_list} {_from(kind, seg, counts=needs_counts)} '
         f'WHERE {" AND ".join(c for c in conds if c)} ORDER BY {segment.order_sql} LIMIT :lim'
@@ -190,7 +195,99 @@ ORDER BY {segment.outer_order_sql}
         'include_test': include_test,
         'box_limit': CARD_ITEMS_MAX,
     }
-    return _naive(sql, kind), params
+    return sql, params
+
+
+async def count_photos(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    flt: PageFilter,
+    *,
+    cap: int,
+    budget_ms: int = COUNT_BUDGET_MS,
+) -> Total:
+    """P4 over photos: how many photos match ``flt``, counted up to ``cap + 1`` inside ``budget_ms``
+    (a savepoint keeps the page's transaction usable when the count runs over)."""
+    join = ' JOIN photo_counts pc ON pc.photo_key = p.photo_key' if flt.counts else ''
+    inner = f'SELECT 1 FROM photos p{join} WHERE {" AND ".join(_conditions(flt))} LIMIT :cap_plus'  # nosec B608
+    statement = text(f'SELECT count(*) FROM ({inner}) t')  # nosec B608
+    n = await scalar_in_budget(
+        session, statement, {**flt.params, 'project': project_id, 'cap_plus': cap + 1}, budget_ms
+    )
+    return Total.not_counted() if n is None else Total.of_count(int(n), cap)
+
+
+_LOCATE_FROM = (
+    'FROM photos p LEFT JOIN photo_capture c ON c.photo_key = p.photo_key '
+    'LEFT JOIN photo_counts pc ON pc.photo_key = p.photo_key'
+)
+
+
+@dataclass(frozen=True)
+class PhotoLocation:
+    """What locating a photo reads: its own sort row (``None`` when it is absent or filtered out),
+    the photos before it counted to the cap and the row right before it."""
+
+    exists: bool
+    own: Mapping[str, Any] | None = None
+    before: Total | None = None
+    previous: Mapping[str, Any] | None = None
+
+
+async def locate_photo(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    image_id: uuid.UUID,
+    sort: SortSpec,
+    flt: PageFilter,
+    *,
+    cap: int,
+) -> PhotoLocation:
+    """P5 over photos: the photo (``uq_photos_image_id``, then the filter), the matching photos
+    before it counted to ``cap`` and the one right before it."""
+    base = {**flt.params, 'project': project_id}
+    present = await session.execute(
+        text('SELECT 1 FROM photos WHERE project_id = :project AND image_id = :image_id'),
+        {'project': project_id, 'image_id': image_id},
+    )
+    if present.first() is None:
+        return PhotoLocation(exists=False)
+    conds = _conditions(flt)
+    head = f'SELECT p.photo_key, {sort.select_list()} {_LOCATE_FROM} WHERE '
+    own = (
+        await session.execute(
+            text(head + ' AND '.join([*conds, 'p.image_id = :image_id'])),  # nosec B608
+            {**base, 'image_id': image_id},
+        )
+    ).first()
+    if own is None:
+        return PhotoLocation(exists=True)
+    row = dict(own._mapping)
+    before = before_clause(sort, [row[column_label(i)] for i in range(len(sort.keys))])
+    ahead = [*conds, before.sql]
+    params = {**base, **before.params}
+    counted = text(
+        f'SELECT count(*) FROM (SELECT 1 {_LOCATE_FROM} WHERE {" AND ".join(ahead)} LIMIT :cap_plus) t'  # nosec B608
+    )
+    n = await scalar_in_budget(session, counted, {**params, 'cap_plus': cap + 1}, COUNT_BUDGET_MS)
+    rank = Total.not_counted() if n is None else Total.of_count(int(n), cap)
+    previous = None
+    if rank.n or rank.unknown:
+        nulls_first = ''
+        if (index := sort.nullable_index) is not None:
+            nulls_first = f'({sort.keys[index].expr} IS NULL) DESC, '
+        found = (
+            await session.execute(
+                text(
+                    head
+                    + ' AND '.join(ahead)  # nosec B608
+                    + f' ORDER BY {nulls_first}{order_terms(sort, "v", reverse=True)} LIMIT 1'
+                ),
+                params,
+            )
+        ).first()
+        previous = None if found is None else dict(found._mapping)
+    return PhotoLocation(exists=True, own=row, before=rank, previous=previous)
 
 
 @dataclass(frozen=True)

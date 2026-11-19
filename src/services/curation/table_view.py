@@ -14,7 +14,7 @@ from src.schemas.curation.table import TableColumn, TablePage, TableRow, TableRo
 from src.schemas.curation.views import SortOption
 from src.services.curation import table_cells
 from src.services.curation.crop_listing import crop_page
-from src.services.curation.image_view import image_page_counted
+from src.services.curation.image_view import image_page
 from src.services.curation.wire import serialize_records
 
 
@@ -25,7 +25,6 @@ if TYPE_CHECKING:
 
     from src.domain.image_query import ImageQuery
     from src.domain.item_filter import ItemFilter
-    from src.services.embedding_spaces.readers import WriteFields
 
 LIMIT_MAX: Final = 200
 LIMIT_DEFAULT: Final = 50
@@ -46,11 +45,11 @@ def _sort_field(rows: TableRows) -> dict[str, str]:
     )
 
 
-def sort_options(rows: TableRows, *, counts_ready: bool = False) -> list[SortOption]:
+def sort_options(rows: TableRows) -> list[SortOption]:
     """One option per sortable column and direction."""
     return [
         {'id': f'{c.id}:{d}', 'label': f'{c.label} ({"ascending" if d == "asc" else "descending"})'}
-        for c in table_cells.columns_of(rows, counts_ready=counts_ready)
+        for c in table_cells.columns_of(rows)
         if c.sortable
         for d in ('asc', 'desc')
     ]
@@ -88,7 +87,6 @@ def _page(
     items: list[TableRow],
     *,
     narrowed: bool,
-    counts_ready: bool = False,
     **rest: Any,
 ) -> TablePage:
     reason = None if items else ('no_match' if narrowed else 'no_items')
@@ -96,7 +94,7 @@ def _page(
         rows=rows,
         columns=columns,
         items=items,
-        sort_options=sort_options(rows, counts_ready=counts_ready),
+        sort_options=sort_options(rows),
         empty_reason=reason,
         empty_message=None
         if reason is None
@@ -151,24 +149,18 @@ async def detections_table(
         limit=limit,
         sort_applied=table_sort,
         hidden=page.counts.hidden_wire(),
-        join_truncated=False,
     )
 
 
 async def images_table(
-    opensearch: Any,
-    q: ImageQuery,
-    embedding: WriteFields,
-    policy: str,
-    columns: list[TableColumn],
+    session: AsyncSession, q: ImageQuery, policy: str, columns: list[TableColumn]
 ) -> TablePage:
     """A page of the images ``q`` matches (``q.view.sort`` is the image list's sort id)."""
-    page, ready = await image_page_counted(opensearch, q, embedding, policy)
+    page = await image_page(session, q, policy)
     ids = [c.id for c in columns]
-    served = {c.id: c for c in table_cells.columns_of('images', counts_ready=ready)}
     return _page(
         'images',
-        [served[i] for i in ids],
+        columns,
         [
             TableRow(
                 crop_id=None,
@@ -179,11 +171,11 @@ async def images_table(
             for card in page.items
         ],
         narrowed=q.narrowed(),
-        counts_ready=ready,
         next_cursor=page.next_cursor,
         total=page.total,
+        total_capped=page.total_capped,
+        total_unknown=page.total_unknown,
         limit=q.limit,
         sort_applied=page.sort_applied,
         hidden=page.hidden,
-        join_truncated=page.join_truncated,
     )

@@ -27,3 +27,39 @@ tests/curation/test_images_view.py::test_image_detail_serves_the_image_its_items
 tests/curation/test_images_view.py::test_image_detail_unknown_image_is_404	python: tests/curation/test_image_detail_record.py::test_an_unknown_or_malformed_id_is_none
 tests/curation/test_picture_routes.py::test_a_crop_with_no_image_id_is_a_500	gone: an item row always has its photo (foreign key), so a crop with no image id cannot exist
 tests/curation/test_picture_routes.py::test_preview_box_needs_the_stored_size	gone: a photo row holds its width and height (not null), so there is no image_size_unknown answer
+tests/curation/test_image_counts_view.py::test_a_scope_already_checked_as_counted_carries_no_second_uncounted_aggregation	gone: the stored-counts check and its aggregation are deleted; photo_counts is read by key in the page statement
+tests/curation/test_image_counts_view.py::test_label_state_reads_stored_counts_without_a_join	python: tests/curation/test_image_page.py::test_the_photo_parameters_reach_the_statement
+tests/curation/test_image_counts_view.py::test_locate_works_under_the_stored_sort	python: tests/curation/test_image_page.py::test_locate_serves_position_cursors_and_the_previous_image
+tests/curation/test_image_counts_view.py::test_one_uncounted_image_withdraws_the_sort	python: tests/curation/test_image_page.py::test_the_unlabeled_count_sorts_are_always_offered
+tests/curation/test_image_counts_view.py::test_the_join_and_the_stored_counts_agree	gone: no join exists; label_state is one predicate on photo_counts (tests/db/test_photo_reads.py pending wave run)
+tests/curation/test_image_counts_view.py::test_unlabeled_sort_is_served_only_after_backfill	python: tests/curation/test_image_page.py::test_the_unlabeled_count_sorts_are_always_offered
+tests/curation/test_image_counts_view.py::test_with_an_item_filter_label_state_keeps_the_join	gone: label_state reads the photo counts whatever the item filter (ruling 5 of 19 November); no join
+tests/curation/test_image_counts_view.py::test_with_held_out_items_shown_label_state_keeps_the_join	gone: card counts no longer follow include_test (ruling 5 of 19 November)
+tests/curation/test_images_locate.py::test_a_bad_sort_is_refused	python: tests/curation/test_image_page.py::test_an_unknown_sort_is_refused
+tests/curation/test_images_locate.py::test_an_unknown_image_is_not_found	python: tests/curation/test_image_page.py::test_locate_names_why_an_image_is_absent
+tests/curation/test_images_locate.py::test_filtered_out_image_says_so	python: tests/curation/test_image_page.py::test_locate_names_why_an_image_is_absent
+tests/curation/test_images_locate.py::test_index_and_cursors_walk_to_the_image	python: tests/curation/test_image_page.py::test_locate_serves_position_cursors_and_the_previous_image
+tests/curation/test_images_view.py::test_a_page_is_three_queries_whatever_its_size	gone: a page is one statement (P6); its plan is tests/db/test_photo_reads.py (pending wave run)
+tests/curation/test_images_view.py::test_an_item_filter_joins_through_the_items	gone: the item filter is a semi-join inside the page statement (tests/db/test_photo_reads.py, pending wave run)
+tests/curation/test_images_view.py::test_an_uploaded_image_shows_the_users_file_name_not_its_content_hash	python: tests/curation/test_image_detail_record.py::test_an_uploaded_photo_shows_the_users_file_name_not_its_content_hash
+tests/curation/test_images_view.py::test_card_boxes_carry_label_tone_and_image_coordinates	python: tests/curation/test_image_detail_record.py::test_each_box_names_the_analyser_of_its_item_state_and_a_moved_box_names_none
+tests/curation/test_images_view.py::test_collapsed_clause_keeps_representatives_and_ungrouped_images	gone: near_dup waits for lane S5 (400 until then); S5 restores it with its tests
+tests/curation/test_images_view.py::test_empty_message_is_served_and_limit_echoed	python: tests/curation/test_image_page.py::test_an_empty_page_says_why
+tests/curation/test_images_view.py::test_empty_reasons	python: tests/curation/test_image_page.py::test_an_empty_page_says_why
+tests/curation/test_images_view.py::test_gallery_counts_equal_an_items_aggregate_and_hide_holdout_and_excluded	gone: card counts come from photo_counts; equality with the items is a database test (tests/db/test_photo_reads.py, pending wave run)
+tests/curation/test_images_view.py::test_hidden_counts_follow_the_item_filter	gone: hidden counts are hidden_in_record (S1b-i tests); the gallery carries them through the cursor (test_a_cursor_carries_the_counts_so_a_later_page_counts_nothing)
+tests/curation/test_images_view.py::test_in_holdout_and_near_dup_filters	python: tests/curation/test_image_page.py::test_the_photo_parameters_reach_the_statement
+tests/curation/test_images_view.py::test_include_test_counts_and_draws_the_held_out_items	gone: card counts no longer follow include_test (ruling 5 of 19 November)
+tests/curation/test_images_view.py::test_join_truncated_says_when_the_join_used_only_part_of_the_images	python: tests/curation/test_image_page.py::test_the_page_model_has_no_join_note_and_says_capped_totals
+tests/curation/test_images_view.py::test_label_state_joins	python: tests/curation/test_image_page.py::test_the_photo_parameters_reach_the_statement
+tests/curation/test_images_view.py::test_location_filters_follow_the_policy	python: tests/curation/test_item_filter_geo.py::test_geo_bbox_narrows_every_filter_route
+tests/curation/test_images_view.py::test_sort_options_are_served_and_an_unknown_sort_is_refused	python: tests/curation/test_image_page.py::test_the_unlabeled_count_sorts_are_always_offered
+tests/curation/test_images_view.py::test_the_cursor_pages_without_repeats_or_gaps	python: tests/curation/test_image_page.py::test_a_cursor_carries_the_counts_so_a_later_page_counts_nothing
+tests/curation/test_images_view.py::test_the_default_sort_is_newest_indexed_first_with_the_image_id_as_tiebreak	python: tests/curation/test_image_page.py::test_the_default_sort_walks_the_insert_order_newest_first
+tests/curation/test_table_unlabeled_sort.py::test_asking_for_the_sort_before_the_counts_exist_is_refused_with_a_code	gone: the refusal and 422 image_counts_not_ready are deleted
+tests/curation/test_table_unlabeled_sort.py::test_the_column_is_not_sortable_before_the_counts_exist	python: tests/curation/test_image_page.py::test_the_unlabeled_column_is_always_sortable
+tests/curation/test_table_unlabeled_sort.py::test_the_column_sorts_by_the_stored_count_once_counted	python: tests/curation/test_image_page.py::test_the_image_table_sorts_by_unlabeled_and_serves_the_totals
+tests/curation/test_table_view.py::test_a_photo_predicate_on_the_detection_rows_waits_for_the_photos_filter	python: tests/curation/test_table_view.py::test_a_photo_predicate_on_the_detection_rows_reaches_the_reader
+tests/curation/test_table_view.py::test_cursor_walks_without_repeats	python: tests/curation/test_table_view.py::test_the_image_cursor_and_totals_pass_through
+tests/curation/test_table_view.py::test_every_sortable_column_sorts_server_side	python: tests/curation/test_table_view.py::test_every_sortable_image_column_asks_for_its_list_sort
+tests/storage/test_photo_reads_sql.py::test_the_capture_cursor_compares_a_plain_timestamp	python: tests/curation/test_image_page.py::test_the_capture_cursor_compares_a_plain_timestamp

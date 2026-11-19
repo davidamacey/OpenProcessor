@@ -85,14 +85,6 @@ def test_the_present_capture_times_drive_from_the_capture_index() -> None:
     assert 'FROM photos p LEFT JOIN photo_capture c' in missing
 
 
-def test_the_capture_cursor_compares_a_plain_timestamp() -> None:
-    segment = _segment('taken', 'v')
-    segment = PageSegment(
-        **{**segment.__dict__, 'keyset_sql': 'c.taken_local < CAST(:ks0 AS timestamptz)'}
-    )
-    assert 'CAST(:ks0 AS timestamp)' in _statement(PageFilter(), segment)
-
-
 def test_a_count_filter_joins_the_base_counts_once() -> None:
     inner = _statement(PageFilter(counts=['pc.unlabeled > 0'])).split(') pg')[0]
     assert inner.count('photo_counts pc') == 1

@@ -161,9 +161,6 @@ _.profile_lanes  # scripts/codegen/frame_engine_lane_budget.py: the installer pr
 _.sized_megapixels  # scripts/codegen/frame_engine_lane_budget.py: the sizing arithmetic the recorded lane_budget.json is held to; its generator was deleted with the Python engine (lane A1, chapter 1)
 
 # Lane S1b-ii (chapter 2)
-_.split_photo_fields  # src/db/queries/item_filter/photos.py: splits a filter into its photo and item parts: first caller lane S1b-ii step 5 (chapter 2); entry removed by that lane
-_.photo_row  # src/db/repos/photo_reads.py: a photo page row: first caller lane S1b-ii step 5 (chapter 2); entry removed by that lane
-_.page_rows  # src/db/repos/photo_reads.py: the rows of one page segment: first caller lane S1b-ii step 5 (chapter 2); entry removed by that lane
 _.members_of  # src/db/repos/region_text.py: the vote-table reader; chapter 5 lane B0a deletes it with the vote tables, no caller until then
 _.FILES  # src/services/erasure/catalogue.py: the files an erased photo leaves; first caller lane ER-a (chapter 4); entry removed by that lane
 _.exc_type  # src/utils/stage_timing.py: a parameter of the context-manager protocol (__exit__)

@@ -121,11 +121,14 @@ class ImagePage(BaseModel):
     next_cursor: str | None = Field(
         default=None, description='Opaque; pass back as `cursor`. Null on the last page.'
     )
-    total: int
-    limit: int = Field(description='The page size the server applied.')
-    join_truncated: bool = Field(
-        description='An item-level filter matched more images than the join could use.'
+    total: int = Field(description='Images in the list; at most 10,000 when `total_capped`.')
+    total_capped: bool = Field(
+        default=False, description='The list has more images than `total` says.'
     )
+    total_unknown: bool = Field(
+        default=False, description='The count did not finish in time; `total` means nothing.'
+    )
+    limit: int = Field(description='The page size the server applied.')
     sort_applied: str
     sort_options: list[SortOption]
     hidden: HiddenCounts
@@ -166,7 +169,17 @@ class ImageLocate(BaseModel):
     image_id: str
     in_view: bool
     index: int | None = Field(description='0-based position in the list; null when not in it.')
-    total: int = Field(description='Images in the list.')
+    total: int = Field(description='Images in the list; at most 10,000 when `total_capped`.')
+    total_capped: bool = Field(
+        default=False, description='The list has more images than `total` says.'
+    )
+    total_unknown: bool = Field(
+        default=False, description='The count did not finish in time; `total` means nothing.'
+    )
+    index_capped: bool = Field(
+        default=False,
+        description='`index` is a lower bound: more than 10,000 images come before this one.',
+    )
     cursor_before: str | None = Field(
         description='Pass as `cursor` to `GET /images` for the page that starts at this image; '
         'null for the first row and when not in the list.'

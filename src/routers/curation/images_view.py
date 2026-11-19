@@ -11,12 +11,12 @@ from typing import Annotated, Any
 
 from fastapi import HTTPException, Query
 
-from src.config.curation_accessors import images_index
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.db.queries.item_filter import FilterNotMovedError
 from src.domain.image_query import LIMIT_DEFAULT, LIMIT_MAX, ImageQuery, ImageQueryError
 from src.routers.curation._api_error import api_error
-from src.routers.curation._common import OpenSearchDep, is_not_found, router
+from src.routers.curation._common import router
 from src.routers.curation._image_query_params import ImageViewQuery, image_query_refusal
 from src.routers.curation._image_view_models import ImageDetail
 from src.routers.curation._item_filter_params import ItemFilterQuery
@@ -25,12 +25,11 @@ from src.services.curation.image_detail import image_detail
 from src.services.curation.image_view import image_page, locate_image
 from src.services.curation.list_cursor import CursorError
 from src.services.curation.location_policy_store import get_location_policy
-from src.services.embedding_spaces.readers import item_write_fields
 
 
 @router.get('/images', response_model=ImagePage, tags=['Images'])
 async def list_images(
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     item_filter: ItemFilterQuery,
     view: ImageViewQuery,
     cursor: Annotated[
@@ -39,25 +38,25 @@ async def list_images(
     limit: Annotated[int, Query(ge=1, le=LIMIT_MAX)] = LIMIT_DEFAULT,
 ) -> ImagePage:
     """A page of the project's images. An image matches the item filter when at least one of its
-    items does (`join_truncated`: the join used only the first 10,000 matching images). Each card
-    carries its served counts and the boxes to draw; the page costs one query on the images index
-    and one aggregation on the items index."""
+    items does. Each card carries its counts and the boxes to draw; `total` stops at 10,000
+    (`total_capped`)."""
     try:
         return await image_page(
-            opensearch,
+            session,
             ImageQuery(item_filter=item_filter, view=view, cursor=cursor, limit=limit),
-            await item_write_fields(),
             await get_location_policy(),
         )
     except CursorError as exc:
         raise api_error(400, 'cursor_invalid', str(exc)) from exc
+    except FilterNotMovedError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ImageQueryError as exc:
         raise image_query_refusal(exc) from exc
 
 
 @router.get('/images/locate', response_model=ImageLocate, tags=['Images'])
 async def locate_image_in_list(
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     item_filter: ItemFilterQuery,
     view: ImageViewQuery,
     target_image_id: Annotated[
@@ -72,23 +71,16 @@ async def locate_image_in_list(
     `index` is the 0-based position; `cursor_before` starts a page at the image (null for the first
     row) and `cursor_after` resumes right after it; `previous_image_id` is the image just before it.
     Not in the list: `index`, the cursors and `previous_image_id` are null and `reason` is
-    `not_found` or `filtered_out`."""
-    try:
-        doc = await opensearch.get(index=images_index(), id=target_image_id)
-    except Exception as exc:
-        if not is_not_found(exc):
-            raise
-        doc = {'found': False}
-    source = (doc.get('_source') or {}) if doc.get('found', True) else None
+    `not_found` or `filtered_out`. `index_capped` says `index` is a lower bound."""
     try:
         return await locate_image(
-            opensearch,
+            session,
             ImageQuery(item_filter=item_filter, view=view),
-            await item_write_fields(),
             await get_location_policy(),
             target_image_id,
-            source,
         )
+    except FilterNotMovedError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except ImageQueryError as exc:
         raise image_query_refusal(exc) from exc
 

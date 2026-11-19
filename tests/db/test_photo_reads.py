@@ -14,6 +14,7 @@ from typing import Any
 import psycopg
 import pytest
 
+from src.db.repos import photo_reads
 from src.db.repos.photo_reads import PageFilter, PageSegment, map_grid_statement, page_statement
 
 
@@ -100,7 +101,7 @@ SEGMENTS = {
             'taken',
             'v',
             'c.taken_local AS k0',
-            'c.taken_local IS NOT NULL AND c.taken_local < CAST(:ks0 AS timestamptz)',
+            'c.taken_local IS NOT NULL AND c.taken_local < CAST(:ks0 AS timestamp)',
             'c.taken_local DESC, p.photo_key DESC',
             'pg.k0 DESC NULLS LAST',
         ),
@@ -179,3 +180,48 @@ def test_the_analyser_names_read_the_primary_key(pg_env) -> None:
         )
     assert 'Seq Scan' not in plan, plan
     assert 'analysers' in plan, plan
+
+
+def _plan(conn, sql: str, params) -> str:
+    conn.execute('SET enable_seqscan = off')
+    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + _pg(sql), params))
+
+
+def test_a_filtered_total_counts_photos_by_the_project_walk(pg_env) -> None:
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        project = _seed(conn)
+        flt = PageFilter(photo=['p.source = :view_source'], params={'view_source': 'disk'})
+        inner = (
+            f'SELECT 1 FROM photos p WHERE {" AND ".join(photo_reads._conditions(flt))} '
+            'LIMIT :cap_plus'
+        )
+        plan = _plan(
+            conn,
+            f'SELECT count(*) FROM ({inner}) t',
+            {**flt.params, 'project': project, 'cap_plus': 10_001},
+        )
+    assert 'Seq Scan on photos' not in plan, plan
+
+
+@pytest.mark.parametrize(
+    ('sql', 'index'),
+    [
+        (
+            'SELECT p.photo_key FROM photos p WHERE p.project_id = :project AND p.image_id = :id',
+            'uq_photos_image_id',
+        ),
+        (
+            'SELECT i.item_key FROM items i WHERE i.project_id = :project AND i.crop_id = :id',
+            'uq_items_crop_id',
+        ),
+        (
+            'SELECT bbox FROM box_state WHERE item_key = :project AND box_id = :id',
+            'uq_box_state_item_box',
+        ),
+    ],
+)
+def test_the_file_routes_look_up_by_a_unique_index(pg_env, sql: str, index: str) -> None:
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        project = _seed(conn)
+        plan = _plan(conn, sql, {'project': project, 'id': project})
+    assert index in plan, plan
