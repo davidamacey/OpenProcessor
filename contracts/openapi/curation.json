@@ -22266,7 +22266,7 @@
         "type": "object"
       },
       "MapCellCollection": {
-        "description": "A GeoJSON FeatureCollection (RFC 7946): one Point per grid cell, at the centroid of the\nimages in it. `truncated` is true when more cells matched than the response carries (zoom\nin); `join_truncated` when an item filter matched more images than the join could use.",
+        "description": "A GeoJSON FeatureCollection (RFC 7946): one Point per grid cell, at the centroid of the\nimages in it. `truncated` is true when more cells matched than the response carries (zoom\nin).",
         "properties": {
           "features": {
             "items": {
@@ -22274,11 +22274,6 @@
             },
             "title": "Features",
             "type": "array"
-          },
-          "join_truncated": {
-            "default": false,
-            "title": "Join Truncated",
-            "type": "boolean"
           },
           "n_located_matching": {
             "default": 0,

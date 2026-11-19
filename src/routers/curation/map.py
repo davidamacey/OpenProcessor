@@ -13,13 +13,15 @@ from fastapi import HTTPException, Query
 from fastapi.responses import JSONResponse
 
 from src.config import get_curation_config
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
+from src.db.queries.item_filter import refuse_pending
 from src.domain.geo_box import parse_geo_box
-from src.routers.curation._common import OpenSearchDep, router
+from src.routers.curation._common import router
 from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.schemas.curation.map import MapCellCollection, MapMeta
 from src.services.curation import map_cells
 from src.services.curation.location_policy_store import get_location_policy
-from src.services.embedding_spaces.readers import item_write_fields
 
 
 GEOJSON = 'application/geo+json'
@@ -30,12 +32,13 @@ def _bad_request(exc: ValueError) -> HTTPException:
 
 
 @router.get('/map', response_model=MapMeta, tags=['Map'])
-async def get_map(opensearch: OpenSearchDep) -> MapMeta:
+async def get_map(session: DbSessionDep) -> MapMeta:
     """Whether the project has a map (a stored position and a policy that allows it), the box
     around its positions and the tile template the browser draws with."""
     config = get_curation_config()
     return await map_cells.map_meta(
-        opensearch,
+        session,
+        current_project_id(),
         await get_location_policy(),
         tile_url=config.map_tile_url,
         tile_attribution=config.map_tile_attribution,
@@ -49,7 +52,7 @@ async def get_map(opensearch: OpenSearchDep) -> MapMeta:
     tags=['Map'],
 )
 async def get_map_cells(
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     item_filter: ItemFilterQuery,
     zoom: Annotated[
         int, Query(ge=0, le=22, description='The map zoom; cells are finer at higher zoom.')
@@ -69,11 +72,12 @@ async def get_map_cells(
             if bbox is None
             else parse_geo_box(bbox, 'bbox needs west,south,east,north in degrees')
         )
+        refuse_pending(item_filter)
         collection = await map_cells.map_cells(
-            opensearch,
+            session,
+            current_project_id(),
             await get_location_policy(),
             item_filter,
-            await item_write_fields(),
             zoom=zoom,
             box=box,
         )

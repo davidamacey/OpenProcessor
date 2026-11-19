@@ -1861,7 +1861,7 @@ omitted, all three run in that order.
 | Method | Path | Response |
 |---|---|---|
 | GET | `/map` | `MapMeta`: `available`, `location_policy`, `n_located`, `bounds`, `tile_url`, `tile_attribution`, `max_zoom`. `available` is false under `drop` or with no stored position |
-| GET | `/map/cells` | GeoJSON FeatureCollection (`application/geo+json`, RFC 7946): one `Point` per grid cell at the centroid of its images, `properties.count`, `properties.tile` (`z/x/y`); `precision`, `truncated` (more than 5000 cells matched), `join_truncated` |
+| GET | `/map/cells` | GeoJSON FeatureCollection (`application/geo+json`, RFC 7946): one `Point` per grid cell at the centroid of its images, `properties.count`, `properties.tile` (`z/x/y`); `precision`, `truncated` (more than 5000 cells matched) |
 
 `/map/cells` takes `zoom` (0 to 22, required) and `bbox` (`west,south,east,north`; `west > east`
 crosses the antimeridian) and the shared item filter with

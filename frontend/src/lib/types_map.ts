@@ -45,7 +45,6 @@ export interface MapCellCollection {
   features: MapCellFeature[];
   precision: number;
   truncated: boolean;
-  join_truncated: boolean;
   /** Photos with a position that match the filter, across the whole map. */
   n_located_matching: number;
   /** Photos without a position that match the filter. */

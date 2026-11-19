@@ -5,7 +5,21 @@ from __future__ import annotations
 
 import uuid
 
-from src.db.repos.photo_reads import PageFilter, PageSegment, map_grid_statement, page_statement
+import pytest
+
+from src.db.queries.item_filter import FilterScope
+from src.db.repos.photo_reads import (
+    PageFilter,
+    PageSegment,
+    PhotoFilterSql,
+    count_matching_photos,
+    map_grid,
+    map_grid_statement,
+    page_statement,
+    translate_filter,
+)
+from src.domain.geo_box import GeoBox
+from src.domain.item_filter import ItemFilter
 
 
 PROJECT = uuid.uuid4()
@@ -96,3 +110,63 @@ def test_a_coarse_policy_rounds_the_centroids_in_the_statement() -> None:
     sql = map_grid_statement(box_sql='TRUE', where=[], coarse=True, with_pin=True)
     assert sql.count('round(') == 2
     assert 'min(c.photo_key) AS pin' in sql
+
+
+class _Session:
+    """Records the statement and values the repository executes."""
+
+    def __init__(self) -> None:
+        self.sql: list[str] = []
+        self.params: list[dict[str, object]] = []
+
+    async def execute(self, statement: object, params: dict[str, object]) -> object:
+        self.sql.append(str(statement))
+        self.params.append(params)
+
+        class _Result:
+            def __iter__(self) -> object:
+                return iter(())
+
+            def scalar_one(self) -> int:
+                return 0
+
+        return _Result()
+
+
+def _flt(f: ItemFilter, key: str = 'c.photo_key') -> PhotoFilterSql:
+    scope = FilterScope(class_family=(3,), location_policy='store')
+    return translate_filter(f, scope, key=key, capture='c')
+
+
+@pytest.mark.asyncio
+async def test_the_map_grid_holds_the_item_semi_join_and_the_viewport_in_one_statement() -> None:
+    session = _Session()
+    flt = _flt(ItemFilter(class_names=['car'], source='camera'))
+    box = GeoBox(west=1.0, south=2.0, east=3.0, north=4.0)
+    await map_grid(
+        session,  # type: ignore[arg-type]
+        PROJECT,
+        zoom=9,
+        flt=flt,
+        box=box,
+        coarse=False,
+        with_pin=False,
+        cells=5000,
+    )
+    sql, params = session.sql[0], session.params[0]
+    assert 'EXISTS (SELECT 1 FROM item_state s WHERE s.photo_key = c.photo_key' in sql
+    assert sql.count('<@ box(') == 1
+    assert params['cells'] == 5001
+    assert all(f':{name}' in sql for name in params if name.startswith(('flt', 'pho')))
+
+
+@pytest.mark.asyncio
+async def test_unlocated_photos_are_counted_from_photos_with_a_left_join() -> None:
+    session = _Session()
+    flt = _flt(ItemFilter(class_names=['car']), key='p.photo_key')
+    await count_matching_photos(session, PROJECT, flt, located=False)  # type: ignore[arg-type]
+    sql = session.sql[0]
+    assert 'FROM photos p LEFT JOIN photo_capture c' in sql
+    assert 's.photo_key = p.photo_key' in sql
+    await count_matching_photos(session, PROJECT, _flt(ItemFilter()), located=True)  # type: ignore[arg-type]
+    assert 'FROM photo_capture c' in session.sql[1]

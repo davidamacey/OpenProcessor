@@ -35,7 +35,6 @@ const CASES: [string, string[]][] = [
       features: true,
       precision: true,
       truncated: true,
-      join_truncated: true,
       n_located_matching: true,
       n_unlocated_matching: true,
     }),

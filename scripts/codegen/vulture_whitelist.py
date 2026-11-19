@@ -166,8 +166,3 @@ _.photo_row  # src/db/repos/photo_reads.py: a photo page row: first caller lane 
 _.page_rows  # src/db/repos/photo_reads.py: the rows of one page segment: first caller lane S1b-ii step 5 (chapter 2); entry removed by that lane
 _.photo_detail  # src/db/repos/photo_reads.py: one photo's page facts: first caller lane S1b-ii step 4 (chapter 2); entry removed by that lane
 _.analyser_names  # src/db/repos/photo_reads.py: detector names of a page: first caller lane S1b-ii step 4 (chapter 2); entry removed by that lane
-_.map_grid  # src/db/repos/photo_reads.py: the map's grid cells: first caller lane S1b-ii step 3 (chapter 2); entry removed by that lane
-_.map_extent  # src/db/repos/photo_reads.py: the box around every position: first caller lane S1b-ii step 3 (chapter 2); entry removed by that lane
-_.photo_totals  # src/db/repos/photo_reads.py: located and unlocated photo totals: first caller lane S1b-ii step 3 (chapter 2); entry removed by that lane
-_.pin_image_ids  # src/db/repos/photo_reads.py: wire ids of single-photo map cells: first caller lane S1b-ii step 3 (chapter 2); entry removed by that lane
-_.count_matching_photos  # src/db/repos/photo_reads.py: located and unlocated matching photos: first caller lane S1b-ii step 3 (chapter 2); entry removed by that lane

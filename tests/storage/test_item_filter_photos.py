@@ -8,7 +8,7 @@ import re
 import pytest
 
 from src.db.queries.item_filter import FAMILIES, PENDING, FilterScope, item_filter_sql
-from src.db.queries.item_filter.photos import FIELDS, photo_clauses, split_photo_fields
+from src.db.queries.item_filter.photos import FIELDS, PhotoBinder, photo_clauses, split_photo_fields
 from src.db.queries.item_filter.scope import Binder
 from src.domain.item_filter import ItemFilter
 
@@ -43,13 +43,13 @@ def test_a_box_across_the_antimeridian_is_two_boxes() -> None:
     f = ItemFilter(geo_bbox={'west': 170.0, 'south': 0.0, 'east': -170.0, 'north': 5.0})
     where = ' '.join(photo_clauses(f, Binder(), key='p.photo_key'))
     assert where.count('<@ box(') == 2
-    assert 'c.lat IS NOT NULL' in where
+    assert 'cap.lat IS NOT NULL' in where
 
 
 def test_the_policy_drop_matches_no_position() -> None:
     f = ItemFilter(has_location=True, geo_bbox=SAMPLES['geo_bbox'])
     assert photo_clauses(f, Binder(), key='p.photo_key', policy='drop') == [
-        'EXISTS (SELECT 1 FROM photo_capture c WHERE c.photo_key = p.photo_key AND FALSE AND FALSE)'
+        'EXISTS (SELECT 1 FROM photo_capture cap WHERE cap.photo_key = p.photo_key AND FALSE AND FALSE)'
     ]
 
 
@@ -79,3 +79,29 @@ def test_the_filter_splits_into_a_photo_part_and_an_item_part() -> None:
     photo, items = split_photo_fields(f)
     assert photo == ItemFilter(source='camera')
     assert items == ItemFilter(label_source='human')
+
+
+def test_with_the_callers_capture_row_the_position_is_a_plain_comparison() -> None:
+    f = ItemFilter(geo_bbox=SAMPLES['geo_bbox'], taken_from=SAMPLES['taken_from'])
+    where = ' AND '.join(photo_clauses(f, PhotoBinder(), key='c.photo_key', capture='c'))
+    assert 'EXISTS' not in where
+    assert 'c.lat IS NOT NULL' in where
+    assert 'point(c.lon, c.lat) <@ box(' in where
+    assert 'c.taken_utc >=' in where
+
+
+def test_photo_values_never_collide_with_the_item_filters_values() -> None:
+    f = ItemFilter(class_names=['car'], source='camera')
+    photo, items = split_photo_fields(f)
+    b = PhotoBinder()
+    photo_clauses(photo, b, key='p.photo_key')
+    sql = item_filter_sql(items, FilterScope(class_family=(3,)))
+    assert set(b.params).isdisjoint(sql.params)
+    assert all(name.startswith('pho') for name in b.params)
+
+
+def test_the_item_filters_photo_fields_follow_the_scopes_location_policy() -> None:
+    f = ItemFilter(geo_bbox=SAMPLES['geo_bbox'])
+    dropped = item_filter_sql(f, FilterScope(location_policy='drop')).where
+    assert 'FALSE' in dropped
+    assert 'FALSE' not in item_filter_sql(f, FilterScope(location_policy='store')).where

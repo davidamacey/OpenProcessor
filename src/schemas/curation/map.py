@@ -59,13 +59,12 @@ class MapCellFeature(BaseModel):
 class MapCellCollection(BaseModel):
     """A GeoJSON FeatureCollection (RFC 7946): one Point per grid cell, at the centroid of the
     images in it. `truncated` is true when more cells matched than the response carries (zoom
-    in); `join_truncated` when an item filter matched more images than the join could use."""
+    in)."""
 
     type: Literal['FeatureCollection'] = 'FeatureCollection'
     features: list[MapCellFeature]
     precision: int = Field(description='The grid precision (tile zoom) the cells are at.')
     truncated: bool = False
-    join_truncated: bool = False
     n_located_matching: int = Field(
         default=0,
         description='Photos with a served position that match the request filter, across the '

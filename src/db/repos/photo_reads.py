@@ -16,6 +16,8 @@ from typing import TYPE_CHECKING, Any, Final
 
 from sqlalchemy import text
 
+from src.db.queries.item_filter import item_filter_sql, set_fields, visibility_clauses
+from src.db.queries.item_filter.photos import PhotoBinder, in_box, photo_clauses, split_photo_fields
 from src.domain.wire_ids import to_wire
 
 
@@ -24,6 +26,10 @@ if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.queries.item_filter import FilterScope
+    from src.domain.geo_box import GeoBox
+    from src.domain.item_filter import ItemFilter
 
 CARD_ITEMS_MAX: Final = 50
 """Items drawn on one card; the card says when there were more."""
@@ -62,6 +68,55 @@ class PageFilter:
     counts: Sequence[str] = ()
     items: str = ''
     params: Mapping[str, Any] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class PhotoFilterSql:
+    """The item filter split for a statement over photos: ``photo`` conjuncts over the photo, ``items``
+    the item part over ``item_state s`` (empty when the filter asks nothing of items) and ``params``
+    for both (``pho<n>`` and ``flt<n>`` never collide)."""
+
+    photo: list[str]
+    items: str
+    params: dict[str, Any]
+
+
+def translate_filter(
+    f: ItemFilter,
+    scope: FilterScope,
+    *,
+    key: str,
+    photo: str | None = None,
+    capture: str | None = None,
+    include_test: bool = False,
+) -> PhotoFilterSql:
+    """``f`` as SQL over a photo list or the map: the photo fields asked of the photos
+    (``key`` the photo key expression, ``photo`` and ``capture`` the caller's aliases), the rest of
+    the items under the browse visibility. The location policy is ``scope``'s (from
+    :func:`~src.db.repos.item_reads.resolve_scope`).
+
+    Raises:
+        FilterNotMovedError: a field of a family that has not moved is set (call
+            :func:`~src.db.queries.item_filter.refuse_pending` before the transaction opens).
+        ValueError: a malformed band or id.
+    """
+    photo_part, item_part = split_photo_fields(f)
+    binder = PhotoBinder()
+    conjuncts = photo_clauses(
+        photo_part,
+        binder,
+        key=key,
+        photo=photo,
+        capture=capture,
+        policy=scope.location_policy or 'store',
+    )
+    if not set_fields(item_part):
+        return PhotoFilterSql(conjuncts, '', binder.params)
+    extra = visibility_clauses(
+        include_test=include_test, include_excluded='excluded' in f.review_status
+    )
+    sql = item_filter_sql(item_part, scope, extra=extra)
+    return PhotoFilterSql(conjuncts, sql.where, {**binder.params, **sql.params})
 
 
 def _from(kind: str, seg: str, *, counts: bool) -> str:
@@ -299,20 +354,48 @@ class MapCell:
     pin: int | None
 
 
+def _located_where(flt: PhotoFilterSql, box: GeoBox | None) -> tuple[list[str], dict[str, Any]]:
+    """The conjuncts of a statement over ``photo_capture c``: the photo part, the item semi-join
+    and the viewport ``box`` (already snapped to the policy)."""
+    where = list(flt.photo)
+    params = dict(flt.params)
+    if flt.items:
+        where.append(
+            'EXISTS (SELECT 1 FROM item_state s WHERE s.photo_key = c.photo_key '  # nosec B608
+            f'AND s.project_id = :project AND {flt.items})'
+        )
+    if box is not None:
+        binder = PhotoBinder(params={k: v for k, v in params.items() if k.startswith('pho')})
+        where.append(in_box(box, binder, 'c'))
+        params.update(binder.params)
+    return where, params
+
+
+def _unlocated_where(flt: PhotoFilterSql) -> tuple[list[str], dict[str, Any]]:
+    where = list(flt.photo)
+    if flt.items:
+        where.append(
+            'EXISTS (SELECT 1 FROM item_state s WHERE s.photo_key = p.photo_key '  # nosec B608
+            f'AND s.project_id = :project AND {flt.items})'
+        )
+    return where, dict(flt.params)
+
+
 async def map_grid(
     session: AsyncSession,
     project_id: uuid.UUID,
     *,
     zoom: int,
-    box_sql: str,
-    where: Sequence[str],
-    params: Mapping[str, Any],
+    flt: PhotoFilterSql,
+    box: GeoBox | None,
     coarse: bool,
     with_pin: bool,
     cells: int,
 ) -> list[MapCell]:
-    """P15 executed: at most ``cells + 1`` grid cells (the extra one says there were more)."""
-    sql = map_grid_statement(box_sql=box_sql, where=where, coarse=coarse, with_pin=with_pin)
+    """P15 executed: at most ``cells + 1`` grid cells (the extra one says there were more).
+    ``flt`` is built with ``key='c.photo_key', capture='c'``."""
+    where, params = _located_where(flt, box)
+    sql = map_grid_statement(box_sql='TRUE', where=where, coarse=coarse, with_pin=with_pin)
     result = await session.execute(
         text(sql), {**params, 'project': project_id, 'z': zoom, 'cells': cells + 1}
     )
@@ -368,21 +451,19 @@ async def map_extent(
 
 
 async def count_matching_photos(
-    session: AsyncSession,
-    project_id: uuid.UUID,
-    *,
-    located: bool,
-    where: Sequence[str],
-    params: Mapping[str, Any],
+    session: AsyncSession, project_id: uuid.UUID, flt: PhotoFilterSql, *, located: bool
 ) -> int:
-    """The photos matching ``where`` (conjuncts over ``c``, a photo's capture row) that have a
-    stored position (``located``) or none."""
-    side = 'c.lat IS NOT NULL' if located else 'c.lat IS NULL'
+    """The photos matching ``flt`` that have a stored position (``located``; ``flt`` built with
+    ``key='c.photo_key', capture='c'``) or none (``key='p.photo_key', capture='c'``)."""
     if located:
-        sql = f'SELECT count(*) FROM photo_capture c WHERE c.project_id = :project AND {side}'  # nosec B608
+        where, params = _located_where(flt, None)
+        head = 'SELECT count(*) FROM photo_capture c WHERE c.project_id = :project AND c.lat IS NOT NULL'
     else:
-        join = 'FROM photos p LEFT JOIN photo_capture c ON c.photo_key = p.photo_key '
-        sql = f'SELECT count(*) {join}WHERE p.project_id = :project AND ({side})'  # nosec B608
+        where, params = _unlocated_where(flt)
+        head = (
+            'SELECT count(*) FROM photos p LEFT JOIN photo_capture c ON c.photo_key = p.photo_key '
+            'WHERE p.project_id = :project AND c.lat IS NULL'
+        )
     conds = ''.join(f' AND {w}' for w in where)
-    result = await session.execute(text(sql + conds), {**params, 'project': project_id})  # nosec B608
+    result = await session.execute(text(head + conds), {**params, 'project': project_id})  # nosec B608
     return int(result.scalar_one())
