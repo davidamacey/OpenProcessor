@@ -49,6 +49,8 @@ async def test_the_existing_kinds_still_work_and_an_unknown_kind_is_refused(pg_e
         with pytest.raises(ValueError, match='unknown label operation kind'):
             await create_label_operation(session, project, kind='bogus', created_by='a', params={})
     assert set(LABEL_OPERATION_KINDS) == {
-        'label', 'move', 'assist_loop_propagate', 'assist_loop_review', 'adopt_detector',
-        'accept_machine',
+        'label', 'batch_label', 'move', 'resolve', 'accept_machine', 'adopt_detector', 'unlabel',
+        'discard', 'exclude', 'unexclude', 'dismiss', 'review_undismiss', 'vlm_dismiss',
+        'probe_dismiss', 'flag_new_class', 'geometry', 'draw', 'audit_start',
+        'assist_loop_propagate', 'assist_loop_review', 'undo',
     }  # fmt: skip

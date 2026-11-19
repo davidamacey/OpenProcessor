@@ -1,150 +1,94 @@
-"""Exclude / un-exclude update builders for items (the labeler's Ignore + Undo).
+"""Exclude and restore: the labeler's Ignore and its Undo, as claims.
 
-Excluding drops an item's class validation (an excluded item is never a training label) and
-flags it ``class_excluded``; every cluster reader filters that flag, so the item's placement in
-the serving partition is left alone. Exclude records the pre-exclusion validation in
-``excluded_prior_class_validated`` and un-exclude restores it.
+Excluding writes an ``excluded`` claim; the fold then drops the item's class validation (an
+excluded item is never a training label) and every cluster reader filters the flag, so the item's
+placement is left alone. Restoring writes a ``restored`` claim, the one way back (M2): the class
+decision the person made before is still in the log, so it stands again, and nothing was copied
+aside to remember it. Both are bulk acts of one operation each, in chunks of 1,000, and both
+change the item's rank among its photo's items (an excluded item leaves the ranking), so the
+chunks lock the whole photo (:func:`~src.services.record.human.lock_scope`).
 """
 
 from __future__ import annotations
 
-from typing import Any
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
-from src.clients.occ import occ_skip_on_conflict_bulk
-from src.clients.occ_locks import is_human_marker
-from src.config.curation_accessors import items_index
-from src.services.embedding_spaces.readers import vector_source_excludes
-from src.utils.timeutil import now_iso
-
-
-PRIOR_VALIDATED = 'excluded_prior_class_validated'
+from src.config.project_context import current_project_id
+from src.domain import claim_builders
+from src.services.record.human import Act, run_act
 
 
-def exclusion_update(current: dict[str, Any], *, reason: str, now: str) -> dict[str, Any]:
-    """Update doc excluding ``current``.
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
-    Re-excluding an already-excluded item only refreshes the reason and
-    timestamp: its recorded pre-exclusion state must survive, since the
-    live fields now hold the excluded placeholders.
-    """
-    update: dict[str, Any] = {
-        'class_excluded': True,
-        'excluded_at': now,
-        'excluded_by': 'human',
-        'excluded_reason': reason,
-        'updated_at': now,
-    }
-    if current.get('class_excluded'):
-        return update
-    update.update(
-        {
-            PRIOR_VALIDATED: bool(current.get('class_validated')),
-            # An excluded item is not a validated class label.
-            'class_validated': False,
-        }
-    )
-    return update
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.services.record.human import Builder, Seen
+
+EXCLUDE_WRITER = 'human:batch_exclude_crops'
+RESTORE_WRITER = 'human:batch_unexclude_crops'
 
 
-def unexclusion_update(current: dict[str, Any], *, now: str) -> dict[str, Any]:
-    """Update doc reversing an exclusion; ``{}`` if ``current`` isn't excluded.
-
-    The validation recorded at exclude time comes back; the item never left its cluster.
-
-    Items excluded before ``excluded_prior_class_validated`` was recorded
-    lost their validation flag at exclude time; for those a human-sourced
-    class (the only validated class a human exclusion could have wiped
-    without a record) is taken as validated. This checks specifically for
-    a human write (``is_human_marker``), NOT ``is_locked_class`` — lock
-    is a broader "never touch" rule (it also covers ``test_holdout`` and
-    validated imports) and is not the same claim as "a human validated
-    this", which is what the legacy branch is standing in for. Using the
-    broader lock check here would restore a `test_holdout` item with a
-    machine-set class as ``class_validated=True`` on un-exclude, which is
-    wrong: freezing a holdout item never implies a human validated it.
-    """
-    if not current.get('class_excluded'):
-        return {}
-    if PRIOR_VALIDATED in current and current[PRIOR_VALIDATED] is not None:
-        validated = bool(current[PRIOR_VALIDATED])
-    else:
-        validated = is_human_marker(current.get('class_source'))
-    class_id = current.get('class_id')
-    validated = validated and class_id is not None
-
-    update: dict[str, Any] = {
-        'class_excluded': False,
-        'excluded_at': None,
-        'excluded_by': None,
-        'excluded_reason': None,
-        PRIOR_VALIDATED: None,
-        'class_validated': validated,
-        'updated_at': now,
-    }
-    return update
+@dataclass(frozen=True)
+class ExclusionResult:
+    changed: list[str]
+    """Wire ids of the items the act wrote a claim for."""
+    missing: list[str]
+    """Wire ids that no longer name an item (deleted while the person decided)."""
 
 
-def park_restored_state_while_excluded(restored: dict[str, Any]) -> dict[str, Any]:
-    """Redirect a class-state restore (label Undo) on an excluded item.
+def exclude_builder(reason: str, op_id: str) -> Builder:
+    """Excluding an excluded item writes again, so the reason and the time are the newest."""
 
-    The item stays excluded, so its live validation field keeps its excluded placeholder; the
-    restored value becomes the ``excluded_prior_*`` state that un-exclude will apply.
-    """
-    out = dict(restored)
-    out[PRIOR_VALIDATED] = bool(out.pop('class_validated'))
-    return out
+    def build(seen: Seen) -> Act:
+        return Act(claims=claim_builders.exclude(seen.view, reason=reason, op_id=op_id))
+
+    return build
 
 
-async def _occ_bulk_human_write(
-    opensearch: Any, crop_ids: list[str], merger: Any, *, writer_id: str
-) -> tuple[list[str], int]:
-    """Read-modify-write ``crop_ids`` via OCC bulk; return ``(written ids, failure count)``.
+def restore_builder(op_id: str) -> Builder:
+    """An item that is not excluded has nothing to restore: it is skipped, not written."""
 
-    A version conflict (a concurrent write landed between read and write) counts as a failure
-    the caller reports, never a silent success; an item the merger left unchanged is in neither.
-    """
-    resp = await occ_skip_on_conflict_bulk(
-        opensearch,
-        vector_excludes=await vector_source_excludes(),
-        doc_ids=list(crop_ids),
-        merger=merger,
-        index=items_index(),
-        refresh='wait_for',
-        writer_id=writer_id,
-    )
-    failures = len(resp.get('errors') or []) + int(resp.get('skipped_due_to_conflict') or 0)
-    return list(resp.get('updated_ids') or []), failures
+    def build(seen: Seen) -> Act:
+        if not seen.state.excluded:
+            return Act()
+        return Act(claims=claim_builders.restore(seen.view, op_id=op_id))
+
+    return build
 
 
-async def exclude_items(
-    opensearch: Any, crop_ids: list[str], *, reason: str
-) -> tuple[list[str], int]:
-    """Exclude the items from training and clustering; ``(excluded ids, failure count)``."""
-    now = now_iso()
-    return await _occ_bulk_human_write(
-        opensearch,
+async def exclude_items(crop_ids: Sequence[str], *, reason: str) -> ExclusionResult:
+    """Exclude the items from training and clustering as one operation."""
+
+    async def build_for(_session: AsyncSession, op_id: str) -> Builder:
+        return exclude_builder(reason, op_id)
+
+    done = await run_act(
+        current_project_id(),
         crop_ids,
-        lambda _id, cur: exclusion_update(cur, reason=reason, now=now),
-        writer_id='human:batch_exclude_crops',
+        kind='exclude',
+        created_by=EXCLUDE_WRITER,
+        params={'selected': len(crop_ids), 'reason': reason},
+        build_for=build_for,
+        ranked=True,
     )
+    return ExclusionResult(list(done.written), list(done.missing))
 
 
-async def unexclude_items(opensearch: Any, crop_ids: list[str]) -> tuple[list[str], int]:
-    """Reverse the exclusion; ``(un-excluded ids, failure count)``."""
-    now = now_iso()
-    return await _occ_bulk_human_write(
-        opensearch,
+async def restore_items(crop_ids: Sequence[str]) -> ExclusionResult:
+    """Reverse an exclusion as one operation; items that are not excluded are left alone."""
+
+    async def build_for(_session: AsyncSession, op_id: str) -> Builder:
+        return restore_builder(op_id)
+
+    done = await run_act(
+        current_project_id(),
         crop_ids,
-        lambda _id, cur: unexclusion_update(cur, now=now),
-        writer_id='human:batch_unexclude_crops',
+        kind='unexclude',
+        created_by=RESTORE_WRITER,
+        params={'selected': len(crop_ids)},
+        build_for=build_for,
+        ranked=True,
     )
-
-
-__all__ = [
-    'PRIOR_VALIDATED',
-    'exclude_items',
-    'exclusion_update',
-    'park_restored_state_while_excluded',
-    'unexclude_items',
-    'unexclusion_update',
-]
+    return ExclusionResult(list(done.written), list(done.missing))

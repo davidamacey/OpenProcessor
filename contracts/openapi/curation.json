@@ -51304,7 +51304,7 @@
     },
     "/curation/projects/{project}/crops/batch_exclude": {
       "post": {
-        "description": "Exclude crops from training + clustering (reversible).\n\nSets ``class_excluded=true`` plus provenance (``excluded_at``,\n``excluded_by``, ``excluded_reason``); the crop keeps its place in the\nserving partition. The\nresidual-pool fetch, the trainer export, the cluster listing, and\nthe default crop browse all filter ``class_excluded=true`` out, so\nan excluded crop never re-appears in a cluster or training set until\nit's un-excluded.\n\nNon-destructive: the crop document stays in OpenSearch for audit and\nprovenance, and the pre-exclusion validation is\nrecorded (``excluded_prior_*``) so un-exclude can restore them.\n``reason`` defaults to ``'ignore'``; pass a tag like\n``'blurry'`` to record why (e.g. a whole cluster of blurry items).",
+        "description": "Exclude crops from training + clustering (reversible).\n\nWrites an ``excluded`` claim for each crop; the crop keeps its place in the\nserving partition. The residual-pool fetch, the trainer export, the cluster\nlisting, and the default crop browse all leave an excluded crop out, so it\nnever re-appears in a cluster or training set until it's un-excluded.\n\nNon-destructive: the crop's record stays for audit and provenance, and its\nearlier class decision is still in the log, so un-exclude brings it back.\n``reason`` defaults to ``'ignore'``; pass a tag like\n``'blurry'`` to record why (e.g. a whole cluster of blurry items).\n``errors`` counts the crops that no longer exist.",
         "operationId": "batch_exclude_crops_curation_projects__project__crops_batch_exclude_post",
         "parameters": [
           {
@@ -51491,7 +51491,7 @@
     },
     "/curation/projects/{project}/crops/batch_unexclude": {
       "post": {
-        "description": "Reverse an exclusion (Undo path for Ignore).\n\nClears ``class_excluded`` + provenance and restores the validation\nrecorded at exclude time; the crop never left its cluster. Crops that aren't excluded\nare left untouched.",
+        "description": "Reverse an exclusion (Undo path for Ignore).\n\nWrites a ``restored`` claim: the crop is counted again and the class decision\nit had before the exclusion stands; it never left its cluster. Crops that aren't\nexcluded are left untouched. ``errors`` counts the crops that no longer exist.",
         "operationId": "batch_unexclude_crops_curation_projects__project__crops_batch_unexclude_post",
         "parameters": [
           {

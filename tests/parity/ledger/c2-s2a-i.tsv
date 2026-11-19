@@ -142,3 +142,8 @@ tests/records/test_label_ops_pg.py::test_undo_reads_the_prior_state_of_each_memb
 tests/records/test_label_ops_pg.py::test_writing_the_same_members_again_is_idempotent	gone: the label_operation_members table and its batched member writes are dropped; undo reads the claims
 tests/curation/test_labels_export_roundtrip.py::test_human_labels_alone_produce_a_non_empty_export	gone: the export reads search documents, which the label writes no longer fill; the export reads the record from lane S7b on, tested there
 tests/curation/test_labels_export_roundtrip.py::test_every_label_path_reaches_the_export	gone: the export reads search documents, which the label writes no longer fill; the export reads the record from lane S7b on, tested there
+tests/curation/test_exclusion_legacy_validated.py::test_legacy_holdout_with_machine_class_is_not_restored_as_validated	python: tests/domain/test_fold_properties.py::test_excluded_is_never_validated_m2
+tests/curation/test_exclusion_legacy_validated.py::test_legacy_human_class_is_restored_as_validated	python: tests/domain/test_fold_properties.py::test_excluded_is_never_validated_m2
+tests/curation/test_exclusion_legacy_validated.py::test_exclusion_keeps_the_item_in_its_cluster_and_unexclusion_restores_validation	python: tests/domain/test_fold_properties.py::test_excluded_is_never_validated_m2
+tests/curation/test_exclusion_legacy_validated.py::test_legacy_validated_import_is_not_restored_as_validated	python: tests/domain/test_fold_properties.py::test_excluded_is_never_validated_m2
+tests/curation/test_exclusion_legacy_validated.py::test_recorded_prior_validated_still_wins_over_the_legacy_branch	python: tests/domain/test_fold_properties.py::test_excluded_is_never_validated_m2
