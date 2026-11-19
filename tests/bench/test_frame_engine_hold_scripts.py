@@ -214,13 +214,15 @@ def test_the_parity_hold_measures_the_floor_with_the_engine_against_itself(
     text = '\n'.join(lines(out, 'RUN'))
     compares = [ln for ln in text.splitlines() if ' compare ' in ln]
     assert len(compares) == 4, 'plans F and C at 1 and 32 in flight'
-    assert all('--floor-a' in c and '--floor-b' in c and '_python2.npz' in c for c in compares)
+    for c in compares:
+        assert c.count('--floor-run') == 3, 'three Python runs, every pair compared'
+        assert all(f'_{arm}.npz' in c for arm in ('python', 'python2', 'python3'))
     first_captures = [
         ln
         for ln in text.splitlines()
         if 'capture --url 127.0.0.1:4622' in ln and '--limit 200' in ln
     ]
-    assert len(first_captures) == 2 * 2 * 2, 'python and python again, four combinations'
+    assert len(first_captures) == 3 * 2 * 2, 'three Python runs, four combinations'
     assert 'compare-inputs /cap/python_coco /cap/native_coco' in text
 
 
