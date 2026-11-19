@@ -13,13 +13,14 @@ from __future__ import annotations
 
 import datetime as dt
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 
-from sqlalchemy import delete, func, insert, select, update
+from sqlalchemy import delete, func, insert, select, text, tuple_, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
-from src.db.models.classes import ClassRegistry, ProjectClass, SearchProjectionTask
+from src.db.models.classes import ClassRegistry, ProjectClass
+from src.db.models.item_state import ItemStateRow
 from src.domain.class_hotkeys import pick_hotkey
 from src.utils.class_names import normalize_class_name
 
@@ -310,14 +311,6 @@ async def add_class(
     return await _insert_class(session, reg, name, group, notes, hotkey_letter, reserved_hotkeys)
 
 
-async def _queue_projection(
-    session: AsyncSession, project_id: uuid.UUID, kind: str, payload: dict[str, Any]
-) -> None:
-    await session.execute(
-        insert(SearchProjectionTask).values(project_id=project_id, kind=kind, payload=payload)
-    )
-
-
 async def update_class(
     session: AsyncSession,
     project_id: uuid.UUID,
@@ -328,14 +321,14 @@ async def update_class(
     hotkey_letter: str | None = None,
     set_hotkey: bool = False,
 ) -> ClassRow:
-    """Name, group and hotkey change together. A rename writes a ``class_rename`` outbox row in
-    the same transaction. ``hotkey_letter`` applies only with ``set_hotkey`` (``None`` clears)."""
+    """Name, group and hotkey change together; a rename writes nothing else, because readers
+    resolve an item's class by its registry row. ``hotkey_letter`` applies only with ``set_hotkey``
+    (``None`` clears)."""
     await _lock(session, project_id)
     target = await _fetch(session, project_id, class_id, lock=True)
     if target is None:
         raise ClassNotFoundError(f'class_id {class_id} not found')
     values: dict[str, Any] = {}
-    renamed = False
     if name is not None:
         stripped = name.strip()
         if not stripped:
@@ -353,7 +346,6 @@ async def update_class(
                     f'rename target {stripped!r} already in use (id={clash.class_id})'
                 )
             values.update(name=stripped, name_key=key)
-            renamed = True
     if group is not None:
         values['class_group'] = group
     if set_hotkey:
@@ -369,13 +361,6 @@ async def update_class(
         except IntegrityError as exc:
             raise _translate(exc, str(values.get('name', ''))) from exc
         await _bump(session, project_id)
-        if renamed:
-            await _queue_projection(
-                session,
-                project_id,
-                'class_rename',
-                {'class_id': class_id, 'new_name': values['name']},
-            )
     row = await get_class(session, project_id, class_id)
     assert row is not None
     return row
@@ -416,8 +401,8 @@ async def set_deprecated(
 async def merge_class(
     session: AsyncSession, project_id: uuid.UUID, source_id: int, target_id: int
 ) -> dict[str, Any]:
-    """Deprecate ``source_id`` with ``merged_into=target_id`` and write a ``class_merge`` outbox
-    row in the same transaction. Items are not relabelled here; the id stays burned."""
+    """Deprecate ``source_id`` with ``merged_into=target_id``. Items are not relabelled here (the
+    ``class_merge`` job does it through the record); the id stays burned."""
     if source_id == target_id:
         raise ClassRegistryError('cannot merge a class into itself')
     await _lock(session, project_id)
@@ -435,9 +420,6 @@ async def merge_class(
         .values(deprecated=True, merged_into=target_id, hotkey_letter=None, updated_at=func.now())
     )
     await _bump(session, project_id)
-    await _queue_projection(
-        session, project_id, 'class_merge', {'source_ids': [source_id], 'target_id': target_id}
-    )
     return {
         'source_id': source_id,
         'target_id': target_id,
@@ -445,6 +427,65 @@ async def merge_class(
         'source_name': source.name,
         'target_name': target.name,
     }
+
+
+class ClassItemCounts(NamedTuple):
+    """The items of one class, from the summary (15b P3): the frozen holdout, the items a merge
+    relabels, and the human-validated ones among those."""
+
+    holdout: int
+    relabel: int
+    validated: int
+
+    @property
+    def total(self) -> int:
+        return self.holdout + self.relabel
+
+
+_COUNT_ITEMS = (
+    'SELECT coalesce(sum(n), 0) FROM sum_items_now WHERE project_id = :p AND class_id = :c'
+)
+_COUNT_HOLDOUT = text(f'{_COUNT_ITEMS} AND holdout')
+_COUNT_RELABEL = text(f'{_COUNT_ITEMS} AND NOT holdout')
+_COUNT_VALIDATED = text(f'{_COUNT_ITEMS} AND class_validated AND NOT holdout')
+
+
+async def class_item_counts(
+    session: AsyncSession, project_id: uuid.UUID, class_id: int
+) -> ClassItemCounts:
+    """Exact counts of the items whose class is ``class_id``: base rows plus the deltas not yet
+    compacted (``sum_items_now``, 15b section 6.4), read by the summary's primary key."""
+    params = {'p': project_id, 'c': class_id}
+    counts = [
+        int((await session.execute(statement, params)).scalar_one())
+        for statement in (_COUNT_HOLDOUT, _COUNT_RELABEL, _COUNT_VALIDATED)
+    ]
+    return ClassItemCounts(*counts)
+
+
+async def class_item_chunk(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    class_id: int,
+    *,
+    validated: bool,
+    after: tuple[dt.datetime, uuid.UUID] | None,
+    limit: int,
+) -> list[tuple[int, dt.datetime, uuid.UUID]]:
+    """One keyset page ``(item_key, updated_at, crop_id)`` of the items whose state class is
+    ``class_id``, in the order of index X2 (``project_id, class_id, class_validated, updated_at
+    DESC, crop_id DESC``, 15a section 2.6; 15b P1 with one validated value). ``after`` is the last
+    row of the previous page."""
+    s = ItemStateRow
+    statement = (
+        select(s.item_key, s.updated_at, s.crop_id)
+        .where(s.project_id == project_id, s.class_id == class_id, s.class_validated == validated)
+        .order_by(s.updated_at.desc(), s.crop_id.desc())
+        .limit(limit)
+    )
+    if after is not None:
+        statement = statement.where(tuple_(s.updated_at, s.crop_id) < tuple_(*after))
+    return [(r.item_key, r.updated_at, r.crop_id) for r in await session.execute(statement)]
 
 
 async def set_hotkeys(

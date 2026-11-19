@@ -8,6 +8,8 @@ from typing import Any
 import pytest
 
 from curation.reprocess_fixtures import jpeg_bytes
+from src.clients import photo_path
+from src.domain.content_ref import ContentRef
 from src.services.curation.derived_files import DerivedPhoto, _source_file
 from src.services.curation.engine_detect import oriented_size, photo_file_for_path
 
@@ -43,6 +45,29 @@ async def test_a_render_on_a_miss_does_not_read_the_header(photo_front: Any) -> 
     assert file.content.size > 0
     assert photo_front.calls == [('fingerprint', [file.key])]
     assert photo_front.sized == []
+
+
+@pytest.mark.asyncio
+async def test_a_photo_row_with_its_content_asks_the_front_for_nothing(photo_front: Any) -> None:
+    path = photo_front.put('a.jpg', jpeg_bytes((40, 30)))
+    content = ContentRef(size=7, imohash='ab' * 16, sha256='cd' * 32)
+    photo = DerivedPhoto('ab' * 16, path, storage_key='source/source_root/a.jpg', content=content)
+
+    file = await _source_file(photo)
+
+    assert (file.key, file.content) == ('source/source_root/a.jpg', content)
+    assert photo_front.calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_photo_row_without_content_is_fingerprinted_once(photo_front: Any) -> None:
+    path = photo_front.put('a.jpg', jpeg_bytes((40, 30)))
+    photo = DerivedPhoto('ab' * 16, path, storage_key=photo_path.file_key(path))
+
+    file = await _source_file(photo)
+
+    assert file.content.size > 0
+    assert photo_front.calls == [('fingerprint', [file.key])]
 
 
 @pytest.mark.asyncio

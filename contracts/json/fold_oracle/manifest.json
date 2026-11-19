@@ -83,23 +83,23 @@
   },
   "sequences_000.json": {
    "bytes": 8987413,
-   "sha256": "cf3fb1077dc5c2391aaf8ab4220075d215c6c90578bfd16471f4f107bf46322b"
+   "sha256": "ae95d635ba7aa817d82917d362080e5097c987f4cfb698570ede1a6bb616686d"
   },
   "sequences_001.json": {
    "bytes": 1713811,
-   "sha256": "7e8fa76e67b536677ec93363b814000135fb1051800a9e5f06b2490fbca32595"
+   "sha256": "cad8e3ca56a7d62839d58c6eecd9f1e67c3da6affcf030b1bd37437769d35a9c"
   },
   "truth_table_000.json": {
    "bytes": 9000876,
-   "sha256": "72f8b2a9eb2d9190a7e45af0d77a5a8948a749171679e31e5d670491c19f6d6f"
+   "sha256": "065f2eb2d52575a4ada1058e3b32de0b085976bb5ad42eac7ae4735602d858b4"
   },
   "truth_table_001.json": {
    "bytes": 9000946,
-   "sha256": "d0431afb79e76a8b99e985f95d3b19641b4f40d344ded3547bb712073586aadd"
+   "sha256": "17cfa1d58e3694d2f0db480c6c459e4ef919acfafba14ea3957f859f8ca4bb90"
   },
   "truth_table_002.json": {
    "bytes": 6216952,
-   "sha256": "f06700b47a99da420dd85d45c9922fe57201af192fe2ea34e14b45d4dfe2ebef"
+   "sha256": "26faacfae91bb559811c3c284b887fa2d9354742990c0f12f6e334a1d0f34ba4"
   }
  },
  "sequence_files": [

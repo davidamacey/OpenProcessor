@@ -67,6 +67,5 @@ class TablePage(BaseModel):
         description='One per sortable column and direction; `id` is `<column>:<asc|desc>`.'
     )
     hidden: HiddenCounts
-    join_truncated: bool
     empty_reason: Literal['no_items', 'no_match'] | None = None
     empty_message: str | None = None

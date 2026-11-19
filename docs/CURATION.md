@@ -431,11 +431,11 @@ key), `capture` (reads the capture of images that have none, the upgrade path) a
 
 The Cropwright Map view of the Workspace shows where the photos were taken when the project has stored positions and
 its policy serves them (`GET /map` is `available`). The server aggregates positions in OpenSearch
-(`geotile_grid` over a `geo_point`, a marker at each cell's centroid, at most 5000 cells per response),
+(one grouped read over the stored position, a marker at each cell's centroid, at most 5000 cells per response),
 so a large project never ships its points: `GET /map/cells` answers a GeoJSON FeatureCollection
 (`application/geo+json`) for a zoom and a bounding box; a cell's photos are listed with `GET /images?geo_bbox=` and
-summarised with `POST /selection/summary`, using the cell's served bounds. Both map routes take the shared item filter and `taken_from` / `taken_to`; an item-level predicate is resolved to
-the matching images first (at most 10000, `join_truncated` says when it was more).
+summarised with `POST /selection/summary`, using the cell's served bounds. Both map routes take the shared item filter and `taken_from` / `taken_to`; an item-level predicate is part of the same
+statement, so it has no cap on the photos it matches.
 
 The browser draws the basemap from `OP_MAP_TILE_URL` (default
 `https://tile.openstreetmap.org/{z}/{x}/{y}.png`, attribution `OP_MAP_TILE_ATTRIBUTION`). **Each tile

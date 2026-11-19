@@ -17,6 +17,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
+from src.config.region_state import RegionStatus
 from src.domain.fold_class import VLM_NEW_CLASS_PENDING, VLM_RECLASSIFIED, VLM_UNMATCHED
 from src.domain.ingest_class_sources import LABEL_IMPORT_CLASS_SOURCE, VLM_CLASS_SOURCE
 
@@ -88,7 +89,10 @@ _UNLABELED_PROPOSAL = Cond('class_source', 'in', None, reads='deployment')
 _INSIDE_VLM = Cond('class_source', 'in', VLM_CLASS_SOURCES)
 _HAS_ACCEPTED_BOX = Cond('region_count', 'gte', 1)
 _REJECTED_CANDIDATE = All(
-    (_eq('region_status', 'verify_rejected'), Cond('region_rejected_count', 'gte', 1))
+    (
+        _eq('region_status', RegionStatus.VERIFY_REJECTED.value),
+        Cond('region_rejected_count', 'gte', 1),
+    )
 )
 
 TABS: dict[str, Expr] = {
@@ -141,7 +145,13 @@ TABS: dict[str, Expr] = {
             _eq('excluded', False),
             _eq('region_validated', False),
             AnyOf((_HAS_ACCEPTED_BOX, _REJECTED_CANDIDATE)),
-            Not(Cond('region_status', 'in', ('no_region_visible', 'false_positive'))),
+            Not(
+                Cond(
+                    'region_status',
+                    'in',
+                    (RegionStatus.NO_REGION_VISIBLE.value, RegionStatus.FALSE_POSITIVE.value),
+                )
+            ),
         )
     ),
     'all': All(

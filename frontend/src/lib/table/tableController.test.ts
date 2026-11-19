@@ -62,7 +62,6 @@ function page(
       { id: 'detector_confidence:asc', label: 'Confidence, low first' },
     ],
     hidden: { test_holdout: 0, excluded: 0, capped: false },
-    join_truncated: false,
   };
 }
 

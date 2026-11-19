@@ -46,6 +46,12 @@ export interface ImageLocate {
   in_view: boolean;
   index: number | null;
   total: number;
+  /** `total` stopped at the server's cap. */
+  total_capped: boolean;
+  /** The count did not finish in time: `total` means nothing. */
+  total_unknown: boolean;
+  /** `index` is a lower bound: more images than the cap come before this one. */
+  index_capped: boolean;
   /** The cursor of the page that starts at this image. */
   cursor_before: string | null;
   /** The cursor of the page after it. */

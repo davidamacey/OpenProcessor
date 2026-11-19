@@ -291,7 +291,7 @@ async def test_a_box_edit_advances_the_revision_an_editor_holds() -> None:
 
 @pytest.fixture
 def fp_store_dir(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
-    monkeypatch.setattr('src.services.detection.fp_store.fp_store_dir', lambda *_a, **_k: tmp_path)
+    monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path))
     return tmp_path
 
 

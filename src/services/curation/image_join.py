@@ -15,7 +15,7 @@ and the image gallery join the other way (an item predicate resolved to images) 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final
 
 from src.config.curation_accessors import images_index, items_index
 from src.domain.location_policy import snap_box, snap_polygon
@@ -24,12 +24,12 @@ from src.services.curation.location_policy_store import get_location_policy
 
 if TYPE_CHECKING:
     from src.domain.geo_box import GeoBox
+    from src.domain.image_query import NearDupFilter
     from src.domain.item_filter import ItemFilter
 
 LOCATION_FIELD: Final = 'capture.location'
 JOIN_MAX_IMAGES: Final = 10_000
 
-NearDupFilter = Literal['member', 'representative', 'none', 'collapsed']
 IMAGE_PREDICATE_FIELDS: Final = ('geo_bbox', 'geo_polygon', 'has_location', 'near_dup_group')
 
 
@@ -187,7 +187,6 @@ __all__ = [
     'LOCATION_FIELD',
     'ImageJoin',
     'ImageJoinMissingError',
-    'NearDupFilter',
     'geo_box_query',
     'has_image_predicates',
     'image_predicate_clauses',

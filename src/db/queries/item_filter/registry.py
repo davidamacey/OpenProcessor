@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
-from src.db.queries.item_filter import core
+from src.db.queries.item_filter import core, photos
 from src.db.queries.item_filter.scope import Binder, FilterScope
 from src.domain.item_filter import ItemFilter
 
@@ -45,22 +45,11 @@ class Family:
 
 FAMILIES: dict[str, Family] = {
     'core': Family(core.FIELDS, core.clauses),
+    'photos': Family(photos.FIELDS, photos.clauses),
 }
 
 # family -> fields it will answer; the lane named beside each moves it.
 PENDING: dict[str, tuple[str, ...]] = {
-    # photos (lane S1b-ii)
-    'photos': (
-        'source',
-        'dataset_split',
-        'on_negative_frame',
-        'taken_from',
-        'taken_to',
-        'image_ids',
-        'geo_bbox',
-        'geo_polygon',
-        'has_location',
-    ),
     # review tabs (lane S2b)
     'review': ('review_tab',),
     # vectors (lane S3)

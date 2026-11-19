@@ -137,7 +137,7 @@ def _lock_label(record: ItemRecord, *, import_geometry: bool) -> str | None:
     return LABEL_HOLDOUT if s.holdout else None
 
 
-def _record_box(box: BoxRecord) -> RegionBox:
+def record_box(box: BoxRecord) -> RegionBox:
     """The ``RegionBox`` of a stored box: the folded state with its readings."""
     readings = {t.reader: t for t in box.texts}
     primary = readings.get(box.text_source or '') or next(iter(readings.values()), None)
@@ -316,7 +316,7 @@ def serialize_record(
             'proposed_class_id': s.class_id,
             'proposed_class_name': raw_class or record.class_name or '',
         }
-    boxes = [_record_box(b) for b in record.boxes]
+    boxes = [record_box(b) for b in record.boxes]
     label_locked, editor_locked = _record_locks(record)
     import_geometry = locks.has_import_geometry(
         import_ids=[str(i) for i in s.import_ids or ()],
@@ -452,4 +452,4 @@ def serialize_record_detail(
     return item
 
 
-__all__ = ['serialize_record', 'serialize_record_detail', 'serialize_records']
+__all__ = ['record_box', 'serialize_record', 'serialize_record_detail', 'serialize_records']

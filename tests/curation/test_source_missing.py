@@ -10,7 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from curation.derived_fakes import IMAGE_ID
-from curation.picture_world import PictureOpenSearch, picture_client
+from curation.picture_world import PictureWorld, picture_client
 from src.config import CurationConfig
 from src.services.curation import image_serving
 
@@ -26,7 +26,7 @@ def _client(
     monkeypatch: pytest.MonkeyPatch, cfg: CurationConfig, items: dict[str, dict[str, Any]]
 ) -> TestClient:
     monkeypatch.setattr(image_serving, 'get_curation_config', lambda: cfg)
-    return picture_client(PictureOpenSearch({}, items))
+    return picture_client(PictureWorld({}, items), monkeypatch)
 
 
 def test_missing_file_under_mounted_root(

@@ -48,7 +48,7 @@ def archive_key(slug: str, upload_id: uuid.UUID) -> str:
 
 
 def archive_path(key: str) -> Path:
-    return build_rooted_store(storage_root_paths()).local_path(key)
+    return build_rooted_store(storage_root_paths()).local_path_for(key)
 
 
 async def _set_status(

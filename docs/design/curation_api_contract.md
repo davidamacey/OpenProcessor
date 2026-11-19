@@ -960,7 +960,7 @@ default state of a new box.
 | GET | `/crops/locate` | `CropLocate`: where one item sits in the list `GET /crops` would serve for the same query. `crop_id` required; the other parameters are those of `GET /crops` except `cursor`, `limit` and `ids`. `{crop_id, in_view, index, index_capped, total, total_capped, total_unknown, cursor_before, cursor_after, reason, reason_message}`: `index` is 0-based (`index_capped`: more than 10,000 items come before it), `cursor_before` starts a page at the item (`null` for the first), `cursor_after` resumes right after it. Outside the list `index` is `null` and `reason` is `not_found` or `filtered_out`. Not available under a computed `order` (`400`) |
 | GET | `/images/locate` | `ImageLocate`: where one image sits in the list `GET /images` would serve for the same query. `target_image_id` required (`image_id` is the item filter's own parameter); the other parameters are those of `GET /images` except `cursor` and `limit`. `{image_id, in_view, index, total, cursor_before, cursor_after, reason, reason_message}` as `CropLocate` |
 | GET | `/table/columns` | `TableColumns`: `rows` (`detections` or `images`), `columns[]` (`id`, `label`, `sortable`, `align`, `kind`) and the `default` ids |
-| GET | `/table` | `TablePage`: `rows`, the requested `columns[]`, `items[]` (`crop_id`, `image_id`, `thumbnail_url`, `cells{column: {text, value, tone}}`), `total`, `total_capped`, `total_unknown`, `limit`, `next_cursor`, `sort_applied`, `sort_options[]` (`<column>:<asc\|desc>`), `hidden`, `join_truncated`, `empty_reason`, `empty_message`. Takes the shared item filter, `rows`, `columns` (comma list; an unknown id is `422 unknown_column`), `sort`, `cursor`, `limit` (1 to 200); `rows=images` also takes the image-only filters of `GET /images` |
+| GET | `/table` | `TablePage`: `rows`, the requested `columns[]`, `items[]` (`crop_id`, `image_id`, `thumbnail_url`, `cells{column: {text, value, tone}}`), `total`, `total_capped`, `total_unknown`, `limit`, `next_cursor`, `sort_applied`, `sort_options[]` (`<column>:<asc\|desc>`), `hidden`, `empty_reason`, `empty_message`. Takes the shared item filter, `rows`, `columns` (comma list; an unknown id is `422 unknown_column`), `sort`, `cursor`, `limit` (1 to 200); `rows=images` also takes the image-only filters of `GET /images` |
 | GET | `/crops/{crop_id}` | item (`404` when unknown) |
 | GET | `/crops/{crop_id}/history` | `{crop_id, entries[]}`: `class_id_history` oldest first |
 | GET | `/classes/{class_id}/crops` | `CropsPageResponse` (`cursor`, `limit`, `include_test`) |
@@ -1436,13 +1436,15 @@ among active classes of a project. See [Class identity](#class-identity).
   hotkey_taken`). `""` on update clears. `reserved_hotkeys` are the single
   keys bound in contexts where class hotkeys are live in the project's
   effective keymap. A create that fails a hotkey rule writes nothing.
-- Merge relabels every non-holdout item of the source with `class_source:
-  class_merge` and keeps `class_validated`. `dry_run=true` returns
+- Merge writes `merged_into` on the source class, then a `class_merge` job
+  re-folds the items of the source in chunks of 1,000 through the record. It
+  adds no claim, so `class_source`, `label_source` and `class_validated` of
+  an item stay what its claims say. The counts of the dry run and of the
+  deprecate guard come from the summary tables. `dry_run=true` returns
   `{dry_run, source_id, target_id, would_relabel, validations_carried_over,
   holdout_blocking, blocked}` and writes nothing. `blocked` means the real
   merge would be `409` because of frozen test-holdout items. A self-merge or
-  an unknown id is `400`. The merge is recorded in `class_id_history`
-  (`writer: class_merge`). A merged class cannot be restored
+  an unknown id is `400`. A merged class cannot be restored
   (`409 class_merged`); relabel manually.
 - Deprecate retires a class that has no items and no confirmed labels. While
   items reference it, it is `409 class_still_referenced` with
@@ -1861,7 +1863,7 @@ omitted, all three run in that order.
 | Method | Path | Response |
 |---|---|---|
 | GET | `/map` | `MapMeta`: `available`, `location_policy`, `n_located`, `bounds`, `tile_url`, `tile_attribution`, `max_zoom`. `available` is false under `drop` or with no stored position |
-| GET | `/map/cells` | GeoJSON FeatureCollection (`application/geo+json`, RFC 7946): one `Point` per grid cell at the centroid of its images, `properties.count`, `properties.tile` (`z/x/y`); `precision`, `truncated` (more than 5000 cells matched), `join_truncated` |
+| GET | `/map/cells` | GeoJSON FeatureCollection (`application/geo+json`, RFC 7946): one `Point` per grid cell at the centroid of its images, `properties.count`, `properties.tile` (`z/x/y`); `precision`, `truncated` (more than 5000 cells matched) |
 
 `/map/cells` takes `zoom` (0 to 22, required) and `bbox` (`west,south,east,north`; `west > east`
 crosses the antimeridian) and the shared item filter with
@@ -2497,7 +2499,7 @@ items is `422`. Response: `n_frozen`, `n_classes_covered`,
 |---|---|---|
 | GET | `/crops/{crop_id}/thumbnail` | JPEG: the item's crop; `size` 32 to 1024 gives a copy with that longest edge, written by the engine once and kept (a crop no larger than `size` is the file as written); without `size`, the crop at its own size |
 | GET | `/crops/{crop_id}/preview` | JPEG: the box with `pad` of its size around it, longest side between `min_side` and `max_side`; sent plain, no outline. `422 preview_sides` |
-| GET | `/crops/{crop_id}/preview_box` | `{"box": [x1, y1, x2, y2]}`: the item's box inside that preview, each edge a share of its width or height (same `pad`, `min_side`, `max_side`); the client draws the outline. `409 image_size_unknown` |
+| GET | `/crops/{crop_id}/preview_box` | `{"box": [x1, y1, x2, y2]}`: the item's box inside that preview, each edge a share of its width or height (same `pad`, `min_side`, `max_side`); the client draws the outline |
 | GET | `/crops/{crop_id}/region_thumbnail` | see [Regions](#region-browse-clusters-and-false-positives) |
 | GET | `/images/{image_id}` | `ImageDetail`: the image's facts, its items (wire items, at most 500, with `mask_polygon`) and the boxes to draw, in image coordinates |
 | GET | `/images/{image_id}/file` | the clean pixels, nothing drawn on them: the stored original untouched without `max_dim`; with it a JPEG the engine wrote once (the smallest stored thumbnail at least that large up to 1600, above that a whole-frame copy at 2048, 4096 or 8192, the smallest step that holds it). A file that cannot be reached answers the typed `source_missing` 404; a busy engine 503 with `Retry-After` |

@@ -18,7 +18,7 @@ LISTED_AREAS = ('uploads', 'exports', 'bakeoff_eval', 'umap', 'holdout', 'traini
 def _store(tmp_path: Path):
     return build_rooted_store(
         StorageRootPaths(
-            source=tmp_path / 's',
+            source_roots={'source_root': tmp_path / 's'},
             projects=tmp_path / 'p',
             models=tmp_path / 'm',
             staging=tmp_path / 'c',

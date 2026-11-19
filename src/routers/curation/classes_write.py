@@ -7,12 +7,13 @@ from typing import Any
 from fastapi import HTTPException, status
 
 from src.clients.curation_opensearch import RegistryClassEntry
-from src.config.curation_accessors import items_index
+from src.core.db_session import DbSessionDep
 from src.routers.curation._api_error import api_error
 from src.routers.curation._class_hotkeys import project_keymap_overrides, validated_hotkey
 from src.routers.curation._class_models import ClassCreateRequest, ClassUpdateRequest
-from src.routers.curation._common import OpenSearchDep, get_class_registry, router
+from src.routers.curation._common import get_class_registry, router
 from src.schemas.curation.classes import ClassCreated
+from src.services.classes.merge_job import class_counts
 from src.services.classes.registry import ClassRegistry, ClassRegistryError
 from src.utils.class_names import normalize_class_name
 
@@ -122,25 +123,15 @@ async def update_class(class_id: int, payload: ClassUpdateRequest) -> dict[str, 
     return entry.model_dump()
 
 
-async def _count_class_item_references(opensearch: Any, class_id: int) -> int:
-    """Items index docs whose ``class_id`` == this class. Same one-term
-    ``count`` shape ``merge_class`` already uses for its holdout guard."""
-    resp = await opensearch.count(
-        index=items_index(), body={'query': {'term': {'class_id': class_id}}}
-    )
-    return int(resp.get('count', 0))
-
-
 @router.post('/classes/{class_id}/deprecate', response_model=RegistryClassEntry)
-async def deprecate_class(class_id: int, opensearch: OpenSearchDep) -> RegistryClassEntry:
+async def deprecate_class(class_id: int, session: DbSessionDep) -> RegistryClassEntry:
     """Retire a class created by mistake that has no data yet.
 
     Unlike ``POST /classes/merge`` (which deprecates a source class while
     relabeling its items into a target), this needs no target — it only
     flips ``deprecated`` on a class nothing references. Refuses with
-    ``409`` (naming the blocking count) while any item
-    doc still carries this ``class_id`` — merge instead. ``404`` for an
-    unknown id. Idempotent: calling this on an already-deprecated class
+    ``409`` (naming the blocking count) while any item still has this
+    class — merge instead. ``404`` for an unknown id. Idempotent: calling this on an already-deprecated class
     just returns it (no reference re-check). Clears any bound
     ``hotkey_letter``.
     """
@@ -152,7 +143,7 @@ async def deprecate_class(class_id: int, opensearch: OpenSearchDep) -> RegistryC
     if entry.deprecated:
         return entry
 
-    item_count = await _count_class_item_references(opensearch, class_id)
+    item_count = (await class_counts(session, class_id)).total
     if item_count:
         raise HTTPException(
             status_code=409,

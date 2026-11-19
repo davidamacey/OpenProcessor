@@ -6,8 +6,6 @@ the worker or the API and asserts on the ``jobs`` / ``job_attempts`` rows and on
 OpenSearch:
 
 * ``class_merge`` (real handler, OpenSearch relabel, not auto-resume) held on OpenSearch;
-* ``class_projection_sync`` (real handler, OpenSearch rewrite, auto-resume), started by the reaper
-  after a class rename, held on OpenSearch;
 * ``vlm_label_batch`` (real handler, VLM calls) held on the fake VLM.
 
 Policy under test (02b section 4): a lease that expires moves ``running`` to ``interrupted``
@@ -207,50 +205,6 @@ def test_cancelling_a_queued_job_means_it_never_runs(
     state = api_client.get('/classes').json()['classes']
     source = next(c for c in state if c['class_id'] == merge_pair['source'])
     assert not source.get('deprecated')
-
-
-@pytest.mark.parametrize('how', ['sigkill', 'cold_stop'])
-def test_an_auto_resume_job_is_requeued_and_finished_after_the_worker_dies(
-    how: str, api_client: Any, opensearch: Any, merge_pair: dict[str, Any], worker_stack: None
-) -> None:
-    """A rename queues a ``class_projection_sync`` (auto-resume); the worker dies mid-sync."""
-    _compose.compose('pause', 'jobs-worker')
-    renamed = f'{merge_pair["names"][0]}_renamed'
-    began = _compose.psql('SELECT now()')
-    put = api_client.put(f'/classes/{merge_pair["source"]}', json={'name': renamed})
-    assert put.status_code == 200, put.text
-
-    def sync_job() -> str:
-        return _compose.psql(
-            "SELECT id FROM jobs WHERE kind = 'class_projection_sync' "
-            f"AND created_at > '{began}' ORDER BY created_at DESC LIMIT 1"
-        )
-
-    job_id = wait_until(sync_job, timeout=REAPER_TICK_S * 3, interval=2.0)
-    assert job_id, 'reaper rule e never started the projection sync of the rename'
-    assert _status(api_client, job_id) == 'queued'
-    _run_held_on('opensearch', api_client, job_id)
-
-    if how == 'sigkill':
-        _compose.kill('jobs-worker')
-    else:
-        # SIGTERM starts Celery's warm shutdown, which waits for the running task; Docker's SIGKILL
-        # ends it at the grace. The grace must be shorter than the handler's 30 s OpenSearch client
-        # timeout: with OpenSearch frozen, a longer one lets that timeout fail the job first
-        # (measured: failed at 32-34 s with handler_error, 3 of 3 runs at a 75 s grace).
-        _compose.stop('jobs-worker', grace_s=20)
-    _compose.compose('unpause', 'opensearch')
-    _compose.up('jobs-worker')
-
-    finished = {'completed', 'completed_with_errors', 'failed', 'cancelled'}  # not `interrupted`
-    job = _wait_status(api_client, job_id, finished, INTERRUPT_WITHIN_S + 120)
-    assert job['status'] in ('completed', 'completed_with_errors'), job
-    outcomes = [outcome for _, outcome in _attempts(job_id)]
-    assert len(outcomes) == 2, outcomes
-    assert outcomes[0] in ('lost', 'interrupted'), outcomes
-    assert job['attempt'] == 2
-    for crop in merge_pair['crops']:
-        assert _class_of(opensearch, crop)['class_name'] == renamed
 
 
 def test_an_api_restart_mid_job_leaves_the_job_running_and_readable(

@@ -24,9 +24,9 @@ control the page doesn't support is absent, not disabled.
 
 An area is matched against the stored positions as the project's location
 policy serves them: under `store_coarse` it snaps to the rounded position, and
-under `drop` no area matches anything. A list filtered by area or group says
-when the match was cut short (`join_truncated`), so a short list is never
-mistaken for the whole answer. The review queue's box text search takes a match
+under `drop` no area matches anything. A list filtered by area or group is never cut
+short: a photo matches when any of its items does, and a long list shows a capped total
+("10,000+"). The review queue's box text search takes a match
 mode (exact, fuzzy or fragment); left unset it is a plain substring search.
 
 Nothing is validated in the browser: a malformed band is refused by the

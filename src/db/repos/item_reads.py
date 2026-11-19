@@ -167,13 +167,13 @@ async def resolve_scope(session: AsyncSession, project_id: uuid.UUID, f: ItemFil
             ).where(ProjectClass.project_id == project_id)
         )
     ).all()
-    by_key = {r.name_key: r.class_id for r in rows if not r.deprecated}
+    class_id_by_name = {r.name_key: r.class_id for r in rows if not r.deprecated}
 
     def family(roots: set[int]) -> tuple[int, ...]:
         return tuple(sorted(roots | {r.class_id for r in rows if r.merged_into in roots}))
 
     def resolve(names: Sequence[str]) -> tuple[set[int], tuple[str, ...]]:
-        known = {n: by_key.get(normalize_class_name(n)) for n in names}
+        known = {n: class_id_by_name.get(normalize_class_name(n)) for n in names}
         return {c for c in known.values() if c is not None}, tuple(
             n for n, c in known.items() if c is None
         )

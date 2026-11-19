@@ -5,9 +5,6 @@ root and the typed ``source_missing`` answer, and the item lookup. The pictures 
 thumbnails, previews) are files the engine writes, served by
 :mod:`src.services.curation.derived_files`.
 
-The OpenSearch item lookup is intentionally factored into a private
-``_fetch_crop()`` helper so unit tests can mock it easily.
-
 Source-root configuration is data, not code — see
 ``src.config.curation.CurationConfig.source_root`` (the primary root)
 and ``source_path_aliases`` (additional named roots, e.g. a secondary
@@ -20,14 +17,25 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from src.clients.photo_path import originals_dir
+from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.config import CurationConfig, get_curation_config
 from src.config.project_context import ProjectHasNoKeyError, ProjectNotBound, current_project_key
-from src.config.storage import configured_source_roots
+from src.config.storage import configured_source_roots, storage_root_paths
 from src.core.exceptions import RequestRejectedError
+from src.db.repos import photo_reads
+from src.db.session import project_tx
+from src.domain.content_ref import ContentRef
+from src.domain.wire_ids import WireIdError, to_uuid
+from src.services.curation.derived_files import DerivedPhoto
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.repos.photo_reads import CropSource, PhotoSource
 
 
 # Use the structured logger when available; fall back to a structlog-
@@ -217,75 +225,64 @@ def resolve_safe_path(
 
 
 # =============================================================================
-# OpenSearch crop fetcher (stub-friendly)
+# The photo and the item's box, from the record
 # =============================================================================
 
 
-def _crop_source_includes() -> list[str]:
-    """``_source_includes`` for :func:`_fetch_crop`.
-
-    Every field any ``crops_router`` route actually reads off the
-    returned doc: ``image_id`` and ``image_path`` (all routes), ``bbox_norm``
-    (``crop_thumbnail``), and the region box list (``crop_region_thumbnail``
-    renders one box by id). Without this narrowed list, a bare ``.get()``
-    also decompresses the item's embedding vectors + nested history JSON,
-    none of which any caller reads.
-    """
-    from src.config import get_region_fields
-
-    return ['image_id', 'image_path', 'bbox_norm', get_region_fields().boxes]
-
-
-async def _fetch_crop(
-    crop_id: str,
-    opensearch_client: Any,
-    config: CurationConfig | None = None,
-) -> dict[str, Any]:
-    """Fetch a single item document from the configured items index.
-
-    We expect at least these fields:
-
-    - ``image_path``: relative (or whitelisted-absolute) path under one
-      of the configured source roots
-    - ``bbox_norm``: ``[x1, y1, x2, y2]`` normalized 0-1
-    - region-of-interest bbox (optional): see
-      ``src.config.region_fields.RegionFields.bbox_norm``
-
-    Fetches only :func:`_crop_source_includes` via ``_source_includes``
-    — embedding vectors and history arrays are never read by any
-    ``crops_router`` route, so there's no reason to decompress them on
-    every thumbnail/image request.
-
-    Tests mock this function; production wires the real OpenSearch
-    client through the router dependency.
+def derived_photo(source: PhotoSource) -> DerivedPhoto:
+    """The photo as the derived-file readers take it: its key, its path and the content row.
 
     Raises:
-        RequestRejectedError(404) if the crop does not exist.
-    """
-    cfg = config or get_curation_config()
+        RequestRejectedError: 404 when the key names no reachable root on this host."""
     try:
-        # ``AsyncOpenSearch.get`` raises ``opensearchpy.NotFoundError`` if
-        # the doc is missing. We avoid a hard import on opensearchpy here
-        # so unit tests can pass a plain mock with ``.get``.
-        result = await opensearch_client.get(
-            index=cfg.items_index,
-            id=crop_id,
-            _source_includes=_crop_source_includes(),
+        path = str(build_rooted_store(storage_root_paths()).local_path_for(source.storage_key))
+    except (ValueError, RootNotConfiguredError) as exc:
+        raise RequestRejectedError(
+            status_code=404, detail=f'image file not reachable: {source.image_id}'
+        ) from exc
+    content = (
+        None
+        if source.content_sha256 is None
+        else ContentRef(
+            size=source.size_bytes, imohash=source.imohash, sha256=source.content_sha256
         )
-    except Exception as exc:
-        msg = str(exc).lower()
-        if 'notfound' in msg or 'not found' in msg or '404' in msg:
-            raise RequestRejectedError(
-                status_code=404, detail=f'crop not found: {crop_id}'
-            ) from exc
-        logger.error('fetch_crop_failed', crop_id=crop_id, error=str(exc))
-        raise RequestRejectedError(status_code=500, detail=f'crop lookup failed: {exc}') from exc
+    )
+    return DerivedPhoto(source.image_id, path, storage_key=source.storage_key, content=content)
 
-    source = result.get('_source') if isinstance(result, dict) else None
-    if not source:
-        raise RequestRejectedError(status_code=404, detail=f'crop has no source: {crop_id}')
-    typed: dict[str, Any] = source
-    return typed
+
+async def find_photo(session: AsyncSession, project_id: uuid.UUID, image_id: str) -> PhotoSource:
+    """The bound project's photo ``image_id`` (404 for any other id, so a photo another project
+    holds is not distinguishable from a missing one)."""
+    try:
+        wanted = to_uuid(image_id)
+    except WireIdError as exc:
+        raise RequestRejectedError(status_code=404, detail=f'image not found: {image_id}') from exc
+    async with project_tx(session, project_id):
+        found = await photo_reads.photo_source(session, project_id, wanted)
+    if found is None:
+        raise RequestRejectedError(status_code=404, detail=f'image not found: {image_id}')
+    return found
+
+
+async def find_crop(session: AsyncSession, project_id: uuid.UUID, crop_id: str) -> CropSource:
+    """The bound project's item ``crop_id`` with its photo and box (404 when there is none)."""
+    try:
+        wanted = to_uuid(crop_id)
+    except WireIdError as exc:
+        raise RequestRejectedError(status_code=404, detail=f'crop not found: {crop_id}') from exc
+    async with project_tx(session, project_id):
+        found = await photo_reads.crop_source(session, project_id, wanted)
+    if found is None:
+        raise RequestRejectedError(status_code=404, detail=f'crop not found: {crop_id}')
+    return found
+
+
+async def find_region_box(
+    session: AsyncSession, project_id: uuid.UUID, item_key: int, box_id: str
+) -> tuple[float, float, float, float] | None:
+    """The box ``box_id`` of the item, whatever its state; ``None`` when the item has none."""
+    async with project_tx(session, project_id):
+        return await photo_reads.region_bbox(session, item_key, box_id)
 
 
 def resolve_crop_root(image_path: str, config: CurationConfig | None = None) -> Path:

@@ -209,6 +209,9 @@ _DYNAMIC_WRITES: dict[str, str | None] = {
     'wire': None,
     # The state repo persists the fold's row field as it was computed.
     's.class_source': None,
+    # The wire serializer (wire_record.py) shows the stored value of the record's current state
+    # on the served item; it writes nothing to a store.
+    "s.class_source or ''": None,
     # scripts/bench/box_compare.py dumps the served value of each box (a read for the gate's report).
     "item.get('class_source')": None,
 }
@@ -239,6 +242,13 @@ def _class_source_writes() -> list[tuple[str, int, ast.expr]]:
                     query_dicts.update(
                         id(kw.value) for kw in n.keywords if kw.arg == 'route_params'
                     )
+                elif isinstance(n, ast.FunctionDef) and n.name.endswith('_params'):
+                    # A ``*_params`` function returns the request's filter values for a query.
+                    query_dicts.update(
+                        id(r.value)
+                        for r in ast.walk(n)
+                        if isinstance(r, ast.Return) and r.value is not None
+                    )
             for n in ast.walk(tree):
                 values: list[ast.expr] = []
                 if isinstance(n, ast.Dict) and id(n) not in query_dicts:
@@ -255,7 +265,15 @@ def _class_source_writes() -> list[tuple[str, int, ast.expr]]:
                         for t in n.targets
                         if isinstance(t, ast.Attribute) and t.attr == 'class_source'
                     ]
-                elif isinstance(n, ast.AnnAssign) and n.value is not None:
+                elif (
+                    isinstance(n, ast.AnnAssign)
+                    and n.value is not None
+                    # ``Mapped[...]`` declares a column of the table; it writes no value.
+                    and not (
+                        isinstance(n.annotation, ast.Subscript)
+                        and ast.unparse(n.annotation.value) == 'Mapped'
+                    )
+                ):
                     t = n.target
                     if (isinstance(t, ast.Attribute) and t.attr == 'class_source') or (
                         isinstance(t, ast.Name) and t.id == 'class_source'

@@ -120,8 +120,11 @@ export interface ImagePage {
   items: ImageCardWire[];
   next_cursor: string | null;
   total: number;
+  /** `total` stopped at the server's cap. */
+  total_capped: boolean;
+  /** The count did not finish in time: `total` means nothing. */
+  total_unknown: boolean;
   limit: number;
-  join_truncated: boolean;
   sort_applied: string;
   sort_options: SortOption[];
   hidden: HiddenCounts;

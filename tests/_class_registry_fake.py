@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 from src.clients.curation_opensearch import RegistryClassEntry
 from src.db.repos.classes import (
@@ -23,6 +23,10 @@ from src.db.repos.classes import (
 )
 from src.services.classes.registry import RegistryDoc
 from src.utils.class_names import normalize_class_name, resolve_class_by_name
+
+
+if TYPE_CHECKING:
+    from collections.abc import Callable
 
 
 def _run_sync(coro: Any) -> Any:
@@ -37,7 +41,6 @@ class InMemoryRegistry:
     ) -> None:
         del base_dir  # kept so call sites need not change; the registry has no file
         self._doc = RegistryDoc()
-        self.projection_tasks: list[tuple[str, dict[str, Any]]] = []
         if names:
             self.seed(names, **entry_kw)
 
@@ -183,9 +186,6 @@ class InMemoryRegistry:
                         f'rename target {stripped!r} already in use (id={taken.active.class_id})'
                     )
                 target.class_name = stripped
-                self.projection_tasks.append(
-                    ('class_rename', {'class_id': class_id, 'new_name': stripped})
-                )
         if group is not None:
             target.group = group
         if set_hotkey:
@@ -209,9 +209,6 @@ class InMemoryRegistry:
         source.merged_into = target_id
         source.hotkey_letter = None
         self._touch()
-        self.projection_tasks.append(
-            ('class_merge', {'source_ids': [source_id], 'target_id': target_id})
-        )
         return {
             'source_id': source_id,
             'target_id': target_id,
@@ -288,3 +285,27 @@ def registry_of(record: Any) -> InMemoryRegistry:
     reg = registry_module._registries.get(record.slug)
     assert isinstance(reg, InMemoryRegistry)
     return reg
+
+
+def serve_class_counts(
+    app: Any, monkeypatch: Any, counts: Callable[[], tuple[int, int, int]]
+) -> list[int]:
+    """Answer the class routes' summary read with ``counts()`` (holdout, relabel, validated) and no
+    database; returns the class ids asked about."""
+    from src.core.db_session import get_db
+    from src.db.repos.classes import ClassItemCounts
+    from src.routers.curation import classes_merge, classes_write
+
+    asked: list[int] = []
+
+    async def counted(_session: Any, class_id: int) -> ClassItemCounts:
+        asked.append(class_id)
+        return ClassItemCounts(*counts())
+
+    async def no_database() -> Any:
+        yield None
+
+    for module in (classes_merge, classes_write):
+        monkeypatch.setattr(module, 'class_counts', counted)
+    app.dependency_overrides[get_db] = no_database
+    return asked

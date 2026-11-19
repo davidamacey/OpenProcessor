@@ -43,7 +43,11 @@
 
   $effect(() => {
     if (gallery.status !== 'loading') {
-      ws.matching = { total: gallery.total, hidden: gallery.hidden };
+      ws.matching = {
+        total: gallery.total,
+        totalText: gallery.totalText,
+        hidden: gallery.hidden,
+      };
     }
     return () => {
       ws.matching = null;
@@ -71,9 +75,7 @@
     class="flex shrink-0 flex-wrap items-center gap-3 px-4 pt-4 pb-3 text-meta text-fg-2"
   >
     <p data-testid="gallery-header">
-      <strong class="text-fg-1" data-testid="gallery-total"
-        >{gallery.total.toLocaleString()}</strong
-      >
+      <strong class="text-fg-1" data-testid="gallery-total">{gallery.totalText}</strong>
       photo{gallery.total === 1 ? '' : 's'}
       <HiddenItemsNote hidden={gallery.hidden} />
     </p>
@@ -107,11 +109,6 @@
       Review these
     </button>
     <ViewMoreMenu {ws} />
-    {#if gallery.joinTruncated}
-      <span class="text-fg-3" data-testid="gallery-join-truncated"
-        >The item filter matched more images than can be listed; narrow it.</span
-      >
-    {/if}
   </div>
   <div class="min-h-0 flex-1 overflow-auto px-4 pb-4">
     <ViewState
@@ -132,7 +129,7 @@
         onloadmore={() => void gallery.loadMore()}
       />
       <p class="mt-2 text-meta text-fg-3 tabular-nums" data-testid="gallery-footer">
-        {gallery.cards.length.toLocaleString()} of {gallery.total.toLocaleString()}
+        {gallery.cards.length.toLocaleString()} of {gallery.totalText}
       </p>
     </ViewState>
     {#if gallery.status === 'empty'}
