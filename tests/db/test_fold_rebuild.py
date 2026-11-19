@@ -39,7 +39,7 @@ pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('boun
 
 SEED_PROJECT = os.environ.get('OP_CH2_SEED_PROJECT', '')
 CONTEXT = FoldContext(FoldSettings('primary', DEFAULT_PRECEDENCE), lambda _readings: None)
-BOX = (0.1, 0.1, 0.5, 0.5)
+BOXES = ((0.1, 0.1, 0.3, 0.5), (0.1, 0.1, 0.4, 0.5))
 STATE_TABLES = ('item_state', 'box_state')
 
 
@@ -48,7 +48,9 @@ class World:
         self.project, self.photos, self.items, self.crops = project, photos, items, crops
 
     def view(self, n: int) -> claim_builders.ItemView:
-        return claim_builders.ItemView(self.crops[n], self.photos[n], 1, BOX, BOX)
+        """The item as a person sees it: a label confirms the box shown, so it is the detector's own."""
+        box = BOXES[n % 2]
+        return claim_builders.ItemView(self.crops[n], self.photos[n], 1, box, box)
 
 
 @pytest.fixture
