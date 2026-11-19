@@ -34,7 +34,8 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.live
 
 BULK_TERMINAL = ('completed', 'completed_with_errors', 'failed', 'cancelled', 'interrupted')
-COLOURS = ((200, 30, 30), (30, 200, 30), (30, 30, 200), (220, 220, 30), (30, 220, 220))
+OBJECTS_COLOURS = ((200, 30, 30), (30, 200, 30))
+BULK_COLOURS = ((30, 30, 200), (220, 220, 30), (30, 220, 220))
 CREDENTIAL_FILE = REPO_ROOT / 'artifacts_local' / 'minio-live.env'
 
 
@@ -81,12 +82,18 @@ def project(api: Any, opensearch: Any) -> Iterator[IngestProject]:
         yield handle
 
 
-def _put(client: Any, bucket: str, prefix: str, count_: int) -> dict[str, str]:
-    """Put ``count_`` pictures under ``prefix``; the key to the entity tag MinIO gave it."""
+def _put(
+    client: Any, bucket: str, prefix: str, colours: tuple[tuple[int, int, int], ...]
+) -> dict[str, str]:
+    """Put one picture per colour under ``prefix``; the key to the entity tag MinIO gave it.
+
+    The tests of this module share one project, which stores a photo once by its bytes: each test
+    owns its colours, so no picture of one is a duplicate of another's.
+    """
     etags = {}
-    for i in range(count_):
+    for i, colour in enumerate(colours):
         key = f'{prefix}img{i}.jpg'
-        put = client.put_object(Bucket=bucket, Key=key, Body=picture(COLOURS[i % len(COLOURS)]))
+        put = client.put_object(Bucket=bucket, Key=key, Body=picture(colour))
         etags[key] = put['ETag'].strip('"')
     return etags
 
@@ -108,7 +115,7 @@ def test_objects_route_fetches_each_object_and_stores_its_reference(
 ) -> None:
     client, name = bucket
     prefix = f'objects-{uuid.uuid4().hex[:8]}/'
-    etags = _put(client, name, prefix, 2)
+    etags = _put(client, name, prefix, OBJECTS_COLOURS)
     resp = api.post(
         f'{project.prefix}/ingest/objects',
         json={
@@ -130,7 +137,7 @@ def test_bulk_run_over_a_bucket_prefix_ingests_every_object(
 ) -> None:
     client, name = bucket
     prefix = f'bulk-{uuid.uuid4().hex[:8]}/'
-    etags = _put(client, name, prefix, 3)
+    etags = _put(client, name, prefix, BULK_COLOURS)
     started = api.post(
         f'{project.prefix}/ingest/bulk',
         json={'s3': {'bucket': name, 'prefix': prefix}, 'source': 's3_bulk_live'},
@@ -145,6 +152,6 @@ def test_bulk_run_over_a_bucket_prefix_ingests_every_object(
     assert run['status'] == 'completed', run
     progress = run['progress']
     assert progress['failed'] == 0, progress
-    assert progress['ingested'] == 3, progress
+    assert progress['ingested'] == len(BULK_COLOURS), progress
     expected = {_reference(name, k, e) for k, e in etags.items()}
     assert expected <= _stored_references(opensearch, project)

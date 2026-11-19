@@ -207,7 +207,7 @@ def _write_images(source_root: Path, count: int) -> list[dict[str, Any]]:
         Image.new('RGB', (96, 96), colour).save(path, format='JPEG', quality=80)
         docs.append(
             {
-                'image_id': f'img_{i:03d}',
+                'image_id': f'{i:032x}',
                 'image_path': str(path),
                 'source': SEED_SOURCE,
                 'width': 96,

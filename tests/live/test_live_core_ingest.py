@@ -26,6 +26,8 @@ pytestmark = pytest.mark.live
 # The two lines the engine's stub pipeline answers (native/frame_engine/src/stub.rs, `ocr_texts`).
 STUB_OCR_LINES = ['STOP', 'caf\u00e9']
 STUB_OCR_TEXT = ' '.join(STUB_OCR_LINES)
+# The stub finds `DETECTIONS` faces in every picture (native/frame_engine/src/stub.rs).
+STUB_FACES = 2
 FACE_DIM = 512
 CLIP_DIM = 512
 
@@ -63,15 +65,15 @@ def test_core_ingest_writes_faces_embeddings_and_ocr(api: Any, opensearch: Any) 
     assert resp.status_code == 201, resp.text
     body = resp.json()
     assert body['status'] == 'success', body
-    assert body['num_faces'] == 1, body
-    assert body['indexed']['faces'] == 1, body
+    assert body['num_faces'] == STUB_FACES, body
+    assert body['indexed']['faces'] == STUB_FACES, body
     assert body['indexed']['global'] is True, body
     assert body['embedding_norm'] == pytest.approx(1.0, abs=1e-3), body
     assert body['ocr']['num_texts'] == len(STUB_OCR_LINES), body
     assert body['ocr']['full_text'] == STUB_OCR_TEXT, body
 
     faces = _docs(opensearch, 'visual_search_faces', image_id)
-    assert len(faces) == 1, faces
+    assert len(faces) == STUB_FACES, faces
     assert {len(f[VECTOR_FIELD['visual_search_faces']]) for f in faces} == {FACE_DIM}, faces
     global_docs = _docs(opensearch, 'visual_search_global', image_id)
     assert len(global_docs) == 1, global_docs

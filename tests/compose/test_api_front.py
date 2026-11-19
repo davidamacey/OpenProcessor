@@ -138,10 +138,11 @@ def test_the_python_api_keeps_its_gpu_and_replica_settings() -> None:
 
 def test_the_s3_tryout_overlay_configures_the_container_that_reads_s3() -> None:
     """The overlay is for the live harness: its front reads the objects (``op_storage``) and its
-    Python API (service ``api`` there) lists and checks them."""
+    Python API (service ``api`` there) lists and checks them, and its jobs worker runs a bulk
+    ingest over a bucket prefix."""
     overlay = _load_yaml(REPO_ROOT / 'docker/test/compose.s3.yml')['services']
     readers = [name for name, spec in overlay.items() if 'environment' in spec]
-    assert readers == ['api', 'front']
+    assert readers == ['api', 'front', 'jobs-worker']
     for name in readers:
         assert any('OP_S3_ENDPOINT_URL' in entry for entry in overlay[name]['environment'])
         assert overlay[name]['env_file'] == ['../../artifacts_local/minio-live.env']

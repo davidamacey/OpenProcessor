@@ -1,5 +1,5 @@
 # =============================================================================
-# Throwaway MinIO for trying S3 and watched-source ingest (#264). An OVERLAY:
+# Throwaway S3 server (Silo, the maintained MinIO fork; service name `minio`) for trying S3 and watched-source ingest (#264). An OVERLAY:
 # add it to the compose files of a stack you may write to, never to a live
 # deployment's default project name.
 #
@@ -13,16 +13,16 @@
 # S3TEST_PORT (default 5392) and S3TEST_BUCKET (default op-s3-test, the api
 # allow-list) are read by compose only. Teardown steps: the ingest sources guide.
 #
-# * MinIO joins the stack network (verify_net), so front (the Rust front, which reads S3 objects) and api
-#   (the Python API, which lists and checks them) reach it as http://minio:9000, and MinIO reaches the
+# * MinIO joins the stack network (verify_net), so front (the Rust front, which reads S3 objects), api
+#   (the Python API, which lists and checks them) and jobs-worker (which runs a bulk ingest) reach it as http://minio:9000, and MinIO reaches the
 #   webhook at http://front:8000.
 # * The only published port is on 127.0.0.1.
-# * Credentials are NOT in this file: both services read
+# * Credentials are NOT in this file: these three services read
 #   artifacts_local/minio-live.env (in the repo root) (gitignored; keys MINIO_ROOT_USER,
 #   MINIO_ROOT_PASSWORD, AWS_ACCESS_KEY_ID, AWS_SECRET_ACCESS_KEY). Create it
 #   with random values before the first start.
 # * The data lives in the named volume s3test_data (removed by the line above).
-# * Only the api and front containers learn the endpoint and the allow-list, as
+# * Only the api, front and jobs-worker containers learn the endpoint and the allow-list, as
 #   OP_S3_* literals here (no .env edit). The allow-list is the one test bucket.
 # =============================================================================
 x-s3-client: &s3-client
@@ -37,7 +37,7 @@ x-s3-client: &s3-client
 services:
   minio:
     profiles: ['s3test']
-    image: minio/minio:RELEASE.2025-09-07T16-13-09Z
+    image: docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329
     command: server /data
     env_file:
       - ../../artifacts_local/minio-live.env
@@ -57,6 +57,10 @@ services:
     <<: *s3-client
 
   front:
+    <<: *s3-client
+
+  # A bulk run over a bucket prefix executes in the jobs worker, which fetches the objects.
+  jobs-worker:
     <<: *s3-client
 
 volumes:

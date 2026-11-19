@@ -1,5 +1,5 @@
-"""The harness S3 overlay renders with the harness base and gives both readers of S3 the settings
-(the front reads the objects, the Python API lists and checks them)."""
+"""The harness S3 overlay renders with the harness base and gives every reader of S3 the settings
+(the front reads the objects, the Python API lists and checks them, the jobs worker runs a bulk ingest)."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.skipif(shutil.which('docker') is None, reason='docker CLI not installed')
 
 HARNESS_DIR = REPO_ROOT / 'docker' / 'test'
-READERS = ('api', 'front')
+READERS = ('api', 'front', 'jobs-worker')
 S3_KEYS = {
     'OP_S3_ALLOWED': 'op-s3-test',
     'OP_S3_ENDPOINT_URL': 'http://minio:9000',
@@ -84,3 +84,13 @@ def test_the_overlay_renders_with_the_harness_base_and_both_readers_carry_the_se
 def test_minio_joins_the_harness_network(tmp_path: Path) -> None:
     minio = _render(tmp_path)['minio']
     assert list(minio['networks']) == ['verify_net']  # type: ignore[call-overload]
+
+
+def test_the_s3_server_is_the_pinned_silo_image() -> None:
+    from compose._helpers import _load_yaml
+
+    image = _load_yaml(HARNESS_DIR / 'compose.s3.yml')['services']['minio']['image']
+    assert image == (
+        'docker.io/pgsty/silo:RELEASE.2026-11-12T00-00-00Z'
+        '@sha256:c20d112390b9a9ce8c11b8af95ad35bcaa62f4759663c09c936cd8d2b511f329'
+    )

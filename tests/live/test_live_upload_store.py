@@ -67,8 +67,9 @@ def _only_new_key(before: set[str]) -> str:
 
 
 def _api_answers(api: Any) -> bool:
+    # /live is the front's own and answers before api-py is up; /ready reaches api-py.
     try:
-        return bool(api.get('/live').status_code == 200)
+        return bool(api.get('/ready', timeout=20.0).status_code == 200)
     except Exception:  # the API is still restarting
         return False
 

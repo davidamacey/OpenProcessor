@@ -133,9 +133,21 @@ _MODELS: dict[str, tuple[int, list[_Tensor], list[_Tensor]]] = {
 }
 
 
-#: Models the repository lists although this stand-in never infers on them: the engine's OCR
-#: detector and recogniser (a profile that reads text checks that both are READY).
-_LISTED_ONLY = ('paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8')
+#: Models the repository lists and describes although this stand-in never infers on them: the
+#: engine's OCR detector and recogniser (a profile that reads text checks that both are READY and
+#: that their input is uint8). Shapes follow models/<name>/config.pbtxt.
+_CONFIG_ONLY: dict[str, tuple[int, list[_Tensor], list[_Tensor]]] = {
+    'paddleocr_det_trt_uint8': (
+        1,
+        [_tensor('x', 'UINT8', [-1, 3, -1, -1])],
+        [_tensor('fetch_name_0', 'FP32', [-1, 1, -1, -1])],
+    ),
+    'paddleocr_rec_trt_uint8': (
+        16,
+        [_tensor('x', 'UINT8', [-1, 3, 48, -1])],
+        [_tensor('indices', 'INT32', [-1, -1]), _tensor('scores', 'FP32', [-1, -1])],
+    ),
+}
 
 
 #: What a promoted detector serves (models/yolov11_small_trt_end2end shape, uint8 in).
@@ -155,13 +167,15 @@ def _promoted() -> list[str]:
 def _spec(name: str) -> tuple[int, list[_Tensor], list[_Tensor]] | None:
     if name in _MODELS:
         return _MODELS[name]
+    if name in _CONFIG_ONLY:
+        return _CONFIG_ONLY[name]
     return _PROMOTED_SPEC if name in _promoted() else None
 
 
 def _repository_index() -> list[dict[str, str]]:
     return [
         {'name': name, 'version': '1', 'state': 'READY', 'reason': ''}
-        for name in (*_MODELS, *_LISTED_ONLY, *_promoted())
+        for name in (*_MODELS, *_CONFIG_ONLY, *_promoted())
     ]
 
 

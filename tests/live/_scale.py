@@ -20,6 +20,9 @@ from tests.live.conftest import COMPOSE_FILE, COMPOSE_FILE_ARGS, COMPOSE_PROJECT
 SCALE_FILE = COMPOSE_FILE.parent / 'compose.scale.yml'
 REPLICA1_URL = os.environ.get('VERIFY_REPLICA1_URL', 'http://localhost:14725')
 REPLICA2_URL = os.environ.get('VERIFY_REPLICA2_URL', 'http://localhost:14726')
+# `front` is re-created with the others: the overlay drops its published port, and a running
+# front keeps holding VERIFY_API_PORT, so the proxy cannot bind it.
+SCALED_SERVICES = ('api', 'jobs-worker', 'front', 'proxy')
 
 
 def require_replicas() -> None:
@@ -36,7 +39,7 @@ def require_replicas() -> None:
 
 
 def reconfigure(*, workers: int, api_replicas: int, jobs_replicas: int) -> None:
-    """Re-create ``api`` and ``jobs-worker`` with the given counts and wait until healthy."""
+    """Re-create the ``SCALED_SERVICES`` with the given counts and wait until healthy."""
     env = {
         **os.environ,
         'VERIFY_COMPOSE_PROJECT': COMPOSE_PROJECT,
@@ -47,16 +50,17 @@ def reconfigure(*, workers: int, api_replicas: int, jobs_replicas: int) -> None:
     base = ['docker', 'compose', '-p', COMPOSE_PROJECT, *COMPOSE_FILE_ARGS]
     subprocess.run(  # nosec B603 - fixed argv, no shell
         [*base, '-f', str(SCALE_FILE), 'up', '-d', '--wait', '--no-build', '--no-deps',
-         '--force-recreate', 'api', 'jobs-worker', 'proxy'],
+         '--force-recreate', *SCALED_SERVICES],
         check=True, capture_output=True, text=True, timeout=400, cwd=str(REPO_ROOT), env=env,
     )  # fmt: skip
 
 
 def restore_base_stack() -> None:
-    """Undo ``reconfigure`` when it ran: drop the proxy and put ``api`` / ``jobs-worker`` back to one container.
+    """Undo ``reconfigure`` when it ran: drop the proxy, put ``api`` / ``jobs-worker`` back to one container.
 
     The proxy publishes ``VERIFY_API_PORT``, so a later plain ``up --force-recreate api`` (the API
     restart check in test_live_vlm.py) cannot bind it while the overlay's proxy is still there.
+    ``front`` is re-created too, so it publishes the port again.
     """
     env = {**os.environ, 'VERIFY_COMPOSE_PROJECT': COMPOSE_PROJECT}
     base = ['docker', 'compose', '-p', COMPOSE_PROJECT, *COMPOSE_FILE_ARGS]
@@ -69,7 +73,7 @@ def restore_base_stack() -> None:
     for argv in (
         [*base, '-f', str(SCALE_FILE), 'rm', '-sf', 'proxy'],
         [*base, 'up', '-d', '--wait', '--no-build', '--no-deps', '--force-recreate',
-         '--scale', 'api=1', '--scale', 'jobs-worker=1', 'api', 'jobs-worker'],
+         '--scale', 'api=1', '--scale', 'jobs-worker=1', 'api', 'jobs-worker', 'front'],
     ):  # fmt: skip
         subprocess.run(  # nosec B603 - fixed argv, no shell
             argv,

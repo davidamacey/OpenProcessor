@@ -32,3 +32,22 @@ def test_the_default_render_is_one_replica_of_each() -> None:
     services = render({})
     assert services['api-py']['deploy']['replicas'] == 1
     assert services['jobs-worker']['deploy']['replicas'] == 1
+
+
+def test_the_scale_overlay_recreates_every_service_that_held_the_proxys_port() -> None:
+    """The proxy takes VERIFY_API_PORT from the front; a front left running keeps it (port clash)."""
+    from compose._helpers import REPO_ROOT, _load_yaml
+    from tests.live._scale import SCALED_SERVICES
+
+    harness = REPO_ROOT / 'docker' / 'test'
+    base = _load_yaml(harness / 'compose.yml')['services']
+    overlay = _load_yaml(harness / 'compose.scale.yml')['services']
+    proxy_ports = {str(p).split(':')[0] for p in overlay['proxy']['ports']}
+    holders = {
+        name
+        for name, svc in base.items()
+        if proxy_ports & {str(p).split(':')[0] for p in svc.get('ports') or []}
+    }
+    assert 'front' in holders
+    assert holders <= set(SCALED_SERVICES)
+    assert 'proxy' in SCALED_SERVICES
