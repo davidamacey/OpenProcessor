@@ -5,11 +5,7 @@ no API worker repeats it. Idempotent: an index that already carries the current 
 costs one read and no write.
 
 * The deployment-wide ``visual_search_*`` indexes are always created.
-* While the 0.6.0 control data is not loaded (``upgrade_state`` ``in_progress`` or the
-  ``op_projects`` index present) the projects are not in PostgreSQL yet, so only those global
-  indexes are touched; the second ``db-migrate`` of ``openprocessor upgrade`` finds the loaded
-  projects and creates, migrates and stamps their indexes.
-* Otherwise the ``default`` project of a fresh install is created, then each project is bound in turn and its indexes are created, migrated and stamped
+* The ``default`` project of a fresh install is created, then each project is bound in turn and its indexes are created, migrated and stamped
   (``src.services.curation.index_bootstrap.ensure_indexes``), then its kNN graph is warmed.
 """
 
@@ -27,9 +23,8 @@ from src.config.curation_roles import IndexRole
 from src.config.env import env_str
 from src.config.project_context import bind_project
 from src.core.logging import get_logger
-from src.db.engine import dispose_engines, one_off_connection, run_with_engine
+from src.db.engine import dispose_engines, run_with_engine
 from src.db.repos import projects as projects_repo
-from src.db.schema_check import legacy_projects_index_exists, upgrade_state
 from src.db.session import async_session_factory, deployment_tx
 from src.services.core_encoder import core_index_spec
 from src.services.curation.index_bootstrap import ensure_indexes, warm_knn_indexes
@@ -59,7 +54,6 @@ class IndexMigrationError(RuntimeError):
 class MigrateReport:
     global_indexes: dict[str, bool] = field(default_factory=dict)
     projects: list[str] = field(default_factory=list)
-    skipped_for_upgrade: bool = False
 
 
 async def migrate(
@@ -67,22 +61,18 @@ async def migrate(
     global_client: Any,
     records: Sequence[ProjectRecord],
     *,
-    upgrade_pending: bool,
     warm: bool = True,
 ) -> MigrateReport:
-    """Create the global indexes and, unless the 0.6.0 data is not loaded, migrate each project.
+    """Create the global indexes and migrate each project.
 
     ``client`` is the raw ``AsyncOpenSearch`` for the project indexes; ``global_client`` is the
     ``OpenSearchClient`` that owns ``create_all_indexes``.
     """
-    report = MigrateReport(skipped_for_upgrade=upgrade_pending)
+    report = MigrateReport()
     report.global_indexes = await global_client.create_all_indexes(force_recreate=False)
     failed = [name for name, ok in report.global_indexes.items() if not ok]
     if failed:
         raise IndexMigrationError(f'could not create the global indexes: {", ".join(failed)}')
-    if upgrade_pending:
-        logger.info('opensearch_migrate_global_only', reason='the 0.6.0 data is not loaded')
-        return report
     for record in sorted(records, key=lambda r: r.slug):
         if record.status not in MIGRATED_STATUSES:
             continue
@@ -98,14 +88,6 @@ async def migrate(
     return report
 
 
-def upgrade_pending() -> bool:
-    """Whether the 0.6.0 control data is still to be loaded (``upgrade_state`` ``in_progress`` or
-    the ``op_projects`` index present): the projects are not in PostgreSQL yet."""
-    with one_off_connection('app', direct=False, application_name='op-os-migrate-gate') as conn:
-        in_progress = upgrade_state(conn) == 'in_progress'
-    return in_progress or legacy_projects_index_exists()
-
-
 async def read_records() -> list[ProjectRecord]:
     """Every project, from the ``projects`` table."""
     async with (
@@ -119,15 +101,12 @@ async def read_records() -> list[ProjectRecord]:
 async def run() -> MigrateReport:
     """The whole step: what ``db-migrate`` runs after Alembic."""
     url = env_str('OPENSEARCH_URL', 'http://opensearch:9200')
-    pending = upgrade_pending()
     global_client = OpenSearchClient(hosts=[url], core=core_index_spec())
     client = build_client(url)
     try:
-        records: list[ProjectRecord] = []
-        if not pending:
-            await bootstrap_default_project()
-            records = await read_records()
-        return await migrate(client, global_client, records, upgrade_pending=pending)
+        await bootstrap_default_project()
+        records = await read_records()
+        return await migrate(client, global_client, records)
     finally:
         await client.close()
         await global_client.close()

@@ -2,8 +2,6 @@
 # Pins only go down; delete a line when its file reaches zero.
 #
 # What is left is reasoned, not owed:
-# * src/services/upgrade/from_060/**: the 0.6.0 upgrade reads the integer cluster_id the old
-#   items carry (candidate clusters become one ready partition); it is the only reader of them.
 # * src/services/projects/combine/copy_docs.py: strips the retired fields an index upgraded from
 #   0.6.0 still carries (OpenSearch cannot drop a mapped field) from the copies it makes.
 # * The core visual-search clusters (faces, images: src/routers/clusters.py, src/clients/opensearch,
@@ -20,9 +18,6 @@ src/routers/clusters.py	12
 src/schemas/query.py	1
 src/services/image_admin.py	2
 src/services/projects/combine/copy_docs.py	4
-src/services/upgrade/from_060/model.py	1
-src/services/upgrade/from_060/parse_core.py	2
-src/services/upgrade/from_060/steps/clustering.py	12
 src/services/visual_search/clustering.py	2
 src/services/visual_search/clustering_models.py	1
 src/services/visual_search/clusters.py	7

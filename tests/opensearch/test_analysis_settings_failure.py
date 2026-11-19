@@ -9,7 +9,7 @@ import pytest
 
 from src.services.upgrade.from_060 import analysis_settings
 from src.services.upgrade.from_060.analysis_settings import AnalysisSettingsError
-from tests.upgrade._v060 import install
+from tests.upgrade_verify._fake_opensearch import install
 
 
 if TYPE_CHECKING:

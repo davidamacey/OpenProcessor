@@ -3,8 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import datetime as dt
-import uuid
 from typing import TYPE_CHECKING, Any
 
 import psycopg
@@ -230,44 +228,6 @@ async def test_finish_delete_cascades_every_control_row(repo_env: None, pg: PgDa
         assert conn.execute(
             'SELECT retired_at IS NOT NULL FROM project_slugs WHERE slug = %s', ('cascade',)
         ).fetchone() == (True,)
-
-
-async def test_load_project_preserves_ids_and_timestamps_and_reads_back(
-    repo_env: None,
-) -> None:
-    created_at = dt.datetime(2026, 1, 2, 3, 4, 5, tzinfo=dt.UTC)
-    updated_at = dt.datetime(2026, 2, 3, 4, 5, 6, tzinfo=dt.UTC)
-    paused_at = dt.datetime(2026, 3, 4, 5, 6, 7, tzinfo=dt.UTC)
-    load = repo.ProjectLoad(
-        slug='legacy',
-        display_name='Legacy',
-        description='from 0.6.0',
-        status='archived',
-        revision=7,
-        created_at=created_at,
-        updated_at=updated_at,
-        index_prefix='op_prj_legacy__',
-        storage_prefix='projects/legacy',
-        model_prefix='legacy__',
-        mlflow_experiment='openprocessor-legacy',
-        indexes={'images': 'op_prj_legacy__images', 'items': 'op_prj_legacy__items'},
-        created_by='upgrade',
-        config_epoch=4,
-        paused_at=paused_at,
-        paused_by='cli',
-        origin=[{'project_id': str(uuid.uuid4()), 'slug': 'src'}],
-    )
-    before = await read_sync(repo.read_projects_revision_sync)
-    project_id = await write(repo.load_project, load)
-    got = await read(repo.get_by_slug, 'legacy')
-    assert got.id == project_id
-    assert (got.status, got.revision, got.config_epoch) == ('archived', 7, 4)
-    assert (got.created_at, got.updated_at, got.paused_at) == (created_at, updated_at, paused_at)
-    assert got.origin == load.origin
-    assert got.indexes == load.indexes
-    assert await read_sync(repo.read_projects_revision_sync) == before + 1
-    with pytest.raises(repo.SlugTakenError):
-        await write(repo.load_project, load)
 
 
 async def _page(**kw: Any) -> list[repo.ProjectRow]:

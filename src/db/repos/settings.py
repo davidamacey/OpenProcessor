@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import func, insert, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.config import (
@@ -332,46 +332,3 @@ async def put_projection_state(
     }
     stmt = pg_insert(ProjectionState).values(project_id=project_id, **values)
     await session.execute(stmt.on_conflict_do_update(index_elements=['project_id'], set_=values))
-
-
-# --- the 0.6.0 upgrade load ---------------------------------------------------------------------
-
-
-async def load_setting(
-    session: AsyncSession, project_id: uuid.UUID, key: str, body: Any, *, revision: int
-) -> None:
-    """Write one settings column of an existing project at ``revision`` (the project create wrote
-    the row). Raises when ``key`` is not a settings column."""
-    if key not in SETTINGS_COLUMNS:
-        msg = f'not a settings column: {key!r}'
-        raise ValueError(msg)
-    result = await session.execute(
-        update(ProjectSettings)
-        .where(ProjectSettings.project_id == project_id)
-        .values({key: body, 'revision': revision})
-        .returning(ProjectSettings.project_id)
-    )
-    if result.scalar_one_or_none() is None:
-        await session.execute(
-            insert(ProjectSettings).values(
-                project_id=project_id, updated_by='upgrade', revision=revision, **{key: body}
-            )
-        )
-
-
-async def load_keymap(
-    session: AsyncSession, project_id: uuid.UUID, body: dict[str, list[str]], *, revision: int
-) -> None:
-    """Write the keymap overrides of a project at ``revision``."""
-    result = await session.execute(
-        update(ProjectKeymap)
-        .where(ProjectKeymap.project_id == project_id)
-        .values(overrides=body, revision=revision)
-        .returning(ProjectKeymap.project_id)
-    )
-    if result.scalar_one_or_none() is None:
-        await session.execute(
-            insert(ProjectKeymap).values(
-                project_id=project_id, overrides=body, revision=revision, updated_by='upgrade'
-            )
-        )

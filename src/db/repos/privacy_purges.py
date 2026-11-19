@@ -46,22 +46,3 @@ async def record(
             **({} if at is None else {'at': at}),
         )
     )
-
-
-async def import_row(
-    session: AsyncSession,
-    kind: str,
-    counts: Mapping[str, object],
-    *,
-    at: dt.datetime,
-    actor: str,
-    host: str,
-) -> bool:
-    """Insert one imported record; ``False`` when a row of that kind and time already exists."""
-    result = await session.execute(
-        insert(PrivacyPurge)
-        .values(kind=kind, counts=check_counts(counts), actor=actor, host=host, at=at)
-        .on_conflict_do_nothing(index_elements=['kind', 'at'])
-        .returning(PrivacyPurge.id)
-    )
-    return result.scalar_one_or_none() is not None

@@ -607,23 +607,15 @@ Run these from the install directory:
 ./setup-openprocessor.sh --uninstall [--purge-volumes] [--purge-data] [--remove-images]
 ```
 
-Upgrading an install older than 0.7.0 also moves the control data (projects, class registries,
-configurations, activations, settings, label operations, jobs and run records) out of OpenSearch and
-`class_registry.json` files into PostgreSQL, in one step with the backup first. `upgrade` stops the
-stack, runs the database migrations, exports a bundle (`.install/upgrade-0.6.0-<utc>/`), loads it
-in one transaction, verifies the rows against the bundle, and only then deletes the 0.6.0 control
-indexes and files; a verify that fails deletes nothing and names the report. The upgrade also refuses, naming the project and the path it expected, when it cannot find a project's `class_registry.json` (for example the data directory is not mounted) and that project's items carry classes; mount the directory or restore the file and run `python -m scripts.db.upgrade_from_060 --reset`. A project with no registry and no classed items upgrades. It resumes at the first
-step that did not finish. `./setup-openprocessor.sh --rollback` rebuilds the 0.6.0 control indexes
-and files from the newest bundle and abandons what was written to PostgreSQL since (it asks first;
-classes, configurations and jobs created after the upgrade are not carried back). A checkout
-upgrade (`git pull`, `make up`) from 0.6.0 runs the same step with
-`python -m scripts.db.upgrade_from_060` (see its header); `./openprocessor db verify` reports the
-database against OpenSearch and storage afterwards.
+An install recorded as 0.6.x cannot move to 0.7.0 or later in place: the installer prints "this
+version cannot upgrade in place; export your datasets and import them" and exits before it pulls,
+backs up or stops anything. Export the datasets of the old install and import them into a new one.
+A move between two 0.6.x releases and a re-run of the same version are not affected.
+`./openprocessor db verify` reports the database against OpenSearch and storage.
 
-**Downgrade.** There is no downgrade of the schema. `--rollback` restores the 0.6.0 control data
-from the bundle the upgrade took and starts the 0.6.0 images; whatever was written to PostgreSQL
-after the upgrade is lost. Take `./openprocessor db backup` before an upgrade you may want to undo
-within the 0.7.x line.
+**Downgrade.** There is no downgrade of the schema. `--rollback` restores the newest backup of a
+different version (release files and `.env`; it does not restore data). Take
+`./openprocessor db backup` before an upgrade you may want to undo.
 
 What each step does, the backups it makes, the 0.6.x image-split note and the data backup are in
 [Upgrade, repair and back up](docs-site/docs/operations/upgrade-and-backup.mdx). The flags are in the

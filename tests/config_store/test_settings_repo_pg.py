@@ -10,7 +10,7 @@ import pytest
 from _config_fixtures import make_project
 
 from src.db.repos import config as config_repo, settings as repo
-from src.db.session import async_session_factory, deployment_tx, project_tx
+from src.db.session import async_session_factory, project_tx
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
@@ -115,22 +115,3 @@ async def test_projection_state_is_replaced_in_place(pg_env, project) -> None:
         row = await repo.get_projection_state(session, project)
     assert row is not None
     assert (row.projection_version, row.reducer_storage_key) == (2, 'projects/x/umap/2.bin')
-
-
-@pytest.mark.asyncio
-async def test_load_setting_and_keymap_set_the_given_revision_and_read_back(
-    pg_env, project
-) -> None:
-    async with async_session_factory()() as session, deployment_tx(session, 'load test'):
-        await repo.load_setting(session, project, 'vlm_policy', {'scope': 'all'}, revision=7)
-        await repo.load_keymap(session, project, {'save': ['ctrl+s']}, revision=4)
-    async with async_session_factory()() as session, project_tx(session, project):
-        settings = await repo.get_settings(session, project)
-        keymap = await repo.get_keymap(session, project)
-    assert settings is not None
-    assert (settings.vlm_policy, settings.revision) == ({'scope': 'all'}, 7)
-    assert keymap is not None
-    assert (keymap.overrides, keymap.revision) == ({'save': ['ctrl+s']}, 4)
-    async with async_session_factory()() as session, deployment_tx(session, 'load test'):
-        with pytest.raises(ValueError, match='not a settings column'):
-            await repo.load_setting(session, project, 'revision', 1, revision=1)

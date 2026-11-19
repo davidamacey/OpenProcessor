@@ -1,6 +1,6 @@
 """A ``jobs`` row is born in one place and a task message is sent from one place (02b section 2.4).
 
-``src/db/repos/jobs.py`` (and ``jobs_load.py``, the 0.6.0 upgrade's load) are the only modules that insert into ``jobs`` (every start goes through
+``src/db/repos/jobs.py`` is the only module that inserts into ``jobs`` (every start goes through
 ``start_job`` and ``insert_queued``), and ``src/clients/task_queue.py`` is the only one that calls
 ``send_task``. An AST scan fails on any other insert, on a ``Job(...)`` model construction, on
 ``insert(Job)``, and on any ``send_task`` call, so a second start path cannot grow back.
@@ -15,8 +15,8 @@ from pathlib import Path
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 SCANNED_ROOTS = ('src', 'scripts', 'docker', 'export')
-# The repository: the start path, and the upgrade's load next to it (split out for size).
-JOBS_WRITERS = ('src/db/repos/jobs.py', 'src/db/repos/jobs_load.py')
+# The repository: the start path.
+JOBS_WRITERS = ('src/db/repos/jobs.py',)
 SENDER = 'src/clients/task_queue.py'
 _INSERT_SQL = re.compile(r'\binsert\s+into\s+"?jobs"?\b', re.IGNORECASE)
 

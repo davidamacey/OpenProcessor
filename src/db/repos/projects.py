@@ -4,10 +4,6 @@ Every function takes the caller's session inside the caller's ``deployment_tx`` 
 A write that changes what the registry snapshot shows bumps ``deployment_counters('projects_revision')``
 in the same transaction, so a second process sees the change on its next poll
 (``docs/design/v070_rebuild/02a_postgres_schema.md`` section 2).
-
-The two ``*Load`` entry points are the upgrade contract: ``load_project`` writes the rows the
-normal create path writes, with the given ids and timestamps, except the default embedding spaces
-and without touching OpenSearch.
 """
 
 from __future__ import annotations
@@ -122,35 +118,6 @@ class NewProject:
     description: str = ''
     origin: Any | None = None
     status: str = 'building'
-    created_by_user_id: uuid.UUID | None = None
-
-
-@dataclass(frozen=True)
-class ProjectLoad:
-    """A 0.6.0 project, loaded as it was: every column of ``projects`` the create path sets.
-
-    ``created_at``, ``updated_at``, ``revision`` and ``config_epoch`` are preserved. There is no
-    archive time: the schema keeps none (an archived project is ``status = 'archived'``).
-    """
-
-    slug: str
-    display_name: str
-    description: str
-    status: str
-    revision: int
-    created_at: dt.datetime
-    updated_at: dt.datetime
-    index_prefix: str
-    storage_prefix: str
-    model_prefix: str
-    mlflow_experiment: str
-    indexes: Mapping[str, str]
-    created_by: str
-    pre_delete_status: str | None = None
-    config_epoch: int = 0
-    paused_at: dt.datetime | None = None
-    paused_by: str | None = None
-    origin: Any | None = None
     created_by_user_id: uuid.UUID | None = None
 
 
@@ -387,34 +354,6 @@ async def create_project(session: AsyncSession, new: NewProject) -> ProjectRow:
     row = await get_by_id(session, project_id)
     assert row is not None  # just inserted in this transaction
     return row
-
-
-async def load_project(session: AsyncSession, row: ProjectLoad) -> uuid.UUID:
-    """Upgrade entry: the rows ``create_project`` writes, with the given ids and timestamps.
-
-    No default embedding spaces (the upgrade writes its own) and no OpenSearch call.
-    """
-    values = {
-        'slug': row.slug,
-        'display_name': row.display_name,
-        'description': row.description,
-        'status': row.status,
-        'pre_delete_status': row.pre_delete_status,
-        'revision': row.revision,
-        'config_epoch': row.config_epoch,
-        'paused_at': row.paused_at,
-        'paused_by': row.paused_by,
-        'origin': row.origin,
-        'index_prefix': row.index_prefix,
-        'storage_prefix': row.storage_prefix,
-        'model_prefix': row.model_prefix,
-        'mlflow_experiment': row.mlflow_experiment,
-        'created_at': row.created_at,
-        'updated_at': row.updated_at,
-        'created_by': row.created_by,
-        'created_by_user_id': row.created_by_user_id,
-    }
-    return await _insert_project_rows(session, values, row.indexes, row.created_by)
 
 
 # ---------------------------------------------------------------- transitions

@@ -23,8 +23,6 @@
 #   pg_dump / pg_restore / psql: `compose exec ... pg_dump` prints a fake custom-format header;
 #                       pg_restore and psql read stdin and need allow_mutations (they change data)
 #   compose_ps          the answer to `compose ps --format ...` (one line per service)
-#   upgrade_fail        present -> a `compose run` of the 0.6.0 upgrade (scripts.db.upgrade_from_060) fails
-#   rollback_fail       present -> a `compose run` of the 0.6.0 rollback (scripts.db.rollback_to_060) fails
 #   volume_data/<vol>   the files a named volume holds, one per line: `docker run --entrypoint ls`
 #                       on it prints them (read-only; an absent file is an empty volume)
 #   up_hangs            present -> `compose up` creates up_started and blocks (a
@@ -270,14 +268,6 @@ JSON
             ;;
         run)
             refuse compose run
-            if [[ -e "${state}/upgrade_fail" && " ${args[*]:-} " == *" scripts.db.upgrade_from_060 "* ]]; then
-                echo "0.6.0 upgrade failed (shim)" >&2
-                exit 1
-            fi
-            if [[ -e "${state}/rollback_fail" && " ${args[*]:-} " == *" scripts.db.rollback_to_060 "* ]]; then
-                echo "0.6.0 rollback failed (shim)" >&2
-                exit 1
-            fi
             ;;
         images|ls|logs|port|top)
             ;;

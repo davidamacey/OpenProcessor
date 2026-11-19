@@ -195,7 +195,9 @@ def test_a_project_that_turned_automatic_clustering_off_is_left_alone(pg, world)
     assert runs(pg, project) == []
 
 
-def test_a_clock_carried_over_from_060_names_no_job_and_costs_one_backoff(pg, world) -> None:
+def test_a_clock_carried_over_from_an_older_install_names_no_job_and_costs_one_backoff(
+    pg, world
+) -> None:
     project = make_project(pg)
     consumer(pg)
     sql(
