@@ -334,7 +334,6 @@ take an item there), and for such an item they persist wrong box vectors; repair
 | near-duplicate projection | `src/services/near_duplicates/projection.py` | `near_dup_*` (bulk, clear script, `update_by_query`) |
 | source backfill | `src/services/source_backfill/capture.py`, `location_purge.py` | `capture*` (bulk, `update_by_query`) |
 | embedding space re-index | `src/services/embedding_spaces/reindex_opensearch.py` | the new space's vectors (bulk, `update_by_query`) |
-| 0.6.0 rollback | `src/services/upgrade/from_060/rollback.py` | restores exported documents |
 
 `region_revision` is bumped by any write that changes a box's state, geometry or
 text (a cluster-only write does not). Editors send it back as
