@@ -53,8 +53,8 @@ class Item(Base):
     region_seq: Mapped[int] = mapped_column(Integer, server_default='0')
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     # copies of item_state.area and rank, written by store_states only when they change (15a 2.3)
-    sort_area: Mapped[float] = mapped_column(REAL)
-    sort_rank: Mapped[int] = mapped_column(SmallInteger)
+    sort_area: Mapped[float] = mapped_column(REAL, server_default='0')
+    sort_rank: Mapped[int] = mapped_column(SmallInteger, server_default='0')
 
 
 Index('ix_items_created', Item.project_id, Item.created_at.desc(), Item.crop_id.desc())

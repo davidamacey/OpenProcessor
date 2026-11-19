@@ -116,6 +116,19 @@ class ItemState:
     """The item's box is the box the person saw: today's ``is_locked_item`` holds (Q11)."""
     geometry_locked: bool
     """Wire ``geometry_locked``: today's ``is_editor_locked`` on the folded state."""
+    detector_class_name: str | None = None
+    """The class the detection that gives the item its machine box named (any detection kind)."""
+    detector_confidence: float | None = None
+    """That detection's confidence."""
+    vlm_confidence: str | None = None
+    """The live VLM opinion's confidence category (``low``, ``medium``, ``high``)."""
+    vlm_class_empty: bool = False
+    """The live VLM opinion is an empty answer: the VLM was asked and named no class."""
+    detector_analyser_id: int | None = None
+    """The analyser of the item's newest ``detector`` detection while the box is a detector's
+    (``geometry_source == 'detector'``); ``None`` for a moved or drawn box, an import's box, or a box
+    only an open-vocabulary row gives. A label-locked item keeps its pinned box, but this column still
+    follows the newest detector row, never the pinned box."""
 
 
 @dataclass(frozen=True)

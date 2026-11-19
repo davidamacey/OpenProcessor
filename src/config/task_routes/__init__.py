@@ -23,6 +23,7 @@ from src.config.task_routes import (
     near_dup_core,
     periodic,
     promote,
+    record_derived,
     region_text,
     source_backfill,
     trigger,
@@ -49,6 +50,7 @@ _MODULES = (
     source_backfill,
     region_text,
     image_counts,
+    record_derived,
 )
 
 

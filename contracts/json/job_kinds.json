@@ -841,6 +841,23 @@
     },
     {
       "auto_resume": false,
+      "exclusive_group": "sum_compact",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 360,
+      "max_attempts": 3,
+      "max_queue_wait_s": 900,
+      "name": "sum_compact",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "jobs",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 300,
+      "task_name": "op.record_derived.sum_compact"
+    },
+    {
+      "auto_resume": false,
       "exclusive_group": null,
       "exclusive_scope": "",
       "gpu_affinity": "none",

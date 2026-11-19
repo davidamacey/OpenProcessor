@@ -83,8 +83,12 @@ DROPPED_INDEXES = ('ix_item_state_project_id',)
 
 COLUMN_STATEMENTS: tuple[str, ...] = (
     # copies of item_state.area and rank, written by store_states only when they change, so the sort
-    # indexes X29 and X30 sit where a label writes nothing (15a section 2.3)
-    'ALTER TABLE items ADD COLUMN sort_area real NOT NULL, ADD COLUMN sort_rank smallint NOT NULL',
+    # indexes X29 and X30 sit where a label writes nothing (15a section 2.3); the default 0 lets an
+    # item be inserted before its first fold, which writes both
+    (
+        'ALTER TABLE items ADD COLUMN sort_area real NOT NULL DEFAULT 0, '
+        'ADD COLUMN sort_rank smallint NOT NULL DEFAULT 0'
+    ),
     # fold outputs that summary keys and review tabs count (15a section 2.4)
     (
         'ALTER TABLE item_state ADD COLUMN detector_class_name text NULL, '

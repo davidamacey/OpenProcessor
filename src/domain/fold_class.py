@@ -95,6 +95,11 @@ def chosen_detection(
     return None
 
 
+def vlm_opinion(inp: ItemInputs) -> ClassOpinion | None:
+    """The live VLM opinion: the item's row of source ``vlm``, if any (an empty answer is one)."""
+    return next((o for o in inp.opinions if o.source == VLM_CLASS_SOURCE), None)
+
+
 def detection_source(det: DetectionResult, settings: FoldSettings) -> str:
     if det.analyser_kind == 'detector':
         return f'{settings.primary_detector_name}_proposal'

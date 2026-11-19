@@ -32,14 +32,15 @@ from src.db.repos.claims import append_claims
 from src.db.repos.fold_load import TextConsensus, load_item_inputs, load_registry
 from src.db.repos.items import item_keys_of_photos, lock_items, photo_keys_of_items
 from src.db.repos.results import RANK_CHANGING_TABLES, ResultWrite, upsert_results
-from src.db.repos.state import delete_states, load_ranks, upsert_box_states, upsert_item_states
+from src.db.repos.state import load_ranks, store_states
 from src.domain.claim_kinds import RANK_CHANGING_KINDS
 from src.domain.fold import fold_item, rank_items
 
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Iterable, Sequence
+    from collections.abc import Iterable, Mapping, Sequence
+    from typing import Any
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -88,6 +89,7 @@ async def apply(
     *,
     claims: Sequence[ClaimDraft] = (),
     results: Sequence[ResultWrite] = (),
+    capture: Sequence[Mapping[str, Any]] = (),
     item_keys: Iterable[int],
     context: FoldContext,
     photo_scope: bool = False,
@@ -123,18 +125,21 @@ async def apply(
     # ranks read now are the ones it committed
     folds = _ranked(folds) if ranked_together else await _keep_ranks(session, folds)
 
-    written = await upsert_item_states(session, project, folds)
-    written += await upsert_box_states(
-        session, project, folds, {k: loaded[k].box_keys for k in folds}
+    stored = await store_states(
+        session,
+        project,
+        folds=folds,
+        box_keys={k: loaded[k].box_keys for k in folds},
+        delete_items=vanished,
+        capture=capture,
     )
-    await delete_states(session, vanished)
     conflicts = tuple(c for k in sorted(folds) for c in folds[k].conflicts)
     return ApplyOutcome(
         tuple(appended),
         tuple(locked),
         missing,
         tuple(vanished),
-        written,
+        stored.rows_written,
         conflicts,
         ranked_together,
     )
