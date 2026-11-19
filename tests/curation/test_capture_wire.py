@@ -7,11 +7,10 @@ from typing import Any
 
 import pytest
 from _embedding_registry_fake import DEFAULT_STATE_FIELDS, DEFAULT_WRITE_FIELDS
-from opensearchpy.exceptions import NotFoundError
 
 from src.domain.item_filter import ItemFilter
 from src.routers.curation._item_models import ItemDoc
-from src.services.curation.capture_wire import CAPTURE_WIRE_FIELDS, capture_to_wire, image_capture
+from src.services.curation.capture_wire import CAPTURE_WIRE_FIELDS, capture_to_wire
 from src.services.curation.item_filter import item_filter_clauses
 from src.services.curation.wire import ITEM_WIRE_KEYS, serialize_item
 
@@ -49,38 +48,6 @@ def test_a_list_row_carries_the_two_times_and_a_row_without_them_carries_null() 
     assert serialize_item({'crop_id': 'c2'}, state_fields=DEFAULT_STATE_FIELDS)['capture'] is None
     assert 'capture' in ITEM_WIRE_KEYS
     assert 'capture' in ItemDoc.model_fields
-
-
-@pytest.mark.asyncio
-async def test_the_detail_capture_comes_from_the_image_without_its_coordinates() -> None:
-    class Client:
-        async def get(self, **kw: Any) -> dict[str, Any]:
-            assert kw['id'] == 'img1'
-            assert kw['_source_includes'] == ['capture']
-            return {'_source': {'capture': STORED_BLOCK}}
-
-    got = await image_capture(Client(), 'img1')
-    assert got is not None
-    assert got['camera_make'] == 'Acme'
-    assert 'location' not in got
-    ItemDoc.model_validate(
-        {**serialize_item({'crop_id': 'c'}, state_fields=DEFAULT_STATE_FIELDS), 'capture': got}
-    )
-
-
-@pytest.mark.asyncio
-async def test_a_missing_image_or_block_leaves_the_item_as_it_is() -> None:
-    class Gone:
-        async def get(self, **_kw: Any) -> dict[str, Any]:
-            raise NotFoundError(404, 'not_found', {})
-
-    class Bare:
-        async def get(self, **_kw: Any) -> dict[str, Any]:
-            return {'_source': {}}
-
-    assert await image_capture(Gone(), 'img1') is None
-    assert await image_capture(Bare(), 'img1') is None
-    assert await image_capture(Bare(), '') is None
 
 
 def _clauses(**kw: Any) -> list[dict[str, Any]]:

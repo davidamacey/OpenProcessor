@@ -88,7 +88,6 @@ def table_page(
         'sort_applied': sort,
         'sort_options': SORTS,
         'hidden': {'test_holdout': 0, 'excluded': 0, 'capped': False},
-        'join_truncated': False,
         **(counts or {}),
     }
 

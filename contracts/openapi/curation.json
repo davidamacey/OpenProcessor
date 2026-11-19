@@ -7876,7 +7876,6 @@
               "invalid_transition",
               "cursor_invalid",
               "invalid_status",
-              "image_counts_not_ready",
               "unknown_column",
               "export_outside_project",
               "empty_val_split",
@@ -14804,6 +14803,12 @@
             "description": "0-based position in the list; null when not in it.",
             "title": "Index"
           },
+          "index_capped": {
+            "default": false,
+            "description": "`index` is a lower bound: more than 10,000 images come before this one.",
+            "title": "Index Capped",
+            "type": "boolean"
+          },
           "previous_image_id": {
             "anyOf": [
               {
@@ -14845,9 +14850,21 @@
             "title": "Reason Message"
           },
           "total": {
-            "description": "Images in the list.",
+            "description": "Images in the list; at most 10,000 when `total_capped`.",
             "title": "Total",
             "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more images than `total` says.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count did not finish in time; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
           }
         },
         "required": [
@@ -14977,11 +14994,6 @@
             "title": "Items",
             "type": "array"
           },
-          "join_truncated": {
-            "description": "An item-level filter matched more images than the join could use.",
-            "title": "Join Truncated",
-            "type": "boolean"
-          },
           "limit": {
             "description": "The page size the server applied.",
             "title": "Limit",
@@ -15011,15 +15023,27 @@
             "type": "array"
           },
           "total": {
+            "description": "Images in the list; at most 10,000 when `total_capped`.",
             "title": "Total",
             "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more images than `total` says.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count did not finish in time; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
           }
         },
         "required": [
           "items",
           "total",
           "limit",
-          "join_truncated",
           "sort_applied",
           "sort_options",
           "hidden"
@@ -22266,7 +22290,7 @@
         "type": "object"
       },
       "MapCellCollection": {
-        "description": "A GeoJSON FeatureCollection (RFC 7946): one Point per grid cell, at the centroid of the\nimages in it. `truncated` is true when more cells matched than the response carries (zoom\nin); `join_truncated` when an item filter matched more images than the join could use.",
+        "description": "A GeoJSON FeatureCollection (RFC 7946): one Point per grid cell, at the centroid of the\nimages in it. `truncated` is true when more cells matched than the response carries (zoom\nin).",
         "properties": {
           "features": {
             "items": {
@@ -22274,11 +22298,6 @@
             },
             "title": "Features",
             "type": "array"
-          },
-          "join_truncated": {
-            "default": false,
-            "title": "Join Truncated",
-            "type": "boolean"
           },
           "n_located_matching": {
             "default": 0,
@@ -40404,10 +40423,6 @@
             "title": "Items",
             "type": "array"
           },
-          "join_truncated": {
-            "title": "Join Truncated",
-            "type": "boolean"
-          },
           "limit": {
             "title": "Limit",
             "type": "integer"
@@ -40470,8 +40485,7 @@
           "limit",
           "sort_applied",
           "sort_options",
-          "hidden",
-          "join_truncated"
+          "hidden"
         ],
         "title": "TablePage",
         "type": "object"
@@ -53423,7 +53437,7 @@
     },
     "/curation/projects/{project}/crops/{crop_id}/preview_box": {
       "get": {
-        "description": "Where the item's box sits inside `GET .../preview` with the same parameters: each edge as a\nshare of the preview's width or height, for the client to draw the outline over the picture.\n`409 image_size_unknown` when the photo's stored size is missing.",
+        "description": "Where the item's box sits inside `GET .../preview` with the same parameters: each edge as a\nshare of the preview's width or height, for the client to draw the outline over the picture.",
         "operationId": "crop_preview_box_curation_projects__project__crops__crop_id__preview_box_get",
         "parameters": [
           {
@@ -56910,7 +56924,7 @@
     },
     "/curation/projects/{project}/images": {
       "get": {
-        "description": "A page of the project's images. An image matches the item filter when at least one of its\nitems does (`join_truncated`: the join used only the first 10,000 matching images). Each card\ncarries its served counts and the boxes to draw; the page costs one query on the images index\nand one aggregation on the items index.",
+        "description": "A page of the project's images. An image matches the item filter when at least one of its\nitems does. Each card carries its counts and the boxes to draw; `total` stops at 10,000\n(`total_capped`).",
         "operationId": "list_images_curation_projects__project__images_get",
         "parameters": [
           {
@@ -57534,7 +57548,7 @@
             }
           },
           {
-            "description": "has_unlabeled, all_labeled (has items, none unlabeled) or no_items. Read from the stored per-image counts when every image in the list has them and no item filter or `include_test` narrows the items (they trail the items by a few seconds); otherwise resolved by a join on the items.",
+            "description": "has_unlabeled, all_labeled (has items, none unlabeled) or no_items, read from each image's counts.",
             "in": "query",
             "name": "label_state",
             "required": false,
@@ -57552,12 +57566,12 @@
                   "type": "null"
                 }
               ],
-              "description": "has_unlabeled, all_labeled (has items, none unlabeled) or no_items. Read from the stored per-image counts when every image in the list has them and no item filter or `include_test` narrows the items (they trail the items by a few seconds); otherwise resolved by a join on the items.",
+              "description": "has_unlabeled, all_labeled (has items, none unlabeled) or no_items, read from each image's counts.",
               "title": "Label State"
             }
           },
           {
-            "description": "One of the `sort_options` ids the response serves. The unlabelled-count sorts are served once every image in the list has its stored counts; asked earlier they are refused with 422 `image_counts_not_ready`.",
+            "description": "One of the `sort_options` ids the response serves.",
             "in": "query",
             "name": "sort",
             "required": false,
@@ -57570,7 +57584,7 @@
                   "type": "null"
                 }
               ],
-              "description": "One of the `sort_options` ids the response serves. The unlabelled-count sorts are served once every image in the list has its stored counts; asked earlier they are refused with 422 `image_counts_not_ready`.",
+              "description": "One of the `sort_options` ids the response serves.",
               "title": "Sort"
             }
           },
@@ -57618,7 +57632,7 @@
     },
     "/curation/projects/{project}/images/locate": {
       "get": {
-        "description": "Where `target_image_id` sits in the list `GET /images` serves for the same filters and sort.\n\n`index` is the 0-based position; `cursor_before` starts a page at the image (null for the first\nrow) and `cursor_after` resumes right after it; `previous_image_id` is the image just before it.\nNot in the list: `index`, the cursors and `previous_image_id` are null and `reason` is\n`not_found` or `filtered_out`.",
+        "description": "Where `target_image_id` sits in the list `GET /images` serves for the same filters and sort.\n\n`index` is the 0-based position; `cursor_before` starts a page at the image (null for the first\nrow) and `cursor_after` resumes right after it; `previous_image_id` is the image just before it.\nNot in the list: `index`, the cursors and `previous_image_id` are null and `reason` is\n`not_found` or `filtered_out`. `index_capped` says `index` is a lower bound.",
         "operationId": "locate_image_in_list_curation_projects__project__images_locate_get",
         "parameters": [
           {
@@ -58223,7 +58237,7 @@
             }
           },
           {
-            "description": "has_unlabeled, all_labeled (has items, none unlabeled) or no_items. Read from the stored per-image counts when every image in the list has them and no item filter or `include_test` narrows the items (they trail the items by a few seconds); otherwise resolved by a join on the items.",
+            "description": "has_unlabeled, all_labeled (has items, none unlabeled) or no_items, read from each image's counts.",
             "in": "query",
             "name": "label_state",
             "required": false,
@@ -58241,12 +58255,12 @@
                   "type": "null"
                 }
               ],
-              "description": "has_unlabeled, all_labeled (has items, none unlabeled) or no_items. Read from the stored per-image counts when every image in the list has them and no item filter or `include_test` narrows the items (they trail the items by a few seconds); otherwise resolved by a join on the items.",
+              "description": "has_unlabeled, all_labeled (has items, none unlabeled) or no_items, read from each image's counts.",
               "title": "Label State"
             }
           },
           {
-            "description": "One of the `sort_options` ids the response serves. The unlabelled-count sorts are served once every image in the list has its stored counts; asked earlier they are refused with 422 `image_counts_not_ready`.",
+            "description": "One of the `sort_options` ids the response serves.",
             "in": "query",
             "name": "sort",
             "required": false,
@@ -58259,7 +58273,7 @@
                   "type": "null"
                 }
               ],
-              "description": "One of the `sort_options` ids the response serves. The unlabelled-count sorts are served once every image in the list has its stored counts; asked earlier they are refused with 422 `image_counts_not_ready`.",
+              "description": "One of the `sort_options` ids the response serves.",
               "title": "Sort"
             }
           },
@@ -76621,7 +76635,7 @@
             }
           },
           {
-            "description": "has_unlabeled, all_labeled (has items, none unlabeled) or no_items. Read from the stored per-image counts when every image in the list has them and no item filter or `include_test` narrows the items (they trail the items by a few seconds); otherwise resolved by a join on the items.",
+            "description": "has_unlabeled, all_labeled (has items, none unlabeled) or no_items, read from each image's counts.",
             "in": "query",
             "name": "label_state",
             "required": false,
@@ -76639,12 +76653,12 @@
                   "type": "null"
                 }
               ],
-              "description": "has_unlabeled, all_labeled (has items, none unlabeled) or no_items. Read from the stored per-image counts when every image in the list has them and no item filter or `include_test` narrows the items (they trail the items by a few seconds); otherwise resolved by a join on the items.",
+              "description": "has_unlabeled, all_labeled (has items, none unlabeled) or no_items, read from each image's counts.",
               "title": "Label State"
             }
           },
           {
-            "description": "One of the `sort_options` ids the response serves. The unlabelled-count sorts are served once every image in the list has its stored counts; asked earlier they are refused with 422 `image_counts_not_ready`.",
+            "description": "One of the `sort_options` ids the response serves.",
             "in": "query",
             "name": "sort",
             "required": false,
@@ -76657,7 +76671,7 @@
                   "type": "null"
                 }
               ],
-              "description": "One of the `sort_options` ids the response serves. The unlabelled-count sorts are served once every image in the list has its stored counts; asked earlier they are refused with 422 `image_counts_not_ready`.",
+              "description": "One of the `sort_options` ids the response serves.",
               "title": "Sort"
             }
           },
@@ -76705,7 +76719,7 @@
     },
     "/curation/projects/{project}/table/columns": {
       "get": {
-        "description": "The columns a table of `rows` can show, which ones sort, and the default set. The image\ntable's `unlabeled` column sorts once every image has its stored counts.",
+        "description": "The columns a table of `rows` can show, which ones sort, and the default set.",
         "operationId": "table_columns_curation_projects__project__table_columns_get",
         "parameters": [
           {

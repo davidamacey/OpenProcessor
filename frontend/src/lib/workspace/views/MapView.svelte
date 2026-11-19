@@ -165,12 +165,6 @@
         More cells match than fit on the map; zoom in to see them.
       </p>
     {/if}
-    {#if ctl.cells?.join_truncated}
-      <p class="px-4 text-meta text-warn-text" data-testid="map-join-truncated">
-        The filter matches more photos than the map can use at once; narrow it to see all
-        of them.
-      </p>
-    {/if}
     {#if ctl.cells?.features.length}
       <!-- The canvas is a pointing device; this is the same cells for the keyboard and screen readers. -->
       <details class="px-4 pb-1 text-meta text-fg-2" data-testid="map-cell-list">

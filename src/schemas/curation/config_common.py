@@ -72,8 +72,6 @@ ErrorCode = Literal[
     'invalid_transition',
     'cursor_invalid',
     'invalid_status',
-    # A sort on the stored per-image counts was asked while some image has none yet.
-    'image_counts_not_ready',
     'unknown_column',
     'export_outside_project',
     'empty_val_split',

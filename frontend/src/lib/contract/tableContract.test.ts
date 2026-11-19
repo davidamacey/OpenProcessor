@@ -58,7 +58,6 @@ const CASES: [string, string[]][] = [
       sort_applied: true,
       sort_options: true,
       hidden: true,
-      join_truncated: true,
       empty_reason: true,
       empty_message: true,
     }),

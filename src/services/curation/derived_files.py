@@ -21,7 +21,7 @@ from src.clients.storage.roots import build_rooted_store
 from src.config.project_context import current_project_key
 from src.config.storage import storage_root_paths
 from src.domain import derived_keys, frame_engine_wire as wire, preview_geometry
-from src.domain.content_ref import PhotoFile
+from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.storage_keys import STORE_ROOT, crop_key, make_key, parse_key
 from src.services.curation.ingest_gpu_decode import (
     CALL_FAILED,
@@ -64,10 +64,15 @@ class DerivedRenderError(RuntimeError):
 
 @dataclass(frozen=True)
 class DerivedPhoto:
-    """A stored photo: its wire id and the absolute path its document holds."""
+    """A stored photo: its wire id and its absolute path.
+
+    A photo read from ``photos`` also carries its ``storage_key`` and, when the row has them, its
+    ``content`` (size, imohash, sha256), so a render needs no fingerprint from the front."""
 
     image_id: str
     image_path: str
+    storage_key: str | None = None
+    content: ContentRef | None = None
 
 
 @dataclass(frozen=True)
@@ -99,9 +104,12 @@ async def _missing(keys: Sequence[str]) -> list[int]:
 
 
 async def _source_file(photo: DerivedPhoto) -> PhotoFile:
-    """The photo as the engine reads it: its key and the content the front reports for it."""
+    """The photo as the engine reads it: its key and its content, from the stored row when it has
+    them, else as the front reports it."""
     try:
-        key = photo_path.file_key(photo.image_path)
+        key = photo.storage_key or photo_path.file_key(photo.image_path)
+        if photo.content is not None:
+            return PhotoFile(key, photo.content)
         [answer] = await photo_path.get_photo_path_client().fingerprint([key])
     except photo_path.PhotoPathUnavailableError as exc:
         raise DerivedBusyError(f'the photo front is unavailable: {exc}') from exc

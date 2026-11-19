@@ -109,7 +109,7 @@ def _canceled(exc: DBAPIError) -> bool:
     return isinstance(exc.orig, psycopg.errors.QueryCanceled)
 
 
-async def _scalar_in_budget(
+async def scalar_in_budget(
     session: AsyncSession, statement: Executable, params: Mapping[str, Any], budget_ms: int
 ) -> Any | None:
     """The first value of ``statement`` read inside ``budget_ms``, or ``None`` when it ran over.
@@ -150,7 +150,7 @@ async def count_items(
     leaves the page's transaction usable (a savepoint), so the page still serves its rows."""
     matched = _matched(where, joins).limit(cap + 1).subquery('t')
     statement: Select[Any] = select(func.count()).select_from(matched)
-    n = await _scalar_in_budget(
+    n = await scalar_in_budget(
         session, statement, {**where.params, 'flt_project': project_id}, budget_ms
     )
     return Total.not_counted() if n is None else Total.of_count(int(n), cap)
@@ -181,7 +181,7 @@ async def estimate_matches(
 ) -> int | None:
     """The planner's row estimate of the items ``where`` matches (``EXPLAIN`` without ``ANALYZE``:
     planning only, 15b section 7 step 3), or ``None`` when planning ran over ``budget_ms``."""
-    plan = await _scalar_in_budget(
+    plan = await scalar_in_budget(
         session,
         Explain(_matched(where, joins)),
         {**where.params, **(params or {}), 'flt_project': project_id},

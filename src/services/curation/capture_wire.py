@@ -14,10 +14,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Final
 
-from opensearchpy.exceptions import NotFoundError
-
-from src.config.curation_accessors import images_index
-
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -55,16 +51,4 @@ def item_capture_to_wire(item: Mapping[str, Any]) -> dict[str, Any] | None:
     return capture_to_wire({'taken_local': local, 'taken_utc': utc})
 
 
-async def image_capture(opensearch: Any, image_id: str) -> dict[str, Any] | None:
-    """The full wire `capture` of the image ``image_id``; ``None`` when the image has no capture
-    block or is gone (the item then keeps the times it carries)."""
-    if not image_id:
-        return None
-    try:
-        resp = await opensearch.get(index=images_index(), id=image_id, _source_includes=['capture'])
-    except NotFoundError:
-        return None
-    return capture_to_wire((resp.get('_source') or {}).get('capture'))
-
-
-__all__ = ['CAPTURE_WIRE_FIELDS', 'capture_to_wire', 'image_capture', 'item_capture_to_wire']
+__all__ = ['CAPTURE_WIRE_FIELDS', 'capture_to_wire', 'item_capture_to_wire']
