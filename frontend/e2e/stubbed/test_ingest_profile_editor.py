@@ -270,7 +270,11 @@ def test_every_state_at_two_widths(stub, page, app_url):
 
     # loading: the document read is held
     held: list[Any] = []
-    page.route('**/ingest_profiles/street', held.append)
+
+    def hold(route: Any) -> None:
+        held.append(route)
+
+    page.route('**/ingest_profiles/street', hold)
     page.goto(f'{app_url}/p/default/settings/ingest-profiles/street')
     page.get_by_role('status', name='Loading').first.wait_for(timeout=ACTION_TIMEOUT_MS)
     look(page, 'editor-loading')
