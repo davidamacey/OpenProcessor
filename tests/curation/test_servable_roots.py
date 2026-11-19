@@ -78,3 +78,33 @@ async def test_a_folder_run_is_never_pointed_at_the_originals(store: Path) -> No
     listed = (await bulk_ingest_config()).source_roots
     assert str(kept) not in listed
     assert listed == [str(r) for r in configured_source_roots()]
+
+
+def test_a_photo_is_found_by_its_key_through_the_store(
+    store: Path, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    from src.config import curation_accessors
+    from src.core.exceptions import RequestRejectedError
+    from src.services.curation.image_serving import derived_photo
+
+    monkeypatch.setattr(curation_accessors, '_default_curation_config', None)
+    monkeypatch.setenv('OP_SOURCE_ROOT', str(tmp_path / 'photos'))
+    monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
+    kept = f'store/projects/12/originals/ab/{SHA}'
+    in_place = 'source/source_root/a/b.jpg'
+    copy = 'source/project_state/twelve/uploads/datasets/ab12/x.jpg'
+    for key, expected in (
+        (kept, store / 'projects' / '12' / 'originals' / 'ab' / SHA),
+        (in_place, tmp_path / 'photos' / 'a' / 'b.jpg'),
+        (
+            copy,
+            tmp_path / 'state' / 'projects' / 'twelve' / 'uploads' / 'datasets' / 'ab12' / 'x.jpg',
+        ),
+    ):
+        source: Any = SimpleNamespace(
+            image_id='i', storage_key=key, content_sha256=None, size_bytes=1, imohash=None
+        )
+        assert derived_photo(source).image_path == str(expected)
+    source = SimpleNamespace(image_id='i', storage_key='source/nowhere/a.jpg', content_sha256=None)
+    with pytest.raises(RequestRejectedError, match='not reachable'):
+        derived_photo(source)
