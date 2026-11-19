@@ -1,0 +1,276 @@
+#!/usr/bin/env python3
+"""Chapter 2 acceptance steps 2 and 3: the derived tables come back from the record (plan 15c section 4).
+
+``--step states`` (step 2): snapshot ``item_state`` and ``box_state`` (a hash per row, without
+``created_at`` and ``updated_at``), delete them with the summary tables and ``sum_deltas`` of the project,
+rebuild with ``rebuild_states``, then ``rebuild_tallies`` must correct no key, and every state row must
+equal its earlier hash. The vector tables are hashed before and after: the rebuild must not touch them.
+(There is no ``VectorIndex.rebuild`` in the tree yet; the approximate index is gate B's.)
+
+``--step results`` (step 3): save every rebuildable result row (no ``op_id``, no ``import_id``) of the
+tables in ``REPLAY_TABLES``, empty them, write them back, drop and rebuild the state as in step 2. Every
+claim must still attach to an item and every state row must equal its earlier hash. The analysers
+themselves are not run: this checks the record and the fold, the analysers' output is the saved copy.
+
+The snapshots live in the schema ``ch2_gate``, which a run drops at its start and its end. The script
+takes no lock and prints counts and differences, never a time. Exit 0 green, 1 a difference, 2 a usage error.
+
+Usage: python scripts/validation/ch2_derived_rebuild.py --project <slug> [--step states|results|all]
+"""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import TYPE_CHECKING, Any, Final
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Callable, Sequence
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import ch2_seed_rows as seed
+
+
+SCHEMA: Final = 'ch2_gate'
+STATE_TABLES: Final = {
+    'item_state': 'item_key::text',
+    'box_state': "item_key::text || '/' || box_id",
+}
+VOLATILE: Final = ('created_at', 'updated_at')
+REPLAY_TABLES: Final = (
+    'detections', 'class_opinions', 'item_region_results', 'probe_predictions', 'item_scores',
+    'item_projections', 'assist_answers',
+)  # fmt: skip
+"""Result tables no other table points at (a key that changes on re-insert would orphan a child)."""
+SHOW: Final = 20
+
+
+@dataclass
+class Diff:
+    """Rows of two snapshots that differ: present on one side only, or with another hash."""
+
+    missing: list[str] = field(default_factory=list)
+    """In the earlier snapshot, gone after the rebuild."""
+    extra: list[str] = field(default_factory=list)
+    changed: list[str] = field(default_factory=list)
+    total: int = 0
+
+    @property
+    def ok(self) -> bool:
+        return not (self.missing or self.extra or self.changed or self.total)
+
+    def render(self, name: str) -> str:
+        if self.ok:
+            return f'{name}: equal'
+        return (
+            f'{name}: {self.total} rows differ; missing={self.missing[:SHOW]} '
+            f'extra={self.extra[:SHOW]} changed={self.changed[:SHOW]}'
+        )
+
+
+def classify(pairs: Sequence[tuple[str, str | None, str | None]], total: int | None = None) -> Diff:
+    """``pairs`` are ``(key, hash before, hash after)`` for rows whose hashes differ."""
+    diff = Diff(total=len(pairs) if total is None else total)
+    for key, before, after in pairs:
+        if after is None:
+            diff.missing.append(key)
+        elif before is None:
+            diff.extra.append(key)
+        else:
+            diff.changed.append(key)
+    return diff
+
+
+def _snapshot(conn: Any, project: uuid.UUID, table: str, key: str, tag: str) -> None:
+    drops = ', '.join(f"'{c}'" for c in VOLATILE)
+    conn.execute(
+        f'CREATE TABLE {SCHEMA}.{table}_{tag} AS SELECT {key} AS k, '  # nosec B608  fixed names
+        f'md5((to_jsonb(t) - ARRAY[{drops}])::text) AS h FROM {table} t WHERE project_id = %s',
+        (project,),
+    )
+    conn.execute(f'ALTER TABLE {SCHEMA}.{table}_{tag} ADD PRIMARY KEY (k)')  # nosec B608
+
+
+def _compare(conn: Any, table: str) -> Diff:
+    b, a = f'{SCHEMA}.{table}_before', f'{SCHEMA}.{table}_after'
+    where = f'FROM {b} b FULL JOIN {a} a ON a.k = b.k WHERE b.h IS DISTINCT FROM a.h'
+    total = conn.execute(f'SELECT count(*) {where}').fetchone()[0]  # nosec B608
+    rows = conn.execute(
+        f'SELECT coalesce(b.k, a.k), b.h, a.h {where} ORDER BY 1 LIMIT {SHOW}'  # nosec B608
+    ).fetchall()
+    return classify(rows, total)
+
+
+def _vector_digest(conn: Any, project: uuid.UUID) -> dict[str, tuple[int, int]]:
+    """Per vector table of the project: row count and an order-free sum of row hashes."""
+    names = conn.execute(
+        "SELECT 'vec.v' || p.lock_key || '_' || s.space_key FROM embedding_spaces s "
+        'JOIN projects p ON p.id = s.project_id WHERE s.project_id = %s',
+        (project,),
+    ).fetchall()
+    out = {}
+    for (name,) in names:
+        out[name] = conn.execute(
+            f"SELECT count(*), coalesce(sum(('x' || left(md5(t::text), 15))::bit(60)::bigint), 0) FROM {name} t"  # nosec B608
+        ).fetchone()
+    return out
+
+
+def _drop_derived(conn: Any, project: uuid.UUID) -> None:
+    """Empty the derived tables of the project: the state, the summaries and the delta log."""
+    from src.db.repos.sum_compact import SPECS
+
+    tables = [*STATE_TABLES, *(spec.table for spec in SPECS), 'sum_deltas']
+    for table in dict.fromkeys(tables):
+        conn.execute(f'DELETE FROM {table} WHERE project_id = %s', (project,))  # nosec B608  names of the code
+
+
+def _anchor(conn: Any, project: uuid.UUID) -> int:
+    """Claims about an item or box that no item row of its photo matches (must be none)."""
+    return int(
+        conn.execute(
+            "SELECT count(*) FROM claims c WHERE c.project_id = %s AND c.subject_kind IN ('item', 'box') "
+            'AND NOT EXISTS (SELECT 1 FROM items i WHERE i.photo_key = c.photo_key AND i.crop_id = c.subject_crop_id)',
+            (project,),
+        ).fetchone()[0]
+    )
+
+
+def _run_rebuild(project: uuid.UUID) -> tuple[Any, dict[int, int]]:
+    """``rebuild_states`` (it writes the deltas of the rows it stores), then ``rebuild_tallies``."""
+    from src.db.engine import run_with_engine
+
+    async def both() -> tuple[Any, dict[int, int]]:
+        outcome = await seed.refold(project)
+        return outcome, await seed.settle(project)
+
+    return asyncio.run(run_with_engine(both(), 'op-ch2-rebuild'))
+
+
+def _report(name: str, ok: bool, detail: str) -> bool:
+    sys.stdout.write(f'{"PASS" if ok else "FAIL"} {name}: {detail}\n')
+    return ok
+
+
+def _states_round(
+    conn: Any, project: uuid.UUID, disturb: Callable[[], None] | None = None
+) -> list[bool]:
+    for table, key in STATE_TABLES.items():
+        _snapshot(conn, project, table, key, 'before')
+    vectors_before = _vector_digest(conn, project)
+    states_before = {t: conn.execute(f'SELECT count(*) FROM {t} WHERE project_id = %s', (project,)).fetchone()[0]  # nosec B608
+                     for t in STATE_TABLES}  # fmt: skip
+    if disturb is not None:
+        disturb()
+    _drop_derived(conn, project)
+    conn.commit()
+    outcome, corrected = _run_rebuild(project)
+    conn.commit()
+    results = [
+        _report(
+            'rebuild_states',
+            outcome.finished,
+            f'{outcome.items_seen} items, {outcome.rows_written} rows written',
+        )
+    ]
+    for table, key in STATE_TABLES.items():
+        _snapshot(conn, project, table, key, 'after')
+        diff = _compare(conn, table)
+        results.append(
+            _report(
+                f'{table} equals before ({states_before[table]} rows)', diff.ok, diff.render(table)
+            )
+        )
+    results.append(
+        _report(
+            'rebuild_tallies corrects no key',
+            not any(corrected.values()),
+            f'corrected per kind: {corrected}',
+        )
+    )
+    results.append(
+        _report(
+            'vector tables untouched',
+            _vector_digest(conn, project) == vectors_before,
+            f'{len(vectors_before)} table(s)',
+        )
+    )
+    return results
+
+
+def _replay_results(conn: Any, project: uuid.UUID) -> dict[str, int]:
+    """Save, empty and write back the rebuildable result rows; the rows saved per table."""
+    saved: dict[str, int] = {}
+    for table in REPLAY_TABLES:
+        cols = [
+            r[0]
+            for r in conn.execute(
+                'SELECT column_name FROM information_schema.columns WHERE table_name = %s '
+                "AND table_schema = 'public' AND is_identity = 'NO' ORDER BY ordinal_position",
+                (table,),
+            )
+        ]
+        marks = [f'{c} IS NULL' for c in ('op_id', 'import_id') if c in cols]
+        rebuildable = ' AND '.join(['project_id = %s', *marks])
+        names = ', '.join(cols)
+        copy = f'{SCHEMA}.{table}_saved'
+        conn.execute(
+            f'CREATE TABLE {copy} AS SELECT {names} FROM {table} WHERE {rebuildable}',  # nosec B608
+            (project,),
+        )
+        saved[table] = conn.execute(f'SELECT count(*) FROM {copy}').fetchone()[0]  # nosec B608
+        conn.execute(f'DELETE FROM {table} WHERE {rebuildable}', (project,))  # nosec B608
+        conn.execute(f'INSERT INTO {table} ({names}) SELECT {names} FROM {copy}')  # nosec B608
+    return saved
+
+
+def _results_round(conn: Any, project: uuid.UUID) -> list[bool]:
+    saved: dict[str, int] = {}
+
+    def disturb() -> None:
+        saved.update(_replay_results(conn, project))
+
+    results = _states_round(conn, project, disturb)
+    unattached = _anchor(conn, project)
+    results.append(_report('result rows written back', True, str(saved)))
+    results.append(
+        _report('every claim attaches to an item', unattached == 0, f'{unattached} unattached')
+    )
+    return results
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = seed.project_parser(__doc__.split('\n\n')[0])
+    parser.add_argument('--step', choices=('states', 'results', 'all'), default='all')
+    args = parser.parse_args(argv)
+    try:
+        slug = seed.require_project(args.project)
+        with seed.connect_super() as sa:
+            conn = seed.raw_of(sa)
+            project = seed.project_id_of(conn, slug)
+            conn.execute(f'DROP SCHEMA IF EXISTS {SCHEMA} CASCADE')
+            conn.execute(f'CREATE SCHEMA {SCHEMA}')
+            results: list[bool] = []
+            try:
+                if args.step in ('states', 'all'):
+                    results += _states_round(conn, project)
+                    conn.execute(f'DROP SCHEMA {SCHEMA} CASCADE')
+                    conn.execute(f'CREATE SCHEMA {SCHEMA}')
+                if args.step in ('results', 'all'):
+                    results += _results_round(conn, project)
+            finally:
+                conn.rollback()
+                conn.execute(f'DROP SCHEMA IF EXISTS {SCHEMA} CASCADE')
+                conn.commit()
+    except seed.GateScriptError as exc:
+        sys.stderr.write(f'error: {exc}\n')
+        return 2
+    return 0 if all(results) else 1
+
+
+if __name__ == '__main__':
+    sys.exit(main())

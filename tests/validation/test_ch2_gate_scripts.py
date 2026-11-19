@@ -1,0 +1,127 @@
+"""Offline tests of the pure parts of the chapter 2 gate scripts (scripts/validation/ch2_*)."""
+
+from __future__ import annotations
+
+import importlib.util
+import subprocess
+import sys
+from pathlib import Path
+
+import pytest
+
+
+ROOT = Path(__file__).resolve().parents[2]
+SCRIPTS = ROOT / 'scripts' / 'validation'
+
+
+def _load(name: str):
+    sys.path.insert(0, str(SCRIPTS))
+    try:
+        spec = importlib.util.spec_from_file_location(name, SCRIPTS / f'{name}.py')
+        assert spec is not None
+        assert spec.loader is not None
+        module = importlib.util.module_from_spec(spec)
+        sys.modules[name] = module
+        spec.loader.exec_module(module)
+        return module
+    finally:
+        sys.path.remove(str(SCRIPTS))
+
+
+seed = _load('ch2_seed_rows')
+rebuild = _load('ch2_derived_rebuild')
+load = _load('ch2_two_process_load')
+
+
+def test_two_result_sets_that_differ_in_one_row_are_reported() -> None:
+    diff = rebuild.classify([('2', 'b', 'x')])
+    assert diff.changed == ['2']
+    assert not diff.ok
+    assert '2' in diff.render('item_state')
+    assert rebuild.classify([]).ok
+
+
+def test_rows_on_one_side_only_are_missing_or_extra() -> None:
+    diff = rebuild.classify([('2', 'b', None), ('3', None, 'c')])
+    assert (diff.missing, diff.extra, diff.changed) == (['2'], ['3'], [])
+
+
+def test_lost_and_duplicated_claims_are_found() -> None:
+    lost, duplicated = load.acked_missing(['a', 'b', 'c'], ['a', 'a', 'c'])
+    assert (lost, duplicated) == (['b'], ['a'])
+
+
+def test_every_process_draws_the_same_objects() -> None:
+    orders = load.split_work(list(range(10)), 3, 1)
+    assert all(sorted(o) == list(range(10)) for o in orders)
+    assert orders[0] != orders[1]
+
+
+def test_the_plan_marks_half_the_detectors_and_one_percent_excluded() -> None:
+    plans = [seed.plan_item(i) for i in range(10_000)]
+    assert sum(p.detector for p in plans) == 5_000
+    assert sum(p.excluded for p in plans) == 100
+    assert seed.read_plan_tests  # the list parser is the same module
+
+
+def test_the_shipped_plan_list_is_valid() -> None:
+    names = seed.read_plan_tests()
+    assert 'tests/db/test_state_plans.py' in names
+    assert len(names) == 21
+
+
+@pytest.mark.parametrize(
+    'content',
+    [
+        'tests/db/a.py\n\ntests/db/b.py\n',
+        'tests/db/a.py\ntests/db/a.py\n',
+        'tests/x/a.py\n',
+        'tests/db/../x.py\n',
+    ],
+)
+def test_a_blank_duplicate_or_outside_line_is_refused(tmp_path: Path, content: str) -> None:
+    path = tmp_path / 'list.txt'
+    path.write_text(content)
+    with pytest.raises(seed.GateScriptError):
+        seed.read_plan_tests(path)
+
+
+def test_a_missing_project_name_is_refused() -> None:
+    for value in (None, '', '  '):
+        with pytest.raises(seed.GateScriptError):
+            seed.require_project(value)
+
+
+@pytest.mark.parametrize(
+    'script', ['ch2_seed_rows.py', 'ch2_derived_rebuild.py', 'ch2_two_process_load.py']
+)
+def test_every_script_prints_usage_and_refuses_a_missing_project(script: str) -> None:
+    path = str(SCRIPTS / script)
+    ok = subprocess.run(
+        [sys.executable, path, '--help'], capture_output=True, text=True, timeout=60, check=False
+    )
+    assert ok.returncode == 0
+    assert 'usage' in ok.stdout.lower()
+    bad = subprocess.run(
+        [sys.executable, path], capture_output=True, text=True, timeout=60, check=False
+    )
+    assert bad.returncode == 2
+
+
+def _gate(*args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ['bash', str(SCRIPTS / 'ch2_gate.sh'), *args],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        check=False,
+    )
+
+
+def test_the_gate_script_needs_a_project_and_knows_its_parts() -> None:
+    assert _gate().returncode == 2
+    bad = _gate('--project', 'p', '--only', 'nothing')
+    assert bad.returncode == 2
+    assert 'one of seed rebuild load plans schema' in bad.stderr
+    assert _gate('--project', 'p', '--only', 'seed').returncode == 2  # no --rows
+    assert _gate('--help').returncode == 0
