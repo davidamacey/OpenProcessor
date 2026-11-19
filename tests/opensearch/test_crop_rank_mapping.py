@@ -45,7 +45,7 @@ def test_the_items_body_accepts_every_rank_the_api_serves(rank: int) -> None:
 def test_the_quality_migration_puts_the_same_type_as_the_body() -> None:
     client = _PutMappingRecorder()
     asyncio.run(ensure_items_quality_fields(client))  # type: ignore[arg-type]
-    put = client.bodies[0]['properties']['crop_rank_in_image']
+    put = {k: v for b in client.bodies for k, v in b['properties'].items()}['crop_rank_in_image']
     assert put == _items_body()['mappings']['properties']['crop_rank_in_image']
 
 
@@ -83,3 +83,54 @@ def test_a_type_conflict_log_names_the_field_and_the_way_out(
     assert event == 'curation_mapping_migration_failed'
     assert kw['fields'] == ['crop_rank_in_image']
     assert 're-ingest' in kw['hint']
+
+
+class _ByteIndex:
+    """An items index created before the rank was mapped ``short``: it keeps ``byte``."""
+
+    def __init__(self) -> None:
+        self.put_fields: list[str] = []
+        self.indices = self
+
+    async def put_mapping(self, index: str, body: dict[str, Any]) -> dict[str, Any]:
+        from opensearchpy.exceptions import RequestError
+
+        fields = list(body['properties'])
+        if 'crop_rank_in_image' in fields:
+            raise RequestError(
+                400,
+                'illegal_argument_exception',
+                'mapper [crop_rank_in_image] cannot be changed from type [byte] to [short]',
+            )
+        self.put_fields.extend(fields)
+        return {'acknowledged': True}
+
+
+def test_the_quality_migration_keeps_the_byte_rank_of_an_old_index() -> None:
+    client = _ByteIndex()
+    result = asyncio.run(ensure_items_quality_fields(client))  # type: ignore[arg-type]
+    assert result['acknowledged'] is True
+    assert client.put_fields == [
+        'crop_area_norm',
+        'blur_lap_var',
+        'blur_lap_ratio',
+        'blur_full_var',
+    ]
+
+
+def test_the_bootstrap_of_an_old_byte_index_does_not_fail(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from unittest.mock import AsyncMock
+
+    from src.services.curation import index_bootstrap
+
+    monkeypatch.setattr(index_bootstrap, 'create_curation_indexes', AsyncMock())
+    ok = AsyncMock(return_value={'acknowledged': True})
+    for name in (
+        n
+        for n in vars(index_bootstrap)
+        if n.startswith('ensure_') and n not in ('ensure_indexes', 'ensure_items_quality_fields')
+    ):
+        monkeypatch.setattr(index_bootstrap, name, ok)
+    assert asyncio.run(index_bootstrap._create_and_migrate(_ByteIndex())) is True
