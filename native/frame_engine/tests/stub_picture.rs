@@ -226,3 +226,20 @@ async fn the_region_branch_answers_one_row_per_given_box() {
     };
     assert_eq!(shape, &[2, 4]);
 }
+
+#[tokio::test]
+async fn the_stub_answers_a_real_quad_per_text_line() {
+    const OCR_PLAN: &str = r#"{"version": 1, "branches": ["ocr"], "crops": "none", "ocr": {"detector": "tdet", "recogniser": "trec", "batch": 2, "max_lines": 8, "det_side": 64, "det_limit": "max"}}"#;
+    let a = answer(&decoding(), &jpeg([200, 30, 30]), OCR_PLAN).await;
+    let Tensor::Fp32 { shape, data } = output(&a, "ocr_quads") else {
+        panic!("ocr_quads")
+    };
+    assert_eq!(shape, &[2, 8]);
+    for quad in data.chunks(8) {
+        let xs: Vec<f32> = quad.iter().step_by(2).copied().collect();
+        let ys: Vec<f32> = quad.iter().skip(1).step_by(2).copied().collect();
+        assert!(xs[1] > xs[0] && ys[2] > ys[1], "not degenerate: {quad:?}");
+        assert!(xs.iter().all(|x| (0.0..=160.0).contains(x)), "{quad:?}");
+        assert!(ys.iter().all(|y| (0.0..=120.0).contains(y)), "{quad:?}");
+    }
+}

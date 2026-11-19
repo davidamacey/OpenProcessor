@@ -237,6 +237,26 @@ fn face_tensor(name: &str) -> Option<Tensor> {
     })
 }
 
+/// One quad per stub line, in frame pixels as the engine answers: the 10% to 90% rectangle of the
+/// frame, corners clockwise from the top left.
+fn ocr_quads(frame: (u32, u32)) -> Tensor {
+    let (w, h) = (frame.0 as f32, frame.1 as f32);
+    let quad = [
+        0.1 * w,
+        0.1 * h,
+        0.9 * w,
+        0.1 * h,
+        0.9 * w,
+        0.9 * h,
+        0.1 * w,
+        0.9 * h,
+    ];
+    Tensor::Fp32 {
+        shape: vec![DETECTIONS as i64, 8],
+        data: quad.repeat(DETECTIONS),
+    }
+}
+
 /// The stub's value for the tensor `name`; `rows` is the number of crops (the stored boxes, or
 /// the stub's detections); `det` the detections of a plan that has the `detect` branch.
 fn tensor(
@@ -288,7 +308,7 @@ fn tensor(
             shape: vec![d],
             data: vec![true; DETECTIONS],
         },
-        "ocr_quads" => fp32(&[d, 8], 0.0),
+        "ocr_quads" => ocr_quads(frame),
         "ocr_texts" => bytes(&[b"STOP".as_slice(), "caf\u{e9}".as_bytes()]),
         "ocr_scores" => fp32(&[d], 0.9),
         "ocr_char_min" => fp32(&[d], 0.8),
