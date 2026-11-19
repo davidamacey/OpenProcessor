@@ -250,6 +250,10 @@ def probe_vlm_endpoint(api: Any, name: str) -> None:
     assert probed.json()['ok'] is True, probed.text
 
 
+# 120 s failed the classes freeze and merge in three gate runs under host load 8-19 (they pass alone).
+NEAR_DUPLICATES_SETTLE_S = 360.0
+
+
 def run_near_duplicates(api: Any, prefix: str = PROJECT_PREFIX) -> None:
     """Build the image- then item-level near-duplicate groups and wait until neither is stale.
 
@@ -285,7 +289,9 @@ def run_near_duplicates(api: Any, prefix: str = PROJECT_PREFIX) -> None:
         status = api.get(f'{prefix}/near_duplicates/status').json()
         return all(not lv['stale_reasons'] for lv in status['levels'])
 
-    assert wait_until(settled, timeout=120), api.get(f'{prefix}/near_duplicates/status').text
+    assert wait_until(settled, timeout=NEAR_DUPLICATES_SETTLE_S), api.get(
+        f'{prefix}/near_duplicates/status'
+    ).text
 
 
 def create_project(api: Any, slug: str, display_name: str, *, timeout: float = 180.0) -> None:
