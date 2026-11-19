@@ -1,10 +1,12 @@
-"""Ingest -> crops/status round trip through the real app.
+"""Ingest -> indexed docs/status round trip through the real app.
 
 Ingests two images through ``POST /curation/ingest/batch`` against a
-fake OpenSearch + a scripted detector/PE-encoder, then asserts
-``GET /curation/crops`` lists both items with the quality fields
-(``crop_area_norm``, ``blur_lap_var``, ``blur_lap_ratio``) populated,
-and ``GET /curation/ingest/status`` reflects the new images.
+fake OpenSearch + a scripted detector/PE-encoder, then asserts the
+indexed docs carry the quality fields (``crop_area_norm``,
+``blur_lap_var``, ``blur_lap_ratio``) and ``GET /curation/ingest/status``
+reflects the new images. ``GET /curation/crops`` is not read here: the
+object list reads the record in PostgreSQL, which this offline world has
+none of (a round trip into the list is a ``db``-tier test).
 
 Per this repo's house rule (don't add the repo's first live-stack
 dependency), this fakes the OpenSearch/Triton I/O boundary
@@ -65,7 +67,7 @@ def client(
         yield c
 
 
-def test_ingest_batch_then_crops_and_status(
+def test_ingest_batch_then_indexed_docs_and_status(
     client: TestClient,
     fake_opensearch: FakeOpenSearch,
     fake_triton: FakeTritonPool,
@@ -91,21 +93,6 @@ def test_ingest_batch_then_crops_and_status(
     payload = resp.json()
     assert payload['summary']['successful'] == 2
     assert payload['summary']['crops_indexed'] == 2
-
-    crops_resp = client.get('/curation/projects/default/crops')
-    assert crops_resp.status_code == 200, crops_resp.text
-    crops_payload = crops_resp.json()
-    items = crops_payload.get('items') or crops_payload.get('crops') or crops_payload
-    assert isinstance(items, list)
-    assert len(items) == 2
-    for item in items:
-        # crops.py's wire model surfaces crop_area_norm/crop_rank_in_image/
-        # blur_lap_ratio (not blur_lap_var, which is diagnostic-only and
-        # excluded from that response by design) -- checked against the
-        # response here, and against the raw OpenSearch doc below.
-        assert item.get('crop_area_norm') is not None
-        assert item.get('blur_lap_ratio') is not None
-        assert item.get('crop_rank_in_image') is not None
 
     assert len(fake_opensearch.items) == 2
     for doc in fake_opensearch.items.values():
