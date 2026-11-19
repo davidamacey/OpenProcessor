@@ -17,6 +17,8 @@ from typing import Any
 
 import pytest
 
+from src.services.core_encoder import core_encoder
+
 from ._ingest_support import picture
 from .conftest import refresh, wait_until
 
@@ -29,7 +31,6 @@ STUB_OCR_TEXT = ' '.join(STUB_OCR_LINES)
 # The stub finds `DETECTIONS` faces in every picture (native/frame_engine/src/stub.rs).
 STUB_FACES = 2
 FACE_DIM = 512
-CLIP_DIM = 512
 
 
 def _docs(opensearch: Any, index: str, image_id: str) -> list[dict[str, Any]]:
@@ -77,9 +78,9 @@ def test_core_ingest_writes_faces_embeddings_and_ocr(api: Any, opensearch: Any) 
     assert {len(f[VECTOR_FIELD['visual_search_faces']]) for f in faces} == {FACE_DIM}, faces
     global_docs = _docs(opensearch, 'visual_search_global', image_id)
     assert len(global_docs) == 1, global_docs
-    assert {len(g[VECTOR_FIELD['visual_search_global']]) for g in global_docs} == {CLIP_DIM}, (
-        global_docs
-    )
+    assert {len(g[VECTOR_FIELD['visual_search_global']]) for g in global_docs} == {
+        core_encoder().frame.width
+    }, global_docs
     ocr_docs = _docs(opensearch, 'visual_search_ocr', image_id)
     assert ocr_docs, 'no OCR document was indexed'
     assert any(STUB_OCR_LINES[0] in d[OCR_TEXT_FIELD] for d in ocr_docs), ocr_docs

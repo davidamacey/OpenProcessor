@@ -42,7 +42,11 @@ VARIANT = re.compile(r'^[0-9a-f]{16}_[0-9a-f]{8}\.jpg$')
 
 
 def _colour(i: int) -> tuple[int, int, int]:
-    return (30 + i * 7 % 200, 30 + i * 13 % 200, 30 + i * 29 % 200)
+    return (30 + i % 200, 30 + i // 200 % 200, 30 + i * 29 % 200)
+
+
+# Content dedup refuses a repeated picture, so every photo of the run needs its own colour.
+assert len({_colour(i) for i in range(PHOTOS)}) == PHOTOS, 'PHOTOS exceeds the distinct colours'
 
 
 def _project_keys() -> set[str]:
