@@ -21,7 +21,6 @@ SOURCE_MISSING = {
         'error': 'source_missing',
         'alias': 'archive',
         'root_mounted': False,
-        'image_path': '/data/archive/a.jpg',
         'message': MESSAGE,
     }
 }

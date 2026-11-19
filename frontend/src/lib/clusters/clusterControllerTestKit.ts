@@ -17,7 +17,6 @@ import type { JobView } from '$lib/types_jobs';
 export function crop(id: string, extra: Partial<Crop> = {}): Crop {
   return {
     id,
-    source_image_path: '/img.jpg',
     bbox_norm: { cx: 0.5, cy: 0.5, w: 0.4, h: 0.4 },
     class_id: null,
     class_name: null,

@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - Object lists (Matching items, Detections, Table): a total the server stopped counting at its cap reads "10,000+", one it could not count in time reads "many", and the note of items left out marks a capped count with a plus.
+- The item panel no longer shows the photo's server path (the "src:" line); the item and region rows carry no path field, and a photo is found by its id and the served image URLs.
 - The breadcrumb of an ingest profile editor links to Ingest policy (which lists the profiles), and the Settings sidebar marks Ingest policy there instead of General.
 - Boxes by detector: each detector's boxes, chip, label tag and object row carry its own colour (`--color-detector-1..6`, in served order), and box labels no longer overlap in the overlay or the editor.
 - Ingest: "Ingest N paths" is a secondary button beside the primary "Start bulk ingest"; a batch toast follows the served status (a partial result is a warning, not a success) and below 768 px sits under the top bar.

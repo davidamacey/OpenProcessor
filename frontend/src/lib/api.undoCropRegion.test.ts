@@ -40,7 +40,6 @@ describe('undoCropRegion — W8 multi-box round trip', () => {
   it('maps the restored region_boxes list, item status, revision and per-box text choice onto Crop.slots', async () => {
     const raw = {
       crop_id: 'c1',
-      image_path: '/nas/img.jpg',
       bbox_norm: [0, 0, 0.4, 0.2],
       region_boxes: [
         {

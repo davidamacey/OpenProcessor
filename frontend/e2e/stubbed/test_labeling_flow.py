@@ -61,7 +61,6 @@ def crop(i: int) -> dict:
     return make_item(
         crop_id=f'crop-{i}',
         image_id=f'img-{i}',
-        image_path=f'/nas/img-{i}.jpg',
         class_id=1,
         class_name='ducati',
         class_source='model',

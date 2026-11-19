@@ -24,7 +24,7 @@ function jsonResponse(body: unknown, status = 200) {
 }
 
 function rawItem(id: string): Record<string, unknown> {
-  return { crop_id: id, image_path: `/img/${id}.jpg`, bbox_norm: [0, 0, 1, 1] };
+  return { crop_id: id, bbox_norm: [0, 0, 1, 1] };
 }
 
 afterEach(() => {
