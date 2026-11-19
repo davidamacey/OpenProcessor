@@ -118,9 +118,16 @@ ph_combine() {
          sources:[{project:$a, include:{label_states:"all"}}, {project:$b, include:{label_states:"all"}}],
          dedup:"none"}')"
     api_json POST "${API_PREFIX}/projects/combine/preview" "$req"; expect 200
-    [[ "$(jqb '.ok')" == true ]] || fail "combine preview refused: $(snippet)"
+    if [[ "$(jqb '.ok')" != true ]]; then
+        # combine never auto-accepts: confirm the suggested mapping, as a person would, and preview again
+        preview="$(jqb '.suggested_mapping' | jq -c .)"
+        req="$(jq -c --argjson m "$preview" '. + {class_mapping:$m}' <<< "$req")"
+        api_json POST "${API_PREFIX}/projects/combine/preview" "$req"; expect 200
+        [[ "$(jqb '.ok')" == true ]] || fail "combine preview refused with the suggested mapping: $(snippet)"
+    fi
     sha="$(jqb '.preview_sha')"
-    preview="$(jqb '.suggested_mapping' | jq -c .)"
+    preview="$(jq -c --argjson s "$(jqb '.suggested_mapping')" '.class_mapping // $s' <<< "$req")"
+    ev "combine preview ok with $(jq '[.[]] | add | length' <<< "$preview") confirmed mapping rows"
     track_extra_project "${SLUG}-combined"
     api_json POST "${API_PREFIX}/projects/combine" \
         "$(jq -nc --argjson r "$req" --argjson m "$preview" --arg s "$sha" '$r + {class_mapping:$m, expected_preview_sha:$s}')"
