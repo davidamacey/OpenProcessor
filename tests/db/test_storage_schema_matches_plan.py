@@ -37,9 +37,9 @@ def test_every_table_has_the_planned_columns_in_order(catalog) -> None:
         'SELECT table_name, array_agg(column_name::text ORDER BY ordinal_position) '
         "FROM information_schema.columns WHERE table_schema = 'public' AND table_name = ANY(%s) "
         'GROUP BY table_name',
-        (sorted(plan.TABLES),),
+        (sorted(plan.TABLES_NOW),),
     ).fetchall()
-    assert {t: tuple(c) for t, c in rows} == plan.COLUMNS
+    assert {t: tuple(c) for t, c in rows} == plan.COLUMNS_NOW
 
 
 def test_the_high_volume_keys_are_identity_columns_that_always_generate(catalog) -> None:
@@ -49,7 +49,7 @@ def test_the_high_volume_keys_are_identity_columns_that_always_generate(catalog)
             "WHERE table_schema = 'public' AND identity_generation = 'ALWAYS' AND data_type = 'bigint'"
         ).fetchall()
     )
-    for table, column in plan.IDENTITY_KEYS.items():
+    for table, column in {**plan.IDENTITY_KEYS, **plan.IDENTITY_KEYS_0011}.items():
         assert found.get(table) == column
 
 
@@ -78,10 +78,47 @@ def test_every_foreign_key_of_a_new_table_is_covered_by_an_index_unless_it_point
         "WHERE c.contype = 'f' AND c.conrelid::regclass::text = ANY(%s) AND NOT EXISTS ("
         '  SELECT 1 FROM pg_index x WHERE x.indrelid = c.conrelid AND x.indkey[0] = c.conkey[1] '
         "  AND (x.indpred IS NULL OR pg_get_expr(x.indpred, x.indrelid) = '(' || a.attname || ' IS NOT NULL)'))",
-        (sorted(plan.TABLES),),
+        (sorted(plan.TABLES_NOW),),
     ).fetchall()
     uncovered = sorted((t, c) for t, c, ref in rows if ref not in ('analysers', 'claim_kinds'))
     assert uncovered == []
+
+
+def test_the_summary_views_apply_the_callers_row_security(catalog) -> None:
+    rows = catalog.execute(
+        "SELECT c.relname, coalesce('security_invoker=true' = ANY(c.reloptions), false) "
+        "FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'v'"
+    ).fetchall()
+    assert {r[0] for r in rows} == plan.VIEWS_0011
+    assert all(invoker for _, invoker in rows)
+
+
+def test_the_plain_item_state_foreign_key_index_is_replaced_by_the_sort_indexes(catalog) -> None:
+    found = {
+        r[0]
+        for r in catalog.execute(
+            "SELECT indexname FROM pg_indexes WHERE tablename = 'item_state'"
+        ).fetchall()
+    }
+    assert not (plan.DROPPED_INDEXES_0011 & found)
+    assert {
+        'ix_item_state_updated',
+        'ix_item_state_class_updated',
+        'ix_item_state_detector',
+    } <= found
+
+
+def test_the_summary_tables_carry_their_storage_parameters(catalog) -> None:
+    rows = dict(
+        catalog.execute(
+            "SELECT relname, reloptions FROM pg_class WHERE relname IN ('sum_items', 'sum_deltas', "
+            "'photo_counts', 'item_state')"
+        ).fetchall()
+    )
+    assert 'fillfactor=50' in rows['sum_items']
+    assert 'autovacuum_vacuum_threshold=10000' in rows['sum_deltas']
+    assert 'fillfactor=90' in rows['photo_counts']
+    assert 'fillfactor=90' in rows['item_state']
 
 
 def test_the_claim_kinds_are_the_domain_catalogue(catalog) -> None:

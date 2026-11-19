@@ -8,7 +8,17 @@ import datetime as dt
 import uuid
 from typing import Any, get_args
 
-from sqlalchemy import BigInteger, ForeignKey, Identity, Integer, Text, UniqueConstraint
+from sqlalchemy import (
+    BigInteger,
+    ForeignKey,
+    Identity,
+    Index,
+    Integer,
+    SmallInteger,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import REAL
@@ -42,6 +52,14 @@ class Item(Base):
     geometry_seq: Mapped[int] = mapped_column(Integer, server_default='0')
     region_seq: Mapped[int] = mapped_column(Integer, server_default='0')
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+    # copies of item_state.area and rank, written by store_states only when they change (15a 2.3)
+    sort_area: Mapped[float] = mapped_column(REAL)
+    sort_rank: Mapped[int] = mapped_column(SmallInteger)
+
+
+Index('ix_items_created', Item.project_id, Item.created_at.desc(), Item.crop_id.desc())
+Index('ix_items_sort_area', Item.project_id, Item.sort_area, Item.crop_id)
+Index('ix_items_sort_rank', Item.project_id, Item.sort_rank, Item.crop_id)
 
 
 class Detection(Base):
@@ -77,6 +95,29 @@ class Detection(Base):
         ForeignKey('dataset_imports.id', ondelete='CASCADE')
     )
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+
+
+Index(
+    'ix_detections_confidence',
+    Detection.project_id,
+    Detection.analyser_id,
+    Detection.confidence.desc().nulls_last(),
+    Detection.item_key.desc(),
+)
+Index(
+    'ix_detections_blur',
+    Detection.project_id,
+    Detection.analyser_id,
+    Detection.blur_lap_ratio,
+    Detection.item_key,
+)
+Index(
+    'ix_detections_class_name',
+    Detection.project_id,
+    Detection.analyser_id,
+    Detection.class_name,
+    Detection.item_key,
+)
 
 
 class ClassOpinion(Base):
@@ -119,6 +160,21 @@ class ClassOpinion(Base):
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
 
 
+Index('ix_class_opinions_op', ClassOpinion.op_id, postgresql_where=text('op_id IS NOT NULL'))
+Index(
+    'ix_class_opinions_raw_label',
+    ClassOpinion.project_id,
+    ClassOpinion.raw_label,
+    postgresql_where=text('raw_label IS NOT NULL'),
+)
+Index(
+    'ix_class_opinions_proposed',
+    ClassOpinion.project_id,
+    ClassOpinion.proposed_class,
+    postgresql_where=text("outcome = 'new_class_pending'"),
+)
+
+
 class RawLabelCluster(Base):
     """Clustering of VLM raw label strings (today ``vlm_label_cluster_*`` on every item)."""
 
@@ -158,6 +214,14 @@ class ItemRegionResult(Base):
     detector_chain: Mapped[list[str]] = mapped_column(ARRAY(Text()), server_default=EMPTY_ARRAY)
     set_complete: Mapped[bool | None]
     detected_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+
+
+Index(
+    'ix_item_region_results_pending',
+    ItemRegionResult.project_id,
+    ItemRegionResult.item_key,
+    postgresql_where=text("status IN ('pending_detection', 'pending_verification')"),
+)
 
 
 class ItemNote(Base):

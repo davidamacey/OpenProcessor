@@ -212,10 +212,78 @@ ADDED_FOREIGN_KEY_INDEXES = {('label_operations', 'dataset_import_id', True)}
 # What ``test_schema_matches_plan.py`` merges: every index the migration creates, by whether it is
 # partial, and the foreign keys the catalog test reads (a composite key by its first column).
 _ALL_FK_INDEXES = FOREIGN_KEY_INDEXES | ADDED_FOREIGN_KEY_INDEXES
-ALL_PARTIAL_INDEXES = PARTIAL_INDEXES | {
-    f'ix_{t}_{c}' for t, c, partial in _ALL_FK_INDEXES if partial
+
+
+# --- revision 0011_storage_indexes (15a section 2.6, 15b section 6.1), written by hand ---------------
+# The 0010 sets above stay what ``0010`` made (the offline tests render that revision); the sets below
+# are what ``0011`` adds, and ``ALL_*`` and ``COLUMNS_NOW`` are the head.
+
+TABLES_0011 = {
+    'sum_items', 'sum_review', 'sum_region', 'sum_box', 'sum_photos', 'photo_counts', 'sum_deltas',
+}  # fmt: skip
+COLUMNS_0011 = _columns(
+    """
+sum_items: project_id source class_id class_source label_source class_validated excluded holdout n
+sum_review: project_id tab class_id holdout n
+sum_region: project_id class_id region_status region_validated region_verifier n
+sum_box: project_id detector state n
+sum_photos: project_id source located n
+photo_counts: photo_key project_id items labeled validated unlabeled in_holdout
+sum_deltas: project_id kind delta_id source class_id class_source label_source class_validated excluded holdout tab region_status region_validated region_verifier detector state located photo_key partition_id run_id cluster_uid detector_class_name group_id n m conf_sum max_updated
+"""
+)  # fmt: skip
+VIEWS_0011 = {
+    'sum_items_now', 'sum_review_now', 'sum_region_now', 'sum_box_now', 'sum_photos_now',
+    'photo_counts_now',
+}  # fmt: skip
+
+# columns the revision appends to tables that exist, in the order it adds them
+ADDED_COLUMNS_0011 = {
+    'items': ('sort_area', 'sort_rank'),
+    'item_state': (
+        'detector_class_name', 'detector_confidence', 'vlm_confidence', 'vlm_class_empty',
+        'detector_analyser_id',
+    ),
+}  # fmt: skip
+COLUMNS_NOW = {
+    **{t: (*c, *ADDED_COLUMNS_0011.get(t, ())) for t, c in COLUMNS.items()},
+    **COLUMNS_0011,
 }
-ALL_PLAIN_INDEXES = PLAIN_INDEXES | {
-    f'ix_{t}_{c}' for t, c, partial in _ALL_FK_INDEXES if not partial
+TABLES_NOW = TABLES | TABLES_0011
+
+# the index each read needs (15a section 2.6, X-numbers in the migration); partial or plain
+PARTIAL_INDEXES_0011 = {
+    'ix_item_state_review_confidence', 'ix_item_state_detector', 'ix_box_state_text',
+    'ix_photos_source_identifier', 'ix_photo_capture_location', 'ix_item_region_results_pending',
+    'ix_analysis_ledger_open', 'ix_class_opinions_op', 'ix_class_opinions_raw_label',
+    'ix_class_opinions_proposed',
+}  # fmt: skip
+PLAIN_INDEXES_0011 = {
+    'ix_item_state_updated', 'ix_item_state_class_updated', 'ix_item_state_photo_rank',
+    'ix_box_state_detector_state', 'ix_box_state_state', 'ix_box_state_detector',
+    'ix_detections_confidence', 'ix_detections_blur', 'ix_detections_class_name',
+    'ix_photos_project_photo', 'ix_photos_created_brin', 'ix_photos_storage_key',
+    'ix_photo_capture_taken', 'ix_item_scores_score', 'ix_probe_predictions_entropy',
+    'ix_photo_counts_unlabeled', 'ix_items_created', 'ix_items_sort_area', 'ix_items_sort_rank',
+}  # fmt: skip
+# X1 and X2 lead with project_id and are not partial: the plain foreign-key index is redundant
+DROPPED_INDEXES_0011 = {'ix_item_state_project_id'}
+
+POLICIES_0011 = {(t, f'p_{t}_project') for t in TABLES_0011}
+FOREIGN_KEYS_0011 = {(t, 'project_id', 'projects', 'c') for t in TABLES_0011} | {
+    ('photo_counts', 'photo_key', 'photos', 'c'),
+    ('item_state', 'detector_analyser_id', 'analysers', 'a'),
 }
-ALL_FOREIGN_KEYS = FOREIGN_KEYS | ADDED_FOREIGN_KEYS
+IDENTITY_KEYS_0011 = {'sum_deltas': 'delta_id'}
+
+ALL_PARTIAL_INDEXES = (
+    PARTIAL_INDEXES
+    | {f'ix_{t}_{c}' for t, c, partial in _ALL_FK_INDEXES if partial}
+    | PARTIAL_INDEXES_0011
+)
+ALL_PLAIN_INDEXES = (
+    PLAIN_INDEXES
+    | {f'ix_{t}_{c}' for t, c, partial in _ALL_FK_INDEXES if not partial}
+    | PLAIN_INDEXES_0011
+) - DROPPED_INDEXES_0011
+ALL_FOREIGN_KEYS = FOREIGN_KEYS | ADDED_FOREIGN_KEYS | FOREIGN_KEYS_0011
