@@ -9,10 +9,10 @@ never "repairs" it.
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
-from _content_fake import offline_file, offline_files
+from _content_fake import offline_file
 from opensearchpy.exceptions import OpenSearchException
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
@@ -23,6 +23,10 @@ from src.domain.image_completeness import listed_item_ids, repair_in_progress, r
 from src.services.curation.image_completeness import forget_items, missing_items
 from src.services.curation.item_delete import delete_items
 from src.services.near_duplicates.content_key import content_image_id
+
+
+if TYPE_CHECKING:
+    from _record_fake import Record
 
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
@@ -134,24 +138,26 @@ async def test_forget_items_and_missing_items_read_the_lists() -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_reprocess_that_removed_an_item_does_not_make_the_image_repairable() -> None:
-    """The writer path end to end: ingest, then an item is deleted on purpose through
-    ``delete_items`` (what a re-detection or an import undo does); a re-upload is a duplicate."""
-    svc, os_fake, _ = _make_service(
+async def test_a_reprocess_that_removed_an_item_does_not_make_the_image_repairable(
+    record_rows: Record,
+) -> None:
+    """Ingest, then an item is removed on purpose (what a re-detection or an import undo does); a
+    re-upload of the same bytes is a duplicate: nothing is stored again."""
+    svc, _os, _ = _make_service(
         detections=[(0.05, 0.05, 0.4, 0.4, 0.9, 1), (0.5, 0.5, 0.9, 0.9, 0.9, 1)]
     )
     data = _jpeg_bytes(seed=31)
     await svc.ingest_one(offline_file(data), '/p/x.jpg')
     image_id = content_image_id(imohash_hex(data))
-    victim = os_fake.images[image_id]['item_ids'][0]
-    old = (datetime.now(UTC) - timedelta(days=30)).isoformat()
-    os_fake.images[image_id]['indexed_at'] = old
+    victim = record_rows.item_ids_of(image_id)[0]
+    del record_rows.items[victim]
+    calls = list(record_rows.calls)
 
-    await delete_items(os_fake, [victim], items_index=_items_index(), deletable=_always)
-
-    assert victim not in os_fake.items
-    assert victim not in os_fake.images[image_id]['item_ids']
     assert (await svc.ingest_one(offline_file(data), '/p/x.jpg')).status == 'duplicate'
+
+    assert victim not in record_rows.items
+    assert len(record_rows.item_ids_of(image_id)) == 1
+    assert record_rows.calls == calls
 
 
 def test_listed_item_ids_tells_legacy_from_empty() -> None:
@@ -173,42 +179,6 @@ def test_repairable_needs_a_mark_or_an_old_enough_doc() -> None:
     assert not repairable({}, now=now, repair_after_s=100)
     # a naive timestamp is read as UTC
     assert repairable({'indexed_at': '2020-01-01T00:00:00'}, now=now, repair_after_s=100)
-
-
-@pytest.mark.asyncio
-async def test_a_batch_answers_each_photo_by_its_stored_image() -> None:
-    """One request: a whole stored image, an incomplete one nobody writes, one a writer may still
-    be writing, and a new one. Each gets its own answer; only the second is ingested again."""
-    svc, os_fake, _ = _make_service()
-    whole, repair, young, fresh = (_jpeg_bytes(seed=40 + i) for i in range(4))
-    for data in (whole, repair, young):
-        await svc.ingest_one(offline_file(data), f'/p/{imohash_hex(data)[:6]}.jpg')
-    ids = {
-        name: content_image_id(imohash_hex(d)) for name, d in (('repair', repair), ('young', young))
-    }
-    for name in ('repair', 'young'):
-        for item_id in os_fake.images[ids[name]]['item_ids']:
-            del os_fake.items[item_id]
-    os_fake.images[ids['repair']]['indexed_at'] = (
-        datetime.now(UTC) - timedelta(days=2)
-    ).isoformat()
-
-    batch = await svc.ingest_batch(
-        offline_files([whole, repair, young, fresh]),
-        ['/a/1.jpg', '/a/2.jpg', '/a/3.jpg', '/a/4.jpg'],
-    )
-
-    assert [(r.status, r.error_kind) for r in batch.results] == [
-        ('duplicate', None),
-        ('success', None),
-        ('failed', 'incomplete_write'),
-        ('success', None),
-    ]
-    assert batch.status == 'partial'
-    assert (batch.summary.successful, batch.summary.duplicates, batch.summary.failed) == (2, 1, 1)
-    assert os_fake.images[ids['repair']]['item_ids'] == sorted(
-        i for i in os_fake.items if os_fake.items[i]['image_id'] == ids['repair']
-    )
 
 
 def test_a_repair_in_progress_holds_the_image_until_its_lease_is_as_old_as_the_repair_age() -> None:

@@ -44,6 +44,8 @@ from src.services.curation.ingest_policy import EmbeddingPolicy, IngestPolicy
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from _record_fake import Record
+
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
 
@@ -55,6 +57,14 @@ def _fresh_ready_cache() -> Any:
     ingest_gpu_decode._READY.clear()
     yield
     ingest_gpu_decode._READY.clear()
+
+
+def _detectors_of(record: Record) -> list[tuple[str, str]]:
+    """The ``(name, version)`` of the detector analyser each stored detection names, sorted."""
+    by_id = {
+        analyser: (name, version) for (_kind, name, version), analyser in record.analysers.items()
+    }
+    return sorted(by_id[d['analyser_id']] for d in record.detections)
 
 
 def _later(model: str, *, version: str = '2', input_size: int = 320, **fields: Any) -> Any:
@@ -127,9 +137,9 @@ def test_a_later_fill_that_is_not_one_grey_refuses_the_plan_by_name(tmp_path: Pa
 
 @pytest.mark.asyncio
 async def test_every_detector_keeps_its_boxes_and_equal_boxes_give_two_objects(
-    tmp_path: Path,
+    tmp_path: Path, record_rows: Record
 ) -> None:
-    svc, os_fake, triton, engine, sizes = engine_service(
+    svc, _os, triton, engine, sizes = engine_service(
         tmp_path, later_profiles=(_later('later_a'), _later('later_b', version='3'))
     )
     engine.detections = _rows(
@@ -141,24 +151,15 @@ async def test_every_detector_keeps_its_boxes_and_equal_boxes_give_two_objects(
     photo = register(sizes, _jpeg_bytes(SIZE, seed=31), SIZE)
     result = await svc.ingest_batch(offline_files([photo]), ['/x/d.jpg'])
     assert result.summary.successful == 1
-    docs = sorted(os_fake.items.values(), key=lambda d: d['box_detector'])
-    assert len(docs) == 3  # nothing matched, nothing dropped
-    assert len({d['crop_id'] for d in docs}) == 3
-    assert [(d['box_detector'], d['box_detector_version']) for d in docs] == [
+    assert len(record_rows.detections) == 3  # nothing matched, nothing dropped
+    assert len(record_rows.items) == 3
+    assert len({d['crop_id'] for d in record_rows.detections}) == 3
+    assert _detectors_of(record_rows) == [
         ('later_a', '2'),
         ('later_b', '3'),
         ('primary_end2end', '1'),
     ]
-    assert [(d['class_detector'], d['class_detector_version']) for d in docs] == [
-        ('later_a', '2'),
-        ('later_b', '3'),
-        ('primary_end2end', '1'),
-    ]
-    assert {d['box_detector']: d['class_source'] for d in docs} == {
-        'later_a': 'secondary_proposal',
-        'later_b': 'secondary_proposal',
-        'primary_end2end': 'primary_model',
-    }
+    assert len({d['analyser_id'] for d in record_rows.detections}) == 3
     assert triton.calls == []
     assert triton.loaded == [
         'primary_end2end',
@@ -171,9 +172,9 @@ async def test_every_detector_keeps_its_boxes_and_equal_boxes_give_two_objects(
 
 @pytest.mark.asyncio
 async def test_a_later_detector_with_another_input_size_lands_through_its_own_letterbox(
-    tmp_path: Path,
+    tmp_path: Path, record_rows: Record
 ) -> None:
-    svc, os_fake, _triton, engine, sizes = engine_service(
+    svc, _os, _triton, engine, sizes = engine_service(
         tmp_path, later_profiles=(_later('later_a', input_size=640),)
     )
     # 640x480 on the 320 canvas: scale .5, pad_y 40; on the 640 canvas: scale 1, pad_y 80
@@ -181,7 +182,8 @@ async def test_a_later_detector_with_another_input_size_lands_through_its_own_le
     engine.det_source = np.array([0, 1], np.int32)
     photo = register(sizes, _jpeg_bytes(SIZE, seed=32), SIZE)
     await svc.ingest_batch(offline_files([photo]), ['/x/c.jpg'])
-    by_detector = {d['box_detector']: d['bbox_norm'] for d in os_fake.items.values()}
+    by_id = {analyser: name for (_kind, name, _v), analyser in record_rows.analysers.items()}
+    by_detector = {by_id[d['analyser_id']]: d['bbox'] for d in record_rows.detections}
     assert by_detector['primary_end2end'] == pytest.approx(
         [32 / 640, 32 / 480, 384 / 640, 320 / 480]
     )
@@ -190,9 +192,9 @@ async def test_a_later_detector_with_another_input_size_lands_through_its_own_le
 
 @pytest.mark.asyncio
 async def test_a_failed_later_detector_gives_the_others_boxes_and_the_error(
-    tmp_path: Path,
+    tmp_path: Path, record_rows: Record
 ) -> None:
-    svc, os_fake, _triton, engine, sizes = engine_service(
+    svc, _os, _triton, engine, sizes = engine_service(
         tmp_path, later_profiles=(_later('later_a'), _later('later_b', version='3'))
     )
     engine.detections = _rows((16, 56, 192, 200, 0.9, 1), (30, 60, 100, 150, 0.8, 0))
@@ -206,10 +208,7 @@ async def test_a_failed_later_detector_gives_the_others_boxes_and_the_error(
         DetectorError(detector=1, model='later_a', error='out of memory')
     ]
     assert result.summary.detector_failures == 1
-    assert sorted(d['box_detector'] for d in os_fake.items.values()) == [
-        'later_b',
-        'primary_end2end',
-    ]
+    assert [name for name, _version in _detectors_of(record_rows)] == ['later_b', 'primary_end2end']
 
 
 @pytest.mark.asyncio

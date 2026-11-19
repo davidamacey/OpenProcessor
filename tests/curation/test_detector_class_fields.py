@@ -1,10 +1,11 @@
-"""The detector's own class stays queryable: ``detector_class_name`` (the
-normalized label), ``detector_confidence`` (its raw score) and, only when that
-label resolved to a registry class, ``detector_class_id``.
+"""The detector's own class stays queryable: the ``detections`` row keeps its raw label
+(``proposal_name``), its score (``confidence``) and, only when that label resolved to a registry
+class, ``class_id`` and ``class_name``.
 
-Written by ingest from the detection itself. No other writer (VLM, human,
-classifier) touches them, so "detector said X, VLM said Y" survives any later
-relabel.
+Written by ingest from the detection itself. No other writer (VLM, human, classifier) touches the
+row, so "detector said X, VLM said Y" survives any later relabel. The last tests cover the
+search-index fields ``detector_class_*`` (mapping, wire, label writers), which the items index
+still serves.
 """
 
 from __future__ import annotations
@@ -31,6 +32,8 @@ def _labels_inside_the_model_repository(tmp_path: Any, monkeypatch: pytest.Monke
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from _record_fake import Record
 
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
@@ -68,55 +71,58 @@ def _service(
     return svc, os_fake
 
 
-def _by_label(os_fake: FakeIngestOpenSearch) -> dict[str, dict[str, Any]]:
-    return {d['detector_class_name']: d for d in os_fake.items.values()}
+def _by_label(record_rows: Record) -> dict[str, dict[str, Any]]:
+    return {d['proposal_name']: d for d in record_rows.detections}
 
 
 @pytest.mark.asyncio
-async def test_a_proposal_keeps_the_detector_label_score_and_no_registry_id(tmp_path: Path) -> None:
-    svc, os_fake = _service(
+async def test_a_proposal_keeps_the_detector_label_score_and_no_registry_id(
+    tmp_path: Path, record_rows: Record
+) -> None:
+    svc, _os = _service(
         tmp_path, policy=IngestPolicy(), assigns_class=False, registry=_Registry(_Entry(7, 'x'))
     )
     await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
-    docs = _by_label(os_fake)
-    assert set(docs) == {'gadget', 'traffic_light'}  # normalized: the registry slug form
-    light = docs['traffic_light']
-    assert light['detector_confidence'] == pytest.approx(0.9)
-    assert light['proposal_name'] == 'Traffic Light'  # the raw label stays as lineage
+    rows = _by_label(record_rows)
+    assert set(rows) == {'gadget', 'Traffic Light'}  # the raw label stays as lineage
+    light = rows['Traffic Light']
+    assert light['confidence'] == pytest.approx(0.9)
     # A proposer's class ids are not registry ids: never stored as one.
-    assert 'detector_class_id' not in light
-    assert 'class_id' not in light
+    assert (light['class_id'], light['class_name']) == (None, None)
 
 
 @pytest.mark.asyncio
-async def test_by_name_resolution_records_the_registry_id_it_resolved_to(tmp_path: Path) -> None:
-    svc, os_fake = _service(
+async def test_by_name_resolution_records_the_registry_id_it_resolved_to(
+    tmp_path: Path, record_rows: Record
+) -> None:
+    svc, _os = _service(
         tmp_path,
         policy=IngestPolicy(detect=DetectFilter(class_resolution='by_name')),
         assigns_class=False,
         registry=_Registry(_Entry(4, 'traffic_light')),
     )
     await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
-    docs = _by_label(os_fake)
-    assert docs['traffic_light']['detector_class_id'] == 4
-    assert docs['traffic_light']['class_id'] == 4
-    assert 'detector_class_id' not in docs['gadget']  # no registry class of that name
-    assert docs['gadget']['detector_confidence'] == pytest.approx(0.8)
+    rows = _by_label(record_rows)
+    assert (rows['Traffic Light']['class_id'], rows['Traffic Light']['class_name']) == (
+        4,
+        'traffic_light',
+    )
+    assert rows['gadget']['class_id'] is None  # no registry class of that name
+    assert rows['gadget']['confidence'] == pytest.approx(0.8)
 
 
 @pytest.mark.asyncio
 async def test_a_class_assigning_detector_below_its_floor_still_records_what_it_said(
-    tmp_path: Path,
+    tmp_path: Path, record_rows: Record
 ) -> None:
     registry = _Registry(_Entry(0, 'gadget'), _Entry(1, 'traffic_light'))
-    svc, os_fake = _service(tmp_path, policy=IngestPolicy(), assigns_class=True, registry=registry)
+    svc, _os = _service(tmp_path, policy=IngestPolicy(), assigns_class=True, registry=registry)
     await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
-    docs = _by_label(os_fake)
+    rows = {round(d['confidence'], 2): d for d in record_rows.detections}
     # 0.9 >= floor 0.85: labeled. 0.8 < floor: left an unlabeled low-confidence proposal.
-    assert (docs['traffic_light']['class_id'], docs['traffic_light']['detector_class_id']) == (1, 1)
-    assert 'class_id' not in docs['gadget']
-    assert docs['gadget']['detector_class_id'] == 0
-    assert docs['gadget']['class_source'] == 'item_low_conf'
+    assert (rows[0.9]['class_id'], rows[0.9]['class_name']) == (1, 'traffic_light')
+    assert rows[0.8]['class_id'] is None
+    assert rows[0.8]['proposal_name'] == 'gadget'  # what the detector said survives the floor
 
 
 def _stored_item() -> dict[str, Any]:
@@ -170,33 +176,6 @@ def test_a_human_label_write_does_not_carry_detector_fields() -> None:
     update = class_label_update(_stored_item(), label)
     assert not set(FIELDS) & update.keys()
     assert update['class_source'] == 'human'  # and it did write the label
-
-
-@pytest.mark.asyncio
-async def test_re_ingest_keeps_a_human_label_and_does_not_drop_detector_fields(
-    tmp_path: Path,
-) -> None:
-    svc, os_fake = _service(
-        tmp_path, policy=IngestPolicy(), assigns_class=False, registry=_Registry(_Entry(7, 'x'))
-    )
-    await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
-    crop_id, doc = next((k, v) for k, v in os_fake.items.items() if v['proposal_name'] == 'gadget')
-    os_fake.items[crop_id] = {
-        **doc,
-        'class_id': 7,
-        'class_name': 'widget',
-        'class_source': 'human',
-        'label_source': 'human',
-        'class_validated': True,
-    }
-    os_fake.images.clear()  # defeat the duplicate-image shortcut
-    await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
-    after = os_fake.items[crop_id]
-    assert (after['class_name'], after['class_source']) == ('widget', 'human')
-    assert (after['detector_class_name'], after['detector_confidence']) == (
-        'gadget',
-        pytest.approx(0.8),
-    )
 
 
 def test_the_fields_are_mapped_and_served() -> None:

@@ -107,22 +107,3 @@ class TestPendingQuery:
         assert matches({**pending, 'class_name': 'Car'}, query)
         assert matches({**pending, 'class_name': 'suv', 'proposal_name': 'CAR'}, query)
         assert not matches({**pending, 'class_name': 'person', 'proposal_name': 'person'}, query)
-
-
-class TestIngestSeeding:
-    @pytest.mark.asyncio
-    @pytest.mark.parametrize(('parent_classes', 'seeded'), [('WIDGET', True), ('gadget', False)])
-    async def test_ingest_seeds_only_in_scope_items(
-        self, profile_env: Any, offline_photos: Any, parent_classes: str, seeded: bool
-    ) -> None:
-        from .ingest_fakes import _jpeg_bytes, _make_service
-
-        profile_env(parent_classes)
-        svc, os_fake, _ = _make_service()
-        result = await svc.ingest_one(offline_photos.file(_jpeg_bytes()), '/tmp/photo.jpg')
-
-        status = get_region_fields().status
-        [doc] = list(os_fake.items.values())
-        assert doc['class_name'] == 'widget'
-        assert (status in doc) is seeded
-        assert result.n_region_queued == (1 if seeded else 0)

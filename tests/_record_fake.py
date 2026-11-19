@@ -92,6 +92,19 @@ class Record:
         key = self.photo_keys[image_id]
         return sorted(cid for cid, (_, photo) in self.items.items() if photo == key)
 
+    def vectors_of(self, space_key: str) -> dict[int, list[float]]:
+        """The vectors stored in a space, by subject key."""
+        return self.vectors.get(space_key, {})
+
+    def gaps_of(self, space_key: str) -> dict[int, str]:
+        """The reason each subject of a space has no vector, by subject key."""
+        space = next(s for s in self.spaces if s.space_key == space_key)
+        return self.gaps.get(space.id, {})
+
+    def detection_of(self, crop_id: str) -> dict[str, Any]:
+        """The ``detections`` row a found object wrote."""
+        return next(d for d in self.detections if d['crop_id'] == crop_id)
+
     # -- the repositories ingest_index and ingest_dedup call --------------------------------------
 
     async def list_spaces(self, _s: Any, _p: Any, **_kw: Any) -> list[Any]:
