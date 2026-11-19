@@ -210,29 +210,19 @@ async def test_every_write_bumps_the_revision(project) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_rename_and_a_merge_write_their_outbox_rows_in_the_same_transaction(
-    project,
-) -> None:
+async def test_a_rename_and_a_merge_write_no_outbox_row(project) -> None:
     async def run(s):
         a = (await repo.add_class(s, project, 'a')).class_id
         b = (await repo.add_class(s, project, 'b')).class_id
         await repo.update_class(s, project, a, name='alpha')
         await repo.merge_class(s, project, a, b)
-        rows = (
-            await s.execute(
-                text('SELECT kind, payload FROM search_projection_tasks ORDER BY created_at, kind')
-            )
-        ).all()
-        return a, b, rows
+        return (await s.execute(text('SELECT count(*) FROM search_projection_tasks'))).scalar_one()
 
-    a, b, rows = await _in_tx(project, run)
-    by_kind = dict(rows)
-    assert by_kind['class_rename'] == {'class_id': a, 'new_name': 'alpha'}
-    assert by_kind['class_merge'] == {'source_ids': [a], 'target_id': b}
+    assert await _in_tx(project, run) == 0
 
 
 @pytest.mark.asyncio
-async def test_a_rolled_back_rename_leaves_no_outbox_row(project) -> None:
+async def test_a_rolled_back_rename_leaves_the_name(project) -> None:
     async def setup(s):
         return (await repo.add_class(s, project, 'a')).class_id
 

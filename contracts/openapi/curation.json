@@ -48102,7 +48102,7 @@
     },
     "/curation/projects/{project}/classes/merge": {
       "post": {
-        "description": "Queue the merge of ``source_id`` into ``target_id``: 202 with the ``class_merge`` job.\n\nThe job deprecates the source in the registry, then bulk-relabels its crops and labels; a\nmerge whose source holds frozen ``test_holdout`` crops is refused with 409 here and again by\nthe job. ``dry_run=true`` returns ``{dry_run, source_id, target_id, would_relabel,\nvalidations_carried_over, holdout_blocking, blocked}`` and writes nothing. A human-validated\ncrop of the source class stays validated under the target.",
+        "description": "Queue the merge of ``source_id`` into ``target_id``: 202 with the ``class_merge`` job.\n\nThe job deprecates the source in the registry, then re-folds the source class's items in\nchunks through the record (nothing is copied into a search index); a\nmerge whose source holds frozen ``test_holdout`` crops is refused with 409 here and again by\nthe job. ``dry_run=true`` returns ``{dry_run, source_id, target_id, would_relabel,\nvalidations_carried_over, holdout_blocking, blocked}`` and writes nothing. A human-validated\ncrop of the source class stays validated under the target.",
         "operationId": "merge_class_curation_projects__project__classes_merge_post",
         "parameters": [
           {
@@ -48444,7 +48444,7 @@
     },
     "/curation/projects/{project}/classes/{class_id}/deprecate": {
       "post": {
-        "description": "Retire a class created by mistake that has no data yet.\n\nUnlike ``POST /classes/merge`` (which deprecates a source class while\nrelabeling its items into a target), this needs no target — it only\nflips ``deprecated`` on a class nothing references. Refuses with\n``409`` (naming the blocking count) while any item\ndoc still carries this ``class_id`` — merge instead. ``404`` for an\nunknown id. Idempotent: calling this on an already-deprecated class\njust returns it (no reference re-check). Clears any bound\n``hotkey_letter``.",
+        "description": "Retire a class created by mistake that has no data yet.\n\nUnlike ``POST /classes/merge`` (which deprecates a source class while\nrelabeling its items into a target), this needs no target — it only\nflips ``deprecated`` on a class nothing references. Refuses with\n``409`` (naming the blocking count) while any item still has this\nclass — merge instead. ``404`` for an unknown id. Idempotent: calling this on an already-deprecated class\njust returns it (no reference re-check). Clears any bound\n``hotkey_letter``.",
         "operationId": "deprecate_class_curation_projects__project__classes__class_id__deprecate_post",
         "parameters": [
           {

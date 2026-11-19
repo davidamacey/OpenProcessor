@@ -1,4 +1,4 @@
-"""A rename or a merge through the service writes its outbox row in the same transaction (2B-3)."""
+"""A rename or a merge through the service writes no outbox row: readers resolve a class by its registry row."""
 
 from __future__ import annotations
 
@@ -35,7 +35,7 @@ async def _tasks(pid: uuid.UUID) -> list[tuple[str, dict]]:
 
 
 @pytest.mark.asyncio
-async def test_rename_and_merge_each_leave_one_outbox_row(service) -> None:
+async def test_a_rename_and_a_merge_write_no_outbox_row(service) -> None:
     reg, pid = service
     a = await reg.add_class('sedan')
     b = await reg.add_class('coupe')
@@ -43,10 +43,7 @@ async def test_rename_and_merge_each_leave_one_outbox_row(service) -> None:
     assert renamed.class_name == 'saloon'
     await reg.merge_class(a, b)
 
-    assert await _tasks(pid) == [
-        ('class_rename', {'class_id': a, 'new_name': 'saloon'}),
-        ('class_merge', {'source_ids': [a], 'target_id': b}),
-    ]
+    assert await _tasks(pid) == []
 
 
 @pytest.mark.asyncio

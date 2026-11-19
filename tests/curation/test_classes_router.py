@@ -17,7 +17,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from _class_registry_fake import InMemoryRegistry
+from _class_registry_fake import InMemoryRegistry, serve_class_counts
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -256,3 +256,66 @@ def test_region_class_kind_marking_uses_a_differently_named_profiles_region_clas
         assert entry['kind'] == 'region'
     finally:
         profile_registry._reset_registry_for_tests()
+
+
+# =============================================================================
+# ``POST /classes/merge?dry_run=true``: the counts come from the summary, not a search index.
+# =============================================================================
+
+MERGE_URL = '/curation/projects/default/classes/merge'
+
+
+@pytest.fixture
+def merge_app(registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch):
+    """``(client, asked, counts)``: the app with its summary read answered by ``counts['value']``;
+    ``asked`` lists the class ids the route read, and no search client is wired at all."""
+    monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
+    from _curation_app import mount_curation_routers
+
+    from src.routers.curation import router as curation_router
+
+    app = FastAPI()
+    mount_curation_routers(app, curation_router)
+    counts = {'value': (0, 0, 0)}
+    asked = serve_class_counts(app, monkeypatch, lambda: counts['value'])
+    with TestClient(app) as client:
+        yield client, asked, counts
+
+
+def test_the_dry_run_serves_the_summary_counts_of_the_source_class(merge_app) -> None:
+    client, asked, counts = merge_app
+    counts['value'] = (0, 7, 3)  # holdout, relabel, validated
+
+    resp = client.post(MERGE_URL, params={'dry_run': 'true'}, json={'source_id': 0, 'target_id': 1})
+
+    assert resp.status_code == 200, resp.text
+    assert resp.json() == {
+        'dry_run': True,
+        'source_id': 0,
+        'target_id': 1,
+        'would_relabel': 7,
+        'validations_carried_over': 3,
+        'holdout_blocking': 0,
+        'blocked': False,
+    }
+    assert asked == [0]
+
+
+def test_a_source_class_with_frozen_holdout_items_is_refused_with_409(merge_app) -> None:
+    client, _asked, counts = merge_app
+    counts['value'] = (2, 5, 1)
+
+    resp = client.post(MERGE_URL, json={'source_id': 0, 'target_id': 1})
+
+    assert resp.status_code == 409, resp.text
+    assert '2 frozen test_holdout' in resp.json()['detail']
+
+
+def test_a_merge_into_a_deprecated_class_is_refused(merge_app, registry: InMemoryRegistry) -> None:
+    client, _asked, _counts = merge_app
+    registry.deprecate(1, True)
+
+    resp = client.post(MERGE_URL, json={'source_id': 0, 'target_id': 1})
+
+    assert resp.status_code == 400, resp.text
+    assert 'deprecated' in resp.json()['detail']
