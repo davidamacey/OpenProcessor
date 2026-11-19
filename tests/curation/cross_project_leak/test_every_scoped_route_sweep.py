@@ -52,7 +52,17 @@ import pytest
 from _route_helpers import api_routes
 from fastapi.testclient import TestClient
 
-from curation.cross_project_leak._constants import API, CLASS_NAMES, SCOPED, SLUGS, image_id
+from curation.cross_project_leak._constants import (
+    API,
+    CLASS_NAMES,
+    RECORD_IMAGES,
+    RECORD_ITEMS,
+    SCOPED,
+    SLUGS,
+    crop_wire_id,
+    image_id,
+)
+from curation.cross_project_leak._record_routes import FOREIGN_REFUSED, OWN_SERVES
 from curation.cross_project_leak._route_bodies import route_bodies, route_params
 from curation.cross_project_leak._route_tables import (
     CROP_FOR,
@@ -60,9 +70,9 @@ from curation.cross_project_leak._route_tables import (
     NO_WRITE,
     PG_ROW_IDS,
     POSTGRES_BACKED_PREFIXES,
-    READ_CROP_FOR,
     READ_IMAGE_FOR,
     READ_QUERIES,
+    RECORD_CROP_FOR,
     SLUG_QUERIES,
     STREAMING_ROUTES,
     UNBOUND_BY_DESIGN,
@@ -116,8 +126,10 @@ def _fill(
     params = route_params(slug)
     for param, row in PG_ROW_IDS.get(key, {}).items():
         params[param] = (pg_ids or {})[row]
-    if key in CROP_FOR or key in READ_CROP_FOR:
-        params['crop_id'] = f'{slug}-{(CROP_FOR | READ_CROP_FOR)[key]}'
+    if key in CROP_FOR:
+        params['crop_id'] = f'{slug}-{CROP_FOR[key]}'
+    if key in RECORD_CROP_FOR:
+        params['crop_id'] = crop_wire_id(slug, RECORD_CROP_FOR[key])
     if key in READ_IMAGE_FOR:
         params['image_id'] = image_id(slug, READ_IMAGE_FOR[key])
     if key in NAME_FOR:
@@ -158,14 +170,19 @@ def _markers(slug: str) -> tuple[str, ...]:
             for kind in ('-item', '-img', '-label', '-job', '-fp', '-campaign', '-model')
         ),
         CLASS_NAMES[slug],
+        # the wire ids of the record rows carry no slug, so each id is a marker of its own
+        *(crop_wire_id(slug, n) for n in RECORD_ITEMS),
+        *(image_id(slug, n) for n in RECORD_IMAGES),
     )
 
 
-def _written_tree(env: LeakEnv) -> dict[str, str]:
+def _written_tree(env: LeakEnv, slug: str) -> dict[str, str]:
     """What a route may have written under the sweep's root: everything but the derived-file store,
     which holds the engine's cache of cuts a read made (the cut is not a write of the project;
-    where a cut lands is checked in :func:`_sweep` against the bound project's key)."""
-    return _dir_digest([p for p in env.root.iterdir() if p.name != 'store'])
+    where a cut lands is checked in :func:`_sweep` against the bound project's key), and the
+    project's exports, which live in that store and are its data."""
+    dirs = [p for p in env.root.iterdir() if p.name != 'store']
+    return _dir_digest([*dirs, env.records[slug].resources.export_root])
 
 
 def _dir_digest(dirs: list[Path]) -> dict[str, str]:
@@ -239,9 +256,9 @@ def _sweep(
         )
         if key in PREPARE:
             PREPARE[key](env, slug)
-        tree_before = _written_tree(env) if method != 'GET' else {}
+        tree_before = _written_tree(env, slug) if method != 'GET' else {}
         store_before = store_files(env.root / 'store')
-        kwargs = bodies.get(key) or READ_QUERIES.get(key)
+        kwargs: dict[str, Any] | None = bodies.get(key) or READ_QUERIES.get(key)
         if key in SLUG_QUERIES:
             kwargs = SLUG_QUERIES[key](slug)
         if kwargs is None:
@@ -288,6 +305,12 @@ def _sweep(
         if response.status_code >= 500 and key not in EXPECTED_5XX:
             leaks.append(f'{tag}: unexpected {response.status_code} {body[:300]}')
         statuses[key] = response.status_code
+        if key in OWN_SERVES and not OWN_SERVES[key](response, slug):
+            leaks.append(
+                f"{tag}: does not serve the bound project's own seeded row "
+                f'({response.status_code} {body[:200]}): the seed is broken, or the route no '
+                'longer reads the record, so this sweep would pass without proving anything'
+            )
         if (key in READ_QUERIES or key in SLUG_QUERIES) and response.status_code == 422:
             leaks.append(f'{tag}: unmapped query (422 {body[:200]})')
         if method != 'GET':
@@ -295,13 +318,49 @@ def _sweep(
                 leaks.append(f'{tag}: unmapped body (422 {body[:200]})')
             # A write is an OpenSearch write to its own index or any file it
             # created/changed (another project's dirs are checked apart).
-            if any(w in own_indexes for w in route_writes) or _written_tree(env) != tree_before:
+            if (
+                any(w in own_indexes for w in route_writes)
+                or _written_tree(env, slug) != tree_before
+            ):
                 wrote.add(key)
             elif key not in NO_WRITE and key not in UNSEEDED_WRITES:
                 leaks.append(
                     f'{tag}: mutating route wrote nothing ({response.status_code} {body[:200]})'
                 )
     return leaks, wrote, roles, statuses
+
+
+def _read_kwargs(key: tuple[str, str], slug: str) -> dict[str, Any]:
+    """The query a read of ``key`` carries as ``slug`` (the sweep tables, as ``_sweep`` reads them)."""
+    if key in SLUG_QUERIES:
+        return SLUG_QUERIES[key](slug)
+    return READ_QUERIES.get(key, {})
+
+
+def _foreign_ids_refused(env: LeakEnv, owner: str, asker: str) -> list[str]:
+    """``asker`` is bound and names well-formed ids of rows ``owner`` holds in the record: every
+    route that reads the record answers a not-found, never the row. The same request as ``owner``
+    must serve the row first, so a missing or deleted row cannot make the refusal vacuous."""
+    client = TestClient(env.app, raise_server_exceptions=False)
+    out: list[str] = []
+    for key, refused in FOREIGN_REFUSED.items():
+        own_url = _fill(f'{SCOPED}{key[1]}', owner, key)
+        kwargs = _read_kwargs(key, owner)
+        own = client.get(own_url, **kwargs)
+        if not OWN_SERVES[key](own, owner):
+            out.append(
+                f'[{owner}] GET {key[1]}: does not serve its own row ({own.status_code} '
+                f'{own.text[:200]}), so the refusal of {asker} proves nothing'
+            )
+        foreign = client.get(
+            own_url.replace(f'/projects/{owner}/', f'/projects/{asker}/', 1), **kwargs
+        )
+        if not refused(foreign):
+            out.append(
+                f"[{asker}] GET {key[1]}: a well-formed id of {owner}'s row was not refused "
+                f'({foreign.status_code} {foreign.text[:200]})'
+            )
+    return out
 
 
 def _cache_parity(
@@ -370,7 +429,9 @@ def test_every_scoped_route_stays_inside_the_bound_project(
         | (set(READ_QUERIES) - every)
         | (set(SLUG_QUERIES) - every)
         | (set(PG_ROW_IDS) - every)
-        | (set(READ_CROP_FOR) - every)
+        | (set(RECORD_CROP_FOR) - every)
+        | (set(OWN_SERVES) - every)
+        | (set(FOREIGN_REFUSED) - every)
         | (set(READ_IMAGE_FOR) - every)
         | (set(UNREACHED_OK) - every)
         | (set(PREPARE) - every)
@@ -395,6 +456,8 @@ def test_every_scoped_route_stays_inside_the_bound_project(
     ) + sorted(set(first_dirs) - set(_dir_digest(leak_env.own_dirs[first])))
 
     leaks = leaks_first + leaks_second + skipped
+    leaks.extend(_foreign_ids_refused(leak_env, first, second))
+    leaks.extend(_foreign_ids_refused(leak_env, second, first))
     leaks.extend(_unreached(status_first, wrote, first))
     leaks.extend(_unreached(status_second, wrote, second))
     leaks.extend(f"[{second}] changed {first}'s file {p}" for p in changed)

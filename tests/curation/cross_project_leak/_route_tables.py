@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from curation.cross_project_leak._constants import SCOPED, image_id
+from curation.cross_project_leak._constants import SCOPED, crop_wire_id, image_id
 
 
 if TYPE_CHECKING:
@@ -30,14 +30,20 @@ READ_QUERIES: dict[tuple[str, str], dict[str, dict[str, str]]] = {
     ('GET', '/map/cells'): {'params': {'zoom': '4'}},
 }
 
-# Reads of a crop other than ``-item-0001``, because they need state that item does not have.
-READ_CROP_FOR: dict[tuple[str, str], str] = {
-    ('GET', '/crops/{crop_id}/region_thumbnail'): 'item-0004'
+# Reads that name an item of the record (a 32-hex wire id, ``crop_wire_id``), and which one: item 4
+# is the item that holds the box ``b1`` and has no human label.
+RECORD_CROP_FOR: dict[tuple[str, str], int] = {
+    ('GET', '/crops/{crop_id}'): 1,
+    ('GET', '/crops/{crop_id}/preview'): 1,
+    ('GET', '/crops/{crop_id}/preview_box'): 1,
+    ('GET', '/crops/{crop_id}/thumbnail'): 1,
+    ('GET', '/crops/{crop_id}/region_thumbnail'): 4,
 }
 
-# Reads of an image other than image 1: the one whose file the seed wrote under the shared
-# source root, so the pixel routes reach the file.
+# Reads of an image of the record: image 1 carries the items; the pixel routes read image 2, the
+# one whose file the seed wrote under the shared source root.
 READ_IMAGE_FOR: dict[tuple[str, str], int] = {
+    ('GET', '/images/{image_id}'): 1,
     ('GET', '/images/{image_id}/file'): 2,
     ('GET', '/images/{image_id}/thumbnail'): 2,
 }
@@ -50,7 +56,7 @@ SLUG_QUERIES: dict[tuple[str, str], Callable[[str], dict[str, dict[str, str]]]] 
     ('GET', '/near_duplicates/groups/{group_id}'): lambda _slug: {'params': {'level': 'image'}},
     ('GET', '/review/{tab}/locate'): lambda slug: {'params': {'crop_id': f'{slug}-item-0001'}},
     ('GET', '/images/locate'): lambda slug: {'params': {'target_image_id': image_id(slug)}},
-    ('GET', '/crops/locate'): lambda slug: {'params': {'crop_id': f'{slug}-item-0001'}},
+    ('GET', '/crops/locate'): lambda slug: {'params': {'crop_id': crop_wire_id(slug)}},
     ('GET', '/search/similar'): lambda slug: {'params': {'crop_id': f'{slug}-item-0001'}},
     ('GET', '/search/text'): lambda _slug: {'params': {'q': 'truck'}},
     ('GET', '/regions/training_candidates'): lambda _slug: {'params': {'mode': 'human_corrected'}},
@@ -99,11 +105,16 @@ PG_ROW_IDS: dict[tuple[str, str], dict[str, str]] = {
 # neither answers below 400 nor wrote nor is listed here (or in NO_WRITE / UNSEEDED_WRITES, which
 # carry their own reasons) fails the sweep: the request never reached the handler.
 UNREACHED_OK: dict[tuple[str, str], str] = {
+    ('GET', '/detections/summary'): (
+        'answers 400 "not moved": the embedding breakdown reads the vector tables, which lane S3 '
+        'moves (src/services/curation/detections_summary.py); the entry is refused here once the '
+        'route answers, so it cannot outlive the move'
+    ),
     ('GET', '/clusters/{cluster_uid}'): (
         'the sweep transport cannot run the painless review-tab scripts of the card aggregation, so '
         'the card is absent here (404); test_cluster_list_isolation.py proves the same route with '
         'a seeded cluster and the script twin'
-    )
+    ),
 }
 
 # Mutating routes that write nothing by design (read-only work under POST,
