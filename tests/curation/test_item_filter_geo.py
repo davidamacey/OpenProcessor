@@ -12,6 +12,8 @@ from fastapi import FastAPI
 from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
+from curation.crops_route_fakes import Scripted, script_services, scripted_client
+from curation.photo_world import ScriptedImages, images_client, script_images
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config import IndexRole, index_name
 from src.config.curation_accessors import base_curation_config
@@ -117,10 +119,15 @@ def _world() -> QueryFakeOpenSearch:
     )
 
 
-def _policy(monkeypatch: pytest.MonkeyPatch, policy: str = 'store') -> None:
+def _policy_of(policy: str) -> Any:
     async def _get() -> str:
         return policy
 
+    return _get
+
+
+def _policy(monkeypatch: pytest.MonkeyPatch, policy: str = 'store') -> None:
+    _get = _policy_of(policy)
     for module in (image_join, images_view, map_route):
         monkeypatch.setattr(module, 'get_location_policy', _get)
 
@@ -168,8 +175,17 @@ EXTRA_PARAMS: dict[str, dict[str, Any]] = {
     '/search/text': {'q': 'car'},
 }
 PATH_VALUES = {'tab': 'to_label'}
-# Routes that read the record: a photo predicate there answers 400 until the photos filter moves.
-OBJECT_LIST_ROUTES = {'/crops', '/crops/locate', '/table', '/detections/summary'}
+# The routes that read the record take wire ids (32 hex digits), not the search index's names.
+RECORD_EXTRA_PARAMS: dict[str, dict[str, Any]] = {
+    '/map/cells': {'zoom': 6},
+    '/crops/locate': {'crop_id': uuid.UUID(int=1).hex},
+    '/images/locate': {'target_image_id': uuid.UUID(int=2).hex},
+}
+# Routes that read the record: the photo predicates are SQL there (tests/storage/test_item_filter_photos.py)
+# and ``test_geo_bbox_reaches_every_route_that_reads_the_record`` proves each route hands them on.
+RECORD_ROUTES = {'/crops', '/crops/locate', '/images', '/images/locate', '/map/cells', '/table'}
+# Still refused whole: the detections summary waits for the vectors family.
+REFUSED_ROUTES = {'/detections/summary'}
 
 
 def _sent(fake: QueryFakeOpenSearch) -> str:
@@ -194,7 +210,9 @@ def _recording_world() -> _Recording:
     return _Recording({name: dict(docs) for name, docs in _world().store.items()})
 
 
-@pytest.mark.parametrize(('method', 'path'), _filter_routes())
+@pytest.mark.parametrize(
+    ('method', 'path'), [r for r in _filter_routes() if r[1] not in RECORD_ROUTES]
+)
 def test_geo_bbox_narrows_every_filter_route(
     monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest, method: str, path: str
 ) -> None:
@@ -207,7 +225,7 @@ def test_geo_bbox_narrows_every_filter_route(
     got = _client(fake, monkeypatch).request(
         method, url, params={'geo_bbox': BOX, **EXTRA_PARAMS.get(path, {})}
     )
-    if path in OBJECT_LIST_ROUTES:  # the photo predicates move to the record in lane S1b-ii
+    if path in REFUSED_ROUTES:
         assert got.status_code == 400, (path, got.text[:300])
         assert 'not available yet' in got.text
         return
@@ -236,25 +254,72 @@ def test_every_filter_route_is_known() -> None:
     }
 
 
-def test_geo_bbox_returns_only_the_images_inside(monkeypatch: pytest.MonkeyPatch) -> None:
-    client = _client(_world(), monkeypatch)
-    images = client.get(f'{BASE}/images', params={'geo_bbox': BOX}).json()
-    assert sorted(c['image_id'] for c in images['items']) == ['img-a', 'img-b']
-    assert images['join_truncated'] is False
-
-
-def test_the_object_list_refuses_a_photo_predicate_until_the_photos_filter_moves(
+def test_geo_bbox_reaches_every_route_that_reads_the_record(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    crops, images = Scripted(), ScriptedImages()
+    script_services(monkeypatch, crops)
+    script_images(monkeypatch, images)
+    maps: list[ItemFilter] = []
+    monkeypatch.setattr(map_route.map_cells, 'map_cells', _recording_map(maps))
+    monkeypatch.setattr(map_route, 'current_project_id', lambda: uuid.UUID(int=77))
     client = _client(_world(), monkeypatch)
+    asked: dict[str, GeoBox | None] = {}
+    for path in sorted(RECORD_ROUTES):
+        crops.page_calls.clear()
+        crops.locate_calls.clear()
+        images.page_calls.clear()
+        images.locate_calls.clear()
+        maps.clear()
+        got = client.get(BASE + path, params={'geo_bbox': BOX, **RECORD_EXTRA_PARAMS.get(path, {})})
+        assert got.status_code == 200, (path, got.text[:300])
+        filters = (
+            [c['filter'] for c in (*crops.page_calls, *crops.locate_calls)]
+            + [q.item_filter for q in images.page_calls]
+            + [q.item_filter for q, _id in images.locate_calls]
+            + maps
+        )
+        assert filters, path
+        asked[path] = filters[0].geo_bbox
+    assert asked == {path: GeoBox(west=7, south=46, east=9, north=48) for path in RECORD_ROUTES}
+
+
+def _recording_map(seen: list[ItemFilter]) -> Any:
+    from types import SimpleNamespace
+
+    async def map_cells(
+        _session: Any, _project: Any, _policy: str, f: ItemFilter, **_kw: Any
+    ) -> Any:
+        seen.append(f)
+        return SimpleNamespace(
+            model_dump=lambda mode: {'type': 'FeatureCollection', 'features': []}
+        )
+
+    return map_cells
+
+
+def test_the_photo_list_asks_under_the_location_policy(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Which positions a policy keeps or rounds is tests/storage/test_item_filter_photos.py.
+    script = ScriptedImages(policy='drop')
+    client = images_client(monkeypatch, script)
+    got = client.get(f'{BASE}/images', params={'geo_bbox': BOX})
+    assert got.status_code == 200, got.text
+    assert script.policies == ['drop']
+
+
+def test_the_object_list_takes_the_photo_predicates(monkeypatch: pytest.MonkeyPatch) -> None:
+    script = Scripted()
+    client = scripted_client(monkeypatch, script)
     for params in (
         {'geo_bbox': BOX},
         {'has_location': 'false'},
         {'geo_polygon': '7.9,46.0;8.1,46.0;8.0,47.5'},
     ):
         got = client.get(f'{BASE}/crops', params=params)
-        assert got.status_code == 400, params
-        assert 'photos filter has not moved' in got.json()['detail']
+        assert got.status_code == 200, (params, got.text)
+    f = script.page_calls[-1]['filter']
+    assert f.geo_polygon is not None
+    assert script.page_calls[-2]['filter'].has_location is False
 
 
 @pytest.mark.parametrize('raw', ['1,2;3,4', 'a,b;c,d;e,f', '1,2;3,4;5,95'])
@@ -278,19 +343,16 @@ def test_filter_without_join_fails_closed() -> None:
     assert joined == [{'terms': {'image_id': ['x']}}]
 
 
-def test_area_filters_follow_the_location_policy_on_the_route(
+def test_near_dup_group_on_the_photo_list_waits_for_the_near_duplicate_family(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    dropped = _client(_world(), monkeypatch, 'drop').get(f'{BASE}/images', params={'geo_bbox': BOX})
-    assert dropped.json()['items'] == []
-
-
-def test_near_dup_group_matches_item_and_image_level_members(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
+    # lane S5 moves the near-duplicate groups and restores the rule: an item or image-level member
+    monkeypatch.setattr(images_view, 'get_location_policy', _policy_of('store'))
     client = _client(_world(), monkeypatch)
-    images = client.get(f'{BASE}/images', params={'near_dup_group': str(GROUP)}).json()
-    assert [c['image_id'] for c in images['items']] == ['img-c']
+    got = client.get(f'{BASE}/images', params={'near_dup_group': str(GROUP)})
+    assert got.status_code == 400, got.text
+    assert 'near_dup_group' in got.json()['detail']
+    assert 'the near_dups filter has not moved' in got.json()['detail']
 
 
 @pytest.mark.parametrize(('method', 'path'), [r for r in _filter_routes() if r[1] in {'/clusters'}])

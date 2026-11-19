@@ -72,8 +72,9 @@ class Scripted:
     by_ids: list[ItemRecord] = field(default_factory=list)
 
 
-def scripted_client(monkeypatch: pytest.MonkeyPatch, script: Scripted) -> TestClient:
-    from src.core.db_session import get_db
+def script_services(monkeypatch: pytest.MonkeyPatch, script: Scripted) -> None:
+    """Replace the object list's service calls (page, locate, records by id) with ``script``, in
+    every module that imported them; the caller supplies the app and its session override."""
     from src.routers.curation import crops_list, table_view as table_route
     from src.services.curation import table_view as table_service
 
@@ -100,6 +101,12 @@ def scripted_client(monkeypatch: pytest.MonkeyPatch, script: Scripted) -> TestCl
     monkeypatch.setattr(table_route, 'current_project_id', lambda: uuid.UUID(int=77))
     monkeypatch.setattr(crops_list, 'crop_locate', crop_locate)
     monkeypatch.setattr(crops_list, 'crop_records_by_ids', by_ids)
+
+
+def scripted_client(monkeypatch: pytest.MonkeyPatch, script: Scripted) -> TestClient:
+    from src.core.db_session import get_db
+
+    script_services(monkeypatch, script)
     client = crops_client(PagingOpenSearch({}), monkeypatch)
 
     async def no_session() -> Any:
@@ -145,5 +152,6 @@ __all__ = [
     'counts',
     'record',
     'refusing_client',
+    'script_services',
     'scripted_client',
 ]

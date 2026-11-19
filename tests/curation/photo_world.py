@@ -77,27 +77,32 @@ class ScriptedImages:
     location: ImageLocate | Exception = field(default_factory=lambda: located(1))
     page_calls: list[Any] = field(default_factory=list)
     locate_calls: list[Any] = field(default_factory=list)
+    policies: list[str] = field(default_factory=list)
+    policy: str = 'store'
 
 
-def images_client(monkeypatch: pytest.MonkeyPatch, script: ScriptedImages) -> TestClient:
-    from src.core.db_session import get_db
+def script_images(monkeypatch: pytest.MonkeyPatch, script: ScriptedImages) -> None:
+    """Replace the photo list's service calls with ``script``, in every module that imported them;
+    the caller supplies the app and its session override."""
     from src.routers.curation import images_view, table_view as table_route
     from src.services.curation import table_view as table_service
 
-    async def image_page(_session: Any, q: Any, _policy: str) -> ImagePage:
+    async def image_page(_session: Any, q: Any, policy: str) -> ImagePage:
         script.page_calls.append(q)
+        script.policies.append(policy)
         if isinstance(script.page, Exception):
             raise script.page
         return script.page
 
-    async def locate_image(_session: Any, q: Any, _policy: str, image_id: str) -> ImageLocate:
+    async def locate_image(_session: Any, q: Any, policy: str, image_id: str) -> ImageLocate:
         script.locate_calls.append((q, image_id))
+        script.policies.append(policy)
         if isinstance(script.location, Exception):
             raise script.location
         return script.location
 
     async def policy() -> str:
-        return 'store'
+        return script.policy
 
     monkeypatch.setattr(images_view, 'image_page', image_page)
     monkeypatch.setattr(images_view, 'locate_image', locate_image)
@@ -105,6 +110,12 @@ def images_client(monkeypatch: pytest.MonkeyPatch, script: ScriptedImages) -> Te
     for module in (images_view, table_route):
         monkeypatch.setattr(module, 'get_location_policy', policy)
     monkeypatch.setattr(table_route, 'current_project_id', lambda: uuid.UUID(int=77))
+
+
+def images_client(monkeypatch: pytest.MonkeyPatch, script: ScriptedImages) -> TestClient:
+    from src.core.db_session import get_db
+
+    script_images(monkeypatch, script)
     client = crops_client(PagingOpenSearch({}), monkeypatch)
 
     async def no_session() -> Any:

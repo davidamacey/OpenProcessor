@@ -170,7 +170,7 @@ def test_classes_post_appends(app_client: Any, tmp_path: Path) -> None:
 
 
 def test_classes_merge_refuses_when_source_has_frozen_holdout_crops(
-    app_client: Any, tmp_path: Path, fake_opensearch: AsyncMock
+    app_client: Any, tmp_path: Path, fake_opensearch: AsyncMock, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Refuse with 409 rather than silently relabeling a frozen
     test_holdout crop and leaving its holdout identity stale."""
@@ -181,7 +181,16 @@ def test_classes_merge_refuses_when_source_has_frozen_holdout_crops(
     src_id = reg.add('civic_gen9', group='compact')
     tgt_id = reg.add('civic_gen10', group='compact')
 
-    fake_opensearch.count = AsyncMock(return_value={'count': 3})
+    from src.core.db_session import get_db
+
+    async def class_counts(_session: Any, _class_id: int) -> tuple[int, int, int]:
+        return 3, 0, 0  # holdout, relabel, validated: read from the record in production
+
+    async def no_session() -> Any:
+        yield None
+
+    monkeypatch.setattr('src.routers.curation.classes_merge.class_counts', class_counts)
+    app_client.app.dependency_overrides[get_db] = no_session
 
     with patch('src.routers.curation.get_class_registry', return_value=reg):
         r = app_client.post(

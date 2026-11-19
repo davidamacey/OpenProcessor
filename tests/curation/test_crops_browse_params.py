@@ -132,13 +132,14 @@ def test_confidence_band(listed: TestClient, script: Scripted) -> None:
         item_filter_sql(ItemFilter(conf_min=0.7, conf_max=0.1), FilterScope())
 
 
-def test_source_param_waits_for_the_photos_filter_and_the_old_name_is_ignored(
+def test_source_param_is_a_photo_filter_and_the_old_name_is_ignored(
     listed: TestClient, script: Scripted
 ) -> None:
-    """The ingest source is a photo predicate (lane S1b-ii moves it); ``hdd_source`` is gone."""
+    """The ingest source is a photo predicate (``tests/storage/test_item_filter_photos.py``);
+    ``hdd_source`` is gone."""
     r = listed.get(f'{P}/crops', params={'source': 'disk_a'})
-    assert r.status_code == 400
-    assert 'photos filter has not moved' in r.json()['detail']
+    assert r.status_code == 200, r.text
+    assert script.page_calls[-1]['filter'].source == 'disk_a'
     r2 = listed.get(f'{P}/crops', params={'hdd_source': 'disk_a'})
     assert r2.status_code == 200, r2.text
     assert script.page_calls[-1]['filter'].source is None
