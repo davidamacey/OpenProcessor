@@ -115,7 +115,6 @@ def _crop(i: int) -> dict:
     item = make_item(
         crop_id=f'crop-{i}',
         image_id=f'img-{i}',
-        image_path=f'/nas/img-{i}.jpg',
         class_id=64,
         class_name='class_b',
         class_source='model',

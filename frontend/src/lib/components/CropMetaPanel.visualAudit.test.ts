@@ -53,7 +53,6 @@ afterEach(() => {
 function crop(over: Partial<Crop> = {}): Crop {
   return {
     id: 'crop-1',
-    source_image_path: '/img.jpg',
     bbox_norm: { cx: 0.5, cy: 0.5, w: 0.5, h: 0.5 },
     class_id: null,
     class_name: null,
@@ -163,5 +162,19 @@ describe('no region profile (domain-neutral audit §5.4)', () => {
     const el = render({ crop: crop({ slots } as Partial<Crop>) });
     expect(rowValue(el, 'Status')).toBeNull();
     expect(el.textContent).not.toContain('Region');
+  });
+});
+
+describe('the photo server path is not shown', () => {
+  it('shows the id and updated line but no "src:" path line', () => {
+    const el = render({
+      crop: crop({
+        updated_at: '2026-11-18T10:00:00Z',
+        ...({ source_image_path: '/data/archive/a.jpg' } as object),
+      }),
+    });
+    expect(el.textContent).not.toContain('src:');
+    expect(el.textContent).not.toContain('/data/archive/a.jpg');
+    expect(el.textContent).toContain('crop-1');
   });
 });

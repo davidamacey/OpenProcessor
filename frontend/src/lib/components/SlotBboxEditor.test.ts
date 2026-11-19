@@ -22,7 +22,6 @@ afterEach(() => {
 function crop(): Crop {
   return {
     id: 'c1',
-    source_image_path: '/img.jpg',
     bbox_norm: { cx: 0.5, cy: 0.5, w: 0.4, h: 0.4 },
     class_id: 3,
     class_name: 'widget_tag',

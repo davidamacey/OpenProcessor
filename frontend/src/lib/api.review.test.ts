@@ -106,7 +106,6 @@ describe('getReviewQueue', () => {
         items: [
           {
             crop_id: 'c1',
-            image_path: '/x/y.jpg',
             bbox_norm: [0, 0, 1, 1],
             mistakenness_score: 0.87,
             mistakenness_method: 'mistakenness',
@@ -135,13 +134,11 @@ describe('getReviewQueue', () => {
         items: [
           {
             crop_id: 'c1',
-            image_path: '/x/y.jpg',
             bbox_norm: [0, 0, 1, 1],
             reason: "VLM said 'widget_e', no registry match",
           },
           {
             crop_id: 'c2',
-            image_path: '/x/y2.jpg',
             bbox_norm: [0, 0, 1, 1],
             reason: "VLM said 'wagon-ish', low confidence",
           },
@@ -168,7 +165,6 @@ describe('getReviewQueue', () => {
         items: [
           {
             crop_id: 'c1',
-            image_path: '/x/y.jpg',
             bbox_norm: [0, 0, 1, 1],
             class_confidence: 0.7,
             class_confidence_source: 'vlm',
@@ -192,7 +188,7 @@ describe('getReviewQueue', () => {
         total: 1,
         next_cursor: null,
         limit: 30,
-        items: [{ crop_id: 'c1', image_path: '/x/y.jpg', bbox_norm: [0, 0, 1, 1] }],
+        items: [{ crop_id: 'c1', bbox_norm: [0, 0, 1, 1] }],
       }),
     );
     vi.stubGlobal('fetch', fetchMock);
@@ -214,7 +210,6 @@ describe('getReviewQueue', () => {
         items: [
           {
             crop_id: 'c1',
-            image_path: '/x/y.jpg',
             bbox_norm: [0, 0, 1, 1],
             proposed_class_id: 12,
             proposed_class_name: 'widget_b',
@@ -246,7 +241,7 @@ describe('getReviewQueue', () => {
         total: 1,
         next_cursor: null,
         limit: 30,
-        items: [{ crop_id: 'c1', image_path: '/x/y.jpg', bbox_norm: [0, 0, 1, 1] }],
+        items: [{ crop_id: 'c1', bbox_norm: [0, 0, 1, 1] }],
       }),
     );
     vi.stubGlobal('fetch', fetchMock);
@@ -528,7 +523,6 @@ describe('searchCrops', () => {
         items: [
           {
             crop_id: 'c1',
-            image_path: '/x/y.jpg',
             bbox_norm: [0, 0, 1, 1],
             semantic_score: 0.73,
           },
@@ -547,7 +541,7 @@ describe('searchCrops', () => {
         total: 1,
         next_cursor: null,
         limit: 30,
-        items: [{ crop_id: 'c1', image_path: '/x/y.jpg', bbox_norm: [0, 0, 1, 1] }],
+        items: [{ crop_id: 'c1', bbox_norm: [0, 0, 1, 1] }],
       }),
     );
     vi.stubGlobal('fetch', fetchMock);

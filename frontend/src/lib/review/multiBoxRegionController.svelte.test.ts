@@ -33,7 +33,6 @@ function cropWithBoxes(
 ): Crop {
   return {
     id,
-    source_image_path: '/img.jpg',
     bbox_norm: { cx: 0.5, cy: 0.5, w: 0.4, h: 0.4 },
     class_id: 1,
     class_name: 'widget_tag',
@@ -346,7 +345,6 @@ describe('createMultiBoxRegionController', () => {
             current_box_ids: ['b1', 'b2'],
             item: {
               crop_id: 'c1',
-              image_path: '/img.jpg',
               bbox_norm: [0, 0, 1, 1],
               region_revision: 9,
               region_boxes: [

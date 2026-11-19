@@ -61,7 +61,6 @@ function tagData(): SlotData {
 function widget(slots: Crop['slots'] = {}): Crop {
   return {
     id: 'w1',
-    source_image_path: '/img.jpg',
     bbox_norm: { cx: 0.5, cy: 0.5, w: 0.4, h: 0.4 },
     class_id: 7,
     class_name: 'widget_a',
