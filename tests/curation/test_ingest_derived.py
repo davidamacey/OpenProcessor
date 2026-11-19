@@ -29,9 +29,9 @@ def _photo(tmp_path: Path, photo_front: Any, seed: int) -> tuple[Any, Any, Any, 
 
 @pytest.mark.asyncio
 async def test_ingest_sends_derived_and_python_writes_no_crop_file(
-    tmp_path: Path, photo_front: Any
+    tmp_path: Path, photo_front: Any, record_rows: Any
 ) -> None:
-    svc, os_fake, engine, photo = _photo(tmp_path, photo_front, 1)
+    svc, _os_fake, engine, photo = _photo(tmp_path, photo_front, 1)
     result = await svc.ingest_one(photo, '/library/a.jpg')
     assert result.status == 'success'
     [call] = engine.calls
@@ -41,7 +41,7 @@ async def test_ingest_sends_derived_and_python_writes_no_crop_file(
     assert spec.cuts == ()
     assert spec.image_id == result.image_id
     assert spec.project_key == 12
-    assert result.n_crops == len(os_fake.items) >= 1
+    assert result.n_crops == len(record_rows.items) >= 1
     assert not (tmp_path / 'crops').exists()
 
 

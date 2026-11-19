@@ -1,8 +1,8 @@
-"""Every ingest path carries `capture`, and no coordinate leaves the images index (CM-2).
+"""Every ingest path carries `capture`, and no coordinate is stored beyond the project's policy (CM-2).
 
 The location canary is a latitude/longitude pair no other test value contains; it may appear only
-in the image document's `capture.location` under `store` (rounded under `store_coarse`, absent
-under `drop`) and nowhere else: not on an item, not in the ingest result, not in a log record.
+in the photo's ``photo_capture`` row under `store` (rounded under `store_coarse`, absent under
+`drop`) and nowhere else: not on a detection, not in the ingest result, not in a log record.
 """
 
 from __future__ import annotations
@@ -10,13 +10,17 @@ from __future__ import annotations
 import json
 import logging
 import re
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from _content_fake import offline_file, offline_files
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
+
+
+if TYPE_CHECKING:
+    from _record_fake import Record
 
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
@@ -99,102 +103,103 @@ def test_the_leak_check_catches_the_coordinates_in_any_field(value: Any) -> None
 
 
 @pytest.mark.asyncio
-async def test_an_upload_ingest_stores_capture_on_the_image_and_two_times_on_the_item(
-    offline_photos: Any,
+async def test_an_upload_ingest_stores_capture_on_the_photo(
+    offline_photos: Any, record_rows: Record
 ) -> None:
-    svc, os_fake, _ = _make_service()
+    svc, _os, _ = _make_service()
     _wire(svc, offline_photos)
     result = await svc.ingest_one(offline_file(_jpeg_bytes(seed=1)), '/tmp/a.jpg')
     assert result.status == 'success'
 
-    [image] = os_fake.images.values()
-    assert image['capture']['location'] == {'lat': CANARY_LAT, 'lon': CANARY_LON}
-    assert image['capture']['taken_local'] == '2024-03-05T14:22:11'
-    assert image['capture']['camera_make'] == 'Acme'
-    assert image['capture']['has_location'] is True
-    assert image['capture']['parser'] == 'capture@1'
-    [item] = os_fake.items.values()
-    assert item['capture_taken_local'] == '2024-03-05T14:22:11'
-    assert item['capture_taken_utc'] == '2024-03-05T13:22:11'
-    assert not _leaks(item)
+    [capture] = record_rows.captures
+    assert (capture['lat'], capture['lon']) == (CANARY_LAT, CANARY_LON)
+    assert capture['taken_local'].isoformat() == '2024-03-05T14:22:11'
+    assert capture['taken_utc'].isoformat() == '2024-03-05T13:22:11'
+    assert capture['camera_make'] == 'Acme'
+    assert capture['has_location'] is True
+    assert capture['photo_key'] == record_rows.photo_keys[result.image_id]
+    assert not _leaks(record_rows.detections)
     assert not _leaks(result.model_dump())
 
 
 @pytest.mark.asyncio
 async def test_the_batch_path_used_by_directory_and_bulk_ingest_carries_capture(
-    offline_photos: Any,
+    offline_photos: Any, record_rows: Record
 ) -> None:
-    svc, os_fake, _ = _make_service()
+    svc, _os, _ = _make_service()
     _wire(svc, offline_photos)
     images = [_jpeg_bytes(seed=10 + s) for s in range(3)]
     batch = await svc.ingest_batch(offline_files(images), [f'/tmp/b{s}.jpg' for s in range(3)])
 
     assert [r.status for r in batch.results] == ['success'] * 3
-    assert len(os_fake.images) == 3
-    assert all(
-        img['capture']['taken_utc'] == '2024-03-05T13:22:11' for img in os_fake.images.values()
+    assert len(record_rows.photos) == 3
+    assert sorted(c['photo_key'] for c in record_rows.captures) == sorted(
+        record_rows.photo_keys.values()
     )
-    assert all(it['capture_taken_local'] == '2024-03-05T14:22:11' for it in os_fake.items.values())
-    assert not _leaks(list(os_fake.items.values()))
+    assert all(c['taken_utc'].isoformat() == '2024-03-05T13:22:11' for c in record_rows.captures)
+    assert not _leaks(record_rows.detections)
 
 
 @pytest.mark.asyncio
-async def test_a_duplicate_is_not_read_again(offline_photos: Any) -> None:
-    svc, os_fake, _ = _make_service()
+async def test_a_duplicate_is_not_read_again(offline_photos: Any, record_rows: Record) -> None:
+    svc, _os, _ = _make_service()
     calls = _wire(svc, offline_photos)
     data = _jpeg_bytes(seed=30)
     await svc.ingest_one(offline_file(data), '/tmp/a.jpg')
     second = await svc.ingest_one(offline_file(data), '/tmp/b.jpg')
     assert second.status == 'duplicate'
     assert len(calls) == 1
-    assert len(os_fake.images) == 1
+    assert len(record_rows.photos) == 1
+    assert len(record_rows.captures) == 1
 
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     ('policy', 'expected'),
     [
-        ('store', {'lat': CANARY_LAT, 'lon': CANARY_LON}),
-        ('store_coarse', {'lat': 47.12, 'lon': 8.99}),
-        ('drop', None),
+        ('store', (CANARY_LAT, CANARY_LON)),
+        ('store_coarse', (47.12, 8.99)),
+        ('drop', (None, None)),
     ],
 )
-async def test_the_policy_decides_what_reaches_the_images_index(
-    policy: str, expected: dict[str, float] | None, offline_photos: Any
+async def test_the_policy_decides_what_reaches_the_photo_capture_row(
+    policy: str,
+    expected: tuple[float | None, float | None],
+    offline_photos: Any,
+    record_rows: Record,
 ) -> None:
-    svc, os_fake, _ = _make_service()
+    svc, _os, _ = _make_service()
     _wire(svc, offline_photos, policy)
     await svc.ingest_one(offline_file(_jpeg_bytes(seed=40)), '/tmp/a.jpg')
 
-    [image] = os_fake.images.values()
-    assert image['capture'].get('location') == expected
-    assert image['capture']['has_location'] is True
+    [capture] = record_rows.captures
+    assert (capture['lat'], capture['lon']) == expected
+    assert capture['has_location'] is True
     if policy != 'store':
-        assert 'altitude_m' not in image['capture']
-    [item] = os_fake.items.values()
-    assert not _leaks(item)
+        assert capture['altitude_m'] is None
+    assert not _leaks(record_rows.detections)
 
 
 @pytest.mark.asyncio
-async def test_without_a_policy_source_no_coordinate_is_stored(offline_photos: Any) -> None:
-    svc, os_fake, _ = _make_service()
+async def test_without_a_policy_source_no_coordinate_is_stored(
+    offline_photos: Any, record_rows: Record
+) -> None:
+    svc, _os, _ = _make_service()
     calls = _wire(svc, offline_photos)
     svc._location_policy = None
     await svc.ingest_one(offline_file(_jpeg_bytes(seed=50)), '/tmp/a.jpg')
     assert calls
-    [image] = os_fake.images.values()
-    assert 'location' not in image['capture']
+    [capture] = record_rows.captures
+    assert (capture['lat'], capture['lon'], capture['altitude_m']) == (None, None, None)
 
 
 @pytest.mark.asyncio
-async def test_without_a_reader_the_capture_is_unknown_and_unstamped() -> None:
-    svc, os_fake, _ = _make_service()
+async def test_without_a_reader_the_capture_is_unknown_and_unstamped(record_rows: Record) -> None:
+    svc, _os, _ = _make_service()
     await svc.ingest_one(offline_file(_jpeg_bytes(seed=60)), '/tmp/a.jpg')
-    [image] = os_fake.images.values()
-    assert image['capture']['exif_status'] == 'unknown'
-    assert 'parser' not in image['capture']
-    [item] = os_fake.items.values()
-    assert 'capture_taken_local' not in item
+    assert record_rows.captures == []
+    [entry] = [e for e in record_rows.ledger if e.kind == 'capture_parser']
+    assert (entry.state, entry.reason) == ('failed', 'unavailable')
 
 
 @pytest.mark.asyncio
