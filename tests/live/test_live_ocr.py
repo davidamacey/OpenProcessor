@@ -24,7 +24,9 @@ from .conftest import INDEXES, crop_ids_in, get_doc, refresh
 
 pytestmark = pytest.mark.live
 
-FAKE_OCR_TEXT = 'FAKE-PLATE-0042'
+# The two lines the engine's stub pipeline answers (native/frame_engine/src/stub.rs, `ocr_texts`),
+# every line scored 0.9 with an all-zero quad.
+STUB_OCR_LINES = ['STOP', 'caf\u00e9']
 
 
 def _jpeg() -> bytes:
@@ -38,13 +40,13 @@ def test_ocr_predict_returns_the_pipeline_text_and_boxes(api: Any) -> None:
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body['status'] == 'success'
-    assert body['num_texts'] == 1, body
-    assert body['texts'] == [FAKE_OCR_TEXT]
-    assert body['full_text'] == FAKE_OCR_TEXT
-    (region,) = body['regions']
-    assert region['text'] == FAKE_OCR_TEXT
-    assert region['box_normalized'] == pytest.approx([0.1, 0.4, 0.9, 0.6])
-    assert region['rec_score'] == pytest.approx(0.97, abs=1e-3)
+    assert body['num_texts'] == len(STUB_OCR_LINES), body
+    assert body['texts'] == STUB_OCR_LINES
+    assert body['full_text'] == ' '.join(STUB_OCR_LINES)
+    first, second = body['regions']
+    assert [first['text'], second['text']] == STUB_OCR_LINES
+    assert first['box_normalized'] == pytest.approx([0.0, 0.0, 0.0, 0.0])
+    assert first['rec_score'] == pytest.approx(0.9, abs=1e-3)
     assert body['image'] == {'width': 320, 'height': 160}
 
 
@@ -61,7 +63,7 @@ def test_ocr_predict_filters_by_recognition_score_and_refuses_an_empty_upload(ap
         params={'min_rec_score': 0.99, 'filter_by_score': False},
         files={'image': ('plate.jpg', _jpeg(), 'image/jpeg')},
     )
-    assert unfiltered.json()['num_texts'] == 1, unfiltered.text
+    assert unfiltered.json()['num_texts'] == len(STUB_OCR_LINES), unfiltered.text
     assert (
         api.post('/ocr/predict', files={'image': ('e.jpg', b'', 'image/jpeg')}).status_code == 400
     )

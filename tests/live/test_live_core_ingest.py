@@ -23,7 +23,9 @@ from .conftest import refresh, wait_until
 
 pytestmark = pytest.mark.live
 
-FAKE_OCR_TEXT = 'FAKE-PLATE-0042'
+# The two lines the engine's stub pipeline answers (native/frame_engine/src/stub.rs, `ocr_texts`).
+STUB_OCR_LINES = ['STOP', 'caf\u00e9']
+STUB_OCR_TEXT = ' '.join(STUB_OCR_LINES)
 FACE_DIM = 512
 CLIP_DIM = 512
 
@@ -65,8 +67,8 @@ def test_core_ingest_writes_faces_embeddings_and_ocr(api: Any, opensearch: Any) 
     assert body['indexed']['faces'] == 1, body
     assert body['indexed']['global'] is True, body
     assert body['embedding_norm'] == pytest.approx(1.0, abs=1e-3), body
-    assert body['ocr']['num_texts'] == 1, body
-    assert FAKE_OCR_TEXT in body['ocr']['full_text'], body
+    assert body['ocr']['num_texts'] == len(STUB_OCR_LINES), body
+    assert body['ocr']['full_text'] == STUB_OCR_TEXT, body
 
     faces = _docs(opensearch, 'visual_search_faces', image_id)
     assert len(faces) == 1, faces
@@ -78,7 +80,7 @@ def test_core_ingest_writes_faces_embeddings_and_ocr(api: Any, opensearch: Any) 
     )
     ocr_docs = _docs(opensearch, 'visual_search_ocr', image_id)
     assert ocr_docs, 'no OCR document was indexed'
-    assert any(FAKE_OCR_TEXT in d[OCR_TEXT_FIELD] for d in ocr_docs), ocr_docs
+    assert any(STUB_OCR_LINES[0] in d[OCR_TEXT_FIELD] for d in ocr_docs), ocr_docs
 
     # The same bytes again are a duplicate by content hash, not a second set of documents.
     again = api.post(
@@ -91,9 +93,9 @@ def test_core_ingest_writes_faces_embeddings_and_ocr(api: Any, opensearch: Any) 
 
     def found() -> list[dict[str, Any]]:
         refresh(opensearch, 'visual_search_ocr')
-        r = api.post('/search/ocr', params={'text': FAKE_OCR_TEXT, 'top_k': 50})
+        r = api.post('/search/ocr', params={'text': STUB_OCR_LINES[0], 'top_k': 50})
         assert r.status_code == 200, r.text
         return [x for x in r.json()['results'] if x['image_id'] == image_id]
 
     hits = wait_until(found, timeout=30)
-    assert FAKE_OCR_TEXT in hits[0]['matched_text'], hits[0]
+    assert STUB_OCR_LINES[0] in hits[0]['matched_text'], hits[0]
