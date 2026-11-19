@@ -36,6 +36,10 @@ history of this codebase and was never published. This release is `[0.6.0]`.
   `openprocessor-crop-cache` is gone from the compose file. Each variable is on the retired list
   (`src/config/retired_env.py`): a process that still sets one refuses to start and names it.
 
+### Fixed
+
+- **A photo with more than 127 objects indexes.** `crop_rank_in_image` is mapped `short` in new project indexes (it was `byte`, so the 128th item of a photo failed with a mapper error). An index created before this keeps `byte` until its data is re-ingested into a new index.
+
 ### Added
 
 - **The encoder of the core routes is a choice** (`OP_CORE_ENCODER`, `pe` by default or `mobileclip`). It picks the image, crop and text models of `/embed`, `/analyze`, `/search`, core `/ingest` and core duplicates from the model catalogue (`src/services/core_encoder.py`); curation and the gallery stay PE. The core indexes are made at the encoder's width (the face index stays 512) and carry `_meta.space`; an index of another encoder that holds documents refuses `db-migrate` and the API start, naming both spaces and `python -m scripts.opensearch.migrate --step core-indexes`, which recreates the five core indexes. `/health` readiness lists the chosen encoder's models and names a MobileCLIP image model that does not take UINT8 (`make export-mobileclip`); `GET /` serves `core_encoder`, `core_image_encoder` and `core_text_encoder` in place of `clip_image` and `clip_text`. The engine's recipes gain `whole_frame_bilinear` and `center_crop_bilinear` (the engine side is a later lane). `scripts/bench/engine_route_compare.py` and `scripts/bench/core_encoder_check.py` record and check the core routes over HTTP.

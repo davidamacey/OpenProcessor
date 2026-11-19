@@ -177,7 +177,7 @@ class Engine:
         plan = wire.parse_plan(
             _one_bytes(named[wire.PLAN]),
             has_boxes=wire.BOXES in named,
-            derived_work=derived is not None and derived.has_work,
+            derived_work=derived is not None and bool(derived.cuts or derived.renditions),
         )
         self.calls.append(
             {

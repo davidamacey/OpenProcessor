@@ -16,13 +16,14 @@ models the same bytes.
         --plan ingest --models real --concurrency 1 --out before.npz --crop-counts-out counts.json
     python scripts/bench/gpu_prep_parity.py capture ... --out after.npz
     python scripts/bench/gpu_prep_parity.py compare before.npz after.npz \\
-        --floor-a python_1.npz --floor-b python_2.npz --in-flight 1
+        --floor-run python_1.npz --floor-run python_2.npz --floor-run python_3.npz --in-flight 1
     python scripts/bench/gpu_prep_parity.py compare-inputs capture_python/ capture_native/
 
 At one photo in flight a change that does not touch arithmetic must give identical bytes for
 everything the engine controls. Model outputs that depend on the server's batch composition do not
 qualify even for an engine against itself, so the vector rows pass on a floor: the same engine
-against itself, two runs in the same hold (plan 17 section 1.2).
+against itself, at least two runs in the same hold (the hold takes three); the floor of each row
+is its worst value over every pair of those runs (plan 17 section 1.2).
 """
 
 from __future__ import annotations
@@ -32,9 +33,11 @@ import asyncio
 import dataclasses
 import hashlib
 import io
+import itertools
 import json
 import sys
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any, Literal
@@ -388,6 +391,35 @@ def _share(num: float, den: float) -> float:
     return 1.0 if den == 0 else num / den
 
 
+# The rows the verdict floors, each as the keys of the summary that make it: a share (the
+# numerator and the denominator) or a minimum.
+_FLOOR_SHARES = (
+    ('detections_identical', 'images'),
+    ('whole_bit_identical', 'compared'),
+    ('crop_vectors_bit_identical', 'crop_vectors'),
+)
+_FLOOR_MINIMA = ('whole_cos_min', 'crop_cos_min')
+
+
+def _share_of(num: str, den: str) -> Callable[[dict[str, float]], float]:
+    return lambda summary: _share(summary[num], summary[den])
+
+
+def worst_floor(pair_summaries: list[dict[str, float]]) -> dict[str, float]:
+    """The floor of :func:`verdict` from the summaries of the pairs of runs of one engine: each
+    floored row takes the worst value over the pairs (the lowest share, with the counts of the pair
+    that holds it; the lowest minimum cosine)."""
+    if not pair_summaries:
+        raise ValueError('a floor needs the summary of at least one pair of runs')
+    floor: dict[str, float] = {}
+    for num, den in _FLOOR_SHARES:
+        worst = min(pair_summaries, key=_share_of(num, den))
+        floor[num], floor[den] = worst[num], worst[den]
+    for name in _FLOOR_MINIMA:
+        floor[name] = min(s[name] for s in pair_summaries)
+    return floor
+
+
 def verdict(
     summary: dict[str, float], floor: dict[str, float], in_flight: int
 ) -> list[dict[str, Any]]:
@@ -524,10 +556,18 @@ def _compare_main(args: argparse.Namespace) -> int:
     summary = summarize([compare_pair(x, y) for x, y in zip(ra, rb, strict=True)])
     for key, value in summary.items():
         print(f'{key:28s} {value}')
-    if not (args.floor_a and args.floor_b):
+    if not args.floor_run:
         return 0
-    fa, fb = load(args.floor_a), load(args.floor_b)
-    floor = summarize([compare_pair(x, y) for x, y in zip(fa, fb, strict=True)])
+    if len(args.floor_run) < 2:
+        print('--floor-run needs at least two runs of the same engine', file=sys.stderr)
+        return 2
+    runs = [load(path) for path in args.floor_run]
+    floor = worst_floor(
+        [
+            summarize([compare_pair(x, y) for x, y in zip(first, second, strict=True)])
+            for first, second in itertools.combinations(runs, 2)
+        ]
+    )
     rows = verdict(summary, floor, args.in_flight)
     print(json.dumps({'floor': floor, 'verdict': rows}, indent=2))
     return 0 if all(r['pass'] for r in rows) else 1
@@ -556,8 +596,13 @@ def main(argv: list[str] | None = None) -> int:
     cmp_ = sub.add_parser('compare')
     cmp_.add_argument('a', type=Path)
     cmp_.add_argument('b', type=Path)
-    cmp_.add_argument('--floor-a', type=Path, help='the same engine, run one')
-    cmp_.add_argument('--floor-b', type=Path, help='the same engine, run two')
+    cmp_.add_argument(
+        '--floor-run',
+        type=Path,
+        action='append',
+        help='a run of the same engine, given at least twice: the floor is the worst value of '
+        'each row over every pair of the runs',
+    )
     cmp_.add_argument('--in-flight', type=int, default=1, help='the load of the captures')
     inp = sub.add_parser('compare-inputs', help='what two engines handed the capture models')
     inp.add_argument('dir_a', type=Path)

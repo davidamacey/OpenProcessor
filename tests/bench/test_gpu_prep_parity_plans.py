@@ -201,6 +201,63 @@ def test_a_vector_row_passes_on_the_floor_and_fails_below_it() -> None:
     assert not got['crop_cos_min']
 
 
+def pair_summaries(runs: list[list[dict[str, np.ndarray]]]) -> list[dict[str, float]]:
+    """The summary of every pair of runs: 1-2, 1-3, 2-3."""
+    return [
+        summary_of(*(par.compare_pair(x, y) for x, y in zip(runs[i], runs[j], strict=True)))
+        for i, j in ((0, 1), (0, 2), (1, 2))
+    ]
+
+
+NOISY_VECTORS = np.array([[0.9, 0.1, 0.0], [0.0, 0.9, 0.1]], np.float32)
+MOVED_BOXES = np.array([[0.1, 0.1, 0.5, 0.5], [0.2, 0.2, 0.9, 0.91]], np.float32)
+
+
+def test_the_floor_is_the_values_of_the_noisiest_pair_of_three_runs() -> None:
+    noisy = row(crop_embeddings=NOISY_VECTORS)
+    pairs = pair_summaries([[row(), row()], [row(), row()], [noisy, row()]])
+    clean_pair, noisy_pair = pairs[0], pairs[1]
+    assert clean_pair['crop_vectors_bit_identical'] > noisy_pair['crop_vectors_bit_identical']
+    floor = par.worst_floor(pairs)
+    for key in ('crop_vectors', 'crop_vectors_bit_identical', 'crop_cos_min'):
+        assert floor[key] == noisy_pair[key], key
+    # a run no noisier than the floor passes; the clean pair alone as the floor would fail it
+    assert passed(par.verdict(noisy_pair, floor, 32))['crop_vectors_bit_identical_share']
+    assert not passed(par.verdict(noisy_pair, par.worst_floor([clean_pair]), 32))[
+        'crop_vectors_bit_identical_share'
+    ]
+
+
+def test_each_floor_row_takes_its_worst_value_from_its_own_pair() -> None:
+    vectors = summary_of(
+        par.compare_pair(row(), row(crop_embeddings=NOISY_VECTORS)), par.compare_pair(row(), row())
+    )
+    boxes = summary_of(
+        par.compare_pair(row(), row(det_boxes=MOVED_BOXES)), par.compare_pair(row(), row())
+    )
+    floor = par.worst_floor([vectors, boxes])
+    assert floor['crop_cos_min'] == vectors['crop_cos_min'] < boxes['crop_cos_min']
+    assert floor['detections_identical'] == boxes['detections_identical']
+    assert boxes['detections_identical'] < vectors['detections_identical']
+
+
+def test_compare_takes_the_floor_from_three_runs(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    runs = [[row(), row()], [row(), row()], [row(crop_embeddings=NOISY_VECTORS), row()]]
+    paths = [tmp_path / f'run{i}.npz' for i in range(4)]
+    for path, rows in zip(paths, [*runs, [row(), row()]], strict=True):
+        par.save(path, [Path('/a.jpg'), Path('/b.jpg')], rows)
+    floors = [arg for p in paths[:3] for arg in ('--floor-run', str(p))]
+    code = par.main(['compare', str(paths[3]), str(paths[0]), *floors, '--in-flight', '32'])
+    out = capsys.readouterr().out
+    assert code == 0
+    report = json.loads(out[out.index('{') :])
+    assert report['floor']['crop_cos_min'] < 1.0, 'the noisy pair sets the floor'
+    one = par.main(['compare', str(paths[3]), str(paths[0]), '--floor-run', str(paths[0])])
+    assert one == 2, 'a floor needs at least two runs'
+
+
 def test_detections_are_exact_at_one_in_flight_and_floored_at_32() -> None:
     moved = row(det_boxes=np.array([[0.1, 0.1, 0.5, 0.5], [0.2, 0.2, 0.9, 0.91]], np.float32))
     s = summary_of(par.compare_pair(row(), row()), par.compare_pair(row(), moved))

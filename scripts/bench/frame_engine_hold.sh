@@ -275,13 +275,14 @@ rows_h1() {
     for plan in frame ingest; do
       for load in 1 32; do
         local base="$dir/${set}_${plan}_$load"
-        for arm in python python2 native; do
-          parity 3600 capture --url "$(arm_url "${arm%2}")" --images "$LISTS/$set.txt" --limit "$limit" \
+        for arm in python python2 python3 native; do
+          parity 3600 capture --url "$(arm_url "${arm%[23]}")" --images "$LISTS/$set.txt" --limit "$limit" \
             --plan "$plan" --models real --concurrency "$load" --out "${base}_$arm.npz"
         done
         status=0
         parity_to "${base}_verdict.txt" 600 compare "${base}_native.npz" "${base}_python.npz" \
-          --floor-a "${base}_python.npz" --floor-b "${base}_python2.npz" --in-flight "$load" || status=$?
+          --floor-run "${base}_python.npz" --floor-run "${base}_python2.npz" \
+          --floor-run "${base}_python3.npz" --in-flight "$load" || status=$?
         ((status == 0)) || FAILED=1
       done
     done
