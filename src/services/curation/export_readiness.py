@@ -37,12 +37,13 @@ from typing import TYPE_CHECKING, Any, Literal
 from opensearchpy.exceptions import OpenSearchException
 
 from src.core.logging import get_logger
+from src.domain.item_filter import ItemFilter
 from src.services.curation.dataset_thresholds import (
     MIN_TRAIN_INSTANCES_PER_CLASS,
     MIN_VAL_INSTANCES_PER_CLASS,
 )
 from src.services.curation.image_join import resolve_filter_join
-from src.services.curation.item_filter import ItemFilter, item_filter_clauses
+from src.services.curation.item_filter import item_filter_clauses
 from src.services.embedding_spaces.readers import item_write_fields
 
 

@@ -7,11 +7,11 @@ import dataclasses
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.services.curation.item_filter import ItemFilter
+from src.domain.item_filter import ItemFilter
 
 
 if TYPE_CHECKING:
-    from src.services.curation.region_text_search import TextMatch
+    from src.domain.region_text import TextMatch
 
 REGION_STATUS_DEFAULT = 'all'
 

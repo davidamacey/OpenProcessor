@@ -13,8 +13,9 @@ from curation import query_fakes
 from curation._cluster_cards_helpers import curation_client
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config.curation_accessors import base_curation_config
+from src.domain.item_filter import ItemFilter
 from src.services.curation import review_queries, review_tab_clauses
-from src.services.curation.item_filter import ItemFilter, item_filter_clauses
+from src.services.curation.item_filter import item_filter_clauses
 
 
 if TYPE_CHECKING:

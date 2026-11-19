@@ -40,7 +40,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.services.curation.item_filter import ItemFilter
+    from src.domain.item_filter import ItemFilter
 
 
 # Provenance keys that mean "human-applied or human-validated", used to

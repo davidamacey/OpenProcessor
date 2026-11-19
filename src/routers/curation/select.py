@@ -21,6 +21,7 @@ from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.domain.embedding_spaces import Target
 from src.domain.embedding_state import embedded_clause
+from src.domain.item_filter import ItemFilter
 from src.routers.curation._common import OpenSearchDep, router
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._item_models import CropsPageResponse
@@ -31,7 +32,7 @@ from src.services.curation.crop_listing import crops_by_ids
 from src.services.curation.diverse_limits import DIVERSE_SELECT_MAX_K
 from src.services.curation.diverse_order import diverse_enabled, job_max_n, max_n, sync_max_ops
 from src.services.curation.image_join import resolve_filter_join
-from src.services.curation.item_filter import ItemFilter, item_filter_clauses, visibility_clauses
+from src.services.curation.item_filter import item_filter_clauses, visibility_clauses
 from src.services.curation.list_cursor import CursorError
 from src.services.curation.selection import k_center_greedy
 from src.services.curation.selection.pages import SORT_ID, page_slice, stored_selection

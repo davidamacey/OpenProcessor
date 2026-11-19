@@ -13,8 +13,9 @@ from fastapi.testclient import TestClient
 
 from src.config import IndexRole, get_region_fields, index_name
 from src.config.curation_accessors import base_curation_config
+from src.domain.item_filter import ItemFilter
 from src.domain.region_text import match_fields
-from src.services.curation.item_filter import ItemFilter, item_filter_clauses
+from src.services.curation.item_filter import item_filter_clauses
 from src.services.curation.region_text_search import region_text_match_clause, same_text_key
 from tests.curation.test_item_filter_clause_golden import DEFAULT_WRITE_FIELDS
 

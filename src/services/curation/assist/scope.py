@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.config.curation_accessors import items_index
 from src.domain.assist_sampling import MAX_ASSIST_ITEMS, representative_size, stratified_sample
+from src.domain.item_filter import ItemFilter
 from src.services.curation.assist.models import (
     AssistRunRequest,
     AssistTarget,
@@ -24,7 +25,7 @@ from src.services.curation.assist.models import (
 )
 from src.services.curation.class_write_guard import class_write_locked
 from src.services.curation.image_join import resolve_filter_join
-from src.services.curation.item_filter import ItemFilter, item_filter_clauses, visibility_clauses
+from src.services.curation.item_filter import item_filter_clauses, visibility_clauses
 from src.services.curation.item_selection import MAX_SELECTION_SCAN
 from src.services.curation.reprocess_targets import items_by_terms, scan_items
 from src.services.embedding_spaces.readers import item_write_fields

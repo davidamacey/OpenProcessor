@@ -9,6 +9,7 @@ from fastapi import HTTPException, Query
 
 from src.config.curation_accessors import items_index
 from src.core.db_session import DbSessionDep
+from src.domain.item_filter import ItemFilter
 from src.routers._errors import server_error
 from src.routers.curation._common import OpenSearchDep, router
 from src.routers.curation._item_filter_params import ItemFilterQuery
@@ -33,7 +34,7 @@ from src.services.curation.cluster_empty_state import (
 )
 from src.services.curation.cluster_facets import cluster_facets
 from src.services.curation.image_join import resolve_filter_join
-from src.services.curation.item_filter import ItemFilter, item_filter_clauses
+from src.services.curation.item_filter import item_filter_clauses
 from src.services.embedding_spaces.readers import item_write_fields
 
 

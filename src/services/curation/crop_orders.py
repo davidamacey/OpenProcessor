@@ -24,7 +24,7 @@ from src.services.embedding_spaces.readers import item_vector_field
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
-    from src.services.curation.item_filter import ItemFilter
+    from src.domain.item_filter import ItemFilter
 
 
 CLUSTER_ORDERS = ('outliers', 'core_first')

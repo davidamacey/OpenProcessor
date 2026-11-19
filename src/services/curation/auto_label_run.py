@@ -26,6 +26,7 @@ from opensearchpy.exceptions import OpenSearchException
 
 from src.config.curation_accessors import items_index
 from src.core.logging import get_logger
+from src.domain.item_filter import ItemFilter
 from src.services.curation.autolabel.embed_stage import run_embed_missing_stage
 from src.services.curation.autolabel.health_snapshot import pipeline_health_snapshot
 from src.services.curation.autolabel.run_params import (
@@ -44,7 +45,6 @@ from src.services.curation.autolabel.selection import (
 )
 from src.services.curation.autolabel.vlm_stage import run_vlm_stage
 from src.services.curation.class_write_guard import CLASS_GUARD_SOURCE_FIELDS, ClassWriteGuard
-from src.services.curation.item_filter import ItemFilter
 from src.services.embedding_spaces.readers import item_vector_field
 
 

@@ -8,7 +8,8 @@ import pytest
 from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 
 from curation.query_fakes import matches
-from src.services.curation.item_filter import ItemFilter, item_filter_clauses, visibility_clauses
+from src.domain.item_filter import ItemFilter
+from src.services.curation.item_filter import item_filter_clauses, visibility_clauses
 
 
 CORPUS: dict[str, dict[str, Any]] = {

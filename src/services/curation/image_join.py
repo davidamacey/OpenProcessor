@@ -24,7 +24,7 @@ from src.services.curation.location_policy_store import get_location_policy
 
 if TYPE_CHECKING:
     from src.domain.geo_box import GeoBox
-    from src.services.curation.item_filter import ItemFilter
+    from src.domain.item_filter import ItemFilter
 
 LOCATION_FIELD: Final = 'capture.location'
 JOIN_MAX_IMAGES: Final = 10_000

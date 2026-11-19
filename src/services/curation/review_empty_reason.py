@@ -13,8 +13,8 @@ from typing import Any
 
 from src.config import IndexRole, get_curation_config, index_name
 from src.domain.embedding_state import not_embedded_clause
+from src.domain.item_filter import ItemFilter
 from src.services.curation.detections_summary import suggested_embed_request
-from src.services.curation.item_filter import ItemFilter
 from src.services.embedding_spaces.readers import item_vector_field
 
 

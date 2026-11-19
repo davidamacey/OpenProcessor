@@ -4,14 +4,18 @@ enabled check, the filter validation and the keyword arguments every search serv
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import Depends, HTTPException, Query
 
 from src.config.env import env_bool
 from src.services.curation.image_join import resolve_filter_join
-from src.services.curation.item_filter import ItemFilter, item_filter_clauses
+from src.services.curation.item_filter import item_filter_clauses
 from src.services.embedding_spaces.readers import item_write_fields
+
+
+if TYPE_CHECKING:
+    from src.domain.item_filter import ItemFilter
 
 
 def semantic_search_enabled() -> bool:

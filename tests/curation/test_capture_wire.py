@@ -9,9 +9,10 @@ import pytest
 from _embedding_registry_fake import DEFAULT_STATE_FIELDS, DEFAULT_WRITE_FIELDS
 from opensearchpy.exceptions import NotFoundError
 
+from src.domain.item_filter import ItemFilter
 from src.routers.curation._item_models import ItemDoc
 from src.services.curation.capture_wire import CAPTURE_WIRE_FIELDS, capture_to_wire, image_capture
-from src.services.curation.item_filter import ItemFilter, item_filter_clauses
+from src.services.curation.item_filter import item_filter_clauses
 from src.services.curation.wire import ITEM_WIRE_KEYS, serialize_item
 
 

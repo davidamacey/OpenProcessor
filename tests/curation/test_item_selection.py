@@ -6,8 +6,8 @@ import pytest
 from pydantic import ValidationError
 
 from curation.query_fakes import QueryFakeOpenSearch
+from src.domain.item_filter import ItemFilter
 from src.services.curation import item_selection as sel_mod
-from src.services.curation.item_filter import ItemFilter
 from src.services.curation.item_selection import ItemSelection, SelectionError, resolve_selection
 
 

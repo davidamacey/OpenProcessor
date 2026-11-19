@@ -39,7 +39,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.clients.curation_opensearch import RegistryClassEntry
-    from src.services.curation.item_filter import ItemFilter
+    from src.domain.item_filter import ItemFilter
 
 logger = get_logger(__name__)
 

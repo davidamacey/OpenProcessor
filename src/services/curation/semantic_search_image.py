@@ -47,8 +47,8 @@ from src.utils.upstream_errors import UpstreamError
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from src.domain.item_filter import ItemFilter
     from src.services.curation.image_join import ImageJoin
-    from src.services.curation.item_filter import ItemFilter
 
 logger = get_logger(__name__)
 

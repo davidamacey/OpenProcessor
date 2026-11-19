@@ -13,8 +13,9 @@ from config_store.memory_settings import current
 
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config.curation_accessors import items_index
+from src.domain.item_filter import ItemFilter
 from src.services.curation import embedding_viz_read
-from src.services.curation.item_filter import ItemFilter, item_filter_clauses
+from src.services.curation.item_filter import item_filter_clauses
 
 
 @pytest.fixture(autouse=True)

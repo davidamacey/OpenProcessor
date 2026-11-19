@@ -7,8 +7,9 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.config.curation_accessors import items_index
+from src.domain.item_filter import ItemFilter
 from src.services.curation.crop_browse import parse_crop_sort
-from src.services.curation.item_filter import ItemFilter, item_filter_clauses, visibility_clauses
+from src.services.curation.item_filter import item_filter_clauses, visibility_clauses
 from src.services.curation.list_cursor import page_body
 from src.services.curation.wire import item_list_source_excludes, serialize_items
 from src.services.embedding_spaces.readers import item_state_fields, vector_source_excludes

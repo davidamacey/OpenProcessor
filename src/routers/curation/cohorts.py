@@ -9,12 +9,12 @@ from fastapi import Query
 from src.clients.curation_opensearch.msearch import msearch_checked
 from src.config import get_region_fields
 from src.config.curation_accessors import items_index
+from src.domain.item_filter import ItemFilter
 from src.routers.curation._common import OpenSearchDep, RegistryDep, router
 from src.routers.curation._crop_params import CropBrowse, resolve_listing
 from src.routers.curation.regions import _training_candidate_query, training_candidates
 from src.schemas.curation.cohorts import TrainingCohortList, TrainingCohortSummary
 from src.services.curation.cohort_summary import UNDECIDED, agg_body, build_summary
-from src.services.curation.item_filter import ItemFilter
 from src.services.curation.training_cohorts import cohort_catalog
 
 

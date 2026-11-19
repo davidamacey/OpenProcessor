@@ -12,7 +12,7 @@ from src.services.curation.review_filter_specs import FILTER_SPECS
 
 
 if TYPE_CHECKING:
-    from src.services.curation.region_text_search import TextMatch
+    from src.domain.region_text import TextMatch
 
 
 @pytest.fixture(autouse=True)

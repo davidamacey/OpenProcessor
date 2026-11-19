@@ -8,7 +8,7 @@ from typing import Annotated
 from fastapi import Query
 from pydantic import BeforeValidator
 
-from src.services.curation.region_text_search import TextMatch
+from src.domain.region_text import TextMatch
 
 
 def empty_as_unset(value: object) -> object:

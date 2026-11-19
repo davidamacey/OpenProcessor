@@ -22,7 +22,7 @@ def test_every_scope_is_labelled_and_nothing_extra() -> None:
 
 
 def test_filter_labels_cover_the_reprocess_only_selectors() -> None:
-    from src.services.curation.item_filter import ItemFilter
+    from src.domain.item_filter import ItemFilter
 
     own = set(ReprocessFilter.model_fields) - set(ItemFilter.model_fields)
     assert own == set(FILTER_FIELD_LABELS)

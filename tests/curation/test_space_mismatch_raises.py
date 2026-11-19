@@ -134,7 +134,7 @@ async def test_search_filters_use_the_primary_item_space_when_another_space_is_s
 ) -> None:
     """Deliberate: the item filters (here ``embedding_state=embedded``) read the primary item
     space's vector field, not the field of the space the kNN query targets."""
-    from src.services.curation.item_filter import ItemFilter
+    from src.domain.item_filter import ItemFilter
 
     embedding_registry.add(OTHER_ITEM)
     fake = _opensearch()

@@ -4,8 +4,9 @@ from __future__ import annotations
 
 import pytest
 
+from src.domain.region_text import TextMatch
 from src.routers.curation.regions import _box_filter_parts
-from src.services.curation.region_text_search import TextMatch, region_text_match_clause
+from src.services.curation.region_text_search import region_text_match_clause
 
 
 BOXES = 'region_boxes'

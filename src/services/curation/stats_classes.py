@@ -19,9 +19,9 @@ from src.services.embedding_spaces.readers import item_write_fields
 if TYPE_CHECKING:
     from collections.abc import Callable
 
+    from src.domain.item_filter import ItemFilter
     from src.schemas.curation.views import SortOption
     from src.services.classes.registry import ClassRegistry
-    from src.services.curation.item_filter import ItemFilter
 
 
 # sort field -> label; the field is a key of the served class row. Missing never happens: every

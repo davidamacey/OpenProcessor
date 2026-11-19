@@ -16,7 +16,7 @@ from src.services.curation.stats_embedding import embedding_aggregations
 
 if TYPE_CHECKING:
     from src.config.region_fields import RegionFields
-    from src.services.curation.item_filter import ItemFilter
+    from src.domain.item_filter import ItemFilter
     from src.services.embedding_spaces.readers import WriteFields
 
 

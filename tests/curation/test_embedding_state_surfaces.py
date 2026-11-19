@@ -11,9 +11,9 @@ from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 from _msearch_fake import install_msearch
 
 from src.config.region_fields import get_region_fields
+from src.domain.item_filter import ItemFilter
 from src.services.curation import semantic_search
 from src.services.curation.crop_orders import ordered_crops_page
-from src.services.curation.item_filter import ItemFilter
 from src.services.curation.stats_embedding import embedding_aggregations, embedding_summary
 from src.services.projects.combine.copy_docs import transform_item
 

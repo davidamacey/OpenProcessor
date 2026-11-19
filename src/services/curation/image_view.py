@@ -44,12 +44,13 @@ from src.services.curation.image_join import (
     near_dup_clauses,
     without_image_predicates,
 )
-from src.services.curation.item_filter import ItemFilter, item_filter_clauses, visibility_clauses
+from src.services.curation.item_filter import item_filter_clauses, visibility_clauses
 from src.services.curation.list_cursor import page_body, split_page, with_tiebreak
 from src.services.curation.list_locate import locate_item
 
 
 if TYPE_CHECKING:
+    from src.domain.item_filter import ItemFilter
     from src.services.embedding_spaces.readers import WriteFields
 
 LabelState = Literal['has_unlabeled', 'all_labeled', 'no_items']

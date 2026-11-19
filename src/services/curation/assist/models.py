@@ -13,9 +13,8 @@ from typing import Annotated, Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from src.domain.assist_sampling import MAX_ASSIST_ITEMS, SAMPLE_HARD_MAX
+from src.domain.item_filter import MAX_SELECTION_IDS, ItemFilter
 from src.services.curation.assist.proposal_models import Proposal, ScopeNow
-from src.services.curation.item_filter import ItemFilter
-from src.services.curation.item_selection import MAX_SELECTION_IDS
 from src.services.rejections import rejection
 
 

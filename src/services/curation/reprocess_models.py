@@ -18,8 +18,8 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 from src.clients.curation_opensearch.open_vocab_fields import OpenVocabStatus
+from src.domain.item_filter import ItemFilter
 from src.services.curation.image_join import has_image_predicates
-from src.services.curation.item_filter import ItemFilter
 from src.services.curation.item_selection import Sample
 
 

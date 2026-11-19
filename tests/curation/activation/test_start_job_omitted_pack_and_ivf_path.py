@@ -13,8 +13,8 @@ import pytest
 from curation.activation.constants import PREFIX, pack_body
 from curation.test_auto_label_selection import _run_kwargs
 from curation.test_pipeline import _FakeOpenSearch, install_registry
+from src.domain.item_filter import ItemFilter
 from src.services.curation.auto_label_run import run_auto_label
-from src.services.curation.item_filter import ItemFilter
 
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[3] / 'scripts' / 'curation'

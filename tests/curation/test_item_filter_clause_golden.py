@@ -15,8 +15,9 @@ from typing import Any
 import pytest
 from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 
+from src.domain.item_filter import ItemFilter
 from src.services.curation.image_join import ImageJoin
-from src.services.curation.item_filter import ItemFilter, item_filter_clauses
+from src.services.curation.item_filter import item_filter_clauses
 
 
 GOLDEN = Path(__file__).parent / 'golden' / 'item_filter_clauses_golden.json'

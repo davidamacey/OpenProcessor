@@ -13,9 +13,9 @@ from curation import query_fakes
 from curation._cluster_cards_helpers import bucket, cards_by_id, list_cards, os_returning, uid
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config.curation_accessors import base_curation_config
+from src.domain.item_filter import ItemFilter
 from src.schemas.curation.clusters import ClusterCard, ClusterListResponse
 from src.services.curation import cluster_cards as cc, review_tab_clauses
-from src.services.curation.item_filter import ItemFilter
 from src.services.curation.review_filters import ReviewFilters
 from src.services.curation.review_request import build_review_request
 
