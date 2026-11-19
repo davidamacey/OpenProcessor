@@ -21,6 +21,7 @@ from src.db.queries.item_filter.photos import PhotoBinder, in_box, photo_clauses
 from src.db.queries.keyset import before_clause, column_label, order_terms
 from src.db.queries.totals import scalar_in_budget
 from src.domain.list_totals import COUNT_BUDGET_MS, Total
+from src.domain.storage_keys import make_key
 from src.domain.wire_ids import to_wire
 
 
@@ -602,7 +603,7 @@ def _photo_source(row: Any) -> PhotoSource:
     return PhotoSource(
         photo_key=row['photo_key'],
         image_id=to_wire(row['image_id']),
-        storage_key=row['storage_key'],
+        storage_key=make_key(*row['storage_key'].split('/')),
         size_bytes=row['size_bytes'],
         imohash=bytes(row['imohash']).hex(),
         content_sha256=None if sha is None else bytes(sha).hex(),

@@ -102,6 +102,10 @@ _ALLOWLIST = {
     # and continuing -- a guarded delete never fails just because MLflow
     # is unreachable or not installed in a given deployment.
     'mlflow': 'optional MLflow soft-delete on project delete, with a logged skip on failure',
+    # src/db/repos/item_records.py imports DataclassInstance under TYPE_CHECKING to type "any
+    # dataclass"; `_typeshed` is the type checkers' stub-only module (typeshed README) and does not
+    # exist at run time, so no package provides it.
+    '_typeshed': 'type-checker-only stub module, imported under TYPE_CHECKING',
 }
 
 # Files whose dependency lists are legitimately out of scope for the

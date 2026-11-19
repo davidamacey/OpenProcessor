@@ -34,6 +34,7 @@ TASK_FAMILIES = (
     'near_dup_core',
     'source_backfill',
     'region_text',
+    'record_derived',
 )
 # The lane that fills a module adds it here; the rest stay empty until their lane lands.
 FILLED_RESEARCH_MODULES = frozenset(
