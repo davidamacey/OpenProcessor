@@ -12,6 +12,7 @@ sends the picture on.
 from __future__ import annotations
 
 import asyncio
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
@@ -32,8 +33,10 @@ from src.services.curation.ingest_gpu_decode import (
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import AsyncIterator, Sequence
     from pathlib import Path
+
+    from src.clients.triton_pool_core import AsyncTritonPool
 
 #: The engine refuses a ``derived`` input with more cuts than this (``INTERFACE.md`` section 9):
 #: a photo with more missing cuts is sent in several calls.
@@ -111,12 +114,30 @@ async def _source_file(photo: DerivedPhoto) -> PhotoFile:
     return PhotoFile(key, answer)
 
 
+@asynccontextmanager
+async def _engine_pool() -> AsyncIterator[AsyncTritonPool]:
+    """The pool a render calls the engine on: the API's, opened by its lifespan; in a Celery job
+    (no lifespan) one opened for this render and closed after it. Each job runs in an event loop
+    of its own and a gRPC aio channel belongs to the loop that made it, so a pool opened once per
+    worker process would be unusable in the next job's loop. Channels connect on first use, so
+    one channel and one call in flight cost nothing at open."""
+    from src.app.resources import AppResources
+    from src.clients.frame_engine import open_pool
+
+    if AppResources.frame_engine_pool is not None:
+        yield AppResources.frame_engine_pool
+        return
+    pool = await open_pool(pool_size=1, max_concurrent=1)
+    try:
+        yield pool
+    finally:
+        await pool.close()
+
+
 async def _render(
     photo: DerivedPhoto, *, cuts: Sequence[CropCut] = (), renditions: Sequence[str] = ()
 ) -> None:
     """Ask the engine, once, to write ``cuts`` and ``renditions`` of ``photo``."""
-    from src.app.resources import get_frame_engine_pool
-
     source = await _source_file(photo)
     spec = wire.DerivedSpec(
         project_key=current_project_key(),
@@ -124,9 +145,10 @@ async def _render(
         cuts=tuple(c.spec() for c in cuts),
         renditions=tuple(renditions),
     )
-    answer = await call_engine(
-        get_frame_engine_pool(), source, _NO_BRANCH_PLAN, caller='derived_files', derived=spec
-    )
+    async with _engine_pool() as pool:
+        answer = await call_engine(
+            pool, source, _NO_BRANCH_PLAN, caller='derived_files', derived=spec
+        )
     if isinstance(answer, EngineFailure):
         message = f'the engine did not write the derived files of {photo.image_id}: {answer.reason}'
         if answer.reason in _BUSY_REASONS:
