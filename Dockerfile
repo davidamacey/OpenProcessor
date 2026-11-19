@@ -309,6 +309,9 @@ COPY --chown=appuser:appuser config_templates/ ./config_templates/
 # (non-checkout) deployment. docker-compose.dev.yml still bind-mounts it for hot-reload.
 COPY --chown=appuser:appuser examples/ ./examples/
 
+# Celery puts the working directory on sys.path only while importing the app; jobs import `scripts.*` later.
+ENV PYTHONPATH=/app
+
 USER appuser
 
 EXPOSE 8000

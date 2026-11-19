@@ -16,7 +16,7 @@ import yaml
 REPO_ROOT = Path(__file__).resolve().parents[1]
 
 # `COPY` instructions with a trailing backslash continuation are joined before parsing.
-_INSTRUCTION_RE = re.compile(r'^(FROM|COPY|USER|RUN|ARG)\s+(.*)$', re.M)
+_INSTRUCTION_RE = re.compile(r'^(FROM|COPY|USER|RUN|ARG|ENV)\s+(.*)$', re.M)
 _PINNED_RE = re.compile(r'@sha256:[0-9a-f]{64}\b')
 
 # A final stage that sets no USER inherits one from its base: nginx-unprivileged runs as 101.
@@ -162,6 +162,14 @@ def test_build_sha_is_set_after_the_big_layers(target: str) -> None:
     assert sha_at > last_copy, f'target {target}: ARG OP_BUILD_SHA precedes a COPY'
     runtime_base = _named_stages()['runtime-base'] + _named_stages()['base']
     assert not [1 for k, r in runtime_base if k == 'ARG' and r.startswith('OP_BUILD_SHA')]
+
+
+@pytest.mark.parametrize('stage', ['api', 'export', 'evaluator'])
+def test_stage_puts_the_app_dir_on_the_import_path(stage: str) -> None:
+    # Celery imports the app with the working directory on sys.path only for that import; a job
+    # importing `scripts.` later needs /app on PYTHONPATH.
+    envs = [rest for kind, rest in _named_stages()[stage] if kind == 'ENV']
+    assert any(re.fullmatch(r'PYTHONPATH[= ]/app', e.strip()) for e in envs), stage
 
 
 def test_api_target_carries_no_export_toolchain_models_or_venv() -> None:
