@@ -115,6 +115,25 @@ describe('Settings layout', () => {
     );
   });
 
+  it('names the scope once when the group heading and the scope are the same word', async () => {
+    serve(false);
+    state.page.url = new URL('http://x/p/demo/settings/ingest-policy');
+    const el = mountUi(Layout, { children: snip('<p>body</p>') });
+    await settle();
+    const scope = el.querySelector('[data-testid="settings-scope"]')!;
+    expect(scope.textContent?.match(/Project/g)).toHaveLength(1);
+  });
+
+  it('shows the group and the scope when they differ', async () => {
+    serve(false);
+    state.page.url = new URL('http://x/p/demo/settings/scores');
+    const el = mountUi(Layout, { children: snip('<p>body</p>') });
+    await settle();
+    const scope = el.querySelector('[data-testid="settings-scope"]')!;
+    expect(scope.textContent).toContain('Labelling AI');
+    expect(scope.textContent).toContain('Project');
+  });
+
   it('the search filters the sections and "/" focuses it', async () => {
     serve(false);
     const el = mountUi(Layout, { children: snip('<p>body</p>') });
