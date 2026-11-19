@@ -10,6 +10,13 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from curation.crops_route_fakes import (
+    BASE,
+    Scripted,
+    assert_not_moved,
+    refusing_client,
+    scripted_client,
+)
 from src.routers.curation import _common
 from src.services.curation import index_bootstrap
 
@@ -100,8 +107,7 @@ PARAMS = {
 
 
 @pytest.mark.parametrize(
-    'path',
-    ['/crops', '/review/to_label', '/stats/classes', '/stats/dataset', '/clusters', '/regions'],
+    'path', ['/review/to_label', '/stats/classes', '/stats/dataset', '/clusters', '/regions']
 )
 @pytest.mark.db
 @pytest.mark.usefixtures('world')
@@ -118,7 +124,7 @@ def test_the_filter_reaches_the_query(
         assert needle in sent, (path, needle)
 
 
-@pytest.mark.parametrize('path', ['/crops', '/stats/classes', '/clusters'])
+@pytest.mark.parametrize('path', ['/stats/classes', '/clusters'])
 @pytest.mark.db
 @pytest.mark.usefixtures('world')
 def test_a_malformed_band_is_a_400(app: FastAPI, path: str) -> None:
@@ -134,6 +140,43 @@ def test_a_malformed_band_is_a_400(app: FastAPI, path: str) -> None:
             params={'min_area': '0.9', 'max_area': '0.1'},
         )
     assert r.status_code == 400, r.text
+
+
+def test_the_object_list_takes_the_filter_the_other_lists_take(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    script = Scripted()
+    client = scripted_client(monkeypatch, script)
+    moved = {
+        'class_name': 'hot dog',
+        'min_area': '0.25',
+        'origin': 'import',
+        'review_status': 'validated',
+    }
+    r = client.get(f'{BASE}/crops', params=moved)
+    assert r.status_code == 200, r.text
+    asked = script.page_calls[-1]['filter']
+    assert asked.class_names == ['hot dog']
+    assert asked.min_area == 0.25
+    assert asked.origin == ['import']
+    assert asked.review_status == ['validated']
+
+
+def test_the_object_list_refuses_the_filters_whose_family_has_not_moved(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client = refusing_client(monkeypatch)
+    # lane S3 moves the vector states
+    assert_not_moved(client, 'vectors', 'embedding_state', embedding_state='failed')
+
+
+def test_a_malformed_band_on_the_object_list_is_a_400(monkeypatch: pytest.MonkeyPatch) -> None:
+    script = Scripted(page=ValueError('min_area (0.9) is greater than max_area (0.1)'))
+    r = scripted_client(monkeypatch, script).get(
+        f'{BASE}/crops', params={'min_area': '0.9', 'max_area': '0.1'}
+    )
+    assert r.status_code == 400, r.text
+    assert 'min_area' in r.json()['detail']
 
 
 def test_the_review_catalog_advertises_the_shared_filters(app: FastAPI) -> None:
@@ -159,12 +202,36 @@ def test_every_served_any_option_is_accepted_like_omitting_it(
         }
         assert {p for _, p in unset} >= {'on_negative_frame'}
         for (tab_id, param), any_value in unset.items():
-            for path in ('/crops', f'/review/{tab_id}'):
-                client.get(f'{base}{path}')  # warm one-time caches so the bodies compare
-                fake_os.bodies.clear()
-                omitted = client.get(f'{base}{path}')
-                omitted_bodies = list(fake_os.bodies)
-                fake_os.bodies.clear()
-                served = client.get(f'{base}{path}', params={param: any_value})
-                assert served.status_code == omitted.status_code, (path, param, served.text)
-                assert fake_os.bodies == omitted_bodies, (path, param)
+            path = f'/review/{tab_id}'
+            client.get(f'{base}{path}')  # warm one-time caches so the bodies compare
+            fake_os.bodies.clear()
+            omitted = client.get(f'{base}{path}')
+            omitted_bodies = list(fake_os.bodies)
+            fake_os.bodies.clear()
+            served = client.get(f'{base}{path}', params={param: any_value})
+            assert served.status_code == omitted.status_code, (path, param, served.text)
+            assert fake_os.bodies == omitted_bodies, (path, param)
+
+
+def test_every_served_any_option_leaves_the_object_list_filter_unchanged(
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    with TestClient(app, raise_server_exceptions=False) as client:
+        tabs = client.get(f'{_common.config.api_prefix}/projects/default/review/tabs').json()[
+            'tabs'
+        ]
+    unset = {
+        s['param']: s['options'][0]['value']
+        for tab in tabs
+        for s in tab['filter_specs']
+        if s['kind'] == 'enum' and s['allows_unset']
+    }
+    assert 'on_negative_frame' in unset
+    script = Scripted()
+    listed = scripted_client(monkeypatch, script)
+    listed.get(f'{BASE}/crops')
+    omitted = script.page_calls[-1]['filter']
+    for param, any_value in unset.items():
+        served = listed.get(f'{BASE}/crops', params={param: any_value})
+        assert served.status_code == 200, (param, served.text)
+        assert script.page_calls[-1]['filter'] == omitted, param
