@@ -44,7 +44,6 @@ export interface ItemTextLine {
 
 export interface Crop extends ItemProvenanceFields {
   id: string;
-  source_image_path: string;
   /** The source image's id (wire `image_id`); undefined on a legacy item
    *  that serves none. Targets an image Reprocess. */
   image_id?: string;

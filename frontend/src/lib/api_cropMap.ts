@@ -24,7 +24,6 @@ function xyxyToBBoxNorm(bb: number[]): import('$lib/types').BBoxNorm {
 export type RawCrop = ItemProvenanceFields & {
   crop_id: string;
   image_id?: string;
-  image_path: string;
   bbox_norm: number[];
   class_id?: number | null;
   class_name?: string | null;
@@ -132,7 +131,6 @@ export type RawCrop = ItemProvenanceFields & {
 export const RAW_CROP_KEYS = [
   'crop_id',
   'image_id',
-  'image_path',
   'bbox_norm',
   'class_id',
   'class_name',
@@ -407,7 +405,6 @@ export function mapRawCrop(c: RawCrop): Crop {
   const bb = c.bbox_norm ?? [0, 0, 0, 0];
   return {
     id: c.crop_id,
-    source_image_path: c.image_path,
     image_id: c.image_id || undefined,
     bbox_norm: xyxyToBBoxNorm(bb),
     ...mapCropClass(c),
