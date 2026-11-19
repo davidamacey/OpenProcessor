@@ -53,3 +53,24 @@ def test_readiness_is_ok_and_anything_else_is_unimplemented(base_url: str) -> No
     with pytest.raises(urllib.error.HTTPError) as missing:
         urllib.request.urlopen(f'{base_url}/v2/models/x/config', timeout=5)  # nosec B310
     assert missing.value.code == 404
+
+
+@pytest.mark.parametrize('name', ['paddleocr_det_trt_uint8', 'paddleocr_rec_trt_uint8'])
+def test_the_listed_ocr_models_serve_the_configuration_of_the_tracked_file(
+    base_url: str, name: str
+) -> None:
+    """A text-reading profile checks the OCR input is uint8 from this configuration (gate R8)."""
+    from google.protobuf import text_format
+    from tritonclient.grpc import model_config_pb2
+
+    tracked = model_config_pb2.ModelConfig()
+    text_format.Parse((PATH.parents[2] / 'models' / name / 'config.pbtxt').read_text(), tracked)
+    with urllib.request.urlopen(f'{base_url}/v2/models/{name}/config', timeout=5) as response:  # nosec B310
+        served = json.loads(response.read())
+    assert served['max_batch_size'] == tracked.max_batch_size
+    assert [(t['name'], t['data_type'], t['dims']) for t in served['input']] == [
+        (t.name, model_config_pb2.DataType.Name(t.data_type), list(t.dims)) for t in tracked.input
+    ]
+    assert [(t['name'], t['data_type'], t['dims']) for t in served['output']] == [
+        (t.name, model_config_pb2.DataType.Name(t.data_type), list(t.dims)) for t in tracked.output
+    ]
