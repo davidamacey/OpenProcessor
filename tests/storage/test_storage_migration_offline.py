@@ -245,8 +245,8 @@ def test_downgrade_drops_every_table_before_its_parents_and_every_function() -> 
 
 def test_every_modelled_table_agrees_with_the_plan() -> None:
     tables = Base.metadata.tables
-    assert set(tables) >= plan.TABLES
-    for name, columns in plan.COLUMNS.items():
+    assert set(tables) >= plan.TABLES_NOW
+    for name, columns in plan.COLUMNS_NOW.items():
         assert [c.name for c in tables[name].columns] == list(columns), name
 
 
@@ -259,7 +259,7 @@ def test_the_model_foreign_key_indexes_are_the_plans() -> None:
                 and len(index.columns) == 1
             ):
                 names.add(index.name)
-    assert names == plan.FOREIGN_KEY_INDEX_NAMES
+    assert names == plan.FOREIGN_KEY_INDEX_NAMES - plan.DROPPED_INDEXES_0011
 
 
 def test_the_model_foreign_keys_are_the_plans() -> None:
@@ -269,7 +269,9 @@ def test_the_model_foreign_keys_are_the_plans() -> None:
         for fk in Base.metadata.tables[name].foreign_key_constraints:
             element = fk.elements[0]
             found.add((name, element.parent.name, element.column.table.name, action[fk.ondelete]))
-    assert found == plan.FOREIGN_KEYS
+    assert found == plan.FOREIGN_KEYS | {
+        fk for fk in plan.FOREIGN_KEYS_0011 if fk[0] in plan.TABLES
+    }
 
 
 def test_the_existing_tables_gain_only_the_planned_columns() -> None:
@@ -324,6 +326,8 @@ def _ddl_columns(statement: str) -> dict[str, tuple[str, bool]]:
 def test_model_column_types_and_nullability_equal_the_migrations(table: str) -> None:
     ddl = _ddl_columns(create_tables(upgrade_sql())[table])
     for column in Base.metadata.tables[table].columns:
+        if column.name in plan.ADDED_COLUMNS_0011.get(table, ()):
+            continue  # revision 0011's, tested against its own render
         kind, not_null = ddl[column.name]
         assert column.type.compile(dialect=postgresql.dialect()) == _TYPES[kind], column.name
         assert (not column.nullable) == not_null, column.name

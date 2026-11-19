@@ -65,10 +65,14 @@ pytest_plugins = [
 
 
 def pytest_collection_modifyitems(items: list[pytest.Item]) -> None:
-    """Tests listed in ``tests/pending_rust.txt`` are expected failures until their slice lands."""
+    """Tests listed in ``tests/pending_rust.txt`` and ``tests/pending_slices.txt`` (chapter 2's slices)
+    are expected failures until their slice lands."""
     import pending_rust
 
     pending_rust.mark_pending(items, pending_rust.read_pending())
+    pending_rust.mark_pending(
+        items, pending_rust.read_pending(Path(__file__).with_name('pending_slices.txt'))
+    )
 
 
 @pytest.fixture

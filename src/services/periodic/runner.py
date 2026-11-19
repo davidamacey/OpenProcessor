@@ -30,8 +30,9 @@ from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
 from src.db.engine import current_async_engine, get_sync_engine, run_with_tick_engine
 from src.db.repos import projects as projects_repo
-from src.db.session import sync_deployment_tx
+from src.db.session import async_session_factory, sync_deployment_tx
 from src.services.curation.job_binding import opensearch_client
+from src.services.jobs.service import start_job
 from src.services.projects.records import record_from_row
 
 
@@ -42,6 +43,8 @@ if TYPE_CHECKING:
     from src.config.projects import ProjectRecord
 
 logger = get_logger(__name__)
+
+BEAT_REQUESTER = 'beat'
 
 _LOCK = text('SELECT pg_try_advisory_xact_lock(:class, :obj)')
 
@@ -148,12 +151,41 @@ async def tick_opensearch(timeout: float | None = None) -> AsyncIterator[TickOpe
         await shared.close()
 
 
+async def start_job_or_busy(
+    project_id: uuid.UUID | None,
+    kind: str,
+    key: str,
+    *,
+    params: dict[str, str] | None = None,
+) -> bool:
+    """Start ``kind`` as the beat; ``False`` when a job of its exclusive group is already live.
+
+    The idempotency ``key`` carries the tick's time slot, so a message delivered twice starts one job.
+    """
+    async with async_session_factory()() as session:
+        try:
+            await start_job(
+                session,
+                kind,
+                project_id,
+                params=params or {},
+                requested_by=BEAT_REQUESTER,
+                idempotency_key=key,
+            )
+        except RequestRejectedError as exc:
+            if isinstance(exc.detail, dict) and exc.detail.get('error') == 'job_busy':
+                return False
+            raise
+    return True
+
+
 def run_periodic[T](name: str, body: Awaitable[T]) -> T:
     """Run one tick's coroutine on a new event loop with its own engine bound."""
     return asyncio.run(run_with_tick_engine(body, f'op-periodic-{name}'))
 
 
 __all__ = [
+    'BEAT_REQUESTER',
     'PeriodicTickError',
     'TickOpenSearch',
     'TickProject',
@@ -161,6 +193,7 @@ __all__ = [
     'for_each_project',
     'read_tick_projects',
     'run_periodic',
+    'start_job_or_busy',
     'tick_lock',
     'tick_opensearch',
 ]

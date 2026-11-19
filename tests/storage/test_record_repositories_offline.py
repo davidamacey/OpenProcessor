@@ -249,12 +249,19 @@ def test_the_undo_walk_pages_an_operations_live_claims_by_id() -> None:
 
 def test_a_photo_insert_answers_only_the_photos_it_stored() -> None:
     new = photos.NewPhoto(CROP, b'\x00' * 16, 'root/a.jpg', 10, 4, 3, 1, 'gpu', 'upload')
-    session = FakeSession(FakeResult([Row(photo_key=11, image_id=uuid.UUID(CROP))]))
+    session = FakeSession(
+        FakeResult([Row(photo_key=11, image_id=uuid.UUID(CROP))]),
+        FakeResult(),  # the zero photo_counts row
+        FakeResult([Row(photo_key=11, source='upload')]),  # the tally context
+    )
     stored = run(photos.insert_photos(session, PROJECT, [new]))
     assert stored == {CROP: 11}
     sql = session.sql()
     assert 'ON CONFLICT (project_id, image_id) DO NOTHING' in sql
     assert 'RETURNING photos.photo_key, photos.image_id' in sql
+    assert 'INSERT INTO photo_counts' in session.sql(1)
+    assert 'INSERT INTO sum_deltas' in str(session.calls[3][0])  # sum_photos +1, not located
+    assert session.calls[3][1]['kind'] == [5]
 
 
 def test_the_photo_lock_is_for_no_key_update_in_key_order() -> None:
@@ -414,7 +421,7 @@ def _fold() -> Any:
 
 def test_the_item_state_row_is_exactly_the_planned_columns() -> None:
     row = state.item_state_row(PROJECT, 4, _fold().state)
-    assert list(row) == list(plan.COLUMNS['item_state'])
+    assert list(row) == list(plan.COLUMNS_NOW['item_state'])
     assert row['crop_id'] == uuid.UUID(CROP)
     assert row['class_op_id'] == uuid.UUID(OP)
     assert row['class_validated'] is True
@@ -433,7 +440,7 @@ def test_the_box_state_row_is_the_planned_columns_without_the_identity_key() -> 
 
 def test_the_item_rows_are_written_only_where_they_differ_and_updated_at_does_not_decide() -> None:
     session = FakeSession()
-    run(state.upsert_item_states(session, PROJECT, {4: _fold()}))
+    run(state.store_states(session, PROJECT, folds={4: _fold()}))
     set_clause, where = session.sql().split(' DO UPDATE SET ')[1].split(' WHERE ')
     assert 'updated_at = excluded.updated_at' in set_clause
     assert 'item_state.updated_at' not in where
@@ -441,12 +448,67 @@ def test_the_item_rows_are_written_only_where_they_differ_and_updated_at_does_no
     assert 'ON CONFLICT (item_key)' in session.sql()
 
 
+def test_the_item_upsert_returns_the_old_and_the_new_counted_values_under_aliases() -> None:
+    session = FakeSession()
+    run(state.store_states(session, PROJECT, folds={4: _fold()}))
+    returning = session.sql().split(' RETURNING ')[1]
+    assert 'old.item_key AS o_absent' in returning  # NULL exactly when the row is an insert
+    assert 'old.class_id AS o_class_id' in returning
+    assert 'new.class_id AS n_class_id' in returning
+
+
 def test_boxes_the_fold_no_longer_shows_are_deleted_in_the_same_pass() -> None:
     session = FakeSession()
-    run(state.upsert_box_states(session, PROJECT, {4: _fold()}, {4: {}}))
+    run(state.store_states(session, PROJECT, folds={4: _fold()}))
     assert any(
-        'DELETE FROM box_state' in str(c[0]) and 'NOT EXISTS' in str(c[0]) for c in session.calls
+        'DELETE FROM box_state' in str(c[0])
+        and 'NOT EXISTS' in str(c[0])
+        and 'RETURNING b.detector, b.state' in str(c[0])
+        for c in session.calls
     )
+
+
+def _upsert_answer(new_class: int | None, old_class: int | None, *, insert: bool) -> Row:
+    """One ``RETURNING`` row of the item upsert: the counted columns before and after."""
+    base = dict.fromkeys(plan.COLUMNS_NOW['item_state'], None)
+    values: dict[str, Any] = {
+        **base, 'photo_key': 7, 'excluded': False, 'holdout': False, 'class_validated': False,
+        'region_validated': False, 'region_count': 0, 'region_rejected_count': 0,
+        'needs_new_class': False, 'audit_sample': False, 'vlm_class_empty': False,
+        'area': 0.1, 'rank': 1, 'detector_class_name': None, 'detector_confidence': None,
+    }  # fmt: skip
+    answer: dict[str, Any] = {'k': 4, 'o_absent': None if insert else 4}
+    for c, value in values.items():
+        answer[f'n_{c}'] = value if c != 'class_id' else new_class
+        answer[f'o_{c}'] = value if c != 'class_id' else old_class
+    return Row(**answer)
+
+
+def test_a_label_inserts_one_delta_statement_with_the_minus_and_the_plus_of_its_keys() -> None:
+    session = FakeSession(
+        FakeResult([_upsert_answer(1, None, insert=False)]),
+        FakeResult(),  # stale boxes (the fold has no boxes)
+        FakeResult([Row(photo_key=7, source='upload')]),  # the tally context
+    )
+    outcome = run(state.store_states(session, PROJECT, folds={4: _fold()}))
+    inserts = [c for c in session.calls if 'INSERT INTO sum_deltas' in str(c[0])]
+    assert len(inserts) == 1  # one statement however many keys moved
+    params = inserts[0][1]
+    assert outcome.deltas == len(params['kind']) > 0
+    items_rows = [i for i, k in enumerate(params['kind']) if k == 1]
+    assert sorted(params['n'][i] for i in items_rows) == [-1, 1]
+    assert {params['class_id'][i] for i in items_rows} == {-1, 1}
+
+
+def test_a_write_that_changes_no_counted_column_inserts_no_delta() -> None:
+    row = _upsert_answer(None, None, insert=False)
+    session = FakeSession(
+        FakeResult([row]), FakeResult(),
+        FakeResult([Row(photo_key=7, source='upload')]),
+    )  # fmt: skip
+    outcome = run(state.store_states(session, PROJECT, folds={4: _fold()}))
+    assert outcome.deltas == 0
+    assert not [c for c in session.calls if 'INSERT INTO sum_deltas' in str(c[0])]
 
 
 # --- what the fold reads -----------------------------------------------------------------------

@@ -52,7 +52,8 @@ pytest_plugins = [
 
 
 def pytest_collection_modifyitems(items):
-    """Tests listed in tests/pending_rust.txt are expected failures until their slice lands.
+    """Tests listed in tests/pending_rust.txt and tests/pending_slices.txt are expected failures until
+    their slice lands.
 
     The mechanism is the backend suite's (tests/pending_rust.py), loaded by path: putting tests/ on
     sys.path would shadow this suite's own ``fixtures`` package.
@@ -69,3 +70,5 @@ def pytest_collection_modifyitems(items):
         sys.modules['pending_rust'] = pending_rust
         spec.loader.exec_module(pending_rust)
     pending_rust.mark_pending(items, pending_rust.read_pending())
+    pending_slices = Path(__file__).resolve().parents[2] / 'tests' / 'pending_slices.txt'
+    pending_rust.mark_pending(items, pending_rust.read_pending(pending_slices))

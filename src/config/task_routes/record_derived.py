@@ -1,0 +1,8 @@
+"""Task routes of the summaries and states derived from the record."""
+
+from __future__ import annotations
+
+from src.config.queue import TaskQueues
+
+
+ROUTES: dict[str, str] = {'op.record_derived.sum_compact': TaskQueues.JOBS}

@@ -10,7 +10,7 @@ import datetime as dt
 import uuid
 from typing import Any
 
-from sqlalchemy import BigInteger, ForeignKey, Identity, Integer, UniqueConstraint
+from sqlalchemy import BigInteger, ForeignKey, Identity, Index, Integer, UniqueConstraint, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -59,3 +59,12 @@ class AnalysisLedger(Base):
     state: Mapped[str]
     reason: Mapped[str | None]
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+
+
+Index(
+    'ix_analysis_ledger_open',
+    AnalysisLedger.project_id,
+    AnalysisLedger.kind,
+    AnalysisLedger.photo_key,
+    postgresql_where=text("state <> 'done'"),
+)

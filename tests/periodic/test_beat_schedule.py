@@ -29,6 +29,8 @@ EXPECTED = {
     'near_dup_rescore',
     'near_dup_core_group',
     'near_dup_full_build',
+    'sum_compact',
+    'sum_drift_check',
 }
 
 
@@ -54,7 +56,7 @@ def test_every_entry_is_a_registered_task_on_the_periodic_queue_that_expires(wor
         task = worker_app.tasks[entry['task']]
         expected_queue = TaskQueues.ARBITER if name == 'gpu_arbiter' else TaskQueues.PERIODIC
         assert ROUTES[entry['task']] == expected_queue, name
-        limits = (3300, 3600) if name == 'db_backup' else (120, 150)
+        limits = (3300, 3600) if name in ('db_backup', 'sum_drift_check') else (120, 150)
         assert (task.soft_time_limit, task.time_limit) == limits, name
         assert entry['options'] == {'expires': entry['schedule']}, name
 
@@ -62,6 +64,12 @@ def test_every_entry_is_a_registered_task_on_the_periodic_queue_that_expires(wor
 def test_the_app_applies_the_built_schedule(worker_app) -> None:
     # db_backup is present only when the environment asks for it at the time the app configures
     assert set(worker_app.conf.beat_schedule) - {'db_backup'} == EXPECTED - {'db_backup'}
+
+
+def test_the_compactor_tick_runs_every_five_seconds_and_the_drift_check_daily() -> None:
+    schedule = build_schedule()
+    assert schedule['sum_compact']['schedule'] == 5.0
+    assert schedule['sum_drift_check']['schedule'] == 24 * 60 * 60.0
 
 
 def test_the_image_counts_drain_runs_every_five_seconds() -> None:

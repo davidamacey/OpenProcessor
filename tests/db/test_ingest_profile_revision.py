@@ -16,6 +16,7 @@ from psycopg import errors
 from psycopg.types.json import Jsonb
 
 from scripts.db import migrate
+from src.db import schema_check
 from src.db.repos.config_base import body_sha256
 
 
@@ -70,7 +71,7 @@ def test_the_revision_rewrites_stored_profiles_once_and_changes_nothing_else(
         other = _add(conn, project, 'prompt_pack', 'pack', pack_body)
 
     migrate.upgrade(pg.settings, super_user=pg.server.super_user)
-    assert migrate.current(pg.settings) == '0010b_ingest_profile_detectors'
+    assert migrate.current(pg.settings) == schema_check.code_head()
 
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         for doc, expected in (

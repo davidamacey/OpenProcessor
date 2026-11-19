@@ -1,26 +1,50 @@
-"""The fold's output: ``item_state`` and ``box_state`` rows (15a section 2.4, R7).
+"""The fold's output and the one writer of every counted fact (15a section 2.4, 15b section 6.2).
 
-Both tables are derived. A fold writes only rows that differ (``IS DISTINCT FROM``), so an
-unchanged item writes no tuple and a label write is HOT whenever no indexed column changes
-(https://www.postgresql.org/docs/18/storage-hot.html); ``updated_at`` moves only with another column.
-Callers hold the item locks: no path writes a state row without first holding its ``items`` lock.
+``item_state`` and ``box_state`` are derived. A fold writes only rows that differ (``IS DISTINCT
+FROM``), so an unchanged item writes no tuple and a label write is HOT whenever no indexed column
+changes (https://www.postgresql.org/docs/18/storage-hot.html); ``updated_at`` moves only with another
+column. Callers hold the item locks: no path writes a state row without first holding its ``items`` lock.
+
+:func:`store_states` is the only function that writes ``item_state``, ``box_state``, ``photo_capture``
+and ``sum_deltas``, and the only one that deletes counted rows ahead of a cascade. Each write reads the
+old and the new values of the counted columns from its own statement (``RETURNING old.x, new.x``,
+PostgreSQL 18, https://www.postgresql.org/docs/18/dml-returning.html) and the signed summary deltas are
+inserted in the same transaction, so a count follows every write exactly and no writer waits on a
+counter. ``tests/storage/test_counted_writers.py`` fails when another module writes these tables.
 """
 
 from __future__ import annotations
 
 import uuid
+from dataclasses import dataclass
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Final
 
-from sqlalchemy import ARRAY, BigInteger, Text, bindparam, delete, select, text
+from sqlalchemy import (
+    ARRAY,
+    BigInteger,
+    Boolean,
+    Integer,
+    SmallInteger,
+    Text,
+    bindparam,
+    delete,
+    literal_column,
+    select,
+    text,
+)
+from sqlalchemy.dialects.postgresql import UUID, insert as pg_insert
 
 from src.db.models.item_state import BoxStateRow, ItemStateRow
-from src.db.repos.upserts import any_of, upsert_distinct
+from src.db.models.photos import Photo, PhotoCapture
+from src.db.models.summaries import PhotoCounts
+from src.db.repos.upserts import any_of, fill_template, upsert_returning
+from src.domain import tallies
 from src.domain.wire_ids import to_uuid
 
 
 if TYPE_CHECKING:
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Collection, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -82,6 +106,11 @@ def item_state_row(project_id: uuid.UUID, item_key: int, s: ItemState) -> dict[s
         'moved_cluster_uid': _uuid(s.moved_cluster_uid),
         'created_at': s.created_at,
         'updated_at': s.updated_at,
+        'detector_class_name': s.detector_class_name,
+        'detector_confidence': s.detector_confidence,
+        'vlm_confidence': s.vlm_confidence,
+        'vlm_class_empty': s.vlm_class_empty,
+        'detector_analyser_id': s.detector_analyser_id,
     }
 
 
@@ -112,52 +141,17 @@ def box_state_row(
     }
 
 
-async def upsert_item_states(
-    session: AsyncSession, project_id: uuid.UUID, folds: Mapping[int, ItemFold]
-) -> int:
-    """Write the item rows that differ from their fold; the rows inserted or changed."""
-    return await upsert_distinct(
-        session,
-        ItemStateRow,
-        [item_state_row(project_id, k, f.state) for k, f in sorted(folds.items())],
-        key=('item_key',),
-        no_compare=('updated_at',),
-    )
+_ABSENT: Final = 'absent'  # NULL in ``old`` exactly when the written row is an insert
+_ITEM_COLUMNS: Final = (*tallies.COUNTED_ITEM_COLUMNS, 'area', 'rank')
+_BOX_COLUMNS: Final = tallies.COUNTED_BOX_COLUMNS
 
 
-_STALE_BOXES = (
-    'DELETE FROM box_state b WHERE b.item_key = ANY(:items) AND NOT EXISTS ('
-    'SELECT 1 FROM unnest(:keep_items, :keep_boxes) AS k(item_key, box_id) '
-    'WHERE k.item_key = b.item_key AND k.box_id = b.box_id)'
-)
-
-
-async def upsert_box_states(
-    session: AsyncSession,
-    project_id: uuid.UUID,
-    folds: Mapping[int, ItemFold],
-    box_keys: Mapping[int, Mapping[str, int]],
-) -> int:
-    """Write the box rows that differ and delete the rows of boxes the fold no longer shows."""
-    rows = [
-        box_state_row(project_id, k, b, box_keys.get(k, {}))
-        for k, f in sorted(folds.items())
-        for b in f.boxes
-    ]
-    changed = await upsert_distinct(session, BoxStateRow, rows, key=('item_key', 'box_id'))
-    gone = await session.execute(
-        text(_STALE_BOXES).bindparams(
-            bindparam('items', type_=ARRAY(BigInteger())),
-            bindparam('keep_items', type_=ARRAY(BigInteger())),
-            bindparam('keep_boxes', type_=ARRAY(Text())),
-        ),
-        {
-            'items': sorted(folds),
-            'keep_items': [r['item_key'] for r in rows],
-            'keep_boxes': [r['box_id'] for r in rows],
-        },
-    )
-    return changed + int(gone.rowcount)  # type: ignore[attr-defined]
+@dataclass(frozen=True)
+class StoreOutcome:
+    rows_written: int
+    """State rows inserted, changed, or deleted as stale boxes (what ``apply`` reports)."""
+    deltas: int
+    """Rows inserted into ``sum_deltas``."""
 
 
 async def load_ranks(session: AsyncSession, item_keys: Sequence[int]) -> dict[int, int]:
@@ -172,15 +166,292 @@ async def load_ranks(session: AsyncSession, item_keys: Sequence[int]) -> dict[in
     return {r.item_key: r.rank for r in rows}
 
 
-async def delete_states(session: AsyncSession, item_keys: Sequence[int]) -> int:
-    """Remove the state rows of items the fold no longer shows (neither a detection nor a live
-    asserting claim). The ``items`` identity row is the attach step's to delete, not this."""
-    if not item_keys:
+def _returning(columns: Sequence[str], present_key: str) -> dict[str, str]:
+    """``RETURNING old.x AS o_x, new.x AS n_x``: aliased, because two output columns of one name
+    cannot both be read back by name (round 3, section 14.1 item 4)."""
+    return {
+        f'o_{_ABSENT}': f'old.{present_key}',
+        **{f'o_{c}': f'old.{c}' for c in columns},
+        **{f'n_{c}': f'new.{c}' for c in columns},
+    }
+
+
+def _pair(row: Any, columns: Sequence[str]) -> tuple[dict[str, Any] | None, dict[str, Any]]:
+    old = (
+        None
+        if getattr(row, f'o_{_ABSENT}') is None
+        else {c: getattr(row, f'o_{c}') for c in columns}
+    )
+    return old, {c: getattr(row, f'n_{c}') for c in columns}
+
+
+async def _store_items(
+    session: AsyncSession, project_id: uuid.UUID, folds: Mapping[int, ItemFold]
+) -> tuple[int, list[tallies.ItemChange]]:
+    rows = await upsert_returning(
+        session,
+        ItemStateRow,
+        [item_state_row(project_id, k, f.state) for k, f in sorted(folds.items())],
+        key=('item_key',),
+        no_compare=('updated_at',),
+        returning={'k': 'new.item_key', **_returning(_ITEM_COLUMNS, 'item_key')},
+    )
+    await _sync_sort_columns(session, rows)
+    return len(rows), [tallies.ItemChange(*_pair(r, tallies.COUNTED_ITEM_COLUMNS)) for r in rows]
+
+
+_SYNC_SORT = text(
+    'UPDATE items SET sort_area = n.area, sort_rank = n.rank '
+    'FROM unnest(:keys, :areas, :ranks) AS n(item_key, area, rank) '
+    'WHERE items.item_key = n.item_key '
+    'AND (items.sort_area, items.sort_rank) IS DISTINCT FROM (n.area, n.rank)'
+).bindparams(
+    bindparam('keys', type_=ARRAY(BigInteger())),
+    bindparam('areas', type_=ARRAY(Integer())),
+    bindparam('ranks', type_=ARRAY(SmallInteger())),
+)
+
+
+async def _sync_sort_columns(session: AsyncSession, rows: Sequence[Any]) -> None:
+    """``items.sort_area`` and ``sort_rank`` copy the state row's, written only when they change
+    (15a section 2.3), so the sort indexes X29 and X30 sit where a label writes nothing."""
+    moved = [
+        r
+        for r in rows
+        if getattr(r, f'o_{_ABSENT}') is None or (r.o_area, r.o_rank) != (r.n_area, r.n_rank)
+    ]
+    if moved:
+        await session.execute(
+            _SYNC_SORT,
+            {
+                'keys': [r.k for r in moved],
+                'areas': [r.n_area for r in moved],
+                'ranks': [r.n_rank for r in moved],
+            },
+        )
+
+
+_STALE_BOXES = text(
+    'DELETE FROM box_state b WHERE b.item_key = ANY(:items) AND NOT EXISTS ('
+    'SELECT 1 FROM unnest(:keep_items, :keep_boxes) AS k(item_key, box_id) '
+    'WHERE k.item_key = b.item_key AND k.box_id = b.box_id) RETURNING b.detector, b.state'
+).bindparams(
+    bindparam('items', type_=ARRAY(BigInteger())),
+    bindparam('keep_items', type_=ARRAY(BigInteger())),
+    bindparam('keep_boxes', type_=ARRAY(Text())),
+)
+
+
+async def _store_boxes(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    folds: Mapping[int, ItemFold],
+    box_keys: Mapping[int, Mapping[str, int]],
+) -> tuple[int, list[tallies.BoxChange]]:
+    """Write the box rows that differ and delete the rows of boxes the fold no longer shows."""
+    rows = [
+        box_state_row(project_id, k, b, box_keys.get(k, {}))
+        for k, f in sorted(folds.items())
+        for b in f.boxes
+    ]
+    written = await upsert_returning(
+        session,
+        BoxStateRow,
+        rows,
+        key=('item_key', 'box_id'),
+        returning=_returning(_BOX_COLUMNS, 'box_row_key'),
+    )
+    changes = [tallies.BoxChange(*_pair(r, _BOX_COLUMNS)) for r in written]
+    stale = await session.execute(
+        _STALE_BOXES,
+        {
+            'items': sorted(folds),
+            'keep_items': [r['item_key'] for r in rows],
+            'keep_boxes': [r['box_id'] for r in rows],
+        },
+    )
+    removed = [tallies.BoxChange({'detector': g.detector, 'state': g.state}, None) for g in stale]
+    return len(written) + len(removed), [*changes, *removed]
+
+
+async def _delete_items(
+    session: AsyncSession, item_keys: Sequence[int] = (), photo_keys: Sequence[int] = ()
+) -> tuple[list[tallies.ItemChange], list[tallies.BoxChange]]:
+    """Delete the state rows of vanished items (or of every item of ``photo_keys``), answering what
+    they counted in. The ``items`` identity rows are the attach step's to delete, not this."""
+    boxes = delete(BoxStateRow).returning(BoxStateRow.detector, BoxStateRow.state)
+    items = delete(ItemStateRow).returning(
+        *(ItemStateRow.__table__.c[c] for c in tallies.COUNTED_ITEM_COLUMNS)
+    )
+    if photo_keys:
+        keys = select(ItemStateRow.item_key).where(any_of(ItemStateRow.photo_key, photo_keys))
+        boxes = boxes.where(BoxStateRow.item_key.in_(keys))
+        items = items.where(any_of(ItemStateRow.photo_key, photo_keys))
+    else:
+        boxes = boxes.where(any_of(BoxStateRow.item_key, item_keys))
+        items = items.where(any_of(ItemStateRow.item_key, item_keys))
+    box_changes = [
+        tallies.BoxChange({'detector': r.detector, 'state': r.state}, None)
+        for r in await session.execute(boxes)
+    ]
+    item_changes = [
+        tallies.ItemChange({c: getattr(r, c) for c in tallies.COUNTED_ITEM_COLUMNS}, None)
+        for r in await session.execute(items)
+    ]
+    return item_changes, box_changes
+
+
+async def _store_capture(
+    session: AsyncSession, project_id: uuid.UUID, capture: Sequence[Mapping[str, Any]]
+) -> list[tallies.CaptureChange]:
+    """The upsert locks the row it replaces, so of two racing writers (source backfill, location
+    purge) the second sees the first's committed row as ``old``: a position moves the ``located``
+    count once, with no photo lock (M4)."""
+    rows = await upsert_returning(
+        session,
+        PhotoCapture,
+        [{'project_id': project_id, **r} for r in capture],
+        key=('photo_key',),
+        returning={
+            'k': 'new.photo_key',
+            'was': 'old.lat IS NOT NULL',
+            'now': 'new.lat IS NOT NULL',
+        },
+    )
+    return [tallies.CaptureChange(r.k, r.was, r.now) for r in rows]
+
+
+async def _delete_captures(session: AsyncSession, photo_keys: Sequence[int]) -> dict[int, bool]:
+    statement: Any = (
+        delete(PhotoCapture)
+        .where(any_of(PhotoCapture.photo_key, photo_keys))
+        .returning(PhotoCapture.photo_key, literal_column('lat IS NOT NULL').label('located'))
+    )
+    return {r.photo_key: bool(r.located) for r in await session.execute(statement)}
+
+
+async def tally_context(session: AsyncSession, photo_keys: Collection[int]) -> tallies.TallyContext:
+    """What the counted columns lack: each touched photo's ``source`` (15b section 6.2, item 7).
+    One read by primary key. The cluster memberships join it in lane S6a."""
+    if not photo_keys:
+        return tallies.TallyContext({})
+    rows = await session.execute(
+        select(Photo.photo_key, Photo.source).where(any_of(Photo.photo_key, sorted(photo_keys)))
+    )
+    return tallies.TallyContext({r.photo_key: r.source for r in rows})
+
+
+_DELTA_COLUMNS: Final = (
+    ('source', Text), ('class_id', Integer), ('class_source', Text), ('label_source', Text),
+    ('class_validated', Boolean), ('excluded', Boolean), ('holdout', Boolean), ('tab', Text),
+    ('region_status', Text), ('region_validated', Boolean), ('region_verifier', Text),
+    ('detector', Text), ('state', Text), ('located', Boolean), ('photo_key', BigInteger),
+)  # fmt: skip
+_MEASURES: Final = ('m1', 'm2', 'm3', 'm4')
+_DELTA_NAMES: Final = ', '.join(name for name, _ in _DELTA_COLUMNS)
+_INSERT_DELTAS = text(
+    fill_template(
+        """INSERT INTO sum_deltas (project_id, kind, @NAMES@, n, m)
+SELECT :p, u.kind, @UNAMES@, u.n,
+       CASE WHEN u.m1 IS NULL THEN NULL ELSE ARRAY[u.m1, u.m2, u.m3, u.m4] END
+FROM unnest(:kind, @PARAMS@, :n, :m1, :m2, :m3, :m4) AS u(kind, @NAMES@, n, m1, m2, m3, m4)""",
+        NAMES=_DELTA_NAMES,
+        UNAMES=', '.join(f'u.{name}' for name, _ in _DELTA_COLUMNS),
+        PARAMS=', '.join(f':{name}' for name, _ in _DELTA_COLUMNS),
+    )
+).bindparams(
+    bindparam('p', type_=UUID(as_uuid=True)),
+    bindparam('kind', type_=ARRAY(SmallInteger())),
+    *(bindparam(name, type_=ARRAY(kind())) for name, kind in _DELTA_COLUMNS),
+    bindparam('n', type_=ARRAY(BigInteger())),
+    *(bindparam(m, type_=ARRAY(Integer())) for m in _MEASURES),
+)  # the column list is the constant above; every value is a bound parameter
+
+
+async def _insert_deltas(
+    session: AsyncSession, project_id: uuid.UUID, deltas: Sequence[tallies.Delta]
+) -> int:
+    """One ``INSERT ... SELECT FROM unnest(...)`` for every delta row of the write (6.2 item 8)."""
+    if not deltas:
         return 0
-    boxes = await session.execute(
-        delete(BoxStateRow).where(any_of(BoxStateRow.item_key, item_keys))
+    keyed = [dict(d.key) for d in deltas]
+    params: dict[str, Any] = {
+        'p': project_id,
+        'kind': [d.kind for d in deltas],
+        'n': [d.n for d in deltas],
+        **{name: [k.get(name) for k in keyed] for name, _ in _DELTA_COLUMNS},
+        **{m: [None if d.m is None else d.m[i] for d in deltas] for i, m in enumerate(_MEASURES)},
+    }
+    await session.execute(_INSERT_DELTAS, params)
+    return len(deltas)
+
+
+async def _add_zero_counts(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
+) -> None:
+    """The photo's ``photo_counts`` base row: a new key no other transaction can hold."""
+    await session.execute(
+        pg_insert(PhotoCounts)
+        .values(
+            [
+                {
+                    'photo_key': k, 'project_id': project_id, 'items': 0, 'labeled': 0,
+                    'validated': 0, 'unlabeled': 0, 'in_holdout': 0,
+                }
+                for k in sorted(photo_keys)
+            ]
+        )
+        .on_conflict_do_nothing(index_elements=['photo_key'])
+    )  # fmt: skip
+
+
+async def store_states(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    *,
+    folds: Mapping[int, ItemFold] | None = None,
+    box_keys: Mapping[int, Mapping[str, int]] | None = None,
+    delete_items: Sequence[int] = (),
+    photos_added: Sequence[int] = (),
+    capture: Sequence[Mapping[str, Any]] = (),
+    delete_photos: Sequence[int] = (),
+) -> StoreOutcome:
+    """Write state and emit the summary deltas of the write, in the caller's transaction (15b 6.2).
+
+    In order: the item and box upserts (``folds``; ``box_keys`` maps each item to its boxes' keys),
+    the vanished items (``delete_items``), the capture upsert (``capture``: ``photo_capture`` rows),
+    the photos an erasure or a project delete removes (``delete_photos``: the caller holds the photos
+    ``FOR UPDATE``; their catalogue delete cascades afterwards), the new photos (``photos_added``:
+    ``sum_photos`` and a zero ``photo_counts`` row), then one read of what the keys lack
+    (:func:`tally_context`) and one insert of the deltas.
+    """
+    items: list[tallies.ItemChange] = []
+    boxes: list[tallies.BoxChange] = []
+    written = 0
+    if folds:
+        count, changed = await _store_items(session, project_id, folds)
+        items += changed
+        box_count, box_changes = await _store_boxes(session, project_id, folds, box_keys or {})
+        boxes += box_changes
+        written += count + box_count
+    if delete_items:
+        more_items, more_boxes = await _delete_items(session, item_keys=delete_items)
+        items += more_items
+        boxes += more_boxes
+    captures = await _store_capture(session, project_id, capture) if capture else []
+    gone: list[tallies.PhotoGone] = []
+    if delete_photos:
+        more_items, more_boxes = await _delete_items(session, photo_keys=delete_photos)
+        items += more_items
+        boxes += more_boxes
+        located = await _delete_captures(session, delete_photos)
+        gone = [tallies.PhotoGone(k, located.get(k, False)) for k in sorted(set(delete_photos))]
+    if photos_added:
+        await _add_zero_counts(session, project_id, photos_added)
+    touched = {r['photo_key'] for c in items for r in (c.old, c.new) if r is not None}
+    touched |= {c.photo_key for c in captures} | set(photos_added) | set(delete_photos)
+    context = await tally_context(session, touched)
+    deltas = tallies.tally_deltas(
+        tallies.Changes(items, boxes, captures, tuple(photos_added), gone), context
     )
-    items = await session.execute(
-        delete(ItemStateRow).where(any_of(ItemStateRow.item_key, item_keys))
-    )
-    return int(boxes.rowcount) + int(items.rowcount)  # type: ignore[attr-defined]
+    return StoreOutcome(written, await _insert_deltas(session, project_id, deltas))

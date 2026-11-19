@@ -39,6 +39,7 @@ TASK_MODULES = (
     'src.tasks.near_dup_core',
     'src.tasks.source_backfill',
     'src.tasks.region_text',
+    'src.tasks.record_derived',
 )
 
 app = build_app(TASK_MODULES)

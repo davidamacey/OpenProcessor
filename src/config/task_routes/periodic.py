@@ -22,4 +22,6 @@ ROUTES: dict[str, str] = {
     'op.periodic.near_dup_rescore': TaskQueues.PERIODIC,
     'op.periodic.near_dup_core_group': TaskQueues.PERIODIC,
     'op.periodic.near_dup_full_build': TaskQueues.PERIODIC,
+    'op.periodic.sum_compact': TaskQueues.PERIODIC,
+    'op.periodic.sum_drift_check': TaskQueues.PERIODIC,
 }
