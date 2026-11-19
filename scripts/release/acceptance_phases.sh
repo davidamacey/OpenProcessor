@@ -310,13 +310,16 @@ ph_near_dup() {
         [[ "$HTTP_CODE" == 200 ]] || return 1
         [[ "$(jqb '[.levels[] | select(.level == "image" and (.stale_reasons | length) == 0 and .current_run != null)] | length')" == 1 ]]
     }
-    local level
-    # the item run answers 409 no_image_run until the image run has finished
+    local level image_job=""
+    # the item run answers 409 no_image_run until the image run has finished, and 409 job_busy
+    # while the image job still holds the project's lease
     for level in image item; do
         api_json POST "${PROJECT_API}/near_duplicates/runs" "$(jq -nc --arg l "$level" '{level:$l}')"
         expect 202
         ev "near-duplicate ${level} run queued: $(jqb '.job_id')"
         if [[ "$level" == image ]]; then
+            image_job="$(jqb '.job_id')"
+            poll "$PHASE_TIMEOUT" job_done "$image_job" || fail "near-duplicate image job ${image_job} not finished in ${PHASE_TIMEOUT}s: $(snippet)"
             poll "$PHASE_TIMEOUT" _near_dup_image_current || fail "near-duplicate image run not current after ${PHASE_TIMEOUT}s: $(snippet)"
         fi
     done
