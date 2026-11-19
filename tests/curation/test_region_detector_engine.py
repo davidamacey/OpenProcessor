@@ -105,3 +105,18 @@ async def test_a_letterbox_fill_of_three_greys_is_refused(engine: _Engine) -> No
     det = RegionDetector(_profile(letterbox_fill=(114, 0, 0)))
     with pytest.raises(ValueError, match='one_grey'):
         await det.detect_batch_multi(b'p', [(0, 0, 1, 1)])
+
+
+@pytest.mark.asyncio
+async def test_an_answer_with_no_row_per_given_box_is_a_miss_and_is_logged(
+    engine: _Engine, caplog: pytest.LogCaptureFixture
+) -> None:
+    """What the decoding stub once answered for a region plan (zero rows for one given box): the
+    item reads as a miss, and the log line names the row counts."""
+    engine.answer = _answer([], [], [])
+    with caplog.at_level('WARNING', logger=module.logger.name):
+        found = await RegionDetector(_profile()).detect_batch_multi(
+            b'photo', [(0.2, 0.2, 0.6, 0.8)]
+        )
+    assert found == [[]]
+    assert 'region_infer_wrong_rows: boxes=1 counts=[]' in caplog.text

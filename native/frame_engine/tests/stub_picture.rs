@@ -20,6 +20,7 @@ use image::{ImageEncoder, codecs::png::PngEncoder};
 
 const PLAN: &str = r#"{"version": 1, "branches": ["detect", "embed_frame", "embed_crops"], "crops": "inline", "detector": {"model": "d", "input_size": 640, "letterbox_fill": 114}, "embed": {"model": "pe", "size": 336}, "crop_embed": {"model": "c", "size": 224, "batch": 32}}"#;
 const BOXES_PLAN: &str = r#"{"version": 1, "branches": ["embed_crops"], "crops": "inline", "crop_embed": {"model": "c", "size": 224, "batch": 32}}"#;
+const REGION_PLAN: &str = r#"{"version": 1, "branches": ["region"], "crops": "none", "region_detector": {"model": "region_det", "input_size": 640, "letterbox_fill": 114, "confidence_floor": 0.4, "output": "fused"}}"#;
 const SIZE: (usize, usize) = (160, 120);
 
 /// A colour block on a grey ground, packed RGB.
@@ -204,4 +205,24 @@ async fn without_the_flag_a_plain_photo_is_answered_as_before() {
         floats(&again, "whole_embedding"),
         "every photo has the same vector"
     );
+}
+
+/// The region branch answers one row per given box, as the real engine's `region_counts` does:
+/// a plan with no crop output used to be answered with no rows at all, so the worker's region
+/// step read every item as a miss.
+#[tokio::test]
+async fn the_region_branch_answers_one_row_per_given_box() {
+    let boxes = vec![[0.1, 0.1, 0.9, 0.9], [0.2, 0.2, 0.6, 0.6]];
+    let a = decoding()
+        .process(photo(&jpeg([200, 30, 30]), REGION_PLAN, Some(boxes)))
+        .await
+        .expect("answer");
+    let Tensor::Int32 { data, .. } = output(&a, "region_counts") else {
+        panic!("region_counts")
+    };
+    assert_eq!(data, &[1, 1]);
+    let Tensor::Fp64 { shape, .. } = output(&a, "region_boxes") else {
+        panic!("region_boxes")
+    };
+    assert_eq!(shape, &[2, 4]);
 }
