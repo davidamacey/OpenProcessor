@@ -330,6 +330,7 @@ services:
       # deploy-safe base file; docker-compose.dev.yml overrides it with a
       # writable-checkout mount for hot-reload editing.
     environment:
+      - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_STORAGE_URL=file:///data/store
       # The front's internal listener (never published): photo-path calls.
       - OP_PHOTO_PATH_URL=http://api:8001
@@ -576,6 +577,7 @@ services:
       - path: ./.env
         required: false
     environment:
+      - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_DB_HOST=${OP_DB_HOST:-postgres}
       - OP_DB_PORT=${OP_DB_PORT:-5432}
       - OP_DB_NAME=${OP_DB_NAME:-openprocessor}
@@ -615,6 +617,7 @@ services:
       - path: ./.env
         required: false
     environment:
+      - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_STORAGE_URL=file:///data/store
       # The front's internal listener (never published): photo-path calls.
       - OP_PHOTO_PATH_URL=http://api:8001
@@ -757,6 +760,7 @@ services:
       - path: ./.env
         required: false
     environment:
+      - OP_CORE_ENCODER=${OP_CORE_ENCODER:-}
       - OP_STORAGE_URL=file:///data/store
       - REMAP_SIGTERM=SIGQUIT
       - PROMETHEUS_MULTIPROC_DIR=/run/op-prom-worker
