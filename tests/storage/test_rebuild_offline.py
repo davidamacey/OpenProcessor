@@ -1,0 +1,221 @@
+"""``rebuild_states`` walks items in chunks, locks photos before items, and writes only what differs (15a 4.1).
+
+The repositories are replaced by an in-memory record and an in-memory state table whose writer keeps the
+contract of ``store_states`` (a row is written only when it differs; a fold with no identity deletes the
+state). The real fold and the real ``apply`` run over them. The same walk against PostgreSQL, with the
+statements' plans, is ``tests/db/test_fold_rebuild.py`` (pending the wave run).
+"""
+
+from __future__ import annotations
+
+import asyncio
+import uuid
+from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from typing import TYPE_CHECKING, Any
+
+from src.db.repos.fold_load import LoadedItem
+from src.db.repos.state import StoreOutcome
+from src.domain.fold_state import FoldSettings
+from src.domain.results import (
+    DEFAULT_PRECEDENCE,
+    DetectionResult,
+    ItemInputs,
+    ItemRow,
+    RegistryClass,
+    RegistrySnapshot,
+)
+from src.services.record import apply as apply_module, rebuild as rebuild_module
+from src.services.record.apply import FoldContext
+from src.services.record.rebuild import CHUNK_ITEMS, RebuildOutcome, rebuild_states
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+    import pytest
+
+PROJECT = uuid.UUID('00000000-0000-4000-8000-000000000001')
+T0 = datetime(2026, 1, 1, tzinfo=UTC)
+CONTEXT = FoldContext(FoldSettings('primary', DEFAULT_PRECEDENCE), lambda _readings: None)
+
+
+def _inputs(key: int, photo: int, *, analyser: int | None = 1) -> ItemInputs:
+    detections = (
+        ()
+        if analyser is None
+        else (
+            DetectionResult(
+                'detector', 'primary', '1', (0.1, 0.1, 0.1 + key * 1e-6, 0.5), T0,
+                class_name='car', analyser_id=analyser,
+            ),
+        )
+    )  # fmt: skip
+    return ItemInputs(
+        item=ItemRow(crop_id=f'{key:032x}', photo_key=photo, created_at=T0),
+        frame=1,
+        detections=detections,
+    )
+
+
+class World:
+    """The record (inputs by item key), the state table, and a log of every call made."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, count: int, *, per_photo: int = 1) -> None:
+        self.inputs = {k: _inputs(k, (k - 1) // per_photo + 1) for k in range(1, count + 1)}
+        self.state: dict[int, Any] = {}
+        self.calls: list[str] = []
+        self.sessions = 0
+        self.after: list[int] = []
+        self.deleted: list[int] = []
+        for module, names in (
+            (rebuild_module, ('item_keys_after', 'photo_keys_of_items', 'lock_photos')),
+            (apply_module, ('photo_keys_of_items', 'item_keys_of_photos', 'lock_items')),
+        ):
+            for name in names:
+                monkeypatch.setattr(module, name, getattr(self, name))
+        monkeypatch.setattr(apply_module, 'load_item_inputs', self.load_item_inputs)
+        monkeypatch.setattr(apply_module, 'load_registry', self.load_registry)
+        monkeypatch.setattr(apply_module, 'store_states', self.store_states)
+
+    @asynccontextmanager
+    async def open_session(self) -> AsyncIterator[Any]:
+        self.sessions += 1
+        self.calls.append('begin')
+        yield object()
+        self.calls.append('commit')
+
+    async def item_keys_after(self, _s: Any, after: int, limit: int) -> list[int]:
+        self.after.append(after)
+        return [k for k in sorted(self.inputs) if k > after][:limit]
+
+    async def photo_keys_of_items(self, _s: Any, keys: Any) -> list[int]:
+        return sorted({self.inputs[k].item.photo_key for k in keys})
+
+    async def item_keys_of_photos(self, _s: Any, photos: Any) -> list[int]:
+        return sorted(k for k, i in self.inputs.items() if i.item.photo_key in set(photos))
+
+    async def lock_photos(self, _s: Any, photos: Any) -> list[int]:
+        self.calls.append('lock_photos')
+        return sorted(set(photos))
+
+    async def lock_items(self, _s: Any, keys: Any) -> list[int]:
+        self.calls.append('lock_items')
+        return sorted(k for k in set(keys) if k in self.inputs)
+
+    async def load_item_inputs(self, _s: Any, keys: Any, *, text_consensus: Any) -> dict[int, Any]:
+        return {k: LoadedItem(self.inputs[k], {}) for k in keys}
+
+    async def load_registry(self, _s: Any, _p: Any) -> RegistrySnapshot:
+        return RegistrySnapshot((RegistryClass(1, 'car'),))
+
+    async def store_states(
+        self, _s: Any, _p: Any, *, folds: Any = None, delete_items: Any = (), **_kw: Any
+    ) -> StoreOutcome:
+        self.calls.append('store_states')
+        written = 0
+        for key, fold in (folds or {}).items():
+            if self.state.get(key) != fold.state:
+                self.state[key] = fold.state
+                written += 1
+        for key in delete_items:
+            written += self.state.pop(key, None) is not None
+            self.deleted.append(key)
+        return StoreOutcome(written, 0)
+
+
+def run(world: World, **kwargs: Any) -> RebuildOutcome:
+    return asyncio.run(
+        asyncio.wait_for(rebuild_states(world.open_session, PROJECT, CONTEXT, **kwargs), 30)
+    )
+
+
+def test_the_chunk_is_a_thousand_items_and_each_chunk_is_one_transaction(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World(monkeypatch, 2500)
+    out = run(world)
+    assert CHUNK_ITEMS == 1000
+    assert world.after == [0, 1000, 2000]  # keyset: each read starts above the last key
+    assert world.sessions == 3
+    assert (out.items_seen, out.last_key, out.finished, out.rows_written) == (
+        2500,
+        2500,
+        True,
+        2500,
+    )
+
+
+def test_photos_are_locked_before_items_in_every_chunk(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = World(monkeypatch, 1500)
+    run(world)
+    chunk = ['begin', 'lock_photos', 'lock_items', 'store_states', 'commit']
+    assert world.calls == chunk * 2
+
+
+def test_a_rebuild_over_a_state_that_is_right_writes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World(monkeypatch, 30, per_photo=3)
+    assert run(world).rows_written == 30
+    assert run(world).rows_written == 0
+
+
+def test_a_dropped_state_table_comes_back_the_same(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = World(monkeypatch, 30, per_photo=3)
+    run(world)
+    before = dict(world.state)
+    world.state.clear()
+    assert run(world).rows_written == 30
+    assert world.state == before
+
+
+def test_the_items_of_a_photo_that_straddles_a_chunk_are_ranked_together(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World(monkeypatch, 1002, per_photo=3)  # photo 334 holds items 1000, 1001, 1002
+    run(world)
+    assert sorted(world.state[k].rank for k in (1000, 1001, 1002)) == [1, 2, 3]
+
+
+def test_an_item_left_without_identity_loses_its_state(monkeypatch: pytest.MonkeyPatch) -> None:
+    world = World(monkeypatch, 3)
+    run(world)
+    world.inputs[2] = _inputs(2, 2, analyser=None)  # its detection is gone, no claim holds it
+    out = run(world)
+    assert sorted(world.state) == [1, 3]
+    assert world.deleted == [2]
+    assert out.rows_written == 1
+
+
+def test_a_stored_row_without_its_detector_is_rewritten_with_it(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World(monkeypatch, 2)
+    run(world)
+    assert [world.state[k].detector_analyser_id for k in (1, 2)] == [1, 1]
+    world.state[1] = world.state[1].__class__(
+        **{**vars(world.state[1]), 'detector_analyser_id': None}
+    )
+    out = run(world)
+    assert out.rows_written == 1
+    assert world.state[1].detector_analyser_id == 1
+
+
+def test_the_walk_stops_at_a_chunk_boundary_and_resumes_at_the_next_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    world = World(monkeypatch, 2500)
+    done: list[RebuildOutcome] = []
+
+    async def note(outcome: RebuildOutcome) -> None:
+        done.append(outcome)
+
+    first = run(world, stop=lambda: len(done) >= 1, on_chunk=note)
+    assert (first.last_key, first.finished, first.items_seen) == (1000, False, 1000)
+    assert [d.last_key for d in done] == [1000]
+    world.after.clear()
+    rest = run(world, after_key=first.last_key)
+    assert world.after == [1000, 2000]
+    assert (rest.items_seen, rest.last_key, rest.finished) == (1500, 2500, True)
+    assert len(world.state) == 2500
