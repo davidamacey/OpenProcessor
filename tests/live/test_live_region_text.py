@@ -28,8 +28,9 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.live
 
 # The engine's stub answers the lines STOP and caf\u00e9 (native/frame_engine/src/stub.rs) for every
-# crop; the worker joins them, upper-cased, scored 0.9. FOLDED is its `text_fold` form.
-OCR_TEXT = 'STOP CAF\u00c9'
+# crop; the worker joins them as read (this profile leaves `text_uppercase` off), scored 0.9.
+# FOLDED is its `text_fold` form, which does upper-case.
+OCR_TEXT = 'STOP caf\u00e9'
 FOLDED = 'STOPCAFE'
 PROFILE = 'text_reading'
 

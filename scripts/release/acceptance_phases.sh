@@ -70,9 +70,18 @@ ph_project_create() {
     [[ "$HTTP_CODE" == 404 ]] || fail "project '${SLUG}' already exists (HTTP ${HTTP_CODE}); refusing to reuse and later delete it"
     api_json POST "${API_PREFIX}/projects" \
         "$(jq -nc --arg s "$SLUG" '{slug:$s, display_name:("Acceptance " + $s), description:"throwaway acceptance run"}')"
-    expect 201
+    expect 202
     st_set project_created 1
-    ev "created project ${SLUG}"
+    ev "create accepted (202, status $(jqb '.project.status')) for project ${SLUG}"
+    # create builds the indexes in a job: wait for active, stop at failed
+    _project_active() {
+        api GET "${PROJECT_API}"
+        [[ "$HTTP_CODE" == 200 ]] || return 1
+        [[ "$(jqb '.status')" != failed ]] || fail "project ${SLUG} build failed: $(jqb '.error // "no error served"')"
+        [[ "$(jqb '.status')" == active ]]
+    }
+    poll "$PHASE_TIMEOUT" _project_active || fail "project ${SLUG} not active within ${PHASE_TIMEOUT}s: $(snippet)"
+    ev "project ${SLUG} active"
 }
 
 # image list: --images-dir, else the repo's public fixture
@@ -287,6 +296,24 @@ ph_confirm_labels() {
     ev "human-confirmed ${n} crops as class ${class_id}; API reports $(jqb '.total') validated"
 }
 
+# The holdout freeze and the export refuse (409 near_dup_stale) while a level's near-duplicate
+# groups are stale, so run both levels and wait until the served status reports none stale.
+ph_near_dup() {
+    local level
+    for level in image item; do
+        api_json POST "${PROJECT_API}/near_duplicates/runs" "$(jq -nc --arg l "$level" '{level:$l}')"
+        expect 202
+        ev "near-duplicate ${level} run queued: $(jqb '.job_id')"
+    done
+    _near_dup_fresh() {
+        api GET "${PROJECT_API}/near_duplicates/status"
+        [[ "$HTTP_CODE" == 200 ]] || return 1
+        [[ "$(jqb '[.levels[] | select((.stale_reasons | length > 0) or .current_run == null)] | length')" == 0 ]]
+    }
+    poll "$PHASE_TIMEOUT" _near_dup_fresh || fail "near-duplicate groups still stale after ${PHASE_TIMEOUT}s: $(snippet)"
+    ev "near-duplicate groups fresh: $(jqb '[.levels[] | "\(.level)=\(.current_run.id // "none")"] | join(" ")')"
+}
+
 ph_holdout() {
     api_json POST "${PROJECT_API}/test_holdout/freeze?force=true" '{"percent":10}'
     expect 200
@@ -441,18 +468,25 @@ ph_model_delete() {
 }
 
 ph_metrics() {
+    local m missing=() warn=() label="$SLUG" total
+    # only the first OP_METRICS_MAX_PROJECT_LABELS slugs get their own label; the rest are `other`
+    api GET "${API_PREFIX}/projects?limit=1"; expect 200
+    total="$(jqb '.total')"
+    if [[ "$total" =~ ^[0-9]+$ ]] && ((total > METRICS_MAX_PROJECT_LABELS)); then
+        label=other
+        ev "note: ${total} projects exceed the ${METRICS_MAX_PROJECT_LABELS} metric labels; accepting project=\"other\" for ${SLUG}"
+    fi
     api GET /metrics; expect 200
-    local m missing=() warn=()
     for m in op_ingest_images_total op_queue_depth op_embedding_state_items; do
         grep -q "^${m}" "$BODY" || missing+=("$m")
     done
-    grep -Eq "^op_[a-z_]+\{[^}]*project=\"${SLUG}\"" "$BODY" || missing+=("any op_* series labelled project=\"${SLUG}\"")
+    grep -Eq "^op_[a-z_]+\{[^}]*project=\"${label}\"" "$BODY" || missing+=("any op_* series labelled project=\"${label}\"")
     for m in op_queue_oldest_item_age_seconds op_worker_up op_worker_last_heartbeat_timestamp_seconds op_opensearch_shards; do
         grep -q "^${m}" "$BODY" || warn+=("$m")
     done
     ((${#warn[@]})) && ev "note: series absent (not required): ${warn[*]}"
     ((${#missing[@]} == 0)) || fail "missing metric series: ${missing[*]}"
-    ev "required op_* series present, incl. per-project label"
+    ev "required op_* series present, incl. a series labelled project=\"${label}\""
     check_gpu_route
 }
 

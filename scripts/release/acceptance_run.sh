@@ -42,7 +42,7 @@ SCHEMA_VERSION=1
 # unless they were named in --only or --strict is given.
 PHASES=(
     health:1 resource_links:1 docs_selfhosted:1 project_create:1 ingest:1 ingest_folder:0
-    detect_embed:1 cluster:1 vlm_label:1 confirm_labels:1 holdout:1 label_ops:1
+    detect_embed:1 cluster:1 vlm_label:1 confirm_labels:1 near_dup:1 holdout:1 label_ops:1
     loop:0 export:1 train:1 bakeoff:0 promote:1 infer:1 model_delete:1 metrics:1 log_noise:1
     dataset_import:0 combine:0 vlm_switch:0 installer_rerun:0 installer_repair:0 installer_upgrade:0
     installer_uninstall:0 teardown:1
@@ -75,6 +75,7 @@ VLM_SWITCH_FORCE=0
 UPGRADE_VERSION=""
 WORKDIR=""
 LOG_REPEAT_MAX=25
+METRICS_MAX_PROJECT_LABELS=50
 POLL_S="${ACC_POLL_S:-5}"
 FRAME_ENGINE_METRICS_URL="${OP_FRAME_ENGINE_METRICS_URL:-}"
 DECODE_FALLBACK_MAX_PCT=0.5
@@ -122,6 +123,8 @@ Options:
   --frame-engine-metrics-url U  frame engine metrics endpoint (default $OP_FRAME_ENGINE_METRICS_URL, e.g.
                          http://127.0.0.1:4613/metrics); enables the op_frame_engine_stage_* check when the
                          GPU decode route is active
+  --metrics-max-project-labels N  the stack's OP_METRICS_MAX_PROJECT_LABELS (default 50): with more projects than
+                         this the metrics phase accepts project="other" for the throwaway project's series
   --decode-fallback-max P  max percent of ingest decodes that fall back from the GPU route to the CPU (default 0.5)
   --label-ops-crops N    crops the label_ops phase relabels and undoes (default 10)
   --strict               optional-phase failures also fail the run
@@ -157,6 +160,7 @@ while (($#)); do
         --vlm-switch-force) VLM_SWITCH_FORCE=1; shift ;;
         --upgrade-version) UPGRADE_VERSION="${2:?}"; shift 2 ;;
         --frame-engine-metrics-url) FRAME_ENGINE_METRICS_URL="${2:?}"; shift 2 ;;
+        --metrics-max-project-labels) METRICS_MAX_PROJECT_LABELS="${2:?}"; shift 2 ;;
         --decode-fallback-max) DECODE_FALLBACK_MAX_PCT="${2:?}"; shift 2 ;;
         --label-ops-crops) LABEL_OPS_CROPS="${2:?}"; shift 2 ;;
         --loop-min-root-size) LOOP_MIN_ROOT_SIZE="${2:?}"; shift 2 ;;

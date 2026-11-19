@@ -15,6 +15,7 @@ from src.services.clustering.refresh_schedule import (
     ProjectSchedule,
     step,
 )
+from src.services.clustering.run import MIN_POOL
 
 
 POLICY = Policy(threshold=200, max_deferral_s=600.0, retry_backoff_s=300.0)
@@ -43,6 +44,20 @@ def obs(
 def settled(count: int = 1000) -> ProjectSchedule:
     """A project that has seen ``count`` since its last run."""
     return ProjectSchedule(prev_count=count)
+
+
+@pytest.mark.parametrize('built', [0, 1000])
+def test_a_pool_below_the_partition_minimum_is_never_started(built: int) -> None:
+    # run.py refuses a pool under MIN_POOL; a project with one vector was queued every tick
+    s = settled(MIN_POOL - 1)
+    assert step(s, obs(MIN_POOL - 1, built=built), 0.0, POLICY) is Action.NONE
+    assert step(s, obs(MIN_POOL - 1, built=built), 900.0, POLICY) is Action.NONE
+    assert s.pending_since is None
+
+
+def test_a_never_clustered_pool_at_the_minimum_starts_once_quiet() -> None:
+    s = settled(MIN_POOL)
+    assert step(s, obs(MIN_POOL, built=0), 0.0, POLICY) is Action.START
 
 
 def test_below_threshold_does_nothing() -> None:
