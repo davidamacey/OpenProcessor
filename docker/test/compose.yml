@@ -115,7 +115,7 @@ services:
       - -c
       - |
         mkdir -p /verify-data/triton_models /verify-data/state /verify-data/state/projects /verify-data/source /verify-data/images /verify-data/archive /verify-data/store/landing /verify-data/secrets/postgres /verify-data/secrets/valkey
-        for n in super owner app; do printf 'verify-%s-password' "$$n" > /verify-data/secrets/postgres/$${n}_password; done
+        for n in super owner app vector; do printf 'verify-%s-password' "$$n" > /verify-data/secrets/postgres/$${n}_password; done
         printf 'verify-queue-password' > /verify-data/secrets/valkey/password
         printf 'requirepass verify-queue-password\n' > /verify-data/secrets/valkey/valkey.conf
         chmod 600 /verify-data/secrets/postgres/* /verify-data/secrets/valkey/*

@@ -59,3 +59,16 @@ def test_the_overlays_name_only_services_of_the_base() -> None:
         assert 'fake-frame-engine' not in overlay, name
         assert {'front', 'frame-engine'} <= set(overlay) or name == 'compose.scale.yml', extra
     assert _load_yaml(HARNESS_DIR / 'compose.scale.yml')['services']['front']['ports'] == []
+
+
+def test_the_data_init_writes_every_password_file_db_migrate_reads() -> None:
+    script = '\n'.join(SERVICES['verify-data-init']['entrypoint'])
+    loop = script.split('for n in ', 1)[1].split(';', 1)[0]
+    written = set(loop.split())
+    wanted = {
+        value.rsplit('/', 1)[1].removesuffix('_password')
+        for key, value in env(SERVICES['db-migrate']).items()
+        if key.startswith('OP_DB_') and key.endswith('_PASSWORD_FILE')
+    }
+    assert wanted == {'super', 'owner', 'app', 'vector'}
+    assert wanted <= written
