@@ -212,5 +212,6 @@ def _seed_files(record: Any, tmp_path: Path) -> list[Path]:
     return [
         *own_dirs,
         res.project_state_dir,
+        res.export_root.parent,  # holds the false-positive centroids
         res.class_registry_path.parent,
     ]

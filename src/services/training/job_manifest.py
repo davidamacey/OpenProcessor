@@ -69,6 +69,7 @@ async def read_artifact(job_id: str, name: str) -> Path | None:
     store = run_store()
 
     def _do() -> Path | None:
+        # The one path a caller still gets: the trainer side-car serves the file itself and cannot take a key.
         return store.local_path(key) if store.exists(key) else None
 
     return await asyncio.to_thread(_do)
