@@ -194,6 +194,17 @@ def _cancel_leftovers(loop: asyncio.AbstractEventLoop) -> None:
             logger.warning('leftover_tasks_not_awaited count=%s', len(pending))
 
 
+def log_handler_error(ctx: JobContext, kind: JobKind, error: BaseException) -> None:
+    """A handler that failed its job on purpose (a refusal with a stable code) is one WARNING;
+    anything else is a fault and keeps its traceback."""
+    if isinstance(error, JobFailedError):
+        logger.warning(
+            'job_failed job_id=%s kind=%s code=%s: %s', ctx.job_id, kind.name, error.code, error
+        )
+    else:
+        logger.error('job_handler_failed job_id=%s kind=%s', ctx.job_id, kind.name, exc_info=error)
+
+
 async def _main(
     kind: JobKind,
     handler: Callable[[JobContext], Awaitable[Any]],
@@ -233,9 +244,7 @@ async def _main(
         if isinstance(error, SoftTimeLimitExceeded):
             return _Ran('time_limit')
         if error is not None:
-            logger.error(
-                'job_handler_failed job_id=%s kind=%s', ctx.job_id, kind.name, exc_info=error
-            )
+            log_handler_error(ctx, kind, error)
             return _Ran('error', error=error)
         await ctx.flush_progress()
         return _Ran('return', value=task.result())

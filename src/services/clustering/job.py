@@ -15,6 +15,7 @@ from src.config.curation_accessors import items_index
 from src.config.project_context import bind_project
 from src.db.repos import config as config_repo, config_activations
 from src.domain.embedding_spaces import Target
+from src.domain.job_failure import JobFailedError
 from src.schemas.curation.research_config import ClusterProfileBody
 from src.services.clustering import activation as activation_service
 from src.services.clustering.partitions import PartitionSpace
@@ -117,7 +118,18 @@ async def _snapshot(ctx: JobContext, target: str, vector_field: str) -> tuple[li
 
 
 async def cluster_run(ctx: JobContext) -> dict[str, Any]:
-    """Fit the pool, write the partition and, when the profile and the diff allow, activate it."""
+    """Fit the pool, write the partition and, when the profile and the diff allow, activate it.
+
+    A refused run (a pool too small to partition, a bad request) fails the job as ``run_refused``
+    with the reason: a refusal, not a fault, so it is logged as one warning.
+    """
+    try:
+        return await _cluster_run(ctx)
+    except RunRefused as exc:
+        raise JobFailedError('run_refused', str(exc)) from exc
+
+
+async def _cluster_run(ctx: JobContext) -> dict[str, Any]:
     if ctx.project_id is None or ctx.project_slug is None:
         raise RunRefused('cluster_run needs a project')
     target = str(ctx.params['target'])
