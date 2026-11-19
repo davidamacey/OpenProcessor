@@ -19,6 +19,7 @@ from src.services.periodic import (
     reload_promoted,
     resource_reachability,
     serving_inventory,
+    sum_compact,
     upload_sweep,
 )
 from src.services.periodic.runner import run_periodic
@@ -28,6 +29,8 @@ from src.tasks.app import app
 _TICK = {'shared': False, 'soft_time_limit': 120, 'time_limit': 150, 'ignore_result': True}
 # A dump of a large database outlasts a short tick; the limits sit above db_backup.DUMP_TIMEOUT_S.
 _BACKUP_TICK = {**_TICK, 'soft_time_limit': 3300, 'time_limit': 3600}
+# The nightly recount of the summaries takes about 140 s per project at 10 million items.
+_DRIFT_TICK = _BACKUP_TICK
 
 
 @app.task(name='op.periodic.ingest_dispatch', **_TICK)
@@ -112,3 +115,15 @@ def db_backup_tick() -> None:
 def gpu_arbiter_tick() -> None:
     """Stop the GPU-resident services the running claims need and start the ones they freed."""
     run_periodic('gpu_arbiter', gpu_arbiter.tick())
+
+
+@app.task(name='op.periodic.sum_compact', **_TICK)
+def sum_compact_tick() -> None:
+    """Start the summary compactor of each project that has pending deltas."""
+    run_periodic('sum_compact', sum_compact.compact_tick())
+
+
+@app.task(name='op.periodic.sum_drift_check', **_DRIFT_TICK)
+def sum_drift_check_tick() -> None:
+    """Start the nightly recount that corrects any drift of the summaries, for every project."""
+    run_periodic('sum_drift_check', sum_compact.drift_tick())

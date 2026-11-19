@@ -199,6 +199,7 @@ POLICIES |= region_text.POLICIES
 UNPROTECTED |= region_text.UNPROTECTED
 FOREIGN_KEYS |= region_text.FOREIGN_KEYS
 TABLES |= storage.TABLES
+TABLES |= storage.TABLES_0011
 UNIQUE_CONSTRAINTS |= storage.UNIQUE_CONSTRAINTS
 PARTIAL_INDEXES |= storage.ALL_PARTIAL_INDEXES
 PLAIN_INDEXES |= storage.ALL_PLAIN_INDEXES
@@ -206,6 +207,8 @@ NULLS_NOT_DISTINCT |= storage.NULLS_NOT_DISTINCT
 FUNCTIONS |= storage.FUNCTIONS
 TRIGGERS |= storage.TRIGGERS
 POLICIES |= storage.POLICIES
+POLICIES |= storage.POLICIES_0011
+POLICIES |= storage.POLICIES_TXT
 UNPROTECTED |= storage.UNPROTECTED
 FOREIGN_KEYS |= storage.ALL_FOREIGN_KEYS
 
@@ -306,14 +309,23 @@ def test_every_table_with_a_project_column_has_forced_row_level_security(catalog
         "SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace "
         "AND relkind = 'r' AND relrowsecurity AND relforcerowsecurity",
     )
+    # a view cannot carry row security: the tables only (relkind r), the views below
     with_project_column = _set(
         catalog,
-        "SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' "
-        "AND column_name IN ('project_id', 'target_project_id')",
+        'SELECT c.relname FROM pg_class c JOIN pg_attribute a ON a.attrelid = c.oid '
+        "WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'r' AND NOT a.attisdropped "
+        "AND a.attname IN ('project_id', 'target_project_id')",
     )
     assert protected == TABLES - UNPROTECTED
     # projects and project_slugs carry no project column; every other project table is protected
     assert (with_project_column - {'combine_sources'}) <= protected | {'model_shares'}
+    # a view over a protected table applies the caller's policies only with security_invoker (CREATE VIEW)
+    views = catalog.execute(
+        "SELECT c.relname, coalesce('security_invoker=true' = ANY(c.reloptions), false) FROM pg_class c "
+        "WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'v'"
+    ).fetchall()
+    assert views
+    assert [name for name, invoker in views if not invoker] == []
 
 
 def test_hot_row_tables_carry_their_storage_parameters(catalog) -> None:

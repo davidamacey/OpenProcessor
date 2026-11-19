@@ -21,12 +21,6 @@ from src.db.schema_check import (
 pytestmark = pytest.mark.db
 
 
-@pytest.fixture(autouse=True)
-def _no_legacy_index(monkeypatch: pytest.MonkeyPatch) -> None:
-    """These tests are about the revision; the upgrade gate has its own (tests/upgrade)."""
-    monkeypatch.setattr(schema_check, 'legacy_projects_index_exists', lambda: False)
-
-
 @contextmanager
 def _as_super(pg):
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
@@ -38,7 +32,7 @@ def test_a_database_at_head_passes(pg_env) -> None:
 
 
 def test_the_code_head_is_the_single_bundled_revision() -> None:
-    assert schema_check.code_head() == '0010b_ingest_profile_detectors'
+    assert schema_check.code_head() == '0011_storage_indexes'
 
 
 def test_a_database_at_an_older_revision_refuses_naming_both(pg_env) -> None:
@@ -48,11 +42,9 @@ def test_a_database_at_an_older_revision_refuses_naming_both(pg_env) -> None:
             with pytest.raises(SchemaNotCurrentError) as caught:
                 check_control_plane()
         finally:
-            conn.execute(
-                "UPDATE alembic_version SET version_num = '0010b_ingest_profile_detectors'"
-            )
+            conn.execute("UPDATE alembic_version SET version_num = '0011_storage_indexes'")
     assert '0000_older' in str(caught.value)
-    assert '0010b_ingest_profile_detectors' in str(caught.value)
+    assert '0011_storage_indexes' in str(caught.value)
     assert str(caught.value).startswith('schema_not_current')
 
 

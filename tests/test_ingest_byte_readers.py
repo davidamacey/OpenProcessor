@@ -79,8 +79,6 @@ BYTE_READER_MODULES: dict[str, str] = {
     'src/routers/search/objects.py': 'client_bytes',
     'src/services/curation/export_support.py': 'not_a_picture_read',
     'src/services/training/preflight_scan.py': 'not_a_picture_read',
-    'src/services/upgrade/from_060/export.py': 'deleted_by:ch2-P1',
-    'src/services/upgrade/from_060/rollback.py': 'deleted_by:ch2-P1',
 }
 
 PICTURE_LIBRARY_MODULES: dict[str, str] = {

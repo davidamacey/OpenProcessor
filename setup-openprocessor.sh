@@ -408,6 +408,17 @@ _short_ref() {
     if [[ "$1" =~ ^[0-9a-f]{40}$ ]]; then printf '%s' "${1:0:12}"; else printf '%s' "$1"; fi
 }
 
+# refuse_pre_070 RECORDED TARGET -- a recorded 0.x (x <= 6) install cannot move in place to 0.7.0
+# or later; nothing has been pulled, backed up or stopped when this runs. A branch install
+# (a commit SHA) and any move inside 0.6.x never match.
+refuse_pre_070() {
+    local recorded="$1" target="$2"
+    if [[ "$recorded" =~ ^v?0\.[0-6]\. ]] \
+        && [[ "$target" =~ ^v?0\.([7-9]|[1-9][0-9])\. || "$target" =~ ^v?[1-9][0-9]*\. ]]; then
+        die "this version cannot upgrade in place; export your datasets and import them" "$EXIT_USAGE"
+    fi
+}
+
 # _op_on_signal NAME NUMBER -- Ctrl-C or SIGTERM: say so and how to continue,
 # then exit with the shell convention 128+N (the EXIT trap still cleans up).
 # Nothing is rolled back: every step is re-run safe and a run resumes.
@@ -2252,9 +2263,6 @@ do_rollback() {
     # Load this installer's library before the restore swaps scripts/lib/ for the older release's; never re-source after it.
     # shellcheck source=scripts/lib/image_keys.sh
     source "${OP_DIR}/scripts/lib/image_keys.sh"
-    # shellcheck source=scripts/lib/upgrade_060.sh
-    source "${OP_DIR}/scripts/lib/upgrade_060.sh"
-    upgrade_060_rollback || die "could not restore the 0.6.0 control data; nothing was restored"
     mkdir -p "$undo"
     chmod 700 "${OP_DIR}/.install/rollback-undo" "$undo"
     while IFS= read -r -d '' rel; do
@@ -2635,6 +2643,7 @@ do_install() {
     [[ -n "$OP_IMAGE_TAG" ]] && IMAGE_MODE=tag
     local prev
     prev="$(state_get version || true)"
+    if (( existing )); then refuse_pre_070 "$prev" "$INSTALL_REF"; fi
     if (( existing )) && [[ -n "$prev" && "$prev" != "$INSTALL_REF" && "$mode" != repair ]]; then
         log_info "upgrade: $(_short_ref "$prev") -> $(_short_ref "$INSTALL_REF")"
         require_destructive_consent "Upgrade ${OP_PROJECT} from $(_short_ref "$prev") to $(_short_ref "$INSTALL_REF") (files are backed up first)"
@@ -2669,8 +2678,6 @@ do_install() {
     source "${OP_DIR}/scripts/lib/data_dir.sh"
     # shellcheck source=scripts/lib/install_summary.sh
     source "${OP_DIR}/scripts/lib/install_summary.sh"
-    # shellcheck source=scripts/lib/upgrade_060.sh
-    source "${OP_DIR}/scripts/lib/upgrade_060.sh"
     refuse_retired_env "$ENV_FILE"
 
     _env_msg="$(env_generate "${OP_DIR}/env.template" "$ENV_FILE")" || die "could not create ${ENV_FILE}"
@@ -2895,7 +2902,6 @@ do_install() {
     log_step "Images"
     pull_images
     verify_image_digests
-    if (( existing )) && upgrade_060_applies "$prev"; then upgrade_060_step || exit "$EXIT_HEALTH"; fi
     state_write
     local ids=()
     mapfile -t ids < <(for key in TRITON_GPU_ID SEGMENTER_GPU_ID VLM_GPU_ID OP_TRAIN_GPU_ORDER; do

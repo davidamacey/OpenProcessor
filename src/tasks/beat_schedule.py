@@ -29,6 +29,8 @@ NEAR_DUP_FULL_BUILD_INTERVAL_S = 7 * 24 * 60 * 60
 GPU_ARBITER_INTERVAL_S = 15
 RESOURCE_REACHABILITY_INTERVAL_S = 30
 IMAGE_COUNTS_DRAIN_INTERVAL_S = 5
+SUM_COMPACT_INTERVAL_S = 5
+SUM_DRIFT_CHECK_INTERVAL_S = 24 * 60 * 60
 
 
 def _every(task: str, seconds: float) -> dict[str, Any]:
@@ -77,6 +79,8 @@ def build_schedule() -> dict[str, dict[str, Any]]:
     schedule['near_dup_full_build'] = _every(
         'op.periodic.near_dup_full_build', NEAR_DUP_FULL_BUILD_INTERVAL_S
     )
+    schedule['sum_compact'] = _every('op.periodic.sum_compact', SUM_COMPACT_INTERVAL_S)
+    schedule['sum_drift_check'] = _every('op.periodic.sum_drift_check', SUM_DRIFT_CHECK_INTERVAL_S)
     return schedule
 
 

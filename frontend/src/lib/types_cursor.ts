@@ -17,6 +17,10 @@ export interface CursorPage<T> {
   items: T[];
   next_cursor: string | null;
   total: number;
+  /** `total` stopped at the cap: the list has more items. Absent on a route that counts exactly. */
+  total_capped?: boolean;
+  /** The count did not finish in time: `total` means nothing. */
+  total_unknown?: boolean;
   limit: number;
   /** The sort id the server applied, the ids it offers, and why it fell back
    *  from the one asked for (a sort whose field no item carries yet). */
@@ -58,4 +62,8 @@ export interface CropLocateResult extends ListPosition {
   reason: 'not_found' | 'filtered_out' | null;
   /** The served sentence for `reason`. */
   reason_message: string | null;
+  /** `index` is a lower bound: more than the cap of items come before this one. */
+  index_capped: boolean;
+  total_capped: boolean;
+  total_unknown: boolean;
 }

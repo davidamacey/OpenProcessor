@@ -118,6 +118,15 @@ from src.db.models.region_text import (
 )
 from src.db.models.scores import AssistAnswer, ItemProjection, ItemScore, ProbePrediction
 from src.db.models.serving import ServingReport
+from src.db.models.summaries import (
+    PhotoCounts,
+    SumBox,
+    SumDelta,
+    SumItems,
+    SumPhotos,
+    SumRegion,
+    SumReview,
+)
 from src.db.models.training import (
     BakeoffRun,
     DatasetExport,
@@ -211,6 +220,7 @@ __all__ = [
     'PartitionCluster',
     'Photo',
     'PhotoCapture',
+    'PhotoCounts',
     'PhotoDerivative',
     'PhotoFile',
     'PhotoPlace',
@@ -236,6 +246,12 @@ __all__ = [
     'SearchProjectionTask',
     'ServingReport',
     'StreamWorkerClaim',
+    'SumBox',
+    'SumDelta',
+    'SumItems',
+    'SumPhotos',
+    'SumRegion',
+    'SumReview',
     'TextLine',
     'TrainingRun',
     'UpgradeRun',

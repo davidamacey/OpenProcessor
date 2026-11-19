@@ -58,7 +58,6 @@ const wireBox = (over: Record<string, unknown>) => ({
 function render(raw: Record<string, unknown>): HTMLDivElement {
   const crop = {
     id: 'crop-1',
-    source_image_path: '/img.jpg',
     bbox_norm: { cx: 0.5, cy: 0.5, w: 0.5, h: 0.5 },
     class_id: 3,
     class_name: 'widget_a',

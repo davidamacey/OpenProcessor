@@ -34,7 +34,7 @@ _CLIENT_FACTORIES = frozenset(
     {
         'src/clients/opensearch/client.py',
         'src/services/projects/guard.py',
-        # the 0.6.0 upgrade reads every project's control indexes, which the guard refuses
+        # the kept `db verify` reads every project's control indexes, which the guard refuses
         'src/services/upgrade/from_060/admin_client.py',
     }
 )

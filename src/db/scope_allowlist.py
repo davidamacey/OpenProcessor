@@ -22,7 +22,7 @@ DEPLOYMENT_TX_MODULES: tuple[str, ...] = (
     'src.services.projects',  # the project registry, create, patch, delete and its job
     'src.services.embedding_spaces',  # the model catalog sync and the project lookup of the space resolver
     'src.services.classes',  # slug to project id before a project-scoped class registry read
-    'src.services.upgrade',  # the 0.6.0 control-data step
+    'src.services.upgrade',  # the kept `db verify` report
     'src.services.training.model_registry',  # who owns, shares and serves a Triton model name crosses projects
     'src.services.training.trainer_reachability',  # reads worker_capabilities and gpu_devices, which belong to no project
     'src.services.training.bakeoff_pins',  # retention pins what any project's queued bake-off still scores

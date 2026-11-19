@@ -4,7 +4,7 @@ import datetime as dt
 import uuid
 from typing import Any
 
-from sqlalchemy import BigInteger, ForeignKey, Integer
+from sqlalchemy import BigInteger, ForeignKey, Index, Integer
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 from sqlalchemy.types import REAL
@@ -40,6 +40,14 @@ class ProbePrediction(Base):
     scored_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
 
 
+Index(
+    'ix_probe_predictions_entropy',
+    ProbePrediction.project_id,
+    ProbePrediction.entropy,
+    ProbePrediction.item_key,
+)
+
+
 class ItemScore(Base):
     __tablename__ = 'item_scores'
     __table_args__ = (
@@ -53,6 +61,15 @@ class ItemScore(Base):
     analyser_id: Mapped[int] = mapped_column(ForeignKey('analysers.analyser_id'))
     score: Mapped[float] = mapped_column(REAL)
     scored_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+
+
+Index(
+    'ix_item_scores_score',
+    ItemScore.project_id,
+    ItemScore.kind,
+    ItemScore.score.desc(),
+    ItemScore.item_key.desc(),
+)
 
 
 class ItemProjection(Base):

@@ -23,6 +23,7 @@ from src.db.repos.results import (
     RESULT_SPECS,
     ResultWrite,
 )
+from src.db.repos.state import StoreOutcome
 from src.domain import claim_builders
 from src.domain.claim_kinds import ActorKind, ClaimKind
 from src.domain.claims import ClaimDraft, commit
@@ -84,6 +85,7 @@ class Recorder:
         self.locked_with: list[list[int]] = []
         self.states: dict[int, Any] = {}
         self.deleted: list[int] = []
+        self.captured: list[Any] = []
         self.loaded: dict[int, LoadedItem] = {1: _loaded(1, SMALL), 2: _loaded(2, BIG)}
         self.existing = existing
         for name, fn in {
@@ -94,9 +96,7 @@ class Recorder:
             'upsert_results': self.upsert_results,
             'load_item_inputs': self.load_item_inputs,
             'load_registry': self.load_registry,
-            'upsert_item_states': self.upsert_item_states,
-            'upsert_box_states': self.upsert_box_states,
-            'delete_states': self.delete_states,
+            'store_states': self.store_states,
             'load_ranks': self.load_ranks,
         }.items():
             monkeypatch.setattr(apply_module, name, fn)
@@ -132,23 +132,25 @@ class Recorder:
         self.calls.append('load_registry')
         return RegistrySnapshot((RegistryClass(1, 'car'),))
 
-    async def upsert_item_states(self, _s: Any, _p: Any, folds: Any) -> int:
-        self.calls.append('upsert_item_states')
-        self.states = dict(folds)
-        return len(folds)
-
-    async def upsert_box_states(self, _s: Any, _p: Any, folds: Any, _keys: Any) -> int:
-        self.calls.append('upsert_box_states')
-        return 0
+    async def store_states(
+        self,
+        _s: Any,
+        _p: Any,
+        *,
+        folds: Any = None,
+        delete_items: Any = (),
+        capture: Any = (),
+        **_kw: Any,
+    ) -> StoreOutcome:
+        self.calls.append('store_states')
+        self.states = dict(folds or {})
+        self.deleted = list(delete_items)
+        self.captured = list(capture)
+        return StoreOutcome(len(self.states), 0)
 
     async def load_ranks(self, _s: Any, keys: Any) -> dict[int, int]:
         self.calls.append('load_ranks')
         return {k: self.ranks[k] for k in keys if k in self.ranks}
-
-    async def delete_states(self, _s: Any, keys: Any) -> int:
-        self.calls.append('delete_states')
-        self.deleted = list(keys)
-        return len(keys)
 
 
 def run(**kwargs: Any) -> Any:
@@ -169,8 +171,7 @@ def test_the_steps_run_in_the_plans_order(monkeypatch: pytest.MonkeyPatch) -> No
     )
     assert rec.calls == [
         'photos_of_items', 'items_of_photos', 'lock_items', 'append_claims', 'upsert_results',
-        'load_item_inputs', 'load_registry', 'upsert_item_states', 'upsert_box_states',
-        'delete_states',
+        'load_item_inputs', 'load_registry', 'store_states',
     ]  # fmt: skip
     assert out.appended == (1,)
     assert out.locked == (1, 2)
@@ -259,6 +260,19 @@ def test_a_lost_import_claim_is_reported_as_a_conflict(monkeypatch: pytest.Monke
 def test_every_result_table_is_classified_for_its_effect_on_rank() -> None:
     assert RANK_CHANGING_TABLES.isdisjoint(RANK_NEUTRAL_TABLES)
     assert set(RESULT_SPECS) == RANK_CHANGING_TABLES | RANK_NEUTRAL_TABLES
+
+
+def test_the_capture_writer_is_the_state_writer_not_a_result_table() -> None:
+    assert 'photo_capture' not in RESULT_SPECS
+    assert 'photo_capture' not in RANK_NEUTRAL_TABLES
+
+
+def test_capture_rows_go_to_the_state_writer_with_the_fold(monkeypatch: pytest.MonkeyPatch) -> None:
+    rec = Recorder(monkeypatch)
+    rows = [{'photo_key': 7, 'analyser_id': 1, 'exif_status': 'ok', 'lat': 1.0, 'lon': 2.0}]
+    run(item_keys=[1], capture=rows)
+    assert rec.captured == rows
+    assert rec.calls.count('store_states') == 1  # one writer call for state and capture together
 
 
 def _bulk(rec: Recorder, n: int, photos: int) -> tuple[list[int], list[ClaimDraft]]:

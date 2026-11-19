@@ -21,7 +21,6 @@ function row(cropId: string, boxId: string | null, thumb: string) {
   return {
     crop_id: cropId,
     id: cropId,
-    image_path: '/x.jpg',
     bbox_norm: [0, 0, 1, 1],
     region_box_id: boxId,
     row_key: `${cropId}#${boxId ?? 'item'}`,

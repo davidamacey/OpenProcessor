@@ -20,6 +20,7 @@ from sqlalchemy import (
     SmallInteger,
     Text,
     UniqueConstraint,
+    func,
     text,
 )
 from sqlalchemy.dialects.postgresql import ARRAY, DOUBLE_PRECISION, JSONB
@@ -80,6 +81,17 @@ class Photo(Base):
     ingest_request_id: Mapped[str | None]
     client_metadata: Mapped[Any | None] = mapped_column(JSONB)
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
+
+
+Index('ix_photos_project_photo', Photo.project_id, Photo.photo_key)
+Index('ix_photos_created_brin', Photo.created_at, postgresql_using='brin')
+Index(
+    'ix_photos_source_identifier',
+    Photo.project_id,
+    Photo.source_identifier,
+    postgresql_where=text('source_identifier IS NOT NULL'),
+)
+Index('ix_photos_storage_key', Photo.project_id, Photo.storage_key, Photo.photo_key)
 
 
 class PhotoProvenance(Base):
@@ -161,3 +173,17 @@ class PhotoCapture(Base):
     heading_deg: Mapped[float | None] = mapped_column(REAL)
     location_precision: Mapped[str | None]
     burst_id: Mapped[str | None]
+
+
+Index(
+    'ix_photo_capture_taken',
+    PhotoCapture.project_id,
+    PhotoCapture.taken_local.desc().nulls_last(),
+    PhotoCapture.photo_key.desc(),
+)
+Index(
+    'ix_photo_capture_location',
+    func.point(PhotoCapture.lon, PhotoCapture.lat),
+    postgresql_using='gist',
+    postgresql_where=text('lat IS NOT NULL'),
+)

@@ -8,13 +8,14 @@
 
   let { hidden }: { hidden: HiddenCounts | null } = $props();
 
+  const plus = $derived(hidden?.capped ? '+' : '');
   const parts = $derived(
     hidden
       ? [
           hidden.test_holdout > 0
-            ? `${formatCount(hidden.test_holdout)} test holdout`
+            ? `${formatCount(hidden.test_holdout)}${plus} test holdout`
             : null,
-          hidden.excluded > 0 ? `${formatCount(hidden.excluded)} ignored` : null,
+          hidden.excluded > 0 ? `${formatCount(hidden.excluded)}${plus} ignored` : null,
         ].filter((p): p is string => p !== null)
       : [],
   );

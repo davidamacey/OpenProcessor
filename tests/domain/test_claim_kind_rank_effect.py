@@ -14,7 +14,7 @@ import random
 import pytest
 
 from src.domain.claim_kinds import KINDS, RANK_CHANGING_KINDS, RANK_EFFECT, ClaimKind
-from tests.domain.doc_world import RefusedError
+from tests.domain.fold_support import RefusedError
 from tests.domain.fold_world import FoldWorld
 from tests.domain.world_acts import random_sequence
 

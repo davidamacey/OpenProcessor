@@ -15,7 +15,8 @@ import psycopg
 import pytest
 from _item_read_support import PlanSession, new_project, seed_items, seeded_project
 
-from src.db.queries.item_filter import FilterScope, visibility_clauses
+from src.db.queries.item_filter import FilterScope, item_filter_sql, visibility_clauses
+from src.db.queries.totals import count_items, estimate_matches
 from src.db.repos.item_reads import locate_rows, object_sort, read_item_page
 from src.db.session import async_session_factory
 from src.domain.item_filter import ItemFilter
@@ -119,6 +120,35 @@ def test_locate_reads_the_item_by_its_unique_key_and_the_rank_on_the_sort_index(
     )
     assert found.own is not None
     _no_scan_of_the_item_table(session.plans[1:])
+
+
+def test_the_planner_estimate_of_a_filter_is_near_its_actual_count(plan_db) -> None:
+    """15b section 7 step 3: the estimate decides the path only when far from ``T_SORT``, so it
+    must be of the right size (here: within a factor of three of the count) for every filter shape
+    a first page meets, and planning must not execute the filter."""
+    conn, project = plan_db
+    session = PlanSession(conn)
+    scope = FilterScope(class_family=(1, 2))
+    filters = [
+        ItemFilter(),
+        ItemFilter(class_names=['x']),
+        ItemFilter(label_source='human'),
+        ItemFilter(label_validated=True),
+    ]
+
+    async def run():
+        out = []
+        for f in filters:
+            where = item_filter_sql(f, scope, extra=EXTRA)
+            estimate = await estimate_matches(session, project, where)
+            actual = await count_items(session, project, where, cap=10**9)
+            out.append((f, estimate, actual.n))
+        return out
+
+    for f, estimate, actual in asyncio.run(run()):
+        assert estimate is not None, f
+        assert actual / 3 <= estimate + 1, (f, estimate, actual)
+        assert estimate <= 3 * actual + 3, (f, estimate, actual)
 
 
 # --- behaviour against rows (pending wave run) -----------------------------------------------

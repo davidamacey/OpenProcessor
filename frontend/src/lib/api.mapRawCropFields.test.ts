@@ -9,10 +9,9 @@ import { mapRawCrop, RAW_CROP_KEYS, type RawCrop } from '$lib/api_cropMap';
 import type { Crop } from '$lib/types';
 import { makeItem } from './test/makeItem';
 
-const REQUIRED = ['crop_id', 'image_path', 'bbox_norm'];
+const REQUIRED = ['crop_id', 'bbox_norm'];
 const MINIMAL = {
   crop_id: 'c1',
-  image_path: '/i.jpg',
   bbox_norm: [0.1, 0.2, 0.5, 0.9],
 } as RawCrop;
 const NULLS = Object.fromEntries(

@@ -55,6 +55,7 @@ CATALOGUE: tuple[Entry, ...] = (
         'photo_derivatives',
         'photo_signals',
         'photo_places',
+        'photo_counts',
     ),
     # item_key, ON DELETE CASCADE from items
     *_entries(
@@ -86,6 +87,8 @@ CATALOGUE: tuple[Entry, ...] = (
     Entry('entity_state', 'cover_photo_key', 'set_null', 'photos'),
     # no foreign key by design (the key is a text id, or a table that must not cascade): deleted by key
     Entry('vector_gaps', 'subject_key', 'explicit'),
+    # pending per-photo count deltas: the compactor would otherwise apply them to a photo that is gone
+    Entry('sum_deltas', 'photo_key', 'explicit'),
     Entry('entity_edges', 'subject_key', 'explicit'),
     Entry('membership_state', 'subject_key', 'explicit'),
     Entry('cluster_memberships', 'item_key', 'explicit', 'items'),

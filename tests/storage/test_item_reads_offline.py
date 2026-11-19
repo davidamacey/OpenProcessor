@@ -27,7 +27,13 @@ from src.db.repos.item_reads import (
     resolve_scope,
 )
 from src.domain.item_filter import ItemFilter
-from src.domain.list_totals import T_SORT, TOTAL_CAP, Total
+from src.domain.list_totals import (
+    ESTIMATE_SORT_BELOW,
+    ESTIMATE_WALK_ABOVE,
+    T_SORT,
+    TOTAL_CAP,
+    Total,
+)
 from src.services.curation.crop_browse import CROP_SORT_FIELDS
 
 
@@ -77,10 +83,11 @@ class _Session:
 
     async def execute(self, statement: Any, params: Any = None) -> _Result:
         compiled = statement.compile(dialect=postgresql.dialect())
-        self.sql.append(' '.join(str(compiled).split()))
-        self.params.append({**compiled.params, **(params or {})})
-        if self.sql[-1].startswith('SET LOCAL'):
+        rendered = ' '.join(str(compiled).split())
+        if rendered.startswith('SET LOCAL'):
             return _Result([])
+        self.sql.append(rendered)
+        self.params.append({**compiled.params, **(params or {})})
         return _Result(self._answers.pop(0) if self._answers else [])
 
 
@@ -213,13 +220,75 @@ def test_a_count_sort_joins_what_it_reads_and_a_class_name_sort_binds_the_order(
     [
         (Total.exact(500), 'updated_at:desc', 'sort'),
         (Total(TOTAL_CAP, capped=True), 'updated_at:desc', 'guard'),
-        (Total(T_SORT + 1, capped=True), 'updated_at:desc', 'walk'),
         (Total(TOTAL_CAP, capped=True), 'validated:desc', 'sort'),
         (Total.not_counted(), 'updated_at:desc', 'guard'),
     ],
 )
 def test_the_first_page_chooses_its_path(total: Total, sort_id: str, expected: str) -> None:
     assert chosen_path(object_sort(sort_id), total, None) == expected
+
+
+CAPPED = Total(TOTAL_CAP, capped=True)
+
+
+@pytest.mark.parametrize(
+    ('estimate', 'expected'),
+    [
+        (ESTIMATE_WALK_ABOVE + 1, 'walk'),
+        (ESTIMATE_WALK_ABOVE, 'guard'),
+        (T_SORT, 'guard'),
+        (ESTIMATE_SORT_BELOW, 'guard'),
+        (ESTIMATE_SORT_BELOW - 1, 'sort'),
+        (0, 'sort'),
+        (None, 'guard'),
+    ],
+)
+def test_a_capped_count_leaves_the_path_to_the_planner_estimate_when_it_is_far_from_t_sort(
+    estimate: int | None, expected: str
+) -> None:
+    assert chosen_path(object_sort('updated_at:desc'), CAPPED, None, estimate) == expected
+
+
+def test_an_estimate_never_overrules_an_exact_total_a_cursor_or_a_sort_without_a_walk() -> None:
+    assert chosen_path(object_sort('updated_at:desc'), Total.exact(5), None, 10**9) == 'sort'
+    assert chosen_path(object_sort('updated_at:desc'), Total.not_counted(), None, 10**9) == 'guard'
+    assert chosen_path(object_sort('validated:desc'), CAPPED, None, 10**9) == 'sort'
+    state = CursorState([NOW, uuid.UUID(int=1)], 'v', 'sort')
+    assert chosen_path(object_sort('updated_at:desc'), CAPPED, state, 10**9) == 'sort'
+
+
+def _plan(rows: int) -> list[dict[str, Any]]:
+    return [{'QUERY PLAN': [{'Plan': {'Node Type': 'Seq Scan', 'Plan Rows': rows}}]}]
+
+
+def test_a_far_above_estimate_walks_at_once_without_the_guard() -> None:
+    session = _Session(_plan(ESTIMATE_WALK_ABOVE + 1), [_row(1), _row(2)])
+    page = _page(session, ItemFilter(), 'updated_at:desc', total=CAPPED)
+    assert page.path == 'walk'
+    assert session.sql[0].startswith('EXPLAIN (FORMAT JSON) SELECT 1 FROM item_state s')
+    assert not any('count(*) OVER' in s for s in session.sql)
+    assert [r['item_key'] for r in page.rows] == [1, 2]
+
+
+def test_a_far_below_estimate_reads_the_sort_path_without_the_guard() -> None:
+    session = _Session(_plan(ESTIMATE_SORT_BELOW - 1), [_row(1), _row(2)])
+    page = _page(session, ItemFilter(), 'updated_at:desc', total=CAPPED)
+    assert page.path == 'sort'
+    assert not any('count(*) OVER' in s for s in session.sql)
+    assert 'LIMIT' in session.sql[-1]
+
+
+def test_a_near_estimate_keeps_the_guard() -> None:
+    session = _Session(_plan(T_SORT), [{**_row(1), 'm_n': 40}])
+    page = _page(session, ItemFilter(), 'updated_at:desc', total=CAPPED)
+    assert page.path == 'sort'
+    assert 'count(*) OVER () AS m_n' in session.sql[-1]
+
+
+def test_an_exact_total_plans_nothing() -> None:
+    session = _Session([_row(1)])
+    _page(session, ItemFilter(), 'updated_at:desc', total=Total.exact(5))
+    assert not any(s.startswith('EXPLAIN') for s in session.sql)
 
 
 def test_a_cursor_keeps_the_path_the_first_page_chose() -> None:
@@ -230,20 +299,20 @@ def test_a_cursor_keeps_the_path_the_first_page_chose() -> None:
 def test_a_capped_page_reads_inside_a_guard_and_switches_to_the_walk_when_it_trips() -> None:
     tripped = [{**_row(1), 'm_n': T_SORT + 1}]
     walk = [_row(1), _row(2)]
-    session = _Session(tripped, walk)
-    page = _page(session, ItemFilter(), 'updated_at:desc', total=Total(TOTAL_CAP, capped=True))
+    session = _Session(_plan(T_SORT), tripped, walk)
+    page = _page(session, ItemFilter(), 'updated_at:desc', total=CAPPED)
     assert page.path == 'walk'
-    assert 'count(*) OVER () AS m_n' in session.sql[0]
-    assert session.params[0]['param_1'] == T_SORT + 1
-    assert 'count(*) OVER' not in session.sql[1]
+    assert 'count(*) OVER () AS m_n' in session.sql[1]
+    assert session.params[1]['param_1'] == T_SORT + 1
+    assert 'count(*) OVER' not in session.sql[2]
     assert [r['item_key'] for r in page.rows] == [1, 2]
 
 
 def test_a_guard_that_holds_serves_the_sort_path() -> None:
-    session = _Session([{**_row(1), 'm_n': 40}])
-    page = _page(session, ItemFilter(), 'updated_at:desc', total=Total(TOTAL_CAP, capped=True))
+    session = _Session(_plan(T_SORT), [{**_row(1), 'm_n': 40}])
+    page = _page(session, ItemFilter(), 'updated_at:desc', total=CAPPED)
     assert page.path == 'sort'
-    assert len(session.sql) == 1
+    assert len(session.sql) == 2
 
 
 def test_names_resolve_to_a_class_family_and_unknown_names_are_proposals() -> None:
@@ -291,7 +360,7 @@ def test_locate_reads_the_item_then_the_rows_before_it_then_the_row_before() -> 
     assert found.own is not None
     assert found.before == Total(3)
     assert found.previous is not None
-    queries = [q for q in session.sql if not q.startswith('SET LOCAL')]
+    queries = list(session.sql)
     assert 'FROM items' in queries[0]
     assert '(s.updated_at, s.crop_id) > (' in queries[2]
     assert 'LIMIT %(param_1)s' in queries[2]

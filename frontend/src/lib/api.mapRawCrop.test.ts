@@ -32,7 +32,6 @@ describe('mapRawCrop full field mapping', () => {
     const crop = await getCrop(raw.crop_id);
 
     expect(crop.id).toBe(raw.crop_id);
-    expect(crop.source_image_path).toBe(raw.image_path);
     // bbox_norm: RawCrop is [x1,y1,x2,y2]; Crop is {cx,cy,w,h}.
     expect(crop.bbox_norm.cx).toBeCloseTo(0.35, 10);
     expect(crop.bbox_norm.cy).toBeCloseTo(0.5, 10);

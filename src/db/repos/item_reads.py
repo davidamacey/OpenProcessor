@@ -35,9 +35,9 @@ from src.db.queries.keyset import (
     order_terms,
     sort_spec,
 )
-from src.db.queries.totals import count_items, exact_total
+from src.db.queries.totals import count_items, estimate_matches, exact_total
 from src.db.repos import settings as settings_repo
-from src.domain.list_totals import T_SORT, TOTAL_CAP, Total
+from src.domain.list_totals import T_SORT, TOTAL_CAP, Total, path_for_estimate
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.utils.class_names import normalize_class_name
 
@@ -314,17 +314,21 @@ async def _read_segment(
     return ([] if tripped else result), tripped
 
 
-def chosen_path(sort: ObjectSort, total: Total | None, state: CursorState | None) -> str:
-    """The path a page reads: the cursor's, else the first page's choice (15b section 7 steps 1
-    and 2; a capped or unknown count leaves it to the sort path's own guard)."""
+def chosen_path(
+    sort: ObjectSort, total: Total | None, state: CursorState | None, estimate: int | None = None
+) -> str:
+    """The path a page reads: the cursor's, else the first page's choice (15b section 7): an exact
+    or uncapped total takes the sort path; a capped one takes the path the planner's row
+    ``estimate`` settles when it is far from ``T_SORT``; anything else is read by the sort path
+    inside its guard."""
     if state is not None and state.path:
         return state.path
     if not sort.walkable:
         return 'sort'
     if total is not None and not total.capped and not total.unknown:
         return 'sort'
-    if total is not None and total.capped and total.n > T_SORT:
-        return 'walk'
+    if total is not None and total.capped:
+        return path_for_estimate(estimate) or 'guard'
     return 'guard'
 
 
@@ -344,8 +348,13 @@ async def read_item_page(
 
     A sort with a missing-last key reads the segment of present values, then the segment of
     missing ones for what the page still lacks (15b section 4)."""
-    path = chosen_path(sort, total, state)
     where = item_filter_sql(f, scope, extra=extra)
+    path = chosen_path(sort, total, state)
+    if path == 'guard' and total is not None and total.capped:
+        estimate = await estimate_matches(
+            session, project_id, where, joins=sort.joins, params=sort.params
+        )
+        path = chosen_path(sort, total, state, estimate)
     wanted = limit + 1
     if sort.spec.sort_id.startswith('updated_at:') and _branch_scope_filter(f, scope):
         branched = await _read_branches(session, project_id, f, scope, sort, state, wanted, extra)

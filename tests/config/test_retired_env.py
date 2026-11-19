@@ -150,25 +150,6 @@ def test_a_legacy_job_directory_variable_is_refused_at_startup(
         reject_retired_env()
 
 
-def test_every_variable_the_060_upgrade_reads_is_retired_and_stripped_by_the_installer() -> None:
-    """The upgrade reads the old directories from .env; each must be retired and removed after."""
-    import re
-    from pathlib import Path
-
-    from src.services.upgrade.from_060 import sources
-
-    read = {var for _family, var, _default in sources.JOB_FAMILIES} | {sources.COMBINE_ENV[0]}
-    assert read <= set(RETIRED_ENV)
-    script = (Path(__file__).parents[2] / 'scripts/lib/upgrade_060.sh').read_text()
-    block = re.search(r'UPGRADE_060_LEGACY_ENV=\((.*?)\)', script, re.S)
-    assert block is not None
-    stripped = set(block.group(1).split())
-    # The training directory is not an env read: layout.py takes it from the project's recorded
-    # resources, but 0.7.0 retires the variable, so it must still come out of .env.
-    assert stripped == read | {'OP_TRAIN_JOBS_DIR'}
-    assert stripped <= set(RETIRED_ENV)
-
-
 def test_the_auto_label_state_dir_is_retired(monkeypatch: pytest.MonkeyPatch) -> None:
     assert RETIRED_ENV['OP_AUTO_LABEL_STATE_DIR'].startswith('removed:')
     monkeypatch.setenv('OP_AUTO_LABEL_STATE_DIR', '/jobs/auto_label')

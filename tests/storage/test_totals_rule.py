@@ -13,7 +13,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import OperationalError
 
 from src.db.queries.item_filter import FilterScope, FilterSql
-from src.db.queries.totals import count_items, exact_total_sql
+from src.db.queries.totals import count_items, estimate_matches, exact_total_sql
 from src.domain.item_filter import ItemFilter
 from src.domain.list_totals import TOTAL_CAP, Total
 
@@ -129,18 +129,20 @@ class _Nested:
 
 
 class _Result:
-    def __init__(self, value: int) -> None:
+    def __init__(self, value: Any) -> None:
         self._value = value
 
-    def scalar_one(self) -> int:
+    def scalar_one(self) -> Any:
         return self._value
 
 
 class _Session:
-    def __init__(self, *, cancel: bool = False, count: int = 3) -> None:
+    def __init__(self, *, cancel: bool = False, count: int = 3, plan: Any = None) -> None:
         self.events: list[str] = []
+        self.params: dict[str, Any] = {}
         self._cancel = cancel
         self._count = count
+        self._plan = plan
 
     def begin_nested(self) -> _Nested:
         return _Nested(self)
@@ -148,11 +150,13 @@ class _Session:
     async def execute(self, statement: Any, params: Any = None) -> _Result:
         rendered = ' '.join(str(statement).split())
         self.events.append(rendered[:60])
-        if self._cancel and rendered.startswith('SELECT count'):
+        if rendered.startswith('EXPLAIN'):
+            self.params = dict(params or {})
+        if self._cancel and rendered.startswith(('SELECT count', 'EXPLAIN')):
             import psycopg.errors
 
             raise OperationalError('stmt', {}, psycopg.errors.QueryCanceled())
-        return _Result(self._count)
+        return _Result(self._plan if rendered.startswith('EXPLAIN') else self._count)
 
 
 def _count(session: _Session) -> Total:
@@ -177,3 +181,33 @@ def test_a_count_over_its_budget_is_unknown_and_rolls_back_to_the_savepoint() ->
     assert _count(session) == Total.not_counted()
     assert 'rollback to savepoint' in session.events
     assert not any(e.startswith('SET LOCAL statement_timeout TO DEFAULT') for e in session.events)
+
+
+def _estimate(session: _Session) -> int | None:
+    where = FilterSql('s.class_id = :flt_class', {'flt_class': 3})
+    return asyncio.run(
+        asyncio.wait_for(
+            estimate_matches(cast('AsyncSession', session), PROJECT, where, joins='LEFT JOIN x'),
+            10,
+        )
+    )
+
+
+def test_the_estimate_is_the_plans_row_count_read_inside_the_budget() -> None:
+    plan = [{'Plan': {'Node Type': 'Index Only Scan', 'Plan Rows': 123456}}]
+    session = _Session(plan=plan)
+    assert _estimate(session) == 123456
+    assert session.events[1].startswith('SET LOCAL statement_timeout = 50')
+    assert session.events[2].startswith('EXPLAIN (FORMAT JSON) SELECT 1 FROM item_state s')
+    assert session.params == {'flt_class': 3, 'flt_project': PROJECT}
+    assert session.events[-1].startswith('SET LOCAL statement_timeout TO DEFAULT')
+
+
+def test_a_plan_served_as_text_is_parsed() -> None:
+    assert _estimate(_Session(plan='[{"Plan": {"Plan Rows": 7}}]')) == 7
+
+
+def test_planning_over_the_budget_gives_no_estimate_and_the_page_keeps_its_transaction() -> None:
+    session = _Session(cancel=True)
+    assert _estimate(session) is None
+    assert 'rollback to savepoint' in session.events

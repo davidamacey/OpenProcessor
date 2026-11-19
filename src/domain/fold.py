@@ -26,7 +26,7 @@ from src.domain.claim_layers import (
 )
 from src.domain.claim_payloads import ClassMoved, ClassSet, Excluded, ProbeDismissed, VlmDismissed
 from src.domain.fold_boxes import fold_boxes
-from src.domain.fold_class import ClassDecision, chosen_detection, decide_class
+from src.domain.fold_class import ClassDecision, chosen_detection, decide_class, vlm_opinion
 from src.domain.fold_locks import (
     box_is_locked,
     has_import_geometry,
@@ -151,12 +151,21 @@ def _revisions(inp: ItemInputs, split: Split) -> tuple[int, int]:
 
 
 def _updated_at(inp: ItemInputs) -> datetime:
-    times = [inp.item.created_at, *(c.at for c in inp.claims)]
-    times += [d.created_at for d in inp.detections]
-    times += [o.created_at for o in inp.opinions]
-    if inp.region is not None and inp.region.detected_at is not None:
-        times.append(inp.region.detected_at)
-    return max(times)
+    """The newest act on the item: its creation or a claim (15a section 2.4). A result row is not an act
+    a person sees: a re-detect, a VLM opinion or a region-worker pass writes none of the columns of
+    "Recently updated" (``item_state.updated_at`` is in indexes X1 and X2), so machine churn neither
+    reorders that list nor makes a write non-HOT."""
+    return max([inp.item.created_at, *(c.at for c in inp.claims)])
+
+
+def _detector_analyser(inp: ItemInputs, geometry_source: str) -> int | None:
+    """The analyser of the item's newest ``detector`` detection while the box is a detector's. The
+    newest detector row, not the box a label pinned: a pin keeps the box the person saw, the column
+    says which detector the object currently comes from (chapter 2 interface, section 10.9)."""
+    det = chosen_detection(inp.detections)
+    if geometry_source != 'detector' or det is None or det.analyser_kind != 'detector':
+        return None
+    return det.analyser_id
 
 
 def _conflicts(inp: ItemInputs, split: Split, top_class: Claim | None) -> tuple[Conflict, ...]:
@@ -258,6 +267,8 @@ def fold_item(
     scores = [b.score for b in boxes.boxes if b.score is not None]
 
     ref = decision.ref
+    detection_used = chosen_detection(inp.detections)
+    vlm = vlm_opinion(inp)
     state = ItemState(
         crop_id=inp.item.crop_id,
         photo_key=inp.item.photo_key,
@@ -316,6 +327,11 @@ def fold_item(
         geometry_locked=is_editor_locked(
             import_geometry=import_geom, holdout=holdout, deleted=deleted_by_human
         ),
+        detector_class_name=None if detection_used is None else detection_used.class_name,
+        detector_confidence=None if detection_used is None else detection_used.confidence,
+        vlm_confidence=None if vlm is None else vlm.confidence_cat,
+        vlm_class_empty=vlm is not None and vlm.outcome == 'empty',
+        detector_analyser_id=_detector_analyser(inp, geometry_source),
     )
     top_class = deciding(
         of_kinds(live, {ClaimKind.CLASS_SET, ClaimKind.CLASS_CLEARED, ClaimKind.CLASS_MOVED})

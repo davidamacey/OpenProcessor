@@ -28,12 +28,20 @@ create_extra_project() {
 }
 
 # import_dataset PROJECT SOURCE_JSON: preview, then import accepting the name-based suggestions;
-# waits for the job and leaves its id in IMPORT_ID.
+# a class the preview only suggests to create (never auto-accepted) is chosen as create, the way a
+# person confirms it; waits for the job and leaves its id in IMPORT_ID.
 import_dataset() {
-    local project="$1" source="$2" req status
+    local project="$1" source="$2" req status creates
     local base="${API_PREFIX}/projects/${project}"
     req="$(jq -nc --argjson s "$source" '{source:$s, accept_suggestions:true}')"
     api_json POST "${base}/datasets/preview" "$req"; expect 200
+    creates="$(jqb '[.classes[] | select(.suggestion.action == "create" and (.boxes // 0) > 0)
+        | {dataset_class, action:"create", new_class_name:.suggestion.class_name}]')"
+    if [[ "$(jq 'length' <<< "$creates")" != 0 ]]; then
+        req="$(jq -c --argjson m "$creates" '. + {mapping:$m}' <<< "$req")"
+        api_json POST "${base}/datasets/preview" "$req"; expect 200
+        ev "preview -> ${project}: $(jq 'length' <<< "$creates") classes chosen as create"
+    fi
     [[ "$(jqb '.blocking')" == false ]] || fail "preview is blocked: $(snippet)"
     ev "preview -> ${project}: $(jqb '[.classes[] | .dataset_class] | join(",")')"
     api_json POST "${base}/datasets/imports" \
@@ -93,7 +101,7 @@ ph_dataset_import() {
 }
 
 ph_combine() {
-    local second a b req preview sha job status
+    local second a b req preview sha job status want_classes
     second="${SLUG}-src2"
     api GET "${PROJECT_API}/export/datasets"; expect 200
     local export_dir
@@ -110,9 +118,17 @@ ph_combine() {
          sources:[{project:$a, include:{label_states:"all"}}, {project:$b, include:{label_states:"all"}}],
          dedup:"none"}')"
     api_json POST "${API_PREFIX}/projects/combine/preview" "$req"; expect 200
-    [[ "$(jqb '.ok')" == true ]] || fail "combine preview refused: $(snippet)"
+    if [[ "$(jqb '.ok')" != true ]]; then
+        # combine never auto-accepts: confirm the suggested mapping, as a person would, and preview again
+        preview="$(jqb '.suggested_mapping' | jq -c .)"
+        req="$(jq -c --argjson m "$preview" '. + {class_mapping:$m}' <<< "$req")"
+        api_json POST "${API_PREFIX}/projects/combine/preview" "$req"; expect 200
+        [[ "$(jqb '.ok')" == true ]] || fail "combine preview refused with the suggested mapping: $(snippet)"
+    fi
     sha="$(jqb '.preview_sha')"
-    preview="$(jqb '.suggested_mapping' | jq -c .)"
+    want_classes="$(jqb '[.target.classes[].name] | unique | join(" ")')"
+    preview="$(jq -c --argjson s "$(jqb '.suggested_mapping')" '.class_mapping // $s' <<< "$req")"
+    ev "combine preview ok with $(jq '[.[]] | add | length' <<< "$preview") confirmed mapping rows"
     track_extra_project "${SLUG}-combined"
     api_json POST "${API_PREFIX}/projects/combine" \
         "$(jq -nc --argjson r "$req" --argjson m "$preview" --arg s "$sha" '$r + {class_mapping:$m, expected_preview_sha:$s}')"
@@ -130,11 +146,10 @@ ph_combine() {
     api GET "${API_PREFIX}/projects/${SLUG}-combined/classes"; expect 200
     [[ "$(jqb '[.classes[] | select(.deprecated | not) | .class_name] | (length == (unique | length))')" == true ]] \
         || fail "the combined project has two active classes with one name: $(snippet)"
-    local want got
-    want="$( { jq -r '.[] | select(.deprecated | not) | .class_name' <<< "$a"; jq -r '.[] | select(.deprecated | not) | .class_name' <<< "$b"; } | sort -u | tr '\n' ' ')"
+    local got
     got="$(jqb '[.classes[] | select(.deprecated | not) | .class_name] | sort | join(" ")')"
-    [[ "${got% }" == "${want% }" ]] || fail "combined classes (${got}) are not the union of the sources' (${want})"
-    ev "combined ${job}: $(project_count "${SLUG}-combined" items) items; one class per name"
+    [[ "$got" == "$want_classes" ]] || fail "combined classes (${got}) are not the preview's target classes (${want_classes})"
+    ev "combined ${job}: $(project_count "${SLUG}-combined" items) items; classes (${got}) equal the preview target classes; one class per name"
 
     # both sources are exactly as they were
     [[ "$(registry_state)" == "$a" ]] || fail "combine changed the source project ${SLUG}'s classes"

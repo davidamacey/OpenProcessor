@@ -18,6 +18,7 @@ from src.config.job_kinds import (
     near_dup,
     near_dup_core,
     promote,
+    record_derived,
     region_text,
     source_backfill,
     trigger,
@@ -44,6 +45,7 @@ _MODULES = (
     source_backfill,
     region_text,
     image_counts,
+    record_derived,
 )
 
 

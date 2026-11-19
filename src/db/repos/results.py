@@ -8,6 +8,8 @@ Two rules live in the statement, not in the callers: a VLM answer without a clas
 class opinion that has one (the attempt goes to the analysis ledger, 15a M17), and a row that carries
 ``op_id`` or ``import_id`` is not rebuildable (R2) and is only ever replaced by the same key.
 Append-only result families (``text_lines``, ``item_notes``) are written by their own lanes.
+A photo's capture row is not a result table here: ``state.store_states`` writes it (``apply(capture=...)``),
+because the located count moves with it (15b section 6.2).
 """
 
 from __future__ import annotations
@@ -20,7 +22,6 @@ from sqlalchemy import ARRAY, BigInteger, Text, bindparam, or_, text
 from src.db.models.boxes import BoxText, RegionBox
 from src.db.models.gallery import EntityEdge, PhotoDerivative, PhotoPlace, PhotoSignal
 from src.db.models.items import ClassOpinion, Detection, Face, ItemRegionResult, RawLabelCluster
-from src.db.models.photos import PhotoCapture
 from src.db.models.scores import AssistAnswer, ItemProjection, ItemScore, ProbePrediction
 from src.db.repos.upserts import upsert_distinct
 
@@ -54,7 +55,6 @@ class ResultWrite:
 
 # Parents before children: region_boxes before the readings that point at them.
 RESULT_SPECS: dict[str, ResultSpec] = {
-    'photo_capture': ResultSpec(PhotoCapture, ('photo_key',)),
     'detections': ResultSpec(Detection, ('item_key', 'analyser_id')),
     'class_opinions': ResultSpec(ClassOpinion, ('item_key', 'source')),
     'raw_label_clusters': ResultSpec(RawLabelCluster, ('project_id', 'raw_label')),
@@ -79,10 +79,9 @@ _ORDER = {name: n for n, name in enumerate(RESULT_SPECS)}
 RANK_CHANGING_TABLES = frozenset({'detections'})
 RANK_NEUTRAL_TABLES = frozenset(
     {
-        'photo_capture', 'class_opinions', 'raw_label_clusters', 'item_region_results',
-        'region_boxes', 'box_texts', 'probe_predictions', 'item_scores', 'item_projections',
-        'assist_answers', 'faces', 'entity_edges', 'photo_derivatives', 'photo_signals',
-        'photo_places',
+        'class_opinions', 'raw_label_clusters', 'item_region_results', 'region_boxes', 'box_texts',
+        'probe_predictions', 'item_scores', 'item_projections', 'assist_answers', 'faces',
+        'entity_edges', 'photo_derivatives', 'photo_signals', 'photo_places',
     }
 )  # fmt: skip
 

@@ -294,9 +294,7 @@ provenance, and the region fields described next. The exact wire keys are in
 concurrency: every change re-reads and re-applies on a conflict, so two users, an
 import, a combine and the open-vocabulary pass can add classes at once without
 losing one or giving two classes one id. `ensure_class` is idempotent by name for
-the automated writers. A 0.6.0 `class_registry.json` is loaded into the database
-by the one-step control-data upgrade (`scripts/db/upgrade_from_060.py`, run by
-`openprocessor upgrade`); the file is only an export snapshot and the training pin.
+the automated writers. The file is only an export snapshot and the training pin.
 See [opensearch_schema_design.md](opensearch_schema_design.md#the-class-registry).
 
 **Class identity is the name.** The class registry assigns indexes, but every boundary maps by

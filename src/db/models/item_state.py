@@ -1,6 +1,6 @@
 """The current state of an item and of its boxes: the fold's output (15a section 2.4).
 
-Both tables are derived (R7): :func:`src.db.repos.state.upsert_item_states` writes only rows that
+Both tables are derived (R7): :func:`src.db.repos.state.store_states` writes only rows that
 differ, and a rebuild refolds them in chunks. ``items`` is never emptied.
 """
 
@@ -29,6 +29,7 @@ from src.db.types import check, in_list
 
 GEOMETRY_SOURCES = ('detector', 'human', 'import')
 AUTOVACUUM = {
+    'fillfactor': 90,  # 15a 2.6: room on the page so a machine-only change can stay HOT
     'autovacuum_vacuum_scale_factor': 0.01,
     'autovacuum_vacuum_threshold': 1000,
     'autovacuum_vacuum_cost_limit': 2000,
@@ -45,7 +46,6 @@ class ItemStateRow(Base):
             'class_op_id',
             postgresql_where=text('class_op_id IS NOT NULL'),
         ),
-        fk_index('item_state', 'project_id'),
         check('geometry_source', in_list('geometry_source', GEOMETRY_SOURCES)),
         {'postgresql_with': AUTOVACUUM},
     )
@@ -98,6 +98,45 @@ class ItemStateRow(Base):
     moved_cluster_uid: Mapped[uuid.UUID | None]
     created_at: Mapped[dt.datetime]
     updated_at: Mapped[dt.datetime]
+    # fold outputs that summary keys and review tabs count (15a 2.4)
+    detector_class_name: Mapped[str | None]
+    detector_confidence: Mapped[float | None] = mapped_column(REAL)
+    vlm_confidence: Mapped[str | None]
+    vlm_class_empty: Mapped[bool] = mapped_column(server_default=text('false'))
+    # the analyser of the detection that gives the object's box while the box is a detector's
+    detector_analyser_id: Mapped[int | None] = mapped_column(ForeignKey('analysers.analyser_id'))
+
+
+# 15a 2.6, X1 to X4 and the detector index; X1 and X2 lead with project_id, so they also serve the
+# lookup of a project delete's cascade, and the plain foreign-key index of 0010 is gone
+Index(
+    'ix_item_state_updated',
+    ItemStateRow.project_id,
+    ItemStateRow.updated_at.desc(),
+    ItemStateRow.crop_id.desc(),
+)
+Index(
+    'ix_item_state_class_updated',
+    ItemStateRow.project_id,
+    ItemStateRow.class_id,
+    ItemStateRow.class_validated,
+    ItemStateRow.updated_at.desc(),
+    ItemStateRow.crop_id.desc(),
+)
+Index('ix_item_state_photo_rank', ItemStateRow.photo_key, ItemStateRow.rank, ItemStateRow.crop_id)
+Index(
+    'ix_item_state_review_confidence',
+    ItemStateRow.project_id,
+    ItemStateRow.class_confidence,
+    ItemStateRow.crop_id,
+    postgresql_where=text('NOT class_validated AND NOT excluded AND review_dismissed_at IS NULL'),
+)
+Index(
+    'ix_item_state_detector',
+    ItemStateRow.project_id,
+    ItemStateRow.detector_analyser_id,
+    postgresql_where=text('detector_analyser_id IS NOT NULL'),
+)
 
 
 class BoxStateRow(Base):
@@ -136,3 +175,26 @@ class BoxStateRow(Base):
     text_fold: Mapped[str | None]
     ordinal: Mapped[int] = mapped_column(SmallInteger)
     detected_at: Mapped[dt.datetime | None]
+
+
+# X6, X26, X27, X33
+Index(
+    'ix_box_state_detector_state',
+    BoxStateRow.project_id,
+    BoxStateRow.state,
+    BoxStateRow.detector,
+    BoxStateRow.item_key.desc(),
+)
+Index('ix_box_state_state', BoxStateRow.project_id, BoxStateRow.state, BoxStateRow.item_key.desc())
+Index(
+    'ix_box_state_detector',
+    BoxStateRow.project_id,
+    BoxStateRow.detector,
+    BoxStateRow.item_key.desc(),
+)
+Index(
+    'ix_box_state_text',
+    BoxStateRow.project_id,
+    BoxStateRow.text_fold,
+    postgresql_where=text('text_fold IS NOT NULL'),
+)

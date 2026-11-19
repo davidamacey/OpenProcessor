@@ -121,8 +121,7 @@ RETIRED_ENV: dict[str, str] = {
     ),
     # A model export is a jobs row on the gpu_export queue, not a task file.
     'EXPORT_TASK_DIR': f'{_REMOVED} model-export tasks are job rows; read them at GET /models/export/{{task_id}}',
-    # Reprocess, assist, assist-loop, probe, select, viz and scores runs are jobs rows. The 0.6.0
-    # upgrade reads these from .env and the installer then removes them.
+    # Reprocess, assist, assist-loop, probe, select, viz and scores runs are jobs rows.
     **dict.fromkeys(
         (
             'OP_REPROCESS_JOBS_DIR',

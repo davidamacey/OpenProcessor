@@ -20,6 +20,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.photos import Photo
 from src.db.repos.image_contents import lock_imohash, lock_imohashes
+from src.db.repos.state import store_states
 from src.db.repos.upserts import any_of
 from src.domain.wire_ids import to_uuid, to_wire
 
@@ -101,7 +102,8 @@ async def insert_photos(
     session: AsyncSession, project_id: uuid.UUID, photos: Sequence[NewPhoto]
 ) -> dict[str, int]:
     """Insert the photos; the wire id to ``photo_key`` of those stored now. A photo that already
-    exists (a retry, or the same bytes again) is not in the answer and is left as it was."""
+    exists (a retry, or the same bytes again) is not in the answer and is left as it was. Each stored
+    photo counts in ``sum_photos`` and gets its zero ``photo_counts`` row (``store_states``)."""
     stored: dict[str, int] = {}
     for start in range(0, len(photos), CHUNK):
         result = await session.execute(
@@ -111,6 +113,7 @@ async def insert_photos(
             .returning(Photo.photo_key, Photo.image_id)
         )
         stored.update({to_wire(r.image_id): r.photo_key for r in result})
+    await store_states(session, project_id, photos_added=sorted(stored.values()))
     return stored
 
 

@@ -12,7 +12,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0010b_ingest_profile_detectors'
+HEAD = '0011_storage_indexes'
 
 
 def test_there_is_exactly_one_head() -> None:
