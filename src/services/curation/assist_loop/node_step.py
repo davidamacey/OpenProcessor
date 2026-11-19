@@ -273,12 +273,10 @@ async def _propagate(run: LoopRun, record: NodeRecord) -> None:
     if not resuming:
         await rec.begin_propagate(record)
     result = await propagate_node(
-        run.deps.opensearch,
         run.deps.reader,
         root_key=root_path(parse_path(record.path)[0]),
         eligible=node.eligible,
         answers={**node.reused, **record.answers},
-        tokens={i: run.states[i].token for i in node.eligible},
         label=run.label(*found),
         job_id=rec.job_id,
         resuming=resuming,

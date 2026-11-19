@@ -165,10 +165,3 @@ _.exc_type  # src/utils/stage_timing.py: a parameter of the context-manager prot
 _.wait_for_writers  # the wait for in-flight writers of 15b section 6.7 (src/db/repos/sum_compact.py): first caller lane S6a (chapter 2); entry removed by that lane
 _._compile_explain  # src/db/queries/totals.py: the SQLAlchemy @compiles hook of the Explain construct; SQLAlchemy calls it by registration
 _.fold_context  # the fold's context built from the project's active profile: first caller lane S1c step 2 / S1a-ii (chapter 2); entry removed by that lane
-_.write_chunk  # src/services/record/human.py: the one chunk writer of a human act; first caller lane S2a-i step 2 (chapter 2); entry removed by that lane
-_.open_operation  # src/services/record/human.py: opens an act's operation row; first caller lane S2a-i step 2 (chapter 2); entry removed by that lane
-_.chunks  # src/services/record/human.py: the keys of a bulk act, 1,000 at a time; first caller lane S2a-i step 2 (chapter 2); entry removed by that lane
-_.hidden  # src/services/record/human.py: what a clear records; first caller lane S2a-i step 2 (chapter 2); entry removed by that lane
-_.skipped  # src/services/record/human.py: items an act refused; first caller lane S2a-i step 2 (chapter 2); entry removed by that lane
-_.missing  # src/services/record/human.py: items deleted while the person decided; first caller lane S2a-i step 2 (chapter 2); entry removed by that lane
-_.appended  # src/services/record/human.py: claims inserted by a chunk; first caller lane S2a-i step 2 (chapter 2); entry removed by that lane

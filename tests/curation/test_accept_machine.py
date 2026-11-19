@@ -1,5 +1,6 @@
-"""Accept machine labels: the per-item merge and its lock rule, the undo, the dry-run counts and
-the route. The merge is written once and re-checks every item on the freshest source."""
+"""Accept machine labels: the per-item rule and the claims it writes, the dry-run counts and the
+route. The rule runs on the item as the fold shows it when the chunk is written, so a label a
+person made after the ids were chosen is never replaced."""
 
 from __future__ import annotations
 
@@ -14,69 +15,66 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.query_fakes import QueryFakeOpenSearch
-from src.domain.history import restore_class_state
+from curation.seen_fakes import seen
+from src.domain.claim_kinds import ClaimKind
 from src.domain.ingest_class_sources import HUMAN_BULK_ACCEPT_LABEL_SOURCE
-from src.domain.label_ops import UndoOutcome, accept_fingerprint, current_query, undo_outcome
 from src.services.curation import accept_machine as accept_machine_module
 from src.services.curation.accept_machine import plan_accept, start_accept
-from src.services.curation.label_ops.accept_merge import ACCEPT_WRITER, accept_merger
+from src.services.curation.label_ops.accept_merge import accept_builder
 
 
 OP = '22222222-2222-4222-8222-222222222222'
 CLASSES = {'car': (4, 'car'), 'person': (7, 'person')}
 BOTH = ('detector', 'vlm')
+MACHINE = {
+    'class_id': 4,
+    'class_name': 'car',
+    'class_source': 'detector',
+    'class_confidence': 0.97,
+}
 
 
-def _item(**kw: Any) -> dict[str, Any]:
+def _spec(*, min_confidence: float = 0.95, sources: Any = BOTH) -> dict[str, Any]:
     return {
-        'crop_id': 'c1',
-        'class_id': 4,
-        'class_name': 'car',
-        'class_source': 'detector',
-        'label_source': 'detector',
-        'class_validated': False,
-        'confidence': 0.97,
-        **kw,
+        'kind': 'accept_machine',
+        'classes': {k: list(v) for k, v in CLASSES.items()},
+        'min_confidence': min_confidence,
+        'sources': list(sources),
     }
 
 
-def _merge(item: dict[str, Any], *, min_confidence: float = 0.95, sources: Any = BOTH) -> Any:
-    return accept_merger(classes=CLASSES, min_confidence=min_confidence, sources=sources, op_id=OP)(
-        item
-    )
+def _merge(*, min_confidence: float = 0.95, sources: Any = BOTH, **state: Any) -> Any:
+    build = accept_builder(_spec(min_confidence=min_confidence, sources=sources), OP)
+    return build(seen(**{**MACHINE, **state}))
 
 
 def test_the_merge_validates_the_machine_class_as_a_bulk_acceptance() -> None:
-    merged = _merge(_item())
-    assert merged['class_name'] == 'car'
-    assert merged['class_id'] == 4  # by name, from the registry
-    assert merged['class_validated'] is True
-    assert merged['class_source'] == 'human'
-    assert merged['label_source'] == HUMAN_BULK_ACCEPT_LABEL_SOURCE
-    assert merged['label_op_id'] == OP
-    snapshot = merged['class_id_history'][-1]
-    assert (snapshot['op_id'], snapshot['writer']) == (OP, ACCEPT_WRITER)
-    assert snapshot['class_source'] == 'detector'  # the state an undo restores
+    act = _merge()
+    assert not act.empty
+    [draft] = [c for c in act.claims if c.kind is ClaimKind.CLASS_SET]
+    assert draft.op_id == OP
+    assert draft.payload.class_name == 'car'
+    assert draft.payload.label_source == HUMAN_BULK_ACCEPT_LABEL_SOURCE
+    assert act.classified == {'class_id': 4, 'class_name': 'car', 'class_source': 'human'}
 
 
-def test_the_vlm_label_is_judged_by_its_category_not_the_detector_score() -> None:
-    vlm = _item(class_source='vlm', vlm_confidence='high', confidence=0.2)
-    assert _merge(vlm, min_confidence=0.9)['class_validated'] is True  # high is 0.92
-    assert _merge(vlm, min_confidence=0.95) == {}
-    assert _merge(_item(class_source='vlm', vlm_confidence=None), min_confidence=0.5) == {}
+def test_the_vlm_label_is_judged_by_its_category_score() -> None:
+    vlm = {'class_source': 'vlm', 'class_confidence': 0.92}  # the category high
+    assert not _merge(min_confidence=0.9, **vlm).empty
+    assert _merge(min_confidence=0.95, **vlm).empty
+    assert _merge(min_confidence=0.5, class_source='vlm', class_confidence=None).empty
 
 
 def test_the_detector_label_is_judged_by_its_score() -> None:
-    assert _merge(_item(confidence=0.949)) == {}
-    assert _merge(_item(confidence=0.95)) != {}
+    assert _merge(class_confidence=0.949).empty
+    assert not _merge(class_confidence=0.95).empty
 
 
 def test_a_source_the_person_did_not_choose_is_left_alone() -> None:
-    assert _merge(_item(), sources=('vlm',)) == {}
-    vlm = _item(class_source='vlm', vlm_confidence='high')
-    assert _merge(vlm, min_confidence=0.9, sources=('detector',)) == {}
+    assert _merge(sources=('vlm',)).empty
+    assert _merge(min_confidence=0.9, sources=('detector',), class_source='vlm').empty
     # a machine label no source names (a propagated or cluster-voted class) is never accepted
-    assert _merge(_item(class_source='assist_propagated')) == {}
+    assert _merge(class_source='assist_propagated').empty
 
 
 @pytest.mark.parametrize(
@@ -86,8 +84,8 @@ def test_a_source_the_person_did_not_choose_is_left_alone() -> None:
         {'class_source': 'human_move'},
         {'class_source': 'external_label', 'class_validated': True},
         {'class_validated': True},
-        {'test_holdout': True},
-        {'class_excluded': True},
+        {'holdout': True},
+        {'excluded': True},
         {'review_dismissed_at': '2026-11-12T00:00:00Z'},
         {'audit_sample': True},
         {'class_id': None, 'class_name': None},
@@ -107,37 +105,31 @@ def test_a_source_the_person_did_not_choose_is_left_alone() -> None:
     ],
 )
 def test_the_merge_never_writes_a_protected_item(locked: dict[str, Any]) -> None:
-    assert _merge(_item(**locked)) == {}
+    assert _merge(**locked).empty
 
 
-def test_an_undo_restores_the_machine_class_an_accept_replaced() -> None:
-    fp = accept_fingerprint(op_id=OP, writer=ACCEPT_WRITER, at='2026-11-12T00:00:00Z')
-    before = _item()
-    accepted = {**before, **_merge(before)}
-    prior = accepted['class_id_history'][-1]
-    outcome = undo_outcome(accepted, fp, prior=prior, registry_name=lambda _i: 'car')
-    assert outcome is UndoOutcome.RESTORE
-    restored = restore_class_state(prior)
-    assert (restored['class_source'], restored['class_validated']) == ('detector', False)
-    assert (restored['class_id'], restored['class_name']) == (4, 'car')
-    # a person relabelled it since: the operation no longer owns the item
-    relabelled = {**accepted, 'label_op_id': 'other', 'class_name': 'person'}
-    assert (
-        undo_outcome(relabelled, fp, prior=prior, registry_name=lambda _i: 'car')
-        is UndoOutcome.KEPT_CHANGED
-    )
-
-
-def test_the_current_count_looks_for_human_validated_items_of_the_operation() -> None:
-    fp = accept_fingerprint(op_id=OP, writer=ACCEPT_WRITER, at='2026-11-12T00:00:00Z')
-    filters = current_query(fp)['bool']['filter']
-    assert {'term': {'label_op_id': OP}} in filters
-    assert {'term': {'class_source': 'human'}} in filters
-    assert {'term': {'class_validated': True}} in filters
-    assert not [f for f in filters if 'class_name' in str(f)]  # a different class per item
+def test_the_class_id_comes_from_the_registry_by_name_not_from_the_item() -> None:
+    act = _merge(class_id=99)  # a stale index on the item
+    assert act.classified is not None
+    assert act.classified['class_id'] == 4
 
 
 # --- the count and the queued operation, over a fake that evaluates the queries ----------------
+# The selection still reads the search index (until the selection reads move to the record), so the
+# population is documents.
+
+
+def _item(**kw: Any) -> dict[str, Any]:
+    return {
+        'crop_id': 'c1',
+        'class_id': 4,
+        'class_name': 'car',
+        'class_source': 'detector',
+        'label_source': 'detector',
+        'class_validated': False,
+        'confidence': 0.97,
+        **kw,
+    }
 
 
 def _population() -> dict[str, dict[str, Any]]:
@@ -288,17 +280,16 @@ async def test_nothing_qualifying_queues_no_operation(
 
 
 def test_the_job_builds_the_same_merge_from_the_stored_recipe() -> None:
-    from src.services.curation.label_ops.record import merger_for
+    import asyncio
 
-    spec = {
-        'kind': 'accept_machine',
-        'classes': {'car': [4, 'car']},
-        'min_confidence': 0.95,
-        'sources': ['detector'],
-    }
-    merge = merger_for(spec, OP)
-    assert merge(_item())['label_source'] == HUMAN_BULK_ACCEPT_LABEL_SOURCE
-    assert merge(_item(test_holdout=True)) == {}
+    from src.services.curation.label_ops.record import builder_for
+
+    async def make() -> Any:
+        return await builder_for(_spec(sources=['detector']))(cast('Any', None), OP)
+
+    build = asyncio.run(make())
+    assert build(seen(**MACHINE)).classified is not None
+    assert build(seen(**MACHINE, holdout=True)).empty
 
 
 # --- the route ---------------------------------------------------------------------------------

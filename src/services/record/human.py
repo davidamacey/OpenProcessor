@@ -25,23 +25,32 @@ from typing import TYPE_CHECKING, Any
 
 from src.db.repos.events import insert_events_async
 from src.db.repos.fold_load import load_item_inputs, load_registry
-from src.db.repos.items import item_keys_of_photos, lock_items, photo_keys_of_items
+from src.db.repos.items import (
+    item_keys_by_crop_id,
+    item_keys_of_photos,
+    lock_items,
+    photo_keys_of_items,
+)
 from src.db.repos.records import (
     create_label_operation,
     new_label_operation_id,
     prune_label_operations,
+    save_label_operation,
 )
 from src.db.repos.state import load_ranks
+from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders import ItemView
 from src.domain.fold import fold_item
 from src.domain.fold_class import chosen_detection, present_opinions
-from src.domain.history import HUMAN_LABEL_WRITER
+from src.domain.history import HUMAN_DISCARD_WRITER, HUMAN_LABEL_WRITER, HUMAN_UNLABEL_WRITER
 from src.services.record.apply import ApplyOutcome, apply
+from src.services.record.context import fold_context
+from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+    from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -63,6 +72,26 @@ SINGLE_LABEL_OPS_KEEP = 1000
 """Single label writes kept per project, counted apart from the bulk operations so that a run of
 single labels never evicts a bulk one (15a section 3.5, m4). Their claims stay: ``claims.op_id``
 has no foreign key."""
+
+VLM_DISMISS_WRITER = 'human:vlm_dismiss'
+PROBE_DISMISS_WRITER = 'human:probe_dismiss'
+REVIEW_DISMISS_WRITER = 'human:review_dismiss'
+REVIEW_UNDISMISS_WRITER = 'human:review_undismiss'
+UNDO_WRITER = 'human:undo_crop'
+
+SINGLE_ACT_WRITERS = frozenset(
+    {
+        HUMAN_LABEL_WRITER,
+        HUMAN_DISCARD_WRITER,
+        HUMAN_UNLABEL_WRITER,
+        VLM_DISMISS_WRITER,
+        PROBE_DISMISS_WRITER,
+        REVIEW_DISMISS_WRITER,
+        REVIEW_UNDISMISS_WRITER,
+        UNDO_WRITER,
+    }
+)
+"""``created_by`` of the one-item acts of a person; their rows are the ones the single cap prunes."""
 
 CROP_CLASSIFIED = 'crop.classified'
 
@@ -102,6 +131,8 @@ class Act:
 
 
 type Builder = Callable[[Seen], Act]
+type BuilderFor = Callable[[AsyncSession, str], Awaitable[Builder]]
+"""Makes the act's builder inside the chunk's transaction, for the operation's id."""
 
 
 @dataclass(frozen=True)
@@ -146,7 +177,7 @@ async def open_operation(
         project,
         keep=LABEL_OPS_KEEP,
         single_keep=SINGLE_LABEL_OPS_KEEP,
-        single_writer=HUMAN_LABEL_WRITER,
+        single_writers=SINGLE_ACT_WRITERS,
     )
     return key
 
@@ -258,3 +289,82 @@ async def _announce(
         project,
         [(CROP_CLASSIFIED, {'topic': 'crop', 'ts': now, **p}) for p in payloads],
     )
+
+
+@dataclass(frozen=True)
+class PageOutcome:
+    written: tuple[str, ...]
+    """Wire ids of the items the act wrote something for."""
+    skipped: tuple[str, ...]
+    """Wire ids of items that exist and that the act's own rule refused."""
+    missing: tuple[str, ...]
+    """Wire ids that no longer name an item."""
+
+
+async def write_page(
+    project: uuid.UUID,
+    op_id: str,
+    build_for: BuilderFor,
+    crop_ids: Sequence[str],
+    *,
+    ranked: bool = False,
+) -> PageOutcome:
+    """One chunk, one transaction: the wire ids of a page turned into keys, then written."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        keys = await item_keys_by_crop_id(session, project, crop_ids)
+        context = await fold_context(session, project)
+        build = await build_for(session, op_id)
+        outcome = await write_chunk(
+            session, project, list(keys.values()), build, context=context, ranked=ranked
+        )
+    by_key = {key: crop_id for crop_id, key in keys.items()}
+    return PageOutcome(
+        tuple(by_key[k] for k in outcome.written),
+        tuple(by_key[k] for k in outcome.skipped),
+        tuple(c for c in crop_ids if c not in keys),
+    )
+
+
+@dataclass(frozen=True)
+class ActResult:
+    op_id: uuid.UUID
+    written: tuple[str, ...]
+    skipped: tuple[str, ...]
+    missing: tuple[str, ...]
+
+
+async def run_act(
+    project: uuid.UUID,
+    crop_ids: Sequence[str],
+    *,
+    kind: str,
+    created_by: str,
+    params: Mapping[str, Any],
+    build_for: BuilderFor,
+    ranked: bool = False,
+) -> ActResult:
+    """A person's act on the wire ids ``crop_ids`` as one operation: its row first, its claims in
+    chunks (one transaction each), then the row ``written`` with the count. A bulk act that needs
+    a job (the label job) writes its chunks itself, between its checkpoints."""
+    async with async_session_factory()() as session, project_tx(session, project):
+        op_id = await open_operation(
+            session, project, kind=kind, created_by=created_by, params=dict(params)
+        )
+    ids = list(dict.fromkeys(crop_ids))
+    written: list[str] = []
+    skipped: list[str] = []
+    missing: list[str] = []
+    for chunk in batched(ids, CHUNK):
+        page = await write_page(project, str(op_id), build_for, chunk, ranked=ranked)
+        written += page.written
+        skipped += page.skipped
+        missing += page.missing
+    async with async_session_factory()() as session, project_tx(session, project):
+        await save_label_operation(
+            session,
+            project,
+            op_id,
+            status='written',
+            params={**params, 'count': len(written), 'finished_at': now_iso()},
+        )
+    return ActResult(op_id, tuple(written), tuple(skipped), tuple(missing))

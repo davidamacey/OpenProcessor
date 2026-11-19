@@ -93,20 +93,16 @@ async def batch_unexclude_crops(
 
 
 @router.post('/crops/{crop_id}/review_dismiss')
-async def review_dismiss_crop(crop_id: str, opensearch: OpenSearchDep) -> dict[str, Any]:
+async def review_dismiss_crop(crop_id: str) -> dict[str, Any]:
     """Permanently dismiss a crop from every /review queue.
 
-    Stamps ``review_dismissed_at`` + ``review_dismissed_by``. The
-    review_queue handler excludes any crop where ``review_dismissed_at``
-    exists, so this is one-way: once an operator says 'I never want to
-    see this again in review', it's gone from every tab. The crop's
+    A review-dismissal claim: the review queues skip the crop until
+    ``POST /crops/{crop_id}/review_undismiss`` writes the opposite claim. The crop's
     underlying class / region state is left intact — only the review
     visibility changes.
     """
     try:
-        await review_dismiss(opensearch, crop_id)
+        await review_dismiss(crop_id)
     except CropNotFoundError as exc:
         raise HTTPException(status_code=404, detail=f'crop not found: {crop_id}') from exc
-    except Exception as exc:
-        raise server_error(503, 'opensearch error', exc) from exc
     return {'crop_id': crop_id, 'dismissed': True}

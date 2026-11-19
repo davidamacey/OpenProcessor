@@ -111,10 +111,18 @@ def test_gated_route_is_not_409_with_an_active_profile(
     path: str,
     body: dict[str, Any] | None,
     reference_region_profile: None,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """Same routes, active profile -- must get past the gate (whatever
     status the route itself returns for this fake/empty backend, as long
     as it isn't the gate's 409)."""
+    from src.routers.curation import edit_undo
+    from src.services.curation.label_undo import StepBack
+
+    async def nothing_to_undo(crop_ids: Any, **_kw: Any) -> StepBack:
+        return StepBack([], list(crop_ids), [])  # the undo routes read the record, not the index
+
+    monkeypatch.setattr(edit_undo, 'step_back', nothing_to_undo)
     resp = (
         getattr(app_client, method)(path, json=body)
         if body is not None

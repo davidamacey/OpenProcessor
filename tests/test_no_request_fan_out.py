@@ -21,7 +21,6 @@ HANDLER_ONLY_SERVICES = (
     'services/curation/semantic_search.py',
     'services/curation/new_class_resolve.py',
     'services/curation/edit_undo.py',
-    'services/curation/class_undo.py',
     'services/resource_links.py',
 )
 

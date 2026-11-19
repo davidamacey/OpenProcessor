@@ -87,18 +87,6 @@ def test_regions_list_excludes_class_id_history(client: TestClient, fake_os: _Re
     assert 'class_id_history' in excludes
 
 
-def test_label_undo_internal_fetch_still_reads_class_id_history() -> None:
-    """The label_undo service's own history fetch (distinct from any list
-    endpoint) must keep reading class_id_history -- it's the one caller
-    that actually needs it."""
-    import inspect
-
-    from src.services.curation import label_undo
-
-    source = inspect.getsource(label_undo)
-    assert "_source_includes=['class_id_history']" in source
-
-
 if __name__ == '__main__':
     pytest.main([__file__, '-v'])
 

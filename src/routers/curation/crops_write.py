@@ -7,8 +7,6 @@ from typing import Any
 from fastapi import HTTPException
 from fastapi.responses import JSONResponse
 
-from src.clients.curation_opensearch.crops import mget_crops
-from src.clients.occ import OCCFinalConflictError
 from src.config.curation_accessors import items_index
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
@@ -26,11 +24,10 @@ from src.routers.curation._crop_write_models import (
 from src.routers.curation._selection import selected_crop_ids
 from src.routers.curation._selection_write_models import LabelOpAccepted, SelectionDryRunResponse
 from src.services.clustering.serving_cluster import serving_cluster_partition
-from src.services.curation.crop_bulk import HUMAN_RELABEL_RETRIES
 from src.services.curation.label_ops.record import (
-    merger_for,
-    recorded_relabel,
+    builder_for,
     start as start_relabel,
+    write_recorded,
 )
 from src.services.curation.label_ops.store import NewLabelOp
 from src.utils.timeutil import now_iso
@@ -40,7 +37,6 @@ from src.utils.timeutil import now_iso
 async def label_crop(
     crop_id: str,
     payload: CropLabelRequest,
-    opensearch: OpenSearchDep,
     registry: RegistryDep,
 ) -> dict[str, Any]:
     """Set the validated class on a single item, as a recorded label operation.
@@ -48,8 +44,7 @@ async def label_crop(
     The write is synchronous: the operation's record is written in this request (the same
     record, tagging and undo as a bulk label, with no job behind it) and ``op_id`` is
     answered. ``POST /label_ops/{op_id}/undo`` restores the previous class and the operation
-    shows in ``GET /label_ops``. ``404`` for an unknown item, ``409`` when a concurrent write
-    outlasts the retries.
+    shows in ``GET /label_ops``. ``404`` for an unknown item.
     """
     reg = await registry.snapshot()
     if not reg.validate_id(payload.class_id):
@@ -57,11 +52,6 @@ async def label_crop(
     entry = reg.get(payload.class_id)
     class_name = entry.class_name if entry is not None else ''
 
-    found = await mget_crops(
-        opensearch, [crop_id], index=items_index(), source_includes=['crop_id']
-    )
-    if crop_id not in found:
-        raise HTTPException(status_code=404, detail=f'crop not found: {crop_id}')
     spec = {
         'kind': 'label',
         'class_id': payload.class_id,
@@ -69,8 +59,7 @@ async def label_crop(
         'label_source': payload.label_source,
         'writer': HUMAN_LABEL_WRITER,
     }
-    out = await recorded_relabel(
-        opensearch,
+    out = await write_recorded(
         [crop_id],
         op=NewLabelOp(
             kind='label',
@@ -81,11 +70,11 @@ async def label_crop(
             target='crop_ids',
             selected=1,
         ),
-        merger_for=lambda op_id: merger_for(spec, op_id),
+        build_for=builder_for(spec),
         job_id=None,
     )
-    if out['conflicts']:
-        raise OCCFinalConflictError(crop_id, HUMAN_RELABEL_RETRIES)
+    if not out['updated']:
+        raise HTTPException(status_code=404, detail=f'crop not found: {crop_id}')
     return {
         'crop_id': crop_id,
         'class_id': payload.class_id,
@@ -118,11 +107,8 @@ async def batch_label_crops(
 ) -> Any:
     """Bulk label many crops with a single class_id.
 
-    Each crop is updated via ``occ_update_one`` so a concurrent worker
-    write can't silently clobber the human edit and the prior class
-    assignment is snapshotted into ``class_id_history``. Returns
-    ``{updated, conflicts: [{crop_id, current_source}]}`` — conflicts
-    list crops whose OCC retries were exhausted.
+    The write is queued as a recorded operation (202 with the job id and the ``op_id``);
+    each item gets a class claim, so the operation can be undone by id.
     """
     reg = await get_class_registry().snapshot()
     if not reg.validate_id(payload.class_id):

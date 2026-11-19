@@ -1,4 +1,4 @@
-"""Adopt detector classes: the plan, the per-item merge and the undo of the recorded operation."""
+"""Adopt detector classes: the plan, the opinion row each item is given and the route."""
 
 from __future__ import annotations
 
@@ -10,15 +10,16 @@ from unittest.mock import AsyncMock
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from curation.seen_fakes import BOX, T0, seen
 from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
-from src.domain.label_ops import UndoOutcome, current_query, detector_fingerprint, undo_outcome
+from src.domain.results import DetectionResult
 from src.services.curation.detector_adoption import (
     AdoptionStart,
     DetectorCensus,
     adoptable_query,
     plan_adoption,
 )
-from src.services.curation.label_ops.adopt_merge import ADOPT_WRITER, adoption_merger
+from src.services.curation.label_ops.adopt_merge import adoption_builder
 
 
 if TYPE_CHECKING:
@@ -39,16 +40,6 @@ class _Entry:
 class _Registry:
     def __init__(self, *entries: _Entry) -> None:
         self.classes = list(entries)
-
-
-def _item(**kw: Any) -> dict[str, Any]:
-    return {
-        'crop_id': 'c1',
-        'detector_class_name': 'car',
-        'class_source': 'item_proposal',
-        'class_validated': False,
-        **kw,
-    }
 
 
 def test_the_plan_creates_the_unknown_names_and_skips_deprecated_and_region_classes() -> None:
@@ -78,29 +69,40 @@ def test_a_name_with_no_slug_is_neither_planned_nor_counted() -> None:
     assert plan.items == 5
 
 
-def test_the_merge_writes_the_machine_class_and_tags_the_operation() -> None:
-    merged = adoption_merger(CLASSES, OP)(_item())
-    assert merged['class_id'] == 4
-    assert merged['class_name'] == 'car'
-    assert merged['class_source'] == DETECTOR_CLASS_SOURCE
-    assert merged['class_validated'] is False  # a guess, never a human label
-    assert merged['label_op_id'] == OP
-    snapshot = merged['class_id_history'][-1]
-    assert snapshot['op_id'] == OP
-    assert snapshot['writer'] == ADOPT_WRITER
-    assert snapshot['class_source'] == 'item_proposal'  # the state an undo restores
+def _detected(name: str | None = 'car') -> DetectionResult:
+    return DetectionResult(
+        'detector', 'primary', '1', BOX, T0, class_name=name, confidence=0.8, analyser_id=1
+    )
 
 
-def test_the_merge_leaves_a_classed_locked_or_unknown_item_alone() -> None:
-    merge = adoption_merger(CLASSES, OP)
-    assert merge(_item(class_id=7, class_name='truck')) == {}
-    assert merge(_item(class_source='human', class_validated=True)) == {}
-    assert merge(_item(class_source='external_label', class_validated=True)) == {}
-    assert merge(_item(test_holdout=True)) == {}
-    # excluded after the id snapshot was taken
-    assert merge(_item(class_excluded=True)) == {}
-    assert merge(_item(detector_class_name='zebra')) == {}
-    assert merge(_item(detector_class_name=None)) == {}
+def _adopt(name: str | None = 'car', **state: Any) -> Any:
+    build = adoption_builder(CLASSES, OP, 5)
+    return build(seen(detection=_detected(name), **state))
+
+
+def test_adoption_writes_one_opinion_row_never_a_claim() -> None:
+    act = _adopt()
+    assert list(act.claims) == []  # a machine opinion is not a person's act
+    [write] = act.results
+    assert write.table == 'class_opinions'
+    [row] = write.rows
+    assert row['source'] == 'adopted_detector'
+    assert (row['class_name'], row['class_id_hint'], row['outcome']) == ('car', 4, 'matched')
+    assert (row['analyser_id'], row['op_id'], row['confidence']) == (5, uuid.UUID(OP), 0.8)
+    assert act.classified == {
+        'class_id': 4,
+        'class_name': 'car',
+        'class_source': DETECTOR_CLASS_SOURCE,  # a guess, never a human label
+    }
+
+
+def test_adoption_leaves_a_classed_locked_or_unknown_item_alone() -> None:
+    assert _adopt(class_id=7, class_name='truck').empty
+    assert _adopt(class_validated=True).empty
+    assert _adopt(holdout=True).empty
+    assert _adopt(excluded=True).empty  # excluded after the id snapshot was taken
+    assert _adopt('zebra').empty
+    assert _adopt(None).empty
 
 
 def test_the_query_leaves_out_classed_validated_excluded_and_holdout_items() -> None:
@@ -109,45 +111,6 @@ def test_the_query_leaves_out_classed_validated_excluded_and_holdout_items() -> 
     assert {'exists': {'field': 'class_id'}} in query['must_not']
     for flag in ('class_validated', 'class_excluded', 'test_holdout'):
         assert {'term': {flag: True}} in query['must_not']
-
-
-def test_an_undo_restores_an_item_that_still_carries_the_adopted_class() -> None:
-    fp = detector_fingerprint(op_id=OP, writer=ADOPT_WRITER, at='2026-11-12T00:00:00Z')
-    before = _item()
-    adopted = {**before, **adoption_merger(CLASSES, OP)(before)}
-    prior = adopted['class_id_history'][-1]
-    assert (
-        undo_outcome(adopted, fp, prior=prior, registry_name=lambda _i: None) is UndoOutcome.RESTORE
-    )
-    # A person labeled it since: the operation no longer owns the item.
-    relabeled = {**adopted, 'class_source': 'human', 'class_validated': True, 'label_op_id': 'x'}
-    assert (
-        undo_outcome(relabeled, fp, prior=prior, registry_name=lambda _i: None)
-        is UndoOutcome.KEPT_CHANGED
-    )
-
-
-def test_the_undo_write_puts_an_adopted_item_back_unclassed_and_adoptable_again() -> None:
-    from src.services.curation.class_undo import restore_update
-
-    before = _item()
-    adopted = {**before, **adoption_merger(CLASSES, OP)(before)}
-    restored = {**adopted, **restore_update(adopted, adopted['class_id_history'][-1])}
-    # A merge cannot delete a key, so "no class" is a null class_id: the stored state every reader
-    # (the `exists` queries, `.get`) treats as unclassed.
-    assert (restored['class_id'], restored['class_name']) == (None, None)
-    assert restored['class_source'] == 'item_proposal'
-    assert restored['label_op_id'] is None
-    assert restored['class_validated'] is False
-    assert adoption_merger(CLASSES, OP)(restored)['class_id'] == 4  # adoptable again
-
-
-def test_the_current_count_looks_for_the_detector_source_unvalidated() -> None:
-    fp = detector_fingerprint(op_id=OP, writer=ADOPT_WRITER, at='2026-11-12T00:00:00Z')
-    filters = current_query(fp)['bool']['filter']
-    assert {'term': {'label_op_id': OP}} in filters
-    assert {'term': {'class_source': DETECTOR_CLASS_SOURCE}} in filters
-    assert {'term': {'class_validated': False}} in filters
 
 
 URL = '/curation/projects/default/label_ops/adopt_detector'

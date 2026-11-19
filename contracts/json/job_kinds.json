@@ -381,23 +381,6 @@
       "task_name": "op.families_c.directory_ingest"
     },
     {
-      "auto_resume": false,
-      "exclusive_group": "edit_undo_batch",
-      "exclusive_scope": "",
-      "gpu_affinity": "none",
-      "hard_limit_s": 11700,
-      "max_attempts": 3,
-      "max_queue_wait_s": 3600,
-      "name": "edit_undo_batch",
-      "pausable": false,
-      "project_scope": "project",
-      "queue": "jobs",
-      "runtime": "python",
-      "slice_s": null,
-      "soft_limit_s": 10800,
-      "task_name": "op.b4_fanout.edit_undo_batch"
-    },
-    {
       "auto_resume": true,
       "exclusive_group": "embedding_reindex",
       "exclusive_scope": "space_key",
@@ -736,6 +719,23 @@
       "slice_s": null,
       "soft_limit_s": 10800,
       "task_name": "op.clustering.region_fp_centroids"
+    },
+    {
+      "auto_resume": false,
+      "exclusive_group": "region_undo_batch",
+      "exclusive_scope": "",
+      "gpu_affinity": "none",
+      "hard_limit_s": 11700,
+      "max_attempts": 3,
+      "max_queue_wait_s": 3600,
+      "name": "region_undo_batch",
+      "pausable": false,
+      "project_scope": "project",
+      "queue": "jobs",
+      "runtime": "python",
+      "slice_s": null,
+      "soft_limit_s": 10800,
+      "task_name": "op.b4_fanout.region_undo_batch"
     },
     {
       "auto_resume": true,

@@ -20,7 +20,6 @@ docstring); the latter (``PATCH /crops/{id}/region_meta``) lives on
 
 from __future__ import annotations
 
-import asyncio
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -153,7 +152,6 @@ def test_test_holdout_freeze_zero_cohort_raises_422_even_with_force(
 
 def test_classes_post_appends(app_client: Any, tmp_path: Path) -> None:
     """POST /curation/classes assigns a new class_id via the registry."""
-    from _class_registry_fake import InMemoryRegistry
 
     tmp_path / 'class_registry.json'
     reg = InMemoryRegistry()
@@ -174,7 +172,6 @@ def test_classes_merge_refuses_when_source_has_frozen_holdout_crops(
 ) -> None:
     """Refuse with 409 rather than silently relabeling a frozen
     test_holdout crop and leaving its holdout identity stale."""
-    from _class_registry_fake import InMemoryRegistry
 
     tmp_path / 'class_registry.json'
     reg = InMemoryRegistry()
@@ -195,133 +192,6 @@ def test_classes_merge_refuses_when_source_has_frozen_holdout_crops(
     src_entry = reg.get(src_id)
     assert src_entry is not None
     assert src_entry.deprecated is False
-
-
-def test_unlabel_crop_clears_stale_human_provenance(
-    app_client: Any, fake_opensearch: AsyncMock
-) -> None:
-    """DELETE /crops/{id}/label (the labeler's Undo path) must clear
-    every class-provenance field together, not just class_validated/
-    label_source — leaving class_source/class_detector/class_labeler at
-    their prior 'human' values would let an un-validated crop keep
-    claiming human provenance, breaking the dataset invariant
-    by_human <= validated."""
-    fake_opensearch.get = AsyncMock(
-        return_value={
-            '_source': {
-                'class_id': 18,
-                'class_name': 'class_b',
-                'class_source': 'human',
-                'class_detector': 'human',
-                'class_labeler': 'human',
-                'class_validated': True,
-                'label_source': 'human',
-                'test_holdout': False,
-            },
-            '_seq_no': 5,
-            '_primary_term': 1,
-        }
-    )
-    fake_opensearch.update = AsyncMock(return_value={'result': 'updated'})
-
-    r = app_client.delete('/curation/projects/default/crops/crop-xyz/label')
-    assert r.status_code == 200, r.text
-
-    update_calls = fake_opensearch.update.call_args_list
-    assert len(update_calls) == 1
-    doc = update_calls[0].kwargs['body']['doc']
-    assert doc['class_validated'] is False
-    assert doc['label_source'] == ''
-    assert doc['class_source'] is None
-    assert doc['class_detector'] is None
-    assert doc['class_labeler'] is None
-
-
-@pytest.mark.parametrize(
-    ('method', 'url', 'body'),
-    [
-        (
-            'put',
-            '/curation/projects/default/crops/batch_label',
-            {'crop_ids': ['crop-xyz'], 'class_id': 3},
-        ),
-        (
-            'post',
-            '/curation/projects/default/crops/move',
-            {'crop_ids': ['crop-xyz'], 'cluster_uid': '01a1b00f-8d37-77d2-a545-50e87fe15f60'},
-        ),
-    ],
-)
-@pytest.mark.db
-@pytest.mark.usefixtures('world', 'fake_queue')
-def test_human_class_writers_replace_detector_provenance(
-    app_client: Any, fake_opensearch: AsyncMock, method: str, url: str, body: dict[str, Any]
-) -> None:
-    """Ingest stamps the detector's class provenance on every item, so a
-    human relabel (batch label / move) must overwrite it — otherwise a
-    human-validated crop keeps claiming the detector produced its class. A move
-    is placement in the serving partition and must not stamp a human class.
-
-    Batch label/move route through occ_update_bulk (one mget + one
-    bulk call instead of one get+update round-trip per crop)."""
-    source = {
-        'class_id': 1,
-        'class_source': 'item_model',
-        'class_detector': 'some_detector',
-        'class_detector_version': '1',
-        'class_labeler': 'ingest',
-        'test_holdout': False,
-    }
-
-    async def _fake_mget(*, body: dict[str, Any]) -> dict[str, Any]:
-        return {
-            'docs': [
-                {
-                    '_id': d['_id'],
-                    '_source': {**source, 'crop_id': d['_id']},
-                    '_seq_no': 5,
-                    '_primary_term': 1,
-                    'found': True,
-                }
-                for d in body['docs']
-            ]
-        }
-
-    async def _fake_bulk(*, body: list[dict[str, Any]], **_kw: Any) -> dict[str, Any]:
-        items = [{'update': {'_id': a['update']['_id'], 'status': 200}} for a in body[0::2]]
-        return {'errors': False, 'items': items}
-
-    fake_opensearch.mget = AsyncMock(side_effect=_fake_mget)
-    fake_opensearch.bulk = AsyncMock(side_effect=_fake_bulk)
-    from curation.queued_label import run_job
-    from src.services.curation.label_ops.record import run_relabel
-
-    reg = InMemoryRegistry()
-    reg.seed_rows([{'class_id': 3, 'class_name': 'gadget'}])
-
-    if 'cluster_uid' in body:
-        from curation.serving_partition import serve_clusters
-
-        _, (uid, _other) = asyncio.run(serve_clusters())
-        body = {**body, 'cluster_uid': str(uid)}
-    with patch('src.routers.curation.crops_write.get_class_registry', return_value=reg):
-        r = getattr(app_client, method)(url, json=body)
-        assert r.status_code == 202, r.text
-        asyncio.run(run_job(r.json()['job_id'], lambda ctx: run_relabel(ctx, fake_opensearch)))
-
-    [call] = fake_opensearch.bulk.call_args_list
-    bulk_body = call.kwargs['body']
-    doc = bulk_body[1]['doc']
-    if method == 'post':
-        # A move is placement only: it keeps the machine suggestion's provenance and claims no
-        # human class (a human-owned class is cleared instead).
-        assert doc['cluster_assigned_by'] == 'edit'
-        assert 'class_labeler' not in doc
-        assert doc.get('class_detector') != 'human'
-        return
-    assert doc['class_detector'] == 'human'
-    assert doc['class_labeler'] == 'human'
-    assert doc['class_labeled_at']
 
 
 # =============================================================================

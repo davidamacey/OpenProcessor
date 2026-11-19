@@ -33,7 +33,6 @@ src/db/repos/events.py	2	suppressions recorded when the ratchet landed; fix or j
 src/db/repos/records.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/db/schema_check.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/domain/embedding_spaces.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/domain/label_ops.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/routers/curation/__init__.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/routers/curation/_mounting.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/routers/curation/export.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower

@@ -236,7 +236,6 @@ async def _audit(run: LoopRun, *, final: bool) -> None:
         return
     if auditor.params.on_fail == 'rollback':
         await undo_loop(
-            run.deps.opensearch,
             loop_id=run.record.loop_id,
             links={n.path: n.label_op_id for n in run.tree.nodes.values() if n.label_op_id},
             node_paths=result.nodes,

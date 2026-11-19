@@ -4,8 +4,8 @@ Three small record families that used to be files under the project's state dire
 
 - ``holdout_freezes``: the audit trail of every freeze, one row current per project. Membership
   stays the items' ``test_holdout`` flag in OpenSearch; the row records who froze how many.
-- ``label_operations`` and ``label_operation_members``: the record of a bulk label or move and
-  the item ids it wrote with the fields it replaced, so an undo reads its prior state here.
+- ``label_operations``: the record of an act (its kind, status and parameters); what the act wrote
+  is its claims and machine opinions, found by the operation's id.
 - ``project_state``: small per-project markers (``region_drain``, ``region_dependency_health``)
   written with optimistic concurrency on ``revision``.
 
@@ -17,23 +17,24 @@ returns nothing instead of another project's rows.
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
-from itertools import islice
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import ARRAY, BigInteger, bindparam, delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID, insert as pg_insert
 
-from src.db.models import HoldoutFreeze, LabelOperation, LabelOperationMember, Project, ProjectState
+from src.db.models import HoldoutFreeze, LabelOperation, Project, ProjectState
 from src.db.models.config import PROJECT_STATE_KEYS
 from src.db.models.datasets import LABEL_OPERATION_STATUSES
+from src.db.repos.upserts import any_of
 from src.domain.storage_keys import make_key
+from src.domain.wire_ids import to_uuid, to_wire
 
 
 if TYPE_CHECKING:
     import datetime as dt
-    import uuid
-    from collections.abc import Callable, Iterable, Iterator, Sequence
+    from collections.abc import Callable, Collection, Sequence
 
     from sqlalchemy import ColumnElement
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -41,16 +42,28 @@ if TYPE_CHECKING:
 
 LABEL_OPERATION_KINDS = (
     'label',
+    'batch_label',
     'move',
+    'resolve',
+    'accept_machine',
+    'adopt_detector',
+    'unlabel',
+    'discard',
+    'exclude',
+    'unexclude',
+    'dismiss',
+    'review_undismiss',
+    'vlm_dismiss',
+    'probe_dismiss',
+    'flag_new_class',
+    'geometry',
+    'draw',
+    'audit_start',
     'assist_loop_propagate',
     'assist_loop_review',
-    'adopt_detector',
-    'accept_machine',
+    'undo',
 )
 """The kinds of ``label_operations.kind`` (a free-text column; this tuple is the one vocabulary)."""
-
-MEMBER_BATCH = 5_000
-"""Members per INSERT: 5,000 rows x 3 bind values stays far below the 65,535-parameter limit."""
 
 _PROJECT_STATE_RETRIES = 8
 
@@ -252,28 +265,6 @@ class LabelOperationRow:
     undone_at: dt.datetime | None
 
 
-@dataclass(frozen=True)
-class LabelOperationMemberLoad:
-    """An item an operation wrote and the fields it replaced (``prior``), for undo."""
-
-    item_id: str
-    prior: Any
-
-
-@dataclass(frozen=True)
-class LabelOperationLoad:
-    id: uuid.UUID
-    project_id: uuid.UUID
-    kind: str
-    status: str
-    params: Any
-    created_at: dt.datetime
-    created_by: str
-    member_count: int = 0
-    job_id: uuid.UUID | None = None
-    undone_at: dt.datetime | None = None
-
-
 def _check_kind(kind: str) -> None:
     if kind not in LABEL_OPERATION_KINDS:
         msg = f'unknown label operation kind {kind!r}'
@@ -353,9 +344,12 @@ async def list_label_operations(
     *,
     limit: int,
     after: uuid.UUID | None = None,
+    kinds: Sequence[str] | None = None,
 ) -> list[LabelOperationRow]:
-    """Newest first, older than ``after`` (exclusive)."""
+    """Newest first, older than ``after`` (exclusive), of the given ``kinds`` when named."""
     query = select(LabelOperation).where(LabelOperation.project_id == project_id)
+    if kinds is not None:
+        query = query.where(LabelOperation.kind.in_(kinds))
     if after is not None:
         query = query.where(LabelOperation.id < after)
     rows = (await session.execute(query.order_by(LabelOperation.id.desc()).limit(limit))).scalars()
@@ -386,57 +380,76 @@ async def save_label_operation(
         raise RecordNotFoundError(msg)
 
 
-def _batches[T](items: Iterable[T], size: int) -> Iterator[list[T]]:
-    iterator = iter(items)
-    while batch := list(islice(iterator, size)):
-        yield batch
-
-
-async def add_label_operation_members(
-    session: AsyncSession, op_id: uuid.UUID, members: Iterable[LabelOperationMemberLoad]
-) -> int:
-    """Record members in batches of :data:`MEMBER_BATCH`; a repeated item id keeps the latest prior.
-
-    Idempotent, so a resumed job can write the same page again. Returns the operation's member
-    count after the write and stores it on the operation.
+_PROPAGATED_BY_WRITER = text(
     """
-    for batch in _batches(members, MEMBER_BATCH):
-        statement = pg_insert(LabelOperationMember).values(
-            [{'op_id': op_id, 'item_id': m.item_id, 'prior': m.prior} for m in batch]
-        )
-        await session.execute(
-            statement.on_conflict_do_update(
-                index_elements=['op_id', 'item_id'], set_={'prior': statement.excluded.prior}
-            )
-        )
-    return await _recount_members(session, op_id)
+    SELECT i.crop_id
+    FROM items i
+    JOIN class_opinions o ON o.item_key = i.item_key AND o.source = 'assist_propagated'
+    JOIN label_operations lo ON lo.id = o.op_id
+    WHERE i.project_id = :project AND i.crop_id = ANY(:ids) AND lo.created_by = :writer
+    """
+).bindparams(bindparam('ids', type_=ARRAY(PG_UUID(as_uuid=True))))
+_OPINION_KEYS = text(
+    'SELECT item_key FROM class_opinions WHERE op_id = :op AND item_key > :after '
+    'ORDER BY item_key LIMIT :n'
+)
+_DELETE_OPINIONS = text(
+    'DELETE FROM class_opinions WHERE op_id = :op AND item_key = ANY(:keys) RETURNING item_key'
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+_CLASS_OP_COUNTS = text(
+    'SELECT class_op_id, count(*) AS n FROM item_state '
+    'WHERE class_op_id = ANY(:ops) GROUP BY class_op_id'
+).bindparams(bindparam('ops', type_=ARRAY(PG_UUID(as_uuid=True))))
 
 
-async def _recount_members(session: AsyncSession, op_id: uuid.UUID) -> int:
-    count = (
-        await session.execute(
-            select(func.count())
-            .select_from(LabelOperationMember)
-            .where(LabelOperationMember.op_id == op_id)
-        )
-    ).scalar_one()
-    await session.execute(
-        update(LabelOperation).where(LabelOperation.id == op_id).values(member_count=count)
+async def crop_ids_propagated_by(
+    session: AsyncSession, project_id: uuid.UUID, crop_ids: Sequence[str], writer: str
+) -> set[str]:
+    """Of ``crop_ids``, the items that carry an ``assist_propagated`` opinion of an operation
+    ``writer`` made: what a resumed loop has already written (reads ``uq_items_crop``, then
+    ``class_opinions`` by item)."""
+    rows = await session.execute(
+        _PROPAGATED_BY_WRITER,
+        {'project': project_id, 'ids': [to_uuid(c) for c in crop_ids], 'writer': writer},
     )
-    return count
+    return {to_wire(r.crop_id) for r in rows}
 
 
-async def label_operation_members(
-    session: AsyncSession, op_id: uuid.UUID, *, after: str | None = None, limit: int = MEMBER_BATCH
-) -> list[LabelOperationMemberLoad]:
-    """One page of members in item-id order; page with ``after`` set to the last item id."""
-    query = select(LabelOperationMember).where(LabelOperationMember.op_id == op_id)
-    if after is not None:
-        query = query.where(LabelOperationMember.item_id > after)
-    rows = (
-        await session.execute(query.order_by(LabelOperationMember.item_id).limit(limit))
-    ).scalars()
-    return [LabelOperationMemberLoad(item_id=r.item_id, prior=r.prior) for r in rows]
+async def opinion_keys_of_operation(
+    session: AsyncSession, op_id: uuid.UUID, *, after: int = 0, limit: int
+) -> list[int]:
+    """The next page of items holding opinion rows of the operation, by item key (undo walk;
+    ``ix_class_opinions_op``)."""
+    rows = await session.execute(_OPINION_KEYS, {'op': op_id, 'after': after, 'n': limit})
+    return [r.item_key for r in rows]
+
+
+async def delete_operation_opinions(
+    session: AsyncSession, op_id: uuid.UUID, item_keys: Sequence[int]
+) -> list[int]:
+    """Delete the operation's opinion rows on ``item_keys``; the keys that had one."""
+    rows = await session.execute(_DELETE_OPINIONS, {'op': op_id, 'keys': list(item_keys)})
+    return [r.item_key for r in rows]
+
+
+async def kinds_of_operations(
+    session: AsyncSession, project_id: uuid.UUID, op_ids: Sequence[str]
+) -> dict[str, tuple[str, str]]:
+    """The ``(kind, created_by)`` of each operation that still has a row (a pruned single act has
+    none); by primary key."""
+    rows = await session.execute(
+        select(LabelOperation.id, LabelOperation.kind, LabelOperation.created_by).where(
+            LabelOperation.project_id == project_id,
+            any_of(LabelOperation.id, [uuid.UUID(o) for o in op_ids]),
+        )
+    )
+    return {str(r.id): (r.kind, r.created_by) for r in rows}
+
+
+async def class_op_counts(session: AsyncSession, op_ids: Sequence[str]) -> dict[str, int]:
+    """Items whose current class is decided by each operation (``ix_item_state_class_op``)."""
+    rows = await session.execute(_CLASS_OP_COUNTS, {'ops': [uuid.UUID(o) for o in op_ids]})
+    return {str(r.class_op_id): int(r.n) for r in rows}
 
 
 async def _prune_group(
@@ -468,52 +481,17 @@ async def prune_label_operations(
     *,
     keep: int,
     single_keep: int,
-    single_writer: str,
+    single_writers: Collection[str],
 ) -> int:
     """Delete the oldest operations beyond the caps; one writing or undoing is never deleted.
 
-    The operations written by ``single_writer`` (one item each, a person's label) are capped at
-    ``single_keep`` and every other operation at ``keep``, so a run of single labels never
+    The operations written by ``single_writers`` (one item each, a person's act) are capped at
+    ``single_keep`` and every other operation at ``keep``, so a run of single acts never
     evicts a bulk operation."""
-    return await _prune_group(
-        session, project_id, keep=keep, group=LabelOperation.created_by != single_writer
-    ) + await _prune_group(
-        session, project_id, keep=single_keep, group=LabelOperation.created_by == single_writer
+    single = LabelOperation.created_by.in_(single_writers)
+    return await _prune_group(session, project_id, keep=keep, group=~single) + await _prune_group(
+        session, project_id, keep=single_keep, group=single
     )
-
-
-async def load_label_operation(
-    session: AsyncSession, op: LabelOperationLoad, members: Iterable[LabelOperationMemberLoad]
-) -> None:
-    """The 0.6.0 upgrade's write: id and times kept, members in batches of 5,000 (trap T-14).
-
-    ``member_count`` is recomputed from the rows written, so it always matches the table. An
-    existing operation or member raises.
-    """
-    _check_kind(op.kind)
-    _check_status(op.status)
-    session.add(
-        LabelOperation(
-            id=op.id,
-            project_id=op.project_id,
-            kind=op.kind,
-            status=op.status,
-            params=op.params,
-            member_count=0,
-            job_id=op.job_id,
-            created_at=op.created_at,
-            created_by=op.created_by,
-            undone_at=op.undone_at,
-        )
-    )
-    await session.flush()
-    for batch in _batches(members, MEMBER_BATCH):
-        await session.execute(
-            pg_insert(LabelOperationMember).values(
-                [{'op_id': op.id, 'item_id': m.item_id, 'prior': m.prior} for m in batch]
-            )
-        )
-    await _recount_members(session, op.id)
 
 
 # --- project state ----------------------------------------------------------------------------
@@ -637,30 +615,29 @@ async def load_project_state(
 
 __all__ = [
     'LABEL_OPERATION_KINDS',
-    'MEMBER_BATCH',
     'HoldoutFreezeLoad',
     'HoldoutFreezeRow',
-    'LabelOperationLoad',
-    'LabelOperationMemberLoad',
     'LabelOperationRow',
     'ProjectStateRow',
     'RecordNotFoundError',
     'RecordRevisionConflict',
-    'add_label_operation_members',
+    'class_op_counts',
     'create_label_operation',
+    'crop_ids_propagated_by',
     'current_holdout_freeze',
+    'delete_operation_opinions',
     'forget_holdout_freeze',
     'freeze_holdout',
     'get_label_operation',
     'get_project_state',
-    'label_operation_members',
+    'kinds_of_operations',
     'list_holdout_freezes',
     'list_label_operations',
     'load_holdout_freezes',
-    'load_label_operation',
     'load_project_state',
     'modify_project_state',
     'new_label_operation_id',
+    'opinion_keys_of_operation',
     'prune_label_operations',
     'put_project_state',
     'save_label_operation',

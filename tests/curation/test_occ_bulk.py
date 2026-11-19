@@ -246,12 +246,12 @@ class TestOccBulkRounds:
 
 @pytest.fixture
 def _items(monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.services.curation import crop_bulk, label_undo, new_class_resolve
+    from src.services.curation import crop_bulk, new_class_resolve
 
     async def _no_excludes() -> list[str]:
         return VECTOR_EXCLUDES
 
-    for mod in (crop_bulk, label_undo, new_class_resolve):
+    for mod in (crop_bulk, new_class_resolve):
         monkeypatch.setattr(mod, 'vector_source_excludes', _no_excludes)
         monkeypatch.setattr(mod, 'items_index', lambda: 'op_prj_default__items')
 
@@ -272,18 +272,6 @@ async def test_relabel_reports_a_non_409_item_error_as_failed_not_conflict() -> 
     )
     assert out['conflicts'] == []
     assert out['failed'] == [{'crop_id': 'a', 'reason': 'write_failed'}]
-
-
-@pytest.mark.asyncio
-@pytest.mark.usefixtures('_items')
-async def test_discard_many_reports_failed_apart_from_conflicts() -> None:
-    from src.services.curation import label_undo
-
-    by = await label_undo.discard_many(
-        _bad_client(), ['a'], clear_class=True, dismiss_from_review=False
-    )
-    assert by['failed'] == ['a']
-    assert by['conflicts'] == []
 
 
 @pytest.mark.asyncio

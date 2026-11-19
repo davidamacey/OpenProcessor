@@ -323,27 +323,42 @@ class WorldRoots:
 
 
 def make_world(monkeypatch: pytest.MonkeyPatch) -> World:
-    """A world whose registry holds :data:`CLASSES`, installed as the bound project's. The
-    label-operation store is its own module's test: here a propagation is the same merge,
-    written without a record."""
+    """A world whose registry holds :data:`CLASSES`, installed as the bound project's. The record
+    is the database's own tests: here a propagation's write is a double that applies the same
+    rule to the documents (``_propagation_builder`` is tested on its own)."""
     from src.services.curation.assist_loop import propagate
-    from src.services.curation.crop_bulk import occ_bulk_human_relabel
 
     registry = InMemoryRegistry()
     for name in CLASSES:
         registry.add(name)
     use_registry(registry)
+    world = World(registry)
 
-    async def recorded(
-        opensearch: Any, ids: list[str], *, op: Any, merger_for: Any, job_id: Any
-    ) -> Any:
-        out = await occ_bulk_human_relabel(
-            opensearch, ids, merger_for(str(uuid.uuid4())), writer_id=op.writer
-        )
-        return {**out, 'op_id': None}
+    async def written(ids: list[str], label: Any, _job_id: Any) -> Any:
+        landed: list[str] = []
+        locked = 0
+        for crop_id in ids:
+            doc = world.doc(crop_id)
+            if (
+                doc.get('class_validated')
+                or doc.get('test_holdout')
+                or doc.get('class_excluded')
+                or str(doc.get('class_source') or '').startswith('human')
+            ):
+                locked += 1
+                continue
+            doc.update(
+                class_id=label.class_id,
+                class_name=label.class_name,
+                class_source='assist_propagated',
+                class_validated=False,
+                class_detector_version=label.run_id,
+            )
+            landed.append(crop_id)
+        return propagate._Written(landed, locked, str(uuid.uuid4()))
 
-    monkeypatch.setattr(propagate, 'recorded_relabel', recorded)
-    return World(registry)
+    monkeypatch.setattr(propagate, '_write_recorded', written)
+    return world
 
 
 SLUG = 'loop-test'

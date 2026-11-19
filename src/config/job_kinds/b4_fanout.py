@@ -27,4 +27,4 @@ def _batch_kind(name: str) -> JobKind:
     )
 
 
-KINDS: tuple[JobKind, ...] = (_batch_kind('review_resolve_batch'), _batch_kind('edit_undo_batch'))
+KINDS: tuple[JobKind, ...] = (_batch_kind('review_resolve_batch'), _batch_kind('region_undo_batch'))
