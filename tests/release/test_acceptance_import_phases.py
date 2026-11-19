@@ -84,6 +84,56 @@ def test_dataset_import_keeps_ids_and_creates_fresh_classes_by_name(fake, tmp_pa
     assert 'WARNING: cleanup' not in proc.stderr, proc.stderr
 
 
+def _create_suggestion_routes() -> tuple[dict, list[dict]]:
+    """The fresh project's preview is blocked until the request carries the create choice."""
+    routes = _import_routes(_classes('car', 'person'), fresh_classes=['car', 'person'])
+    seen: list[dict] = []
+
+    def preview(payload: str):
+        body = json.loads(payload)
+        seen.append(body)
+        if body.get('mapping'):
+            return 200, {
+                'blocking': False,
+                'import_key': 'k2',
+                'classes': [{'dataset_class': 'car'}],
+            }
+        classes = [
+            {'dataset_class': n, 'boxes': b, 'suggestion': {'action': 'create', 'class_name': n}}
+            for n, b in (('car', 3), ('person', 2), ('empty', 0))
+        ]
+        return 200, {'blocking': True, 'import_key': 'k1', 'classes': classes}
+
+    routes[('POST', f'/curation/projects/{SLUG}-imp/datasets/preview')] = (200, preview)
+    return routes, seen
+
+
+def test_dataset_import_chooses_create_for_suggested_new_classes(fake, tmp_path):
+    routes, seen = _create_suggestion_routes()
+    f = fake(routes)
+    proc, data = run(f, tmp_path, '--only', 'dataset_import')
+    assert by_name(data)['dataset_import']['status'] == 'pass', proc.stdout + proc.stderr
+    assert seen[-1]['accept_suggestions'] is True
+    assert seen[-1]['mapping'] == [
+        {'dataset_class': n, 'action': 'create', 'new_class_name': n} for n in ('car', 'person')
+    ]
+    assert '2 classes chosen as create' in json.dumps(by_name(data)['dataset_import']['evidence'])
+
+
+def test_dataset_import_sends_no_mapping_without_create_suggestions(fake, tmp_path):
+    routes, seen = _create_suggestion_routes()
+
+    def preview(payload: str):
+        seen.append(json.loads(payload))
+        return 200, {'blocking': False, 'import_key': 'k1', 'classes': []}
+
+    routes[('POST', f'/curation/projects/{SLUG}-imp/datasets/preview')] = (200, preview)
+    proc, data = run(fake(routes), tmp_path, '--only', 'dataset_import')
+    assert by_name(data)['dataset_import']['status'] == 'pass', proc.stdout + proc.stderr
+    assert seen
+    assert all('mapping' not in b for b in seen)
+
+
 def test_dataset_import_fails_when_a_class_the_export_never_had_appears(fake, tmp_path):
     f = fake(_import_routes(_classes('car', 'person'), fresh_classes=['car', 'bicycle']))
     _proc, data = run(f, tmp_path, '--only', 'dataset_import')
