@@ -6,18 +6,20 @@ import pytest
 from _region_profile_fixture import NEUTRAL_REGION_PROFILE
 
 from src.config import DetectionProfile
-from src.services.detection.region_text import (
-    DominantTextConfig,
-    OcrLine,
+from src.domain.text_consensus import (
     Reader,
     TextNormalizer,
-    ocr_needed,
-    ocr_reader,
-    read_dominant_text,
     reads_text,
     resolve_region_text,
     texts_disagree,
     validate_text_reader,
+)
+from src.services.detection.region_text import (
+    DominantTextConfig,
+    OcrLine,
+    ocr_needed,
+    ocr_reader,
+    read_dominant_text,
 )
 
 

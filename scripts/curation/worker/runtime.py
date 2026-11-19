@@ -163,7 +163,7 @@ async def build_runtime(
     here would silently bypass those patches.
     """
     from src.core.logging import get_logger as _get_logger
-    from src.services.detection.region_text import validate_text_reader
+    from src.domain.text_consensus import validate_text_reader
     from src.services.detection.region_text_rules import region_text_rules
 
     _logger = _get_logger('curation_worker')
