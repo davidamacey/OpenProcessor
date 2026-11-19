@@ -9,6 +9,7 @@ concurrency 1 reads one queue; a yield dispatches the same job id to the back of
 from __future__ import annotations
 
 import asyncio
+import math
 import time
 from collections import deque
 
@@ -37,13 +38,14 @@ def test_project_b_starts_within_one_slice_of_project_a(
     }
     names = {job.id: name for name, job in jobs.items()}
     units_done = {'a': 0, 'b': 0}
-    first_unit: dict[str, float] = {}
+    a_units_when_b_started: list[int] = []
     fifo: deque[str] = deque([str(jobs['a'].id), str(jobs['b'].id)])
 
     async def handler(ctx):
         name = names[ctx.job_id]
         while units_done[name] < UNITS:
-            first_unit.setdefault(name, time.monotonic())
+            if name == 'b' and not a_units_when_b_started:
+                a_units_when_b_started.append(units_done['a'])
             await asyncio.sleep(UNIT_S)
             units_done[name] += 1
             if ctx.slice_due() and units_done[name] < UNITS:
@@ -61,10 +63,11 @@ def test_project_b_starts_within_one_slice_of_project_a(
     while fifo:
         run_job(kinds['t_slice'], handler, {}, fifo.popleft())
 
-    slice_s = kinds['t_slice'].slice_s
-    assert (
-        first_unit['b'] - first_unit['a'] <= slice_s + 0.5
-    )  # B waited one slice, not A's whole run
+    # B waited one slice, not A's whole run: counted in A's units, not in seconds, so a loaded host
+    # cannot fail it (each unit sleeps at least UNIT_S, so one slice holds at most this many).
+    one_slice_units = math.ceil(kinds['t_slice'].slice_s / UNIT_S) + 1
+    assert a_units_when_b_started, 'project B never started'
+    assert a_units_when_b_started[0] <= min(one_slice_units, UNITS - 1)
     assert units_done == {'a': UNITS, 'b': UNITS}
     for job in jobs.values():
         [(state, attempts)] = sql(pg, 'SELECT status, attempt FROM jobs WHERE id = %s', job.id)
