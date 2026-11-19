@@ -163,4 +163,38 @@ describe('BoxLayer', () => {
       expect(el.textContent).toContain('dog');
     });
   });
+
+  describe('detector colours', () => {
+    const detectors = [
+      { id: 'a@1', name: 'a', version: '1', label: 'a (1)', n_boxes: 1 },
+      { id: 'b', name: 'b', version: null, label: 'b', n_boxes: 1 },
+    ];
+    const boxes = [
+      box({ crop_id: 'fromA', detector: 'a', detector_version: '1' }),
+      box({ crop_id: 'fromB', detector: 'b' }),
+      box({ crop_id: 'drawn' }),
+    ];
+    const ring = (el: HTMLElement, id: string) =>
+      el.querySelector<HTMLElement>(`[data-crop-id="${id}"]`)!.className;
+
+    it('rings each box in the colour of the detector that found it', () => {
+      const el = render({ boxes, detectors });
+      expect(ring(el, 'fromA')).toContain('outline-detector-1');
+      expect(ring(el, 'fromB')).toContain('outline-detector-2');
+      expect(el.querySelector('[data-crop-id="fromA"] span')!.className).toContain(
+        'border-detector-1',
+      );
+    });
+
+    it('keeps the tone border and rings no box a person drew', () => {
+      const el = render({ boxes, detectors });
+      expect(ring(el, 'fromA')).toContain('border-success');
+      expect(ring(el, 'drawn')).not.toContain('outline-detector');
+    });
+
+    it('rings nothing when the photo has one detector', () => {
+      const el = render({ boxes, detectors: [detectors[0]] });
+      expect(ring(el, 'fromA')).not.toContain('outline-detector');
+    });
+  });
 });

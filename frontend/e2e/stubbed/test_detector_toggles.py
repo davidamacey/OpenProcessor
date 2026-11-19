@@ -101,6 +101,37 @@ def test_a_switch_hides_only_the_boxes_of_its_detector_version(stub, page, app_u
     assert [e for e in stub.console_errors if e.startswith('pageerror')] == []
 
 
+def _outline(page, crop_id: str) -> str:
+    return page.evaluate(
+        """id => getComputedStyle(document.querySelector(
+            `[role=dialog] [data-testid=overlay-box][data-crop-id="${id}"]`)).outlineColor""",
+        crop_id,
+    )
+
+
+def test_a_chip_shows_the_colour_its_boxes_are_ringed_in(stub, page, app_url):
+    _open_source_image(stub, page, app_url, _two_versions())
+    toggles = page.get_by_test_id('detector-toggles')
+    expect(toggles).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    dots = toggles.get_by_test_id('detector-dot')
+    expect(dots).to_have_count(3)
+    chip_colours = [
+        dots.nth(i).evaluate('el => getComputedStyle(el).backgroundColor') for i in range(3)
+    ]
+    assert len(set(chip_colours)) == 3, chip_colours
+    assert _outline(page, 'v1-a') == _outline(page, 'v1-b') == chip_colours[0]
+    assert _outline(page, 'v2-a') == chip_colours[1]
+    assert _outline(page, 'parts-a') == chip_colours[2]
+    # a box a person drew belongs to no detector: no ring
+    assert (
+        page.evaluate(
+            """() => getComputedStyle(document.querySelector(
+            '[role=dialog] [data-crop-id=drawn]')).outlineStyle"""
+        )
+        == 'none'
+    )
+
+
 def test_nothing_overflows_at_430_px(stub, page, app_url):
     _open_source_image(stub, page, app_url, _two_versions())
     toggles = page.get_by_test_id('detector-toggles')

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { flushSync, mount, unmount } from 'svelte';
 import type { ObjectRow } from '$lib/editor/editorController.svelte';
+import type { DetectorView } from '$lib/types_images';
 import ObjectList from './ObjectList.svelte';
 
 let target: HTMLDivElement;
@@ -16,6 +17,7 @@ const row = (over: Partial<ObjectRow> = {}): ObjectRow => ({
   cropId: 'c1',
   label: 'widget',
   tone: 'validated',
+  detectorId: null,
   className: 'widget',
   lockLabel: null,
   locked: false,
@@ -24,11 +26,18 @@ const row = (over: Partial<ObjectRow> = {}): ObjectRow => ({
   ...over,
 });
 
-function render(rows: ObjectRow[], selectedCropId: string | null = null) {
+function render(
+  rows: ObjectRow[],
+  selectedCropId: string | null = null,
+  detectors: DetectorView[] = [],
+) {
   const calls = { onselect: vi.fn(), onclass: vi.fn(), ondelete: vi.fn() };
   target = document.createElement('div');
   document.body.appendChild(target);
-  instance = mount(ObjectList, { target, props: { rows, selectedCropId, ...calls } });
+  instance = mount(ObjectList, {
+    target,
+    props: { rows, selectedCropId, detectors, ...calls },
+  });
   flushSync();
   return calls;
 }
@@ -84,5 +93,21 @@ describe('ObjectList', () => {
     render([row()]);
     expect(add.mock.calls.filter(([t]) => t === 'keydown')).toEqual([]);
     add.mockRestore();
+  });
+
+  it('rings a row in the colour of the detector that found its box', () => {
+    const detectors = [
+      { id: 'a@1', name: 'a', version: '1', label: 'a (1)', n_boxes: 1 },
+      { id: 'b', name: 'b', version: null, label: 'b', n_boxes: 1 },
+    ];
+    render(
+      [row({ cropId: 'x', detectorId: 'b' }), row({ cropId: 'y', detectorId: null })],
+      null,
+      detectors,
+    );
+    const mark = (id: string) =>
+      target.querySelector(`li[data-crop-id="${id}"] button span`)!.className;
+    expect(mark('x')).toContain('outline-detector-2');
+    expect(mark('y')).not.toContain('outline-detector');
   });
 });

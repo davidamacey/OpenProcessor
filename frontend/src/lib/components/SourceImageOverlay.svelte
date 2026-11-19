@@ -213,6 +213,7 @@
               {onselect}
               {allRegions}
               {spotlight}
+              detectors={context.detectors}
             />
             {#each extraShapes as s (s.key)}
               {#if s.kind === 'box'}

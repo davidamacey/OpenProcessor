@@ -136,6 +136,7 @@
             width={c.image.image.width}
             height={c.image.image.height}
             boxes={c.boxes}
+            detectors={c.image.detectors}
             selectedCropId={c.selectedCropId}
             locks={c.locks}
             tool={c.tool}
@@ -176,6 +177,7 @@
           >
             <ObjectList
               rows={c.objects}
+              detectors={c.image.detectors}
               selectedCropId={c.selectedCropId}
               onselect={c.select}
               onclass={(id) => {

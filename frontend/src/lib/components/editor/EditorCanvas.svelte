@@ -8,7 +8,7 @@
    */
   import { untrack } from 'svelte';
   import BoxLayer from '$components/boxes/BoxLayer.svelte';
-  import type { ImageBox } from '$lib/types_images';
+  import type { DetectorView, ImageBox } from '$lib/types_images';
   import type { XYXY } from '$lib/annotations/types';
   import {
     isDrawable,
@@ -39,6 +39,8 @@
     width: number | null;
     height: number | null;
     boxes: ImageBox[];
+    /** The photo's served detectors: with two or more, each box is ringed in its detector's colour. */
+    detectors: DetectorView[];
     selectedCropId: string | null;
     /** Items whose box a person has locked, with the served words for the lock. */
     locks: Readonly<Record<string, string | null>>;
@@ -61,6 +63,7 @@
     width,
     height,
     boxes,
+    detectors,
     selectedCropId,
     locks,
     tool,
@@ -400,6 +403,7 @@
     />
     <BoxLayer
       {boxes}
+      {detectors}
       {selectedCropId}
       {showLabels}
       onselect={tool === 'select' && !busy ? (id) => onselect(id) : undefined}

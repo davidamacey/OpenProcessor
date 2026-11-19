@@ -63,6 +63,15 @@
   --color-tone-rejected: var(--color-danger);
   --color-hl: rgb(255 214 10);
 
+  /* Detector colours: one per detector of a photo, on its chip and the ring round its boxes.
+     Apart from the tones above and from each other; used in served order, repeated after six. */
+  --color-detector-1: rgb(77 166 255);
+  --color-detector-2: rgb(255 105 180);
+  --color-detector-3: rgb(45 212 191);
+  --color-detector-4: rgb(251 146 60);
+  --color-detector-5: rgb(167 139 250);
+  --color-detector-6: rgb(163 230 53);
+
   /* Elevation. e0 is no shadow; z-order: nav 40, drawer 50, popover 60, modal 70, toast 80. */
   --shadow-e1: 0 1px 0 rgb(255 255 255 / 0.04) inset, 0 1px 2px rgb(0 0 0 / 0.5);
   --shadow-e2: 0 1px 0 rgb(255 255 255 / 0.06) inset, 0 4px 14px rgb(0 0 0 / 0.45);

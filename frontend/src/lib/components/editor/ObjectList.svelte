@@ -5,18 +5,22 @@
    * delete and the class picker are keymap actions.
    */
   import { boxToneClass } from '$lib/boxes/boxTone';
+  import { detectorColorById } from '$lib/boxes/detectorColors';
+  import type { DetectorView } from '$lib/types_images';
   import type { ObjectRow } from '$lib/editor/editorController.svelte';
   import { keymapStore } from '$stores/keymap.svelte';
 
   interface Props {
     rows: ObjectRow[];
+    /** The photo's served detectors: a row is ringed like its box on the picture. */
+    detectors: DetectorView[];
     selectedCropId: string | null;
     onselect: (cropId: string) => void;
     onclass: (cropId: string) => void;
     ondelete: (cropId: string) => void;
   }
 
-  let { rows, selectedCropId, onselect, onclass, ondelete }: Props = $props();
+  let { rows, detectors, selectedCropId, onselect, onclass, ondelete }: Props = $props();
 
   const small =
     'rounded-sm border border-line-strong px-1.5 py-0.5 text-meta text-fg-1 hover:bg-surface-2 focus-visible:ring-2 focus-visible:ring-info focus-visible:outline-none';
@@ -29,6 +33,7 @@
 >
   {#each rows as row (row.cropId)}
     {@const selected = row.cropId === selectedCropId}
+    {@const color = detectorColorById(detectors, row.detectorId)}
     <li
       class="rounded-md border px-2 py-1.5 {selected
         ? 'border-info bg-info/10'
@@ -43,7 +48,9 @@
         onclick={() => onselect(row.cropId)}
       >
         <span
-          class="h-3 w-3 shrink-0 rounded-sm border-2 {boxToneClass(row.tone)}"
+          class="h-3 w-3 shrink-0 rounded-sm border-2 {boxToneClass(row.tone)} {color
+            ? `outline-2 outline-offset-1 ${color.ring}`
+            : ''}"
           aria-hidden="true"
         ></span>
         <span class="min-w-0 flex-1 truncate {row.deleted ? 'line-through' : ''}">

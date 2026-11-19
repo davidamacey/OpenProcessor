@@ -10,7 +10,7 @@ import { resizeXyxy, translateXyxy } from '$lib/annotations/boxGeometry';
 import type { SlotSpec, XYXY } from '$lib/annotations/types';
 import type { EditorTool } from '$components/editor/EditorCanvas.svelte';
 import type { BoxTone, Crop } from '$lib/types';
-import { visibleBoxes } from '$lib/boxes/detectorVisibility';
+import { detectorOf, visibleBoxes } from '$lib/boxes/detectorVisibility';
 import { detectorVisibilityStore } from '$stores/detectorVisibility.svelte';
 import type { ImageBox, ImageDetailResponse } from '$lib/types_images';
 import type { RegistryClass } from '$lib/types_classes';
@@ -63,6 +63,8 @@ export interface ObjectRow {
   cropId: string;
   label: string;
   tone: BoxTone;
+  /** The served id of the detector that found the box; null for a box a person drew. */
+  detectorId: string | null;
   className: string | null;
   /** The served words for what locks this box; null when it is free. */
   lockLabel: string | null;
@@ -136,6 +138,7 @@ export function createEditorController(deps: EditorDeps) {
           cropId: b.crop_id,
           label: b.label,
           tone: b.tone,
+          detectorId: detectorOf(b, image?.detectors ?? [])?.id ?? null,
           className: b.class_name,
           lockLabel: item?.geometry_locked ? (item.lock_label ?? null) : null,
           locked: item?.geometry_locked ?? false,
