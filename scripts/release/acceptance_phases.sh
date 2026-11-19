@@ -296,6 +296,24 @@ ph_confirm_labels() {
     ev "human-confirmed ${n} crops as class ${class_id}; API reports $(jqb '.total') validated"
 }
 
+# The holdout freeze and the export refuse (409 near_dup_stale) while a level's near-duplicate
+# groups are stale, so run both levels and wait until the served status reports none stale.
+ph_near_dup() {
+    local level
+    for level in image item; do
+        api_json POST "${PROJECT_API}/near_duplicates/runs" "$(jq -nc --arg l "$level" '{level:$l}')"
+        expect 202
+        ev "near-duplicate ${level} run queued: $(jqb '.job_id')"
+    done
+    _near_dup_fresh() {
+        api GET "${PROJECT_API}/near_duplicates/status"
+        [[ "$HTTP_CODE" == 200 ]] || return 1
+        [[ "$(jqb '[.levels[] | select((.stale_reasons | length > 0) or .current_run == null)] | length')" == 0 ]]
+    }
+    poll "$PHASE_TIMEOUT" _near_dup_fresh || fail "near-duplicate groups still stale after ${PHASE_TIMEOUT}s: $(snippet)"
+    ev "near-duplicate groups fresh: $(jqb '[.levels[] | "\(.level)=\(.current_run.id // "none")"] | join(" ")')"
+}
+
 ph_holdout() {
     api_json POST "${PROJECT_API}/test_holdout/freeze?force=true" '{"percent":10}'
     expect 200

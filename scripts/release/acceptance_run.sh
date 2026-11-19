@@ -42,7 +42,7 @@ SCHEMA_VERSION=1
 # unless they were named in --only or --strict is given.
 PHASES=(
     health:1 resource_links:1 docs_selfhosted:1 project_create:1 ingest:1 ingest_folder:0
-    detect_embed:1 cluster:1 vlm_label:1 confirm_labels:1 holdout:1 label_ops:1
+    detect_embed:1 cluster:1 vlm_label:1 confirm_labels:1 near_dup:1 holdout:1 label_ops:1
     loop:0 export:1 train:1 bakeoff:0 promote:1 infer:1 model_delete:1 metrics:1 log_noise:1
     dataset_import:0 combine:0 vlm_switch:0 installer_rerun:0 installer_repair:0 installer_upgrade:0
     installer_uninstall:0 teardown:1

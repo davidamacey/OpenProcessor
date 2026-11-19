@@ -275,6 +275,49 @@ def test_project_create_stops_waiting_at_the_phase_timeout(fake, tmp_path):
     assert 'not active within 1s' in json.dumps(by_name(data)['project_create']['evidence'])
 
 
+def _near_dup_routes(*, final_stale: bool) -> tuple[dict, list[str]]:
+    routes = _happy_routes()
+    posted: list[str] = []
+
+    def run_level(payload: str):
+        posted.append(json.loads(payload)['level'])
+        return 202, {'job_id': 'j', 'kind': 'near_dup'}
+
+    def status(_payload: str):
+        done = len(posted) == 2
+        if not done:  # image level never ran, item level has a run from earlier
+            levels = [
+                {'level': 'image', 'current_run': None, 'stale_reasons': ['no_run']},
+                {'level': 'item', 'current_run': {'id': 'r0'}, 'stale_reasons': []},
+            ]
+        else:
+            stale = ['pending'] if final_stale else []
+            levels = [
+                {'level': lv, 'current_run': {'id': f'r-{lv}'}, 'stale_reasons': stale}
+                for lv in ('image', 'item')
+            ]
+        return 200, {'profile': None, 'levels': levels}
+
+    routes[('POST', f'{P}/near_duplicates/runs')] = (202, run_level)
+    routes[('GET', f'{P}/near_duplicates/status')] = (200, status)
+    return routes, posted
+
+
+def test_near_dup_runs_both_levels_and_waits_until_fresh(fake, tmp_path):
+    routes, posted = _near_dup_routes(final_stale=False)
+    proc, data = run(fake(routes), tmp_path, '--only', 'near_dup')
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert posted == ['image', 'item']
+    assert 'r-image' in json.dumps(by_name(data)['near_dup']['evidence'])
+
+
+def test_near_dup_fails_when_groups_stay_stale(fake, tmp_path):
+    routes, _ = _near_dup_routes(final_stale=True)
+    proc, data = run(fake(routes), tmp_path, '--only', 'near_dup', '--phase-timeout', '1')
+    assert proc.returncode == 1
+    assert 'still stale' in json.dumps(by_name(data)['near_dup']['evidence'])
+
+
 def test_failed_required_phase_exits_nonzero(fake, tmp_path):
     routes = _happy_routes()
     routes[('GET', '/health')] = (500, {'detail': 'boom'})
@@ -459,6 +502,7 @@ def test_list_prints_every_phase():
         'cluster',
         'vlm_label',
         'confirm_labels',
+        'near_dup',
         'holdout',
         'label_ops',
         'loop',
