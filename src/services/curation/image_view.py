@@ -20,11 +20,11 @@ The stored counts trail the items by at most the drain interval.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final, Literal
+from typing import TYPE_CHECKING, Any, Final
 
 from src.config.curation_accessors import images_index
 from src.config.project_context import project_api_base
+from src.domain.image_query import ImageQuery, ImageQueryError
 from src.schemas.curation.images import ImageCard, ImageLocate, ImagePage
 from src.schemas.curation.views import HiddenCounts
 from src.services.curation.hidden_counts import hidden_counts
@@ -38,7 +38,6 @@ from src.services.curation.image_facts import (
     thumbnail_url,
 )
 from src.services.curation.image_join import (
-    NearDupFilter,
     image_predicate_clauses,
     item_image_ids,
     near_dup_clauses,
@@ -53,11 +52,6 @@ if TYPE_CHECKING:
     from src.domain.item_filter import ItemFilter
     from src.services.embedding_spaces.readers import WriteFields
 
-LabelState = Literal['has_unlabeled', 'all_labeled', 'no_items']
-
-DEFAULT_SORT: Final = 'indexed_at:desc'
-LIMIT_MAX: Final = 200
-LIMIT_DEFAULT: Final = 60
 EMPTY_MESSAGES: Final = {
     'no_images': 'No images yet. Ingest images to see them here.',
     'no_match': 'No images match this filter.',
@@ -94,50 +88,8 @@ _HOLDOUT = {'term': {'test_holdout': True}}
 _UNLABELED = {'bool': {'must_not': {'exists': {'field': 'class_id'}}}}
 
 
-class ImageQueryError(ValueError):
-    """The request names a sort or combination the route does not serve."""
-
-
 class ImageCountsNotReadyError(ImageQueryError):
     """A sort on the stored counts was asked while some image in scope has none yet."""
-
-
-@dataclass(frozen=True)
-class ImageViewParams:
-    """The image-only list parameters (what ``ImageViewQuery`` collects)."""
-
-    source: str | None = None
-    in_holdout: bool | None = None
-    near_dup: NearDupFilter | None = None
-    label_state: LabelState | None = None
-    sort: str | None = None
-    include_test: bool = False
-
-    @property
-    def sort_id(self) -> str:
-        return self.sort or DEFAULT_SORT
-
-    def narrowed(self) -> bool:
-        return any(
-            v is not None
-            for v in (
-                self.source,
-                self.in_holdout,
-                self.near_dup,
-                self.label_state,
-            )
-        )
-
-
-@dataclass(frozen=True)
-class ImageQuery:
-    item_filter: ItemFilter
-    view: ImageViewParams = ImageViewParams()
-    cursor: str | None = None
-    limit: int = LIMIT_DEFAULT
-
-    def narrowed(self) -> bool:
-        return not self.item_filter.is_empty() or self.view.narrowed()
 
 
 def _image_level_clauses(q: ImageQuery, policy: str) -> list[dict[str, Any]]:

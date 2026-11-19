@@ -17,7 +17,7 @@ from src.services.curation import table_cells
 from src.services.curation.cluster_cards import attach_item_display_nos
 from src.services.curation.crop_listing import crop_list_body
 from src.services.curation.image_join import join_truncated
-from src.services.curation.image_view import ImageQuery, image_page_counted
+from src.services.curation.image_view import image_page_counted
 from src.services.curation.list_counts import carried_counts, page_counts, page_hidden
 from src.services.curation.list_cursor import split_page
 from src.services.curation.wire import serialize_items
@@ -25,6 +25,7 @@ from src.services.embedding_spaces.readers import item_state_fields, vector_sour
 
 
 if TYPE_CHECKING:
+    from src.domain.image_query import ImageQuery
     from src.services.curation.crop_listing import CropListQuery
     from src.services.embedding_spaces.readers import WriteFields
 

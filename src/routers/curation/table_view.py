@@ -7,6 +7,7 @@ from typing import Annotated
 
 from fastapi import HTTPException, Query
 
+from src.domain.image_query import ImageQuery, ImageQueryError
 from src.routers._errors import server_error
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import OpenSearchDep, router
@@ -16,7 +17,7 @@ from src.routers.curation._image_query_params import ImageViewQuery, image_query
 from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.schemas.curation.table import TableColumns, TablePage, TableRows
 from src.services.curation import table_cells
-from src.services.curation.image_view import ImageQuery, ImageQueryError, counts_ready
+from src.services.curation.image_view import counts_ready
 from src.services.curation.list_cursor import CursorError
 from src.services.curation.location_policy_store import get_location_policy
 from src.services.curation.table_view import (

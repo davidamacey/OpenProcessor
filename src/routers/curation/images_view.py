@@ -12,6 +12,7 @@ from typing import Annotated, Any
 from fastapi import HTTPException, Query
 
 from src.config.curation_accessors import images_index
+from src.domain.image_query import LIMIT_DEFAULT, LIMIT_MAX, ImageQuery, ImageQueryError
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import OpenSearchDep, is_not_found, router
 from src.routers.curation._image_query_params import ImageViewQuery, image_query_refusal
@@ -19,14 +20,7 @@ from src.routers.curation._image_view_models import ImageDetail
 from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.schemas.curation.images import ImageLocate, ImagePage
 from src.services.curation.image_detail import image_detail
-from src.services.curation.image_view import (
-    LIMIT_DEFAULT,
-    LIMIT_MAX,
-    ImageQuery,
-    ImageQueryError,
-    image_page,
-    locate_image,
-)
+from src.services.curation.image_view import image_page, locate_image
 from src.services.curation.list_cursor import CursorError
 from src.services.curation.location_policy_store import get_location_policy
 from src.services.embedding_spaces.readers import item_write_fields

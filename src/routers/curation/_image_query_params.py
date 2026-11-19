@@ -11,14 +11,9 @@ from typing import Annotated
 
 from fastapi import Depends, HTTPException, Query
 
+from src.domain.image_query import ImageQueryError, ImageViewParams, LabelState, NearDupFilter
 from src.routers.curation._api_error import api_error
-from src.services.curation.image_view import (
-    ImageCountsNotReadyError,
-    ImageQueryError,
-    ImageViewParams,
-    LabelState,
-    NearDupFilter,
-)
+from src.services.curation.image_view import ImageCountsNotReadyError
 
 
 def image_view_query(
