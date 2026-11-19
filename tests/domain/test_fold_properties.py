@@ -25,7 +25,6 @@ from src.domain.fold_class import present_opinions
 from src.domain.region_boxes import RegionBox
 from src.domain.region_edit_rules import BoxEdit, boxes_with_status
 from src.domain.results import ItemRow, RegistryClass, RegistrySnapshot
-from tests.domain.doc_world import RefusedError
 from tests.domain.fold_support import (
     BOX,
     CROP,
@@ -35,6 +34,7 @@ from tests.domain.fold_support import (
     SETTINGS,
     VIEW,
     Log,
+    RefusedError,
     detection,
     folded,
     inputs,

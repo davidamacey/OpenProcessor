@@ -49,6 +49,8 @@ SOURCE_ANALYSER = {
     'adopted_detector': 50,
     'open_vocab_target': 60,
 }
+IDS = {'car': 1, 'truck': 2, 'bus': 3, 'van': 4}
+VLM_SCORE = 0.92  # VLM_TEXT_CONFIDENCE['high'], the category the vlm writes below carry
 BOX: Box4 = (0.10, 0.10, 0.50, 0.50)
 CROP = 'c1'
 PHOTO = 7
@@ -152,3 +154,7 @@ def folded(inp: ItemInputs, registry: RegistrySnapshot = REGISTRY) -> ItemFold:
     result = fold_item(inp, registry, SETTINGS)
     assert result is not None
     return result
+
+
+class RefusedError(Exception):
+    """The route refuses the act (422); the fold world must refuse it too."""

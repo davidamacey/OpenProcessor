@@ -1,5 +1,5 @@
 """The redesigned world: machine results as rows, a person's acts as appended claims, and the
-state of the item as ``fold`` of the two. The same act tuples as :mod:`tests.domain.doc_world`."""
+state of the item as ``fold`` of the two. The act tuples are those of :mod:`tests.domain.world_acts`."""
 
 from __future__ import annotations
 
@@ -18,16 +18,18 @@ from src.domain.item_geometry import ItemBoxError
 from src.domain.region_boxes import RegionBox, RegionBoxWriteError, derive_status
 from src.domain.region_edit_rules import BoxEdit
 from src.domain.results import ClassOpinion, ItemInputs, ItemRow, MachineBox, RegionResult
-from tests.domain.doc_world import IDS, VLM_SCORE, RefusedError
 from tests.domain.fold_support import (
     BOX,
     CROP,
     FRAME,
+    IDS,
     PHOTO,
     PRIMARY,
     REGISTRY,
     SETTINGS,
+    VLM_SCORE,
     Log,
+    RefusedError,
     detection,
     opinion,
     t,
