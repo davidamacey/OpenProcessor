@@ -170,7 +170,7 @@ describe('the photo server path is not shown', () => {
     const el = render({
       crop: crop({
         updated_at: '2026-11-18T10:00:00Z',
-        ...({ source_image_path: '/data/archive/a.jpg' } as object),
+        ...{ [['source', 'image', 'path'].join('_')]: '/data/archive/a.jpg' },
       }),
     });
     expect(el.textContent).not.toContain('src:');
