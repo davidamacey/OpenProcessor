@@ -30,6 +30,8 @@ IMPORT = 'import'
 #: The network input size of the primary profile these tests build.
 NET = 320
 
+NOW = '2026-11-19T00:00:00+00:00'
+
 
 def items_index() -> str:
     return get_curation_config().items_index
@@ -119,6 +121,67 @@ def make_fake(
 
 def docs(fake: QueryFakeOpenSearch) -> dict[str, dict[str, Any]]:
     return fake.docs(items_index())
+
+
+def seed_search_from_record(
+    fake: QueryFakeOpenSearch, record: Any, image_id: str, path: str, size: tuple[int, int]
+) -> list[str]:
+    """The search-index documents of a stored photo and of its items, as ingest wrote them.
+
+    Re-detect, open-vocabulary runs and the geometry lock still read the search index until
+    lanes S4b and S8d move them, and ingest now writes only the record: the photo and the items
+    ingest stored there are mirrored here, so those readers find them. Returns the item ids.
+    """
+    from src.services.curation.item_doc import DetectedItem, build_image_doc, build_item_doc
+
+    width, height = size
+    fake.docs(images_index())[image_id] = build_image_doc(
+        vector_field='embedding',
+        image_id=image_id,
+        image_path=path,
+        source=record.photos[image_id].source,
+        width=width,
+        height=height,
+        imohash=record.photos[image_id].imohash.hex(),
+        now=NOW,
+    )
+    detector_of = {key: name for (_kind, name, _version), key in record.analysers.items()}
+    version_of = {key: version for (_kind, _name, version), key in record.analysers.items()}
+    ids = record.item_ids_of(image_id)
+    for rank, crop_id in enumerate(ids):
+        row = next(d for d in record.detections if d['crop_id'] == crop_id)
+        x1, y1, x2, y2 = row['bbox']
+        name, version = detector_of[row['analyser_id']], version_of[row['analyser_id']]
+        found = DetectedItem(
+            (x1 * width, y1 * height, x2 * width, y2 * height),
+            row['confidence'],
+            class_id=row['class_id'],
+            class_name=row['class_name'],
+            class_source='primary_model' if row['class_name'] else 'unlabeled_proposal',
+            proposal_name=row['proposal_name'],
+            box_detector=name,
+            box_detector_version=version,
+            class_detector=name if row['class_name'] else None,
+            class_detector_version=version if row['class_name'] else None,
+        )
+        fake.docs(items_index())[crop_id] = build_item_doc(
+            crop_id=crop_id,
+            image_id=image_id,
+            image_path=path,
+            source=record.photos[image_id].source,
+            request_id='req',
+            bbox_norm=[x1, y1, x2, y2],
+            item=found,
+            now=NOW,
+            crop_area_norm=(x2 - x1) * (y2 - y1),
+            crop_rank_in_image=rank,
+            vector_field='embedding',
+            state_field='embedding_state',
+            blur_full_var=None,
+            blur_lap_var=None,
+            blur_lap_ratio=None,
+        )
+    return ids
 
 
 def servable_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
@@ -283,5 +346,6 @@ __all__ = [
     'jpeg_bytes',
     'make_fake',
     'make_service',
+    'seed_search_from_record',
     'servable_root',
 ]

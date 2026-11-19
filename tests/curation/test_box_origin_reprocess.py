@@ -20,6 +20,8 @@ from src.services.detection.geometry import crop_id
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from _record_fake import Record
+
 pytestmark = pytest.mark.usefixtures('photo_front')
 
 MAIN = ('primary_end2end', '1')
@@ -32,9 +34,11 @@ def _origin(doc: dict[str, Any], origin: tuple[str, str]) -> None:
 
 @pytest.mark.asyncio
 async def test_an_item_of_a_detector_outside_the_runs_list_is_not_deleted_as_stale(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: Any
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: Any, record_rows: Record
 ) -> None:
-    fake, triton, service, image_id, (cid,) = await _world(tmp_path, monkeypatch, [D1], photo_front)
+    fake, triton, service, image_id, (cid,) = await _world(
+        tmp_path, monkeypatch, [D1], photo_front, record_rows
+    )
     _origin(docs(fake)[cid], ('trained-model', '7'))
     triton.detections = []
     resp = await apply_reprocess(fake, _req(image_id), service_factory=_factory(service))
@@ -44,9 +48,11 @@ async def test_an_item_of_a_detector_outside_the_runs_list_is_not_deleted_as_sta
 
 @pytest.mark.asyncio
 async def test_an_item_of_the_main_detector_that_found_nothing_is_still_deleted(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: Any
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: Any, record_rows: Record
 ) -> None:
-    fake, triton, service, image_id, (cid,) = await _world(tmp_path, monkeypatch, [D1], photo_front)
+    fake, triton, service, image_id, (cid,) = await _world(
+        tmp_path, monkeypatch, [D1], photo_front, record_rows
+    )
     _origin(docs(fake)[cid], MAIN)
     triton.detections = []
     resp = await apply_reprocess(fake, _req(image_id), service_factory=_factory(service))
@@ -56,10 +62,10 @@ async def test_an_item_of_the_main_detector_that_found_nothing_is_still_deleted(
 
 @pytest.mark.asyncio
 async def test_a_redetect_with_two_detectors_refreshes_both_items_and_deletes_neither(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: Any
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: Any, record_rows: Record
 ) -> None:
     fake, _triton, service, image_id, (main_id,) = await _world(
-        tmp_path, monkeypatch, [D1], photo_front
+        tmp_path, monkeypatch, [D1], photo_front, record_rows
     )
     main = docs(fake)[main_id]
     _origin(main, MAIN)
@@ -89,7 +95,9 @@ async def test_a_redetect_with_two_detectors_refreshes_both_items_and_deletes_ne
         return FileDetection(items, [], 0, w, h, 'test')
 
     monkeypatch.setattr(reprocess_detect, 'detect_file', detect)
+    written = len(record_rows.detections)
     resp = await apply_reprocess(fake, _req(image_id), service_factory=_factory(service))
     detail = resp.scopes[0].detail
     assert (detail['refreshed'], detail['removed'], detail['created']) == (2, 0, 0)
     assert sorted(docs(fake)) == sorted([main_id, later_id])
+    assert {d['crop_id'] for d in record_rows.detections[written:]} == {main_id, later_id}
