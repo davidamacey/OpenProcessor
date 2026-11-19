@@ -21,8 +21,8 @@ from typing import Any, get_args
 
 from src.config.region_state import RegionStatus
 from src.domain.embedding_state import EmbeddingState
-from src.services.curation.item_filter import ItemFilter, Origin, ReviewStatus
-from src.services.curation.region_text_search import TextMatch
+from src.domain.item_filter import ItemFilter, Origin, ReviewStatus
+from src.domain.region_text import TextMatch
 from src.services.curation.review_filters import REGION_STATUS_DEFAULT, ReviewFilters
 
 

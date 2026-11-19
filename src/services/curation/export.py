@@ -115,8 +115,8 @@ from src.services.embedding_spaces.readers import item_write_fields
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
+    from src.domain.item_filter import ItemFilter
     from src.services.curation.export_images import _ExportImage
-    from src.services.curation.item_filter import ItemFilter
 
 
 logger = get_logger(__name__)

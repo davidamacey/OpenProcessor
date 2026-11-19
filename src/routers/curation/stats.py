@@ -17,11 +17,11 @@ from fastapi import HTTPException, Query
 
 from src.core.db_session import DbSessionDep
 from src.db.session import async_session_factory
+from src.domain.item_filter import ItemFilter
 from src.routers._errors import server_error
 from src.routers.curation._common import OpenSearchDep, get_class_registry, router
 from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.routers.curation._stats_models import ClassStatsResponse, DatasetStatsResponse
-from src.services.curation.item_filter import ItemFilter
 from src.services.curation.stats_classes import ClassRegistryUnavailableError, class_stats
 from src.services.curation.stats_dataset import build_dataset_stats
 from src.services.curation.stats_dataset_query import InvalidItemFilterError, StatsQueryError

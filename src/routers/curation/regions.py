@@ -18,6 +18,7 @@ from src.config import DetectionProfile, get_region_fields
 from src.config.curation_accessors import items_index
 from src.config.region_state import RegionStatus, region_status_catalog
 from src.domain.region_boxes import BOX_STATES, box_query
+from src.domain.region_text import TextMatch
 from src.routers._errors import server_error
 from src.routers.curation._common import OpenSearchDep, RegionProfileDep, router
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
@@ -30,7 +31,7 @@ from src.services.curation.image_join import resolve_filter_join
 from src.services.curation.item_filter import item_filter_clauses
 from src.services.curation.list_cursor import CursorError
 from src.services.curation.region_rows import search_region_rows
-from src.services.curation.region_text_search import TextMatch, region_text_match_clause
+from src.services.curation.region_text_search import region_text_match_clause
 from src.services.curation.region_vocabulary import region_vocabulary_catalog
 from src.services.curation.review_tab_clauses import region_text_clause
 from src.services.curation.training_cohorts import REGION_LOW_SCORE_MAX, TRAINING_CANDIDATE_MODES

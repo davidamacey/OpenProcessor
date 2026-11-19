@@ -41,10 +41,11 @@ from src.services.curation.image_join import (
     item_image_ids,
     without_image_predicates,
 )
-from src.services.curation.item_filter import ItemFilter, item_filter_query
+from src.services.curation.item_filter import item_filter_query
 
 
 if TYPE_CHECKING:
+    from src.domain.item_filter import ItemFilter
     from src.services.embedding_spaces.readers import WriteFields
 
 MAX_CELLS: Final = 5000

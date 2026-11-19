@@ -19,10 +19,10 @@ from curation.reprocess_fixtures import (
     make_fake,
     servable_root,
 )
+from src.domain.item_filter import ItemFilter
 from src.services.curation.autolabel.embed_stage import run_embed_missing_stage, stage_request
 from src.services.curation.autolabel.progress import STAGES
 from src.services.curation.autolabel.selection import unvalidated_count_query, vlm_selection_query
-from src.services.curation.item_filter import ItemFilter
 
 
 if TYPE_CHECKING:

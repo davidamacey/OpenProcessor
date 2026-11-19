@@ -16,6 +16,7 @@ from curation.query_fakes import QueryFakeOpenSearch
 from src.config import IndexRole, index_name
 from src.config.curation_accessors import base_curation_config
 from src.domain.geo_box import GeoBox
+from src.domain.item_filter import ItemFilter
 from src.domain.location_policy import snap_box, snap_polygon
 from src.routers.curation import (
     _item_filter_params as params_module,
@@ -25,7 +26,7 @@ from src.routers.curation import (
     router as curation_router,
 )
 from src.services.curation import image_join
-from src.services.curation.item_filter import ItemFilter, item_filter_clauses
+from src.services.curation.item_filter import item_filter_clauses
 
 
 def test_coarse_policy_rounds_a_box_outward() -> None:

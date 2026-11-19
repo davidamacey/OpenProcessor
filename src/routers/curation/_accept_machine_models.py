@@ -6,7 +6,7 @@ from typing import Literal, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from src.services.curation.item_filter import ItemFilter
+from src.domain.item_filter import ItemFilter
 
 
 Source = Literal['detector', 'vlm']

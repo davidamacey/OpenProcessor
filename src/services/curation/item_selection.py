@@ -2,7 +2,7 @@
 
 The "run on selection" routes (embed, label, cluster, export, reprocess) take
 an :class:`ItemSelection`. The caller either names crop ids or sends the same
-:class:`~src.services.curation.item_filter.ItemFilter` the list routes accept,
+:class:`~src.domain.item_filter.ItemFilter` the list routes accept,
 plus an optional cap: the ``limit`` largest boxes, or a ``limit``-sized random
 sample (deterministic for a given ``seed``). A filter selection is resolved
 here, once, so the action runs on exactly the ids a dry run counted.
@@ -15,13 +15,9 @@ from typing import TYPE_CHECKING, Any, Literal, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from src.domain.item_filter import MAX_SELECTION_IDS, ItemFilter
 from src.services.curation.image_join import resolve_filter_join
-from src.services.curation.item_filter import (
-    MAX_SELECTION_IDS,
-    ItemFilter,
-    item_filter_clauses,
-    visibility_clauses,
-)
+from src.services.curation.item_filter import item_filter_clauses, visibility_clauses
 from src.services.embedding_spaces.readers import item_write_fields
 
 
@@ -167,7 +163,6 @@ async def resolve_selection(
 
 __all__ = [
     'MAX_BULK_SELECTION',
-    'MAX_SELECTION_IDS',
     'MAX_SELECTION_SCAN',
     'ItemSelection',
     'SelectionError',

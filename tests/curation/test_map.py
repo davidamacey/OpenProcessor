@@ -12,9 +12,9 @@ from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 from src.config import CurationConfig
 from src.config.curation import _tile_url
 from src.domain.geo_box import parse_geo_box
+from src.domain.item_filter import ItemFilter
 from src.routers.curation import map as route
 from src.services.curation import image_join, map_cells
-from src.services.curation.item_filter import ItemFilter
 
 
 class FakeSearch:

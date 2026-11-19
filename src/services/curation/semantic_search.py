@@ -32,9 +32,10 @@ from src.config.project_context import run_in_executor_bound
 from src.config.region_fields import RegionFields, get_region_fields
 from src.core.logging import get_logger
 from src.domain.embedding_spaces import EmbeddingSpaceError, ResolvedSpace, Target
+from src.domain.item_filter import ItemFilter
 from src.schemas.curation.search_target import SearchTarget
 from src.services.curation import review_queries
-from src.services.curation.item_filter import ItemFilter, item_filter_clauses
+from src.services.curation.item_filter import item_filter_clauses
 from src.services.curation.semantic_search_box import box_space_source_includes, stored_box_entries
 from src.services.curation.semantic_search_run import (
     QueryVector,

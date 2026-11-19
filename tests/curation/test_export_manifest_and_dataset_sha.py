@@ -407,7 +407,7 @@ async def test_manifest_dataset_sha_equals_shared_label_content_sha(tmp_path):
 
 @pytest.mark.asyncio
 async def test_export_item_filter_narrows_the_cohort_query_and_is_recorded(tmp_path):
-    from src.services.curation.item_filter import ItemFilter
+    from src.domain.item_filter import ItemFilter
 
     docs = [
         {
@@ -460,8 +460,8 @@ def _one_doc() -> list[dict[str, Any]]:
 
 @pytest.mark.asyncio
 async def test_export_resolves_the_image_join_of_an_image_predicate(tmp_path, monkeypatch):
+    from src.domain.item_filter import ItemFilter
     from src.services.curation.image_join import ImageJoin
-    from src.services.curation.item_filter import ItemFilter
 
     async def join(_opensearch: Any, _flt: Any) -> ImageJoin:
         return ImageJoin(image_ids=('img-1',), truncated=False)
@@ -486,9 +486,9 @@ async def test_export_resolves_the_image_join_of_an_image_predicate(tmp_path, mo
 
 @pytest.mark.asyncio
 async def test_export_refuses_a_truncated_image_join(tmp_path, monkeypatch):
+    from src.domain.item_filter import ItemFilter
     from src.services.curation.export_readiness import NothingToExportError
     from src.services.curation.image_join import ImageJoin
-    from src.services.curation.item_filter import ItemFilter
 
     async def join(_opensearch: Any, _flt: Any) -> ImageJoin:
         return ImageJoin(image_ids=('img-1',), truncated=True)

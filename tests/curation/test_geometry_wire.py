@@ -10,8 +10,9 @@ import pytest
 
 from curation.query_fakes import matches
 from src.clients.occ_locks import is_locked_geometry
+from src.domain.item_filter import ItemFilter
 from src.services.curation.image_boxes import item_box_views
-from src.services.curation.item_filter import ItemFilter, item_filter_clauses
+from src.services.curation.item_filter import item_filter_clauses
 from src.services.curation.wire import serialize_item
 from src.services.embedding_spaces.readers import WriteFields
 

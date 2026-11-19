@@ -14,7 +14,7 @@ from pydantic import BaseModel
 
 from src.domain.embedding_state import DEFERRED, FAILED, NOT_SELECTED
 from src.services.curation.image_join import has_image_predicates, resolve_filter_join
-from src.services.curation.item_filter import ItemFilter, item_filter_query
+from src.services.curation.item_filter import item_filter_query
 from src.services.curation.reprocess_models import (
     EmbedOptions,
     ReprocessFilter,
@@ -31,6 +31,8 @@ from src.services.embedding_spaces.readers import item_write_fields
 
 if TYPE_CHECKING:
     from opensearchpy import AsyncOpenSearch
+
+    from src.domain.item_filter import ItemFilter
 
 MAX_LABELS = 500
 NO_LABEL = '(no label)'

@@ -17,8 +17,8 @@ from curation.open_vocab_fixtures import (
     make_set,
 )
 from curation.reprocess_fixtures import docs
+from src.domain.item_filter import ItemFilter
 from src.services.curation.ingest_policy import EmbeddingPolicy, IngestPolicy
-from src.services.curation.item_filter import ItemFilter
 from src.services.curation.open_vocab_run import run_open_vocab_image
 from src.services.curation.reprocess import apply_reprocess
 from src.services.curation.reprocess_models import (

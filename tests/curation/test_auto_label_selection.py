@@ -20,7 +20,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from curation.test_pipeline import _FakeOpenSearch
-from src.services.curation.item_filter import ItemFilter
+from src.domain.item_filter import ItemFilter
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK, GENERIC_REGION_PACK
 
 

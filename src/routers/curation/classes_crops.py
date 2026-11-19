@@ -5,12 +5,12 @@ from __future__ import annotations
 from fastapi import Query
 from fastapi.responses import JSONResponse
 
+from src.domain.item_filter import ItemFilter
 from src.routers.curation._common import OpenSearchDep, router
 from src.routers.curation._crop_params import CropBrowse
 from src.routers.curation._cursor_params import CursorQ
 from src.routers.curation._item_models import CropsPageResponse
 from src.routers.curation.crops_list import list_crops
-from src.services.curation.item_filter import ItemFilter
 
 
 @router.get(

@@ -11,16 +11,17 @@ from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import Depends, HTTPException, Query
 
+from src.domain.region_text import TextMatch
 from src.routers.curation._review_params import UnsetIfEmpty
 from src.services.curation.crop_listing import CropListQuery, build_crop_list_query
 from src.services.curation.diverse_limits import DIVERSE_BROWSE_MAX_K
 from src.services.curation.image_join import resolve_filter_join
-from src.services.curation.region_text_search import TextMatch, same_text_key
+from src.services.curation.region_text_search import same_text_key
 from src.services.embedding_spaces.readers import item_write_fields
 
 
 if TYPE_CHECKING:
-    from src.services.curation.item_filter import ItemFilter
+    from src.domain.item_filter import ItemFilter
 
 
 @dataclass(frozen=True)

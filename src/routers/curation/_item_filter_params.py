@@ -21,8 +21,8 @@ from fastapi.exceptions import RequestValidationError
 from src.domain.audit_math import AuditOutcome
 from src.domain.embedding_state import EmbeddingState
 from src.domain.geo_box import BOX_MESSAGE, POLYGON_MESSAGE, parse_geo_box, parse_geo_polygon
+from src.domain.item_filter import QUERY_IDS_MAX, ItemFilter, Origin, ReviewStatus
 from src.domain.viz_box import VIZ_BOX_MESSAGE, parse_viz_box
-from src.services.curation.item_filter import QUERY_IDS_MAX, ItemFilter, Origin, ReviewStatus
 
 
 TakenDate = Annotated[

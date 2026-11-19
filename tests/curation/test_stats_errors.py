@@ -54,7 +54,7 @@ async def _no_repository() -> list[dict[str, Any]]:
 # The dataset service raises its typed errors before it touches the database session.
 @pytest.mark.asyncio
 async def test_dataset_stats_unbuildable_filter_raises_the_typed_error() -> None:
-    from src.services.curation.item_filter import ItemFilter
+    from src.domain.item_filter import ItemFilter
     from src.services.curation.stats_dataset import build_dataset_stats
     from src.services.curation.stats_dataset_query import InvalidItemFilterError
 
@@ -71,7 +71,7 @@ async def test_dataset_stats_unbuildable_filter_raises_the_typed_error() -> None
 
 @pytest.mark.asyncio
 async def test_dataset_stats_failed_search_raises_the_typed_error() -> None:
-    from src.services.curation.item_filter import ItemFilter
+    from src.domain.item_filter import ItemFilter
     from src.services.curation.stats_dataset import build_dataset_stats
     from src.services.curation.stats_dataset_query import StatsQueryError
 

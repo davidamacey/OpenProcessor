@@ -7,7 +7,7 @@ from typing import Any, Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 # Runtime import: pydantic resolves the Literal annotation from module globals.
-from src.services.curation.item_filter import ItemFilter
+from src.domain.item_filter import ItemFilter
 
 
 class ExportYoloRequest(BaseModel):

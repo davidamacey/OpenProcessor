@@ -1,0 +1,122 @@
+"""The item filter: the predicates a list, search, stats or selection route builds its query from.
+
+A filter is a conjunction of predicates over stored items; a list inside one predicate is an OR.
+The database layer (``src/db``) imports this module, so it holds no service import: the clause
+builders that turn a filter into a query stay in :mod:`src.services.curation.item_filter`.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import uuid
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field, field_validator
+
+from src.domain.audit_math import AuditOutcome
+from src.domain.embedding_state import EmbeddingState
+from src.domain.geo_box import GeoBox, check_polygon
+from src.domain.region_text import TextMatch
+from src.domain.viz_box import VizBox, check_viz_box
+
+
+__all__ = [
+    'MAX_SELECTION_IDS',
+    'QUERY_IDS_MAX',
+    'ItemFilter',
+    'Origin',
+    'ReviewStatus',
+]
+
+Origin = Literal['detector', 'sam3', 'human', 'import', 'drawn']
+ReviewStatus = Literal['pending', 'validated', 'dismissed', 'excluded']
+
+# The most image or cluster ids one filter carries in a body; a query string stays at 200.
+MAX_SELECTION_IDS = 5000
+QUERY_IDS_MAX = 200
+
+
+class ItemFilter(BaseModel):
+    """Predicates over stored items. Every field unset = no constraint."""
+
+    model_config = ConfigDict(extra='forbid')
+
+    class_names: list[str] = Field(default_factory=list)
+    exclude_class_names: list[str] = Field(default_factory=list)
+    conf_min: float | None = Field(default=None, ge=0.0, le=1.0)
+    conf_max: float | None = Field(default=None, ge=0.0, le=1.0)
+    # Box area as a fraction of its image.
+    min_area: float | None = Field(default=None, ge=0.0, le=1.0)
+    max_area: float | None = Field(default=None, ge=0.0, le=1.0)
+    max_rank: int | None = Field(default=None, ge=1)
+    origin: list[Origin] = Field(default_factory=list)
+    embedding_state: list[EmbeddingState] = Field(default_factory=list)
+    review_status: list[ReviewStatus] = Field(default_factory=list)
+    # Ingest source tag (not the same thing as ``origin``).
+    source: str | None = None
+    class_id: int | None = None
+    # The items' clusters in the served partition (UUIDs, OR); the facet chips of one cluster open it.
+    cluster_uids: list[uuid.UUID] = Field(default_factory=list, max_length=MAX_SELECTION_IDS)
+    import_id: str | None = None
+    dataset_split: str | None = None
+    label_source: str | None = None
+    class_source: str | None = None
+    label_validated: bool | None = None
+    proposed_by_import: bool | None = None
+    on_negative_frame: bool | None = None
+    needs_new_class: bool | None = None
+    review_dismissed: bool | None = None
+    # Audited crops whose human verdict is one of these (the accuracy audit's report counts,
+    # listed): a drawn crop a person labelled and whose label still stands.
+    audit_outcome: list[AuditOutcome] = Field(default_factory=list)
+    min_blur_ratio: float | None = Field(default=None, ge=0.0)
+    classifier_conf_lt: float | None = Field(default=None, ge=0.0, le=1.0)
+    item_text: str | None = Field(default=None, max_length=200)
+    # Plate-text search on a box (`region_text_match_clause`): the item has a box whose folded
+    # text matches.
+    region_text: str | None = Field(default=None, max_length=200)
+    region_text_match: TextMatch = 'exact'
+    # The detector's own class (``detector_class_name``, by NAME like ``class_names``).
+    detector_class_names: list[str] = Field(default_factory=list)
+    # The detector's confidence: ``detector_conf_min`` inclusive, ``detector_conf_max``
+    # exclusive, so adjacent bands (the cluster facets' histogram bins) never overlap.
+    detector_conf_min: float | None = Field(default=None, ge=0.0, le=1.0)
+    detector_conf_max: float | None = Field(default=None, ge=0.0, le=1.0)
+    # A review tab id (one of ``review_tab_clauses.SIMPLE_TABS``): only the items that
+    # tab's queue matches, the same clauses ``GET /review/{tab}`` runs.
+    review_tab: str | None = None
+    # Provenance of an item a full-image SAM 3 pass wrote.
+    open_vocab_set: str | None = None
+    source_prompt: str | None = None
+    # True: only items the region gate skipped (``region_gate_skip`` set; the
+    # segmenter was never asked, so they are safe to re-run).
+    region_gate_skipped: bool | None = None
+    # Capture date range, inclusive days. Compared with the UTC capture time when the offset is
+    # known and with the wall-clock time (as if UTC) when it is not.
+    taken_from: dt.date | None = None
+    taken_to: dt.date | None = None
+    # Only items on these images (the map opens the list on the images of one cell).
+    image_ids: list[str] = Field(default_factory=list, max_length=MAX_SELECTION_IDS)
+    # Predicates about the item's image. Items carry no coordinate, so these are resolved to the
+    # matching images first (``ImageJoin``) and snapped to the project's location policy.
+    geo_bbox: GeoBox | None = None
+    geo_polygon: list[tuple[float, float]] | None = None
+    has_location: bool | None = None
+    near_dup_group: uuid.UUID | None = None
+    # A box drawn on the embedding scatter: the items whose cached projection point is inside it.
+    viz_box: VizBox | None = None
+
+    @field_validator('viz_box')
+    @classmethod
+    def _viz_box_not_inverted(cls, box: VizBox | None) -> VizBox | None:
+        return None if box is None else check_viz_box(box)
+
+    @field_validator('geo_polygon')
+    @classmethod
+    def _polygon_ring(
+        cls, vertices: list[tuple[float, float]] | None
+    ) -> list[tuple[float, float]] | None:
+        return None if vertices is None else check_polygon(vertices)
+
+    def is_empty(self) -> bool:
+        return self == type(self)()

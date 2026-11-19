@@ -17,7 +17,7 @@ from src.services.curation import review_tab_clauses, review_tabs
 
 
 if TYPE_CHECKING:
-    from src.services.curation.region_text_search import TextMatch
+    from src.domain.region_text import TextMatch
 
 
 def negative_frame_clause(on_negative_frame: bool) -> dict[str, Any]:

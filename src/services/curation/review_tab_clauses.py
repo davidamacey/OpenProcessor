@@ -10,7 +10,7 @@ subject-size limit that
 from __future__ import annotations
 
 from collections.abc import Callable
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.config.curation import PROBE_ENTROPY_REVIEW_MIN
 from src.config.region_fields import get_region_fields
@@ -27,12 +27,16 @@ from src.domain.ingest_class_sources import (
 from src.domain.region_boxes import box_query
 from src.services.curation import review_tabs
 from src.services.curation.class_sources import VLM_CLASS_SOURCES
-from src.services.curation.region_text_search import TextMatch, region_text_match_clause
+from src.services.curation.region_text_search import region_text_match_clause
 from src.services.curation.review_filter_specs import HAS_REJECTED_BOX, REGION_STATUS_FILTER_VALUES
 from src.services.curation.review_filters import REGION_STATUS_DEFAULT
 from src.services.curation.training_cohorts import LOW_CONFIDENCE_MAX
 from src.services.curation.vlm_class_attempt import EmptyClassReason
 from src.services.detection.region_text import active_confusables
+
+
+if TYPE_CHECKING:
+    from src.domain.region_text import TextMatch
 
 
 OUTLIER_SCORE_MAX = 0.65

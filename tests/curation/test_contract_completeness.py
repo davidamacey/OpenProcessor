@@ -11,10 +11,10 @@ from unittest.mock import AsyncMock
 import pytest
 
 from src.domain.embedding_state import EmbeddingState
+from src.domain.item_filter import Origin, ReviewStatus
 from src.routers.curation._stats_models import DatasetStatsResponse
 from src.routers.curation.stats import stats_dataset
 from src.services.curation import review_tabs
-from src.services.curation.item_filter import Origin, ReviewStatus
 from src.services.curation.review_filter_specs import EMBEDDING_STATE_LABELS, FILTER_SPECS
 from src.services.curation.stats_embedding import EmbeddingByState, embedding_summary
 
@@ -202,8 +202,8 @@ def test_the_error_bodies_are_typed_in_the_contract(
 
 
 def test_an_ordering_with_nothing_unranked_suggests_nothing() -> None:
+    from src.domain.item_filter import ItemFilter
     from src.services.curation.crop_orders import _embed_suggestion
-    from src.services.curation.item_filter import ItemFilter
 
     assert _embed_suggestion(ItemFilter(), 0) is None
     request = _embed_suggestion(ItemFilter(class_id=7), 2)
@@ -231,7 +231,7 @@ def test_counters_accumulate_beside_non_counter_detail() -> None:
 
 
 def test_every_spec_serves_its_filter_model_default() -> None:
-    from src.services.curation.item_filter import ItemFilter
+    from src.domain.item_filter import ItemFilter
     from src.services.curation.review_filters import ReviewFilters
 
     alias = {'class_name': 'class_names', 'exclude_class_name': 'exclude_class_names'}

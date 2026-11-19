@@ -10,9 +10,9 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field, model_validator
 
 from src.config import get_curation_config
+from src.domain.item_filter import MAX_SELECTION_IDS
 from src.services.curation.item_selection import (
     MAX_BULK_SELECTION,
-    MAX_SELECTION_IDS,
     ItemSelection,
     SelectionError,
     resolve_selection,

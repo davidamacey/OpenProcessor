@@ -13,18 +13,16 @@ supports ``wildcard`` queries and a normalizer, not fuzzy).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from src.config import get_region_fields
 from src.config.curation_accessors import items_index
 from src.domain.region_boxes import read_boxes
-from src.domain.region_text import fold
+from src.domain.region_text import TextMatch, fold
 
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
-
-TextMatch = Literal['exact', 'fuzzy', 'fragment']
 
 FUZZY_FUZZINESS = 1
 FUZZY_MAX_EXPANSIONS = 50

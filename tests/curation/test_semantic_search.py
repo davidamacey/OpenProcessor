@@ -21,8 +21,8 @@ from _msearch_fake import install_msearch
 from src.config import CurationConfig
 from src.core.exceptions import RequestRejectedError
 from src.domain.embedding_spaces import Target
+from src.domain.item_filter import ItemFilter
 from src.services.curation import semantic_search, semantic_search_run
-from src.services.curation.item_filter import ItemFilter
 
 
 PE_DIM = 1024
@@ -447,7 +447,7 @@ async def test_semantic_text_search_class_filter_is_the_knn_filter_and_the_count
     """The class filter reaches the kNN `filter` clause and the count with the same
     clauses; the count adds only the not-embedded clause."""
     from src.domain.embedding_state import not_embedded_clause
-    from src.services.curation.item_filter import ItemFilter
+    from src.domain.item_filter import ItemFilter
 
     fake_os = _fake_os([])
     await semantic_search.semantic_text_search(

@@ -14,7 +14,7 @@ from __future__ import annotations
 
 import re
 import unicodedata
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 
 if TYPE_CHECKING:
@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 
 # The char filter's pattern: everything that is not a letter or a decimal digit.
 NON_ALNUM_PATTERN = '[^\\p{L}\\p{Nd}]'
+
+# How a plate-text search matches a box's reading (``region_text_search``).
+TextMatch = Literal['exact', 'fuzzy', 'fragment']
 
 
 def _ascii_fold(ch: str) -> str:
