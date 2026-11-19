@@ -76,6 +76,7 @@ def _happy_routes(
         ('GET', '/openapi.json'): (200, {'openapi': '3.1.0', 'paths': {'/health': {}}}),
         ('GET', '/docs-assets/swagger-ui-bundle.js'): (200, 'x'),
         ('GET', '/docs-assets/redoc.standalone.js'): (200, 'x'),
+        ('GET', '/curation/projects'): (200, {'total': 1, 'projects': []}),
         ('POST', '/curation/projects'): (200, create),
         ('GET', P): (200, get_project),
         ('DELETE', P): (200, delete_project),
@@ -318,6 +319,36 @@ def test_near_dup_fails_when_groups_stay_stale(fake, tmp_path):
     assert 'still stale' in json.dumps(by_name(data)['near_dup']['evidence'])
 
 
+def _metrics_run(fake, tmp_path, *, total: int, project_label: str, args: tuple[str, ...] = ()):
+    routes = _happy_routes()
+    routes[('GET', '/metrics')] = (200, _metrics_text(project_label))
+    routes[('GET', '/curation/projects')] = (200, {'total': total, 'projects': []})
+    return run(fake(routes), tmp_path, '--only', 'metrics', *args)
+
+
+def test_metrics_demands_the_project_label_within_the_label_cap(fake, tmp_path):
+    proc, data = _metrics_run(fake, tmp_path, total=50, project_label='other')
+    assert proc.returncode == 1
+    assert any('labelled project="acc-test"' in e for e in by_name(data)['metrics']['evidence'])
+
+
+def test_metrics_accepts_other_above_the_label_cap_and_says_so(fake, tmp_path):
+    proc, data = _metrics_run(fake, tmp_path, total=51, project_label='other')
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+    assert '51 projects exceed the 50' in json.dumps(by_name(data)['metrics']['evidence'])
+
+
+def test_metrics_label_cap_is_an_option(fake, tmp_path):
+    proc, _ = _metrics_run(
+        fake,
+        tmp_path,
+        total=51,
+        project_label='acc-test',
+        args=('--metrics-max-project-labels', '100'),
+    )
+    assert proc.returncode == 0, proc.stdout + proc.stderr
+
+
 def test_failed_required_phase_exits_nonzero(fake, tmp_path):
     routes = _happy_routes()
     routes[('GET', '/health')] = (500, {'detail': 'boom'})
@@ -526,6 +557,13 @@ def test_list_prints_every_phase():
         assert name in out.split(), name
 
 
+def _metrics_text(project: str) -> str:
+    return (
+        f'op_ingest_images_total{{project="{project}",outcome="ok"}} 3\nop_queue_depth{{queue="embed"}} 0\n'
+        f'op_embedding_state_items{{project="{project}",state="embedded"}} 3\n'
+    )
+
+
 def test_train_promote_infer_delete_chain_forces_after_gate_failure(fake, tmp_path):
     routes = _happy_routes()
     job = 'job1'
@@ -549,13 +587,7 @@ def test_train_promote_infer_delete_chain_forces_after_gate_failure(fake, tmp_pa
     routes[('GET', f'{P}/train/promote/{job}/jobs/p1')] = (200, {'status': 'done'})
     routes[('POST', '/detect')] = (200, {'detections': []})
     routes[('DELETE', f'{P}/models/{name}')] = (200, {'unloaded': True})
-    routes[('GET', '/metrics')] = (
-        200,
-        (
-            'op_ingest_images_total{project="acc-test",outcome="ok"} 3\nop_queue_depth{queue="embed"} 0\n'
-            'op_embedding_state_items{project="acc-test",state="embedded"} 3\n'
-        ),
-    )
+    routes[('GET', '/metrics')] = (200, _metrics_text('acc-test'))
     f = fake(routes)
     proc, data = run(f, tmp_path, '--only', 'train,promote,infer,model_delete,metrics,teardown')
     assert proc.returncode == 0, proc.stdout + proc.stderr

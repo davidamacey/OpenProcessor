@@ -468,18 +468,25 @@ ph_model_delete() {
 }
 
 ph_metrics() {
+    local m missing=() warn=() label="$SLUG" total
+    # only the first OP_METRICS_MAX_PROJECT_LABELS slugs get their own label; the rest are `other`
+    api GET "${API_PREFIX}/projects?limit=1"; expect 200
+    total="$(jqb '.total')"
+    if [[ "$total" =~ ^[0-9]+$ ]] && ((total > METRICS_MAX_PROJECT_LABELS)); then
+        label=other
+        ev "note: ${total} projects exceed the ${METRICS_MAX_PROJECT_LABELS} metric labels; accepting project=\"other\" for ${SLUG}"
+    fi
     api GET /metrics; expect 200
-    local m missing=() warn=()
     for m in op_ingest_images_total op_queue_depth op_embedding_state_items; do
         grep -q "^${m}" "$BODY" || missing+=("$m")
     done
-    grep -Eq "^op_[a-z_]+\{[^}]*project=\"${SLUG}\"" "$BODY" || missing+=("any op_* series labelled project=\"${SLUG}\"")
+    grep -Eq "^op_[a-z_]+\{[^}]*project=\"${label}\"" "$BODY" || missing+=("any op_* series labelled project=\"${label}\"")
     for m in op_queue_oldest_item_age_seconds op_worker_up op_worker_last_heartbeat_timestamp_seconds op_opensearch_shards; do
         grep -q "^${m}" "$BODY" || warn+=("$m")
     done
     ((${#warn[@]})) && ev "note: series absent (not required): ${warn[*]}"
     ((${#missing[@]} == 0)) || fail "missing metric series: ${missing[*]}"
-    ev "required op_* series present, incl. per-project label"
+    ev "required op_* series present, incl. a series labelled project=\"${label}\""
     check_gpu_route
 }
 
