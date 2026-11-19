@@ -27,6 +27,7 @@ from src.services.curation.label_ops import undo
 from src.services.curation.label_ops.record import builder_for, write_recorded
 from src.services.curation.label_ops.store import NewLabelOp
 from src.services.curation.label_undo import step_back
+from src.services.curation.new_class_resolve import flag_items, resolve_items
 
 
 if TYPE_CHECKING:
@@ -295,3 +296,88 @@ def test_a_geometry_undo_puts_the_machine_box_back_and_a_second_has_nothing_to_u
     with pytest.raises(RequestRejectedError) as nothing:
         asyncio.run(undo_geometry(seeded.crops[0], expected_revision=2))
     assert nothing.value.detail['error'] == 'nothing_to_undo'
+
+
+# --- new-class flags and proposals --------------------------------------------------------------
+
+
+def _flag_state(seeded: Seeded, n: int) -> bool:
+    with psycopg.connect(seeded.pg.conninfo('super'), autocommit=True) as conn:
+        row = conn.execute(
+            'SELECT needs_new_class FROM item_state WHERE item_key = %s', (seeded.items[n],)
+        ).fetchone()
+    assert row is not None
+    return bool(row[0])
+
+
+def _propose(seeded: Seeded, n: int, label: str) -> None:
+    """The VLM proposed ``label`` for item ``n``: an opinion row, then the item folded again."""
+    from src.services.record.apply import apply
+    from src.services.record.context import fold_context
+
+    with psycopg.connect(seeded.pg.conninfo('super'), autocommit=True) as conn:
+        vlm = analyser(conn, kind='vlm', name='vlm')
+        conn.execute(
+            'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, outcome, '
+            "proposed_class) VALUES (%s, %s, 'vlm', %s, 'new_class_pending', %s)",
+            (seeded.items[n], seeded.project, vlm, label),
+        )
+
+    async def fold() -> None:
+        async with async_session_factory()() as session, project_tx(session, seeded.project):
+            await apply(
+                session,
+                seeded.project,
+                item_keys=[seeded.items[n]],
+                context=await fold_context(session, seeded.project),
+            )
+
+    asyncio.run(fold())
+
+
+def test_a_flag_marks_the_item_and_names_the_missing_item_as_missing(seeded: Seeded) -> None:
+    gone = wire(seeded.project, 'no-such-item').hex
+    done = asyncio.run(flag_items([seeded.crops[0], gone], note='a boat'))
+
+    assert (done.flagged, done.missing) == ([seeded.crops[0]], [gone])
+    assert [_flag_state(seeded, n) for n in range(2)] == [True, False]
+    assert len(asyncio.run(_op_kinds(seeded, 'flag_new_class'))) == 1
+
+
+async def _op_kinds(seeded: Seeded, kind: str) -> list[str]:
+    with psycopg.connect(seeded.pg.conninfo('super'), autocommit=True) as conn:
+        rows = conn.execute(
+            'SELECT status FROM label_operations WHERE project_id = %s AND kind = %s',
+            (seeded.project, kind),
+        ).fetchall()
+    return [r[0] for r in rows]
+
+
+def test_a_resolve_labels_only_the_open_proposals_of_the_term_and_a_step_back_undoes_it(
+    seeded: Seeded,
+) -> None:
+    _propose(seeded, 0, 'sidecar')
+    _propose(seeded, 1, 'kayak')
+    params = {
+        'label': 'sidecar',
+        'class_id': 0,
+        'class_name': 'car',
+        'label_source': 'new_class_proposal',
+        'created': False,
+    }
+    done = asyncio.run(resolve_items(seeded.crops[:3], params))
+
+    assert done.updated_ids == [seeded.crops[0]]
+    assert sorted(done.skipped) == sorted(seeded.crops[1:3]), 'another term, and no proposal'
+    state = seeded.state(0)
+    assert (state['class_id'], state['class_validated']) == (0, True)
+    assert seeded.state(1)['class_validated'] is False
+    assert asyncio.run(_op_kinds(seeded, 'resolve')) == ['written']
+
+    again = asyncio.run(resolve_items(seeded.crops[:1], params))
+    assert again.updated_ids == [], 'the item is decided now'
+
+    back = asyncio.run(step_back(seeded.crops[:1], require_history=True))
+    assert back.undone == [seeded.crops[0]]
+    assert seeded.state(0)['class_validated'] is False
+    assert _flag_state(seeded, 0), 'the proposal is open again'
