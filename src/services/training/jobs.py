@@ -20,7 +20,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.clients.storage.roots import build_rooted_store
 from src.config import get_curation_config
-from src.config.project_context import current_project, current_project_id
+from src.config.project_context import current_project_id, current_project_key
 from src.config.storage import storage_root_paths
 from src.core.logging import get_logger
 from src.db.repos import training_runs as runs_repo
@@ -114,7 +114,7 @@ async def start_run(
     prepared, registry, registry_json = await _prepare(spec)
     class_names = _class_names(registry, prepared)
     project = current_project_id()
-    slug = current_project().record.slug
+    project_key = current_project_key()
     params = {
         'campaign_id': campaign_id,
         'model_family': prepared.model_family,
@@ -123,7 +123,7 @@ async def start_run(
     }
 
     async def with_rows(tx: AsyncSession, job: JobRow) -> None:
-        prefix = run_prefix(slug, str(job.id))
+        prefix = run_prefix(project_key, str(job.id))
         snapshot_key = run_object_key(prefix, REGISTRY_SNAPSHOT_NAME)
         store = run_store()
         await asyncio.to_thread(store.write_atomic, snapshot_key, registry_json.encode('utf-8'))

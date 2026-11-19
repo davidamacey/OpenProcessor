@@ -23,8 +23,12 @@ from typing import TYPE_CHECKING, Any
 from opensearchpy.exceptions import OpenSearchException
 
 from src.clients.exiftool_client import ExifToolError, get_exiftool_client
+from src.clients.storage.roots import build_rooted_store
 from src.config.env import env_optional_str
+from src.config.project_context import current_project_key
+from src.config.storage import storage_root_paths
 from src.core.logging import get_logger
+from src.domain.storage_keys import store_kind_key
 from src.services.curation.derived_files import (
     CropCut,
     DerivedPhoto,
@@ -454,8 +458,18 @@ async def copy_image_jobs(
     }
 
 
-def allocate_export_dir(root: Path, now: datetime) -> Path:
-    """Claim a new auto-named export directory under ``root``.
+def exports_key(*parts: str) -> str:
+    """The key of the bound project's exports folder, or of a part below it."""
+    return store_kind_key(str(current_project_key()), 'exports', *parts)
+
+
+def export_path(key: str, *, write: bool = False) -> Path:
+    """The local path of an export key (the folder is on the local store)."""
+    return build_rooted_store(storage_root_paths()).local_path_for(key, write=write)
+
+
+def allocate_export_dir(parent_key: str, now: datetime) -> str:
+    """Claim a new auto-named export folder under ``parent_key``; returns its key.
 
     The name is the UTC timestamp (``%Y%m%dT%H%M%SZ``, the shape
     ``export_retention`` recognises). Two exports started in the same second
@@ -463,15 +477,16 @@ def allocate_export_dir(root: Path, now: datetime) -> Path:
     first's labels and manifest, so the clock is advanced a second at a time
     until ``mkdir`` claims a directory that did not exist.
     """
-    root.mkdir(parents=True, exist_ok=True)
     while True:
-        candidate = root / now.strftime('%Y%m%dT%H%M%SZ')
+        key = f'{parent_key}/{now.strftime("%Y%m%dT%H%M%SZ")}'
+        candidate = export_path(key, write=True)
+        candidate.parent.mkdir(parents=True, exist_ok=True)
         try:
             candidate.mkdir()
         except FileExistsError:
             now += timedelta(seconds=1)
             continue
-        return candidate
+        return key
 
 
 def atomic_write_text(path: Path, payload: str) -> None:

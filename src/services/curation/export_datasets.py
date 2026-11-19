@@ -77,7 +77,7 @@ def scan_export_datasets() -> list[dict[str, Any]]:
     if not root.is_dir():
         return []
     try:
-        current: str | None = str(resolve_current_export_dir(cfg))
+        current: str | None = str(resolve_current_export_dir())
     except FileNotFoundError:
         current = None
     rows: list[dict[str, Any]] = []
@@ -94,7 +94,7 @@ def scan_export_datasets() -> list[dict[str, Any]]:
             continue
         profile = SingleClassExportProfile(name=d.name)
         try:
-            profile_current: str | None = str(resolve_current_single_class_dir(profile, cfg))
+            profile_current: str | None = str(resolve_current_single_class_dir(profile))
         except FileNotFoundError:
             profile_current = None
         for v in sorted(d.iterdir()):

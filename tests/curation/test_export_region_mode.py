@@ -156,3 +156,6 @@ async def test_item_crop_mode_crops_the_written_image(tmp_path, monkeypatch, pho
     written = next((Path(result.export_dir) / 'images').rglob('crop-0.jpg'))
     # Cropped to the parent region, and not upscaled past the source size.
     assert Image.open(written).size == (200, 100)
+
+
+pytestmark = pytest.mark.usefixtures('export_store')

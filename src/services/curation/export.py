@@ -55,7 +55,6 @@ from __future__ import annotations
 import asyncio
 import json
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.config import CurationConfig, get_curation_config
@@ -95,6 +94,8 @@ from src.services.curation.export_support import (
     allocate_export_dir,
     atomic_symlink_flip,
     atomic_write_text,
+    export_path,
+    exports_key,
     frozen_test_sha_of,
     label_content_sha,
     scroll_hits,
@@ -114,6 +115,7 @@ from src.services.embedding_spaces.readers import item_write_fields
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
+    from pathlib import Path
 
     from src.domain.item_filter import ItemFilter
     from src.services.curation.export_images import _ExportImage
@@ -122,14 +124,13 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-def resolve_current_export_dir(config: CurationConfig | None = None) -> Path:
-    """Resolve the current export directory via the ``current`` symlink.
+def resolve_current_export_dir() -> Path:
+    """Resolve the bound project's current export directory via the ``current`` symlink.
 
     Raises:
         FileNotFoundError: no ``current`` symlink/dir exists yet.
     """
-    cfg = config or get_curation_config()
-    current = cfg.export_root / 'current'
+    current = export_path(exports_key('current'))
     if not (current.is_symlink() or current.exists()):
         msg = 'no current export symlink found'
         raise FileNotFoundError(msg)
@@ -188,7 +189,7 @@ class GenericYoloExportService:
     async def export_dataset(
         self,
         *,
-        export_dir: Path | None = None,
+        export_name: str | None = None,
         version_tag: str = '',
         seed: int = 42,
         max_images: int | None = None,
@@ -278,11 +279,12 @@ class GenericYoloExportService:
         )
         names = dense_class_names(registry_file, id_map)
 
-        resolved_export_dir = (
-            Path(export_dir)
-            if export_dir
-            else allocate_export_dir(self.config.export_root, datetime.now(UTC))
+        export_key = (
+            exports_key(export_name)
+            if export_name
+            else allocate_export_dir(exports_key(), datetime.now(UTC))
         )
+        resolved_export_dir = export_path(export_key, write=True)
         images_root = resolved_export_dir / 'images'
         labels_root = resolved_export_dir / 'labels'
         for split in ('train', 'val', 'test'):
@@ -395,7 +397,7 @@ class GenericYoloExportService:
         manifest_path = resolved_export_dir / ARTIFACT_FILENAMES['manifest']
         atomic_write_text(manifest_path, json.dumps(manifest, indent=2))
 
-        current_symlink = self.config.export_root / 'current'
+        current_symlink = export_path(exports_key('current'), write=True)
         atomic_symlink_flip(current_symlink, resolved_export_dir)
         await self._prune_old_exports()
 

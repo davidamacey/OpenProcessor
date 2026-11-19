@@ -37,7 +37,7 @@ from src.services.curation.dataset_import.scan import detect_format
 if TYPE_CHECKING:
     from pathlib import Path
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures('export_store')]
 
 
 def _codes(scan) -> dict[str, int]:

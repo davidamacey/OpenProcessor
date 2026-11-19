@@ -49,6 +49,9 @@ async def test_a_queued_bakeoff_pins_its_run_and_its_export(
 ) -> None:
     monkeypatch.setattr(export_retention, '_run_export_dirs', set)  # the runs have no rows here
     export_root = tmp_path / 'exports'
+    # No bound project here: the project's ``current`` link is the one under this folder.
+    monkeypatch.setattr(export_retention, 'exports_key', lambda *parts: '/'.join(parts))
+    monkeypatch.setattr(export_retention, 'export_path', lambda key, **_: export_root / key)
     scored = export_root / '20260101T000000Z'
     spare = export_root / '20260102T000000Z'
     for d in (scored, spare):
@@ -59,7 +62,7 @@ async def test_a_queued_bakeoff_pins_its_run_and_its_export(
 
     assert await _in_thread(collect_active_bakeoff_run_ids) == {run_id}
 
-    pins = await _in_thread(lambda: collect_export_pins(export_root=export_root))
+    pins = await _in_thread(lambda: collect_export_pins())
     assert scored.resolve() in pins
     assert plan_export_prune(export_root, 1, pins) == []
     pinned = await _in_thread(collect_active_bakeoff_run_ids)

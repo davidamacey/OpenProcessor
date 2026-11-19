@@ -31,6 +31,8 @@ PYTHON_SERVICES = (
     'curation-evaluator',
     'curation-trainer',
 )
+# The services that write exports (api-py) or training run files (api-py: the snapshot; the trainer).
+STORE_WRITERS = ('api-py', 'curation-trainer')
 HARNESS = REPO_ROOT / 'docker' / 'test' / 'compose.yml'
 
 
@@ -78,10 +80,18 @@ def test_the_front_and_the_engine_write_the_store(name: str) -> None:
     assert mount == {'source': STORE_VOLUME, 'read_only': False, 'subpath': None}
 
 
-@pytest.mark.parametrize('name', PYTHON_SERVICES)
+@pytest.mark.parametrize('name', [n for n in PYTHON_SERVICES if n not in STORE_WRITERS])
 def test_python_reads_the_store_and_never_writes_it(name: str) -> None:
     mount = mounts(_services()[name])['/data/store']
     assert mount == {'source': STORE_VOLUME, 'read_only': True, 'subpath': None}
+
+
+@pytest.mark.parametrize('name', STORE_WRITERS)
+def test_the_services_that_write_exports_and_run_files_mount_the_store_read_write(
+    name: str,
+) -> None:
+    mount = mounts(_services()[name])['/data/store']
+    assert mount == {'source': STORE_VOLUME, 'read_only': False, 'subpath': None}
 
 
 @pytest.mark.parametrize('name', ['api', 'frame-engine', *PYTHON_SERVICES])

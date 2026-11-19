@@ -157,3 +157,6 @@ async def test_a_failed_strip_fails_that_image_and_never_copies_it_whole(
     _, error = export_support._copy_file(job, True)
     assert 'GPS strip' in (error or '')
     assert not (tmp_path / 'out' / 'gps.jpg').exists()
+
+
+pytestmark = pytest.mark.usefixtures('export_store')

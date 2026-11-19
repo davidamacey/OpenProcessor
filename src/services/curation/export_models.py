@@ -16,8 +16,6 @@ from typing import TYPE_CHECKING, Literal
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from src.services.curation.export_split import SplitMode
 
 
@@ -145,8 +143,6 @@ class SingleClassExportProfile:
     val_ratio: float = 0.1
     # test_ratio is whatever remains: 1 - train_ratio - val_ratio.
 
-    # Absolute output root override. None = `CurationConfig.export_root / name`.
-    output_root: Path | None = None
     current_link_name: str = 'current'
 
     # Recorded in the manifest so a consumer can tell a narrowed export

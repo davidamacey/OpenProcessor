@@ -39,10 +39,11 @@ class _Registry:
 @pytest.fixture
 def run_env(pg, job_env, producer, wakes, monkeypatch, tmp_path: Path) -> Iterator[SimpleNamespace]:
     project = make_project(pg)
-    [(slug,)] = sql(pg, 'SELECT slug FROM projects WHERE id = %s', project)
+    [(slug, lock_key)] = sql(pg, 'SELECT slug, lock_key FROM projects WHERE id = %s', project)
     store = RootedStore(
         {
             'projects': tmp_path / 'projects',
+            'store': tmp_path / 'store',
             'source': tmp_path,
             'models': tmp_path,
             'cache': tmp_path,
@@ -69,6 +70,8 @@ def run_env(pg, job_env, producer, wakes, monkeypatch, tmp_path: Path) -> Iterat
         'read_export_identity',
         lambda _dir: lineage.ExportIdentity('ds-sha', 'frozen-sha', 'label-sha', 'v1'),
     )
-    record = SimpleNamespace(id=project, slug=slug)
+    record = SimpleNamespace(id=project, slug=slug, lock_key=lock_key)
     with project_context.bind_project(record):  # type: ignore[arg-type]
-        yield SimpleNamespace(pg=pg, project=project, slug=slug, store=store, producer=producer)
+        yield SimpleNamespace(
+            pg=pg, project=project, slug=slug, lock_key=lock_key, store=store, producer=producer
+        )

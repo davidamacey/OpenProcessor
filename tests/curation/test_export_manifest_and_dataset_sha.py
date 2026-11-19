@@ -11,7 +11,12 @@ import pytest
 from curation.export_fakes import FakeOpenSearch, generic_service, make_registry
 from src.config import CurationConfig
 from src.services.curation.export import GenericYoloExportService, resolve_current_export_dir
-from src.services.curation.export_support import frozen_test_sha_of, label_content_sha
+from src.services.curation.export_support import (
+    export_path,
+    exports_key,
+    frozen_test_sha_of,
+    label_content_sha,
+)
 
 
 def test_label_content_sha_tracks_content_and_class_names(tmp_path: Path):
@@ -33,9 +38,8 @@ def test_label_content_sha_tracks_content_and_class_names(tmp_path: Path):
 
 
 def test_resolve_current_export_dir_missing_raises(tmp_path):
-    cfg = CurationConfig(export_root=tmp_path / 'exports')
     with pytest.raises(FileNotFoundError):
-        resolve_current_export_dir(cfg)
+        resolve_current_export_dir()
 
 
 @pytest.mark.asyncio
@@ -69,7 +73,7 @@ async def test_export_dataset_writes_manifest_and_labels(tmp_path):
     assert result.classes_with_objects == 2
     assert result.split_counts.test == 1  # crop-1's test_holdout=True is honored
 
-    current_link = tmp_path / 'exports' / 'current'
+    current_link = export_path(exports_key('current'))
     assert current_link.resolve() == Path(result.export_dir).resolve()
 
     manifest = json.loads(Path(result.manifest_path).read_text())
@@ -183,8 +187,7 @@ async def test_current_symlink_resolves_to_export_dir(tmp_path):
     ]
     service = generic_service(tmp_path, docs, ['car'])
     result = await service.export_dataset(copy_images=False)
-    cfg = service.config
-    resolved = resolve_current_export_dir(cfg)
+    resolved = resolve_current_export_dir()
     assert resolved == Path(result.export_dir).resolve()
 
 
@@ -500,3 +503,6 @@ async def test_export_refuses_a_truncated_image_join(tmp_path, monkeypatch):
         await service.export_dataset(
             version_tag='g2', copy_images=False, item_filter=ItemFilter(has_location=True)
         )
+
+
+pytestmark = pytest.mark.usefixtures('export_store')

@@ -19,8 +19,7 @@ dataset.
 from __future__ import annotations
 
 import json
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, HTTPException, Query
 
@@ -39,6 +38,10 @@ from src.services.curation.export_single_class import (
     resolve_current_single_class_dir,
 )
 from src.services.near_duplicates.collapse import NoCurrentRunError
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 def _profile_from_request(payload: ExportSingleClassRequest) -> SingleClassExportProfile:
@@ -77,7 +80,7 @@ async def export_single_class(
     service = SingleClassExportService(opensearch, profile=_profile_from_request(payload))
     try:
         result = await service.export(
-            export_dir=Path(payload.export_dir) if payload.export_dir else None,
+            export_name=payload.export_dir,
             version_tag=payload.version_tag,
             seed=payload.seed,
             skip_test_split=payload.skip_test_split,

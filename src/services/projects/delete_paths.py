@@ -22,9 +22,9 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 
-def _require_project_scoped_path(path: Path, shared_root: Path, slug: str) -> None:
+def _require_project_scoped_path(path: Path, shared_root: Path, name: str) -> None:
     """m1 / P3F pass-3 m-a: require ``path`` to resolve to
-    ``<shared_root>/<slug>`` itself, or a proper descendant of it --
+    ``<shared_root>/<name>`` itself, or a proper descendant of it --
     never ``shared_root`` itself (a corrupted/hand-edited registry
     ``resources`` record pointing straight at the multi-project root
     would otherwise let a delete wipe every sibling project's dir), and
@@ -37,7 +37,7 @@ def _require_project_scoped_path(path: Path, shared_root: Path, slug: str) -> No
     independently-computed ``shared_root`` (never derived from the path
     being checked), and it always raises the plan's ``path_escape``
     code, never ``internal_isolation_error``."""
-    project_root = (shared_root / slug).resolve()
+    project_root = (shared_root / name).resolve()
     try:
         path.resolve().relative_to(project_root)
     except ValueError:
@@ -45,27 +45,36 @@ def _require_project_scoped_path(path: Path, shared_root: Path, slug: str) -> No
         raise rejection(500, 'path_escape', f'refusing to delete outside {project_root}') from None
 
 
-def _project_scoped_dirs(record: ProjectRecord) -> list[tuple[Path, Path]]:
-    """Every one of the project's own dirs, paired with the shared
-    root each must resolve strictly inside (§4 step 6: "a path outside
-    refuses"). A new project's dirs are siblings under
+def _project_scoped_dirs(record: ProjectRecord) -> list[tuple[Path, Path, str]]:
+    """Every one of the project's own dirs as ``(path, shared root, name)``: the path must
+    resolve strictly inside ``shared root / name`` (§4 step 6: "a path outside
+    refuses"). The exports folder of a project with a key is in the store: ``(export_root,
+    <store>/projects, <key>)``. A new project's dirs are siblings under
     ``OP_PROJECTS_DATA_ROOT`` (exports, class registry, bakeoff eval) or
     under the deployment ``state_dir``/jobs roots (uploads, job dirs,
     autolabel state) -- never under ``default``'s own dirs, which
     :func:`resources_for_new` never nests anything into."""
     from src.config.curation_accessors import base_curation_config
     from src.config.projects import projects_data_root
+    from src.config.storage import store_local_dir
 
     base = base_curation_config()
     data_root = projects_data_root()
     state_projects_root = base.state_dir / 'projects'
+    store = store_local_dir()
+    exports = (
+        (record.resources.export_root, store / 'projects', str(record.lock_key))
+        if store is not None and record.lock_key is not None
+        else (record.resources.export_root, data_root, record.slug)
+    )
+    slug = record.slug
     return [
-        (record.resources.export_root, data_root),
-        (record.resources.class_registry_path.parent, data_root),
-        (record.resources.bakeoff_eval_root, data_root),
-        (record.resources.project_state_dir, state_projects_root),
-        (record.resources.upload_root, state_projects_root),
-        (record.resources.bakeoff_results_dir, state_projects_root),
+        exports,
+        (record.resources.class_registry_path.parent, data_root, slug),
+        (record.resources.bakeoff_eval_root, data_root, slug),
+        (record.resources.project_state_dir, state_projects_root, slug),
+        (record.resources.upload_root, state_projects_root, slug),
+        (record.resources.bakeoff_results_dir, state_projects_root, slug),
     ]
 
 
@@ -79,8 +88,8 @@ def _validate_delete_paths(record: ProjectRecord) -> None:
     same escape again) with the indexes already gone. Called as a
     preflight in :func:`delete_project_finish`, before the drain wait,
     model unload or index delete."""
-    for path, shared_root in _project_scoped_dirs(record):
-        _require_project_scoped_path(path, shared_root, record.slug)
+    for path, shared_root, name in _project_scoped_dirs(record):
+        _require_project_scoped_path(path, shared_root, name)
 
 
 async def _delete_dirs(record: ProjectRecord) -> None:
@@ -90,5 +99,5 @@ async def _delete_dirs(record: ProjectRecord) -> None:
     function has its own unit-test callers) rather than trusting that
     nothing mutated ``record.resources`` in between."""
     _validate_delete_paths(record)
-    for path, _shared_root in _project_scoped_dirs(record):
+    for path, _shared_root, _name in _project_scoped_dirs(record):
         shutil.rmtree(path, ignore_errors=True)

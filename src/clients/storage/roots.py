@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, BinaryIO
 
 from src.clients.storage.base import BlobStat, BlobStore, ReadOnlyRootError
 from src.clients.storage.local import LocalFsStore
-from src.domain.storage_keys import make_key, parse_key
+from src.domain.storage_keys import is_store_writable, make_key, parse_key
 
 
 if TYPE_CHECKING:
@@ -15,7 +15,8 @@ if TYPE_CHECKING:
 
     from src.config.storage import StorageRootPaths
 
-READ_ONLY_ROOTS = frozenset({'source', 'store'})
+# ``store`` is read only except three kinds of derived file (``is_store_writable``).
+READ_ONLY_ROOTS = frozenset({'source'})
 # Roots that exist only when a setting names a directory for them: the setting a message points at.
 _ROOT_SETTINGS = {'store': 'OP_STORAGE_URL (a file:// URL)'}
 # A project's bake-off results stay where 0.6.0 put them: ``<slug>/bakeoff_jobs/out/<job_id>``.
@@ -52,6 +53,9 @@ class RootedStore:
         parsed = parse_key(key)
         if write and parsed.root in READ_ONLY_ROOTS:
             raise ReadOnlyRootError(f'storage root {parsed.root!r} is read only')
+        if write and parsed.root == 'store' and not is_store_writable(parsed.parts):
+            msg = f'storage key {key!r} is read only: only exports, training and snapshots may be written'
+            raise ReadOnlyRootError(msg)
         if not parsed.parts:
             raise ValueError(f'storage key names a root, not an object: {key!r}')
         parts = parsed.parts

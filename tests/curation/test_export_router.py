@@ -565,3 +565,6 @@ async def test_export_preview_handler_passes_the_export_options_and_serves_the_c
     assert response.image_count == 1
     assert response.images_dropped_not_fully_labeled == 38
     assert response.warning == 'Only 1 image would be exported.'
+
+
+pytestmark = pytest.mark.usefixtures('export_store')
