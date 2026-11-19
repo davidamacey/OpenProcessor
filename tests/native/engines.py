@@ -131,6 +131,14 @@ def _detect_tensors(input_size: int) -> dict[str, Any]:
     }
 
 
+def _ocr_quad() -> np.ndarray:
+    """The stub's quad per OCR line (``ocr_quads`` in ``native/frame_engine/src/stub.rs``): the 10% to
+    90% rectangle of the stub frame in frame pixels, corners clockwise from the top left, in f32."""
+    w, h = (np.float32(v) for v in STUB_SIZE)
+    lo, hi = np.float32(0.1), np.float32(0.9)
+    return np.array([lo * w, lo * h, hi * w, lo * h, hi * w, hi * h, lo * w, hi * h], np.float32)
+
+
 def stub_outputs(plan: wire.EnginePlan, rows: int) -> dict[str, Any]:
     """The tensors the stub gives for ``plan`` (``native/frame_engine/src/stub.rs``): ``rows`` is the
     number of stored boxes, or the two detections; arrays, and lists of bytes for BYTES."""
@@ -158,7 +166,7 @@ def stub_outputs(plan: wire.EnginePlan, rows: int) -> dict[str, Any]:
         wire.FACE_OVERFLOW: np.zeros(1, np.int32),
         wire.FACE_EMBEDDINGS: _vectors(d, FACE_DIM),
         wire.FACE_EMBEDDED: np.ones(d, np.bool_),
-        wire.OCR_QUADS: np.zeros((d, 8), np.float32),
+        wire.OCR_QUADS: np.tile(_ocr_quad(), (d, 1)),
         wire.OCR_TEXTS: [b'STOP', 'caf\u00e9'.encode()],
         wire.OCR_SCORES: np.full(d, 0.9, np.float32),
         wire.OCR_CHAR_MIN: np.full(d, 0.8, np.float32),
