@@ -132,6 +132,45 @@ def test_a_chip_shows_the_colour_its_boxes_are_ringed_in(stub, page, app_url):
     )
 
 
+def _label_overlaps(page) -> list[tuple[str, str]]:
+    return page.evaluate(
+        """() => {
+            const labels = [...document.querySelectorAll(
+              '[role=dialog] [data-testid=box-label]')].map(el => (
+              {text: el.textContent.trim(), r: el.getBoundingClientRect()}));
+            const hits = [];
+            for (let i = 0; i < labels.length; i++)
+              for (let j = i + 1; j < labels.length; j++) {
+                const a = labels[i].r, b = labels[j].r;
+                if (a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)
+                  hits.push([labels[i].text, labels[j].text]);
+              }
+            return hits;
+        }"""
+    )
+
+
+def test_box_labels_do_not_cover_each_other_at_either_width(stub, page, app_url):
+    _open_source_image(stub, page, app_url, _two_versions())
+    expect(page.get_by_test_id('detector-toggles')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert page.get_by_test_id('box-label').count() == 5
+    assert _label_overlaps(page) == []
+    page.set_viewport_size({'width': 430, 'height': 900})
+    page.wait_for_function(
+        "document.querySelector('[role=dialog] [data-testid=detector-toggles]').getBoundingClientRect().right <= 430"
+    )
+    # the layout is redone when the picture's size changes
+    page.wait_for_function(
+        """() => {
+            const ls = [...document.querySelectorAll('[role=dialog] [data-testid=box-label]')]
+              .map(e => e.getBoundingClientRect());
+            return ls.every((a, i) => ls.every((b, j) => i >= j || !(a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom)));
+        }"""
+    )
+    assert _label_overlaps(page) == []
+    shot(page, 'box-labels-apart', widths=(1440, 430))
+
+
 def test_nothing_overflows_at_430_px(stub, page, app_url):
     _open_source_image(stub, page, app_url, _two_versions())
     toggles = page.get_by_test_id('detector-toggles')

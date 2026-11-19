@@ -197,4 +197,45 @@ describe('BoxLayer', () => {
       expect(ring(el, 'fromA')).not.toContain('outline-detector');
     });
   });
+
+  describe('labels', () => {
+    const near = [
+      box({ crop_id: 'one', label: 'first', bbox_norm: [0.1, 0.4, 0.3, 0.8] }),
+      box({ crop_id: 'two', label: 'second', bbox_norm: [0.15, 0.4, 0.35, 0.8] }),
+      box({ crop_id: 'far', label: 'far', bbox_norm: [0.8, 0.4, 0.9, 0.8] }),
+    ];
+    const lefts: Record<string, number> = { first: 40, second: 60, far: 300 };
+
+    function measured(): () => void {
+      const real = HTMLElement.prototype.getBoundingClientRect;
+      HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+        const left = lefts[this.textContent?.trim() ?? ''];
+        if (left === undefined || this.dataset.testid !== 'box-label')
+          return real.call(this);
+        const lift = Number(
+          /translateY\(-?([\d.]+)px\)/.exec(this.style.transform)?.[1] ?? 0,
+        );
+        return { left, top: 100 - lift, width: 50, height: 14 } as DOMRect;
+      };
+      return () => (HTMLElement.prototype.getBoundingClientRect = real);
+    }
+
+    it('lifts a label that would cover another and leaves the others in place', async () => {
+      const restore = measured();
+      try {
+        const el = render({ boxes: near });
+        await Promise.resolve();
+        flushSync();
+        const label = (text: string) =>
+          [...el.querySelectorAll<HTMLElement>('[data-testid="box-label"]')].find(
+            (l) => l.textContent?.trim() === text,
+          )!;
+        expect(label('first').style.transform).toBe('');
+        expect(label('second').style.transform).toMatch(/translateY\(-\d+(\.\d+)?px\)/);
+        expect(label('far').style.transform).toBe('');
+      } finally {
+        restore();
+      }
+    });
+  });
 });
