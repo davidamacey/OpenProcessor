@@ -7,19 +7,28 @@ with, one decode lane and one worker.
 ``setup-openprocessor.sh`` mirrors the values (``_frame_engine_sizes_for_profile``) and
 ``openprocessor gpu plan`` sizes the engine from them (``scripts/lib/cli_gpu.sh``).
 
+The smallest sizes are derived, not guessed: ``_need_bytes`` below is the engine's own frame-budget
+rule (``native/frame_engine/src/photo/budget.rs`` ``need_bytes``, held to the engine's goldens), and
+the sizes must hold the largest photo the lane rule is sized for with every branch, plus the colour
+tables the engine's defaults allow.
+
 The minimal profile's models take its whole 8 GB budget, so the engine (a core service) runs
-about 1.1 GB over it at its working size; docs-site/docs/deployment/gpu-sizing.mdx states that allowance.
+about 1.5 GB over it at the smallest sizes; docs-site/docs/deployment/gpu-sizing.mdx states that allowance.
 """
 
 from __future__ import annotations
 
 import json
+import math
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+
+from src.domain.derived_keys import RENDITIONS
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'scripts' / 'codegen'))
@@ -47,11 +56,98 @@ SETTINGS = ('region_mib', 'pool_mib', 'budget_mib', 'lanes', 'workers')
 #: The free memory each profile's own models need (setup-openprocessor.sh _triton_need_gb).
 MODELS_MIB = {'minimal': 8192, 'small': 10240, 'standard': 12288, 'full': 17408}
 WORKING = (1024, 4096, 2048, 16, 16)
-SMALLEST = (16, 64, 64, 1, 1)
-#: The documented overrun of the minimal profile's model budget by the engine's working size
-#: (gpu-sizing). 1024 MiB was measured on the Python engine (CuPy, NVRTC); the native engine's
-#: working size is re-measured at the chapter 1 gate and this value follows that measurement.
-MINIMAL_ALLOWANCE_MIB = 1104
+#: Region, pool cap, frame budget, lanes, workers: what the formulas below give for one photo of
+#: ``SIZED_FOR_MEGAPIXELS`` (``_smallest_budget_mib``, ``_smallest_pool_mib``).
+SMALLEST = (16, 282, 185, 1, 1)
+#: The documented overrun of the minimal profile's model budget by the engine at the smallest sizes
+#: (gpu-sizing): context, region, pool cap and one decode lane's nvJPEG buffers (``_engine_mib``).
+#: The context is a planning figure; the chapter 1 gate measures the rest and this value follows.
+MINIMAL_ALLOWANCE_MIB = 1533
+SIZING_DOC = ROOT / 'docs-site' / 'docs' / 'deployment' / 'gpu-sizing.mdx'
+RENDITIONS_GOLDEN = ROOT / 'native/frame_engine/tests/golden/renditions.json'
+ENGINE_SRC = ROOT / 'native' / 'frame_engine' / 'src'
+#: The device bytes of the engine's own start-up weight sets, in the pool: 196,068 bytes were in
+#: use beside one colour table in the 2026-11-19 gate log (gate row 3); rounded up to one MiB.
+WEIGHTS_MIB = 1
+
+
+def _read_const(path: str, pattern: str) -> int:
+    m = re.search(pattern, (ENGINE_SRC / path).read_text())
+    assert m, f'{pattern} not found in {path}'
+    return int(m.group(1))
+
+
+#: ``colour/classify.rs`` ``TABLE_ENTRIES`` entries of 3 bytes: one wide-gamut colour table.
+COLOUR_TABLE_MIB = (
+    (1 << _read_const('colour/classify.rs', r'TABLE_ENTRIES: usize = 1 << (\d+)')) * 3
+) // lane_budget.MIB
+#: ``settings.rs`` default of ``OP_FRAME_ENGINE_COLOUR_TABLES``.
+DEFAULT_COLOUR_TABLES = _read_const('settings.rs', r'colour_tables: (\d+),')
+#: The widest output of the shipped plans: the largest stored rendition (``derived_keys``); the
+#: models take at most 960 (OCR detector) and the OCR's ``det_max_side`` 1920 applies to
+#: ``det_limit`` ``min`` only.
+WIDEST_OUTPUT = max(r.long_side for r in RENDITIONS)
+SIDES = tuple(r.long_side for r in RENDITIONS)
+
+
+def _fit_size(w: int, h: int, side: int) -> tuple[int, int]:
+    """``geometry.rs`` ``fit_size``: Pillow ``thumbnail``'s size."""
+    if w <= side and h <= side:
+        return w, h
+    aspect = w / h
+
+    def pick(n: float, key: Callable[[float], float]) -> int:
+        lo, hi = math.floor(n), math.ceil(n)
+        return max(1, hi if key(hi) < key(lo) else lo)
+
+    if aspect >= 1.0:
+        return side, pick(side / aspect, lambda n: 0.0 if n == 0 else abs(aspect - side / n))
+    return pick(side * aspect, lambda n: abs(aspect - n / side)), side
+
+
+def _need_bytes(w: int, h: int, orientation: int, sides: tuple[int, ...]) -> int:
+    """``photo/budget.rs`` ``need_bytes``: the decoded frame, twice while an EXIF tag other than 1
+    is applied, or the frame and the resample scratch (``rows x widest output x 12``) when more."""
+    frame = w * h * 3
+    held = 2 * frame if orientation != 1 else frame
+    ow, rows = (h, w) if 5 <= orientation <= 8 else (w, h)
+    widths = [_fit_size(ow, rows, s)[0] for s in sides]
+    return max(held, frame + rows * max(widths, default=0) * 12)
+
+
+def _worst_photo_need_bytes(megapixels: float) -> int:
+    """The largest ``need_bytes`` of any JPEG of at most ``megapixels`` under the shipped
+    renditions, either orientation. The scratch grows with the rows, so a square photo is the
+    worst (``test_the_worst_photo_of_the_sized_megapixels_is_square``)."""
+    pixels = int(megapixels * 1e6)
+    worst = 0
+    for rows in range(WIDEST_OUTPUT, math.isqrt(pixels) + 1):
+        w, h = pixels // rows, rows
+        worst = max(worst, _need_bytes(w, h, 1, SIDES), _need_bytes(w, h, 6, SIDES))
+        worst = max(worst, _need_bytes(h, w, 1, SIDES), _need_bytes(h, w, 6, SIDES))
+    return worst
+
+
+def _smallest_budget_mib() -> int:
+    """The worst photo's need plus the lane rule's headroom, whole MiB."""
+    need = _worst_photo_need_bytes(lane_budget.SIZED_FOR_MEGAPIXELS)
+    return math.ceil(need * (100 + lane_budget.HEADROOM_PERCENT) / 100 / lane_budget.MIB)
+
+
+def _smallest_pool_mib() -> int:
+    """The budget, the colour tables outside it, and the weight sets."""
+    return _smallest_budget_mib() + DEFAULT_COLOUR_TABLES * COLOUR_TABLE_MIB + WEIGHTS_MIB
+
+
+def _lane_mib(lanes: int) -> int:
+    """nvJPEG buffers of ``lanes`` lanes that decoded a photo of the sized megapixels, outside the
+    pool (``lane_budget.rs``)."""
+    per_lane = math.ceil(
+        lane_budget.SIZED_FOR_MEGAPIXELS * lane_budget.NVJPEG_BYTES_PER_MEGAPIXEL_PER_LANE
+    )
+    return math.ceil(lanes * per_lane / lane_budget.MIB)
+
+
 SIZING_DOC = ROOT / 'docs-site' / 'docs' / 'deployment' / 'gpu-sizing.mdx'
 
 
@@ -72,9 +168,9 @@ def _cli_gpu_mib(name: str) -> int:
 
 
 def _engine_mib(sizes: tuple[int, ...]) -> int:
-    """Context, region and pool cap."""
-    region, pool = sizes[0], sizes[1]
-    return _cli_gpu_mib('FRAME_ENGINE_CONTEXT_MIB') + region + pool
+    """Context, region, pool cap and the decode lanes' nvJPEG buffers (outside the pool)."""
+    region, pool, lanes = sizes[0], sizes[1], sizes[3]
+    return _cli_gpu_mib('FRAME_ENGINE_CONTEXT_MIB') + region + pool + _lane_mib(lanes)
 
 
 def _resident_mib(name: str) -> int:
@@ -98,6 +194,44 @@ def test_every_profile_sizes_the_engine_and_has_no_prep_instances(name: str) -> 
     assert 'gpu_image_prep_instances' not in profile
     assert 'ingest_gpu_decode' not in profile
     assert _sizes(name) == (WORKING if name == 'full' else SMALLEST)
+
+
+def test_the_mirror_of_the_engines_frame_budget_rule_equals_its_goldens() -> None:
+    """``_need_bytes`` is ``need_bytes`` of the engine: every row of its golden file (width,
+    height, orientation, rendition sides, bytes) is reproduced."""
+    rows = json.loads(RENDITIONS_GOLDEN.read_text())['need_bytes']
+    assert len(rows) > 100
+    for w, h, orientation, sides, want in rows:
+        assert _need_bytes(w, h, orientation, tuple(sides)) == want, (w, h, orientation, sides)
+
+
+def test_the_worst_photo_of_the_sized_megapixels_is_square() -> None:
+    """The search in ``_worst_photo_need_bytes`` finds a photo within a few pixels of square, and
+    no panorama or portrait of the same area needs more."""
+    pixels = int(lane_budget.SIZED_FOR_MEGAPIXELS * 1e6)
+    side = math.isqrt(pixels)
+    square = _need_bytes(side, side, 6, SIDES)
+    assert _worst_photo_need_bytes(lane_budget.SIZED_FOR_MEGAPIXELS) == square
+    for w, h in ((6240, 4160), (4160, 6240), (8000, 3250), (3250, 8000), (26000, 1000)):
+        assert w * h <= pixels
+        assert max(_need_bytes(w, h, 1, SIDES), _need_bytes(w, h, 6, SIDES)) < square
+
+
+@pytest.mark.parametrize('name', ['minimal', 'small', 'standard'])
+def test_the_smallest_sizes_hold_the_largest_photo_the_lane_rule_is_sized_for(name: str) -> None:
+    """One lane and one worker take one photo of ``SIZED_FOR_MEGAPIXELS`` with every branch: the
+    frame budget covers its need with the lane rule's headroom, and the pool holds that budget,
+    the colour tables the engine's defaults allow (outside the budget) and the weight sets."""
+    region, pool, budget, lanes, workers = _sizes(name)
+    need = _worst_photo_need_bytes(lane_budget.SIZED_FOR_MEGAPIXELS)
+    assert (lanes, workers) == (1, 1)
+    assert budget * lane_budget.MIB * 100 >= need * (100 + lane_budget.HEADROOM_PERCENT)
+    assert pool >= budget + DEFAULT_COLOUR_TABLES * COLOUR_TABLE_MIB + WEIGHTS_MIB
+    assert (region, pool, budget) == (SMALLEST[0], _smallest_pool_mib(), _smallest_budget_mib())
+
+
+def test_the_lane_mib_in_cli_gpu_is_the_lane_rule() -> None:
+    assert _cli_gpu_mib('FRAME_ENGINE_LANE_MIB') == _lane_mib(1)
 
 
 @pytest.mark.parametrize('name', NAMES)
@@ -132,7 +266,7 @@ def test_the_minimal_overrun_is_the_engines_working_size_and_is_documented() -> 
     assert 0 < over <= MINIMAL_ALLOWANCE_MIB
     text = ' '.join(SIZING_DOC.read_text().split())
     assert f'{over} MiB' in text
-    assert 'about 1.1 GB over' in text
+    assert 'about 1.5 GB over' in text
 
 
 @pytest.mark.parametrize('name', NAMES)
@@ -168,3 +302,23 @@ def test_the_full_profiles_memory_does_not_lower_its_lanes() -> None:
 def test_a_card_without_room_gets_the_minimum_and_says_so() -> None:
     fit = lane_budget.lanes_that_fit(10 * lane_budget.MIB, 4096 * lane_budget.MIB, 26.0)
     assert (fit.lanes, fit.fits) == (1, False)
+
+
+def _asserts_one_story(text: str) -> list[str]:
+    """What gpu-sizing must say, as the failures of a text that does not."""
+    text = ' '.join(text.split())
+    wanted = {
+        'every photo goes through the engine': 'Every photo of an ingest goes through the frame engine'
+        in text,
+        'no claim that the engine is not called': 'never called' not in text
+        and 'GPU decode off' not in text,
+        'the smallest sizes': f'frame budget {SMALLEST[2]} MiB, pool cap {SMALLEST[1]} MiB' in text,
+        'the allowance is to be measured': 'to be measured at the chapter 1 gate' in text,
+    }
+    return [what for what, ok in wanted.items() if not ok]
+
+
+def test_gpu_sizing_tells_the_story_of_the_frame_engine_page() -> None:
+    """``operations/frame-engine.mdx`` says every ingest photo goes through the engine; gpu-sizing
+    says the same, with the sizes of the profile files."""
+    assert _asserts_one_story(SIZING_DOC.read_text()) == []

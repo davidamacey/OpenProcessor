@@ -12,6 +12,9 @@ _CLI_GPU_SH_LOADED=1
 # 2026-11-14). Working: the CUDA context, CuPy, NVRTC and the nvJPEG lane buffers it grows once it
 # decodes, on top of its CuPy pool cap.
 FRAME_ENGINE_CONTEXT_MIB=1024
+# nvJPEG device buffers of one decode lane that decoded a 26 MP photo, outside the pool cap
+# (native/frame_engine/src/lane_budget.rs; tests/test_frame_engine_profile_sizes.py keeps it equal).
+FRAME_ENGINE_LANE_MIB=211
 
 # MiB one instance of MODEL takes on its card: the registry's measured value when the database
 # is up (model_engines.device_mib_measured), else the GPU_MIB_PER_INSTANCE the model ships in
@@ -96,15 +99,16 @@ _gpu_plan_placement() {
 
 # Say what the frame engine takes on the primary card: every photo of an ingest goes through it, so
 # there is no off switch. Refuses nothing: a card without room for the engine's size (.env, else the
-# engine's defaults: the context plus its region plus its pool cap) only warns.
+# engine's defaults: the context plus its region plus its pool cap plus its lanes' buffers) only warns.
 _gpu_plan_decode() {
     local ids="$1" table="$2" running="$3" primary_mib="$4" profile primary
-    local decode_mib region pool
+    local decode_mib region pool lanes
     profile="$(_env_value GPU_PROFILE)"
     profile="${profile:-standard}"
     region="$(_env_value OP_FRAME_ENGINE_REGION_MIB)"
     pool="$(_env_value OP_FRAME_ENGINE_POOL_MIB)"
-    decode_mib=$(( FRAME_ENGINE_CONTEXT_MIB + ${region:-1024} + ${pool:-4096} ))
+    lanes="$(_env_value OP_FRAME_ENGINE_LANES)"
+    decode_mib=$(( FRAME_ENGINE_CONTEXT_MIB + ${region:-1024} + ${pool:-4096} + ${lanes:-0} * FRAME_ENGINE_LANE_MIB ))
     echo "  Frame engine (ingest): the frame engine holds about ${decode_mib} MiB on the primary card"
     primary="$(tr ',' '\n' <<< "$ids" | sort -n | head -1)"
     local idx name total used cc need=$(( primary_mib + decode_mib )) have

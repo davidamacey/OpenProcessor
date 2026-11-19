@@ -29,18 +29,36 @@ GPU and pick one from its VRAM.
 | `full` | 40 GB+ | A6000, A100 | 4 | 64 | working |
 
 The installer picks `full` only when the Triton card has **40 GB or more free**: the profile's
-models take 17,408 MiB and the frame engine (the GPU decode, on the same card) about 6 GB more at
-its working sizes. A 24 or 32 GB Triton card gets `standard` with the GPU decode off (the Triton
-models alone take 12,288 MiB); the frame engine still runs there at its smallest sizes, with one
-decode lane and one worker, and is never called. The installer writes the engine's sizes for the
-profile into `.env` (`OP_FRAME_ENGINE_REGION_MIB`, `OP_FRAME_ENGINE_POOL_MIB`,
-`OP_FRAME_ENGINE_BUDGET_MIB`, `OP_FRAME_ENGINE_LANES`, `OP_FRAME_ENGINE_WORKERS`).
+models take 17,408 MiB and the frame engine (the decode and every model call, on the same card)
+about 6 GB more at its working sizes. A 24 or 32 GB Triton card gets `standard` (the Triton models
+alone take 12,288 MiB). **Every photo of an ingest goes through the frame engine on every profile**;
+there is no host decode and no off switch. Below `full` the installer writes the engine's smallest
+sizes, which keep one decode lane and one worker: region 16 MiB, frame budget 185 MiB, pool cap
+282 MiB. The installer writes the engine's sizes for the profile into `.env`
+(`OP_FRAME_ENGINE_REGION_MIB`, `OP_FRAME_ENGINE_POOL_MIB`, `OP_FRAME_ENGINE_BUDGET_MIB`,
+`OP_FRAME_ENGINE_LANES`, `OP_FRAME_ENGINE_WORKERS`).
+
+**Why those smallest sizes.** They are the engine's own memory rules for one photo of 26 megapixels,
+the largest the lane rule below is sized for, with every branch. The frame budget has to hold that
+photo's decoded frame and the resample scratch of its widest output (`rows` times the widest
+output times 12 bytes; 1,600 pixels, the largest stored rendition): 175.9 MB, or 167.8 MiB, for a
+square 26 MP photo, the worst shape. With the 10 percent headroom the lane rule uses that is 185 MiB.
+The pool cap holds the budget, the colour tables outside it (2 of 48 MiB, below) and the engine's
+weight sets (about 0.2 MiB, counted as 1): 185 + 96 + 1 = 282 MiB. A photo whose frame needs more than the
+budget (a square photo above about 26 MP on these sizes) is refused as `over_budget`; raise
+`OP_FRAME_ENGINE_BUDGET_MIB` and `OP_FRAME_ENGINE_POOL_MIB` together for a card with room.
+Smaller sizes than these (64 MiB, the earlier smallest) failed photos: a colour table could not
+fit beside another, and a 20 MP photo cannot fit a 64 MiB budget.
 
 The frame engine is a core service, so it runs on `minimal` too, where the models take the whole
-8 GB budget (8,192 MiB). There the engine's working size at the `minimal` sizes is 1104 MiB (1,024 MiB
-region plus the frame budget, one lane and one worker; measured on the Python engine, CuPy and NVRTC; the
-native engine's working size is re-measured at the chapter gate), so `minimal` runs **about 1.1 GB over**
-its 8 GB model budget; `./openprocessor gpu plan` shows the engine's share.
+8 GB budget (8,192 MiB). The engine at the `minimal` sizes counts 1533 MiB on the card: 1,024 MiB for its CUDA
+context (a planning figure), 16 MiB region, 282 MiB pool cap and 211 MiB for one decode lane's
+nvJPEG buffers (outside the pool, 26 MP). So `minimal` runs **about 1.5 GB over** its 8 GB model budget, and an
+8 GB card (under 8,192 MiB usable) does not hold the models and the engine together; it needs
+9,725 MiB free. The engine's real share at these sizes is **to be measured at the
+chapter 1 gate** (the earlier sizes measured 312 MiB idle and 410 MiB peak, which failed photos).
+`./openprocessor gpu plan` shows the engine's share.
+
 A photo tagged with a wide-gamut colour profile (Display P3, Adobe RGB) is converted to sRGB on
 the card through a 48 MiB table per profile, built when the first such photo arrives and kept for
 at most `OP_FRAME_ENGINE_COLOUR_TABLES` profiles (default 2, so at most 96 MiB more, from the
@@ -58,8 +76,8 @@ less 10 percent; it logs both numbers and warns when not even one lane fits. For
 5.6 GB free after the engine's region and pool fits 28 lanes of 26 MP photos, 18 of 40 MP photos (the
 40 MP figure is arithmetic, not measured). Photos of COCO and 20 MP size are not measured yet. A value
 in `OP_FRAME_ENGINE_LANES` is used as it is. The `full` profile writes 16 lanes; the others write 1
-because their decode is off (`tests/test_frame_engine_profile_sizes.py` keeps the files equal to the
-arithmetic).
+because their engine runs at the smallest sizes (`tests/test_frame_engine_profile_sizes.py` keeps
+the files equal to the arithmetic).
 
 The frame engine's text branch adds two small models, `paddleocr_det_trt_uint8` and `paddleocr_rec_trt_uint8`:
 2.4 GB in Triton at their two instances each, 1.2 GB at one instance each (measured on an RTX A6000; their
