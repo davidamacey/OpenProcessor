@@ -15,7 +15,7 @@ use serde_json::Value;
 const DB: &str = include_str!("golden/ocr_db.json");
 const LINES: &str = include_str!("golden/ocr_lines.json");
 const CTC: &str = include_str!("golden/ocr_ctc.json");
-const DICTIONARY: &str = include_str!("../../../models/paddleocr_rec_trt/ppocrv6_dict.txt");
+const DICTIONARY: &str = include_str!("../../../models/paddleocr_rec_trt_uint8/ppocrv6_dict.txt");
 
 fn json(text: &str) -> Value {
     serde_json::from_str(text).expect("the goldens are JSON")

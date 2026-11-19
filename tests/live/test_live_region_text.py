@@ -27,7 +27,10 @@ if TYPE_CHECKING:
 
 pytestmark = pytest.mark.live
 
-OCR_TEXT = 'FAKE-PLATE-0042'
+# The engine's stub answers the lines STOP and caf\u00e9 (native/frame_engine/src/stub.rs) for every
+# crop; the worker joins them, upper-cased, scored 0.9. FOLDED is its `text_fold` form.
+OCR_TEXT = 'STOP CAF\u00c9'
+FOLDED = 'STOPCAFE'
 PROFILE = 'text_reading'
 
 
@@ -127,7 +130,7 @@ def test_the_worker_stores_ocr_text_with_its_source(read_items: list[dict[str, A
         (box,) = item['region_boxes']
         assert box['text'] == OCR_TEXT, box
         assert box['text_source'] == 'ocr', box
-        assert box['text_confidence'] == pytest.approx(0.97, abs=0.01), box
+        assert box['text_confidence'] == pytest.approx(0.9, abs=0.01), box
         assert item['region_status'] in ('detected', 'pending_verification'), item['region_status']
 
 
@@ -141,7 +144,7 @@ def test_region_text_filters_find_the_items_the_worker_read(
         assert resp.status_code == 200, resp.text
         return {c['crop_id'] for c in resp.json()['crops']}
 
-    assert found(region_text='FAKEPLATE0042', region_text_match='exact') == every
-    assert found(region_text='FAKEPLATE0043', region_text_match='fuzzy') == every
-    assert found(region_text='PLATE00', region_text_match='fragment') == every
+    assert found(region_text=FOLDED, region_text_match='exact') == every
+    assert found(region_text='STOPCAFF', region_text_match='fuzzy') == every
+    assert found(region_text='OPCA', region_text_match='fragment') == every
     assert found(region_text='ZZZZ9999', region_text_match='exact') == set()

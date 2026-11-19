@@ -195,7 +195,7 @@ REAL_TRACKED = {
     'src/utils/vectors.py',
     'models/paddleocr_det_trt_uint8/config.pbtxt',
     'models/pe_image_encoder/config.pbtxt',
-    'models/paddleocr_rec_trt/ppocrv6_dict.txt',
+    'models/paddleocr_rec_trt_uint8/ppocrv6_dict.txt',
     'models/yolo26_small_trt/labels.txt',
 }
 
