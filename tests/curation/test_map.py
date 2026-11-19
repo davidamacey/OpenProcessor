@@ -8,7 +8,8 @@ from __future__ import annotations
 import datetime as dt
 import json
 import uuid
-from typing import Any
+from contextlib import asynccontextmanager
+from typing import TYPE_CHECKING, Any
 
 import pytest
 
@@ -22,8 +23,16 @@ from src.routers.curation import map as route
 from src.services.curation import map_cells
 
 
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
 PROJECT = uuid.UUID('00000000-0000-0000-0000-000000000001')
 SESSION: Any = object()
+
+
+@asynccontextmanager
+async def _tx(session: Any, project_id: Any) -> AsyncIterator[None]:
+    yield
 
 
 class Recorder:
@@ -48,6 +57,7 @@ class Recorder:
         monkeypatch.setattr(map_cells.photo_reads, 'pin_image_ids', self._pins)
         monkeypatch.setattr(map_cells.photo_reads, 'count_matching_photos', self._count)
         monkeypatch.setattr(map_cells, 'resolve_scope', self._scope)
+        monkeypatch.setattr(map_cells, 'project_tx', _tx)
 
     async def _scope(self, session: Any, project_id: Any, f: ItemFilter) -> FilterScope:
         return FilterScope(class_family=(3,), location_policy='store')

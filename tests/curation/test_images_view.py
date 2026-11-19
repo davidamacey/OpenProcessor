@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -19,11 +18,12 @@ from src.config import IndexRole, index_name
 from src.config.curation_accessors import base_curation_config
 from src.routers.curation import images_view as route
 from src.schemas.curation.images import BoxView
-from src.services.curation.wire import ITEM_WIRE_KEYS, SERVER_PATH_KEYS
 
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    import pytest
 
 
 def _jpeg(size: tuple[int, int]) -> bytes:
@@ -390,53 +390,6 @@ def _detail_fake() -> QueryFakeOpenSearch:
     )
 
 
-def test_image_detail_serves_the_image_its_items_and_boxes(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    r = _client(_detail_fake(), monkeypatch).get(f'{BASE}/images/img-a')
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert set(body) == {'image', 'counts', 'items', 'boxes', 'detectors', 'items_truncated'}
-    image = body['image']
-    assert (image['width'], image['height'], image['file_name']) == (1920, 1080, 'img-a.jpg')
-    assert image['file_url'] == f'{BASE}/images/img-a/file'
-    assert image['taken_at'] == '2026-08-01T10:00:00'
-    assert image['dataset_split'] == 'val'
-    assert image['in_holdout'] is True
-    assert image['location'] == {'latitude': 47.123456, 'longitude': 8.654321, 'precision': None}
-    assert [i['crop_id'] for i in body['items']] == ['a1', 'a2']
-    assert all(set(i) - SERVER_PATH_KEYS == ITEM_WIRE_KEYS for i in body['items'])
-    assert body['counts'] == {
-        'items': 2,
-        'labeled': 1,
-        'validated': 1,
-        'unlabeled': 1,
-        'in_holdout': 1,
-    }
-    boxes = {(b['crop_id'], b['box_id']): b for b in body['boxes']}
-    assert boxes[('a1', None)]['bbox_norm'] == [0.1, 0.1, 0.5, 0.5]
-    assert boxes[('a1', 'b1')]['bbox_norm'] == [0.15, 0.15, 0.2, 0.2]
-    assert boxes[('a1', 'b2')]['tone'] == 'rejected'
-    assert boxes[('a2', None)]['tone'] == 'holdout'
-    assert body['items_truncated'] is False
-
-
-def test_image_detail_location_follows_the_policy(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake = _detail_fake()
-    dropped = _client(fake, monkeypatch, policy='drop').get(f'{BASE}/images/img-a').json()
-    assert dropped['image']['location'] is None
-    coarse = _client(fake, monkeypatch, policy='store_coarse').get(f'{BASE}/images/img-a').json()
-    assert coarse['image']['location'] == {
-        'latitude': 47.12,
-        'longitude': 8.65,
-        'precision': 'coarse',
-    }
-
-
-def test_image_detail_unknown_image_is_404(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert _client(_detail_fake(), monkeypatch).get(f'{BASE}/images/nope').status_code == 404
-
-
 def _legacy_image_world(path: str) -> QueryFakeOpenSearch:
     return QueryFakeOpenSearch(
         {
@@ -453,62 +406,10 @@ def _legacy_image_world(path: str) -> QueryFakeOpenSearch:
     )
 
 
-def test_image_detail_fills_missing_pixel_size_from_the_photo_front(
-    monkeypatch: pytest.MonkeyPatch, photo_front: Any
-) -> None:
-    path = photo_front.put('a.jpg', _jpeg((321, 233)))
-    image = _client(_legacy_image_world(path), monkeypatch).get(f'{BASE}/images/img-a').json()
-    assert (image['image']['width'], image['image']['height']) == (321, 233)
-    assert [call for call, _keys in photo_front.calls] == ['fingerprint']
-
-
-@pytest.mark.parametrize('case', ['unservable', 'gone', 'front_down'])
-def test_image_detail_has_no_size_when_the_photo_front_cannot_give_one(
-    case: str, monkeypatch: pytest.MonkeyPatch, photo_front: Any
-) -> None:
-    from src.clients import photo_path
-
-    path = {
-        'unservable': '/etc/hostname',
-        'gone': str(photo_front.root / 'gone.jpg'),
-        'front_down': photo_front.put('a.jpg', _jpeg((8, 8))),
-    }[case]
-    if case == 'front_down':
-
-        async def down(_keys: Any, **_kwargs: Any) -> Any:
-            raise photo_path.PhotoPathUnavailableError('front is down')
-
-        monkeypatch.setattr(photo_front, 'fingerprint', down)
-    image = _client(_legacy_image_world(path), monkeypatch).get(f'{BASE}/images/img-a').json()
-    assert (image['image']['width'], image['image']['height']) == (None, None)
-
-
-def test_detail_items_carry_their_outline(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The fake does not apply ``_source.excludes``, so this pins what the route asks for."""
-    fake = _detail_fake()
-    asked: dict[str, Any] = {}
-    real = fake.search
-
-    async def _record(**kwargs: Any) -> Any:
-        if kwargs['index'] == ITEMS and 'excludes' in kwargs['body'].get('_source', {}):
-            asked.update(kwargs['body']['_source'])
-        return await real(**kwargs)
-
-    fake.search = _record
-    _client(fake, monkeypatch).get(f'{BASE}/images/img-a')
-    assert 'mask_polygon' not in asked['excludes']
-    assert 'class_id_history' in asked['excludes']
-
-
 def test_the_documented_detail_model_matches_what_is_served(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from src.routers.curation._image_view_models import ImageDetail
-
     client = _client(_detail_fake(), monkeypatch)
-    served = client.get(f'{BASE}/images/img-a').json()
-    assert set(served) == set(ImageDetail.model_fields)
-    ImageDetail.model_validate(served)
     ref = client.app.openapi()['paths']['/curation/projects/{project}/images/{image_id}']['get'][  # type: ignore[attr-defined]
         'responses'
     ]['200']['content']['application/json']['schema']
@@ -518,14 +419,16 @@ def test_the_documented_detail_model_matches_what_is_served(
 # --- the pixels -------------------------------------------------------------------------------
 
 
-def _pixels_client(photo_front: Any, docs: dict[str, dict[str, Any]]) -> TestClient:
-    from curation.picture_world import PictureOpenSearch, picture_client
+def _pixels_client(
+    photo_front: Any, docs: dict[str, dict[str, Any]], monkeypatch: pytest.MonkeyPatch
+) -> TestClient:
+    from curation.picture_world import PictureWorld, picture_client
 
-    return picture_client(PictureOpenSearch(docs, {}))
+    return picture_client(PictureWorld(docs, {}), monkeypatch)
 
 
 def test_file_and_thumbnail_serve_the_original_and_the_stored_thumbnail_by_image_id(
-    photo_front: Any, derived_store: Path, derived_engine: Any
+    photo_front: Any, derived_store: Path, derived_engine: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from curation.derived_fakes import IMAGE_ID, put_derived
 
@@ -534,6 +437,7 @@ def test_file_and_thumbnail_serve_the_original_and_the_stored_thumbnail_by_image
     client = _pixels_client(
         photo_front,
         {IMAGE_ID: {'image_id': IMAGE_ID, 'image_path': photo_front.put('a.jpg', original)}},
+        monkeypatch,
     )
     assert client.get(f'{BASE}/images/{IMAGE_ID}/file').content == original
     assert client.get(f'{BASE}/images/{IMAGE_ID}/file', params={'max_dim': 128}).content == (
@@ -546,9 +450,9 @@ def test_file_and_thumbnail_serve_the_original_and_the_stored_thumbnail_by_image
 
 
 def test_pixels_of_an_image_the_project_does_not_hold_are_a_404_with_no_bytes(
-    photo_front: Any, derived_engine: Any
+    photo_front: Any, derived_engine: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client = _pixels_client(photo_front, {})
+    client = _pixels_client(photo_front, {}, monkeypatch)
     for suffix in ('file', 'thumbnail'):
         r = client.get(f'{BASE}/images/{"cd" * 16}/{suffix}')
         assert r.status_code == 404
@@ -556,12 +460,14 @@ def test_pixels_of_an_image_the_project_does_not_hold_are_a_404_with_no_bytes(
 
 
 def test_pixels_of_a_vanished_file_answer_the_typed_source_missing_body(
-    photo_front: Any, derived_engine: Any
+    photo_front: Any, derived_engine: Any, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     from curation.derived_fakes import IMAGE_ID
 
     gone = str(photo_front.root / 'x.jpg')
-    client = _pixels_client(photo_front, {IMAGE_ID: {'image_id': IMAGE_ID, 'image_path': gone}})
+    client = _pixels_client(
+        photo_front, {IMAGE_ID: {'image_id': IMAGE_ID, 'image_path': gone}}, monkeypatch
+    )
     for suffix in ('file', 'thumbnail'):
         r = client.get(f'{BASE}/images/{IMAGE_ID}/{suffix}', params={'max_dim': 300})
         assert r.status_code == 404, r.text
@@ -609,5 +515,3 @@ def test_an_uploaded_image_shows_the_users_file_name_not_its_content_hash(
     client = _client(fake, monkeypatch)
     card = _cards(client.get(f'{BASE}/images').json())['img-u']
     assert card['file_name'] == 'IMG_0042.JPG'
-    detail = client.get(f'{BASE}/images/img-u').json()
-    assert detail['image']['file_name'] == 'IMG_0042.JPG'

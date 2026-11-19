@@ -25,7 +25,7 @@ from typing import Any
 import pytest
 from PIL import Image
 
-from src.config import CurationConfig, get_curation_config, get_region_fields
+from src.config import CurationConfig, get_curation_config
 from src.core.exceptions import RequestRejectedError
 
 
@@ -219,81 +219,53 @@ def test_render_source_image_has_no_overlay_drawing_helpers_left() -> None:
 
 
 # =============================================================================
-# _fetch_crop with mocked OpenSearch
+# The photo and the item's box come from the record
 # =============================================================================
 
 
-class _FakeOSClient:
-    def __init__(self, source: dict | None = None, raise_not_found: bool = False) -> None:
-        self._source = source
-        self._raise_not_found = raise_not_found
-        self.last_call: dict | None = None
+def _source(**over: Any) -> Any:
+    from src.db.repos.photo_reads import PhotoSource
 
-    async def get(
-        self,
-        index: str,
-        id: str,
-        _source_includes: list[str] | None = None,
-    ) -> dict:
-        self.last_call = {'index': index, 'id': id, '_source_includes': _source_includes}
-        if self._raise_not_found:
-            err = Exception(f'NotFoundError: no such crop {id}')
-            raise err
-        return {'_source': self._source}
+    base: dict[str, Any] = {
+        'photo_key': 1,
+        'image_id': 'ab' * 16,
+        'storage_key': 'source/source_root/a.jpg',
+        'size_bytes': 7,
+        'imohash': 'cd' * 16,
+        'content_sha256': 'ef' * 32,
+        'width': 40,
+        'height': 30,
+    }
+    return PhotoSource(**(base | over))
 
 
-def test_fetch_crop_returns_source() -> None:
-    src = {'image_id': 'a' * 32, 'image_path': 'archive/foo.jpg', 'bbox_norm': [0.1, 0.1, 0.5, 0.5]}
-    client = _FakeOSClient(source=src)
-    result = asyncio.run(svc._fetch_crop('crop_1', client))
-    assert result == src
+def test_a_photo_row_with_its_hashes_reaches_the_renderer_with_its_content(
+    photo_front: Any,
+) -> None:
+    photo = svc.derived_photo(_source())
+    assert photo.storage_key == 'source/source_root/a.jpg'
+    assert photo.content is not None
+    assert (photo.content.size, photo.content.imohash) == (7, 'cd' * 16)
+    assert photo.image_path.endswith('/a.jpg')
 
 
-def test_fetch_crop_404_when_missing() -> None:
-    client = _FakeOSClient(raise_not_found=True)
+def test_a_photo_row_not_hashed_yet_carries_no_content(photo_front: Any) -> None:
+    assert svc.derived_photo(_source(content_sha256=None)).content is None
+
+
+def test_a_key_no_root_serves_is_a_404(photo_front: Any) -> None:
     with pytest.raises(RequestRejectedError) as exc:
-        asyncio.run(svc._fetch_crop('crop_404', client))
+        svc.derived_photo(_source(storage_key='source/no_such_root/a.jpg'))
     assert exc.value.status_code == 404
 
 
-def test_fetch_crop_500_when_no_source() -> None:
-    client = _FakeOSClient(source=None)
+@pytest.mark.parametrize('lookup', ['find_photo', 'find_crop'])
+def test_an_id_that_is_not_a_wire_id_is_a_404_before_any_query(lookup: str) -> None:
+    import uuid
+
     with pytest.raises(RequestRejectedError) as exc:
-        asyncio.run(svc._fetch_crop('crop_x', client))
+        asyncio.run(getattr(svc, lookup)(None, uuid.UUID(int=1), 'item-1'))
     assert exc.value.status_code == 404
-
-
-def test_fetch_crop_uses_configured_items_index() -> None:
-    """A hardcoded legacy items-index name must not exist here — the
-    index name always comes from CurationConfig."""
-    seen: dict[str, str] = {}
-
-    class _RecordingOS:
-        async def get(self, index: str, id: str, **kwargs: object) -> dict:
-            seen['index'] = index
-            return {'_source': {'image_path': 'x.jpg'}}
-
-    cfg = CurationConfig(items_index='custom_items_index')
-    asyncio.run(svc._fetch_crop('crop_1', _RecordingOS(), config=cfg))
-    assert seen['index'] == 'custom_items_index'
-
-
-def test_fetch_crop_uses_source_includes_covering_every_caller_field() -> None:
-    """No embeddings/history round-trip — only the fields any
-    ``crops_router`` route actually reads off the returned doc."""
-    src = {'image_id': 'a' * 32, 'image_path': 'archive/foo.jpg', 'bbox_norm': [0.1, 0.1, 0.5, 0.5]}
-    client = _FakeOSClient(source=src)
-    asyncio.run(svc._fetch_crop('crop_1', client))
-    assert client.last_call is not None
-    includes = client.last_call['_source_includes']
-    assert includes is not None
-    # image_id and image_path: every crops_router route (they name the derived file).
-    # bbox_norm: the item's own crop and preview.
-    # region box list: crop_region_thumbnail (renders one box by id).
-    # class_name is deliberately NOT in this list: no crop route draws a label.
-    for field in ('image_id', 'image_path', 'bbox_norm', get_region_fields().boxes):
-        assert field in includes, f'{field!r} missing from _source_includes: {includes}'
-    assert 'class_name' not in includes
 
 
 if __name__ == '__main__':

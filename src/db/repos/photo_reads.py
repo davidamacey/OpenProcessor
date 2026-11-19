@@ -467,3 +467,102 @@ async def count_matching_photos(
     conds = ''.join(f' AND {w}' for w in where)
     result = await session.execute(text(head + conds), {**params, 'project': project_id})  # nosec B608
     return int(result.scalar_one())
+
+
+@dataclass(frozen=True)
+class PhotoSource:
+    """What a file route needs of a photo: its key and content (``content_sha256`` is ``None`` for a
+    photo not hashed yet) and its stored size."""
+
+    photo_key: int
+    image_id: str
+    storage_key: str
+    size_bytes: int
+    imohash: str
+    content_sha256: str | None
+    width: int
+    height: int
+
+
+@dataclass(frozen=True)
+class CropSource:
+    """An item's photo and its own box."""
+
+    photo: PhotoSource
+    item_key: int
+    bbox: tuple[float, float, float, float]
+    geometry_revision: int
+
+
+_PHOTO_COLUMNS = (
+    'p.photo_key, p.image_id, p.storage_key, p.size_bytes, p.imohash, p.content_sha256, '
+    'p.width, p.height'
+)
+
+
+def _photo_source(row: Any) -> PhotoSource:
+    sha = row['content_sha256']
+    return PhotoSource(
+        photo_key=row['photo_key'],
+        image_id=to_wire(row['image_id']),
+        storage_key=row['storage_key'],
+        size_bytes=row['size_bytes'],
+        imohash=bytes(row['imohash']).hex(),
+        content_sha256=None if sha is None else bytes(sha).hex(),
+        width=row['width'],
+        height=row['height'],
+    )
+
+
+async def photo_source(
+    session: AsyncSession, project_id: uuid.UUID, image_id: uuid.UUID
+) -> PhotoSource | None:
+    """The photo of the wire id, through the unique index ``uq_photos_image_id``."""
+    sql = (
+        f'SELECT {_PHOTO_COLUMNS} FROM photos p WHERE p.project_id = :project AND p.image_id = :id'  # nosec B608
+    )
+    row = (
+        (await session.execute(text(sql), {'project': project_id, 'id': image_id}))
+        .mappings()
+        .first()
+    )
+    return None if row is None else _photo_source(row)
+
+
+async def crop_source(
+    session: AsyncSession, project_id: uuid.UUID, crop_id: uuid.UUID
+) -> CropSource | None:
+    """The item of the wire id with its photo, by its unique crop id (``items``) and keys."""
+    sql = (
+        f'SELECT {_PHOTO_COLUMNS}, s.item_key, s.bbox, s.geometry_revision '  # nosec B608
+        'FROM items i JOIN item_state s ON s.item_key = i.item_key '
+        'JOIN photos p ON p.photo_key = s.photo_key '
+        'WHERE i.project_id = :project AND i.crop_id = :id'
+    )
+    row = (
+        (await session.execute(text(sql), {'project': project_id, 'id': crop_id}))
+        .mappings()
+        .first()
+    )
+    if row is None:
+        return None
+    x1, y1, x2, y2 = row['bbox']
+    return CropSource(
+        _photo_source(row), row['item_key'], (x1, y1, x2, y2), row['geometry_revision']
+    )
+
+
+async def region_bbox(
+    session: AsyncSession, item_key: int, box_id: str
+) -> tuple[float, float, float, float] | None:
+    """The box ``box_id`` of the item (``uq_box_state_item_box``), whatever its state."""
+    row = (
+        await session.execute(
+            text('SELECT bbox FROM box_state WHERE item_key = :item AND box_id = :box'),
+            {'item': item_key, 'box': box_id},
+        )
+    ).first()
+    if row is None:
+        return None
+    x1, y1, x2, y2 = row.bbox
+    return (x1, y1, x2, y2)

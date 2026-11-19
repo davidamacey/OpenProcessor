@@ -13,9 +13,11 @@ from src.db.repos.photo_reads import (
     PageSegment,
     PhotoFilterSql,
     count_matching_photos,
+    crop_source,
     map_grid,
     map_grid_statement,
     page_statement,
+    photo_source,
     translate_filter,
 )
 from src.domain.geo_box import GeoBox
@@ -170,3 +172,65 @@ async def test_unlocated_photos_are_counted_from_photos_with_a_left_join() -> No
     assert 's.photo_key = p.photo_key' in sql
     await count_matching_photos(session, PROJECT, _flt(ItemFilter()), located=True)  # type: ignore[arg-type]
     assert 'FROM photo_capture c' in session.sql[1]
+
+
+class _One:
+    def __init__(self, row: dict[str, object] | None) -> None:
+        self._row = row
+
+    def mappings(self) -> _One:
+        return self
+
+    def first(self) -> dict[str, object] | None:
+        return self._row
+
+
+class _Rows(_Session):
+    def __init__(self, row: dict[str, object] | None) -> None:
+        super().__init__()
+        self._answer = _One(row)
+
+    async def execute(self, statement: object, params: dict[str, object]) -> object:
+        await super().execute(statement, params)
+        return self._answer
+
+
+_PHOTO_ROW: dict[str, object] = {
+    'photo_key': 5,
+    'image_id': uuid.UUID(int=9),
+    'storage_key': 'source/source_root/a.jpg',
+    'size_bytes': 7,
+    'imohash': bytes(range(16)),
+    'content_sha256': None,
+    'width': 40,
+    'height': 30,
+}
+
+
+@pytest.mark.asyncio
+async def test_a_photo_is_read_by_its_unique_wire_id_and_its_hashes_become_hex() -> None:
+    session = _Rows(_PHOTO_ROW)
+    got = await photo_source(session, PROJECT, uuid.UUID(int=9))  # type: ignore[arg-type]
+    assert got is not None
+    assert (got.image_id, got.imohash, got.content_sha256) == (
+        uuid.UUID(int=9).hex,
+        bytes(range(16)).hex(),
+        None,
+    )
+    assert 'p.project_id = :project AND p.image_id = :id' in session.sql[0]
+
+
+@pytest.mark.asyncio
+async def test_an_item_is_read_by_its_crop_id_with_its_photo_and_box() -> None:
+    row = {**_PHOTO_ROW, 'item_key': 3, 'bbox': [0.1, 0.2, 0.3, 0.4], 'geometry_revision': 2}
+    session = _Rows(row)
+    got = await crop_source(session, PROJECT, uuid.UUID(int=4))  # type: ignore[arg-type]
+    assert got is not None
+    assert (got.item_key, got.bbox, got.geometry_revision, got.photo.photo_key) == (
+        3,
+        (0.1, 0.2, 0.3, 0.4),
+        2,
+        5,
+    )
+    assert 'i.project_id = :project AND i.crop_id = :id' in session.sql[0]
+    assert (await crop_source(_Rows(None), PROJECT, uuid.UUID(int=4))) is None  # type: ignore[arg-type]

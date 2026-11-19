@@ -21,6 +21,7 @@ from src.config.project_context import project_api_base
 from src.db.queries.item_filter import refuse_pending
 from src.db.repos import photo_reads
 from src.db.repos.item_reads import resolve_scope
+from src.db.session import project_tx
 from src.domain.geo_box import GeoBox
 from src.domain.location_policy import snap_box
 from src.schemas.curation.map import (
@@ -66,7 +67,13 @@ async def map_meta(
     tile_attribution: str,
 ) -> MapMeta:
     """The page's gate: nothing is available under `drop`, or without a stored position."""
-    totals = await photo_reads.photo_totals(session, project_id)
+    async with project_tx(session, project_id):
+        totals = await photo_reads.photo_totals(session, project_id)
+        extent = (
+            await photo_reads.map_extent(session, project_id)
+            if totals.located and policy != 'drop'
+            else None
+        )
     if policy == 'drop':
         return MapMeta(
             available=False,
@@ -77,7 +84,6 @@ async def map_meta(
             tile_attribution=tile_attribution,
             max_zoom=0,
         )
-    extent = await photo_reads.map_extent(session, project_id) if totals.located else None
     bounds = (
         None
         if extent is None
@@ -146,24 +152,26 @@ async def map_cells(
     if policy == 'drop':
         return MapCellCollection(features=[], precision=precision)
     refuse_pending(f)
-    scope = await resolve_scope(session, project_id, f)
-    flt = photo_reads.translate_filter(f, scope, key='c.photo_key', capture='c')
     with_pin = precision == max_precision(policy)  # a pin never reveals a finer position
-    cells = await photo_reads.map_grid(
-        session,
-        project_id,
-        zoom=precision,
-        flt=flt,
-        box=box,
-        coarse=policy == 'store_coarse',
-        with_pin=with_pin,
-        cells=MAX_CELLS,
-    )
-    kept = cells[:MAX_CELLS]
-    pins = await photo_reads.pin_image_ids(
-        session, [c.pin for c in kept if c.n == 1 and c.pin is not None]
-    )
     prefix = project_api_base()
+    async with project_tx(session, project_id):
+        scope = await resolve_scope(session, project_id, f)
+        flt = photo_reads.translate_filter(f, scope, key='c.photo_key', capture='c')
+        cells = await photo_reads.map_grid(
+            session,
+            project_id,
+            zoom=precision,
+            flt=flt,
+            box=box,
+            coarse=policy == 'store_coarse',
+            with_pin=with_pin,
+            cells=MAX_CELLS,
+        )
+        kept = cells[:MAX_CELLS]
+        pins = await photo_reads.pin_image_ids(
+            session, [c.pin for c in kept if c.n == 1 and c.pin is not None]
+        )
+        located, unlocated = await _matching_counts(session, project_id, f, scope)
     features = [
         MapCellFeature(
             geometry=MapCellGeometry(coordinates=(round(c.lon, 6), round(c.lat, 6))),
@@ -171,7 +179,6 @@ async def map_cells(
         )
         for c in kept
     ]
-    located, unlocated = await _matching_counts(session, project_id, f, scope)
     return MapCellCollection(
         features=features,
         precision=precision,

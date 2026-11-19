@@ -7,6 +7,7 @@ import posixpath
 from typing import Any
 
 from src.clients.curation_opensearch.capture_fields import block_within_policy
+from src.domain.location_policy import COARSE_DECIMALS
 from src.schemas.curation.images import ImageLocation, ImageNearDup
 
 
@@ -47,18 +48,6 @@ def taken_at(capture: dict[str, Any]) -> str | None:
     return None if value is None else str(value)
 
 
-def location_of(capture: dict[str, Any]) -> ImageLocation | None:
-    loc = capture.get('location')
-    if not isinstance(loc, dict) or 'lat' not in loc or 'lon' not in loc:
-        return None
-    precision = capture.get('location_precision')
-    return ImageLocation(
-        latitude=float(loc['lat']),
-        longitude=float(loc['lon']),
-        precision=None if precision is None else str(precision),
-    )
-
-
 def near_dup_of(src: dict[str, Any]) -> ImageNearDup | None:
     """The image's dedup group, else its leak group; ``None`` when it is in neither."""
     if group := src.get('near_dup_group_id'):
@@ -71,6 +60,26 @@ def near_dup_of(src: dict[str, Any]) -> ImageNearDup | None:
     if leak := src.get('near_dup_leak_group_id'):
         return ImageNearDup(group_id=str(leak), purpose='leak')
     return None
+
+
+def stored_file_name(source_identifier: str | None, storage_key: str) -> str:
+    """The name to show for a photo row: the uploader's own file name when there is one, else the
+    last part of its storage key."""
+    return posixpath.basename((source_identifier or storage_key).replace('\\', '/'))
+
+
+def served_location(
+    lat: float | None, lon: float | None, precision: str | None, policy: str
+) -> ImageLocation | None:
+    """The stored position as the project's location policy lets it be served: nothing under
+    ``drop``, rounded to 0.01 degree (and marked ``coarse``) under ``store_coarse``."""
+    if lat is None or lon is None or policy == 'drop':
+        return None
+    if policy == 'store_coarse':
+        lat, lon, precision = round(lat, COARSE_DECIMALS), round(lon, COARSE_DECIMALS), 'coarse'
+        if lat == 0 and lon == 0:
+            return None
+    return ImageLocation(latitude=lat, longitude=lon, precision=precision)
 
 
 def thumbnail_url(prefix: str, image_id: str) -> str:

@@ -12,6 +12,8 @@ from typing import Annotated, Any
 from fastapi import HTTPException, Query
 
 from src.config.curation_accessors import images_index
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
 from src.domain.image_query import LIMIT_DEFAULT, LIMIT_MAX, ImageQuery, ImageQueryError
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import OpenSearchDep, is_not_found, router
@@ -97,10 +99,12 @@ async def locate_image_in_list(
     responses={200: {'model': ImageDetail}},
     tags=['Images'],
 )
-async def get_image(image_id: str, opensearch: OpenSearchDep) -> dict[str, Any]:
+async def get_image(image_id: str, session: DbSessionDep) -> dict[str, Any]:
     """One image: its facts, the items detected on it (wire items, at most 500) and the boxes to
     draw, in image coordinates."""
-    detail = await image_detail(opensearch, image_id, await get_location_policy())
+    detail = await image_detail(
+        session, current_project_id(), image_id, await get_location_policy()
+    )
     if detail is None:
         raise HTTPException(status_code=404, detail=f'image not found: {image_id}')
     return detail

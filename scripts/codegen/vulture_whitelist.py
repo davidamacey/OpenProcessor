@@ -164,5 +164,3 @@ _.sized_megapixels  # scripts/codegen/frame_engine_lane_budget.py: the sizing ar
 _.split_photo_fields  # src/db/queries/item_filter/photos.py: splits a filter into its photo and item parts: first caller lane S1b-ii step 5 (chapter 2); entry removed by that lane
 _.photo_row  # src/db/repos/photo_reads.py: a photo page row: first caller lane S1b-ii step 5 (chapter 2); entry removed by that lane
 _.page_rows  # src/db/repos/photo_reads.py: the rows of one page segment: first caller lane S1b-ii step 5 (chapter 2); entry removed by that lane
-_.photo_detail  # src/db/repos/photo_reads.py: one photo's page facts: first caller lane S1b-ii step 4 (chapter 2); entry removed by that lane
-_.analyser_names  # src/db/repos/photo_reads.py: detector names of a page: first caller lane S1b-ii step 4 (chapter 2); entry removed by that lane

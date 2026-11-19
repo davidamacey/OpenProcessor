@@ -20,16 +20,16 @@ from __future__ import annotations
 import hashlib
 from typing import TYPE_CHECKING, Annotated, Any
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Request
+from fastapi import APIRouter, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response
 
-from src.config import get_curation_config, get_region_fields
-from src.core.dependencies import get_curation_opensearch as _raw_opensearch_dep
+from src.config import get_curation_config
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
 from src.domain import derived_keys
 from src.domain.preview_geometry import box_in_preview
-from src.domain.region_boxes import read_boxes
 from src.routers._errors import server_error
 from src.schemas.curation.images import CropPreviewBox
 from src.services.curation.derived_files import (
@@ -42,9 +42,11 @@ from src.services.curation.derived_files import (
     served_file,
     whole_frame_store_key,
 )
-from src.services.curation.image_detail import image_source
 from src.services.curation.image_serving import (
-    _fetch_crop,
+    derived_photo,
+    find_crop,
+    find_photo,
+    find_region_box,
     resolve_crop_root,
     resolve_safe_path,
     source_missing_detail,
@@ -55,8 +57,7 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable
     from pathlib import Path
 
-
-OpenSearchDep = Annotated[Any, Depends(_raw_opensearch_dep)]
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 
 logger = get_logger(__name__)
@@ -140,27 +141,18 @@ async def _send_derived(
     return FileResponse(served_file(key), media_type='image/jpeg', headers=headers)
 
 
-async def _stored_size(opensearch: Any, image_id: str) -> tuple[int, int] | None:
-    """The photo's stored ``(width, height)``, ``None`` when its document holds no size."""
-    size = await image_source(opensearch, image_id, ['width', 'height']) or {}
-    width, height = size.get('width'), size.get('height')
-    return (int(width), int(height)) if width and height else None
-
-
-async def _photo(opensearch: Any, image_id: str) -> DerivedPhoto:
-    """The bound project's image ``image_id`` as the derived-file readers take it (404 for any
-    other id, so an image another project ingested is neither readable nor distinguishable from a
-    missing one)."""
-    src = await image_source(opensearch, image_id, ['image_path'])
-    if src is None or not src.get('image_path'):
-        raise HTTPException(status_code=404, detail=f'image not found: {image_id}')
-    return DerivedPhoto(image_id, str(src['image_path']))
+async def _photo(session: AsyncSession, image_id: str) -> tuple[DerivedPhoto, tuple[int, int]]:
+    """The bound project's photo ``image_id`` as the derived-file readers take it, with its stored
+    size (404 for any other id, so a photo another project holds is neither readable nor
+    distinguishable from a missing one)."""
+    found = await find_photo(session, current_project_id(), image_id)
+    return derived_photo(found), (found.width, found.height)
 
 
 @router.get('/{image_id}/file', response_class=Response)
 async def image_file(
     image_id: str,
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     max_dim: Annotated[
         int | None,
         Query(
@@ -178,7 +170,7 @@ async def image_file(
     `GET .../images/{image_id}` serves in image coordinates). Without `max_dim` the stored original
     file as it is; with it a JPEG the engine wrote once. A file that is not reachable answers the
     typed `source_missing` 404."""
-    photo = await _photo(opensearch, image_id)
+    photo, _size = await _photo(session, image_id)
     if max_dim is None:
         path = resolve_or_source_missing(photo.image_path, resolve_crop_root(photo.image_path))
         return FileResponse(path, headers=_IMAGE_CACHE_HEADERS)
@@ -193,14 +185,14 @@ async def image_file(
 @router.get('/{image_id}/thumbnail', response_class=Response)
 async def image_thumbnail(
     image_id: str,
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     size: Annotated[
         int, Query(ge=32, le=512, description='Longest edge of the thumbnail, in pixels.')
     ] = 256,
 ) -> Response:
     """The whole frame, with its aspect kept (so a box in image coordinates lands on the same
     place): the smallest stored thumbnail whose long side is at least `size`."""
-    photo = await _photo(opensearch, image_id)
+    photo, _size = await _photo(session, image_id)
     return await _send_derived(
         rendition_store_key(photo, size),
         photo.image_path,
@@ -220,25 +212,19 @@ crops_router = APIRouter(
 )
 
 
-def _crop_photo(crop_doc: dict[str, Any]) -> DerivedPhoto:
-    """The photo an item belongs to, as the derived-file readers take it."""
-    image_id, image_path = crop_doc.get('image_id'), crop_doc.get('image_path')
-    if not image_id or not image_path:
-        raise HTTPException(status_code=500, detail='crop is missing image_id or image_path')
-    return DerivedPhoto(str(image_id), str(image_path))
-
-
-def _crop_box(crop_doc: dict[str, Any]) -> list[float]:
-    bbox_norm = crop_doc.get('bbox_norm')
-    if not bbox_norm or len(bbox_norm) != 4:
-        raise HTTPException(status_code=500, detail='crop has invalid bbox_norm')
-    return list(bbox_norm)
+async def _crop(
+    session: AsyncSession, crop_id: str
+) -> tuple[DerivedPhoto, list[float], tuple[int, int], int]:
+    """The item's photo, its box, the photo's stored size and the item key."""
+    found = await find_crop(session, current_project_id(), crop_id)
+    photo = found.photo
+    return derived_photo(photo), list(found.bbox), (photo.width, photo.height), found.item_key
 
 
 @crops_router.get('/{crop_id}/thumbnail')
 async def crop_thumbnail(
     crop_id: str,
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     size: Annotated[
         int | None,
         Query(
@@ -259,10 +245,9 @@ async def crop_thumbnail(
     crop that is not larger than `size`, and every crop without `size`, is the file the engine wrote
     when it found the object."""
     del v  # a cache key for the client: the file is named by the box and the size
-    crop = await _fetch_crop(crop_id, opensearch)
-    photo, box = _crop_photo(crop), _crop_box(crop)
+    photo, box, stored, _item = await _crop(session, crop_id)
     return await _send_derived(
-        _thumbnail_key(opensearch, photo, box, size),
+        _thumbnail_key(photo, box, size, stored),
         photo.image_path,
         _IMAGE_CACHE_HEADERS,
         'thumbnail render failed',
@@ -270,11 +255,10 @@ async def crop_thumbnail(
 
 
 async def _thumbnail_key(
-    opensearch: Any, photo: DerivedPhoto, box: list[float], size: int | None
+    photo: DerivedPhoto, box: list[float], size: int | None, stored: tuple[int, int]
 ) -> str:
-    """The key of a crop at `size`; the photo's stored size is read only when there is a `size`."""
-    photo_size = None if size is None else await _stored_size(opensearch, photo.image_id)
-    return await crop_thumbnail_store_key(photo, box, size, photo_size)
+    """The key of a crop at `size` (the photo's stored size matters only when there is one)."""
+    return await crop_thumbnail_store_key(photo, box, size, None if size is None else stored)
 
 
 def _preview_headers(image_path: Any, bbox: Any, *params: object) -> dict[str, str]:
@@ -301,7 +285,7 @@ def _check_sides(min_side: int, max_side: int) -> None:
 async def crop_context_preview(
     crop_id: str,
     request: Request,
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     pad: _PadParam = 0.6,
     min_side: _MinSideParam = 320,
     max_side: _MaxSideParam = 1024,
@@ -316,8 +300,7 @@ async def crop_context_preview(
     `max_side`.
     """
     _check_sides(min_side, max_side)
-    crop = await _fetch_crop(crop_id, opensearch)
-    photo, box = _crop_photo(crop), _crop_box(crop)
+    photo, box, _stored, _item = await _crop(session, crop_id)
     headers = _preview_headers(photo.image_path, box, pad, min_side, max_side)
     if request.headers.get('if-none-match') == headers['ETag']:
         return Response(status_code=304, headers=headers)
@@ -332,26 +315,16 @@ async def crop_context_preview(
 @crops_router.get('/{crop_id}/preview_box', response_model=CropPreviewBox)
 async def crop_preview_box(
     crop_id: str,
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     pad: _PadParam = 0.6,
     min_side: _MinSideParam = 320,
     max_side: _MaxSideParam = 1024,
 ) -> CropPreviewBox:
     """Where the item's box sits inside `GET .../preview` with the same parameters: each edge as a
     share of the preview's width or height, for the client to draw the outline over the picture.
-    `409 image_size_unknown` when the photo's stored size is missing."""
+    """
     _check_sides(min_side, max_side)
-    crop = await _fetch_crop(crop_id, opensearch)
-    photo, box = _crop_photo(crop), _crop_box(crop)
-    stored = await _stored_size(opensearch, photo.image_id)
-    if stored is None:
-        raise HTTPException(
-            status_code=409,
-            detail={
-                'error': 'image_size_unknown',
-                'message': 'the photo has no stored size, so the box cannot be placed',
-            },
-        )
+    _photo, box, stored, _item = await _crop(session, crop_id)
     try:
         return CropPreviewBox(box=box_in_preview(box, *stored, pad))
     except ValueError as exc:
@@ -362,7 +335,7 @@ async def crop_preview_box(
 async def crop_region_thumbnail(
     crop_id: str,
     request: Request,
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     box_id: Annotated[str | None, Query(description='The region box to render (required).')] = None,
     size: Annotated[
         int | None,
@@ -391,22 +364,19 @@ async def crop_region_thumbnail(
         raise HTTPException(
             status_code=422, detail={'error': 'box_id_required', 'message': 'box_id is required'}
         )
-    crop = await _fetch_crop(crop_id, opensearch)
-    region_bbox = next(
-        (b.bbox_norm for b in read_boxes(crop, get_region_fields()) if b.box_id == box_id), None
-    )
+    photo, _box, stored, item_key = await _crop(session, crop_id)
+    region_bbox = await find_region_box(session, current_project_id(), item_key, box_id)
     if region_bbox is None:
         raise HTTPException(
             status_code=404,
             detail={'error': 'unknown_box_id', 'message': f'the item has no box {box_id!r}'},
         )
 
-    photo = _crop_photo(crop)
     headers = _region_thumbnail_headers(photo.image_path, region_bbox, size)
     if request.headers.get('if-none-match') == headers['ETag']:
         return Response(status_code=304, headers=headers)
     return await _send_derived(
-        _thumbnail_key(opensearch, photo, list(region_bbox), size),
+        _thumbnail_key(photo, list(region_bbox), size, stored),
         photo.image_path,
         headers,
         'region thumbnail render failed',

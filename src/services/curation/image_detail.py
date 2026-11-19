@@ -2,46 +2,31 @@
 
 from __future__ import annotations
 
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 
 from opensearchpy.exceptions import NotFoundError
 
-from src.clients.photo_path import PhotoPathUnavailableError
 from src.config.curation_accessors import images_index, items_index
 from src.config.project_context import project_api_base
-from src.core.logging import get_logger
+from src.db.repos import photo_reads
+from src.db.repos.item_records import load_item_records
+from src.db.session import project_tx
+from src.domain.wire_ids import WireIdError, to_uuid
 from src.schemas.curation.images import BoxView, ImageCounts, ImageInfo
-from src.services.curation.engine_detect import oriented_size, photo_file_for_path
-from src.services.curation.image_boxes import boxes_of, detectors_of
+from src.services.curation.image_boxes import boxes_of, detectors_of, record_box_views
 from src.services.curation.image_counts import item_facts
-from src.services.curation.image_facts import (
-    IMAGE_SOURCE_FIELDS,
-    file_name,
-    file_url,
-    location_of,
-    near_dup_of,
-    served_capture,
-    taken_at,
-)
-from src.services.curation.wire import item_context_source_excludes, serialize_item
-from src.services.embedding_spaces.readers import item_state_fields, vector_source_excludes
+from src.services.curation.image_facts import file_url, served_location, stored_file_name
+from src.services.curation.wire import item_context_source_excludes
+from src.services.curation.wire_record import serialize_records
+from src.services.embedding_spaces.readers import vector_source_excludes
 
 
-logger = get_logger(__name__)
+if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 ITEMS_MAX: Final = 500
-
-
-async def _pixel_size(image_path: str) -> tuple[int, int] | None:
-    """Best-effort ``(width, height)`` from the photo front's fingerprint, for an images-index
-    document that predates width and height. ``None`` when the path is unservable, the file is
-    gone or unreadable, or the front cannot answer (logged; the page shows no size)."""
-    try:
-        file = await photo_file_for_path(image_path, dimensions=True)
-        return oriented_size(file) if file is not None else None
-    except (ValueError, PhotoPathUnavailableError) as exc:
-        logger.warning('image_pixel_size_failed', image_path=image_path, error=str(exc))
-        return None
 
 
 async def image_source(opensearch: Any, image_id: str, fields: list[str]) -> dict[str, Any] | None:
@@ -91,47 +76,55 @@ async def image_boxes_and_counts(
     return await boxes_and_counts(opensearch, image_id, resp['hits']['hits'])
 
 
-async def image_detail(opensearch: Any, image_id: str, policy: str) -> dict[str, Any] | None:
+async def image_detail(
+    session: AsyncSession, project_id: uuid.UUID, image_id: str, policy: str
+) -> dict[str, Any] | None:
     """``{image, counts, items, boxes, detectors, items_truncated}`` or ``None`` for an unknown image.
 
     Items are wire items ordered by ``crop_rank_in_image``, at most 500; ``boxes`` draws every
-    one of them (excluded and held-out items included, each with its own tone)."""
-    src = await image_source(opensearch, image_id, list(IMAGE_SOURCE_FIELDS))
-    if src is None:
+    one of them (excluded and held-out items included, each with its own tone). One transaction:
+    the photo with its counts, then its items by key, then the detectors' names."""
+    try:
+        wanted = to_uuid(image_id)
+    except WireIdError:
         return None
-    width, height = src.get('width'), src.get('height')
-    if (width is None or height is None) and src.get('image_path'):
-        size = await _pixel_size(str(src['image_path']))
-        if size is not None:
-            width, height = size
-    resp = await image_item_hits(opensearch, image_id)
-    hits = resp['hits']['hits']
-    state_fields = await item_state_fields()
-    items = [
-        serialize_item(h.get('_source') or {}, h.get('_id', ''), state_fields=state_fields)
-        for h in hits
-    ]
-    boxes, counts = await boxes_and_counts(opensearch, image_id, hits)
-    capture = served_capture(src, policy)
+    async with project_tx(session, project_id):
+        photo = await photo_reads.photo_detail(session, project_id, wanted)
+        if photo is None:
+            return None
+        records = await load_item_records(session, photo.item_keys, with_masks=True)
+        names = await photo_reads.analyser_names(
+            session,
+            [r.state.detector_analyser_id for r in records if r.state.detector_analyser_id],
+        )
+    boxes = record_box_views(records, names)
+    taken = photo.taken_utc or photo.taken_local
     info = ImageInfo(
-        image_id=image_id,
-        file_name=file_name(src),
-        file_url=file_url(project_api_base(), image_id),
-        width=width,
-        height=height,
-        source=src.get('source') or '',
-        indexed_at=src.get('indexed_at'),
-        taken_at=taken_at(capture),
-        location=location_of(capture),
-        dataset_split=src.get('dataset_split'),
-        in_holdout=counts.in_holdout > 0,
-        near_dup=near_dup_of(src),
+        image_id=photo.image_id,
+        file_name=stored_file_name(photo.source_identifier, photo.storage_key),
+        file_url=file_url(project_api_base(), photo.image_id),
+        width=photo.width,
+        height=photo.height,
+        source=photo.source,
+        indexed_at=photo.created_at.isoformat(),
+        taken_at=None if taken is None else taken.isoformat(),
+        location=served_location(photo.lat, photo.lon, photo.location_precision, policy),
+        dataset_split=photo.dataset_split,
+        in_holdout=photo.in_holdout > 0,
+        near_dup=None,
+    )
+    counts = ImageCounts(
+        items=photo.items,
+        labeled=photo.labeled,
+        validated=photo.validated,
+        unlabeled=photo.unlabeled,
+        in_holdout=photo.in_holdout,
     )
     return {
         'image': info.model_dump(mode='json'),
         'counts': counts.model_dump(mode='json'),
-        'items': items,
+        'items': serialize_records(records),
         'boxes': [b.model_dump(mode='json') for b in boxes],
         'detectors': [d.model_dump(mode='json') for d in detectors_of(boxes)],
-        'items_truncated': int(resp['hits']['total']['value']) > len(hits),
+        'items_truncated': photo.items_total > len(photo.item_keys),
     }

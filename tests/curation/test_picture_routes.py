@@ -7,7 +7,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from curation.derived_fakes import BOX, IMAGE_ID, JPEG, FakeDerivedEngine, put_derived
-from curation.picture_world import BASE, PictureOpenSearch, picture_client
+from curation.picture_world import BASE, PictureWorld, picture_client
 from src.domain import derived_keys
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.services.curation.ingest_gpu_decode import CALL_FAILED, DERIVED_FAILED, EngineFailure
@@ -24,14 +24,19 @@ BOX_ID = 'b1'
 
 
 @pytest.fixture
-def world(photo_front: Any, derived_store: Path, derived_engine: FakeDerivedEngine) -> TestClient:
+def world(
+    photo_front: Any,
+    derived_store: Path,
+    derived_engine: FakeDerivedEngine,
+    monkeypatch: pytest.MonkeyPatch,
+) -> TestClient:
     path = photo_front.put('a.jpg', ORIGINAL)
     images = {IMAGE_ID: {'image_id': IMAGE_ID, 'image_path': path, 'width': 400, 'height': 300}}
     boxes = boxes_write_fields(
         [RegionBox(box_id=BOX_ID, bbox_norm=BOX, state='accepted')], current_src={}
     )
     items = {ITEM_ID: {'image_id': IMAGE_ID, 'image_path': path, 'bbox_norm': list(BOX), **boxes}}
-    return picture_client(PictureOpenSearch(images, items))
+    return picture_client(PictureWorld(images, items), monkeypatch)
 
 
 def _crop_file(name: str) -> str:
@@ -273,27 +278,3 @@ def test_preview_box_places_the_box_inside_the_padded_cut(world: TestClient) -> 
     response = world.get(f'{BASE}/crops/{ITEM_ID}/preview_box', params={'pad': 0.5})
     assert response.status_code == 200
     assert response.json()['box'] == pytest.approx([40 / 280, 60 / 240, 200 / 280, 180 / 240])
-
-
-def test_preview_box_needs_the_stored_size(
-    photo_front: Any, derived_store: Path, derived_engine: FakeDerivedEngine
-) -> None:
-    path = photo_front.put('b.jpg', ORIGINAL)
-    docs = {IMAGE_ID: {'image_id': IMAGE_ID, 'image_path': path}}
-    boxes = boxes_write_fields(
-        [RegionBox(box_id=BOX_ID, bbox_norm=BOX, state='accepted')], current_src={}
-    )
-    items = {ITEM_ID: {'image_id': IMAGE_ID, 'image_path': path, 'bbox_norm': list(BOX), **boxes}}
-    response = picture_client(PictureOpenSearch(docs, items)).get(
-        f'{BASE}/crops/{ITEM_ID}/preview_box'
-    )
-    assert response.status_code == 409
-    assert response.json()['detail']['error'] == 'image_size_unknown'
-
-
-def test_a_crop_with_no_image_id_is_a_500(photo_front: Any, derived_engine: Any) -> None:
-    path = photo_front.put('c.jpg', ORIGINAL)
-    items = {ITEM_ID: {'image_path': path, 'bbox_norm': list(BOX)}}
-    response = picture_client(PictureOpenSearch({}, items)).get(f'{BASE}/crops/{ITEM_ID}/thumbnail')
-    assert response.status_code == 500
-    assert derived_engine.calls == []

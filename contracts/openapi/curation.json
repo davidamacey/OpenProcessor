@@ -53418,7 +53418,7 @@
     },
     "/curation/projects/{project}/crops/{crop_id}/preview_box": {
       "get": {
-        "description": "Where the item's box sits inside `GET .../preview` with the same parameters: each edge as a\nshare of the preview's width or height, for the client to draw the outline over the picture.\n`409 image_size_unknown` when the photo's stored size is missing.",
+        "description": "Where the item's box sits inside `GET .../preview` with the same parameters: each edge as a\nshare of the preview's width or height, for the client to draw the outline over the picture.",
         "operationId": "crop_preview_box_curation_projects__project__crops__crop_id__preview_box_get",
         "parameters": [
           {
