@@ -20,7 +20,7 @@ and project `cars`.
 | `voc` | `Annotations/*.xml`, images in `JPEGImages/` (else `images/`), optional `ImageSets/Main/*.txt` splits. Objects marked `difficult` are skipped. |
 | `openimages` | `class-descriptions-boxable.csv`, `*-annotations-bbox.csv` (split from the file name), images named `<ImageID>.<ext>`. Group boxes skipped; images with no box row are not imported. |
 | `cvat`, `labelstudio`, `kitti`, `createml`, `labelme` | CVAT "for images 1.1" `annotations.xml`; Label Studio full JSON (not `JSON_MIN`) with `rectanglelabels`; KITTI `label_2/`; CreateML; LabelMe `rectangle` shapes. Non-box shapes are skipped (`shape_not_box_skipped`). CVAT video tracks are not read. |
-| `openprocessor_export` | An export written by this system, re-importable where it was written. |
+| `openprocessor_export` | An export written by this system, importable into this project or any other project of the deployment (read-only). |
 
 `auto` tries, first match wins: export, YOLO with a `data.yaml`, COCO, VOC, Open Images,
 CVAT, Label Studio, CreateML, LabelMe, KITTI, then YOLO from an `images/` directory. A
@@ -32,8 +32,8 @@ image size that disagrees with the image skips it (`image_size_mismatch`).
 ## How an import works
 
 - **Allowed paths.** `source.path` is absolute and, after symlinks, under an image source
-  root (`OP_SOURCE_ROOT`, `OP_SOURCE_PATH_ALIASES`), the project's upload root or export
-  root. Everything the dataset names must stay inside it. There is no `root` request field.
+  root (`OP_SOURCE_ROOT`, `OP_SOURCE_PATH_ALIASES`), the project's upload root or the
+  export root of any project of the deployment. Everything the dataset names must stay inside it. There is no `root` request field.
 - **Preview, then import.** A preview writes nothing and returns the format, totals,
   splits, a decision row per class, issues and an `import_key`. The import re-scans and is
   authoritative. It runs as a background job (202) in persisted chunks; one import per

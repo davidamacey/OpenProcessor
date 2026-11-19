@@ -304,6 +304,23 @@ ph_confirm_labels() {
     ev "human-confirmed ${n} crops as class ${class_id}; API reports $(jqb '.total') validated"
 }
 
+# near_dup_post LEVEL: queue the level's run (202). A 409 job_busy waits, bounded by PHASE_TIMEOUT
+# for the whole call, for the job its detail names, then queues again; any other answer fails.
+near_dup_post() {
+    local level="$1" deadline busy_job
+    deadline=$(( $(date +%s) + PHASE_TIMEOUT ))
+    while true; do
+        api_json POST "${PROJECT_API}/near_duplicates/runs" "$(jq -nc --arg l "$level" '{level:$l}')"
+        [[ "$HTTP_CODE" == 409 && "$(jqb '.detail.error')" == job_busy ]] || break
+        busy_job="$(jqb '.detail.active_job_id // empty')"
+        [[ -n "$busy_job" ]] || fail "near-duplicate ${level} run: job_busy names no job: $(snippet)"
+        ev "near-duplicate ${level} run: job ${busy_job} is active, waiting for it"
+        (( $(date +%s) < deadline )) || fail "near-duplicate ${level} run still busy after ${PHASE_TIMEOUT}s: $(snippet)"
+        poll $(( deadline - $(date +%s) )) job_done "$busy_job" || fail "near-duplicate ${level} run: job ${busy_job} not finished in ${PHASE_TIMEOUT}s"
+    done
+    expect 202
+}
+
 # The holdout freeze and the export refuse (409 near_dup_stale) while a level's near-duplicate
 # groups are stale, so run both levels and wait until the served status reports none stale.
 ph_near_dup() {
@@ -318,11 +335,11 @@ ph_near_dup() {
         [[ "$(jqb '[.levels[] | select(.level == "image" and (.stale_reasons | length) == 0 and .current_run != null)] | length')" == 1 ]]
     }
     local level image_job=""
-    # the item run answers 409 no_image_run until the image run has finished, and 409 job_busy
-    # while the image job still holds the project's lease
+    # the item run answers 409 no_image_run until the image run has finished; either level answers
+    # 409 job_busy while another job of the group is active (the beat's incremental rescore
+    # starts one once confirmed labels mark rows pending)
     for level in image item; do
-        api_json POST "${PROJECT_API}/near_duplicates/runs" "$(jq -nc --arg l "$level" '{level:$l}')"
-        expect 202
+        near_dup_post "$level"
         ev "near-duplicate ${level} run queued: $(jqb '.job_id')"
         if [[ "$level" == image ]]; then
             image_job="$(jqb '.job_id')"
