@@ -24,9 +24,7 @@ create_extra_project() {
     track_extra_project "$1"
     api GET "${API_PREFIX}/projects/$1"
     [[ "$HTTP_CODE" == 404 ]] || fail "project '$1' already exists (HTTP ${HTTP_CODE}); refusing to reuse and later delete it"
-    api_json POST "${API_PREFIX}/projects" \
-        "$(jq -nc --arg s "$1" '{slug:$s, display_name:("Acceptance " + $s), description:"throwaway acceptance run"}')"
-    expect 201
+    create_project_and_wait "$1"
 }
 
 # import_dataset PROJECT SOURCE_JSON: preview, then import accepting the name-based suggestions;

@@ -279,14 +279,20 @@ def test_project_create_stops_waiting_at_the_phase_timeout(fake, tmp_path):
 def _near_dup_routes(*, final_stale: bool) -> tuple[dict, list[str]]:
     routes = _happy_routes()
     posted: list[str] = []
-    image_done = {'v': False}
+    image_done = {'v': False, 'job_completed': False}
 
     def run_level(payload: str):
         level = json.loads(payload)['level']
         if level == 'item' and not image_done['v']:  # the item run needs a finished image run
             return 409, {'detail': {'error': 'no_image_run'}}
+        if level == 'item' and not image_done['job_completed']:  # the image job holds the lease
+            return 409, {'detail': {'error': 'job_busy'}}
         posted.append(level)
-        return 202, {'job_id': 'j', 'kind': 'near_dup'}
+        return 202, {'job_id': f'j-{level}', 'kind': 'near_dup'}
+
+    def image_job(_payload: str):
+        image_done['job_completed'] = True
+        return 200, {'status': 'completed'}
 
     def status(_payload: str):
         image_done['v'] = 'image' in posted  # the image run finishes before the next poll
@@ -301,6 +307,7 @@ def _near_dup_routes(*, final_stale: bool) -> tuple[dict, list[str]]:
 
     routes[('POST', f'{P}/near_duplicates/runs')] = (202, run_level)
     routes[('GET', f'{P}/near_duplicates/status')] = (200, status)
+    routes[('GET', f'{P}/jobs/j-image')] = (200, image_job)
     return routes, posted
 
 

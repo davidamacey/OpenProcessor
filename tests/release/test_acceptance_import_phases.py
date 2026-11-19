@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+
 from tests.release.test_acceptance_run import SLUG, P, _happy_routes, by_name, run
 
 
@@ -12,6 +14,29 @@ def _classes(*names: str, deprecated: bool = False) -> dict:
             for i, n in enumerate(names)
         ]
     }
+
+
+def _extra_project_routes(routes: dict, *slugs: str) -> None:
+    """POST /projects answers 202 `building`; a created slug reads 404 before, `building` on its
+    first read after, then `active` (the index build runs in a job)."""
+    made: dict[str, int] = {}
+
+    def create(payload: str):
+        made[json.loads(payload)['slug']] = 0
+        return 202, {'project': {'status': 'building'}}
+
+    def read(slug: str):
+        def get(_payload: str):
+            if slug not in made:
+                return 404, {}
+            made[slug] += 1
+            return 200, {'status': 'building' if made[slug] == 1 else 'active'}
+
+        return get
+
+    routes[('POST', '/curation/projects')] = (202, create)
+    for slug in slugs:
+        routes[('GET', f'/curation/projects/{slug}')] = (200, read(slug))
 
 
 def _import_routes(own: dict, *, fresh_classes: list[str]) -> dict:
@@ -46,8 +71,7 @@ def _import_routes(own: dict, *, fresh_classes: list[str]) -> dict:
             _classes(*fresh_classes, deprecated=state['fresh_undone']),
         ),
     )
-    routes[('GET', f'/curation/projects/{SLUG}-imp')] = (404, {})
-    routes[('POST', '/curation/projects')] = (201, {'project': {}})
+    _extra_project_routes(routes, f'{SLUG}-imp')
     routes[('DELETE', f'/curation/projects/{SLUG}-imp')] = (200, {})
     return routes
 
@@ -93,7 +117,7 @@ def test_dataset_import_skips_without_an_export(fake, tmp_path):
 def _combine_routes(*, target_classes: list[str]) -> dict:
     second = f'{SLUG}-src2'
     routes = _import_routes(_classes('car', 'person'), fresh_classes=[])
-    routes[('GET', f'/curation/projects/{second}')] = (404, {})
+    _extra_project_routes(routes, f'{SLUG}-imp', second)
     routes[('GET', f'/curation/projects/{second}/classes')] = (200, _classes('car', 'person'))
     base = f'/curation/projects/{second}/datasets'
     routes[('POST', f'{base}/preview')] = (
