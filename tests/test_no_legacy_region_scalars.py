@@ -46,6 +46,8 @@ number of occurrences so a new one in the same file fails):
   listing's plate-text filter parameter, which matches the
   per-box folded text; four spellings (parameter, two description strings,
   the exclusivity error, the filter-dict key).
+- ``src/db/queries/item_filter/registry.py``: the same filter parameter, named once in the
+  list of fields the boxes family answers once it moves.
 - ``src/domain/frame_engine_wire.py`` and ``scripts/codegen/frame_engine_plan_cases.py``:
   ``region_detector`` is the key of the frame-engine plan's settings object for the
   ``region`` branch (``INTERFACE.md`` section 8), a wire name of the engine plan and not the
@@ -132,6 +134,9 @@ LITERAL_ALLOWLIST: dict[str, dict[str, int]] = {
     # listing: filter names that search the per-box `text_fold`,
     # not the retired item-level storage scalar. Pinned to the four spellings.
     'src/routers/curation/_crop_params.py': {'region_text': 4},
+    # The item filter's registry names the filter parameters of the family that has not moved
+    # yet (the boxes family); `region_text` there is that same listing filter parameter.
+    'src/db/queries/item_filter/registry.py': {'region_text': 1},
     # The model-choices row id for the profile's detector model (a wire id of
     # `GET /models/choices`, not the retired item-level scalar).
     'src/services/curation/model_choices.py': {'region_detector': 1},

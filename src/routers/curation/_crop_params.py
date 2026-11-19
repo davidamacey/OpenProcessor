@@ -204,6 +204,11 @@ def _route_params(p: CropBrowse, region_text: str | None, region_text_match: str
     }
 
 
+def _refuse_both_text_filters(p: CropBrowse) -> None:
+    if p.same_text_as is not None and p.region_text is not None:
+        raise HTTPException(status_code=400, detail='same_text_as and region_text are exclusive')
+
+
 def crop_filter(item_filter: ItemFilter, p: CropBrowse) -> ItemFilter:
     """The filter a crops request means, for a read of the record.
 
@@ -212,11 +217,8 @@ def crop_filter(item_filter: ItemFilter, p: CropBrowse) -> ItemFilter:
             reads a box's text, which has not moved).
         HTTPException: 400 for a malformed filter value.
     """
+    _refuse_both_text_filters(p)
     if p.same_text_as is not None:
-        if p.region_text is not None:
-            raise HTTPException(
-                status_code=400, detail='same_text_as and region_text are exclusive'
-            )
         raise FilterNotMovedError('boxes', ('same_text_as',))
     try:
         merged = merge_crop_filter(
@@ -232,12 +234,9 @@ def crop_filter(item_filter: ItemFilter, p: CropBrowse) -> ItemFilter:
 async def resolve_listing(opensearch: Any, item_filter: ItemFilter, p: CropBrowse) -> CropListQuery:
     """The query a crops request means, or the 400/404 that says why it cannot be built."""
     join = await resolve_filter_join(opensearch, item_filter)
+    _refuse_both_text_filters(p)
     region_text, region_text_match = p.region_text, p.region_text_match
     if p.same_text_as is not None:
-        if region_text is not None:
-            raise HTTPException(
-                status_code=400, detail='same_text_as and region_text are exclusive'
-            )
         try:
             region_text = await same_text_key(opensearch, p.same_text_as)
         except ValueError as exc:

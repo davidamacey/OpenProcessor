@@ -21,6 +21,15 @@ from src.domain import tallies
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
+
+@pytest.fixture(scope='module')
+def pg(pg_events):
+    """``wait_for_writers`` waits for every transaction of the cluster, so the test of the wait needs
+    a server of its own: on the shared server another xdist worker's open transaction keeps it
+    waiting (``-m events_server -p no:xdist``, ``tests/fixtures/postgres_events.py``)."""
+    return pg_events
+
+
 ITEM_STATE_COLUMNS = (
     'item_key, project_id, photo_key, crop_id, bbox, area, rank, geometry_source, geometry_revision, '
     'region_revision, created_at, updated_at'
