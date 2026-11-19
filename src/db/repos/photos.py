@@ -7,7 +7,8 @@ photo is its content-derived ``image_id`` (32 hex digits); the repository conver
 The duplicate check of ingest is the unique key itself: ``insert_photos`` answers the photos it
 stored, and a photo that already existed is absent from the answer (``ON CONFLICT DO NOTHING``).
 The sorted advisory locks on the imohash (#358) live here, rank 3 of the lock order; the core API's
-content key (``image_contents``) imports them back, so there is one copy.
+content key (``image_contents``) imports them back, so there is one copy. The locks on a stored
+original's SHA-256 (class ``LIBRARY_ORIGINAL_HASH``) follow them, before any row lock.
 """
 
 from __future__ import annotations
@@ -18,6 +19,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from src.config.advisory_locks import LIBRARY_ORIGINAL_HASH
 from src.db.models.photos import Photo
 from src.db.repos.state import store_states
 from src.db.repos.upserts import any_of
@@ -39,6 +41,7 @@ __all__ = [
     'load_photos',
     'lock_imohash',
     'lock_imohashes',
+    'lock_original_hashes',
     'lock_photos',
     'photo_keys_by_image_id',
     'set_content_sha256',
@@ -183,6 +186,31 @@ async def lock_imohashes(
         ),
         {'keys': [_lock_key(project_id, h) for h in imohashes]},
     )
+
+
+# The two-key form takes an int4 second key, which hashtext gives (hashtextextended is int8); the
+# one-key and two-key forms never collide (https://www.postgresql.org/docs/18/explicit-locking.html,
+# "Advisory Locks").
+_LOCK_ORIGINALS = text(
+    f'SELECT pg_advisory_xact_lock({LIBRARY_ORIGINAL_HASH}, '  # nosec B608  an int constant
+    "hashtext(CAST(:project_key AS text) || ':' || q.k)) "
+    'FROM (SELECT k FROM unnest(CAST(:keys AS text[])) AS t(k) ORDER BY k OFFSET 0) AS q'
+)
+
+
+async def lock_original_hashes(
+    session: AsyncSession, project_lock_key: int, sha256_hexes: Sequence[str]
+) -> None:
+    """Lock each stored original's SHA-256 (hex) in the project to the end of the transaction, in
+    sorted order, one statement.
+
+    Every writer that records a row naming a stored original takes it after the imohash locks and
+    before its row locks; the erasure of an original takes it alone, then re-checks that no row
+    names the original, so neither can wait on the other in a cycle (15a section 7)."""
+    keys = sorted(set(sha256_hexes))
+    if not keys:
+        return
+    await session.execute(_LOCK_ORIGINALS, {'project_key': project_lock_key, 'keys': keys})
 
 
 async def lock_photos(session: AsyncSession, photo_keys: Iterable[int]) -> list[int]:

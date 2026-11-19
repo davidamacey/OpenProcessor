@@ -18,6 +18,7 @@ from _fakes import FakeResult, FakeSession
 from alembic.migration import MigrationContext
 from alembic.operations import Operations
 
+from src.config.advisory_locks import LIBRARY_ORIGINAL_HASH
 from src.db.base import Base
 from src.db.migrations.schema_0010.record import ANALYSER_KINDS as KINDS_0010
 from src.db.models.analysis import ANALYSER_KINDS
@@ -91,6 +92,20 @@ def test_the_imohash_locks_live_in_photos_and_the_core_path_imports_the_same_fun
     asyncio.run(photos.lock_imohashes(session, PROJECT, ['a' * 32, 'b' * 32]))
     assert len(session.calls) == 1
     assert 'pg_advisory_xact_lock' in session.sql()
+
+
+def test_lock_original_hashes_is_one_sorted_statement_of_class_33() -> None:
+    session = FakeSession()
+    asyncio.run(photos.lock_original_hashes(session, 7, ['ff' * 32, 'aa' * 32, 'ff' * 32]))
+    assert len(session.calls) == 1
+    assert session.calls[0][1] == {'project_key': 7, 'keys': ['aa' * 32, 'ff' * 32]}
+    assert (
+        "SELECT pg_advisory_xact_lock(33, hashtext(CAST(:project_key AS text) || ':' || q.k)) "
+        'FROM (SELECT k FROM unnest(CAST(:keys AS text[])) AS t(k) ORDER BY k OFFSET 0) AS q'
+    ) in ' '.join(str(session.calls[0][0]).split())
+    assert LIBRARY_ORIGINAL_HASH == 33
+    asyncio.run(photos.lock_original_hashes(session, 7, []))
+    assert len(session.calls) == 1  # no hash, no statement
 
 
 def test_renditions_analyser_names_the_engine_table_of_renditions() -> None:

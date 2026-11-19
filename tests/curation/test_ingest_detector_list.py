@@ -29,6 +29,7 @@ from src.services.curation.ingest_detector_items import (
     DetectorSourceError,
     decode_detector_answer,
     detector_errors,
+    detector_identity,
     items_for_detectors,
 )
 from src.services.curation.ingest_models import (
@@ -350,3 +351,9 @@ def test_the_batch_answer_carries_the_error_list_and_sums_the_failures() -> None
     assert answer.results[0].model_dump()['detector_errors'] == [
         {'detector': 2, 'model': 'later_b', 'error': 'timeout'}
     ]
+
+
+def test_detector_identity_is_the_stored_model_and_version_or_the_profile_name() -> None:
+    named = DetectionProfile(name='vehicles', detector_model='yolo26_s', detector_version='3')
+    assert detector_identity(named) == ('yolo26_s', '3')
+    assert detector_identity(DetectionProfile(name='vehicles')) == ('vehicles', '1')
