@@ -171,6 +171,31 @@ def test_box_labels_do_not_cover_each_other_at_either_width(stub, page, app_url)
     shot(page, 'box-labels-apart', widths=(1440, 430))
 
 
+def test_the_close_button_stays_inside_the_dialog_at_both_widths(stub, page, app_url):
+    _open_source_image(stub, page, app_url, _two_versions())
+    dialog = page.get_by_role('dialog', name='Source image')
+    for width in (1440, 430):
+        page.set_viewport_size({'width': width, 'height': 1000})
+        close = dialog.get_by_role('button', name='Close')
+        expect(close).to_be_visible()
+        panel = close.locator('xpath=..').bounding_box()
+        button = close.bounding_box()
+        assert panel is not None and button is not None
+        assert button['x'] >= panel['x'] - 0.5, (width, button, panel)
+        assert button['y'] >= panel['y'] - 0.5, (width, button, panel)
+        assert button['x'] + button['width'] <= panel['x'] + panel['width'] + 0.5, (
+            width,
+            button,
+            panel,
+        )
+        assert button['y'] + button['height'] <= panel['y'] + panel['height'] + 0.5, (
+            width,
+            button,
+            panel,
+        )
+    shot(page, 'overlay-close-inside', widths=(1440, 430))
+
+
 def test_nothing_overflows_at_430_px(stub, page, app_url):
     _open_source_image(stub, page, app_url, _two_versions())
     toggles = page.get_by_test_id('detector-toggles')
