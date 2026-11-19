@@ -222,6 +222,17 @@ async def test_the_chunk_read_uses_x2_and_no_sequential_scan(planner) -> None:
     import datetime as dt
 
     conn, project = planner
+    # on an empty table X1 (updated order) and X2 cost the same; with many classes the class
+    # prefix of X2 is the only cheap read. Foreign keys are off for this seeding connection only.
+    conn.execute('SET session_replication_role = replica')
+    conn.execute(
+        'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
+        'geometry_source, geometry_revision, class_id, region_revision, created_at, updated_at) '
+        "SELECT 9000000 + n, %s, n, gen_random_uuid(), '{0,0,1,1}', 1, 1, 'detector', 1, n %% 50, 1, "
+        "now(), now() - n * interval '1 second' FROM generate_series(1, 20000) AS n",
+        (project,),
+    )
+    conn.execute('ANALYZE item_state')
     recorder = _Recorder()
     session = cast('AsyncSession', recorder)
     after = (dt.datetime.now(dt.UTC), uuid.uuid4())

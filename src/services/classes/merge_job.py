@@ -73,12 +73,11 @@ async def _prepare_registry(
     return counts.relabel
 
 
-async def _relabel_pass(
-    ctx: JobContext, project: uuid.UUID, source_id: int, context: FoldContext
-) -> tuple[int, bool]:
+async def _relabel_pass(ctx: JobContext, project: uuid.UUID, source_id: int) -> tuple[int, bool]:
     """Fold every item still on ``source_id``, human-validated ones last. Returns the items
     folded and whether a cancel stopped the pass."""
     folded = 0
+    context: FoldContext | None = None
     for validated in (False, True):
         after: tuple[dt.datetime, uuid.UUID] | None = None
         while True:
@@ -90,6 +89,8 @@ async def _relabel_pass(
                 )
                 if not page:
                     break
+                if context is None:
+                    context = await fold_context(session, project)
                 outcome = await apply(
                     session, project, item_keys=[key for key, _, _ in page], context=context
                 )
@@ -113,13 +114,11 @@ async def run_class_merge(ctx: JobContext) -> dict[str, Any]:
         raise ClassMergeError('a class merge runs inside a project')
     source_id = int(ctx.params['source_id'])
     target_id = int(ctx.params['target_id'])
-    async with ctx.session() as session:
-        context = await fold_context(session, project)
     expected = await _prepare_registry(ctx, project, source_id, target_id)
     await ctx.progress(0, expected, 'relabel')
     relabelled = 0
     for _ in range(MAX_PASSES):
-        folded, cancelled = await _relabel_pass(ctx, project, source_id, context)
+        folded, cancelled = await _relabel_pass(ctx, project, source_id)
         relabelled += folded
         if cancelled:
             return _result(source_id, target_id, relabelled, cancelled=True)

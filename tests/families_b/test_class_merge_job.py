@@ -177,6 +177,17 @@ async def test_an_item_with_box_readings_folds_under_the_shared_text_consensus(
 
 
 @pytest.mark.asyncio
+async def test_an_empty_source_builds_no_fold_context(merge) -> None:
+    world, ctx_for, _registry = merge
+    world.items.clear()
+
+    result = await merge_job.run_class_merge(ctx_for())
+
+    assert result['relabelled'] == 0
+    assert world.contexts == 0
+
+
+@pytest.mark.asyncio
 async def test_a_job_killed_after_a_chunk_resumes_with_the_items_still_on_the_source(merge) -> None:
     world, ctx_for, _registry = merge
     first = await merge_job.run_class_merge(ctx_for(stop_after_chunks=1))
