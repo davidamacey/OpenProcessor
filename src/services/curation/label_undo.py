@@ -109,13 +109,23 @@ async def item_by_id(crop_id: str) -> dict[str, Any]:
     return items[0]
 
 
-def _live_operations(claims: Sequence[Claim]) -> dict[str, list[Claim]]:
+def live_operations(claims: Sequence[Claim]) -> dict[str, list[Claim]]:
     """The item's live claims by operation, in the order the operations began."""
     by_op: dict[str, list[Claim]] = {}
     for claim in sorted(claims, key=lambda c: c.claim_id):
         if claim.op_id is not None:
             by_op.setdefault(claim.op_id, [])
     return {op: live for op in by_op if (live := live_claims_of(claims, op))}
+
+
+def newest_operation_with(
+    claims: Sequence[Claim], kinds: frozenset[ClaimKind]
+) -> tuple[str, list[Claim]] | None:
+    """The item's newest operation that still holds a live claim of ``kinds``, with all its live
+    claims (what a step-back withdraws whole); ``None`` when there is none."""
+    live = live_operations(claims)
+    picked = [op for op, held in live.items() if any(c.kind in kinds for c in held)]
+    return (picked[-1], live[picked[-1]]) if picked else None
 
 
 async def step_back(
@@ -136,14 +146,14 @@ async def step_back(
             ops = await kinds_of_operations(session, project, await _all_op_ids(session, crop_ids))
 
         def build(seen: Seen) -> Act:
-            live = _live_operations(seen.inputs.claims)
             if kinds is not None:
-                pick = [o for o, cs in live.items() if any(c.kind in kinds for c in cs)]
-                if not pick:
+                newest = newest_operation_with(seen.inputs.claims, kinds)
+                if newest is None:
                     nothing.add(seen.view.crop_id)
                     return Act()
-                chosen = LiveOperation(pick[-1], '', tuple(c.claim_id for c in live[pick[-1]]))
+                chosen = LiveOperation(newest[0], '', tuple(c.claim_id for c in newest[1]))
                 return Act(claims=claim_builders.withdraw_operation(seen.view, chosen, op_id=op_id))
+            live = live_operations(seen.inputs.claims)
             history = [
                 LiveOperation(o, ops.get(o, ('', ''))[0], tuple(c.claim_id for c in cs))
                 for o, cs in live.items()

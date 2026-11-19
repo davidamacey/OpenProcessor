@@ -9,14 +9,7 @@ from typing import Any
 from src.clients.curation_opensearch.bodies_core import _items_body
 from src.clients.curation_opensearch.items_extra import DETECTOR_MAPPING
 from src.services.curation.class_label import ItemLabel, class_label_update
-from src.services.curation.edit_history import (
-    GEOMETRY_FIELDS,
-    EditKind,
-    find_edit_undo,
-    restore_edit_state,
-)
 from src.services.curation.item_doc import DETECTOR_FIELDS, DetectedItem, build_item_doc
-from src.services.curation.item_geometry import geometry_edit_merger
 from src.services.curation.wire import serialize_item
 
 
@@ -69,34 +62,6 @@ def test_a_class_decision_leaves_the_pair() -> None:
     label = ItemLabel.human(class_id=3, class_name='car', label_source='human', writer='human:test')
     update = class_label_update(stored, label)
     assert not set(PAIR) & set(update)
-
-
-def _moved(stored: dict[str, Any]) -> dict[str, Any]:
-    stored = {**stored, 'geometry_revision': 0}
-    merger = geometry_edit_merger(
-        (0.2, 0.2, 0.6, 0.6), expected_revision=0, drop_region_box_ids=[], resets={}
-    )
-    return {**stored, **merger(stored)}
-
-
-def test_a_move_clears_the_pair_and_the_undo_restores_it() -> None:
-    stored = _doc(DetectedItem((0, 0, 1, 1), 0.9, box_detector='car-det', box_detector_version='2'))
-    moved = _moved(stored)
-    assert moved['box_detector'] is None
-    assert moved['box_detector_version'] is None
-    entry = find_edit_undo(moved['edit_history'], EditKind.GEOMETRY)
-    assert entry is not None
-    restored = restore_edit_state(entry, EditKind.GEOMETRY, current=moved)
-    assert (restored['box_detector'], restored['box_detector_version']) == ('car-det', '2')
-
-
-def test_the_undo_state_of_a_move_names_the_pair() -> None:
-    assert set(PAIR) <= set(GEOMETRY_FIELDS)
-
-
-def test_a_move_of_an_item_without_an_origin_stays_without() -> None:
-    moved = _moved(_doc(DetectedItem((0, 0, 1, 1), 0.9)))
-    assert moved['box_detector'] is None
 
 
 def test_the_wire_item_is_not_changed_by_the_pair() -> None:

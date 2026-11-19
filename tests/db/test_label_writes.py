@@ -17,9 +17,12 @@ import psycopg
 import pytest
 from _storage_seed import analyser, detection, item, photo, wire
 
+from src.core.exceptions import RequestRejectedError
 from src.db.repos import records as records_repo
 from src.db.session import async_session_factory, project_tx
 from src.domain.history import HUMAN_LABEL_WRITER
+from src.services.curation.exclusion import exclude_items, restore_items
+from src.services.curation.item_geometry import edit_geometry, undo_geometry
 from src.services.curation.label_ops import undo
 from src.services.curation.label_ops.record import builder_for, write_recorded
 from src.services.curation.label_ops.store import NewLabelOp
@@ -53,6 +56,23 @@ class Seeded:
         assert row is not None
         keys = ('class_id', 'class_validated', 'class_source', 'class_op_id', 'holdout')
         return dict(zip(keys, row, strict=True))
+
+    def excluded(self, n: int) -> bool:
+        with psycopg.connect(self.pg.conninfo('super'), autocommit=True) as conn:
+            row = conn.execute(
+                'SELECT excluded FROM item_state WHERE item_key = %s', (self.items[n],)
+            ).fetchone()
+        assert row is not None
+        return bool(row[0])
+
+    def box(self, n: int) -> list[float]:
+        with psycopg.connect(self.pg.conninfo('super'), autocommit=True) as conn:
+            row = conn.execute(
+                'SELECT bbox, geometry_revision FROM item_state WHERE item_key = %s',
+                (self.items[n],),
+            ).fetchone()
+        assert row is not None
+        return [*map(float, row[0]), row[1]]
 
     def set_holdout(self, n: int) -> None:
         with psycopg.connect(self.pg.conninfo('super'), autocommit=True) as conn:
@@ -221,3 +241,57 @@ def test_the_opinion_walk_and_delete_use_the_op_index(seeded: Seeded) -> None:
         )
     assert 'ix_class_opinions_op' in walk, walk
     assert 'Seq Scan' not in walk, walk
+
+
+def test_exclude_and_restore_flip_the_state_and_a_second_restore_writes_nothing(
+    seeded: Seeded,
+) -> None:
+    done = asyncio.run(exclude_items(seeded.crops[:2], reason='blurry'))
+    assert sorted(done.changed) == sorted(seeded.crops[:2])
+    assert [seeded.excluded(n) for n in range(3)] == [True, True, False]
+
+    back = asyncio.run(restore_items(seeded.crops[:3]))
+    assert sorted(back.changed) == sorted(seeded.crops[:2]), 'item 2 was never excluded'
+    assert not seeded.excluded(0)
+
+
+def test_a_move_with_a_stale_revision_is_refused_and_leaves_no_operation_behind(
+    seeded: Seeded,
+) -> None:
+    moved = asyncio.run(
+        edit_geometry(
+            seeded.crops[0], bbox=[0.2, 0.2, 0.6, 0.6], expected_revision=0, drop_region_box_ids=[]
+        )
+    )
+    assert moved.item['geometry_revision'] == 1
+    with pytest.raises(RequestRejectedError) as stale:
+        asyncio.run(
+            edit_geometry(
+                seeded.crops[0],
+                bbox=[0.3, 0.3, 0.7, 0.7],
+                expected_revision=0,
+                drop_region_box_ids=[],
+            )
+        )
+    assert (stale.value.status_code, stale.value.detail['error']) == (
+        409,
+        'geometry_conflict',
+    )
+    assert seeded.box(0)[:4] == [0.2, 0.2, 0.6, 0.6]
+
+
+def test_a_geometry_undo_puts_the_machine_box_back_and_a_second_has_nothing_to_undo(
+    seeded: Seeded,
+) -> None:
+    original = seeded.box(0)[:4]
+    asyncio.run(
+        edit_geometry(
+            seeded.crops[0], bbox=[0.2, 0.2, 0.6, 0.6], expected_revision=0, drop_region_box_ids=[]
+        )
+    )
+    undone = asyncio.run(undo_geometry(seeded.crops[0], expected_revision=1))
+    assert seeded.box(0)[:4] == original
+    assert undone.item['geometry_revision'] == 2, 'an undo is a change a stale editor must see'
+    with pytest.raises(RequestRejectedError) as nothing:
+        asyncio.run(undo_geometry(seeded.crops[0], expected_revision=2))
+    assert nothing.value.detail['error'] == 'nothing_to_undo'

@@ -21,14 +21,11 @@ from curation.reprocess_fixtures import (
     jpeg_bytes,
     make_fake,
     servable_root,
-    set_vector_source,
 )
 from scripts.curation.worker import bulk_writer
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
-from src.domain.embedding_state import DEFERRED
 from src.services.curation import ingest_index
 from src.services.curation.ingest_finish import PhotoJob, finish_photos
-from src.services.curation.item_embed_inline import embed_item_inline
 from src.services.curation.reprocess_embed import EmbedTarget, reembed_items
 
 
@@ -108,21 +105,6 @@ async def test_an_old_box_space_does_not_stop_the_item_vectors(
     pe = CountingPE()
     counts = await reembed_items(fake, FakeEngineRoute(pe), targets, parts=frozenset({'crop'}))
     assert counts['crop_written'] == 1
-
-
-@pytest.mark.asyncio
-async def test_a_drawn_box_is_kept_and_served_deferred_with_the_refusal(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old_item_space
-) -> None:
-    fake, _ = _world(tmp_path, monkeypatch)
-    pe = CountingPE()
-    set_vector_source(pe)
-    outcome = await embed_item_inline(fake, 'c0')
-    assert outcome.state == DEFERRED
-    assert outcome.message is not None
-    assert 'older_encoder_image' in outcome.message
-    assert 'new project' in outcome.message
-    assert pe.calls == 0
 
 
 @pytest.mark.asyncio

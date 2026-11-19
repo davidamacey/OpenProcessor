@@ -368,3 +368,60 @@ async def run_act(
             params={**params, 'count': len(written), 'finished_at': now_iso()},
         )
     return ActResult(op_id, tuple(written), tuple(skipped), tuple(missing))
+
+
+class _NothingToWriteError(Exception):
+    """The act wrote nothing; the operation row opened for it must not stay."""
+
+    def __init__(self, status: str) -> None:
+        super().__init__(status)
+        self.status = status
+
+
+@dataclass(frozen=True)
+class OneResult:
+    op_id: uuid.UUID | None
+    status: str
+    """``written``; ``skipped`` (the act's own rule refused the item: no operation is left behind);
+    ``missing`` (no such item)."""
+
+
+async def run_one(
+    project: uuid.UUID,
+    crop_id: str,
+    *,
+    kind: str,
+    created_by: str,
+    params: Mapping[str, Any],
+    build_for: BuilderFor,
+    ranked: bool = False,
+) -> OneResult:
+    """A person's act on one item, whole in one transaction: the operation's row, the claims and
+    the fold commit together or not at all. An act that can refuse by raising (a stale revision, a
+    box that leaves regions outside it) uses this, not :func:`run_act`: the refusal rolls the row
+    back, where ``run_act`` would leave an operation that is still ``writing``."""
+    try:
+        async with async_session_factory()() as session, project_tx(session, project):
+            keys = await item_keys_by_crop_id(session, project, [crop_id])
+            if not keys:
+                raise _NothingToWriteError('missing')
+            op_id = await open_operation(
+                session, project, kind=kind, created_by=created_by, params=dict(params)
+            )
+            context = await fold_context(session, project)
+            build = await build_for(session, str(op_id))
+            outcome = await write_chunk(
+                session, project, list(keys.values()), build, context=context, ranked=ranked
+            )
+            if not outcome.written:
+                raise _NothingToWriteError('missing' if outcome.missing else 'skipped')
+            await save_label_operation(
+                session,
+                project,
+                op_id,
+                status='written',
+                params={**params, 'count': 1, 'finished_at': now_iso()},
+            )
+    except _NothingToWriteError as refused:
+        return OneResult(None, refused.status)
+    return OneResult(op_id, 'written')

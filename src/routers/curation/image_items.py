@@ -6,14 +6,11 @@ from typing import Any
 
 from fastapi.responses import JSONResponse
 
-from src.routers.curation._common import OpenSearchDep, router
+from src.routers.curation._common import router
 from src.routers.curation._item_write_models import ItemCreated
 from src.schemas.curation.config_common import ApiErrorResponse
 from src.schemas.curation.images import ItemCreateRequest
-from src.services.curation.image_detail import image_boxes_and_counts
 from src.services.curation.image_item_write import create_drawn_item
-from src.services.curation.wire import serialize_item
-from src.services.embedding_spaces.readers import item_state_fields
 
 
 @router.post(
@@ -29,30 +26,23 @@ from src.services.embedding_spaces.readers import item_state_fields
     },
     tags=['Images'],
 )
-async def create_item(
-    image_id: str,
-    payload: ItemCreateRequest,
-    opensearch: OpenSearchDep,
-) -> dict[str, Any] | JSONResponse:
+async def create_item(image_id: str, payload: ItemCreateRequest) -> dict[str, Any] | JSONResponse:
     """Create an item from a box a person drew. The class is resolved by name (an unknown or
     deprecated one is `unknown_class`); the item carries a human class and human geometry, is held
-    out when the image is, and is embedded in this request (a failure keeps the item and serves
-    `embedding_state: deferred` with a message). Sending the same `request_id` again returns the
-    first item with `created: false`; with another box or class it is `409 request_id_reused`
+    out when the image is, and is served `embedding_state: deferred` with a message until the
+    embed job makes its vector. Sending the same `request_id` again returns the first item with `created: false`; with another box or class it is `409 request_id_reused`
     carrying the stored item."""
     drawn = await create_drawn_item(
-        opensearch,
         image_id=image_id,
         bbox=payload.bbox_norm,
         class_name=payload.class_name,
         request_id=payload.request_id,
     )
-    boxes, counts = await image_boxes_and_counts(opensearch, image_id)
     body = {
-        'item': serialize_item(drawn.source, state_fields=await item_state_fields()),
+        'item': drawn.item,
         'created': drawn.created,
-        'image_boxes': [b.model_dump(mode='json') for b in boxes],
-        'image_counts': counts.model_dump(mode='json'),
+        'image_boxes': [b.model_dump(mode='json') for b in drawn.boxes],
+        'image_counts': drawn.counts.model_dump(mode='json'),
         'embedding_state': drawn.embed.state,
         'embedding_message': drawn.embed.message,
     }
