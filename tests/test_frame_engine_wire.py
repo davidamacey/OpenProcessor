@@ -452,12 +452,6 @@ def test_derived_work_does_not_relax_the_other_plan_rules(
     assert err.value.fault == fault
 
 
-def test_derived_work_is_a_cut_or_a_thumbnail() -> None:
-    assert not wire.DerivedSpec(12, IMAGE, crops=True).has_work
-    assert wire.DerivedSpec(12, IMAGE, cuts=(CUT,)).has_work
-    assert wire.DerivedSpec(12, IMAGE, renditions=('grid_360',)).has_work
-
-
 def test_the_derived_input_is_the_json_the_engine_reads() -> None:
     spec = wire.DerivedSpec(12, IMAGE, crops=True, cuts=(CUT,), renditions=('grid_360',))
     assert json.loads(spec.to_json()) == {

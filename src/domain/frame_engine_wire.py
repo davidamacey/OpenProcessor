@@ -349,11 +349,6 @@ class DerivedSpec:
         for name in self.renditions:
             derived_keys.rendition(name)
 
-    @property
-    def has_work(self) -> bool:
-        """Whether it asks for a cut or a thumbnail: the plan of such a request may have no branch."""
-        return bool(self.cuts or self.renditions)
-
     def to_json(self) -> str:
         return json.dumps(
             {
@@ -876,7 +871,7 @@ def parse_plan(text: str | bytes, *, has_boxes: bool, derived_work: bool = False
 
     ``has_boxes`` says whether the request carries the ``boxes`` input: stored boxes stand in for
     the detector and so exclude ``detect``. ``derived_work`` says whether its ``derived`` input
-    asks for cuts or thumbnails (:attr:`DerivedSpec.has_work`): only then, or when the plan itself
+    asks for cuts or thumbnails (:attr:`DerivedSpec.cuts` or :attr:`DerivedSpec.renditions`): only then, or when the plan itself
     names ``derivatives``, is a plan with no branch valid; the engine decodes the photo, writes or
     renders, and makes no model call.
     """
