@@ -45,9 +45,13 @@ confidence-weighted vote minus exact match of the best single frame, paired boot
   worse than today's text path. Otherwise lane T1 is not run and today's reader stays.
 - The confident tier ships only if, on the test half, the Clopper-Pearson lower bound of its
   precision is at least 0.99 **and** its coverage is at least 30% of the plate boxes. Otherwise lane
-  PT1 ships partial and none only. The test half holds about 222 plates, so a lower bound of 0.99
-  needs at least 150 confident readings with zero errors (rule of three); the note says when the
-  sample cannot show the bar.
+  PT1 ships partial and none only. Correction of an arithmetic slip in the first registration (the bar
+  is not moved): the two-sided 95% Clopper-Pearson lower bound reaches 0.99 only with at least 368
+  confident readings and no error (the one-sided rule of three gives 300, which is not the interval
+  used here). The OpenALPR test half holds about 222 plates, so on it the bar cannot be shown whatever
+  the reader does; the run reports the tier there as a rate with its interval and judges the bar on
+  set P (about 1,000 plates), with the cut fitted on the OpenALPR dev half and applied unchanged. If
+  set P is "not measured", the tier is recorded as "not shown" and PT1 ships partial and none only.
 - The vote ships on by default only if its gain over the best single frame is at least 2 points on
   set P with the paired interval excluding 0. The published sibling set (UFPR-ALPR) is not requested
   (owner, 17 November), so the plan's "and on UFPR-ALPR" half of the bar cannot be tested; this is
