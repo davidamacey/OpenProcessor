@@ -166,8 +166,4 @@ _.renditions_analyser  # src/db/repos/analysers.py, the analyser of a photo_deri
 _.insert_vectors  # src/db/repos/vectors.py, the vectors of a commit group: first caller lane S1a-ii step 3 (chapter 2); entry removed by that step
 _.record_gaps  # src/db/repos/vectors.py, why a subject has no vector: first caller lane S1a-ii step 3 (chapter 2); entry removed by that step
 _.lock_original_hashes  # src/db/repos/photos.py, the lock on a stored original's hash: first caller lane S1a-ii step 3 commit_group (chapter 2), ER-a and L-M1b (chapter 4); entry removed by that step
-_.build_index  # src/services/vector_index/build.py, the concurrent index build before a space is ready: first caller lane S3 step 3 (chapter 2); entry removed by that step
-_.drop_index  # src/services/vector_index/build.py: first caller lane S3 step 3 (chapter 2); entry removed by that step
-_.reset_table  # src/services/vector_index/build.py, failed -> building: first caller lane S3 step 3 (chapter 2); entry removed by that step
-_.retire_table  # src/services/vector_index/build.py, retiring -> retired: first caller lane S3 step 3 (chapter 2); entry removed by that step
 _.replace_box_vectors  # src/db/repos/vectors.py, the box space write: first caller lane S3 step 3 reprocess_embed (chapter 2), S4a, S4b; entry removed by that commit

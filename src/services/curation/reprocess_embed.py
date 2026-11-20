@@ -58,6 +58,7 @@ if TYPE_CHECKING:
 
     from opensearchpy import AsyncOpenSearch
 
+    from src.domain.content_ref import PhotoFile
     from src.domain.region_boxes import RegionBox
     from src.services.curation.reprocess_gpu_embed import GpuEmbedRoute
 
@@ -119,18 +120,14 @@ def _key(box: Sequence[float]) -> tuple[float, ...]:
 
 async def _target_vectors(
     gpu: GpuEmbedRoute,
-    path: str,
+    photo: PhotoFile,
     crop_boxes: list[Sequence[float]],
     region_boxes: list[Sequence[float]],
     *,
     frame: bool,
 ) -> _Vectors | None:
-    """The vectors of the photo at ``path`` (a box asked twice, crop and region, is embedded
-    once), or ``None`` when its file cannot be read or the engine cannot decode it. The engine
-    reads the photo by its key; no bytes are read here."""
-    photo = await photo_file_for_path(path)
-    if photo is None:
-        return None
+    """The vectors of ``photo`` (a box asked twice, crop and region, is embedded once), or ``None``
+    when the engine cannot decode it. The engine reads the photo by its key; no bytes are read here."""
     keys = list(dict.fromkeys(_key(b) for b in [*crop_boxes, *region_boxes]))
     found = await embed_on_gpu(gpu, photo, keys, frame=frame)
     if found is None:
@@ -277,10 +274,14 @@ async def reembed_items(
             if 'region' in parts
             for box in (missing_boxes(s) if only_missing else embeddable(read_boxes(s)))
         ]
+        photo = await photo_file_for_path(target.image_path)
+        if photo is None:
+            writes.counts['missing_image'] += 1
+            return
         async with gate:
             vectors = await _target_vectors(
                 gpu,
-                target.image_path,
+                photo,
                 [s['bbox_norm'] for _, s in boxed],
                 [box.bbox_norm for _, box in work],
                 frame='frame' in parts,

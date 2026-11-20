@@ -12,6 +12,7 @@ import numpy as np
 import pytest
 
 from src.db.repos import embedding_spaces as repo
+from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.embedding_spaces import (
     EmbeddingSpaceError,
     EncoderBuild,
@@ -53,14 +54,14 @@ def _space(target: Target = Target.ITEM) -> repo.SpaceRow:
     )
 
 
-class FakeOS:
-    async def mget(self, **kw: Any) -> dict[str, Any]:
-        return {
-            'docs': [
-                {'_id': i, 'found': True, '_source': {'image_id': 'img1'}}
-                for i in kw['body']['ids']
-            ]
-        }
+def _photo(name: str = 'img1') -> PhotoFile:
+    return PhotoFile(f'source/{name}.jpg', ContentRef(10, 'b' * 32, 'a' * 64))
+
+
+def _doc(
+    key: int, box: tuple[float, ...] | None = (0.0, 0.0, 0.5, 0.5), photo: str = 'img1'
+) -> DocRef:
+    return DocRef(key, box, 0, _photo(photo))
 
 
 @pytest.fixture
@@ -77,11 +78,8 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             triton_image_model=build.model, input_spec={'image': {'size': [build.size, build.size]}}
         )
 
-    async def fake_images(_os: Any, ids: list[str], *, index: str) -> dict[str, Any]:
-        return {i: {'image_path': f'/p/{i}.jpg'} for i in ids}
-
-    async def fake_vectors(_gpu, path, crops, regions, *, frame):
-        state['decodes'].append(path)
+    async def fake_vectors(_gpu, photo, crops, regions, *, frame):
+        state['decodes'].append(photo.key)
         return SimpleNamespace(
             frame=np.array([1.0, 0.0]) if frame else None,
             crops=[np.array([float(i), 1.0]) for i, _ in enumerate(crops)],
@@ -95,36 +93,37 @@ def wired(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
     monkeypatch.setattr(mod, 'async_session_factory', _Factory)
     monkeypatch.setattr(mod, 'project_tx', lambda _s, _p: fake_session())
     monkeypatch.setattr(mod.repo, 'get_model_version_by_id', fake_version)
-    monkeypatch.setattr(mod, 'existing_images', fake_images)
     monkeypatch.setattr(mod, '_target_vectors', fake_vectors)
-    monkeypatch.setattr(
-        mod, 'get_curation_config', lambda: SimpleNamespace(items_index='it', images_index='im')
-    )
     return state
 
 
 async def test_two_items_of_one_image_decode_once(wired: dict[str, Any]) -> None:
-    enc = mod.ReindexEncoder(FakeOS(), GpuEmbedRoute(None))
-    got = await enc.encode(
-        _space(), [DocRef('a', (0.0, 0.0, 0.5, 0.5)), DocRef('b', (0.5, 0.5, 1.0, 1.0))]
-    )
-    assert wired['decodes'] == ['/p/img1.jpg']
-    assert set(got) == {'a', 'b'}
-    assert got['b'] == [1.0, 1.0]
+    enc = mod.ReindexEncoder(GpuEmbedRoute(None))
+    got = await enc.encode(_space(), [_doc(1), _doc(2, (0.5, 0.5, 1.0, 1.0))])
+    assert wired['decodes'] == ['source/img1.jpg']
+    assert set(got) == {1, 2}
+    assert got[2] == [1.0, 1.0]
+
+
+async def test_two_photos_decode_separately(wired: dict[str, Any]) -> None:
+    enc = mod.ReindexEncoder(GpuEmbedRoute(None))
+    got = await enc.encode(_space(), [_doc(1), _doc(2, photo='img2')])
+    assert sorted(wired['decodes']) == ['source/img1.jpg', 'source/img2.jpg']
+    assert set(got) == {1, 2}
 
 
 async def test_box_documents_use_the_region_slots(wired: dict[str, Any]) -> None:
-    enc = mod.ReindexEncoder(FakeOS(), GpuEmbedRoute(None))
-    got = await enc.encode(_space(Target.BOX), [DocRef('a#b1', (0.0, 0.0, 0.5, 0.5))])
-    assert got == {'a#b1': [0.0, 2.0]}
+    enc = mod.ReindexEncoder(GpuEmbedRoute(None))
+    got = await enc.encode(_space(Target.BOX), [_doc(7)])
+    assert got == {7: [0.0, 2.0]}
 
 
 async def test_frame_document_is_its_own_image(wired: dict[str, Any]) -> None:
     wired['build'] = mod.served_encoder_for(Target.FRAME)
-    got = await mod.ReindexEncoder(FakeOS(), GpuEmbedRoute(None)).encode(
-        _space(Target.FRAME), [DocRef('img1')]
+    got = await mod.ReindexEncoder(GpuEmbedRoute(None)).encode(
+        _space(Target.FRAME), [_doc(1, None)]
     )
-    assert got == {'img1': [1.0, 0.0]}
+    assert got == {1: [1.0, 0.0]}
 
 
 @pytest.mark.parametrize(
@@ -139,18 +138,14 @@ async def test_each_target_is_built_by_its_own_encoder_only(
     assert mod.served_encoder_for(target) != mod.served_encoder_for(wrong)
     wired['build'] = mod.served_encoder_for(wrong)
     with pytest.raises(EmbeddingSpaceError) as exc:
-        await mod.ReindexEncoder(FakeOS(), GpuEmbedRoute(None)).encode(
-            _space(target), [DocRef('a', (0, 0, 1, 1))]
-        )
+        await mod.ReindexEncoder(GpuEmbedRoute(None)).encode(_space(target), [_doc(1)])
     assert exc.value.code == 'embedding_model_unavailable'
 
 
 async def test_another_model_is_refused(wired: dict[str, Any]) -> None:
     wired['build'] = EncoderBuild('some_other_encoder', 224)
     with pytest.raises(EmbeddingSpaceError) as exc:
-        await mod.ReindexEncoder(FakeOS(), GpuEmbedRoute(None)).encode(
-            _space(), [DocRef('a', (0, 0, 1, 1))]
-        )
+        await mod.ReindexEncoder(GpuEmbedRoute(None)).encode(_space(), [_doc(1)])
     assert exc.value.code == 'embedding_model_unavailable'
 
 
@@ -163,19 +158,13 @@ async def test_the_same_model_built_at_another_size_is_refused(
     served = mod.served_encoder_for(target)
     wired['build'] = EncoderBuild(served.model, 336 if served.size != 336 else 224)
     with pytest.raises(EmbeddingSpaceError) as exc:
-        await mod.ReindexEncoder(FakeOS(), GpuEmbedRoute(None)).encode(
-            _space(target), [DocRef('a', (0, 0, 1, 1))]
-        )
+        await mod.ReindexEncoder(GpuEmbedRoute(None)).encode(_space(target), [_doc(1)])
     assert exc.value.code == 'embedding_model_unavailable'
     assert str(served.size) in exc.value.detail
 
 
-async def test_a_document_without_an_image_is_absent(wired: dict[str, Any]) -> None:
-    class NoImage(FakeOS):
-        async def mget(self, **_kw: Any) -> dict[str, Any]:
-            return {'docs': [{'_id': 'a', 'found': False}]}
-
-    got = await mod.ReindexEncoder(NoImage(), GpuEmbedRoute(None)).encode(
-        _space(), [DocRef('a', (0, 0, 1, 1))]
+async def test_a_document_without_a_photo_is_absent(wired: dict[str, Any]) -> None:
+    got = await mod.ReindexEncoder(GpuEmbedRoute(None)).encode(
+        _space(), [DocRef(1, (0.0, 0.0, 1.0, 1.0), 0, None)]
     )
     assert got == {}

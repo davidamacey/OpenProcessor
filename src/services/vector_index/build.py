@@ -47,16 +47,6 @@ async def build_index(vector_table: str, spec: VectorIndexSpec) -> None:
         await engine.dispose()
 
 
-async def drop_index(vector_table: str) -> None:
-    """Drop the index (a failed space is truncated and rebuilt from the start)."""
-    engine = new_vector_async_engine(APPLICATION_NAME)
-    try:
-        async with engine.execution_options(isolation_level='AUTOCOMMIT').connect() as conn:
-            await conn.execute(text(statements.drop_index_statement(vector_table)))
-    finally:
-        await engine.dispose()
-
-
 async def require_valid(conn: AsyncConnection, vector_table: str) -> None:
     """Refuse a table whose index is missing or not valid and ready."""
     row = (await conn.execute(text(statements.index_state_query(vector_table)))).one_or_none()

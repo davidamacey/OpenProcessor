@@ -23,7 +23,7 @@ from _item_read_support import PlanSession, seed_items
 from sqlalchemy import text
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql
-from src.db.repos import vector_search, vectors
+from src.db.repos import reindex_reads, vector_search, vectors
 from src.db.repos.embedding_spaces import SpaceRow, list_spaces
 from src.db.repos.vectors import vector_literal
 from src.db.session import async_session_factory, project_tx
@@ -431,3 +431,56 @@ def test_the_box_revision_read_probes_box_state_and_item_state_by_key(
     assert 'Seq Scan on box_state' not in plans[-1], plans[-1]
     assert 'Seq Scan on item_state' not in plans[-1], plans[-1]
     assert 'item_state_pkey' in plans[-1], plans[-1]
+
+
+# --- what the re-index job reads from the record (``src/db/repos/reindex_reads.py``) ---------------
+
+
+@pytest.mark.parametrize(
+    ('target', 'index'),
+    [
+        (Target.ITEM, 'item_state_pkey'),
+        (Target.BOX, 'ix_box_state_box_key'),
+        (Target.FRAME, 'photos_pkey'),
+    ],
+)
+def test_a_reindex_page_walks_the_subject_keys_by_index_and_a_backfill_probes_the_vector_key(
+    pg: PgDatabase, world: World, target: Target, index: str
+) -> None:
+    space = world.box_space if target is Target.BOX else world.item_space
+    table = space.vector_table
+    sql = reindex_reads.page_sql(target, table, missing_only=True)
+    params: dict[str, Any] = {'project': world.project, 'after': 0, 'limit': 64}
+    if target is Target.BOX:
+        params['states'] = list(reindex_reads.EMBEDDED_BOX_STATES)
+
+    async def run(session: _Session) -> Any:
+        return await session.execute(text(sql), params)
+
+    _, plans = _plan_run(pg, run)
+    plan = plans[-1]
+    assert f'Index Scan using {index}' in plan or f'Index Only Scan using {index}' in plan, plan
+    assert 'Sort' not in plan, plan  # key order comes from the index
+    assert f'{_bare(table)}_pkey' in plan, plan  # the backfill's NOT EXISTS probes the primary key
+
+
+def test_the_reindex_guards_and_totals_read_by_key_and_summary(
+    pg: PgDatabase, world: World
+) -> None:
+    async def run(session: _Session) -> Any:
+        for target in (Target.ITEM, Target.BOX, Target.FRAME):
+            params: dict[str, Any] = {'project': world.project, 'keys': [1, 2, 3]}
+            if target is Target.BOX:
+                params['states'] = list(reindex_reads.EMBEDDED_BOX_STATES)
+            await session.execute(text(reindex_reads.revisions_sql(target)), params)
+            totals = {k: v for k, v in params.items() if k != 'keys'}
+            await session.execute(text(reindex_reads.total_sql(target)), totals)
+        await session.execute(
+            text(reindex_reads.by_keys_sql(Target.ITEM)),
+            {'project': world.project, 'keys': [1, 2, 3]},
+        )
+
+    _, plans = _plan_run(pg, run)
+    for plan in plans:
+        assert 'Seq Scan on item_state' not in plan, plan
+        assert 'Seq Scan on box_state' not in plan, plan

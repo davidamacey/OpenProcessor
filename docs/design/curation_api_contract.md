@@ -1541,7 +1541,7 @@ embedding space create, build and retire; `POST /near_duplicates/runs`; `POST /s
 |---|---|---|
 | GET | `/curation/embedding/models` | the encoder versions the deployment can serve |
 | GET | `/embedding/spaces` | the project's spaces (`target` filter): `space_key`, target, dimension, role (`primary`, `optional`, `candidate`), status, the model version, `vector_field` |
-| POST | `/embedding/spaces` | `EmbeddingSpaceRegisterRequest` (`model_key`, `model_version`, `target`, optional `dim`); `202` with `space_key`, `bytes_estimate`, `job_id`, `run_id`. `409 embedding_space_exists`, `409 embedding_model_unavailable`, `409 embedding_insufficient_storage`, `409 embedding_capacity_unknown` |
+| POST | `/embedding/spaces` | `EmbeddingSpaceRegisterRequest` (`model_key`, `model_version`, `target`, optional `dim`); `202` with `space_key`, `bytes_estimate`, `job_id`, `run_id`. `409 embedding_space_exists`, `409 embedding_model_unavailable`, `409 embedding_capacity_unknown` |
 | POST | `/embedding/spaces/{space_key}/build` | fill the space (`202`, a reindex run) |
 | POST | `/embedding/spaces/{space_key}/promote` | make it the primary of its target (one fenced transaction; the old primary becomes optional; starts a cluster run and a near-duplicate score on the new primary). `409 embedding_space_not_ready`, `409 embedding_evaluation_missing` |
 | POST | `/embedding/spaces/{space_key}/retire` | `202`; removes the space and its field |

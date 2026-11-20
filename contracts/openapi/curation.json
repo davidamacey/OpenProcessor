@@ -55725,7 +55725,7 @@
         ]
       },
       "post": {
-        "description": "Register a candidate space and start its build. 409 `embedding_space_exists`, 422\n`embedding_model_unavailable`, 409 `embedding_insufficient_storage` when the data path is short.",
+        "description": "Register a candidate space and start its build. 409 `embedding_space_exists`, 422\n`embedding_model_unavailable`, 409 `embedding_capacity_unknown` when the subject count cannot be read.",
         "operationId": "register_embedding_space_curation_projects__project__embedding_spaces_post",
         "parameters": [
           {

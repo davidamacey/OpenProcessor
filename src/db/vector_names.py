@@ -12,7 +12,7 @@ import re
 from src.db.vector_ddl import SCHEMA, VectorDdlError
 
 
-TABLE_PATTERN = re.compile(rf'^{SCHEMA}\.(v\d+_[ibft]_[a-z][a-z0-9_]{{2,47}})$')
+TABLE_PATTERN = re.compile(rf'^{SCHEMA}\.(v(\d+)_[ibft]_[a-z][a-z0-9_]{{2,47}})$')
 
 
 def checked_table(qualified_name: str) -> str:
@@ -20,3 +20,11 @@ def checked_table(qualified_name: str) -> str:
     if not TABLE_PATTERN.fullmatch(qualified_name):
         raise VectorDdlError(f'not a vector table name: {qualified_name!r}')
     return qualified_name
+
+
+def lock_key_of(qualified_name: str) -> int:
+    """The project ``lock_key`` a vector table name carries (``vec.v<lock_key>_<code>_<space_key>``)."""
+    found = TABLE_PATTERN.fullmatch(qualified_name)
+    if found is None:
+        raise VectorDdlError(f'not a vector table name: {qualified_name!r}')
+    return int(found.group(2))

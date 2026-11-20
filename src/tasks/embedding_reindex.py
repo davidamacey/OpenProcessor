@@ -1,15 +1,13 @@
 """The ``embedding_reindex`` task: binds the re-index logic to the job runtime (embeddings plan 5.5).
 
-The index and the encoder are client factories; the wrapper closes each client it built. Both
-reach OpenSearch through ``make_script_opensearch`` (the project guard), and the encoder owns the
-frame-engine pool the photos are sent through.
+The index reads the record and writes the space's vector table through the database; the encoder
+owns the frame-engine pool the photos are sent through, and the wrapper closes it.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.services.curation.job_binding import opensearch_client
 from src.tasks.runtime.register import register_job
 
 
@@ -18,9 +16,9 @@ if TYPE_CHECKING:
 
 
 async def _reindex_index() -> Any:
-    from src.services.embedding_spaces.reindex_opensearch import OpenSearchReindexIndex
+    from src.services.embedding_spaces.reindex_vectors import RecordReindexIndex
 
-    return OpenSearchReindexIndex(await opensearch_client(60))
+    return RecordReindexIndex()
 
 
 async def _encoder() -> Any:
@@ -29,8 +27,7 @@ async def _encoder() -> Any:
     from src.services.embedding_spaces.reindex_encoder import ReindexEncoder
 
     pool = await open_pool(pool_size=4, max_concurrent=64)
-    client = await opensearch_client(60)
-    return ReindexEncoder(client, GpuEmbedRoute(pool), owned=[client, pool])
+    return ReindexEncoder(GpuEmbedRoute(pool), owned=[pool])
 
 
 async def embedding_reindex(ctx: JobContext) -> Any:

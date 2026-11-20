@@ -60,90 +60,92 @@ def seed_space(
     return space
 
 
-def vector_for(doc_id: str) -> list[float]:
-    seed = sum(map(ord, doc_id))
-    return [1.0, (seed % 7) / 7, (seed % 11) / 11]
+def vector_for(key: int) -> list[float]:
+    return [1.0, (key % 7) / 7, (key % 11) / 11]
 
 
 class FakeIndex:
-    """Documents ``d000``.. in id order; a box ``moved`` after it was read is skipped."""
+    """Subjects ``1..count`` in key order; one whose revision moved after it was read is skipped."""
 
-    def __init__(self, count: int, *, boxes: bool = False) -> None:
-        self.bbox: dict[str, tuple[float, ...] | None] = {
-            f'd{i:03d}': ((0.0, 0.0, 0.5, 0.5) if boxes else None) for i in range(count)
-        }
-        self.vectors: dict[str, list[float]] = {}
-        self.state: dict[str, str] = {}
+    def __init__(self, count: int) -> None:
+        self.rev: dict[int, int] = dict.fromkeys(range(1, count + 1), 0)
+        self.vectors: dict[int, list[float]] = {}
+        self.gaps: dict[int, str] = {}
         self.mapped: list[str] = []
+        self.finished: list[str] = []
         self.on_write: Any = None
 
     async def prepare(self, space: Any) -> None:
         self.mapped.append(space.vector_table)
 
-    def _ids(self, mode: ReindexMode) -> list[str]:
-        ids = sorted(self.bbox)
+    def _keys(self, mode: ReindexMode) -> list[int]:
+        keys = sorted(self.rev)
         if mode is ReindexMode.BACKFILL:
-            ids = [i for i in ids if i not in self.vectors]
-        return ids
+            keys = [k for k in keys if k not in self.vectors]
+        return keys
 
     async def count(self, _space: Any, mode: ReindexMode, _scope: Any) -> int:
-        return len(self._ids(mode))
+        return len(self._keys(mode))
 
     async def page(
-        self, _space: Any, mode: ReindexMode, _scope: Any, after: str | None, size: int
+        self, _space: Any, mode: ReindexMode, _scope: Any, after: int | None, size: int
     ) -> list[DocRef]:
-        ids = [i for i in self._ids(mode) if after is None or i > after][:size]
-        return [DocRef(i, self.bbox[i]) for i in ids]
+        keys = [k for k in self._keys(mode) if after is None or k > after][:size]
+        return [DocRef(k, input_rev=self.rev[k]) for k in keys]
 
-    async def write(self, _space: Any, writes: Any) -> dict[str, Outcome]:
+    async def write(self, _space: Any, writes: Any) -> dict[int, Outcome]:
         if self.on_write is not None:
             self.on_write(self)
-        out: dict[str, Outcome] = {}
+        out: dict[int, Outcome] = {}
         for w in writes:
-            if w.doc_id not in self.bbox:
-                out[w.doc_id] = 'missing'
-            elif self.bbox[w.doc_id] != w.expected_bbox:
-                out[w.doc_id] = 'moved'
+            if w.key not in self.rev:
+                out[w.key] = 'missing'
+            elif self.rev[w.key] != w.input_rev:
+                out[w.key] = 'moved'
             else:
-                self.vectors[w.doc_id] = list(w.vector)
-                self.state[w.doc_id] = 'ready'
-                out[w.doc_id] = 'written'
+                self.vectors[w.key] = list(w.vector)
+                self.gaps.pop(w.key, None)
+                out[w.key] = 'written'
         return out
 
-    async def mark(self, _space: Any, doc_ids: Any, state: str) -> None:
-        for i in doc_ids:
-            self.state[i] = state
+    async def mark(self, _space: Any, keys: Any, state: str) -> None:
+        if state == 'failed':
+            for k in keys:
+                self.gaps[k] = state
 
     async def count_with_vector(self, _space: Any) -> int:
         return len(self.vectors)
 
     async def sample(self, _space: Any, _size: int) -> list[DocRef]:
-        return [DocRef(i, self.bbox[i]) for i in sorted(self.vectors)[-5:]]
+        return [DocRef(k, input_rev=self.rev[k]) for k in sorted(self.vectors)[-5:]]
 
-    async def read_vectors(self, _space: Any, doc_ids: Any) -> dict[str, list[float]]:
-        return {i: self.vectors[i] for i in doc_ids if i in self.vectors}
+    async def read_vectors(self, _space: Any, keys: Any) -> dict[int, list[float]]:
+        return {k: self.vectors[k] for k in keys if k in self.vectors}
+
+    async def finish(self, space: Any) -> None:
+        self.finished.append(space.vector_table)
 
     async def clear(self, _space: Any) -> None:
         self.vectors.clear()
-        self.state.clear()
+        self.gaps.clear()
 
 
 class CountingEncoder:
-    """Counts encodes per document; ``die_at`` raises SystemExit (a killed worker) at that call."""
+    """Counts encodes per subject; ``die_at`` raises SystemExit (a killed worker) at that call."""
 
-    def __init__(self, *, die_at: int | None = None, skip: frozenset[str] = frozenset()) -> None:
-        self.calls: Counter[str] = Counter()
+    def __init__(self, *, die_at: int | None = None, skip: frozenset[int] = frozenset()) -> None:
+        self.calls: Counter[int] = Counter()
         self.die_at = die_at
         self.skip = skip
         self._n = 0
 
-    async def encode(self, _space: Any, docs: Any) -> dict[str, list[float]]:
+    async def encode(self, _space: Any, docs: Any) -> dict[int, list[float]]:
         self._n += 1
         if self.die_at is not None and self._n == self.die_at:
             raise SystemExit(1)
         for d in docs:
-            self.calls[d.doc_id] += 1
-        return {d.doc_id: vector_for(d.doc_id) for d in docs if d.doc_id not in self.skip}
+            self.calls[d.key] += 1
+        return {d.key: vector_for(d.key) for d in docs if d.key not in self.skip}
 
 
 __all__ = ['KEY', 'CountingEncoder', 'FakeIndex', 'VectorWrite', 'repo', 'seed_space', 'vector_for']

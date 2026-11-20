@@ -1,13 +1,13 @@
 """The re-index job's logic: time-sliced, resumable, no finished document encoded twice.
 
 Embeddings plan 5.5. The handler in ``src/tasks/embedding_reindex.py`` binds this to the job
-runtime; everything outside the process (the index, the encoder) is a port, so the logic runs
-against fakes and the real adapters are swapped in by the worker image.
+runtime; everything outside the process (the vector tables, the encoder) is a port, so the logic
+runs against fakes and the real adapters are swapped in by the worker image.
 
-One batch is: read a page of document ids after the cursor, encode them, write the vectors with
-a guard on the geometry read, count, record progress, then write the fenced checkpoint. The
+One batch is: read a page of subjects (their keys) after the cursor, encode them, write the vectors
+with a guard on the revision read, count, record progress, then write the fenced checkpoint. The
 checkpoint is the only thing a redelivery trusts, so a batch is repeated at most once and the
-writes are idempotent (same vector, same field).
+writes are idempotent (the same vector replaces the same row).
 """
 
 from __future__ import annotations
@@ -23,12 +23,14 @@ from src.db.repos import embedding_spaces as repo
 from src.db.session import async_session_factory
 from src.domain.embedding_spaces import EmbeddingSpaceError, Status, Target
 from src.services.embedding_spaces import reindex_runs, spaces
+from src.services.vector_index.build import VectorIndexError
 from src.tasks.runtime.context import JobResult, Paused, Yield
 
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from src.domain.content_ref import PhotoFile
     from src.tasks.runtime.context import JobContext
 
 VERIFY_SAMPLE = 200
@@ -62,23 +64,27 @@ class ReindexVerifyError(Exception):
 
 @dataclass(frozen=True)
 class DocRef:
-    """A document to embed: its id and the geometry read with it (``None`` for an image)."""
+    """A subject to embed: its key (``item_key``, ``box_key`` or ``photo_key``), the box read with
+    it (``None`` for a frame), the revision the page read and the photo the engine reads (``None``
+    for a photo whose content is not hashed yet: it cannot be embedded)."""
 
-    doc_id: str
+    key: int
     bbox_norm: tuple[float, ...] | None = None
+    input_rev: int = 0
+    photo: PhotoFile | None = None
 
 
 @dataclass(frozen=True)
 class VectorWrite:
-    """``expected_bbox`` is what the page read; the write is skipped if the box moved since."""
+    """``input_rev`` is what the page read; the write is skipped if the subject moved since."""
 
-    doc_id: str
+    key: int
     vector: Sequence[float]
-    expected_bbox: tuple[float, ...] | None = None
+    input_rev: int = 0
 
 
 class ReindexIndex(Protocol):
-    """The OpenSearch side: PIT and ``search_after`` over ids only, OCC partial updates."""
+    """The vector tables and the record: keyset pages over the subject keys, guarded writes."""
 
     async def prepare(self, space: repo.SpaceRow) -> None:
         """Make what the run writes into (idempotent)."""
@@ -93,28 +99,32 @@ class ReindexIndex(Protocol):
         space: repo.SpaceRow,
         mode: ReindexMode,
         scope: Mapping[str, Any],
-        after: str | None,
+        after: int | None,
         size: int,
     ) -> list[DocRef]:
-        """Up to ``size`` documents with ``_id`` greater than ``after`` (a fresh PIT per call
-        sequence is the adapter's business: a redelivery resumes by id, not by PIT)."""
+        """Up to ``size`` subjects with a key greater than ``after`` (a redelivery resumes by key)."""
         ...
 
     async def write(
         self, space: repo.SpaceRow, writes: Sequence[VectorWrite]
-    ) -> dict[str, Outcome]: ...
+    ) -> dict[int, Outcome]: ...
 
-    async def mark(self, space: repo.SpaceRow, doc_ids: Sequence[str], state: str) -> None: ...
+    async def mark(self, space: repo.SpaceRow, keys: Sequence[int], state: str) -> None: ...
 
     async def count_with_vector(self, space: repo.SpaceRow) -> int: ...
 
     async def sample(self, space: repo.SpaceRow, size: int) -> list[DocRef]:
-        """Random documents that hold a vector in this space."""
+        """Random subjects that hold a vector in this space."""
         ...
 
     async def read_vectors(
-        self, space: repo.SpaceRow, doc_ids: Sequence[str]
-    ) -> dict[str, Sequence[float]]: ...
+        self, space: repo.SpaceRow, keys: Sequence[int]
+    ) -> dict[int, Sequence[float]]: ...
+
+    async def finish(self, space: repo.SpaceRow) -> None:
+        """After the fill: build the space's approximate index and refuse a table whose index is
+        not valid, so a space is never ``ready`` without it."""
+        ...
 
     async def clear(self, space: repo.SpaceRow) -> None: ...
 
@@ -125,12 +135,12 @@ class Encoder(Protocol):
 
     async def encode(
         self, space: repo.SpaceRow, docs: Sequence[DocRef]
-    ) -> dict[str, Sequence[float]]: ...
+    ) -> dict[int, Sequence[float]]: ...
 
 
 @dataclass
 class Cursor:
-    after: str | None = None
+    after: int | None = None
     done: int = 0
     failed: int = 0
     skipped: int = 0
@@ -141,7 +151,7 @@ class Cursor:
         if not isinstance(saved, dict):
             return cls()
         return cls(
-            after=saved.get('after'),
+            after=None if saved.get('after') is None else int(saved['after']),
             done=int(saved.get('done', 0)),
             failed=int(saved.get('failed', 0)),
             skipped=int(saved.get('skipped', 0)),
@@ -227,12 +237,10 @@ async def _batch(
     cursor: Cursor,
 ) -> None:
     vectors = await encoder.encode(space, docs)
-    writes = [
-        VectorWrite(d.doc_id, vectors[d.doc_id], d.bbox_norm) for d in docs if d.doc_id in vectors
-    ]
+    writes = [VectorWrite(d.key, vectors[d.key], d.input_rev) for d in docs if d.key in vectors]
     outcomes = await index.write(space, writes) if writes else {}
     deferred = [i for i, o in outcomes.items() if o == 'moved']
-    failed = [d.doc_id for d in docs if d.doc_id not in vectors]
+    failed = [d.key for d in docs if d.key not in vectors]
     if deferred:
         await index.mark(space, deferred, STATE_DEFERRED)
     if failed:
@@ -240,7 +248,7 @@ async def _batch(
     cursor.done += sum(1 for o in outcomes.values() if o == 'written')
     cursor.skipped += len(deferred) + sum(1 for o in outcomes.values() if o == 'missing')
     cursor.failed += len(failed)
-    cursor.after = docs[-1].doc_id
+    cursor.after = docs[-1].key
 
 
 async def _verify(
@@ -258,12 +266,12 @@ async def _verify(
     if not sample:
         return
     fresh = await encoder.encode(space, sample)
-    stored = await index.read_vectors(space, [d.doc_id for d in sample])
+    stored = await index.read_vectors(space, [d.key for d in sample])
     for doc in sample:
-        if doc.doc_id not in fresh or doc.doc_id not in stored:
-            raise ReindexVerifyError(f'{doc.doc_id} cannot be compared')
-        if cosine(fresh[doc.doc_id], stored[doc.doc_id]) < VERIFY_MIN_COSINE:
-            raise ReindexVerifyError(f'{doc.doc_id} re-encodes below cosine {VERIFY_MIN_COSINE}')
+        if doc.key not in fresh or doc.key not in stored:
+            raise ReindexVerifyError(f'{doc.key} cannot be compared')
+        if cosine(fresh[doc.key], stored[doc.key]) < VERIFY_MIN_COSINE:
+            raise ReindexVerifyError(f'{doc.key} re-encodes below cosine {VERIFY_MIN_COSINE}')
 
 
 async def _clear(ctx: JobContext, params: EmbeddingReindexParams, index: ReindexIndex) -> Any:
@@ -343,7 +351,8 @@ async def _finish(
     assert ctx.project_id is not None
     try:
         await _verify(ctx, space, index, encoder, cursor)
-    except ReindexVerifyError:
+        await index.finish(space)
+    except (ReindexVerifyError, VectorIndexError):
         async with async_session_factory()() as session:
             await spaces.mark_failed(
                 session, ctx.project_id, target=params.target, key=space.space_key

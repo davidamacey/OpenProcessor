@@ -501,8 +501,9 @@ A project's existing PE-Core layout is its default space under the 0.6.0 names (
   `.../embedding/reindex-runs/{run_id}/cancel`), `.../promote` flips it to primary and
   `.../retire` removes it (202). The flip is one transaction fenced on the space `revision`,
   and bumps the project's config epoch so every worker re-resolves its spaces. A promote starts
-  a fresh cluster run and a near-duplicate score on the new primary. Capacity (shards, disk) is
-  checked before a build and refused with `embedding_insufficient_storage`.
+  a fresh cluster run and a near-duplicate score on the new primary. The size of the new vectors is
+  estimated from the summaries before a build; a count that cannot be read refuses it
+  (`embedding_capacity_unknown`).
 - **Search and reads** take a `space` parameter; an item reports `embedding_states` per space.
   A space that is not `ready` answers `embedding_space_not_ready`.
 
