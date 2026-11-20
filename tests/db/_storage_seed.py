@@ -48,7 +48,7 @@ def photo(conn: Any, project: uuid.UUID, name: str, *, frame: int = 1) -> int:
         'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
         "frame, decode_route, source) VALUES (%s, %s, %s, %s, 10, 640, 480, %s, 'gpu', 'test') "
         'RETURNING photo_key',
-        (project, wire(project, name), bytes([len(name)]) * 16, f'root/{name}.jpg', frame),
+        (project, wire(project, name), bytes([len(name)]) * 16, f'source/{name}.jpg', frame),
     ).fetchone()[0]
 
 

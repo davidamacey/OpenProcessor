@@ -28,6 +28,7 @@ from sqlalchemy import text
 from src.config.region_state import RegionStatus
 from src.db.vector_names import checked_table
 from src.domain.embedding_spaces import Target
+from src.domain.storage_keys import make_key
 
 
 if TYPE_CHECKING:
@@ -77,7 +78,7 @@ def _doc(row: object) -> ReadDoc:
         key=int(r['key']),
         bbox=None if box is None else tuple(float(v) for v in box),
         input_rev=int(r['input_rev']),
-        storage_key=r['storage_key'],
+        storage_key=make_key(*r['storage_key'].split('/')),
         size_bytes=int(r['size_bytes']),
         imohash=r['imohash'],
         content_sha256=r['content_sha256'],
