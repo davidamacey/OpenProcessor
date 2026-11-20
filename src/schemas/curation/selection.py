@@ -23,5 +23,4 @@ class SelectionSummary(BaseModel):
     taken_from: str | None = None
     taken_to: str | None = None
     located: int = Field(description='Images with a position the location policy lets be served.')
-    join_truncated: bool = Field(description='More images matched than the position count used.')
     summary_text: str = Field(description='"183 detections in 41 images · 7 locked, skipped".')

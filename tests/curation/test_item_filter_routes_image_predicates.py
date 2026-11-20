@@ -185,6 +185,8 @@ NEEDS_DATABASE = frozenset(
         ('POST', '/crops/move'),
         ('POST', '/export/yolo'),
         ('POST', '/export/yolo/preview'),
+        ('POST', '/selection/summary'),
+        ('PUT', '/crops/batch_label'),
     }
 )
 SCOPED = '/curation/projects/default'
@@ -224,10 +226,7 @@ def client(_app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClien
     async def _policy() -> str:
         return 'store'
 
-    for target in (
-        'src.services.curation.image_join.get_location_policy',
-        'src.routers.curation.selection_summary.get_location_policy',
-    ):
+    for target in ('src.services.curation.image_join.get_location_policy',):
         monkeypatch.setattr(target, _policy)
     monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
     script_services(monkeypatch, Scripted())  # the lists that read the record run no statement here

@@ -39374,11 +39374,6 @@
             "title": "In Holdout",
             "type": "integer"
           },
-          "join_truncated": {
-            "description": "More images matched than the position count used.",
-            "title": "Join Truncated",
-            "type": "boolean"
-          },
           "located": {
             "description": "Images with a position the location policy lets be served.",
             "title": "Located",
@@ -39425,7 +39420,6 @@
           "in_holdout",
           "by_class",
           "located",
-          "join_truncated",
           "summary_text"
         ],
         "title": "SelectionSummary",
@@ -74467,7 +74461,7 @@
     },
     "/curation/projects/{project}/selection/summary": {
       "post": {
-        "description": "Detections, images, clusters, locks and classes of a selection, counted in one query on\nthe items index. Refused with 422 when the selection names more than the bulk-write cap.",
+        "description": "Detections, images, clusters, locks and classes of a selection, read from the record.\nRefused with 422 when the selection names more than the bulk-write cap.",
         "operationId": "post_selection_summary_curation_projects__project__selection_summary_post",
         "parameters": [
           {
