@@ -79,3 +79,15 @@ def test_region_text_search_escapes_wildcard_metacharacters() -> None:
     # A literal '*' in the query must only match the doc that literally
     # contains '*', not act as a wildcard matching 'other' too.
     assert ids == {'literal_star'}, ids
+
+
+@pytest.mark.parametrize('query', ['ab', 'a-b', ' x '])
+def test_a_fragment_under_three_characters_answers_text_too_short(query: str) -> None:
+    client = _client(_fake(crop={'crop_id': 'crop', **_region_doc('ABC-1234')}))
+
+    resp = client.get(
+        '/curation/projects/default/regions', params={'text': query, 'text_match': 'fragment'}
+    )
+
+    assert resp.status_code == 400, resp.text
+    assert resp.json()['detail']['error'] == 'text_too_short'

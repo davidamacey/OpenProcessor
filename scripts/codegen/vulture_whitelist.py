@@ -169,3 +169,6 @@ _.lock_original_hashes  # src/db/repos/photos.py, the lock on a stored original'
 _.stream_frame_vectors  # src/db/repos/vector_stream.py, the whole frame space of a project in key order: first caller lane L-C7b (chapter 5); entry removed by that lane
 _.disagreement_reason  # review_reasons.py, why an item sits in the disagreements queue: first caller lane S8b (chapter 2); entry removed by that lane
 _.mismatch_reason  # review_reasons.py, the reason of a VLM-unmatched item: first caller lane S8b (chapter 2); entry removed by that lane
+_.variant_alphabet  # src/domain/region_text.py, the closed alphabet of the fuzzy variant list: first caller lane S4a step 3 src/db/queries/item_filter/boxes.py (chapter 2); entry removed by that step
+_.distance1_variants  # src/domain/region_text.py, the X33 variant list of a fuzzy key: first caller lane S4a step 3 src/db/queries/item_filter/boxes.py (chapter 2); entry removed by that step
+_.within_distance1  # src/domain/region_text.py, the keep step of the trigram fuzzy form: first caller lane S4a step 3 region text search (chapter 2); entry removed by that step

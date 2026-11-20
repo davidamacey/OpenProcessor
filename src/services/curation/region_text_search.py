@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from src.config import get_region_fields
 from src.config.curation_accessors import items_index
 from src.domain.region_boxes import read_boxes
-from src.domain.region_text import TextMatch, fold
+from src.domain.region_text import TextMatch, fold, fragment_key
 
 
 if TYPE_CHECKING:
@@ -59,8 +59,9 @@ def region_text_match_clause(
     boxes_field: str, text: str, match: TextMatch, confusables: Mapping[str, str]
 ) -> dict[str, Any]:
     """The clause for one box (to be wrapped by ``box_query``); ``boxes_field`` is the nested
-    list's path. Raises ``ValueError`` when ``text`` has no letter or digit left to match."""
-    key = fold(text, confusables)
+    list's path. Raises ``ValueError`` when ``text`` has no letter or digit left to match, and
+    :class:`~src.domain.region_text.TextTooShortError` for a fragment under three characters."""
+    key = fragment_key(text, confusables) if match == 'fragment' else fold(text, confusables)
     if not key:
         msg = 'text must contain a letter or digit'
         raise ValueError(msg)

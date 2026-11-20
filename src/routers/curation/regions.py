@@ -18,7 +18,7 @@ from src.config import DetectionProfile, get_region_fields
 from src.config.curation_accessors import items_index
 from src.config.region_state import RegionStatus, region_status_catalog
 from src.domain.region_boxes import BOX_STATES, box_query
-from src.domain.region_text import TextMatch
+from src.domain.region_text import TextMatch, TextTooShortError
 from src.routers._errors import server_error
 from src.routers.curation._common import OpenSearchDep, RegionProfileDep, router
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
@@ -229,6 +229,10 @@ async def list_regions(
             text_match=text_match,
             confusables=profile.text_confusables,
         )
+    except TextTooShortError as exc:
+        raise HTTPException(
+            status_code=400, detail={'error': exc.code, 'message': str(exc)}
+        ) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
