@@ -172,3 +172,15 @@ The landmarker's intended use is AR on selfie video; its cards say its outputs "
 - Eyes and smile were never tested on bursts (1 face group), only on two public face sets of small, near-frontal crops (`cew` 100 x 100, with possible shared identities across halves, as the card warned).
 - Sharpness is barely above chance on this truth (0.223 against 0.196): either the judge does not choose by sharpness in these bursts, or this sharpness measure is a poor stand-in for it. This run cannot say which.
 - Set P is a private set; only counts and rates appear here.
+
+### Reproduce
+
+Measured at commit 6214008e8's parent line on branch `lane/c3-r5`, 20 November 2026; landmarker and splits on the CPU, vectors on one GPU. Raw outputs stay private under `artifacts_local/research/R5/` (`splits.log`, `cew_full.json`, `genki_full.json`, `judge/results.json`). From the repo root with the shared venv:
+
+```bash
+.venv/bin/python scripts/research/photo_quality/run.py extract --work DIR --tree TREE --model face_landmarker.task
+.venv/bin/python scripts/research/photo_quality/run.py vectors --work DIR --tree TREE --laion-weights WEIGHTS.pth
+.venv/bin/python scripts/research/photo_quality/run.py splits  --work DIR --cew CEW.json --genki GENKI.json
+```
+
+`DIR` holds the judge groups and truth written by `judge_groups.py`; the face-set results come from `scripts/research/photo_quality/eyes.py`. Host load average was not recorded for this run.
