@@ -18,7 +18,8 @@ from unittest.mock import AsyncMock
 import pytest
 from PIL import Image
 
-from curation.region_cascade_helpers import _chat, _drive_worker, _FakeOpenSearch, _item
+from curation.record_stand_in import RecordStandIn
+from curation.region_cascade_helpers import _chat, _drive_worker, _item
 from src.config import get_region_fields
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.labeling.region_overlay import draw_region_overlay
@@ -103,11 +104,11 @@ class TestVisibilityNoVerdict:
     ) -> None:
         # Below the no-verdict cap (test_region_no_verdict_cap.py covers it).
         monkeypatch.setenv('OP_REGION_WORKER_MAX_NO_VERDICT_ATTEMPTS', '100000')
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         mocks: dict[str, Any] = await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=None,
             segmenter=RegionCandidate(bbox_norm=(0.3, 0.6, 0.6, 0.75), score=0.5, source='seg'),
             reply=VlmCombinedReply(img_id='c1', region_visible=True, region_bbox_correct=True),
@@ -115,5 +116,5 @@ class TestVisibilityNoVerdict:
             until=lambda m: m['vlm'].region_visible_batch.await_count >= 2,
         )
         assert mocks['vlm'].region_visible_batch.await_count >= 2
-        assert fake_os.writes == []
-        assert fake_os.live['c1'][F.status] == 'pending_detection'
+        assert record.writes == []
+        assert record.status('c1') == 'pending_detection'

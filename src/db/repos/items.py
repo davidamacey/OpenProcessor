@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import String, bindparam, delete, exists, func, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import aliased
 
 from src.db.models.classes import ProjectClass
 from src.db.models.item_state import ItemStateRow
@@ -19,7 +20,7 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Iterable, Sequence
 
-    from sqlalchemy import Select
+    from sqlalchemy import ColumnElement, Select
     from sqlalchemy.ext.asyncio import AsyncSession
 
 CHUNK = 4000
@@ -136,6 +137,31 @@ async def delete_items(session: AsyncSession, item_keys: Iterable[int]) -> int:
     return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
 
 
+def in_parent_classes(project_id: uuid.UUID, parent_classes: Sequence[str]) -> ColumnElement[bool]:
+    """Whether the ``item_region_results`` row's item belongs to the region stage's scope: its class
+    name (``pk_item_state``, ``project_classes``) or its detector proposal name
+    (``uq_detections_item_analyser``) is one of ``parent_classes`` (lower case). The worker's poll and
+    the pending counts both use it, so they count the same items. The subqueries read aliases: the
+    poll already joins ``item_state`` and ``project_classes`` in its own FROM, and the same tables
+    there would be correlated away, leaving the subquery with no FROM."""
+    state = aliased(ItemStateRow)
+    klass = aliased(ProjectClass)
+    detection = aliased(Detection)
+    by_class = exists().where(
+        state.item_key == ItemRegionResult.item_key,
+        state.project_id == project_id,
+        klass.project_id == project_id,
+        klass.class_id == state.class_id,
+        any_of(func.lower(klass.name, type_=String), parent_classes),
+    )
+    by_proposal = exists().where(
+        detection.item_key == ItemRegionResult.item_key,
+        detection.project_id == project_id,
+        any_of(func.lower(detection.proposal_name, type_=String), parent_classes),
+    )
+    return by_class | by_proposal
+
+
 def pending_region_counts_statement(
     project_id: uuid.UUID, pending: Sequence[str], parent_classes: Sequence[str]
 ) -> Select[*tuple[Any, ...]]:
@@ -156,19 +182,7 @@ def pending_region_counts_statement(
     )
     if not parent_classes:
         return statement
-    by_class = exists().where(
-        ItemStateRow.item_key == ItemRegionResult.item_key,
-        ItemStateRow.project_id == project_id,
-        ProjectClass.project_id == project_id,
-        ProjectClass.class_id == ItemStateRow.class_id,
-        any_of(func.lower(ProjectClass.name, type_=String), parent_classes),
-    )
-    by_proposal = exists().where(
-        Detection.item_key == ItemRegionResult.item_key,
-        Detection.project_id == project_id,
-        any_of(func.lower(Detection.proposal_name, type_=String), parent_classes),
-    )
-    return statement.where(by_class | by_proposal)
+    return statement.where(in_parent_classes(project_id, parent_classes))
 
 
 async def pending_region_counts(

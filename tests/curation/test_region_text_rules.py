@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from _region_profile_fixture import NEUTRAL_REGION_PROFILE
 
-from curation.region_cascade_helpers import _FakeOpenSearch, _item
+from curation.record_stand_in import RecordStandIn
+from curation.region_cascade_helpers import _item
 from src.config import DetectionProfile, get_region_fields
 from src.domain.text_consensus import Reader, resolve_region_text
 from src.services.detection.cascade_detect.candidate import RegionCandidate
@@ -201,7 +202,7 @@ class TestWriters:
         monkeypatch.setattr(
             vlm_prompts_mod, 'active_prompt_pack', lambda *_a, **_k: _pack_with_example('XYZ9876')
         )
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         reply = VlmCombinedReply(
             img_id='c1',
             region_visible=True,
@@ -212,20 +213,19 @@ class TestWriters:
         await _drive(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=RegionCandidate(bbox_norm=(0.3, 0.6, 0.6, 0.75), score=0.9, source='det'),
             segmenter=None,
             vlm_url='http://vlm.invalid:8000',
             reply=reply,
             text_reader='vlm_then_ocr',
         )
-        doc = fake_os.live['c1']
-        box = doc[F.boxes][0]
-        assert box['text'] == 'ABC1234'
-        assert box['text_source'] == 'ocr'
-        assert box['text_vlm'] == 'XYZ987'
-        assert box['text_vlm_invalid'] == 'placeholder'
-        assert box['text_choice'] == 'vlm_invalid'
+        (box,) = record.writes[0].boxes
+        readings = {t['reader']: t for t in box['texts']}
+        assert readings['ocr']['text'] == 'ABC1234'
+        assert readings['vlm']['text'] == 'XYZ987'
+        assert readings['vlm']['invalid'] == 'placeholder'
+        assert readings['ocr']['invalid'] is None
 
 
 @pytest.mark.usefixtures('reference_region_profile')

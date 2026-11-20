@@ -8,15 +8,19 @@ boxes; the representatives are then read as full wire rows.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.config import get_region_fields
 from src.config.curation_accessors import items_index
-from src.config.project_context import project_api_base
+from src.config.project_context import current_project_id, project_api_base
 from src.services.curation.clustering.pool_snapshot import GOOD_BOX_STATES
 from src.services.curation.clustering.region_box_rows import box_state_clause
-from src.services.curation.region_rows import rows_for_pairs
+from src.services.curation.region_box_page import rows_for_pairs
 from src.services.curation.wire import box_thumbnail_url, display_name_of
+
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 
 def _top_key(agg: Any) -> str | None:
@@ -26,13 +30,14 @@ def _top_key(agg: Any) -> str | None:
 
 async def region_cluster_cards(
     opensearch: Any,
+    session: AsyncSession,
     *,
     max_clusters: int,
     per_cluster: int,
     max_rank: int | None,
-    source_excludes: list[str],
 ) -> list[dict[str, Any]]:
-    """The cluster cards, largest first. An OpenSearch failure propagates."""
+    """The cluster cards, largest first; the clusters come from OpenSearch (lane S6c moves them),
+    the representative rows from the record. An OpenSearch failure propagates."""
     F = get_region_fields()
     uid = f'{F.boxes}.cluster_uid'
     scope = {
@@ -133,12 +138,7 @@ async def region_cluster_cards(
                 ],
             }
         )
-    rows = await rows_for_pairs(
-        opensearch,
-        index=items_index(),
-        pairs=rep_pairs,
-        source_excludes=source_excludes,
-    )
+    rows = await rows_for_pairs(session, current_project_id(), rep_pairs)
     by_key = {(r['crop_id'], r['region_box_id']): r for r in rows}
     for c in clusters:
         c['representatives'] = [

@@ -19,7 +19,8 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from curation.region_cascade_helpers import _drive_worker, _FakeOpenSearch, _item, _profile
+from curation.record_stand_in import RecordStandIn
+from curation.region_cascade_helpers import _drive_worker, _item, _profile
 from src.config import get_region_fields
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.detection.cascade_detect.sanity import crop_norm_to_source_norm
@@ -34,6 +35,12 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.usefixtures('reference_region_profile')
 
 F = get_region_fields()
+
+
+def _vlm_text(box: dict[str, Any]) -> str | None:
+    """The text the VLM read for a stored box (its ``box_texts`` row)."""
+    return next((t['text'] for t in box['texts'] if t['reader'] == 'vlm'), None)
+
 
 MULTI_BOX_PROFILE = {'max_regions_per_item': 3}
 
@@ -64,7 +71,7 @@ class TestDetectorLegMultiCandidate:
     async def test_three_raw_candidates_survive_selection_and_write_distinct_outcomes(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         candidates = [
             RegionCandidate(bbox_norm=BOX_A, score=0.9, source='det'),
             RegionCandidate(bbox_norm=BOX_B, score=0.8, source='det'),
@@ -73,14 +80,14 @@ class TestDetectorLegMultiCandidate:
         await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=candidates,
             segmenter=None,
             reply=_mixed_reply(),
             profile_overrides=MULTI_BOX_PROFILE,
         )
-        doc = fake_os.live['c1']
-        boxes = doc[F.boxes]
+        (write,) = record.writes_of('c1')
+        boxes = write.boxes
         # Mutation 1 (cap forced to 1): this alone kills it -- all 3
         # raw candidates must survive selection, not just the top-scored.
         assert len(boxes) == 3
@@ -89,19 +96,19 @@ class TestDetectorLegMultiCandidate:
         assert boxes[0]['state'] == 'rejected'
         assert boxes[0]['rejection_reason'] == 'region_visible_elsewhere'
         assert boxes[1]['state'] == 'accepted'
-        assert boxes[1]['text'] == 'DNV20'
+        assert _vlm_text(boxes[1]) == 'DNV20'
         assert boxes[2]['state'] == 'accepted'
-        assert boxes[2]['text'] == 'XYZ99'
+        assert _vlm_text(boxes[2]) == 'XYZ99'
         # Distinct ids, scores preserved in selection (score) order.
         assert [b['box_id'] for b in boxes] == ['b1', 'b2', 'b3']
         assert [b['score'] for b in boxes] == [0.9, 0.8, 0.7]
-        assert doc[F.count] == 2
-        assert doc[F.rejected_count] == 1
+        assert [b['state'] for b in boxes].count('accepted') == 2
+        assert [b['state'] for b in boxes].count('rejected') == 1
         # Mutation 4 (current_src={} / revision reset every write): a
-        # fresh item's first write is revision 1, box_seq 3 -- not reset.
-        assert doc[F.revision] == 1
-        assert doc[F.box_seq] == 3
-        assert doc[F.status] == 'detected'
+        # fresh item's first write is region_seq 1, box_seq 3 -- not reset.
+        assert {b['region_seq'] for b in boxes} == {1}
+        assert record._items[1].box_seq == 3
+        assert write.status == 'detected'
 
 
 class TestSegmenterLegMultiCandidate:
@@ -109,7 +116,7 @@ class TestSegmenterLegMultiCandidate:
     async def test_three_raw_candidates_via_segmenter_leg(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         # Top candidate's score (0.97) is ABOVE the skip-verify threshold
         # (_SKIP_VLM_VERIFY_SECONDARY_SCORE, default 0.95) on purpose --
         # with N=1 this score alone would bypass the VLM entirely
@@ -124,28 +131,26 @@ class TestSegmenterLegMultiCandidate:
         mocks = await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=None,
             segmenter=candidates,
             reply=_mixed_reply(),
             profile_overrides=MULTI_BOX_PROFILE,
         )
-        doc = fake_os.live['c1']
-        boxes = doc[F.boxes]
+        (write,) = record.writes_of('c1')
+        boxes = write.boxes
         # Mutation 5 (skip-verify guard `len==1` removed): with N=3
         # candidates the VLM must still be the adjudicator -- the
         # high-confidence auto-skip never applies to a multi-candidate
         # set, so the combined VLM call must have actually run, and
         # 'skip_vlm_verify' must never appear in the chain.
         assert mocks['vlm'].label_combined_batch.await_count >= 1
-        assert not any('skip_vlm_verify' in e for e in doc[F.detector_chain])
+        assert not any('skip_vlm_verify' in e for e in write.result['detector_chain'])
         assert len(boxes) == 3
         assert boxes[0]['state'] == 'rejected'
         assert boxes[1]['state'] == 'accepted'
         assert boxes[2]['state'] == 'accepted'
         assert all(b['detector'] == _profile().segmenter_name for b in boxes)
-        assert doc[F.count] == 2
-        assert doc[F.rejected_count] == 1
 
 
 class TestCombinedVerdictAlignment:
@@ -155,7 +160,7 @@ class TestCombinedVerdictAlignment:
     ) -> None:
         """Mutation 2 dedicated check: swap the verdict order and every
         box's identity (bbox + text) must still track ITS candidate."""
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         candidates = [
             RegionCandidate(bbox_norm=BOX_A, score=0.9, source='det'),
             RegionCandidate(bbox_norm=BOX_B, score=0.8, source='det'),
@@ -177,19 +182,18 @@ class TestCombinedVerdictAlignment:
         await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=candidates,
             segmenter=None,
             reply=reply,
             profile_overrides=MULTI_BOX_PROFILE,
         )
-        doc = fake_os.live['c1']
-        boxes = {tuple(b['bbox_norm']): b for b in doc[F.boxes]}
+        boxes = {tuple(b['bbox']): b for b in record.writes_of('c1')[-1].boxes}
         source_a = tuple(crop_norm_to_source_norm(BOX_A, _item()['bbox_norm']))
         source_b = tuple(crop_norm_to_source_norm(BOX_B, _item()['bbox_norm']))
         source_c = tuple(crop_norm_to_source_norm(BOX_C, _item()['bbox_norm']))
         assert boxes[source_a]['state'] == 'accepted'
-        assert boxes[source_a]['text'] == 'DNV20'
+        assert _vlm_text(boxes[source_a]) == 'DNV20'
         assert boxes[source_b]['state'] == 'rejected'
         assert boxes[source_c]['state'] == 'rejected'
 
@@ -214,7 +218,7 @@ class TestPerBoxEmbeddings:
         second candidate here; the first is rejected) carries a vector,
         keyed by its final box id and the geometry it was cropped from.
         """
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         rejected_cand = RegionCandidate(bbox_norm=BOX_A, score=0.9, source='det')
         accepted_cand = RegionCandidate(bbox_norm=BOX_B, score=0.7, source='det')
         reply = VlmCombinedReply(
@@ -258,7 +262,7 @@ class TestPerBoxEmbeddings:
         await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=[rejected_cand, accepted_cand],
             segmenter=None,
             reply=reply,
@@ -266,19 +270,18 @@ class TestPerBoxEmbeddings:
             region_embed_ready=True,
         )
 
-        doc = fake_os.live['c1']
-        assert doc[F.status] == 'detected'
+        assert record.status('c1') == 'detected'
 
         # The real written per-box embedding -- absent entirely under R-M1.
-        assert doc.get(F.box_embeddings), 'no box embedding was written (R-M1 regression)'
-        by_geometry = {tuple(b['bbox_norm']): b for b in doc[F.boxes]}
+        assert record.vectors, 'no box embedding was written (R-M1 regression)'
+        by_geometry = {tuple(b['bbox']): b for b in record.stored_boxes('c1')}
         source_b = tuple(crop_norm_to_source_norm(BOX_B, _item()['bbox_norm']))
         accepted_box = by_geometry[source_b]
         assert accepted_box['state'] == 'accepted'
-        (entry,) = doc[F.box_embeddings]
-        assert entry['box_id'] == accepted_box['box_id']
-        assert entry['bbox_norm'] == pytest.approx(list(source_b))
-        assert list(entry['embedding'][:3]) == pytest.approx([0.0, 1.0, 0.0])
+        ((crop_id, box_id, vector),) = record.vectors
+        assert crop_id == 'c1'
+        assert box_id == accepted_box['box_id']
+        assert list(vector[:3]) == pytest.approx([0.0, 1.0, 0.0])
 
         # Embedded from the ACCEPTED box only: the rejected (higher-scored)
         # candidate is never cropped for an embedding.

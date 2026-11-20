@@ -73,10 +73,10 @@ export interface RegionsPage extends Omit<CursorPage<RegionBrowseItem>, 'items'>
    *  paginate). Shown beside the item count when they differ — see
    *  `SlotGallery.svelte`'s count chip. */
   total_rows?: number;
-  /** True when an item on this page matched more boxes than the index
-   *  reports per item, so some of its rows are missing (`total_rows`
-   *  still counts them). */
-  rows_truncated?: boolean;
+  /** `total_rows` stopped at the server's cap: more rows match. */
+  total_rows_capped?: boolean;
+  /** The row count did not finish in time: `total_rows` means nothing. */
+  total_rows_unknown?: boolean;
 }
 
 export interface RegionsQuery extends Omit<

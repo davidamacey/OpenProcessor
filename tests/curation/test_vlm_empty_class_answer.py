@@ -33,7 +33,6 @@ from src.config.vlm_class_attempt import (
     VLM_CLASS_ATTEMPTED_AT_FIELD as ATTEMPTED,
     VLM_CLASS_EMPTY_REASON_FIELD as REASON,
 )
-from src.domain.history import CLASS_STATE_FIELDS
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmClassPrediction, VlmCombinedReply
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
@@ -115,22 +114,28 @@ class TestCombinedClassUpdate:
 
 
 @pytest.mark.asyncio
-async def test_worker_combined_class_write_snapshots_restorable_history() -> None:
-    """The combined write onto a proposal (no class_id yet) still snapshots
-    the full pre-write class state."""
-    from curation.occ_fakes import make_bulk_response, make_bulk_update_item, make_mget_response
+async def test_worker_combined_class_write_appends_an_opinion_and_keeps_the_proposal(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The combined write onto a proposal (no class yet) appends one VLM class opinion row
+    and writes nothing else of the class: the proposal's own opinion row stays, so the prior
+    class state needs no snapshot."""
+    from curation.record_stand_in import RecordStandIn
     from scripts.curation.worker.bulk_writer import _bulk_update
     from scripts.curation.worker.state import _ItemTask
     from src.config import get_region_fields
-    from src.services.curation.class_write_guard import class_state_token
 
     F = get_region_fields()
+    record = RecordStandIn(
+        {'crop-1': {F.status: 'pending_detection', 'class_source': 'det_proposal'}}
+    )
+    record.install(monkeypatch)
     t = _ItemTask(
         project=current_project().record,
         crop_id='crop-1',
         image_path='/dev/null/never-read',
         item_bbox_norm=(0.1, 0.1, 0.5, 0.5),
-        region_status='pending',
+        region_status='pending_detection',
         class_name='',
         group='',
     )
@@ -142,28 +147,15 @@ async def test_worker_combined_class_write_snapshots_restorable_history() -> Non
         'class_validated': False,
         F.status: 'detected',
     }
-    source = {
-        'class_source': 'det_proposal',
-        'label_source': 'det_proposal',
-        'class_detector': 'det',
-        'class_labeler': 'ingest',
-        'class_validated': False,
-        F.status: 'pending',
-    }
-    t.class_token = class_state_token(source)
-    opensearch = AsyncMock()
-    opensearch.mget = AsyncMock(return_value=make_mget_response({'crop-1': source}))
-    opensearch.bulk = AsyncMock(
-        return_value=make_bulk_response([make_bulk_update_item('crop-1', status=200)])
+    await _bulk_update([t])
+    write = record.writes_of('crop-1')[0]
+    (opinion,) = write.table('class_opinions')
+    assert (opinion['source'], opinion['outcome'], opinion['class_name']) == (
+        'vlm',
+        'matched',
+        'camaro',
     )
-    await _bulk_update(opensearch, [t])
-    assert opensearch.bulk.await_args is not None
-    written = opensearch.bulk.await_args.kwargs['body'][1]['doc']
-    entry = written['class_id_history'][-1]
-    assert set(CLASS_STATE_FIELDS) <= entry.keys()
-    assert entry['restorable'] is True
-    assert (entry['class_source'], entry['class_detector']) == ('det_proposal', 'det')
-    assert entry['writer'] == 'region_worker'
+    assert set(write.rows) == {'item_region_results', 'class_opinions'}
 
 
 # ---------------------------------------------------------------- label_batch route

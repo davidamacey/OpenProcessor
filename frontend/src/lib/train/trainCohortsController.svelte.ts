@@ -60,19 +60,22 @@ export function createTrainCohortsController() {
     }
   }
 
+  /** A row is empty only when every count is a finished zero; an unfinished count is not zero. */
+  function isEmptyRow(r: CohortRow): boolean {
+    return r.counts_unknown.length === 0 && !Object.values(r.counts).some((n) => n > 0);
+  }
+
   const rows = $derived.by<CohortRow[]>(() => {
     if (!summary) return [];
     const terms = filter.toLowerCase().split(/\s+/).filter(Boolean);
     return summary.rows.filter(
       (r) =>
         terms.every((t) => r.class_name.toLowerCase().includes(t)) &&
-        (!hideEmpty || Object.values(r.counts).some((n) => n > 0)),
+        (!hideEmpty || !isEmptyRow(r)),
     );
   });
   const hiddenEmpty = $derived(
-    summary && hideEmpty
-      ? summary.rows.filter((r) => !Object.values(r.counts).some((n) => n > 0)).length
-      : 0,
+    summary && hideEmpty ? summary.rows.filter(isEmptyRow).length : 0,
   );
 
   let selected = $state<CohortCell | null>(null);
@@ -82,7 +85,8 @@ export function createTrainCohortsController() {
 
   /** A cell opens a preview when its class is in the registry and its cohort is a class filter. */
   function previewable(row: CohortRow, column: CohortColumn): boolean {
-    if ((row.counts[column.id] ?? 0) === 0) return false;
+    if (!row.counts_unknown.includes(column.id) && (row.counts[column.id] ?? 0) === 0)
+      return false;
     // The undecided cohort is counted by the detector's own label, so a detector-only row has one.
     return column.id === UNDECIDED_ID || row.class_id != null;
   }

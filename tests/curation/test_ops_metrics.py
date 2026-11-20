@@ -356,22 +356,21 @@ class TestWorkerPipelineMetrics:
     async def test_segmenter_hit_and_detection_ok_increment(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from curation.region_cascade_helpers import _accept, _drive_worker, _FakeOpenSearch
+        from curation.record_stand_in import RecordStandIn
+        from curation.region_cascade_helpers import _accept, _drive_worker
         from curation.region_worker_helpers import _item_with
         from src.services.detection.cascade_detect.candidate import RegionCandidate
 
         hit = _sample('op_region_segmenter_requests_total', outcome='hit')
         hit_n = _sample('op_region_segmenter_request_seconds_count', outcome='hit')
         ok = _sample('op_detection_worker_items_total', outcome='ok')
-        fake_os = _FakeOpenSearch(
-            {'c1': _item_with(status='pending_detection', class_name='some-class')},
-            search_delay=0.0,
-            lag_searches=0,
+        record = RecordStandIn(
+            {'c1': _item_with(status='pending_detection', class_name='some-class')}
         )
         await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=None,
             segmenter=RegionCandidate(bbox_norm=(0.4, 0.45, 0.5, 0.5), score=0.8, source='sam3'),
             reply=_accept(),
@@ -387,19 +386,18 @@ class TestWorkerPipelineMetrics:
     async def test_segmenter_miss_increments(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from curation.region_cascade_helpers import _accept, _drive_worker, _FakeOpenSearch
+        from curation.record_stand_in import RecordStandIn
+        from curation.region_cascade_helpers import _accept, _drive_worker
         from curation.region_worker_helpers import _item_with
 
         miss = _sample('op_region_segmenter_requests_total', outcome='miss')
-        fake_os = _FakeOpenSearch(
-            {'c1': _item_with(status='pending_detection', class_name='some-class')},
-            search_delay=0.0,
-            lag_searches=0,
+        record = RecordStandIn(
+            {'c1': _item_with(status='pending_detection', class_name='some-class')}
         )
         await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=None,
             segmenter=None,
             reply=_accept(),

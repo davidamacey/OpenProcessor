@@ -441,7 +441,6 @@ def test_wheel_example_end_to_end(
         run_region_worker(
             tmp_path,
             monkeypatch,
-            cluster=cluster,
             records=[get_project_registry().get(SLUG), get_project_registry().get('default')],
             segmenter=candidates,
             done=done,

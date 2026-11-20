@@ -99,6 +99,44 @@ def test_the_scan_sees_a_second_writer_when_there_is_one() -> None:
     assert not writes_of('select(ItemStateRow.item_key)', 'item_state', ('ItemStateRow',))
 
 
+# The owner-read text copies (15b section 8, "Who writes the copies"): written only through the
+# repository's two put functions; ``store_states`` is the one caller of the box-text copy.
+TEXT_SEARCH = 'src/db/repos/text_search.py'
+COPY_WRITERS = {
+    # the Python function -> the modules that call it (besides its own definition)
+    'put_box_text': {STATE},
+    'put_line_text': {TEXT_SEARCH},
+}
+_COPY_CALL = r'(?<!def )\b{}\(\s*session\b'
+_TXT_COPY_WRITE = r'\b(?:INSERT\s+INTO|UPDATE|DELETE\s+FROM)\s+txt\.item_(?:box|line)_text\b'
+
+
+@pytest.mark.parametrize('function', sorted(COPY_WRITERS))
+def test_only_the_named_modules_call_a_text_copy_writer(
+    function: str, sources: dict[str, str]
+) -> None:
+    call = re.compile(_COPY_CALL.format(function))  # not the grant signature in roles.py
+    callers = {p for p, text in sources.items() if call.search(text)}
+    assert callers == COPY_WRITERS[function], (
+        f'{function} is called from {sorted(callers)}, expected {sorted(COPY_WRITERS[function])}'
+    )
+
+
+def test_no_module_writes_a_text_copy_table_directly(sources: dict[str, str]) -> None:
+    """The copies are owned by ``op_text_owner``; ``op_app`` has no privilege on them, so a direct
+    write would fail at run time. The scan fails it at review time."""
+    writers = {p for p, text in sources.items() if re.search(_TXT_COPY_WRITE, text, flags=re.I)}
+    assert not writers, f'txt copy tables written outside the put functions: {sorted(writers)}'
+
+
+def test_the_copy_scan_sees_a_direct_write() -> None:
+    assert re.search(_TXT_COPY_WRITE, 'INSERT INTO txt.item_line_text (a) VALUES (1)', flags=re.I)
+    call = re.compile(_COPY_CALL.format('put_line_text'))
+    assert call.search('await text_search.put_line_text(session, words)')
+    assert not call.search('async def put_line_text(session: AsyncSession, words):')
+    assert not call.search("'put_line_text(bigint[], text[])',")
+
+
 def test_photo_capture_is_no_result_table() -> None:
     from src.db.repos.results import RESULT_SPECS
 

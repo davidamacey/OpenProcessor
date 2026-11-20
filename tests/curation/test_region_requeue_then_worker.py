@@ -21,7 +21,8 @@ from typing import TYPE_CHECKING
 import pytest
 
 from curation.query_fakes import QueryFakeOpenSearch
-from curation.region_cascade_helpers import _drive_worker, _FakeOpenSearch
+from curation.record_stand_in import RecordStandIn
+from curation.region_cascade_helpers import _drive_worker
 from src.config import CurationConfig, RegionStatus, get_region_fields
 from src.services.curation.region_requeue import RequeueSelection, apply_requeue
 from src.services.labeling.region_overlay import VlmBoxVerdict
@@ -84,7 +85,7 @@ class TestRequeueToPendingVerificationThenWorker:
         # Hand the requeued doc to the streaming worker's own fake and run
         # it for real -- this is the part `apply_requeue`'s own unit tests
         # can't see: whether the worker actually re-verifies.
-        fake_os = _FakeOpenSearch({'c1': requeued_doc}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': requeued_doc})
         reply = VlmCombinedReply(
             img_id='c1',
             region_visible=True,
@@ -95,7 +96,7 @@ class TestRequeueToPendingVerificationThenWorker:
         mocks = await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=None,
             segmenter=None,
             reply=reply,
@@ -104,10 +105,10 @@ class TestRequeueToPendingVerificationThenWorker:
         # Path 1 ran (the item `continue`d out of the loop before ever
         # reaching Path 2's primary-detector call): no fresh detection.
         mocks['primary'].detect_batch_multi.assert_not_awaited()
-        doc_after = fake_os.live['c1']
-        assert doc_after[F.status] == RegionStatus.DETECTED.value
-        boxes_by_id = {b['box_id']: b for b in doc_after[F.boxes]}
+        (write,) = record.writes
+        assert write.status == RegionStatus.DETECTED.value
+        boxes_by_id = {b['box_id']: b for b in write.boxes}
         # The SAME box (by id and geometry) was re-verified, not replaced
         # by a brand-new candidate.
         assert boxes_by_id['b1']['state'] == 'accepted'
-        assert boxes_by_id['b1']['bbox_norm'] == REJECTED_BBOX
+        assert boxes_by_id['b1']['bbox'] == REJECTED_BBOX

@@ -11,6 +11,7 @@ aren't shared across modules without a conftest.
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -116,13 +117,21 @@ def test_gated_route_is_not_409_with_an_active_profile(
     """Same routes, active profile -- must get past the gate (whatever
     status the route itself returns for this fake/empty backend, as long
     as it isn't the gate's 409)."""
-    from src.routers.curation import edit_undo
+    from src.domain.list_totals import Total
+    from src.routers.curation import edit_undo, regions as regions_route
     from src.services.curation.label_undo import StepBack
+    from src.services.curation.region_box_page import RegionRowPage
 
     async def nothing_to_undo(crop_ids: Any, **_kw: Any) -> StepBack:
         return StepBack([], list(crop_ids), [])  # the undo routes read the record, not the index
 
     monkeypatch.setattr(edit_undo, 'step_back', nothing_to_undo)
+
+    async def empty_page(*_a: Any, **_kw: Any) -> Any:  # the region list reads the record
+        return RegionRowPage({}, [], None, Total.exact(0), Total.exact(0))
+
+    monkeypatch.setattr(regions_route, 'region_row_page', empty_page)
+    monkeypatch.setattr(regions_route, 'current_project_id', lambda: uuid.UUID(int=77))
     resp = (
         getattr(app_client, method)(path, json=body)
         if body is not None

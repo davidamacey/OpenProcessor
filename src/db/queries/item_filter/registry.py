@@ -11,7 +11,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
-from src.db.queries.item_filter import core, photos, review, vectors
+from src.db.queries.item_filter import boxes, core, item_text, photos, review, vectors
 from src.db.queries.item_filter.scope import Binder, FilterScope
 from src.domain.item_filter import ItemFilter
 
@@ -44,7 +44,9 @@ class Family:
 
 
 FAMILIES: dict[str, Family] = {
+    'boxes': Family(boxes.FIELDS, boxes.clauses),
     'core': Family(core.FIELDS, core.clauses),
+    'item_text': Family(item_text.FIELDS, item_text.clauses),
     'photos': Family(photos.FIELDS, photos.clauses),
     'review': Family(review.FIELDS, review.clauses),
     'vectors': Family(vectors.FIELDS, vectors.clauses),
@@ -52,8 +54,6 @@ FAMILIES: dict[str, Family] = {
 
 # family -> fields it will answer; the lane named beside each moves it.
 PENDING: dict[str, tuple[str, ...]] = {
-    # boxes and text (lane S4a)
-    'boxes': ('item_text', 'region_text', 'region_text_match', 'region_gate_skipped'),
     # near-duplicate groups (lane S5)
     'near_dups': ('near_dup_group',),
     # clusters (lane S6a)

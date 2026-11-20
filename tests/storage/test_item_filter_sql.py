@@ -58,6 +58,7 @@ CORE_SAMPLES: dict[str, object] = {
     'detector_conf_min': 0.1,
     'detector_conf_max': 0.8,
     'embedding_state': ['embedded'],
+    'region_gate_skipped': True,
 }
 
 PENDING_SAMPLES: dict[str, object] = {
@@ -71,10 +72,6 @@ PENDING_SAMPLES: dict[str, object] = {
     'geo_polygon': [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)],
     'has_location': True,
     'review_tab': 'all',
-    'item_text': 'abc',
-    'region_text': 'abc',
-    'region_text_match': 'fuzzy',
-    'region_gate_skipped': True,
     'near_dup_group': uuid.uuid4(),
     'cluster_uids': [uuid.uuid4()],
     'viz_box': (0.0, 0.0, 1.0, 1.0),
@@ -98,7 +95,9 @@ def test_no_field_is_answered_twice() -> None:
 
 
 def test_the_samples_cover_every_field() -> None:
-    assert set(CORE_SAMPLES) | set(PENDING_SAMPLES) == set(ItemFilter.model_fields)
+    # resolved before they build: tests/storage/test_box_row_statements.py, test_item_text_filter.py
+    resolved_text = {'region_text', 'region_text_match', 'item_text'}
+    assert set(CORE_SAMPLES) | set(PENDING_SAMPLES) | resolved_text == set(ItemFilter.model_fields)
 
 
 @pytest.mark.parametrize('name', sorted(CORE_SAMPLES))

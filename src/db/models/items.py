@@ -227,6 +227,12 @@ Index(
     ItemRegionResult.item_key,
     postgresql_where=text("status IN ('pending_detection', 'pending_verification')"),
 )
+Index(
+    'ix_item_region_results_gate_skip',
+    ItemRegionResult.project_id,
+    ItemRegionResult.item_key,
+    postgresql_where=text('gate_skip IS NOT NULL'),
+)
 
 
 class ItemNote(Base):

@@ -24,6 +24,7 @@ import {
   type RegionBrowseItem,
   type SuspectedFpItem,
 } from '$lib/api_regions';
+import { formatTotal } from '$lib/format/count';
 import { createPager } from '$lib/pager.svelte';
 import { createSelection } from '$lib/selection.svelte';
 import type { Cluster, Crop } from '$lib/types';
@@ -64,16 +65,23 @@ export function createSlotGalleryController(slot: SlotSpec) {
   const browsePath = slot.capabilities.queue?.browsePath;
   // total_rows counts rows (boxes, on a box-selecting request) vs.
   // pager.total's item count — a side channel since createPager is generic
-  // and only ever reads `.total`. rows_truncated: an item on the page
-  // matched more boxes than the index reports per item.
+  // and only ever reads `.total` (it also carries total_capped/total_unknown
+  // for the item count). The row count has the same two flags.
   let totalRows = $state<number | null>(null);
-  let rowsTruncated = $state<boolean>(false);
+  let totalRowsText = $state<string | null>(null);
   const pager = createPager<RegionBrowseItem>({
     fetchPage: async (cursor) => {
       if (!browsePath) throw new Error(`slot "${slot.key}" declares no browse path`);
       const res = await getRegions(browsePath, browseQuery(cursor));
       totalRows = res.total_rows ?? null;
-      rowsTruncated = res.rows_truncated ?? false;
+      totalRowsText =
+        res.total_rows == null
+          ? null
+          : formatTotal(
+              res.total_rows,
+              res.total_rows_capped ?? false,
+              res.total_rows_unknown ?? false,
+            );
       return res;
     },
     keyOf: (p) => p.row_key,
@@ -334,8 +342,9 @@ export function createSlotGalleryController(slot: SlotSpec) {
     get totalRows() {
       return totalRows;
     },
-    get rowsTruncated() {
-      return rowsTruncated;
+    /** The row total as the person reads it: "3", "10,000+" or "many"; null when absent. */
+    get totalRowsText() {
+      return totalRowsText;
     },
     get sel() {
       return sel;

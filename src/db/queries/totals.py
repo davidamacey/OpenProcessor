@@ -24,9 +24,9 @@ from src.domain.list_totals import COUNT_BUDGET_MS, Total
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Mapping
+    from collections.abc import Callable, Mapping
 
-    from sqlalchemy import Select
+    from sqlalchemy import Result, Select
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.item_filter import ItemFilter
@@ -109,20 +109,40 @@ def _canceled(exc: DBAPIError) -> bool:
     return isinstance(exc.orig, psycopg.errors.QueryCanceled)
 
 
-async def scalar_in_budget(
-    session: AsyncSession, statement: Executable, params: Mapping[str, Any], budget_ms: int
-) -> Any | None:
-    """The first value of ``statement`` read inside ``budget_ms``, or ``None`` when it ran over.
-    A savepoint keeps the page's transaction usable after the cancel."""
+async def _in_budget(
+    session: AsyncSession,
+    statement: Executable,
+    params: Mapping[str, Any],
+    budget_ms: int,
+    read: Callable[[Result[Any]], Any],
+) -> tuple[bool, Any]:
+    """``(True, read(result))`` inside ``budget_ms``, ``(False, None)`` when it ran over. A
+    savepoint keeps the caller's transaction usable after the cancel."""
     try:
         async with session.begin_nested():
             await session.execute(text('SET LOCAL statement_timeout = ' + str(int(budget_ms))))
-            value = (await session.execute(statement, params)).scalar_one()
+            value = read(await session.execute(statement, params))
     except DBAPIError as exc:
         if not _canceled(exc):
             raise
-        return None
+        return False, None
     await session.execute(text('SET LOCAL statement_timeout TO DEFAULT'))
+    return True, value
+
+
+async def rows_in_budget(
+    session: AsyncSession, statement: Executable, params: Mapping[str, Any], budget_ms: int
+) -> list[Any] | None:
+    """The rows of ``statement`` read inside ``budget_ms``, or ``None`` when it ran over."""
+    done, rows = await _in_budget(session, statement, params, budget_ms, lambda r: list(r.all()))
+    return rows if done else None
+
+
+async def scalar_in_budget(
+    session: AsyncSession, statement: Executable, params: Mapping[str, Any], budget_ms: int
+) -> Any | None:
+    """The one value of ``statement`` read inside ``budget_ms``, or ``None`` when it ran over."""
+    _done, value = await _in_budget(session, statement, params, budget_ms, lambda r: r.scalar_one())
     return value
 
 

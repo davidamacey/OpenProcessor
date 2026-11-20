@@ -106,9 +106,9 @@ def test_a_run_log_tail_names_only_the_projects_own_run(
 def test_the_cohort_summary_counts_only_the_projects_own_classes(
     leak_env: LeakEnv, slug: str, other: str
 ) -> None:
-    """The matrix is built from the bound project's registry and its items index: every class row
-    is one of the project's own, and nothing of the other project is in the body. (The route
-    sweep proves the searches touch only the project's own indexes.)"""
+    """The matrix is built from the bound project's registry and its item rows (one project-bound
+    transaction): every class row is one of the project's own, and nothing of the other project is
+    in the body."""
     client = TestClient(leak_env.app, raise_server_exceptions=False)
     base = SCOPED.format(project=slug)
     summary = client.get(f'{base}/training_cohorts/summary')

@@ -75,7 +75,7 @@ class _Backlog:
         self.fetches: list[tuple[str, int]] = []
 
     async def fetch(
-        self, _opensearch: Any, *, batch_size: int, exclude_ids: Any = None, project: Any = None
+        self, *, batch_size: int, exclude_ids: Any = None, project: Any = None
     ) -> list[_ItemTask]:
         bound = current_project().record.slug
         assert bound == project.slug, f'fetch for {project.slug} ran while {bound} was bound'
@@ -129,7 +129,6 @@ async def _cycle(
         counts[t.project.slug] = counts.get(t.project.slug, 0) + 1
     scheduler.set_in_flight(counts)
     return await fetch_pending_multi_project(
-        object(),
         registry=_Registry(projects),
         scheduler=scheduler,
         fetch_n=FETCH_N,
@@ -193,6 +192,18 @@ async def test_idle_project_backs_off_from_5s_to_60s(
     gaps = [b - a for a, b in itertools.pairwise(idle_polls)]
     assert gaps[:4] == [5.0, 10.0, 20.0, 40.0]
     assert set(gaps[4:]) == {60.0}, 'backoff must cap at 60s'
+
+
+def test_an_empty_poll_with_work_in_flight_is_not_idle() -> None:
+    """The poll leaves in-flight items out, so it comes back empty while the project works; the project
+    stays due, and an item released for a retry is polled again at once."""
+    scheduler = FairnessScheduler()
+    scheduler.set_in_flight({'busy': 3})
+    scheduler.record_fetch_result('busy', 0, now=100.0)
+    assert scheduler.poll_interval('busy') == 5.0
+    scheduler.set_in_flight({})
+    scheduler.record_fetch_result('busy', 0, now=100.0)
+    assert scheduler.poll_interval('busy') == 10.0
 
 
 @pytest.mark.asyncio

@@ -186,7 +186,9 @@ RECORD_EXTRA_PARAMS: dict[str, dict[str, Any]] = {
 }
 # Routes that read the record: the photo predicates are SQL there (tests/storage/test_item_filter_photos.py)
 # and ``test_geo_bbox_reaches_every_route_that_reads_the_record`` proves each route hands them on.
-RECORD_ROUTES = {'/crops', '/crops/locate', '/images', '/images/locate', '/map/cells', '/table'}
+RECORD_ROUTES = {
+    '/crops', '/crops/locate', '/images', '/images/locate', '/map/cells', '/regions', '/table',
+}  # fmt: skip
 # Still refused whole: the detections summary waits for the vectors family.
 REFUSED_ROUTES = {'/detections/summary'}
 # The search routes and the diverse selection read the record through ItemFilter and item_filter_sql;
@@ -230,10 +232,8 @@ def _recording_world() -> _Recording:
     ],
 )
 def test_geo_bbox_narrows_every_filter_route(
-    monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest, method: str, path: str
+    monkeypatch: pytest.MonkeyPatch, method: str, path: str
 ) -> None:
-    if path == '/regions':
-        request.getfixturevalue('reference_region_profile')
     if path == '/viz/projection':
         monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
     fake = _recording_world()
@@ -270,12 +270,26 @@ def test_every_filter_route_is_known() -> None:
     }
 
 
+@pytest.mark.usefixtures('reference_region_profile')
 def test_geo_bbox_reaches_every_route_that_reads_the_record(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from src.routers.curation import regions as regions_route
+    from src.services.curation.region_box_page import RegionRowPage
+
     crops, images = Scripted(), ScriptedImages()
     script_services(monkeypatch, crops)
     script_images(monkeypatch, images)
+    regions: list[ItemFilter] = []
+
+    async def region_row_page(
+        _session: Any, _project: Any, f: ItemFilter, *_: Any, **__: Any
+    ) -> Any:
+        regions.append(f)
+        return RegionRowPage({}, [], None, Total.exact(0), Total.exact(0))
+
+    monkeypatch.setattr(regions_route, 'region_row_page', region_row_page)
+    monkeypatch.setattr(regions_route, 'current_project_id', lambda: uuid.UUID(int=77))
     maps: list[ItemFilter] = []
     monkeypatch.setattr(map_route.map_cells, 'map_cells', _recording_map(maps))
     monkeypatch.setattr(map_route, 'current_project_id', lambda: uuid.UUID(int=77))
@@ -287,6 +301,7 @@ def test_geo_bbox_reaches_every_route_that_reads_the_record(
         images.page_calls.clear()
         images.locate_calls.clear()
         maps.clear()
+        regions.clear()
         got = client.get(BASE + path, params={'geo_bbox': BOX, **RECORD_EXTRA_PARAMS.get(path, {})})
         assert got.status_code == 200, (path, got.text[:300])
         filters = (
@@ -294,6 +309,7 @@ def test_geo_bbox_reaches_every_route_that_reads_the_record(
             + [q.item_filter for q in images.page_calls]
             + [q.item_filter for q, _id in images.locate_calls]
             + maps
+            + regions
         )
         assert filters, path
         asked[path] = filters[0].geo_bbox

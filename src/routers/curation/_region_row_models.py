@@ -1,7 +1,7 @@
 """Wire models for the region list routes: rows and their page envelope.
 
 Documentation/OpenAPI models only -- handlers return
-:func:`~src.services.curation.region_rows.search_region_rows` output
+:func:`~src.services.curation.region_box_page.region_page_to_wire` output
 directly. Leaf module.
 """
 
@@ -47,15 +47,21 @@ class RegionRow(ItemDoc):
 class RegionRowBase(BaseModel):
     items: list[RegionRow]
     total: int = Field(
-        description='Items matching. suspected_false_positives pages rows directly, so there '
-        'total == total_rows.'
+        description='Items matching; at most 10,000 when `total_capped`. '
+        'suspected_false_positives pages rows directly, so there total == total_rows.'
     )
-    total_rows: int = Field(description='Rows matching (boxes when the request selects boxes).')
-    rows_truncated: bool = Field(
-        default=False,
-        description='True when an item on this page matched more boxes than the '
-        'index reports per item (index.max_inner_result_window), so some of its '
-        'rows are missing; total_rows still counts them.',
+    total_capped: bool = Field(description='More items match than `total` says.')
+    total_unknown: bool = Field(
+        description='The count did not finish in time (or a fuzzy text search read its candidate '
+        'limit): `total` means nothing, show "many".'
+    )
+    total_rows: int = Field(
+        description='Rows matching (boxes when the request selects boxes); at most 10,000 when '
+        '`total_rows_capped`.'
+    )
+    total_rows_capped: bool = Field(description='More rows match than `total_rows` says.')
+    total_rows_unknown: bool = Field(
+        description='The row count did not finish in time: `total_rows` means nothing.'
     )
 
 

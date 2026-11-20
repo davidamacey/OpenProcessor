@@ -264,6 +264,8 @@ PARTIAL_INDEXES_0014 = {'ix_item_state_audit_report'}
 # revision 0014: the to_label queue's default sort (S2b, detector_confidence DESC); plain, because that
 # queue's predicate is built by the reader, not fixed by the index
 PLAIN_INDEXES_0014 = {'ix_item_state_detector_confidence'}
+# revision s4a_gate_skip: the region stage's gate-skipped count, only the skipped results
+PARTIAL_INDEXES_S4A = {'ix_item_region_results_gate_skip'}
 PLAIN_INDEXES_0011 = {
     'ix_item_state_updated', 'ix_item_state_class_updated', 'ix_item_state_photo_rank',
     'ix_box_state_detector_state', 'ix_box_state_state', 'ix_box_state_detector',
@@ -299,6 +301,7 @@ ALL_PARTIAL_INDEXES = (
     | PARTIAL_INDEXES_0011
     | PARTIAL_INDEXES_0012
     | PARTIAL_INDEXES_0014
+    | PARTIAL_INDEXES_S4A
 )
 ALL_PLAIN_INDEXES = (
     PLAIN_INDEXES

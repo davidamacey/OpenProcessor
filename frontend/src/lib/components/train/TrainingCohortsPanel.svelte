@@ -6,6 +6,7 @@
    * screen. Empty rows are hidden by default.
    */
   import { onMount } from 'svelte';
+  import { formatTotal } from '$lib/format/count';
   import SlotCard from '$components/SlotCard.svelte';
   import CropCard from '$components/CropCard.svelte';
   import Button from '$components/ui/Button.svelte';
@@ -41,13 +42,18 @@
       .sort((a, b) => Number(b.id === UNDECIDED_ID) - Number(a.id === UNDECIDED_ID))
       .map((c) => ({
         id: c.id,
-        label: c.label,
+        label: `${c.label} (${formatTotal(c.total, c.total_capped, c.total_unknown)})`,
         title: c.description,
         align: 'right' as const,
-        value: (r: CohortRow) => r.counts[c.id] ?? 0,
+        value: (r: CohortRow) =>
+          r.counts_unknown.includes(c.id)
+            ? Number.MAX_SAFE_INTEGER
+            : (r.counts[c.id] ?? 0),
       })),
   ]);
-  const fmt = (n: number) => n.toLocaleString();
+  const unknown = (r: CohortRow, id: string) => r.counts_unknown.includes(id);
+  const fmt = (r: CohortRow, id: string) =>
+    unknown(r, id) ? 'many' : (r.counts[id] ?? 0).toLocaleString();
   const hiddenText = $derived(
     `${ctl.hiddenEmpty} ${ctl.hiddenEmpty === 1 ? 'class' : 'classes'} with no candidates hidden.`,
   );
@@ -123,17 +129,21 @@
             {/if}
           {:else}
             {@const column = ctl.summary!.cohorts.find((c) => c.id === col.id)!}
-            {@const n = row.counts[col.id] ?? 0}
+            {@const text = fmt(row, col.id)}
             {#if ctl.previewable(row, column)}
               <button
                 type="button"
                 class="text-accent-text underline-offset-2 hover:underline"
                 onclick={() => void ctl.openPreview(row, column)}
-                aria-label="Preview {fmt(n)} {column.label} for {row.class_name}"
-                >{fmt(n)}</button
+                aria-label="Preview {text} {column.label} for {row.class_name}"
+                >{text}</button
               >
             {:else}
-              <span class={n === 0 ? 'text-fg-3' : 'text-fg-1'}>{fmt(n)}</span>
+              <span
+                class={!unknown(row, col.id) && row.counts[col.id] === 0
+                  ? 'text-fg-3'
+                  : 'text-fg-1'}>{text}</span
+              >
             {/if}
           {/if}
         {/snippet}

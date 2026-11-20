@@ -4,6 +4,7 @@ for ``order=diverse``, ``k``."""
 from __future__ import annotations
 
 import json
+import uuid
 from typing import Any
 
 import numpy as np
@@ -54,7 +55,9 @@ def fake_os() -> _RecordingOS:
 def client(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS) -> Any:
     monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
     from src.core.db_session import get_db
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import _raw_opensearch_dep, crops_list, router as curation_router
+
+    monkeypatch.setattr(crops_list, 'current_project_id', lambda: uuid.UUID(int=77))
 
     app = FastAPI()
     from _curation_app import mount_curation_routers

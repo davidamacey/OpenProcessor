@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any
 
 from src.config import TERMINAL_STATUSES, RegionStatus, get_curation_config, get_region_fields
 from src.core.logging import get_logger
-from src.domain.nested_limit import ERROR_CODE
 from src.services.curation.derived_files import (
     DerivedPhoto,
     DerivedRenderError,
@@ -40,7 +39,6 @@ logger = get_logger('curation_worker')
 # worker and the API router (region_vocabulary.py) share one source of
 # truth without a scripts -> src layering violation.
 
-DEFAULT_OPENSEARCH = os.environ.get('OPENSEARCH_URL', 'http://opensearch:9200')
 # The standalone detection worker takes its Triton address from `--triton` (compose passes
 # TRITON_URL) as the default server; the pool's router follows the active serving profile.
 DEFAULT_TRITON = os.environ.get('TRITON_URL', 'triton-server:8001')
@@ -129,9 +127,6 @@ class _ItemTask:
     # ``_should_classify``, never ``_build_pending_query`` (which would
     # also starve holdout crops of region detection).
     test_holdout: bool = False
-    # Class state this task was read in (class_state_token). The writer
-    # applies class fields only if the item still has exactly this state.
-    class_token: tuple[Any, ...] | None = None
     # Per-item verification choice (``vlm`` / ``none``) stamped by an assist run that
     # re-queued the item, the run's id (provenance), and the project policy's choice.
     region_run_verify: str | None = None
@@ -160,67 +155,24 @@ class _ItemTask:
     # candidate) for the no-VLM-configured fallback (accept_without_vlm)
     # and the region-embedding stage, which are still single-box.
     candidates: list[TaskBoxInput] = field(default_factory=list)
-    # This item's full stored ``region_boxes`` list, read
-    # alongside this task's other fields at fetch time. Path 1
-    # (pending_verification) builds its VLM candidates from this list's
-    # ``proposed`` boxes -- the real source of truth -- rather than the
-    # legacy single scalar. This is a FETCH-TIME SNAPSHOT, used only to
-    # decide what to re-verify; the actual write-time merge (never
-    # discarding an untouched sibling box) re-reads the live list fresh
-    # (see ``bulk_writer._merge`` / M1).
+    # The item's stored machine boxes (``region_boxes``), read with the task. Path 1
+    # (pending_verification) builds its VLM candidates from the ``proposed`` ones; a
+    # re-verification writes back the ones it did not judge (``bulk_writer._final_boxes``).
     stored_boxes: list[RegionBox] = field(default_factory=list)
-    # Current stored region_revision / region_box_seq high-water marks
-    # (read alongside this task's other fields), kept for logging/back-
-    # compat -- the actual revision/seq bump at write time now always
-    # reads the CURRENT live doc (M1 fix), never this snapshot.
+    # The item's ``region_revision`` and ``box_seq`` when it was read, for logging: the write plans
+    # ids and bumps the sequences under the item lock (``prepare_region_write``).
     region_revision: int = 0
     region_box_seq: int = 0
-    # This pass's own resolved box list (not yet merged
-    # with any concurrently-stored siblings, ids not yet finalized) plus
-    # the status to fall back to once the write-time merge is empty.
-    # ``None`` means this write doesn't touch the box list at all (e.g.
-    # ``unreadable_crop_update``). Set by ``pipeline._box_list_doc`` and
-    # ``region_text_stage.accept_without_vlm``; consumed by
-    # ``bulk_writer._merge``, which re-reads the live doc immediately
-    # before the write and merges/mints ids/derives the final status
-    # against THAT, never this snapshot.
+    # This pass's own box list (ids not final) and the status to fall back to when it is empty.
+    # ``None``: this write does not touch the box list (e.g. ``unreadable_crop_update``). Set by
+    # ``pipeline._box_list_doc`` and ``region_text_stage.accept_without_vlm``; the writer replaces
+    # the item's machine boxes with it, keeping ids by overlap, and derives the final status.
     pending_boxes: list[RegionBox] | None = None
     pending_empty_status: RegionStatus | None = None
-    # Whether the write-time merge (bulk_writer._merge) should
-    # touch `pending_boxes` against the CURRENT stored list at all
-    # (preserving a sibling box this pass never itself decided) or
-    # REPLACE the stored list outright with exactly `pending_boxes`.
-    # Default False (replace) -- matches every pre-B1 write path's
-    # existing behaviour (e.g. `accept_without_vlm`'s DETECTION_FAILED
-    # sanity-reject branch, which owns the whole list it writes).
-    #
-    # True covers TWO distinct cases, disambiguated by `reverify` below:
-    # `reverify=True` is Path 1
-    # (re-verifying a stored `proposed` box) -- `bulk_writer._merge` calls
-    # `merge_boxes_for_write`, which keeps every stored sibling this pass
-    # never touched, by id. `reverify=False` is a FRESH detection pass
-    # (Path 2/3, or the text-hint re-pass they fall into) -- "merge" is
-    # the wrong semantic there: a fresh detection is a new answer to
-    # "where are the regions?", so `bulk_writer._merge` instead keeps
-    # only stored siblings a human owns (`region_boxes.is_human_owned`)
-    # and REPLACES every machine-sourced one with this pass's own
-    # `pending_boxes` -- otherwise a requeued item's stale rejected
-    # machine box would accumulate forever and keep overriding the new
-    # pass's derived status (M1).
-    pending_merge: bool = False
-    # True ONLY for Path 1
-    # (`stage_a.py`'s pending-verification branch, re-verifying a stored
-    # `proposed` box). Read at the VLM `region_visible=False` branch
-    # (`stage_b.py`, combined-verify handling) to pick "resolve the
-    # re-verified candidate(s) as `rejected`, keeping their stored ids"
-    # instead of the fresh-detection "no box, terminal `no_region_visible`"
-    # branch. Before this flag existed, that decision was (incorrectly)
-    # keyed off `pending_merge` alone -- which every fresh-detection pass
-    # ALSO sets (see above) -- so a fresh item with no stored boxes at all
-    # that got `region_visible=False` was misrouted into the re-verify
-    # branch and wrote a phantom `rejected` box instead of the correct
-    # empty `no_region_visible` (B1, the dev/test stack's `fake_vlm`
-    # defaults to `region_visible=False`, so this was not an edge case).
+    # True only for Path 1 (``stage_a.py``'s pending-verification branch, re-verifying stored
+    # ``proposed`` boxes): the writer keeps the stored boxes the pass did not judge, and the VLM's
+    # ``region_visible=False`` resolves the re-verified boxes as ``rejected`` (keeping their ids)
+    # instead of the fresh-detection "no box, ``no_region_visible``" (B1).
     reverify: bool = False
     # A FORCED final status that must win over whatever
     # ``derive_status(merged_boxes)`` would otherwise compute -- only
@@ -230,12 +182,8 @@ class _ItemTask:
     pending_status: RegionStatus | None = None
     # Per-box embeddings this pass computed (``region_embed_stage``), keyed
     # by the box's id in ``pending_boxes`` (a placeholder for a fresh box;
-    # real ids are minted in the write-time merge). ``box_embedding_entries``
-    # is the same data re-keyed onto the final ids by ``bulk_writer._merge``
-    # -- ``[{box_id, bbox_norm, embedding}]`` for the box-embeddings write
-    # that follows the box-list write.
+    # the writer maps them onto the ids the write gives the boxes).
     box_vectors: dict[str, list[float]] = field(default_factory=dict)
-    box_embedding_entries: list[dict[str, Any]] = field(default_factory=list)
     # Detection trace — list of "<detector>:<tag>" strings the task
     # accumulates as it moves through the cascade, serialized as
     # ``RegionFields.detector_chain`` on every write that produces a
@@ -347,15 +295,25 @@ def unreadable_crop_update(task: _ItemTask) -> dict[str, Any]:
     }
 
 
-def nested_limit_update(task: _ItemTask) -> dict[str, Any]:
-    """Region update for an item whose detected boxes would reach the nested-document limit
-    (``src/domain/nested_limit.py``): ``detection_failed``, never a truncated list."""
+_OUTCOME_FIELDS = (
+    'status', 'reason', 'verified', 'verified_at', 'verifier', 'verifier_version', 'auto_confirmed',
+    'visible', 'skip_verify', 'gate_skip', 'detector_chain', 'count',
+)  # fmt: skip
+
+
+def region_outcome(doc: dict[str, Any]) -> dict[str, Any]:
+    """The item-level outcome a stage left in ``doc`` (keyed by the storage names of
+    ``RegionFields``), under plain names: only the keys the stage set."""
     F = get_region_fields()
-    return {
-        F.status: RegionStatus.DETECTION_FAILED,
-        F.reason: ERROR_CODE,
-        F.detector_chain: [*task.detection_trace, f'worker:{ERROR_CODE}'],
-    }
+    return {n: doc[getattr(F, n)] for n in _OUTCOME_FIELDS if getattr(F, n) in doc}
+
+
+def stamp_outcome(doc: dict[str, Any], *, status: str, count: int) -> None:
+    """Put the final status and accepted count (known only after the boxes are planned) into ``doc``,
+    where the event publisher reads them."""
+    F = get_region_fields()
+    doc[F.status] = status
+    doc[F.count] = count
 
 
 def vlm_unavailable_update(task: _ItemTask) -> dict[str, Any]:

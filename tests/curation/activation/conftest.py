@@ -11,6 +11,8 @@ from config_store.memory_settings import revision_aware
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from curation.region_profile_app import scripted_impact
+
 
 @pytest.fixture(autouse=True)
 def _reset_caches():
@@ -42,6 +44,7 @@ def app_client(monkeypatch):
     from src.core.db_session import get_db
 
     app.dependency_overrides[get_db] = lambda: None
+    scripted_impact(app, monkeypatch)
     return revision_aware(TestClient(app))
 
 

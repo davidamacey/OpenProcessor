@@ -1,9 +1,8 @@
-"""Fakes and the worker driver shared by the region cascade tests: a fake OpenSearch, item builders and ``_drive_worker``."""
+"""The worker driver shared by the region cascade tests: item seeds and ``_drive_worker`` over a record stand-in."""
 
 from __future__ import annotations
 
 import asyncio
-import copy
 import dataclasses
 import json
 from typing import TYPE_CHECKING, Any
@@ -29,6 +28,7 @@ if TYPE_CHECKING:
 
     import pytest
 
+    from curation.record_stand_in import RecordStandIn
     from src.config import DetectionProfile
     from src.services.detection.cascade_detect.candidate import RegionCandidate
 
@@ -108,98 +108,6 @@ def _capture_signal_handler(monkeypatch: pytest.MonkeyPatch) -> list[Any]:
     return handlers
 
 
-class _FakeOpenSearch:
-    """Items index with realtime ``mget`` and refresh-gated ``search``.
-
-    ``search`` sees the last refreshed snapshot, and responds
-    ``search_delay`` seconds after it took it (a search in flight while a
-    write lands returns pre-write state). A bulk with
-    ``refresh='wait_for'`` / ``True`` is searchable once it returns; any
-    other bulk only after ``lag_searches`` further searches.
-    """
-
-    def __init__(
-        self, docs: dict[str, dict[str, Any]], *, search_delay: float, lag_searches: int
-    ) -> None:
-        self.live = copy.deepcopy(docs)
-        self.searchable = copy.deepcopy(docs)
-        self.search_delay = search_delay
-        self.lag_searches = lag_searches
-        self._pending_refresh: int | None = None
-        self.seq = dict.fromkeys(docs, 1)
-        self.writes: list[tuple[str, dict[str, Any]]] = []
-        self.settings_doc: dict[str, Any] | None = None
-        self.pending_statuses = {
-            'pending',
-            'pending_detection',
-            'pending_verify',
-            'pending_verification',
-        }
-
-    async def get(self, *, index: str, **kw: Any) -> dict[str, Any]:
-        doc_id = kw.get('id')
-        if index.endswith('__configs') and doc_id == 'default':
-            if self.settings_doc is None:
-
-                class _MissingSettingsError(Exception):
-                    status_code = 404
-
-                raise _MissingSettingsError('NotFoundError: no settings document in the fake')
-            return {'_source': copy.deepcopy(self.settings_doc), '_seq_no': 1, '_primary_term': 1}
-        msg = f'_FakeOpenSearch.get is only wired for the settings doc, got {index}/{doc_id}'
-        raise AttributeError(msg)
-
-    async def search(self, *, index: str | None = None, **_kw: Any) -> dict[str, Any]:
-        if self._pending_refresh is not None:
-            self._pending_refresh -= 1
-            if self._pending_refresh <= 0:
-                self.searchable = copy.deepcopy(self.live)
-                self._pending_refresh = None
-        status_key = get_region_fields().status
-        hits = [
-            {'_id': cid, '_source': copy.deepcopy(src)}
-            for cid, src in self.searchable.items()
-            if src.get(status_key) in self.pending_statuses
-        ]
-        await asyncio.sleep(self.search_delay)
-        return {'hits': {'hits': hits}}
-
-    async def mget(self, *, body: dict[str, Any], **_kw: Any) -> dict[str, Any]:
-        docs = []
-        for d in body['docs']:
-            cid = d['_id']
-            docs.append(
-                {
-                    '_id': cid,
-                    'found': cid in self.live,
-                    '_seq_no': self.seq.get(cid, 1),
-                    '_primary_term': 1,
-                    '_source': copy.deepcopy(self.live.get(cid, {})),
-                }
-            )
-        return {'docs': docs}
-
-    async def bulk(self, *, body: list[dict[str, Any]], refresh: Any = False) -> dict[str, Any]:
-        items = []
-        for action, doc in zip(body[0::2], body[1::2], strict=True):
-            cid = action['update']['_id']
-            if action['update'].get('if_seq_no') != self.seq[cid]:
-                items.append({'update': {'_id': cid, 'status': 409}})
-                continue
-            self.live[cid].update(doc['doc'])
-            self.seq[cid] += 1
-            self.writes.append((cid, copy.deepcopy(doc['doc'])))
-            items.append({'update': {'_id': cid, 'status': 200, 'result': 'updated'}})
-        if refresh in ('wait_for', True):
-            self.searchable = copy.deepcopy(self.live)
-        else:
-            self._pending_refresh = self.lag_searches
-        return {'errors': False, 'items': items}
-
-    async def close(self) -> None:
-        return None
-
-
 def _item(status: str = 'pending_detection') -> dict[str, Any]:
     F = get_region_fields()
     return {
@@ -229,7 +137,7 @@ async def _drive_worker(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    fake_os: _FakeOpenSearch,
+    record: RecordStandIn,
     primary: RegionCandidate | list[RegionCandidate] | None,
     segmenter: RegionCandidate | list[RegionCandidate] | None,
     reply: VlmCombinedReply,
@@ -283,9 +191,8 @@ async def _drive_worker(
     pool.is_model_ready = AsyncMock(return_value=region_embed_ready)
     monkeypatch.setattr(runner_mod, 'open_routed_pool', AsyncMock(return_value=pool))
     monkeypatch.setattr(runner_mod, 'sync_router', AsyncMock())
-    monkeypatch.setattr(runner_mod, 'make_script_opensearch', MagicMock(return_value=fake_os))
-    # The worker discovers its projects through the registry; keep that
-    # read in-memory too, never against the unresolvable --opensearch host.
+    record.install(monkeypatch)
+    # The worker discovers its projects through the registry; keep that read in-memory too.
     install_static_project_registry(monkeypatch)
 
     primary_list = _as_candidate_list(primary)
@@ -332,7 +239,6 @@ async def _drive_worker(
         project_opts_in_to_env_vlm(monkeypatch)
     args = parse_args(
         [
-            '--opensearch=http://os.invalid:9200',
             '--triton=triton.invalid:8001',
             '--segmenter-url=http://seg.invalid:8000',
             '--continuous',
@@ -364,7 +270,7 @@ async def _drive_worker(
         deadline = asyncio.get_running_loop().time() + 18.0
         while asyncio.get_running_loop().time() < deadline:
             await asyncio.sleep(0.01)
-            while seen < len(fake_os.writes):
+            while seen < len(record.writes):
                 seen += 1
                 if on_write is not None:
                     on_write(seen)

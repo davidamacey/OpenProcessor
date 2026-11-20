@@ -192,8 +192,8 @@ def test_the_pending_statement_is_project_scoped_and_scoped_by_class_or_proposal
     )
     assert 'item_region_results.project_id =' in plain
     assert 'EXISTS' not in plain
-    assert 'lower(project_classes.name)' in scoped
-    assert 'lower(detections.proposal_name)' in scoped
+    assert 'lower(project_classes_1.name)' in scoped
+    assert 'lower(detections_1.proposal_name)' in scoped
 
 
 @pytest.mark.asyncio

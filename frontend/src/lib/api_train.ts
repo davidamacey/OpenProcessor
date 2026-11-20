@@ -36,8 +36,11 @@ export interface CohortColumn {
   endpoint: string;
   params: Record<string, unknown>;
   row_kind: 'crop' | 'region';
-  /** Items the cohort holds, over every class and none. */
+  /** Items the cohort holds, over every class and none; the cap when `total_capped`. */
   total: number;
+  total_capped: boolean;
+  /** The count did not finish: `total` means nothing. */
+  total_unknown: boolean;
 }
 
 export interface CohortRow {
@@ -48,6 +51,8 @@ export interface CohortRow {
   kind: 'class' | 'detector';
   /** Items per cohort id; every cohort is present. */
   counts: Record<string, number>;
+  /** Cohort ids whose count here did not finish: `counts` holds 0 for them and means nothing. */
+  counts_unknown: string[];
 }
 
 export interface TrainingCohortSummary {

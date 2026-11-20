@@ -18,7 +18,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.query_fakes import QueryFakeOpenSearch
-from curation.region_cascade_helpers import _drive_worker, _FakeOpenSearch, _item, _profile
+from curation.record_stand_in import RecordStandIn
+from curation.region_cascade_helpers import _drive_worker, _item, _profile
 from src.config import get_region_fields
 from src.config.curation_accessors import base_curation_config
 from src.config.region_rejection import REJECT_REASON_HUMAN, REJECT_REASON_SANITY_PREFIX
@@ -118,11 +119,11 @@ class TestWorkerKeepsTheCandidate:
     async def test_streaming_worker_stores_the_rejected_candidate(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        fake = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake,
+            record=record,
             primary=RegionCandidate(bbox_norm=(0.3, 0.6, 0.6, 0.75), score=0.77, source='det'),
             segmenter=None,
             reply=VlmCombinedReply(
@@ -131,48 +132,20 @@ class TestWorkerKeepsTheCandidate:
                 region_boxes=[VlmBoxVerdict(box=1, bbox_correct=False, confidence=None)],
             ),
         )
-        doc = fake.live['c1']
+        (write,) = record.writes_of('c1')
         det = _profile().detector_model
-        assert doc[F.status] == 'verify_rejected'
-        box = doc[F.boxes][0]
+        assert write.status == 'verify_rejected'
+        box = write.boxes[0]
         assert box['state'] == 'rejected'
-        assert box['bbox_norm'] == pytest.approx([0.34, 0.58, 0.58, 0.7])
+        assert box['bbox'] == pytest.approx([0.34, 0.58, 0.58, 0.7])
         assert box['score'] == pytest.approx(0.77)
         assert box['detector'] == det
         assert box['source'] == 'detector'
         assert box['rejection_reason'] == 'region_visible_elsewhere'
-        assert box['bbox_correct'] is False
         # R-M4: a fully-rejected combined-VLM write must never mark the
         # item `verified` -- the VLM DID answer, but it rejected the only
         # candidate, so no region was ever confirmed.
-        assert doc[F.verified] is False
-
-
-class TestRegionsStatusFilter:
-    def test_status_lists_rejected_items_with_their_rejected_box(self, client: TestClient) -> None:
-        resp = client.get(
-            '/curation/projects/default/regions', params={'status': 'verify_rejected'}
-        )
-        assert resp.status_code == 200, resp.text
-        items = {i['crop_id']: i for i in resp.json()['items']}
-        assert set(items) == {'rej', 'legacy'}
-        (box,) = items['rej']['region_boxes']
-        assert box['state'] == 'rejected'
-        assert box['bbox_norm'] == CANDIDATE
-        assert box['bbox_in_parent'] == pytest.approx([0.25, 0.5, 0.5, 0.625])
-        assert items['legacy']['region_boxes'] == []
-
-    def test_status_detected_lists_only_detected(self, client: TestClient) -> None:
-        resp = client.get('/curation/projects/default/regions', params={'status': 'detected'})
-        assert [i['crop_id'] for i in resp.json()['items']] == ['det']
-
-    def test_default_lists_only_boxed_items(self, client: TestClient) -> None:
-        resp = client.get('/curation/projects/default/regions')
-        assert [i['crop_id'] for i in resp.json()['items']] == ['det']
-
-    def test_unknown_status_is_400(self, client: TestClient) -> None:
-        resp = client.get('/curation/projects/default/regions', params={'status': 'bogus'})
-        assert resp.status_code == 400
+        assert write.result['verified'] is False
 
 
 def _assert_reopened_with_provenance(fake_os: QueryFakeOpenSearch, crop_id: str = 'rej') -> None:

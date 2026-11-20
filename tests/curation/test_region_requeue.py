@@ -170,6 +170,14 @@ def _changed(fake: QueryFakeOpenSearch) -> set[str]:
     return {i for i, d in fake.docs(ITEMS).items() if d != original[i]}
 
 
+def _in_worker_queue(doc: dict[str, Any]) -> bool:
+    """The region worker polls the two pending statuses (``pending_region_statement``)."""
+    return doc.get(F.status) in {
+        RegionStatus.PENDING_DETECTION.value,
+        RegionStatus.PENDING_VERIFICATION.value,
+    }
+
+
 def _box_ids(doc: dict[str, Any]) -> list[str]:
     return [b['box_id'] for b in doc.get(F.boxes) or []]
 
@@ -403,13 +411,10 @@ async def test_max_docs_caps_across_pages():
 
 @pytest.mark.asyncio
 async def test_requeued_items_enter_the_worker_queue():
-    from scripts.curation.worker.cascade import _build_pending_query
-
     fake = _fake()
-    worker_query = _build_pending_query()
-    assert not matches(fake.docs(ITEMS)['f2'], worker_query)
+    assert not _in_worker_queue(fake.docs(ITEMS)['f2'])
     await apply_requeue(fake, RequeueSelection(FAILED), config=CFG)
-    queued = {i for i, d in fake.docs(ITEMS).items() if matches(d, worker_query)}
+    queued = {i for i, d in fake.docs(ITEMS).items() if _in_worker_queue(d)}
     assert queued == {'f1', 'f2', 'f3', 'f4', 'f6'}
 
 
@@ -593,8 +598,6 @@ async def test_unseeded_selection_breakdown_counts_items_without_status():
 
 @pytest.mark.asyncio
 async def test_unseeded_backfill_seeds_pending_detection_into_worker_queue():
-    from scripts.curation.worker.cascade import _build_pending_query
-
     fake = QueryFakeOpenSearch({ITEMS: _unseeded_corpus()})
     before = copy.deepcopy(fake.docs(ITEMS))
     totals = await apply_requeue(fake, RequeueSelection(None), config=CFG)
@@ -602,13 +605,12 @@ async def test_unseeded_backfill_seeds_pending_detection_into_worker_queue():
     assert totals == {'updated': 3, 'skipped': 0, 'errors': 0}
     after = fake.docs(ITEMS)
     assert {i for i, d in after.items() if d != before[i]} == {'u0', 'u1', 'u2'}
-    worker_query = _build_pending_query()
     for i in ('u0', 'u1', 'u2'):
         assert after[i][F.status] == RegionStatus.PENDING_DETECTION
         # No prior status existed, so there is nothing to stash or clear.
         assert F.status_before_requeue not in after[i]
         assert F.rejection_reason not in after[i]
-        assert matches(after[i], worker_query)
+        assert _in_worker_queue(after[i])
 
     again = await apply_requeue(fake, RequeueSelection(None), config=CFG)
     assert again['updated'] == 0

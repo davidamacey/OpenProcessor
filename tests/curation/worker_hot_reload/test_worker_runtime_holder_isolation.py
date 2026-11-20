@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from curation.record_stand_in import RecordStandIn
 from src.config.project_context import bind_project
 from src.services.config_store import get_global_config_store
 from src.services.config_store.documents import activate, save_config
@@ -93,7 +94,9 @@ async def _eventually(check: Callable[[], bool], *, timeout: float = 15.0) -> No
 
 
 @pytest.mark.asyncio
-async def test_two_project_worker_alpha_activation_swaps_alpha_only() -> None:
+async def test_two_project_worker_alpha_activation_swaps_alpha_only(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """B1, through the real worker (not a RuntimeHolder unit test):
     ``run()`` with two active projects (alpha, beta) from a real
     ``ProjectRegistry`` build. Activating a profile in alpha's config
@@ -104,8 +107,7 @@ async def test_two_project_worker_alpha_activation_swaps_alpha_only() -> None:
     from src.config.curation_accessors import base_curation_config
     from src.config.projects import new_project_record
 
-    client = MagicMock()
-    client.close = AsyncMock()
+    RecordStandIn({}).install(monkeypatch)
 
     static_registry = StaticProjectRegistry(
         [new_project_record(slug, base_curation_config()) for slug in ('alpha', 'beta')]
@@ -146,7 +148,6 @@ async def test_two_project_worker_alpha_activation_swaps_alpha_only() -> None:
 
     _patch(runner_mod, 'open_routed_pool', AsyncMock(return_value=pool))
     _patch(runner_mod, 'sync_router', AsyncMock())
-    _patch(runner_mod, 'make_script_opensearch', MagicMock(return_value=client))
     import src.services.projects.registry as registry_mod
 
     _patch(registry_mod, 'ProjectRegistry', lambda *_a, **_k: static_registry)
@@ -164,7 +165,6 @@ async def test_two_project_worker_alpha_activation_swaps_alpha_only() -> None:
     try:
         args = parse_args(
             [
-                '--opensearch=http://os.local:9200',
                 '--triton=triton:8001',
                 '--segmenter-url=',
                 '--continuous',
