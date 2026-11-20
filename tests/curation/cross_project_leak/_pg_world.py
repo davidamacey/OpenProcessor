@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from psycopg.types.json import Jsonb
 
+from curation.cross_project_leak._constants import crop_wire_id
 from src.domain.storage_keys import make_key
 
 
@@ -241,7 +242,7 @@ def seed_world(conn: Any, slug: str, project: uuid.UUID, source_dir: str) -> dic
                 'selection',
                 result={
                     'selection': {
-                        'crop_ids': [f'{slug}-item-0004'],
+                        'crop_ids': [crop_wire_id(slug, 6)],
                         'method': 'kcenter_greedy',
                         'version': 'v1',
                         'n_pool': 1,

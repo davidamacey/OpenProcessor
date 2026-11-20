@@ -42,10 +42,9 @@ paths = [
 name = "ingest"
 contract = "curation"
 slice = "R1c"
-# upload, batch, objects, bulk, sources, path lookup, status; image_counts/backfill is deleted in the slice
+# upload, batch, objects, bulk, sources, path lookup, status
 paths = [
   "/curation/projects/{project}/ingest/*",
-  "/curation/projects/{project}/image_counts/*",
   "/curation/projects/{project}/source_backfill/*",
 ]
 

@@ -1,6 +1,6 @@
 """The project guard is installed when the shared OpenSearch client is
 built, not as a side effect of some later call (P1 review M2): the very
-first request to an image/crop route on a fresh app already goes through
+first request to a route that reads OpenSearch on a fresh app already goes through
 it, and the lifespan never binds a project for its background work (M3).
 """
 
@@ -46,7 +46,7 @@ class _FreshClient:
         return None
 
 
-def test_first_thumbnail_request_on_a_fresh_app_is_guarded(
+def test_first_opensearch_read_on_a_fresh_app_is_guarded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.core import dependencies
@@ -57,14 +57,14 @@ def test_first_thumbnail_request_on_a_fresh_app_is_guarded(
     monkeypatch.setattr(dependencies, 'OpenSearchClient', _FreshClient)
     monkeypatch.setattr(dependencies.app_state, '_opensearch_client', None)
 
-    response = TestClient(app).get('/curation/projects/default/crops/default-item/thumbnail')
+    TestClient(app, raise_server_exceptions=False).get('/curation/projects/default/review/tabs')
 
     (fresh,) = _FreshClient.instances
     assert isinstance(fresh.client.transport, ProjectGuardedTransport)
-    assert response.status_code == 404
-    # The ping and the crop read both went through the guard to the bottom.
+    # The ping and the first read both went through the guard to the bottom (the recorder's
+    # answer is not a search result, so the route's own status is not what this test is about).
     assert fresh.bottom.calls[0] == 'HEAD /'
-    assert any('/_doc/default-item' in call for call in fresh.bottom.calls)
+    assert len(fresh.bottom.calls) > 1
 
 
 def test_the_lifespan_binds_no_project() -> None:

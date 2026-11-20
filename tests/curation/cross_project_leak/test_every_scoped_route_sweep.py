@@ -59,9 +59,11 @@ from curation.cross_project_leak._constants import (
     RECORD_ITEMS,
     SCOPED,
     SLUGS,
+    WRITE_ITEMS,
     crop_wire_id,
     image_id,
 )
+from curation.cross_project_leak._pg_rows import record_rows
 from curation.cross_project_leak._record_routes import FOREIGN_REFUSED, OWN_SERVES
 from curation.cross_project_leak._route_bodies import route_bodies, route_params
 from curation.cross_project_leak._route_tables import (
@@ -171,7 +173,7 @@ def _markers(slug: str) -> tuple[str, ...]:
         ),
         CLASS_NAMES[slug],
         # the wire ids of the record rows carry no slug, so each id is a marker of its own
-        *(crop_wire_id(slug, n) for n in RECORD_ITEMS),
+        *(crop_wire_id(slug, n) for n in (*RECORD_ITEMS, *WRITE_ITEMS)),
         *(image_id(slug, n) for n in RECORD_IMAGES),
     )
 
@@ -257,6 +259,7 @@ def _sweep(
         if key in PREPARE:
             PREPARE[key](env, slug)
         tree_before = _written_tree(env, slug) if method != 'GET' else {}
+        rows_before = record_rows(env.pg_conninfo) if method != 'GET' else {}
         store_before = store_files(env.root / 'store')
         kwargs: dict[str, Any] | None = bodies.get(key) or READ_QUERIES.get(key)
         if key in SLUG_QUERIES:
@@ -318,9 +321,16 @@ def _sweep(
                 leaks.append(f'{tag}: unmapped body (422 {body[:200]})')
             # A write is an OpenSearch write to its own index or any file it
             # created/changed (another project's dirs are checked apart).
+            rows_after = record_rows(env.pg_conninfo)
+            leaks.extend(
+                f'{tag}: the rows of project {project} changed: {rows_before.get(project)} -> {rows}'
+                for project, rows in rows_after.items()
+                if project != records[slug].id and rows != rows_before.get(project)
+            )
             if (
                 any(w in own_indexes for w in route_writes)
                 or _written_tree(env, slug) != tree_before
+                or rows_after.get(records[slug].id) != rows_before.get(records[slug].id)
             ):
                 wrote.add(key)
             elif key not in NO_WRITE and key not in UNSEEDED_WRITES:

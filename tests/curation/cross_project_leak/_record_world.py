@@ -15,7 +15,16 @@ from typing import TYPE_CHECKING, Any
 
 from db._item_read_support import fill_item_summary
 
-from curation.cross_project_leak._constants import RECORD_ITEMS, crop_wire_id, image_id
+from curation.cross_project_leak._constants import (
+    AUDIT_ITEM,
+    CLASS_NAMES,
+    OPINION_ITEM,
+    PROPOSAL_ITEM,
+    RECORD_ITEMS,
+    WRITE_ITEMS,
+    crop_wire_id,
+    image_id,
+)
 
 
 if TYPE_CHECKING:
@@ -28,6 +37,7 @@ ITEM_STATES: dict[int, tuple[int | None, str | None, str | None, bool]] = {
     2: (None, None, None, False),
     3: (1, 'human', 'human', True),
     4: (1, 'vlm', 'vlm', False),
+    **dict.fromkeys(WRITE_ITEMS, (None, None, None, False)),
 }
 #: Image number to the file the seed wrote under the source root (``_seeded_files._seed_files``).
 IMAGE_FILES = {1: 'img-0001', 2: 'lab-0001'}
@@ -88,6 +98,62 @@ def _item(conn: Any, project: uuid.UUID, slug: str, photo_key: int, n: int) -> i
     return row[0]
 
 
+def _machine_rows(
+    conn: Any, project: uuid.UUID, slug: str, analyser: int, items: dict[int, int]
+) -> None:
+    """What the fold reads of the machine for each item the writes act on, so a write that folds an
+    item again keeps its box and class: the detector's row (the box, and its own class unless the
+    item is the proposal), the VLM's class for the items that have one (a suggestion to dismiss, an
+    audit candidate), the probe's class that disagrees with it, and the VLM's proposal of a class
+    that does not exist yet."""
+    for n in (*RECORD_ITEMS, *WRITE_ITEMS):
+        conn.execute(
+            'INSERT INTO detections (project_id, photo_key, item_key, analyser_id, bbox, class_name, '
+            'confidence) SELECT %s, photo_key, item_key, %s, %s::real[], %s, 0.9 FROM items '
+            'WHERE item_key = %s',
+            (
+                project,
+                analyser,
+                BOX,
+                None if n == PROPOSAL_ITEM else f'{slug}_detector_class',
+                items[n],
+            ),
+        )
+    for n in (OPINION_ITEM, AUDIT_ITEM):
+        conn.execute(
+            'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, class_name, '
+            "class_id_hint, outcome, confidence, confidence_cat) VALUES (%s, %s, 'vlm', %s, %s, 1, "
+            "'matched', 0.9, 'high')",
+            (items[n], project, analyser, CLASS_NAMES[slug]),
+        )
+    conn.execute(
+        'INSERT INTO probe_predictions (item_key, project_id, analyser_id, class_name, confidence) '
+        'VALUES (%s, %s, %s, %s, 0.9)',
+        (items[OPINION_ITEM], project, analyser, f'{slug}_probe_class'),
+    )
+    conn.execute(
+        'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, outcome, '
+        "proposed_class) VALUES (%s, %s, 'vlm', %s, 'new_class_pending', %s)",
+        (items[PROPOSAL_ITEM], project, analyser, f'{slug}-proposal'),
+    )
+    conn.execute(
+        'UPDATE item_state SET needs_new_class = true WHERE item_key = %s', (items[PROPOSAL_ITEM],)
+    )
+
+
+def _registry_rows(conn: Any, project: uuid.UUID, slug: str) -> None:
+    """The two classes of the project's registry in PostgreSQL (the fold resolves a class name
+    against these rows; the search-side fake registry holds the same two): without them a VLM
+    opinion names a class that does not exist and gives the item no suggestion."""
+    for class_id, name in ((1, CLASS_NAMES[slug]), (2, f'{slug}_second')):
+        conn.execute(
+            'INSERT INTO project_classes (project_id, class_id, name, name_key) '
+            'VALUES (%s, %s, %s, %s)',
+            (project, class_id, name, name),
+        )
+    conn.execute('UPDATE class_registries SET next_class_id = 3 WHERE project_id = %s', (project,))
+
+
 def seed_record(conn: Any, slug: str, project: uuid.UUID, root: Path) -> None:
     """Two photos (the first with a position and the items), the items ``RECORD_ITEMS`` on it with
     the box ``b1`` on item 4, and the counts and summaries the lists, the map and the totals read."""
@@ -105,10 +171,23 @@ def seed_record(conn: Any, slug: str, project: uuid.UUID, root: Path) -> None:
     analyser = row[0]
     photos = {n: _photo(conn, project, slug, n, root) for n in IMAGE_FILES}
     items = {n: _item(conn, project, slug, photos[1], n) for n in RECORD_ITEMS}
+    items.update({n: _item(conn, project, slug, photos[2], n) for n in WRITE_ITEMS})
+    # The box is the region stage's machine box, so a write that folds the photo again keeps it.
     conn.execute(
-        'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, ordinal) '
-        "VALUES (%s, %s, 'b1', %s::real[], 'proposed', 0)",
-        (project, items[4], BOX),
+        'INSERT INTO item_region_results (item_key, project_id, analyser_id, status) '
+        "VALUES (%s, %s, %s, 'detected')",
+        (items[4], project, analyser),
+    )
+    box = conn.execute(
+        'INSERT INTO region_boxes (project_id, item_key, box_id, analyser_id, region_seq, bbox, '
+        "state) VALUES (%s, %s, 'b1', %s, 1, %s::real[], 'proposed') RETURNING box_key",
+        (project, items[4], analyser, BOX),
+    ).fetchone()
+    assert box is not None
+    conn.execute(
+        'INSERT INTO box_state (project_id, item_key, box_id, box_key, bbox, state, ordinal) '
+        "VALUES (%s, %s, 'b1', %s, %s::real[], 'proposed', 0)",
+        (project, items[4], box[0], BOX),
     )
     conn.execute(
         'INSERT INTO photo_capture (photo_key, project_id, analyser_id, exif_status, '
@@ -131,4 +210,6 @@ def seed_record(conn: Any, slug: str, project: uuid.UUID, root: Path) -> None:
         'GROUP BY p.project_id, p.source, c.lat IS NOT NULL',
         (project,),
     )
+    _registry_rows(conn, project, slug)
+    _machine_rows(conn, project, slug, analyser, items)
     fill_item_summary(conn, project)

@@ -431,6 +431,69 @@ def _export_with_val_split(env: Any, slug: str) -> None:
             manifest.write_text(json.dumps(data))
 
 
+def _stage(method: str, path: str, item: int, **kwargs: Any) -> Any:
+    """Make the state an undo needs with the route that makes it, on ``item`` as the bound project:
+    a human label before its step-back, a dismissal before its undo. A refusal here fails the sweep
+    at once, so the undo is never run against nothing."""
+
+    def prepare(env: Any, slug: str) -> None:
+        from fastapi.testclient import TestClient
+
+        from curation.cross_project_leak._constants import crop_wire_id
+
+        client = TestClient(env.app, raise_server_exceptions=False)
+        url = f'/curation/projects/{slug}/crops/{crop_wire_id(slug, item)}{path}'
+        response = client.request(method, url, **kwargs)
+        assert response.status_code < 300, (method, url, response.status_code, response.text[:200])
+
+    return prepare
+
+
+def _region_claim(env: Any, slug: str) -> None:
+    """Item 3 holds a live region claim to undo: a whole-set verdict written the way the region
+    routes record one (``set_region_status`` through ``run_act``, as one operation of its own)."""
+    import asyncio
+
+    from curation.cross_project_leak._constants import crop_wire_id
+
+    asyncio.run(_region_claim_async(env.records[slug], crop_wire_id(slug, 3)))
+
+
+async def _region_claim_async(record: Any, crop_id: str) -> None:
+    from src.config.project_context import bind_project
+    from src.config.region_state import RegionStatus
+    from src.domain import claim_builders_region
+    from src.services.record.human import Act, Seen, run_act
+
+    async def build_for(_session: Any, op_id: str) -> Any:
+        def build(seen: Seen) -> Act:
+            state = seen.state
+            write = claim_builders_region.set_region_status(
+                seen.view,
+                [],
+                RegionStatus.FALSE_POSITIVE.value,
+                box_seq=0,
+                region_seq=state.region_seen_seq,
+                op_id=op_id,
+            )
+            return Act(claims=write.drafts)
+
+        return build
+
+    with bind_project(record):
+        result = await run_act(
+            record.id,
+            [crop_id],
+            # The region routes still write the search index, so no operation kind of theirs is in the
+            # record's vocabulary yet; 'draw' is not a kind the class step-back goes over.
+            kind='draw',
+            created_by='human:region_status',
+            params={'selected': 1},
+            build_for=build_for,
+        )
+    assert result.written == (crop_id,), result
+
+
 _READ_BODIES = {
     'prompt_packs': ('prompt_pack', _prompt_pack_body),
     'region_profiles': ('region_profile', _region_profile_body),
@@ -449,6 +512,12 @@ PREPARE: dict[tuple[str, str], Any] = {
     ),
     **dict.fromkeys(_VLM_KEYS, _prepare_vlm),
     ('GET', '/models/{model_name}/class_mapping'): _promoted_model,
+    ('POST', '/crops/{crop_id}/label/undo'): _stage('PUT', '/label', 3, json={'class_id': 1}),
+    ('POST', '/crops/label/undo_batch'): _stage('PUT', '/label', 3, json={'class_id': 1}),
+    ('POST', '/crops/{crop_id}/vlm_dismiss/undo'): _stage('POST', '/vlm_dismiss', 5),
+    ('POST', '/crops/{crop_id}/probe_dismiss/undo'): _stage('POST', '/probe_dismiss', 5),
+    ('POST', '/crops/{crop_id}/region/undo'): _region_claim,
+    ('POST', '/crops/region/undo_batch'): _region_claim,
     ('POST', '/reprocess'): _region_failed_item,
     ('POST', '/crops/{crop_id}/reprocess'): _region_failed_item,
     ('PUT', '/models/{model_name}/sharing'): _promoted_model,

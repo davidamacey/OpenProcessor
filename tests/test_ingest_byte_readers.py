@@ -62,6 +62,7 @@ LANES = frozenset(
 BYTE_READER_MODULES: dict[str, str] = {
     'scripts/curation/bakeoff/freeze.py': 'sidecar',
     'scripts/curation/ingest_upload.py': 'client_bytes',
+    'scripts/curation/seed_live_harness.py': 'test_fixture_maker',
     'src/core/upload_limits.py': 'client_bytes',
     'src/routers/analyze.py': 'client_bytes',
     'src/routers/curation/datasets.py': 'not_a_picture_upload',
