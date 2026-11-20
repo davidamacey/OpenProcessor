@@ -7,8 +7,8 @@ and never undoes the write; the embed job finishes it later.
 The vector is made by the frame engine from the item's current box and stored against the geometry
 revision it was computed from (15a section 6.1), through the vectors repository: the old vector of
 the item goes and the new one comes in one transaction, and nothing is stored when the box moved
-again while the engine ran (that edit embeds its own box). The engine call holds no database
-session.
+again while the engine ran (that edit embeds its own box). A retried draw whose vector for that
+revision is already stored skips the engine call. The engine call holds no database session.
 """
 
 from __future__ import annotations
@@ -23,7 +23,12 @@ from src.db.repos.embedding_spaces import get_primary_space
 from src.db.repos.item_records import load_item_records
 from src.db.repos.items import lock_items
 from src.db.repos.photo_reads import CropSource, crop_source
-from src.db.repos.vectors import VectorRow, delete_vectors, insert_vectors, missing_vector_tables
+from src.db.repos.vectors import (
+    VectorRow,
+    has_current_vector,
+    missing_vector_tables,
+    replace_vectors,
+)
 from src.db.session import async_session_factory, project_tx
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
@@ -81,6 +86,19 @@ async def _source_of(crop_id: str) -> CropSource | None:
         return await crop_source(session, current_project_id(), to_uuid(crop_id))
 
 
+async def _has_vector(crop: CropSource) -> bool:
+    """Whether the item already has a vector of its current box (a retried draw): no engine call then."""
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        space = await get_primary_space(session, project, Target.ITEM)
+        lock_key = current_project_key()
+        if space is None or await missing_vector_tables(session, lock_key, [space]):
+            return False
+        return await has_current_vector(
+            session, lock_key, space, crop.item_key, crop.geometry_revision
+        )
+
+
 async def _store(
     session: AsyncSession, crop: CropSource, crop_id: str, vector: list[float]
 ) -> EmbedOutcome:
@@ -96,8 +114,7 @@ async def _store(
     lock_key = current_project_key()
     if space is None or await missing_vector_tables(session, lock_key, [space]):
         return _deferred(NO_VECTOR_TABLE_MESSAGE)
-    await delete_vectors(session, lock_key, [space], [crop.item_key])
-    await insert_vectors(
+    await replace_vectors(
         session,
         project,
         lock_key,
@@ -130,6 +147,8 @@ async def embed_item_inline(crop_id: str) -> EmbedOutcome:
     crop = await _source_of(crop_id)
     if crop is None:
         return _deferred(EMBED_FAILED_MESSAGE)
+    if await _has_vector(crop):
+        return EmbedOutcome('embedded', None)
     try:
         vector = await _vector_of(route, crop)
     except _EMBED_ERRORS as exc:  # the write stands whatever the encoder does

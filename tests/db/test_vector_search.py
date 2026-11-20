@@ -23,7 +23,7 @@ from _item_read_support import PlanSession, seed_items
 from sqlalchemy import text
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql
-from src.db.repos import vector_search
+from src.db.repos import vector_search, vectors
 from src.db.repos.embedding_spaces import SpaceRow, list_spaces
 from src.db.repos.vectors import vector_literal
 from src.db.session import async_session_factory, project_tx
@@ -375,3 +375,31 @@ def test_a_search_under_another_projects_scope_reads_nothing(world: World) -> No
     own_kept, own_hits = asyncio.run(run(world.project))
     assert own_kept == 10
     assert len(own_hits) == 10
+
+
+# --- the statements of the vector writers (``src/db/repos/vectors.py``) ----------------------------
+
+
+def test_the_writers_probe_and_delete_the_vector_table_by_its_primary_key(
+    pg: PgDatabase, world: World
+) -> None:
+    """``has_current_vector`` and the delete that ``replace_vectors`` runs hold no sequential scan."""
+    table = world.item_space.vector_table
+    space = world.item_space
+    lock_key = int(table.split('.', 1)[1].split('_')[0].removeprefix('v'))
+
+    _, plans = _plan_run(
+        pg, lambda s: vectors.has_current_vector(s, lock_key, space, 3, 0), settings=()
+    )
+    assert f'Index Scan using {_bare(table)}_pkey' in plans[-1], plans[-1]
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        delete = '\n'.join(
+            r[0]
+            for r in conn.execute(
+                'EXPLAIN '
+                + vectors.delete_by_keys_sql(table).replace('CAST(:keys AS bigint[])', '%s'),
+                ([3, 4, 5],),
+            )
+        )
+    assert f'Index Scan using {_bare(table)}_pkey' in delete or 'Bitmap' in delete, delete
+    assert f'Seq Scan on {_bare(table)}' not in delete, delete

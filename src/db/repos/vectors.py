@@ -109,6 +109,102 @@ async def insert_vectors(
     return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
 
 
+# PostgreSQL refuses COPY FROM into a table with row-level security ("COPY FROM not supported with
+# row-level security", https://www.postgresql.org/docs/18/sql-copy.html), so a replacement is copied
+# into a transaction-local temporary table (no policy) and moved with one INSERT ... SELECT that the
+# policy checks like any insert (the pattern of ``src/services/clustering/partitions.py``).
+CREATE_STAGING = (
+    'CREATE TEMPORARY TABLE IF NOT EXISTS vector_staging '
+    '(subject_key bigint, input_rev integer, embedding text) ON COMMIT DROP'
+)
+COPY_STAGING = 'COPY vector_staging (subject_key, input_rev, embedding) FROM STDIN'
+CLEAR_STAGING = 'TRUNCATE vector_staging'
+
+
+def delete_by_keys_sql(table: str) -> str:
+    """Delete the vectors of the keys in ``:keys``: the table's primary key, one probe per key."""
+    return (
+        f'DELETE FROM {table} '  # nosec B608  the name comes from qualified_of()/checked_table()
+        'WHERE subject_key = ANY(CAST(:keys AS bigint[]))'
+    )
+
+
+def move_staging_sql(table: str) -> str:
+    """Insert the staged rows (the row-security policy checks ``project_id``)."""
+    return (
+        f'INSERT INTO {table} '  # nosec B608  the name comes from qualified_of()/checked_table()
+        '(subject_key, project_id, input_rev, embedding) '
+        'SELECT subject_key, CAST(:project AS uuid), input_rev, CAST(embedding AS halfvec) '
+        'FROM vector_staging'
+    )
+
+
+async def _copy_staged(session: AsyncSession, rows: Iterable[tuple[int, int, str]]) -> None:
+    await session.execute(text(CREATE_STAGING))
+    connection = await session.connection()
+    raw = await connection.get_raw_connection()
+    async with raw.driver_connection.cursor() as cursor, cursor.copy(COPY_STAGING) as copy:  # type: ignore[union-attr]
+        for row in rows:
+            await copy.write_row(row)
+
+
+async def _replace_in(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    table: str,
+    rows: Sequence[tuple[int, int, Sequence[float]]],
+) -> int:
+    """Stage ``(subject_key, input_rev, embedding)`` rows, delete the old vectors of their subjects
+    and insert the new ones, in the caller's transaction; the rows written. A key given twice keeps
+    its last vector."""
+    latest = {key: (key, rev, vector_literal(vector)) for key, rev, vector in rows}
+    await _copy_staged(session, latest.values())
+    await session.execute(text(delete_by_keys_sql(table)), {'keys': sorted(latest)})
+    result = await session.execute(
+        text(move_staging_sql(table)).execution_options(preserve_rowcount=True),
+        {'project': project_id},
+    )
+    await session.execute(text(CLEAR_STAGING))
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
+async def replace_vectors(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    lock_key: int,
+    space: SpaceName,
+    rows: Sequence[VectorRow],
+) -> int:
+    """Store the vectors of ``rows`` in the space's table, each replacing the one the subject had
+    (a subject without one just gets it); the rows written.
+
+    The rows are copied to a staging table, the subjects' old vectors are deleted by primary key and
+    the new ones inserted from the staging table, all in the caller's transaction (15a section 1)."""
+    if not rows:
+        return 0
+    return await _replace_in(
+        session,
+        project_id,
+        qualified_of(lock_key, space),
+        [(r.subject_key, r.input_rev, r.embedding) for r in rows],
+    )
+
+
+async def has_current_vector(
+    session: AsyncSession, lock_key: int, space: SpaceName, subject_key: int, input_rev: int
+) -> bool:
+    """Whether the subject has a vector computed from ``input_rev`` already (a retried draw skips
+    the engine call): one probe of the table's primary key."""
+    found = await session.execute(
+        text(
+            'SELECT EXISTS (SELECT 1 FROM '  # nosec B608  validated name
+            f'{qualified_of(lock_key, space)} WHERE subject_key = :key AND input_rev = :rev)'
+        ),
+        {'key': subject_key, 'rev': input_rev},
+    )
+    return bool(found.scalar_one())
+
+
 async def delete_vectors(
     session: AsyncSession, lock_key: int, spaces: Iterable[SpaceName], subject_keys: Iterable[int]
 ) -> int:
