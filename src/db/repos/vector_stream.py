@@ -25,7 +25,9 @@ import numpy as np
 from sqlalchemy import bindparam, text
 from sqlalchemy.dialects.postgresql import psycopg as pg_psycopg
 
+from src.db.repos.embedding_spaces import get_space
 from src.db.vector_names import checked_table
+from src.domain.embedding_spaces import Target
 
 
 if TYPE_CHECKING:
@@ -50,6 +52,14 @@ class VectorBlock:
 
     keys: list[int]
     crop_ids: list[uuid.UUID]
+    matrix: np.ndarray
+
+
+@dataclass(frozen=True)
+class FrameBlock:
+    """Consecutive frame vectors: the photo keys (ascending), one row of ``matrix`` each."""
+
+    photo_keys: list[int]
     matrix: np.ndarray
 
 
@@ -90,6 +100,20 @@ def decode_halfvec(blob: bytes | memoryview, dim: int) -> np.ndarray:
     return np.frombuffer(blob, dtype='>f2', offset=HALFVEC_HEADER_BYTES).astype(np.float32)
 
 
+async def _copy_rows(
+    session: AsyncSession, sql: str, params: Mapping[str, Any], types: list[str]
+) -> AsyncIterator[tuple[Any, ...]]:
+    """The rows of one ``COPY ... TO STDOUT (FORMAT BINARY)``; the last type is the raw bytes of the
+    vector. The session's connection serves nothing else until the iterator ends."""
+    statement, values = client_side(sql, params)
+    connection = await session.connection()
+    raw = await connection.get_raw_connection()
+    async with raw.driver_connection.cursor() as cursor, cursor.copy(statement, values) as copy:  # type: ignore[union-attr]
+        copy.set_types(types)
+        async for row in copy.rows():
+            yield row
+
+
 async def stream_item_vectors(
     session: AsyncSession,
     project_id: uuid.UUID,
@@ -106,22 +130,55 @@ async def stream_item_vectors(
     bound: dict[str, Any] = {**(params or {}), 'stream_project': project_id}
     if limit is not None:
         bound['stream_limit'] = limit
-    statement, values = client_side(
-        item_stream_sql(table, where=where, limit=limit is not None), bound
-    )
-    connection = await session.connection()
-    raw = await connection.get_raw_connection()
     keys: list[int] = []
     ids: list[uuid.UUID] = []
     rows = np.empty((BLOCK_ROWS, dim), dtype=np.float32)
-    async with raw.driver_connection.cursor() as cursor, cursor.copy(statement, values) as copy:  # type: ignore[union-attr]
-        copy.set_types(['int8', 'uuid', 'bytea'])
-        async for key, crop_id, blob in copy.rows():
-            rows[len(keys)] = decode_halfvec(blob, dim)
-            keys.append(key)
-            ids.append(crop_id)
-            if len(keys) == BLOCK_ROWS:
-                yield VectorBlock(keys, ids, rows.copy())
-                keys, ids = [], []
+    sql = item_stream_sql(table, where=where, limit=limit is not None)
+    async for key, crop_id, blob in _copy_rows(session, sql, bound, ['int8', 'uuid', 'bytea']):
+        rows[len(keys)] = decode_halfvec(blob, dim)
+        keys.append(key)
+        ids.append(crop_id)
+        if len(keys) == BLOCK_ROWS:
+            yield VectorBlock(keys, ids, rows.copy())
+            keys, ids = [], []
     if keys:
         yield VectorBlock(keys, ids, rows[: len(keys)].copy())
+
+
+def frame_stream_sql(table: str) -> str:
+    """The frame stream over ``table``: one batch of the project's rows after a photo key, in key
+    order. A frame vector belongs to a photo, not to an item, so there is no ``item_state`` join: the
+    primary key of the table is the walk and the project is the only filter."""
+    vec = checked_table(table)
+    return (
+        'COPY (SELECT v.subject_key, v.embedding '  # nosec B608  validated name
+        f'FROM {vec} v WHERE v.project_id = :stream_project AND v.subject_key > :stream_after '
+        'ORDER BY v.subject_key LIMIT :stream_limit) TO STDOUT (FORMAT BINARY)'
+    )
+
+
+async def stream_frame_vectors(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    space_key: str,
+    after_photo_key: int,
+    limit: int,
+) -> FrameBlock:
+    """Up to ``limit`` frame vectors of the project's frame space ``space_key`` whose photo key is
+    greater than ``after_photo_key``, in key order (a full rebuild of the meanings walks the space
+    batch by batch, passing the last key it was given). An empty block means the walk is done.
+
+    Raises :class:`VectorStreamError` when the project has no such frame space."""
+    space = await get_space(session, project_id, Target.FRAME, space_key)
+    if space is None:
+        msg = f'the project has no frame space {space_key!r}'
+        raise VectorStreamError(msg)
+    bound = {'stream_project': project_id, 'stream_after': after_photo_key, 'stream_limit': limit}
+    rows = [
+        (key, decode_halfvec(blob, space.dim))
+        async for key, blob in _copy_rows(
+            session, frame_stream_sql(space.vector_table), bound, ['int8', 'bytea']
+        )
+    ]
+    matrix = np.stack([v for _, v in rows]) if rows else np.zeros((0, space.dim), np.float32)
+    return FrameBlock([k for k, _ in rows], matrix)
