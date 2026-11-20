@@ -80,7 +80,9 @@ class VectorWrite:
 class ReindexIndex(Protocol):
     """The OpenSearch side: PIT and ``search_after`` over ids only, OCC partial updates."""
 
-    async def put_mapping(self, index_role: str, _properties: dict[str, Any]) -> None: ...
+    async def prepare(self, space: repo.SpaceRow) -> None:
+        """Make what the run writes into (idempotent)."""
+        ...
 
     async def count(self, space: repo.SpaceRow, mode: ReindexMode, scope: Mapping[str, Any]) -> int:
         """Documents the run will visit."""
@@ -191,7 +193,7 @@ async def _begin(
                 ctx.project_id,
                 target=params.target,
                 key=params.space_key,
-                put_mapping=index.put_mapping,
+                prepare=index.prepare,
                 job_id=ctx.job_id,
             )
     if row.status is Status.BUILDING or (

@@ -13,20 +13,16 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy.exc import IntegrityError
 
-from src.clients.curation_opensearch.base import default_knn_spec, knn_field_body
 from src.db.repos import embedding_spaces as repo
 from src.db.session import project_tx
 from src.domain.embedding_spaces import (
     MAX_LIVE_SPACES_PER_TARGET,
     TRANSITIONS,
     EmbeddingSpaceError,
-    KnnMethodSpec,
     Role,
     Status,
     Target,
-    index_role_for,
-    legacy_names,
-    physical_names,
+    VectorIndexSpec,
     space_key,
 )
 from src.services.embedding_spaces.catalog import availability
@@ -38,31 +34,11 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
-#: ``put_mapping(index_role, body)``: the caller adds the fields to its project index.
-PutMapping = Callable[[str, dict[str, Any]], Awaitable[None]]
+#: ``prepare(space)``: the caller makes the space's vector table (idempotent) before it is filled.
+Prepare = Callable[[repo.SpaceRow], Awaitable[None]]
 
 _TEXT_TARGETS = frozenset({Target.ITEM_TEXT})
 DEFAULT_TARGETS = (Target.ITEM, Target.BOX, Target.FRAME)
-
-
-def mapping_properties(space: repo.SpaceRow) -> dict[str, Any]:
-    """The additive ``properties`` that make a new space's fields exist (OpenSearch put mapping)."""
-    vector = knn_field_body(space.knn_method, space.dim)
-    if space.nested_path is not None:
-        return {
-            space.nested_path: {
-                'type': 'nested',
-                'properties': {
-                    'box_id': {'type': 'keyword'},
-                    'bbox_norm': {'type': 'float', 'index': False},
-                    'embedding': vector,
-                },
-            }
-        }
-    props: dict[str, Any] = {space.vector_field: vector}
-    if space.state_field is not None:
-        props[space.state_field] = {'type': 'keyword'}
-    return props
 
 
 def default_space_rows(
@@ -71,19 +47,17 @@ def default_space_rows(
     frame: repo.ModelVersionRow,
     crop: repo.ModelVersionRow,
     created_by: str,
-    knn_method: KnnMethodSpec | None = None,
+    vector_index: VectorIndexSpec | None = None,
 ) -> list[repo.NewSpace]:
     """The three ``primary``, ``ready`` default spaces (item, box, frame) of a project: the item
     and box spaces are ``crop``'s (the crop encoder), the frame space is ``frame``'s.
 
-    They keep the 0.6.0 physical names, so an upgraded project and a new one read the same
-    fields. The project create (and the upgrade, with ``knn_method`` read from the live mapping)
-    inserts these through ``add_spaces`` inside its own transaction.
+    The project create inserts these through ``add_spaces`` inside its own transaction; the
+    repository names each space's table.
     """
-    method = knn_method or default_knn_spec()
+    index = vector_index or VectorIndexSpec()
     rows = []
     for target in DEFAULT_TARGETS:
-        names = legacy_names(target)
         version = frame if target is Target.FRAME else crop
         rows.append(
             repo.NewSpace(
@@ -94,11 +68,7 @@ def default_space_rows(
                 dim=version.native_dim,
                 role=Role.PRIMARY,
                 status=Status.READY,
-                index_role=index_role_for(target),
-                vector_field=names.vector_field,
-                state_field=names.state_field,
-                nested_path=names.nested_path,
-                knn_method=method,
+                vector_index=index,
                 created_by=created_by,
             )
         )
@@ -124,7 +94,7 @@ async def register_space(
     dim: int | None = None,
     role: Role = Role.CANDIDATE,
     created_by: str,
-    knn_method: KnnMethodSpec | None = None,
+    vector_index: VectorIndexSpec | None = None,
     ready_engines: Mapping[str, Mapping[str, Any]] | None = None,
 ) -> repo.SpaceRow:
     """Create a ``pending`` space. A new space is never primary: the flip makes it so."""
@@ -160,7 +130,6 @@ async def register_space(
             raise EmbeddingSpaceError(
                 'embedding_space_exists', f'{key} already exists for {target.value}'
             )
-        names = physical_names(key, target)
         try:
             return await repo.add_space(
                 session,
@@ -172,11 +141,7 @@ async def register_space(
                     dim=use_dim,
                     role=role,
                     status=Status.PENDING,
-                    index_role=index_role_for(target),
-                    vector_field=names.vector_field,
-                    state_field=names.state_field,
-                    nested_path=names.nested_path,
-                    knn_method=knn_method or default_knn_spec(),
+                    vector_index=vector_index or VectorIndexSpec(),
                     created_by=created_by,
                 ),
             )
@@ -224,18 +189,18 @@ async def begin_build(
     *,
     target: Target,
     key: str,
-    put_mapping: PutMapping,
+    prepare: Prepare,
     job_id: uuid.UUID | None = None,
 ) -> repo.SpaceRow:
-    """``pending -> building`` (or a ``failed`` retry): add the fields, then record the move.
+    """``pending -> building`` (or a ``failed`` retry): record the move, then make the table.
 
-    ``put_mapping`` is additive and idempotent. The status move and the call share one
-    transaction, so a refused mapping leaves the space as it was.
+    ``prepare`` is idempotent. The status move and the call share one transaction, so a refused
+    table leaves the space as it was.
     """
     async with project_tx(session, project_id):
         row = await _get(session, project_id, target, key)
         moved = await _move(session, row, Status.BUILDING, job_id=job_id)
-        await put_mapping(moved.index_role, mapping_properties(moved))
+        await prepare(moved)
         return moved
 
 

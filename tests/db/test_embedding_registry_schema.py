@@ -47,19 +47,18 @@ def test_a_primary_space_must_be_ready(conn, project, version) -> None:
         make_space(conn, project, version, 'early_v1', status='building')
 
 
-def test_a_box_space_needs_a_nested_path_and_a_frame_space_the_images_index(
-    conn, project, version
-) -> None:
-    with pytest.raises(errors.CheckViolation, match='box_has_nested_path'):
-        make_space(conn, project, version, 'box_v1', target='box', role='optional')
-    with pytest.raises(errors.CheckViolation, match='frame_in_images'):
+def test_a_vector_table_name_belongs_to_one_space(conn, project, version) -> None:
+    make_space(conn, project, version, 'first_v1', role='optional')
+    make_space(conn, project, version, 'box_v1', target='box', role='optional')
+    with pytest.raises(errors.UniqueViolation, match='uq_embedding_spaces_vector_table'):
         conn.execute(
-            'INSERT INTO embedding_spaces (project_id, space_key, model_version_id, target, dim, '
-            "role, status, index_role, vector_field, knn_method, created_by) VALUES (%s, 'frame_v1', "
-            "%s, 'frame', 512, 'optional', 'ready', 'items', 'f', '{}', 'test')",
-            (project, version),
+            'UPDATE embedding_spaces SET vector_table = (SELECT vector_table FROM embedding_spaces '
+            "WHERE space_key = 'box_v1' AND project_id = %s) WHERE space_key = 'first_v1' "
+            'AND project_id = %s',
+            (project, project),
         )
-    make_space(conn, project, version, 'frame_v2', target='frame', role='optional')
+    # a box and an item space may share a key: the target is in the table name
+    make_space(conn, project, version, 'box_v1', target='item', role='optional')
 
 
 def test_a_model_version_refuses_an_input_spec_update(conn, version) -> None:

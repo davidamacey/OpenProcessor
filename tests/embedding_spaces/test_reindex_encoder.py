@@ -15,10 +15,10 @@ from src.db.repos import embedding_spaces as repo
 from src.domain.embedding_spaces import (
     EmbeddingSpaceError,
     EncoderBuild,
-    KnnMethodSpec,
     Role,
     Status,
     Target,
+    VectorIndexSpec,
 )
 from src.services.curation.reprocess_gpu_embed import GpuEmbedRoute
 from src.services.embedding_spaces import reindex_encoder as mod
@@ -42,7 +42,8 @@ def _space(target: Target = Target.ITEM) -> repo.SpaceRow:
         vector_field='vec_k',
         state_field='vec_k_state',
         nested_path=None,
-        knn_method=KnnMethodSpec(),
+        vector_table='vec.v1_i_pe_core_l14_336_v1',
+        vector_index=VectorIndexSpec(),
         revision=1,
         built_by_job_id=None,
         ready_at=None,

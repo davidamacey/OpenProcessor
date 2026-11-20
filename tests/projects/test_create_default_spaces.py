@@ -15,8 +15,8 @@ from src.services.projects.bootstrap import bootstrap_default_project
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
 
 _SPACES = text(
-    'SELECT s.target, s.role, s.status, s.index_role, s.vector_field, s.state_field, '
-    's.nested_path, v.model_key, v.version '
+    "SELECT s.target, s.role, s.status, regexp_replace(s.vector_table, '^vec[.]v[0-9]+_', ''), "
+    'v.model_key, v.version '
     'FROM embedding_spaces s JOIN embedding_model_versions v ON v.id = s.model_version_id '
     'WHERE s.project_id = :p ORDER BY s.target'
 )
@@ -43,12 +43,10 @@ def test_a_created_project_has_exactly_three_primary_ready_spaces_crops_from_the
 
     rows = asyncio.run(_run())
     assert rows == [
-        ('box', 'primary', 'ready', 'items', 'region_box_embeddings.embedding',
-         None, 'region_box_embeddings', crop, 1),
-        ('frame', 'primary', 'ready', 'images', 'pe_embedding', None, None, 'pe_core_l14_336', 1),
-        ('item', 'primary', 'ready', 'items', 'pe_embedding', 'embedding_state', None,
-         crop, 1),
-    ]  # fmt: skip
+        ('box', 'primary', 'ready', f'b_{crop}_v1', crop, 1),
+        ('frame', 'primary', 'ready', 'f_pe_core_l14_336_v1', 'pe_core_l14_336', 1),
+        ('item', 'primary', 'ready', f'i_{crop}_v1', crop, 1),
+    ]
 
 
 def test_a_failed_create_leaves_no_spaces_behind(monkeypatch: pytest.MonkeyPatch) -> None:

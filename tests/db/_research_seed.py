@@ -143,8 +143,8 @@ def make_space(
     field = vector_field or f'emb_{space_key}'
     return conn.execute(
         'INSERT INTO embedding_spaces (project_id, space_key, model_version_id, target, dim, role, '
-        'status, index_role, vector_field, knn_method, created_by) VALUES (%s, %s, %s, %s, 1024, '
-        "%s, %s, %s, %s, '{}', 'test') RETURNING id",
+        'status, index_role, vector_field, vector_table, vector_index, created_by) VALUES '
+        "(%s, %s, %s, %s, 1024, %s, %s, %s, %s, 'vec.v' || %s, '{}', 'test') RETURNING id",
         (
             project,
             space_key,
@@ -154,6 +154,7 @@ def make_space(
             status,
             'images' if target == 'frame' else 'items',
             field,
+            f'{project.int % 10**9}_{space_key}_{target}',
         ),
     ).fetchone()[0]
 

@@ -66,7 +66,8 @@ def test_a_100_doc_build_completes_and_the_space_is_ready(pg, engine) -> None:
     # only the verify sample (the last five documents) is encoded a second time
     assert {d for d, n in encoder.calls.items() if n == 2} == {f'd{i:03d}' for i in range(95, 100)}
     assert max(encoder.calls.values()) == 2
-    assert index.mapped == ['items']
+    assert len(index.mapped) == 1
+    assert index.mapped[0].startswith('vec.v')
     [(done, total, finished)] = sql(
         pg,
         'SELECT docs_done, docs_total, finished_at IS NOT NULL FROM embedding_reindex_runs '

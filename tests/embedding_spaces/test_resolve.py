@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any, cast
 
 import pytest
@@ -23,7 +24,7 @@ class _Record:
         self.slug = slug
 
 
-async def _noop(_role: str, _body: dict) -> None:
+async def _noop(_space: object) -> None:
     return None
 
 
@@ -52,20 +53,10 @@ async def test_a_fresh_project_resolves_the_default_field_names(pg_env, catalog)
         item = await resolve.embedding_space(Target.ITEM)
         box = await resolve.embedding_space(Target.BOX)
         frame = await resolve.embedding_space(Target.FRAME)
-    assert (item.vector_field, item.state_field, item.space_key) == (
-        'pe_embedding',
-        'embedding_state',
-        'pe_core_l14_336_v1',
-    )
-    assert (box.nested_path, box.vector_field) == (
-        'region_box_embeddings',
-        'region_box_embeddings.embedding',
-    )
-    assert (frame.index_role, frame.vector_field, frame.state_field) == (
-        'images',
-        'pe_embedding',
-        None,
-    )
+    assert item.space_key == 'pe_core_l14_336_v1'
+    assert re.fullmatch(r'vec\.v\d+_i_pe_core_l14_336_v1', item.vector_table)
+    assert re.fullmatch(r'vec\.v\d+_b_pe_core_l14_336_v1', box.vector_table)
+    assert re.fullmatch(r'vec\.v\d+_f_pe_core_l14_336_v1', frame.vector_table)
     assert item.dim == 1024
     assert item.triton_text_model == 'pe_text_encoder'
 
@@ -86,7 +77,7 @@ async def test_a_flip_is_seen_after_one_epoch_poll(pg_env, catalog) -> None:
                 ready_engines=shipped_engines(),
             )
             await spaces.begin_build(
-                session, project, target=Target.ITEM, key=row.space_key, put_mapping=_noop
+                session, project, target=Target.ITEM, key=row.space_key, prepare=_noop
             )
             await spaces.mark_ready(session, project, target=Target.ITEM, key=row.space_key)
             flipped = await promote(
@@ -118,7 +109,7 @@ async def test_without_a_poll_the_epoch_is_read_each_call(pg_env, catalog) -> No
                 ready_engines=shipped_engines(),
             )
             await spaces.begin_build(
-                session, project, target=Target.ITEM, key=row.space_key, put_mapping=_noop
+                session, project, target=Target.ITEM, key=row.space_key, prepare=_noop
             )
             await spaces.mark_ready(session, project, target=Target.ITEM, key=row.space_key)
             await promote(session, project, target=Target.ITEM, key=row.space_key, force=True)

@@ -25,6 +25,7 @@ UNIQUE_CONSTRAINTS = {
     'uq_cluster_partitions_id_project_id', 'uq_partition_clusters_display_no',
     'uq_cluster_activations_served_key', 'uq_embedding_model_versions_key_version',
     'uq_embedding_spaces_target_space_key', 'uq_embedding_spaces_vector_field',
+    'uq_embedding_spaces_vector_table',
     'uq_embedding_reindex_runs_job_id', 'uq_assist_loop_runs_job_id',
     'uq_assist_loop_reviews_item_queue',
 }  # fmt: skip

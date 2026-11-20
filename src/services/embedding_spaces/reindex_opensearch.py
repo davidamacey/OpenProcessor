@@ -142,10 +142,8 @@ class OpenSearchReindexIndex(ReindexIndex):
             query['bool']['must_not'] = [_exists(space)]
         return query
 
-    async def put_mapping(self, index_role: str, _properties: dict[str, Any]) -> None:
-        cfg = get_curation_config()
-        index = cfg.images_index if index_role == 'images' else cfg.items_index
-        await self._os.indices.put_mapping(index=index, body={'properties': _properties})
+    async def prepare(self, _space: repo.SpaceRow) -> None:
+        return None
 
     async def count(self, space: repo.SpaceRow, mode: ReindexMode, scope: Mapping[str, Any]) -> int:
         self._scope(scope)

@@ -18,18 +18,18 @@ from _class_registry_fake import registry_of
 from curation.query_fakes import QueryFakeOpenSearch
 from PIL import Image
 
-from src.clients.curation_opensearch.base import default_knn_spec
 from src.config.curation_accessors import base_curation_config
 from src.config.curation_roles import IndexRole
 from src.config.project_context import current_project
 from src.config.projects import ProjectRecord, new_project_record
 from src.domain.content_ref import imohash_hex
-from src.domain.embedding_spaces import EmbeddingSpaceError, ResolvedSpace, Target, legacy_names
+from src.domain.embedding_spaces import EmbeddingSpaceError, ResolvedSpace, Target
 from src.services.detection.geometry import crop_id as make_crop_id
 from src.services.projects import lifecycle, registry as registry_module
 from src.services.projects.combine import service as combine_service, spaces as combine_spaces
 from src.services.projects.combine.models import CombineRequest
 from src.services.projects.registry import ProjectRegistry
+from tests._legacy_space_names import legacy_names
 
 
 if TYPE_CHECKING:
@@ -60,7 +60,7 @@ def legacy_space(target: Target, key: str = DEFAULT_KEY, dim: int = DIM) -> Reso
         model_version=1,
         triton_image_model=None,
         triton_text_model=None,
-        knn_method=default_knn_spec(),
+        vector_table=f'vec.v1_{"f" if target is Target.FRAME else "b" if target is Target.BOX else "i"}_{key}',
         input_size=None,
     )
 

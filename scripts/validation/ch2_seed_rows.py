@@ -367,9 +367,10 @@ def seed_vectors(ctx: SeedContext) -> None:
     ).fetchone()[0]
     conn.execute(
         'INSERT INTO embedding_spaces (project_id, space_key, model_version_id, target, dim, role, status, '
-        "index_role, vector_field, knn_method, created_by) VALUES (%s, %s, %s, 'item', %s, 'primary', "
-        "'ready', 'items', %s, '{}', 'ch2-gate')",
-        (ctx.project, SPACE_KEY, model, ctx.vector_dim, f'emb_{SPACE_KEY}'),
+        "index_role, vector_field, vector_table, vector_index, created_by) SELECT %s, %s, %s, 'item', %s, "
+        "'primary', 'ready', 'items', t.name, t.name, '{}', 'ch2-gate' FROM (SELECT 'vec.v' || lock_key || "
+        "'_i_' || %s AS name FROM projects WHERE id = %s) AS t",
+        (ctx.project, SPACE_KEY, model, ctx.vector_dim, SPACE_KEY, ctx.project),
     )
     lock_key = conn.execute(
         'SELECT lock_key FROM projects WHERE id = %s', (ctx.project,)

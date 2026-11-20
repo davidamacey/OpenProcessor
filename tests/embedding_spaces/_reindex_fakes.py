@@ -10,9 +10,11 @@ import psycopg
 from sqlalchemy.orm import Session
 
 from src.db.repos import embedding_spaces as repo
-from src.domain.embedding_spaces import Target, index_role_for, physical_names
+from src.db.vector_ddl import TARGET_CODES
+from src.domain.embedding_spaces import Target, index_role_for
 from src.services.embedding_spaces.catalog import sync_catalog
 from src.services.embedding_spaces.reindex import DocRef, Outcome, ReindexMode, VectorWrite
+from tests._legacy_space_names import physical_names
 
 
 KEY = 'mobileclip2_s2'
@@ -34,9 +36,10 @@ def seed_space(
         assert version is not None
         conn.execute(
             'INSERT INTO embedding_spaces (id, project_id, space_key, model_version_id, target, dim, '
-            'role, status, index_role, vector_field, state_field, nested_path, knn_method, created_by) '
-            "VALUES (%s, %s, %s, %s, %s, %s, 'candidate', %s, %s, %s, %s, %s, "
-            '\'{"engine": "lucene"}\'::jsonb, \'test\')',
+            'role, status, index_role, vector_field, state_field, nested_path, vector_table, vector_index, '
+            "created_by) VALUES (%s, %s, %s, %s, %s, %s, 'candidate', %s, %s, %s, %s, %s, "
+            "(SELECT 'vec.v' || lock_key || '_' || %s || '_' || %s FROM projects WHERE id = %s), "
+            "'{}'::jsonb, 'test')",
             (
                 space,
                 project,
@@ -49,6 +52,9 @@ def seed_space(
                 names.vector_field,
                 names.state_field,
                 names.nested_path,
+                TARGET_CODES[target],
+                KEY,
+                project,
             ),
         )
     return space
@@ -71,8 +77,8 @@ class FakeIndex:
         self.mapped: list[str] = []
         self.on_write: Any = None
 
-    async def put_mapping(self, index_role: str, _properties: dict[str, Any]) -> None:
-        self.mapped.append(index_role)
+    async def prepare(self, space: Any) -> None:
+        self.mapped.append(space.vector_table)
 
     def _ids(self, mode: ReindexMode) -> list[str]:
         ids = sorted(self.bbox)

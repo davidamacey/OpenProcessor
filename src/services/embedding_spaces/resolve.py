@@ -94,7 +94,7 @@ async def _load(slug: str) -> _Entry:
                 model_version=v.version,
                 triton_image_model=v.triton_image_model,
                 triton_text_model=v.triton_text_model,
-                knn_method=r.knn_method,
+                vector_table=r.vector_table,
                 input_size=image_input_size(v.input_spec),
             )
         )

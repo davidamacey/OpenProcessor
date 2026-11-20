@@ -1,9 +1,9 @@
 """Names and vocabulary of the embedding registry (pure: no I/O, no database).
 
-An encoder build is a *model version*; one vector field in one project index written by one
-model version for one target at one dimension is a *space*. The registry stores the physical
-field names; readers take them from a resolved space and never compute them
-(embeddings plan 5.1, 5.3).
+An encoder build is a *model version*; one vector table of one project written by one model
+version for one target at one dimension is a *space*. The registry stores the table's name
+(``vector_table``, built by ``src.db.vector_ddl``); readers take it from a resolved space and never
+compute it (embeddings plan 5.1, 5.3; storage plan 15a section 6).
 """
 
 from __future__ import annotations
@@ -22,13 +22,11 @@ MODEL_KEY_RE = re.compile(r'^[a-z][a-z0-9_]{1,39}$')
 SPACE_KEY_RE = re.compile(r'^[a-z][a-z0-9_]{2,47}$')
 MAX_LIVE_SPACES_PER_TARGET = 3
 
-# The default spaces of the 0.6.0 layout keep their physical names.
+# Field names of the 0.6.0 search documents: scripts that still seed or read them name them here.
 LEGACY_ITEM_VECTOR_FIELD = 'pe_embedding'
 LEGACY_ITEM_STATE_FIELD = 'embedding_state'
-LEGACY_BOX_NESTED_PATH = 'region_box_embeddings'
-# A new box space keeps its vectors in a nested sibling named with this prefix.
+# A box space's nested list in a 0.6.0 search document (nested_limit.py reads it).
 BOX_SPACE_NESTED_PREFIX = 'boxvec_'
-LEGACY_BOX_VECTOR_LEAF = 'embedding'
 
 
 class Target(StrEnum):
@@ -67,6 +65,21 @@ TRANSITIONS: dict[Status, frozenset[Status]] = {
 }
 
 
+class VectorIndexSpec(BaseModel):
+    """The approximate index of one vector table, stored in ``embedding_spaces.vector_index``.
+
+    Gate B's settings (m 16, ef_construction 128, cosine on ``halfvec``). ``operator_class`` and
+    the numbers are the ones the table's index is built with; a search reads them for its
+    ``ef_search``."""
+
+    model_config = ConfigDict(extra='forbid', frozen=True)
+
+    method: Literal['hnsw'] = 'hnsw'
+    operator_class: Literal['halfvec_cosine_ops'] = 'halfvec_cosine_ops'
+    m: int = Field(default=16, ge=2, le=100)
+    ef_construction: int = Field(default=128, ge=4, le=1000)
+
+
 class KnnMethodSpec(BaseModel):
     """The k-NN method of one vector field, stored in ``embedding_spaces.knn_method``."""
 
@@ -97,42 +110,6 @@ def space_key(
 def index_role_for(target: Target) -> Literal['images', 'items']:
     """Frame vectors live in the images index; item, box and item_text in the items index."""
     return 'images' if target is Target.FRAME else 'items'
-
-
-@dataclass(frozen=True)
-class PhysicalNames:
-    vector_field: str
-    state_field: str | None
-    nested_path: str | None
-
-
-def physical_names(key: str, target: Target) -> PhysicalNames:
-    """Field names of a NEW space (the upgraded default spaces keep the 0.6.0 names).
-
-    Box spaces get their own nested sibling so one space's writer never rewrites another's.
-    """
-    if target is Target.BOX:
-        return PhysicalNames(
-            f'{BOX_SPACE_NESTED_PREFIX}{key}.embedding', None, f'{BOX_SPACE_NESTED_PREFIX}{key}'
-        )
-    state = None if target is Target.FRAME else f'vec_{key}_state'
-    return PhysicalNames(f'vec_{key}', state, None)
-
-
-def legacy_names(target: Target) -> PhysicalNames:
-    """Names of the default ``pe_core_l14_336`` v1 space of each target in the 0.6.0 layout."""
-    match target:
-        case Target.ITEM:
-            return PhysicalNames(LEGACY_ITEM_VECTOR_FIELD, LEGACY_ITEM_STATE_FIELD, None)
-        case Target.FRAME:
-            return PhysicalNames(LEGACY_ITEM_VECTOR_FIELD, None, None)
-        case Target.BOX:
-            return PhysicalNames(
-                f'{LEGACY_BOX_NESTED_PATH}.{LEGACY_BOX_VECTOR_LEAF}', None, LEGACY_BOX_NESTED_PATH
-            )
-        case Target.ITEM_TEXT:
-            msg = 'item_text has no 0.6.0 default space'
-            raise ValueError(msg)
 
 
 def input_spec_sha256(input_spec: dict[str, Any]) -> str:
@@ -184,7 +161,7 @@ class ResolvedSpace:
     model_version: int
     triton_image_model: str | None
     triton_text_model: str | None
-    knn_method: KnnMethodSpec
+    vector_table: str
     #: Side of the square image input the version's ``input_spec`` declares (``None``: no image
     #: input, or not a fixed square).
     input_size: int | None

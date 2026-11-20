@@ -1,0 +1,3 @@
+# Lane S3 (chapter 2): the vector table replaces the search-engine field settings of an embedding space.
+tests/db/test_embedding_registry_schema.py::test_a_box_space_needs_a_nested_path_and_a_frame_space_the_images_index	gone: migration 0014 drops the two checks (a space names a vector table, not a nested path or an index role); test_a_vector_table_name_belongs_to_one_space holds the new unique rule
+tests/embedding_spaces/test_spaces.py::test_begin_build_puts_the_new_fields_and_a_refusal_keeps_the_space_pending	python: tests/embedding_spaces/test_spaces.py::test_begin_build_prepares_the_table_and_a_refusal_keeps_the_space_pending
