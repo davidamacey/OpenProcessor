@@ -117,7 +117,7 @@ async def decide_near_duplicates(
     session: DbSessionDep, body: wire.NearDupDecisionIn
 ) -> wire.NearDupDecisionView:
     """Pin two members together (`same`) or apart (`different`) for every later run."""
-    return await service.decide(session, current_project_id(), body, REQUESTER)
+    return await service.decide(session, current_project_id(), body)
 
 
 @router.delete('/near_duplicates/decisions/{decision_id}', status_code=204, tags=[TAG])

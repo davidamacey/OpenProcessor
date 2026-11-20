@@ -6,6 +6,10 @@ its own. Every read here walks ``ix_claims_dup_verdict`` (``claims (project_id, 
 the kind is ``duplicate_verdict``, migration ``0015``) newest first, and keeps a verdict only while no
 withdraw names it (``uq_claims_withdraws``). The page is keyset on ``claim_id``, never ``OFFSET``.
 
+A verdict claim's payload names the level ``image`` or ``crop``; the near-duplicate level is
+``image`` or ``item``. :data:`CLAIM_LEVEL` is the one map between them: every function here takes
+and returns the near-duplicate level.
+
 Writing a verdict or its withdraw is :func:`src.db.repos.claims.append_claims`; the session is
 inside ``project_tx`` and nothing here commits.
 """
@@ -28,6 +32,10 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 NEWEST = 2**63 - 1  # the claim id a first page starts below
+WALK_PAGE = 1000  # the page a walk over every live verdict reads at a time
+
+CLAIM_LEVEL: dict[str, str] = {'image': 'image', 'item': 'crop'}
+_NEAR_DUP_LEVEL = {claim: level for level, claim in CLAIM_LEVEL.items()}
 
 _LIVE = 'NOT EXISTS (SELECT 1 FROM claims w WHERE w.withdraws_claim_id = c.claim_id)'
 _COLUMNS = 'c.claim_id, c.at, c.actor, c.subject_crop_id, c.subject_pair_id, c.payload'
@@ -78,8 +86,8 @@ _OF_PAIR = text(
 
 @dataclass(frozen=True)
 class VerdictRow:
-    """One live verdict. ``level`` is the payload's (``image`` or ``crop``); ``first`` and
-    ``second`` are wire ids; ``verdict_id`` is the wire id of the verdict itself."""
+    """One live verdict. ``level`` is the near-duplicate level; ``first`` and ``second`` are wire
+    ids; ``verdict_id`` is the wire id of the verdict itself."""
 
     claim_id: int
     verdict_id: uuid.UUID
@@ -96,7 +104,7 @@ def _row(r: Any) -> VerdictRow:
     return VerdictRow(
         claim_id=r.claim_id,
         verdict_id=uuid.UUID(payload['id']),
-        level=payload['level'],
+        level=_NEAR_DUP_LEVEL[payload['level']],
         first=to_wire(r.subject_crop_id),
         second=to_wire(r.subject_pair_id),
         decision=payload['decision'],
@@ -115,13 +123,13 @@ async def page_verdicts(
     limit: int,
 ) -> list[VerdictRow]:
     """Live verdicts newest first, below claim id ``before`` (the last row of the page before);
-    ``level`` keeps one payload level, ``member`` the verdicts that name one wire id."""
+    ``level`` keeps one level, ``member`` the verdicts that name one wire id."""
     rows = await session.execute(
         _PAGE,
         {
             'project': project_id,
             'before': before,
-            'level': level,
+            'level': None if level is None else CLAIM_LEVEL[level],
             'member': None if member is None else uuid.UUID(member),
             'n': limit,
         },
@@ -140,14 +148,42 @@ async def find_verdict(
 async def verdicts_of_pair(
     session: AsyncSession, project_id: uuid.UUID, *, level: str, first: str, second: str
 ) -> list[VerdictRow]:
-    """The live verdicts on one ordered pair at one payload level: what a new verdict replaces."""
+    """The live verdicts on one ordered pair at one level: what a new verdict replaces."""
     rows = await session.execute(
         _OF_PAIR,
         {
             'project': project_id,
-            'level': level,
+            'level': CLAIM_LEVEL[level],
             'first': uuid.UUID(first),
             'second': uuid.UUID(second),
         },
     )
     return [_row(r) for r in rows]
+
+
+async def live_verdicts(
+    session: AsyncSession, project_id: uuid.UUID, level: str, *, member: str | None = None
+) -> list[VerdictRow]:
+    """Every live verdict of one level (naming ``member`` when given), newest first, read a page of
+    :data:`WALK_PAGE` at a time down the claim id."""
+    found: list[VerdictRow] = []
+    before = NEWEST
+    while True:
+        page = await page_verdicts(
+            session, project_id, level=level, member=member, before=before, limit=WALK_PAGE
+        )
+        found.extend(page)
+        if len(page) < WALK_PAGE:
+            return found
+        before = page[-1].claim_id
+
+
+async def live_pairs(
+    session: AsyncSession, project_id: uuid.UUID | None, level: str
+) -> dict[tuple[str, str], str]:
+    """``(first, second) -> decision`` of every live verdict of one level, the newest on a pair
+    winning: what a run applies. The core level has none (no project owns one)."""
+    if project_id is None:
+        return {}
+    newest_first = await live_verdicts(session, project_id, level)
+    return {(v.first, v.second): v.decision for v in reversed(newest_first)}

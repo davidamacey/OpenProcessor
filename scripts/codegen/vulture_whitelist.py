@@ -172,6 +172,3 @@ _.mismatch_reason  # review_reasons.py, the reason of a VLM-unmatched item: firs
 _.read_vectors_by_keys  # src/db/repos/vector_stream.py, the stored vectors of given subject keys: first caller lane S5 steps 2 and 3 (chapter 2); entry removed by that step
 _.read_items_of_photos  # src/db/repos/vector_stream.py, the items standing on given photos with their vectors: first caller lane S5 steps 2 and 3 (chapter 2); entry removed by that step
 _.knn_by_keys  # src/db/repos/vector_search.py, batched nearest neighbours of given subject keys: first caller lane S5 steps 2 and 3 (chapter 2); entry removed by that step
-_.page_verdicts  # src/db/repos/duplicate_verdicts.py, live verdicts newest first: first caller lane S5 step 4 (chapter 2); entry removed by that step
-_.find_verdict  # src/db/repos/duplicate_verdicts.py, the verdict a DELETE withdraws: first caller lane S5 step 4 (chapter 2); entry removed by that step
-_.verdicts_of_pair  # src/db/repos/duplicate_verdicts.py, the verdicts a new one replaces: first caller lane S5 step 4 (chapter 2); entry removed by that step

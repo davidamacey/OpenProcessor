@@ -6,12 +6,17 @@ from __future__ import annotations
 import asyncio
 import datetime as dt
 import uuid
+from typing import TYPE_CHECKING
 
 from _fakes import FakeResult, FakeSession, Row
 
 from src.db.repos import duplicate_verdicts as repo
 from src.domain import claim_builders
 from src.domain.claim_kinds import ClaimKind
+
+
+if TYPE_CHECKING:
+    import pytest
 
 
 PROJECT = uuid.uuid4()
@@ -40,7 +45,7 @@ def test_a_page_walks_the_project_s_verdicts_newest_first_below_the_cursor() -> 
     assert 'OFFSET' not in sql
     params = session.calls[0][1]
     assert (params['before'], params['member'], params['n']) == (50, uuid.UUID(A), 10)
-    assert rows == [repo.VerdictRow(9, VERDICT, 'crop', A, B, 'same', 'api', _stored().at)]
+    assert rows == [repo.VerdictRow(9, VERDICT, 'item', A, B, 'same', 'api', _stored().at)]
 
 
 def test_a_first_page_starts_below_every_claim_id() -> None:
@@ -65,7 +70,7 @@ def test_no_live_verdict_finds_none() -> None:
 
 def test_the_verdicts_of_a_pair_name_both_wire_ids_and_the_level() -> None:
     session = FakeSession(FakeResult([_stored()]))
-    rows = asyncio.run(repo.verdicts_of_pair(session, PROJECT, level='crop', first=A, second=B))
+    rows = asyncio.run(repo.verdicts_of_pair(session, PROJECT, level='item', first=A, second=B))
     assert (
         'c.subject_crop_id = %(first)s AND c.subject_pair_id = %(second)s'
         in session.sql().replace('::UUID', '')
@@ -80,3 +85,27 @@ def test_a_verdict_claim_carries_its_wire_id_and_its_withdraw_names_the_claim() 
     assert draft.payload.model_dump(mode='json')['id'] == str(VERDICT)
     undo = claim_builders.withdraw_claim(9, op_id=None)
     assert (undo.kind, undo.withdraws_claim_id) == (ClaimKind.WITHDRAW, 9)
+
+
+def test_the_level_of_a_read_is_the_payload_level_of_the_claim() -> None:
+    session = FakeSession()
+    asyncio.run(repo.page_verdicts(session, PROJECT, level='item', limit=5))
+    assert session.calls[0][1]['level'] == 'crop'
+
+
+def test_a_walk_reads_pages_down_the_claim_id_until_a_short_page(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(repo, 'WALK_PAGE', 2)
+    session = FakeSession(FakeResult([_stored(9), _stored(7)]), FakeResult([_stored(5)]))
+    rows = asyncio.run(repo.live_verdicts(session, PROJECT, 'item'))
+    assert [r.claim_id for r in rows] == [9, 7, 5]
+    assert [c[1]['before'] for c in session.calls] == [repo.NEWEST, 7]
+
+
+def test_the_newest_verdict_on_a_pair_wins_and_the_core_level_has_none() -> None:
+    older = _stored(3)
+    older.payload = {'id': str(VERDICT), 'level': 'crop', 'decision': 'different'}
+    session = FakeSession(FakeResult([_stored(9), older]))
+    assert asyncio.run(repo.live_pairs(session, PROJECT, 'item')) == {(A, B): 'same'}
+    assert asyncio.run(repo.live_pairs(FakeSession(), None, 'item')) == {}

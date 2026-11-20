@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from src.db.repos import near_dup as repo
+from src.db.repos import duplicate_verdicts as verdicts, near_dup as repo
 from src.services.near_duplicates import candidates
 from src.services.near_duplicates.grouping import group_edges, with_lineage
 from src.services.near_duplicates.runs import Env, RunSummary, write_and_flip
@@ -112,7 +112,7 @@ async def group_stored(
             env.plan.space_key,
             min_score=env.plan.lowest_cut,
         )
-        decisions = await repo.load_decisions(session, env.project_id, env.plan.level)
+        decisions = await verdicts.live_pairs(session, env.project_id, env.plan.level)
         parent = await repo.current_run(session, env.project_id, env.plan.level)
         parent_dedup = [] if parent is None else await repo.load_groups(session, parent.id, 'dedup')
         parent_leak = [] if parent is None else await repo.load_groups(session, parent.id, 'leak')

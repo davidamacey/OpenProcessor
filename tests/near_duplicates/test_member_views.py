@@ -17,6 +17,11 @@ from src.services.near_duplicates.build import full_build
 from .engine import IMAGES, image_docs, make_env
 
 
+def _w(name: str) -> str:
+    """A member's wire id: a verdict names its pair by wire id."""
+    return name.encode().hex().ljust(32, '0')
+
+
 @pytest.fixture
 def api_base(monkeypatch: pytest.MonkeyPatch) -> str:
     base = '/curation/projects/nd'
@@ -104,26 +109,25 @@ async def test_the_decisions_list_is_newest_first_and_pages_by_cursor(project) -
             await service.decide(
                 session,
                 project,
-                wire.NearDupDecisionIn(level='image', a_id=a, b_id=b, decision='same'),
-                'tester',
+                wire.NearDupDecisionIn(level='image', a_id=_w(a), b_id=_w(b), decision='same'),
             )
     async with async_session_factory()() as session:
         first = await service.decisions(
             session, project, level='image', member_id=None, cursor=None, limit=2
         )
-    assert [(d.a_id, d.b_id) for d in first.items] == [('e', 'f'), ('c', 'd')]
+    assert [(d.a_id, d.b_id) for d in first.items] == [(_w('e'), _w('f')), (_w('c'), _w('d'))]
     assert first.next_cursor is not None
     async with async_session_factory()() as session:
         second = await service.decisions(
             session, project, level='image', member_id=None, cursor=first.next_cursor, limit=2
         )
-    assert [(d.a_id, d.b_id) for d in second.items] == [('a', 'b')]
+    assert [(d.a_id, d.b_id) for d in second.items] == [(_w('a'), _w('b'))]
     assert second.next_cursor is None
     async with async_session_factory()() as session:
         named = await service.decisions(
-            session, project, level=None, member_id='d', cursor=None, limit=10
+            session, project, level=None, member_id=_w('d'), cursor=None, limit=10
         )
-    assert [(d.a_id, d.b_id) for d in named.items] == [('c', 'd')]
+    assert [(d.a_id, d.b_id) for d in named.items] == [(_w('c'), _w('d'))]
 
 
 @pytest.mark.db
@@ -135,8 +139,7 @@ async def test_decisions_of_another_project_are_not_listed(project) -> None:
         await service.decide(
             session,
             project,
-            wire.NearDupDecisionIn(level='image', a_id='a', b_id='b', decision='same'),
-            'tester',
+            wire.NearDupDecisionIn(level='image', a_id=_w('a'), b_id=_w('b'), decision='same'),
         )
     other = await make_project()
     async with async_session_factory()() as session:
@@ -151,12 +154,14 @@ async def test_decisions_of_another_project_are_not_listed(project) -> None:
 async def test_a_group_detail_serves_the_pin_to_the_representative(
     pg, project, api_base: str
 ) -> None:
-    docs = {IMAGES: image_docs({'g': ['a1', 'a2', 'a3']}, ['s1'])}
+    docs = {IMAGES: image_docs({'g': [_w('a1'), _w('a2'), _w('a3')]}, [_w('s1')])}
     env, _ = await make_env(pg, project, docs)
     await full_build(env)
     os_client = AsyncMock(
         search=AsyncMock(
-            return_value={'aggregations': {'held': {'buckets': [{'key': 'a2', 'doc_count': 1}]}}}
+            return_value={
+                'aggregations': {'held': {'buckets': [{'key': _w('a2'), 'doc_count': 1}]}}
+            }
         )
     )
     async with async_session_factory()() as session:
@@ -180,14 +185,13 @@ async def test_a_group_detail_serves_the_pin_to_the_representative(
             wire.NearDupDecisionIn(
                 level='image', a_id=group.representative_id, b_id=other, decision='different'
             ),
-            'tester',
         )
     async with async_session_factory()() as session:
         after = await service.group(session, project, os_client, 'image', gid)
     by_id = {m.member_id: m for m in after.members}
     assert by_id[other].decision == wire.NearDupPin(id=pinned.id, kind='different')
     assert by_id[group.representative_id].decision is None
-    assert by_id['a2'].in_holdout is True
+    assert by_id[_w('a2')].in_holdout is True
     assert by_id['a1'].in_holdout is False
     assert all(m.image_id == m.member_id and m.crop_id is None for m in after.members)
 

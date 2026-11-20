@@ -17,7 +17,7 @@ from src.schemas.curation import near_duplicates as wire
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from src.db.repos import near_dup as repo
+    from src.db.repos.duplicate_verdicts import VerdictRow
 
 
 def thumbnail_url(level: wire.Level, member_id: str) -> str:
@@ -68,15 +68,14 @@ async def item_facts(
     return {m: {'image_id': m, 'class_name': None, 'in_holdout': m in held} for m in member_ids}
 
 
-def pins_to(
-    representative_id: str, decisions: Sequence[repo.DecisionRow]
-) -> dict[str, wire.NearDupPin]:
-    """``member_id -> pin`` for every decision between a member and the representative."""
+def pins_to(representative_id: str, verdicts: Sequence[VerdictRow]) -> dict[str, wire.NearDupPin]:
+    """``member_id -> pin`` for every live verdict between a member and the representative; the
+    verdicts come newest first, so the newest on a pair wins."""
     pins: dict[str, wire.NearDupPin] = {}
-    for d in decisions:
-        other = d.b_id if d.a_id == representative_id else d.a_id
-        if representative_id in (d.a_id, d.b_id):
-            pins[other] = wire.NearDupPin(id=str(d.id), kind=d.decision)
+    for v in verdicts:
+        other = v.second if v.first == representative_id else v.first
+        if representative_id in (v.first, v.second):
+            pins.setdefault(other, wire.NearDupPin(id=str(v.verdict_id), kind=v.decision))
     return pins
 
 

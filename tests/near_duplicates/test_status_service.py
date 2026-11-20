@@ -166,14 +166,13 @@ async def test_a_bad_cursor_is_422(project) -> None:
 
 
 async def test_a_decision_is_stored_once_and_marks_both_members(pg, project) -> None:
-    body = wire.NearDupDecisionIn(level='image', a_id='z', b_id='a', decision='different')
+    a, z = 'aa' * 16, 'ff' * 16
+    body = wire.NearDupDecisionIn(level='image', a_id=z, b_id=a, decision='different')
     async with async_session_factory()() as session:
-        first = await service.decide(session, project, body, 'tester')
+        first = await service.decide(session, project, body)
     async with async_session_factory()() as session:
-        again = await service.decide(
-            session, project, body.model_copy(update={'decision': 'same'}), 'tester'
-        )
-    assert (first.a_id, first.b_id) == ('a', 'z')
+        again = await service.decide(session, project, body.model_copy(update={'decision': 'same'}))
+    assert (first.a_id, first.b_id) == (a, z)
     assert again.id == first.id
     assert again.decision == 'same'
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as c:
@@ -181,13 +180,27 @@ async def test_a_decision_is_stored_once_and_marks_both_members(pg, project) -> 
             'SELECT member_id FROM near_dup_pending WHERE project_id = %s ORDER BY member_id',
             (project,),
         ).fetchall()
-    assert pend == [('a',), ('z',)]
+        live = c.execute(
+            "SELECT count(*) FROM claims c WHERE c.project_id = %s AND c.kind = 'duplicate_verdict' "
+            'AND NOT EXISTS (SELECT 1 FROM claims w WHERE w.withdraws_claim_id = c.claim_id)',
+            (project,),
+        ).fetchone()
+    assert pend == [(a,), (z,)]
+    assert live == (1,)
     async with async_session_factory()() as session:
         await service.undecide(session, project, uuid.UUID(first.id))
     async with async_session_factory()() as session:
         with pytest.raises(RequestRejectedError) as gone:
             await service.undecide(session, project, uuid.UUID(first.id))
     assert gone.value.status_code == 404
+
+
+async def test_a_decision_naming_no_wire_id_is_refused(project) -> None:
+    body = wire.NearDupDecisionIn(level='image', a_id='z', b_id='a', decision='same')
+    async with async_session_factory()() as session:
+        with pytest.raises(RequestRejectedError) as bad:
+            await service.decide(session, project, body)
+    assert bad.value.status_code == 422
 
 
 def test_a_decision_needs_two_different_members() -> None:

@@ -10,14 +10,15 @@ from __future__ import annotations
 
 import base64
 import binascii
-import datetime as dt
 import uuid
 from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import current_project
-from src.db.repos import near_dup as repo
+from src.db.repos import claims, duplicate_verdicts as verdicts, near_dup as repo
 from src.db.session import project_tx
+from src.domain import claim_builders
 from src.domain.embedding_spaces import Target
+from src.domain.wire_ids import WireIdError, to_uuid
 from src.schemas.curation import near_duplicates as wire
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.jobs.service import rejection, start_job
@@ -236,32 +237,43 @@ async def group(
         if found is None:
             raise rejection(404, 'group_not_found', f'no current {level} group {group_id}')  # type: ignore[arg-type]
         summary, members = found
-        decisions = await repo.decisions_with(session, project, level, summary.representative_id)
+        pinned = await verdicts.live_verdicts(
+            session, project, level, member=summary.representative_id
+        )
     facts = await member_views.item_facts(opensearch, level, [m for m, _rep, _c in members])
-    pins = member_views.pins_to(summary.representative_id, decisions)
+    pins = member_views.pins_to(summary.representative_id, pinned)
     return wire.NearDupGroupDetail(
         group=_summary_view(level, summary),
         members=[member_views.member_view(level, m, facts, pins) for m in members],
     )
 
 
-def _decision_view(row: repo.DecisionRow) -> wire.NearDupDecisionView:
+def _decision_view(row: verdicts.VerdictRow) -> wire.NearDupDecisionView:
     return wire.NearDupDecisionView(
-        id=str(row.id), level=row.level, a_id=row.a_id, b_id=row.b_id,
-        decision=row.decision, decided_by=row.decided_by, decided_at=row.decided_at.isoformat(),
-        a_thumbnail_url=member_views.thumbnail_url(row.level, row.a_id),  # type: ignore[arg-type]
-        b_thumbnail_url=member_views.thumbnail_url(row.level, row.b_id),  # type: ignore[arg-type]
+        id=str(row.verdict_id), level=row.level, a_id=row.first, b_id=row.second,
+        decision=row.decision, decided_by=row.actor, decided_at=row.at.isoformat(),
+        a_thumbnail_url=member_views.thumbnail_url(row.level, row.first),  # type: ignore[arg-type]
+        b_thumbnail_url=member_views.thumbnail_url(row.level, row.second),  # type: ignore[arg-type]
     )  # fmt: skip
 
 
-def _decode_decision_cursor(cursor: str | None) -> tuple[dt.datetime, uuid.UUID] | None:
+def _decode_decision_cursor(cursor: str | None) -> int:
     if cursor is None:
-        return None
+        return verdicts.NEWEST
     try:
-        when, decision_id = _parse_cursor(cursor)
-        return dt.datetime.fromisoformat(when), uuid.UUID(decision_id)
+        (claim_id,) = _parse_cursor(cursor)
+        return int(claim_id)
     except ValueError:
         raise rejection(422, 'cursor_invalid', 'the cursor is not one this route issued') from None  # type: ignore[arg-type]
+
+
+def _check_members(*member_ids: str) -> None:
+    """A verdict names its members by wire id; anything else is refused before a read."""
+    try:
+        for member_id in member_ids:
+            to_uuid(member_id)
+    except WireIdError as exc:
+        raise rejection(422, 'member_invalid', str(exc)) from None  # type: ignore[arg-type]
 
 
 async def decisions(
@@ -274,39 +286,59 @@ async def decisions(
     limit: int,
 ) -> wire.NearDupDecisionPage:
     """The pinned pairs, newest first."""
-    after = _decode_decision_cursor(cursor)
+    before = _decode_decision_cursor(cursor)
+    if member_id is not None:
+        _check_members(member_id)
     async with project_tx(session, project):
-        rows = await repo.page_decisions(
-            session, project, level=level, member_id=member_id, after=after, limit=limit + 1
+        rows = await verdicts.page_verdicts(
+            session, project, level=level, member=member_id, before=before, limit=limit + 1
         )
     page = rows[:limit]
     last = page[-1] if len(rows) > limit else None
     return wire.NearDupDecisionPage(
         items=[_decision_view(r) for r in page],
-        next_cursor=None if last is None else _make_cursor(last.decided_at.isoformat(), last.id),
+        next_cursor=None if last is None else _make_cursor(last.claim_id),
     )
 
 
 async def decide(
-    session: AsyncSession, project: uuid.UUID, body: wire.NearDupDecisionIn, decided_by: str
+    session: AsyncSession, project: uuid.UUID, body: wire.NearDupDecisionIn
 ) -> wire.NearDupDecisionView:
-    """Store the decision and mark both members pending, so the next rescore applies it."""
+    """Record the verdict as a claim and mark both members pending, so the next rescore applies
+    it. A live verdict on the same pair is withdrawn in the same write and its id carries over:
+    a pair holds one verdict, whose ``DELETE`` stays the same."""
+    first, second = sorted((body.a_id, body.b_id))
+    _check_members(first, second)
     async with project_tx(session, project):
-        row = await repo.upsert_decision(
-            session, project, level=body.level, a_id=body.a_id, b_id=body.b_id,
-            decision=body.decision, decided_by=decided_by,
-        )  # fmt: skip
-        await pending.enqueue_pending(
-            session, project, body.level, [body.a_id, body.b_id], 'vector_changed'
+        live = await verdicts.verdicts_of_pair(
+            session, project, level=body.level, first=first, second=second
         )
+        verdict_id = live[0].verdict_id if live else uuid.uuid4()
+        drafts = [claim_builders.withdraw_claim(v.claim_id, op_id=None) for v in live]
+        drafts += claim_builders.duplicate_verdict(
+            first, second, verdict_id=verdict_id, level=verdicts.CLAIM_LEVEL[body.level],
+            decision=body.decision,
+        )  # fmt: skip
+        await claims.append_claims(session, project, drafts)
+        await pending.enqueue_pending(
+            session, project, body.level, [first, second], 'vector_changed'
+        )
+        row = await verdicts.find_verdict(session, project, verdict_id)
+    if row is None:
+        msg = f'verdict {verdict_id} was written but is not live'
+        raise RuntimeError(msg)
     return _decision_view(row)
 
 
 async def undecide(session: AsyncSession, project: uuid.UUID, decision_id: uuid.UUID) -> None:
+    """Withdraw the live verdict ``decision_id`` and mark both members pending."""
     async with project_tx(session, project):
-        row = await repo.delete_decision(session, project, decision_id)
+        row = await verdicts.find_verdict(session, project, decision_id)
         if row is None:
             raise rejection(404, 'decision_not_found', f'no decision {decision_id}')  # type: ignore[arg-type]
+        await claims.append_claims(
+            session, project, [claim_builders.withdraw_claim(row.claim_id, op_id=None)]
+        )
         await pending.enqueue_pending(
-            session, project, row.level, [row.a_id, row.b_id], 'vector_changed'
+            session, project, row.level, [row.first, row.second], 'vector_changed'
         )

@@ -22,7 +22,11 @@ import datetime as dt
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from src.db.repos import near_dup as repo, near_dup_pending as pending_repo
+from src.db.repos import (
+    duplicate_verdicts as verdicts,
+    near_dup as repo,
+    near_dup_pending as pending_repo,
+)
 from src.domain import near_dup as rules
 from src.services.near_duplicates import candidates
 from src.services.near_duplicates.grouping import copied, group_edges, with_lineage
@@ -174,7 +178,7 @@ async def rescore(env: Env) -> RescoreOutcome:
         await repo.replace_edges(
             session, env.project_id, env.plan.level, env.plan.space_key, claimed_ids, edges
         )
-        decisions = await repo.load_decisions(session, env.project_id, env.plan.level)
+        decisions = await verdicts.live_pairs(session, env.project_id, env.plan.level)
         parent_dedup = [] if parent is None else await repo.load_groups(session, parent.id, 'dedup')
         parent_leak = [] if parent is None else await repo.load_groups(session, parent.id, 'leak')
     affected, scoped_edges = await _affected(
