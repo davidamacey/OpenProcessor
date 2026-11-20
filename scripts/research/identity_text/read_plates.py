@@ -60,6 +60,22 @@ def _evenly(items: list[Any], limit: int | None) -> list[Any]:
     return [items[int(i * step)] for i in range(limit)]
 
 
+_PHOTO_SUFFIXES = ('.jpg', '.jpeg', '.png')
+
+
+def photo_path(folder: Path, name: str) -> Path:
+    """The photo an annotation names. Some OpenALPR annotations name a ``.png`` that the set
+    ships as ``.jpg``: fall back to the one file with the same stem and an image suffix."""
+    named = folder / name
+    if named.exists():
+        return named
+    stem = Path(name).stem
+    found = [folder / f'{stem}{s}' for s in _PHOTO_SUFFIXES if (folder / f'{stem}{s}').exists()]
+    if len(found) != 1:
+        raise ValueError(f'no single photo for annotation stem in {folder.name}')
+    return found[0]
+
+
 def load_openalpr(root: Path, limit: int | None = None) -> list[Item]:
     rows: list[tuple[str, str, Path, tuple[int, int, int, int], str]] = []
     for region in REGIONS:
@@ -69,7 +85,7 @@ def load_openalpr(root: Path, limit: int | None = None) -> list[Item]:
                 (
                     region,
                     txt.stem,
-                    root / 'endtoend' / region / name,
+                    photo_path(root / 'endtoend' / region, name),
                     (int(x), int(y), int(w), int(h)),
                     text,
                 )

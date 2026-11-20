@@ -356,3 +356,11 @@ def test_tier_block_applies_the_cut_and_judges_the_bar_by_the_lower_bound():
     assert block['bar_met'] is True
     rows[0]['text'] = CAN_B
     assert evaluate._tier_block(rows, truth, 0.95)['bar_met'] is False
+
+
+def test_an_annotation_naming_a_png_finds_the_jpg_the_set_ships(tmp_path):
+    (tmp_path / 'PAG0001.jpg').write_bytes(b'x')
+    assert read_plates.photo_path(tmp_path, 'PAG0001.png') == tmp_path / 'PAG0001.jpg'
+    assert read_plates.photo_path(tmp_path, 'PAG0001.jpg') == tmp_path / 'PAG0001.jpg'
+    with pytest.raises(ValueError, match='no single photo'):
+        read_plates.photo_path(tmp_path, 'MISSING.png')
