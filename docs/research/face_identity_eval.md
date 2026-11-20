@@ -50,7 +50,8 @@ group; an assignment is correct when the face's identity equals it. An oracle re
 - Batch grouping of the whole half in one shot at 0.45: BCubed precision and recall (`scripts/research/face_grouping/scores.py`).
 
 **Thresholds fitted on one half.** On the fit half the automatic cosine is chosen from the grid 0.30, 0.35, ... 0.60 as the lowest
-value whose automatic-assignment precision is at least 0.99 with Wilson lower bound at least 0.985. The registered pair
+value whose automatic-assignment precision is at least 0.99 with Wilson lower bound at least 0.985, scored with the reference-face
+limit 20 and the review cosine 0.30 (clarified before any scoring; the grouping floor moves with the grid value). The registered pair
 (0.45 / 0.30) and the fitted value are both scored on the test half; the bar below applies to the registered pair.
 
 **Several people (`widerface`).** Faces as detected, and again with the product's quality gate for prototypes
