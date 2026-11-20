@@ -92,7 +92,7 @@ def test_on_fail_rollback_undoes_the_batchs_operations(
     audit = AuditParams(rate=0.1, min_per_batch=30, floor=0.85, batch_items=100, on_fail='rollback')
     undone: list[dict[str, Any]] = []
 
-    async def undo(_os: Any, **kwargs: Any) -> None:
+    async def undo(**kwargs: Any) -> None:
         undone.append(kwargs)
 
     monkeypatch.setattr(driver, 'undo_loop', undo)

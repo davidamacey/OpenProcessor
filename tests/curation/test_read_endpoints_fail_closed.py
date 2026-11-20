@@ -1,11 +1,12 @@
-"""Read endpoints fail closed: an OpenSearch outage is a 503, never an
+"""Read endpoints fail closed: a database or search index outage is a 503, never an
 empty/zero answer that looks like real data.
 
 ``GET /ingest/region_drain`` used to answer ``total_unfinished: 0`` on an
 outage — exactly the "worker has caught up" signal an ingest walker
 waits for. Same shape of bug on ``/ingest/status``, ``/classes`` (counts)
 and ``/stats/classes`` (registry join). Single-item reads tell a missing
-item (404) from an outage (503).
+item (404) from an outage (503). These reads are served from the record, so the outage is the
+database's (the review list's sort coverage still reads the index).
 """
 
 from __future__ import annotations
@@ -17,6 +18,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
+from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.pool import NullPool
 
 
 # The regions queue exists only while a region profile is active (GH #51).
@@ -25,14 +28,18 @@ pytestmark = pytest.mark.usefixtures('reference_region_profile')
 
 pytest_plugins = ['_records_world']
 
+CROP = '00000000000000000000000000000001'
+
 
 def _client(fake: Any, session: Any = None) -> TestClient:
+    from src.core.db_session import install_database_error_handlers
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
+    install_database_error_handlers(app)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     if session is not None:
         from src.core.db_session import get_db
@@ -42,6 +49,7 @@ def _client(fake: Any, session: Any = None) -> TestClient:
 
 
 def _down() -> AsyncMock:
+    """The search index refusing: the review list's sort coverage still reads it."""
     fake = AsyncMock()
     boom = AsyncMock(
         side_effect=OpenSearchConnectionError('N/A', 'connection refused', OSError('refused'))
@@ -52,19 +60,28 @@ def _down() -> AsyncMock:
     return fake
 
 
+def _dead_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The API's request-path engine pointed at a port nothing listens on: every read is refused."""
+    from src.db import engine as db_engine
+
+    dead = create_async_engine('postgresql+psycopg://nobody@127.0.0.1:1/none', poolclass=NullPool)
+    monkeypatch.setattr(db_engine, 'get_async_engine', lambda: dead)
+
+
 @pytest.mark.parametrize(
     'path',
     [
         '/curation/projects/default/ingest/region_drain',
         '/curation/projects/default/ingest/status',
         '/curation/projects/default/classes',
-        '/curation/projects/default/review/regions/locate?crop_id=c1',
-        '/curation/projects/default/crops/c1/history',
+        f'/curation/projects/default/review/regions/locate?crop_id={CROP}',
+        f'/curation/projects/default/crops/{CROP}/history',
     ],
 )
 @pytest.mark.db
 @pytest.mark.usefixtures('world')
-def test_outage_is_503(path: str) -> None:
+def test_outage_is_503(path: str, monkeypatch: pytest.MonkeyPatch) -> None:
+    _dead_database(monkeypatch)
     r = _client(_down()).get(path)
     assert r.status_code == 503, (path, r.status_code, r.text)
 
