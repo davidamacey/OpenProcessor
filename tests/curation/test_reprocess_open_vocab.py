@@ -25,6 +25,8 @@ from src.services.detection import segmenter_latency
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from _record_fake import Record
+
     from curation.query_fakes import QueryFakeOpenSearch
     from src.services.curation.ingest import CurationIngestService
 
@@ -158,7 +160,7 @@ async def test_no_active_set_is_a_refusal_not_an_empty_run(
 
 @pytest.mark.asyncio
 async def test_a_run_writes_items_and_reports_counts(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record_rows: Record
 ) -> None:
     fake, service, ids = await _world(tmp_path, monkeypatch)
     _activate([{'prompt': 'traffic cone', 'class_name': 'cone'}])
@@ -172,14 +174,17 @@ async def test_a_run_writes_items_and_reports_counts(
     assert (res.queued, res.failed) == (2, 0)
     assert res.detail['calls'] == 2
     assert res.detail['written'] == 2
-    assert {d['image_id'] for d in docs(fake).values()} == set(ids)
-    assert {d['open_vocab_revision'] for d in docs(fake).values()} == {4}
+    assert all(len(record_rows.item_ids_of(i)) == 1 for i in ids)
+    origin_of = {key: identity for identity, key in record_rows.analysers.items()}
+    assert {origin_of[d['analyser_id']] for d in record_rows.detections} == {
+        ('open_vocab', 'street', '4')
+    }
     assert len(seg.calls) == 2
 
 
 @pytest.mark.asyncio
 async def test_the_segmenter_being_down_trips_after_three_images_and_writes_nothing(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record_rows: Record
 ) -> None:
     fake, service, ids = await _world(tmp_path, monkeypatch, n_images=5)
     monkeypatch.setenv('OP_OPEN_VOCAB_CONCURRENCY', '1')  # the trip point is exact when serial
@@ -196,6 +201,7 @@ async def test_the_segmenter_being_down_trips_after_three_images_and_writes_noth
     assert res.detail['failed_segmenter_unavailable'] == 3
     assert res.detail['not_attempted_segmenter_down'] == 2
     assert docs(fake) == {}
+    assert record_rows.detections == []
     assert len(seg.calls) == 3
 
 

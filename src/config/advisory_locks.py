@@ -19,4 +19,6 @@ NEAR_DUP_RESCORE = 17
 UPLOAD_SWEEP = 18
 DB_BACKUP = 19
 NEAR_DUP_CORE = 20
-IMAGE_COUNTS_DRAIN = 21
+# pg_advisory_xact_lock(33, hashtext(<project lock_key>:<sha256 hex>)): every writer that records a
+# row naming a stored original, and the erasure of that original, so a removal never races a new row.
+LIBRARY_ORIGINAL_HASH = 33

@@ -25,9 +25,6 @@ ERROR_KIND_DECODE_FAILED = 'decode_failed'
 ERROR_KIND_DETECTOR_INFER = 'detector_infer'
 ERROR_KIND_BULK_INDEX = 'bulk_index'
 ERROR_KIND_BLUR = 'blur_failed'
-# The photo is stored incomplete (an item its images doc lists is missing) and a writer may still be
-# writing it; sending it again later stores it whole.
-ERROR_KIND_INCOMPLETE_WRITE = 'incomplete_write'
 # The engine or the database could not take the photo now; nothing is wrong with the file.
 ERROR_KIND_ENGINE_UNAVAILABLE = 'engine_unavailable'
 ERROR_KIND_DATABASE_BUSY = 'database_busy'
@@ -39,7 +36,6 @@ TRANSIENT_ERROR_KINDS = frozenset(
     {
         ERROR_KIND_ENGINE_UNAVAILABLE,
         ERROR_KIND_DATABASE_BUSY,
-        ERROR_KIND_INCOMPLETE_WRITE,
         ERROR_KIND_BUSY,
     }
 )
@@ -120,7 +116,6 @@ __all__ = [
     'ERROR_KIND_BUSY',
     'ERROR_KIND_DATABASE_BUSY',
     'ERROR_KIND_ENGINE_UNAVAILABLE',
-    'ERROR_KIND_INCOMPLETE_WRITE',
     'TRANSIENT_ERROR_KINDS',
     'BatchIngestResult',
     'DetectorError',

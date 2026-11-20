@@ -33,6 +33,8 @@ from src.services.curation.item_doc import DetectedItem
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
+    from _record_fake import Record
+
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
 
@@ -174,56 +176,58 @@ def _service(
     return svc, os_fake
 
 
+def _by_label(record_rows: Record) -> dict[str, dict[str, Any]]:
+    return {d['proposal_name']: d for d in record_rows.detections}
+
+
 @pytest.mark.asyncio
-async def test_ingest_gives_the_detector_class_by_default(tmp_path: Any) -> None:
-    svc, os_fake = _service(IngestPolicy(), tmp_path)
+async def test_ingest_gives_the_detector_class_by_default(
+    tmp_path: Any, record_rows: Record
+) -> None:
+    svc, _os = _service(IngestPolicy(), tmp_path)
     await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
-    by_label = {d['proposal_name']: d for d in os_fake.items.values()}
+    by_label = _by_label(record_rows)
     widget, gadget = by_label['widget'], by_label['gadget']
-    assert (widget['class_id'], widget['class_name'], widget['class_source']) == (
-        7,
-        'widget',
-        DETECTOR_CLASS_SOURCE,
-    )
-    assert 'cluster_id' not in widget  # a class label places nothing in a cluster
-    assert widget['class_validated'] is False  # a machine label, never a human one
+    assert (widget['class_id'], widget['class_name']) == (7, 'widget')
     # No ensurer wired and no registry class of that name: left a proposal, not guessed.
-    assert 'class_id' not in gadget
-    assert gadget['class_source'] == 'item_proposal'
+    assert (gadget['class_id'], gadget['class_name']) == (None, None)
+    assert 'class_opinions' not in {table for table, _ in record_rows.results}
 
 
 @pytest.mark.asyncio
-async def test_a_project_can_keep_detections_as_proposals(tmp_path: Any) -> None:
+async def test_a_project_can_keep_detections_as_proposals(
+    tmp_path: Any, record_rows: Record
+) -> None:
     ensurer = _Ensurer()
     keep = IngestPolicy(detect=DetectFilter(class_resolution='proposal'))
-    svc, os_fake = _service(keep, tmp_path, ensurer=ensurer)
+    svc, _os = _service(keep, tmp_path, ensurer=ensurer)
     await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
-    assert all('class_id' not in d for d in os_fake.items.values())
+    assert all(d['class_id'] is None for d in record_rows.detections)
     assert ensurer.asked == []
 
 
 @pytest.mark.asyncio
-async def test_ingest_creates_the_missing_class_by_name_once(tmp_path: Any) -> None:
+async def test_ingest_creates_the_missing_class_by_name_once(
+    tmp_path: Any, record_rows: Record
+) -> None:
     ensurer = _Ensurer()
-    svc, os_fake = _service(IngestPolicy(), tmp_path, ensurer=ensurer)
+    svc, _os = _service(IngestPolicy(), tmp_path, ensurer=ensurer)
     await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     await svc.ingest_one(offline_file(_jpeg_bytes(seed=1)), '/tmp/b.jpg')
     # 'widget' is in the registry already; 'gadget' is not, and is created once per service.
     assert ensurer.asked == [('gadget', 'gadget')]
-    gadgets = [d for d in os_fake.items.values() if d['proposal_name'] == 'gadget']
+    gadgets = [d for d in record_rows.detections if d['proposal_name'] == 'gadget']
     assert len(gadgets) == 2
-    assert {(d['class_id'], d['class_name'], d['class_source']) for d in gadgets} == {
-        (101, 'gadget', DETECTOR_CLASS_SOURCE)
-    }
-    assert all(d['detector_class_id'] == 101 for d in gadgets)
+    assert {(d['class_id'], d['class_name']) for d in gadgets} == {(101, 'gadget')}
 
 
 @pytest.mark.asyncio
-async def test_a_deprecated_or_region_class_name_is_not_created_again(tmp_path: Any) -> None:
+async def test_a_deprecated_or_region_class_name_is_not_created_again(
+    tmp_path: Any, record_rows: Record
+) -> None:
     ensurer = _Ensurer()
     registry = _Registry(_Entry(7, 'widget'), _Entry(3, 'gadget', deprecated=True))
-    svc, os_fake = _service(IngestPolicy(), tmp_path, ensurer=ensurer, registry=registry)
+    svc, _os = _service(IngestPolicy(), tmp_path, ensurer=ensurer, registry=registry)
     await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     assert ensurer.asked == []
-    gadget = next(d for d in os_fake.items.values() if d['proposal_name'] == 'gadget')
-    assert 'class_id' not in gadget
+    assert _by_label(record_rows)['gadget']['class_id'] is None

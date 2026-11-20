@@ -8,7 +8,10 @@ set).
 Every function takes a session already inside ``project_tx`` (``core_tx`` for the core global
 index, whose rows have no project: ``project_id`` ``None``) and never commits. A lookup and the
 insert that follows it must run in one transaction under :func:`lock_imohash`, so concurrent
-callers with the same content are decided one after the other, across every process (#358).
+callers with the same content are decided one after the other, across every process (#358). The
+lock functions live in :mod:`src.db.repos.photos` (ingest takes them before it stores ``photos``)
+and are imported back here for the core API's path. Since ``0012_ingest_cutover`` only the core
+API's global index keeps rows here (``project_id`` NULL).
 """
 
 from __future__ import annotations
@@ -16,10 +19,11 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, select, text, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.near_dup import ImageContent
+from src.db.repos.photos import lock_imohash, lock_imohashes
 
 
 if TYPE_CHECKING:
@@ -29,6 +33,24 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 CHUNK = 4000
+
+__all__ = [
+    'CHUNK',
+    'ContentKeyConflictError',
+    'ContentRow',
+    'NewContent',
+    'image_ids_after',
+    'imohashes_with_rows',
+    'insert_content',
+    'insert_contents',
+    'lock_imohash',
+    'lock_imohashes',
+    'recorded_images',
+    'release_contents',
+    'rows_for_imohash',
+    'rows_for_imohashes',
+    'set_sha256',
+]
 
 
 def _owner(project_id: uuid.UUID | None) -> Any:
@@ -53,40 +75,6 @@ class ContentRow:
     image_path: str
     size_bytes: int
     content_sha256: str | None
-
-
-def _lock_key(project_id: uuid.UUID | None, imohash: str) -> str:
-    return f'image_contents:{project_id}:{imohash}'
-
-
-async def lock_imohash(session: AsyncSession, project_id: uuid.UUID | None, imohash: str) -> None:
-    """``pg_advisory_xact_lock`` on a 64-bit key of (project, imohash), held to the end of the
-    transaction. Two imohashes that share a hashed key only wait for each other."""
-    await session.execute(
-        text('SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))'),
-        {'key': _lock_key(project_id, imohash)},
-    )
-
-
-async def lock_imohashes(
-    session: AsyncSession, project_id: uuid.UUID | None, imohashes: Sequence[str]
-) -> None:
-    """:func:`lock_imohash` for every ``imohash``, taken one after the other in the order given
-    (callers pass them sorted, so two transactions that take several locks never wait on each
-    other in a cycle: https://www.postgresql.org/docs/18/explicit-locking.html, "Deadlocks").
-
-    One statement: the ordered subquery with ``OFFSET 0`` is the documented shape for a locking
-    function over a derived row set (same page, "Advisory Locks")."""
-    if not imohashes:
-        return
-    await session.execute(
-        text(
-            'SELECT pg_advisory_xact_lock(hashtextextended(q.k, 0)) FROM '
-            '(SELECT k FROM unnest(CAST(:keys AS text[])) WITH ORDINALITY AS t(k, n) '
-            'ORDER BY n OFFSET 0) AS q'
-        ),
-        {'keys': [_lock_key(project_id, h) for h in imohashes]},
-    )
 
 
 async def rows_for_imohash(

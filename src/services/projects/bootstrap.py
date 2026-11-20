@@ -13,6 +13,7 @@ from src.config.projects import DEFAULT_SLUG
 from src.core.logging import get_logger
 from src.db.repos import projects as repo
 from src.db.session import async_session_factory, deployment_tx
+from src.services.projects.lifecycle import create_vector_tables
 from src.services.projects.records import new_project_for, record_from_row
 from src.services.projects.store import create_with_default_spaces
 
@@ -67,8 +68,11 @@ async def bootstrap_default_project() -> ProjectRecord:
             if existing is None:
                 raise
             return record_from_row(existing)
+    record = record_from_row(row)
+    # only on the create branch: a project made before the record store is never given tables here
+    await create_vector_tables(record)
     logger.info('bootstrapped default project')
-    return record_from_row(row)
+    return record
 
 
 async def _bootstrap_once() -> Any:

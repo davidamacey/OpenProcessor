@@ -215,18 +215,11 @@ and bulk indexing. Routes for one image, a batch, an upload, and a folder or man
 run are in the [API reference](../docs-site/docs/api-reference/curation.mdx).
 Cropwright steps: [Ingest](../docs-site/docs/cropwright/user-guide/ingest.md).
 
-A photo is stored whole or it is not reported stored. A `duplicate` answer means the stored image
-of those bytes has every item it was written with; a photo stored without some of them (an
-ingest that failed or was killed between its two writes) answers `incomplete_write` while its
-writer may still be writing it, and the next ingest of the same bytes completes it (it creates the
-missing items and touches no item that exists). **Upgrade rule:** every API and worker container
-must run the new code before ingest resumes (a normal `docker compose` update recreates them
-together). An old container that deletes items leaves the image listing an item that is gone, and
-the next ingest of the same bytes then creates that item again; an old combine copies the source's
-item list, so every combined image looks incomplete. Run
-`scripts/curation/backfill_item_ids.py --project <slug> --apply` once afterwards (optional: images
-without the list count as whole) and `scripts/bench/ingest_consistency.py --project <slug>` to
-audit.
+A photo is stored whole or not at all: its row, its objects with their classes and boxes, its
+capture data, its vectors and the `crop.created` events go in one database transaction per commit
+group, and a group that fails is run again photo by photo. A `duplicate` answer means the project
+already stores those bytes. A project made before the record store has no vector tables: ingest into
+it refuses and says to create a new project and ingest again.
 
 ### Bulk ingest
 
@@ -416,7 +409,7 @@ position (default `store`; a project upgraded from 0.6.0 starts at `drop`):
 
 A change to a policy that keeps less (or the same again) starts the `source_backfill` job with its
 `location_purge` step alone and answers its `purge_job_id`; the step removes or rounds every stored
-coordinate in bounded passes and records counts only. If a source backfill is already running the
+coordinate, one page of photos at a time, and records counts only. If a source backfill is already running the
 change is saved and the call answers `409 job_busy`; start the purge with `POST
 /source_backfill/runs` and `{"steps": ["location_purge"]}` when it ends. Loosening a policy restores
 nothing: a cleared coordinate is read again only by re-ingesting the file. A `drop` project's exports
@@ -424,8 +417,8 @@ strip the GPS tags from the copied image files losslessly (ExifTool); the stored
 bytes. `store` and `store_coarse` projects export the files as they are, embedded GPS included. A
 combine keeps a copied photo's position only as far as the target project's policy allows.
 
-`POST /source_backfill/runs` takes an optional `{"steps": [...]}` from `content` (the exact-content
-key), `capture` (reads the capture of images that have none, the upgrade path) and `location_purge`.
+`POST /source_backfill/runs` takes an optional `{"steps": [...]}` from `capture` (reads the capture of
+photos that have none, such as a photo whose ingest-time read met a reader outage) and `location_purge`.
 
 ### Map
 

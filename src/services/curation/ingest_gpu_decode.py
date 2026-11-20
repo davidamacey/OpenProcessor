@@ -45,7 +45,7 @@ from src.config.project_context import current_project_key
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
 from src.domain import frame_engine_wire as wire
-from src.domain.derived_keys import RENDITIONS
+from src.domain.derived_keys import RENDITIONS, rendition_file_name
 from src.services.curation.detector_vocabulary import detector_labels
 from src.services.curation.ingest_detector_items import decode_detector_answer
 from src.services.curation.ingest_models import (
@@ -83,6 +83,9 @@ GRID_RENDITION = RENDITIONS[0].name
 #: The engine could not write the photo's derived files (its status of the same name): a store
 #: problem a retry later can get past.
 DERIVED_FAILED = wire.STATUS_DERIVED_FAILED
+#: The engine decoded the photo but answered no valid ``frame``: the photo's row cannot say which
+#: frame its boxes are in, so it is refused (never filled from EXIF).
+NO_FRAME = 'no_frame'
 #: How long a positive readiness verdict is trusted.
 READY_TTL_S = 5.0
 
@@ -104,6 +107,14 @@ class GpuDecodeFrame:
     embedded: np.ndarray | None = None
     """Per detection, whether the engine embedded its crop (a plan with ``embed_classes`` skips
     the other classes); ``crop_embeddings`` has a row per detection either way."""
+    frame: int | None = None
+    """The EXIF orientation (1 to 8) the engine applied to produce the pixels the boxes are in:
+    the ``photos.frame`` of a new photo. ``None`` for an answer about boxes of a stored photo."""
+    storage_key: str | None = None
+    """The key the engine read the photo by (:class:`~src.domain.content_ref.PhotoFile`): the
+    ``photos.storage_key`` of a new photo."""
+    grid_key: str | None = None
+    """The grid thumbnail's file name when the engine answered it among ``derived_names``."""
 
     def _row(self, item: DetectedItem) -> int:
         return self.det_of[id(item)]
@@ -425,6 +436,9 @@ async def run_engine_stage(
     plan_has_crops = wire.CROP_EMBEDDINGS in answer.outputs
     out = answer.outputs
     width, height = (int(v) for v in out[wire.SIZE])
+    frame_code = answered_frame(out)
+    if frame_code is None:
+        return EngineFailure(NO_FRAME, 'the engine answered no orientation frame (1 to 8)')
     n = out[wire.DET_BOXES].reshape(-1, 4).shape[0]
     detectors = (service.detector, *service.later_detectors)
     items, errors = decode_detector_answer(out, detectors)
@@ -438,8 +452,27 @@ async def run_engine_stage(
         blur_sums=out[wire.BLUR_SUMS].reshape(-1, 3),
         det_of={id(item): i for i, item in enumerate(items)},
         embedded=embedded,
+        frame=frame_code,
+        storage_key=photo.key,
+        grid_key=_grid_name(out),
     )
     return EngineStaged(frame, items, answer.decode_route, errors)
+
+
+def _grid_name(out: dict[str, Any]) -> str | None:
+    """The grid thumbnail's name when the engine says it wrote it."""
+    name = rendition_file_name(GRID_RENDITION)
+    written = {bytes(n).decode() for n in out.get(wire.DERIVED_NAMES, [])}
+    return name if name in written else None
+
+
+def answered_frame(out: dict[str, Any]) -> int | None:
+    """The answer's ``frame`` when it is one value from 1 to 8, else ``None``."""
+    value = out.get(wire.FRAME)
+    if value is None or np.asarray(value).size != 1:
+        return None
+    code = int(np.asarray(value).reshape(-1)[0])
+    return code if 1 <= code <= 8 else None
 
 
 def count_route(route: str) -> None:

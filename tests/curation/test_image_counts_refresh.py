@@ -1,7 +1,8 @@
-"""Stored per-image counts stay equal to the items (R-13): marking, the drain, idempotence.
+"""Stored per-image counts stay equal to the items (R-13): the drain, idempotence.
 
-An item write marks its image in a Valkey set; a drain recounts the marked images with the same
-aggregation the gallery cards use and stores the result on the image documents.
+A drain recounts the images marked in a Valkey set with the same aggregation the gallery cards use
+and stores the result on the image documents. The search-index writers no longer mark (lane S1a-ii:
+the record's counts follow every write); the module goes in S9a.
 """
 
 from __future__ import annotations
@@ -14,9 +15,6 @@ from fixtures.fake_valkey import FakeValkeySets
 from curation.query_fakes import QueryFakeOpenSearch
 from src.clients import image_counts_dirty as dirty_mod
 from src.clients.image_counts_dirty import DirtyImages, dirty_key
-from src.clients.occ import occ_skip_on_conflict_bulk, occ_update_one
-from src.clients.occ_bulk import occ_update_bulk
-from src.clients.occ_upsert import occ_upsert_bulk
 from src.config import IndexRole, index_name
 from src.config.curation_accessors import base_curation_config
 from src.services.curation import image_counts_refresh as refresh
@@ -61,70 +59,6 @@ def _run(coro: Any) -> Any:
 
 def _drain(fake: QueryFakeOpenSearch, dirty_data: dict[str, set[str]]) -> refresh.DrainReport:
     return _run(refresh.drain(fake, DirtyImages(FakeValkeySets(dirty_data))))
-
-
-def test_label_write_marks_the_image_dirty(image_counts_dirty: dict[str, set[str]]) -> None:
-    fake = _world()
-    _run(
-        occ_update_one(
-            fake,
-            doc_id='a2',
-            merger=lambda _s: {'class_id': 3, 'class_validated': True},
-            vector_excludes=[],
-        )
-    )
-    assert image_counts_dirty == {DIRTY: {'img-a'}}
-
-    _run(
-        occ_skip_on_conflict_bulk(
-            fake, doc_ids=['b1', 'c1'], merger=lambda _i, _s: {'class_id': 5}, vector_excludes=[]
-        )
-    )
-    assert image_counts_dirty == {DIRTY: {'img-a', 'img-b', 'img-c'}}
-
-
-def test_a_human_bulk_label_marks_each_image_once(image_counts_dirty: dict[str, set[str]]) -> None:
-    fake = _world()
-    status = _run(
-        occ_update_bulk(
-            fake,
-            ids=['a1', 'a2', 'a3'],
-            merge_fn=lambda _i, _s: {'class_id': 9},
-            vector_excludes=[],
-        )
-    )
-    assert set(status.values()) == {'updated'}
-    assert image_counts_dirty == {DIRTY: {'img-a'}}
-
-
-def test_a_write_that_cannot_change_a_count_marks_nothing(
-    image_counts_dirty: dict[str, set[str]],
-) -> None:
-    fake = _world()
-    _run(
-        occ_update_one(
-            fake,
-            doc_id='a2',
-            merger=lambda _s: {'updated_at': 'now', 'blur_lap_ratio': 0.5},
-            vector_excludes=[],
-        )
-    )
-    assert image_counts_dirty == {}
-
-
-def test_an_ingested_item_marks_its_image(image_counts_dirty: dict[str, set[str]]) -> None:
-    fake = _world()
-    _run(
-        occ_upsert_bulk(
-            fake,
-            [_item('d1', 'img-d')],
-            human_field_guards=[],
-            vector_excludes=[],
-            vector_field='embedding',
-            state_field='embedding_state',
-        )
-    )
-    assert image_counts_dirty == {DIRTY: {'img-d'}}
 
 
 def test_drain_writes_counts_equal_to_an_items_aggregate(

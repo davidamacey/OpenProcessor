@@ -22,14 +22,10 @@ if TYPE_CHECKING:
 def world(photo_front: PhotoFront, monkeypatch: pytest.MonkeyPatch) -> Any:
     svc, os_fake, _ = _make_service()
 
-    async def service(_opensearch: Any, _registry: Any) -> Any:
+    async def service(_registry: Any) -> Any:
         return svc
 
-    async def schedule(_opensearch: Any, _ids: list[str]) -> bool:
-        return False
-
     monkeypatch.setattr(route, 'get_ingest_service', service)
-    monkeypatch.setattr(route, 'schedule_open_vocab_after_ingest', schedule)
     return SimpleNamespace(front=photo_front, os=os_fake, registry=cast('Any', SimpleNamespace()))
 
 
@@ -50,7 +46,7 @@ async def test_a_batch_of_a_good_a_foreign_and_a_missing_path_is_one_fingerprint
             route.IngestBatchItem(path=missing),
         ]
     )
-    answer = await route.curation_ingest_batch(body, world.os, world.registry)
+    answer = await route.curation_ingest_batch(body, world.registry)
 
     assert [(r.image_path, r.status) for r in answer.results] == [
         ('/etc/hostname', 'failed'),
@@ -68,9 +64,7 @@ async def test_a_batch_of_a_good_a_foreign_and_a_missing_path_is_one_fingerprint
 async def test_a_single_image_that_cannot_be_read_is_a_404_naming_the_path(world: Any) -> None:
     missing = str(world.front.root / 'gone.jpg')
     with pytest.raises(HTTPException) as caught:
-        await route.curation_ingest_image(
-            route.IngestImageRequest(path=missing), world.os, world.registry
-        )
+        await route.curation_ingest_image(route.IngestImageRequest(path=missing), world.registry)
     assert caught.value.status_code == 404
     assert caught.value.detail.startswith(f'cannot read {missing}: ')
 
@@ -78,9 +72,7 @@ async def test_a_single_image_that_cannot_be_read_is_a_404_naming_the_path(world
 @pytest.mark.asyncio
 async def test_a_single_image_is_ingested_by_its_file(world: Any) -> None:
     path = world.front.put('one.jpg', _jpeg_bytes(seed=2))
-    answer = await route.curation_ingest_image(
-        route.IngestImageRequest(path=path), world.os, world.registry
-    )
+    answer = await route.curation_ingest_image(route.IngestImageRequest(path=path), world.registry)
     assert answer.status == 'success'
     assert len(_fingerprint_calls(world.front)) == 1
 
@@ -97,6 +89,4 @@ async def test_an_unreachable_front_is_a_retryable_503_not_a_failed_photo(
     monkeypatch.setattr(world.front, 'fingerprint', down)
     path = world.front.put('x.jpg', _jpeg_bytes(seed=3))
     with pytest.raises(EngineUnavailableError):
-        await route.curation_ingest_image(
-            route.IngestImageRequest(path=path), world.os, world.registry
-        )
+        await route.curation_ingest_image(route.IngestImageRequest(path=path), world.registry)

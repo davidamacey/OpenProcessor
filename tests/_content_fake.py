@@ -12,13 +12,7 @@ from src.clients import photo_path
 from src.clients.photo_path import Fingerprint, PhotoPathError, file_key
 from src.domain.capture_metadata import unknown_capture
 from src.domain.content_ref import ContentRef, PhotoFile
-from src.services.near_duplicates.content_key import (
-    ClaimOutcome,
-    ContentKeyChangedError,
-    CoreClaims,
-    Verdict,
-    content_image_id,
-)
+from src.services.near_duplicates.content_key import CoreClaims, Verdict
 
 
 if TYPE_CHECKING:
@@ -29,7 +23,6 @@ if TYPE_CHECKING:
 
     from src.domain.capture_metadata import CaptureMetadata
     from src.services.near_duplicates.content_key import CoreEntry
-    from src.services.near_duplicates.ingest_claim import PhotoWrite
 
 
 class ContentRows:
@@ -57,44 +50,6 @@ class ContentRows:
         if stored is None or stored.sha256 == sha:
             return Verdict(holder, content.imohash, sha)
         return Verdict(self.rows.get(sha), sha, sha)
-
-    async def resolve_many_bound(self, entries: Sequence[ContentRef]) -> list[Verdict]:
-        return [self._decide(content) for content in entries]
-
-    async def claim_bound(self, image_id: str, _image_path: str, content: ContentRef) -> str | None:
-        verdict = self._decide(content)
-        if verdict.holder is not None:
-            return verdict.holder
-        if content_image_id(verdict.key) != image_id:
-            raise ContentKeyChangedError(image_id)
-        self.rows[verdict.key] = image_id
-        self.files[image_id] = content
-        return None
-
-    async def claim_and_mark_in_session(
-        self, _session: object, _project_id: object, photos: Sequence[PhotoWrite]
-    ) -> list[ClaimOutcome]:
-        """The group step: each photo claims, then its pending rows are recorded (the per-photo
-        calls the pending fake counts)."""
-        from src.services.near_duplicates import pending
-
-        outcomes: list[ClaimOutcome] = []
-        for photo in photos:
-            outcome = ClaimOutcome()
-            if photo.claim is not None:
-                claim = photo.claim
-                try:
-                    holder = await self.claim_bound(claim.image_id, claim.image_path, claim.content)
-                except ValueError as exc:
-                    outcome = ClaimOutcome(error=exc)
-                else:
-                    outcome = ClaimOutcome(holder=holder)
-            outcomes.append(outcome)
-            if outcome.holder is None and outcome.error is None:
-                await pending.enqueue_pending_bound('item', photo.item_ids, 'added')
-                if photo.claim is not None:
-                    await pending.enqueue_pending_bound('image', [photo.claim.image_id], 'added')
-        return outcomes
 
     async def record_copy_bound(
         self, imohash: str, image_id: str, _image_path: str, _size: int, _sha256: str | None = None

@@ -33,7 +33,7 @@ from src.tasks.runtime.event_wakeup import client_kwargs
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable, Mapping
+    from collections.abc import Iterable
 
 logger = get_logger(__name__)
 
@@ -41,10 +41,6 @@ KEY_PREFIX: Final = 'op:image_counts:'
 _TIMEOUT_S: Final = 1.0
 #: How long the sweep leaves an image alone after the images index refused its count write.
 PARKED_TTL_S: Final = 3600
-
-#: The item fields the stored counts depend on: a write that touches none of them cannot change a
-#: count (``counts.items``, ``labeled``, ``validated``, ``unlabeled``, ``in_holdout``).
-COUNT_FIELDS: Final = frozenset({'class_id', 'class_validated', 'class_excluded', 'test_holdout'})
 
 
 def dirty_key() -> str:
@@ -142,37 +138,6 @@ async def _clear_counts_at(opensearch: Any, image_ids: list[str]) -> None:
     if refused:
         msg = f'{len(refused)} of {len(image_ids)} images could not be marked for a recount'
         raise CountsMarkError(msg)
-
-
-def changed_image_ids(written: Iterable[tuple[Mapping[str, Any], Mapping[str, Any]]]) -> list[str]:
-    """The image ids of the ``(stored source, update)`` pairs whose update touches a count field."""
-    ids: list[str] = []
-    for source, update in written:
-        if COUNT_FIELDS.isdisjoint(update):
-            continue
-        image_id = source.get('image_id')
-        if image_id:
-            ids.append(str(image_id))
-        else:
-            logger.warning('image_counts_source_without_image_id')
-    return ids
-
-
-async def mark_items_created(opensearch: Any, index: str, image_ids: Iterable[str]) -> None:
-    """Mark the images that just got items in ``index``; a write to any index but the bound
-    project's items index changes no image count."""
-    from src.config.curation_accessors import items_index
-
-    if index == items_index():
-        await mark_dirty(opensearch, image_ids)
-
-
-async def mark_items_written(
-    opensearch: Any, index: str, written: Iterable[tuple[Mapping[str, Any], Mapping[str, Any]]]
-) -> None:
-    """Mark the images of the updates an OCC helper just committed on ``index``, for the updates
-    that touch a count field."""
-    await mark_items_created(opensearch, index, changed_image_ids(written))
 
 
 class DirtyImages:

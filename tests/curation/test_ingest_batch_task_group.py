@@ -51,9 +51,9 @@ async def test_a_failing_representative_leaves_no_pending_follower(
 
 
 @pytest.mark.asyncio
-async def test_an_all_success_batch_is_unchanged() -> None:
+async def test_an_all_success_batch_is_unchanged(record_rows: Any) -> None:
     first, second = _jpeg_bytes(seed=1), _jpeg_bytes(seed=2)
-    svc, os_fake, _ = _make_service()
+    svc, _os, _ = _make_service()
 
     batch = await svc.ingest_batch(
         offline_files([first, second, first]), ['/a.jpg', '/b.jpg', '/a-copy.jpg']
@@ -61,7 +61,7 @@ async def test_an_all_success_batch_is_unchanged() -> None:
 
     assert [r.status for r in batch.results] == ['success', 'success', 'duplicate']
     assert batch.results[2].image_id == batch.results[0].image_id
-    assert len(os_fake.images) == 2
+    assert len(record_rows.photos) == 2
     assert await _pending_tasks('run_ingest_batch') == []
 
 

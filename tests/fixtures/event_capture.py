@@ -31,7 +31,7 @@ def captured_events(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     ) -> None:
         record(event_type, payload, project=project)
 
-    async def arecord_many(events: Any, *, project: Any = None) -> None:
+    async def arecord_many(events: Any, *, project: Any = None, **_ignored: Any) -> None:
         for event_type, payload in events:
             record(event_type, payload, project=project)
 

@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from _content_fake import offline_file, offline_files
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from src.services.curation.ingest_policy import DetectFilter, EmbeddingPolicy, IngestPolicy
+
+
+if TYPE_CHECKING:
+    from _record_fake import Record
 
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
@@ -32,15 +36,18 @@ def _service(policy: IngestPolicy) -> Any:
     return svc, os_fake
 
 
-def _by_score(os_fake: Any) -> dict[float, dict[str, Any]]:
-    return {round(d['confidence'], 2): d for d in os_fake.items.values()}
+def _by_score(record: Record) -> dict[float, tuple[int, dict[str, Any]]]:
+    """Each detection by its score: its item key and its row."""
+    return {
+        round(d['confidence'], 2): (record.items[d['crop_id']][0], d) for d in record.detections
+    }
 
 
 @pytest.mark.asyncio
 async def test_selected_mode_embeds_only_chosen_classes_and_stores_the_rest(
-    monkeypatch: pytest.MonkeyPatch,
+    record_rows: Record,
 ) -> None:
-    svc, os_fake = _service(
+    svc, _os = _service(
         IngestPolicy(embedding=EmbeddingPolicy(mode='selected', classes=['widget']))
     )
     result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
@@ -49,60 +56,39 @@ async def test_selected_mode_embeds_only_chosen_classes_and_stores_the_rest(
     assert (result.n_embedded, result.n_not_embedded) == (1, 2)
     assert result.n_embed_failed == 0, 'a policy skip is not an encoder failure'
 
-    docs = _by_score(os_fake)
-    widget = docs[0.9]
-    gadget = docs[0.95]
-    unclassed = docs[0.3]
-    assert widget['embedding_state'] == 'embedded'
-    assert 'pe_embedding' in widget
-    assert gadget['embedding_state'] == 'not_selected'
-    assert 'pe_embedding' not in gadget
-    assert unclassed['embedding_state'] == 'not_selected'
-    assert 'pe_embedding' not in unclassed
-    assert 'cluster_uid' not in unclassed  # no placement without a vector
+    rows = _by_score(record_rows)
+    widget, gadget, unclassed = rows[0.9][0], rows[0.95][0], rows[0.3][0]
+    assert list(record_rows.vectors_of('item_space')) == [widget]
+    assert record_rows.gaps_of('item_space') == {gadget: 'not_selected', unclassed: 'not_selected'}
 
 
 @pytest.mark.asyncio
-async def test_selected_mode_still_places_an_embedded_unclassed_item(
-    monkeypatch: pytest.MonkeyPatch,
+async def test_selected_mode_still_embeds_an_unclassed_item_above_the_minimum(
+    record_rows: Record,
 ) -> None:
-    import uuid
-
-    from src.services.clustering.assign import Placement
-
-    partition, cluster = uuid.uuid4(), uuid.uuid4()
-    placed_ids: list[str] = []
-
-    async def place(_session: Any, *, item_ids: Any, **_k: Any) -> list[Placement]:
-        placed_ids.extend(item_ids)
-        return [Placement(i, partition, cluster, 'assigned', 0.9, 0.2) for i in item_ids]
-
-    monkeypatch.setattr('src.services.curation.ingest_index.place_new', place)
-    svc, os_fake = _service(
+    svc, _os = _service(
         IngestPolicy(
             embedding=EmbeddingPolicy(mode='selected', min_confidence=0.2, max_per_image=3)
         )
     )
     await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
-    unclassed = _by_score(os_fake)[0.3]
-    assert unclassed['embedding_state'] == 'embedded'
-    assert unclassed['cluster_uid'] == str(cluster)
-    assert unclassed['cluster_partition_id'] == str(partition)
-    assert unclassed['cluster_state'] == 'assigned'
-    assert len(placed_ids) == 3  # every embedded item is placed, class-labeled or not
-    assert 'cluster_id' not in unclassed
+    unclassed = _by_score(record_rows)[0.3]
+    assert unclassed[0] in record_rows.vectors_of('item_space')
+    assert unclassed[1]['class_id'] is None
+    assert len(record_rows.vectors_of('item_space')) == 3  # every item embedded, classed or not
 
 
 @pytest.mark.asyncio
-async def test_lazy_mode_stores_everything_deferred() -> None:
-    svc, os_fake = _service(IngestPolicy(embedding=EmbeddingPolicy(mode='lazy')))
+async def test_lazy_mode_stores_everything_deferred(record_rows: Record) -> None:
+    svc, _os = _service(IngestPolicy(embedding=EmbeddingPolicy(mode='lazy')))
     result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
     assert (result.n_embedded, result.n_not_embedded) == (0, 3)
     assert result.n_embed_failed == 0
     assert not any(c['plan'].runs('embed_crops') for c in svc.frame_engine.calls)
-    assert {d['embedding_state'] for d in os_fake.items.values()} == {'deferred'}
-    assert all('pe_embedding' not in d for d in os_fake.items.values())
-    assert all(img.get('pe_embedding') for img in os_fake.images.values())  # frame vector stays on
+    assert record_rows.vectors_of('item_space') == {}
+    assert set(record_rows.gaps_of('item_space').values()) == {'not_selected'}
+    assert len(record_rows.gaps_of('item_space')) == 3
+    assert len(record_rows.vectors_of('frame_space')) == 1  # frame vector stays on
 
 
 @pytest.mark.asyncio
@@ -113,12 +99,15 @@ async def test_default_policy_embeds_everything() -> None:
 
 
 @pytest.mark.asyncio
-async def test_detect_filter_drops_before_storing_and_counts_in_batch() -> None:
-    svc, os_fake = _service(IngestPolicy(detect=DetectFilter(exclude_classes=['gadget'])))
+async def test_detect_filter_drops_before_storing_and_counts_in_batch(
+    record_rows: Record,
+) -> None:
+    svc, _os = _service(IngestPolicy(detect=DetectFilter(exclude_classes=['gadget'])))
     batch = await svc.ingest_batch(
         offline_files([_jpeg_bytes(seed=1), _jpeg_bytes(seed=2)]), ['/tmp/a.jpg', '/tmp/b.jpg']
     )
     assert batch.summary.crops_indexed == 2  # the widget on each image
     assert batch.summary.n_filtered == 4  # both gadget boxes on each image
     assert [r.n_filtered for r in batch.results] == [2, 2]
-    assert 'gadget' not in {d.get('class_name') for d in os_fake.items.values()}
+    assert len(record_rows.detections) == 2
+    assert {d['class_name'] for d in record_rows.detections} == {'widget'}

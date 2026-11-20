@@ -28,7 +28,7 @@ export interface CurationBaseEvent {
 export interface CropCreatedEvent extends CurationBaseEvent {
   type: 'crop.created';
   crop_id: string;
-  image_path?: string;
+  image_id?: string;
 }
 
 export interface CropClassifiedEvent extends CurationBaseEvent {

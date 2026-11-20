@@ -258,6 +258,7 @@ PARTIAL_INDEXES_0011 = {
     'ix_analysis_ledger_open', 'ix_class_opinions_op', 'ix_class_opinions_raw_label',
     'ix_class_opinions_proposed',
 }  # fmt: skip
+PARTIAL_INDEXES_0012 = {'ix_photos_run_tag'}  # the photos of one upload run (ingest status)
 PLAIN_INDEXES_0011 = {
     'ix_item_state_updated', 'ix_item_state_class_updated', 'ix_item_state_photo_rank',
     'ix_box_state_detector_state', 'ix_box_state_state', 'ix_box_state_detector',
@@ -291,6 +292,7 @@ ALL_PARTIAL_INDEXES = (
     PARTIAL_INDEXES
     | {f'ix_{t}_{c}' for t, c, partial in _ALL_FK_INDEXES if partial}
     | PARTIAL_INDEXES_0011
+    | PARTIAL_INDEXES_0012
 )
 ALL_PLAIN_INDEXES = (
     PLAIN_INDEXES
@@ -298,3 +300,13 @@ ALL_PLAIN_INDEXES = (
     | PLAIN_INDEXES_0011
 ) - DROPPED_INDEXES_0011
 ALL_FOREIGN_KEYS = FOREIGN_KEYS | ADDED_FOREIGN_KEYS | FOREIGN_KEYS_0011 | FOREIGN_KEYS_TXT
+
+# --- revision 0012_ingest_cutover (15c S1a-ii; chapter 2 interface section 10.10), written by hand ---
+# The closed set of analysers.kind gains 'renditions' (the CHECK is dropped and made again), and
+# image_contents keeps only the core API's rows.
+ANALYSER_KINDS_0012 = (
+    'detector', 'open_vocab', 'region_stage', 'text_reader', 'vlm', 'classifier', 'probe',
+    'score', 'projection', 'capture_parser', 'encoder', 'face_detector', 'assist',
+    'raw_label_clustering', 'import', 'renditions',
+)  # fmt: skip
+NAMED_CHECKS_0012 = {'ck_analysers_kind', 'ck_image_contents_core_only'}

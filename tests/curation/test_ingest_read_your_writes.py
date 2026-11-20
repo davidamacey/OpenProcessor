@@ -1,111 +1,15 @@
-"""Read-your-writes, by caller. A batch ingest refreshes nothing (a bulk run reads none of its
-writes by search; a photo is searchable within the refresh interval). The callers that promise it
-refresh once before they answer: ``/ingest/image`` (in the route), and the landed-file flow of the
-upload receiver and ``/ingest/objects`` (``ingest_landed``). A refresh failure never fails an ingest. The
-open-vocabulary stamps are written in one bulk with ``refresh=wait_for``, so the drain's search
-sees every stamped image."""
+"""Read-your-writes of the open-vocabulary pass: its stamps are written in one bulk with
+``refresh=wait_for``, so the drain's search sees every stamped image. (An ingest refreshes nothing:
+a photo is on the record when its commit returns, lane S1a-ii.)"""
 
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 
 import pytest
-from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 
-from curation.ingest_fakes import _jpeg_bytes, _make_service
-from src.services.curation import open_vocab_ingest, upload_ingest
-
-
-if TYPE_CHECKING:
-    from _content_fake import PhotoFront
-
-
-class _Indices:
-    def __init__(self, fail: bool = False) -> None:
-        self.calls: list[str] = []
-        self._fail = fail
-
-    async def refresh(self, index: str, **_kw: Any) -> dict[str, Any]:
-        self.calls.append(index)
-        if self._fail:
-            raise OpenSearchConnectionError('N/A', 'refresh unavailable', OSError('refused'))
-        return {}
-
-
-def _upload_world(*, fail: bool = False) -> tuple[Any, Any]:
-    svc, os_fake, _ = _make_service()
-    os_fake.indices = _Indices(fail=fail)
-    return svc, os_fake
-
-
-async def _land(svc: Any, offline_photos: Any) -> Any:
-    return await upload_ingest.ingest_landed(
-        svc,
-        [offline_photos.file(_jpeg_bytes(seed=1))],
-        image_paths=['/a.jpg'],
-        source='upload',
-        identifiers=['a'],
-        run_id=None,
-    )
-
-
-@pytest.mark.asyncio
-async def test_a_batch_ingest_refreshes_nothing(offline_photos: Any) -> None:
-    svc, os_fake, _ = _make_service()
-    os_fake.indices = _Indices()
-    batch = await svc.ingest_batch(
-        [offline_photos.file(_jpeg_bytes(seed=s)) for s in (1, 2, 3)],
-        ['/tmp/a.jpg', '/tmp/b.jpg', '/tmp/c.jpg'],
-    )
-    assert batch.summary.successful == 3
-    assert os_fake.indices.calls == []
-
-
-@pytest.mark.asyncio
-async def test_landed_files_refresh_once_covering_both_indexes(offline_photos: Any) -> None:
-    svc, os_fake = _upload_world()
-    result = await _land(svc, offline_photos)
-    assert result.summary.successful == 1
-    assert len(os_fake.indices.calls) == 1
-    assert set(os_fake.indices.calls[0].split(',')) == {
-        svc.config.images_index,
-        svc.config.items_index,
-    }
-
-
-@pytest.mark.asyncio
-async def test_a_failing_refresh_does_not_fail_the_landed_ingest(offline_photos: Any) -> None:
-    svc, os_fake = _upload_world(fail=True)
-    result = await _land(svc, offline_photos)
-    assert result.status == 'success'
-    assert len(os_fake.indices.calls) == 1
-
-
-@pytest.mark.asyncio
-async def test_the_single_image_route_refreshes_before_it_answers(
-    photo_front: PhotoFront, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from src.routers.curation import ingest as route
-
-    svc, os_fake, _ = _make_service()
-    os_fake.indices = _Indices()
-
-    async def service(_opensearch: Any, _registry: Any) -> Any:
-        return svc
-
-    async def schedule(_opensearch: Any, _ids: list[str]) -> bool:
-        return False
-
-    monkeypatch.setattr(route, 'get_ingest_service', service)
-    monkeypatch.setattr(route, 'schedule_open_vocab_after_ingest', schedule)
-    answer = await route.curation_ingest_image(
-        route.IngestImageRequest(path=photo_front.put('one.jpg', _jpeg_bytes(seed=9))),
-        os_fake,
-        cast('Any', SimpleNamespace()),
-    )
-    assert answer.status == 'success'
-    assert len(os_fake.indices.calls) == 1
+from src.services.curation import open_vocab_ingest
 
 
 class _Bulk:

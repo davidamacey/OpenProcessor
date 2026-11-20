@@ -55,27 +55,3 @@ def test_timer_records_on_exception_and_does_not_swallow_it(
 def test_unknown_stage_is_rejected() -> None:
     with pytest.raises(ValueError, match='unknown stage'):
         stage_timing.stage_timer('not_a_stage')
-
-
-def test_bulk_index_is_timed() -> None:
-    import asyncio
-    from types import SimpleNamespace
-
-    from src.services.curation.ingest import CurationIngestService
-
-    class _Client:
-        async def bulk(self, **_kw):
-            return {'errors': False, 'items': []}
-
-    service = SimpleNamespace(
-        opensearch=_Client(),
-        config=SimpleNamespace(images_index='images', items_index='items'),
-        region_seed_status=None,
-        _CROP_HUMAN_FIELD_GUARDS=(),
-    )
-    before = _hist_count('opensearch_write')
-    result = asyncio.run(
-        CurationIngestService._bulk_index(service, {'image_id': 'i1'}, [])  # type: ignore[arg-type]
-    )
-    assert result['images_indexed'] == 1
-    assert _hist_count('opensearch_write') - before == 1

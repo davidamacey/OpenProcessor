@@ -39,7 +39,9 @@ class ImageContent(Base):
     """The exact-duplicate key of one stored image: the sampled ``imohash`` always, the SHA-256
     only once a second file with that ``imohash`` made it necessary (a confirmation, not the key).
 
-    ``image_path`` is where the stored bytes are read from when that confirmation needs them.
+    ``image_path`` is where the stored bytes are read from when that confirmation needs them. Only the
+    core API's global index keeps rows here (``project_id`` is NULL): a project's photos are ``photos``
+    rows since ``0012_ingest_cutover``.
     """
 
     __tablename__ = 'image_contents'
@@ -62,6 +64,7 @@ class ImageContent(Base):
         check('imohash', "imohash ~ '^[0-9a-f]{32}$'"),
         check('sha256', "content_sha256 IS NULL OR content_sha256 ~ '^[0-9a-f]{64}$'"),
         check('size', 'size_bytes >= 0'),
+        check('core_only', 'project_id IS NULL'),
     )
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)

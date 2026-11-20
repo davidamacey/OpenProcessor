@@ -59,6 +59,7 @@ WORKER_POOL_TIMEOUT_S = 30
 # TICK_POOL_TIMEOUT_S with a pool timeout instead of hanging the tick.
 TICK_POOL_SIZE = 4
 TICK_POOL_TIMEOUT_S = 5
+VECTOR_POOL_SIZE = 1
 
 _lock = threading.Lock()
 _engines: dict[tuple[str, int], Any] = {}
@@ -223,6 +224,30 @@ def new_tick_async_engine(application_name: str) -> AsyncEngine:
     )
 
 
+def new_vector_async_engine(application_name: str) -> AsyncEngine:
+    """The ``op_vector`` role's small autocommit pool for one event loop (15a section 6.1); the
+    caller disposes it. Only ``src/services/embedding_spaces/ddl.py`` uses it.
+
+    Straight to the database host: DDL never meets a transaction pooler. Autocommit, because
+    ``CREATE INDEX CONCURRENTLY`` cannot run in a transaction block; a caller that needs one
+    transaction takes ``engine.execution_options(isolation_level=...)``, which shares this pool
+    (https://docs.sqlalchemy.org/en/21/core/connections.html, "Setting Transaction Isolation Levels
+    including DBAPI Autocommit"). The role's own timeouts apply at login, so none are set here.
+    """
+    settings = DatabaseSettings.from_env()
+    return create_async_engine(
+        database_url(
+            settings,
+            'vector',
+            direct=True,
+            application_name=f'{application_name}-{os.getpid()}',
+        ),
+        connect_args={'connect_timeout': CONNECT_TIMEOUT_S},
+        isolation_level='AUTOCOMMIT',
+        **_pool_options(VECTOR_POOL_SIZE, timeout=WORKER_POOL_TIMEOUT_S),
+    )
+
+
 async def run_with_tick_engine[T](awaitable: Awaitable[T], application_name: str) -> T:
     """Await a tick's body with its own pooled engine bound; dispose it on every exit path."""
     engine = new_tick_async_engine(application_name)
@@ -312,6 +337,7 @@ __all__ = [
     'get_poll_engine',
     'get_sync_engine',
     'new_task_async_engine',
+    'new_vector_async_engine',
     'new_worker_async_engine',
     'one_off_connection',
     'run_with_engine',

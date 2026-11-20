@@ -48,9 +48,9 @@ class IngestImageResponse(BaseModel):
     # null otherwise. Lets a client group/label failures without parsing
     # `error`'s prose.
     error_kind: str | None = None
-    # The client-supplied identifier for a byte-upload ingest, where
-    # image_path is now the server-persisted path. Null for a server-path
-    # ingest (image_path already IS the client-meaningful identifier).
+    # The client-supplied identifier for a byte-upload ingest. Null for a server-path
+    # ingest (image_path already IS the client-meaningful identifier). image_path names only
+    # what the request named; the wire serves no stored key.
     source_identifier: str | None = None
     # The later detectors that failed for this image: the image still ingests with the boxes of
     # the other detectors, but a caller that asked for a detector needs to know it never ran.

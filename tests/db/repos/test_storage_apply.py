@@ -321,10 +321,28 @@ async def test_the_work_list_holds_photos_whose_analyser_is_not_the_current_one(
 
 async def test_a_photo_that_exists_is_not_stored_twice(world: World) -> None:
     new = photo_repo.NewPhoto(
-        wire(world.project, 'p0').hex, b'\x01' * 16, 'root/x.jpg', 1, 2, 3, 1, 'gpu', 'test'
+        wire(world.project, 'p0').hex,
+        b'\x01' * 16,
+        b'\x01' * 32,
+        'root/x.jpg',
+        1,
+        2,
+        3,
+        1,
+        'gpu',
+        'test',
     )
     fresh = photo_repo.NewPhoto(
-        wire(world.project, 'new').hex, b'\x02' * 16, 'root/y.jpg', 1, 2, 3, 1, 'gpu', 'test'
+        wire(world.project, 'new').hex,
+        b'\x02' * 16,
+        b'\x02' * 32,
+        'root/y.jpg',
+        1,
+        2,
+        3,
+        1,
+        'gpu',
+        'test',
     )
     async with async_session_factory()() as session, project_tx(session, world.project):
         stored = await photo_repo.insert_photos(session, world.project, [new, fresh])

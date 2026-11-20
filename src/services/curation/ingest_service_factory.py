@@ -15,7 +15,7 @@ from src.services.curation.ingest_policy_store import get_ingest_policy
 from src.services.curation.location_policy_store import get_location_policy
 
 
-async def get_ingest_service(opensearch: Any, registry: Any) -> CurationIngestService:
+async def get_ingest_service(registry: Any) -> CurationIngestService:
     """Refuses with 503 until the app has started and a detector is configured."""
     from src.app.resources import get_async_triton_pool, get_frame_engine_pool
     from src.main import app
@@ -43,7 +43,6 @@ async def get_ingest_service(opensearch: Any, registry: Any) -> CurationIngestSe
             ),
         )
     return CurationIngestService(
-        opensearch=opensearch,
         triton_pool=get_async_triton_pool(),
         registry=await registry.snapshot(),
         profile=profile,

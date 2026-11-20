@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import json
 
+import pytest
+
 from tests.release.test_acceptance_run import SLUG, P, _happy_routes, by_name, run
 
 
@@ -162,6 +164,20 @@ def test_dataset_import_skips_without_an_export(fake, tmp_path):
     routes[('GET', f'{P}/export/datasets')] = (200, {'datasets': [], 'count': 0})
     _proc, data = run(fake(routes), tmp_path, '--only', 'dataset_import')
     assert by_name(data)['dataset_import']['status'] == 'skip', data
+
+
+@pytest.mark.parametrize('phase', ['dataset_import', 'combine'])
+def test_both_phases_skip_while_the_api_refuses_import_labels(fake, tmp_path, phase):
+    routes = _import_routes(_classes('car'), fresh_classes=['car'])
+    routes[('GET', '/openapi.json')] = (
+        200,
+        {'openapi': '3.1.0', 'paths': {'/health': {}}, 'x': {'enum': ['import_labels_not_moved']}},
+    )
+    f = fake(routes)
+    proc, data = run(f, tmp_path, '--only', phase)
+    assert by_name(data)[phase]['status'] == 'skip', proc.stdout + proc.stderr
+    assert 'import labels move in lane S7a' in proc.stdout + proc.stderr
+    assert f.count('POST', f'/curation/projects/{SLUG}/datasets/preview') == 0
 
 
 def _combine_routes(*, target_classes: list[str], preview_classes: list[str] | None = None) -> dict:

@@ -376,14 +376,14 @@ def seed_vectors(ctx: SeedContext) -> None:
     ).fetchone()[0]
     app_role = DatabaseSettings.from_env().app_user
     for statement in vector_ddl.create_statements(
-        lock_key, SPACE_KEY, ctx.vector_dim, app_role=app_role
+        lock_key, 'item', SPACE_KEY, ctx.vector_dim, app_role=app_role
     ):
         conn.execute(statement)
     rng = random.Random(7)
     pool = ['[' + ','.join(f'{rng.uniform(-1, 1):.4f}' for _ in range(ctx.vector_dim)) + ']'
             for _ in range(VECTOR_POOL)]  # fmt: skip
     copy_rows(
-        conn, vector_ddl.qualified(lock_key, SPACE_KEY), ('subject_key', 'project_id', 'input_rev', 'embedding'),
+        conn, vector_ddl.qualified(lock_key, 'item', SPACE_KEY), ('subject_key', 'project_id', 'input_rev', 'embedding'),
         ((key, ctx.project, 0, pool[n % VECTOR_POOL]) for n, key in enumerate(ctx.item_keys)),
     )  # fmt: skip
     conn.commit()

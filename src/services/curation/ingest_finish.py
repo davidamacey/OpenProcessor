@@ -18,15 +18,10 @@
 * **The committer** takes the photos waiting in the inbox as one commit group when at least
   ``ceil(photos / 3)`` wait, or when every worker has ended. The third group waits for the last
   photo. Per group, in this order: the registry classes of the group's items are resolved (in
-  memory; one class transaction only for a label new to the project), the group transaction places,
-  claims and marks pending (:func:`~src.services.curation.ingest_index.commit_group`), the
-  documents are built and the photos written together
-  (:func:`~src.services.curation.ingest_index.write_group`). The next group starts when this one
-  is written; the stage workers keep the GPU busy meanwhile.
-* **The finish** (release the claims that must be released, announce every stored photo in one
-  transaction) runs once per request in a ``finally`` and survives a cancellation of the request
-  (:func:`~src.utils.task_group.finish_despite_cancel`): a stored photo never loses its events or
-  its claim release.
+  memory; one class transaction only for a label new to the project), then the group's record is
+  written in one transaction with its ``crop.created`` events
+  (:func:`~src.services.curation.ingest_index.commit_group`). The next group starts when this one
+  is stored; the stage workers keep the GPU busy meanwhile.
 
 Every task group goes through :func:`~src.utils.task_group.run_all`, which re-raises the first
 failure unchanged, so a pool timeout still reaches the 503 handlers of ``src/core/db_session.py``.
@@ -42,19 +37,19 @@ What a photo ends with when a step fails:
                               ``detector_infer`` (a model branch errored); others go on
     class create fails        the photos that carry that class name ``failed``
                               (``detector_infer``); others of the group go on
-    claim: content held       ``duplicate`` of the holder (``incomplete_write`` when the holder is
-    by another image          not stored whole); no pending row, no write
-    claim: key changed        ``failed`` (``bulk_index``); nothing stored
-    or refused
+    the same bytes stored     ``duplicate`` of the stored photo; nothing of this one is written
+    by another photo
+    its id taken meanwhile    ``failed`` (``bulk_index``); nothing stored; a retry resolves it
+    an object without a       ``failed`` (``detector_infer``); nothing of the photo is stored
+    known box origin
+    the group's transaction   run again photo by photo; a photo whose own transaction fails ends
+    fails                     ``failed`` (``bulk_index``), nothing of it stored
     group 1: pool timeout     the request fails (503): nothing was stored
     or no connection
     group 2 or 3: the same    the stored photos keep ``success``; the photos of that group and
                               every photo not yet committed answer ``failed`` /
                               ``database_busy``; the stage workers stop taking photos
-    OpenSearch write fails    ``failed`` (``bulk_index``); the claim is released only when the
-                              store refused the images doc (the rules of ``write_prepared``)
-    ``crop.created``          announced once, at the end, for every photo stored
-    publish fails             the request fails; documents and claims stay
+    ``crop.created``          written in the group's transaction, once per new item
 
 A photo of one content as another (byte-identical) answers ``duplicate`` from the first one's
 result; two photos with one ``imohash`` and other bytes finish in separate waves.
@@ -73,13 +68,7 @@ from src.core.logging import get_logger
 from src.domain.embedding_spaces import Target
 from src.services.curation.ingest_gpu_decode import engine_ready, require_engine_stage
 from src.services.curation.ingest_helpers import MAX_INGEST_CONCURRENCY
-from src.services.curation.ingest_index import (
-    IndexOutcome,
-    commit_group,
-    doc_context,
-    finish_commit,
-    write_group,
-)
+from src.services.curation.ingest_index import commit_group
 from src.services.curation.ingest_models import (
     ERROR_KIND_DATABASE_BUSY,
     ERROR_KIND_DETECTOR_INFER,
@@ -88,7 +77,7 @@ from src.services.curation.ingest_models import (
 from src.services.curation.ingest_stage import StagedPhoto, failed_result, stage_engine
 from src.services.curation.ops_metrics import record_ingest_result
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
-from src.utils.task_group import finish_despite_cancel, run_all
+from src.utils.task_group import run_all
 
 
 if TYPE_CHECKING:
@@ -132,8 +121,6 @@ class _Flow:
     inbox: asyncio.Queue[tuple[int, StagedPhoto] | None] = field(default_factory=asyncio.Queue)
     stop: asyncio.Event = field(default_factory=asyncio.Event)
     """Set when the database stopped taking commit groups: the workers take no more photos."""
-    written: list[IndexOutcome] = field(default_factory=list)
-    unclaimed: list[str] = field(default_factory=list)
     stored_groups: int = 0
 
 
@@ -182,7 +169,7 @@ async def _commit(
     flow: _Flow,
     group: list[tuple[int, StagedPhoto]],
 ) -> None:
-    """Resolve the classes of ``group``, run its transaction, write its photos."""
+    """Resolve the classes of ``group``, then store it in one transaction."""
     if flow.stop.is_set():
         for i, staged in group:
             flow.results[i] = _database_busy(jobs[i], staged)
@@ -200,8 +187,7 @@ async def _commit(
         return
     prepared = [s.prepared for _, s in live]
     try:
-        shared = await doc_context(service, prepared)
-        claims = await commit_group(service, prepared)
+        outcomes = await commit_group(service, prepared)
     except _DATABASE_BUSY as exc:
         if flow.stored_groups == 0:
             raise  # nothing of this request is stored: the 503 handlers answer, the client resends
@@ -210,7 +196,6 @@ async def _commit(
         for i, staged in live:
             flow.results[i] = _database_busy(jobs[i], staged)
         return
-    outcomes = await write_group(service, prepared, claims, shared, flow.written, flow.unclaimed)
     flow.stored_groups += 1
     for (i, staged), outcome in zip(live, outcomes, strict=True):
         flow.results[i] = _finalize(outcome.result, staged)
@@ -259,14 +244,10 @@ async def finish_photos(
     for i in range(len(jobs)):
         todo.put_nowait(i)
     n_workers = min(MAX_INGEST_CONCURRENCY, len(jobs))
-    try:
-        await run_all(
-            [_stage_worker(service, jobs, todo, flow, ready=ready) for _ in range(n_workers)]
-            + [_committer(service, jobs, flow, n_workers)]
-        )
-    finally:
-        if flow.written or flow.unclaimed:
-            await finish_despite_cancel(finish_commit(service, flow.written, flow.unclaimed))
+    await run_all(
+        [_stage_worker(service, jobs, todo, flow, ready=ready) for _ in range(n_workers)]
+        + [_committer(service, jobs, flow, n_workers)]
+    )
     results: list[IngestResult] = []
     for i, done in enumerate(flow.results):
         if done is None and not flow.stop.is_set():

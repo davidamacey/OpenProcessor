@@ -22,7 +22,7 @@ from src.config import get_curation_config
 from src.core.disk_space import DISK_GUARD
 from src.routers._errors import server_error
 from src.routers.curation._api_error import api_error
-from src.routers.curation._common import OpenSearchDep, RegistryDep, router
+from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._common_models import (
     CurationBatchIngestResponse as _BatchIngestResponse,
     batch_response,
@@ -68,7 +68,6 @@ def _check_allowed(config: S3Config, bucket: str, key: str) -> None:
 @router.post('/ingest/objects', dependencies=[DISK_GUARD], response_model=_BatchIngestResponse)
 async def curation_ingest_objects(
     body: IngestObjectsRequest,
-    opensearch: OpenSearchDep,
     registry: RegistryDep,
 ) -> _BatchIngestResponse:
     """Fetch and ingest a batch of objects. A per-object failure (gone, forbidden,
@@ -86,11 +85,10 @@ async def curation_ingest_objects(
         )
     for item in body.items:
         _check_allowed(s3, item.bucket, item.key)
-    service = await get_ingest_service(opensearch, registry)
+    service = await get_ingest_service(registry)
     refs = [ObjectRef(i.bucket, i.key, i.etag.strip('"'), i.version_id, i.size) for i in body.items]
     outcome = await ingest_objects(
         service,
-        opensearch,
         refs,
         accepted_extensions=cfg.upload_accepted_extensions,
         source=body.source,

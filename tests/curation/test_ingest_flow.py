@@ -1,12 +1,11 @@
 """The per-photo flow of an ingest request: each photo moves on its own from the engine's answer to
-its write, the database work runs in at most three commit groups, the answers follow the table of
-``src/services/curation/ingest_finish.py``, and the finish survives a cancellation."""
+its write, the database work runs in at most three commit groups (each one transaction of the record,
+its events inside), and the answers follow the table of ``src/services/curation/ingest_finish.py``."""
 
 from __future__ import annotations
 
 import asyncio
 import dataclasses
-import types
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -17,14 +16,15 @@ from sqlalchemy.exc import TimeoutError as PoolTimeoutError
 from curation.engine_fakes import engine_service, register
 from curation.ingest_fakes import _jpeg_bytes, _two_class_registry
 from curation.ingest_session_fakes import Sessions, count_sessions
-from src.domain.embedding_state import EMBEDDED
+from src.domain.embedding_state import EMBEDDED, FAILED
 from src.services.curation import ingest_gpu_decode, ingest_index
 from src.services.curation.ingest_policy import EmbeddingPolicy, IngestPolicy, select_for_embedding
-from src.services.near_duplicates import ingest_claim
 
 
 if TYPE_CHECKING:
     from pathlib import Path
+
+    from _record_fake import Record
 
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
@@ -38,8 +38,8 @@ def _fresh_ready_cache() -> Any:
 
 
 @pytest.fixture
-def sessions(monkeypatch: pytest.MonkeyPatch) -> Sessions:
-    return count_sessions(monkeypatch)
+def sessions(monkeypatch: pytest.MonkeyPatch, record_rows: Record) -> Sessions:
+    return count_sessions(monkeypatch, record_rows)
 
 
 def _photos(sizes: dict[bytes, tuple[int, int]], n: int, *, seed0: int = 1) -> list[bytes]:
@@ -72,17 +72,17 @@ async def _until(condition: Any, seconds: float = 10.0) -> None:
 
 @pytest.mark.asyncio
 async def test_the_first_photo_is_written_before_the_last_photos_engine_answer(
-    tmp_path: Path,
+    tmp_path: Path, record_rows: Record
 ) -> None:
-    svc, os_fake, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
     photos = _photos(sizes, 6)
     last = photos[-1]
     engine.gates[last] = asyncio.Event()
     written_before_last_answer: list[int] = []
 
     async def release_the_last_photo_once_a_document_exists() -> None:
-        await _until(lambda: bool(os_fake.images))
-        written_before_last_answer.append(len(os_fake.images))
+        await _until(lambda: bool(record_rows.photos))
+        written_before_last_answer.append(len(record_rows.photos))
         engine.gates[last].set()
 
     releaser = asyncio.create_task(release_the_last_photo_once_a_document_exists())
@@ -97,11 +97,15 @@ async def test_the_first_photo_is_written_before_the_last_photos_engine_answer(
 @pytest.mark.parametrize('n', [1, 8, 32, 64])
 @pytest.mark.asyncio
 async def test_sessions_per_request_follow_the_formula_whatever_the_photo_count(
-    sessions: Sessions, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, n: int
+    sessions: Sessions,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    n: int,
+    record_rows: Record,
 ) -> None:
-    """Fresh photos in a warm project: the lookup, one transaction per commit group (at most 3),
-    the events' publish: at most 5, one at a time."""
-    svc, os_fake, _triton, engine, sizes = engine_service(tmp_path)
+    """Fresh photos in a warm project: the lookup and one transaction per commit group (at most 3,
+    the events inside it): at most 4, one at a time."""
+    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
     _one_at_a_time(engine)
     groups: list[int] = []
     real_commit_group = ingest_index.commit_group
@@ -113,12 +117,13 @@ async def test_sessions_per_request_follow_the_formula_whatever_the_photo_count(
     monkeypatch.setattr('src.services.curation.ingest_finish.commit_group', counted)
     result = await svc.ingest_batch(offline_files(_photos(sizes, n)), _paths(n))
     assert result.summary.successful == n
-    assert len(os_fake.images) == n
+    assert len(record_rows.photos) == n
     assert 1 <= len(groups) <= 3
     assert sum(groups) == n
     assert len(groups) == (1 if n == 1 else len(groups))
-    assert sessions.opened == 1 + len(groups) + 1  # lookup, the groups, the one publish
-    assert sessions.opened <= 5
+    assert sessions.opened == 1 + len(groups)  # the lookup, the groups (events inside)
+    assert sessions.opened <= 4
+    assert len(record_rows.events) == n  # one crop.created per new item, in its group's session
     assert sessions.peak == 1  # one connection at a time, not one per photo
 
 
@@ -133,35 +138,35 @@ async def test_a_duplicate_rich_batch_opens_the_sessions_of_its_distinct_photos(
     result = await svc.ingest_batch(offline_files(batch), _paths(len(batch)))
     assert result.summary.successful == 8
     assert result.summary.duplicates == 24
-    assert sessions.opened <= 5
+    assert sessions.opened <= 4
     assert sessions.peak == 1
 
 
 @pytest.mark.asyncio
 async def test_a_pool_timeout_in_the_first_group_is_a_503_with_nothing_stored(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record_rows: Record
 ) -> None:
-    svc, os_fake, _triton, _engine, sizes = engine_service(tmp_path)
+    svc, _os, _triton, _engine, sizes = engine_service(tmp_path)
 
     async def busy(*_a: Any) -> Any:
         raise PoolTimeoutError('QueuePool limit reached')
 
-    monkeypatch.setattr(ingest_claim, 'claim_and_mark_in_session', busy)
+    monkeypatch.setattr(ingest_index, 'lock_imohashes', busy)
     with pytest.raises(PoolTimeoutError):  # through run_all's unwrap: the 503 handler answers
         await svc.ingest_batch(offline_files(_photos(sizes, 3)), _paths(3))
-    assert not os_fake.images
+    assert not record_rows.photos
 
 
 @pytest.mark.asyncio
 async def test_a_pool_timeout_in_the_second_group_keeps_the_first_groups_photos(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, record_rows: Record
 ) -> None:
-    svc, os_fake, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
     photos = _photos(sizes, 6)
     for data in photos[2:]:
         engine.gates[data] = asyncio.Event()  # the later photos reach the engine's answer late
     calls = [0]
-    real = ingest_claim.claim_and_mark_in_session
+    real = record_rows.lock_imohashes
 
     async def second_group_busy(*args: Any) -> Any:
         calls[0] += 1
@@ -169,16 +174,10 @@ async def test_a_pool_timeout_in_the_second_group_keeps_the_first_groups_photos(
             raise PoolTimeoutError('QueuePool limit reached')
         return await real(*args)
 
-    monkeypatch.setattr(ingest_claim, 'claim_and_mark_in_session', second_group_busy)
-    announced: list[str] = []
-
-    async def publish(crops: Any) -> None:
-        announced.extend(crop_id for crop_id, _path in crops)
-
-    svc._publish_created = publish
+    monkeypatch.setattr(ingest_index, 'lock_imohashes', second_group_busy)
 
     async def release_the_rest_after_the_first_group() -> None:
-        await _until(lambda: len(os_fake.images) >= 2)
+        await _until(lambda: len(record_rows.photos) >= 2)
         for data in photos[2:]:
             engine.gates[data].set()
 
@@ -189,61 +188,16 @@ async def test_a_pool_timeout_in_the_second_group_keeps_the_first_groups_photos(
     assert by_status[:2] == [('success', None)] * 2
     assert by_status[2:] == [('failed', 'database_busy')] * 4
     assert result.status == 'partial'
-    assert len(os_fake.images) == 2
-    assert sorted(announced) == sorted(os_fake.items)  # the stored photos' events went out
+    assert len(record_rows.photos) == 2
+    # the stored photos' events went out with them
+    assert sorted(crop for crop, _image in record_rows.events) == sorted(record_rows.items)
 
 
 @pytest.mark.asyncio
-async def test_open_vocabulary_is_scheduled_for_the_stored_photos_of_a_partial_answer(
-    tmp_path: Path, offline_photos: Any, monkeypatch: pytest.MonkeyPatch
+async def test_a_failure_of_one_photo_never_cancels_the_photos_around_it(
+    tmp_path: Path, record_rows: Record
 ) -> None:
-    from src.services.curation import upload_ingest
-
-    svc, os_fake, _triton, engine, sizes = engine_service(tmp_path)
-    photos = _photos(sizes, 6)
-    for data in photos[2:]:
-        engine.gates[data] = asyncio.Event()
-    calls = [0]
-    real = ingest_claim.claim_and_mark_in_session
-
-    async def second_group_busy(*args: Any) -> Any:
-        calls[0] += 1
-        if calls[0] == 2:
-            raise PoolTimeoutError('busy')
-        return await real(*args)
-
-    monkeypatch.setattr(ingest_claim, 'claim_and_mark_in_session', second_group_busy)
-    scheduled: list[list[str]] = []
-
-    async def schedule(_opensearch: Any, image_ids: list[str]) -> bool:
-        scheduled.append(list(image_ids))
-        return True
-
-    monkeypatch.setattr(upload_ingest, 'schedule_open_vocab_after_ingest', schedule)
-
-    async def release() -> None:
-        await _until(lambda: len(os_fake.images) >= 2)
-        for data in photos[2:]:
-            engine.gates[data].set()
-
-    releaser = asyncio.create_task(release())
-    result = await upload_ingest.ingest_landed(
-        svc,
-        [offline_photos.file(data) for data in photos],
-        image_paths=[f'/u{i}.jpg' for i in range(len(photos))],
-        source='upload',
-        identifiers=[f'u{i}' for i in range(len(photos))],
-        run_id=None,
-    )
-    await releaser
-    stored = sorted(r.image_id for r in result.results if r.status == 'success')
-    assert len(stored) == 2
-    assert [sorted(ids) for ids in scheduled] == [stored]
-
-
-@pytest.mark.asyncio
-async def test_a_failure_of_one_photo_never_cancels_the_photos_around_it(tmp_path: Path) -> None:
-    svc, os_fake, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
     photos = _photos(sizes, 5)
     original = engine.infer
 
@@ -263,50 +217,28 @@ async def test_a_failure_of_one_photo_never_cancels_the_photos_around_it(tmp_pat
         'success',
         'success',
     ]
-    assert len(os_fake.images) == 4
-
-
-@pytest.mark.asyncio
-async def test_the_finish_survives_two_cancellations_of_the_request(tmp_path: Path) -> None:
-    """A stored photo never loses its events: the finish runs to its end although the task
-    awaiting the request is cancelled, and again."""
-    svc, os_fake, _triton, _engine, sizes = engine_service(tmp_path)
-    started = asyncio.Event()
-    release = asyncio.Event()
-    announced: list[str] = []
-
-    async def publish(crops: Any) -> None:
-        started.set()
-        await release.wait()
-        announced.extend(crop_id for crop_id, _path in crops)
-
-    svc._publish_created = publish
-    (photo,) = _photos(sizes, 1)
-    task = asyncio.create_task(svc.ingest_batch(offline_files([photo]), _paths(1)))
-    async with asyncio.timeout(10):
-        await started.wait()
-    task.cancel()
-    await asyncio.sleep(0)
-    task.cancel()  # the second cancellation, while the events are being announced
-    await asyncio.sleep(0)
-    assert announced == []
-    release.set()
-    with pytest.raises(asyncio.CancelledError):
-        await task
-    assert sorted(announced) == sorted(os_fake.items)
-    assert len(announced) == 1
+    assert len(record_rows.photos) == 4
 
 
 def _name_registry_service(tmp_path: Path, *, assigns_class: bool, mode: str, classes: list[str]):
     labels = tmp_path / 'labels.txt'
     labels.write_text('gadget\nWidget Thing\n')
-    svc, os_fake, _triton, engine, sizes = engine_service(tmp_path, registry=_two_class_registry())
+    svc, _os, _triton, engine, sizes = engine_service(tmp_path, registry=_two_class_registry())
     svc.registry.classes[1].class_name = 'widget_thing'
     profile = dataclasses.replace(svc.profile, assigns_class=assigns_class, labels_path=str(labels))
     svc.profile = profile
     svc.detector.profile = profile
     svc.policy = IngestPolicy(embedding=EmbeddingPolicy(mode=mode, classes=classes))
-    return svc, os_fake, engine, sizes
+    return svc, engine, sizes
+
+
+def _the_one_item(record: Record) -> tuple[dict[str, Any], list[float] | None, str | None]:
+    """The one item's detection row, its vector in the item space and its gap reason."""
+    [(key, _photo)] = list(record.items.values())
+    [detection] = record.detections
+    [item_space] = [s for s in record.spaces if s.target == 'item']
+    vector = record.vectors.get(item_space.space_key, {}).get(key)
+    return detection, vector, record.gaps.get(item_space.id, {}).get(key)
 
 
 @pytest.mark.parametrize('assigns_class', [True, False])
@@ -321,23 +253,16 @@ def _name_registry_service(tmp_path: Path, *, assigns_class: bool, mode: str, cl
     ],
 )
 @pytest.mark.asyncio
-async def test_the_embedding_mask_and_the_region_seed_equal_resolving_classes_first(
+async def test_the_embedding_mask_equals_resolving_classes_first(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     assigns_class: bool,
     mode: str,
     classes: list[str],
+    record_rows: Record,
 ) -> None:
-    from src.config.region_fields import get_region_fields
-    from src.services.curation import item_doc
-
     monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
-    monkeypatch.setattr(
-        item_doc,
-        'get_active_region_profile',
-        lambda: types.SimpleNamespace(parent_classes=['widget_thing']),
-    )
-    svc, os_fake, _engine, sizes = _name_registry_service(
+    svc, _engine, sizes = _name_registry_service(
         tmp_path, assigns_class=assigns_class, mode=mode, classes=classes
     )
     (photo,) = _photos(sizes, 1)
@@ -351,27 +276,29 @@ async def test_the_embedding_mask_and_the_region_seed_equal_resolving_classes_fi
     )
     await svc.resolve_classes([reference])
     expected_state = select_for_embedding(reference, svc.policy.embedding, 640, 480)[0]
-    expected_region = item_doc.region_seed_status(reference[0])
 
     result = await svc.ingest_batch(offline_files([photo]), _paths(1))
     assert result.summary.successful == 1
-    [doc] = list(os_fake.items.values())
-    assert doc['embedding_state'] == expected_state
-    assert ('pe_embedding' in doc) == (expected_state == EMBEDDED)
-    assert doc['class_name'] == reference[0].class_name == 'widget_thing'
-    stored_region = doc.get(get_region_fields().status)
-    assert (None if expected_region is None else expected_region.value) == stored_region
+    detection, vector, gap = _the_one_item(record_rows)
+    assert (vector is not None) == (expected_state == EMBEDDED)
+    if expected_state != EMBEDDED:
+        assert gap == ('failed' if expected_state == FAILED else 'not_selected')
+    assert detection['class_name'] == reference[0].class_name == 'widget_thing'
 
 
 @pytest.mark.parametrize(('classes', 'embedded'), [(['widget_thing'], True), (['gadget'], False)])
 @pytest.mark.asyncio
 async def test_a_plan_that_skips_a_class_leaves_that_crop_without_a_vector_and_unshifted(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, classes: list[str], embedded: bool
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    classes: list[str],
+    embedded: bool,
+    record_rows: Record,
 ) -> None:
     """With ``embed_classes`` the engine answers only the picked rows; the API must read each
     detection's own row (here the one detection is the only row or no row), never a shifted one."""
     monkeypatch.setenv('OP_TRITON_MODEL_REPO', str(tmp_path))
-    svc, os_fake, engine, sizes = _name_registry_service(
+    svc, engine, sizes = _name_registry_service(
         tmp_path, assigns_class=False, mode='selected', classes=classes
     )
     (photo,) = _photos(sizes, 1)
@@ -379,8 +306,23 @@ async def test_a_plan_that_skips_a_class_leaves_that_crop_without_a_vector_and_u
     assert result.summary.successful == 1
     [call] = engine.calls
     assert call['plan'].embed_classes == (frozenset({1}) if embedded else frozenset({0}))
-    [doc] = list(os_fake.items.values())
-    assert ('pe_embedding' in doc) == embedded
-    assert doc['embedding_state'] == (EMBEDDED if embedded else 'not_selected')
+    _detection, vector, gap = _the_one_item(record_rows)
+    assert (vector is not None) == embedded
+    assert gap == (None if embedded else 'not_selected')
     if embedded:
-        assert doc['pe_embedding'] == pytest.approx([0.0, 1.0, 0.0])
+        assert vector == pytest.approx([0.0, 1.0, 0.0])
+
+
+@pytest.mark.asyncio
+async def test_an_answer_without_its_frame_fails_the_photo_and_stores_nothing(
+    tmp_path: Path, record_rows: Record
+) -> None:
+    """The orientation the pixels are in comes from the engine (lane N1), never from EXIF here: an
+    answer without it is refused (fail closed)."""
+    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
+    engine.frame = None
+    result = await svc.ingest_batch(offline_files(_photos(sizes, 1)), _paths(1))
+    [photo] = result.results
+    assert (photo.status, photo.error_kind) == ('failed', 'decode_failed')
+    assert 'orientation frame' in (photo.error or '')
+    assert record_rows.photos == {}

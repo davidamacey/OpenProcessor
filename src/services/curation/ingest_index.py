@@ -1,79 +1,108 @@
-"""The index half of ingest: everything after a detector (or a dataset
-label) has produced items for one decoded image.
+"""The index half of ingest: everything after a detector (or a dataset) has produced items for one
+decoded image, up to the record.
 
-:class:`~src.services.curation.ingest.CurationIngestService` splits one
-image's ingest into ``ingest_image`` (decode, dedup, image identity) and
-:func:`index_items` (this module): per-crop and whole-frame PE embeddings,
-rank/blur quality, the serving-partition placement, the crop cache, item docs and the
-bulk index. ``ingest_one`` runs ``ingest_image`` -> detector ->
-``index_items``; a dataset import runs ``ingest_image`` -> its own
-label boxes -> the same ``index_items``, so an imported item is built by
-exactly the code a detected one is.
+:class:`~src.services.curation.ingest.CurationIngestService` splits one image's ingest into
+``ingest_image`` (decode, dedup, image identity) and :func:`index_items` (this module): per-crop
+and whole-frame PE vectors, blur quality, the object ids, then :func:`commit_group`, which stores a
+group of photos in ONE transaction of the bound project or none of it (15a section 7):
+
+1. the analysers the rows name (each detector of a box-origin pair, the open-vocabulary run that
+   found a photo's objects, the renditions table, the capture reader), before any lock; an object
+   of any other origin fails its photo;
+2. the ``imohash`` locks of the new photos (rank 3), sorted;
+3. a stored photo with the same SHA-256 answers ``duplicate``; an id another photo took meanwhile
+   (an ``imohash`` collision stored first) fails that photo, a retry resolves it;
+4. the original-hash locks (``LIBRARY_ORIGINAL_HASH``) of the photos it inserts, then the photo rows;
+5. :func:`~src.services.record.attach.attach` (the photo locks, rank 5, then the items): the found
+   objects become items with their ``detections`` rows, the ``photo_derivatives`` and
+   ``photo_capture`` rows, and the fold;
+6. the vectors of the new items and photos in the project's primary spaces (a subject without one
+   gets its gap), the analysis ledger, the near-duplicate pending marks and one ``crop.created``
+   event per new item; the wake-up follows the commit.
+
+A photo's own refusal (a duplicate, a taken id, an object with no box origin) is a value; a
+database failure of the whole group runs the group again photo by photo, so one photo cannot fail
+the others. A pool timeout and a lost connection raise (the request answers 503).
 """
 
 from __future__ import annotations
 
+import dataclasses
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
-from opensearchpy.exceptions import OpenSearchException
-from sqlalchemy.exc import SQLAlchemyError, TimeoutError as PoolTimeoutError
+from sqlalchemy.exc import OperationalError, SQLAlchemyError, TimeoutError as PoolTimeoutError
 
-from src.clients.curation_opensearch.capture_fields import capture_image_block, capture_item_fields
-from src.core.logging import get_logger, get_request_id
+from src.config.project_context import current_project, current_project_key
+from src.core.logging import get_logger
+from src.db.repos.analysers import (
+    LedgerEntry,
+    get_or_create_analyser,
+    record_ledger,
+    renditions_analyser,
+)
+from src.db.repos.embedding_spaces import list_spaces
+from src.db.repos.photos import (
+    NewPhoto,
+    insert_photos,
+    lock_imohashes,
+    lock_original_hashes,
+    photo_keys_by_image_id,
+    photos_by_sha256,
+)
+from src.db.repos.results import ResultWrite
+from src.db.repos.vectors import VectorRow, insert_vectors, missing_vector_tables, record_gaps
 from src.db.session import async_session_factory, project_tx
-from src.domain.embedding_spaces import Target
+from src.domain.embedding_spaces import Role, Target
 from src.domain.embedding_state import EMBEDDED, FAILED
-from src.domain.location_policy import apply_location_policy
 from src.services.clustering.assign import place_new
 from src.services.config_store.bound_project import bound_project_id
-from src.services.curation.image_completeness import holders_completeness
+from src.services.curation.ingest_detector_items import detector_identity
 from src.services.curation.ingest_models import (
     ERROR_KIND_BLUR,
     ERROR_KIND_BULK_INDEX,
-    ERROR_KIND_INCOMPLETE_WRITE,
+    ERROR_KIND_DETECTOR_INFER,
     DetectorError,
     IngestResult,
 )
 from src.services.curation.ingest_policy import select_for_embedding
-from src.services.curation.ingest_writer import REPAIR_AFTER_S, IngestWriteError, RepairTarget
-from src.services.curation.item_doc import (
-    DetectedItem,
-    build_image_doc,
-    build_item_doc,
-    detector_crop_id,
-    region_seed_status,
-)
-from src.services.curation.ops_metrics import count_batch_fallback, count_whole_event
+from src.services.curation.item_doc import DetectedItem, detector_crop_id
+from src.services.curation.ops_metrics import count_batch_fallback
 from src.services.detection.crop_quality import blur_ratio
 from src.services.detection.geometry import bbox_norm as _bbox_norm_fn
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
-from src.services.embedding_spaces.readers import WriteFields, frame_vector_field, item_write_fields
-from src.services.near_duplicates import content_key, ingest_claim
-from src.services.near_duplicates.content_key import ClaimOutcome, ContentClaim
-from src.services.near_duplicates.ingest_claim import PhotoWrite
+from src.services.events.publish import apublish_crops_created
+from src.services.near_duplicates.content_key import IMOHASH_COLLISIONS, content_image_id
+from src.services.near_duplicates.pending import enqueue_pending
+from src.services.record.attach import FoundObject, attach
+from src.services.record.context import fold_context
+from src.services.rejections import rejection
+from src.services.source_backfill.capture import capture_analyser, capture_row
 from src.utils.retry import TRITON_CALL_ERRORS
 from src.utils.stage_timing import stage_timer
-from src.utils.task_group import run_all
 
 
 # What the Laplacian-variance maths raises: a missing engine frame, a degenerate frame.
 BLUR_ERRORS = (ValueError, ArithmeticError)
 
+#: Failures of the whole connection, not of a photo: the 503 handlers answer them.
+_DATABASE_DOWN = (PoolTimeoutError, OperationalError)
+
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
+    import numpy as np
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.repos.embedding_spaces import SpaceRow
     from src.domain.capture_metadata import CaptureMetadata
     from src.domain.content_ref import ContentRef
     from src.services.clustering.assign import Placement
     from src.services.curation.ingest import CurationIngestService
     from src.services.curation.ingest_gpu_decode import GpuDecodeFrame
+    from src.services.record.attach import AttachOutcome
 
 
 logger = get_logger(__name__)
@@ -83,39 +112,27 @@ logger = get_logger(__name__)
 class ImageContext:
     """One image the engine decoded, ready for :func:`index_items`.
 
-    ``created`` is False when the content lookup resolved the file to an
-    image doc that already exists (exact-content dedup): its ``image_id`` and
-    ``image_path`` are the existing doc's, and ``index_items`` writes no
-    images doc for it.
+    ``created`` is False when the content lookup resolved the file to a photo the project already
+    stores: its objects are attached to that photo and no photo row is written.
     """
 
     image_id: str
     image_path: str
+    """What the request named (a path, an upload's file name): echoed in the result, never stored."""
     created: bool
     width: int
     height: int
     imohash: str
     content: ContentRef
-    """The file's content: the claim compares its SHA-256 with a stored file's on an ``imohash``
-    match."""
     source: str
     source_identifier: str | None = None
     ingest_run_id: str | None = None
     gpu_frame: GpuDecodeFrame | None = None
-    dataset_split: str | None = None
-    """The split the images doc is filed under (a dataset import's); items
-    indexed on this image later inherit it."""
-    image_extra: dict[str, Any] = field(default_factory=dict)
-    """Extra fields merged into the images doc this call creates."""
     decode_route: str | None = None
-    """Which decode route the pixels took (:mod:`src.domain.decode_route`); stored on a created images doc."""
+    """Which decode route the pixels took (:mod:`src.domain.decode_route`); stored on a new photo."""
     capture: CaptureMetadata | None = None
-    """The file's capture metadata as read, location included (``repr`` hides it); ``None`` for
-    an image that already has a doc, whose capture is already stored."""
-    repair: RepairTarget | None = None
-    """The stored image this ingest completes (``created`` is False: its doc exists, written
-    incomplete by an ingest that failed or was killed). Its items are written and its list set;
-    no other field of the doc is written."""
+    """The file's capture metadata as read, location included (``repr`` hides it); ``None`` for a
+    photo the project already stores."""
 
     def require_frame(self) -> GpuDecodeFrame:
         """The engine's frame; raises when none was attached (a context is indexed only after the
@@ -130,58 +147,21 @@ class ImageContext:
 class IndexOutcome:
     result: IngestResult
     crop_ids: list[str] = field(default_factory=list)
+    """The wire id of each object's item, in the order of the photo's objects."""
     created_ids: list[str] = field(default_factory=list)
+    """The items this ingest created."""
 
 
 async def place_vectors(item_ids: Sequence[str], vectors: np.ndarray) -> list[Placement]:
     """Place items by the serving partition's prototypes (4F ``assign.place_new``) in a read of
     their own; empty when the project has no serving partition for the item target. A failure of
     the read refuses the call: a placement that silently vanished would leave an item looking
-    unclustered. Ingest places inside its group transaction (:func:`place_prepared`); this is
-    the re-embed pass's read."""
+    unclustered. This is the re-embed pass's read."""
     project = await bound_project_id()
     async with async_session_factory()() as session, project_tx(session, project):
         return await place_new(
             session, project=project, target='item', item_ids=item_ids, vectors=vectors
         )
-
-
-async def place_prepared(
-    service: CurationIngestService,
-    prepared: Sequence[PreparedImage],
-    session: AsyncSession,
-    project: uuid.UUID,
-) -> None:
-    """Stamp every embedded item of the group with its place in the serving partition, all in one
-    read in the caller's transaction: the prototypes are read once, not once per photo.
-
-    Nothing is written for an item without a vector, and for all of them when the project has no
-    serving partition for the item target (an unclustered project behaves as before). A failure
-    of the read raises: a placement that silently vanished would leave an item looking
-    unclustered.
-    """
-    if not service.policy.clustering.automatic:
-        return
-    owners = [
-        (p.cids[i], item)
-        for p in prepared
-        for i, item in enumerate(p.items)
-        if item.pe_embedding is not None
-    ]
-    if not owners:
-        return
-    with stage_timer('placement'):
-        placements = await place_new(
-            session,
-            project=project,
-            target='item',
-            item_ids=[item_id for item_id, _ in owners],
-            vectors=np.asarray([item.pe_embedding for _, item in owners], dtype=np.float32),
-        )
-    if not placements:
-        return
-    for (_, item), placement in zip(owners, placements, strict=True):
-        item.placement = placement
 
 
 async def embed_items(
@@ -226,56 +206,51 @@ async def _whole_frame_vector(service: CurationIngestService, ctx: ImageContext)
         return None
 
 
-async def _held_elsewhere(
-    service: CurationIngestService, ctx: ImageContext, holder: str
-) -> IndexOutcome:
-    """Another copy claimed this content first: nothing of this one is written. The answer is
-    ``duplicate`` only when that image is whole (the rule of the content lookup, the same
-    function); a holder that has claimed and not written yet, or whose items are not all there,
-    is ``incomplete_write``: send the file again later."""
-    try:
-        state = (
-            await holders_completeness(
-                service.opensearch,
-                service.config.images_index,
-                service.config.items_index,
-                [holder],
-                repair_after_s=REPAIR_AFTER_S,
-            )
-        )[holder]
-    except OpenSearchException as exc:
-        logger.error('ingest_holder_check_failed', path=ctx.image_path, error=str(exc))
-        return _failed_write(ctx, exc, ERROR_KIND_BULK_INDEX)
-    if state != 'complete':
-        count_whole_event('held_back')
-        msg = f'image {holder} holds these bytes and is not stored whole yet; retry later'
-        return _failed_write(ctx, ValueError(msg), ERROR_KIND_INCOMPLETE_WRITE)
-    return IndexOutcome(
-        result=IngestResult(
-            status='duplicate',
-            image_id=holder,
-            image_path=ctx.image_path,
-            source_identifier=ctx.source_identifier,
-            imohash=ctx.imohash,
-        )
-    )
+@dataclass(frozen=True)
+class OpenVocabOrigin:
+    """The open-vocabulary run that found an image's objects. Its analyser is a row of kind
+    ``open_vocab`` whose name and version are the set and its revision (15a section 2.3), with
+    ``params`` (the segmenter and the set's body) as its configuration. The run's objects name
+    ``(set, revision)`` as their box origin; the prompt (``source_prompt``) and the mask outline
+    (``mask_polygon``, points) of each ride in its ``extra_fields``."""
+
+    set_name: str
+    revision: str
+    params: Mapping[str, Any]
+
+    @property
+    def pair(self) -> tuple[str, str]:
+        return (self.set_name, self.revision)
 
 
 @dataclass
 class PreparedImage:
-    """One image with everything computed before its documents are built: embeddings, blur, ids."""
+    """One image with everything computed before its record is written: vectors, blur, ids."""
 
     ctx: ImageContext
     items: list[DetectedItem]
     cids: list[str]
     bnorms: list[list[float]]
-    areas: list[float]
-    rank_by_idx: dict[int, int]
     full_var: float
     box_vars: list[float | None]
     whole_frame_embedding: Any
-    seed_region: bool
     detector_errors: list[DetectorError]
+    open_vocab: OpenVocabOrigin | None = None
+    """The run that found the objects when it is an open-vocabulary run, not a detector."""
+
+
+def _result(ctx: ImageContext, status: str, **fields: Any) -> IngestResult:
+    return IngestResult(
+        status=status,
+        image_path=ctx.image_path,
+        source_identifier=ctx.source_identifier,
+        imohash=ctx.imohash,
+        **fields,
+    )
+
+
+def _failed(ctx: ImageContext, message: str, kind: str) -> IndexOutcome:
+    return IndexOutcome(result=_result(ctx, 'failed', error=message, error_kind=kind))
 
 
 async def prepare_image(
@@ -283,366 +258,469 @@ async def prepare_image(
     ctx: ImageContext,
     items: list[DetectedItem],
     *,
-    seed_region: bool = True,
     detector_errors: list[DetectorError] | None = None,
+    open_vocab: OpenVocabOrigin | None = None,
 ) -> PreparedImage | IndexOutcome:
     """Embed, score and name the items of one decoded image; a failed result when the blur
     cannot be computed."""
     frame = ctx.require_frame()
-    full_w, full_h = ctx.width, ctx.height
-    image_path = ctx.image_path
-    await embed_items(service, items, frame, full_w, full_h, image_path)
-
+    await embed_items(service, items, frame, ctx.width, ctx.height, ctx.image_path)
     whole_frame_embedding = await _whole_frame_vector(service, ctx) if ctx.created else None
-    full_var = 0.0
     try:
         full_var = frame.full_var()
     except BLUR_ERRORS as exc:
-        logger.error('ingest_blur_failed', path=image_path, error=str(exc))
-        return IndexOutcome(
-            result=IngestResult(
-                status='failed',
-                image_path=image_path,
-                source_identifier=ctx.source_identifier,
-                imohash=ctx.imohash,
-                error=str(exc),
-                error_kind=ERROR_KIND_BLUR,
-            )
-        )
-
-    bnorms = [_bbox_norm_fn(it.bbox_pixel, full_w, full_h) for it in items]
-    areas = [max(0.0, bn[2] - bn[0]) * max(0.0, bn[3] - bn[1]) for bn in bnorms]
+        logger.error('ingest_blur_failed', path=ctx.image_path, error=str(exc))
+        return _failed(ctx, str(exc), ERROR_KIND_BLUR)
+    bnorms = [_bbox_norm_fn(it.bbox_pixel, ctx.width, ctx.height) for it in items]
     cids = [detector_crop_id(ctx.image_id, bn, it) for bn, it in zip(bnorms, items, strict=True)]
-    rank_by_idx = {
-        idx: rank
-        for rank, idx in enumerate(
-            sorted(range(len(items)), key=lambda i: (-areas[i], cids[i])), start=1
-        )
-    }
     box_vars: list[float | None] = [frame.box_var(item) for item in items]
     return PreparedImage(
-        ctx, items, cids, bnorms, areas, rank_by_idx, full_var, box_vars,
-        whole_frame_embedding, seed_region, detector_errors or [],
+        ctx, items, cids, bnorms, full_var, box_vars, whole_frame_embedding,
+        detector_errors or [], open_vocab,
     )  # fmt: skip
 
 
+def project_predates_record(slug: str) -> Exception:
+    """The refusal for a project made before the record store (it has no vector tables)."""
+    return rejection(
+        409,
+        'project_predates_record',
+        f'project {slug!r}: this project predates the record store: create a new project and '
+        'ingest again',
+    )
+
+
+#: The analyser of each box-origin pair (detector name, version) of a group's objects.
+type _Detectors = dict[tuple[str | None, str | None], int]
+
+
 @dataclass(frozen=True)
-class DocContext:
-    """What a batch's documents share, read once per batch: the vector fields and the location
-    policy of the bound project."""
-
-    frame_vector_field: str | None
-    write_fields: WriteFields
-    location_policy: str | None
+class _Spaces:
+    item: SpaceRow
+    frame: SpaceRow | None
 
 
-async def doc_context(
-    service: CurationIngestService, prepared: Sequence[PreparedImage]
-) -> DocContext:
-    created = any(p.ctx.created for p in prepared)
-    located = any(p.ctx.created and p.ctx.capture is not None for p in prepared)
-    return DocContext(
-        frame_vector_field=await frame_vector_field() if created else None,
-        write_fields=await item_write_fields(),
-        location_policy=await service.location_policy() if located else None,
+async def _write_spaces(session: AsyncSession, project: uuid.UUID, lock_key: int) -> _Spaces:
+    """The primary item and frame spaces ingest writes; refuses a project without their tables."""
+    live = await list_spaces(session, project, live_only=True)
+    primary = {s.target: s for s in live if s.role is Role.PRIMARY}
+    item = primary.get(Target.ITEM)
+    slug = current_project().record.slug
+    if item is None:
+        raise project_predates_record(slug)
+    frame = primary.get(Target.FRAME)
+    wanted = [item] + ([frame] if frame is not None else [])
+    if await missing_vector_tables(session, lock_key, wanted):
+        raise project_predates_record(slug)
+    return _Spaces(item, frame)
+
+
+def _profile_settings(service: CurationIngestService) -> dict[tuple[str, str | None], Any]:
+    """Each detector of the service's list by its box-origin pair, with its entry's settings (a set
+    is a sorted list: the analyser's settings are hashed as JSON)."""
+    return {
+        detector_identity(p): {
+            k: sorted(v) if isinstance(v, frozenset) else v
+            for k, v in dataclasses.asdict(p).items()
+        }
+        for p in (service.profile, *service.later_profiles)
+    }
+
+
+async def _detector_analysers(
+    session: AsyncSession, service: CurationIngestService, prepared: Sequence[PreparedImage]
+) -> _Detectors:
+    """One analyser per box-origin pair of the group's objects (a pair no entry of the service's
+    list spells is left out: its photo is refused)."""
+    settings = _profile_settings(service)
+    pairs = sorted(
+        {(it.box_detector, it.box_detector_version) for p in prepared for it in p.items},
+        key=lambda pair: (pair[0] or '', pair[1] or ''),
+    )
+    out: _Detectors = {}
+    for name, version in pairs:
+        if name is None or (name, version) not in settings:
+            continue
+        out[(name, version)] = await get_or_create_analyser(
+            session,
+            kind='detector',
+            name=name,
+            version=version or '',
+            params=settings[(name, version)],
+        )
+    return out
+
+
+async def _open_vocab_analysers(
+    session: AsyncSession, prepared: Sequence[PreparedImage]
+) -> dict[int, int]:
+    """The ``open_vocab`` analyser of each photo an open-vocabulary run found, by photo index."""
+    out: dict[int, int] = {}
+    for i, p in enumerate(prepared):
+        if p.open_vocab is not None:
+            out[i] = await get_or_create_analyser(
+                session,
+                kind='open_vocab',
+                name=p.open_vocab.set_name,
+                version=p.open_vocab.revision,
+                params=p.open_vocab.params,
+            )
+    return out
+
+
+def _origin_analyser(
+    p: PreparedImage, item: DetectedItem, detectors: _Detectors, open_vocab: int | None
+) -> int | None:
+    """The analyser of an object's box origin: the photo's open-vocabulary run when the object
+    names it, else a detector of the service's list; ``None`` for any other origin."""
+    pair = (item.box_detector, item.box_detector_version)
+    if p.open_vocab is not None and open_vocab is not None and pair == p.open_vocab.pair:
+        return open_vocab
+    return detectors.get(pair)
+
+
+def _detection_row(
+    p: PreparedImage, idx: int, analyser_id: int, *, open_vocab: bool
+) -> dict[str, Any]:
+    """The object's ``detections`` row; every row names the open-vocabulary columns (attach
+    writes one column set per call), set only for an open-vocabulary run's object."""
+    item, box_var = p.items[idx], p.box_vars[idx]
+    outline = item.extra_fields.get('mask_polygon') if open_vocab else None
+    return {
+        'analyser_id': analyser_id,
+        'bbox': list(p.bnorms[idx]),
+        'class_name': item.class_name,
+        'class_id': item.class_id,
+        'confidence': item.score,
+        'proposal_name': item.proposal_name,
+        'blur_lap_var': box_var,
+        'blur_lap_ratio': blur_ratio(box_var, p.full_var),
+        'blur_full_var': p.full_var,
+        'prompt': item.extra_fields.get('source_prompt') if open_vocab else None,
+        'mask_polygon': [float(c) for point in outline for c in point] if outline else None,
+    }
+
+
+def _new_photo(p: PreparedImage) -> NewPhoto | None:
+    """The photo row of a new image; ``None`` when the engine's answer lacks the frame or key."""
+    ctx, frame = p.ctx, p.ctx.require_frame()
+    if frame.frame is None or frame.storage_key is None or ctx.decode_route is None:
+        return None
+    return NewPhoto(
+        image_id=ctx.image_id,
+        imohash=bytes.fromhex(ctx.content.imohash),
+        content_sha256=bytes.fromhex(ctx.content.sha256),
+        storage_key=frame.storage_key,
+        size_bytes=ctx.content.size,
+        width=ctx.width,
+        height=ctx.height,
+        frame=frame.frame,
+        decode_route=ctx.decode_route,
+        source=ctx.source,
+        source_identifier=ctx.source_identifier,
+        ingest_run_tag=ctx.ingest_run_id,
     )
 
 
 @dataclass
-class BuiltDocuments:
-    image_doc: dict[str, Any] | None
-    crop_docs: list[dict[str, Any]]
+class _Group:
+    """A group's photos as the transaction decides them: refused ones keep their outcome."""
+
+    prepared: Sequence[PreparedImage]
+    outcomes: dict[int, IndexOutcome] = field(default_factory=dict)
+    photo_keys: dict[int, int] = field(default_factory=dict)
+    """Photo index in the group to its ``photo_key`` (a photo being stored now)."""
+    inserted: set[int] = field(default_factory=set)
+
+    def live(self) -> list[int]:
+        return [i for i in range(len(self.prepared)) if i not in self.outcomes]
 
 
-def build_documents(
-    service: CurationIngestService, p: PreparedImage, shared: DocContext
-) -> BuiltDocuments:
-    """The images document (a new image only) and the item documents of one prepared image."""
-    ctx, items = p.ctx, p.items
-    now = datetime.now(UTC).isoformat()
-    image_doc: dict[str, Any] | None = None
-    if ctx.created:
-        assert shared.frame_vector_field is not None
-        with stage_timer('doc_build'):
-            image_doc = build_image_doc(
-                vector_field=shared.frame_vector_field,
-                image_id=ctx.image_id,
-                image_path=ctx.image_path,
-                source=ctx.source,
-                width=ctx.width,
-                height=ctx.height,
-                imohash=ctx.imohash,
-                now=now,
-                whole_frame_embedding=p.whole_frame_embedding,
-                source_identifier=ctx.source_identifier,
-                ingest_run_id=ctx.ingest_run_id,
-                decode_route=ctx.decode_route,
+def _refuse_unknown_origins(
+    group: _Group, detectors: _Detectors, open_vocab: dict[int, int]
+) -> None:
+    for i in group.live():
+        p = group.prepared[i]
+        if any(_origin_analyser(p, it, detectors, open_vocab.get(i)) is None for it in p.items):
+            group.outcomes[i] = _failed(
+                p.ctx,
+                'an object names no detector of the project as its box origin',
+                ERROR_KIND_DETECTOR_INFER,
             )
-            image_doc.update(ctx.image_extra)
-            if ctx.capture is not None:
-                assert shared.location_policy is not None
-                stored = apply_location_policy(ctx.capture, shared.location_policy)
-                image_doc['capture'] = capture_image_block(stored)
-    crop_docs: list[dict[str, Any]] = []
-    for idx, item in enumerate(items):
-        box_var = p.box_vars[idx]
-        with stage_timer('doc_build'):
-            doc = build_item_doc(
-                vector_field=shared.write_fields.vector_field,
-                state_field=shared.write_fields.state_field,
-                crop_id=p.cids[idx],
-                image_id=ctx.image_id,
-                image_path=ctx.image_path,
-                source=ctx.source,
-                request_id=get_request_id(),
-                bbox_norm=p.bnorms[idx],
-                item=item,
-                now=now,
-                crop_area_norm=p.areas[idx],
-                crop_rank_in_image=p.rank_by_idx[idx],
-                blur_full_var=p.full_var,
-                blur_lap_var=box_var,
-                blur_lap_ratio=blur_ratio(box_var, p.full_var),
-                region_status=(
-                    region_seed_status(item)
-                    if p.seed_region and service.region_seed_status is not None
-                    else None
-                ),
-            )
-            if ctx.dataset_split and 'dataset_split' not in doc:
-                doc['dataset_split'] = ctx.dataset_split
-            if ctx.capture is not None:
-                doc.update(capture_item_fields(ctx.capture))
-        crop_docs.append(doc)
-    return BuiltDocuments(image_doc, crop_docs)
 
 
-def _failed_write(ctx: ImageContext, exc: Exception, kind: str) -> IndexOutcome:
-    return IndexOutcome(
-        result=IngestResult(
-            status='failed',
-            image_path=ctx.image_path,
-            source_identifier=ctx.source_identifier,
-            imohash=ctx.imohash,
-            error=str(exc),
-            error_kind=kind,
-        )
+async def _insert_new(
+    session: AsyncSession, project: uuid.UUID, lock_key: int, group: _Group
+) -> None:
+    """Steps 2 to 4 of the module text for the group's new photos."""
+    new = [i for i in group.live() if group.prepared[i].ctx.created]
+    await lock_imohashes(session, project, sorted({group.prepared[i].ctx.imohash for i in new}))
+    shas = {i: bytes.fromhex(group.prepared[i].ctx.content.sha256) for i in new}
+    held = await photos_by_sha256(session, project, shas.values())
+    taken = await photo_keys_by_image_id(
+        session, project, [group.prepared[i].ctx.image_id for i in new if shas[i] not in held]
     )
-
-
-async def write_prepared(
-    service: CurationIngestService,
-    p: PreparedImage,
-    docs: BuiltDocuments,
-    claim: ClaimOutcome,
-    unclaimed: list[str],
-) -> IndexOutcome:
-    """Write one photo's documents after its claim, the crop cache after them.
-
-    The terminal result when another copy holds the content, the claim was refused or the write
-    fails: a photo is ``success`` only when all of its documents were stored. A claim this photo
-    took is appended to ``unclaimed`` only when the store refused its images doc (it is known
-    absent), so the batch releases it and a later attempt can store the content. Every other
-    failure keeps the claim: the images doc may exist, and the claim is what sends the next
-    ingest of the same bytes to the repair of it (a claim without a doc is released by that
-    lookup)."""
-    ctx = p.ctx
-    if claim.holder is not None:
-        return await _held_elsewhere(service, ctx, claim.holder)
-    created_ids: list[str] = []
-    try:
-        if claim.error is not None:
-            raise claim.error
-        bulk_result = await service._bulk_index(
-            docs.image_doc,
-            docs.crop_docs,
-            created_ids,
-            seed_region=p.seed_region,
-            repair=ctx.repair,
-        )
-    except IngestWriteError as exc:
-        logger.error('ingest_bulk_index_failed', path=ctx.image_path, error=str(exc))
-        if exc.release_claim and docs.image_doc is not None:
-            unclaimed.append(ctx.image_id)
-        return _failed_write(ctx, exc, ERROR_KIND_BULK_INDEX)
-    except Exception as exc:
-        logger.error('ingest_bulk_index_failed', path=ctx.image_path, error=str(exc))
-        return _failed_write(ctx, exc, ERROR_KIND_BULK_INDEX)
-    if bulk_result.get('incomplete'):
-        # Another copy's doc misses items and its writer may still be writing: nothing was
-        # written, the photo is not stored yet, and a later attempt decides.
-        count_whole_event('held_back')
-        msg = f'image {ctx.image_id} is stored incomplete and may still be written; retry later'
-        return _failed_write(ctx, ValueError(msg), ERROR_KIND_INCOMPLETE_WRITE)
-    if bulk_result.get('duplicate'):
-        # Another copy of this content created the images doc first (#358): this copy
-        # wrote nothing, so it answers as the dedup lookup would have.
-        return IndexOutcome(
-            result=IngestResult(
-                status='duplicate',
-                image_id=ctx.image_id,
-                image_path=ctx.image_path,
-                source_identifier=ctx.source_identifier,
-                imohash=ctx.imohash,
+    rows: dict[int, NewPhoto] = {}
+    for i in new:
+        ctx = group.prepared[i].ctx
+        if shas[i] in held:
+            group.outcomes[i] = IndexOutcome(
+                result=_result(ctx, 'duplicate', image_id=held[shas[i]][1])
             )
+        elif ctx.image_id in taken or any(r.image_id == ctx.image_id for r in rows.values()):
+            msg = f'image {ctx.image_id} no longer names these bytes (an imohash collision was stored first); retry'
+            group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_BULK_INDEX)
+        elif (row := _new_photo(group.prepared[i])) is None:
+            msg = 'the engine answered no frame, decode route or key for this photo'
+            group.outcomes[i] = _failed(ctx, msg, ERROR_KIND_BULK_INDEX)
+        else:
+            rows[i] = row
+    await lock_original_hashes(
+        session, lock_key, [group.prepared[i].ctx.content.sha256 for i in rows]
+    )
+    stored = await insert_photos(session, project, list(rows.values()))
+    for i, row in rows.items():
+        if row.image_id not in stored:
+            msg = f'image {row.image_id} was stored meanwhile; retry'
+            group.outcomes[i] = _failed(group.prepared[i].ctx, msg, ERROR_KIND_BULK_INDEX)
+            continue
+        group.photo_keys[i] = stored[row.image_id]
+        group.inserted.add(i)
+        if row.image_id != content_image_id(group.prepared[i].ctx.imohash):
+            IMOHASH_COLLISIONS.inc()
+            logger.warning('exact_key_imohash_collision', image_id=row.image_id)
+
+
+async def _find_stored(session: AsyncSession, project: uuid.UUID, group: _Group) -> None:
+    """The keys of the stored photos the group attaches objects to (a re-detect, an import)."""
+    old = [i for i in group.live() if not group.prepared[i].ctx.created]
+    found = await photo_keys_by_image_id(
+        session, project, [group.prepared[i].ctx.image_id for i in old]
+    )
+    for i in old:
+        ctx = group.prepared[i].ctx
+        if ctx.image_id in found:
+            group.photo_keys[i] = found[ctx.image_id]
+        else:
+            group.outcomes[i] = _failed(
+                ctx, f'image {ctx.image_id} is no longer stored', ERROR_KIND_BULK_INDEX
+            )
+
+
+def _photo_rows(
+    group: _Group, policy: str | None, *, renditions: int, reader: int
+) -> tuple[list[ResultWrite], list[dict[str, Any]], list[LedgerEntry]]:
+    """The ``photo_derivatives`` and ``photo_capture`` rows of the new photos, and their ledger."""
+    derivatives: list[dict[str, Any]] = []
+    captures: list[dict[str, Any]] = []
+    ledger: list[LedgerEntry] = []
+    for i in sorted(group.inserted):
+        ctx, key = group.prepared[i].ctx, group.photo_keys[i]
+        derivatives.append(
+            {
+                'photo_key': key,
+                'analyser_id': renditions,
+                'thumbhash': None,
+                'aspect': ctx.width / ctx.height,
+                'grid_key': ctx.require_frame().grid_key,
+            }
         )
-    cids, items = p.cids, p.items
-    if bulk_result.get('repaired'):
-        count_whole_event('repaired')
-        # A repair stores only the detections no item stood for: the rest are items that exist.
-        made = set(created_ids)
-        keep = [i for i, cid in enumerate(cids) if cid in made]
-        cids, items = [cids[i] for i in keep], [items[i] for i in keep]
+        ledger.append(LedgerEntry(key, 'renditions', renditions, 'done'))
+        if ctx.capture is None or ctx.capture.parser is None or policy is None:
+            ledger.append(LedgerEntry(key, 'capture_parser', reader, 'failed', 'unavailable'))
+        else:
+            captures.append(capture_row(ctx.capture, policy, photo_key=key, analyser_id=reader))
+            ledger.append(LedgerEntry(key, 'capture_parser', reader, 'done'))
+    results = [ResultWrite('photo_derivatives', derivatives)] if derivatives else []
+    return results, captures, ledger
+
+
+async def _write_vectors(
+    session: AsyncSession,
+    project: uuid.UUID,
+    lock_key: int,
+    spaces: _Spaces,
+    group: _Group,
+    attached: AttachOutcome,
+    *,
+    frame_mode_none: bool,
+) -> None:
+    """The vectors of the items created now and of the new photos; a gap for each that has none."""
+    created = set(attached.created)
+    vectors: list[VectorRow] = []
+    gaps: list[tuple[int, str]] = []
+    for i in sorted(group.photo_keys):
+        p = group.prepared[i]
+        for cid, item in zip(p.cids, p.items, strict=True):
+            key = attached.item_keys[cid]
+            if key not in created:
+                continue
+            if item.pe_embedding is not None:
+                vectors.append(VectorRow(key, [float(v) for v in item.pe_embedding]))
+            else:
+                gaps.append((key, 'failed' if item.embedding_state == FAILED else 'not_selected'))
+    await insert_vectors(session, project, lock_key, spaces.item, vectors)
+    await record_gaps(session, project, spaces.item.id, gaps)
+    if spaces.frame is None:
+        return
+    frames: list[VectorRow] = []
+    frame_gaps: list[tuple[int, str]] = []
+    for i in sorted(group.inserted):
+        whole = group.prepared[i].whole_frame_embedding
+        if whole is not None and len(whole):
+            frames.append(VectorRow(group.photo_keys[i], [float(v) for v in whole]))
+        else:
+            frame_gaps.append(
+                (group.photo_keys[i], 'not_selected' if frame_mode_none else 'failed')
+            )
+    await insert_vectors(session, project, lock_key, spaces.frame, frames)
+    await record_gaps(session, project, spaces.frame.id, frame_gaps)
+
+
+def _found_objects(
+    p: PreparedImage, detectors: _Detectors, open_vocab: int | None
+) -> list[FoundObject]:
+    out: list[FoundObject] = []
+    for n, (cid, item) in enumerate(zip(p.cids, p.items, strict=True)):
+        x1, y1, x2, y2 = p.bnorms[n]
+        analyser = _origin_analyser(p, item, detectors, open_vocab)
+        if analyser is None:  # _refuse_unknown_origins failed the photo before
+            raise RuntimeError('an object of an unknown box origin reached attach')
+        row = _detection_row(p, n, analyser, open_vocab=analyser == open_vocab)
+        out.append(FoundObject(cid, (x1, y1, x2, y2), row))
+    return out
+
+
+def _stored_outcome(p: PreparedImage, attached: AttachOutcome, created: set[int]) -> IndexOutcome:
+    items = p.items
+    crop_ids = [attached.item_ids[cid] for cid in p.cids]
+    made = [attached.item_ids[cid] for cid in p.cids if attached.item_keys[cid] in created]
     return IndexOutcome(
-        result=IngestResult(
-            status='success',
-            image_id=ctx.image_id,
-            image_path=ctx.image_path,
-            source_identifier=ctx.source_identifier,
-            imohash=ctx.imohash,
-            n_crops=len(cids),
+        result=_result(
+            p.ctx,
+            'success',
+            image_id=p.ctx.image_id,
+            n_crops=len(items),
             n_embedded=sum(it.embedding_state == EMBEDDED for it in items),
             n_not_embedded=sum(it.embedding_state != EMBEDDED for it in items),
             n_embed_failed=sum(it.embedding_state == FAILED for it in items),
-            crops_created=bulk_result.get('crops_created', 0),
-            crops_updated=bulk_result.get('crops_updated', 0),
-            crops_preserved_human=bulk_result.get('crops_preserved_human', 0),
-            crops_final_conflicts=bulk_result.get('crops_final_conflicts', 0),
-            n_region_queued=bulk_result.get('region_queued', 0),
+            crops_created=len(made),
+            crops_updated=len(items) - len(made),
             detector_errors=p.detector_errors,
         ),
-        crop_ids=cids,
-        created_ids=created_ids,
+        crop_ids=crop_ids,
+        created_ids=made,
     )
 
 
-@dataclass(frozen=True)
-class GroupOutcome:
-    """What a commit group's transaction decided for one photo."""
+async def _store_group(
+    session: AsyncSession,
+    service: CurationIngestService,
+    project: uuid.UUID,
+    prepared: Sequence[PreparedImage],
+    policy: str | None,
+) -> list[IndexOutcome]:
+    """The group's transaction (the module text's steps, in that order)."""
+    lock_key = current_project_key()
+    spaces = await _write_spaces(session, project, lock_key)
+    context = await fold_context(session, project)
+    group = _Group(prepared)
+    detectors = await _detector_analysers(session, service, prepared)
+    open_vocab = await _open_vocab_analysers(session, prepared)
+    renditions = await renditions_analyser(session)
+    reader = await capture_analyser(session)
+    _refuse_unknown_origins(group, detectors, open_vocab)
+    await _insert_new(session, project, lock_key, group)
+    await _find_stored(session, project, group)
+    results, captures, ledger = _photo_rows(group, policy, renditions=renditions, reader=reader)
+    found = {
+        group.photo_keys[i]: _found_objects(prepared[i], detectors, open_vocab.get(i))
+        for i in group.photo_keys
+    }
+    attached = await attach(
+        session,
+        project,
+        sorted(found),
+        found,
+        context,
+        lock_key=lock_key,
+        results=results,
+        capture=captures,
+    )
+    await _write_vectors(
+        session, project, lock_key, spaces, group, attached,
+        frame_mode_none=service.policy.embedding.mode == 'none',
+    )  # fmt: skip
+    main = detectors.get(detector_identity(service.profile))
+    if main is not None:
+        ledger += [
+            LedgerEntry(group.photo_keys[i], 'detector', main, 'done') for i in group.inserted
+        ]
+    await record_ledger(session, project, ledger)
+    created = set(attached.created)
+    for i in sorted(group.photo_keys):
+        group.outcomes[i] = _stored_outcome(prepared[i], attached, created)
+    stored = [group.outcomes[i] for i in sorted(group.photo_keys)]
+    new_items = [(cid, o.result.image_id) for o in stored for cid in o.created_ids]
+    items = sorted({cid for o in stored for cid in o.crop_ids})
+    images = sorted(prepared[i].ctx.image_id for i in group.inserted)
+    if items:
+        await enqueue_pending(session, project, 'item', items, 'added')
+    if images:
+        await enqueue_pending(session, project, 'image', images, 'added')
+    await apublish_crops_created(new_items, session=session)
+    return [group.outcomes[i] for i in range(len(prepared))]
 
-    claim: ClaimOutcome
-    """Stored now (no holder, no error), held by another image, or refused for this photo alone."""
+
+async def _commit(
+    service: CurationIngestService,
+    project: uuid.UUID,
+    prepared: Sequence[PreparedImage],
+    policy: str | None,
+) -> list[IndexOutcome]:
+    async with async_session_factory()() as session, project_tx(session, project):
+        return await _store_group(session, service, project, prepared, policy)
 
 
 async def commit_group(
     service: CurationIngestService, prepared: Sequence[PreparedImage]
-) -> list[GroupOutcome]:
-    """The database work a group of prepared photos needs before its documents exist, in ONE
-    transaction of the bound project: the placement read, the content claims and the pending
-    rows. One outcome per photo, in order.
-
-    The caller resolved the group's classes first (the documents are built after this call from
-    the stamped items) and reads :func:`doc_context` before it, outside the transaction. The
-    transaction awaits nothing but PostgreSQL (and, on an ``imohash`` match with a stored row that
-    has no SHA-256, the front's ``fingerprint`` of that file), never OpenSearch or the engine. A transaction that fails as a whole after the
-    placement was read is rolled back and the group's claims run photo by photo
-    (:func:`~src.services.near_duplicates.ingest_claim.claim_and_mark_each`; counted in
-    ``op_ingest_batch_fallback_total{stage="claim"}``). A pool timeout and a failed placement
-    raise: a retry per photo would wait the pool timeout again for every photo, and an item must
-    never lose its placement unseen. Photos of one group have distinct ``imohash`` values.
-    """
+) -> list[IndexOutcome]:
+    """Store a group of prepared photos in one transaction (the module text); one outcome per
+    photo, in order. The caller resolved the group's classes first. The transaction awaits nothing
+    but PostgreSQL, never the engine. A database failure of the group (not of the connection) runs
+    it again photo by photo, counted in ``op_ingest_batch_fallback_total{stage="claim"}``; a photo
+    whose own transaction fails ends ``failed`` (``bulk_index``)."""
     if not prepared:
         return []
     project = await bound_project_id()  # before the session: never two connections held at once
-    photos = [
-        PhotoWrite(
-            item_ids=p.cids,
-            claim=ContentClaim(p.ctx.image_id, p.ctx.image_path, p.ctx.content)
-            if p.ctx.created
-            else None,
-        )
-        for p in prepared
-    ]
-    placed = False
-    with stage_timer('claim'):  # the placement read is inside the group transaction
+    located = any(p.ctx.created and p.ctx.capture is not None for p in prepared)
+    policy = await service.location_policy() if located else None
+    with stage_timer('claim'):  # the group transaction's stage, as before the record
         try:
-            async with async_session_factory()() as session, project_tx(session, project):
-                await place_prepared(service, prepared, session, project)
-                placed = True
-                claims = await ingest_claim.claim_and_mark_in_session(session, project, photos)
-        except PoolTimeoutError:
+            return await _commit(service, project, prepared, policy)
+        except _DATABASE_DOWN:
             raise
-        except (SQLAlchemyError, OSError) as exc:
-            if not placed:
-                raise
+        except SQLAlchemyError as exc:
+            if len(prepared) == 1:
+                logger.error(
+                    'ingest_commit_failed', path=prepared[0].ctx.image_path, error=str(exc)
+                )
+                return [_failed(prepared[0].ctx, str(exc), ERROR_KIND_BULK_INDEX)]
             count_batch_fallback('claim', exc)
             logger.warning(
-                'ingest_batch_claim_fell_back', n_photos=len(photos), error=type(exc).__name__
+                'ingest_commit_fell_back', n_photos=len(prepared), error=type(exc).__name__
             )
-            claims = await ingest_claim.claim_and_mark_each(photos)
-    return [GroupOutcome(claim) for claim in claims]
-
-
-async def write_group(
-    service: CurationIngestService,
-    prepared: Sequence[PreparedImage],
-    group: Sequence[GroupOutcome],
-    shared: DocContext,
-    written: list[IndexOutcome],
-    unclaimed: list[str],
-) -> list[IndexOutcome]:
-    """Build the group's documents (classes and placement are on the items) and write the photos
-    together through the coalescing writer, :func:`write_prepared` each.
-
-    Every photo that finished is appended to ``written`` the moment it does, so a failure of a
-    sibling still leaves the stored ones for :func:`finish_commit`; a claim to release goes to
-    ``unclaimed``. The caller awaits this before it starts the next group.
-    """
-    built = [build_documents(service, p, shared) for p in prepared]
-
-    async def write(i: int) -> IndexOutcome:
-        outcome = await write_prepared(service, prepared[i], built[i], group[i].claim, unclaimed)
-        written.append(outcome)
-        return outcome
-
-    return await run_all([write(i) for i in range(len(prepared))])
-
-
-async def finish_commit(
-    service: CurationIngestService, written: Sequence[IndexOutcome], unclaimed: list[str]
-) -> None:
-    """Release the claims that must be released, then announce every stored photo in one
-    transaction. Call it in a ``finally`` once per request: a photo stored before a failure or a
-    cancellation is still announced, and a failed release does not skip the announcement (the
-    release error then arrives as the context of a publish error, or alone).
-
-    Only ids the writer confirmed as created are announced (``IndexOutcome.created_ids``).
-    """
-    try:
-        if unclaimed:
-            with stage_timer('release'):
-                await content_key.release_bound(unclaimed)
-    finally:
-        announced = [
-            (crop_id, outcome.result.image_path)
-            for outcome in written
-            for crop_id in outcome.created_ids
-        ]
-        if announced:
-            with stage_timer('publish'):
-                await service._publish_created(announced)
-
-
-async def commit_batch(
-    service: CurationIngestService, prepared: Sequence[PreparedImage]
-) -> list[IndexOutcome]:
-    """A batch committed as one group: :func:`commit_group`, :func:`write_group`, then
-    :func:`finish_commit` in a ``finally``. What :func:`index_items` runs for its one image and
-    what ``finish_photos`` runs for a whole batch.
-
-    What a photo ends with at each failure point is the table in
-    :mod:`~src.services.curation.ingest_finish`.
-    """
-    if not prepared:
-        return []
-    shared = await doc_context(service, prepared)
-    group = await commit_group(service, prepared)
-    written: list[IndexOutcome] = []
-    unclaimed: list[str] = []
-    try:
-        return await write_group(service, prepared, group, shared, written, unclaimed)
-    finally:
-        await finish_commit(service, written, unclaimed)
+    outcomes: list[IndexOutcome] = []
+    for p in prepared:
+        try:
+            [outcome] = await _commit(service, project, [p], policy)
+        except _DATABASE_DOWN:
+            raise
+        except SQLAlchemyError as exc:
+            logger.error('ingest_commit_failed', path=p.ctx.image_path, error=str(exc))
+            outcome = _failed(p.ctx, str(exc), ERROR_KIND_BULK_INDEX)
+        outcomes.append(outcome)
+    return outcomes
 
 
 async def index_items(
@@ -650,45 +728,30 @@ async def index_items(
     ctx: ImageContext,
     items: list[DetectedItem],
     *,
-    seed_region: bool = True,
     detector_errors: list[DetectorError] | None = None,
+    open_vocab: OpenVocabOrigin | None = None,
 ) -> IndexOutcome:
-    """Embed, score, place and bulk-index ``items`` (plus the images doc
-    when ``ctx.created``) for one decoded image.
-
-    ``seed_region`` False writes no ``pending_detection`` seed even under an
-    active region profile (a ``processing: none`` import: the items are
-    validated labels the region worker must never see). A batch of one through the same steps
-    :func:`commit_batch` runs for a whole batch.
-    """
+    """Embed, score and store ``items`` (and the photo, when ``ctx.created``) for one decoded
+    image: a group of one through :func:`commit_group`. ``open_vocab`` names the run when an
+    open-vocabulary run found the items."""
     await require_encoder_for(Target.ITEM)
     prepared = await prepare_image(
-        service,
-        ctx,
-        items,
-        seed_region=seed_region,
-        detector_errors=detector_errors,
+        service, ctx, items, detector_errors=detector_errors, open_vocab=open_vocab
     )
     if isinstance(prepared, IndexOutcome):
         return prepared
-    [outcome] = await commit_batch(service, [prepared])
+    [outcome] = await commit_group(service, [prepared])
     return outcome
 
 
 __all__ = [
-    'DocContext',
-    'GroupOutcome',
     'ImageContext',
     'IndexOutcome',
+    'OpenVocabOrigin',
     'PreparedImage',
-    'commit_batch',
     'commit_group',
-    'doc_context',
-    'finish_commit',
     'index_items',
-    'place_prepared',
     'place_vectors',
     'prepare_image',
-    'write_group',
-    'write_prepared',
+    'project_predates_record',
 ]
