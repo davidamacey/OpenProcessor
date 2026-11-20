@@ -79,3 +79,17 @@ def seed_pg_rows(pg: Any, records: Mapping[str, Any], root: Path) -> dict[str, d
                 **seed_world(conn, slug, project, str(root / 'images' / slug)),
             }
     return out
+
+
+def record_rows(conninfo: str) -> dict[uuid.UUID, tuple[int, int]]:
+    """Each project's count of photo and item rows: what a route that ingests writes in PostgreSQL
+    (the sweep's witness of a write there, and that no other project's rows grew)."""
+    with psycopg.connect(conninfo, autocommit=True) as conn:
+        return {
+            project: (photos, items)
+            for project, photos, items in conn.execute(
+                'SELECT p.project_id, count(DISTINCT p.photo_key), count(i.item_key) '
+                'FROM photos p LEFT JOIN items i ON i.photo_key = p.photo_key '
+                'GROUP BY p.project_id'
+            ).fetchall()
+        }

@@ -244,6 +244,7 @@ def leak_env(
         _seed_vlm(env, slug)
     env.events = captured_events
     env.pg_ids = seed_pg_rows(pg, records, tmp_path)
+    env.pg_conninfo = pg.conninfo('super')
     for slug, record in records.items():
         seed_world_files(
             record, env.pg_ids[slug]['train_job_id'], tmp_path, env.pg_ids[slug]['loop_id']

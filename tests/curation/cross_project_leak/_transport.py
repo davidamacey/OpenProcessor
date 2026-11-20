@@ -377,3 +377,4 @@ class LeakEnv:
     root: Path
     events: list[dict[str, Any]] = field(default_factory=list)
     pg_ids: dict[str, dict[str, str]] = field(default_factory=dict)
+    pg_conninfo: str = ''
