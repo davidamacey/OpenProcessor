@@ -10,6 +10,7 @@ primary-only ingest profile, so its photos take the engine stage (plan 13a, sect
 from __future__ import annotations
 
 import io
+import re
 import uuid
 from contextlib import contextmanager
 from dataclasses import dataclass
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from PIL import Image, ImageDraw
 
+from ._compose import psql
 from .conftest import API_PREFIX, VERIFY_DATA_DIR, create_project, request_when_free, wait_until
 
 
@@ -35,6 +37,7 @@ CONTAINER_IMAGES_ROOT = '/verify-data/images'
 class IngestProject:
     slug: str
     prefix: str
+    # Kept only for the tests of slices that have not moved to the record; lane S9a deletes them.
     images_index: str
     items_index: str
 
@@ -45,6 +48,14 @@ class IngestProject:
     @property
     def container_dir(self) -> str:
         return f'{CONTAINER_IMAGES_ROOT}/{self.slug}'
+
+    def count_rows(self, table: str) -> int:
+        """The rows of ``table`` this project holds in the record."""
+        return count_rows(self.slug, table)
+
+    def wait_for_rows(self, table: str, at_least: int, timeout_s: float = 60.0) -> int:
+        """Wait until ``table`` holds at least ``at_least`` rows of this project; return the count."""
+        return wait_for_rows(self.slug, table, at_least, timeout_s)
 
 
 def picture(colour: tuple[int, int, int], *, size: tuple[int, int] = (160, 120)) -> bytes:
@@ -60,7 +71,11 @@ def picture(colour: tuple[int, int, int], *, size: tuple[int, int] = (160, 120))
 @contextmanager
 def ingest_project(api: Any, opensearch: Any, stem: str) -> Iterator[IngestProject]:
     """A fresh active project (a deleted slug is retired for good, so each run takes a new one);
-    deleted with its image folder on exit."""
+    deleted with its image folder on exit.
+
+    ``opensearch`` is not used here: the project is ready when ``create_project`` sees it active.
+    The parameter stays so the callers of slices that have not moved keep their call; each slice
+    drops it with its test and lane S9a deletes it."""
     slug = f'{stem}{uuid.uuid4().hex[:6]}'
     create_project(api, slug, f'{stem} live')
     project = IngestProject(
@@ -69,7 +84,6 @@ def ingest_project(api: Any, opensearch: Any, stem: str) -> Iterator[IngestProje
         images_index=f'verify_prj_{slug}__images',
         items_index=f'verify_prj_{slug}__items',
     )
-    assert wait_until(lambda: opensearch.head(f'/{project.images_index}').status_code == 200)
     # Ingest answers 503 until the project has a detector; the fake Triton serves this one.
     created = api.post(
         f'{project.prefix}/ingest_profiles',
@@ -98,6 +112,53 @@ def ingest_project(api: Any, opensearch: Any, stem: str) -> Iterator[IngestProje
         assert deleted.status_code == 202, deleted.text
 
 
+_TABLE_NAME = re.compile(r'[a-z_][a-z0-9_]*')
+
+
+def count_statement(project: str, table: str) -> str:
+    """``SELECT count(*)`` of the rows ``table`` holds for the project with this slug.
+
+    The table name is checked against a plain identifier; the slug is written as a quoted literal.
+    """
+    if not _TABLE_NAME.fullmatch(table):
+        raise ValueError(f'not a table name: {table!r}')
+    slug = project.replace("'", "''")
+    return (
+        f'SELECT count(*) FROM {table} '  # nosec B608 - the name was checked above
+        f"WHERE project_id = (SELECT id FROM projects WHERE slug = '{slug}')"
+    )
+
+
+def count_rows(project: str, table: str) -> int:
+    """How many rows of ``table`` the project holds, read through ``_compose.psql`` (the
+    superuser inside the postgres container: no published port, no password)."""
+    return int(psql(count_statement(project, table)))
+
+
+def wait_for_rows(
+    project: str, table: str, at_least: int, timeout_s: float, *, interval_s: float = 1.0
+) -> int:
+    """Poll ``count_rows`` once per ``interval_s`` until it reaches ``at_least``; return the count.
+
+    Fails after ``timeout_s`` with a message that names the table and the last count seen.
+    """
+    seen = 0
+
+    def reached() -> bool:
+        nonlocal seen
+        seen = count_rows(project, table)
+        return seen >= at_least
+
+    if not wait_until(reached, timeout=timeout_s, interval=interval_s):
+        raise AssertionError(
+            f'{table} of project {project!r} holds {seen} rows after {timeout_s} s, '
+            f'wanted at least {at_least}'
+        )
+    return seen
+
+
 def count(opensearch: Any, index: str) -> int:
+    """Documents of one search index; kept for the tests of slices that have not moved (lane S9a
+    deletes it). Moved tests use ``count_rows``."""
     opensearch.post(f'/{index}/_refresh').raise_for_status()
     return int(opensearch.get(f'/{index}/_count').json()['count'])

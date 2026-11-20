@@ -19,6 +19,22 @@ the others wait on a `fcntl` lock (the recipe of the pytest-xdist how-to, "Makin
 fixtures execute only once"). The other session fixtures only read, or reset a mode no isolated
 module sets.
 
+## Reading the record
+
+The harness reads the record (PostgreSQL), not the search service, for its set-up. `seeded` waits
+until the `default` project holds at least 400 `items` rows; a test counts a project's rows with
+`_ingest_support.count_rows(slug, table)` and waits with `wait_for_rows(slug, table, at_least,
+timeout_s)` (also methods of the `ingest_project` handle). Both go through `_compose.psql`: `psql` as
+the superuser inside the postgres container, so no port is published and no password is read, and
+the statement filters on the project's `project_id`. The table must have a `project_id` column.
+
+Still on the search service, until the slice that moves each file removes it (lane S9a deletes the
+helpers `opensearch`, `refresh`, `get_doc`, `search`, `crop_ids_in`, `cohort_cluster_uid`,
+`items_index`, `INDEXES`, `count` and the `images_index` / `items_index` fields of the handle):
+every `test_live_*` file that takes the `opensearch` fixture or `INDEXES`, and the cluster-serving step
+of the seed script (`_serve_partition`, lane S6a). `test_live_core_ingest` reads the core
+`visual_search_*` indexes, which the curation record does not replace.
+
 ## Stack guard (return code 4)
 
 Around every test of a stack-acting module (`_classes.STACK_ACTING`) the autouse fixture
