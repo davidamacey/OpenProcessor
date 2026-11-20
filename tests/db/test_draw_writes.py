@@ -192,7 +192,7 @@ def test_a_new_item_ranks_the_whole_photo_again(seeded: Seeded) -> None:
     ranks = sorted(
         seeded.state_of(c)['rank'] for c in (seeded.detected_crop, str(drawn.item['crop_id']))
     )
-    assert ranks == [0, 1], 'one rank each, with no gap and no tie'
+    assert ranks == [1, 2], 'one rank each, with no gap and no tie'
 
 
 def test_an_item_drawn_on_a_photo_whose_items_are_held_out_is_held_out_too(
