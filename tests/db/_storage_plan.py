@@ -258,6 +258,7 @@ PARTIAL_INDEXES_0011 = {
     'ix_analysis_ledger_open', 'ix_class_opinions_op', 'ix_class_opinions_raw_label',
     'ix_class_opinions_proposed',
 }  # fmt: skip
+PARTIAL_INDEXES_0012 = {'ix_photos_run_tag'}  # the photos of one upload run (ingest status)
 PLAIN_INDEXES_0011 = {
     'ix_item_state_updated', 'ix_item_state_class_updated', 'ix_item_state_photo_rank',
     'ix_box_state_detector_state', 'ix_box_state_state', 'ix_box_state_detector',
@@ -291,6 +292,7 @@ ALL_PARTIAL_INDEXES = (
     PARTIAL_INDEXES
     | {f'ix_{t}_{c}' for t, c, partial in _ALL_FK_INDEXES if partial}
     | PARTIAL_INDEXES_0011
+    | PARTIAL_INDEXES_0012
 )
 ALL_PLAIN_INDEXES = (
     PLAIN_INDEXES

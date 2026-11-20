@@ -114,11 +114,11 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
     def __init__(
         self,
         *,
-        opensearch: AsyncOpenSearch | Any,
         triton_pool: AsyncTritonPool | Any,
         registry: ClassRegistryFile,
         profile: DetectionProfile,
         pe_encoder: PEEncoder | Any,
+        opensearch: AsyncOpenSearch | Any | None = None,
         later_profiles: Sequence[DetectionProfile] = (),
         config: CurationConfig | None = None,
         policy: IngestPolicy | None = None,

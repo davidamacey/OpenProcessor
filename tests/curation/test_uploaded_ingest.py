@@ -91,7 +91,7 @@ def fakes(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         )
         return BatchIngestResult(status='success', summary=summary, results=results)
 
-    async def service(_o: Any, _r: Any) -> object:
+    async def service(_r: Any) -> object:
         return object()
 
     monkeypatch.setattr(uploaded_ingest.photo_path, 'get_photo_path_client', Client)
@@ -114,7 +114,7 @@ async def test_equal_photos_are_all_sent_to_the_flow_and_each_gets_its_own_resul
         photo(2, 'a', ident='two.jpg'),
     ]
     fakes['keep_errors'] = {photos[0]['key']}
-    result = await ingest_uploaded(request(*photos), opensearch=None, registry=None)
+    result = await ingest_uploaded(request(*photos), registry=None)
 
     (files,) = fakes['ingested']
     assert len(files) == 2
@@ -137,7 +137,7 @@ async def test_results_are_in_request_order_and_the_totals_count_the_unkept_phot
 ) -> None:
     photos = [photo(0, 'a'), photo(1, 'b'), photo(2, 'c')]
     fakes['keep_errors'] = {photos[0]['key']}
-    result = await ingest_uploaded(request(*photos), opensearch=None, registry=None)
+    result = await ingest_uploaded(request(*photos), registry=None)
 
     assert [(r.source_identifier, r.status) for r in result.results] == [
         ('IMG_0.jpg', 'failed'),
@@ -152,5 +152,5 @@ async def test_results_are_in_request_order_and_the_totals_count_the_unkept_phot
 async def test_an_unreachable_front_raises_the_retryable_error(fakes: dict[str, Any]) -> None:
     fakes['down'] = True
     with pytest.raises(EngineUnavailableError):
-        await ingest_uploaded(request(photo(0, 'a')), opensearch=None, registry=None)
+        await ingest_uploaded(request(photo(0, 'a')), registry=None)
     assert fakes['ingested'] == []

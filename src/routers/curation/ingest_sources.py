@@ -20,7 +20,7 @@ from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
 from src.routers.curation._api_error import api_error
-from src.routers.curation._common import OpenSearchDep, RegistryDep, router
+from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._ingest_bulk_models import BulkIngestRequest, BulkIngestRun
 from src.routers.curation._ingest_bulk_wire import run_wire, slug
 from src.routers.curation._ingest_sources_models import (
@@ -298,7 +298,6 @@ async def delete_ingest_source(source_id: str, session: DbSessionDep) -> None:
 async def start_run_now(
     session: AsyncSession,
     source: IngestSource,
-    opensearch: OpenSearchDep,
     registry: RegistryDep,
     *,
     checked: bool = False,
@@ -310,7 +309,7 @@ async def start_run_now(
     if not checked:
         check_definition(source)
     # Refuse up front (503) what the first batch would refuse: no detector, no encoder.
-    await get_ingest_service(opensearch, registry)
+    await get_ingest_service(registry)
     project = current_project_id()
     state = await asyncio.to_thread(source_queue(source).meta_all)
     previous = await last_run(session, project, state)
@@ -356,10 +355,10 @@ async def resolve_bulk_source(body: BulkIngestRequest) -> IngestSource:
     status_code=202,
 )
 async def run_ingest_source(
-    source_id: str, session: DbSessionDep, opensearch: OpenSearchDep, registry: RegistryDep
+    source_id: str, session: DbSessionDep, registry: RegistryDep
 ) -> BulkIngestRun:
     """Run now: scan the source and ingest what is new, or resume its interrupted run."""
-    return await start_run_now(session, await _load(source_id), opensearch, registry)
+    return await start_run_now(session, await _load(source_id), registry)
 
 
 @router.post('/ingest/sources/{source_id}/retry-dead', response_model=RetryDeadResult)

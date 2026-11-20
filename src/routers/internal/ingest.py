@@ -13,7 +13,7 @@ from fastapi import APIRouter, Depends, Request
 from src.config.project_context import current_project_key
 from src.core.disk_space import DISK_GUARD
 from src.routers.curation._api_error import api_error
-from src.routers.curation._common import OpenSearchDep, RegistryDep
+from src.routers.curation._common import RegistryDep
 from src.routers.curation._common_models import CurationBatchIngestResponse, batch_response
 from src.routers.curation._project_deps import bind_path_project
 from src.schemas.curation.internal_ingest import ProjectKeyAnswer, UploadedRequest
@@ -53,10 +53,8 @@ async def bind_uploaded_project(request: Request, body: UploadedRequest) -> None
     dependencies=[DISK_GUARD, Depends(bind_uploaded_project)],
     response_model=CurationBatchIngestResponse,
 )
-async def uploaded(
-    body: UploadedRequest, opensearch: OpenSearchDep, registry: RegistryDep
-) -> CurationBatchIngestResponse:
+async def uploaded(body: UploadedRequest, registry: RegistryDep) -> CurationBatchIngestResponse:
     """Keep the photos the front landed for one upload, ingest them and answer one result per
     photo in index order. 503 with ``Retry-After`` when the engine or the database cannot take it."""
-    result = await ingest_uploaded(body, opensearch=opensearch, registry=registry)
+    result = await ingest_uploaded(body, registry=registry)
     return batch_response(result, [])

@@ -16,7 +16,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import Select, select, text, update
+from sqlalchemy import (
+    ColumnElement,
+    DateTime,
+    Select,
+    column,
+    func,
+    literal_column,
+    select,
+    table,
+    text,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.config.advisory_locks import LIBRARY_ORIGINAL_HASH
@@ -37,7 +48,12 @@ CHUNK = 2000
 __all__ = [
     'NewPhoto',
     'PhotoRow',
+    'ingest_summary',
+    'ingest_summary_days_statement',
+    'ingest_summary_sources_statement',
     'insert_photos',
+    'known_source_identifiers',
+    'known_source_identifiers_statement',
     'load_photos',
     'located_captures',
     'lock_imohash',
@@ -309,3 +325,95 @@ async def located_captures(
     columns = [c.key for c in PhotoCapture.__table__.columns if c.key != 'project_id']
     found = await session.execute(located_captures_statement(keys))
     return [{c: getattr(row, c) for c in columns} for row in found.scalars()]
+
+
+SUMMARY_DAYS = 14
+IDENTIFIER_CHUNK = 10_000
+
+_DAY: ColumnElement[str] = literal_column("'day'")
+_UTC: ColumnElement[str] = literal_column("'UTC'")
+_SUM_PHOTOS_NOW = table('sum_photos_now', column('project_id'), column('source'), column('n'))
+
+
+def ingest_summary_sources_statement(
+    project_id: uuid.UUID, run_tag: str | None
+) -> Select[*tuple[Any, ...]]:
+    """Photo counts by source: the summary view for the whole project (``pk_sum_photos``); for one
+    ingest run, the run's photos (``ix_photos_run_tag``)."""
+    if run_tag is None:
+        return (
+            select(_SUM_PHOTOS_NOW.c.source, func.sum(_SUM_PHOTOS_NOW.c.n).label('n'))
+            .where(_SUM_PHOTOS_NOW.c.project_id == project_id)
+            .group_by(_SUM_PHOTOS_NOW.c.source)
+            .order_by(literal_column('n').desc(), _SUM_PHOTOS_NOW.c.source)
+        )
+    return (
+        select(Photo.source, func.count().label('n'))
+        .where(Photo.project_id == project_id, Photo.ingest_run_tag == run_tag)
+        .group_by(Photo.source)
+        .order_by(literal_column('n').desc(), Photo.source)
+    )
+
+
+def ingest_summary_days_statement(
+    project_id: uuid.UUID, run_tag: str | None
+) -> Select[*tuple[Any, ...]]:
+    """Photos added per UTC day over the last ``SUMMARY_DAYS`` days, newest first
+    (``ix_photos_created_brin``; ``ix_photos_run_tag`` for one run)."""
+    day = func.date_trunc(_DAY, Photo.created_at, _UTC, type_=DateTime(timezone=True))
+    since = func.date_trunc(_DAY, func.now(), _UTC, type_=DateTime(timezone=True)) - text(
+        f"interval '{SUMMARY_DAYS} days'"
+    )
+    statement = select(day.label('day'), func.count().label('n')).where(
+        Photo.project_id == project_id, Photo.created_at >= since
+    )
+    if run_tag is not None:
+        statement = statement.where(Photo.ingest_run_tag == run_tag)
+    return statement.group_by(day).order_by(day.desc())
+
+
+async def ingest_summary(
+    session: AsyncSession, project_id: uuid.UUID, run_tag: str | None
+) -> dict[str, Any]:
+    """The project's (or one run's) photo counts by source and by day, for ``GET /ingest/status``."""
+    sources = (await session.execute(ingest_summary_sources_statement(project_id, run_tag))).all()
+    days = (await session.execute(ingest_summary_days_statement(project_id, run_tag))).all()
+    return {
+        'total': sum(int(r.n) for r in sources),
+        'by_source': [{'key': r.source, 'doc_count': int(r.n)} for r in sources],
+        'by_day': [
+            {
+                'key_as_string': r.day.isoformat(),
+                'key': int(r.day.timestamp() * 1000),
+                'doc_count': int(r.n),
+            }
+            for r in days
+        ],
+    }
+
+
+def known_source_identifiers_statement(
+    project_id: uuid.UUID, identifiers: Sequence[str]
+) -> Select[*tuple[Any, ...]]:
+    """The photos whose client identifier is among ``identifiers`` (``ix_photos_source_identifier``;
+    ``= ANY`` implies the index's ``IS NOT NULL``)."""
+    return (
+        select(Photo.source_identifier, Photo.image_id)
+        .where(Photo.project_id == project_id, any_of(Photo.source_identifier, list(identifiers)))
+        .order_by(Photo.photo_key)
+    )
+
+
+async def known_source_identifiers(
+    session: AsyncSession, project_id: uuid.UUID, identifiers: Iterable[str]
+) -> dict[str, str]:
+    """``{source_identifier: image_id}`` of the identifiers the project already stores (one query a
+    chunk of ``IDENTIFIER_CHUNK``; the earliest photo answers an identifier two photos share)."""
+    wanted = sorted(set(identifiers))
+    found: dict[str, str] = {}
+    for start in range(0, len(wanted), IDENTIFIER_CHUNK):
+        chunk = wanted[start : start + IDENTIFIER_CHUNK]
+        rows = await session.execute(known_source_identifiers_statement(project_id, chunk))
+        for row in rows:
+            found.setdefault(row.source_identifier, to_wire(row.image_id))
+    return found

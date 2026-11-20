@@ -220,3 +220,12 @@ def test_delete_items_is_one_statement_on_the_primary_key() -> None:
     assert len(session.calls) == 1
     assert session.sql().startswith('DELETE FROM items WHERE items.item_key = ANY')
     assert asyncio.run(items.delete_items(FakeSession(), [])) == 0
+
+
+def test_the_run_tag_index_is_made_and_dropped_and_the_model_has_it() -> None:
+    assert (
+        'CREATE INDEX ix_photos_run_tag ON photos (project_id, ingest_run_tag) WHERE ingest_run_tag IS NOT NULL'
+        in _render('upgrade')
+    )
+    assert 'DROP INDEX ix_photos_run_tag' in _render('downgrade')
+    assert {i.name for i in Base.metadata.tables['photos'].indexes} >= plan.PARTIAL_INDEXES_0012

@@ -44,7 +44,15 @@ def _deployment_scope(on: bool) -> None:
     op.execute(f"SELECT set_config('op.scope', '{'deployment' if on else ''}', true)")
 
 
+RUN_TAG_INDEX = (
+    # ingest_summary and the run-scoped count of GET /ingest/status: the photos of one upload run
+    'CREATE INDEX ix_photos_run_tag ON photos (project_id, ingest_run_tag) '
+    'WHERE ingest_run_tag IS NOT NULL'
+)
+
+
 def upgrade() -> None:
+    op.execute(RUN_TAG_INDEX)
     op.execute('ALTER TABLE analysers DROP CONSTRAINT ck_analysers_kind')
     op.execute(_kind_check(ANALYSER_KINDS_0012))
     _deployment_scope(True)
@@ -58,6 +66,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute('DROP INDEX ix_photos_run_tag')
     op.execute('ALTER TABLE image_contents DROP CONSTRAINT ck_image_contents_core_only')
     _deployment_scope(True)
     renditions = "SELECT analyser_id FROM analysers WHERE kind = 'renditions'"

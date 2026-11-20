@@ -92,6 +92,12 @@ Index(
     postgresql_where=text('source_identifier IS NOT NULL'),
 )
 Index('ix_photos_storage_key', Photo.project_id, Photo.storage_key, Photo.photo_key)
+Index(
+    'ix_photos_run_tag',
+    Photo.project_id,
+    Photo.ingest_run_tag,
+    postgresql_where=text('ingest_run_tag IS NOT NULL'),
+)
 
 
 class PhotoProvenance(Base):

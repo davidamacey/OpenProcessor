@@ -287,14 +287,14 @@ async def test_the_ingest_service_runs_the_active_profile_and_the_policy(
     from src.services.curation.ingest_policy import DetectFilter, IngestPolicyBody
     from src.services.curation.ingest_policy_store import put_ingest_policy
 
-    client, fake, pool, registry = world
+    client, _fake, pool, registry = world
     _activate(client, 'mine', 'birds')
     active = client.get(f'{PROFILES}/active').json()['active']
     client.post(f'{PROFILES}/deactivate', json={'expected_active': active})
     monkeypatch.setattr(resources_module, 'get_async_triton_pool', object)
     monkeypatch.setattr(main_module.app.state, 'pe_encoder', object(), raising=False)
 
-    plain = await ingest_router.get_ingest_service(fake, registry)
+    plain = await ingest_router.get_ingest_service(registry)
     assert plain.profile.detector_model == 'env_model'
 
     await put_ingest_policy(
@@ -304,7 +304,7 @@ async def test_the_ingest_service_runs_the_active_profile_and_the_policy(
     monkeypatch.setattr(resources_module, 'get_async_triton_pool', lambda: pool)
     assert client.post(f'{PROFILES}/mine/activate', json={}).status_code == 200
     monkeypatch.setattr(resources_module, 'get_async_triton_pool', object)
-    mine = await ingest_router.get_ingest_service(fake, registry)
+    mine = await ingest_router.get_ingest_service(registry)
     assert mine.profile.detector_model == 'birds'
     assert mine.detector.profile is mine.profile
     assert mine.policy.detect.class_resolution == 'by_name'
@@ -322,7 +322,7 @@ async def test_the_ingest_service_refuses_when_the_active_profile_is_unreadable(
     from src.routers.curation import ingest as ingest_router
     from src.services.config_store import get_config_store
 
-    client, fake, _, registry = world
+    client, _fake, _, registry = world
     _activate(client, 'mine', 'birds')
     monkeypatch.setattr(resources_module, 'get_async_triton_pool', object)
     monkeypatch.setattr(main_module.app.state, 'pe_encoder', object(), raising=False)
@@ -331,7 +331,7 @@ async def test_the_ingest_service_refuses_when_the_active_profile_is_unreadable(
         store.current, active_ingest_profile_body=None, loaded_at=store.current.loaded_at + 1e9
     )
     with pytest.raises(RequestRejectedError) as info:
-        await ingest_router.get_ingest_service(fake, registry)
+        await ingest_router.get_ingest_service(registry)
     assert info.value.status_code == 503
 
 

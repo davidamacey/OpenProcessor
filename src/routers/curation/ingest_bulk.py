@@ -20,7 +20,7 @@ from src.core.db_session import DbSessionDep
 from src.core.disk_space import DISK_GUARD
 from src.core.exceptions import RequestRejectedError
 from src.routers.curation._api_error import api_error
-from src.routers.curation._common import OpenSearchDep, RegistryDep, router
+from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._ingest_bulk_models import (
     BulkIngestConfig,
     BulkIngestFailure,
@@ -64,14 +64,13 @@ async def bulk_ingest_config() -> BulkIngestConfig:
 async def start_bulk_ingest(
     body: BulkIngestRequest,
     session: DbSessionDep,
-    opensearch: OpenSearchDep,
     registry: RegistryDep,
 ) -> BulkIngestRun:
     """Start a run over a folder, manifest, S3 bucket/prefix or registered source, or
     resume the interrupted, cancelled or partly failed run of the same source
     (``resumed: true``). One run per project at a time (409 ``bulk_ingest_busy``)."""
     if body.s3 is not None or body.source_id is not None:
-        return await start_run_now(session, await resolve_bulk_source(body), opensearch, registry)
+        return await start_run_now(session, await resolve_bulk_source(body), registry)
     kind: Literal['folder', 'manifest'] = 'folder' if body.folder is not None else 'manifest'
     location = body.folder or body.manifest or ''
     extensions = normalise_extensions(body.extensions)
@@ -90,7 +89,7 @@ async def start_bulk_ingest(
             concurrency=body.concurrency,
         )
     )
-    return await start_run_now(session, source, opensearch, registry, checked=True)
+    return await start_run_now(session, source, registry, checked=True)
 
 
 @router.get('/ingest/bulk', response_model=BulkIngestList)
