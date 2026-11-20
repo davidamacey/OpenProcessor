@@ -54,6 +54,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from opensearchpy.exceptions import OpenSearchException
+from sqlalchemy import func, select
 
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -64,6 +65,7 @@ from src.clients.photo_path import file_key
 from src.config.project_context import current_project_key
 from src.config.region_state import RegionStatus
 from src.db.engine import run_with_engine
+from src.db.models.items import Item
 from src.db.repos.analysers import get_or_create_analyser, renditions_analyser
 from src.db.repos.embedding_spaces import list_spaces
 from src.db.repos.photos import (
@@ -610,6 +612,18 @@ async def _write_record(
     return len(attached.created)
 
 
+async def _items_in_record() -> int:
+    """How many items the bound project's record holds (what the harness fixture counts too)."""
+    project = await bound_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        return int(
+            await session.scalar(
+                select(func.count()).select_from(Item).where(Item.project_id == project)
+            )
+            or 0
+        )
+
+
 async def _serve_partition(client: Any, docs: list[dict[str, Any]]) -> int:
     """Record, activate and project the item partition; returns the placed item count."""
     from src.config.curation_accessors import items_index
@@ -748,8 +762,7 @@ async def _seed(args: argparse.Namespace) -> int:
         await client.indices.refresh(index=cfg.items_index)
         print(f'partition: {placed} items placed in {sum(c.placed for c in COHORTS)} clusters')
 
-        count = await client.count(index=cfg.items_index)
-        print(f'done. {cfg.items_index} now holds {count.get("count")} documents')
+        print(f'done. the record now holds {await _items_in_record()} items')
     finally:
         await client.close()
     return 0

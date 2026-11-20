@@ -23,7 +23,11 @@ docker compose -p op-live-verify -f docker/test/compose.yml down -v --remove-orp
 
 The suite wipes and reseeds the harness at the start of every session
 (`scripts/curation/seed_live_harness.py --wipe`, run inside the API
-container), so runs are repeatable and order-independent across sessions.
+container), so runs are repeatable and order-independent across sessions. The
+seed writes the record in PostgreSQL; the fixtures count and wait on its rows
+through `tests/live/_compose.py:psql` (`psql` as the superuser inside the `postgres`
+container: no published port, no password to read). See "Reading the record" in
+[tests/live/README.md](../../tests/live/README.md).
 
 `tests/live` is marked `live` and deselected by the default `addopts`, so an
 ordinary `pytest tests/` never touches any of this.
