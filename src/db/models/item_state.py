@@ -132,6 +132,12 @@ Index(
     postgresql_where=text('NOT class_validated AND NOT excluded AND review_dismissed_at IS NULL'),
 )
 Index(
+    'ix_item_state_detector_confidence',
+    ItemStateRow.project_id,
+    ItemStateRow.detector_confidence.desc(),
+    ItemStateRow.item_key,
+)
+Index(
     'ix_item_state_detector',
     ItemStateRow.project_id,
     ItemStateRow.detector_analyser_id,

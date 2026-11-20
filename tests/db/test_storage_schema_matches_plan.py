@@ -104,6 +104,7 @@ def test_the_plain_item_state_foreign_key_index_is_replaced_by_the_sort_indexes(
     assert not (plan.DROPPED_INDEXES_0011 & found)
     assert {
         'ix_item_state_updated',
+        'ix_item_state_detector_confidence',
         'ix_item_state_class_updated',
         'ix_item_state_detector',
     } <= found

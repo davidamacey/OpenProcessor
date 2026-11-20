@@ -13,6 +13,9 @@ readers of other lanes still pass them to search-engine clauses. A new space sto
 in ``vector_field`` (the unique key ``uq_embedding_spaces_vector_field`` keeps holding) and nothing
 in the other two; the last reader's lane (S9a) drops the four columns and the constraint.
 
+``ix_item_state_detector_confidence`` (``item_state (project_id, detector_confidence DESC, item_key)``,
+plain) serves the to_label queue's default sort.
+
 The table name is ``vec.v<projects.lock_key>_<target code>_<space_key>`` as
 ``src.db.vector_ddl.table_name`` builds it. The migration repeats the four target codes in SQL
 because it must not import application code that may change; a test compares both.
@@ -54,6 +57,11 @@ def upgrade() -> None:
         'ALTER TABLE embedding_spaces ADD CONSTRAINT uq_embedding_spaces_vector_table '
         'UNIQUE (vector_table)'
     )
+    # the to_label queue's default sort (lane S2b): one keyset walk per project in confidence order
+    op.execute(
+        'CREATE INDEX ix_item_state_detector_confidence ON item_state '
+        '(project_id, detector_confidence DESC, item_key)'
+    )
     op.execute('ALTER TABLE embedding_spaces DROP COLUMN knn_method')
     op.execute(
         'ALTER TABLE embedding_spaces DROP CONSTRAINT ck_embedding_spaces_box_has_nested_path'
@@ -62,6 +70,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute('DROP INDEX ix_item_state_detector_confidence')
     op.execute(
         'ALTER TABLE embedding_spaces ADD CONSTRAINT ck_embedding_spaces_frame_in_images '
         "CHECK ((target = 'frame') = (index_role = 'images')) NOT VALID"
