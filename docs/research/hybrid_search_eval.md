@@ -1,9 +1,8 @@
 # Hybrid search evaluation: text search and vector search together (run R3)
 
-Decision: pending (the run has not been scored; filled in after the run against the bar below).
+Decision: the registered bar is met (fused minus vector-only recall at 10 = -0.006, paired 95% interval [-0.022, +0.008], includes 0; 50 of 50 unknown-word queries answer with the vector list), but fusion adds nothing measurable on this data: lane L-A6 ships vector search with the exact filters, and text search (the AND form) may be added as a fused second list for exact words only if the lane wants it; the OR-terms form is worse (-0.246) and is not to be used.
 
-Status: **registration committed before anything was scored.** Results are added in a later commit; the
-registration below is not edited after it. No product code changed.
+Status: scored 20 November 2026. The registration below was committed before anything was scored and is not edited; results follow it. No product code changed.
 
 ## Registration (fixed before any score was computed)
 
@@ -37,3 +36,34 @@ registration below is not edited after it. No product code changed.
   0), and every one of the 50 unknown-word queries answers with exactly the vector list.
 - **If the bar is missed.** Lane L-A6 ships vector search alone with the exact filters and adds no text search; this
   note records by how much the fusion fell short. The bar is not moved.
+
+## Results
+
+Run: seed 20261119, 500 caption queries, 50 unknown-word queries, `ef_search` 160, depth 100, RRF constant 60, one
+run (deterministic). Raw output: `artifacts_local/research/R3/results.json` and `db_run.log`. Vectors: today's
+PE-Core-L14-336 frame and text vectors from the product API (no cache reused; none matched today's encoder).
+Recall with Wilson 95% interval (n = 500):
+
+| Arm | Recall at 1 | Recall at 5 | Recall at 10 | Queries with no hit |
+|---|---|---|---|---|
+| Vector only | 0.524 [0.480, 0.567] | 0.790 [0.752, 0.823] | 0.866 [0.833, 0.893] | 0 |
+| Text only (AND, `websearch_to_tsquery`) | 0.062 [0.044, 0.087] | 0.076 [0.056, 0.103] | 0.086 [0.064, 0.114] | 378 |
+| Fused (AND text + vector, bar-bearing) | 0.518 [0.474, 0.561] | 0.788 [0.750, 0.822] | 0.860 [0.827, 0.888] | 0 |
+| Text only (OR terms, secondary) | 0.092 [0.070, 0.121] | 0.242 [0.207, 0.281] | 0.346 [0.306, 0.389] | 0 |
+| Fused (OR terms, secondary) | 0.252 [0.216, 0.292] | 0.488 [0.444, 0.532] | 0.620 [0.577, 0.661] | 0 |
+
+Paired bootstrap (10,000 resamples) of recall at 10, fused minus vector-only: AND form -0.006 [-0.022, +0.008]; OR
+form -0.246 [-0.288, -0.206].
+
+Unknown words: 50 of 50 answered, 50 of 50 identical to the vector list, none had a text hit.
+
+## Findings
+
+- Bar met as registered: the AND-form interval includes 0, and every unknown-word query answers with the vector list.
+- The bar only asks "not worse". Fusion also does not help: 378 of 500 caption queries had no text hit (the AND form
+  needs every word of a full caption in one photo's other captions), and when there is a hit the text list is
+  right at rank 1 only 6.2% of the time, which matches the small loss at 1 (-0.006).
+- Loosening to OR terms makes the text list noisy and cuts fused recall at 10 by 0.246; reciprocal rank gives a
+  weak list as much weight as the strong one. Not to be used with this fusion.
+- Limit of this test: long natural-language captions of the same photo are a poor case for exact-word search. Short
+  keyword queries (a name, a place, a class word) were not measured here; any claim for them needs its own run.
