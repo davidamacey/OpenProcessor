@@ -71,7 +71,7 @@ def review_tab_label(tab: str) -> str:
 
 
 # Query filters every tab honours (``GET /review/{tab}`` and its locate
-# twin). ``build_tab_query`` / ``build_review_request`` read this same
+# twin). ``build_tab_query`` reads this same
 # table, so the served catalog can never advertise a filter a tab ignores.
 COMMON_FILTERS: tuple[str, ...] = (
     'include_test',

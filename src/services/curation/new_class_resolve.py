@@ -7,8 +7,8 @@ by the request itself (:func:`resolve_items`); a larger one is a ``review_resolv
 :func:`run_resolve_job` over the ids in ``job_items``, a page of
 :data:`~src.services.record.human.CHUNK` per transaction (:func:`~src.services.record.human.write_page`).
 The proposal is re-checked on the folded item under its lock (:func:`is_open_proposal`), so an item that
-someone resolved, dismissed or excluded in the meantime is skipped, never overwritten. Which ids a term
-matches is still read from the search index (lane S2b moves that read).
+someone resolved, dismissed or excluded in the meantime is skipped, never overwritten. The ids a term
+matches are read from the record (:func:`pending_proposal_ids`).
 """
 
 from __future__ import annotations
@@ -18,11 +18,16 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import current_project_id
+from src.db.queries.item_filter import item_filter_sql, visibility_clauses
 from src.db.repos import job_items
+from src.db.repos.item_reads import resolve_scope
 from src.db.repos.records import new_label_operation_id, save_label_operation
+from src.db.repos.selection_reads import proposal_crop_ids
 from src.db.session import async_session_factory, project_tx
 from src.domain import claim_builders
 from src.domain.ingest_class_sources import HUMAN_CLASS_SOURCE
+from src.domain.item_filter import ItemFilter
+from src.services.curation.new_class_terms import PROPOSAL_TAB
 from src.services.jobs.service import start_job
 from src.services.record.human import CHUNK, Act, open_operation, run_act, write_page
 from src.utils.timeutil import now_iso
@@ -41,6 +46,20 @@ if TYPE_CHECKING:
 KIND = 'review_resolve_batch'
 RESOLVE_WRITER = 'human:resolve_new_class'
 FLAG_WRITER = 'human:flag_new_class'
+
+
+async def pending_proposal_ids(
+    session: AsyncSession, project_id: uuid.UUID, label: str, *, limit: int
+) -> list[str]:
+    """Up to ``limit`` crop ids of the new-class queue (never the hold-out, an excluded or a
+    dismissed item) whose open proposal is ``label``, read from the record in one statement."""
+    f = ItemFilter(review_tab=PROPOSAL_TAB)
+    async with project_tx(session, project_id):
+        scope = await resolve_scope(session, project_id, f)
+        where = item_filter_sql(
+            f, scope, extra=visibility_clauses(include_test=False, include_excluded=False)
+        )
+        return await proposal_crop_ids(session, project_id, where, label, limit=limit)
 
 
 @dataclass

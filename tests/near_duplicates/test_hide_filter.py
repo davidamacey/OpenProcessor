@@ -8,7 +8,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
 from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 
 from src.services.curation.semantic_search import _build_filter
@@ -58,30 +57,10 @@ def _search_clauses(hide: bool) -> list[dict[str, Any]]:
     )
 
 
-async def _review_clauses(hide: bool) -> list[dict[str, Any]]:
-    # imported here: review_request imports through review_filter_specs, which imports it back,
-    # and only resolves when another curation module has been imported first
-    from src.services.curation.review_filters import ReviewFilters
-    from src.services.curation.review_request import build_review_request
-
-    request = await build_review_request(
-        'all', ReviewFilters(hide_near_duplicates=hide, include_test=True), None
-    )
-    bool_query = request.query['bool']
-    return [c for c in bool_query.get('must', []) if 'near_dup_is_representative' in str(c)]
-
-
-@pytest.mark.asyncio
-async def test_the_review_list_hides_a_non_representative_member() -> None:
-    assert kept(await _review_clauses(True)) == {'representative', 'ungrouped'}
-
-
 def test_the_semantic_search_hides_a_non_representative_member() -> None:
     clauses = [c for c in _search_clauses(True) if 'near_dup_is_representative' in str(c)]
     assert kept(clauses) == {'representative', 'ungrouped'}
 
 
-@pytest.mark.asyncio
-async def test_without_the_filter_nothing_is_hidden() -> None:
-    assert await _review_clauses(False) == []
+def test_without_the_filter_nothing_is_hidden() -> None:
     assert not [c for c in _search_clauses(False) if 'near_dup_is_representative' in str(c)]

@@ -6,7 +6,8 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from src.routers.curation._common import OpenSearchDep, router
+from src.core.db_session import DbSessionDep
+from src.routers.curation._common import router
 from src.routers.curation._crop_write_models import CropExcludeRequest, CropUnexcludeRequest
 from src.routers.curation._selection import selected_crop_ids
 from src.routers.curation._selection_write_models import (
@@ -32,7 +33,7 @@ async def list_exclude_reasons() -> ExcludeReasonList:
 )
 async def batch_exclude_crops(
     payload: CropExcludeRequest,
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
 ) -> dict[str, Any]:
     """Exclude crops from training + clustering (reversible).
 
@@ -47,7 +48,7 @@ async def batch_exclude_crops(
     ``'blurry'`` to record why (e.g. a whole cluster of blurry items).
     ``errors`` counts the crops that no longer exist.
     """
-    ids = await selected_crop_ids(opensearch, payload)
+    ids = await selected_crop_ids(session, payload)
     if payload.dry_run:
         return {'dry_run': True, 'selected': len(ids)}
     if not ids:
@@ -67,7 +68,7 @@ async def batch_exclude_crops(
 )
 async def batch_unexclude_crops(
     payload: CropUnexcludeRequest,
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
 ) -> dict[str, Any]:
     """Reverse an exclusion (Undo path for Ignore).
 
@@ -75,7 +76,7 @@ async def batch_unexclude_crops(
     it had before the exclusion stands; it never left its cluster. Crops that aren't
     excluded are left untouched. ``errors`` counts the crops that no longer exist.
     """
-    ids = await selected_crop_ids(opensearch, payload)
+    ids = await selected_crop_ids(session, payload)
     if payload.dry_run:
         return {'dry_run': True, 'selected': len(ids)}
     if not ids:

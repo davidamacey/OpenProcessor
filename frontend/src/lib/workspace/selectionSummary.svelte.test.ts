@@ -14,7 +14,6 @@ const SERVED: SelectionSummary = {
   in_holdout: 0,
   by_class: [],
   located: 0,
-  join_truncated: false,
   summary_text: '3 detections in 2 images · 1 locked, skipped',
 };
 

@@ -12,7 +12,6 @@ import pytest
 @pytest.mark.parametrize(
     'module',
     [
-        'src.services.curation.review_request',
         'src.services.curation.review_filter_specs',
         'src.services.curation.review_filters',
         'src.routers.curation.review',

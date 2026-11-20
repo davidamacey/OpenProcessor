@@ -13,11 +13,8 @@ from curation import query_fakes
 from curation._cluster_cards_helpers import bucket, cards_by_id, list_cards, os_returning, uid
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config.curation_accessors import base_curation_config
-from src.domain.item_filter import ItemFilter
 from src.schemas.curation.clusters import ClusterCard, ClusterListResponse
 from src.services.curation import cluster_cards as cc, review_tab_clauses
-from src.services.curation.review_filters import ReviewFilters
-from src.services.curation.review_request import build_review_request
 
 
 def _card(cid: int, **over: Any) -> ClusterCard:
@@ -349,30 +346,6 @@ def client(fake: QueryFakeOpenSearch, monkeypatch: pytest.MonkeyPatch) -> TestCl
 
 
 URL = '/curation/projects/default'
-
-
-@pytest.mark.asyncio
-async def test_review_counts_equal_what_the_review_query_matches(
-    client: TestClient, fake: QueryFakeOpenSearch, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    body = client.get(f'{URL}/clusters', params={'per_cluster': 0}).json()
-    cards = {c['cluster_uid']: c for c in body['items']}
-    assert set(cards) == {uid(1), uid(2)}
-    for cluster_uid, card in cards.items():
-        for tab in cc.CLUSTER_REVIEW_TABS:
-            request = await build_review_request(tab, ReviewFilters(item=ItemFilter()), fake)
-            in_cluster = {
-                'bool': {'filter': [request.query, {'term': {'cluster_uid': cluster_uid}}]}
-            }
-            matched = (await fake.count(index=ITEMS, body={'query': in_cluster}))['count']
-            assert card['review_counts'][tab] == matched, (cluster_uid, tab)
-    # a1 (low VLM confidence), a3 (outlier) and a4 (unmatched) are in the queue; a2 only
-    # disagrees with the detector (its own tab) and a5 is clean.
-    one, two = cards[uid(1)], cards[uid(2)]
-    assert one['review_counts']['all'] == 3
-    assert one['needs_review_count'] == 3
-    assert one['review_counts']['detector_disagreements'] == 1
-    assert two['review_counts']['all'] == 1
 
 
 def test_holdout_and_excluded_members_are_never_counted(client: TestClient) -> None:

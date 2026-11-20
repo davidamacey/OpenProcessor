@@ -11,7 +11,7 @@ from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.db.session import project_tx
 from src.domain.history import HUMAN_LABEL_WRITER
-from src.routers.curation._common import OpenSearchDep, RegistryDep, get_class_registry, router
+from src.routers.curation._common import RegistryDep, get_class_registry, router
 from src.routers.curation._crop_write_models import (
     CropBatchLabelRequest,
     CropFlagNewClassRequest,
@@ -100,9 +100,7 @@ async def _queue_relabel(
         202: {'model': LabelOpAccepted},
     },
 )
-async def batch_label_crops(
-    payload: CropBatchLabelRequest, opensearch: OpenSearchDep, session: DbSessionDep
-) -> Any:
+async def batch_label_crops(payload: CropBatchLabelRequest, session: DbSessionDep) -> Any:
     """Bulk label many crops with a single class_id.
 
     The write is queued as a recorded operation (202 with the job id and the ``op_id``);
@@ -114,7 +112,7 @@ async def batch_label_crops(
     entry = reg.get(payload.class_id)
     class_name = entry.class_name if entry is not None else ''
 
-    ids = await selected_crop_ids(opensearch, payload)
+    ids = await selected_crop_ids(session, payload)
     if payload.dry_run:
         return {'dry_run': True, 'selected': len(ids)}
     if not ids:
@@ -150,9 +148,7 @@ async def batch_label_crops(
         202: {'model': LabelOpAccepted},
     },
 )
-async def move_crops(
-    payload: CropMoveRequest, opensearch: OpenSearchDep, session: DbSessionDep
-) -> Any:
+async def move_crops(payload: CropMoveRequest, session: DbSessionDep) -> Any:
     """Move crops into a cluster of the serving item partition.
 
     Placement only: the crops join the cluster (``cluster_assigned_by='edit'``), a human-owned
@@ -171,7 +167,7 @@ async def move_crops(
             status_code=400,
             detail=f'unknown cluster {payload.cluster_uid} in the serving partition',
         )
-    ids = await selected_crop_ids(opensearch, payload)
+    ids = await selected_crop_ids(session, payload)
     if payload.dry_run:
         return {'dry_run': True, 'selected': len(ids)}
     if not ids:

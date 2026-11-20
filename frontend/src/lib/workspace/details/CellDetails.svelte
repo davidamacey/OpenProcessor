@@ -40,11 +40,6 @@
       here
       {#if ctl.cards.total > CELL_CARDS}· showing the first {CELL_CARDS}{/if}
     </p>
-    {#if ctl.summary.join_truncated}
-      <p class="text-meta text-warn-text">
-        The cell holds more photos than can be counted at once; zoom in to narrow it.
-      </p>
-    {/if}
     <ul class="grid grid-cols-3 gap-1" data-testid="cell-cards">
       {#each ctl.cards.items as card (card.image_id)}
         <li>
