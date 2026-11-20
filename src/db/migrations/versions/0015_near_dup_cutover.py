@@ -57,14 +57,26 @@ def _task_kinds(kinds: str) -> None:
     )
 
 
+def _retype(sql_type: str) -> None:
+    """One ALTER TABLE per table: a table's columns change type together, so a CHECK over two of
+    them (``near_dup_edges``: ``a_id < b_id``) never compares a bigint with a text mid-way."""
+    columns: dict[str, list[str]] = {}
+    for table, column in _RETYPED:
+        columns.setdefault(table, []).append(column)
+    for table, names in columns.items():
+        changes = ', '.join(
+            f'ALTER COLUMN {c} TYPE {sql_type} USING {c}::{sql_type}' for c in names
+        )
+        op.execute(f'ALTER TABLE {table} {changes}')  # nosec B608  names from the module constants
+
+
 def upgrade() -> None:
     # the project-index projection kind is gone since b1e75aac3: its outbox rows have no reader
     op.execute("DELETE FROM search_projection_tasks WHERE kind = 'near_dup_run'")
     _task_kinds(_TASK_KINDS)
     for table in _WIPED:
         op.execute(f'DELETE FROM {table}')  # nosec B608  names from the module constants
-    for table, column in _RETYPED:
-        op.execute(f'ALTER TABLE {table} ALTER COLUMN {column} TYPE bigint USING {column}::bigint')
+    _retype('bigint')
     op.execute('DROP TABLE near_dup_decisions')
     op.execute(
         'CREATE INDEX ix_claims_dup_verdict ON claims (project_id, claim_id DESC) '
@@ -89,5 +101,4 @@ def downgrade() -> None:
     )
     for table in _WIPED:
         op.execute(f'DELETE FROM {table}')  # nosec B608  names from the module constants
-    for table, column in _RETYPED:
-        op.execute(f'ALTER TABLE {table} ALTER COLUMN {column} TYPE text USING {column}::text')
+    _retype('text')
