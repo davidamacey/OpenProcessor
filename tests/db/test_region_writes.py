@@ -210,9 +210,17 @@ def test_the_worker_poll_reads_the_pending_index(seeded: Any, parents: tuple[str
     compiled = statement.compile(
         dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
     )
+    # an assist run holds many items: with one row per job the primary key (job_id, position) and
+    # the unique (job_id, item_id) cost the same and the planner may take either
+    job = insert_row(pg, project, 'running', 'assist_run', started_at=dt.datetime.now(dt.UTC))
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
+        conn.execute(
+            'INSERT INTO job_items (job_id, position, item_id) '
+            'SELECT %s, n, md5(n::text) FROM generate_series(0, 4999) AS n',
+            (job,),
+        )
         conn.execute('ANALYZE')
         conn.execute('SET enable_seqscan = off')
         rows = conn.execute('EXPLAIN ' + str(compiled), compiled.params).fetchall()

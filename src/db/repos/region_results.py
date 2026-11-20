@@ -347,7 +347,7 @@ def pending_region_statement(
         select(
             func.coalesce(
                 func.jsonb_agg(aggregate_order_by(box, RegionBox.box_key)),
-                literal('[]', type_=JSONB),
+                literal([], type_=JSONB),
             )
         )
         .where(RegionBox.item_key == ItemRegionResult.item_key, RegionBox.import_id.is_(None))
