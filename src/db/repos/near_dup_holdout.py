@@ -104,7 +104,7 @@ async def cohort_page(
     session: AsyncSession, project_id: uuid.UUID, *, after: int, limit: int = COHORT_PAGE
 ) -> list[CohortRow]:
     """The freeze cohort (human-validated items; no class is the :data:`NO_CLASS_STRATUM`) after item key ``after``, by
-    ``item_state_pkey`` in key order: the freeze reads it in pages, never all at once."""
+    ``pk_item_state`` in key order: the freeze reads it in pages, never all at once."""
     rows = await session.execute(
         _COHORT_SQL,
         {'project': project_id, 'after': after, 'limit': limit, 'no_class': NO_CLASS_STRATUM},

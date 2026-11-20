@@ -43,7 +43,7 @@ async def _build_both_levels(pg, project) -> None:
     # an empty item level that is current, so only the case under test is stale
     from .test_item_level_chain import _build_item_run
 
-    await _build_item_run(env)
+    await _build_item_run(env, lib)
 
 
 async def test_a_project_with_no_run_is_refused_and_names_the_levels(pg, project) -> None:

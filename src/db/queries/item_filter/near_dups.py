@@ -39,18 +39,25 @@ _VIEWS: Final = ('member', 'representative', 'none', 'collapsed')
 
 
 def _member(level: str, key: str, project: str, *conditions: str) -> str:
-    """``EXISTS`` a dedup member of the current run of ``level`` with member key ``key``."""
+    """``EXISTS`` a dedup member of the current run of ``level`` with member key ``key``.
+
+    The current run is a scalar probe of ``uq_near_dup_runs_current`` for the caller's project and
+    the member is then asked by ``pk_near_dup_members``: written as a join the planner may hash
+    every non-representative member of every project once instead.
+    """
+    run = (
+        'SELECT r.id FROM near_dup_runs r '  # nosec B608  constant fragments; no input text
+        f"WHERE r.project_id = {project} AND r.level = '{level}' AND r.status = 'current'"
+    )
     where = ' AND '.join(
         [
-            f'r.project_id = {project}',
-            f"r.level = '{level}'",
-            "r.status = 'current'",
+            f'm.run_id = ({run})',
             "m.purpose = 'dedup'",
             f'm.member_id = {key}',
             *conditions,
         ]
     )
-    return f'EXISTS (SELECT 1 FROM near_dup_runs r JOIN near_dup_members m ON m.run_id = r.id WHERE {where})'  # nosec B608  constant fragments; no input text
+    return f'EXISTS (SELECT 1 FROM near_dup_members m WHERE {where})'  # nosec B608  constant fragments; no input text
 
 
 def _group_keys(level: str, group: str, project: str) -> str:

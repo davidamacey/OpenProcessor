@@ -38,11 +38,14 @@ async def _first_run(lib: CoreLibrary):
     return env, outcome.summary
 
 
-async def test_an_ungrouped_member_loses_every_field_and_a_new_group_gets_a_new_id(pg) -> None:
+async def test_an_ungrouped_member_loses_every_field_and_a_new_group_gets_a_new_id(
+    pg, pg_registry
+) -> None:
     vectors = vectors_of({'g': ['a1', 'a2', 'a3'], 'h': ['b1', 'b2']}, ['s1', 's2'])
     lib = new_core_library(pg, vectors)
     env, first = await _first_run(lib)
-    assert _fields(lib.doc('a3')) == set(FIELDS)
+    # the core level keeps one cut: no leak group id
+    assert _fields(lib.doc('a3')) == set(FIELDS) - {'near_dup_leak_group_id'}
     old_ids = {d.get('near_dup_group_id') for d in lib.docs.values()} - {None}
     assert len(old_ids) == 2
 
@@ -62,7 +65,7 @@ async def test_an_ungrouped_member_loses_every_field_and_a_new_group_gets_a_new_
     assert lib.doc('b1')['near_dup_run_id'] == str(first.run_id)
 
 
-async def test_a_member_that_leaves_every_group_is_cleared(pg) -> None:
+async def test_a_member_that_leaves_every_group_is_cleared(pg, pg_registry) -> None:
     lib = new_core_library(pg, vectors_of({'g': ['a1', 'a2']}, ['s1']))
     env, _ = await _first_run(lib)
     lib.set_vector('a2', np.eye(32, dtype=np.float32)[0].tolist())
@@ -74,7 +77,7 @@ async def test_a_member_that_leaves_every_group_is_cleared(pg) -> None:
     assert _fields(lib.doc('a2')) == set()
 
 
-async def test_an_older_run_cannot_overwrite_a_newer_projection(pg) -> None:
+async def test_an_older_run_cannot_overwrite_a_newer_projection(pg, pg_registry) -> None:
     lib = new_core_library(pg, vectors_of({'g': ['a1', 'a2']}, ['s1']))
     env = lib.env()
     await _pend(lib, sorted(lib.keys), 'added')

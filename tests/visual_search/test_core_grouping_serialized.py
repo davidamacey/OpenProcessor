@@ -38,7 +38,8 @@ def opensearch(monkeypatch: pytest.MonkeyPatch) -> FakeCoreOpenSearch:
 
     async def infer(images: list[bytes], **_kw: Any) -> list[dict[str, Any]]:
         return [
-            {'num_dets': 0, 'num_faces': 0, 'global_embedding': VECTORS[i].tolist()} for i in images
+            {'num_dets': 0, 'num_faces': 0, 'global_embedding': VECTORS[i.split(b'|')[-1]].tolist()}
+            for i in images
         ]
 
     monkeypatch.setattr('src.services.visual_search.ingest_batch.infer_batch', infer)
@@ -53,8 +54,11 @@ def _service(fake: FakeCoreOpenSearch) -> VisualSearchService:
 
 
 async def _ingest(service: VisualSearchService, data: bytes, image_id: str) -> dict[str, Any]:
+    # the same bytes under another id is a duplicate (no content row, no pending row), and the
+    # database lives for the module: each test's files are its own
+    unique = f'{image_id}|'.encode() + data
     return await service.ingest_batch(
-        [(data, image_id, None)],
+        [(unique, image_id, None)],
         skip_duplicates=False,
         enable_ocr=False,
         enable_detection=False,
@@ -64,11 +68,35 @@ async def _ingest(service: VisualSearchService, data: bytes, image_id: str) -> d
 
 
 def _pending(pg: Any, prefix: str) -> list[tuple[str, str]]:
+    """``(image id, reason)`` of the core pending rows of the images whose id starts with ``prefix``
+    (a pending row names its image by the content row's key)."""
     return sql(
         pg,
-        "SELECT member_id, reason FROM near_dup_pending WHERE level = 'core' "
-        'AND member_id LIKE %s ORDER BY member_id',
+        'SELECT c.image_id, p.reason FROM near_dup_pending p '
+        "JOIN image_contents c ON c.id = p.member_id WHERE p.level = 'core' "
+        'AND c.project_id IS NULL AND c.image_id LIKE %s ORDER BY c.image_id',
         f'{prefix}%',
+    )
+
+
+def _content_row(pg: Any, image_id: str) -> None:
+    """A core content row with no document in the index (an image whose vector never arrived)."""
+    sql(
+        pg,
+        'INSERT INTO image_contents (project_id, imohash, image_id, image_path, size_bytes) '
+        "VALUES (NULL, %s, %s, '/up/ghost.jpg', 1)",
+        uuid.uuid4().hex,
+        image_id,
+    )
+
+
+def _drop_pending(pg: Any, image_id: str) -> None:
+    sql(
+        pg,
+        'DELETE FROM near_dup_pending WHERE level = %s AND member_id IN '
+        '(SELECT id FROM image_contents WHERE project_id IS NULL AND image_id = %s)',
+        'core',
+        image_id,
     )
 
 
@@ -88,15 +116,16 @@ async def _drain(pg: Any, fake: FakeCoreOpenSearch) -> Any:
     return await core_group.drain(env)
 
 
-def _groups_of(pg: Any, *members: str) -> int:
-    """How many distinct dedup groups of the current core run hold these members."""
+def _groups_of(pg: Any, *image_ids: str) -> int:
+    """How many distinct dedup groups of the current core run hold these images."""
     return sql(
         pg,
         'SELECT count(DISTINCT m.group_id) FROM near_dup_members m '
         'JOIN near_dup_runs r ON r.id = m.run_id '
+        'JOIN image_contents c ON c.id = m.member_id '
         "WHERE r.level = 'core' AND r.status = 'current' AND m.purpose = 'dedup' "
-        'AND m.member_id = ANY(%s)',
-        list(members),
+        'AND c.project_id IS NULL AND c.image_id = ANY(%s)',
+        list(image_ids),
     )[0][0]
 
 
@@ -165,23 +194,27 @@ async def test_a_pending_image_without_a_vector_stays_pending_and_does_not_spin(
     pg, bound_async_engine, opensearch, ids
 ) -> None:
     ghost = ids('never-indexed')
+    _content_row(pg, ghost)
     await core_pending.record_pending([ghost], 'added')
 
     drained = await _drain(pg, opensearch)
 
     assert (drained.runs, drained.missing_vectors) == (1, 1)
     assert _pending(pg, ghost) == [(ghost, 'added')]
-    sql(pg, 'DELETE FROM near_dup_pending WHERE member_id = %s', ghost)
+    _drop_pending(pg, ghost)
 
 
 async def test_a_pending_image_missing_past_the_max_age_is_dropped_and_reported(
     pg, bound_async_engine, opensearch, ids
 ) -> None:
     stale, fresh = ids('stale-ghost'), ids('fresh-ghost')
+    _content_row(pg, stale)
+    _content_row(pg, fresh)
     await core_pending.record_pending([stale, fresh], 'added')
     sql(
         pg,
-        "UPDATE near_dup_pending SET enqueued_at = now() - interval '3 days' WHERE member_id = %s",
+        "UPDATE near_dup_pending SET enqueued_at = now() - interval '3 days' WHERE level = 'core' "
+        'AND member_id IN (SELECT id FROM image_contents WHERE project_id IS NULL AND image_id = %s)',
         stale,
     )
 
@@ -189,4 +222,4 @@ async def test_a_pending_image_missing_past_the_max_age_is_dropped_and_reported(
 
     assert drained.expired == (stale,)
     assert _pending(pg, stale.split('-')[0]) == [(fresh, 'added')]
-    sql(pg, 'DELETE FROM near_dup_pending WHERE member_id = %s', fresh)
+    _drop_pending(pg, fresh)

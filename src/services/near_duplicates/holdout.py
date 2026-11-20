@@ -213,18 +213,21 @@ async def absorb(
     )
     build = await freeze_builder(project_id, freeze.id)(session, str(op_id))
     context = await fold_context(session, project_id)
-    written = 0
+    written: set[int] = set()
     for chunk in chunks(m.item_id for m in moves):
-        written += len(
-            (await write_chunk(session, project_id, chunk, build, context=context)).written
-        )
+        outcome = await write_chunk(session, project_id, chunk, build, context=context)
+        written.update(outcome.written)
+    # an item deleted since the run read it is not in the record: it is not moved
+    moves = [m for m in moves if m.item_id in written]
     await save_label_operation(
         session,
         project_id,
         op_id,
         status='written',
-        params={**params, 'count': written, 'finished_at': now_iso()},
+        params={**params, 'count': len(moves), 'finished_at': now_iso()},
     )
+    if not moves:
+        return 0
     await record_moves(session, project_id, freeze_id=freeze.id, run_id=run_id, moves=moves)
     await apublish(
         'holdout.near_dup_absorbed',

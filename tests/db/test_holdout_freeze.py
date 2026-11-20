@@ -396,11 +396,15 @@ def test_the_cohort_page_walks_the_item_state_primary_key_in_order(cohort: Seede
     ) as conn:
         conn.execute('ANALYZE')
         conn.execute('SET enable_seqscan = off')
+        # four rows: the planner would sort a project-index bitmap read; with the sort made
+        # costly, only a path that delivers the key order itself (the primary key) is left
+        conn.execute('SET enable_bitmapscan = off')
+        conn.execute('SET enable_sort = off')
         sql = str(holdout_repo._COHORT_SQL).replace(':project', f"'{cohort.project}'")
         sql = sql.replace(':after', '0').replace(':limit', '10000').replace(':no_class', '-1')
         plan = _plan(conn, sql)
     assert 'Seq Scan' not in plan, plan
-    assert 'item_state_pkey' in plan, plan
+    assert 'pk_item_state' in plan, plan
     assert 'Sort' not in plan, 'the page is in key order from the index, not sorted'
 
 
@@ -421,5 +425,5 @@ def test_the_holdout_total_and_the_freeze_locks_use_their_keys(cohort: Seeded) -
             conn, f"SELECT id FROM projects WHERE id = '{cohort.project}' FOR KEY SHARE"
         )
     assert 'Seq Scan' not in total, total
-    assert 'holdout_freezes_pkey' in freeze, freeze
-    assert 'projects_pkey' in project, project
+    assert 'pk_holdout_freezes' in freeze, freeze
+    assert 'pk_projects' in project, project

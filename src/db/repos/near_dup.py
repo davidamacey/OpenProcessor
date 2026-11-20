@@ -126,7 +126,7 @@ _PHOTO_FACTS_SQL = text(
 async def member_facts(
     session: AsyncSession, project_id: uuid.UUID, level: str, keys: Iterable[int]
 ) -> dict[int, MemberFacts]:
-    """``member key -> facts`` in one read: an item by ``item_state_pkey`` with its photo
+    """``member key -> facts`` in one read: an item by ``pk_item_state`` with its photo
     (``photos_pkey``) and class (``project_classes_pkey``); a photo by ``photos_pkey`` with its
     held-out items (``ix_item_state_photo_rank``). A gone key is absent."""
     wanted = sorted(set(keys))

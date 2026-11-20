@@ -7,6 +7,7 @@ import json
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
+import psycopg
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -138,14 +139,20 @@ def app_client(world):
 
 
 @pytest.mark.db
-def test_the_curated_freeze_refuses_while_an_imported_holdout_exists(app_client: Any) -> None:
-    app_client.fake_os.count = AsyncMock(return_value={'count': 41})
+def test_the_curated_freeze_refuses_while_an_imported_holdout_exists(
+    app_client: Any, pg_env: Any, world: Any
+) -> None:
+    # Any held-out item counts, whatever wrote the flag: the summary of held-out items says so.
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            'INSERT INTO sum_items (project_id, source, class_id, class_source, label_source, '
+            "class_validated, excluded, holdout, n) VALUES (%s, 'camera', 0, '', '', true, false, "
+            'true, 41)',
+            (world,),
+        )
     url = '/curation/projects/default/test_holdout/freeze'
     refused = app_client.post(url, json={'percent': 20})
     assert refused.status_code == 409
-    # Any flagged item counts, whatever wrote the flag.
-    query = app_client.fake_os.count.call_args.kwargs['body']['query']
-    assert query == {'term': {'test_holdout': True}}
     # force=true gets past the guard (this cohort is empty, so 422, not 409).
     forced = app_client.post(url + '?force=true', json={'percent': 20})
     assert forced.status_code == 422

@@ -21,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 from _item_read_support import seed_items
+from _research_seed import make_profile
 from _vector_world import _no_scan_of, _plan_run, new_project
 from sqlalchemy import text
 
@@ -58,11 +59,13 @@ class Seeded:
 
 
 def _run(conn: psycopg.Connection[Any], project: uuid.UUID, level: str, status: str) -> uuid.UUID:
+    profile = make_profile(conn, project, 'near_dup_profile')
     row = conn.execute(
         'INSERT INTO near_dup_runs (project_id, level, mode, status, params, space, '
-        'algorithm_version, finished_at) VALUES (%s, %s, %s, %s, %s::jsonb, %s, %s, '
+        'algorithm_version, profile_config_id, profile_revision, finished_at) VALUES '
+        '(%s, %s, %s, %s, %s::jsonb, %s, %s, %s, %s, '
         "CASE WHEN %s = 'building' THEN NULL ELSE now() END) RETURNING id",
-        (project, level, 'full', status, '{}', 'frame', 'v1', status),
+        (project, level, 'full', status, '{}', 'frame', 'v1', *profile, status),
     ).fetchone()
     assert row is not None
     return row[0]
