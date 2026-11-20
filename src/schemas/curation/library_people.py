@@ -1,0 +1,339 @@
+"""Wire models of the gallery's "people" phase.
+
+Spec: ``15_p2a2_people.md`` section 3, with chapter 4's ``INTERFACE.md`` winning where they differ:
+a list answers ``next_cursor``, ``total``, ``total_capped`` and ``total_unknown``; a person is an
+entity and confirm and reject are claims, so a write that the spec gives ``expected_revision`` keeps
+it; ids are wire ids. The photo models people share (``LibraryFilter``, ``LibrarySelection``,
+``TimelinePhotos`` for ``GET {L}/people/{person_id}/photos``, ``ObjectCount``, ``KeptForModels``)
+come from ``library_organise``; ``JobRef`` is ``JobRefWire``.
+"""
+
+from __future__ import annotations
+
+from typing import Literal, Self
+
+from pydantic import Field, model_validator
+
+from src.schemas.curation.library_organise import (
+    FACE_ID,
+    IMAGE_ID,
+    MAX_SELECTION_IDS,
+    PERSON_ID,
+    CountedPage,
+    KeptForModels,
+    LibraryResponse,
+    LibrarySelection,
+    LibraryWire,
+    ObjectCount,
+    PageQuery,
+    collect_wire_models,
+    example,
+    page_example,
+    sample,
+)
+
+
+PersonSort = Literal['photos', 'name', 'recent']
+FaceState = Literal['unassigned', 'suggested', 'assigned', 'confirmed']
+GroupingMode = Literal['incremental', 'full']
+
+OP_ID = 'op-9'
+OTHER_PERSON_ID = '1a9e3c44-7d0b-4c43-8b0e-6f2f0d3b5c22'
+
+
+# --- people -----------------------------------------------------------------
+
+
+class PeopleQuery(PageQuery):
+    model_config = example(include_hidden=False, named=True, sort='photos', limit=100)
+
+    include_hidden: bool = False
+    named: bool | None = Field(default=None, description='True: named people only; false: unnamed.')
+    sort: PersonSort = 'photos'
+
+
+class PersonCard(LibraryResponse):
+    model_config = example(
+        person_id=PERSON_ID,
+        name='Ana',
+        hidden=False,
+        photo_count=412,
+        cover_url=f'/curation/projects/holiday/library/faces/{FACE_ID}/thumbnail',
+    )
+
+    person_id: str
+    name: str | None = Field(description='Null while the person is unnamed.')
+    hidden: bool
+    photo_count: int
+    cover_url: str | None
+
+
+class People(CountedPage):
+    model_config = page_example(people=[sample(PersonCard)])
+
+    people: list[PersonCard]
+
+
+class Person(PersonCard):
+    """``GET {L}/people/{person_id}``: the card with the counts and the revision to edit against."""
+
+    model_config = example(
+        **sample(PersonCard), face_count=455, suggested_count=7, state='named', revision=4
+    )
+
+    face_count: int
+    suggested_count: int = Field(description='Faces in the review band, waiting for a yes or a no.')
+    state: str = Field(description='The grouping state of the person, as the backend names it.')
+    revision: int
+
+
+class PersonPatch(LibraryWire):
+    model_config = example(name='Ana Maria', expected_revision=4)
+
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    hidden: bool | None = None
+    cover_face_id: str | None = None
+    expected_revision: int = Field(description='The `revision` edited against; 409 on a mismatch.')
+
+    @model_validator(mode='after')
+    def _changes_something(self) -> Self:
+        if not self.model_fields_set & {'name', 'hidden', 'cover_face_id'}:
+            raise ValueError('give name, hidden or cover_face_id')
+        return self
+
+
+# --- faces ------------------------------------------------------------------
+
+
+class FacesQuery(PageQuery):
+    model_config = example(state='confirmed', limit=100)
+
+    state: FaceState | None = None
+
+
+class FaceCard(LibraryResponse):
+    model_config = example(
+        face_id=FACE_ID,
+        image_id=IMAGE_ID,
+        thumbnail_url=f'/curation/projects/holiday/library/faces/{FACE_ID}/thumbnail',
+        score=0.91,
+        state='confirmed',
+        quality=0.88,
+    )
+
+    face_id: str
+    image_id: str
+    thumbnail_url: str
+    score: float | None = Field(
+        description='How close the face is to the person; null when unscored.'
+    )
+    state: FaceState
+    quality: float | None
+
+
+class Faces(CountedPage):
+    """Faces of a person; the suggestions route answers the review band, highest score first."""
+
+    model_config = page_example(faces=[sample(FaceCard)])
+
+    faces: list[FaceCard]
+
+
+class FaceThumbnailQuery(LibraryWire):
+    model_config = example(size=160)
+
+    size: int = Field(default=160, ge=32, le=512, description='Edge of the square crop in pixels.')
+
+
+class FaceActRequest(LibraryWire):
+    """``POST {L}/people/{person_id}/faces/confirm`` and ``/reject``."""
+
+    model_config = example(face_ids=[FACE_ID])
+
+    face_ids: list[str] = Field(min_length=1, max_length=MAX_SELECTION_IDS)
+
+
+class PeopleWriteResponse(LibraryResponse):
+    model_config = example(n_faces=3, person_id=PERSON_ID, op_id=OP_ID)
+
+    n_faces: int
+    person_id: str
+    op_id: str = Field(description='The recorded operation (undo it by id).')
+
+
+class MergeRequest(LibraryWire):
+    """``POST {L}/people/merge``: ``person_ids`` are merged into ``into_person_id``;
+    ``expected_revisions`` is the revision seen of every person named."""
+
+    model_config = example(
+        person_ids=[OTHER_PERSON_ID],
+        into_person_id=PERSON_ID,
+        expected_revisions={OTHER_PERSON_ID: 2, PERSON_ID: 4},
+    )
+
+    person_ids: list[str] = Field(min_length=1, max_length=100)
+    into_person_id: str
+    expected_revisions: dict[str, int]
+
+    @model_validator(mode='after')
+    def _every_person_has_a_revision(self) -> Self:
+        named = {*self.person_ids, self.into_person_id}
+        if set(self.expected_revisions) != named:
+            raise ValueError('expected_revisions must name every person of the merge, and no other')
+        return self
+
+
+class SplitRequest(LibraryWire):
+    """``POST {L}/people/{person_id}/split``."""
+
+    model_config = example(face_ids=[FACE_ID], new_name='Ana (child)')
+
+    face_ids: list[str] = Field(min_length=1, max_length=MAX_SELECTION_IDS)
+    new_name: str | None = Field(default=None, min_length=1, max_length=200)
+
+
+class SplitResponse(LibraryResponse):
+    model_config = example(person=sample(Person), new_person=sample(Person))
+
+    person: Person
+    new_person: Person
+
+
+class ForgetRequest(LibraryWire):
+    """``POST {L}/people/{person_id}/forget``: needs the count the person saw unless a dry run."""
+
+    model_config = example(dry_run=True, confirm_count=None)
+
+    dry_run: bool = False
+    confirm_count: int | None = Field(default=None, ge=0)
+
+    @model_validator(mode='after')
+    def _confirmed(self) -> Self:
+        if not self.dry_run and self.confirm_count is None:
+            raise ValueError('confirm_count is required unless dry_run')
+        return self
+
+
+class ForgetResponse(LibraryResponse):
+    """The dry-run counts of "forget this person", or the erasure job that does it."""
+
+    model_config = example(
+        dry_run=True,
+        n_faces=455,
+        n_photos=412,
+        n_rules=1,
+        n_memories=3,
+        kept_for_models=sample(KeptForModels),
+        job_id=None,
+    )
+
+    dry_run: bool
+    n_faces: int
+    n_photos: int
+    n_rules: int
+    n_memories: int
+    kept_for_models: KeptForModels
+    job_id: str | None = Field(description='Null on a dry run.')
+
+
+# --- grouping ---------------------------------------------------------------
+
+
+class GroupingRunRequest(LibraryWire):
+    """``POST {L}/people/grouping/runs``: answers a ``JobRefWire``."""
+
+    model_config = example(mode='incremental')
+
+    mode: GroupingMode = 'incremental'
+
+
+class GroupingStatus(LibraryResponse):
+    model_config = example(
+        last_run_at='2026-11-20T09:00:00Z',
+        faces_total=5200,
+        faces_unassigned=140,
+        thresholds={'assign': 0.62, 'suggest': 0.5},
+        model='arcface',
+    )
+
+    last_run_at: str | None
+    faces_total: int
+    faces_unassigned: int
+    thresholds: dict[str, float]
+    model: str
+
+
+# --- send to project --------------------------------------------------------
+
+
+class ExistingProjectTarget(LibraryWire):
+    model_config = example(slug='cars')
+
+    slug: str
+
+
+class NewProject(LibraryWire):
+    model_config = example(slug='cars', display_name='Cars')
+
+    slug: str
+    display_name: str
+
+
+class NewProjectTarget(LibraryWire):
+    model_config = example(new=sample(NewProject))
+
+    new: NewProject
+
+
+class SendToProjectRequest(LibraryWire):
+    """``POST {L}/send_to_project``: copy a selection into a workspace project."""
+
+    model_config = example(
+        selection=sample(LibrarySelection),
+        target={'slug': 'cars'},
+        include_items=True,
+        dry_run=True,
+    )
+
+    selection: LibrarySelection
+    target: ExistingProjectTarget | NewProjectTarget
+    include_items: bool = True
+    dry_run: bool = False
+
+
+class SendToProjectResponse(LibraryResponse):
+    """The dry-run counts of a send, or the copy job."""
+
+    model_config = example(
+        dry_run=True,
+        n_photos=120,
+        n_items=180,
+        classes=[sample(ObjectCount)],
+        n_left_out_by_rules=0,
+        job_id=None,
+    )
+
+    dry_run: bool
+    n_photos: int
+    n_items: int
+    classes: list[ObjectCount]
+    n_left_out_by_rules: int = Field(
+        default=0, description='Photos left out by rules; 0 until the rules of chapter 5 exist.'
+    )
+    job_id: str | None = Field(description='Null on a dry run.')
+
+
+class SendToProjectJobResult(LibraryResponse):
+    """The ``result`` of the send job."""
+
+    model_config = example(
+        n_photos_copied=120, n_items_copied=180, n_classes_copied=3, n_left_out_by_rules=0
+    )
+
+    n_photos_copied: int
+    n_items_copied: int
+    n_classes_copied: int
+    n_left_out_by_rules: int
+
+
+WIRE_MODELS = collect_wire_models(__name__, globals())

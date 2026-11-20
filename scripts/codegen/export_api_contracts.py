@@ -74,6 +74,7 @@ LIBRARY_MODELS_JSON = Path('openapi/library_models.json')
 LIBRARY_MODEL_MODULES = (
     'src.schemas.curation.library_organise',
     'src.schemas.curation.library_metadata',
+    'src.schemas.curation.library_people',
 )
 CORE_OPENAPI_JSON = Path('openapi/core.json')
 KEYMAP_ACTIONS_JSON = Path('json/keymap_actions.json')
