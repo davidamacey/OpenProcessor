@@ -15,9 +15,13 @@ import psycopg
 import pytest
 from _item_read_support import new_project, seed_items
 from _storage_seed import analyser
+from sqlalchemy import text
 
+from src.db.queries.item_filter import item_filter_sql
+from src.db.repos.item_reads import resolve_scope
 from src.db.repos.region_impact import ResultGroup, result_groups, validated_region_items
 from src.db.session import async_session_factory, project_tx
+from src.domain.item_filter import ItemFilter
 from src.services.curation.region_stage_control import gate_skipped_items
 
 
@@ -103,3 +107,33 @@ async def test_the_gate_skipped_count_is_the_results_with_a_gate_skip(
 
     async with async_session_factory()() as session:
         assert await gate_skipped_items(session, project) == 2
+
+
+@pytest.mark.asyncio
+async def test_the_gate_skipped_count_reads_the_partial_index(
+    world: tuple[uuid.UUID, int],
+) -> None:
+    """The count's predicate is the one ``ix_item_region_results_gate_skip`` holds (revision
+    ``s4a_gate_skip``): ``enable_seqscan = off`` on the small seeded project, so a plan that can
+    use the index must; ``OP_CH2_SEED_PROJECT`` plans of the big project are
+    ``tests/db/test_ingest_reads_plans.py``'s pattern."""
+    project, _n = world
+    f = ItemFilter(region_gate_skipped=True)
+
+    async with async_session_factory()() as session:
+        where = item_filter_sql(f, await resolve_scope(session, project, f))
+        async with project_tx(session, project):
+            await session.execute(text('SET LOCAL enable_seqscan = off'))
+            plan = '\n'.join(
+                r[0]
+                for r in await session.execute(
+                    text(
+                        'EXPLAIN SELECT count(*) FROM item_state s '
+                        f'WHERE s.project_id = :flt_project AND {where.where}'
+                    ),
+                    {**where.params, 'flt_project': project},
+                )
+            )
+
+    assert 'ix_item_region_results_gate_skip' in plan, plan
+    assert 'Seq Scan on item_region_results' not in plan, plan
