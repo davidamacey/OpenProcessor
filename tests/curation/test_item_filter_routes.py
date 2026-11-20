@@ -4,6 +4,7 @@ filter and builds its query from it."""
 from __future__ import annotations
 
 import json
+import uuid
 from typing import Any
 
 import pytest
@@ -81,11 +82,13 @@ def app(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS) -> FastAPI:
     monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
     from _curation_app import mount_curation_routers
 
+    from curation.review_rail_fakes import serve_review_rail
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+    serve_review_rail(app, monkeypatch)
     return app
 
 
@@ -189,8 +192,24 @@ def test_the_review_catalog_advertises_the_shared_filters(app: FastAPI) -> None:
 
 
 def test_every_served_any_option_is_accepted_like_omitting_it(
-    app: FastAPI, fake_os: _RecordingOS
+    app: FastAPI, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """On the record the queue's whole question is its item filter and extra conjuncts; the Any
+    value must build the same ones as omitting the parameter (the rows: tests/db/test_review_routes.py)."""
+    from curation.crops_route_fakes import counts
+    from src.domain.list_totals import Total
+    from src.routers.curation import review as review_route
+    from src.services.curation.crop_listing import CropPage
+    from src.services.curation.review_listing import review_filter
+
+    asked: list[Any] = []
+
+    async def page(_s: Any, _p: Any, tab: str, filters: Any, **kw: Any) -> CropPage:
+        asked.append((review_filter(tab, filters), kw.get('order')))
+        return CropPage([], None, counts(Total.exact(0)))
+
+    monkeypatch.setattr(review_route, 'review_page', page)
+    monkeypatch.setattr(review_route, 'current_project_id', lambda: uuid.UUID(int=77))
     base = f'{_common.config.api_prefix}/projects/default'
     with TestClient(app, raise_server_exceptions=False) as client:
         tabs = client.get(f'{base}/review/tabs').json()['tabs']
@@ -203,14 +222,12 @@ def test_every_served_any_option_is_accepted_like_omitting_it(
         assert {p for _, p in unset} >= {'on_negative_frame'}
         for (tab_id, param), any_value in unset.items():
             path = f'/review/{tab_id}'
-            client.get(f'{base}{path}')  # warm one-time caches so the bodies compare
-            fake_os.bodies.clear()
             omitted = client.get(f'{base}{path}')
-            omitted_bodies = list(fake_os.bodies)
-            fake_os.bodies.clear()
+            omitted_asked = list(asked[-1:])
             served = client.get(f'{base}{path}', params={param: any_value})
             assert served.status_code == omitted.status_code, (path, param, served.text)
-            assert fake_os.bodies == omitted_bodies, (path, param)
+            assert omitted_asked, path
+            assert asked[-1:] == omitted_asked, (path, param)
 
 
 def test_every_served_any_option_leaves_the_object_list_filter_unchanged(
