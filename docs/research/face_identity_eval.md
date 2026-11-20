@@ -85,3 +85,34 @@ Looked at and not run:
   change the licence of the weights under it. Not a distinct model.
 - EdgeFace ([Idiap on Hugging Face](https://huggingface.co/Idiap/EdgeFace-S-GAMMA)): weights `cc-by-nc-sa-4.0`. Not permissive.
 - InsightFace buffalo_l / antelopev2 and every ArcFace-family file found trained on WebFace or MS-Celeb-1M lineage: non-commercial.
+
+## Reproduce
+
+Setup: the venv of `scripts/research/face_grouping/requirements_candidate.txt` (`V`), the `eval_faces` set with its cached `<set>.npz`
+vectors (`E`), the three weights files in one folder each under `W` (sha256 of `glintr100.onnx` is
+`a7933ea5330113b01c9b60351d8f4c33003f145d8470ac5f0e52ee2effe25c60`, of the SFace file
+`0ba9fbfa01b5270c96627c4ef784da859931e02f04419c829e83484087c34e79`), and an output folder `R`. Run from the repository root with
+`$V/bin/python -I`, each command under `oplock.sh shared <wait> nice -n 19 timeout <N>`. No GPU is needed for scoring or for the
+candidate vectors (ONNX Runtime on the CPU); only the two stack steps use the product stack's GPU.
+
+```bash
+# 1. Today's model: held-out scores from the cached vectors
+$V/bin/python -I scripts/research/face_grouping/run_eval.py $E $R/heldout_baseline --heldout
+# 2. Candidates: vectors from the stored detections, then the same protocol
+for m in "auraface arcface $W/auraface/glintr100.onnx" "sface sface $W/sface/face_recognition_sface_2021dec.onnx"; do
+  set -- $m
+  $V/bin/python -I scripts/research/face_grouping/candidate_model.py $E $R/vectors_$1 --model $2 --weights $3 \
+      --aligner $W/sface/face_recognition_sface_2021dec.onnx --threads 24
+  $V/bin/python -I scripts/research/face_grouping/run_eval.py $R/vectors_$1 $R/heldout_$1 --heldout
+  $V/bin/python -I scripts/research/face_grouping/heldout.py compare $R/heldout_baseline $R/heldout_$1
+done
+# 3. Several people (needs the stack): list the images, send them, count
+$V/bin/python -I scripts/research/face_grouping/same_photo.py prepare <widerface dir> $R/sets/widerface --pattern 'WIDER_val/images/*/*.jpg'
+$V/bin/python -I scripts/research/face_grouping/extract_embeddings.py $R/sets/widerface $R/sets/widerface.npz --url <stack url>
+$V/bin/python -I scripts/research/face_grouping/same_photo.py count $R/sets/widerface.npz $R/same_photo_baseline.json
+# candidates on the same detections: candidate_model.py $R/sets $R/vectors_<name>_wider --sets widerface ..., then same_photo.py count
+# 4. The owner's library, counts only (needs the stack)
+$V/bin/python -I scripts/research/face_grouping/same_photo.py prepare <library photo dir> $R/sets/library --pattern '*.jpg' --pattern '*.jpeg' --pattern '*.png'
+$V/bin/python -I scripts/research/face_grouping/extract_embeddings.py $R/sets/library $R/sets/library.npz --url <stack url>
+$V/bin/python -I scripts/research/face_grouping/heldout.py library $R/sets/library.npz $R/library_counts.json
+```
