@@ -11,8 +11,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.db.repos import embedding_spaces
 from src.db.repos.review_counts import has_item_scores, has_probe_predictions
+from src.db.repos.vector_search import count_unembedded
 from src.db.session import project_tx
+from src.domain.embedding_spaces import Target
+from src.domain.item_filter import ItemFilter
+from src.services.curation.detections_summary import suggested_embed_request
 
 
 if TYPE_CHECKING:
@@ -54,18 +59,36 @@ async def compute_empty_reason(
     return 'no items match'
 
 
+async def _has_unembedded_items(session: AsyncSession, project_id: uuid.UUID) -> bool | None:
+    """Some item of the project has no vector in the primary item space (a capped ``EXISTS``); ``None``
+    when the project has no primary item space, so no embed action is offered."""
+    space = await embedding_spaces.get_primary_space(session, project_id, Target.ITEM)
+    if space is None:
+        return None
+    missing = await count_unembedded(
+        session,
+        project_id,
+        target=Target.ITEM,
+        table=space.vector_table,
+        where='',
+        params={},
+        cap=1,
+    )
+    return missing > 0
+
+
 async def review_tabs_empty_state(session: AsyncSession, project_id: uuid.UUID) -> dict[str, Any]:
     """The underlying-state flags :func:`compute_empty_reason` reads, served once on
     ``GET /review/tabs`` so a client can annotate ANY tab's zero-result state without a read per
-    tab. ``has_unembedded_items`` is ``None`` (``suggested_reprocess`` too) until the vector state
-    moves to the record (lane S3): the interface then offers no embed action rather than a wrong
-    one."""
+    tab. ``suggested_reprocess`` (the shared embed request) is set exactly when
+    ``has_unembedded_items``, so an empty queue can offer the embed action."""
     async with project_tx(session, project_id):
+        unembedded = await _has_unembedded_items(session, project_id)
         return {
             'has_probe_predictions': await has_probe_predictions(session, project_id),
             'has_item_scores': await has_item_scores(session, project_id, 'mistakenness'),
-            'has_unembedded_items': None,
-            'suggested_reprocess': None,
+            'has_unembedded_items': unembedded,
+            'suggested_reprocess': suggested_embed_request(ItemFilter()) if unembedded else None,
         }
 
 
