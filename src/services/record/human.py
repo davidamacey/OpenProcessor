@@ -1,7 +1,7 @@
 """The human-act service: what every person's act on the record goes through (15c section 3, 15a 3.5 and 7).
 
 One act is one ``label_operations`` row, opened first (:func:`open_operation`, lock rank 1), and its
-claims, written in chunks of :data:`CHUNK` items. A chunk (:func:`write_chunk`) runs inside the
+claims, written in chunks of :data:`CHUNK` items (:func:`write_act`; :func:`run_act` is the two). A chunk (:func:`write_chunk`) runs inside the
 caller's transaction (``project_tx``) and never commits: it takes the item locks in the plan's order
 (rank 6, the same scope ``apply`` will take), reads the items as the person's act sees them
 (:class:`Seen`, the fold of the committed record), lets the act's builder turn each into claims
@@ -350,6 +350,22 @@ async def run_act(
         op_id = await open_operation(
             session, project, kind=kind, created_by=created_by, params=dict(params)
         )
+    return await write_act(project, op_id, crop_ids, build_for, params=params, ranked=ranked)
+
+
+async def write_act(
+    project: uuid.UUID,
+    op_id: uuid.UUID,
+    crop_ids: Sequence[str],
+    build_for: BuilderFor,
+    *,
+    params: Mapping[str, Any],
+    ranked: bool = False,
+) -> ActResult:
+    """The claims of the open operation ``op_id`` on the wire ids ``crop_ids``, in chunks (one
+    transaction each), then the row ``written`` with ``params`` and the count. Called again on
+    the same operation and ids it appends nothing twice (the claims' unique key holds the
+    operation), so an act that stores its ids can resume after a crash."""
     ids = list(dict.fromkeys(crop_ids))
     written: list[str] = []
     skipped: list[str] = []
