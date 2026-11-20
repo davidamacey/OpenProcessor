@@ -115,8 +115,11 @@ _ITEM_FACTS_SQL = text(
 )
 _PHOTO_FACTS_SQL = text(
     'SELECT p.photo_key AS key, p.image_id, NULL AS class_name, '
-    'EXISTS (SELECT 1 FROM item_state s WHERE s.photo_key = p.photo_key AND s.holdout) AS held '
-    'FROM photos p WHERE p.project_id = :project AND p.photo_key = ANY(:keys)'
+    'h.photo_key IS NOT NULL AS held FROM photos p '
+    # a LATERAL probe cannot become a hashed subplan, which would read every item_state row once
+    'LEFT JOIN LATERAL (SELECT s.photo_key FROM item_state s '
+    'WHERE s.photo_key = p.photo_key AND s.holdout LIMIT 1) h ON true '
+    'WHERE p.project_id = :project AND p.photo_key = ANY(:keys)'
 )
 
 

@@ -112,7 +112,9 @@ class PlanSession:
     async def execute(self, statement: Any, params: Any = None) -> Any:
         from sqlalchemy.dialects import postgresql
 
-        compiled = statement.compile(dialect=postgresql.dialect())
+        compiled = statement.compile(
+            dialect=postgresql.dialect(), compile_kwargs={'render_postcompile': True}
+        )
         sql, values = str(compiled), {**compiled.params, **(params or {})}
         if not sql.startswith(('SET LOCAL', 'EXPLAIN')):
             self.plans.append('\n'.join(r[0] for r in self._conn.execute('EXPLAIN ' + sql, values)))
