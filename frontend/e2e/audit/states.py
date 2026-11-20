@@ -1,0 +1,205 @@
+"""The registry of views and their states for the UX audit.
+
+A view is one address of the app; a state is one way it looks: `full` (rows on screen), `empty`,
+`loading` (the data requests never answer), `failed` (they answer 500) and `many` (a long list).
+Each state carries the stub that shows it, so the three audit scripts can open any of them the
+same way. Frontend lanes append their views to `EXTRA_VIEWS` (append-only); a route of the app
+with no view here is reported by `uncovered_routes()` and fails the audit.
+
+`full` states are the pages the axe test already renders (`stubbed/test_a11y_axe.PAGES`), so a
+page added there is audited here without a second entry.
+"""
+
+from __future__ import annotations
+
+import importlib
+import re
+import sys
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+
+E2E_DIR = Path(__file__).resolve().parents[1]
+ROUTES_DIR = E2E_DIR.parent / 'src' / 'routes'
+
+
+def _load(module: str) -> Any:
+    """Import a harness, fixture or stubbed-test module by name; they live beside this package."""
+    for directory in (E2E_DIR, E2E_DIR / 'stubbed'):
+        if str(directory) not in sys.path:
+            sys.path.insert(0, str(directory))
+    return importlib.import_module(module)
+
+
+STATE_NAMES = ('full', 'empty', 'loading', 'failed', 'many')
+STEP_TIMEOUT_MS = 15_000
+SETTLE_MS = 800
+
+# Requests the app makes on every route before it shows anything; a loading or failed state keeps
+# them answering so the page itself mounts.
+_BOOTSTRAP = re.compile(
+    r'/projects$|/health$|/map(\?|$)|(thumbnail|region_thumbnail|preview|/source)(/|$|\?)'
+)
+# Routes that only redirect; they show no screen of their own.
+_REDIRECT_ONLY = frozenset({'/', '/[...legacy]'})
+
+Serve = Callable[[Any], None]
+Reveal = Callable[[Any], None]
+
+
+@dataclass(frozen=True)
+class State:
+    name: str
+    serve: Serve
+    ready: str | None = None  # selector proving the data loaded; None: settle for a moment
+    reveal: Reveal | None = None  # opens a panel or dialog the state shows
+
+
+@dataclass(frozen=True)
+class View:
+    id: str
+    path: str
+    states: tuple[State, ...]
+
+    def state(self, name: str) -> State | None:
+        return next((s for s in self.states if s.name == name), None)
+
+
+def _hold_api(stub: Any, *, fail: bool) -> None:
+    """Every data request but the bootstrap ones waits forever (`loading`) or answers 500."""
+
+    def handle(route: Any) -> None:
+        if _BOOTSTRAP.search(urlparse(route.request.url).path):
+            route.fallback()
+        elif fail:
+            route.fulfill(status=500, content_type='application/json', body='{"detail": "failed"}')
+
+    stub.page.route(f'**{stub.api_prefix}/**', handle)
+
+
+def _degraded(serve: Serve, *, fail: bool) -> Serve:
+    def run(stub: Any) -> None:
+        serve(stub)
+        _hold_api(stub, fail=fail)
+
+    return run
+
+
+def _from_axe_pages() -> list[View]:
+    PAGES = _load('test_a11y_axe').PAGES
+
+    views = []
+    for entry in PAGES:
+        view_id, path, serve, ready = entry[:4]
+        reveal = entry[4] if len(entry) > 4 else None
+        states = [State('full', serve, ready, reveal)]
+        if reveal is None:
+            states += [
+                State('loading', _degraded(serve, fail=False)),
+                State('failed', _degraded(serve, fail=True)),
+            ]
+        views.append(View(view_id, path, tuple(states)))
+    return views
+
+
+def _override_images(stub: Any, body: dict) -> None:
+    stub.on('GET', r'/images(\?|$)', (200, body))
+
+
+def _gallery_states() -> tuple[State, ...]:
+    serve = _load('test_gallery_view').serve
+    contract = _load('fixtures.contract')
+
+    def empty(stub: Any) -> None:
+        serve(stub, [])
+        _override_images(stub, contract.image_page())
+
+    def many(stub: Any) -> None:
+        serve(stub, [])
+        _override_images(
+            stub,
+            contract.image_page(*(contract.image_card(f'img-{i}') for i in range(60)), total=4000),
+        )
+
+    ready = '[data-testid=image-card]'
+    return (State('empty', empty), State('many', many, ready))
+
+
+def _cluster_states() -> tuple[State, ...]:
+    serve_clusters = _load('test_a11y_axe').serve_clusters
+    cluster_list = _load('fixtures.contract').cluster_list
+
+    def empty(stub: Any) -> None:
+        serve_clusters(stub)
+        stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': []})
+        stub.on('GET', r'/clusters(\?|$)', cluster_list())
+
+    return (State('empty', empty),)
+
+
+# Frontend lanes append here: View(id, path, (State('full', serve, ready), ...)).
+EXTRA_VIEWS: list[View] = []
+
+
+def all_views() -> list[View]:
+    """Every registered view, with the generic and hand-written states merged into one entry."""
+    views = _from_axe_pages()
+    extra_states = {
+        'workspace-gallery': _gallery_states(),
+        'workspace-clusters': _cluster_states(),
+    }
+    merged = [View(v.id, v.path, v.states + extra_states.get(v.id, ())) for v in views]
+    return merged + EXTRA_VIEWS
+
+
+def select(views: list[View], route_filter: str | None) -> list[View]:
+    """The views whose id or path contains the filter text; all of them for no filter."""
+    if not route_filter:
+        return views
+    return [v for v in views if route_filter in v.id or route_filter in v.path]
+
+
+def _route_regex(route: str) -> re.Pattern[str]:
+    parts = [
+        '[^/]+' if p.startswith('[') else re.escape(p) for p in route.strip('/').split('/') if p
+    ]
+    return re.compile('^/' + '/'.join(parts) + '$')
+
+
+def app_routes(routes_dir: Path = ROUTES_DIR) -> list[str]:
+    """Every route of the app as `/p/[project]/classes`, read from the `+page.svelte` files."""
+    found = [
+        '/' + page.parent.relative_to(routes_dir).as_posix().removesuffix('.')
+        for page in sorted(routes_dir.rglob('+page.svelte'))
+    ]
+    return [r.removesuffix('/') or '/' for r in found]
+
+
+def uncovered_routes(views: list[View], routes_dir: Path = ROUTES_DIR) -> list[str]:
+    """Routes of the app that no registered view opens (redirect-only routes excluded)."""
+    paths = [urlparse(v.path).path for v in views]
+    return [
+        route
+        for route in app_routes(routes_dir)
+        if route not in _REDIRECT_ONLY and not any(_route_regex(route).match(p) for p in paths)
+    ]
+
+
+def open_state(page: Any, app_url: str, view: View, state: State) -> Any:
+    """Show `state` of `view` on a fresh page and return the stub that serves it."""
+    _load('harness.assets').serve_app_through_harness(page, app_url)
+    stub = _load('harness.stub').Stub(page)
+    state.serve(stub)
+    page.goto(f'{app_url}{view.path}', timeout=STEP_TIMEOUT_MS)
+    if state.ready:
+        page.locator(state.ready).first.wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+    else:
+        page.wait_for_timeout(SETTLE_MS)
+    if state.reveal is not None:
+        state.reveal(page)
+    if state.name != 'loading':
+        page.wait_for_load_state('networkidle', timeout=STEP_TIMEOUT_MS)
+    return stub
