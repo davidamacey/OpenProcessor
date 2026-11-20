@@ -14,6 +14,7 @@ from typing import Any
 from fastapi import Query
 
 from src.config import get_curation_config
+from src.core.db_session import DbSessionDep
 from src.core.wire_json import WireJSONResponse
 from src.routers.curation._api_error import (
     active_conflict_error,
@@ -21,7 +22,7 @@ from src.routers.curation._api_error import (
     revision_conflict_error,
     unknown_revision_error,
 )
-from src.routers.curation._common import OpenSearchDep, router
+from src.routers.curation._common import router
 from src.routers.curation._region_profile_models import (
     RegionProfileActivateRequest,
     RegionProfileActivateResponse,
@@ -200,10 +201,10 @@ async def get_active_region_profile_route() -> ActiveConfigResponse:
 
 
 @router.get('/region_profiles/active/impact', response_model=ActivationImpact)
-async def get_active_region_profile_impact(opensearch: OpenSearchDep) -> ActivationImpact:
+async def get_active_region_profile_impact(session: DbSessionDep) -> ActivationImpact:
     from src.services.detection.profile_registry import get_active_region_profile
 
-    return await compute_activation_impact(opensearch, profile=get_active_region_profile())
+    return await compute_activation_impact(session, profile=get_active_region_profile())
 
 
 @router.post('/region_profiles/active/rollback', response_model=ActiveConfigResponse)
@@ -439,7 +440,7 @@ async def delete_region_profile_route(name: str, expected_revision: int) -> None
 
 @router.post('/region_profiles/{name}/activate', response_model=RegionProfileActivateResponse)
 async def activate_region_profile_route(
-    name: str, body: RegionProfileActivateRequest, opensearch: OpenSearchDep
+    name: str, body: RegionProfileActivateRequest, session: DbSessionDep
 ) -> RegionProfileActivateResponse:
     from src.services.config_store.activation_gate import run_activation_gate
 
@@ -471,7 +472,7 @@ async def activate_region_profile_route(
     from src.services.detection.profile_registry import get_active_region_profile
 
     response = await build_active_config_response(axis='detection_profile')
-    impact = await compute_activation_impact(opensearch, profile=get_active_region_profile())
+    impact = await compute_activation_impact(session, profile=get_active_region_profile())
     return RegionProfileActivateResponse(**response.model_dump(), impact=impact, validation=report)
 
 

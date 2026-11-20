@@ -20,6 +20,7 @@ import httpx
 
 from scripts.curation.worker.state import region_outcome, stamp_outcome
 from src.config.project_context import current_project_id, project_api_base
+from src.config.region_state import NO_PROFILE_ANALYSER
 from src.config.vlm_class_attempt import VLM_CLASS_EMPTY_REASON_FIELD
 from src.core.logging import get_logger
 from src.db.repos.analysers import get_or_create_analyser
@@ -59,7 +60,6 @@ if TYPE_CHECKING:
 
 logger = get_logger('curation_worker')
 
-_NO_PROFILE = 'region'
 _ITEM_TEXT_READER = ('text_reader', 'ocr', '1')
 
 
@@ -419,7 +419,7 @@ async def _bulk_update_one_project(tasks: list[_ItemTask]) -> tuple[int, int]:
             return 0, len(tasks)
         analysers = _Analysers(session)
         region_analyser = await analysers.get(
-            ('region_stage', profile_name or _NO_PROFILE, str(profile_revision or 0)),
+            ('region_stage', profile_name or NO_PROFILE_ANALYSER, str(profile_revision or 0)),
             {'profile': profile_name, 'revision': profile_revision, 'pack': pack_stamp},
         )
         items: list[RegionItemResult] = []
