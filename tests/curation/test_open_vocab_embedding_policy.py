@@ -77,6 +77,7 @@ async def test_a_lazy_project_stores_the_item_without_a_vector_then_embeds_it_on
     monkeypatch: pytest.MonkeyPatch,
     registry: StatefulRegistry,
     record_rows: Record,
+    written_vectors: Any,
 ) -> None:
     fake, service, image_id = await _run(
         tmp_path, monkeypatch, IngestPolicy(embedding=EmbeddingPolicy(mode='lazy'))
@@ -107,7 +108,7 @@ async def test_a_lazy_project_stores_the_item_without_a_vector_then_embeds_it_on
     )
     assert resp.scopes[0].detail['crop_written'] == 1
     (after,) = docs(fake).values()
-    assert after['embedding_state'] == 'embedded'
+    assert set(written_vectors.crops) == {cid}  # the vector goes to the record
     assert after['class_source'] == 'open_vocab_target'  # embedding never touches the class
 
 

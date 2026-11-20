@@ -179,12 +179,16 @@ NEEDS_DATABASE = frozenset(
     {
         ('GET', '/clusters'),
         ('GET', '/images'),
+        ('GET', '/search/similar'),
+        ('GET', '/search/text'),
         ('GET', '/stats/dataset'),
         ('POST', '/crops/batch_exclude'),
         ('POST', '/crops/batch_unexclude'),
         ('POST', '/crops/move'),
         ('POST', '/export/yolo'),
         ('POST', '/export/yolo/preview'),
+        ('POST', '/search/image'),
+        ('POST', '/select/diverse'),
     }
 )
 SCOPED = '/curation/projects/default'

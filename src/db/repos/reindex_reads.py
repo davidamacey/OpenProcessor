@@ -25,6 +25,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import text
 
+from src.config.region_state import RegionStatus
 from src.db.vector_names import checked_table
 from src.domain.embedding_spaces import Target
 
@@ -36,7 +37,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 #: Box states whose boxes get a vector (the accepted and the false-positive boxes).
-EMBEDDED_BOX_STATES: tuple[str, ...] = ('accepted', 'false_positive')
+EMBEDDED_BOX_STATES: tuple[str, ...] = ('accepted', RegionStatus.FALSE_POSITIVE.value)
 
 _PHOTO_COLUMNS = (
     'p.storage_key AS storage_key, p.size_bytes AS size_bytes, '

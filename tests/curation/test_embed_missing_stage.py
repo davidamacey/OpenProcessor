@@ -80,7 +80,7 @@ def test_the_stage_runs_first() -> None:
 
 @pytest.mark.asyncio
 async def test_the_stage_embeds_only_the_run_scope(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written_vectors: Any
 ) -> None:
     fake = _world(tmp_path, monkeypatch)
     pe = FakePE()
@@ -89,7 +89,7 @@ async def test_the_stage_embeds_only_the_run_scope(
     )
     assert out == {'images': 1, 'images_failed': 0, 'embedded': 2}
     after = docs(fake)
-    assert after['car1']['embedding_state'] == after['car2']['embedding_state'] == 'embedded'
+    assert set(written_vectors.crops) == {'car1', 'car2'}  # the vectors go to the record
     assert 'pe_embedding' not in after['dog1']  # other class: out of scope
     assert after['done']['pe_embedding'] == [9.0, 9.0, 9.0]  # already embedded: left alone
     assert pe.crop_calls == 1  # both items carry one box: one engine row
@@ -97,7 +97,7 @@ async def test_the_stage_embeds_only_the_run_scope(
 
 @pytest.mark.asyncio
 async def test_the_item_filter_narrows_the_scope_further(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written_vectors: Any
 ) -> None:
     fake = _world(tmp_path, monkeypatch)
     out = await run_embed_missing_stage(
@@ -108,7 +108,7 @@ async def test_the_item_filter_narrows_the_scope_further(
         route=FakeEngineRoute(FakePE()),
     )
     assert out['embedded'] == 1
-    assert docs(fake)['dog1']['embedding_state'] == 'embedded'
+    assert set(written_vectors.crops) == {'dog1'}
     assert 'pe_embedding' not in docs(fake)['car1']
 
 

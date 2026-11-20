@@ -186,6 +186,9 @@ RECORD_EXTRA_PARAMS: dict[str, dict[str, Any]] = {
 RECORD_ROUTES = {'/crops', '/crops/locate', '/images', '/images/locate', '/map/cells', '/table'}
 # Still refused whole: the detections summary waits for the vectors family.
 REFUSED_ROUTES = {'/detections/summary'}
+# The search routes and the diverse selection read the record through ItemFilter and item_filter_sql;
+# ``test_geo_bbox_reaches_the_filter_of_the_search_and_selection_routes`` proves the predicate is handed on.
+SEARCH_ROUTES = {'/search/text', '/search/similar', '/search/image'}
 
 
 def _sent(fake: QueryFakeOpenSearch) -> str:
@@ -211,7 +214,7 @@ def _recording_world() -> _Recording:
 
 
 @pytest.mark.parametrize(
-    ('method', 'path'), [r for r in _filter_routes() if r[1] not in RECORD_ROUTES]
+    ('method', 'path'), [r for r in _filter_routes() if r[1] not in RECORD_ROUTES | SEARCH_ROUTES]
 )
 def test_geo_bbox_narrows_every_filter_route(
     monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest, method: str, path: str
@@ -282,6 +285,18 @@ def test_geo_bbox_reaches_every_route_that_reads_the_record(
         assert filters, path
         asked[path] = filters[0].geo_bbox
     assert asked == {path: GeoBox(west=7, south=46, east=9, north=48) for path in RECORD_ROUTES}
+
+
+def test_geo_bbox_reaches_the_filter_of_the_search_and_selection_routes() -> None:
+    from src.services.curation.selection.scope import pool_scope
+    from src.services.curation.semantic_search import prepare_filter
+
+    box = GeoBox(west=7, south=46, east=9, north=48)
+    asked = ItemFilter(geo_bbox=box)
+    assert prepare_filter(asked).item_filter.geo_bbox == box
+    assert (
+        pool_scope(item_filter=asked, review_tab=None, cluster_uid=None).item_filter.geo_bbox == box
+    )
 
 
 def _recording_map(seen: list[ItemFilter]) -> Any:
