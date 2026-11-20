@@ -9,9 +9,9 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from src.db.repos.region_results import claimed_boxes, plan_box_ids
+from src.db.repos.region_results import box_seq_floor, claimed_boxes, plan_box_ids
 from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
-from src.domain.claim_payloads import BoxCreated, BoxMoved
+from src.domain.claim_payloads import BoxCreated, BoxMoved, Empty
 from src.domain.claims import ClaimDraft, Subject, commit
 
 
@@ -81,3 +81,43 @@ def test_claimed_boxes_lists_machine_boxes_only_and_skips_withdrawn_claims() -> 
         LEFT,
     )
     assert claimed_boxes([moved, made]) == {'b1': [LEFT, RIGHT]}
+
+
+def test_a_box_a_person_made_is_never_reused_by_a_machine_box() -> None:
+    # A person's edit does not write items.box_seq: the floor reads every box id of the claim log.
+    made = _claim(
+        1,
+        ClaimKind.BOX_CREATED,
+        BoxCreated(item_bbox=WHOLE, bbox=LEFT, state='accepted', region_seq=0),
+        'b1',
+        LEFT,
+    )
+    floor = box_seq_floor(0, [made])
+    plan = plan_box_ids({}, claimed_boxes([made]), [RIGHT], box_seq=floor)
+    assert floor == 1
+    assert plan.ids == ('b2',)
+
+
+def test_the_floor_counts_a_withdrawn_box_and_keeps_the_item_sequence() -> None:
+    made = _claim(
+        3,
+        ClaimKind.BOX_CREATED,
+        BoxCreated(item_bbox=WHOLE, bbox=LEFT, state='accepted', region_seq=0),
+        'b9',
+        LEFT,
+    )
+    withdraw = commit(
+        ClaimDraft(
+            ActorKind.HUMAN,
+            'person',
+            None,
+            ClaimKind.WITHDRAW,
+            Subject(SubjectKind.CLAIM),
+            Empty(),
+            withdraws_claim_id=3,
+        ),
+        claim_id=4,
+        at=datetime(2026, 1, 1, tzinfo=UTC),
+    )
+    assert box_seq_floor(2, [made, withdraw]) == 9
+    assert box_seq_floor(12, [made, withdraw]) == 12

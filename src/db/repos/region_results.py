@@ -17,22 +17,44 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ARRAY, BigInteger, Integer, bindparam, delete, select, text
+from sqlalchemy import (
+    ARRAY,
+    BigInteger,
+    Integer,
+    String,
+    and_,
+    bindparam,
+    delete,
+    exists,
+    func,
+    literal,
+    select,
+    text,
+)
+from sqlalchemy.dialects.postgresql import JSONB, aggregate_order_by
 
+from src.config.region_state import RegionStatus
 from src.db.models.boxes import RegionBox
-from src.db.models.items import Item
+from src.db.models.classes import ProjectClass
+from src.db.models.item_state import ItemStateRow
+from src.db.models.items import Detection, Item, ItemRegionResult
+from src.db.models.photos import Photo
 from src.db.repos.claims import load_claims_for_items
 from src.db.repos.items import lock_items
 from src.db.repos.results import ResultWrite
 from src.db.repos.upserts import any_of
+from src.domain import region_boxes as box_elements
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_layers import split_claims
 from src.domain.claim_match import BoxRef, match_boxes
+from src.domain.wire_ids import to_uuid, to_wire
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Mapping, Sequence
 
+    from sqlalchemy import Select
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.claim_payloads import Box4
@@ -89,6 +111,13 @@ class RegionPrepared:
 def _id_number(box_id: str) -> int:
     digits = box_id[1:] if box_id.startswith('b') else ''
     return int(digits) if digits.isdigit() else 0
+
+
+def box_seq_floor(box_seq: int, claims: Sequence[Claim]) -> int:
+    """The highest box number an item's claim log has ever named (a withdrawn or a person's own box
+    too) or its ``box_seq``: a person's edit does not write ``items.box_seq``, so a machine id is
+    minted above this. The same rule as the human edits' ``box_seq_of``."""
+    return max([box_seq, *(_id_number(c.subject.box_id) for c in claims if c.subject.box_id)])
 
 
 def claimed_boxes(claims: Sequence[Claim]) -> dict[str, list[Box4 | None]]:
@@ -213,6 +242,19 @@ def _writes(
     return [*writes, ResultWrite('region_boxes', box_rows), ResultWrite('box_texts', text_rows)]
 
 
+async def current_statuses(session: AsyncSession, keys: Sequence[int]) -> dict[int, str | None]:
+    """The stored region status of each item (``None``: no row yet). Read under the item locks, it is
+    what a worker's result was computed against: a result for a status the item has left is dropped."""
+    rows = await session.execute(
+        select(ItemRegionResult.item_key, ItemRegionResult.status).where(
+            any_of(ItemRegionResult.item_key, keys)
+        )
+    )
+    out: dict[int, str | None] = dict.fromkeys(keys)
+    out.update({r.item_key: r.status for r in rows})
+    return out
+
+
 async def prepare_region_write(
     session: AsyncSession, items: Sequence[RegionItemResult]
 ) -> RegionPrepared:
@@ -243,7 +285,7 @@ async def prepare_region_write(
             {bid: box for bid, (_k, box) in stored[i.item_key].items()},
             claimed_boxes(claims[i.item_key]),
             [b.bbox for b in i.boxes],
-            box_seq=seqs[i.item_key][0],
+            box_seq=box_seq_floor(seqs[i.item_key][0], claims[i.item_key]),
             taken=imported.get(i.item_key, ()),
         )
         for i in live
@@ -258,12 +300,175 @@ async def prepare_region_write(
     return RegionPrepared(_writes(live, plans, region_seqs), keys, skipped)
 
 
+_PENDING = (RegionStatus.PENDING_DETECTION.value, RegionStatus.PENDING_VERIFICATION.value)
+_BOX_COLUMNS = (
+    'box_id', 'bbox', 'state', 'score', 'detector', 'detector_version', 'source', 'confidence',
+    'rejection_reason',
+)  # fmt: skip
+
+
+@dataclass(frozen=True)
+class PendingRegionItem:
+    """An item the region stage owes a pass, with what the worker decides it by: the photo it reads
+    (``storage_key``), the item's box in it, its class as the fold holds it, its stored machine boxes
+    (an import's proposed boxes belong to the import and are not listed)."""
+
+    item_key: int
+    crop_id: str
+    image_id: str
+    storage_key: str
+    bbox: Box4
+    status: str
+    class_name: str | None
+    proposal_name: str | None
+    class_source: str | None
+    class_confidence: float | None
+    class_validated: bool
+    holdout: bool
+    region_revision: int
+    box_seq: int
+    boxes: tuple[box_elements.RegionBox, ...]
+
+
+def pending_region_statement(
+    project_id: uuid.UUID,
+    *,
+    limit: int,
+    busy: Sequence[str] = (),
+    parent_classes: Sequence[str] = (),
+) -> Select[*tuple[Any, ...]]:
+    """The worker's poll (15b row 49, P14): pending ``item_region_results`` by the partial index
+    ``ix_item_region_results_pending`` in ``item_key`` order, the in-flight crops (``busy``) left
+    out, joined by key to ``item_state``, ``items`` and ``photos``. The stored boxes come with each
+    row (``uq_region_boxes_item_box``), the proposal name by ``uq_detections_item_analyser``. With
+    ``parent_classes`` only items whose class or detector proposal is one of them, lower case, as
+    ``pending_region_counts_statement`` counts them."""
+    box = func.jsonb_build_object(
+        *(part for name in _BOX_COLUMNS for part in (literal(name), getattr(RegionBox, name)))
+    )
+    boxes = (
+        select(
+            func.coalesce(
+                func.jsonb_agg(aggregate_order_by(box, RegionBox.box_key)),
+                literal('[]', type_=JSONB),
+            )
+        )
+        .where(RegionBox.item_key == ItemRegionResult.item_key, RegionBox.import_id.is_(None))
+        .scalar_subquery()
+    )
+    proposal = (
+        select(Detection.proposal_name)
+        .where(
+            Detection.item_key == ItemRegionResult.item_key, Detection.proposal_name.is_not(None)
+        )
+        .order_by(Detection.detection_key)
+        .limit(1)
+        .scalar_subquery()
+    )
+    statement: Select[*tuple[Any, ...]] = (
+        select(
+            ItemRegionResult.item_key,
+            ItemRegionResult.status,
+            Item.crop_id,
+            Item.box_seq,
+            ItemStateRow.bbox,
+            ItemStateRow.class_source,
+            ItemStateRow.class_confidence,
+            ItemStateRow.class_validated,
+            ItemStateRow.holdout,
+            ItemStateRow.region_revision,
+            ProjectClass.name.label('class_name'),
+            Photo.image_id,
+            Photo.storage_key,
+            proposal.label('proposal_name'),
+            boxes.label('boxes'),
+        )
+        .select_from(ItemRegionResult)
+        .join(Item, Item.item_key == ItemRegionResult.item_key)
+        .join(ItemStateRow, ItemStateRow.item_key == ItemRegionResult.item_key)
+        .join(Photo, Photo.photo_key == ItemStateRow.photo_key)
+        .outerjoin(
+            ProjectClass,
+            and_(
+                ProjectClass.project_id == ItemStateRow.project_id,
+                ProjectClass.class_id == ItemStateRow.class_id,
+            ),
+        )
+        .where(
+            ItemRegionResult.project_id == project_id,
+            ItemRegionResult.status.in_(
+                bindparam('pending', list(_PENDING), expanding=True, literal_execute=True)
+            ),
+        )
+        .order_by(ItemRegionResult.item_key)
+        .limit(limit)
+    )
+    if busy:
+        statement = statement.where(~any_of(Item.crop_id, sorted({to_uuid(c) for c in busy})))
+    if parent_classes:
+        wanted = [p.lower() for p in parent_classes]
+        by_proposal = exists().where(
+            Detection.item_key == ItemRegionResult.item_key,
+            Detection.project_id == project_id,
+            any_of(func.lower(Detection.proposal_name, type_=String), wanted),
+        )
+        statement = statement.where(
+            any_of(func.lower(ProjectClass.name, type_=String), wanted) | by_proposal
+        )
+    return statement
+
+
+def _stored_box(element: Mapping[str, Any]) -> box_elements.RegionBox:
+    values = dict(element)
+    bbox = values.pop('bbox')
+    return box_elements.RegionBox(bbox_norm=tuple(bbox), **values)
+
+
+async def pending_region_items(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    *,
+    limit: int,
+    busy: Sequence[str] = (),
+    parent_classes: Sequence[str] = (),
+) -> list[PendingRegionItem]:
+    """Up to ``limit`` items the region stage owes a pass, in key order (:func:`pending_region_statement`)."""
+    rows = await session.execute(
+        pending_region_statement(project_id, limit=limit, busy=busy, parent_classes=parent_classes)
+    )
+    return [
+        PendingRegionItem(
+            item_key=r.item_key,
+            crop_id=to_wire(r.crop_id),
+            image_id=to_wire(r.image_id),
+            storage_key=r.storage_key,
+            bbox=(r.bbox[0], r.bbox[1], r.bbox[2], r.bbox[3]),
+            status=r.status,
+            class_name=r.class_name,
+            proposal_name=r.proposal_name,
+            class_source=r.class_source,
+            class_confidence=r.class_confidence,
+            class_validated=r.class_validated,
+            holdout=r.holdout,
+            region_revision=r.region_revision,
+            box_seq=r.box_seq,
+            boxes=tuple(_stored_box(b) for b in r.boxes),
+        )
+        for r in rows
+    ]
+
+
 __all__ = [
     'IdPlan',
     'NewBox',
+    'PendingRegionItem',
     'RegionItemResult',
     'RegionPrepared',
+    'box_seq_floor',
     'claimed_boxes',
+    'current_statuses',
+    'pending_region_items',
+    'pending_region_statement',
     'plan_box_ids',
     'prepare_region_write',
 ]

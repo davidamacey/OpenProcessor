@@ -15,9 +15,15 @@ from typing import Any
 import psycopg
 import pytest
 from _storage_seed import analyser, detection, item, photo
+from sqlalchemy.dialects import postgresql
 
 from src.db.repos.claims import append_claims
-from src.db.repos.region_results import NewBox, RegionItemResult, prepare_region_write
+from src.db.repos.region_results import (
+    NewBox,
+    RegionItemResult,
+    pending_region_statement,
+    prepare_region_write,
+)
 from src.db.repos.vectors import box_keys_of_items
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
@@ -103,6 +109,28 @@ async def test_a_worker_write_keeps_the_persons_box_and_grows_the_revision(seede
     assert after['region_seq'] == before['region_seq'] + 1
     assert after['region_revision'] > before['region_revision']
     assert after['box_seq'] >= before['box_seq']
+
+
+@pytest.mark.parametrize('parents', [(), ('car',)])
+def test_the_worker_poll_reads_the_pending_index(seeded: Any, parents: tuple[str, ...]) -> None:
+    """The poll (15b row 49) reads ``ix_item_region_results_pending`` in key order and the stored
+    boxes by ``uq_region_boxes_item_box``; no sequential scan (``ANALYZE`` first, as the gate does
+    at the chapter's size)."""
+    pg, project, _photo, _item, _det = seeded
+    statement = pending_region_statement(project, limit=64, busy=['0' * 32], parent_classes=parents)
+    compiled = statement.compile(
+        dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
+    )
+    with psycopg.connect(
+        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
+    ) as conn:
+        conn.execute('ANALYZE')
+        conn.execute('SET enable_seqscan = off')
+        rows = conn.execute('EXPLAIN ' + str(compiled), compiled.params).fetchall()
+    plan = '\n'.join(r[0] for r in rows)
+    assert 'ix_item_region_results_pending' in plan, plan
+    assert 'uq_region_boxes_item_box' in plan, plan
+    assert 'Seq Scan' not in plan, plan
 
 
 def _state(pg: Any, item_key: int) -> dict[str, Any]:
