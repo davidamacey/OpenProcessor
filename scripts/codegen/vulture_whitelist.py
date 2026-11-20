@@ -170,6 +170,7 @@ _.build_index  # src/services/vector_index/build.py, the concurrent index build 
 _.drop_index  # src/services/vector_index/build.py: first caller lane S3 step 3 (chapter 2); entry removed by that step
 _.reset_table  # src/services/vector_index/build.py, failed -> building: first caller lane S3 step 3 (chapter 2); entry removed by that step
 _.retire_table  # src/services/vector_index/build.py, retiring -> retired: first caller lane S3 step 3 (chapter 2); entry removed by that step
-_.choose_path  # src/services/vector_index/paths.py, the search path of a filter: first caller lane S3 step 2 (chapter 2); entry removed by that step
-_.ef_search_for  # src/services/vector_index/paths.py: first caller lane S3 step 2 (chapter 2); entry removed by that step
-_.ITERATIVE_MAX_SCAN_TUPLES  # src/services/vector_index/paths.py, the raised scan limit: first caller lane S3 step 2 (chapter 2); entry removed by that step
+_.search_space  # src/services/vector_index/search.py, one filtered search of a space: first caller lane S3 step 2 wiring (chapter 2); entry removed by that step
+_.subject_of  # src/db/repos/vector_search.py, the keys a crop_id and box_id name: first caller lane S3 step 2 wiring (chapter 2); entry removed by that step
+_.stored_vector  # src/db/repos/vector_search.py, a stored vector as text: first caller lane S3 step 2 wiring (chapter 2); entry removed by that step
+_.score  # src/db/repos/vector_search.py Hit.score, the cosine score of a hit: first caller lane S3 step 2 wiring (chapter 2); entry removed by that step

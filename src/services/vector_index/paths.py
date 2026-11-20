@@ -22,6 +22,8 @@ from __future__ import annotations
 
 from enum import StrEnum
 
+from src.db.repos.vector_search import ScanSettings
+
 
 EXACT_MAX_ROWS = 20_000
 PLAIN_MIN_ROWS = 200_000
@@ -50,3 +52,14 @@ def choose_path(filtered_rows: int) -> SearchPath:
 def ef_search_for(depth: int) -> int:
     """``hnsw.ef_search`` for a search that wants ``depth`` rows: at least the sweep's value."""
     return min(max(depth, DEFAULT_EF_SEARCH), MAX_EF_SEARCH)
+
+
+def scan_settings(path: SearchPath, depth: int) -> ScanSettings:
+    """The settings of an index search of ``depth`` rows. Only the iterative path turns
+    ``hnsw.iterative_scan`` on (``relaxed_order``: the rows come back approximately in order, and
+    the search re-sorts them); a plain scan stops at ``ef_search`` candidates."""
+    if path is SearchPath.EXACT:
+        msg = 'an exact search does not use the index'
+        raise ValueError(msg)
+    mode = 'relaxed_order' if path is SearchPath.ITERATIVE else 'off'
+    return ScanSettings(ef_search_for(depth), mode, ITERATIVE_MAX_SCAN_TUPLES)

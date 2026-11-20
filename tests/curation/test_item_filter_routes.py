@@ -10,13 +10,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.crops_route_fakes import (
-    BASE,
-    Scripted,
-    assert_not_moved,
-    refusing_client,
-    scripted_client,
-)
+from curation.crops_route_fakes import BASE, Scripted, scripted_client
 from src.routers.curation import _common
 from src.services.curation import index_bootstrap
 
@@ -160,14 +154,6 @@ def test_the_object_list_takes_the_filter_the_other_lists_take(
     assert asked.min_area == 0.25
     assert asked.origin == ['import']
     assert asked.review_status == ['validated']
-
-
-def test_the_object_list_refuses_the_filters_whose_family_has_not_moved(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    client = refusing_client(monkeypatch)
-    # lane S3 moves the vector states
-    assert_not_moved(client, 'vectors', 'embedding_state', embedding_state='failed')
 
 
 def test_a_malformed_band_on_the_object_list_is_a_400(monkeypatch: pytest.MonkeyPatch) -> None:

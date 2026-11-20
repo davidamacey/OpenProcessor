@@ -1,0 +1,120 @@
+"""One filtered vector search over one space: count, pick the path, read (15a section 6.4).
+
+The caller opens the transaction (``project_tx``) after the query vector is made, so no session is
+held across the engine call. The filter is an ``item_state`` predicate (``FilterSql``); the search
+counts what it keeps, capped, and :func:`~src.services.vector_index.paths.choose_path` picks the
+exact read or the HNSW index. A box space ranks boxes; the answer keeps each item's best box.
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+from src.db.repos import vector_search
+from src.domain.embedding_spaces import Target
+from src.services.vector_index.paths import PLAIN_MIN_ROWS, SearchPath, choose_path, scan_settings
+
+
+if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.queries.item_filter import FilterSql
+    from src.db.repos.vector_search import Hit
+    from src.domain.embedding_spaces import ResolvedSpace
+
+#: A box search reads this many boxes per wanted item, because several boxes of one item can fill the
+#: top and each item shows once (the old nested ``k`` factor).
+BOX_CANDIDATE_FACTOR = 5
+MAX_BOX_CANDIDATES = 2_000
+#: The count of in-scope items a space cannot search stops here; the wire value is a lower bound at it.
+UNEMBEDDED_CAP = 10_000
+
+
+@dataclass(frozen=True)
+class SpaceHits:
+    """The ranked items of one space (best first, at most ``depth``), the path that read them and the
+    in-scope subjects the space has no vector for (at most :data:`UNEMBEDDED_CAP`)."""
+
+    hits: list[Hit]
+    path: SearchPath | None
+    unembedded: int
+
+
+def best_per_item(hits: list[Hit], depth: int) -> list[Hit]:
+    """The first (nearest) hit of each item of a distance-ordered list, at most ``depth`` of them."""
+    seen: set[int] = set()
+    kept: list[Hit] = []
+    for hit in hits:
+        if hit.item_key in seen:
+            continue
+        seen.add(hit.item_key)
+        kept.append(hit)
+        if len(kept) == depth:
+            break
+    return kept
+
+
+async def search_space(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    space: ResolvedSpace,
+    vector: str,
+    where: FilterSql,
+    *,
+    depth: int,
+    excluded_key: int | None = None,
+) -> SpaceHits:
+    """The ``depth`` nearest items of ``space`` to ``vector`` among the rows ``where`` keeps.
+
+    ``excluded_key`` is the query's own subject (an ``item_key`` for an item space, a ``box_key``
+    for a box space). A space with no row in scope answers no hits without a search."""
+    target = space.target
+    wanted = (
+        depth if target is Target.ITEM else min(MAX_BOX_CANDIDATES, BOX_CANDIDATE_FACTOR * depth)
+    )
+    kept = await vector_search.count_filtered(
+        session,
+        project_id,
+        target=target,
+        table=space.vector_table,
+        where=where.where,
+        params=where.params,
+        cap=PLAIN_MIN_ROWS + 1,
+    )
+    unembedded = await vector_search.count_unembedded(
+        session,
+        project_id,
+        target=target,
+        table=space.vector_table,
+        where=where.where,
+        params=where.params,
+        cap=UNEMBEDDED_CAP,
+    )
+    if kept == 0:
+        return SpaceHits([], None, unembedded)
+    path = choose_path(kept)
+
+    async def read(fn: vector_search.Reader) -> list[Hit]:
+        return await fn(
+            session,
+            project_id,
+            target=target,
+            table=space.vector_table,
+            vector=vector,
+            where=where.where,
+            params=where.params,
+            excluded_key=excluded_key,
+            limit=wanted,
+        )
+
+    if path is SearchPath.EXACT:
+        rows = await read(vector_search.search_exact)
+    else:
+        await vector_search.apply_scan_settings(session, scan_settings(path, wanted))
+        # relaxed_order returns rows approximately in order: sort what came back
+        rows = sorted(await read(vector_search.search_indexed), key=lambda hit: hit.distance)
+    ranked = rows if target is Target.ITEM else best_per_item(rows, depth)
+    return SpaceHits(ranked[:depth], path, unembedded)

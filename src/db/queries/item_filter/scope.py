@@ -7,9 +7,13 @@ registry read in :func:`src.db.repos.item_reads.resolve_scope`; the translator o
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.utils.class_names import normalize_class_name
+
+
+if TYPE_CHECKING:
+    import uuid
 
 
 @dataclass(frozen=True)
@@ -26,6 +30,10 @@ class FilterScope:
     location_policy: str | None = None
     """The bound project's ``location_policy`` (one of ``LOCATION_POLICIES``), read when the filter
     has a location field; ``None`` when no field needs it."""
+    item_vector_table: str | None = None
+    item_space_id: uuid.UUID | None = None
+    """The project's primary item space (its vector table and id), read when the filter sets
+    ``embedding_state``."""
 
 
 @dataclass

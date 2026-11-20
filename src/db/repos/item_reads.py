@@ -36,7 +36,8 @@ from src.db.queries.keyset import (
     sort_spec,
 )
 from src.db.queries.totals import count_items, estimate_matches, exact_total
-from src.db.repos import settings as settings_repo
+from src.db.repos import embedding_spaces, settings as settings_repo
+from src.domain.embedding_spaces import Target
 from src.domain.list_totals import T_SORT, TOTAL_CAP, Total, path_for_estimate
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.utils.class_names import normalize_class_name
@@ -148,15 +149,26 @@ async def _location_policy(session: AsyncSession, project_id: uuid.UUID) -> str:
     return DEFAULT_LOCATION_POLICY if row is None else row.location_policy
 
 
+async def _item_space(session: AsyncSession, project_id: uuid.UUID) -> dict[str, Any]:
+    """The primary item space's table and id for the ``embedding_state`` filter; refused (a
+    ``ValueError``, the route's 400) when the project has no primary item space."""
+    space = await embedding_spaces.get_primary_space(session, project_id, Target.ITEM)
+    if space is None:
+        msg = 'embedding_state needs a primary item embedding space and this project has none'
+        raise ValueError(msg)
+    return {'item_vector_table': space.vector_table, 'item_space_id': space.id}
+
+
 async def resolve_scope(session: AsyncSession, project_id: uuid.UUID, f: ItemFilter) -> FilterScope:
     """The class ids a filter's names and ``class_id`` mean: each class and every class merged
     into it (15a section 7). A name the registry lacks is a detector proposal. The location policy
     is read when the filter has a location field."""
     fields = set_fields(f)
     policy = await _location_policy(session, project_id) if fields & _LOCATION_FIELDS else None
+    space = await _item_space(session, project_id) if 'embedding_state' in fields else {}
     wanted = {'class_names', 'exclude_class_names', 'class_id'} & fields
     if not wanted:
-        return FilterScope(location_policy=policy)
+        return FilterScope(location_policy=policy, **space)
     rows = (
         await session.execute(
             select(
@@ -186,6 +198,7 @@ async def resolve_scope(session: AsyncSession, project_id: uuid.UUID, f: ItemFil
         exclude_family=family(excluded),
         class_id_family=family({f.class_id}) if f.class_id is not None else (),
         location_policy=policy,
+        **space,
     )
 
 

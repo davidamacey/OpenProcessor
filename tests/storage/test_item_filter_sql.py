@@ -24,7 +24,14 @@ from src.db.queries.item_filter import (
 from src.domain.item_filter import ItemFilter
 
 
-SCOPE = FilterScope(class_family=(3, 9), exclude_family=(4,), class_id_family=(5,))
+ITEM_SPACE = uuid.uuid4()
+SCOPE = FilterScope(
+    class_family=(3, 9),
+    exclude_family=(4,),
+    class_id_family=(5,),
+    item_vector_table='vec.v7_i_pe_item_v1',
+    item_space_id=ITEM_SPACE,
+)
 
 CORE_SAMPLES: dict[str, object] = {
     'class_names': ['Car'],
@@ -50,6 +57,7 @@ CORE_SAMPLES: dict[str, object] = {
     'detector_class_names': ['traffic light'],
     'detector_conf_min': 0.1,
     'detector_conf_max': 0.8,
+    'embedding_state': ['embedded'],
 }
 
 PENDING_SAMPLES: dict[str, object] = {
@@ -63,7 +71,6 @@ PENDING_SAMPLES: dict[str, object] = {
     'geo_polygon': [(0.0, 0.0), (1.0, 0.0), (0.0, 1.0)],
     'has_location': True,
     'review_tab': 'all',
-    'embedding_state': ['embedded'],
     'item_text': 'abc',
     'region_text': 'abc',
     'region_text_match': 'fuzzy',
@@ -176,3 +183,30 @@ def test_the_extra_conjuncts_join_the_filter() -> None:
         extra=visibility_clauses(include_test=False, include_excluded=True),
     )
     assert sql.where.endswith('AND NOT s.holdout')
+
+
+def test_embedded_is_a_row_of_the_item_vector_table() -> None:
+    sql = _build(embedding_state=['embedded'])
+    assert (
+        sql.where == 'EXISTS (SELECT 1 FROM vec.v7_i_pe_item_v1 v WHERE v.subject_key = s.item_key)'
+    )
+    assert sql.params == {}
+
+
+def test_a_gap_state_counts_only_while_the_item_has_no_vector() -> None:
+    sql = _build(embedding_state=['failed', 'deferred'])
+    assert sql.params == {'flt0': ITEM_SPACE}
+    assert "g.reason = 'failed'" in sql.where
+    assert sql.where.count('NOT EXISTS (SELECT 1 FROM vec.v7_i_pe_item_v1') == 2
+    assert 'g.space_id = CAST(:flt0 AS uuid)' in sql.where
+
+
+def test_a_filter_of_states_needs_the_primary_item_space() -> None:
+    with pytest.raises(ValueError, match='primary item space'):
+        item_filter_sql(ItemFilter(embedding_state=['embedded']), FilterScope())
+
+
+def test_a_table_name_outside_the_form_is_refused_before_it_reaches_a_statement() -> None:
+    scope = FilterScope(item_vector_table='vec.v1_i_x; DROP TABLE items', item_space_id=ITEM_SPACE)
+    with pytest.raises(ValueError, match='not a vector table name'):
+        item_filter_sql(ItemFilter(embedding_state=['embedded']), scope)
