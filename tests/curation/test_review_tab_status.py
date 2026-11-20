@@ -92,5 +92,5 @@ async def test_a_queue_of_an_unmoved_family_is_unavailable_and_never_zero(
         ['to_label'],
         ReviewFilters(hide_near_duplicates=True),
     )
-    assert found['to_label'].total is None
-    assert 'near duplicates' in (found['to_label'].unavailable or '')
+    assert found['to_label'].total == Total(12)
+    assert found['to_label'].unavailable is None

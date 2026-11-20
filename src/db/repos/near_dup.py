@@ -134,6 +134,43 @@ async def member_facts(
     return {r.key: MemberFacts(to_wire(r.image_id), r.class_name, bool(r.held)) for r in rows}
 
 
+@dataclass(frozen=True)
+class PhotoGroup:
+    """A photo's place in one group of the current image run."""
+
+    lineage_id: uuid.UUID
+    group_size: int
+    is_representative: bool
+
+
+# The current run by ``uq_near_dup_runs_current``, its members by ``pk_near_dup_members``
+# (run, purpose, member: all three are index conditions), the group by ``pk_near_dup_groups``.
+_PHOTO_GROUPS_SQL = text(
+    'SELECT m.member_id AS key, m.purpose, g.lineage_id, g.member_count, m.is_representative '
+    'FROM near_dup_runs r JOIN near_dup_members m ON m.run_id = r.id '
+    'JOIN near_dup_groups g ON g.id = m.group_id '
+    "WHERE r.project_id = :project AND r.level = 'image' AND r.status = 'current' "
+    "AND m.purpose = ANY(ARRAY['dedup', 'leak']) AND m.member_id = ANY(:keys)"
+)
+
+
+async def photo_groups(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Iterable[int]
+) -> dict[int, dict[str, PhotoGroup]]:
+    """``photo key -> {purpose: group}`` of the current image run, in one read for the whole set
+    (a page of cards asks once); a photo in no group is absent."""
+    wanted = sorted(set(photo_keys))
+    if not wanted:
+        return {}
+    rows = await session.execute(_PHOTO_GROUPS_SQL, {'project': project_id, 'keys': wanted})
+    out: dict[int, dict[str, PhotoGroup]] = {}
+    for r in rows:
+        out.setdefault(r.key, {})[r.purpose] = PhotoGroup(
+            r.lineage_id, r.member_count, bool(r.is_representative)
+        )
+    return out
+
+
 async def count_without_vector(
     session: AsyncSession, project_id: uuid.UUID, level: str, vector_table: str, *, cap: int
 ) -> int:

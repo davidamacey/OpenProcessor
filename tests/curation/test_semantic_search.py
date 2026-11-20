@@ -21,7 +21,7 @@ import pytest
 from _embedding_registry_fake import default_space
 
 from src.core.exceptions import RequestRejectedError
-from src.db.queries.item_filter import PENDING_REVIEW, FilterScope
+from src.db.queries.item_filter import PENDING_REVIEW, FilterScope, near_dups
 from src.db.repos.vector_search import Hit
 from src.domain.embedding_spaces import Target
 from src.domain.item_filter import ItemFilter
@@ -94,11 +94,14 @@ def test_prepare_filter_a_tab_names_its_own_cohort_and_waits_for_its_family() ->
     assert 'review_tab' in str(raised.value.detail)
 
 
-def test_prepare_filter_hide_near_duplicates_waits_for_lane_s5() -> None:
-    with pytest.raises(RequestRejectedError) as raised:
-        prepare_filter(None, hide_near_duplicates=True)
-    assert raised.value.status_code == 400
-    assert 'hide_near_duplicates' in str(raised.value.detail)
+def test_prepare_filter_hide_near_duplicates_hides_the_non_representative_dedup_members() -> None:
+    flt = prepare_filter(None, hide_near_duplicates=True)
+    (hidden,) = [c for c in flt.extra if 'near_dup_members' in c]
+    assert hidden == near_dups.hidden_clause()
+    assert hidden.startswith('NOT EXISTS (')
+    assert 'NOT m.is_representative' in hidden
+    assert "m.purpose = 'dedup'" in hidden
+    assert 'near_dup_members' not in ' '.join(prepare_filter(None).extra)
 
 
 def test_prepare_filter_refuses_a_family_that_has_not_moved() -> None:
@@ -254,7 +257,7 @@ async def test_a_refused_filter_never_reaches_the_encoder(monkeypatch: pytest.Mo
     search_fakes.install(monkeypatch)
     encoder = _fake_encoder()
     with pytest.raises(RequestRejectedError):
-        await _text(pe_encoder=encoder, hide_near_duplicates=True)
+        await _text(pe_encoder=encoder, cluster_uid=uuid.uuid4())
     encoder.encode_text.assert_not_called()
 
 

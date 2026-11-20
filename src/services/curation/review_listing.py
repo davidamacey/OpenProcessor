@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from src.db.queries.item_filter import (
     FilterNotMovedError,
     item_filter_sql,
+    near_dups,
     refuse_pending,
     visibility_clauses,
 )
@@ -61,7 +62,6 @@ def review_filter(tab: str, filters: ReviewFilters) -> tuple[ItemFilter, list[st
     """``(item filter, extra conjuncts)`` of the queue ``tab`` under ``filters``.
 
     Raises:
-        FilterNotMovedError: ``hide_near_duplicates`` (the near-duplicate family has not moved).
         ValueError: a bad ``region_status`` or score floor.
     """
     allowed = tab_filters(tab)
@@ -89,7 +89,7 @@ def review_filter(tab: str, filters: ReviewFilters) -> tuple[ItemFilter, list[st
     else:
         update['review_tab'] = tab
     if filters.hide_near_duplicates:
-        raise FilterNotMovedError('near duplicates', ('hide_near_duplicates',))
+        extra.append(near_dups.hidden_clause())
     if filters.combine_conflict:
         extra.append('s.combine_conflict')
     if filters.min_mistakenness is not None:

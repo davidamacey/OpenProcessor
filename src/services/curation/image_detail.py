@@ -7,13 +7,18 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import project_api_base
-from src.db.repos import photo_reads
+from src.db.repos import near_dup as near_dup_repo, photo_reads
 from src.db.repos.item_records import load_item_records
 from src.db.session import project_tx
 from src.domain.wire_ids import WireIdError, to_uuid
 from src.schemas.curation.images import BoxView, ImageCounts, ImageInfo
 from src.services.curation.image_boxes import detectors_of, record_box_views
-from src.services.curation.image_facts import file_url, served_location, stored_file_name
+from src.services.curation.image_facts import (
+    file_url,
+    near_dup_of,
+    served_location,
+    stored_file_name,
+)
 from src.services.curation.wire_record import serialize_records
 
 
@@ -23,6 +28,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.item_records import ItemRecord
+    from src.db.repos.near_dup import PhotoGroup
 
 
 @dataclass(frozen=True)
@@ -30,13 +36,14 @@ class ImageRecords:
     photo: photo_reads.PhotoDetail
     records: list[ItemRecord]
     boxes: list[BoxView]
+    groups: dict[str, PhotoGroup] | None = None
 
 
 async def _image_records(
-    session: AsyncSession, project_id: uuid.UUID, wanted: uuid.UUID
+    session: AsyncSession, project_id: uuid.UUID, wanted: uuid.UUID, *, with_groups: bool = False
 ) -> ImageRecords | None:
-    """The photo with its counts, its items by key and the detectors' names, in one transaction;
-    ``None`` for no such photo."""
+    """The photo with its counts, its items by key and the detectors' names, in one transaction
+    (and its near-duplicate groups when ``with_groups``); ``None`` for no such photo."""
     async with project_tx(session, project_id):
         photo = await photo_reads.photo_detail(session, project_id, wanted)
         if photo is None:
@@ -46,7 +53,14 @@ async def _image_records(
             session,
             [r.state.detector_analyser_id for r in records if r.state.detector_analyser_id],
         )
-    return ImageRecords(photo, records, record_box_views(records, names))
+        groups = (
+            (await near_dup_repo.photo_groups(session, project_id, [photo.photo_key])).get(
+                photo.photo_key
+            )
+            if with_groups
+            else None
+        )
+    return ImageRecords(photo, records, record_box_views(records, names), groups)
 
 
 def _counts(photo: photo_reads.PhotoDetail) -> ImageCounts:
@@ -81,7 +95,7 @@ async def image_detail(
         wanted = to_uuid(image_id)
     except WireIdError:
         return None
-    found = await _image_records(session, project_id, wanted)
+    found = await _image_records(session, project_id, wanted, with_groups=True)
     if found is None:
         return None
     photo, records, boxes = found.photo, found.records, found.boxes
@@ -98,7 +112,7 @@ async def image_detail(
         location=served_location(photo.lat, photo.lon, photo.location_precision, policy),
         dataset_split=photo.dataset_split,
         in_holdout=photo.in_holdout > 0,
-        near_dup=None,
+        near_dup=near_dup_of(found.groups),
     )
     counts = _counts(photo)
     return {

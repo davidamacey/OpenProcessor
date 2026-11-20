@@ -426,16 +426,16 @@ def test_filter_without_join_fails_closed() -> None:
     assert joined == [{'terms': {'image_id': ['x']}}]
 
 
-def test_near_dup_group_on_the_photo_list_waits_for_the_near_duplicate_family(
+def test_near_dup_group_on_the_photo_list_reaches_the_photo_query(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # lane S5 moves the near-duplicate groups and restores the rule: an item or image-level member
-    monkeypatch.setattr(images_view, 'get_location_policy', _policy_of('store'))
-    client = _client(_world(), monkeypatch)
+    """The group is a filter field of the photo list now (the family is on the record): the route
+    hands it to the page read, which asks it of the photos (``tests/db/test_near_dup_filter.py``)."""
+    script = ScriptedImages()
+    client = images_client(monkeypatch, script)
     got = client.get(f'{BASE}/images', params={'near_dup_group': str(GROUP)})
-    assert got.status_code == 400, got.text
-    assert 'near_dup_group' in got.json()['detail']
-    assert 'the near_dups filter has not moved' in got.json()['detail']
+    assert got.status_code == 200, got.text
+    assert script.page_calls[-1].item_filter.near_dup_group == GROUP
 
 
 @pytest.mark.parametrize(('method', 'path'), [r for r in _filter_routes() if r[1] in {'/clusters'}])
