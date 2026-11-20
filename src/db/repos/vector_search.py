@@ -304,3 +304,97 @@ async def stored_vector(session: AsyncSession, table: str, subject_key: int) -> 
         {'subject': subject_key},
     )
     return row.scalar_one_or_none()
+
+
+KNN_KEY_CHUNK = 500
+
+
+@dataclass(frozen=True)
+class Neighbour:
+    """One neighbour of a query subject: the query's key, the neighbour's key, the cosine distance."""
+
+    key: int
+    other_key: int
+    distance: float
+
+
+def knn_frame_sql(table: str) -> str:
+    """The ``:knn_k`` nearest frames of each given frame: a lateral ordered scan per query row, so
+    the table's HNSW index serves each (``ORDER BY embedding <=> q.embedding LIMIT``). The query's own
+    row is excluded. ``:knn_scope`` (photo keys) narrows the neighbours when given."""
+    vec = checked_table(table)
+    return (
+        'SELECT q.subject_key AS key, n.subject_key AS other_key, n.d '  # nosec B608  validated name
+        f'FROM {vec} q CROSS JOIN LATERAL ('
+        'SELECT v.subject_key, v.embedding <=> q.embedding AS d '
+        f'FROM {vec} v WHERE v.project_id = :knn_project AND v.subject_key <> q.subject_key '
+        'AND (CAST(:knn_scope AS bigint[]) IS NULL OR v.subject_key = ANY(:knn_scope)) '
+        'ORDER BY v.embedding <=> q.embedding LIMIT :knn_k) n '
+        'WHERE q.project_id = :knn_project AND q.subject_key = ANY(:knn_keys) '
+        'ORDER BY q.subject_key, n.d, n.subject_key'
+    )
+
+
+def knn_item_sql(table: str, *, same_class: bool) -> str:
+    """The same for items: a neighbour must stand on one of ``:knn_scope`` (the query item's leak
+    partition, by ``ix_item_state_photo_rank``), never on the query's own photo, and with
+    ``same_class`` only in the query's detector class."""
+    vec = checked_table(table)
+    same = (
+        'AND ns.detector_class_name IS NOT DISTINCT FROM qs.detector_class_name '
+        if same_class
+        else ''
+    )
+    return (
+        'SELECT q.subject_key AS key, n.subject_key AS other_key, n.d '  # nosec B608  validated name
+        f'FROM {vec} q JOIN item_state qs ON qs.item_key = q.subject_key '
+        'CROSS JOIN LATERAL ('
+        'SELECT v.subject_key, v.embedding <=> q.embedding AS d '
+        f'FROM {vec} v JOIN item_state ns ON ns.item_key = v.subject_key '
+        'WHERE v.project_id = :knn_project AND ns.photo_key = ANY(:knn_scope) '
+        f'AND ns.photo_key <> qs.photo_key {same}'
+        'ORDER BY v.embedding <=> q.embedding LIMIT :knn_k) n '
+        'WHERE q.project_id = :knn_project AND q.subject_key = ANY(:knn_keys) '
+        'ORDER BY q.subject_key, n.d, n.subject_key'
+    )
+
+
+async def knn_by_keys(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    *,
+    table: str,
+    keys: Sequence[int],
+    k: int,
+    target: Target,
+    scope: Sequence[int] | None = None,
+    same_class: bool = False,
+) -> list[Neighbour]:
+    """The ``k`` nearest neighbours of each of ``keys``, in chunks of :data:`KNN_KEY_CHUNK` query
+    rows (one statement per chunk). A frame (``Target.FRAME``) neighbour set may be narrowed to the
+    photo keys in ``scope``; an item (``Target.ITEM``) neighbour must stand on a photo of ``scope``
+    (required), on another photo than the query's, and in the same detector class when asked."""
+    if target is Target.ITEM:
+        if scope is None:
+            msg = 'an item neighbour search needs the photo keys of its partition'
+            raise ValueError(msg)
+        sql = knn_item_sql(table, same_class=same_class)
+    elif target is Target.FRAME:
+        sql = knn_frame_sql(table)
+    else:
+        msg = f'near-duplicate search reads a frame or an item space, not {target.value}'
+        raise ValueError(msg)
+    ordered = sorted(set(keys))
+    found: list[Neighbour] = []
+    for start in range(0, len(ordered), KNN_KEY_CHUNK):
+        rows = await session.execute(
+            text(sql),
+            {
+                'knn_project': project_id,
+                'knn_keys': ordered[start : start + KNN_KEY_CHUNK],
+                'knn_scope': None if scope is None else sorted(set(scope)),
+                'knn_k': k,
+            },
+        )
+        found.extend(Neighbour(int(r.key), int(r.other_key), float(r.d)) for r in rows)
+    return found

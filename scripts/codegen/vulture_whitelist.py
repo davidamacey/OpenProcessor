@@ -169,3 +169,6 @@ _.lock_original_hashes  # src/db/repos/photos.py, the lock on a stored original'
 _.stream_frame_vectors  # src/db/repos/vector_stream.py, the whole frame space of a project in key order: first caller lane L-C7b (chapter 5); entry removed by that lane
 _.disagreement_reason  # review_reasons.py, why an item sits in the disagreements queue: first caller lane S8b (chapter 2); entry removed by that lane
 _.mismatch_reason  # review_reasons.py, the reason of a VLM-unmatched item: first caller lane S8b (chapter 2); entry removed by that lane
+_.read_vectors_by_keys  # src/db/repos/vector_stream.py, the stored vectors of given subject keys: first caller lane S5 steps 2 and 3 (chapter 2); entry removed by that step
+_.read_items_of_photos  # src/db/repos/vector_stream.py, the items standing on given photos with their vectors: first caller lane S5 steps 2 and 3 (chapter 2); entry removed by that step
+_.knn_by_keys  # src/db/repos/vector_search.py, batched nearest neighbours of given subject keys: first caller lane S5 steps 2 and 3 (chapter 2); entry removed by that step

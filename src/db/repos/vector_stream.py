@@ -32,7 +32,7 @@ from src.domain.embedding_spaces import Target
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import AsyncIterator, Mapping
+    from collections.abc import AsyncIterator, Mapping, Sequence
     from typing import Any
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -182,3 +182,77 @@ async def stream_frame_vectors(
     ]
     matrix = np.stack([v for _, v in rows]) if rows else np.zeros((0, space.dim), np.float32)
     return FrameBlock([k for k, _ in rows], matrix)
+
+
+KEYS_CHUNK = 5000
+
+
+@dataclass(frozen=True)
+class ItemVector:
+    """One item's vector with what the near-duplicate item level needs beside it: the photo it
+    stands on and its detector class (``None`` when the detector did not name one)."""
+
+    item_key: int
+    photo_key: int
+    detector_class: str | None
+    vector: np.ndarray
+
+
+def vectors_by_keys_sql(table: str) -> str:
+    """The vectors of given subject keys: one statement, the table's primary key, key order. The
+    table carries ``project_id`` (frame, item and box tables alike), so the project predicate is
+    written out beside the row security."""
+    vec = checked_table(table)
+    return (
+        'COPY (SELECT v.subject_key, v.embedding '  # nosec B608  validated name
+        f'FROM {vec} v WHERE v.project_id = :stream_project AND v.subject_key = ANY(:stream_keys) '
+        'ORDER BY v.subject_key) TO STDOUT (FORMAT BINARY)'
+    )
+
+
+def items_of_photos_sql(table: str) -> str:
+    """The items standing on given photos with their vectors: ``item_state`` by
+    ``ix_item_state_photo_rank`` (its ``photo_key`` lead), the vector by its primary key."""
+    vec = checked_table(table)
+    return (
+        'COPY (SELECT s.item_key, s.photo_key, s.detector_class_name, v.embedding '  # nosec B608
+        f'FROM item_state s JOIN {vec} v ON v.subject_key = s.item_key '
+        'WHERE s.project_id = :stream_project AND s.photo_key = ANY(:stream_keys) '
+        'ORDER BY s.item_key) TO STDOUT (FORMAT BINARY)'
+    )
+
+
+async def read_vectors_by_keys(
+    session: AsyncSession, project_id: uuid.UUID, *, table: str, dim: int, keys: Sequence[int]
+) -> dict[int, np.ndarray]:
+    """The stored vectors of ``keys`` (a subject without one is absent from the answer), read in
+    chunks of :data:`KEYS_CHUNK` keys."""
+    ordered = sorted(set(keys))
+    found: dict[int, np.ndarray] = {}
+    sql = vectors_by_keys_sql(table)
+    for start in range(0, len(ordered), KEYS_CHUNK):
+        bound = {'stream_project': project_id, 'stream_keys': ordered[start : start + KEYS_CHUNK]}
+        async for key, blob in _copy_rows(session, sql, bound, ['int8', 'bytea']):
+            found[key] = decode_halfvec(blob, dim)
+    return found
+
+
+async def read_items_of_photos(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    *,
+    table: str,
+    dim: int,
+    photo_keys: Sequence[int],
+) -> list[ItemVector]:
+    """Every item with a vector that stands on one of ``photo_keys``, in item-key order."""
+    ordered = sorted(set(photo_keys))
+    found: list[ItemVector] = []
+    sql = items_of_photos_sql(table)
+    for start in range(0, len(ordered), KEYS_CHUNK):
+        bound = {'stream_project': project_id, 'stream_keys': ordered[start : start + KEYS_CHUNK]}
+        async for item_key, photo_key, detector_class, blob in _copy_rows(
+            session, sql, bound, ['int8', 'int8', 'text', 'bytea']
+        ):
+            found.append(ItemVector(item_key, photo_key, detector_class, decode_halfvec(blob, dim)))
+    return sorted(found, key=lambda v: v.item_key)
