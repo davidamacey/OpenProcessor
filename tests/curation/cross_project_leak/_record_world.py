@@ -9,6 +9,7 @@ that still read the search index.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import uuid
 from typing import TYPE_CHECKING, Any
@@ -156,6 +157,27 @@ def _registry_rows(conn: Any, project: uuid.UUID, slug: str) -> None:
     conn.execute('UPDATE class_registries SET next_class_id = 3 WHERE project_id = %s', (project,))
 
 
+def _fold_audit_item(project: uuid.UUID, item_key: int) -> None:
+    """Fold ``AUDIT_ITEM`` from its detector row and the VLM's matched class, as the product gives an
+    item the machine class and the detector's answer the audit draw needs (``CANDIDATES_SQL``): the
+    state is the fold's, not a row written here."""
+    from src.db.session import async_session_factory, project_tx
+    from src.services.record.apply import apply
+    from src.services.record.context import fold_context
+
+    async def fold() -> None:
+        async with async_session_factory()() as session, project_tx(session, project):
+            outcome = await apply(
+                session,
+                project,
+                item_keys=[item_key],
+                context=await fold_context(session, project),
+            )
+        assert outcome.state_rows_written, 'the fold left the audit item as it was'
+
+    asyncio.run(fold())
+
+
 def _item_vectors(conn: Any, project: uuid.UUID, items: dict[int, int]) -> None:
     """A stored vector for each item of ``RECORD_ITEMS`` in the project's primary item space, so
     the routes that read a stored vector (search by similarity) find their source and the ranking
@@ -217,6 +239,9 @@ def seed_record(conn: Any, slug: str, project: uuid.UUID, root: Path) -> None:
         "has_location, lat, lon) VALUES (%s, %s, %s, 'ok', true, %s, %s)",
         (photos[1], project, analyser, *LOCATION),
     )
+    _registry_rows(conn, project, slug)
+    _machine_rows(conn, project, slug, analyser, items)
+    _fold_audit_item(project, items[AUDIT_ITEM])
     conn.execute(
         'INSERT INTO photo_counts (photo_key, project_id, items, labeled, validated, unlabeled, '
         'in_holdout) SELECT p.photo_key, p.project_id, count(s.item_key), count(s.class_id), '
@@ -233,6 +258,4 @@ def seed_record(conn: Any, slug: str, project: uuid.UUID, root: Path) -> None:
         'GROUP BY p.project_id, p.source, c.lat IS NOT NULL',
         (project,),
     )
-    _registry_rows(conn, project, slug)
-    _machine_rows(conn, project, slug, analyser, items)
     fill_item_summary(conn, project)

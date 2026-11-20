@@ -96,8 +96,8 @@ def _opens_with_the_default(expr: Expr) -> bool:
     return isinstance(expr, All) and all(c in expr.parts for c in _OPEN_CONDS)
 
 
-def tab_sql(tab: str, b: Binder) -> str:
-    """The predicate of ``tab`` over ``s``; never NULL.
+def check_tab(tab: str) -> None:
+    """Refuse a tab the record cannot answer, before any query or engine call.
 
     Raises:
         ValueError: ``tab`` is not a review tab.
@@ -111,6 +111,11 @@ def tab_sql(tab: str, b: Binder) -> str:
         from src.db.queries.item_filter.registry import FilterNotMovedError
 
         raise FilterNotMovedError(family, ('review_tab',))
+
+
+def tab_sql(tab: str, b: Binder) -> str:
+    """The predicate of ``tab`` over ``s``; never NULL. Raises as :func:`check_tab`."""
+    check_tab(tab)
     expr = review_tabs.TABS[tab]
     body = _expr(expr, b)
     return f'{PENDING_REVIEW} AND {body}' if _opens_with_the_default(expr) else body
@@ -150,6 +155,7 @@ def clauses(f: ItemFilter, scope: FilterScope, b: Binder) -> list[str]:
 __all__ = [
     'FIELDS',
     'REGION_STATUS_FILTERS',
+    'check_tab',
     'clauses',
     'region_status_sql',
     'tab_family_not_moved',
