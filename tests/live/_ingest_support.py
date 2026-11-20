@@ -37,6 +37,7 @@ CONTAINER_IMAGES_ROOT = '/verify-data/images'
 class IngestProject:
     slug: str
     prefix: str
+    # Kept only for the tests of slices that have not moved to the record; lane S9a deletes them.
     images_index: str
     items_index: str
 
@@ -47,6 +48,14 @@ class IngestProject:
     @property
     def container_dir(self) -> str:
         return f'{CONTAINER_IMAGES_ROOT}/{self.slug}'
+
+    def count_rows(self, table: str) -> int:
+        """The rows of ``table`` this project holds in the record."""
+        return count_rows(self.slug, table)
+
+    def wait_for_rows(self, table: str, at_least: int, timeout_s: float = 60.0) -> int:
+        """Wait until ``table`` holds at least ``at_least`` rows of this project; return the count."""
+        return wait_for_rows(self.slug, table, at_least, timeout_s)
 
 
 def picture(colour: tuple[int, int, int], *, size: tuple[int, int] = (160, 120)) -> bytes:
@@ -62,7 +71,11 @@ def picture(colour: tuple[int, int, int], *, size: tuple[int, int] = (160, 120))
 @contextmanager
 def ingest_project(api: Any, opensearch: Any, stem: str) -> Iterator[IngestProject]:
     """A fresh active project (a deleted slug is retired for good, so each run takes a new one);
-    deleted with its image folder on exit."""
+    deleted with its image folder on exit.
+
+    ``opensearch`` is not used here: the project is ready when ``create_project`` sees it active.
+    The parameter stays so the callers of slices that have not moved keep their call; each slice
+    drops it with its test and lane S9a deletes it."""
     slug = f'{stem}{uuid.uuid4().hex[:6]}'
     create_project(api, slug, f'{stem} live')
     project = IngestProject(
@@ -71,7 +84,6 @@ def ingest_project(api: Any, opensearch: Any, stem: str) -> Iterator[IngestProje
         images_index=f'verify_prj_{slug}__images',
         items_index=f'verify_prj_{slug}__items',
     )
-    assert wait_until(lambda: opensearch.head(f'/{project.images_index}').status_code == 200)
     # Ingest answers 503 until the project has a detector; the fake Triton serves this one.
     created = api.post(
         f'{project.prefix}/ingest_profiles',
@@ -146,5 +158,7 @@ def wait_for_rows(
 
 
 def count(opensearch: Any, index: str) -> int:
+    """Documents of one search index; kept for the tests of slices that have not moved (lane S9a
+    deletes it). Moved tests use ``count_rows``."""
     opensearch.post(f'/{index}/_refresh').raise_for_status()
     return int(opensearch.get(f'/{index}/_count').json()['count'])
