@@ -50,8 +50,10 @@ number of occurrences so a new one in the same file fails):
   listing's plate-text filter parameter, which matches the
   per-box folded text; four spellings (parameter, two description strings,
   the exclusivity error, the filter-dict key).
-- ``src/db/queries/item_filter/registry.py``: the same filter parameter, named once in the
-  list of fields the boxes family answers once it moves.
+- ``src/db/queries/item_filter/boxes.py`` and ``scope.py``: the same filter parameter, in the
+  boxes family's fields, its unresolved-filter error and the resolved scope field's docstring.
+- ``scripts/curation/worker/state.py``: ``region_outcome`` reads the stage's ``update_doc``
+  (RegionFields-keyed) into plain names until lane S9b re-keys it.
 - ``src/domain/frame_engine_wire.py`` and ``scripts/codegen/frame_engine_plan_cases.py``:
   ``region_detector`` is the key of the frame-engine plan's settings object for the
   ``region`` branch (``INTERFACE.md`` section 8), a wire name of the engine plan and not the
@@ -140,9 +142,11 @@ LITERAL_ALLOWLIST: dict[str, dict[str, int]] = {
     # listing: filter names that search the per-box `text_fold`,
     # not the retired item-level storage scalar. Pinned to the four spellings.
     'src/routers/curation/_crop_params.py': {'region_text': 4},
-    # The item filter's registry names the filter parameters of the family that has not moved
-    # yet (the boxes family); `region_text` there is that same listing filter parameter.
-    'src/db/queries/item_filter/registry.py': {'region_text': 1},
+    # The boxes filter family answers the listing's `region_text` filter parameter (the same name
+    # as `_crop_params.py`): once in its FIELDS, once in the error naming the unresolved filter.
+    'src/db/queries/item_filter/boxes.py': {'region_text': 2},
+    # The scope field that holds that same filter parameter once resolved, named in its docstring.
+    'src/db/queries/item_filter/scope.py': {'region_text': 1},
     # The model-choices row id for the profile's detector model (a wire id of
     # `GET /models/choices`, not the retired item-level scalar).
     'src/services/curation/model_choices.py': {'region_detector': 1},
@@ -158,7 +162,13 @@ UNCOUNTED_ALLOWLIST: dict[str, frozenset[str]] = {
     ),
 }
 # path -> the number of reflective reads of a RegionFields value allowed.
-REFLECTION_ALLOWLIST: dict[str, int] = {'src/services/curation/wire.py': 1}
+REFLECTION_ALLOWLIST: dict[str, int] = {
+    'src/services/curation/wire.py': 1,
+    # `region_outcome` reads the stage's `update_doc`, still keyed by RegionFields storage names,
+    # into plain outcome names (two reads in one expression). Lane S9b re-keys `update_doc` by
+    # outcome names (S4a ruling 14, note on the S9b card) and deletes this entry.
+    'scripts/curation/worker/state.py': 2,
+}
 
 
 def _factory_names(tree: ast.AST) -> frozenset[str]:
