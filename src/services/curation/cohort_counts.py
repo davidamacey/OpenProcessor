@@ -10,7 +10,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.db.queries.item_filter import FilterSql, item_filter_sql, visibility_clauses
+from src.db.queries.item_filter import (
+    FilterNotMovedError,
+    FilterSql,
+    item_filter_sql,
+    visibility_clauses,
+)
 from src.db.queries.totals import count_items
 from src.db.repos.cohort_counts import CountGroup, grouped_item_counts
 from src.db.repos.item_reads import resolve_scope
@@ -67,14 +72,21 @@ async def cohort_totals(
 ) -> list[Total]:
     """The size of each cohort, in one transaction.
 
+    A cohort whose filter reads a family that is not on the record yet (``FilterNotMovedError``,
+    raised before any statement) is served unknown, never zero; the others are counted.
+
     Raises:
         UnknownCandidateModeError: a region cohort names no mode.
-        FilterNotMovedError, ValueError: as :func:`item_filter_sql`.
+        ValueError: as :func:`item_filter_sql`.
     """
     totals: list[Total] = []
     async with project_tx(session, project_id):
         for q in queries:
-            where = await _where(session, project_id, q, profile)
+            try:
+                where = await _where(session, project_id, q, profile)
+            except FilterNotMovedError:
+                totals.append(Total.not_counted())
+                continue
             totals.append(await count_items(session, project_id, where, cap=TOTAL_CAP))
     return totals
 
@@ -86,7 +98,10 @@ async def _count(
     group: CountGroup,
     profile: DetectionProfile,
 ) -> CohortCount:
-    where = await _where(session, project_id, q, profile)
+    try:
+        where = await _where(session, project_id, q, profile)
+    except FilterNotMovedError:
+        return CohortCount(Total.not_counted(), {}, groups_unknown=True)
     total = await count_items(session, project_id, where, cap=TOTAL_CAP)
     groups = await grouped_item_counts(
         session, project_id, where, group, limit=MAX_GROUPS, budget_ms=GROUPED_BUDGET_MS

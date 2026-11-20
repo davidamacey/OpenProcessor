@@ -86,6 +86,29 @@ async def test_a_crop_cohort_counts_what_the_crops_list_shows(world: Any) -> Non
 
 
 @pytest.mark.asyncio
+async def test_a_cohort_of_a_family_not_on_the_record_yet_is_unknown_and_the_others_are_counted(
+    world: Any,
+) -> None:
+    """``model_disagreements`` reads the probe's result table (lane for that family): it is served
+    unknown, never zero and never a refusal of the whole matrix."""
+    _pg, project, _k = world
+    unmoved = CohortQuery(ItemFilter(review_tab='model_disagreements'))
+    counted = CohortQuery(ItemFilter(label_validated=True))
+
+    totals = await _totals(project, [unmoved, counted])
+    async with async_session_factory()() as session:
+        counts, _proposals = await cohort_summary_counts(
+            session, project, [unmoved, counted], CohortQuery(ItemFilter()), PROFILE
+        )
+
+    assert totals[0].unknown
+    assert totals[1].n > 0
+    assert counts[0].groups_unknown
+    assert counts[0].total.unknown
+    assert counts[1].groups, 'the cohort the record can answer is counted'
+
+
+@pytest.mark.asyncio
 async def test_the_summary_counts_every_cohort_per_class_in_one_pass(world: Any) -> None:
     pg, project, k = world
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
@@ -155,7 +178,7 @@ def plans(world: Any) -> Any:
 def test_the_grouped_count_by_class_reads_the_item_state_index_of_its_project(plans: Any) -> None:
     conn, project = plans
     where = item_filter_sql(ItemFilter(label_validated=True), FilterScope())
-    sql = re.sub(r':([A-Za-z_]\w*)', r'%(\1)s', grouped_statement(where.where, 'class_id'))
+    sql = re.sub(r'(?<!:):([A-Za-z_]\w*)', r'%(\1)s', grouped_statement(where.where, 'class_id'))
 
     rows = conn.execute(
         'EXPLAIN ' + sql, {**where.params, 'flt_project': project, 'cohort_group_limit': 5000}
