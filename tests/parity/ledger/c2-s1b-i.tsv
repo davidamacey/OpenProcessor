@@ -14,7 +14,7 @@ tests/curation/test_detections_summary.py::test_the_shared_filter_scopes_the_sum
 tests/curation/test_f25_list_source_excludes.py::test_crop_single_get_keeps_class_id_history_source_but_excludes_vectors	gone: the item read selects the columns it serves from PostgreSQL; there is no search source to exclude fields from
 tests/curation/test_f25_list_source_excludes.py::test_crops_list_excludes_class_id_history	gone: the list reads the record by set; there is no search source to exclude fields from
 tests/curation/test_f25_list_source_excludes.py::test_the_single_crop_get_excludes_the_vectors_of_a_flipped_primary	gone: the item read selects the columns it serves from PostgreSQL; vectors are in their own tables
-tests/curation/test_hidden_counts.py::test_crops_and_review_pages_serve_what_they_hide	python: tests/curation/test_hidden_counts.py::test_the_review_page_serves_what_it_hides
+tests/curation/test_hidden_counts.py::test_crops_and_review_pages_serve_what_they_hide	python: tests/db/test_review_routes.py::test_to_label_holds_the_open_unlabeled_items_and_pages_to_the_end
 tests/curation/test_item_filter_detector.py::test_a_bad_band_or_tab_is_a_400	python: tests/storage/test_item_filter_sql.py::test_a_malformed_band_or_id_is_a_value_error
 tests/curation/test_item_filter_detector.py::test_crops_filter_by_detector_class	python: tests/curation/test_item_filter_detector.py::test_the_detector_class_matches_the_stored_spellings_on_the_record
 tests/curation/test_item_filter_detector.py::test_crops_filter_by_detector_confidence_band	python: tests/curation/test_item_filter_detector.py::test_the_detector_band_is_inclusive_below_and_exclusive_above_on_the_record

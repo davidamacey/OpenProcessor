@@ -71,12 +71,21 @@ def client(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS) -> Any:
 P = f'{_common.config.api_prefix}/projects/default'
 
 
-def test_review_queue_excludes_class_id_history(client: TestClient, fake_os: _RecordingOS) -> None:
+def test_a_served_review_page_carries_no_history_or_vector_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from curation.crops_route_fakes import record
+    from curation.review_rail_fakes import review_client, serve_review_queue
+
+    client = review_client(monkeypatch)
+    serve_review_queue(client.app, monkeypatch, records=[record(1), record(2)])
     r = client.get(f'{P}/review/to_label')
     assert r.status_code == 200, r.text
-    excludes = fake_os.search_bodies[-1]['_source']['excludes']
-    assert 'class_id_history' in excludes
-    assert all('class_id_history' not in item for item in r.json()['items'])
+    items = r.json()['items']
+    assert len(items) == 2
+    for item in items:
+        assert 'class_id_history' not in item
+        assert not [k for k in item if k.startswith(('vec_', 'boxvec_')) or k == 'pe_embedding']
 
 
 @pytest.mark.usefixtures('reference_region_profile')
@@ -100,7 +109,7 @@ def _flip(embedding_registry: Any) -> None:
     embedding_registry.add(new_space(Target.BOX, 'mobileclip2_s2'), primary=True)
 
 
-@pytest.mark.parametrize('route', ['review/to_label', 'regions'])
+@pytest.mark.parametrize('route', ['regions'])
 @pytest.mark.usefixtures('reference_region_profile')
 def test_list_routes_exclude_the_vectors_of_a_flipped_primary(
     client: TestClient, fake_os: _RecordingOS, embedding_registry: Any, route: str

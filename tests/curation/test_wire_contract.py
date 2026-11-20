@@ -1,7 +1,7 @@
 """Item wire contract: every endpoint emits the same keys for the same doc.
 
 One fixture document is served through ``GET /crops``, ``GET /crops/{id}``,
-``GET /review/{tab}``, ``GET /regions``, ``GET /regions/training_candidates``,
+``GET /regions``, ``GET /regions/training_candidates``,
 semantic search and the ``crop.region_verified`` SSE event. Each must
 produce exactly the shared item key set (plus its documented extras), and
 an ``OP_REGION_FIELD_*`` storage override must not change a single wire key.
@@ -32,7 +32,6 @@ from src.services.curation.wire import (
     REGION_ROW_EXTRA_KEYS,
     REGION_WIRE_ATTRS,
     REGION_WIRE_KEYS,
-    REVIEW_EXTRA_KEYS,
     SEARCH_EXTRA_KEYS,
     SERVER_PATH_KEYS,
     TRAINING_CANDIDATE_EXTRA_KEYS,
@@ -145,9 +144,6 @@ def _client(monkeypatch: pytest.MonkeyPatch, storage: RegionFields) -> TestClien
 def _endpoint_items(client: TestClient) -> dict[str, dict[str, Any]]:
     prefix = f'{_common.config.api_prefix}/projects/default'
     out: dict[str, dict[str, Any]] = {}
-    r = client.get(f'{prefix}/review/to_label')
-    assert r.status_code == 200, r.text
-    out['review'] = r.json()['items'][0]
     r = client.get(f'{prefix}/regions')
     assert r.status_code == 200, r.text
     out['regions'] = r.json()['items'][0]
@@ -158,13 +154,12 @@ def _endpoint_items(client: TestClient) -> dict[str, dict[str, Any]]:
 
 
 _EXTRAS = {
-    'review': REVIEW_EXTRA_KEYS,
     'regions': REGION_ROW_EXTRA_KEYS,
     'training_candidates': TRAINING_CANDIDATE_EXTRA_KEYS,
 }
 
 
-# The object list and GET /crops/{id} read the record (``serialize_record``, tests/curation/
+# The review queues, the object list and GET /crops/{id} read the record (``serialize_record``, tests/curation/
 # test_wire_record.py); the endpoints below still serve the document serializer, which keeps the
 # two server-path keys (``SERVER_PATH_KEYS``) until lane S9a deletes it.
 def test_item_doc_model_documents_exactly_the_serializer_keys() -> None:
@@ -196,7 +191,7 @@ def test_every_endpoint_emits_the_same_item_keys(monkeypatch: pytest.MonkeyPatch
     for name, item in items.items():
         assert set(item) - SERVER_PATH_KEYS == ITEM_WIRE_KEYS | _EXTRAS[name], name
     # Same data -> same values across endpoints on every shared key.
-    reference = items['review']
+    reference = items['regions']
     for name, item in items.items():
         for key in ITEM_WIRE_KEYS:
             assert item[key] == reference[key], (name, key)
@@ -217,14 +212,14 @@ def test_semantic_search_item_matches(monkeypatch: pytest.MonkeyPatch) -> None:
     assert set(item) - SERVER_PATH_KEYS == ITEM_WIRE_KEYS | SEARCH_EXTRA_KEYS
     assert item['semantic_score'] == 0.77
     with _client(monkeypatch, storage) as client:
-        review = _endpoint_items(client)['review']
-    assert {k: item[k] for k in ITEM_WIRE_KEYS} == {k: review[k] for k in ITEM_WIRE_KEYS}
+        regions = _endpoint_items(client)['regions']
+    assert {k: item[k] for k in ITEM_WIRE_KEYS} == {k: regions[k] for k in ITEM_WIRE_KEYS}
 
 
 @pytest.mark.usefixtures('reference_region_profile')
 def test_region_values_reach_the_wire(monkeypatch: pytest.MonkeyPatch) -> None:
     with _client(monkeypatch, RegionFields()) as client:
-        crop = _endpoint_items(client)['review']
+        crop = _endpoint_items(client)['regions']
     for attr, value in _region_values().items():
         assert crop[wire.region_wire_key(attr)] == value, attr
     assert crop['vlm_confidence'] == 'medium'
@@ -247,48 +242,6 @@ def test_vlm_suggestion_reaches_every_endpoint(monkeypatch: pytest.MonkeyPatch) 
     for name, item in items.items():
         assert item['vlm_proposed_class_id'] == 3, name
         assert item['vlm_proposed_class_name'] == 'thing', name
-    # Review's proposed_class_* agree with the suggestion when there is one.
-    assert items['review']['proposed_class_id'] == 3
-    assert items['review']['proposed_class_name'] == 'thing'
-
-
-def _review_item(monkeypatch: pytest.MonkeyPatch, **overrides: Any) -> dict[str, Any]:
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-
-    fake = _FakeItemsOS({**_stored_doc(RegionFields()), **overrides})
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
-    with TestClient(app) as client:
-        r = client.get(f'{_common.config.api_prefix}/projects/default/review/to_label')
-    assert r.status_code == 200, r.text
-    return r.json()['items'][0]
-
-
-def test_review_new_class_proposal_has_no_stale_class_id(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    item = _review_item(
-        monkeypatch, class_source='vlm_new_class_pending', vlm_proposed_class='gizmo'
-    )
-    assert (item['vlm_proposed_class_id'], item['vlm_proposed_class_name']) == (None, 'gizmo')
-    assert (item['proposed_class_id'], item['proposed_class_name']) == (None, 'gizmo')
-
-
-def test_review_falls_back_to_current_class_without_a_suggestion(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    item = _review_item(
-        monkeypatch,
-        class_source='vlm_unmatched',
-        vlm_raw_class='mystery',
-        vlm_proposed_class='stale',
-    )
-    assert (item['vlm_proposed_class_id'], item['vlm_proposed_class_name']) == (None, None)
-    assert (item['proposed_class_id'], item['proposed_class_name']) == (3, 'mystery')
 
 
 @pytest.mark.usefixtures('reference_region_profile')

@@ -8,8 +8,6 @@ Run by the wave (needs PostgreSQL).
 
 from __future__ import annotations
 
-import asyncio
-import dataclasses
 import uuid
 from typing import Any
 from unittest.mock import AsyncMock
@@ -19,11 +17,7 @@ from _curation_app import SCOPED
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.db.repos import items as items_repo, photos as photos_repo, state
-from src.db.session import async_session_factory, project_tx
-from src.domain.fold_state import ItemFold
-from src.domain.results import ItemRow
-from tests.domain.fold_support import folded, inputs, t
+from tests.db._review_seed import seed_items
 
 
 pytest_plugins = ['_records_world']
@@ -52,39 +46,6 @@ def _states() -> dict[str, dict[str, Any]]:
     return out
 
 
-def _seed(project: uuid.UUID) -> dict[str, uuid.UUID]:
-    """Write one photo and one item per name; ``{name: crop id}``."""
-    specs = _states()
-
-    async def write() -> dict[str, uuid.UUID]:
-        crops: dict[str, uuid.UUID] = {}
-        async with async_session_factory()() as session, project_tx(session, project):
-            folds: dict[int, ItemFold] = {}
-            for n, (name, fields) in enumerate(specs.items(), start=1):
-                shown = f'{n:032x}'
-                stored = await photos_repo.insert_photos(
-                    session,
-                    project,
-                    [photos_repo.NewPhoto(f'{n:032x}', bytes([n]) * 16, bytes([n]) * 32, f'root/{n}.jpg', 10, 4, 3, 1, 'gpu', 'upload')],
-                )  # fmt: skip
-                (photo,) = stored.values()
-                keys = await items_repo.insert_items(
-                    session, project, [items_repo.NewItem(photo, shown)]
-                )
-                (item_key,) = keys.values()
-                base = folded(inputs(item=ItemRow(crop_id=shown, photo_key=photo, created_at=t(0))))
-                folds[item_key] = ItemFold(
-                    state=dataclasses.replace(base.state, **fields, detector_analyser_id=None),
-                    boxes=(),
-                    conflicts=(),
-                )
-                crops[name] = uuid.UUID(shown)
-            await state.store_states(session, project, folds=folds, box_keys={})
-        return crops
-
-    return asyncio.run(write())
-
-
 def _coverage_search(**kw: Any) -> dict[str, Any]:
     """Every sort field carries a value, so no sort falls back."""
     aggs = kw['body'].get('aggs') or {}
@@ -108,7 +69,7 @@ def client(world):
     app.dependency_overrides[get_opensearch] = lambda: fake
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     with TestClient(app) as c:
-        c.crops = _seed(world)  # type: ignore[attr-defined]
+        c.crops = seed_items(world, _states())  # type: ignore[attr-defined]
         yield c
 
 
