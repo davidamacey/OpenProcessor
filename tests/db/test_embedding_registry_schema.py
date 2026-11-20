@@ -57,8 +57,17 @@ def test_a_vector_table_name_belongs_to_one_space(conn, project, version) -> Non
             'AND project_id = %s',
             (project, project),
         )
-    # a box and an item space may share a key: the target is in the table name
-    make_space(conn, project, version, 'box_v1', target='item', role='optional')
+    # a box and an item space may share a key: the target is in the table name (the legacy
+    # vector_field stays unique until S9a drops it, so this row names its own)
+    make_space(
+        conn,
+        project,
+        version,
+        'box_v1',
+        target='item',
+        role='optional',
+        vector_field='emb_item_box_v1',
+    )
 
 
 def test_a_model_version_refuses_an_input_spec_update(conn, version) -> None:
