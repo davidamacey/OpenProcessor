@@ -431,6 +431,24 @@ def _export_with_val_split(env: Any, slug: str) -> None:
             manifest.write_text(json.dumps(data))
 
 
+def _stage(method: str, path: str, item: int, **kwargs: Any) -> Any:
+    """Make the state an undo needs with the route that makes it, on ``item`` as the bound project:
+    a human label before its step-back, a dismissal before its undo. A refusal here fails the sweep
+    at once, so the undo is never run against nothing."""
+
+    def prepare(env: Any, slug: str) -> None:
+        from fastapi.testclient import TestClient
+
+        from curation.cross_project_leak._constants import crop_wire_id
+
+        client = TestClient(env.app, raise_server_exceptions=False)
+        url = f'/curation/projects/{slug}/crops/{crop_wire_id(slug, item)}{path}'
+        response = client.request(method, url, **kwargs)
+        assert response.status_code < 300, (method, url, response.status_code, response.text[:200])
+
+    return prepare
+
+
 _READ_BODIES = {
     'prompt_packs': ('prompt_pack', _prompt_pack_body),
     'region_profiles': ('region_profile', _region_profile_body),
@@ -449,6 +467,10 @@ PREPARE: dict[tuple[str, str], Any] = {
     ),
     **dict.fromkeys(_VLM_KEYS, _prepare_vlm),
     ('GET', '/models/{model_name}/class_mapping'): _promoted_model,
+    ('POST', '/crops/{crop_id}/label/undo'): _stage('PUT', '/label', 3, json={'class_id': 1}),
+    ('POST', '/crops/label/undo_batch'): _stage('PUT', '/label', 3, json={'class_id': 1}),
+    ('POST', '/crops/{crop_id}/vlm_dismiss/undo'): _stage('POST', '/vlm_dismiss', 5),
+    ('POST', '/crops/{crop_id}/probe_dismiss/undo'): _stage('POST', '/probe_dismiss', 5),
     ('POST', '/reprocess'): _region_failed_item,
     ('POST', '/crops/{crop_id}/reprocess'): _region_failed_item,
     ('PUT', '/models/{model_name}/sharing'): _promoted_model,

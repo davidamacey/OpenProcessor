@@ -12,7 +12,9 @@ from integration.ingest_fakes import jpeg_bytes
 from curation.cross_project_leak._constants import (
     CLASS_NAMES,
     EMBED_DIM,
+    WIRE_ID_DOCS,
     cluster_uid,
+    crop_wire_id,
     image_id as wire_image_id,
 )
 
@@ -60,7 +62,7 @@ def _docs(slug: str) -> dict[str, dict[str, dict[str, Any]]]:
 
     def crop(n: int, **fields: Any) -> dict[str, Any]:
         return {
-            'crop_id': f'{slug}-item-{n:04d}',
+            'crop_id': crop_wire_id(slug, n) if n in WIRE_ID_DOCS else f'{slug}-item-{n:04d}',
             'image_id': image_id,
             'image_path': image_path,
             'class_id': 1,
