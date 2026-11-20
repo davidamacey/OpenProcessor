@@ -48,7 +48,7 @@ FUZZY_CANDIDATES_MAX: Final = 10001
 """The list cap plus one: this many candidates mark the total unknown (15b section 8, step 4)."""
 
 _FUZZY_CANDIDATE_FOLDS = text(
-    'WITH tk AS MATERIALIZED (SELECT k.item_key FROM txt.fuzzy_items(:key, :threshold, :cap) '
+    'WITH tk AS MATERIALIZED (SELECT k.item_key FROM txt.fuzzy_items(:key, CAST(:threshold AS real), :cap) '
     'AS k(item_key)) '
     'SELECT (SELECT count(*) FROM tk) AS n, ARRAY(SELECT DISTINCT b.text_fold FROM box_state b '
     'WHERE b.project_id = :project AND b.item_key IN (SELECT item_key FROM tk) '
