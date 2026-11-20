@@ -1,8 +1,8 @@
 # Plate text: reader, confident tier and the burst vote (run R7)
 
-Status: registered 19 November 2026, before anything is scored. Results are filled in by the run.
+Status: registered 19 November 2026, before anything was scored. Public half scored 20 November 2026 (this file); set P pending.
 
-Decision: not yet taken (the run has not been scored)
+Decision: interim, set P pending: on the public test half both dedicated readers clear the reader bar over today's reader (+13.5 and +14.4 points, intervals above 0); the final reader decision needs the set P half; the confident tier is not shown on the public set (45 of 222 test plates confident at the dev-fitted cut, 44 right, lower bound 0.88); the vote is not measured.
 
 ## Question
 
@@ -68,4 +68,72 @@ the protocol's table.
 
 ## Results
 
-Not yet scored.
+Measured 20 November 2026 on the OpenALPR end-to-end set (444 plates), run once; today's reader through the
+stack's `/ocr/predict` (PP-OCRv6 in the route today), the two dedicated models of `fast-plate-ocr` 1.1.0 on
+the ONNX Runtime CPU provider. Raw outputs: `artifacts_local/research/R7/full/` (not tracked; log
+`artifacts_local/research/stack_window_2.log`). One dataset quirk was fixed first: one annotation names a
+`.png` while the set ships a `.jpg` (`photo_path` falls back by stem). Licences: `fast-plate-ocr` code MIT
+(package metadata); the weights' training data are not stated by the package and were not checked here;
+OpenALPR images as in the header; today's reader Apache-2.0 (PP-OCR). Rates are exact match on `text_norm`,
+n and Wilson 95% interval in brackets.
+
+### P1: which reader (all 444 plates)
+
+| Reader | Exact match | Exact, confusables folded | Character accuracy | No reading |
+|---|---|---|---|---|
+| Today's text reader | 338/444 = 76.1% (72.0 to 79.9) | 83.1% | 91.65% | 13 |
+| `cct-s-v2-global-model` | 401/444 = 90.3% (87.2 to 92.7) | 94.1% | 98.02% | 0 |
+| `cct-xs-v2-global-model` | 394/444 = 88.7% (85.5 to 91.4) | 91.9% | 97.79% | 0 |
+
+By region (exact match; today's / `cct-s-v2` / `cct-xs-v2`): Brazil (114) 93.0 / 97.4 / 93.0%; EU (108)
+79.6 / 92.6 / 92.6%; US (222) 65.8 / 85.6 / 84.7%.
+
+### Reader bar (paired, by plate; bootstrap 10,000 resamples, seed 20261104)
+
+| Candidate against today's reader | Set | n | Difference | 95% interval | Only candidate right / only today's right | McNemar p |
+|---|---|---|---|---|---|---|
+| `cct-s-v2-global-model` | all | 444 | +14.2 points | +10.4 to +18.0 | 73 / 10 | 6e-13 |
+| `cct-s-v2-global-model` | test half | 222 | +13.5 points | +8.6 to +18.9 | 35 / 5 | 1.4e-6 |
+| `cct-xs-v2-global-model` | all | 444 | +12.6 points | +8.8 to +16.4 | 69 / 13 | 2e-10 |
+| `cct-xs-v2-global-model` | test half | 222 | +14.4 points | +9.0 to +19.8 | 37 / 5 | 4e-7 |
+
+The public half of the bar (at least 2 points on the public test half, interval above 0) is cleared by both
+models, far outside what a 2-point difference would need (the sample is 222 plates, so a 2-point difference
+alone would not be visible; these differences are). The bar needs the same on set P and throughput no worse
+than today's text path; neither is measured yet, so the reader decision is **pending**. A caution for the
+owner: the OpenALPR boxes are hand-made tight boxes, not detector boxes, and a model's training data may
+overlap public plate sets; set P is the check that matters.
+
+### P2: the confident tier (cut fitted on the dev half, scored on the test half, 222 plates)
+
+Two confidence measures are recorded separately. They are not the same quantity: the dedicated readers give
+a probability per character and the tier uses the **character minimum**; today's reader, through the route,
+gives only a **line score** (the mean probability of the line's characters), because `/ocr/predict` does not
+return the engine's character minimum (a route field is a later product lane's work). Their cuts and
+coverages are therefore not comparable.
+
+| Reader (confidence measure) | Cut (highest dev cut with dev precision at least 0.99) | Confident on test | Correct | Precision, Clopper-Pearson 95% | Coverage of plates | Bar (lower bound at least 0.99 and coverage at least 30%) |
+|---|---|---|---|---|---|---|
+| `cct-s-v2` (character minimum) | 0.9997 | 45 | 44 | 97.8% (88.2 to 99.9) | 20.3% | not shown |
+| `cct-xs-v2` (character minimum) | 0.9996 | 47 | 45 | 95.7% (85.5 to 99.5) | 21.2% | not shown |
+| Today's reader (line score) | 0.9999 | 5 | 5 | 100% (47.8 to 100) | 2.3% | not shown |
+
+The bar cannot be shown on this half whatever the reader does (at least 368 clean confident readings are
+needed, the half has 222 plates), and these rates are also below 0.99 with coverage below 30%. The cuts sit at
+the extreme top of the score range: the model's probabilities are near 1 for most readings, so a precision
+of 0.99 on the dev half is only reached with almost no coverage. The tier is judged on set P (pending).
+
+### P3: the vote
+
+Not measured yet: it needs the set P transcriptions and at least 30 groups of 3 or more photos with the same
+settled plate text. The published multi-frame set is not requested (owner, 17 November). Until measured, the
+vote stays off by default (lane PT2).
+
+### P5: throughput
+
+Not run: owed only if a dedicated reader clears the reader bar on set P too (batch 1 and 32, 3 repetitions,
+quiet card).
+
+### Set P
+
+Pending: the Haiku transcriptions and a project holding set P plate region boxes.
