@@ -474,6 +474,123 @@
         "title": "ByContentResponse",
         "type": "object"
       },
+      "CameraRow": {
+        "additionalProperties": false,
+        "description": "One camera found in the library; the serial is shown as its last 4 characters.",
+        "examples": [
+          {
+            "first_taken": "2016-05-01T09:00:00",
+            "last_taken": "2019-08-31T21:10:00",
+            "make": "Fujifilm",
+            "model": "X-T3",
+            "offsets": {
+              "+01:00": 1100,
+              "none": 100
+            },
+            "photos": 1200,
+            "serial_suffix": "4821",
+            "time_sources": {
+              "exif_original": 1190,
+              "gps_utc": 10
+            },
+            "videos": 14
+          }
+        ],
+        "properties": {
+          "first_taken": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Taken"
+          },
+          "last_taken": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Taken"
+          },
+          "make": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Make"
+          },
+          "model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Model"
+          },
+          "offsets": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Photos by the UTC offset found.",
+            "title": "Offsets",
+            "type": "object"
+          },
+          "photos": {
+            "title": "Photos",
+            "type": "integer"
+          },
+          "serial_suffix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Serial Suffix"
+          },
+          "time_sources": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "description": "Photos by where their time came from.",
+            "title": "Time Sources",
+            "type": "object"
+          },
+          "videos": {
+            "title": "Videos",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "make",
+          "model",
+          "serial_suffix",
+          "photos",
+          "videos",
+          "time_sources",
+          "offsets",
+          "first_taken",
+          "last_taken"
+        ],
+        "title": "CameraRow",
+        "type": "object"
+      },
       "CaptureLocationWire": {
         "additionalProperties": false,
         "description": "A valid fix, signed decimal degrees (WGS 84).",
@@ -551,6 +668,75 @@
           "precision"
         ],
         "title": "CaptureLocationWire",
+        "type": "object"
+      },
+      "CaptureTimeRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/media/capture_time``: shift the time, set a UTC offset, or set the time.",
+        "examples": [
+          {
+            "dry_run": true,
+            "selection": {
+              "media_ids": [
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              ]
+            },
+            "shift_minutes": 60
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/MediaSelection"
+          },
+          "set_offset_minutes": {
+            "anyOf": [
+              {
+                "maximum": 840,
+                "minimum": -720,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Set Offset Minutes"
+          },
+          "set_taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO 8601 local time, no zone.",
+            "title": "Set Taken Local"
+          },
+          "shift_minutes": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Shift Minutes"
+          }
+        },
+        "required": [
+          "selection"
+        ],
+        "title": "CaptureTimeRequest",
         "type": "object"
       },
       "CaptureWire": {
@@ -1202,6 +1388,49 @@
         "title": "FacetsQuery",
         "type": "object"
       },
+      "GeotagRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/tracks/{track_id}/geotag``: place photos that have no position from the track.",
+        "examples": [
+          {
+            "camera_offset_minutes": -60,
+            "dry_run": true,
+            "selection": {
+              "media_ids": [
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "camera_offset_minutes": {
+            "default": 0,
+            "maximum": 1440,
+            "minimum": -1440,
+            "title": "Camera Offset Minutes",
+            "type": "integer"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Null means every photo with no position in the track's time range."
+          }
+        },
+        "title": "GeotagRequest",
+        "type": "object"
+      },
       "JobRefWire": {
         "description": "One running job blocking a lifecycle action (Cropwright rev-3\ndelta 11): typed, not a raw id string, so a caller can render\n\"cars has 2 running jobs: Training run run-7, Bake-off run-42\"\nwithout a second lookup.",
         "properties": {
@@ -1317,6 +1546,285 @@
           "n_photos"
         ],
         "title": "KeptProject",
+        "type": "object"
+      },
+      "Keyword": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "count": 212,
+            "keyword_id": "c2f1d7a4-6a41-4f0e-8d2b-5b1f0a6e9c01",
+            "name": "Portugal",
+            "parent_id": null,
+            "path": "Travel/Portugal",
+            "source": "user"
+          }
+        ],
+        "properties": {
+          "count": {
+            "description": "Media with this keyword, descendants included.",
+            "title": "Count",
+            "type": "integer"
+          },
+          "keyword_id": {
+            "title": "Keyword Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Parent Id"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "source": {
+            "description": "Whether the files carried it or a person made it.",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "keyword_id",
+          "name",
+          "parent_id",
+          "path",
+          "count",
+          "source"
+        ],
+        "title": "Keyword",
+        "type": "object"
+      },
+      "KeywordCreate": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "name": "Portugal",
+            "parent_id": null
+          }
+        ],
+        "properties": {
+          "name": {
+            "maxLength": 200,
+            "minLength": 1,
+            "title": "Name",
+            "type": "string"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Parent Id"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "title": "KeywordCreate",
+        "type": "object"
+      },
+      "KeywordPatch": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "name": "Lisbon"
+          }
+        ],
+        "properties": {
+          "name": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Name"
+          },
+          "parent_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Parent Id"
+          }
+        },
+        "title": "KeywordPatch",
+        "type": "object"
+      },
+      "KeywordRef": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "keyword_id": "c2f1d7a4-6a41-4f0e-8d2b-5b1f0a6e9c01",
+            "path": "Travel/Portugal",
+            "source": "user"
+          }
+        ],
+        "properties": {
+          "keyword_id": {
+            "title": "Keyword Id",
+            "type": "string"
+          },
+          "path": {
+            "title": "Path",
+            "type": "string"
+          },
+          "source": {
+            "description": "Whether the file carried it or a person added it.",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "keyword_id",
+          "path",
+          "source"
+        ],
+        "title": "KeywordRef",
+        "type": "object"
+      },
+      "KeywordTree": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "keywords": [
+              {
+                "count": 212,
+                "keyword_id": "c2f1d7a4-6a41-4f0e-8d2b-5b1f0a6e9c01",
+                "name": "Portugal",
+                "parent_id": null,
+                "path": "Travel/Portugal",
+                "source": "user"
+              }
+            ],
+            "next_cursor": null,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "keywords": {
+            "items": {
+              "$ref": "#/components/schemas/Keyword"
+            },
+            "title": "Keywords",
+            "type": "array"
+          },
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "keywords"
+        ],
+        "title": "KeywordTree",
+        "type": "object"
+      },
+      "KeywordsRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/media/keywords``: keyword paths such as ``Travel/Portugal``.",
+        "examples": [
+          {
+            "add": [
+              "Travel/Portugal"
+            ],
+            "dry_run": true,
+            "remove": [],
+            "selection": {
+              "media_ids": [
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "add": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Add",
+            "type": "array"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "remove": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 100,
+            "title": "Remove",
+            "type": "array"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/MediaSelection"
+          }
+        },
+        "required": [
+          "selection"
+        ],
+        "title": "KeywordsRequest",
         "type": "object"
       },
       "LibraryFilter": {
@@ -1675,6 +2183,75 @@
         "title": "LibraryOpResponse",
         "type": "object"
       },
+      "LibraryOperations": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "next_cursor": null,
+            "operations": [
+              {
+                "created_at": "2026-11-20T10:00:00Z",
+                "kind": "capture_edit",
+                "label": "Shifted capture time by 60 minutes",
+                "n_media": 40,
+                "op_id": "op-7",
+                "undone": false
+              }
+            ],
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "operations": {
+            "description": "Newest first.",
+            "items": {
+              "$ref": "#/components/schemas/OperationRow"
+            },
+            "title": "Operations",
+            "type": "array"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "operations"
+        ],
+        "title": "LibraryOperations",
+        "type": "object"
+      },
       "LibraryRule": {
         "additionalProperties": false,
         "description": "``library_rule/1``: nested all, any or none; the schema route gives the limits.",
@@ -1942,6 +2519,520 @@
           "places_total"
         ],
         "title": "LibrarySummary",
+        "type": "object"
+      },
+      "LocationRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/media/location``; the location policy decides what is kept.",
+        "examples": [
+          {
+            "dry_run": true,
+            "lat": 38.7223,
+            "lon": -9.1393,
+            "selection": {
+              "media_ids": [
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              ]
+            }
+          }
+        ],
+        "properties": {
+          "altitude_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Altitude M"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "lat": {
+            "maximum": 90,
+            "minimum": -90,
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "maximum": 180,
+            "minimum": -180,
+            "title": "Lon",
+            "type": "number"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/MediaSelection"
+          }
+        },
+        "required": [
+          "selection",
+          "lat",
+          "lon"
+        ],
+        "title": "LocationRequest",
+        "type": "object"
+      },
+      "MediaFilter": {
+        "additionalProperties": false,
+        "description": "The terms that pick media without naming them; every term narrows.",
+        "examples": [
+          {
+            "camera_model": "X-T3",
+            "has_location": false,
+            "serial_suffix": "4821"
+          }
+        ],
+        "properties": {
+          "camera_model": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Camera Model"
+          },
+          "folder_prefix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Folder Prefix"
+          },
+          "has_location": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Has Location"
+          },
+          "serial_suffix": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The last 4 characters of the serial.",
+            "title": "Serial Suffix"
+          },
+          "taken_from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO date or local date-time, no zone.",
+            "title": "Taken From"
+          },
+          "taken_to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "ISO date or local date-time, no zone.",
+            "title": "Taken To"
+          }
+        },
+        "title": "MediaFilter",
+        "type": "object"
+      },
+      "MediaMetadata": {
+        "additionalProperties": false,
+        "description": "``GET {L}/media/{media_id}/metadata``: what the file says beside what is served.",
+        "examples": [
+          {
+            "caption": null,
+            "effective": {
+              "camera_make": "Fujifilm",
+              "camera_model": "X-T3",
+              "exif_status": "ok",
+              "focal_length_35mm": 52.0,
+              "focal_length_mm": 35.0,
+              "has_location": true,
+              "lens_model": "XF35mmF2",
+              "location": {
+                "accuracy_m": 5.0,
+                "altitude_m": 12.0,
+                "heading_deg": null,
+                "latitude": 38.7223,
+                "longitude": -9.1393,
+                "precision": "exact"
+              },
+              "offset_minutes": 60,
+              "offset_source": "exif_offset",
+              "orientation": 1,
+              "parser": "capture@2",
+              "taken_local": "2019-06-14T18:22:05",
+              "taken_utc": "2019-06-14T17:22:05",
+              "time_precision": "second",
+              "time_source": "exif_original"
+            },
+            "keywords": [
+              {
+                "keyword_id": "c2f1d7a4-6a41-4f0e-8d2b-5b1f0a6e9c01",
+                "path": "Travel/Portugal",
+                "source": "user"
+              }
+            ],
+            "media_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "overrides": [
+              {
+                "field": "taken_local",
+                "op_id": "op-7",
+                "value": "2019-06-14T18:22:05"
+              }
+            ],
+            "read": {
+              "camera_make": "Fujifilm",
+              "camera_model": "X-T3",
+              "exif_status": "ok",
+              "focal_length_35mm": 52.0,
+              "focal_length_mm": 35.0,
+              "has_location": true,
+              "lens_model": "XF35mmF2",
+              "location": {
+                "accuracy_m": 5.0,
+                "altitude_m": 12.0,
+                "heading_deg": null,
+                "latitude": 38.7223,
+                "longitude": -9.1393,
+                "precision": "exact"
+              },
+              "offset_minutes": 60,
+              "offset_source": "exif_offset",
+              "orientation": 1,
+              "parser": "capture@2",
+              "taken_local": "2019-06-14T18:22:05",
+              "taken_utc": "2019-06-14T17:22:05",
+              "time_precision": "second",
+              "time_source": "exif_original"
+            },
+            "title": null,
+            "track_id": null
+          }
+        ],
+        "properties": {
+          "caption": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Caption"
+          },
+          "effective": {
+            "$ref": "#/components/schemas/CaptureWire"
+          },
+          "keywords": {
+            "items": {
+              "$ref": "#/components/schemas/KeywordRef"
+            },
+            "title": "Keywords",
+            "type": "array"
+          },
+          "media_id": {
+            "title": "Media Id",
+            "type": "string"
+          },
+          "overrides": {
+            "items": {
+              "$ref": "#/components/schemas/OverrideRow"
+            },
+            "title": "Overrides",
+            "type": "array"
+          },
+          "read": {
+            "$ref": "#/components/schemas/CaptureWire"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          },
+          "track_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Track Id"
+          }
+        },
+        "required": [
+          "media_id",
+          "read",
+          "effective",
+          "overrides",
+          "title",
+          "caption",
+          "keywords",
+          "track_id"
+        ],
+        "title": "MediaMetadata",
+        "type": "object"
+      },
+      "MediaSelection": {
+        "additionalProperties": false,
+        "description": "The media an edit applies to: named ids, or all a filter matches. Never an exclusion list.",
+        "examples": [
+          {
+            "media_ids": [
+              "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+            ]
+          }
+        ],
+        "properties": {
+          "filter": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaFilter"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null
+          },
+          "media_ids": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "maxItems": 5000,
+                "minItems": 1,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Media Ids"
+          }
+        },
+        "title": "MediaSelection",
+        "type": "object"
+      },
+      "MetadataErrorDetail": {
+        "additionalProperties": false,
+        "description": "The ``detail`` of the 409 answers of this phase.",
+        "examples": [
+          {
+            "error": "keyword_has_children",
+            "message": "The keyword has children."
+          }
+        ],
+        "properties": {
+          "error": {
+            "enum": [
+              "keyword_has_children",
+              "sidecars_beside_disabled"
+            ],
+            "title": "Error",
+            "type": "string"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          }
+        },
+        "required": [
+          "error",
+          "message"
+        ],
+        "title": "MetadataErrorDetail",
+        "type": "object"
+      },
+      "MetadataOpResponse": {
+        "additionalProperties": false,
+        "description": "The answer of an edit: what a dry run would change, or the recorded operation.",
+        "examples": [
+          {
+            "dry_run": true,
+            "job_id": null,
+            "n_media": 40,
+            "op_id": null,
+            "samples": [
+              {
+                "after": {
+                  "taken_local": "2019-06-14T19:22:05"
+                },
+                "before": {
+                  "taken_local": "2019-06-14T18:22:05"
+                },
+                "media_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "dry_run": {
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "job_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The job that finishes a large edit; null when inline.",
+            "title": "Job Id"
+          },
+          "n_media": {
+            "title": "N Media",
+            "type": "integer"
+          },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The recorded operation (undo it by id); null on a dry run.",
+            "title": "Op Id"
+          },
+          "samples": {
+            "description": "A bounded sample of the changes.",
+            "items": {
+              "$ref": "#/components/schemas/OpSample"
+            },
+            "title": "Samples",
+            "type": "array"
+          }
+        },
+        "required": [
+          "dry_run",
+          "n_media",
+          "samples",
+          "op_id",
+          "job_id"
+        ],
+        "title": "MetadataOpResponse",
+        "type": "object"
+      },
+      "MetadataReport": {
+        "additionalProperties": false,
+        "description": "``GET {L}/metadata/report``.",
+        "examples": [
+          {
+            "cameras": [
+              {
+                "first_taken": "2016-05-01T09:00:00",
+                "last_taken": "2019-08-31T21:10:00",
+                "make": "Fujifilm",
+                "model": "X-T3",
+                "offsets": {
+                  "+01:00": 1100,
+                  "none": 100
+                },
+                "photos": 1200,
+                "serial_suffix": "4821",
+                "time_sources": {
+                  "exif_original": 1190,
+                  "gps_utc": 10
+                },
+                "videos": 14
+              }
+            ],
+            "parser": "capture@2",
+            "tracks": 4,
+            "undated": 12,
+            "unreadable": 1,
+            "with_location": 800
+          }
+        ],
+        "properties": {
+          "cameras": {
+            "items": {
+              "$ref": "#/components/schemas/CameraRow"
+            },
+            "title": "Cameras",
+            "type": "array"
+          },
+          "parser": {
+            "description": "The capture reader version that made these values.",
+            "title": "Parser",
+            "type": "string"
+          },
+          "tracks": {
+            "title": "Tracks",
+            "type": "integer"
+          },
+          "undated": {
+            "description": "Files with no capture time.",
+            "title": "Undated",
+            "type": "integer"
+          },
+          "unreadable": {
+            "title": "Unreadable",
+            "type": "integer"
+          },
+          "with_location": {
+            "title": "With Location",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "cameras",
+          "undated",
+          "unreadable",
+          "with_location",
+          "tracks",
+          "parser"
+        ],
+        "title": "MetadataReport",
         "type": "object"
       },
       "NeighboursQuery": {
@@ -2264,6 +3355,173 @@
         "title": "ObjectCount",
         "type": "object"
       },
+      "OpSample": {
+        "additionalProperties": false,
+        "description": "One medium of a dry run, before and after.",
+        "examples": [
+          {
+            "after": {
+              "taken_local": "2019-06-14T19:22:05"
+            },
+            "before": {
+              "taken_local": "2019-06-14T18:22:05"
+            },
+            "media_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+          }
+        ],
+        "properties": {
+          "after": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "After",
+            "type": "object"
+          },
+          "before": {
+            "additionalProperties": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "number"
+                },
+                {
+                  "type": "integer"
+                },
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "title": "Before",
+            "type": "object"
+          },
+          "media_id": {
+            "title": "Media Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "media_id",
+          "before",
+          "after"
+        ],
+        "title": "OpSample",
+        "type": "object"
+      },
+      "OperationRow": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "created_at": "2026-11-20T10:00:00Z",
+            "kind": "capture_edit",
+            "label": "Shifted capture time by 60 minutes",
+            "n_media": 40,
+            "op_id": "op-7",
+            "undone": false
+          }
+        ],
+        "properties": {
+          "created_at": {
+            "title": "Created At",
+            "type": "string"
+          },
+          "kind": {
+            "description": "The operation kind, as recorded.",
+            "title": "Kind",
+            "type": "string"
+          },
+          "label": {
+            "description": "The served sentence.",
+            "title": "Label",
+            "type": "string"
+          },
+          "n_media": {
+            "title": "N Media",
+            "type": "integer"
+          },
+          "op_id": {
+            "title": "Op Id",
+            "type": "string"
+          },
+          "undone": {
+            "title": "Undone",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "op_id",
+          "kind",
+          "label",
+          "created_at",
+          "n_media",
+          "undone"
+        ],
+        "title": "OperationRow",
+        "type": "object"
+      },
+      "OverrideRow": {
+        "additionalProperties": false,
+        "description": "One value a person set over what the file says.",
+        "examples": [
+          {
+            "field": "taken_local",
+            "op_id": "op-7",
+            "value": "2019-06-14T18:22:05"
+          }
+        ],
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "op_id": {
+            "title": "Op Id",
+            "type": "string"
+          },
+          "value": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Value"
+          }
+        },
+        "required": [
+          "field",
+          "value",
+          "op_id"
+        ],
+        "title": "OverrideRow",
+        "type": "object"
+      },
       "PageQuery": {
         "additionalProperties": false,
         "description": "The paging query of every list route.",
@@ -2296,6 +3554,43 @@
           }
         },
         "title": "PageQuery",
+        "type": "object"
+      },
+      "PhotoAlong": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+            "lat": 38.72,
+            "lon": -9.14,
+            "taken_utc": "2019-06-14T09:12:00Z"
+          }
+        ],
+        "properties": {
+          "image_id": {
+            "title": "Image Id",
+            "type": "string"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "taken_utc": {
+            "title": "Taken Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "image_id",
+          "taken_utc",
+          "lat",
+          "lon"
+        ],
+        "title": "PhotoAlong",
         "type": "object"
       },
       "PhotoAnnotations": {
@@ -4376,6 +5671,41 @@
         "title": "SearchTile",
         "type": "object"
       },
+      "SidecarExportRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/sidecars/export``: answers a ``JobRefWire``.",
+        "examples": [
+          {
+            "destination": "mirror"
+          }
+        ],
+        "properties": {
+          "destination": {
+            "default": "mirror",
+            "description": "`beside_original` is refused unless the operator enabled it.",
+            "enum": [
+              "mirror",
+              "beside_original"
+            ],
+            "title": "Destination",
+            "type": "string"
+          },
+          "selection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/MediaSelection"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "Null means every edited medium."
+          }
+        },
+        "title": "SidecarExportRequest",
+        "type": "object"
+      },
       "SmartAlbum": {
         "additionalProperties": false,
         "examples": [
@@ -4681,6 +6011,62 @@
           "q"
         ],
         "title": "SuggestQuery",
+        "type": "object"
+      },
+      "TextRequest": {
+        "additionalProperties": false,
+        "description": "``POST {L}/media/text``: an empty string clears the field, null leaves it.",
+        "examples": [
+          {
+            "dry_run": true,
+            "selection": {
+              "media_ids": [
+                "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              ]
+            },
+            "title": "Lisbon"
+          }
+        ],
+        "properties": {
+          "caption": {
+            "anyOf": [
+              {
+                "maxLength": 5000,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Caption"
+          },
+          "dry_run": {
+            "default": false,
+            "title": "Dry Run",
+            "type": "boolean"
+          },
+          "selection": {
+            "$ref": "#/components/schemas/MediaSelection"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 500,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "title": "Title"
+          }
+        },
+        "required": [
+          "selection"
+        ],
+        "title": "TextRequest",
         "type": "object"
       },
       "TimelineBucket": {
@@ -5846,6 +7232,496 @@
         "title": "TimelinePhotosQuery",
         "type": "object"
       },
+      "Track": {
+        "additionalProperties": false,
+        "description": "``GET {L}/tracks/{track_id}``: the card, its line, one page of points and the photos along it.",
+        "examples": [
+          {
+            "bbox": [
+              -9.2,
+              38.7,
+              -9.1,
+              38.8
+            ],
+            "device": "Garmin",
+            "end_utc": "2019-06-14T17:30:00Z",
+            "file_name": "lisbon.gpx",
+            "line": {
+              "coordinates": [
+                [
+                  -9.14,
+                  38.72
+                ],
+                [
+                  -9.13,
+                  38.73
+                ]
+              ],
+              "type": "LineString"
+            },
+            "n_points": 2400,
+            "next_points_cursor": null,
+            "photos_along": [
+              {
+                "image_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6",
+                "lat": 38.72,
+                "lon": -9.14,
+                "taken_utc": "2019-06-14T09:12:00Z"
+              }
+            ],
+            "points": [
+              {
+                "alt_m": 20.0,
+                "lat": 38.72,
+                "lon": -9.14,
+                "speed_mps": 1.4,
+                "t_utc": "2019-06-14T08:00:05Z"
+              }
+            ],
+            "source_kind": "gpx",
+            "start_utc": "2019-06-14T08:00:00Z",
+            "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
+          }
+        ],
+        "properties": {
+          "bbox": {
+            "description": "West, south, east, north.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox",
+            "type": "array"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device"
+          },
+          "end_utc": {
+            "title": "End Utc",
+            "type": "string"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "line": {
+            "$ref": "#/components/schemas/TrackLine"
+          },
+          "n_points": {
+            "title": "N Points",
+            "type": "integer"
+          },
+          "next_points_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Points Cursor"
+          },
+          "photos_along": {
+            "items": {
+              "$ref": "#/components/schemas/PhotoAlong"
+            },
+            "title": "Photos Along",
+            "type": "array"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/TrackPoint"
+            },
+            "title": "Points",
+            "type": "array"
+          },
+          "source_kind": {
+            "description": "Where the track came from: a GPX file, a video, ...",
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "start_utc": {
+            "title": "Start Utc",
+            "type": "string"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "source_kind",
+          "device",
+          "file_name",
+          "start_utc",
+          "end_utc",
+          "n_points",
+          "bbox",
+          "line",
+          "points",
+          "next_points_cursor",
+          "photos_along"
+        ],
+        "title": "Track",
+        "type": "object"
+      },
+      "TrackCard": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "bbox": [
+              -9.2,
+              38.7,
+              -9.1,
+              38.8
+            ],
+            "device": "Garmin",
+            "end_utc": "2019-06-14T17:30:00Z",
+            "file_name": "lisbon.gpx",
+            "n_points": 2400,
+            "source_kind": "gpx",
+            "start_utc": "2019-06-14T08:00:00Z",
+            "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
+          }
+        ],
+        "properties": {
+          "bbox": {
+            "description": "West, south, east, north.",
+            "items": {
+              "type": "number"
+            },
+            "maxItems": 4,
+            "minItems": 4,
+            "title": "Bbox",
+            "type": "array"
+          },
+          "device": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Device"
+          },
+          "end_utc": {
+            "title": "End Utc",
+            "type": "string"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "n_points": {
+            "title": "N Points",
+            "type": "integer"
+          },
+          "source_kind": {
+            "description": "Where the track came from: a GPX file, a video, ...",
+            "title": "Source Kind",
+            "type": "string"
+          },
+          "start_utc": {
+            "title": "Start Utc",
+            "type": "string"
+          },
+          "track_id": {
+            "title": "Track Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "track_id",
+          "source_kind",
+          "device",
+          "file_name",
+          "start_utc",
+          "end_utc",
+          "n_points",
+          "bbox"
+        ],
+        "title": "TrackCard",
+        "type": "object"
+      },
+      "TrackLine": {
+        "additionalProperties": false,
+        "description": "GeoJSON LineString of the simplified track; positions are ``[lon, lat]``.",
+        "examples": [
+          {
+            "coordinates": [
+              [
+                -9.14,
+                38.72
+              ],
+              [
+                -9.13,
+                38.73
+              ]
+            ],
+            "type": "LineString"
+          }
+        ],
+        "properties": {
+          "coordinates": {
+            "items": {
+              "items": {
+                "type": "number"
+              },
+              "type": "array"
+            },
+            "title": "Coordinates",
+            "type": "array"
+          },
+          "type": {
+            "const": "LineString",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "coordinates"
+        ],
+        "title": "TrackLine",
+        "type": "object"
+      },
+      "TrackPoint": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "alt_m": 20.0,
+            "lat": 38.72,
+            "lon": -9.14,
+            "speed_mps": 1.4,
+            "t_utc": "2019-06-14T08:00:05Z"
+          }
+        ],
+        "properties": {
+          "alt_m": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Alt M"
+          },
+          "lat": {
+            "title": "Lat",
+            "type": "number"
+          },
+          "lon": {
+            "title": "Lon",
+            "type": "number"
+          },
+          "speed_mps": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Speed Mps"
+          },
+          "t_utc": {
+            "title": "T Utc",
+            "type": "string"
+          }
+        },
+        "required": [
+          "t_utc",
+          "lat",
+          "lon",
+          "alt_m",
+          "speed_mps"
+        ],
+        "title": "TrackPoint",
+        "type": "object"
+      },
+      "TrackQuery": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "limit": 500,
+            "points_cursor": null
+          }
+        ],
+        "properties": {
+          "limit": {
+            "default": 500,
+            "maximum": 2000,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "points_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_points_cursor` of the page before.",
+            "title": "Points Cursor"
+          }
+        },
+        "title": "TrackQuery",
+        "type": "object"
+      },
+      "Tracks": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "next_cursor": null,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false,
+            "tracks": [
+              {
+                "bbox": [
+                  -9.2,
+                  38.7,
+                  -9.1,
+                  38.8
+                ],
+                "device": "Garmin",
+                "end_utc": "2019-06-14T17:30:00Z",
+                "file_name": "lisbon.gpx",
+                "n_points": 2400,
+                "source_kind": "gpx",
+                "start_utc": "2019-06-14T08:00:00Z",
+                "track_id": "6e4b7b52-0f1e-4c0c-9a5e-2f1f3c8d7a10"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          },
+          "tracks": {
+            "items": {
+              "$ref": "#/components/schemas/TrackCard"
+            },
+            "title": "Tracks",
+            "type": "array"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "tracks"
+        ],
+        "title": "Tracks",
+        "type": "object"
+      },
+      "TracksQuery": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "from": "2019-06-01",
+            "to": "2019-06-30"
+          }
+        ],
+        "properties": {
+          "cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "The `next_cursor` of the previous page.",
+            "title": "Cursor"
+          },
+          "from": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "UTC date or date-time.",
+            "title": "From"
+          },
+          "limit": {
+            "default": 200,
+            "maximum": 500,
+            "minimum": 1,
+            "title": "Limit",
+            "type": "integer"
+          },
+          "to": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "default": null,
+            "description": "UTC date or date-time.",
+            "title": "To"
+          }
+        },
+        "title": "TracksQuery",
+        "type": "object"
+      },
       "TrashEmptyJobResult": {
         "additionalProperties": false,
         "description": "The ``result`` of the empty-trash job.",
@@ -6214,6 +8090,144 @@
           "days_left"
         ],
         "title": "TrashTile",
+        "type": "object"
+      },
+      "VideoRow": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "codec": "hevc",
+            "duration_s": 12.4,
+            "file_name": "IMG_0100.MOV",
+            "has_track": false,
+            "taken_local": "2019-06-14T18:30:00",
+            "video_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+          }
+        ],
+        "properties": {
+          "codec": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Codec"
+          },
+          "duration_s": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Duration S"
+          },
+          "file_name": {
+            "title": "File Name",
+            "type": "string"
+          },
+          "has_track": {
+            "title": "Has Track",
+            "type": "boolean"
+          },
+          "taken_local": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Taken Local"
+          },
+          "video_id": {
+            "title": "Video Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "video_id",
+          "file_name",
+          "taken_local",
+          "duration_s",
+          "codec",
+          "has_track"
+        ],
+        "title": "VideoRow",
+        "type": "object"
+      },
+      "Videos": {
+        "additionalProperties": false,
+        "examples": [
+          {
+            "next_cursor": null,
+            "total": 1,
+            "total_capped": false,
+            "total_unknown": false,
+            "videos": [
+              {
+                "codec": "hevc",
+                "duration_s": 12.4,
+                "file_name": "IMG_0100.MOV",
+                "has_track": false,
+                "taken_local": "2019-06-14T18:30:00",
+                "video_id": "3fa85f64-5717-4562-b3fc-2c963f66afa6"
+              }
+            ]
+          }
+        ],
+        "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Pass as `cursor` for the next page; null at the end.",
+            "title": "Next Cursor"
+          },
+          "total": {
+            "description": "Photos in the list; at most 10,000 when `total_capped`.",
+            "title": "Total",
+            "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The list has more than `total`.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count timed out; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
+          },
+          "videos": {
+            "items": {
+              "$ref": "#/components/schemas/VideoRow"
+            },
+            "title": "Videos",
+            "type": "array"
+          }
+        },
+        "required": [
+          "next_cursor",
+          "total",
+          "total_capped",
+          "total_unknown",
+          "videos"
+        ],
+        "title": "Videos",
         "type": "object"
       }
     }

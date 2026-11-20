@@ -71,7 +71,10 @@ CLASS_NAMES_TS = Path('ts/classNames.ts')
 OPENAPI_JSON = Path('openapi/curation.json')
 LIBRARY_MODELS_JSON = Path('openapi/library_models.json')
 # One module per gallery phase; each lists its models in ``WIRE_MODELS``.
-LIBRARY_MODEL_MODULES = ('src.schemas.curation.library_organise',)
+LIBRARY_MODEL_MODULES = (
+    'src.schemas.curation.library_organise',
+    'src.schemas.curation.library_metadata',
+)
 CORE_OPENAPI_JSON = Path('openapi/core.json')
 KEYMAP_ACTIONS_JSON = Path('json/keymap_actions.json')
 FRAME_ENGINE_JSON = Path('json/frame_engine_v1.json')
