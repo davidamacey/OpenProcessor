@@ -9,7 +9,9 @@ API = '/curation'
 SCOPED = f'{API}/projects/{{project}}'
 SLUGS = ('default', 'alpha', 'beta')
 CLASS_NAMES = {'default': 'default_cardinal', 'alpha': 'alpha_zebra', 'beta': 'beta_heron'}
-EMBED_DIM = 8
+#: The width of the primary item space's vector table (``vec.*`` is ``halfvec(1024)``): the seeded
+#: vectors and the fake encoder match it, or ingest's vector insert is refused.
+EMBED_DIM = 1024
 
 
 def image_id(slug: str, n: int = 1) -> str:
