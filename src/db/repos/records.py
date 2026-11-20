@@ -58,6 +58,8 @@ LABEL_OPERATION_KINDS = (
     'flag_new_class',
     'geometry',
     'draw',
+    'region_edit',
+    'region_verdict',
     'audit_start',
     'holdout_freeze',
     'assist_loop_propagate',
