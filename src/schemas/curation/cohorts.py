@@ -19,8 +19,16 @@ class TrainingCohort(BaseModel):
         default=None,
         description=(
             'Rows the cohort holds for the requested `class_id`, counted by the same query that '
-            'serves its rows; null when no class was asked for.'
+            'serves its rows; at most 10,000 when `count_capped`; null when no class was asked for '
+            'or when `count_unknown`.'
         ),
+    )
+    count_capped: bool = Field(
+        default=False, description='The cohort holds more rows than `count` says.'
+    )
+    count_unknown: bool = Field(
+        default=False,
+        description='The count did not finish in time: `count` is null and the number is not known.',
     )
 
 
@@ -38,7 +46,15 @@ class CohortColumn(BaseModel):
     endpoint: str
     params: dict[str, Any]
     row_kind: Literal['crop', 'region']
-    total: int = Field(description='Items the cohort holds, over every class and none.')
+    total: int = Field(
+        description='Items the cohort holds, over every class and none; at most 10,000 when '
+        '`total_capped`.'
+    )
+    total_capped: bool = Field(description='The cohort holds more items than `total` says.')
+    total_unknown: bool = Field(
+        description='The count did not finish in time (or its per-class counts were dropped for '
+        'running over their budget): `total` means nothing, show "many".'
+    )
 
 
 class CohortRow(BaseModel):
@@ -51,6 +67,10 @@ class CohortRow(BaseModel):
         'on items without a class, for which the registry has no class.'
     )
     counts: dict[str, int] = Field(description='Items per cohort id; every cohort is present.')
+    counts_unknown: list[str] = Field(
+        description='The cohort ids whose per-class counts were dropped for running over their '
+        'budget: `counts` holds 0 for them and means nothing, show "many".'
+    )
 
 
 class TrainingCohortSummary(BaseModel):

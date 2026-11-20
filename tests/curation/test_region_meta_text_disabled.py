@@ -17,6 +17,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.config import get_region_fields
+from src.routers.curation import regions_boxes_edit, regions_edit
+from src.services.curation import region_writes
 
 from .test_regions_router import _FakeRegionOS
 
@@ -99,10 +101,20 @@ def test_per_box_text_edit_is_rejected_without_a_write(
     assert fake_os._docs['crop-1'] == before
 
 
-def test_other_region_meta_still_patches(app_client: TestClient, fake_os: _FakeRegionOS) -> None:
+def test_other_region_meta_still_patches(
+    app_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    calls: list[dict[str, Any]] = []
+
+    async def write_one(crop_id: str, **kw: Any) -> region_writes.OneWrite:
+        calls.append({'crop_id': crop_id, **kw})
+        return region_writes.OneWrite({'crop_id': crop_id}, {'embedded': 0, 'pending': 0})
+
+    for module in (regions_boxes_edit, regions_edit):
+        monkeypatch.setattr(module, 'write_one', write_one)
     resp = app_client.patch(
         '/curation/projects/default/crops/crop-1/region_meta',
         json={'region_status': 'verify_rejected', 'region_label_source': 'human'},
     )
     assert resp.status_code == 200, resp.text
-    assert fake_os._docs['crop-1'][F.status] == 'verify_rejected'
+    assert [(c['crop_id'], c['kind']) for c in calls] == [('crop-1', 'region_verdict')]

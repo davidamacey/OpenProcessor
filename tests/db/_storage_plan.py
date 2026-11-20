@@ -266,6 +266,8 @@ PARTIAL_INDEXES_0014 = {'ix_item_state_audit_report'}
 PLAIN_INDEXES_0014 = {'ix_item_state_detector_confidence'}
 # revision 0015: the live duplicate verdicts of a project and their page, newest first (S5 ruling 3)
 PARTIAL_INDEXES_0015 = {'ix_claims_dup_verdict'}
+# revision 0016: the region stage's gate-skipped count, only the skipped results (S4a ruling 14)
+PARTIAL_INDEXES_0016 = {'ix_item_region_results_gate_skip'}
 PLAIN_INDEXES_0011 = {
     'ix_item_state_updated', 'ix_item_state_class_updated', 'ix_item_state_photo_rank',
     'ix_box_state_detector_state', 'ix_box_state_state', 'ix_box_state_detector',
@@ -302,6 +304,7 @@ ALL_PARTIAL_INDEXES = (
     | PARTIAL_INDEXES_0012
     | PARTIAL_INDEXES_0014
     | PARTIAL_INDEXES_0015
+    | PARTIAL_INDEXES_0016
 )
 ALL_PLAIN_INDEXES = (
     PLAIN_INDEXES

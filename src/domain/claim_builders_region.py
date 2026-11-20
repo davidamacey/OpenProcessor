@@ -32,7 +32,7 @@ from src.domain.claim_payloads import (
 )
 from src.domain.claims import ClaimDraft, Subject
 from src.domain.item_geometry import validate_item_box
-from src.domain.region_boxes import RegionBox
+from src.domain.region_boxes import RegionBox, box_id_number
 from src.domain.region_edit_rules import BoxEdit, apply_edit, box_changes, boxes_with_status
 
 
@@ -47,11 +47,6 @@ class RegionWrite:
     drafts: list[ClaimDraft]
     box_seq: int
     """The item's ``box_seq`` after the write: it never decreases, so an id is never reused."""
-
-
-def _box_id_number(box_id: str) -> int:
-    digits = box_id[1:] if box_id.startswith('b') else ''
-    return int(digits) if digits.isdigit() else 0
 
 
 def _subject(view: ItemView, box_id: str, bbox: Box4) -> Subject:
@@ -179,7 +174,7 @@ def _write(
         every_state=every_state or closes,
         verdict_status=verdict_status,
     )
-    top = max([box_seq, *(_box_id_number(b.box_id) for b in result)])
+    top = max([box_seq, *(box_id_number(b.box_id) for b in result)])
     return RegionWrite(drafts, top)
 
 

@@ -15,7 +15,8 @@ from typing import TYPE_CHECKING
 import pytest
 from _embedding_registry_fake import DEFAULT_STATE_FIELDS
 
-from curation.region_cascade_helpers import _drive_worker, _FakeOpenSearch, _item
+from curation.record_stand_in import RecordStandIn
+from curation.region_cascade_helpers import _drive_worker, _item
 from src.config import get_region_fields
 from src.config.curation_accessors import base_curation_config
 from src.services.curation.review_queries import build_tab_query
@@ -51,11 +52,11 @@ class TestWorkerWrites:
         (unchanged, DQ-M1); ``region_auto_confirmed`` is the box-aware
         rule: >=1 accepted box, VLM confidence 'high' here, so it fires.
         """
-        fake = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake,
+            record=record,
             primary=RegionCandidate(bbox_norm=(0.3, 0.6, 0.6, 0.75), score=0.9, source='det'),
             segmenter=None,
             reply=VlmCombinedReply(
@@ -66,16 +67,16 @@ class TestWorkerWrites:
                 ],
             ),
         )
-        doc = fake.live['c1']
-        assert doc[F.status] == 'detected'
-        assert doc[F.boxes][0]['state'] == 'accepted'
+        (write,) = record.writes
+        assert write.status == 'detected'
+        assert write.boxes[0]['state'] == 'accepted'
         # M2: item-level verification fields restored.
-        assert doc[F.verified] is True
-        assert doc[F.validated] is False
-        assert doc[F.auto_confirmed] is True
-        assert doc[F.verifier] is not None
-        assert doc[F.verifier_version] is not None
-        assert doc[F.verified_at] is not None
+        assert write.result['verified'] is True
+        assert 'validated' not in write.result, 'validated stays human-only'
+        assert write.result['auto_confirmed'] is True
+        assert write.result['verifier'] is not None
+        assert write.result['verifier_version'] is not None
+        assert write.result['verified_at'] is not None
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures('reference_region_profile')
@@ -85,11 +86,11 @@ class TestWorkerWrites:
         """M2 box-aware rule: an accepted box the VLM only rated 'medium'
         confidence, off a detector score below the auto-confirm floor,
         is verified (the VLM did answer) but NOT auto-confirmed."""
-        fake = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake,
+            record=record,
             primary=RegionCandidate(bbox_norm=(0.3, 0.6, 0.6, 0.75), score=0.5, source='det'),
             segmenter=None,
             reply=VlmCombinedReply(
@@ -98,11 +99,11 @@ class TestWorkerWrites:
                 region_boxes=[VlmBoxVerdict(box=1, bbox_correct=True, confidence='medium')],
             ),
         )
-        doc = fake.live['c1']
-        assert doc[F.status] == 'detected'
-        assert doc[F.verified] is True
-        assert doc[F.auto_confirmed] is False
-        assert doc[F.validated] is False
+        (write,) = record.writes
+        assert write.status == 'detected'
+        assert write.result['verified'] is True
+        assert write.result['auto_confirmed'] is False
+        assert 'validated' not in write.result
 
     @pytest.mark.asyncio
     @pytest.mark.usefixtures('reference_region_profile')
@@ -112,21 +113,21 @@ class TestWorkerWrites:
         """M2: the no-VLM-configured accept path (``accept_without_vlm``)
         never calls the VLM -- verified/auto_confirmed must both stay
         False, the same as the old skip-verify write."""
-        fake = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         await _drive(
             tmp_path,
             monkeypatch,
-            fake_os=fake,
+            record=record,
             primary=RegionCandidate(bbox_norm=(0.3, 0.6, 0.6, 0.75), score=0.9, source='det'),
             segmenter=None,
             vlm_url='',
         )
-        doc = fake.live['c1']
-        assert doc[F.status] == 'detected'
-        assert doc[F.boxes][0]['state'] == 'accepted'
-        assert doc[F.verified] is False
-        assert doc[F.auto_confirmed] is False
-        assert doc[F.validated] is False
+        (write,) = record.writes
+        assert write.status == 'detected'
+        assert write.boxes[0]['state'] == 'accepted'
+        assert write.result['verified'] is False
+        assert write.result['auto_confirmed'] is False
+        assert 'validated' not in write.result
 
 
 def test_auto_confirmed_region_is_on_the_wire_and_not_label_validated() -> None:

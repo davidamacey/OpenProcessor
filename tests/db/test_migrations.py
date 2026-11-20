@@ -12,7 +12,7 @@ from src.db.base import Base
 
 pytestmark = pytest.mark.db
 
-HEAD = '0015_near_dup_cutover'
+HEAD = '0016_gate_skip'
 
 
 def test_there_is_exactly_one_head() -> None:

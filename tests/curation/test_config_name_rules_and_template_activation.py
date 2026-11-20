@@ -10,6 +10,7 @@ from _curation_app import mount_curation_routers
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from curation.region_profile_app import scripted_impact
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
 
@@ -37,6 +38,7 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+    scripted_impact(app, monkeypatch)
     client = TestClient(app)
     client.fake_os = fake_os  # type: ignore[attr-defined]
     return client

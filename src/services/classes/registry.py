@@ -241,6 +241,7 @@ def get_class_registry() -> ClassRegistry:
 __all__ = [
     'ClassRegistry',
     'ClassRegistryError',
+    'RegistryClassEntry',
     'RegistryDoc',
     'entry_from_row',
     'get_class_registry',

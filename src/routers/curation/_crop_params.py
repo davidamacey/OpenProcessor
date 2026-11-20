@@ -26,6 +26,10 @@ from src.services.embedding_spaces.readers import item_write_fields
 
 
 if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
     from src.domain.item_filter import ItemFilter
 
 
@@ -231,14 +235,20 @@ def crop_filter(item_filter: ItemFilter, p: CropBrowse) -> ItemFilter:
     return merged
 
 
-async def resolve_listing(opensearch: Any, item_filter: ItemFilter, p: CropBrowse) -> CropListQuery:
+async def resolve_listing(
+    opensearch: Any,
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    item_filter: ItemFilter,
+    p: CropBrowse,
+) -> CropListQuery:
     """The query a crops request means, or the 400/404 that says why it cannot be built."""
     join = await resolve_filter_join(opensearch, item_filter)
     _refuse_both_text_filters(p)
     region_text, region_text_match = p.region_text, p.region_text_match
     if p.same_text_as is not None:
         try:
-            region_text = await same_text_key(opensearch, p.same_text_as)
+            region_text = await same_text_key(session, project_id, p.same_text_as)
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
         except LookupError as exc:

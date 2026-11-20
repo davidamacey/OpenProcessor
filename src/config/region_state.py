@@ -122,6 +122,10 @@ CONFIRM_STATUS = RegionStatus.DETECTED
 REJECT_STATUS = RegionStatus.NO_REGION_VISIBLE
 FALSE_POSITIVE_STATUS = RegionStatus.FALSE_POSITIVE
 
+# The name of the region-stage analyser of a write that ran under no profile: its items carry no
+# profile stamp (the activation impact counts them as unseeded).
+NO_PROFILE_ANALYSER = 'region'
+
 # The values an operator may write by hand, derived from REGION_STATUS_INFO.
 # The pipeline also writes transient states (pending_*, detection_failed)
 # a human never sets directly.
@@ -241,6 +245,7 @@ __all__ = [
     'CONFIRM_STATUS',
     'FALSE_POSITIVE_STATUS',
     'HUMAN_WRITABLE_STATUSES',
+    'NO_PROFILE_ANALYSER',
     'PENDING_STATUSES',
     'REGION_STATUS_INFO',
     'REJECT_STATUS',

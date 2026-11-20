@@ -22,7 +22,7 @@ from typing import Any
 import pytest
 from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 
-from src.clients.curation_opensearch.ensure_overlay_fields import inner_result_window
+from src.clients.curation_opensearch.ensure_overlay_fields import _INNER_RESULT_WINDOWS
 from src.clients.curation_opensearch.lifecycle import INDEX_BODIES, curation_index_names
 from src.config import get_curation_config, index_name
 from src.services.curation import index_bootstrap
@@ -167,7 +167,7 @@ async def test_a_later_process_reads_the_marker_and_runs_no_migration(
     assert cold >= 30, f'the full bootstrap made {cold} calls'
     assert _slug() in index_bootstrap._INDEXES_BOOTSTRAPPED
     items = get_curation_config().items_index
-    window = inner_result_window(items)
+    window = _INNER_RESULT_WINDOWS.get(items)
     assert window is not None
     assert window >= int(get_curation_config().region_max_boxes_per_write)
 

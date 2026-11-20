@@ -1,18 +1,28 @@
 """``GET /training_cohorts/summary``: one matrix of classes x cohorts, counted without a per-class
-fan-out."""
+fan-out. What the grouped counts return is ``tests/db/test_cohort_counts.py``."""
 
 from __future__ import annotations
 
+import uuid
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.services.curation.cohort_summary import UNDECIDED_ID, agg_body, build_summary
+from src.domain.item_filter import ItemFilter
+from src.domain.list_totals import Total
+from src.services.curation.cohort_summary import UNDECIDED_ID, CohortCount, build_summary
 from src.services.curation.training_cohorts import cohort_catalog
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+    from src.services.curation.cohort_counts import CohortQuery
 
 
 @dataclass
@@ -23,13 +33,8 @@ class _Class:
     merged_into: int | None = None
 
 
-def _answer(total: int, buckets: dict[Any, int]) -> dict[str, Any]:
-    return {
-        'hits': {'total': {'value': total}},
-        'aggregations': {
-            'groups': {'buckets': [{'key': k, 'doc_count': n} for k, n in buckets.items()]}
-        },
-    }
+def _count(total: int, groups: dict[Any, int]) -> CohortCount:
+    return CohortCount(Total.exact(total), groups)
 
 
 CLASSES: Any = [
@@ -40,9 +45,9 @@ CLASSES: Any = [
 ]
 
 
-def _responses(**by_cohort: dict[Any, int]) -> dict[str, dict[str, Any]]:
+def _results(**by_cohort: dict[Any, int]) -> dict[str, CohortCount]:
     return {
-        c['id']: _answer(sum(by_cohort.get(c['id'], {}).values()), by_cohort.get(c['id'], {}))
+        c['id']: _count(sum(by_cohort.get(c['id'], {}).values()), by_cohort.get(c['id'], {}))
         for c in cohort_catalog()
     }
 
@@ -50,8 +55,8 @@ def _responses(**by_cohort: dict[Any, int]) -> dict[str, dict[str, Any]]:
 def test_each_cohort_count_lands_in_its_class_row() -> None:
     summary = build_summary(
         cohort_catalog(),
-        _responses(validated={1: 5, 2: 2}, needs_labeling={1: 7}),
-        _answer(0, {}),
+        _results(validated={1: 5, 2: 2}, needs_labeling={1: 7}),
+        _count(0, {}),
         CLASSES,
     )
     rows = {r['class_name']: r for r in summary['rows']}
@@ -65,7 +70,7 @@ def test_each_cohort_count_lands_in_its_class_row() -> None:
 
 
 def test_every_row_carries_a_count_for_every_cohort() -> None:
-    summary = build_summary(cohort_catalog(), _responses(), _answer(0, {}), CLASSES)
+    summary = build_summary(cohort_catalog(), _results(), _count(0, {}), CLASSES)
     ids = [c['id'] for c in summary['cohorts']]
     assert all(list(r['counts']) == ids for r in summary['rows'])
 
@@ -73,8 +78,8 @@ def test_every_row_carries_a_count_for_every_cohort() -> None:
 def test_undecided_proposals_count_under_the_class_of_that_name_or_a_row_of_their_own() -> None:
     summary = build_summary(
         cohort_catalog(),
-        _responses(),
-        _answer(10, {'car': 4, 'traffic light': 5, 'dog': 1}),
+        _results(),
+        _count(10, {'car': 4, 'traffic light': 5, 'dog': 1}),
         CLASSES,
     )
     assert summary['cohorts'][-1]['id'] == UNDECIDED_ID
@@ -93,85 +98,167 @@ def test_undecided_proposals_count_under_the_class_of_that_name_or_a_row_of_thei
 
 
 def test_the_undecided_cohort_is_left_out_when_every_item_has_a_class() -> None:
-    summary = build_summary(cohort_catalog(), _responses(), _answer(0, {}), CLASSES)
+    summary = build_summary(cohort_catalog(), _results(), _count(0, {}), CLASSES)
     assert UNDECIDED_ID not in [c['id'] for c in summary['cohorts']]
     assert all(UNDECIDED_ID not in r['counts'] for r in summary['rows'])
 
 
-def test_the_search_groups_by_the_field_and_counts_nothing_else() -> None:
-    body = agg_body({'match_all': {}}, 'class_id')
-    assert body['size'] == 0
-    assert body['track_total_hits'] is True
-    assert body['aggs']['groups']['terms']['field'] == 'class_id'
+def test_a_cohort_whose_grouped_count_was_dropped_is_unknown_in_the_total_and_in_every_row() -> (
+    None
+):
+    results = _results(validated={1: 5}, needs_labeling={1: 7})
+    results['needs_labeling'] = CohortCount(Total.not_counted(), {}, groups_unknown=True)
+
+    summary = build_summary(cohort_catalog(), results, _count(0, {}), CLASSES)
+
+    totals = {c['id']: c for c in summary['cohorts']}
+    assert (totals['needs_labeling']['total_unknown'], totals['validated']['total_unknown']) == (
+        True,
+        False,
+    )
+    for row in summary['rows']:
+        assert row['counts_unknown'] == ['needs_labeling']
+        assert (
+            row['counts']['needs_labeling'] == 0
+        )  # a placeholder: the marker says it means nothing
+
+
+def test_a_capped_total_is_served_capped() -> None:
+    results = _results()
+    results['validated'] = CohortCount(Total.of_count(10_001, 10_000), {1: 9})
+
+    summary = build_summary(cohort_catalog(), results, _count(0, {}), CLASSES)
+
+    validated = next(c for c in summary['cohorts'] if c['id'] == 'validated')
+    assert (validated['total'], validated['total_capped'], validated['total_unknown']) == (
+        10_000,
+        True,
+        False,
+    )
+
+
+def test_an_undecided_cohort_that_was_not_counted_is_listed_unknown_not_left_out() -> None:
+    undecided = CohortCount(Total.not_counted(), {}, groups_unknown=True)
+
+    summary = build_summary(cohort_catalog(), _results(), undecided, CLASSES)
+
+    last = summary['cohorts'][-1]
+    assert (last['id'], last['total_unknown']) == (UNDECIDED_ID, True)
+    assert all(UNDECIDED_ID in r['counts'] for r in summary['rows'])
+    assert all(r['counts_unknown'] == [UNDECIDED_ID] for r in summary['rows'])
+
+
+def test_a_total_over_its_budget_with_finished_groups_keeps_the_group_counts_known() -> None:
+    results = _results(validated={1: 5})
+    results['validated'] = CohortCount(Total.not_counted(), {1: 5})
+
+    summary = build_summary(cohort_catalog(), results, _count(0, {}), CLASSES)
+
+    assert next(c for c in summary['cohorts'] if c['id'] == 'validated')['total_unknown'] is True
+    assert all(r['counts_unknown'] == [] for r in summary['rows'])
+
+
+@pytest.mark.asyncio
+async def test_the_reader_marks_a_cohort_unknown_when_its_grouped_count_ran_over(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.db.queries.item_filter import FilterSql
+    from src.services.curation import cohort_counts
+
+    async def where(*_a: Any) -> FilterSql:
+        return FilterSql('', {})
+
+    async def total(*_a: Any, **_k: Any) -> Total:
+        return Total.exact(12)
+
+    async def over_budget(*_a: Any, **_k: Any) -> None:
+        return None
+
+    @asynccontextmanager
+    async def no_tx(*_a: Any) -> AsyncIterator[None]:
+        yield
+
+    monkeypatch.setattr(cohort_counts, 'project_tx', no_tx)
+    monkeypatch.setattr(cohort_counts, '_where', where)
+    monkeypatch.setattr(cohort_counts, 'count_items', total)
+    monkeypatch.setattr(cohort_counts, 'grouped_item_counts', over_budget)
+
+    query = cohort_counts.CohortQuery(ItemFilter())
+    (found,), _undecided = await cohort_counts.cohort_summary_counts(
+        cast('Any', object()), uuid.UUID(int=1), [query], query, cast('Any', object())
+    )
+
+    assert found.total.unknown is True  # the 12 the count did finish is not served for it
+    assert found.groups_unknown is True
+    assert found.groups == {}
 
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> Any:
-    from src.routers.curation import (
-        _common,
-        _raw_opensearch_dep,
-        cohorts,
-        router as curation_router,
-    )
+    from src.core.db_session import get_db
+    from src.routers.curation import _common, cohorts, router as curation_router
 
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: object()
 
     class _Registry:
         async def snapshot(self) -> Any:
             return SimpleNamespace(classes=CLASSES)
 
+    async def no_session() -> Any:
+        yield object()
+
     app.dependency_overrides[_common._registry_dep] = lambda: _Registry()
-    searched: list[list[dict[str, Any]]] = []
+    app.dependency_overrides[get_db] = no_session
+    calls: list[tuple[list[CohortQuery], CohortQuery]] = []
 
-    async def msearch(_opensearch: Any, _index: str, bodies: list[dict[str, Any]]) -> Any:
-        searched.append(bodies)
-        return [_answer(0, {}) for _ in bodies]
+    async def counts(
+        _session: Any,
+        _project: Any,
+        queries: list[CohortQuery],
+        undecided: CohortQuery,
+        _profile: Any,
+    ) -> tuple[list[CohortCount], CohortCount]:
+        calls.append((queries, undecided))
+        return [_count(0, {}) for _ in queries], _count(0, {})
 
-    monkeypatch.setattr(cohorts, 'msearch_checked', msearch)
+    monkeypatch.setattr(cohorts, 'cohort_summary_counts', counts)
+    monkeypatch.setattr(cohorts, 'current_project_id', lambda: uuid.UUID(int=77))
     with TestClient(app) as c:
-        c.searched = searched  # type: ignore[attr-defined]
+        c.calls = calls  # type: ignore[attr-defined]
         yield c
 
 
-def test_the_route_runs_one_search_per_cohort_in_one_request(client: TestClient) -> None:
+def test_the_route_asks_for_one_count_per_cohort_in_one_call(client: TestClient) -> None:
     r = client.get('/curation/projects/default/training_cohorts/summary')
+
     assert r.status_code == 200, r.text
-    body = r.json()
-    assert set(body) == {'cohorts', 'rows'}
-    (bodies,) = client.searched  # type: ignore[attr-defined]
-    # The catalog's cohorts plus the undecided one, whatever the number of classes.
-    assert len(bodies) == len(cohort_catalog()) + 1
+    assert set(r.json()) == {'cohorts', 'rows'}
+    (call,) = client.calls  # type: ignore[attr-defined]
+    queries, _undecided = call
+    # The catalog's cohorts, whatever the number of classes; the undecided one is its own query.
+    assert len(queries) == len(cohort_catalog())
 
 
-def test_the_searches_are_the_cohorts_own_queries_grouped_by_class(client: TestClient) -> None:
+def test_the_queries_are_the_cohorts_own_filters_over_every_class(client: TestClient) -> None:
     client.get('/curation/projects/default/training_cohorts/summary')
-    (bodies,) = client.searched  # type: ignore[attr-defined]
-    by_field = [b['aggs']['groups']['terms']['field'] for b in bodies]
-    assert by_field == ['class_id'] * (len(bodies) - 1) + ['detector_class_name']
-    queries = {c['id']: b['query'] for c, b in zip(cohort_catalog(), bodies, strict=False)}
-    # The validated cohort is the listing's validated filter and the needs-labeling one its
-    # negation, neither narrowed to a class; the undecided one is the to_label queue.
-    assert "'class_validated': True" in str(queries['validated'])
-    assert "'class_validated': False" in str(queries['needs_labeling'])
-    assert all("'class_id': 4" not in str(q) for q in queries.values())
-    assert "'exists': {'field': 'class_id'}" in str(bodies[-1]['query'])
+
+    (queries, undecided), *_ = client.calls  # type: ignore[attr-defined]
+    by_id = dict(zip((c['id'] for c in cohort_catalog()), queries, strict=True))
+    assert by_id['validated'].item_filter.label_validated is True
+    assert by_id['needs_labeling'].item_filter.label_validated is False
+    assert by_id['low_confidence'].item_filter.classifier_conf_lt is not None
+    assert all(q.item_filter.class_id is None for q in queries)
+    assert undecided.item_filter.review_tab == 'to_label'
+    assert undecided.mode is None
 
 
-@pytest.mark.asyncio
-async def test_a_region_cohort_counts_the_items_with_a_matching_box() -> None:
-    from src.routers.curation.cohorts import cohort_search_query
+def test_a_region_cohort_is_asked_by_its_mode(client: TestClient) -> None:
+    client.get('/curation/projects/default/training_cohorts/summary')
 
-    cohort = {
-        'id': 'low_conf_correct',
-        'params': {'mode': 'low_conf_correct'},
-        'row_kind': 'region',
-    }
-    query = await cohort_search_query(object(), cohort)
-    nested = [c for c in query['bool']['filter'] if 'nested' in c]
-    assert len(nested) == 1
-    assert 'inner_hits' not in nested[0]['nested']  # counted, never paged
-    assert {'term': {'test_holdout': True}} in query['bool']['must_not']
+    (queries, _), *_ = client.calls  # type: ignore[attr-defined]
+    modes = {q.mode for q in queries}
+    # the catalog lists the region cohorts only with a region profile; whatever it lists is a mode
+    assert modes - {None} == {c['id'] for c in cohort_catalog() if c['row_kind'] == 'region'}

@@ -4,11 +4,11 @@ test_worker_gpu_claim_pause.py)."""
 from __future__ import annotations
 
 import asyncio
-from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from curation.record_stand_in import RecordStandIn
 from curation.vlm_opt_in import project_opts_in_to_env_vlm
 from scripts.curation.worker import runner as runner_mod
 from scripts.curation.worker.__main__ import parse_args
@@ -47,18 +47,9 @@ class TestSignalHandling:
 
         install_static_project_registry(monkeypatch)
 
-        async def _search(*, index: str, body: dict[str, Any]) -> dict[str, Any]:
-            return {'hits': {'hits': []}}
-
-        async def _get(*, index: str, id: str) -> dict[str, Any]:
-            return {'found': False}
-
-        os_client = MagicMock()
-        os_client.search = AsyncMock(side_effect=_search)
-        os_client.get = AsyncMock(side_effect=_get)
-        os_client.bulk = AsyncMock()
-        os_client.close = AsyncMock()
-        monkeypatch.setattr(runner_mod, 'make_script_opensearch', MagicMock(return_value=os_client))
+        # An empty record: the poll finds no pending item.
+        record = RecordStandIn({})
+        record.install(monkeypatch)
 
         segmenter = MagicMock()
         segmenter.aclose = AsyncMock()
@@ -89,7 +80,6 @@ class TestSignalHandling:
         project_opts_in_to_env_vlm(monkeypatch)
         args = parse_args(
             [
-                '--opensearch=http://os.local:9200',
                 '--triton=triton:8001',
                 '--segmenter-url=http://segmenter.local:8000',
                 '--max-iterations=1',
@@ -100,7 +90,7 @@ class TestSignalHandling:
         rc = await runner_mod.run(args)
         assert rc == 0
         # Cleanup happened.
-        os_client.close.assert_awaited()
+        assert 'poll' in record.calls
         pool.close.assert_awaited()
         segmenter.aclose.assert_awaited()
         vlm.aclose.assert_awaited()

@@ -245,23 +245,17 @@
         title="Regions the browse endpoint lists: test-holdout items and active filters excluded. The sidebar's class count and the dashboard total include test-holdout items, and the review queue applies its own queue filters, so those can differ."
         data-testid="slot-gallery-count"
       >
-        {#if gallery.totalRows != null && gallery.totalRows !== gallery.pager.total}
+        {#if gallery.totalRowsText != null && gallery.totalRowsText !== gallery.pager.totalText}
           <!-- A multi-box item is several rows: the loaded rows are counted
                against the served box total, never against the item total
-               (`total` stays items so page math holds). -->
-          {gallery.pager.items.length.toLocaleString()} / {gallery.totalRows.toLocaleString()}
-          boxes listed ({gallery.pager.total.toLocaleString()}
+               (`total` stays items so page math holds). Both totals are
+               read as served: "10,000+" when capped, "many" when unfinished. -->
+          {gallery.pager.items.length.toLocaleString()} / {gallery.totalRowsText}
+          boxes listed ({gallery.pager.totalText}
           {gallery.pager.total === 1 ? 'item' : 'items'})
         {:else}
-          {gallery.pager.items.length.toLocaleString()} / {gallery.pager.total.toLocaleString()}
+          {gallery.pager.items.length.toLocaleString()} / {gallery.pager.totalText}
           listed
-        {/if}
-        {#if gallery.rowsTruncated}
-          <span
-            class="text-warn-text"
-            title="An item on this page matched more boxes than the index lists per item; the total still counts them."
-            data-testid="rows-truncated">· some boxes not listed</span
-          >
         {/if}
       </span>
     </div>

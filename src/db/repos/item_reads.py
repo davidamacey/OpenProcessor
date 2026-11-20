@@ -37,7 +37,9 @@ from src.db.queries.keyset import (
 )
 from src.db.queries.totals import count_items, estimate_matches, exact_total
 from src.db.repos import embedding_spaces, settings as settings_repo
+from src.db.repos.text_search import word_item_keys
 from src.domain.embedding_spaces import Target
+from src.domain.item_text import item_text_words
 from src.domain.list_totals import T_SORT, TOTAL_CAP, Total, path_for_estimate
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
 from src.utils.class_names import normalize_class_name
@@ -176,13 +178,24 @@ async def _item_space(session: AsyncSession, project_id: uuid.UUID) -> dict[str,
     return {'item_vector_table': space.vector_table, 'item_space_id': space.id}
 
 
+async def _item_words(session: AsyncSession, f: ItemFilter) -> dict[str, Any]:
+    """The ``item_text`` words and the keys of the word probe (``txt.word_items``, X25); a
+    ``ValueError`` (the route's 400) for a text the word copy cannot be asked."""
+    if f.item_text is None:
+        return {}
+    words = item_text_words(f.item_text)
+    return {'item_words': words, 'item_words_keys': await word_item_keys(session, words)}
+
+
 async def resolve_scope(session: AsyncSession, project_id: uuid.UUID, f: ItemFilter) -> FilterScope:
     """The class ids a filter's names and ``class_id`` mean: each class and every class merged
     into it (15a section 7). A name the registry lacks is a detector proposal. The location policy
-    is read when the filter has a location field."""
+    is read when the filter has a location field, and the words of an ``item_text`` are probed
+    (so the caller's session is inside its ``project_tx``)."""
     fields = set_fields(f)
     policy = await _location_policy(session, project_id) if fields & _LOCATION_FIELDS else None
     space = await _item_space(session, project_id) if 'embedding_state' in fields else {}
+    space |= await _item_words(session, f)
     wanted = {'class_names', 'exclude_class_names', 'class_id'} & fields
     if not wanted:
         return FilterScope(location_policy=policy, project_id=project_id, **space)

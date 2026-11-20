@@ -50,7 +50,6 @@ class PipelineContext:
 
     args: argparse.Namespace
     stop_event: asyncio.Event
-    opensearch: Any
     started_at: float
     region_embed_engine: Any
     project_registry: Any
@@ -163,9 +162,8 @@ def _box_list_doc(
     any stored sibling box (B1) and reusing/reseting ids and the revision
     against data that may already be stale by write time (M1). Both are
     now deferred to ``bulk_writer._merge``, which re-reads the live doc
-    immediately before the write (the same OCC discipline as
-    ``occ_skip_on_conflict_bulk`` uses everywhere else) and merges/mints
-    against THAT, never this snapshot. ``status`` here is the fallback
+    immediately before the write (inside the writer's transaction, with the item locked) and
+    merges/mints against THAT, never this snapshot. ``status`` here is the fallback
     :func:`~src.domain.region_boxes.derive_status` uses when
     the final (post-merge) box list is empty -- for every call site in
     this module that already equals what ``derive_status`` would compute

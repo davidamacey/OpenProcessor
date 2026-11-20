@@ -9,13 +9,12 @@ encodes or writes; the refusal carries the remedy (no migration: re-ingest into 
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from _embedding_registry_fake import new_space
 
 from curation.reprocess_fixtures import FakeEngineRoute, item, jpeg_bytes, servable_root
-from scripts.curation.worker import bulk_writer
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.services.curation import ingest_index, item_embed_inline
 from src.services.curation.ingest_finish import PhotoJob, finish_photos
@@ -143,44 +142,3 @@ async def test_the_inline_embed_without_an_engine_is_deferred_with_its_reason(
     outcome = await item_embed_inline.embed_item_inline('0' * 32)
 
     assert (outcome.state, outcome.message) == ('deferred', item_embed_inline.NO_ENCODER_MESSAGE)
-
-
-@pytest.mark.asyncio
-async def test_the_worker_writes_no_box_vector_into_an_old_box_space(
-    monkeypatch: pytest.MonkeyPatch, old_box_space
-) -> None:
-    written: list[Any] = []
-    logged: list[tuple[str, dict[str, Any]]] = []
-
-    async def record(_os: Any, *, index: str, by_crop: dict[str, Any]) -> None:
-        written.append(by_crop)
-
-    class Log:
-        def error(self, event: str, **kw: Any) -> None:
-            logged.append((event, kw))
-
-        def warning(self, event: str, **kw: Any) -> None:
-            logged.append((event, kw))
-
-    monkeypatch.setattr(bulk_writer, 'write_box_embeddings', record)
-    monkeypatch.setattr(bulk_writer, 'logger', Log())
-    task = SimpleNamespace(crop_id='c0', box_embedding_entries=[{'box_id': 'b1'}])
-    await bulk_writer._write_box_embeddings(object(), [cast('Any', task)])  # type: ignore[arg-type]
-    assert written == []
-    assert [e for e, _ in logged] == ['region_box_embeddings_refused']
-    assert 'older_encoder_image' in logged[0][1]['error']
-
-
-@pytest.mark.asyncio
-async def test_the_worker_writes_box_vectors_of_a_matching_space(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    written: list[Any] = []
-
-    async def record(_os: Any, *, index: str, by_crop: dict[str, Any]) -> None:
-        written.append(by_crop)
-
-    monkeypatch.setattr(bulk_writer, 'write_box_embeddings', record)
-    task = SimpleNamespace(crop_id='c0', box_embedding_entries=[{'box_id': 'b1'}])
-    await bulk_writer._write_box_embeddings(object(), [cast('Any', task)])  # type: ignore[arg-type]
-    assert written == [{'c0': [{'box_id': 'b1'}]}]

@@ -31,13 +31,11 @@ import pytest
 from fastapi import HTTPException
 
 from curation._vlm_test_support import empty_registry_reads
-from curation.occ_fakes import make_bulk_response, make_bulk_update_item, make_mget_response
 from scripts.curation.worker.pipeline import _should_classify
 from scripts.curation.worker.state import _ItemTask
 from scripts.curation.worker.verify import _combined_class_update
 from src.config import get_region_fields
 from src.config.project_context import current_project
-from src.services.curation.class_write_guard import class_state_token
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmCombinedReply
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
@@ -376,95 +374,3 @@ class TestPipelineVlmMergerHumanGuard:
 
         assert is_locked_class({'class_source': 'human', 'class_validated': True}) is True
         assert is_locked_class({'class_source': 'human_move', 'class_validated': True}) is True
-
-
-class TestDetectionWorkerBulkWriterHumanGuard:
-    @pytest.mark.asyncio
-    async def test_bulk_update_strips_class_fields_but_keeps_plate_fields(self) -> None:
-        """Exercises the real ``_bulk_update`` (not a closure — module
-        level in bulk_writer.py). A task whose update_doc carries BOTH
-        class and region fields (the combined-call shape) must land only
-        the region half on OpenSearch when the current doc is
-        human-owned — region writes stay unconditional."""
-        from scripts.curation.worker.bulk_writer import _bulk_update
-        from scripts.curation.worker.state import _ItemTask
-
-        t = _ItemTask(
-            project=current_project().record,
-            crop_id='crop-1',
-            image_path='/dev/null/never-read',
-            item_bbox_norm=(0.1, 0.1, 0.5, 0.5),
-            region_status='pending',
-            class_name='audi',
-            group='cars',
-        )
-        t.update_doc = {
-            'class_id': 9,
-            'class_name': 'camaro',
-            'class_source': 'vlm',
-            'label_source': 'vlm',
-            'region_status': 'detected',
-            'region_bbox_norm': [0.2, 0.2, 0.3, 0.3],
-        }
-
-        opensearch = AsyncMock()
-        opensearch.mget = AsyncMock(
-            return_value=make_mget_response(
-                {
-                    'crop-1': {
-                        'class_source': 'human',
-                        'class_validated': True,
-                        'region_status': 'pending',
-                    }
-                }
-            )
-        )
-        opensearch.bulk = AsyncMock(
-            return_value=make_bulk_response([make_bulk_update_item('crop-1', status=200)])
-        )
-
-        n_written, _n_skipped = await _bulk_update(opensearch, [t])
-        assert n_written == 1
-        assert opensearch.bulk.await_args is not None
-        written_doc = opensearch.bulk.await_args.kwargs['body'][1]['doc']
-        assert 'class_id' not in written_doc
-        assert 'class_source' not in written_doc
-        assert 'label_source' not in written_doc
-        assert written_doc['region_status'] == 'detected'
-        assert written_doc['region_bbox_norm'] == [0.2, 0.2, 0.3, 0.3]
-
-    @pytest.mark.asyncio
-    async def test_bulk_update_unaffected_for_non_human_current_doc(self) -> None:
-        """Non-regression: the guard must not strip class fields for the
-        common case (current doc is machine-sourced)."""
-        from scripts.curation.worker.bulk_writer import _bulk_update
-        from scripts.curation.worker.state import _ItemTask
-
-        t = _ItemTask(
-            project=current_project().record,
-            crop_id='crop-1',
-            image_path='/dev/null/never-read',
-            item_bbox_norm=(0.1, 0.1, 0.5, 0.5),
-            region_status='pending',
-            class_name='audi',
-            group='cars',
-        )
-        t.update_doc = {'class_id': 9, 'class_source': 'vlm', 'region_status': 'detected'}
-        current = {
-            'class_source': 'classifier_model',
-            'class_validated': False,
-            'region_status': 'pending',
-        }
-        # Fetched in the same class state it is written onto.
-        t.class_token = class_state_token(current)
-
-        opensearch = AsyncMock()
-        opensearch.mget = AsyncMock(return_value=make_mget_response({'crop-1': current}))
-        opensearch.bulk = AsyncMock(
-            return_value=make_bulk_response([make_bulk_update_item('crop-1', status=200)])
-        )
-
-        await _bulk_update(opensearch, [t])
-        assert opensearch.bulk.await_args is not None
-        written_doc = opensearch.bulk.await_args.kwargs['body'][1]['doc']
-        assert written_doc['class_id'] == 9

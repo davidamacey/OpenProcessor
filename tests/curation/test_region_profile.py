@@ -25,6 +25,7 @@ from _region_profile_fixture import (
     REFERENCE_REGION_DETECTOR_MODEL,
 )
 
+from curation.record_stand_in import RecordStandIn
 from curation.region_cascade_helpers import class_group_answer
 from scripts.curation.worker import runner as runner_mod
 from scripts.curation.worker.__main__ import parse_args
@@ -203,10 +204,11 @@ def test_models_roster_skips_region_models_when_unconfigured(
 
 
 def test_training_candidates_query_uses_neutral_profile(region_env: pytest.MonkeyPatch) -> None:
-    from src.routers.curation.regions import _training_candidate_query
+    from src.services.curation.training_candidates import candidate_mode
+    from src.services.detection.profile_registry import region_profile_or_neutral
 
-    query, box_clause, _reason = _training_candidate_query('low_conf_correct')
-    assert REFERENCE_REGION_DETECTOR_MODEL not in str((query, box_clause))
+    spec = candidate_mode('low_conf_correct', region_profile_or_neutral())
+    assert REFERENCE_REGION_DETECTOR_MODEL not in str(spec)
 
 
 def _patch_worker_io(
@@ -223,15 +225,9 @@ def _patch_worker_io(
     pool.initialize = AsyncMock()
     pool.close = AsyncMock()
     pool.is_model_ready = AsyncMock(return_value=False)
-    os_client = MagicMock()
     if seed_default_project:
         install_static_project_registry(monkeypatch)
-        os_client.search = AsyncMock(return_value={'hits': {'hits': []}})
-        os_client.get = AsyncMock(return_value={'found': False})
-    else:
-        os_client.search = AsyncMock(return_value={'hits': {'hits': []}})
-    os_client.bulk = AsyncMock()
-    os_client.close = AsyncMock()
+    RecordStandIn({}).install(monkeypatch)
     segmenter = MagicMock()
     segmenter.aclose = AsyncMock()
     vlm = MagicMock()
@@ -239,7 +235,6 @@ def _patch_worker_io(
     mocks = {
         'open_routed_pool': AsyncMock(return_value=pool),
         'sync_router': AsyncMock(),
-        'make_script_opensearch': MagicMock(return_value=os_client),
         'SegmenterClient': MagicMock(return_value=segmenter),
         'build_vlm_labeler': MagicMock(return_value=vlm),
     }
@@ -265,7 +260,6 @@ def _worker_args(
 ) -> argparse.Namespace:
     return parse_args(
         [
-            '--opensearch=http://os.local:9200',
             '--triton=triton:8001',
             f'--segmenter-url={segmenter_url}',
             '--max-iterations=1',

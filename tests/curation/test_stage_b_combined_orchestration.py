@@ -69,7 +69,6 @@ class Harness:
         self.ctx = PipelineContext(
             args=MagicMock(),
             stop_event=asyncio.Event(),
-            opensearch=MagicMock(),
             started_at=0.0,
             region_embed_engine=None,
             project_registry=MagicMock(),

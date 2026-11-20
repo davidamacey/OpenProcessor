@@ -467,7 +467,7 @@ def test_boxes_the_fold_no_longer_shows_are_deleted_in_the_same_pass() -> None:
     assert any(
         'DELETE FROM box_state' in str(c[0])
         and 'NOT EXISTS' in str(c[0])
-        and 'RETURNING b.detector, b.state' in str(c[0])
+        and 'RETURNING b.item_key, b.text_fold, b.detector, b.state' in str(c[0])
         for c in session.calls
     )
 

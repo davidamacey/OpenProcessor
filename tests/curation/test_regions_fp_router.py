@@ -8,6 +8,7 @@ the per-box rows of ``GET /regions/suspected_false_positives``.
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 import numpy as np
@@ -20,6 +21,9 @@ from src.config import IndexRole, get_region_fields, index_name
 from src.config.curation_accessors import base_curation_config
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.services.curation.region_box_embeddings import entry_for
+from src.services.curation.region_rows import as_row
+from src.services.curation.wire import serialize_item
+from src.services.embedding_spaces.readers import item_state_fields
 
 
 # No-profile gating contract: this file exercises region routes, which
@@ -65,7 +69,6 @@ class _CountingOS(QueryFakeOpenSearch):
     def __init__(self, *a: Any, **kw: Any) -> None:
         super().__init__(*a, **kw)
         self.search_calls = 0
-        self.mget_kwargs: list[dict[str, Any]] = []
         self.raise_on_scroll = False
         self.clear_scroll_calls = 0
 
@@ -83,19 +86,55 @@ class _CountingOS(QueryFakeOpenSearch):
         self.clear_scroll_calls += 1
         return await super().clear_scroll(**kw)
 
-    async def mget(self, **kw: Any) -> dict[str, Any]:
-        self.mget_kwargs.append(kw)
-        return await super().mget(**kw)
+
+_DOCS: dict[str, dict[str, Any]] = {}
+_ASKED: list[dict[str, Any]] = []
+_PROJECT = uuid.UUID(int=77)
+
+
+@pytest.fixture(autouse=True)
+def _rows_from_the_docs(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The cards' and the matcher's rows come from the record (``rows_for_pairs``, read by
+    ``tests/curation/test_region_pairs.py`` and ``tests/db/test_region_pair_rows.py``); here the
+    candidates and the clusters still come from the OpenSearch fake (lanes S6a and S6c move
+    them), and the rows are built from the same docs."""
+    from src.routers.curation import regions_fp
+    from src.services.curation import region_fp_clusters
+
+    async def rows_for_pairs(
+        _session: Any, project_id: Any, pairs: list[tuple[str, str | None, dict[str, Any]]]
+    ) -> list[dict[str, Any]]:
+        _ASKED.append({'project': project_id, 'pairs': pairs})
+        state_fields = await item_state_fields()
+        return [
+            as_row(serialize_item(_DOCS[crop_id], crop_id, state_fields=state_fields), box_id, **k)
+            for crop_id, box_id, k in pairs
+            if crop_id in _DOCS
+        ]
+
+    _ASKED.clear()
+    monkeypatch.setattr(regions_fp, 'rows_for_pairs', rows_for_pairs)
+    monkeypatch.setattr(region_fp_clusters, 'rows_for_pairs', rows_for_pairs)
+    monkeypatch.setattr(regions_fp, 'current_project_id', lambda: _PROJECT)
+    monkeypatch.setattr(region_fp_clusters, 'current_project_id', lambda: _PROJECT)
 
 
 def _client(fake: Any) -> TestClient:
+    from src.core.db_session import get_db
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
+    _DOCS.clear()
+    _DOCS.update(fake.docs(ITEMS) if hasattr(fake, 'docs') else {})
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
+
+    async def no_session() -> object:
+        return object()
+
+    app.dependency_overrides[get_db] = no_session
     return TestClient(app)
 
 
@@ -279,27 +318,26 @@ def test_suspected_false_positives_are_boxes_not_items(fp_store_dir: Any) -> Non
     assert body['centroids_built'] is True
 
 
-def test_suspected_fp_hydrates_rows_with_source_excludes_not_a_source_dict(
+def test_suspected_fp_rows_are_read_from_the_record_for_the_served_page_only(
     fp_store_dir: Any,
 ) -> None:
-    """Regression: the mget must pass ``_source_excludes=`` (a real
-    opensearch-py kwarg), not ``_source={'excludes': [...]}`` (silently
-    stringified into a useless include pattern -> an empty ``_source``)."""
-
     _save_centroid(B)
-    fake = _CountingOS({ITEMS: {'x': _item('x', [(_box('b1'), B)])}})
+    docs = {f'r{i}': _item(f'r{i}', [(_box('b1'), B)]) for i in range(3)}
 
-    body = _client(fake).get(f'{PREFIX}/regions/suspected_false_positives').json()
+    body = (
+        _client(_CountingOS({ITEMS: docs}))
+        .get(f'{PREFIX}/regions/suspected_false_positives?page_size=2')
+        .json()
+    )
 
-    (call,) = fake.mget_kwargs
-    assert call['_source_excludes'] == [
-        'pe_embedding',
-        'region_box_embeddings',
-        'class_id_history',
-        'mask_polygon',
-    ]
-    assert '_source' not in call
-    assert body['items'][0]['image_path'] == '/data/x.jpg'
+    (asked,) = _ASKED
+    assert asked['project'] == _PROJECT
+    assert len(asked['pairs']) == 2 == len(body['items'])
+    assert body['total'] == 3
+    assert all(
+        set(keys) == {'suspected_fp_distance', 'nearest_fp_subid'} for *_p, keys in asked['pairs']
+    )
+    assert body['items'][0]['image_path'].startswith('/data/')
 
 
 def test_suspected_fp_excludes_holdout_human_and_locked_candidates(fp_store_dir: Any) -> None:

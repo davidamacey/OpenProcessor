@@ -177,7 +177,7 @@ def test_boxes_texts_capture_scores_and_lines_are_served() -> None:
     assert served['text'] == 'ABC123'
     assert served['text_ocr'] == 'ABC123'
     assert served['text_reader'] == 'ocr'
-    assert served['thumbnail_url'].endswith('region_thumbnail?box_id=b1')
+    assert served['thumbnail_url'] == f'/p/crops/{wired["crop_id"]}/region_thumbnail?box_id=b1'
     assert wired['capture'] == {
         **dict.fromkeys(wired['capture']),
         'taken_local': NOW.isoformat(),

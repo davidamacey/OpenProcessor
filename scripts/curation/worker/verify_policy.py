@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import time
 
-from opensearchpy.exceptions import OpenSearchException
+from sqlalchemy.exc import SQLAlchemyError
 
 from src.config import get_curation_config
 from src.core.logging import get_logger
@@ -31,7 +31,7 @@ async def project_region_verify() -> str:
         return cached[1]
     try:
         value = (await get_vlm_policy()).region_verify
-    except (OpenSearchException, OSError) as exc:
+    except (SQLAlchemyError, OSError) as exc:
         logger.warning('region_verify_policy_read_failed', project=slug, error=str(exc))
         return cached[1] if cached is not None else 'vlm'
     _cache[slug] = (now, value)

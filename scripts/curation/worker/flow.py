@@ -18,7 +18,6 @@ from scripts.curation.worker.region_embed_stage import embed_written_regions
 from scripts.curation.worker.state import _ItemTask, _wait_while_gpu_claimed
 from src.core.logging import get_logger
 from src.services.curation.ops_metrics import OP_DETECTION_WORKER_ITEMS_TOTAL
-from src.services.curation.over_limit_memo import MEMO
 from src.services.jobs.stream_claims import ProjectClaims
 
 
@@ -75,7 +74,6 @@ async def _produce(
     """
     args = ctx.args
     stop_event = ctx.stop_event
-    opensearch = ctx.opensearch
     project_registry = ctx.project_registry
     fairness_scheduler = ctx.fairness_scheduler
     in_q = ctx.in_q
@@ -127,7 +125,6 @@ async def _produce(
 
         try:
             tasks = await fetch_pending_multi_project(
-                opensearch,
                 registry=mine,
                 scheduler=fairness_scheduler,
                 fetch_n=fetch_n,
@@ -206,15 +203,14 @@ async def _embed_regions_best_effort(flushing: list[_ItemTask], pe: Any) -> None
 
 
 async def writer(ctx: PipelineContext) -> None:
-    """Drain out_q, bulk-update OpenSearch every WRITE_FLUSH_INTERVAL or full.
+    """Drain out_q, write the finished tasks to the record every WRITE_FLUSH_INTERVAL or full.
 
-    Decouples GPU consumer throughput from OS write latency. Without
+    Decouples GPU consumer throughput from database write latency. Without
     this, every consumer that finishes blocks on its next iteration
-    until OS bulk_update returns; with this, GPU work continues
-    while the writer batches OS writes.
+    until the write returns; with this, GPU work continues
+    while the writer batches the writes.
     """
     args = ctx.args
-    opensearch = ctx.opensearch
     started_at = ctx.started_at
     region_embed_engine = ctx.region_embed_engine
     out_q = ctx.out_q
@@ -253,7 +249,7 @@ async def writer(ctx: PipelineContext) -> None:
         if region_embed_engine is not None:
             await _embed_regions_best_effort(flushing, region_embed_engine)
         try:
-            n_written, n_skipped = await _bulk_update(opensearch, flushing)
+            n_written, n_skipped = await _bulk_update(flushing)
         except Exception as exc:
             logger.warning(
                 'writer_bulk_update_failed',
@@ -370,7 +366,6 @@ async def metrics_reporter(ctx: PipelineContext) -> None:
             out_q_depth=out_q.qsize(),
             out_q_max=out_q.maxsize,
             in_flight=in_flight_count,
-            skipped_over_nested_limit=MEMO.skipped,
             window_cps=round(window_cps, 2),
             session_processed=metrics['total_processed'],
             vlm_visible_kept=metrics['vlm_visible_kept'],

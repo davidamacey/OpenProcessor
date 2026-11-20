@@ -149,21 +149,10 @@ async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
                     task_box_from_stored(b, item_bbox_norm=t.item_bbox_norm)
                     for b in proposed_stored
                 ]
-                # B1: this pass only re-verifies the stored
-                # `proposed` box(es) -- any sibling (already
-                # accepted/rejected, or a second proposed box not
-                # selected here) must be merged back at write
-                # time, never silently replaced.
-                t.pending_merge = True
-                # This is the
-                # ONE place that is a genuine Path-1 re-verify --
-                # distinct from `pending_merge` alone, which every
-                # fresh-detection pass below also sets (for its
-                # own, different, keep-human/replace-machine
-                # reason). `runner.py`'s not-visible branch reads
-                # this to resolve the candidate as `rejected`
-                # (keeping its stored id) instead of writing an
-                # empty box list.
+                # B1: this pass only re-verifies the stored `proposed` box(es); the
+                # writer keeps every sibling it did not judge. The not-visible branch
+                # reads this to resolve the candidate as `rejected` (keeping its id)
+                # instead of writing an empty box list.
                 t.reverify = True
                 _sync_singular_candidate(t)
                 if t.candidates:
@@ -174,18 +163,9 @@ async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
                 in_q.task_done()
                 continue
 
-            # every
-            # fresh-detection path below (Path 2 and Path 3, plus the
-            # text-hint re-pass they can fall into) keeps this item's
-            # human-owned stored boxes and replaces its machine-sourced
-            # ones with this pass's own findings (M1 fix --
-            # `bulk_writer._merge` branches on `pending_merge` +
-            # `reverify`, see `_ItemTask`'s docstrings). Requeuing a
-            # terminal item (e.g. `verify_rejected` -> `pending_detection`)
-            # intentionally leaves a human-sourced box in `region_boxes`
-            # (`region_requeue.apply_requeue`); without this, this
-            # pass's own candidates would silently discard it. A no-op
-            # for the common case (no stored boxes at all).
+            # Every fresh-detection path below (Path 2 and Path 3, plus the
+            # text-hint re-pass they can fall into) replaces the item's machine
+            # boxes with this pass's findings; a person's boxes are claims and stay.
             #
             # CORRECTION (M2): reaching this line does NOT prove
             # `region_status` is a `pending_detection` alias -- Path 1's
@@ -205,7 +185,6 @@ async def stage_a_consumer(ctx: PipelineContext, consumer_id: int) -> None:
                     detail='pending_verification item had no proposed box to '
                     're-verify; running a fresh detection pass instead (M2)',
                 )
-            t.pending_merge = True
 
             # Path 2: pending + non-secondary-shape — try the
             # primary detector first (fast Triton call). A profile with

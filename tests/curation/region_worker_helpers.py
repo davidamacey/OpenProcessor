@@ -12,7 +12,6 @@ import scripts.curation.worker.state as worker_state
 from curation.derived_boundary import patch_derived_boundary
 from curation.region_cascade_helpers import (
     _capture_signal_handler,
-    _FakeOpenSearch,
     _item,
     _jpeg,
     class_group_answer,
@@ -32,6 +31,7 @@ if TYPE_CHECKING:
 
     import pytest
 
+    from curation.record_stand_in import RecordStandIn
     from src.services.detection.cascade_detect.candidate import RegionCandidate
 
 
@@ -97,7 +97,7 @@ async def _drive_text_hint_rescue(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    fake_os: _FakeOpenSearch,
+    record: RecordStandIn,
     ocr_pick: Any,
     sub_sam_cand: RegionCandidate | Exception,
     reply: VlmCombinedReply,
@@ -122,7 +122,7 @@ async def _drive_text_hint_rescue(
     )
     monkeypatch.setattr(runner_mod, 'open_routed_pool', AsyncMock(return_value=pool))
     monkeypatch.setattr(runner_mod, 'sync_router', AsyncMock())
-    monkeypatch.setattr(runner_mod, 'make_script_opensearch', MagicMock(return_value=fake_os))
+    record.install(monkeypatch)
     install_static_project_registry(monkeypatch)
 
     primary_det = MagicMock()
@@ -163,7 +163,6 @@ async def _drive_text_hint_rescue(
     project_opts_in_to_env_vlm(monkeypatch)
     args = parse_args(
         [
-            '--opensearch=http://os.invalid:9200',
             '--triton=triton.invalid:8001',
             '--segmenter-url=http://seg.invalid:8000',
             '--continuous',
@@ -176,7 +175,7 @@ async def _drive_text_hint_rescue(
     async def _stopper() -> None:
         for _ in range(500):
             await asyncio.sleep(0.01)
-            if fake_os.writes:
+            if record.writes:
                 break
         await asyncio.sleep(0.3)
         handlers[0]()

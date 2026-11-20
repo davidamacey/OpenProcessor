@@ -15,6 +15,28 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 
+def scripted_impact(app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> None:
+    """No database in these tests: the activation impact (a record read, ``test_region_impact.py``
+    and ``tests/db/test_region_impact_reads.py``) answers an empty project, over no session."""
+    from src.core.db_session import get_db
+    from src.services.curation.region_impact import ActivationImpact
+
+    async def empty_impact(_session: object, *, profile: object) -> ActivationImpact:
+        return ActivationImpact(
+            items_total=0,
+            by_profile=[],
+            validated_items=0,
+            unseeded_items=0,
+            pending_items=0,
+            pending_not_matching=0,
+        )
+
+    monkeypatch.setattr(
+        'src.routers.curation.region_profiles.compute_activation_impact', empty_impact
+    )
+    app.dependency_overrides[get_db] = lambda: None
+
+
 @pytest.fixture
 def region_profile_caches():
     from src.services.config_store.store import reset_config_stores
@@ -53,6 +75,7 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+    scripted_impact(app, monkeypatch)
     client = TestClient(app)
     client.fake_os = fake_os  # type: ignore[attr-defined]
     return client

@@ -1097,12 +1097,21 @@ client adopts it instead of re-deriving it.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| PUT | `/crops/{crop_id}/regions` | `ItemRegionsRequest` | `{crop_id, item}` |
-| PUT | `/crops/batch_regions` | `ItemBatchRegionsRequest` | `{updated, conflicts[], invalid[], items[]}` |
-| PATCH | `/crops/{crop_id}/regions/{box_id}` | `BoxPatchRequest` | `{crop_id, box_id, item}` |
-| POST | `/regions/batch_box_state` | `BatchBoxStateRequest` | `{updated, conflicts[], invalid[], items[]}` (rows: one per targeted box, with `region_box_id`) |
-| PATCH | `/crops/{crop_id}/region_meta` | `ItemRegionMetaRequest` | `{crop_id, updated_fields[], item}` |
-| POST | `/regions/batch_status` | `CropBatchStatusRequest` | `{updated, conflicts[], invalid[], items[]}` |
+| PUT | `/crops/{crop_id}/regions` | `ItemRegionsRequest` | `{crop_id, item, vector_refresh}` |
+| PUT | `/crops/batch_regions` | `ItemBatchRegionsRequest` | `{updated, conflicts[], invalid[], items[], vector_refresh}` |
+| PATCH | `/crops/{crop_id}/regions/{box_id}` | `BoxPatchRequest` | `{crop_id, box_id, item, vector_refresh}` |
+| POST | `/regions/batch_box_state` | `BatchBoxStateRequest` | `{updated, conflicts[], invalid[], items[], vector_refresh}` (rows: one per targeted box, with `region_box_id`) |
+| PATCH | `/crops/{crop_id}/region_meta` | `ItemRegionMetaRequest` | `{crop_id, updated_fields[], item, vector_refresh}` |
+| POST | `/regions/batch_status` | `CropBatchStatusRequest` | `{updated, conflicts[], invalid[], items[], vector_refresh}` |
+
+Every edit is a person's claim, appended in one transaction under the item lock (the human-act
+service): the person's box, state, text and verdict beat any later worker write, and the edit is
+undone as a claim. `expected_region_revision` is compared under that lock. After the commit the
+boxes that have no vector at their item's revision are embedded and the vectors of boxes the edit
+dropped are deleted; `vector_refresh` is `{embedded, pending}` (`pending`: no engine, an unreadable
+photo, or the box moved again; the `embed` reprocess scope picks them up). A failure there never
+fails the edit. A box a person draws is minted above every id the item's claim log ever named, so an
+id is never reused.
 
 `PUT /crops/{crop_id}/regions` sets the full box list, in display order.
 An element (`BoxWriteElement`: `box_id`, `bbox_norm`, `state`, `text`; extra
@@ -1151,7 +1160,6 @@ Errors for the box routes:
 | `409 region_conflict` | stale `expected_region_revision`; the body carries `current_region_revision`, `current_box_ids` and the current `item` |
 | `409` | no region profile is active |
 | `422 too_many_boxes` | more elements than `limits.max_boxes_per_write` (`OP_REGION_MAX_BOXES_PER_WRITE`, default and ceiling 74, lowered to 49 or 37 when the project has a second or third box space; served on `GET /health` and `GET /regions/vocabulary`) |
-| `422 item_over_nested_limit` | the write would take the item to 150 nested documents (boxes, their vectors, assist attributes), or the item already holds that many and the write is not a box-list write that brings it under the limit; the body carries `limit`, `nested_docs`, `boxes` and `crop_id`. See [the schema design](../opensearch_schema_design.md) |
 | `422 region_text_disabled` | a `text` element on a profile whose `text_reader` is `none` |
 | `422` | a `state` not allowed on that route, an out-of-range or degenerate box, a new box without `bbox_norm`, a duplicate or unknown `box_id`, `no_region_visible` together with boxes, `detected` with no accepted or confirmable box |
 
@@ -1203,9 +1211,12 @@ Rows. `GET /regions`, `/regions/training_candidates`,
 `/regions/clusters` and the items of the batch box routes are rows: the full
 wire item plus `region_box_id` (`null` for an item-level row). `total` counts
 items (`hasMore = page * page_size < total`), `total_rows` counts rows, and a
-page returns every row of its items. `rows_truncated` is `true` when an item
-on the page matched more boxes than `index.max_inner_result_window` reports,
-so some of its rows are missing.
+page returns every row of its items. Pages come newest item first (`item_key` descending). Each count
+says what it is: `total` and `total_rows` stop at 10,000 (`total_capped`, `total_rows_capped`), and
+when a count did not finish in its time budget (or a fuzzy `text` search read its candidate limit)
+`total_unknown` / `total_rows_unknown` is `true` and the number means nothing: show "many". A count
+that did not finish is never served as a number. `rows_truncated` is gone: every matching box of a
+page item is a row.
 
 `GET /regions` filters. The box filters (`detector`, `min_score`,
 `max_score`, `text`, `box_state`) all apply to the same box, and each matching box is its own row.
@@ -1215,6 +1226,10 @@ With no box filter and no `status` the rows are the accepted and
 `GET /regions/statuses` (`400` otherwise) and lists every item in that status
 as item rows. `box_state` is `proposed`, `accepted`, `rejected` or
 `false_positive` (`400` otherwise).
+
+`text` with no `text_match` is a fragment of 3 or more characters (shorter: `400 text_too_short`).
+`cluster_uid` on `GET /regions` answers `400` ("not available yet") until the cluster reads move to
+the record store (lane S6a).
 
 `training_candidates` modes:
 

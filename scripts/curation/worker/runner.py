@@ -33,7 +33,6 @@ from src.services.detection.cascade_detect.ocr_recognizer import PaddleOcrTextRe
 from src.services.detection.cascade_detect.region_detector import RegionDetector
 from src.services.detection.profile_registry import get_active_region_profile
 from src.services.labeling.vlm_factory import build_uncached_labeler as build_vlm_labeler
-from src.services.projects.guard import make_script_opensearch
 from src.services.serving_router import open_routed_pool, sync_router
 from src.utils.retry import TRITON_CALL_ERRORS
 
@@ -180,11 +179,6 @@ async def run(args: argparse.Namespace) -> int:
     # READY at startup -- a missing/unloaded model must not spam a failure
     # log every flush.
     region_embed_engine = await _build_region_embedder(pool)
-
-    # The VLM class catalog (prompt class list + name -> registry id) is
-    # per project: every classifying call reads bound_class_catalog()
-    # under the item's own binding, never a process-wide list.
-    opensearch = make_script_opensearch([args.opensearch])
 
     started_at = time.monotonic()
 
@@ -423,7 +417,6 @@ async def run(args: argparse.Namespace) -> int:
     ctx = PipelineContext(
         args=args,
         stop_event=stop_event,
-        opensearch=opensearch,
         started_at=started_at,
         region_embed_engine=region_embed_engine,
         project_registry=project_registry,
@@ -447,7 +440,6 @@ async def run(args: argparse.Namespace) -> int:
 
     logger.info(
         'region_worker_start_streaming',
-        opensearch=args.opensearch,
         triton=args.triton,
         segmenter_url=args.segmenter_url,
         batch_size=args.batch_size,
@@ -589,7 +581,6 @@ async def run(args: argparse.Namespace) -> int:
             if _rt.vlm is not None:
                 with contextlib.suppress(Exception):
                     await _rt.vlm.aclose()
-        await opensearch.close()
         await pool.close()
         if AppResources.frame_engine_pool is not None:
             await AppResources.frame_engine_pool.close()
