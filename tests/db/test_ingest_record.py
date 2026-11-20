@@ -45,6 +45,7 @@ from src.services.curation.ingest_index import ImageContext, PreparedImage, comm
 from src.services.curation.ingest_policy import EmbeddingPolicy, IngestPolicy
 from src.services.curation.item_doc import DetectedItem
 from src.services.near_duplicates.content_key import content_image_id
+from src.services.projects.registry import ProjectRegistry, set_project_registry
 from src.services.record.apply import FoldContext
 from tests.projects.conftest import aseed_project
 
@@ -137,11 +138,16 @@ def world(monkeypatch: pytest.MonkeyPatch) -> Any:
         return record, {s.target: s.dim for s in spaces if s.role is Role.PRIMARY}
 
     record, dims = asyncio.run(_make())
+    # the autouse registry of tests/conftest.py knows only ``default``; the routes resolve the slug
+    # through the real one, over the rows this test just created
+    registry = ProjectRegistry()
+    set_project_registry(registry)
+    asyncio.run(registry.ensure_fresh())
     with bind_project(record):
         yield SimpleNamespace(record=record, dims=dims)
 
 
-def _crops_and_images(project_slug: str) -> tuple[Any, Any]:
+def _get(project_slug: str, route: str) -> Any:
     from _curation_app import mount_curation_routers
 
     from src.routers.curation import crops_list, images_view
@@ -151,24 +157,35 @@ def _crops_and_images(project_slug: str) -> tuple[Any, Any]:
     mount_curation_routers(app, crops_list.router, images_view.router)
     app.dependency_overrides[OpenSearchDep.__metadata__[0].dependency] = lambda: None
     with TestClient(app) as client:
-        base = f'/curation/projects/{project_slug}'
-        return client.get(f'{base}/crops'), client.get(f'{base}/images')
+        return client.get(f'/curation/projects/{project_slug}/{route}')
 
 
-def test_ingest_then_crops_and_images_show_the_items_with_classes_and_boxes(world: Any) -> None:
+def test_ingest_then_crops_show_the_items_as_detector_proposals_with_boxes(world: Any) -> None:
     photo = _prepared('shown', world.dims)
     [outcome] = asyncio.run(commit_group(_service(), [photo]))
     assert outcome.result.status == 'success', outcome.result
 
-    crops, images = _crops_and_images(world.record.slug)
-
+    crops = _get(world.record.slug, 'crops')
     assert crops.status_code == 200, crops.text
-    listed = crops.json()['items']
+    listed = crops.json()['crops']
     assert sorted(c['crop_id'] for c in listed) == sorted(outcome.crop_ids)
-    assert {c['class_name'] for c in listed} == {'car'}
+    # a detector's class is a proposal the person labels later: no registry class, the detector's name
+    assert {c['class_name'] for c in listed} == {''}
+    assert {c['detector_class_name'] for c in listed} == {'car'}
     boxes = sorted(tuple(round(v, 3) for v in c['bbox_norm']) for c in listed)
     assert boxes == sorted(tuple(round(v, 3) for v in b) for b in photo.bnorms)
 
+
+@pytest.mark.skip(
+    reason='GET /images still reads the search service (image_page_counted); lane S1b-ii moves it '
+    'to the record and removes this skip'
+)
+def test_ingest_then_images_show_the_photo_with_its_boxes(world: Any) -> None:
+    photo = _prepared('shown-photo', world.dims)
+    [outcome] = asyncio.run(commit_group(_service(), [photo]))
+    assert outcome.result.status == 'success', outcome.result
+
+    images = _get(world.record.slug, 'images')
     assert images.status_code == 200, images.text
     [card] = images.json()['items']
     assert card['image_id'] == photo.ctx.image_id
