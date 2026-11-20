@@ -85,7 +85,12 @@ def test_the_locate_route_honours_the_same_filter(client: TestClient) -> None:
     assert miss.json()['in_queue'] is False
 
 
-def test_the_catalog_serves_the_spec_on_every_tab_that_honours_it(client: TestClient) -> None:
+def test_the_catalog_serves_the_spec_on_every_tab_that_honours_it(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from curation.review_rail_fakes import serve_review_rail
+
+    serve_review_rail(client.app, monkeypatch)
     tabs = client.get(f'{BASE}/tabs').json()['tabs']
 
     assert tabs
