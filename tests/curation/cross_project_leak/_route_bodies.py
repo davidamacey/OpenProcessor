@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from integration.ingest_fakes import jpeg_bytes
 
-from curation.cross_project_leak._constants import CLASS_NAMES, cluster_uid, image_id
+from curation.cross_project_leak._constants import CLASS_NAMES, cluster_uid, crop_wire_id, image_id
 from curation.cross_project_leak._seeded_files import _source_root
 from curation.cross_project_leak._seeders import (
     _VLM_ACTIVE,
@@ -75,6 +75,10 @@ def route_bodies(slug: str, export_root: Path) -> dict[tuple[str, str], dict[str
     here that answers 422 fails with "unmapped body"."""
     item = f'{slug}-item-0001'
     proposal = f'{slug}-item-0002'
+
+    def wire(n: int) -> str:
+        return crop_wire_id(slug, n)
+
     # Ingest takes a server path under the source root.
     source = f'{_source_root()}/{slug}'
     img = f'{source}/{slug}-new-0001.jpg'
@@ -104,20 +108,20 @@ def route_bodies(slug: str, export_root: Path) -> dict[tuple[str, str], dict[str
         ('POST', '/label_ops/{op_id}/undo'): {'json': {'dry_run': False}},
         ('POST', '/label_ops/adopt_detector'): {'json': {'dry_run': False}},
         ('POST', '/label_ops/accept_machine'): {'json': {'dry_run': False, 'min_confidence': 0.9}},
-        ('POST', '/crops/flag_new_class'): {'json': {'crop_ids': [item], 'note': 'n'}},
+        ('POST', '/crops/flag_new_class'): {'json': {'crop_ids': [wire(2)], 'note': 'n'}},
         ('POST', '/selection/summary'): {'json': {'crop_ids': [proposal]}},
-        ('POST', '/crops/batch_exclude'): {'json': {'crop_ids': [proposal], 'reason': 'ignore'}},
-        ('POST', '/crops/batch_unexclude'): {'json': {'crop_ids': [proposal]}},
+        ('POST', '/crops/batch_exclude'): {'json': {'crop_ids': [wire(2)], 'reason': 'ignore'}},
+        ('POST', '/crops/batch_unexclude'): {'json': {'crop_ids': [wire(2)]}},
         ('POST', '/classes'): {'json': {'name': f'{slug}_newclass'}},
         ('POST', '/classes/seed_from_detector'): {
             'json': {'names': ['seed probe'], 'dry_run': False}
         },
         ('PUT', '/classes/{class_id}'): {'json': {'group': f'{slug}_group'}},
         ('POST', '/classes/merge'): {'json': {'source_id': 2, 'target_id': 1}},
-        ('POST', '/crops/label/undo_batch'): {'json': {'crop_ids': [f'{slug}-item-0003']}},
+        ('POST', '/crops/label/undo_batch'): {'json': {'crop_ids': [wire(3)]}},
         ('POST', '/crops/{crop_id}/discard'): {'json': {}},
-        ('POST', '/crops/discard_batch'): {'json': {'crop_ids': [item]}},
-        ('POST', '/crops/region/undo_batch'): {'json': {'crop_ids': [f'{slug}-item-0006']}},
+        ('POST', '/crops/discard_batch'): {'json': {'crop_ids': [wire(3)]}},
+        ('POST', '/crops/region/undo_batch'): {'json': {'crop_ids': [wire(3)]}},
         ('POST', '/events/publish'): {
             'json': {'type': 'crop.classified', 'crop_id': item, 'class_id': 1}
         },

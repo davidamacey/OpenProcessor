@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from src.config.faces import FacesDisabledError
     from src.core.exceptions import EngineUnavailableError, RequestRejectedError
     from src.domain.nested_limit import NestedLimitError
+    from src.domain.wire_ids import WireIdError
     from src.utils.retry import RetryExhaustedError, TritonDeadlineError
     from src.utils.upstream_errors import UpstreamError
 
@@ -138,6 +139,12 @@ async def request_rejected_response(_request: Request, exc: RequestRejectedError
     """A service refused the request -> the status and ``{"detail": ...}`` body it
     carries, the same response an ``HTTPException`` with that status and detail gives."""
     return JSONResponse(status_code=exc.status_code, content={'detail': exc.detail})
+
+
+async def wire_id_not_found_response(_request: Request, exc: WireIdError) -> JSONResponse:
+    """An id that is not a wire id names no item or image: 404, the answer the read routes give an
+    id that is well formed but unknown. A client's bad id is never the 500 catch-all."""
+    return JSONResponse(status_code=404, content={'detail': str(exc)})
 
 
 async def faces_disabled_response(request: Request, exc: FacesDisabledError) -> JSONResponse:

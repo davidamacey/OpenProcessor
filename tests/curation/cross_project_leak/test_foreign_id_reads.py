@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 import pytest
 from fastapi.testclient import TestClient
 
-from curation.cross_project_leak._constants import SCOPED, UNKNOWN_IMAGE_ID, image_id
+from curation.cross_project_leak._constants import SCOPED, UNKNOWN_IMAGE_ID, crop_wire_id, image_id
 
 
 if TYPE_CHECKING:
@@ -34,8 +34,8 @@ def _routes(owner: str, ids: dict[str, str]) -> dict[str, dict[str, str]]:
         f'/jobs/{ids["job_id"]}': {},
         f'/near_duplicates/runs/{ids["run_id"]}': {},
         f'/near_duplicates/groups/{ids["group_id"]}': {'level': 'image'},
-        f'/crops/{owner}-item-0004/region_thumbnail': {'box_id': 'b1'},
-        f'/crops/{owner}-item-0001/preview': {},
+        f'/crops/{crop_wire_id(owner, 4)}/region_thumbnail': {'box_id': 'b1'},
+        f'/crops/{crop_wire_id(owner, 1)}/preview': {},
         f'/assist/loops/{loop}': {},
         f'/assist/loops/{loop}/nodes': {},
         f'/assist/runs/{run}': {},
