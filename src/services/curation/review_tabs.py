@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.domain.review_tabs import DEFAULT_MAX_RANK
 from src.services.curation import review_filter_specs
 from src.services.curation.review_filters import REGION_STATUS_DEFAULT
 
@@ -97,12 +98,9 @@ COMMON_FILTERS: tuple[str, ...] = (
 TAB_EXTRA_FILTERS: dict[str, tuple[str, ...]] = {
     'regions': ('text', 'region_text_match', 'region_status'),
 }
-# A filter value a tab applies when the client omits it (the two "primary subject" ids, which are
-# ``review_tab`` filter values, are rank-limited by definition).
-PRIMARY_SUBJECT_MAX_RANK = 2
+# A filter value a tab applies when the client omits it.
 TAB_FILTER_DEFAULTS: dict[str, dict[str, Any]] = {
-    'primary_low_conf': {'max_rank': PRIMARY_SUBJECT_MAX_RANK},
-    'classifier_blind_spots': {'max_rank': PRIMARY_SUBJECT_MAX_RANK},
+    **{tab: {'max_rank': rank} for tab, rank in DEFAULT_MAX_RANK.items()},
     'regions': {'region_status': REGION_STATUS_DEFAULT},
 }
 

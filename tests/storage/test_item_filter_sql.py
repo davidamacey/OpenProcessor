@@ -176,3 +176,18 @@ def test_the_extra_conjuncts_join_the_filter() -> None:
         extra=visibility_clauses(include_test=False, include_excluded=True),
     )
     assert sql.where.endswith('AND NOT s.holdout')
+
+
+@pytest.mark.parametrize('tab', ['primary_low_conf', 'classifier_blind_spots'])
+def test_a_primary_subject_tab_keeps_the_two_largest_boxes_unless_a_rank_is_asked(tab: str) -> None:
+    default = _build(review_tab=tab)
+    assert 's.rank <= ' in default.where
+    assert 2 in default.params.values()
+    asked = _build(review_tab=tab, max_rank=5)
+    assert 5 in asked.params.values()
+    assert 2 not in asked.params.values()
+    assert asked.where.count('s.rank <= ') == 1
+
+
+def test_a_tab_without_a_rank_default_leaves_the_rank_alone() -> None:
+    assert 's.rank' not in _build(review_tab='to_label').where

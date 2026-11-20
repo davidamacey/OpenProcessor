@@ -183,6 +183,15 @@ TABS: dict[str, Expr] = {
 }
 
 
+PRIMARY_SUBJECT_MAX_RANK = 2
+DEFAULT_MAX_RANK: dict[str, int] = {
+    'primary_low_conf': PRIMARY_SUBJECT_MAX_RANK,
+    'classifier_blind_spots': PRIMARY_SUBJECT_MAX_RANK,
+}
+"""The subject-size limit a tab applies when the request names none: the two "primary subject" tabs
+are rank-limited by definition, on a queue and on any list that filters by them."""
+
+
 def _leaves(expr: Expr) -> list[Cond]:
     if isinstance(expr, Cond):
         return [expr]

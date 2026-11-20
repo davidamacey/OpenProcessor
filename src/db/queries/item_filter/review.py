@@ -133,7 +133,13 @@ def region_status_sql(region_status: str) -> str:
 def clauses(f: ItemFilter, scope: FilterScope, b: Binder) -> list[str]:
     """The conjuncts of ``review_tab``."""
     del scope
-    return [] if f.review_tab is None else [tab_sql(f.review_tab, b)]
+    if f.review_tab is None:
+        return []
+    out = [tab_sql(f.review_tab, b)]
+    rank = review_tabs.DEFAULT_MAX_RANK.get(f.review_tab)
+    if f.max_rank is None and rank is not None:
+        out.append(f's.rank <= {b.bind(rank)}')
+    return out
 
 
 __all__ = [
