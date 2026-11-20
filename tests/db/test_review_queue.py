@@ -5,6 +5,7 @@ statement can use."""
 
 from __future__ import annotations
 
+import secrets
 import uuid
 from typing import TYPE_CHECKING, Any, cast
 
@@ -59,16 +60,17 @@ def planner(pg):
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
         project = make_project(conn, f'plan-{uuid.uuid4().hex[:8]}')
+        # item_key is global: each seeding takes its own block of keys
         # foreign keys are off for this seeding connection only
         conn.execute('SET session_replication_role = replica')
         conn.execute(
             'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
             'geometry_source, geometry_revision, class_id, class_confidence, class_validated, '
             'region_revision, created_at, updated_at) '
-            "SELECT 9000000 + n, %s, n, gen_random_uuid(), '{0,0,1,1}', 1, 1, 'detector', 1, "
-            'CASE WHEN n % 10 = 0 THEN NULL ELSE n % 50 END, (n % 100) / 100.0, n % 7 = 0, 1, '
+            "SELECT %s + n, %s, n, gen_random_uuid(), '{0,0,1,1}', 1, 1, 'detector', 1, "
+            'CASE WHEN n %% 10 = 0 THEN NULL ELSE n %% 50 END, (n %% 100) / 100.0, n %% 7 = 0, 1, '
             "now(), now() - n * interval '1 second' FROM generate_series(1, %s) AS n",
-            (project, ROWS),
+            (secrets.randbelow(10**6) * ROWS + 9_000_000, project, ROWS),
         )
         conn.execute('ANALYZE')
         conn.execute('SET enable_seqscan = off')
