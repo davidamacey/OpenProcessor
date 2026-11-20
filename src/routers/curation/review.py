@@ -17,7 +17,6 @@ from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter import FilterNotMovedError
 from src.db.queries.keyset import SortNotMovedError
 from src.domain.wire_ids import WireIdError, to_uuid
-from src.routers._errors import server_error
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import OpenSearchDep, router
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
@@ -39,12 +38,15 @@ from src.routers.curation._review_params import (
 from src.routers.curation._review_tab_models import ReviewTabsResponse
 from src.schemas.curation.config_common import ApiErrorResponse
 from src.services.curation import review_empty_reason, review_reasons, review_sorts
-from src.services.curation.audit import has_pending_sample
 from src.services.curation.list_cursor import CursorError
 from src.services.curation.list_locate import Absent
 from src.services.curation.review_filters import REGION_STATUS_DEFAULT, ReviewFilters
-from src.services.curation.review_listing import review_locate as review_locate_item, review_page
-from src.services.curation.review_tab_status import absent_queues, tab_counts
+from src.services.curation.review_listing import (
+    review_locate as review_locate_item,
+    review_page,
+    review_tab_totals,
+)
+from src.services.curation.review_tab_status import absent_queues, has_pending_audit
 from src.services.curation.review_tabs import QUEUES, default_tab, review_tab_catalog
 from src.services.curation.wire import serialize_records
 
@@ -117,30 +119,44 @@ def _not_moved(exc: FilterNotMovedError | SortNotMovedError) -> HTTPException:
 
 
 @router.get('/review/tabs', response_model=ReviewTabsResponse)
-async def review_tabs(opensearch: OpenSearchDep, filters: ReviewFiltersDep) -> dict[str, Any]:
+async def review_tabs(session: DbSessionDep, filters: ReviewFiltersDep) -> dict[str, Any]:
     """The review queues in order: ``id``, ``label``, ``description``, the ``filters`` each honours,
     their ``filter_defaults`` and self-describing ``filter_specs``, and ``count``, the items the
     queue holds under the filter the request carries (the same filter ``GET /review/{queue}``
-    takes). A queue that cannot fill is not listed: the audit queue exists only while a drawn
-    sample is pending, the region queue only while a region profile is active, and
-    ``GET /next_steps`` says what to do. Must be registered before ``GET /review/{tab}`` so it
-    isn't shadowed as ``tab='tabs'``.
+    takes), with ``count_capped`` and ``count_unknown`` as a list states its total. A queue whose
+    filter family has not moved is listed with ``available`` false and its reason, never as zero.
+    A queue that cannot fill is not listed: the audit queue exists only while a drawn sample is
+    pending, the region queue only while a region profile is active, and ``GET /next_steps`` says
+    what to do. Must be registered before ``GET /review/{tab}`` so it isn't shadowed as
+    ``tab='tabs'``.
 
     Also carries ``empty_state`` -- ``{has_probe_predictions, has_item_scores,
     has_unembedded_items, suggested_reprocess}`` -- computed once here so a client can annotate any
     queue's zero-result state (the same reasons ``GET /review/{queue}``'s own
     ``empty_reason`` uses) without a per-queue round trip.
     """
-    empty_state = await review_empty_reason.review_tabs_empty_state(opensearch)
+    project_id = current_project_id()
+    empty_state = await review_empty_reason.review_tabs_empty_state(session, project_id)
+    absent = absent_queues(has_pending_audit=await has_pending_audit(session, project_id))
+    queues = [t for t in review_tab_catalog() if t['id'] not in absent]
     try:
-        absent = absent_queues(has_pending_audit=await has_pending_sample(opensearch))
-        queues = [t for t in review_tab_catalog() if t['id'] not in absent]
-        counts = await tab_counts(opensearch, [t['id'] for t in queues], filters)
+        totals = await review_tab_totals(session, project_id, [t['id'] for t in queues], filters)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        raise server_error(503, 'opensearch unavailable', exc) from exc
-    tabs = [{**t, 'count': counts[t['id']]} for t in queues]
+    tabs = []
+    for queue in queues:
+        found = totals[queue['id']]
+        total = found.total
+        tabs.append(
+            {
+                **queue,
+                'count': total.n if total else 0,
+                'count_capped': bool(total and total.capped),
+                'count_unknown': bool(total and total.unknown),
+                'available': total is not None,
+                'unavailable_reason': found.unavailable,
+            }
+        )
     return {
         'tabs': tabs,
         'default_tab': default_tab(tabs),

@@ -58,3 +58,11 @@ async def has_item_scores(session: AsyncSession, project_id: uuid.UUID, kind: st
     return bool(
         (await session.execute(HAS_SCORES_SQL, {'project': project_id, 'kind': kind})).scalar()
     )
+
+
+HAS_PROBE_SQL = text('SELECT EXISTS (SELECT 1 FROM probe_predictions WHERE project_id = :project)')
+
+
+async def has_probe_predictions(session: AsyncSession, project_id: uuid.UUID) -> bool:
+    """Whether the probe has scored any item of the project (one statement)."""
+    return bool((await session.execute(HAS_PROBE_SQL, {'project': project_id})).scalar())

@@ -62,7 +62,19 @@ class ReviewTab(BaseModel):
     filter_specs: list[ReviewFilterSpec] = Field(
         description='Self-describing spec for each honoured filter with a fixed value set.'
     )
-    count: int = Field(description='Items the queue matches under the filter the request carried.')
+    count: int = Field(
+        description='Items the queue matches under the filter the request carried; at least this '
+        'many when `count_capped`, meaningless when `count_unknown` or not `available`.'
+    )
+    count_capped: bool = Field(description='`count` stops at the cap: show "10,000+".')
+    count_unknown: bool = Field(description='The count did not finish in its budget: show "many".')
+    available: bool = Field(
+        description='False when the queue cannot be read yet (its filter family has not moved): '
+        'show it disabled with `unavailable_reason`; it never counts as empty.'
+    )
+    unavailable_reason: str | None = Field(
+        description='The served sentence naming what is not available; null when `available`.'
+    )
 
 
 class ReviewEmptyState(BaseModel):
@@ -72,8 +84,9 @@ class ReviewEmptyState(BaseModel):
 
     has_probe_predictions: bool
     has_item_scores: bool
-    has_unembedded_items: bool = Field(
-        description='Some item in the project has no vector, so a queue that skips them can be empty.'
+    has_unembedded_items: bool | None = Field(
+        description='Some item in the project has no vector, so a queue that skips them can be '
+        'empty; null while the vector state is not readable yet.'
     )
     suggested_reprocess: ReprocessRequest | None = Field(
         description=(

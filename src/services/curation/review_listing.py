@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.item_filter import ItemFilter
+    from src.domain.list_totals import Total
     from src.services.curation.review_filters import ReviewFilters
 
 
@@ -193,3 +194,50 @@ async def review_locate(
             session, project_id, f, scope, sort, crop_id, total, extra=extra
         )
     return CropLocation(found, total)
+
+
+@dataclass(frozen=True)
+class TabTotal:
+    """What the rail says of one queue: its total, or why it cannot be read yet (the family of its
+    filter has not moved)."""
+
+    total: Total | None
+    unavailable: str | None
+
+
+async def review_tab_totals(
+    session: AsyncSession, project_id: uuid.UUID, tabs: list[str], filters: ReviewFilters
+) -> dict[str, TabTotal]:
+    """The total of each queue in ``tabs`` under ``filters``, in one transaction: a summary sum
+    where the filter is summary keys, else a capped count. A queue of a family that has not moved
+    is served unavailable with the sentence of its error, never as zero.
+
+    Raises:
+        ValueError: a bad filter value (``region_status``, score floor).
+    """
+    out: dict[str, TabTotal] = {}
+    async with project_tx(session, project_id):
+        for tab in tabs:
+            try:
+                f, extra_filter = review_filter(tab, filters)
+                refuse_pending(f)
+                extra = [
+                    *visibility_clauses(include_test=filters.include_test, include_excluded=False),
+                    *extra_filter,
+                ]
+                scope = await resolve_scope(session, project_id, f)
+                where = item_filter_sql(f, scope, extra=extra)
+            except FilterNotMovedError as exc:
+                out[tab] = TabTotal(None, str(exc))
+                continue
+            total = await list_total(
+                session,
+                project_id,
+                f,
+                scope,
+                where,
+                include_test=filters.include_test,
+                include_excluded=False,
+            )
+            out[tab] = TabTotal(total, None)
+    return out

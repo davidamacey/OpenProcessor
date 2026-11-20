@@ -108,9 +108,9 @@ TAB_FILTER_DEFAULTS: dict[str, dict[str, Any]] = {
 
 
 def default_tab(tabs: Iterable[Mapping[str, Any]]) -> str | None:
-    """The first queue in served order that holds work (``count`` above zero), else ``None``:
-    the queue Review opens on when the address names none."""
-    return next((str(t['id']) for t in tabs if t['count'] > 0), None)
+    """The first queue in served order that holds work (``count`` above zero, or an unknown count),
+    else ``None``: the queue Review opens on when the address names none."""
+    return next((str(t['id']) for t in tabs if t['count'] > 0 or t.get('count_unknown')), None)
 
 
 def tab_filters(tab: str) -> tuple[str, ...]:
