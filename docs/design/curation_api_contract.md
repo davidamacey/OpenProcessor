@@ -1097,12 +1097,21 @@ client adopts it instead of re-deriving it.
 
 | Method | Path | Body | Response |
 |---|---|---|---|
-| PUT | `/crops/{crop_id}/regions` | `ItemRegionsRequest` | `{crop_id, item}` |
-| PUT | `/crops/batch_regions` | `ItemBatchRegionsRequest` | `{updated, conflicts[], invalid[], items[]}` |
-| PATCH | `/crops/{crop_id}/regions/{box_id}` | `BoxPatchRequest` | `{crop_id, box_id, item}` |
-| POST | `/regions/batch_box_state` | `BatchBoxStateRequest` | `{updated, conflicts[], invalid[], items[]}` (rows: one per targeted box, with `region_box_id`) |
-| PATCH | `/crops/{crop_id}/region_meta` | `ItemRegionMetaRequest` | `{crop_id, updated_fields[], item}` |
-| POST | `/regions/batch_status` | `CropBatchStatusRequest` | `{updated, conflicts[], invalid[], items[]}` |
+| PUT | `/crops/{crop_id}/regions` | `ItemRegionsRequest` | `{crop_id, item, vector_refresh}` |
+| PUT | `/crops/batch_regions` | `ItemBatchRegionsRequest` | `{updated, conflicts[], invalid[], items[], vector_refresh}` |
+| PATCH | `/crops/{crop_id}/regions/{box_id}` | `BoxPatchRequest` | `{crop_id, box_id, item, vector_refresh}` |
+| POST | `/regions/batch_box_state` | `BatchBoxStateRequest` | `{updated, conflicts[], invalid[], items[], vector_refresh}` (rows: one per targeted box, with `region_box_id`) |
+| PATCH | `/crops/{crop_id}/region_meta` | `ItemRegionMetaRequest` | `{crop_id, updated_fields[], item, vector_refresh}` |
+| POST | `/regions/batch_status` | `CropBatchStatusRequest` | `{updated, conflicts[], invalid[], items[], vector_refresh}` |
+
+Every edit is a person's claim, appended in one transaction under the item lock (the human-act
+service): the person's box, state, text and verdict beat any later worker write, and the edit is
+undone as a claim. `expected_region_revision` is compared under that lock. After the commit the
+boxes that have no vector at their item's revision are embedded and the vectors of boxes the edit
+dropped are deleted; `vector_refresh` is `{embedded, pending}` (`pending`: no engine, an unreadable
+photo, or the box moved again; the `embed` reprocess scope picks them up). A failure there never
+fails the edit. A box a person draws is minted above every id the item's claim log ever named, so an
+id is never reused.
 
 `PUT /crops/{crop_id}/regions` sets the full box list, in display order.
 An element (`BoxWriteElement`: `box_id`, `bbox_norm`, `state`, `text`; extra
@@ -1151,7 +1160,6 @@ Errors for the box routes:
 | `409 region_conflict` | stale `expected_region_revision`; the body carries `current_region_revision`, `current_box_ids` and the current `item` |
 | `409` | no region profile is active |
 | `422 too_many_boxes` | more elements than `limits.max_boxes_per_write` (`OP_REGION_MAX_BOXES_PER_WRITE`, default and ceiling 74, lowered to 49 or 37 when the project has a second or third box space; served on `GET /health` and `GET /regions/vocabulary`) |
-| `422 item_over_nested_limit` | the write would take the item to 150 nested documents (boxes, their vectors, assist attributes), or the item already holds that many and the write is not a box-list write that brings it under the limit; the body carries `limit`, `nested_docs`, `boxes` and `crop_id`. See [the schema design](../opensearch_schema_design.md) |
 | `422 region_text_disabled` | a `text` element on a profile whose `text_reader` is `none` |
 | `422` | a `state` not allowed on that route, an out-of-range or degenerate box, a new box without `bbox_norm`, a duplicate or unknown `box_id`, `no_region_visible` together with boxes, `detected` with no accepted or confirmable box |
 
