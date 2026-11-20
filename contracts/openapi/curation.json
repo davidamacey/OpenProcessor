@@ -47914,7 +47914,7 @@
     },
     "/curation/projects/{project}/classes": {
       "get": {
-        "description": "List every class in the registry, with live counts from the items index.",
+        "description": "List every class in the registry, with exact counts from the item summary. A class merged\ninto another that holds no items any more is left out.",
         "operationId": "list_classes_curation_projects__project__classes_get",
         "parameters": [
           {

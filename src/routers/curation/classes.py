@@ -4,17 +4,13 @@ from __future__ import annotations
 
 from fastapi import Depends, HTTPException
 
-from src.routers._errors import server_error
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
 from src.routers.curation._class_hotkeys import project_reserved_hotkeys
 from src.routers.curation._class_models import ClassEntry, ClassListResponse
-from src.routers.curation._common import (
-    OpenSearchDep,
-    _raw_opensearch_dep,
-    get_class_registry,
-    router,
-)
+from src.routers.curation._common import _raw_opensearch_dep, get_class_registry, router
 from src.schemas.curation.classes import ClassSourceList
-from src.services.curation.class_counts import fetch_class_counts
+from src.services.curation.class_counts import read_class_counts
 from src.services.curation.class_sources import class_source_catalog
 from src.services.curation.dataset_thresholds import adequacy, dataset_thresholds
 
@@ -34,13 +30,11 @@ async def list_class_sources() -> dict[str, list[dict[str, str]]]:
 
 
 @router.get('/classes', response_model=ClassListResponse)
-async def list_classes(opensearch: OpenSearchDep) -> ClassListResponse:
-    """List every class in the registry, with live counts from the items index."""
+async def list_classes(session: DbSessionDep) -> ClassListResponse:
+    """List every class in the registry, with exact counts from the item summary. A class merged
+    into another that holds no items any more is left out."""
     reg = await get_class_registry().snapshot()
-    try:
-        counts, _aggs = await fetch_class_counts(opensearch)
-    except Exception as exc:
-        raise server_error(503, 'opensearch unavailable', exc) from exc
+    counts = await read_class_counts(session, current_project_id())
 
     # A region-of-interest class (e.g. the active region profile's
     # region_class_name) lives as a sub-bbox on every parent item that has
@@ -79,6 +73,7 @@ async def list_classes(opensearch: OpenSearchDep) -> ClassListResponse:
                 trainable_gap=max(0, hard_min - counts.trainable(c.class_id)),
             )
             for c in reg.classes
+            if getattr(c, 'merged_into', None) is None or counts.count.get(c.class_id, 0) > 0
         ],
         thresholds=thresholds,
         reserved_hotkeys=await project_reserved_hotkeys(),
@@ -86,9 +81,9 @@ async def list_classes(opensearch: OpenSearchDep) -> ClassListResponse:
 
 
 @router.get('/classes/{class_id}', response_model=ClassEntry)
-async def get_class(class_id: int, opensearch: OpenSearchDep) -> ClassEntry:
+async def get_class(class_id: int, session: DbSessionDep) -> ClassEntry:
     """One registry class with the same live counts ``GET /classes`` reports."""
-    for entry in (await list_classes(opensearch)).classes:
+    for entry in (await list_classes(session)).classes:
         if entry.class_id == class_id:
             return entry
     raise HTTPException(status_code=404, detail=f'unknown class_id {class_id}')

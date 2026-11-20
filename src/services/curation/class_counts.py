@@ -8,9 +8,17 @@ item must never leak into training and an excluded item was deliberately removed
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.config.curation_accessors import items_index
+from src.db.repos.class_counts import class_count_rows
+from src.db.session import project_tx
+
+
+if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 
 def _validated_and(flag: str) -> dict[str, Any]:
@@ -82,3 +90,15 @@ async def fetch_class_counts(
     )
     aggs = resp.get('aggregations') or {}
     return parse_class_counts(aggs), aggs
+
+
+async def read_class_counts(session: AsyncSession, project_id: uuid.UUID) -> ClassCounts:
+    """The project's per-class counts from the summary (exact, one statement)."""
+    async with project_tx(session, project_id):
+        rows = await class_count_rows(session, project_id)
+    return ClassCounts(
+        count={r.class_id: r.total for r in rows},
+        validated={r.class_id: r.validated for r in rows},
+        validated_test_holdout={r.class_id: r.validated_test_holdout for r in rows},
+        validated_excluded={r.class_id: r.validated_excluded for r in rows},
+    )

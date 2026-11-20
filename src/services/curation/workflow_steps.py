@@ -15,10 +15,12 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from sqlalchemy import exists, func, select
 
-from src.config.curation_accessors import images_index, items_index
+from src.config.curation_accessors import items_index
 from src.db.models.jobs import Job
 from src.db.models.training import Promotion, TrainingRun
 from src.db.repos import near_dup as near_dup_repo
+from src.db.repos.photo_reads import photo_totals
+from src.db.repos.review_counts import tab_totals
 from src.db.session import project_tx
 from src.domain import job_states as js
 from src.domain.class_hotkeys import free_letters
@@ -342,20 +344,6 @@ async def gather_facts(
     classes: list[Any],
     counts: ClassCounts,
 ) -> WorkflowFacts:
-    images = int(
-        (await opensearch.count(index=images_index(), body={'query': {'match_all': {}}}))['count']
-    )
-    must, must_not, _reason = review_queries.build_tab_query(
-        'check_machine', include_test=False, text=None, max_rank=None, vector_field=None
-    )
-    unchecked = int(
-        (
-            await opensearch.count(
-                index=items_index(),
-                body={'query': {'bool': {'must': must, 'must_not': must_not}}},
-            )
-        )['count']
-    )
     must, must_not, _reason = review_queries.build_tab_query(
         'disagreements', include_test=False, text=None, max_rank=None, vector_field=None
     )
@@ -379,6 +367,10 @@ async def gather_facts(
     )
     plan = plan_adoption(await detector_census(opensearch), classes)
     async with project_tx(session, project):
+        totals = await photo_totals(session, project)
+        unchecked = (await tab_totals(session, project, ['check_machine'], include_test=False))[
+            'check_machine'
+        ]
         active, missing, below, free = class_facts(
             classes, counts, await keymap_letters(session, project)
         )
@@ -388,7 +380,7 @@ async def gather_facts(
             session, project=project, target='item', level=ITEM_LEVEL
         )
         return WorkflowFacts(
-            images=images,
+            images=totals.located + totals.unlocated,
             active_classes=active,
             hotkeys_missing=missing,
             hotkeys_free=free,
