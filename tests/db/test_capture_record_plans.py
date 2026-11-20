@@ -76,7 +76,9 @@ def test_the_capture_work_list_pages_photos_by_the_project_key_index(planner) ->
 def test_a_page_of_storage_keys_is_read_by_the_photo_primary_key(planner) -> None:
     conn, project = planner
     statement = select(Photo).where(Photo.project_id == project, any_of(Photo.photo_key, [1, 2]))
-    _assert_indexed(_explain(conn, statement), 'pk_photos')
+    # the read is project scoped: (project_id, photo_key) answers it; pk_photos (photo_key alone) is
+    # the foreign keys' target, so the two indexes do two jobs
+    _assert_indexed(_explain(conn, statement), 'ix_photos_project_photo')
 
 
 def test_the_purge_pages_photo_keys_by_the_project_key_index(planner) -> None:
