@@ -1,7 +1,8 @@
 """A project with items, vectors in its item and box spaces and a box on each item.
 
-Shared by the vector search and vector stream tests: ``world`` is a fixture of both (they list this
-module in ``pytest_plugins``). The vector tables are made for real, a vector is stored for every item
+Shared by the vector search and vector stream tests: ``search_world`` is a fixture of both (they list this
+module in ``pytest_plugins``, which registers it for the whole session, so the fixture must not be
+named ``world``: it would replace the ``world`` of ``_records_world`` in every other db test). The vector tables are made for real, a vector is stored for every item
 but every fifth, and the tables are analysed so a plan is the one a project of that size gets.
 """
 
@@ -94,7 +95,7 @@ def _seed_boxes(conn: psycopg.Connection[Any], project: uuid.UUID) -> None:
 
 
 @pytest.fixture
-def world(pg: PgDatabase) -> World:
+def search_world(pg: PgDatabase) -> World:
     """A project with ``ROWS`` items, a vector for every item but every fifth, and a box vector for each."""
     project = new_project()
     item_space, box_space = _space(project, Target.ITEM), _space(project, Target.BOX)
@@ -109,5 +110,6 @@ def world(pg: PgDatabase) -> World:
         )
         for space in (item_space, box_space):
             conn.execute(f'ANALYZE {space.vector_table}')
-        conn.execute('ANALYZE box_state')
+        for table in ('item_state', 'items', 'box_state'):
+            conn.execute(f'ANALYZE {table}')
     return World(project, item_space, box_space, item_space.dim)

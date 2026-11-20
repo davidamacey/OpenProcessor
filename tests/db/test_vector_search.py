@@ -96,15 +96,15 @@ def _no_scan_of(plans: list[str], table: str) -> None:
 
 
 def test_the_exact_path_reads_the_filtered_rows_by_key_and_sorts_by_distance(
-    pg: PgDatabase, world: World
+    pg: PgDatabase, search_world: World
 ) -> None:
-    table = world.item_space.vector_table
-    query = vector_literal([0.5] * world.dim)
+    table = search_world.item_space.vector_table
+    query = vector_literal([0.5] * search_world.dim)
     hits, plans = _plan_run(
         pg,
         lambda s: vector_search.search_exact(
             s,
-            world.project,
+            search_world.project,
             target=Target.ITEM,
             table=table,
             vector=query,
@@ -124,17 +124,17 @@ def test_the_exact_path_reads_the_filtered_rows_by_key_and_sorts_by_distance(
 
 
 def test_the_exact_path_of_a_box_space_joins_box_state_and_reads_the_box_table_by_key(
-    pg: PgDatabase, world: World
+    pg: PgDatabase, search_world: World
 ) -> None:
-    table = world.box_space.vector_table
+    table = search_world.box_space.vector_table
     hits, plans = _plan_run(
         pg,
         lambda s: vector_search.search_exact(
             s,
-            world.project,
+            search_world.project,
             target=Target.BOX,
             table=table,
-            vector=vector_literal([0.5] * world.dim),
+            vector=vector_literal([0.5] * search_world.dim),
             where=EXACT_WHERE,
             params={},
             excluded_key=None,
@@ -148,8 +148,8 @@ def test_the_exact_path_of_a_box_space_joins_box_state_and_reads_the_box_table_b
     assert {h.box_id for h in hits} == {'b1'}
 
 
-def test_the_index_path_uses_the_spaces_hnsw_index(pg: PgDatabase, world: World) -> None:
-    table = world.item_space.vector_table
+def test_the_index_path_uses_the_spaces_hnsw_index(pg: PgDatabase, search_world: World) -> None:
+    table = search_world.item_space.vector_table
     asyncio.run(build_index(table, VectorIndexSpec()))
     settings = paths.scan_settings(paths.SearchPath.ITERATIVE, LIMIT)
 
@@ -157,10 +157,10 @@ def test_the_index_path_uses_the_spaces_hnsw_index(pg: PgDatabase, world: World)
         await vector_search.apply_scan_settings(session, settings)
         return await vector_search.search_indexed(
             session,
-            world.project,
+            search_world.project,
             target=Target.ITEM,
             table=table,
-            vector=vector_literal([0.5] * world.dim),
+            vector=vector_literal([0.5] * search_world.dim),
             where=EXACT_WHERE,
             params={},
             excluded_key=None,
@@ -174,14 +174,14 @@ def test_the_index_path_uses_the_spaces_hnsw_index(pg: PgDatabase, world: World)
 
 
 def test_the_counts_probe_the_vector_table_by_key_and_stop_at_their_cap(
-    pg: PgDatabase, world: World
+    pg: PgDatabase, search_world: World
 ) -> None:
-    table = world.item_space.vector_table
+    table = search_world.item_space.vector_table
 
     async def run(session: _Session) -> tuple[int, int]:
         kept = await vector_search.count_filtered(
             session,
-            world.project,
+            search_world.project,
             target=Target.ITEM,
             table=table,
             where=EXACT_WHERE,
@@ -190,7 +190,7 @@ def test_the_counts_probe_the_vector_table_by_key_and_stop_at_their_cap(
         )
         missing = await vector_search.count_unembedded(
             session,
-            world.project,
+            search_world.project,
             target=Target.ITEM,
             table=table,
             where='',
@@ -208,9 +208,9 @@ def test_the_counts_probe_the_vector_table_by_key_and_stop_at_their_cap(
 
 
 def test_a_stored_vector_and_a_subject_are_read_by_their_unique_keys(
-    pg: PgDatabase, world: World
+    pg: PgDatabase, search_world: World
 ) -> None:
-    table = world.item_space.vector_table
+    table = search_world.item_space.vector_table
 
     async def run(session: _Session) -> Any:
         crop = (
@@ -218,10 +218,10 @@ def test_a_stored_vector_and_a_subject_are_read_by_their_unique_keys(
                 text(
                     'SELECT crop_id FROM item_state WHERE project_id = :p AND item_key % 5 = 1 LIMIT 1'
                 ),
-                {'p': world.project},
+                {'p': search_world.project},
             )
         ).scalar_one()
-        subject = await vector_search.subject_of(session, world.project, crop, 'b1')
+        subject = await vector_search.subject_of(session, search_world.project, crop, 'b1')
         assert subject is not None
         stored = await vector_search.stored_vector(session, table, subject.item_key)
         return subject, stored
@@ -235,10 +235,10 @@ def test_a_stored_vector_and_a_subject_are_read_by_their_unique_keys(
 
 
 def test_the_embedding_state_filter_probes_the_vector_table_by_key(
-    pg: PgDatabase, world: World
+    pg: PgDatabase, search_world: World
 ) -> None:
-    table = world.item_space.vector_table
-    scope = FilterScope(item_vector_table=table, item_space_id=world.item_space.id)
+    table = search_world.item_space.vector_table
+    scope = FilterScope(item_vector_table=table, item_space_id=search_world.item_space.id)
     sql = item_filter_sql(ItemFilter(embedding_state=['embedded', 'deferred']), scope)
 
     async def run(session: _Session) -> Any:
@@ -247,7 +247,7 @@ def test_the_embedding_state_filter_probes_the_vector_table_by_key(
                 'SELECT s.item_key FROM item_state s WHERE s.project_id = :search_project '
                 f'AND {sql.where} ORDER BY s.item_key LIMIT 50'
             ),
-            {**sql.params, 'search_project': world.project},
+            {**sql.params, 'search_project': search_world.project},
         )
 
     _, plans = _plan_run(pg, run)
@@ -255,17 +255,17 @@ def test_the_embedding_state_filter_probes_the_vector_table_by_key(
     assert f'on {_bare(table)}' in plans[-1], plans[-1]
 
 
-def test_a_search_under_another_projects_scope_reads_nothing(world: World) -> None:
+def test_a_search_under_another_projects_scope_reads_nothing(search_world: World) -> None:
     """Row security hides the vector rows and the item rows; the project predicate is also in the SQL."""
     other = new_project()
-    table = world.item_space.vector_table
-    query = vector_literal([0.5] * world.dim)
+    table = search_world.item_space.vector_table
+    query = vector_literal([0.5] * search_world.dim)
 
     async def run(scope: uuid.UUID) -> tuple[int, list[Any]]:
         async with async_session_factory()() as session, project_tx(session, scope):
             kept = await vector_search.count_filtered(
                 session,
-                world.project,
+                search_world.project,
                 target=Target.ITEM,
                 table=table,
                 where='',
@@ -274,7 +274,7 @@ def test_a_search_under_another_projects_scope_reads_nothing(world: World) -> No
             )
             hits = await vector_search.search_exact(
                 session,
-                world.project,
+                search_world.project,
                 target=Target.ITEM,
                 table=table,
                 vector=query,
@@ -286,7 +286,7 @@ def test_a_search_under_another_projects_scope_reads_nothing(world: World) -> No
             return kept, hits
 
     assert asyncio.run(run(other)) == (0, [])
-    own_kept, own_hits = asyncio.run(run(world.project))
+    own_kept, own_hits = asyncio.run(run(search_world.project))
     assert own_kept == 10
     assert len(own_hits) == 10
 
@@ -295,11 +295,11 @@ def test_a_search_under_another_projects_scope_reads_nothing(world: World) -> No
 
 
 def test_the_writers_probe_and_delete_the_vector_table_by_its_primary_key(
-    pg: PgDatabase, world: World
+    pg: PgDatabase, search_world: World
 ) -> None:
     """``has_current_vector`` and the delete that ``replace_vectors`` runs hold no sequential scan."""
-    table = world.item_space.vector_table
-    space = world.item_space
+    table = search_world.item_space.vector_table
+    space = search_world.item_space
     lock_key = int(table.split('.', 1)[1].split('_')[0].removeprefix('v'))
 
     _, plans = _plan_run(
@@ -332,13 +332,13 @@ def test_the_writers_probe_and_delete_the_vector_table_by_its_primary_key(
 
 
 def test_the_box_revision_read_probes_box_state_and_item_state_by_key(
-    pg: PgDatabase, world: World
+    pg: PgDatabase, search_world: World
 ) -> None:
     """The read of ``replace_box_vectors`` follows the keys it is given: no scan of ``box_state``."""
 
     async def run(session: _Session) -> Any:
         return await session.execute(
-            text(vectors.box_revisions_sql()), {'keys': [1, 2, 3], 'project': world.project}
+            text(vectors.box_revisions_sql()), {'keys': [1, 2, 3], 'project': search_world.project}
         )
 
     _, plans = _plan_run(pg, run, settings=('enable_seqscan = off',))
@@ -359,12 +359,12 @@ def test_the_box_revision_read_probes_box_state_and_item_state_by_key(
     ],
 )
 def test_a_reindex_page_walks_the_subject_keys_by_index_and_a_backfill_probes_the_vector_key(
-    pg: PgDatabase, world: World, target: Target, index: str
+    pg: PgDatabase, search_world: World, target: Target, index: str
 ) -> None:
-    space = world.box_space if target is Target.BOX else world.item_space
+    space = search_world.box_space if target is Target.BOX else search_world.item_space
     table = space.vector_table
     sql = reindex_reads.page_sql(target, table, missing_only=True)
-    params: dict[str, Any] = {'project': world.project, 'after': 0, 'limit': 64}
+    params: dict[str, Any] = {'project': search_world.project, 'after': 0, 'limit': 64}
     if target is Target.BOX:
         params['states'] = list(reindex_reads.EMBEDDED_BOX_STATES)
 
@@ -379,11 +379,11 @@ def test_a_reindex_page_walks_the_subject_keys_by_index_and_a_backfill_probes_th
 
 
 def test_the_reindex_guards_and_totals_read_by_key_and_summary(
-    pg: PgDatabase, world: World
+    pg: PgDatabase, search_world: World
 ) -> None:
     async def run(session: _Session) -> Any:
         for target in (Target.ITEM, Target.BOX, Target.FRAME):
-            params: dict[str, Any] = {'project': world.project, 'keys': [1, 2, 3]}
+            params: dict[str, Any] = {'project': search_world.project, 'keys': [1, 2, 3]}
             if target is Target.BOX:
                 params['states'] = list(reindex_reads.EMBEDDED_BOX_STATES)
             await session.execute(text(reindex_reads.revisions_sql(target)), params)
@@ -391,7 +391,7 @@ def test_the_reindex_guards_and_totals_read_by_key_and_summary(
             await session.execute(text(reindex_reads.total_sql(target)), totals)
         await session.execute(
             text(reindex_reads.by_keys_sql(Target.ITEM)),
-            {'project': world.project, 'keys': [1, 2, 3]},
+            {'project': search_world.project, 'keys': [1, 2, 3]},
         )
 
     _, plans = _plan_run(pg, run)

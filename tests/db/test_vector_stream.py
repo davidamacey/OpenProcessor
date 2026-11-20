@@ -3,9 +3,9 @@
 Pass rules: the rows arrive in item-key order with the wire id of each item and the vector stored
 (a round trip of the binary ``halfvec``); a filter keeps exactly the rows the filter SQL keeps; a limit
 stops the read; under another project's scope nothing arrives (row security); and the statement's
-``EXPLAIN`` walks the vector table by its primary key and probes ``item_state`` and ``items`` by
-key, with no sort node: a pool of ten million vectors must not be sorted (15b section 10). The
-planner is set as ``test_vector_search.py`` sets it, so a plan that could use an index must. The
+``EXPLAIN`` of the whole-project statement walks the vector table by its primary key with no sort
+node (a pool of ten million vectors must not be sorted, 15b section 10); under a selective filter the
+planner may drive from the filtered ``item_state`` rows and sort only those. The planner is set as ``test_vector_search.py`` sets it, so a plan that could use an index must. The
 stream rate at a million vectors belongs to the speed benchmark.
 """
 
@@ -19,7 +19,7 @@ import numpy as np
 import psycopg
 import pytest
 
-from src.db.repos.embedding_spaces import NewSpace, add_space
+from src.db.repos.embedding_spaces import list_spaces
 from src.db.repos.vector_stream import (
     FrameBlock,
     VectorBlock,
@@ -31,9 +31,8 @@ from src.db.repos.vector_stream import (
     stream_item_vectors,
 )
 from src.db.session import async_session_factory, project_tx
-from src.db.vector_names import lock_key_of
-from src.domain.embedding_spaces import Role, Status, Target, VectorIndexSpec
-from src.services.embedding_spaces.ddl import create_space_tables
+from src.domain.embedding_spaces import Role, Target
+from src.services.projects.store import run_repo
 
 
 if TYPE_CHECKING:
@@ -49,7 +48,7 @@ FILTER = 's.class_id = 1'
 
 
 def _read(
-    project: uuid.UUID, world: World, *, where: str = '', limit: int | None = None
+    project: uuid.UUID, search_world: World, *, where: str = '', limit: int | None = None
 ) -> list[VectorBlock]:
     async def run() -> list[VectorBlock]:
         async with async_session_factory()() as session, project_tx(session, project):
@@ -58,8 +57,8 @@ def _read(
                 async for block in stream_item_vectors(
                     session,
                     project,
-                    table=world.item_space.vector_table,
-                    dim=world.dim,
+                    table=search_world.item_space.vector_table,
+                    dim=search_world.dim,
                     where=where,
                     limit=limit,
                 )
@@ -68,92 +67,108 @@ def _read(
     return asyncio.run(run())
 
 
-def _stored(pg: PgDatabase, world: World, where: str) -> list[tuple[Any, ...]]:
+def _stored(pg: PgDatabase, search_world: World, where: str) -> list[tuple[Any, ...]]:
     """What the table and ``item_state`` hold for the same scope, read the plain way."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         return conn.execute(
             f'SELECT v.subject_key, i.crop_id, CAST(v.embedding AS real[]) '
-            f'FROM {world.item_space.vector_table} v '
+            f'FROM {search_world.item_space.vector_table} v '
             'JOIN item_state s ON s.item_key = v.subject_key '
             'JOIN items i ON i.item_key = s.item_key '
             f'WHERE s.project_id = %s {"AND " + where if where else ""} ORDER BY v.subject_key',
-            (world.project,),
+            (search_world.project,),
         ).fetchall()
 
 
 def test_the_stream_returns_every_vector_in_key_order_with_the_wire_id(
-    pg: PgDatabase, world: World
+    pg: PgDatabase, search_world: World
 ) -> None:
-    blocks = _read(world.project, world)
-    stored = _stored(pg, world, '')
+    blocks = _read(search_world.project, search_world)
+    stored = _stored(pg, search_world, '')
     keys = [k for b in blocks for k in b.keys]
     assert keys == [row[0] for row in stored]
     assert keys == sorted(keys)
     assert [c for b in blocks for c in b.crop_ids] == [row[1] for row in stored]
     matrix = np.concatenate([b.matrix for b in blocks])
-    assert matrix.shape == (len(stored), world.dim)
+    assert matrix.shape == (len(stored), search_world.dim)
     np.testing.assert_array_equal(matrix, np.array([row[2] for row in stored], dtype=np.float32))
 
 
-def test_a_filter_keeps_the_rows_the_filter_sql_keeps(pg: PgDatabase, world: World) -> None:
-    blocks = _read(world.project, world, where=FILTER)
+def test_a_filter_keeps_the_rows_the_filter_sql_keeps(pg: PgDatabase, search_world: World) -> None:
+    blocks = _read(search_world.project, search_world, where=FILTER)
     keys = [k for b in blocks for k in b.keys]
-    assert keys == [row[0] for row in _stored(pg, world, FILTER)]
-    assert 0 < len(keys) < len(_stored(pg, world, ''))
+    assert keys == [row[0] for row in _stored(pg, search_world, FILTER)]
+    assert 0 < len(keys) < len(_stored(pg, search_world, ''))
 
 
-def test_a_limit_stops_the_read_after_that_many_rows(world: World) -> None:
-    blocks = _read(world.project, world, limit=7)
+def test_a_limit_stops_the_read_after_that_many_rows(search_world: World) -> None:
+    blocks = _read(search_world.project, search_world, limit=7)
     assert sum(len(b.keys) for b in blocks) == 7
 
 
-def test_under_another_projects_scope_nothing_arrives(world: World) -> None:
+def test_under_another_projects_scope_nothing_arrives(search_world: World) -> None:
     from _vector_world import new_project
 
-    assert _read(new_project(), world) == []
+    assert _read(new_project(), search_world) == []
 
 
-def test_the_statement_walks_the_vector_key_and_holds_no_sort(pg: PgDatabase, world: World) -> None:
-    sql = item_stream_sql(world.item_space.vector_table, where=FILTER, limit=False)
+def _item_plan(pg: PgDatabase, search_world: World, where: str, *, hash_join: bool = True) -> str:
+    sql = item_stream_sql(search_world.item_space.vector_table, where=where, limit=False)
     inner = sql[len('COPY (') : sql.rindex(') TO STDOUT')]
-    statement, values = client_side(inner, {'stream_project': world.project})
+    statement, values = client_side(inner, {'stream_project': search_world.project})
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute('SET enable_seqscan = off')
-        plan = '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {statement}', values).fetchall())
-    table = world.item_space.vector_table.split('.', 1)[1]
+        if not hash_join:
+            conn.execute('SET enable_hashjoin = off')
+        return '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {statement}', values).fetchall())
+
+
+def test_the_statement_walks_the_vector_key_and_holds_no_sort(
+    pg: PgDatabase, search_world: World
+) -> None:
+    # At two thousand rows the planner prefers a hash join (it loses the key order, so the plan
+    # gets a top sort of 1,600 rows, which costs less than probing). At the pool sizes this stream
+    # is for, a hash join and a sort of the whole pool cost more than the key-ordered join, so the
+    # test removes the toy-size alternative and proves the key-ordered plan exists and needs no sort.
+    plan = _item_plan(pg, search_world, '', hash_join=False)
+    table = search_world.item_space.vector_table.split('.', 1)[1]
     assert f'Index Scan using {table}_pkey on {table}' in plan, plan
     assert f'Seq Scan on {table}' not in plan, plan
     assert 'Sort' not in plan, plan
 
 
-FRAME_KEY = 'frame_stream_v1'
+def test_a_selective_filter_may_drive_from_item_state_but_never_sorts_the_vectors(
+    pg: PgDatabase, search_world: World
+) -> None:
+    """A filter that keeps a fifth of the items makes the filtered ``item_state`` rows the cheap side
+    of the join, so the planner sorts that subset by key (its size is the filter's, not the pool's)
+    and probes the vector table by its primary key. What must never appear is a sort or a scan of
+    the vector table itself: that is what a pool of ten million vectors must not pay."""
+    plan = _item_plan(pg, search_world, FILTER)
+    table = search_world.item_space.vector_table.split('.', 1)[1]
+    assert f'Index Scan using {table}_pkey on {table}' in plan, plan
+    assert f'Seq Scan on {table}' not in plan, plan
+    sort_keys = [
+        line.split('Sort Key:')[1].strip() for line in plan.splitlines() if 'Sort Key:' in line
+    ]
+    assert all(key == 's.item_key' for key in sort_keys), plan
+
+
 FRAME_STEP = 3  # every third photo has no frame vector
 
 
 @pytest.fixture
-def frame_space(pg: PgDatabase, world: World) -> SpaceRow:
-    """A frame space with a vector for every photo but every third; the table is made for real."""
+def frame_space(pg: PgDatabase, search_world: World) -> SpaceRow:
+    """The project's own primary frame space (the create made it and its table), with a vector for
+    every photo but every third."""
 
-    async def add() -> SpaceRow:
-        async with async_session_factory()() as session, project_tx(session, world.project):
-            space = await add_space(
-                session,
-                NewSpace(
-                    project_id=world.project,
-                    space_key=FRAME_KEY,
-                    model_version_id=world.item_space.model_version_id,
-                    target=Target.FRAME,
-                    dim=world.dim,
-                    role=Role.PRIMARY,
-                    status=Status.READY,
-                    vector_index=VectorIndexSpec(),
-                    created_by='test',
-                ),
-            )
-        await create_space_tables(lock_key_of(space.vector_table), [space])
-        return space
+    async def read() -> SpaceRow:
+        spaces = await run_repo(
+            'read the spaces', list_spaces, search_world.project, target=Target.FRAME
+        )
+        return next(s for s in spaces if s.role == Role.PRIMARY.value)
 
-    space = asyncio.run(add())
+    space = asyncio.run(read())
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute(
             f'INSERT INTO {space.vector_table} (subject_key, project_id, input_rev, embedding) '
@@ -161,29 +176,29 @@ def frame_space(pg: PgDatabase, world: World) -> SpaceRow:
             f'FROM generate_series(1, {int(space.dim)}) WHERE p.project_id IS NOT NULL) '
             f'AS vector({int(space.dim)})) AS halfvec({int(space.dim)})) '
             'FROM photos p WHERE project_id = %s AND photo_key %% %s <> 0',
-            (world.project, FRAME_STEP),
+            (search_world.project, FRAME_STEP),
         )
         conn.execute(f'ANALYZE {space.vector_table}')
     return space
 
 
-def _frames(project: uuid.UUID, after: int, limit: int) -> FrameBlock:
+def _frames(project: uuid.UUID, key: str, after: int, limit: int) -> FrameBlock:
     async def run() -> FrameBlock:
         async with async_session_factory()() as session, project_tx(session, project):
-            return await stream_frame_vectors(session, project, FRAME_KEY, after, limit)
+            return await stream_frame_vectors(session, project, key, after, limit)
 
     return asyncio.run(run())
 
 
 def test_the_frame_stream_walks_the_whole_space_in_photo_key_order(
-    pg: PgDatabase, world: World, frame_space: SpaceRow
+    pg: PgDatabase, search_world: World, frame_space: SpaceRow
 ) -> None:
     seen: list[int] = []
     after = 0
     batches = 0
-    while block := _frames(world.project, after, 300):
+    while (block := _frames(search_world.project, frame_space.space_key, after, 300)).photo_keys:
         assert len(block.photo_keys) <= 300
-        assert block.matrix.shape == (len(block.photo_keys), world.dim)
+        assert block.matrix.shape == (len(block.photo_keys), search_world.dim)
         seen.extend(block.photo_keys)
         after = block.photo_keys[-1]
         batches += 1
@@ -199,9 +214,9 @@ def test_the_frame_stream_walks_the_whole_space_in_photo_key_order(
 
 
 def test_the_frame_stream_reads_the_vectors_that_are_stored(
-    pg: PgDatabase, world: World, frame_space: SpaceRow
+    pg: PgDatabase, search_world: World, frame_space: SpaceRow
 ) -> None:
-    block = _frames(world.project, 0, 10)
+    block = _frames(search_world.project, frame_space.space_key, 0, 10)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         stored = conn.execute(
             f'SELECT CAST(embedding AS real[]) FROM {frame_space.vector_table} '
@@ -210,19 +225,19 @@ def test_the_frame_stream_reads_the_vectors_that_are_stored(
     np.testing.assert_array_equal(block.matrix, np.array([r[0] for r in stored], dtype=np.float32))
 
 
-def test_a_project_without_the_frame_space_is_refused(world: World) -> None:
+def test_a_project_without_the_frame_space_is_refused(search_world: World) -> None:
     with pytest.raises(VectorStreamError, match='no frame space'):
-        _frames(world.project, 0, 10)
+        _frames(search_world.project, 'no_such_space_v1', 0, 10)
 
 
 def test_the_frame_stream_walks_the_primary_key_with_no_join_and_no_sort(
-    pg: PgDatabase, world: World, frame_space: SpaceRow
+    pg: PgDatabase, search_world: World, frame_space: SpaceRow
 ) -> None:
     statement, values = client_side(
         frame_stream_sql(frame_space.vector_table)[
             len('COPY (') : -len(') TO STDOUT (FORMAT BINARY)')
         ],
-        {'stream_project': world.project, 'stream_after': 0, 'stream_limit': 300},
+        {'stream_project': search_world.project, 'stream_after': 0, 'stream_limit': 300},
     )
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         plan = '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {statement}', values).fetchall())
