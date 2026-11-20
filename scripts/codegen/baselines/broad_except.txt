@@ -59,7 +59,6 @@ src/services/curation/index_bootstrap.py	2	bootstrap boundary: any migration or 
 src/services/curation/item_delete.py	1	delete boundary: the failure is recorded per crop id in errors
 src/services/curation/open_vocab_ingest.py	1	best-effort scheduling: any failure (config, OpenSearch, drain start) must not fail the ingest, logged and returns False
 src/services/curation/ops_metrics_refresh.py	3	metrics refresh boundary: one bad project, chunk or tick is logged and must not stop the loop
-src/services/curation/region_box_refresh.py	1	encoder boundary: any embed failure leaves boxes pending and never fails the edit
 src/services/curation/region_dependency_health.py	2	status endpoint boundary: an unreachable Triton or a raising segmenter checker is reported as unavailable, never a 500
 src/services/curation/region_test_run.py	1	test-run leg boundary: a detector failure of any kind is reported as leg status error
 src/services/curation/reprocess_images.py	2	per-scope and per-image boundary: any failure is counted as failed and the batch continues

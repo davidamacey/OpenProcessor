@@ -24,7 +24,7 @@ from src.config import get_region_fields
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_models import VlmCombinedReply
 
-from .test_region_pending_verification import SIBLING_BBOX, _seed_via_real_put_route
+from .test_region_pending_verification import SIBLING_BBOX, _seed_after_a_human_proposes_a_box
 
 
 if TYPE_CHECKING:
@@ -53,7 +53,7 @@ class TestConcurrentMoveDuringVerification:
     async def test_human_move_mid_verification_survives_the_stale_merge(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        seeded = _seed_via_real_put_route()
+        seeded = _seed_after_a_human_proposes_a_box()
         fake_os = _FakeOpenSearch({'c1': seeded}, search_delay=0.0, lag_searches=0)
 
         calls: list[int] = []
@@ -106,7 +106,7 @@ class TestConcurrentDeleteDuringVerification:
     async def test_human_delete_mid_verification_stays_deleted(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        seeded = _seed_via_real_put_route()
+        seeded = _seed_after_a_human_proposes_a_box()
         fake_os = _FakeOpenSearch({'c1': seeded}, search_delay=0.0, lag_searches=0)
 
         calls: list[int] = []

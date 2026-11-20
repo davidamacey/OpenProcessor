@@ -25,7 +25,11 @@ from src.config import TERMINAL_STATUSES, get_region_fields
 from src.config.region_state import RegionStatus
 from src.services.labeling.vlm_models import VlmCombinedReply
 
-from .test_region_pending_verification import PROPOSED_BBOX, SIBLING_BBOX, _seed_via_real_put_route
+from .test_region_pending_verification import (
+    PROPOSED_BBOX,
+    SIBLING_BBOX,
+    _seed_after_a_human_proposes_a_box,
+)
 
 
 if TYPE_CHECKING:
@@ -42,7 +46,7 @@ class TestNotVisibleReachesTerminalStatus:
     async def test_region_visible_false_terminates_instead_of_livelocking(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        seeded = _seed_via_real_put_route()
+        seeded = _seed_after_a_human_proposes_a_box()
         fake_os = _FakeOpenSearch({'c1': seeded}, search_delay=0.0, lag_searches=0)
 
         reply = VlmCombinedReply(img_id='c1', region_visible=False, region_boxes=[])

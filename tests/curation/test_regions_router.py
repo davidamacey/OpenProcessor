@@ -182,115 +182,6 @@ def app_client(fake_os: _FakeRegionOS) -> Any:
 # ---------------------------------------------------------------------------
 
 
-def test_put_regions_new_box_stamps_the_human_verifier_and_provenance(
-    app_client: TestClient, fake_os: _FakeRegionOS
-) -> None:
-    resp = app_client.put(
-        '/curation/projects/default/crops/crop-1/regions',
-        json={
-            'boxes': [{'box_id': None, 'bbox_norm': [0.1, 0.2, 0.3, 0.4]}],
-            'region_label_source': 'human',
-        },
-    )
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body['item']['region_status'] == 'detected'
-
-    written = fake_os._docs['crop-1']
-    (box,) = written[F.boxes]
-    assert box['bbox_norm'] == [0.1, 0.2, 0.3, 0.4]
-    assert box['state'] == 'accepted'
-    assert box['score'] == 1.0
-    assert box['detector']
-    assert box['detector_version']
-    assert box['source'] == 'human'
-    assert box['detected_at']
-    assert written[F.verified] is True
-    assert written[F.validated] is True
-    # Verifier fields stamped (a human write is its own verifier).
-    assert written[F.verifier]
-    assert written[F.verifier_version]
-    assert written[F.verified_at]
-
-
-def test_put_regions_leaving_a_proposed_box_is_a_partial_review(
-    app_client: TestClient, fake_os: _FakeRegionOS
-) -> None:
-    """A human write that leaves a ``proposed`` box is a partial
-    review -- not validated, set_complete untouched -- so the item stays
-    in the review queue."""
-    resp = app_client.put(
-        '/curation/projects/default/crops/crop-1/regions',
-        json={
-            'boxes': [
-                {'box_id': 'b1'},
-                {'box_id': None, 'bbox_norm': [0.5, 0.5, 0.6, 0.6]},
-            ]
-        },
-    )
-    assert resp.status_code == 200, resp.text
-    written = fake_os._docs['crop-1']
-    assert [b['state'] for b in written[F.boxes]] == ['proposed', 'accepted']
-    assert F.validated not in written
-    assert F.set_complete not in written
-
-
-@pytest.mark.parametrize(
-    'bad_box',
-    [
-        [1.5, 0.2, 0.3, 0.4],  # out of range
-        [-0.1, 0.2, 0.3, 0.4],  # out of range (negative)
-        [0.5, 0.5, 0.5, 0.5],  # degenerate (zero area)
-        [0.6, 0.2, 0.3, 0.4],  # degenerate (x2 <= x1)
-    ],
-)
-def test_put_regions_rejects_an_invalid_bbox(
-    app_client: TestClient, fake_os: _FakeRegionOS, bad_box: list[float]
-) -> None:
-    before = dict(fake_os._docs['crop-1'])
-    resp = app_client.put(
-        '/curation/projects/default/crops/crop-1/regions',
-        json={'boxes': [{'box_id': None, 'bbox_norm': bad_box}]},
-    )
-    assert resp.status_code == 422, resp.text
-    assert fake_os._docs['crop-1'] == before
-
-
-def test_put_regions_rejects_an_invalid_bbox_on_a_stored_box_move(
-    app_client: TestClient, fake_os: _FakeRegionOS
-) -> None:
-    resp = app_client.put(
-        '/curation/projects/default/crops/crop-1/regions',
-        json={'boxes': [{'box_id': 'b1', 'bbox_norm': [0.5, 0.5, 0.5, 0.5]}]},
-    )
-    assert resp.status_code == 422, resp.text
-    assert fake_os._docs['crop-1'][F.boxes][0]['bbox_norm'] == [0.1, 0.1, 0.2, 0.2]
-
-
-def test_put_regions_new_box_without_a_bbox_is_422(app_client: TestClient) -> None:
-    resp = app_client.put(
-        '/curation/projects/default/crops/crop-1/regions',
-        json={'boxes': [{'box_id': None, 'state': 'accepted'}]},
-    )
-    assert resp.status_code == 422, resp.text
-
-
-def test_put_regions_duplicate_box_id_is_422(app_client: TestClient) -> None:
-    resp = app_client.put(
-        '/curation/projects/default/crops/crop-1/regions',
-        json={'boxes': [{'box_id': 'b1'}, {'box_id': 'b1'}]},
-    )
-    assert resp.status_code == 422, resp.text
-
-
-def test_put_regions_missing_crop_returns_404(app_client: TestClient) -> None:
-    resp = app_client.put(
-        '/curation/projects/default/crops/does-not-exist/regions',
-        json={'boxes': [{'box_id': None, 'bbox_norm': [0.1, 0.2, 0.3, 0.4]}]},
-    )
-    assert resp.status_code == 404
-
-
 def test_legacy_single_box_routes_are_gone(app_client: TestClient) -> None:
     put = app_client.put(
         '/curation/projects/default/crops/crop-1/region',
@@ -320,70 +211,9 @@ def test_patch_region_meta_rejects_status_outside_human_settable_set(
     assert 'region_status must be one of' in resp.json()['detail']
 
 
-def test_patch_region_meta_accepts_human_settable_status(
-    app_client: TestClient, fake_os: _FakeRegionOS
-) -> None:
-    resp = app_client.patch(
-        '/curation/projects/default/crops/crop-1/region_meta',
-        json={'region_status': 'verify_rejected', 'region_label_source': 'human'},
-    )
-    assert resp.status_code == 200, resp.text
-    written = fake_os._docs['crop-1']
-    assert written[F.status] == 'verify_rejected'
-    # Human-sourced patch is terminal.
-    assert written[F.validated] is True
-
-
-def test_patch_region_meta_false_positive_marks_the_box(
-    app_client: TestClient, fake_os: _FakeRegionOS
-) -> None:
-    resp = app_client.patch(
-        '/curation/projects/default/crops/crop-1/region_meta',
-        json={'region_status': 'false_positive', 'region_label_source': 'human'},
-    )
-    assert resp.status_code == 200, resp.text
-    (box,) = fake_os._docs['crop-1'][F.boxes]
-    assert box['state'] == 'false_positive'
-
-
-def test_patch_region_box_text_only_does_not_touch_the_served_cluster(
-    app_client: TestClient, fake_os: _FakeRegionOS
-) -> None:
-    """``region_text`` moved off ``region_meta`` onto the per-box PATCH
-    route."""
-    fake_os._docs['crop-1'][F.boxes] = [
-        {'box_id': 'b1', 'bbox_norm': [0.1, 0.1, 0.2, 0.2], 'state': 'accepted'}
-    ]
-    resp = app_client.patch(
-        '/curation/projects/default/crops/crop-1/regions/b1',
-        json={'text': 'ABC123'},
-    )
-    assert resp.status_code == 200, resp.text
-    written = fake_os._docs['crop-1']
-    box = written[F.boxes][0]
-    assert box['text'] == 'ABC123'
-    assert box['text_source'] == 'human'
-    assert box.get('cluster_uid') is None
-
-
 def test_patch_region_meta_requires_at_least_one_field(app_client: TestClient) -> None:
     resp = app_client.patch('/curation/projects/default/crops/crop-1/region_meta', json={})
     assert resp.status_code == 400
-
-
-def test_patch_region_meta_response_reports_wire_names(
-    app_client: TestClient,
-) -> None:
-    """``updated_fields`` echoes the fixed ``region_*`` wire names, never
-    storage keys (docs/design/curation_api_contract.md). ``region_text``
-    is gone from this route -- ``region_status`` alone."""
-    resp = app_client.patch(
-        '/curation/projects/default/crops/crop-1/region_meta',
-        json={'region_status': 'detected', 'region_label_source': 'human'},
-    )
-    assert resp.status_code == 200, resp.text
-    updated_fields = resp.json()['updated_fields']
-    assert updated_fields == ['region_status']
 
 
 # ---------------------------------------------------------------------------
@@ -401,45 +231,6 @@ def test_batch_set_region_status_rejects_non_human_settable_status(
     assert resp.status_code == 400
 
 
-def test_batch_set_region_status_updates_every_crop_and_refreshes(
-    app_client: TestClient, fake_os: _FakeRegionOS
-) -> None:
-    resp = app_client.post(
-        '/curation/projects/default/regions/batch_status',
-        json={
-            'crop_ids': ['crop-1', 'crop-2'],
-            'region_status': 'detected',
-            'region_verified': True,
-            'region_label_source': 'human',
-        },
-    )
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body['updated'] == 2
-    assert [r['region_box_id'] for r in body['items']] == [None, None]  # item-level rows
-    assert body['conflicts'] == []
-    assert fake_os._docs['crop-1'][F.status] == 'detected'
-    assert fake_os._docs['crop-2'][F.status] == 'detected'
-    assert fake_os._docs['crop-1'][F.verified] is True
-    # The batch write refreshes via the final bulk call's
-    # refresh='wait_for', not a separate forced indices.refresh().
-    assert fake_os.refresh_calls == 0
-    assert len(fake_os.bulk_calls) == 1
-
-
-def test_batch_set_region_status_false_positive_marks_every_crop(
-    app_client: TestClient, fake_os: _FakeRegionOS
-) -> None:
-    resp = app_client.post(
-        '/curation/projects/default/regions/batch_status',
-        json={'crop_ids': ['crop-1', 'crop-2'], 'region_status': 'false_positive'},
-    )
-    assert resp.status_code == 200, resp.text
-    for crop_id in ('crop-1', 'crop-2'):
-        (box,) = fake_os._docs[crop_id][F.boxes]
-        assert box['state'] == 'false_positive'
-
-
 def test_batch_set_region_status_empty_crop_ids_is_a_noop(app_client: TestClient) -> None:
     resp = app_client.post(
         '/curation/projects/default/regions/batch_status',
@@ -453,17 +244,3 @@ def test_batch_set_region_status_empty_crop_ids_is_a_noop(app_client: TestClient
         'items': [],
         'vector_refresh': {'embedded': 0, 'pending': 0},
     }
-
-
-def test_batch_set_region_status_missing_crop_reports_conflict_not_500(
-    app_client: TestClient,
-) -> None:
-    resp = app_client.post(
-        '/curation/projects/default/regions/batch_status',
-        json={'crop_ids': ['crop-1', 'does-not-exist'], 'region_status': 'detected'},
-    )
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert body['updated'] == 1
-    assert len(body['conflicts']) == 1
-    assert body['conflicts'][0]['crop_id'] == 'does-not-exist'

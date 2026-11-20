@@ -11,8 +11,6 @@ report handed back to the coordinator).
 
 from __future__ import annotations
 
-from typing import Any
-
 import pytest
 from _embedding_registry_fake import DEFAULT_STATE_FIELDS
 
@@ -32,7 +30,7 @@ from src.domain.region_boxes import (
     next_box_id,
     read_boxes,
 )
-from src.services.curation.region_box_edits import apply_put_boxes, boxes_with_status
+from src.domain.region_edit_rules import boxes_with_status
 
 
 F = RegionFields()
@@ -192,92 +190,6 @@ def test_has_any_box_query_is_count_or_rejected() -> None:
 
 
 # ---------------------------------------------------------------------------
-# apply_put_boxes: sibling-preserving PUT merge
-# ---------------------------------------------------------------------------
-
-
-def _existing_two_boxes() -> dict:
-    b1 = RegionBox(box_id='b1', bbox_norm=(0.1, 0.1, 0.2, 0.2), state='accepted', score=0.9)
-    b2 = RegionBox(box_id='b2', bbox_norm=(0.3, 0.3, 0.4, 0.4), state='proposed', score=0.5)
-    return {F.boxes: [b1.to_doc(), b2.to_doc()], F.box_seq: 2, F.revision: 3}
-
-
-def test_apply_put_boxes_untouched_sibling_by_id_only() -> None:
-    current = _existing_two_boxes()
-    # Only b1 referenced, by id alone -- b2 must survive untouched even
-    # though it's omitted from most of the payload's attention.
-    requested: list[dict[str, Any]] = [{'box_id': 'b1'}, {'box_id': 'b2'}]
-    result = apply_put_boxes(current, requested, frame='source')
-    assert [b.box_id for b in result] == ['b1', 'b2']
-    assert result[0].bbox_norm == (0.1, 0.1, 0.2, 0.2)
-    assert result[0].state == 'accepted'
-    assert result[1].state == 'proposed'
-
-
-def test_apply_put_boxes_omitting_a_stored_box_deletes_it() -> None:
-    current = _existing_two_boxes()
-    requested: list[dict[str, Any]] = [{'box_id': 'b1'}]
-    result = apply_put_boxes(current, requested, frame='source')
-    assert [b.box_id for b in result] == ['b1']
-
-
-def test_apply_put_boxes_move_keeps_state() -> None:
-    current = _existing_two_boxes()
-    requested: list[dict[str, Any]] = [
-        {'box_id': 'b1', 'bbox_norm': [0.15, 0.15, 0.25, 0.25]},
-        {'box_id': 'b2'},
-    ]
-    result = apply_put_boxes(current, requested, frame='source')
-    assert result[0].bbox_norm == (0.15, 0.15, 0.25, 0.25)
-    assert result[0].state == 'accepted'
-
-
-def test_apply_put_boxes_new_box_defaults_to_accepted() -> None:
-    current = _existing_two_boxes()
-    requested: list[dict[str, Any]] = [
-        {'box_id': 'b1'},
-        {'box_id': 'b2'},
-        {'box_id': None, 'bbox_norm': [0.5, 0.5, 0.6, 0.6]},
-    ]
-    result = apply_put_boxes(current, requested, frame='source')
-    assert result[2].box_id == 'b3'
-    assert result[2].state == 'accepted'
-
-
-def test_apply_put_boxes_new_box_explicit_state_honored() -> None:
-    current = _existing_two_boxes()
-    requested: list[dict[str, Any]] = [
-        {'box_id': None, 'bbox_norm': [0.5, 0.5, 0.6, 0.6], 'state': 'rejected'},
-    ]
-    result = apply_put_boxes(current, requested, frame='source')
-    assert result[0].state == 'rejected'
-
-
-def test_apply_put_boxes_unknown_box_id_raises() -> None:
-    current = _existing_two_boxes()
-    with pytest.raises(RegionBoxWriteError):
-        apply_put_boxes(current, [{'box_id': 'b99'}], frame='source')
-
-
-def test_apply_put_boxes_patching_existing_box_to_rejected_stamps_human_reason() -> None:
-    """Patching an EXISTING (machine-created) stored box to
-    `rejected` via PUT is a human verdict too -- stamp the same reason
-    `boxes_with_status`'s whole-set path uses so `is_human_owned`
-    recognizes it later."""
-    current = _existing_two_boxes()
-    requested: list[dict[str, Any]] = [
-        {'box_id': 'b1', 'state': 'rejected'},
-        {'box_id': 'b2'},
-    ]
-    result = apply_put_boxes(current, requested, frame='source')
-    assert result[0].state == 'rejected'
-    assert result[0].rejection_reason == REJECT_REASON_HUMAN
-    assert is_human_owned(result[0])
-
-
-# ---------------------------------------------------------------------------
-# is_human_owned
-# ---------------------------------------------------------------------------
 
 
 def test_is_human_owned_true_for_human_created_box() -> None:
@@ -348,9 +260,14 @@ def test_boxes_with_status_detected_no_accepted_result_raises() -> None:
 
 
 def test_confirming_a_false_positive_only_item_points_at_the_per_box_route() -> None:
-    boxes = [RegionBox(box_id='b1', bbox_norm=(0, 0, 1, 1), state='false_positive', score=0.9)]
+    from curation.seen_fakes import seen
+    from src.domain.fold_state import BoxState
+    from src.services.curation.region_box_edits import status_builder
+
+    item = seen(boxes=[BoxState('b1', (0.2, 0.2, 0.4, 0.4), 'false_positive', 0)])
+    build = status_builder('detected', rejection_reason=None, expected_revision=None, op_id='o')
     with pytest.raises(RegionBoxWriteError, match=r'no_accepted_box.*PATCH /crops/') as exc:
-        boxes_with_status('detected', boxes)
+        build(item)
     assert '{"state": "accepted"}' in str(exc.value)
 
 

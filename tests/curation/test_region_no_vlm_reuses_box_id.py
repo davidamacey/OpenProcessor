@@ -20,7 +20,11 @@ import pytest
 from curation.region_cascade_helpers import _FakeOpenSearch
 from src.config import get_region_fields
 
-from .test_region_pending_verification import PROPOSED_BBOX, SIBLING_BBOX, _seed_via_real_put_route
+from .test_region_pending_verification import (
+    PROPOSED_BBOX,
+    SIBLING_BBOX,
+    _seed_after_a_human_proposes_a_box,
+)
 from .test_region_text_worker import _drive
 
 
@@ -38,7 +42,7 @@ class TestNoVlmPathReusesStoredBoxId:
     async def test_accept_without_vlm_reuses_the_stored_proposed_box_id(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        seeded = _seed_via_real_put_route()
+        seeded = _seed_after_a_human_proposes_a_box()
         fake_os = _FakeOpenSearch({'c1': seeded}, search_delay=0.0, lag_searches=0)
 
         await _drive(

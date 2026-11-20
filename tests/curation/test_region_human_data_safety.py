@@ -17,7 +17,11 @@ from src.routers.curation import _raw_opensearch_dep, router as curation_router
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_models import VlmCombinedReply
 
-from .test_region_pending_verification import ITEM_BBOX, PROPOSED_BBOX, _seed_via_real_put_route
+from .test_region_pending_verification import (
+    ITEM_BBOX,
+    PROPOSED_BBOX,
+    _seed_after_a_human_proposes_a_box,
+)
 from .test_region_text_worker import _drive
 
 
@@ -43,7 +47,7 @@ def _accept(text: str) -> VlmCombinedReply:
 async def test_reverify_keeps_cluster_text_and_provenance_and_files_no_human_chain_entry(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seeded = _seed_via_real_put_route()
+    seeded = _seed_after_a_human_proposes_a_box()
     (b3,) = [b for b in seeded[F.boxes] if b['box_id'] == 'b3']
     b3.update(
         cluster_uid='uid-5',
@@ -83,7 +87,7 @@ async def test_reverify_keeps_cluster_text_and_provenance_and_files_no_human_cha
 async def test_a_human_move_racing_a_vlm_verdict_leaves_no_verified_result(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seeded = _seed_via_real_put_route()
+    seeded = _seed_after_a_human_proposes_a_box()
     fake_os = _FakeOpenSearch({'c1': seeded}, search_delay=0.0, lag_searches=0)
     moved = [0.31, 0.61, 0.62, 0.77]
     calls: list[int] = []

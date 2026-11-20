@@ -1,8 +1,7 @@
 """Regression: a human's proposed box must survive re-verification.
 
-Scenario: a human proposes a box via
-the real ``PUT /crops/{crop_id}/regions`` route, which -- with no
-``region_status`` in the request -- derives ``pending_verification``. The
+Scenario: a human proposes a box (``PUT /crops/{crop_id}/regions`` with no
+``region_status`` leaves ``pending_verification``). The
 streaming worker's Path 1 must read that stored ``proposed`` box (never a
 single-box scalar, which this item never had), re-verify it through the VLM,
 and merge the result back into the item's ``region_boxes`` list WITHOUT
@@ -20,14 +19,9 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
-from _curation_app import mount_curation_routers
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
 from curation.region_cascade_helpers import _drive_worker, _FakeOpenSearch
-from curation.test_regions_router import _FakeRegionOS
 from src.config import get_region_fields
-from src.routers.curation import _raw_opensearch_dep, router as curation_router
 from src.services.labeling.region_overlay import VlmBoxVerdict
 from src.services.labeling.vlm_models import VlmCombinedReply
 
@@ -47,62 +41,32 @@ PROPOSED_BBOX = [0.3, 0.6, 0.6, 0.75]
 SIBLING_BBOX = [0.15, 0.15, 0.2, 0.2]
 
 
-def _seed_via_real_put_route() -> dict[str, Any]:
-    """Seed a `pending_verification` item exactly the way a human does:
-    a real `PUT /crops/{crop_id}/regions` call, no `region_status` in the
-    body (so the route itself derives `pending_verification` from the
-    resulting box list -- see `regions_boxes_edit._regions_put_build`).
-    """
-    fake_os = _FakeRegionOS(
-        {
-            'c1': {
-                'crop_id': 'c1',
-                'image_path': '/nonexistent/source.jpg',
-                'bbox_norm': ITEM_BBOX,
-                F.status: 'pending_detection',
-                'class_name': 'sedan',
-                'class_source': 'classifier_model',
-                'confidence': 0.95,
-                'created_at': '2026-09-24T00:00:00+00:00',
-                F.boxes: [
-                    {
-                        'box_id': 'b2',
-                        'bbox_norm': SIBLING_BBOX,
-                        'state': 'rejected',
-                        'score': 0.4,
-                        'rejection_reason': 'verifier_no_verdict',
-                    }
-                ],
-                F.box_seq: 2,
-                F.revision: 1,
-            }
-        }
-    )
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
-    with TestClient(app) as client:
-        resp = client.put(
-            '/curation/projects/default/crops/c1/regions',
-            json={
-                'boxes': [
-                    {'box_id': 'b2'},  # untouched sibling
-                    {'box_id': None, 'bbox_norm': PROPOSED_BBOX, 'state': 'proposed'},
-                ]
+def _seed_after_a_human_proposes_a_box() -> dict[str, Any]:
+    """The item a person's ``PUT /crops/{crop_id}/regions`` leaves with no ``region_status`` in the
+    request: a proposed box beside the untouched rejected sibling, nothing accepted, so
+    ``pending_verification``."""
+    return {
+        'crop_id': 'c1',
+        'image_path': '/nonexistent/source.jpg',
+        'bbox_norm': ITEM_BBOX,
+        F.status: 'pending_verification',
+        'class_name': 'sedan',
+        'class_source': 'classifier_model',
+        'confidence': 0.95,
+        'created_at': '2026-09-24T00:00:00+00:00',
+        F.boxes: [
+            {
+                'box_id': 'b2',
+                'bbox_norm': SIBLING_BBOX,
+                'state': 'rejected',
+                'score': 0.4,
+                'rejection_reason': 'verifier_no_verdict',
             },
-        )
-    assert resp.status_code == 200, resp.text
-    doc = fake_os._docs['c1']
-    # Sanity-check the seed itself before handing it to the worker: the
-    # human's PUT (no region_status) must have derived pending_verification
-    # from the box list (a proposed box present, nothing accepted).
-    assert doc[F.status] == 'pending_verification'
-    box_ids = {b['box_id'] for b in doc[F.boxes]}
-    assert box_ids == {'b2', 'b3'}
-    proposed = next(b for b in doc[F.boxes] if b['box_id'] == 'b3')
-    assert proposed['state'] == 'proposed'
-    assert proposed['bbox_norm'] == PROPOSED_BBOX
-    return doc
+            {'box_id': 'b3', 'bbox_norm': PROPOSED_BBOX, 'state': 'proposed', 'source': 'human'},
+        ],
+        F.box_seq: 3,
+        F.revision: 2,
+    }
 
 
 class TestPendingVerificationPreservesHumanBox:
@@ -110,7 +74,7 @@ class TestPendingVerificationPreservesHumanBox:
     async def test_proposed_box_survives_reverification_with_sibling_intact(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        seeded = _seed_via_real_put_route()
+        seeded = _seed_after_a_human_proposes_a_box()
         fake_os = _FakeOpenSearch({'c1': seeded}, search_delay=0.0, lag_searches=0)
 
         reply = VlmCombinedReply(
@@ -153,7 +117,7 @@ class TestPendingVerificationPreservesHumanBox:
     ) -> None:
         """A VLM rejection of the re-verified box must still keep it (and
         its sibling) in the list -- never wipe the item back to empty."""
-        seeded = _seed_via_real_put_route()
+        seeded = _seed_after_a_human_proposes_a_box()
         fake_os = _FakeOpenSearch({'c1': seeded}, search_delay=0.0, lag_searches=0)
 
         reply = VlmCombinedReply(

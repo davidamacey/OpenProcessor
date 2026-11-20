@@ -53630,7 +53630,7 @@
     },
     "/curation/projects/{project}/crops/{crop_id}/region_meta": {
       "patch": {
-        "description": "Patch region metadata (status / rejection reason).\n\nBox edits (geometry, per-box text) go through ``PUT\n/crops/{crop_id}/regions`` / ``PATCH /crops/{crop_id}/regions/{box_id}``\n-- ``region_text`` is no longer accepted here (D decision,\n2026-09-26). Only the fields present in the payload are written; a\nstatus write applies the lifecycle invariants (see\n:mod:`src.services.curation.region_writes`). Returns\n``updated_fields`` (wire names) and ``item`` (post-write).",
+        "description": "Patch region metadata (status / rejection reason).\n\nBox edits (geometry, per-box text) go through ``PUT\n/crops/{crop_id}/regions`` / ``PATCH /crops/{crop_id}/regions/{box_id}``\n-- ``region_text`` is no longer accepted here (D decision,\n2026-09-26). Only the fields present in the payload are written. Returns\n``updated_fields`` (wire names) and ``item`` (post-write).",
         "operationId": "patch_crop_region_meta_curation_projects__project__crops__crop_id__region_meta_patch",
         "parameters": [
           {
@@ -53790,7 +53790,7 @@
     },
     "/curation/projects/{project}/crops/{crop_id}/regions": {
       "put": {
-        "description": "Set the full per-item box list.\n\nThe full list, in display order; omitting a stored box deletes it.\nAn element is ``{box_id}`` alone for an untouched box, ``{box_id,\nbbox_norm}`` for a moved box (keeps state; a moved box is human\ngeometry, an unmoved one a confirmation), ``{box_id, state}`` /\n``{box_id, bbox_norm, state}`` to change state too, and ``{box_id:\nnull, bbox_norm, state?}`` for a new box (default ``accepted``).\n``frame: \"parent\"`` projects into the source frame\nserver-side. Optional ``region_status`` applies a\nwhole-set status to the built list in the same write;\nan empty list is the human \"no region visible\".\nA stale ``expected_region_revision`` is 409 ``region_conflict``.\nOver ``region_profile.limits.max_boxes_per_write`` is 422\n``too_many_boxes``; a list that would take the item to 150 nested documents\n(boxes, their vectors, assist attributes), or any write on an item that already\nholds that many, is 422 ``item_over_nested_limit`` with the limit in the body. A ``text`` element on a text-free profile is 422\n``region_text_disabled``. An out-of-range or degenerate ``bbox_norm``\nis 422.",
+        "description": "Set the full per-item box list.\n\nThe full list, in display order; omitting a stored box deletes it.\nAn element is ``{box_id}`` alone for an untouched box, ``{box_id,\nbbox_norm}`` for a moved box (keeps state; a moved box is human\ngeometry, an unmoved one a confirmation), ``{box_id, state}`` /\n``{box_id, bbox_norm, state}`` to change state too, and ``{box_id:\nnull, bbox_norm, state?}`` for a new box (default ``accepted``).\n``frame: \"parent\"`` projects into the source frame\nserver-side. Optional ``region_status`` applies a\nwhole-set status to the built list in the same write;\nan empty list is the human \"no region visible\".\nA stale ``expected_region_revision`` is 409 ``region_conflict``.\nOver ``region_profile.limits.max_boxes_per_write`` is 422\n``too_many_boxes``. A ``text`` element on a text-free profile is 422\n``region_text_disabled``. An out-of-range or degenerate ``bbox_norm``\nis 422.",
         "operationId": "set_crop_regions_curation_projects__project__crops__crop_id__regions_put",
         "parameters": [
           {
@@ -68373,7 +68373,7 @@
     },
     "/curation/projects/{project}/regions/batch_status": {
       "post": {
-        "description": "Bulk-set region status over many crops — the cluster-view triage op.\n\nApplies the same lifecycle invariants as ``PATCH region_meta``:\n``no_region_visible`` clears the box, ``region_verified`` follows the\nstatus (a request's ``region_verified`` is ignored), ``detected``\nwithout a box lands in ``invalid``. Human edits are terminal\n(``region_validated=True``). Returns ``updated``, ``conflicts``,\n``invalid`` and ``items`` (post-write rows: the wire item plus\n``region_box_id: null``, a whole-set write being item-level).",
+        "description": "Bulk-set region status over many crops -- the cluster-view triage op.\n\nApplies the same rules as ``PATCH region_meta``: ``no_region_visible`` clears\nthe boxes, ``detected`` without a box to confirm lands in ``invalid``, and a\nperson's verdict is terminal. Returns ``updated``, ``conflicts``, ``invalid``\nand ``items`` (post-write rows: the wire item plus ``region_box_id: null``, a\nwhole-set write being item-level).",
         "operationId": "batch_set_region_status_curation_projects__project__regions_batch_status_post",
         "parameters": [
           {
