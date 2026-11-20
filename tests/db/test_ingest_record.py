@@ -176,10 +176,6 @@ def test_ingest_then_crops_show_the_items_as_detector_proposals_with_boxes(world
     assert boxes == sorted(tuple(round(v, 3) for v in b) for b in photo.bnorms)
 
 
-@pytest.mark.skip(
-    reason='GET /images still reads the search service (image_page_counted); lane S1b-ii moves it '
-    'to the record and removes this skip'
-)
 def test_ingest_then_images_show_the_photo_with_its_boxes(world: Any) -> None:
     photo = _prepared('shown-photo', world.dims)
     [outcome] = asyncio.run(commit_group(_service(), [photo]))
