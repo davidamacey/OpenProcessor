@@ -103,6 +103,24 @@ def test_pg_trgm_computes_the_transcribed_word_similarity_and_passes_the_thresho
             assert row[0] >= trigram_threshold(key), (key, target)
 
 
+def test_pg_trgm_best_extent_agrees_when_the_target_is_longer_than_the_key(pg_env: Any) -> None:
+    """The server's ``word_similarity`` takes the best extent of a longer target; the copy must
+    pick the same one (the target holds the variant inside a longer word and among other words)."""
+    rng = random.Random(21)
+    pairs: list[tuple[str, str]] = []
+    for _ in range(60):
+        key = ''.join(rng.choice('AB01C') for _ in range(rng.randint(TRIGRAM_MIN_KEY, 12)))
+        for v in rng.sample(distance1_variants(key, frozenset('AB01CZ')) or [], 6):
+            pre, post = ''.join(rng.choices('AB01CQ', k=rng.randint(1, 8))), 'Q7'
+            pairs.extend([(key, f'{pre}{v}{post}'), (key, f'{pre} {v}{post} {pre[::-1]}')])
+    assert all(len(t) > len(k) for k, t in pairs)
+    with psycopg.connect(pg_env.conninfo('super')) as conn:
+        for key, target in pairs:
+            row = conn.execute('SELECT public.word_similarity(%s, %s)', (key, target)).fetchone()
+            assert row is not None
+            assert row[0] == pytest.approx(word_similarity(key, target), abs=1e-6), (key, target)
+
+
 @pytest.mark.asyncio
 async def test_the_trigram_form_finds_every_stored_text_at_distance_one(
     pg_env: Any, world: uuid.UUID

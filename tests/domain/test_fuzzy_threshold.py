@@ -4,6 +4,7 @@ Damerau-Levenshtein distance 1 is missed, checked against a brute-force distance
 from __future__ import annotations
 
 import itertools
+import math
 import random
 
 import pytest
@@ -208,6 +209,21 @@ def test_the_threshold_is_the_least_share_of_the_variants_rounded_down() -> None
     key = 'AB12CD3'
     least = min(_best_extent(key, v) for v in distance1_variants(key, frozenset(key + 'Z')) or [])
     assert trigram_threshold(key) <= least < trigram_threshold(key) + 1e-4
+
+
+def test_more_fresh_characters_never_lower_the_minimum() -> None:
+    """Ruling 11: the threshold minimises over the key's own characters plus ONE character not in
+    the key. A one-edit variant brings in at most one new character, so a second or third fresh
+    character gives the same shares; the threshold equals the minimum over any number of them."""
+    rng = random.Random(3)
+    keys = [s for n in (4, 5, 6) for s in _shapes(n)]
+    keys += [''.join(rng.choice('ABC1') for _ in range(rng.randint(7, 12))) for _ in range(30)]
+    for key in keys:
+        shape = ''.join(dict.fromkeys(key).keys())
+        for fresh in ('#', '#$', '#$%'):
+            alphabet = frozenset(shape) | frozenset(fresh)
+            least = min(word_similarity(key, v) for v in distance1_variants(key, alphabet) or [])
+            assert math.floor(least * 10_000) / 10_000 == trigram_threshold(key), (key, fresh)
 
 
 def test_fuzzy_on_a_closed_alphabet_is_the_variant_list_for_every_length() -> None:
