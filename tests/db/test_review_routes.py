@@ -249,3 +249,42 @@ def test_an_explicit_sort_overrides_the_tab_default_and_default_means_absent(cli
 def test_an_unknown_sort_is_refused(client) -> None:
     refused = client.get(f'{SCOPED}/review/to_label', params={'sort': 'no_such_sort'})
     assert refused.status_code == 400
+
+
+def _rail(client: TestClient, **params: Any) -> dict[str, dict[str, Any]]:
+    response = client.get(f'{SCOPED}/review/tabs', params=params)
+    assert response.status_code == 200, response.text
+    return {t['id']: t for t in response.json()['tabs']}
+
+
+def test_the_rail_counts_each_queue_by_the_rule_its_page_follows(client) -> None:
+    tabs = _rail(client)
+    assert tabs['to_label']['count'] == len(TO_LABEL)
+    assert tabs['check_machine']['count'] == len(CHECK_MACHINE)
+    assert tabs['new_class_proposals']['count'] == 1
+    for tab in ('to_label', 'check_machine', 'new_class_proposals'):
+        assert (tabs[tab]['count_capped'], tabs[tab]['count_unknown']) == (False, False)
+        assert tabs[tab]['available'] is True
+        assert tabs[tab]['unavailable_reason'] is None
+    assert _rail(client, include_test='true')['to_label']['count'] == len(TO_LABEL) + 1
+
+
+def test_a_rail_count_over_the_cap_is_served_capped(client, monkeypatch) -> None:
+    monkeypatch.setattr('src.services.curation.list_counts.TOTAL_CAP', 3)
+    tabs = _rail(client, combine_conflict='false')
+    capped = [t for t in tabs.values() if t['available'] and t['count_capped']]
+    assert capped, 'a queue holding more than the cap must be served capped'
+    assert all(t['count'] == 3 for t in capped)
+
+
+def test_a_queue_of_an_unmoved_family_is_listed_unavailable_with_its_reason_never_zero(
+    client,
+) -> None:
+    tabs = _rail(client)
+    held = [t for t in tabs.values() if not t['available']]
+    assert held, 'the disagreements queue has not moved'
+    for tab in held:
+        assert tab['unavailable_reason']
+        assert tab['count'] == 0
+        assert tab['count_unknown'] is False
+    assert 'probe' in tabs['disagreements']['unavailable_reason']
