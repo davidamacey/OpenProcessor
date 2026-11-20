@@ -36726,6 +36726,12 @@
             "description": "0-based position in the queue; null when not in it.",
             "title": "Index"
           },
+          "index_capped": {
+            "default": false,
+            "description": "`index` is a lower bound: more than 10,000 items come before this one.",
+            "title": "Index Capped",
+            "type": "boolean"
+          },
           "reason": {
             "anyOf": [
               {
@@ -36759,9 +36765,21 @@
             "title": "Sort Fallback Reason"
           },
           "total": {
-            "description": "Items in the queue.",
+            "description": "Items in the queue; at most 10,000 when `total_capped`.",
             "title": "Total",
             "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The queue has more items than `total` says.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count did not finish in time; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
           }
         },
         "required": [
@@ -36804,12 +36822,6 @@
             "title": "Items",
             "type": "array"
           },
-          "join_truncated": {
-            "default": false,
-            "description": "The area, location or group predicates matched more images than the join could use, so the queue may be incomplete.",
-            "title": "Join Truncated",
-            "type": "boolean"
-          },
           "limit": {
             "title": "Limit",
             "type": "integer"
@@ -36851,8 +36863,21 @@
             "type": "array"
           },
           "total": {
+            "description": "Items in the queue; at most 10,000 when `total_capped`.",
             "title": "Total",
             "type": "integer"
+          },
+          "total_capped": {
+            "default": false,
+            "description": "The queue has more items than `total` says.",
+            "title": "Total Capped",
+            "type": "boolean"
+          },
+          "total_unknown": {
+            "default": false,
+            "description": "The count did not finish in time; `total` means nothing.",
+            "title": "Total Unknown",
+            "type": "boolean"
           }
         },
         "required": [
@@ -70051,7 +70076,7 @@
     },
     "/curation/projects/{project}/review/{tab}": {
       "get": {
-        "description": "One review queue: a deterministic OpenSearch query against the items index plus a ``reason``\nstring that explains why the crop landed in it. Items a human already validated are excluded\nfrom every queue, except the model-disagreement source of ``disagreements`` (validated crops\nare exactly its input) and ``regions``, which reviews the region annotation independently of\nthe item's class validation. Order: the applied sort (``sort_applied``), then ``crop_id``. A\ntab id that is not a queue answers 404 ``not_a_queue``.",
+        "description": "One review queue, read from the record, plus a ``reason`` string that explains why the crop\nlanded in it. Items a human already validated are excluded from every queue, except the\nmodel-disagreement source of ``disagreements`` and ``regions``, which reviews the region\nannotation independently of the item's class validation. Order: the applied sort\n(``sort_applied``), then ``crop_id``. A queue of a family that has not moved answers 400 and\nnames the family. A tab id that is not a queue answers 404 ``not_a_queue``.",
         "operationId": "review_queue_curation_projects__project__review__tab__get",
         "parameters": [
           {
@@ -70852,7 +70877,7 @@
     },
     "/curation/projects/{project}/review/{tab}/locate": {
       "get": {
-        "description": "Where ``crop_id`` sits in the queue ``GET /review/{tab}`` would serve\nfor the same filters and sort.\n\n``{crop_id, in_queue, index, total, cursor_before, cursor_after, reason,\nsort_applied, sort_fallback_reason}``: ``index`` is the 0-based position. ``cursor_before``\nstarts a page at the item (null for the first row), ``cursor_after`` resumes right after\nit. Out of the queue: ``index`` and the cursors null and ``reason`` ``not_found`` (no such\nitem) or ``filtered_out``. Counts the items sorting before it, so any depth costs the same.",
+        "description": "Where ``crop_id`` sits in the queue ``GET /review/{tab}`` would serve\nfor the same filters and sort.\n\n``{crop_id, in_queue, index, total, total_capped, total_unknown, index_capped, cursor_before,\ncursor_after, reason, sort_applied, sort_fallback_reason}``: ``index`` is the 0-based position.\n``cursor_before`` starts a page at the item (null for the first row), ``cursor_after`` resumes\nright after it. Out of the queue: ``index`` and the cursors null and ``reason`` ``not_found``\n(no such item) or ``filtered_out``.",
         "operationId": "review_locate_curation_projects__project__review__tab__locate_get",
         "parameters": [
           {

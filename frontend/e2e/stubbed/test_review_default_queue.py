@@ -39,7 +39,8 @@ def queue_body(items: list[dict]) -> dict:
         'sort_fallback_reason': None,
         'empty_reason': None,
         'hidden': {'test_holdout': 0, 'excluded': 0},
-        'join_truncated': False,
+        'total_capped': False,
+        'total_unknown': False,
     }
 
 

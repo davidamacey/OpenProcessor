@@ -16,27 +16,22 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.clients.curation_opensearch.near_dup_fields import near_dup_visible_clause, null_safe_floor
-from src.services.curation import review_queries, review_sorts
-from src.services.curation.image_join import ImageJoin, resolve_filter_join
+from src.services.curation import review_queries
+from src.services.curation.image_join import resolve_filter_join
 from src.services.curation.item_filter import item_filter_clauses
 from src.services.embedding_spaces.readers import item_write_fields
 
 
 if TYPE_CHECKING:
+    from src.services.curation.image_join import ImageJoin
     from src.services.curation.review_filters import ReviewFilters
     from src.services.embedding_spaces.readers import WriteFields
-
-
-TIEBREAK: dict[str, Any] = {'crop_id': {'order': 'asc'}}
 
 
 @dataclass(frozen=True)
 class ReviewRequest:
     query: dict[str, Any]
-    sort: list[dict[str, Any]]
-    sort_applied: str
     reason: str
-    sort_fallback_reason: str | None = None
     image_join: ImageJoin | None = None
 
 
@@ -70,30 +65,17 @@ def review_query(
     return {'bool': {'must': must, 'must_not': must_not}}, reason
 
 
-async def build_review_request(
-    tab: str, filters: ReviewFilters, sort_id: str | None, opensearch: Any
-) -> ReviewRequest:
+async def build_review_request(tab: str, filters: ReviewFilters, opensearch: Any) -> ReviewRequest:
     """Raises ``RequestRejectedError(400)`` for an unknown tab, ``ValueError`` for
     a bad sort id or confidence band."""
     embedding = await item_write_fields()
     join = await resolve_filter_join(opensearch, filters.item)
     query, reason = review_query(tab, filters, embedding, join)
-    clause, applied, fallback = await review_sorts.build_sort(
-        sort_id, tab=tab, opensearch=opensearch
-    )
     return ReviewRequest(
         query=query,
-        sort=[*clause, TIEBREAK],
-        sort_applied=applied,
         reason=reason,
-        sort_fallback_reason=fallback,
         image_join=join,
     )
 
 
-__all__ = [
-    'TIEBREAK',
-    'ReviewRequest',
-    'build_review_request',
-    'review_query',
-]
+__all__ = ['ReviewRequest', 'build_review_request', 'review_query']

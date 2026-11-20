@@ -4,7 +4,9 @@
 
 from __future__ import annotations
 
+import uuid
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
@@ -25,30 +27,35 @@ def _client(fake) -> TestClient:
     return TestClient(app)
 
 
+PROJECT = uuid.UUID(int=1)
+
+
+def _session(*, scored: bool = False) -> Any:
+    session = AsyncMock()
+    session.execute.return_value = SimpleNamespace(scalar=lambda: scored)
+    return session
+
+
 @pytest.mark.asyncio
 async def test_compute_empty_reason_item_scores_never_computed() -> None:
-    fake = AsyncMock()
-    fake.count = AsyncMock(return_value={'count': 0})
-    reason = await rer.compute_empty_reason('to_label', SimpleNamespace(min_mistakenness=0.5), fake)
+    reason = await rer.compute_empty_reason(
+        'to_label', SimpleNamespace(min_mistakenness=0.5), _session(scored=False), PROJECT
+    )
     assert reason == 'item scores never computed'
 
 
 @pytest.mark.asyncio
 async def test_compute_empty_reason_no_unclassified_proposals() -> None:
-    fake = AsyncMock()
-    fake.count = AsyncMock(return_value={'count': 0})
     reason = await rer.compute_empty_reason(
-        'new_class_proposals', SimpleNamespace(min_mistakenness=None), fake
+        'new_class_proposals', SimpleNamespace(min_mistakenness=None), _session(), PROJECT
     )
     assert reason == 'no unclassified proposals'
 
 
 @pytest.mark.asyncio
 async def test_compute_empty_reason_default_no_items_match() -> None:
-    fake = AsyncMock()
-    fake.count = AsyncMock(return_value={'count': 0})
     reason = await rer.compute_empty_reason(
-        'to_label', SimpleNamespace(min_mistakenness=None), fake
+        'to_label', SimpleNamespace(min_mistakenness=None), _session(), PROJECT
     )
     assert reason == 'no items match'
 
@@ -76,43 +83,6 @@ async def test_review_tabs_empty_state_offers_the_embed_request_for_unembedded_i
     assert request.scopes == ['embed']
     assert request.dry_run is True
     assert request.embed.only_missing is True
-
-
-def test_review_queue_serves_empty_reason_when_zero_results(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    fake = AsyncMock()
-    fake.search = AsyncMock(return_value={'hits': {'total': {'value': 0}, 'hits': []}})
-    fake.count = AsyncMock(return_value={'count': 0})
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
-    r = _client(fake).get('/curation/projects/default/review/to_label')
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body['total'] == 0
-    assert body['empty_reason'] == 'no items match'
-
-
-def test_review_queue_empty_reason_is_null_when_items_exist(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    fake = AsyncMock()
-    fake.search = AsyncMock(
-        return_value={
-            'hits': {
-                'total': {'value': 1},
-                'hits': [{'_id': 'c1', '_source': {'crop_id': 'c1'}}],
-            }
-        }
-    )
-    fake.count = AsyncMock(return_value={'count': 0})
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
-    )
-    r = _client(fake).get('/curation/projects/default/review/to_label')
-    assert r.status_code == 200, r.text
-    assert r.json()['empty_reason'] is None
 
 
 def test_review_tabs_serves_empty_state_summary(monkeypatch: pytest.MonkeyPatch) -> None:

@@ -29,7 +29,7 @@ async def test_the_filter_lists_only_flagged_items(world: World) -> None:
     world.items('combined')['outlier'] = other
 
     async def queue(filters: ReviewFilters) -> list[dict]:
-        req = await build_review_request('all', filters, None, world.fake)
+        req = await build_review_request('all', filters, world.fake)
         resp = await world.fake.search(index=index, body={'size': 50, 'query': req.query})
         return [h['_source'] for h in resp['hits']['hits']]
 

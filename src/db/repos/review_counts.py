@@ -46,3 +46,15 @@ async def tab_totals(
     )
     found = {row.tab: int(row.n) for row in result}
     return {tab: found.get(tab, 0) for tab in tabs}
+
+
+HAS_SCORES_SQL = text(
+    'SELECT EXISTS (SELECT 1 FROM item_scores WHERE project_id = :project AND kind = :kind)'
+)
+
+
+async def has_item_scores(session: AsyncSession, project_id: uuid.UUID, kind: str) -> bool:
+    """Whether any item of the project carries a score of ``kind`` (one statement)."""
+    return bool(
+        (await session.execute(HAS_SCORES_SQL, {'project': project_id, 'kind': kind})).scalar()
+    )

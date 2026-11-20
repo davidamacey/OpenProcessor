@@ -65,7 +65,7 @@ async def _review_clauses(hide: bool) -> list[dict[str, Any]]:
     from src.services.curation.review_request import build_review_request
 
     request = await build_review_request(
-        'all', ReviewFilters(hide_near_duplicates=hide, include_test=True), None, None
+        'all', ReviewFilters(hide_near_duplicates=hide, include_test=True), None
     )
     bool_query = request.query['bool']
     return [c for c in bool_query.get('must', []) if 'near_dup_is_representative' in str(c)]

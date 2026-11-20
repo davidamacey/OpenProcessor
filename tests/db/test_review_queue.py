@@ -28,6 +28,14 @@ ROWS = 20000
 PAGE = 31
 
 
+class _Scalar:
+    def __iter__(self) -> Any:
+        return iter(())
+
+    def scalar(self) -> bool:
+        return False
+
+
 class _Recorder:
     """Stands in for the session: keeps the statements the repository functions send."""
 
@@ -36,7 +44,7 @@ class _Recorder:
 
     async def execute(self, statement: Any, params: Any = None) -> Any:
         self.statements.append((statement, params))
-        return iter(())
+        return _Scalar()
 
 
 def _explain(conn: Any, statement: Any, params: Any) -> str:
@@ -116,3 +124,20 @@ async def test_the_class_counts_read_the_item_summary_and_never_item_state(plann
     plan = _explain(conn, statement, params)
     assert 'pk_sum_items' in plan, plan
     assert 'item_state' not in plan, plan
+
+
+async def test_the_to_label_default_sort_reads_the_detector_confidence_index(planner) -> None:
+    """Needs ``ix_item_state_detector_confidence`` of migration 0014 (lane S3): red until S3 is merged."""
+    conn, project = planner
+    plan = _page_plan(conn, project, 'to_label', 's.detector_confidence DESC, s.item_key DESC')
+    assert 'ix_item_state_detector_confidence' in plan, plan
+    assert 'Seq Scan' not in plan, plan
+
+
+async def test_the_scores_exist_probe_reads_the_scores_by_project(planner) -> None:
+    conn, project = planner
+    recorder = _Recorder()
+    await review_counts.has_item_scores(cast('AsyncSession', recorder), project, 'mistakenness')
+    [(statement, params)] = recorder.statements
+    plan = _explain(conn, statement, params)
+    assert 'Seq Scan' not in plan, plan

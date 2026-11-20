@@ -79,6 +79,7 @@ _STATE_SORTS: dict[str, tuple[str, ValueKind, bool, bool]] = {
     'crop_rank_in_image': ('s.rank', 'bigint', False, True),
     'detector_confidence': ('s.detector_confidence', 'real', True, True),
     'detector_class_name': ('s.detector_class_name', 'text', True, True),
+    'region_score': ('s.region_max_score', 'real', True, False),
     'validated': ('s.class_validated', 'boolean', False, False),
     'class_name': (
         'array_position(CAST(:flt_ids_by_name AS integer[]), s.class_id)',
@@ -96,6 +97,22 @@ _JOINED_SORTS: dict[str, tuple[str, str, dict[str, Any]]] = {
 }
 
 
+_NOT_MOVED_SORTS = {
+    'cluster_score': (
+        'Sorting by cluster fit is not available yet: the cluster filter has not moved '
+        'to the new store.'
+    ),
+    'probe_entropy': (
+        'Sorting by probe entropy is not available yet: the probe filter has not moved '
+        'to the new store.'
+    ),
+    'vlm_confidence_rank': (
+        'Sorting by the VLM confidence order is not available yet: the probe filter has not '
+        'moved to the new store.'
+    ),
+}
+
+
 def object_sort(sort_id: str) -> ObjectSort:
     """The keyset form of a ``GET /crops`` sort id (``<field>:<asc|desc>``, from
     :func:`~src.services.curation.crop_browse.parse_crop_sort`).
@@ -109,6 +126,12 @@ def object_sort(sort_id: str) -> ObjectSort:
         msg = f'unknown sort direction {direction!r}'
         raise ValueError(msg)
     way: Direction = 'asc' if direction == 'asc' else 'desc'
+    if field == 'crop_id':
+        return ObjectSort(
+            sort_spec(sort_id, [], tiebreak='s.crop_id', tiebreak_kind='uuid', direction=way)
+        )
+    if field in _NOT_MOVED_SORTS:
+        raise SortNotMovedError(_NOT_MOVED_SORTS[field])
     if field in _STATE_SORTS:
         column, kind, nullable, walkable = _STATE_SORTS[field]
         key = SortKey(column, kind, way, nullable)
@@ -119,12 +142,6 @@ def object_sort(sort_id: str) -> ObjectSort:
         key = SortKey(column, 'real', way, nullable=True)
         spec = sort_spec(sort_id, [key], tiebreak=_BY_ITEM_KEY[0], tiebreak_kind='bigint')
         return ObjectSort(spec, join, params=params)
-    if field == 'cluster_score':
-        msg = (
-            'Sorting by cluster fit is not available yet: the cluster filter has not moved '
-            'to the new store.'
-        )
-        raise SortNotMovedError(msg)
     msg = f'unknown sort field {field!r}'
     raise ValueError(msg)
 

@@ -11,7 +11,6 @@ from pydantic import TypeAdapter
 
 from curation import query_fakes
 from curation._cluster_cards_helpers import bucket, cards_by_id, list_cards, os_returning, uid
-from curation.crops_route_fakes import assert_not_moved, refusing_client
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config.curation_accessors import base_curation_config
 from src.domain.item_filter import ItemFilter
@@ -361,17 +360,12 @@ async def test_review_counts_equal_what_the_review_query_matches(
     assert set(cards) == {uid(1), uid(2)}
     for cluster_uid, card in cards.items():
         for tab in cc.CLUSTER_REVIEW_TABS:
-            request = await build_review_request(tab, ReviewFilters(item=ItemFilter()), None, fake)
+            request = await build_review_request(tab, ReviewFilters(item=ItemFilter()), fake)
             in_cluster = {
                 'bool': {'filter': [request.query, {'term': {'cluster_uid': cluster_uid}}]}
             }
             matched = (await fake.count(index=ITEMS, body={'query': in_cluster}))['count']
             assert card['review_counts'][tab] == matched, (cluster_uid, tab)
-    # The object list serves a tab only once lane S2b moves the review family; until then it
-    # refuses it, so the totals of the two routes cannot be compared yet.
-    refusing = refusing_client(monkeypatch)
-    for tab in cc.CLUSTER_REVIEW_TABS:
-        assert_not_moved(refusing, 'review', 'review_tab', review_tab=tab)
     # a1 (low VLM confidence), a3 (outlier) and a4 (unmatched) are in the queue; a2 only
     # disagrees with the detector (its own tab) and a5 is clean.
     one, two = cards[uid(1)], cards[uid(2)]

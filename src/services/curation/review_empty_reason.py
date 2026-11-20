@@ -9,13 +9,20 @@ instead of a bare "Queue empty."
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.config import IndexRole, get_curation_config, index_name
+from src.db.repos.review_counts import has_item_scores
 from src.domain.embedding_state import not_embedded_clause
 from src.domain.item_filter import ItemFilter
 from src.services.curation.detections_summary import suggested_embed_request
 from src.services.embedding_spaces.readers import item_vector_field
+
+
+if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 
 def _items_index() -> str:
@@ -50,7 +57,9 @@ def region_queue_is_off(tab: str) -> bool:
     return tab == 'regions' and get_active_region_profile() is None
 
 
-async def compute_empty_reason(tab: str, filters: Any, opensearch: Any) -> str:
+async def compute_empty_reason(
+    tab: str, filters: Any, session: AsyncSession, project_id: uuid.UUID
+) -> str:
     """A real-state reason for a zero-result ``GET /review/{queue}``:
 
     - the caller asked for a ``min_mistakenness`` floor but no item has
@@ -59,8 +68,8 @@ async def compute_empty_reason(tab: str, filters: Any, opensearch: Any) -> str:
       proposals";
     - otherwise -> "no items match".
     """
-    if getattr(filters, 'min_mistakenness', None) is not None and not await _field_has_any_value(
-        opensearch, 'mistakenness_score'
+    if getattr(filters, 'min_mistakenness', None) is not None and not await has_item_scores(
+        session, project_id, 'mistakenness'
     ):
         return 'item scores never computed'
     if tab == 'new_class_proposals':

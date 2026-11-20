@@ -13,18 +13,14 @@ import pytest
 from src.services.curation import review_sorts
 
 
-_DESC = {'order': 'desc', 'missing': '_last', 'unmapped_type': 'double'}
-# Any change here must be deliberate.
-DEFAULT_QUEUE_CLAUSES: dict[str, list[dict]] = {
-    'to_label': [{'detector_confidence': {**_DESC, 'unmapped_type': 'float'}}],
-    'check_machine': [
-        {'confidence': {'order': 'asc', 'missing': '_last', 'unmapped_type': 'float'}}
-    ],
-    'disagreements': [
-        {'probe_pred_entropy': {'order': 'asc', 'missing': '_last', 'unmapped_type': 'double'}}
-    ],
-    'audit': [],
-    'regions': [{'region_max_score': _DESC}],
+# The record sort each queue opens with (``item_reads.object_sort`` reads these ids). Any change
+# here must be deliberate.
+DEFAULT_QUEUE_ORDERS: dict[str, str] = {
+    'to_label': 'detector_confidence:desc',
+    'check_machine': 'confidence:asc',
+    'disagreements': 'probe_entropy:asc',
+    'audit': 'crop_id:asc',
+    'regions': 'region_score:desc',
 }
 
 # The default sort id each queue resolves to (independently declared here, not imported, so a typo
@@ -38,26 +34,24 @@ EXPECTED_DEFAULT_IDS: dict[str, str] = {
 }
 
 
-@pytest.mark.parametrize('tab', sorted(DEFAULT_QUEUE_CLAUSES))
+@pytest.mark.parametrize('tab', sorted(DEFAULT_QUEUE_ORDERS))
 def test_default_sort_for_queue_matches_expected_id(tab: str) -> None:
     assert review_sorts.default_sort_for_tab(tab) == EXPECTED_DEFAULT_IDS[tab]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('tab', sorted(DEFAULT_QUEUE_CLAUSES))
+@pytest.mark.parametrize('tab', sorted(DEFAULT_QUEUE_ORDERS))
 async def test_build_sort_none_serves_the_queue_default_clause(tab: str) -> None:
-    """The golden-body regression guard: ?sort absent must reproduce the exact default sort
-    clause for every queue, key order and all (OpenSearch request bodies are order-sensitive for
-    tie-breaking multi-field sorts). No ``opensearch`` client passed -- no shared-settings
-    override lookup."""
-    clause, applied_id, fallback_reason = await review_sorts.build_sort(None, tab=tab)
-    assert clause == DEFAULT_QUEUE_CLAUSES[tab]
+    """The regression guard: ?sort absent must resolve to the exact default order of every queue.
+    No ``opensearch`` client passed -- no shared-settings override lookup."""
+    order, applied_id, fallback_reason = await review_sorts.build_sort(None, tab=tab)
+    assert order == DEFAULT_QUEUE_ORDERS[tab]
     assert applied_id == EXPECTED_DEFAULT_IDS[tab]
     assert fallback_reason is None
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('tab', sorted(DEFAULT_QUEUE_CLAUSES))
+@pytest.mark.parametrize('tab', sorted(DEFAULT_QUEUE_ORDERS))
 async def test_build_sort_default_literal_matches_none(tab: str) -> None:
     """?sort=default must behave identically to omitting ?sort."""
     via_none = await review_sorts.build_sort(None, tab=tab)
@@ -75,27 +69,21 @@ def test_default_sort_for_tab_rejects_unknown_tab() -> None:
     'sort_id',
     ['recent', 'representativeness', 'atypicality', 'uncertainty_entropy', 'region_score'],
 )
-async def test_stable_sorts_resolve_to_their_own_clause(sort_id: str) -> None:
+async def test_stable_sorts_resolve_to_their_own_order(sort_id: str) -> None:
     registry = review_sorts.get_review_sorts()
     expected = registry[sort_id]
     assert expected.status == 'stable'
-    clause, applied_id, fallback_reason = await review_sorts.build_sort(sort_id, tab='all')
-    assert clause == expected.clause
+    order, applied_id, fallback_reason = await review_sorts.build_sort(sort_id, tab='all')
+    assert order == expected.order
     assert applied_id == sort_id
     assert fallback_reason is None
 
 
 def test_representativeness_is_atypicality_flipped() -> None:
-    """representativeness's acceptance bar IS this exact
-    equality (desc vs asc on the same field), not new math."""
+    """Same field, opposite direction."""
     registry = review_sorts.get_review_sorts()
-    rep = registry['representativeness'].clause[0]['cluster_score']
-    atyp = registry['atypicality'].clause[0]['cluster_score']
-    assert rep['order'] == 'desc'
-    assert atyp['order'] == 'asc'
-    assert {k: v for k, v in rep.items() if k != 'order'} == {
-        k: v for k, v in atyp.items() if k != 'order'
-    }
+    assert registry['representativeness'].order == 'cluster_score:desc'
+    assert registry['atypicality'].order == 'cluster_score:asc'
 
 
 @pytest.mark.asyncio
@@ -125,10 +113,10 @@ async def test_uniqueness_promoted_to_experimental_and_selectable(
     monkeypatch.setenv('OP_SCORES_SHADOW', '1')
     registry = review_sorts.get_review_sorts()
     assert registry['uniqueness'].status == 'experimental'
-    clause, applied_id, fallback_reason = await review_sorts.build_sort('uniqueness', tab='all')
+    order, applied_id, fallback_reason = await review_sorts.build_sort('uniqueness', tab='all')
     assert applied_id == 'uniqueness'
     assert fallback_reason is None
-    assert clause == registry['uniqueness'].clause
+    assert order == 'uniqueness_score:desc'
 
 
 @pytest.mark.asyncio
@@ -157,12 +145,10 @@ async def test_mistakenness_promoted_to_experimental_when_enabled_and_shadow(
     monkeypatch.setenv('OP_SCORES_SHADOW', '1')
     registry = review_sorts.get_review_sorts()
     assert registry['mistakenness'].status == 'experimental'
-    clause, applied_id, fallback_reason = await review_sorts.build_sort('mistakenness', tab='all')
+    order, applied_id, fallback_reason = await review_sorts.build_sort('mistakenness', tab='all')
     assert applied_id == 'mistakenness'
     assert fallback_reason is None
-    assert clause == [
-        {'mistakenness_score': {'order': 'desc', 'missing': '_last', 'unmapped_type': 'double'}}
-    ]
+    assert order == 'mistakenness_score:desc'
 
 
 @pytest.mark.asyncio
@@ -176,15 +162,23 @@ async def test_mistakenness_experimental_when_enabled_not_shadow(
     await review_sorts.build_sort('mistakenness', tab='all')  # must not raise
 
 
-def test_no_sort_clause_ever_references_cluster_id_fields() -> None:
-    """Hard constraint: sorting must never touch
-    cluster *assignment* fields. cluster_score (a metric, not an id) is
-    fine; cluster_id/cluster_subid must never appear in any sort clause."""
-    forbidden = {'cluster_id', 'cluster_subid'}
-    assert review_sorts.get_review_sorts()
+def test_every_order_is_a_record_sort_or_names_its_unmoved_family() -> None:
+    """Each review sort reads a sort ``object_sort`` knows, or is refused as not moved."""
+    from src.db.queries.keyset import SortNotMovedError
+    from src.db.repos.item_reads import object_sort
+
     for rs in review_sorts.get_review_sorts().values():
-        for entry in rs.clause:
-            assert not (set(entry.keys()) & forbidden), rs.id
+        if not rs.order:
+            assert rs.id == 'default'
+            continue
+        try:
+            object_sort(rs.order)
+        except SortNotMovedError:
+            assert rs.order.split(':')[0] in {
+                'cluster_score',
+                'probe_entropy',
+                'vlm_confidence_rank',
+            }
 
 
 def test_every_review_sort_id_matches_dataclass_id_key() -> None:
