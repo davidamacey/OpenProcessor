@@ -309,3 +309,31 @@ Same families, MobileCLIP **harness** vectors: pooled 0.904 vs 0.564, q60 0.953,
 - Core path seed 0.965: **tier 2 confirms on the point estimate** (live vectors, 298 families); the interval is open (upper bound 1.06 %) and the family count is below the registered size, so ND-A may seed it as a hypothesis in a revisioned profile, labelled "tier 2: point estimate only".
 - PE `image.dedup_cosine` 0.925: **not confirmed**; keep 0.98 as the shipped seed, or register 0.92 and run it. The gap between 0.98 and a recompression-robust cut in PE is real in both samples.
 - The live GPU-decode PE path and the full-size tier-2 sample remain open (restart the stack with the corrected callback: about 5 minutes of lock time for the JPEG items).
+
+## 9. Run R4: the next near-copy cuts and the burst rule
+
+Decision: pending (run R4 not yet scored; the coordinator fills this line from the results below).
+
+Status: registered 2026-11-20 before any score of this section was read. Code: `scripts/research/near_dup/` (`sweep.py` extended, `bursts.py` and `window_counts.py` new), tests in `tests/research_scripts/`. Raw outputs and the private vectors: `artifacts_local/research/R4/` (gitignored). Published sources: [SSCD](https://arxiv.org/abs/2202.10261) and the [Image Similarity Challenge 2021](https://arxiv.org/abs/2106.09672) (copy detection with one descriptor and a similarity cut).
+
+### 9.1 Question
+
+Which cut closes the last bar of the near-copy tier (section 8: PE 0.925 missed the `T-q60` bar by 0.4 points), and does a capture-time chain with a looser cut inside it find bursts?
+
+### 9.2 Near-copy cuts (public data only)
+
+- Space `pe_frame` (the images-index space). Cuts: 0.915, 0.9175, 0.92, 0.9225, 0.925 (single linkage, today's rule), against the control 0.98 on the same vectors.
+- Data and cache: `nd_copies` (2,000 originals, 26,000 copies; seed 20261104; vectors already on disk from nd:P1, no new encoding) with the section 1.5 split (50/50 by original, split seeds 1, 2, 3; the cut is chosen on the calibration half, the test half is read once). Confirmation: `nd_copies_t2` (the second seeded sample; harness vectors on disk from section 8; the families complete in the vector set) with every cut fixed and nothing re-chosen, and `copydays` (388; recall and mixed groups only, never used to choose).
+- Bars: the four of section 1.8, unchanged; a cut closes the last bar when it passes all four on `nd_copies` (every split) and on `nd_copies_t2`.
+- Choice: the highest cut that passes both. No cut passes: today's cut stays and the best cut and its shortfall are recorded.
+
+### 9.3 Burst rule (the personal library, machine-only)
+
+Truth: the Apple burst id of the files (metadata, private map `privlib_bursts`, 645 groups, 622 of 3 or more); no one views a picture. Time: `DateTimeOriginal` of the raw tag table (whole seconds). Cameras: the pair Make and Model; a chain never crosses cameras. A photo with no capture time joins no chain (counted as unplaced). Items encoded (machine only): the photos of the burst groups plus every photo of the same camera that a chain of window 10 s joins to one of them; HEIC photos cannot be decoded by the pinned harness, so they take part in the time-only arm and are counted but have no vector in the vector arms (stated as a limit).
+
+- Chain: sorted by capture time; a photo joins the chain when its gap to the previous photo is at most the window. Windows: 2, 5, 10 seconds.
+- Burst group: inside a chain, photos joined by single linkage above a looser cut. Cuts: 0.80, 0.85, 0.88, 0.90, 0.92 in `pe_frame` and the same grid in `mobileclip_frame`; the arm "time only" (the whole chain is the group) is reported beside them.
+- Metrics: a group's purity is the share of its photos of its most common burst id, photos with no burst id counting as wrong; completeness of a burst is the share of its photos in its largest group. Groups of 2 or more only. Reported with the group count, the mean, a 95 % percentile bootstrap interval (10,000 resamples over groups, seed 20261120), and the photo-weighted purity. Gaps: the share of burst photos within 2, 5 and 10 seconds of the photo before (in the camera's timeline and inside the burst), numbers only.
+- Bar: mean group purity at least 0.95. The cut is chosen as the loosest cut (lowest cosine) of the grid whose purity bar holds, by highest mean completeness at equal purity; there is no held-out half because the choice is one of five grid values per window and the numbers of all are published.
+- If the bar is missed for every window and cut: no burst tier (stacks are exact copy and near-copy only). The bar is never moved.
+- The Apple picked photo is not in the files; no "best shot" measure is made.
