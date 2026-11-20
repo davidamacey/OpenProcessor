@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.services.curation import dataset_thresholds as thresholds
+from src.services.curation.class_counts import ClassCounts
 
 
 EXPECTED = {
@@ -76,6 +77,31 @@ class _Reg:
         return self
 
 
+def _stats_client(monkeypatch: pytest.MonkeyPatch, counts: ClassCounts) -> TestClient:
+    """``/stats/classes`` over fixed summary counts."""
+    import uuid
+
+    from src.core.db_session import get_db
+    from src.routers.curation import router as curation_router
+
+    async def no_session() -> Any:
+        yield None
+
+    monkeypatch.setattr('src.routers.curation.get_class_registry', _Reg)
+    monkeypatch.setattr(
+        'src.services.curation.stats_classes.read_class_counts', AsyncMock(return_value=counts)
+    )
+    monkeypatch.setattr(
+        'src.services.curation.stats_classes.current_project_id', lambda: uuid.uuid4()
+    )
+    app = FastAPI()
+    from _curation_app import mount_curation_routers
+
+    mount_curation_routers(app, curation_router)
+    app.dependency_overrides[get_db] = no_session
+    return TestClient(app)
+
+
 def _client(monkeypatch: pytest.MonkeyPatch, search_resp: dict[str, Any]) -> TestClient:
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
@@ -125,7 +151,10 @@ _BY_CLASS = {
 
 
 def test_stats_classes_serves_adequacy_and_aug_target(monkeypatch: pytest.MonkeyPatch) -> None:
-    r = _client(monkeypatch, _BY_CLASS).get('/curation/projects/default/stats/classes')
+    r = _stats_client(
+        monkeypatch,
+        ClassCounts(count={1: 900, 2: 300, 3: 30}, validated={1: 600, 2: 150, 3: 10}),
+    ).get('/curation/projects/default/stats/classes')
     assert r.status_code == 200, r.text
     body = r.json()
     assert body['thresholds'] == EXPECTED
@@ -178,9 +207,13 @@ def test_stats_classes_serves_trainable_minus_holdout_and_excluded(
     """The frontend used to compute validated - holdout client-side, and
     never accounted for class_excluded crops at all. /stats/classes now
     serves the real trainable count and its gap to the hard minimum."""
-    r = _client(monkeypatch, _BY_CLASS_WITH_HOLDOUT_AND_EXCLUDED).get(
-        '/curation/projects/default/stats/classes'
+    counts = ClassCounts(
+        count={1: 900, 2: 30},
+        validated={1: 600, 2: 10},
+        validated_test_holdout={1: 5, 2: 5},
+        validated_excluded={1: 3, 2: 0},
     )
+    r = _stats_client(monkeypatch, counts).get('/curation/projects/default/stats/classes')
     assert r.status_code == 200, r.text
     rows = {c['class_id']: c for c in r.json()['classes']}
     assert rows[1]['validated_count'] == 600

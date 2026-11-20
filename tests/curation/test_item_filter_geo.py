@@ -186,6 +186,8 @@ RECORD_EXTRA_PARAMS: dict[str, dict[str, Any]] = {
 RECORD_ROUTES = {'/crops', '/crops/locate', '/images', '/images/locate', '/map/cells', '/table'}
 # Still refused whole: the detections summary waits for the vectors family.
 REFUSED_ROUTES = {'/detections/summary'}
+# The statistics read the summaries or the filtered items; the test below proves each hands the filter on.
+STATS_ROUTES = {'/stats/classes', '/stats/dataset'}
 
 
 def _sent(fake: QueryFakeOpenSearch) -> str:
@@ -211,7 +213,7 @@ def _recording_world() -> _Recording:
 
 
 @pytest.mark.parametrize(
-    ('method', 'path'), [r for r in _filter_routes() if r[1] not in RECORD_ROUTES]
+    ('method', 'path'), [r for r in _filter_routes() if r[1] not in RECORD_ROUTES | STATS_ROUTES]
 )
 def test_geo_bbox_narrows_every_filter_route(
     monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest, method: str, path: str
@@ -282,6 +284,22 @@ def test_geo_bbox_reaches_every_route_that_reads_the_record(
         assert filters, path
         asked[path] = filters[0].geo_bbox
     assert asked == {path: GeoBox(west=7, south=46, east=9, north=48) for path in RECORD_ROUTES}
+
+
+def test_geo_bbox_reaches_the_statistics(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[ItemFilter] = []
+
+    async def recording(*args: Any, **_kw: Any) -> dict[str, Any]:
+        seen.append(next(a for a in args if isinstance(a, ItemFilter)))
+        raise ValueError('stop here')
+
+    monkeypatch.setattr('src.routers.curation.stats.class_stats', recording)
+    monkeypatch.setattr('src.routers.curation.stats.build_dataset_stats', recording)
+    client = _client(_world(), monkeypatch)
+    for path in sorted(STATS_ROUTES):
+        got = client.get(BASE + path, params={'geo_bbox': BOX})
+        assert got.status_code == 400, (path, got.text[:300])
+    assert [f.geo_bbox for f in seen] == [GeoBox(west=7, south=46, east=9, north=48)] * 2
 
 
 def _recording_map(seen: list[ItemFilter]) -> Any:
