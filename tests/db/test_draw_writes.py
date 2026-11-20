@@ -386,3 +386,23 @@ def test_a_box_moved_again_while_the_engine_ran_keeps_only_the_newer_vector(
     assert moved.embed.state == 'deferred'
     assert moved.embed.message == item_embed_inline.MOVED_AGAIN_MESSAGE
     assert vector_world.vectors() == [(_item_key(seeded, crop_id), drawn_revision + 2)]
+
+
+def test_a_retried_draw_finds_the_current_vector_and_does_not_call_the_engine_again(
+    vector_world: VectorWorld,
+) -> None:
+    request_id = uuid.uuid4()
+    first = _draw(vector_world.seeded, request_id)
+    assert len(vector_world.engine.boxes) == 1
+
+    retried = _draw(vector_world.seeded, request_id)
+
+    assert retried.created is False
+    assert (retried.embed.state, retried.embed.message) == ('embedded', None)
+    assert len(vector_world.engine.boxes) == 1
+    assert vector_world.vectors() == [
+        (
+            _item_key(vector_world.seeded, str(first.item['crop_id'])),
+            first.item['geometry_revision'],
+        )
+    ]
