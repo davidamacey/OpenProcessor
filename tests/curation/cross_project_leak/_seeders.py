@@ -125,38 +125,6 @@ def _record_promotion(env: LeakEnv, slug: str, labels: list[str]) -> None:
     asyncio.run(run())
 
 
-def _region_box_seeded(env: LeakEnv, slug: str) -> None:
-    """A box ``b1`` on the item, so the per-box PATCH/batch_box_state
-    routes have a real box_id to act on. Writes directly into the
-    fake transport's store (not through the app's own PUT
-    /crops/{crop_id}/regions): another sweep call earlier in the same
-    run may already have bumped this item's region_box_seq, which would
-    make a fresh app-level write mint ``b2``/``b3``/... instead of the
-    fixed ``b1`` this route's path param names -- writing the doc
-    directly keeps the seeded id deterministic regardless of sweep
-    order."""
-    from src.config import get_region_fields
-    from src.config.curation_roles import IndexRole
-
-    F = get_region_fields()
-    index = env.records[slug].resources.indexes[IndexRole.ITEMS]
-    doc_id = f'{slug}-item-0001'
-    doc = env.transport.store.setdefault(index, {}).setdefault(doc_id, {})
-    doc[F.boxes] = [
-        {
-            'box_id': 'b1',
-            'bbox_norm': [0.1, 0.1, 0.4, 0.4],
-            'state': 'accepted',
-            'score': 1.0,
-            'detector': 'human',
-            'source': 'human',
-        }
-    ]
-    doc[F.box_seq] = max(int(doc.get(F.box_seq) or 0), 1)
-    doc[F.count] = 1
-    doc[F.rejected_count] = 0
-
-
 def _reseed_config(env: Any, slug: str, kind: str, axis: str, body: dict[str, Any]) -> None:
     import asyncio
 
@@ -522,8 +490,6 @@ PREPARE: dict[tuple[str, str], Any] = {
     ('POST', '/crops/{crop_id}/reprocess'): _region_failed_item,
     ('PUT', '/models/{model_name}/sharing'): _promoted_model,
     ('DELETE', '/models/{model_name}'): _promoted_model,
-    ('PATCH', '/crops/{crop_id}/regions/{box_id}'): _region_box_seeded,
-    ('POST', '/regions/batch_box_state'): _region_box_seeded,
     ('POST', '/probe/cancel'): _running_job('probe'),
     ('POST', '/scores/cancel'): _running_job('scores'),
     ('POST', '/select/cancel'): _running_job('select'),

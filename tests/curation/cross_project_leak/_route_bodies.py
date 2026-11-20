@@ -98,7 +98,7 @@ def route_bodies(slug: str, export_root: Path) -> dict[tuple[str, str], dict[str
         },
         ('POST', '/near_duplicates/runs'): {'json': {'level': 'item'}},
         ('POST', '/near_duplicates/decisions'): {
-            'json': {'level': 'item', 'a_id': item, 'b_id': proposal, 'decision': 'same'}
+            'json': {'level': 'item', 'a_id': wire(1), 'b_id': wire(3), 'decision': 'same'}
         },
         ('PUT', '/crops/{crop_id}/label'): {'json': {'class_id': 1}},
         ('PUT', '/crops/batch_label'): {'json': {'crop_ids': [proposal], 'class_id': 1}},
@@ -181,15 +181,20 @@ def route_bodies(slug: str, export_root: Path) -> dict[tuple[str, str], dict[str
             'json': {'region_rejection_reason': f'{slug}-note'}
         },
         ('POST', '/regions/batch_status'): {
-            'json': {'crop_ids': [item], 'region_status': 'false_positive'}
+            'json': {'crop_ids': [wire(3)], 'region_status': 'false_positive'}
         },
         ('PUT', '/crops/{crop_id}/regions'): {
             'json': {'boxes': [{'box_id': None, 'bbox_norm': [0.1, 0.1, 0.4, 0.4]}]}
         },
-        ('PUT', '/crops/batch_regions'): {'json': {'crop_ids': [proposal], 'boxes': []}},
+        ('PUT', '/crops/batch_regions'): {
+            'json': {
+                'crop_ids': [wire(3)],
+                'boxes': [{'box_id': None, 'bbox_norm': [0.2, 0.2, 0.5, 0.5]}],
+            }
+        },
         ('PATCH', '/crops/{crop_id}/regions/{box_id}'): {'json': {'state': 'accepted'}},
         ('POST', '/regions/batch_box_state'): {
-            'json': {'targets': [{'crop_id': item, 'box_id': 'b1'}], 'state': 'accepted'}
+            'json': {'targets': [{'crop_id': wire(4), 'box_id': 'b1'}], 'state': 'accepted'}
         },
         # unified reprocess. The batch form names one item; the
         # single forms take their target from the path.

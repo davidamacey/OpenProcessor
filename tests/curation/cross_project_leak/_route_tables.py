@@ -61,6 +61,10 @@ RECORD_CROP_FOR: dict[tuple[str, str], int] = {
     ('POST', '/crops/{crop_id}/probe_dismiss'): OPINION_ITEM,
     ('POST', '/crops/{crop_id}/probe_dismiss/undo'): OPINION_ITEM,
     ('POST', '/crops/{crop_id}/region/undo'): 3,
+    # The region writes: item 4 holds the box ``b1``; the whole-item writes act on item 2.
+    ('PATCH', '/crops/{crop_id}/region_meta'): 2,
+    ('PUT', '/crops/{crop_id}/regions'): 2,
+    ('PATCH', '/crops/{crop_id}/regions/{box_id}'): 4,
 }
 
 # Reads of an image of the record: image 1 carries the items; the pixel routes read image 2, the
