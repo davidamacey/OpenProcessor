@@ -71813,7 +71813,7 @@
     },
     "/curation/projects/{project}/search/image": {
       "post": {
-        "description": "kNN over the PE vectors using the encoded picture as the query.\n\nThe engine encodes the picture with the same crop preprocessing the indexed vectors were\nmade with.\n``semantic_score`` is the similarity to the picture; with ``target=box`` each item also\ncarries ``matched_box_id``. Nothing is stored.",
+        "description": "Nearest items to the encoded picture.\n\nThe engine encodes the picture with the same crop preprocessing the indexed vectors were\nmade with.\n``semantic_score`` is the similarity to the picture; with ``target=box`` each item also\ncarries ``matched_box_id``. Nothing is stored.",
         "operationId": "search_image_curation_projects__project__search_image_post",
         "parameters": [
           {
@@ -72610,7 +72610,7 @@
     },
     "/curation/projects/{project}/search/similar": {
       "get": {
-        "description": "kNN over ``pe_embedding`` using the stored vector of ``crop_id`` as the query.\n\nNo encoder is involved. Same filters, default exclusions and page shape as\n``GET /search/text``; ``semantic_score`` is the similarity to the source crop (or box,\nwith ``box_id``).",
+        "description": "Nearest items to the stored vector of ``crop_id``.\n\nNo encoder is involved. Same filters, default exclusions and page shape as\n``GET /search/text``; ``semantic_score`` is the similarity to the source crop (or box,\nwith ``box_id``).",
         "operationId": "search_similar_curation_projects__project__search_similar_get",
         "parameters": [
           {
@@ -73419,7 +73419,7 @@
     },
     "/curation/projects/{project}/search/text": {
       "get": {
-        "description": "Semantic kNN search over the items index's ``pe_embedding`` field.\n\nEncodes ``q`` through the PE-Core-L14-336 text tower\n(:class:`src.clients.pe_encoder.PEEncoder`, off the event loop via the\nshared executor), builds a kNN query filtered the same way\n``GET /curation/review/{tab}`` filters its cohorts, and returns\n``{items, total, page, page_size}`` — same envelope shape as\n``GET /curation/review/{tab}``.",
+        "description": "Semantic search over the space's item or box vectors.\n\nEncodes ``q`` through the PE-Core-L14-336 text tower\n(:class:`src.clients.pe_encoder.PEEncoder`, off the event loop via the\nshared executor), then ranks the items the filter keeps, and returns\n``{items, total, page, page_size}`` — same envelope shape as\n``GET /curation/review/{tab}``.",
         "operationId": "search_text_curation_projects__project__search_text_get",
         "parameters": [
           {

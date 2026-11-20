@@ -7,30 +7,23 @@ spaces whose rankings are merged by reciprocal rank fusion; each item says which
 
 from __future__ import annotations
 
-from unittest.mock import AsyncMock, MagicMock
+from typing import Any
+from unittest.mock import MagicMock
 
 import numpy as np
 import pytest
 from _embedding_registry_fake import default_space, new_space
 from fastapi import FastAPI
 
-from src.domain.embedding_spaces import Target
+from src.db.repos.vector_search import Hit
+from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.schemas.curation.search_target import SearchTarget
 from src.services.curation import semantic_search, semantic_search_run
+from tests.curation import search_fakes
 
 
 OTHER = new_space(Target.ITEM, 'mobileclip2_s2', text_model='pe_text_encoder')
 DEFAULT_KEY = default_space(Target.ITEM).space_key
-
-
-def _hit(doc_id: str, score: float) -> dict:
-    return {'_id': doc_id, '_score': score, '_source': {'crop_id': doc_id}}
-
-
-def _msearch_answer(*lists: list[dict], unembedded: int = 0) -> dict:
-    knn = [{'took': 2, 'hits': {'hits': h, 'total': {'value': len(h)}}} for h in lists]
-    count = {'hits': {'hits': [], 'total': {'value': unembedded}}}
-    return {'responses': [*knn, count]}
 
 
 def _encoder() -> MagicMock:
@@ -41,139 +34,110 @@ def _encoder() -> MagicMock:
     return enc
 
 
-def _opensearch(*lists: list[dict], unembedded: int = 0) -> AsyncMock:
-    fake = AsyncMock()
-    fake.msearch = AsyncMock(return_value=_msearch_answer(*lists, unembedded=unembedded))
-    return fake
+async def _text(**kwargs: Any) -> dict[str, Any]:
+    args: dict[str, Any] = {
+        'session': object(),
+        'pe_encoder': _encoder(),
+        'executor': None,
+        'query': 'q',
+        'page': 1,
+        'page_size': 10,
+    }
+    return await semantic_search.semantic_text_search(**{**args, **kwargs})
 
 
 @pytest.mark.asyncio
-async def test_the_default_answer_echoes_the_primary_space_and_marks_each_item() -> None:
-    fake = _opensearch([_hit('a', 0.9)])
-    result = await semantic_search.semantic_text_search(
-        opensearch=fake, pe_encoder=_encoder(), executor=None, query='q', page=1, page_size=10
-    )
+async def test_the_default_answer_echoes_the_primary_space_and_marks_each_item(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = search_fakes.install(monkeypatch)
+    calls.answer(DEFAULT_KEY, Hit(1, 0.1))
+    result = await _text()
     assert (result['space'], result['fuse']) == (DEFAULT_KEY, [])
     assert [(i['crop_id'], i['semantic_score'], i['score_space']) for i in result['items']] == [
-        ('a', 0.9, DEFAULT_KEY)
+        ('crop-1', pytest.approx(0.9), DEFAULT_KEY)
     ]
 
 
 @pytest.mark.asyncio
-async def test_a_named_space_is_searched_and_echoed(embedding_registry) -> None:
+async def test_a_named_space_is_searched_and_echoed(
+    embedding_registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
     embedding_registry.add(OTHER)
-    fake = _opensearch([_hit('a', 0.8)])
-    result = await semantic_search.semantic_text_search(
-        opensearch=fake,
-        pe_encoder=_encoder(),
-        executor=None,
-        query='q',
-        page=1,
-        page_size=10,
-        space_key=OTHER.space_key,
-    )
-    knn = fake.msearch.await_args.kwargs['body'][1]
-    assert list(knn['query']['knn']) == [OTHER.vector_field]
+    calls = search_fakes.install(monkeypatch)
+    calls.answer(OTHER.space_key, Hit(1, 0.2))
+    result = await _text(space_key=OTHER.space_key)
+    assert calls.spaces_searched == [OTHER.space_key]
     assert (result['space'], result['items'][0]['score_space']) == (OTHER.space_key,) * 2
 
 
 @pytest.mark.asyncio
-async def test_an_unknown_space_is_a_404_not_an_empty_page() -> None:
-    from src.domain.embedding_spaces import EmbeddingSpaceError
-
+async def test_an_unknown_space_is_a_404_not_an_empty_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    search_fakes.install(monkeypatch)
     with pytest.raises(EmbeddingSpaceError) as excinfo:
-        await semantic_search.semantic_text_search(
-            opensearch=_opensearch(),
-            pe_encoder=_encoder(),
-            executor=None,
-            query='q',
-            page=1,
-            page_size=10,
-            space_key='nope_v9',
-        )
+        await _text(space_key='nope_v9')
     assert (excinfo.value.status, excinfo.value.code) == (404, 'embedding_space_not_found')
 
 
 @pytest.mark.asyncio
-async def test_fusing_two_spaces_ranks_by_rrf_in_one_round_trip(embedding_registry) -> None:
+async def test_fusing_two_spaces_ranks_by_rrf_in_one_transaction(
+    embedding_registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
     embedding_registry.add(OTHER)
-    # primary ranks a, b, c; the other space ranks b, c, d: b leads (ranks 2 and 1)
-    fake = _opensearch(
-        [_hit('a', 0.9), _hit('b', 0.8), _hit('c', 0.7)],
-        [_hit('b', 0.6), _hit('c', 0.5), _hit('d', 0.4)],
-        unembedded=3,
-    )
-    result = await semantic_search.semantic_text_search(
-        opensearch=fake,
-        pe_encoder=_encoder(),
-        executor=None,
-        query='q',
-        page=1,
-        page_size=10,
-        fuse=[OTHER.space_key],
-    )
-    assert fake.msearch.await_count == 1
-    assert len(fake.msearch.await_args.kwargs['body']) == 6  # two kNN pages and the count
-    assert [i['crop_id'] for i in result['items']] == ['b', 'c', 'a', 'd']
+    calls = search_fakes.install(monkeypatch)
+    calls.unembedded = 3
+    # primary ranks 1, 2, 3; the other space ranks 2, 3, 4: 2 leads (ranks 2 and 1)
+    calls.answer(DEFAULT_KEY, Hit(1, 0.1), Hit(2, 0.2), Hit(3, 0.3))
+    calls.answer(OTHER.space_key, Hit(2, 0.4), Hit(3, 0.5), Hit(4, 0.6))
+    result = await _text(fuse=[OTHER.space_key])
+    assert calls.transactions == 1
+    assert [i['crop_id'] for i in result['items']] == ['crop-2', 'crop-3', 'crop-1', 'crop-4']
     # an item keeps the cosine of the first space that found it
     scores = {i['crop_id']: (i['semantic_score'], i['score_space']) for i in result['items']}
-    assert scores['b'] == (0.8, DEFAULT_KEY)
-    assert scores['d'] == (0.4, OTHER.space_key)
+    assert scores['crop-2'] == (pytest.approx(0.8), DEFAULT_KEY)
+    assert scores['crop-4'] == (pytest.approx(0.4), OTHER.space_key)
     assert (result['space'], result['fuse'], result['total']) == (
         DEFAULT_KEY,
         [OTHER.space_key],
         4,
     )
     assert result['unembedded_in_scope'] == 3
+    assert calls.missing_counted == [True, False]  # only the searched space's count is served
 
 
 @pytest.mark.asyncio
-async def test_a_fused_page_slices_the_merged_ranking(embedding_registry) -> None:
+async def test_a_fused_page_slices_the_merged_ranking(
+    embedding_registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
     embedding_registry.add(OTHER)
-    fake = _opensearch([_hit('a', 0.9), _hit('b', 0.8)], [_hit('c', 0.7), _hit('d', 0.6)])
-    result = await semantic_search.semantic_text_search(
-        opensearch=fake,
-        pe_encoder=_encoder(),
-        executor=None,
-        query='q',
-        page=2,
-        page_size=2,
-        fuse=[OTHER.space_key],
-    )
-    # both lists have two hits at ranks 1 and 2: a, c tie on rank 1 (id order), b, d on rank 2
-    assert [i['crop_id'] for i in result['items']] == ['b', 'd']
+    calls = search_fakes.install(monkeypatch)
+    calls.answer(DEFAULT_KEY, Hit(1, 0.1), Hit(2, 0.2))
+    calls.answer(OTHER.space_key, Hit(3, 0.1), Hit(4, 0.2))
+    result = await _text(page=2, page_size=2, fuse=[OTHER.space_key])
+    # both lists have two hits at ranks 1 and 2: 1 and 3 tie on rank 1 (key order), 2 and 4 on rank 2
+    assert [i['crop_id'] for i in result['items']] == ['crop-2', 'crop-4']
 
 
 def test_rrf_merge_scores_by_reciprocal_rank() -> None:
     first = default_space(Target.ITEM)
-    ranked = [(first, [_hit('x', 1.0), _hit('y', 0.5)]), (OTHER, [_hit('y', 0.9)])]
-    merged = semantic_search_run.rrf_merge(ranked)
-    k = semantic_search_run.RRF_RANK_CONSTANT
-    assert [(h['_id'], s) for h, _space, s in merged] == [  # type: ignore[comparison-overlap]
-        ('y', pytest.approx(1 / (k + 2) + 1 / (k + 1))),
-        ('x', pytest.approx(1 / (k + 1))),
-    ]
+    x, y_first, y_other = Hit(1, 0.0), Hit(2, 0.5), Hit(2, 0.1)
+    merged = semantic_search_run.rrf_merge([(first, [x, y_first]), (OTHER, [y_other])])
+    # item 2 is at rank 2 and rank 1 (the larger fused score) and keeps its hit of the first list
+    assert merged == [(y_first, first), (x, first)]
 
 
 @pytest.mark.asyncio
-async def test_a_space_this_api_cannot_encode_is_refused_not_searched(embedding_registry) -> None:
-    from src.domain.embedding_spaces import EmbeddingSpaceError
-
+async def test_a_space_this_api_cannot_encode_is_refused_not_searched(
+    embedding_registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
     other = new_space(Target.ITEM, 'siglip2_b', text_model='siglip_text')
     embedding_registry.add(other)
-    fake = _opensearch()
+    calls = search_fakes.install(monkeypatch)
     with pytest.raises(EmbeddingSpaceError) as excinfo:
-        await semantic_search.semantic_text_search(
-            opensearch=fake,
-            pe_encoder=_encoder(),
-            executor=None,
-            query='q',
-            page=1,
-            page_size=10,
-            space_key=other.space_key,
-        )
+        await _text(space_key=other.space_key)
     assert (excinfo.value.status, excinfo.value.code) == (422, 'embedding_model_unavailable')
-    assert fake.msearch.await_count == 0
+    assert calls.spaces_searched == []
+    assert calls.transactions == 0
 
 
 def test_the_three_routes_document_space_and_fuse_and_the_echo() -> None:
@@ -196,22 +160,19 @@ def test_the_three_routes_document_space_and_fuse_and_the_echo() -> None:
 
 
 @pytest.mark.asyncio
-async def test_box_target_fusion_matches_each_hit_in_its_own_space(embedding_registry) -> None:
+async def test_box_target_fusion_searches_each_box_space(
+    embedding_registry, monkeypatch: pytest.MonkeyPatch
+) -> None:
     other_box = new_space(Target.BOX, 'mobileclip2_s2', text_model='pe_text_encoder')
     embedding_registry.add(other_box)
-    embedding_registry.add(OTHER)
-    fake = _opensearch([_hit('a', 0.9)], [_hit('b', 0.8)])
-    result = await semantic_search.semantic_text_search(
-        opensearch=fake,
-        pe_encoder=_encoder(),
-        executor=None,
-        query='q',
-        page=1,
-        page_size=10,
-        target=SearchTarget.BOX,
-        fuse=[other_box.space_key],
-    )
-    bodies = fake.msearch.await_args.kwargs['body'][1::2]
-    paths = [b['query']['bool']['must'][0]['nested']['path'] for b in bodies[:2]]
-    assert paths == ['region_box_embeddings', 'boxvec_mobileclip2_s2_v1']
+    calls = search_fakes.install(monkeypatch)
+    primary_box = default_space(Target.BOX).space_key
+    calls.answer(primary_box, Hit(1, 0.1, 'b1', False))
+    calls.answer(other_box.space_key, Hit(2, 0.2, 'b3', True))
+    result = await _text(target=SearchTarget.BOX, fuse=[other_box.space_key])
+    assert calls.spaces_searched == [primary_box, other_box.space_key]
     assert result['fuse'] == [other_box.space_key]
+    assert [(i['crop_id'], i['matched_box_id'], i['score_space']) for i in result['items']] == [
+        ('crop-1', 'b1', primary_box),
+        ('crop-2', 'b3', other_box.space_key),
+    ]

@@ -10,6 +10,7 @@ an ``OP_REGION_FIELD_*`` storage override must not change a single wire key.
 from __future__ import annotations
 
 from dataclasses import fields as dataclass_fields
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -21,10 +22,12 @@ from opensearchpy.exceptions import NotFoundError
 from src.config import region_fields as region_fields_mod
 from src.config.project_context import project_api_base
 from src.config.region_fields import RegionFields
+from src.db.repos.vector_search import Hit
 from src.domain.embedding_spaces import Target
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.routers.curation import _common
 from src.routers.curation._item_models import ItemDoc
+from src.schemas.curation.search_target import SearchTarget
 from src.services.curation import index_bootstrap, semantic_search_run, wire
 from src.services.curation.region_rows import INNER_HITS_NAME
 from src.services.curation.wire import (
@@ -37,6 +40,7 @@ from src.services.curation.wire import (
     SERVER_PATH_KEYS,
     TRAINING_CANDIDATE_EXTRA_KEYS,
 )
+from tests.curation import search_fakes
 
 
 # A deployment whose stored region fields use a different vocabulary.
@@ -202,20 +206,33 @@ def test_every_endpoint_emits_the_same_item_keys(monkeypatch: pytest.MonkeyPatch
             assert item[key] == reference[key], (name, key)
 
 
+@pytest.mark.asyncio
 @pytest.mark.usefixtures('reference_region_profile')
-def test_semantic_search_item_matches(monkeypatch: pytest.MonkeyPatch) -> None:
+async def test_semantic_search_item_matches(monkeypatch: pytest.MonkeyPatch) -> None:
     storage = RegionFields()
-    hit = {'_id': 'crop-1', '_source': _stored_doc(storage), '_score': 0.77}
-    # Served URLs are canonical and scoped (the bound project's base).
-    item = semantic_search_run.hydrate_item(
-        hit,
-        storage,
-        project_api_base(),
-        default_space(Target.ITEM),
-        state_fields=DEFAULT_STATE_FIELDS,
+
+    async def records(_session: object, keys: list[int]) -> list[SimpleNamespace]:
+        return [SimpleNamespace(item_key=k) for k in keys]
+
+    def serialize(rows: list[SimpleNamespace]) -> list[dict[str, Any]]:
+        return [
+            wire.serialize_item(
+                _stored_doc(storage),
+                'crop-1',
+                state_fields=DEFAULT_STATE_FIELDS,
+                api_prefix=project_api_base(),
+            )
+            for _ in rows
+        ]
+
+    monkeypatch.setattr(semantic_search_run, 'load_item_records', records)
+    monkeypatch.setattr(semantic_search_run, 'serialize_records', serialize)
+    (item,) = await semantic_search_run._wire_items(
+        search_fakes.NO_SESSION, [(Hit(1, 0.23), default_space(Target.ITEM))], SearchTarget.ITEM
     )
+    # the search adds its score to the shared wire item and nothing else
     assert set(item) - SERVER_PATH_KEYS == ITEM_WIRE_KEYS | SEARCH_EXTRA_KEYS
-    assert item['semantic_score'] == 0.77
+    assert item['semantic_score'] == pytest.approx(0.77)
     with _client(monkeypatch, storage) as client:
         review = _endpoint_items(client)['review']
     assert {k: item[k] for k in ITEM_WIRE_KEYS} == {k: review[k] for k in ITEM_WIRE_KEYS}

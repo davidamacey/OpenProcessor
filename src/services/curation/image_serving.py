@@ -321,14 +321,6 @@ def resolve_crop_root(image_path: str, config: CurationConfig | None = None) -> 
     return cfg.source_root
 
 
-def resolved_image_path(image_path: str) -> Path:
-    """``image_path`` resolved (and traversal-checked) under its crop root.
-
-    Raises ``RequestRejectedError`` (400/404) when the stored path is not servable.
-    """
-    return resolve_safe_path(image_path, resolve_crop_root(image_path))
-
-
 SOURCE_MISSING = 'source_missing'
 
 

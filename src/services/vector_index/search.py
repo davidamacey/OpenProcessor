@@ -66,11 +66,13 @@ async def search_space(
     *,
     depth: int,
     excluded_key: int | None = None,
+    count_missing: bool = True,
 ) -> SpaceHits:
     """The ``depth`` nearest items of ``space`` to ``vector`` among the rows ``where`` keeps.
 
     ``excluded_key`` is the query's own subject (an ``item_key`` for an item space, a ``box_key``
-    for a box space). A space with no row in scope answers no hits without a search."""
+    for a box space). A space with no row in scope answers no hits without a search.
+    ``count_missing`` is off for a space whose unembedded count nobody reads (a fused space)."""
     target = space.target
     wanted = (
         depth if target is Target.ITEM else min(MAX_BOX_CANDIDATES, BOX_CANDIDATE_FACTOR * depth)
@@ -84,15 +86,17 @@ async def search_space(
         params=where.params,
         cap=PLAIN_MIN_ROWS + 1,
     )
-    unembedded = await vector_search.count_unembedded(
-        session,
-        project_id,
-        target=target,
-        table=space.vector_table,
-        where=where.where,
-        params=where.params,
-        cap=UNEMBEDDED_CAP,
-    )
+    unembedded = 0
+    if count_missing:
+        unembedded = await vector_search.count_unembedded(
+            session,
+            project_id,
+            target=target,
+            table=space.vector_table,
+            where=where.where,
+            params=where.params,
+            cap=UNEMBEDDED_CAP,
+        )
     if kept == 0:
         return SpaceHits([], None, unembedded)
     path = choose_path(kept)

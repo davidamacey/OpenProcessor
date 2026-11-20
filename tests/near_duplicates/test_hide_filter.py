@@ -1,7 +1,8 @@
 """``hide_near_duplicates`` keeps a representative and an ungrouped document and hides the rest.
 
-Both consumers (the review list and the semantic search) are run against the same documents; a
-tiny matcher reads the clause they build, so the test follows the clause, not its spelling.
+The review list is run against the documents; a tiny matcher reads the clause it builds, so the
+test follows the clause, not its spelling. The semantic search reads the record, whose near-duplicate
+groups move with lane S5: until then it refuses the filter.
 """
 
 from __future__ import annotations
@@ -9,9 +10,9 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
-from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 
-from src.services.curation.semantic_search import _build_filter
+from src.core.exceptions import RequestRejectedError
+from src.services.curation.semantic_search import prepare_filter
 
 
 DOCS = {
@@ -44,20 +45,6 @@ def kept(clauses: list[dict[str, Any]]) -> set[str]:
     return {name for name, doc in DOCS.items() if all(matches(c, doc) for c in clauses)}
 
 
-def _search_clauses(hide: bool) -> list[dict[str, Any]]:
-    return _build_filter(
-        embedding=DEFAULT_WRITE_FIELDS,
-        tab=None,
-        cluster_uid=None,
-        date_from=None,
-        date_to=None,
-        max_rank=None,
-        min_blur_ratio=None,
-        hide_near_duplicates=hide,
-        include_test=True,
-    )
-
-
 async def _review_clauses(hide: bool) -> list[dict[str, Any]]:
     # imported here: review_request imports through review_filter_specs, which imports it back,
     # and only resolves when another curation module has been imported first
@@ -76,12 +63,13 @@ async def test_the_review_list_hides_a_non_representative_member() -> None:
     assert kept(await _review_clauses(True)) == {'representative', 'ungrouped'}
 
 
-def test_the_semantic_search_hides_a_non_representative_member() -> None:
-    clauses = [c for c in _search_clauses(True) if 'near_dup_is_representative' in str(c)]
-    assert kept(clauses) == {'representative', 'ungrouped'}
+def test_the_semantic_search_refuses_the_hide_filter_until_the_groups_move() -> None:
+    with pytest.raises(RequestRejectedError) as raised:
+        prepare_filter(None, hide_near_duplicates=True)
+    assert raised.value.status_code == 400
 
 
 @pytest.mark.asyncio
 async def test_without_the_filter_nothing_is_hidden() -> None:
     assert await _review_clauses(False) == []
-    assert not [c for c in _search_clauses(False) if 'near_dup_is_representative' in str(c)]
+    assert 'near_dup' not in str(prepare_filter(None).extra)

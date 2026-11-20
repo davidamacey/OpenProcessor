@@ -8,7 +8,6 @@ from unittest.mock import AsyncMock
 import numpy as np
 import pytest
 from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
-from _msearch_fake import install_msearch
 
 from src.config.region_fields import get_region_fields
 from src.domain.item_filter import ItemFilter
@@ -16,6 +15,7 @@ from src.services.curation import semantic_search
 from src.services.curation.crop_orders import ordered_crops_page
 from src.services.curation.stats_embedding import embedding_aggregations, embedding_summary
 from src.services.projects.combine.copy_docs import transform_item
+from tests.curation import search_fakes
 
 
 def test_stats_summary_splits_reasons_and_counts_unknown_legacy() -> None:
@@ -74,16 +74,17 @@ def test_item_filter_state_uses_the_shared_state_clause() -> None:
 
 
 @pytest.mark.asyncio
-async def test_semantic_search_reports_items_it_could_not_search() -> None:
-    os_fake = install_msearch(AsyncMock())
-    os_fake.search = AsyncMock(return_value={'hits': {'total': {'value': 0}, 'hits': []}})
-    os_fake.count = AsyncMock(return_value={'count': 4})
+async def test_semantic_search_reports_items_it_could_not_search(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = search_fakes.install(monkeypatch)
+    calls.unembedded = 4
     encoder = AsyncMock()
     encoder.text_model = 'pe_text_encoder'
     encoder.encode_text = lambda texts: np.zeros((len(texts), 3), dtype=np.float32)
 
     out = await semantic_search.semantic_text_search(
-        opensearch=os_fake,
+        session=search_fakes.NO_SESSION,
         pe_encoder=encoder,
         executor=None,
         query='dog',
@@ -92,8 +93,6 @@ async def test_semantic_search_reports_items_it_could_not_search() -> None:
     )
 
     assert out['unembedded_in_scope'] == 4
-    body = os_fake.count.call_args.kwargs['body']['query']['bool']['filter']
-    assert {'bool': {'must_not': [{'exists': {'field': 'pe_embedding'}}]}} in body
 
 
 @pytest.mark.asyncio

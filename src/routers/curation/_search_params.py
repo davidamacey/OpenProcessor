@@ -1,21 +1,14 @@
 """What the three semantic search routes share: the filter query parameters, the
-enabled check, the filter validation and the keyword arguments every search service takes."""
+enabled check and the keyword arguments every search service takes."""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Annotated, Any
+from typing import Annotated, Any
 
 from fastapi import Depends, HTTPException, Query
 
 from src.config.env import env_bool
-from src.services.curation.image_join import resolve_filter_join
-from src.services.curation.item_filter import item_filter_clauses
-from src.services.embedding_spaces.readers import item_write_fields
-
-
-if TYPE_CHECKING:
-    from src.domain.item_filter import ItemFilter
 
 
 def semantic_search_enabled() -> bool:
@@ -83,18 +76,10 @@ class SearchWindow:
 SearchWindowQuery = Annotated[SearchWindow, Depends()]
 
 
-async def checked_filter_join(opensearch: Any, item_filter: ItemFilter) -> Any:
-    """Refuse (400) when semantic search is off or the filter is malformed; else the image join."""
+def require_search_enabled() -> None:
+    """Refuse (400) when semantic search is switched off."""
     if not semantic_search_enabled():
         raise HTTPException(
             status_code=400,
             detail='semantic search is disabled (OP_SEMANTIC_SEARCH_ENABLED is set off; unset it or set 1 to enable)',
         )
-    try:
-        join = await resolve_filter_join(opensearch, item_filter)
-        item_filter_clauses(
-            item_filter, embedding=await item_write_fields(), image_join=join
-        )  # a malformed band is the caller's 400, not an outage
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return join

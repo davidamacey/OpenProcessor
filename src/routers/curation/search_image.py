@@ -13,13 +13,14 @@ from typing import Annotated, Any
 from fastapi import File, Form, HTTPException, Query, UploadFile
 
 from src.config import get_curation_config
+from src.core.db_session import DbSessionDep
 from src.core.exceptions import RequestRejectedError
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.routers._errors import server_error
-from src.routers.curation._common import OpenSearchDep, router
+from src.routers.curation._common import router
 from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.routers.curation._page_models import SearchImageResponse
-from src.routers.curation._search_params import SearchWindowQuery, checked_filter_join
+from src.routers.curation._search_params import SearchWindowQuery, require_search_enabled
 from src.schemas.curation.config_common import ApiErrorResponse
 from src.schemas.curation.search_target import SearchTarget
 from src.services.curation import semantic_search_image
@@ -41,7 +42,7 @@ from src.services.rejections import rejection
     },
 )
 async def search_image(
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     item_filter: ItemFilterQuery,
     window: SearchWindowQuery,
     image: Annotated[UploadFile | None, File(description='The query picture.')] = None,
@@ -59,14 +60,14 @@ async def search_image(
     cluster_uid: uuid.UUID | None = Query(None),
     tab: str | None = Query(None, description='Optional review-tab cohort id, as /search/text.'),
 ) -> dict[str, Any]:
-    """kNN over the PE vectors using the encoded picture as the query.
+    """Nearest items to the encoded picture.
 
     The engine encodes the picture with the same crop preprocessing the indexed vectors were
     made with.
     ``semantic_score`` is the similarity to the picture; with ``target=box`` each item also
     carries ``matched_box_id``. Nothing is stored.
     """
-    join = await checked_filter_join(opensearch, item_filter)
+    require_search_enabled()
 
     if (image is None) == (image_id is None):
         raise rejection(400, 'invalid_request', 'send exactly one of image and image_id')
@@ -79,15 +80,14 @@ async def search_image(
 
     try:
         return await semantic_search_image.semantic_image_search(
-            opensearch=opensearch,
+            session=session,
             data=data,
             image_id=image_id,
             box=semantic_search_image.parse_box(box),
             target=target,
             tab=tab,
             item_filter=item_filter,
-            image_join=join,
-            cluster_uid=None if cluster_uid is None else str(cluster_uid),
+            cluster_uid=cluster_uid,
             **window.service_kwargs(),
         )
     except (HTTPException, RequestRejectedError, EmbeddingSpaceError):
