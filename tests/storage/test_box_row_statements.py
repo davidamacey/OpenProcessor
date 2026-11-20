@@ -47,7 +47,9 @@ def test_one_state_is_one_branch_without_a_merge() -> None:
 
 
 def test_every_box_filter_holds_on_the_same_box_and_the_item_filter_is_an_exists() -> None:
-    bf = BoxPageFilter(states=('accepted',), detector='d', min_score=0.2, max_score=0.9)
+    bf = BoxPageFilter(
+        states=('accepted',), detector='d', min_score=0.2, max_score=0.9, below_score=0.6
+    )
     sql, _ = _items(bf, 's.class_id = ANY(:flt0)')
     [where] = re.findall(r'FROM box_state b WHERE (.*?) ORDER BY', sql)
     for part in (
@@ -56,6 +58,7 @@ def test_every_box_filter_holds_on_the_same_box_and_the_item_filter_is_an_exists
         'b.detector =',
         'b.score >=',
         'b.score <=',
+        'b.score <',
     ):
         assert part in where
     assert 'EXISTS (SELECT 1 FROM item_state s WHERE s.item_key = b.item_key' in where

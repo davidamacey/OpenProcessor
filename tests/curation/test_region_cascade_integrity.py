@@ -127,7 +127,7 @@ class TestChainFormatMatchesReaders:
     async def test_blind_spot_cohort_matches_what_the_worker_writes(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        from src.routers.curation.regions import _training_candidate_query
+        from src.services.curation.training_candidates import candidate_mode
 
         profile = _profile()
         record = RecordStandIn({'c1': _item()})
@@ -139,7 +139,6 @@ class TestChainFormatMatchesReaders:
             segmenter=RegionCandidate(bbox_norm=(0.3, 0.6, 0.6, 0.75), score=0.8, source='seg'),
             reply=_accept(),
         )
-        F = get_region_fields()
         chain = record.writes_of('c1')[-1].result['detector_chain']
         assert chain == [
             f'{profile.detector_model}:miss',
@@ -149,26 +148,15 @@ class TestChainFormatMatchesReaders:
         ]
         assert all(_CANONICAL.match(e) for e in chain), chain
 
-        query, _box, _ = _training_candidate_query('detector_blind_spots', profile)
-        chain_terms = [
-            clause['term'][F.detector_chain]
-            for clause in query['bool']['filter']
-            if 'term' in clause and F.detector_chain in clause['term']
-        ]
-        assert chain_terms, 'blind-spot cohort no longer filters on the chain'
-        for term in chain_terms:
+        spec = candidate_mode('detector_blind_spots', profile)
+        assert spec.chain, 'blind-spot cohort no longer filters on the chain'
+        for term in spec.chain:
             assert term in chain
 
     def test_disagreement_cohort_terms_are_canonical_entries(self) -> None:
-        from src.routers.curation.regions import _training_candidate_query
+        from src.services.curation.training_candidates import candidate_mode
 
-        F = get_region_fields()
         profile = _profile()
-        query, _box, _ = _training_candidate_query('disagreement', profile)
-        terms = [
-            c['term'][F.detector_chain]
-            for c in query['bool']['filter']
-            if 'term' in c and F.detector_chain in c['term']
-        ]
-        assert terms == [f'{profile.detector_model}:hit', f'{profile.segmenter_name}:hit']
+        terms = candidate_mode('disagreement', profile).chain
+        assert terms == (f'{profile.detector_model}:hit', f'{profile.segmenter_name}:hit')
         assert all(_CANONICAL.match(t) for t in terms)

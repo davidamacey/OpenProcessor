@@ -4,68 +4,41 @@ from __future__ import annotations
 
 from typing import Annotated, Any
 
-from fastapi import Query
+from fastapi import HTTPException, Query
 
-from src.clients.curation_opensearch.msearch import msearch_checked
-from src.config import get_region_fields
-from src.config.curation_accessors import items_index
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
+from src.db.queries.item_filter import FilterNotMovedError
 from src.domain.item_filter import ItemFilter
-from src.routers.curation._common import OpenSearchDep, RegistryDep, router
-from src.routers.curation._crop_params import CropBrowse, resolve_listing
-from src.routers.curation.regions import _training_candidate_query, training_candidates
+from src.routers.curation._common import RegistryDep, router
+from src.routers.curation._crop_params import CropBrowse, crop_filter
 from src.schemas.curation.cohorts import TrainingCohortList, TrainingCohortSummary
-from src.services.curation.cohort_summary import UNDECIDED, agg_body, build_summary
+from src.services.curation.cohort_counts import CohortQuery, cohort_summary_counts, cohort_totals
+from src.services.curation.cohort_summary import UNDECIDED, build_summary
+from src.services.curation.training_candidates import UnknownCandidateModeError
 from src.services.curation.training_cohorts import cohort_catalog
+from src.services.detection.profile_registry import region_profile_or_neutral
 
 
-async def cohort_count(opensearch: Any, cohort: dict[str, Any], class_id: int) -> int:
-    """How many rows ``cohort`` holds for ``class_id``, by the query that serves its rows.
-
-    A crop cohort counts through ``GET /crops``'s listing query; a region cohort reads the
-    ``total`` of ``GET /regions/training_candidates``."""
-    params = cohort['params']
-    if cohort['row_kind'] == 'region':
-        page = await training_candidates(
-            opensearch, None, mode=params['mode'], cursor=None, limit=1, class_id=class_id
+def _query(params: dict[str, Any], row_kind: str, class_id: int | None) -> CohortQuery:
+    """The items a cohort's rows are listed from (``GET /crops`` with its ``params``, or its
+    ``training_candidates`` mode), for one class or, with no ``class_id``, for every item."""
+    if row_kind == 'region':
+        return CohortQuery(ItemFilter(class_id=class_id), params['mode'])
+    return CohortQuery(
+        crop_filter(
+            ItemFilter(class_id=class_id, review_tab=params.get('review_tab')),
+            CropBrowse(
+                label_validated=params.get('label_validated'),
+                classifier_conf_lt=params.get('classifier_conf_lt'),
+            ),
         )
-        return int(page['total'])
-    query = await _crop_cohort_query(opensearch, params, class_id)
-    resp = await opensearch.count(index=items_index(), body={'query': query})
-    return int(resp['count'])
-
-
-async def _crop_cohort_query(
-    opensearch: Any, params: dict[str, Any], class_id: int | None
-) -> dict[str, Any]:
-    """The query behind a crop cohort's rows (``GET /crops`` with its ``params``), for one class
-    or, with no ``class_id``, for every item."""
-    listing = await resolve_listing(
-        opensearch,
-        ItemFilter(class_id=class_id, review_tab=params.get('review_tab')),
-        CropBrowse(
-            label_validated=params.get('label_validated'),
-            classifier_conf_lt=params.get('classifier_conf_lt'),
-        ),
     )
-    return dict(listing.query_clause)
-
-
-async def cohort_search_query(opensearch: Any, cohort: dict[str, Any]) -> dict[str, Any]:
-    """The query that serves a cohort's rows over every class: a crop cohort's listing, or a
-    region cohort's ``training_candidates`` mode (the items with a matching box)."""
-    params = cohort['params']
-    if cohort['row_kind'] != 'region':
-        return await _crop_cohort_query(opensearch, params, None)
-    query, box_clause, _reason = _training_candidate_query(params['mode'])
-    filters = list(query['bool']['filter'])
-    if box_clause is not None:
-        filters.append({'nested': {'path': get_region_fields().boxes, 'query': box_clause}})
-    return {'bool': {'filter': filters, 'must_not': query['bool']['must_not']}}
 
 
 @router.get('/training_cohorts', response_model=TrainingCohortList)
 async def training_cohorts(
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     class_id: Annotated[
         int | None,
         Query(description='Fold into every cohort query and count each cohort for this class.'),
@@ -76,17 +49,22 @@ async def training_cohorts(
     and ``params``. ``count`` is the cohort's size for ``class_id`` (null without one).
     Region cohorts appear only with a region profile."""
     cohorts = cohort_catalog(class_id)
-    for cohort in cohorts:
-        cohort['count'] = (
-            None if class_id is None else await cohort_count(opensearch, cohort, class_id)
+    if class_id is None:
+        return {'cohorts': [{**c, 'count': None} for c in cohorts]}
+    try:
+        totals = await cohort_totals(
+            session,
+            current_project_id(),
+            [_query(c['params'], c['row_kind'], class_id) for c in cohorts],
+            region_profile_or_neutral(),
         )
-    return {'cohorts': cohorts}
+    except (FilterNotMovedError, UnknownCandidateModeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {'cohorts': [{**c, 'count': t.n} for c, t in zip(cohorts, totals, strict=True)]}
 
 
 @router.get('/training_cohorts/summary', response_model=TrainingCohortSummary)
-async def training_cohort_summary(
-    opensearch: OpenSearchDep, registry: RegistryDep
-) -> dict[str, Any]:
+async def training_cohort_summary(session: DbSessionDep, registry: RegistryDep) -> dict[str, Any]:
     """Every class x every cohort, counted in one request: `{cohorts, rows}`.
 
     `cohorts` are the catalog's (`GET /training_cohorts`) with a `total`; `rows` has one row per
@@ -94,19 +72,23 @@ async def training_cohort_summary(
     items without a class and that the registry has no class for (`kind: detector`). The
     cohort *Detector proposals not decided* (the `to_label` queue: the item has no class yet) is
     listed only while such items exist, and is counted by the detector's own label, so a label
-    the registry lacks is visible. The counts come from one search per cohort (never per class),
-    sent as one multi-search.
+    the registry lacks is visible. The counts come from one grouped count per cohort (never per
+    class), read in one transaction.
     """
     cohorts = cohort_catalog()
-    bodies = [agg_body(await cohort_search_query(opensearch, c), 'class_id') for c in cohorts]
-    undecided = await cohort_search_query(
-        opensearch, {'params': UNDECIDED.params, 'row_kind': UNDECIDED.row_kind}
-    )
-    bodies.append(agg_body(undecided, 'detector_class_name'))
-    responses = await msearch_checked(opensearch, items_index(), bodies)
+    try:
+        counts, undecided = await cohort_summary_counts(
+            session,
+            current_project_id(),
+            [_query(c['params'], c['row_kind'], None) for c in cohorts],
+            _query(UNDECIDED.params, UNDECIDED.row_kind, None),
+            region_profile_or_neutral(),
+        )
+    except (FilterNotMovedError, UnknownCandidateModeError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     return build_summary(
         cohorts,
-        {c['id']: responses[i] for i, c in enumerate(cohorts)},
-        responses[-1],
+        {c['id']: n for c, n in zip(cohorts, counts, strict=True)},
+        undecided,
         (await registry.snapshot()).classes,
     )

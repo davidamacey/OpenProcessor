@@ -204,10 +204,11 @@ def test_models_roster_skips_region_models_when_unconfigured(
 
 
 def test_training_candidates_query_uses_neutral_profile(region_env: pytest.MonkeyPatch) -> None:
-    from src.routers.curation.regions import _training_candidate_query
+    from src.services.curation.training_candidates import candidate_mode
+    from src.services.detection.profile_registry import region_profile_or_neutral
 
-    query, box_clause, _reason = _training_candidate_query('low_conf_correct')
-    assert REFERENCE_REGION_DETECTOR_MODEL not in str((query, box_clause))
+    spec = candidate_mode('low_conf_correct', region_profile_or_neutral())
+    assert REFERENCE_REGION_DETECTOR_MODEL not in str(spec)
 
 
 def _patch_worker_io(

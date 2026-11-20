@@ -14,16 +14,14 @@ from typing import Any
 
 from fastapi import HTTPException, Query
 
-from src.config import DetectionProfile, get_region_fields
-from src.config.curation_accessors import items_index
 from src.config.project_context import current_project_id
 from src.config.region_state import RegionStatus, region_status_catalog
 from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter import FilterNotMovedError
-from src.domain.region_boxes import BOX_STATES, box_query
+from src.domain.item_filter import ItemFilter
+from src.domain.region_boxes import BOX_STATES
 from src.domain.region_text import FuzzyNotSupportedError, TextMatch, TextTooShortError
-from src.routers._errors import server_error
-from src.routers.curation._common import OpenSearchDep, RegionProfileDep, router
+from src.routers.curation._common import RegionProfileDep, router
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._error_models import REGION_PROFILE_RESPONSES
 from src.routers.curation._item_filter_params import ItemFilterQuery
@@ -32,21 +30,14 @@ from src.routers.curation._region_status_models import RegionStatusCatalog
 from src.routers.curation._region_vocabulary_models import RegionVocabularyResponse
 from src.services.curation.list_cursor import CursorError
 from src.services.curation.region_box_page import BoxQuery, region_page_to_wire, region_row_page
-from src.services.curation.region_rows import search_region_rows
 from src.services.curation.region_vocabulary import region_vocabulary_catalog
-from src.services.curation.training_cohorts import REGION_LOW_SCORE_MAX, TRAINING_CANDIDATE_MODES
+from src.services.curation.training_candidates import UnknownCandidateModeError, candidate_page
 from src.services.curation.wire import item_list_source_excludes
-from src.services.detection.profile_registry import region_profile_or_neutral
 from src.services.embedding_spaces.readers import max_boxes_per_write, vector_source_excludes
 from src.services.labeling.vlm_endpoints import refresh_vlm_state
 
 
-_TRAINING_CANDIDATE_MODES = tuple(TRAINING_CANDIDATE_MODES)
 _STATUS_VALUES = frozenset(s.value for s in RegionStatus)
-
-
-def _reason(mode: str) -> str:
-    return TRAINING_CANDIDATE_MODES[mode].description
 
 
 async def region_source_excludes() -> list[str]:
@@ -150,119 +141,14 @@ async def list_regions(
     return region_page_to_wire(page, limit)
 
 
-def _training_candidate_query(
-    mode: str, profile: DetectionProfile | None = None
-) -> tuple[dict[str, Any], dict[str, Any] | None, str]:
-    """``(item query, box clause, selection_reason)`` for a cohort mode.
-
-    The item query selects items (item-level predicates only); the box
-    clause, when the mode's predicate is about ONE box, selects the boxes
-    -- every part of it must hold for the same box -- and each matching box
-    becomes its own row. A mode whose predicate is item-level
-    (``disagreement``, ``human_corrected``) has no box clause: one item
-    row, ``region_box_id: null``.
-
-    ``profile`` defaults to the deployment's active region profile; with
-    none configured the detector-keyed modes simply match nothing.
-    """
-    F = get_region_fields()
-    if profile is None:
-        profile = region_profile_or_neutral()
-    state = f'{F.boxes}.{F.boxes_state}'
-    holdout = [{'term': {'test_holdout': True}}]
-
-    def item_query(*filters: dict[str, Any]) -> dict[str, Any]:
-        return {'bool': {'filter': list(filters), 'must_not': holdout}}
-
-    if mode == 'detector_blind_spots':
-        # The primary detector missed but the secondary segmenter found a
-        # region and the VLM verified: the high-signal examples the next
-        # primary-detector training cycle needs to expand its recall. The
-        # segmenter's box is the row.
-        return (
-            item_query(
-                {'term': {F.verified: True}},
-                {'term': {F.detector_chain: f'{profile.detector_model}:miss'}},
-            ),
-            {
-                'bool': {
-                    'filter': [
-                        {'term': {f'{F.boxes}.detector': profile.segmenter_name}},
-                        {'term': {state: 'accepted'}},
-                    ]
-                }
-            },
-            _reason('detector_blind_spots'),
-        )
-    if mode == 'low_conf_correct':
-        # The primary detector's accepted, low-confidence box on a verified
-        # item. The box must itself be accepted: a rejected low-score box on
-        # an item that has another accepted box would otherwise contaminate
-        # this "primary detector correct but low-confidence" cohort.
-        return (
-            item_query({'term': {F.verified: True}}),
-            {
-                'bool': {
-                    'filter': [
-                        {'term': {f'{F.boxes}.detector': profile.detector_model}},
-                        {'range': {f'{F.boxes}.score': {'lt': REGION_LOW_SCORE_MAX}}},
-                        {'term': {state: 'accepted'}},
-                    ]
-                }
-            },
-            _reason('low_conf_correct'),
-        )
-    if mode == 'disagreement':
-        # Both the primary detector and secondary segmenter fired. The
-        # actual IoU disagreement filter is applied client-side (or in a
-        # follow-up endpoint with a script_score) -- here we narrow the
-        # pool to items that ran through both (chain entries). Item-level.
-        return (
-            item_query(
-                box_query({'term': {state: 'accepted'}}, F),
-                {'term': {F.detector_chain: f'{profile.detector_model}:hit'}},
-                {'term': {F.detector_chain: f'{profile.segmenter_name}:hit'}},
-            ),
-            None,
-            _reason('disagreement'),
-        )
-    if mode == 'human_corrected':
-        # Items where a human PUT a region AND there was a prior detector
-        # chain: a human reviewed a model's output and corrected it.
-        # Item-level.
-        return (
-            item_query(
-                {'exists': {'field': F.label_source}},
-                {'exists': {'field': F.detector_chain}},
-            ),
-            None,
-            _reason('human_corrected'),
-        )
-    if mode == 'false_positives':
-        # Boxes a human marked "not a region" whose geometry + provenance
-        # were KEPT (box state false_positive). They feed the dedicated
-        # detector training run as hard negatives -- the detector fired
-        # here and should learn not to. Whatever the item status: an item
-        # with an accepted sibling box is `detected`, not false_positive.
-        return (
-            item_query(),
-            {'term': {state: RegionStatus.FALSE_POSITIVE.value}},
-            _reason('false_positives'),
-        )
-    raise HTTPException(
-        status_code=400,
-        detail=f'unknown training-cohort mode: {mode}. Choose from {_TRAINING_CANDIDATE_MODES}.',
-    )
-
-
 @router.get(
     '/regions/training_candidates',
     response_model=None,
     responses={**REGION_PROFILE_RESPONSES, 200: {'model': RegionRowPage}},
 )
 async def training_candidates(
-    opensearch: OpenSearchDep,
-    _profile: RegionProfileDep,
+    session: DbSessionDep,
+    profile: RegionProfileDep,
     mode: str = Query(
         ...,
         description=(
@@ -277,49 +163,27 @@ async def training_candidates(
     """Return regions filtered for the next training cycle.
 
     Powers the /train cockpit's Training-cohort picker. ``mode`` selects
-    a curated slice of the items index (see :func:`_training_candidate_query`):
-    the box-predicate modes return one row per matching box, the
+    a curated slice of the items (see :func:`candidate_mode`): the
+    box-predicate modes return one row per matching box, the
     item-predicate modes one row per item (``region_box_id: null``). Every
-    row carries ``selection_reason``.
+    row carries ``selection_reason``. Items page newest first by ``item_key``.
     """
-    F = get_region_fields()
-    query, box_clause, reason = _training_candidate_query(mode)
-    filters = list(query['bool']['filter'])
-    if class_id is not None:
-        filters.append({'term': {'class_id': class_id}})
-
-    sort: list[dict[str, Any]] = [
-        # Items order by their most recently detected box (nested, mode max).
-        {
-            f'{F.boxes}.detected_at': {
-                'order': 'desc',
-                'missing': '_last',
-                'unmapped_type': 'date',
-                'nested': {'path': F.boxes},
-                'mode': 'max',
-            }
-        },
-    ]
-    excludes = await region_source_excludes()
     try:
-        page_body = await search_region_rows(
-            opensearch,
-            index=items_index(),
-            filters=filters,
-            must_not=query['bool']['must_not'],
-            sort=sort,
+        spec, page = await candidate_page(
+            session,
+            current_project_id(),
+            mode,
+            profile,
+            f=ItemFilter(class_id=class_id),
             cursor=cursor,
             limit=limit,
-            sort_id='detected_at:desc',
-            box_clause=box_clause,
-            source_excludes=excludes,
-            row_keys={'selection_reason': reason},
         )
     except CursorError as exc:
         raise cursor_refused(exc) from exc
-    except Exception as exc:
-        raise server_error(503, 'opensearch unavailable', exc) from exc
-    return {**page_body, 'mode': mode, 'selection_reason': reason}
+    except UnknownCandidateModeError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    body = region_page_to_wire(page, limit, {'selection_reason': spec.reason})
+    return {**body, 'mode': mode, 'selection_reason': spec.reason}
 
 
 @router.get('/regions/statuses', response_model=RegionStatusCatalog)

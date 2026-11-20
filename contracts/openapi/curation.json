@@ -68736,7 +68736,7 @@
     },
     "/curation/projects/{project}/regions/training_candidates": {
       "get": {
-        "description": "Return regions filtered for the next training cycle.\n\nPowers the /train cockpit's Training-cohort picker. ``mode`` selects\na curated slice of the items index (see :func:`_training_candidate_query`):\nthe box-predicate modes return one row per matching box, the\nitem-predicate modes one row per item (``region_box_id: null``). Every\nrow carries ``selection_reason``.",
+        "description": "Return regions filtered for the next training cycle.\n\nPowers the /train cockpit's Training-cohort picker. ``mode`` selects\na curated slice of the items (see :func:`candidate_mode`): the\nbox-predicate modes return one row per matching box, the\nitem-predicate modes one row per item (``region_box_id: null``). Every\nrow carries ``selection_reason``. Items page newest first by ``item_key``.",
         "operationId": "training_candidates_curation_projects__project__regions_training_candidates_get",
         "parameters": [
           {
@@ -77831,7 +77831,7 @@
     },
     "/curation/projects/{project}/training_cohorts/summary": {
       "get": {
-        "description": "Every class x every cohort, counted in one request: `{cohorts, rows}`.\n\n`cohorts` are the catalog's (`GET /training_cohorts`) with a `total`; `rows` has one row per\nactive class (by id) with its count in each cohort, then one per detector label that is on\nitems without a class and that the registry has no class for (`kind: detector`). The\ncohort *Detector proposals not decided* (the `to_label` queue: the item has no class yet) is\nlisted only while such items exist, and is counted by the detector's own label, so a label\nthe registry lacks is visible. The counts come from one search per cohort (never per class),\nsent as one multi-search.",
+        "description": "Every class x every cohort, counted in one request: `{cohorts, rows}`.\n\n`cohorts` are the catalog's (`GET /training_cohorts`) with a `total`; `rows` has one row per\nactive class (by id) with its count in each cohort, then one per detector label that is on\nitems without a class and that the registry has no class for (`kind: detector`). The\ncohort *Detector proposals not decided* (the `to_label` queue: the item has no class yet) is\nlisted only while such items exist, and is counted by the detector's own label, so a label\nthe registry lacks is visible. The counts come from one grouped count per cohort (never per\nclass), read in one transaction.",
         "operationId": "training_cohort_summary_curation_projects__project__training_cohorts_summary_get",
         "parameters": [
           {

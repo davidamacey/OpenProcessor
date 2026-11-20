@@ -18,7 +18,13 @@ from src.domain.list_totals import Total
 from src.domain.region_text import box_text_query
 from src.services.curation.list_cursor import CursorError
 from src.services.curation.region_box_page import BoxQuery, RegionRowPage
-from src.services.curation.wire import ITEM_WIRE_KEYS, REGION_ROW_EXTRA_KEYS, SERVER_PATH_KEYS
+from src.services.curation.training_candidates import CandidateMode, candidate_mode
+from src.services.curation.wire import (
+    ITEM_WIRE_KEYS,
+    REGION_ROW_EXTRA_KEYS,
+    SERVER_PATH_KEYS,
+    TRAINING_CANDIDATE_EXTRA_KEYS,
+)
 
 
 if TYPE_CHECKING:
@@ -69,7 +75,17 @@ def script(monkeypatch: pytest.MonkeyPatch) -> _Script:
             raise CursorError('another sort')
         return scripted.page
 
+    async def candidate_page(
+        _session: Any, _project: Any, mode: str, profile: Any, **kw: Any
+    ) -> tuple[CandidateMode, RegionRowPage]:
+        scripted.calls.append({'mode': mode, **kw})
+        spec = candidate_mode(mode, profile)  # the real mode table: an unknown mode is refused
+        if kw['cursor'] == 'foreign':
+            raise CursorError('another sort')
+        return spec, scripted.page
+
     monkeypatch.setattr(regions, 'region_row_page', region_row_page)
+    monkeypatch.setattr(regions, 'candidate_page', candidate_page)
     monkeypatch.setattr(regions, 'current_project_id', lambda: uuid.UUID(int=77))
     return scripted
 
@@ -221,3 +237,65 @@ def test_a_text_without_a_match_mode_is_a_fragment(client: TestClient, script: _
     assert resp.status_code == 400, resp.text
     assert resp.json()['detail']['error'] == 'text_too_short'
     assert script.calls[-1]['box'].text_match is None
+
+
+def test_a_box_mode_serves_a_row_per_box_with_its_reason(
+    client: TestClient, script: _Script
+) -> None:
+    script.page = _page([(1, 'b1'), (1, 'b2')], {1: [_box('b1'), _box('b2'), _box('b3')]})
+
+    body = client.get(
+        f'{BASE}/regions/training_candidates', params={'mode': 'detector_blind_spots'}
+    ).json()
+
+    crop = script.page.records[1].crop_id.hex
+    assert [(r['crop_id'], r['region_box_id']) for r in body['items']] == [
+        (crop, 'b1'),
+        (crop, 'b2'),
+    ]
+    assert (body['total'], body['total_rows']) == (1, 2)
+    assert body['mode'] == 'detector_blind_spots'
+    assert body['selection_reason']
+    assert {r['selection_reason'] for r in body['items']} == {body['selection_reason']}
+    for row in body['items']:
+        assert set(row) - SERVER_PATH_KEYS == ITEM_WIRE_KEYS | TRAINING_CANDIDATE_EXTRA_KEYS
+        assert 'classifier_raw_confidence' not in row
+
+
+def test_an_item_mode_serves_one_item_row(client: TestClient, script: _Script) -> None:
+    script.page = _page([(1, None)], {1: [_box('b1'), _box('b2')]})
+
+    body = client.get(
+        f'{BASE}/regions/training_candidates', params={'mode': 'human_corrected', 'class_id': 5}
+    ).json()
+
+    assert [r['region_box_id'] for r in body['items']] == [None]
+    assert body['total'] == body['total_rows'] == 1
+    assert script.calls[-1]['f'].class_id == 5
+
+
+def test_a_false_positive_mode_lists_the_false_positive_box(
+    client: TestClient, script: _Script
+) -> None:
+    script.page = _page([(1, 'b2')], {1: [_box('b1'), _box('b2', 'false_positive')]})
+
+    body = client.get(f'{BASE}/regions/training_candidates', params={'mode': 'false_positives'})
+
+    assert [r['region_box_id'] for r in body.json()['items']] == ['b2']
+
+
+def test_an_unknown_mode_is_400_and_names_the_modes(client: TestClient) -> None:
+    resp = client.get(f'{BASE}/regions/training_candidates', params={'mode': 'not_a_mode'})
+
+    assert resp.status_code == 400, resp.text
+    assert 'detector_blind_spots' in resp.json()['detail']
+
+
+def test_a_cursor_of_another_sort_is_refused_by_the_candidates(client: TestClient) -> None:
+    resp = client.get(
+        f'{BASE}/regions/training_candidates',
+        params={'mode': 'human_corrected', 'cursor': 'foreign'},
+    )
+
+    assert resp.status_code == 400, resp.text
+    assert resp.json()['detail']['error'] == 'cursor_invalid'

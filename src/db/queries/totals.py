@@ -109,21 +109,32 @@ def _canceled(exc: DBAPIError) -> bool:
     return isinstance(exc.orig, psycopg.errors.QueryCanceled)
 
 
-async def scalar_in_budget(
+async def rows_in_budget(
     session: AsyncSession, statement: Executable, params: Mapping[str, Any], budget_ms: int
-) -> Any | None:
-    """The first value of ``statement`` read inside ``budget_ms``, or ``None`` when it ran over.
-    A savepoint keeps the page's transaction usable after the cancel."""
+) -> list[Any] | None:
+    """The rows of ``statement`` read inside ``budget_ms``, or ``None`` when it ran over. A
+    savepoint keeps the caller's transaction usable after the cancel."""
     try:
         async with session.begin_nested():
             await session.execute(text('SET LOCAL statement_timeout = ' + str(int(budget_ms))))
-            value = (await session.execute(statement, params)).scalar_one()
+            rows = list((await session.execute(statement, params)).all())
     except DBAPIError as exc:
         if not _canceled(exc):
             raise
         return None
     await session.execute(text('SET LOCAL statement_timeout TO DEFAULT'))
-    return value
+    return rows
+
+
+async def scalar_in_budget(
+    session: AsyncSession, statement: Executable, params: Mapping[str, Any], budget_ms: int
+) -> Any | None:
+    """The one value of ``statement`` read inside ``budget_ms``, or ``None`` when it ran over."""
+    rows = await rows_in_budget(session, statement, params, budget_ms)
+    if rows is None:
+        return None
+    (row,) = rows
+    return row[0]
 
 
 def _matched(where: FilterSql, joins: str) -> Select[Any]:

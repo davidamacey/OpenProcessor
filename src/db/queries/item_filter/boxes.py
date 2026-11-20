@@ -79,6 +79,8 @@ class BoxPageFilter:
     detector: str | None = None
     min_score: float | None = None
     max_score: float | None = None
+    below_score: float | None = None
+    """Strictly below this score (``max_score`` is inclusive)."""
     text: BoxTextQuery | None = None
     text_keys: tuple[int, ...] | None = None
 
@@ -88,6 +90,7 @@ class BoxPageFilter:
             or self.detector is not None
             or self.min_score is not None
             or self.max_score is not None
+            or self.below_score is not None
             or self.text is not None
         )
 
@@ -102,6 +105,8 @@ def box_conjuncts(bf: BoxPageFilter, b: Binder, *, bounded: bool) -> list[str]:
         out.append(f'b.score >= {b.bind(bf.min_score)}')
     if bf.max_score is not None:
         out.append(f'b.score <= {b.bind(bf.max_score)}')
+    if bf.below_score is not None:
+        out.append(f'b.score < {b.bind(bf.below_score)}')
     q = bf.text
     if q is None:
         return out

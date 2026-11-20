@@ -37,6 +37,7 @@ from src.services.curation.wire import serialize_records
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Mapping
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -192,13 +193,15 @@ async def read_box_page(
     return RegionRowPage({r.item_key: r for r in records}, rows, next_cursor, total, total_rows)
 
 
-def region_page_to_wire(page: RegionRowPage, limit: int) -> dict[str, Any]:
-    """The ``RegionRowPage`` envelope: each row is its item's wire item plus ``region_box_id``.
-    ``rows_truncated`` stays ``False`` (the inner-hit window is gone; the field goes with the wire
-    change)."""
+def region_page_to_wire(
+    page: RegionRowPage, limit: int, row_keys: Mapping[str, Any] | None = None
+) -> dict[str, Any]:
+    """The ``RegionRowPage`` envelope: each row is its item's wire item plus ``region_box_id`` and
+    the route's own ``row_keys``. ``rows_truncated`` stays ``False`` (the inner-hit window is gone;
+    the field goes with the wire change)."""
     wire = dict(zip(page.records, serialize_records(list(page.records.values())), strict=True))
     return {
-        'items': [as_row(wire[key], box_id) for key, box_id in page.rows],
+        'items': [as_row(wire[key], box_id, **(row_keys or {})) for key, box_id in page.rows],
         'total': page.total.n,
         'total_rows': page.total_rows.n,
         'rows_truncated': False,
