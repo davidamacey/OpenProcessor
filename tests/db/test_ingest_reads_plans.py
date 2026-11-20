@@ -1,7 +1,8 @@
 """Plans of the ingest routes' reads on the record (pending the wave run: needs PostgreSQL 18).
 
 ``GET /ingest/status`` reads the photo counts (the summary view; one run's photos by
-``ix_photos_run_tag``; the last 14 days by ``ix_photos_created_brin``), ``POST /ingest/path_lookup``
+``ix_photos_run_tag``; the last 14 days by ``ix_photos_created_brin``, a BRIN on ``created_at`` alone: it narrows the read to
+the blocks of the last 14 days of every project, then ``project_id`` filters them), ``POST /ingest/path_lookup``
 and the object ingest read a photo by its client identifier (``ix_photos_source_identifier``), and
 ``GET /ingest/region_drain`` counts the pending region results (``ix_item_region_results_pending``).
 Each holds no sequential scan of ``photos``, ``items`` or ``item_region_results``. Following
@@ -85,13 +86,24 @@ def test_a_runs_counts_read_the_run_tag_index(planner) -> None:
     )
 
 
-def test_the_last_fourteen_days_read_the_time_or_project_index(planner) -> None:
+def test_the_last_fourteen_days_read_the_time_index(planner) -> None:
     conn, project = planner
-    _assert_indexed(
-        _explain(conn, ingest_summary_days_statement(project, None)),
-        'ix_photos_created_brin',
-        'ix_photos_project_photo',
-    )
+    if not SEED_PROJECT:
+        # on three rows any index of the project is as cheap as the time index; seven months of
+        # photos added in time order (BRIN reads blocks by their minimum and maximum, so the table
+        # must be in time order, as an append-only table is) make the last 14 days a narrow range
+        conn.execute(
+            'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, '
+            'height, frame, decode_route, source, created_at) '
+            "SELECT %s, gen_random_uuid(), decode(md5(n::text), 'hex'), 'days/' || n, 10, 640, 480, "
+            "1, 'gpu', 'test', now() - (20000 - n) * interval '15 minutes' "
+            'FROM generate_series(1, 20000) AS n ORDER BY n',
+            (project,),
+        )
+        conn.execute('ANALYZE photos')
+    plan = _explain(conn, ingest_summary_days_statement(project, None))
+    _assert_indexed(plan, 'ix_photos_created_brin')
+    assert 'ix_photos_storage_key' not in plan, plan
 
 
 def test_the_identifier_lookup_reads_the_identifier_index(planner) -> None:
