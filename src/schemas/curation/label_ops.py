@@ -18,7 +18,6 @@ class LabelOpUndoPass(BaseModel):
     kept_changed: int
     kept_holdout: int
     kept_stale_class: int
-    conflicts: int
 
 
 class LabelOp(BaseModel):
@@ -34,7 +33,6 @@ class LabelOp(BaseModel):
     target: Literal['crop_ids', 'selection']
     selected: int
     count: int | None
-    conflicts: int | None
     current: int
     status: Literal['writing', 'interrupted', 'written', 'undoing', 'undo_interrupted', 'undone']
     undone: bool
@@ -61,8 +59,8 @@ class LabelOpUndoRequest(BaseModel):
 class LabelOpUndoResponse(BaseModel):
     """What an undo pass did (or, for a dry run, would do) per item.
 
-    ``matched`` is the operation's members and equals ``restored + already_undone +
-    kept_changed + kept_holdout + kept_stale_class + conflicts``.
+    ``matched`` is the operation's items and equals ``restored + already_undone +
+    kept_changed + kept_holdout + kept_stale_class``.
     """
 
     op_id: str
@@ -74,8 +72,6 @@ class LabelOpUndoResponse(BaseModel):
     kept_changed: int
     kept_holdout: int
     kept_stale_class: int
-    conflicts: int
-    conflict_ids: list[str]
 
 
 class CropUndoBatchResponse(BaseModel):
@@ -84,7 +80,6 @@ class CropUndoBatchResponse(BaseModel):
     items: list[dict[str, Any]]
     undone: int
     nothing_to_undo: list[str]
-    conflicts: list[str]
     not_found: list[str]
 
 

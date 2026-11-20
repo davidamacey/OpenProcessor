@@ -184,9 +184,7 @@ export function createSelectionActionController(
     // A selection names no ids; the page reloads to show the write.
     undoStore.recordLabelOp(out.opId, []);
     const verb = doing === 'label' ? 'Labeled' : 'Moved';
-    return out.conflicts > 0
-      ? `${verb} ${out.updated} (${out.conflicts} blocked)`
-      : `${verb} ${out.updated}`;
+    return `${verb} ${out.updated}`;
   }
 
   function finishExclusion(doing: SelectionActionId | null, body: ExcludeBody): string {

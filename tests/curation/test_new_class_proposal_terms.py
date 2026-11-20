@@ -161,11 +161,20 @@ def test_term_count_equals_resolve_match(
     assert sorted(r.json()['matched_ids']) == ['p1', 'p2', 'u1']
 
 
-def test_resolve_writes_the_vlm_flagged_row_too(
+def test_resolve_selects_the_vlm_flagged_row_too(
     registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    fake = QueryFakeOpenSearch({ITEMS: _docs()})
-    client = _client(fake, registry, monkeypatch)
+    from src.routers.curation import review_resolve
+    from src.services.curation.new_class_resolve import ResolveOutcome
+
+    handed: list[list[str]] = []
+
+    async def resolve(crop_ids: Any, params: dict[str, Any]) -> ResolveOutcome:
+        handed.append(list(crop_ids))
+        return ResolveOutcome(list(crop_ids), [])
+
+    monkeypatch.setattr(review_resolve, 'resolve_items', resolve)
+    client = _client(QueryFakeOpenSearch({ITEMS: _docs()}), registry, monkeypatch)
     class_id = registry.load().classes[0].class_id
     r = client.post(
         '/curation/projects/default/review/new_class_proposals/resolve',
@@ -173,10 +182,8 @@ def test_resolve_writes_the_vlm_flagged_row_too(
     )
     assert r.status_code == 200, r.text
     assert sorted(r.json()['updated_ids']) == ['p1', 'p2', 'u1']
-    assert fake.docs(ITEMS)['u1']['needs_new_class'] is False
-    # Out-of-queue items are never swept up by a resolve.
-    assert fake.docs(ITEMS)['dismissed']['class_source'] == 'vlm_new_class_pending'
-    assert fake.docs(ITEMS)['excluded']['class_source'] == 'vlm_new_class_pending'
+    # Out-of-queue items (dismissed, excluded) are never swept up by a resolve.
+    assert [sorted(ids) for ids in handed] == [['p1', 'p2', 'u1']]
 
 
 def test_configured_and_registry_rules_flag_terms(

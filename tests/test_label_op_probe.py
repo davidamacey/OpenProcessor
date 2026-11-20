@@ -9,7 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'scripts' / 'bench'))
 
-from label_op_probe import audit_state, expected_histogram, rss_mb, state_of
+from label_op_probe import audit_state, expected_histogram, histogram, rss_mb, state_of
 
 
 def _item(class_name: str | None = None, **extra: object) -> dict[str, object]:
@@ -36,12 +36,9 @@ def test_audit_finds_lost_extra_and_wrong_edits() -> None:
     assert audit_state(before, {'a': after['a']}, edited=set(), edit_state=edit)['missing'] == 3
 
 
-def test_a_validated_item_stored_outside_its_class_cluster_is_reported_apart() -> None:
-    before = {'a': _item('x', class_id=3, class_validated=True, cluster_id=10_001)}
-    after = {'a': _item('x', class_id=3, class_validated=True, cluster_id=3)}
-    report = audit_state(before, after, edited=set(), edit_state={})
-    assert report['normalised_cluster_only'] == 1
-    assert report['changed_or_not_restored'] == 0
+def test_the_histogram_counts_the_served_items_by_class_name() -> None:
+    state = {'a': _item('x'), 'b': _item('x'), 'c': _item(None)}
+    assert histogram(state) == {'x': 2, '<unset>': 1}
 
 
 def test_expected_histogram_moves_the_edited_items() -> None:

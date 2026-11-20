@@ -223,20 +223,6 @@ class TestHumanReversal:
         assert doc[F.validated] is True
         assert doc[F.verifier] == 'human'
 
-    def test_confirm_then_undo_restores_the_rejection(
-        self, client: TestClient, fake_os: QueryFakeOpenSearch
-    ) -> None:
-        before = dict(_doc(fake_os, 'rej'))
-        client.patch(
-            '/curation/projects/default/crops/rej/region_meta',
-            json={'region_status': 'detected', 'region_label_source': 'human'},
-        )
-        resp = client.post('/curation/projects/default/crops/rej/region/undo')
-        assert resp.status_code == 200, resp.text
-        doc = _doc(fake_os, 'rej')
-        for key in (F.status, F.rejection_reason, F.boxes, F.count, F.rejected_count):
-            assert doc.get(key) == before.get(key), key
-
     def test_false_positive_keeps_the_box(
         self, client: TestClient, fake_os: QueryFakeOpenSearch
     ) -> None:

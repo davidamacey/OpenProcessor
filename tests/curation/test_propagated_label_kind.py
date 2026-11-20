@@ -140,23 +140,42 @@ def test_a_non_propagated_machine_kind_is_not_confused_with_it() -> None:
         ItemLabel.propagated(class_id=1, class_name='x', writer='w')  # type: ignore[call-arg]
 
 
-def test_a_propagated_write_is_tagged_with_its_operation_so_a_rollback_restores_it() -> None:
-    """The loop's rollback is the label-operation undo, which restores an item only while it
-    still carries the operation's tag (`label_op_id`) and fingerprint."""
-    import dataclasses
+def test_a_propagated_write_is_an_opinion_row_tagged_with_its_operation() -> None:
+    """The loop's rollback is the label-operation undo, which deletes the operation's opinion rows
+    (so the fold ranks what was below them again); the write is never a claim."""
+    import uuid
 
-    from src.domain.label_ops import UndoOutcome, propagated_fingerprint, undo_outcome
+    from curation.seen_fakes import seen
+    from src.services.curation.assist_loop.propagate import _propagation_builder
 
     op = '01a1b00f-8d37-77d2-a545-50e87fe15f52'
-    before = _vlm_item()
-    update = class_label_update(before, dataclasses.replace(_label(), op_id=op))
-    assert update['label_op_id'] == op
+    locked: set[str] = set()
+    build = _propagation_builder(_label(), op, 9, locked)
+    act = build(seen(class_id=7, class_name='gadget', class_source='vlm'))
+    assert list(act.claims) == []
+    [write] = act.results
+    [row] = write.rows
+    assert (row['source'], row['op_id'], row['class_name']) == (
+        'assist_propagated',
+        uuid.UUID(op),
+        'widget',
+    )
+    assert act.classified is not None
+    assert act.classified['class_source'] == 'assist_propagated'
+    assert locked == set()
 
-    after = {**before, **update}
-    fp = propagated_fingerprint(
-        op_id=op, writer=f'assist_loop:{RUN}', at='2026-11-10T00:00:00+00:00', class_name='widget'
+
+@pytest.mark.parametrize(
+    'owned',
+    [{'class_validated': True}, {'holdout': True}, {'excluded': True}, {'class_source': 'human'}],
+)
+def test_a_propagated_write_leaves_a_member_a_person_owns_alone(owned: dict[str, Any]) -> None:
+    from curation.seen_fakes import seen
+    from src.services.curation.assist_loop.propagate import _propagation_builder
+
+    locked: set[str] = set()
+    act = _propagation_builder(_label(), '01a1b00f-8d37-77d2-a545-50e87fe15f52', 9, locked)(
+        seen(class_id=7, class_name='gadget', **owned)
     )
-    outcome = undo_outcome(
-        after, fp, prior=update['class_id_history'][-1], registry_name=lambda _cid: 'gadget'
-    )
-    assert outcome is UndoOutcome.RESTORE
+    assert act.empty
+    assert locked == {seen(**owned).view.crop_id}

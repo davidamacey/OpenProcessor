@@ -30,7 +30,6 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.config.env import env_str
-from src.services.curation.class_sources import VLM_NEW_CLASS_PENDING_CLASS_SOURCE
 from src.services.curation.review_queries import build_tab_query
 
 
@@ -66,25 +65,6 @@ def proposal_term_query(label: str, *, include_test: bool = False) -> dict[str, 
             ]
         }
     }
-
-
-def is_open_proposal(doc: dict[str, Any], label: str) -> bool:
-    """Python twin of :func:`proposal_term_query` (``include_test=False``),
-    re-checked against the fresh doc at write time."""
-    if doc.get(PROPOSED_NAME_FIELD) != label:
-        return False
-    if doc.get('class_validated') or doc.get('class_excluded') or doc.get('test_holdout'):
-        return False
-    if doc.get('review_dismissed_at') is not None:
-        return False
-    # A resolved class_id means this item no longer needs a new class,
-    # whatever a stale needs_new_class flag says (mirrors the
-    # must_not-exists-class_id guard in review_queries.build_tab_query).
-    if doc.get('class_id') is not None:
-        return False
-    return bool(doc.get('needs_new_class')) or (
-        doc.get('class_source') == VLM_NEW_CLASS_PENDING_CLASS_SOURCE
-    )
 
 
 def normalize_term(term: str) -> str:
@@ -186,7 +166,6 @@ __all__ = [
     'PROPOSED_NAME_FIELD',
     'ProposalTermRules',
     'classify_term',
-    'is_open_proposal',
     'load_term_rules',
     'normalize_term',
     'proposal_query',

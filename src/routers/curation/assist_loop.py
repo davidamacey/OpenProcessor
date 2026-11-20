@@ -135,13 +135,10 @@ async def edit_assist_loop_budget(
 @router.post('/assist/loops/{loop_id}/rollback', response_model=LoopRollbackResponse)
 async def rollback_assist_loop(
     loop_id: str,
-    opensearch: OpenSearchDep,
     session: DbSessionDep,
     body: LoopRollbackRequest | None = None,
 ) -> LoopRollbackResponse:
     """Undo the loop's propagations (only those of `node_paths` when given): each is a label
-    operation, restored only while the item is as the loop left it. A dry run (the default)
-    counts. An item changed by anyone since, or locked, validated, excluded or in the holdout,
-    is kept and counted in `kept_changed`. 409 `assist_loop_running` while the loop is live:
+    operation whose opinion rows are deleted. A dry run (the default) counts. 409 `assist_loop_running` while the loop is live:
     cancel or pause it first."""
-    return await service.rollback(session, opensearch, loop_id, body or LoopRollbackRequest())
+    return await service.rollback(session, loop_id, body or LoopRollbackRequest())

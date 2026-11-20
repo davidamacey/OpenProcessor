@@ -132,7 +132,7 @@ class OpsEnv:
         if resp.status_code == 202:
             return self._written(body)
         if body.get('op_id', 1) is None:  # an empty selection queues nothing
-            return {'updated': 0, 'updated_ids': [], 'conflicts': [], 'op_id': None}
+            return {'updated': 0, 'op_id': None}
         return body  # a dry run
 
     def label(self, class_name: str, **target: Any) -> dict[str, Any]:
@@ -164,11 +164,7 @@ class OpsEnv:
         resp = self.client.post(f'{self.prefix}/label_ops/{op_id}/undo', json=body)
         if resp.status_code != 202:
             return resp
-        classes = asyncio.run(self.registry.snapshot()).classes
-        by_id = {c.class_id: c.class_name for c in classes}
-        result = self._run_job(
-            resp.json()['job_id'], lambda ctx: run_undo(ctx, self.fake, by_id.get)
-        )
+        result = self._run_job(resp.json()['job_id'], run_undo)
         return SimpleNamespace(status_code=200, json=lambda: result, text=str(result))
 
     def list_ops(self, **params: Any) -> Any:

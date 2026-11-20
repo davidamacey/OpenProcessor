@@ -197,16 +197,6 @@ class LabelOperation(Base):
     )
 
 
-class LabelOperationMember(Base):
-    __tablename__ = 'label_operation_members'
-
-    op_id: Mapped[uuid.UUID] = mapped_column(
-        ForeignKey('label_operations.id', ondelete='CASCADE'), primary_key=True
-    )
-    item_id: Mapped[str] = mapped_column(primary_key=True)
-    prior: Mapped[Any] = mapped_column(JSONB)
-
-
 class HoldoutFreeze(Base):
     __tablename__ = 'holdout_freezes'
     __table_args__ = (

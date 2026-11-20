@@ -26,7 +26,7 @@ PROJECT_COLUMN: dict[str, str | None] = {
     'bakeoff_runs': 'project_id', 'combine_runs': 'target_project_id',
     'job_attempts': None, 'job_items': None, 'gpu_reservations': None,
     'dataset_import_images': None, 'combine_sources': None, 'ingest_source_files': None,
-    'label_operation_members': None, 'config_revisions': None, 'model_engines': None,
+    'config_revisions': None, 'model_engines': None,
 }  # fmt: skip
 
 _NS = uuid.UUID('6ba7b810-9dad-11d1-80b4-00c04fd430c8')
@@ -81,7 +81,6 @@ def statements() -> list[tuple[str, str]]:
         ('ingest_sources', "INSERT INTO ingest_sources (id, project_id, name, kind, config, schedule) VALUES (%(src)s, %(p)s, 'src', 'directory', '{}', '{}')"),
         ('ingest_source_files', "INSERT INTO ingest_source_files (source_id, file_key, status) VALUES (%(src)s, 'f', 'pending')"),
         ('label_operations', "INSERT INTO label_operations (id, project_id, kind, status, params, created_by) VALUES (%(op)s, %(p)s, 'k', 'written', '{}', 'test')"),
-        ('label_operation_members', "INSERT INTO label_operation_members (op_id, item_id, prior) VALUES (%(op)s, 'i', '{}')"),
         ('holdout_freezes', "INSERT INTO holdout_freezes (project_id, is_current, source, item_count, frozen_by) VALUES (%(p)s, true, 'manual', 1, 'test')"),
         ('dataset_exports', "INSERT INTO dataset_exports (id, project_id, kind, class_names, manifest_sha256, artifact_prefix, split_seed) VALUES (%(exp)s, %(p)s, 'yolo', '{car}', 'x', 'a', 1)"),
         ('jobs', "INSERT INTO jobs (id, project_id, kind, queue, status, max_queue_wait, requested_by) VALUES (%(job2)s, %(p)s, 'train', 'gpu_train', 'queued', interval '1 hour', 'test')"),

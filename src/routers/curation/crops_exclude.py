@@ -6,7 +6,6 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from src.routers._errors import server_error
 from src.routers.curation._common import OpenSearchDep, router
 from src.routers.curation._crop_write_models import CropExcludeRequest, CropUnexcludeRequest
 from src.routers.curation._selection import selected_crop_ids
@@ -16,7 +15,7 @@ from src.routers.curation._selection_write_models import (
     SelectionDryRunResponse,
 )
 from src.schemas.curation.exclusion import ExcludeReasonList, exclude_reason_list
-from src.services.curation.exclusion import exclude_items, unexclude_items
+from src.services.curation.exclusion import exclude_items, restore_items
 from src.services.curation.label_undo import CropNotFoundError, review_dismiss
 
 
@@ -37,32 +36,28 @@ async def batch_exclude_crops(
 ) -> dict[str, Any]:
     """Exclude crops from training + clustering (reversible).
 
-    Sets ``class_excluded=true`` plus provenance (``excluded_at``,
-    ``excluded_by``, ``excluded_reason``); the crop keeps its place in the
-    serving partition. The
-    residual-pool fetch, the trainer export, the cluster listing, and
-    the default crop browse all filter ``class_excluded=true`` out, so
-    an excluded crop never re-appears in a cluster or training set until
-    it's un-excluded.
+    Writes an ``excluded`` claim for each crop; the crop keeps its place in the
+    serving partition. The residual-pool fetch, the trainer export, the cluster
+    listing, and the default crop browse all leave an excluded crop out, so it
+    never re-appears in a cluster or training set until it's un-excluded.
 
-    Non-destructive: the crop document stays in OpenSearch for audit and
-    provenance, and the pre-exclusion validation is
-    recorded (``excluded_prior_*``) so un-exclude can restore them.
+    Non-destructive: the crop's record stays for audit and provenance, and its
+    earlier class decision is still in the log, so un-exclude brings it back.
     ``reason`` defaults to ``'ignore'``; pass a tag like
     ``'blurry'`` to record why (e.g. a whole cluster of blurry items).
+    ``errors`` counts the crops that no longer exist.
     """
     ids = await selected_crop_ids(opensearch, payload)
     if payload.dry_run:
         return {'dry_run': True, 'selected': len(ids)}
     if not ids:
         return {'excluded': 0, 'updated_ids': [], 'errors': 0}
-    try:
-        updated_ids, n_errors = await exclude_items(
-            opensearch, ids, reason=payload.reason or 'ignore'
-        )
-    except Exception as exc:
-        raise server_error(503, 'opensearch error', exc) from exc
-    return {'excluded': len(updated_ids), 'updated_ids': updated_ids, 'errors': n_errors}
+    result = await exclude_items(ids, reason=payload.reason or 'ignore')
+    return {
+        'excluded': len(result.changed),
+        'updated_ids': result.changed,
+        'errors': len(result.missing),
+    }
 
 
 @router.post(
@@ -76,37 +71,34 @@ async def batch_unexclude_crops(
 ) -> dict[str, Any]:
     """Reverse an exclusion (Undo path for Ignore).
 
-    Clears ``class_excluded`` + provenance and restores the validation
-    recorded at exclude time; the crop never left its cluster. Crops that aren't excluded
-    are left untouched.
+    Writes a ``restored`` claim: the crop is counted again and the class decision
+    it had before the exclusion stands; it never left its cluster. Crops that aren't
+    excluded are left untouched. ``errors`` counts the crops that no longer exist.
     """
     ids = await selected_crop_ids(opensearch, payload)
     if payload.dry_run:
         return {'dry_run': True, 'selected': len(ids)}
     if not ids:
         return {'unexcluded': 0, 'updated_ids': [], 'errors': 0}
-    try:
-        updated_ids, n_errors = await unexclude_items(opensearch, ids)
-    except Exception as exc:
-        raise server_error(503, 'opensearch error', exc) from exc
-    return {'unexcluded': len(updated_ids), 'updated_ids': updated_ids, 'errors': n_errors}
+    result = await restore_items(ids)
+    return {
+        'unexcluded': len(result.changed),
+        'updated_ids': result.changed,
+        'errors': len(result.missing),
+    }
 
 
 @router.post('/crops/{crop_id}/review_dismiss')
-async def review_dismiss_crop(crop_id: str, opensearch: OpenSearchDep) -> dict[str, Any]:
+async def review_dismiss_crop(crop_id: str) -> dict[str, Any]:
     """Permanently dismiss a crop from every /review queue.
 
-    Stamps ``review_dismissed_at`` + ``review_dismissed_by``. The
-    review_queue handler excludes any crop where ``review_dismissed_at``
-    exists, so this is one-way: once an operator says 'I never want to
-    see this again in review', it's gone from every tab. The crop's
+    A review-dismissal claim: the review queues skip the crop until
+    ``POST /crops/{crop_id}/review_undismiss`` writes the opposite claim. The crop's
     underlying class / region state is left intact — only the review
     visibility changes.
     """
     try:
-        await review_dismiss(opensearch, crop_id)
+        await review_dismiss(crop_id)
     except CropNotFoundError as exc:
         raise HTTPException(status_code=404, detail=f'crop not found: {crop_id}') from exc
-    except Exception as exc:
-        raise server_error(503, 'opensearch error', exc) from exc
     return {'crop_id': crop_id, 'dismissed': True}

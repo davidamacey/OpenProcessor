@@ -30,7 +30,6 @@ from src.services.curation.label_ops.views import list_label_ops
 
 @router.get('/label_ops', response_model=LabelOpList)
 async def get_label_ops(
-    opensearch: OpenSearchDep,
     limit: int = Query(default=20, ge=1, le=50),
     undoable: bool | None = Query(default=None, description='true: only undoable operations.'),
     after: str | None = Query(default=None, description='`next_after` of the previous page.'),
@@ -43,7 +42,7 @@ async def get_label_ops(
     Page with ``after`` (the previous page's ``next_after``); ``next_after`` is
     null at the end. A malformed ``after`` is 422 ``invalid_request``.
     """
-    return await list_label_ops(opensearch, limit=limit, undoable_only=bool(undoable), after=after)
+    return await list_label_ops(limit=limit, undoable_only=bool(undoable), after=after)
 
 
 @router.post(
@@ -62,23 +61,19 @@ async def get_label_ops(
 async def undo_op(
     op_id: str,
     payload: LabelOpUndoRequest,
-    opensearch: OpenSearchDep,
-    registry: RegistryDep,
     session: DbSessionDep,
 ) -> Any:
-    """Undo a bulk label or move, item by item, from the stored operation.
+    """Undo a bulk label or move: every claim the operation made is withdrawn, item by item.
 
-    An item is restored only while it still carries the operation's label and
-    nothing changed it since: a later edit, an exclusion, a class merge or the
-    test holdout keeps the item as it is, and a restore target whose class was
-    renamed is refused (``kept_stale_class``). ``dry_run`` (the default) counts
-    what would happen and writes nothing; send ``{"dry_run": false}`` to queue
-    the pass as a ``label_undo`` job (202 with the job id and the ``op_id``).
+    The answer counts what each item gets: ``restored``, ``already_undone``, ``kept_holdout``
+    (a later holdout freeze keeps the class), ``kept_changed`` (a later decision of the same
+    kind stands) and ``kept_stale_class`` (the class it goes back to was renamed away or
+    deleted). ``dry_run`` (the default) counts and writes nothing; send ``{"dry_run": false}``
+    to queue the pass as a ``label_undo`` job (202 with the job id and the ``op_id``).
     """
     if payload.dry_run:
-        names = {c.class_id: c.class_name for c in (await registry.snapshot()).classes}
-        return await undo_dry_run(opensearch, op_id, registry_name=names.get)
-    job = await undo_start(session, current_project_id(), op_id, opensearch)
+        return await undo_dry_run(op_id)
+    job = await undo_start(session, current_project_id(), op_id)
     return JSONResponse(
         status_code=202, content=LabelOpAccepted(op_id=op_id, job_id=str(job.id)).model_dump()
     )

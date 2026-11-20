@@ -56,7 +56,7 @@ afterEach(() => {
 
 describe('moveCropIds', () => {
   it('claims the ids, removes only the moved crop from the grid (leaving another crop in place), and remembers the target on success', async () => {
-    mockLabelOp(moveCropsToCluster, { updated: 1, conflicts: 0 });
+    mockLabelOp(moveCropsToCluster, { updated: 1 });
     const successSpy = vi.spyOn(toastStore, 'success').mockImplementation(() => 'x');
     const a = crop('a');
     const b = crop('b');
@@ -73,7 +73,7 @@ describe('moveCropIds', () => {
   });
 
   it('pluralizes the success message for a multi-crop move', async () => {
-    mockLabelOp(moveCropsToCluster, { updated: 2, conflicts: 0 });
+    mockLabelOp(moveCropsToCluster, { updated: 2 });
     const successSpy = vi.spyOn(toastStore, 'success').mockImplementation(() => 'x');
     const a = crop('a');
     const b = crop('b');
@@ -84,8 +84,8 @@ describe('moveCropIds', () => {
     expect(successSpy).toHaveBeenCalledWith('Moved 2 crops → cluster uid-99.');
   });
 
-  it('releases conflicted ids and reloads instead of toasting plain success', async () => {
-    mockLabelOp(moveCropsToCluster, { updated: 1, conflicts: 1 });
+  it('releases the ids and reloads when the job stopped before every item', async () => {
+    mockLabelOp(moveCropsToCluster, { updated: 1, complete: false });
     const warnSpy = vi.spyOn(toastStore, 'warn').mockImplementation(() => 'x');
     const a = crop('a');
     const b = crop('b');
@@ -98,12 +98,12 @@ describe('moveCropIds', () => {
     expect(exclusionGuard.accept(b)).toBe(true);
     expect(loadFirst).toHaveBeenCalledTimes(1);
     expect(warnSpy).toHaveBeenCalledWith(
-      'Moved 1 of 2 crops (1 blocked by worker). Reloading.',
+      'Moved 1 of 2 crops (the job stopped early). Reloading.',
     );
   });
 
-  it('uses the singular wording when exactly one crop was in the (conflicted) request', async () => {
-    mockLabelOp(moveCropsToCluster, { updated: 0, conflicts: 1 });
+  it('uses the singular wording when exactly one crop was in the request of a job that stopped early', async () => {
+    mockLabelOp(moveCropsToCluster, { updated: 0, complete: false });
     const warnSpy = vi.spyOn(toastStore, 'warn').mockImplementation(() => 'x');
     const a = crop('a');
     const { controller } = setup([a]);
@@ -111,12 +111,12 @@ describe('moveCropIds', () => {
     await controller.moveCropIds(['a'], 'uid-99');
 
     expect(warnSpy).toHaveBeenCalledWith(
-      'Moved 0 of 1 crop (1 blocked by worker). Reloading.',
+      'Moved 0 of 1 crop (the job stopped early). Reloading.',
     );
   });
 
   it('follows the queued job to its end before it reports the move', async () => {
-    mockLabelOp(moveCropsToCluster, { updated: 1, conflicts: 0 });
+    mockLabelOp(moveCropsToCluster, { updated: 1 });
     const successSpy = vi.spyOn(toastStore, 'success').mockImplementation(() => 'x');
     const a = crop('a');
     const { controller } = setup([a]);
@@ -163,7 +163,7 @@ describe('moveCropIds', () => {
   // undoStore/label-undo route. Before this fix moveCropIds never called
   // recordWrites at all, so Z was a silent no-op after a move.
   it('M5: records the recorded operation as one undo entry on success', async () => {
-    mockLabelOp(moveCropsToCluster, { updated: 1, conflicts: 0 });
+    mockLabelOp(moveCropsToCluster, { updated: 1 });
     vi.spyOn(toastStore, 'success').mockImplementation(() => 'x');
     const recordSpy = vi.spyOn(undoStore, 'recordLabelOp');
     const a = crop('a');
@@ -174,8 +174,8 @@ describe('moveCropIds', () => {
     expect(recordSpy).toHaveBeenCalledWith('op1', ['a']);
   });
 
-  it('M5: records the operation (the server undoes exactly what it moved) when some conflict', async () => {
-    mockLabelOp(moveCropsToCluster, { updated: 1, conflicts: 1 });
+  it('M5: records the operation (the server undoes exactly what it moved) when the job stopped early', async () => {
+    mockLabelOp(moveCropsToCluster, { updated: 1, complete: false });
     vi.spyOn(toastStore, 'warn').mockImplementation(() => 'x');
     const recordSpy = vi.spyOn(undoStore, 'recordLabelOp');
     const a = crop('a');
@@ -204,7 +204,7 @@ describe('moveCropIds', () => {
     // stubs `undoStore.undoLast`; restore the real implementation so this
     // test exercises the actual undoStore -> label-op undo path.
     vi.restoreAllMocks();
-    mockLabelOp(moveCropsToCluster, { updated: 1, conflicts: 0 });
+    mockLabelOp(moveCropsToCluster, { updated: 1 });
     vi.spyOn(toastStore, 'success').mockImplementation(() => 'x');
     const restored = crop('a');
     vi.mocked(undoLabelOpToEnd).mockResolvedValue({

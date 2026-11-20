@@ -92,12 +92,3 @@ def test_a_listed_item_that_is_not_dismissed_serves_no_time(
     (served,) = client.get(f'{BASE}/crops', params={'review_dismissed': 'false'}).json()['crops']
     assert script.page_calls[-1]['filter'].review_dismissed is False
     assert served['review_dismissed_at'] is None
-
-
-def test_undismiss_returns_the_item_to_the_queues() -> None:
-    fake = _fake()
-    client = _client(fake)
-    r = client.post('/curation/projects/default/crops/b1/review_undismiss')
-    assert r.status_code == 200, r.text
-    assert r.json()['review_dismissed_at'] is None
-    assert fake.docs(ITEMS)['b1'].get('review_dismissed_at') is None

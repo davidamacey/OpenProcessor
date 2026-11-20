@@ -228,7 +228,7 @@ and warns. A live combine marks its sources and target `project_busy`.
 | POST | `/crops/batch_exclude` | Exclude from datasets (with a `reason`) |
 | POST | `/crops/batch_unexclude` | Restore excluded items |
 | POST | `/crops/{crop_id}/discard` | Discard an item |
-| POST | `/crops/discard_batch` | Discard many; an item that someone else edited is a `conflicts` entry, an item whose write errored is a `failed` entry with `reason: write_failed` |
+| POST | `/crops/discard_batch` | Discard many as one operation; ids that do not exist are in `not_found` |
 | POST | `/crops/flag_new_class` | Flag items as a class the registry lacks |
 | POST | `/crops/{crop_id}/review_dismiss` | Hide from every review queue |
 | POST | `/crops/{crop_id}/review_undismiss` | Return an item to the queues |

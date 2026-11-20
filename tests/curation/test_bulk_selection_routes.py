@@ -13,8 +13,9 @@ from fastapi.testclient import TestClient
 from curation.query_fakes import QueryFakeOpenSearch
 from curation.queued_label import written
 from src.config import get_curation_config
-from src.routers.curation import _common
+from src.routers.curation import _common, crops_exclude
 from src.services.curation import index_bootstrap
+from src.services.curation.exclusion import ExclusionResult
 
 
 pytestmark = pytest.mark.usefixtures('label_ops_state')
@@ -65,8 +66,42 @@ def fake() -> QueryFakeOpenSearch:
     return QueryFakeOpenSearch({get_curation_config().items_index: _items()})
 
 
+class _Exclusions:
+    """Stands in for the claim write (``tests/db/test_label_writes.py`` covers the real one): it
+    records what the route asked for and flags the fake index, which the selection reads (those
+    reads move to the record in lane S2b)."""
+
+    def __init__(self, fake: QueryFakeOpenSearch) -> None:
+        self.fake = fake
+        self.reasons: list[str] = []
+
+    def _flag(self, ids: Any, value: bool) -> None:
+        docs = self.fake.docs(get_curation_config().items_index)
+        for crop_id in ids:
+            docs[crop_id]['class_excluded'] = value
+
+    async def exclude(self, ids: Any, *, reason: str) -> ExclusionResult:
+        self.reasons.append(reason)
+        self._flag(ids, True)
+        return ExclusionResult(list(ids), [])
+
+    async def restore(self, ids: Any) -> ExclusionResult:
+        self._flag(ids, False)
+        return ExclusionResult(list(ids), [])
+
+
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch, fake: QueryFakeOpenSearch) -> Any:
+def exclusions(monkeypatch: pytest.MonkeyPatch, fake: QueryFakeOpenSearch) -> _Exclusions:
+    stand_in = _Exclusions(fake)
+    monkeypatch.setattr(crops_exclude, 'exclude_items', stand_in.exclude)
+    monkeypatch.setattr(crops_exclude, 'restore_items', stand_in.restore)
+    return stand_in
+
+
+@pytest.fixture
+def client(
+    monkeypatch: pytest.MonkeyPatch, fake: QueryFakeOpenSearch, exclusions: _Exclusions
+) -> Any:
     monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
     monkeypatch.setattr('src.routers.curation.crops_write.get_class_registry', _Registry)
     from _curation_app import mount_curation_routers
@@ -101,7 +136,7 @@ def test_dry_run_counts_the_selection_and_writes_nothing(
 
 
 def test_exclude_by_filter_matches_the_dry_run_and_is_reversible(
-    client: TestClient, fake: QueryFakeOpenSearch
+    client: TestClient, fake: QueryFakeOpenSearch, exclusions: _Exclusions
 ) -> None:
     dry = client.post(f'{P}/crops/batch_exclude', json={'selection': PEOPLE, 'dry_run': True})
     r = client.post(f'{P}/crops/batch_exclude', json={'selection': PEOPLE, 'reason': 'blurry'})
@@ -110,6 +145,7 @@ def test_exclude_by_filter_matches_the_dry_run_and_is_reversible(
     assert body['excluded'] == dry.json()['selected']
     assert sorted(body['updated_ids']) == ['p0', 'p1', 'p2'], 'the ids are the undo target'
     assert body['errors'] == 0
+    assert exclusions.reasons == ['blurry']
     assert _excluded(fake) == {'p0', 'p1', 'p2'}
 
     undo = {'selection': {'filter': {'review_status': ['excluded']}}}

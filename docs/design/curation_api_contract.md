@@ -998,14 +998,14 @@ applies to automated writers.
 
 | Method | Path | Body | Response | Notes |
 |---|---|---|---|---|
-| PUT | `/crops/{crop_id}/label` | `CropLabelRequest`: `class_id`, `label_source` (`human` default, `human_confirmed`, `new_class_proposal`) | `{crop_id, class_id, class_name, op_id}` | the write is synchronous and recorded as a [label operation](#label-operations) in the same request (`op_id`); `POST /label_ops/{op_id}/undo` restores the previous class. `400` for an unknown `class_id`, `404` for an unknown crop, `409` when a concurrent write outlasts the retries. The server always writes `class_source: "human"` and `class_validated: true` |
+| PUT | `/crops/{crop_id}/label` | `CropLabelRequest`: `class_id`, `label_source` (`human` default, `human_confirmed`, `new_class_proposal`) | `{crop_id, class_id, class_name, op_id}` | the write is synchronous and recorded as a [label operation](#label-operations) in the same request (`op_id`); `POST /label_ops/{op_id}/undo` restores the previous class. `400` for an unknown `class_id`, `404` for an unknown crop. The server always writes `class_source: "human"` and `class_validated: true` |
 | PUT | `/crops/batch_label` | `CropBatchLabelRequest`: `crop_ids`, `class_id`, `label_source` | `202 {op_id, job_id, status}`; the job's `result` (`GET /jobs/{job_id}`) is `{op_id, updated, conflicts, complete}`, `conflicts` the count of crops not written | `op_id` names the recorded [label operation](#label-operations) (`null` with `job_id` when nothing was selected; a dry run answers `200 {dry_run, selected}`) |
 | POST | `/crops/move` | `CropMoveRequest`: `cluster_uid`, `crop_ids` or a `selection`, `dry_run` | `202` with `{op_id, job_id}`; follow `GET /curation/projects/{project}/jobs/{job_id}` | placement only: the crops join a cluster of the serving partition (`cluster_assigned_by: edit`), a human-owned class is cleared, a machine suggestion is kept, nothing is validated. `400` when `cluster_uid` is not a cluster of the serving partition; nothing is written |
 | POST | `/crops/flag_new_class` | `{crop_ids, note}` | `{flagged, errors}` | sets `needs_new_class` |
 | POST | `/crops/batch_exclude` | `{crop_ids, reason}` or a `selection`; `dry_run` | `{excluded, updated_ids, errors}` (dry run: `{dry_run, selected}`) | sets `class_excluded`, clears `class_validated` and records the prior validation (`excluded_prior_class_validated`); the item keeps its place in the serving partition and every cluster reader skips it |
 | POST | `/crops/batch_unexclude` | `{crop_ids}` or a `selection`; `dry_run` | `{unexcluded, updated_ids, errors}` | `updated_ids` are the items actually restored (an item that was not excluded is in neither the count nor the ids). Restores the recorded validation (`class_validated`); the item never left its cluster. An item excluded before the prior state was recorded is validated again only when its class is human-sourced. Items that are not excluded are untouched |
 | POST | `/crops/{crop_id}/discard` | `{clear_class: true, dismiss_from_review: false}`, `422` if both false | the item | clears class, provenance and validation and drops the item to the residual pool, and/or hides it from every review tab. Recorded and undoable |
-| POST | `/crops/discard_batch` | `{crop_ids, clear_class, dismiss_from_review}` | `{items[], discarded, conflicts, not_found, failed}` | `failed` lists `{crop_id, reason: "write_failed"}` for items the write errored on (not a concurrent edit) |
+| POST | `/crops/discard_batch` | `{crop_ids, clear_class, dismiss_from_review}` | `{items[], discarded, not_found}` | one operation of claims; the undo is `POST /crops/label/undo_batch` on the discarded ids |
 | POST | `/crops/{crop_id}/review_dismiss` | | `{crop_id, dismissed}` | one-way review hide, not recorded. Prefer `discard` with `clear_class: false` and `dismiss_from_review: true` |
 | POST | `/crops/{crop_id}/review_undismiss` | | the item | clears `review_dismissed_at` |
 | POST | `/crops/{crop_id}/vlm_dismiss` | | the item | rejects the VLM's class suggestion. While the VLM's suggestion is that one the suggestion keys are `null`. A different later suggestion shows again. `409` when there is no suggestion |
@@ -1015,10 +1015,10 @@ applies to automated writers.
 | Method | Path | Body | Response | Errors |
 |---|---|---|---|---|
 | POST | `/crops/{crop_id}/label/undo` | | the restored item | `404` unknown crop, `409` nothing to undo |
-| POST | `/crops/label/undo_batch` | `{crop_ids}` (at most 5,000) | `CropUndoBatchResponse`: `{items[], undone, nothing_to_undo, conflicts, not_found}` | `409` when no crop had anything to undo. Paged conditional bulk writes, one in flight. To undo a whole bulk label or move use `POST /label_ops/{op_id}/undo` |
+| POST | `/crops/label/undo_batch` | `{crop_ids}` (at most 5,000) | `CropUndoBatchResponse`: `{items[], undone, nothing_to_undo, not_found}` | `409` when no crop had anything to undo. Each crop's newest label, move, resolve or discard operation is withdrawn whole (a bulk accept is not stepped back over); a crop with none has its class cleared unless the operation is a region write. A step-back is itself an operation and is never withdrawn. To undo a whole bulk label or move use `POST /label_ops/{op_id}/undo` |
 | DELETE | `/crops/{crop_id}/label` | | `{crop_id, reset}` | the same restore. With nothing on record it resets the crop to unlabeled instead of `409`. It is itself an undo, so it is not recorded |
 | POST | `/crops/{crop_id}/region/undo` | | the restored item | `404`, `409` nothing to undo |
-| POST | `/crops/region/undo_batch` | `{crop_ids}` | `{items[], undone, nothing_to_undo, conflicts, not_found}` | `409` when no crop had anything to undo |
+| POST | `/crops/region/undo_batch` | `{crop_ids}` | `{items[], undone, nothing_to_undo, not_found}` | `409` when no crop had anything to undo. More than `OP_BATCH_SYNC_MAX` crops answer `202` with a job (pages of 1,000). A move that dropped boxes is not a region write: the crop answers `nothing_to_undo` and the move is undone by `POST /crops/{crop_id}/geometry/undo` |
 | POST | `/crops/{crop_id}/vlm_dismiss/undo` | | the restored item | `409` no dismissal to undo |
 | POST | `/crops/{crop_id}/geometry/undo` | `{expected_geometry_revision}` | `GeometryWritten` | `404`, `409 geometry_conflict` (the item moved since the editor looked; carries the current item), `409 nothing_to_undo`, `409 regions_changed` (the edit dropped region boxes and a region write came since). An undo of an undo is not restorable; undoing a move that dropped region boxes puts them back |
 
@@ -1065,8 +1065,8 @@ wins.
 
 | Method | Path | Body | Response | Errors |
 |---|---|---|---|---|
-| GET | `/label_ops` | query `limit` (1 to 50, default 20), `undoable`, `after` (the previous page's `next_after`; exclusive) | `LabelOpList`: `{items[], limit, retention, next_after}`, newest first by `op_id`; `next_after` is the page's last `op_id` while an older operation exists, else `null`. Each `LabelOp`: `op_id`, `kind` (`label` or `move`), `at`, `finished_at`, `class_name` (the name written; class ids are never served), `target_cluster_id`, `target_kind` (`class` or `candidate`), `label_source`, `target` (`crop_ids` or `selection`), `selected`, `count`, `conflicts`, `current` (items still carrying the label), `status`, `undone`, `undoable`, `last_undo` | `422` for `limit` above 50; `422 invalid_request` for an `after` that is not an operation id |
-| POST | `/label_ops/{op_id}/undo` | `{dry_run}` (default `true`) | `LabelOpUndoResponse`: `{op_id, dry_run, status, matched, restored, already_undone, kept_changed, kept_holdout, kept_stale_class, conflicts, conflict_ids[]}` | `404 label_op_not_found`; `409 already_undone`, `label_op_busy` (another undo is running in the project), `label_op_in_progress` (the operation is still being written) |
+| GET | `/label_ops` | query `limit` (1 to 50, default 20), `undoable`, `after` (the previous page's `next_after`; exclusive) | `LabelOpList`: `{items[], limit, retention, next_after}`, newest first by `op_id`; `next_after` is the page's last `op_id` while an older operation exists, else `null`. Each `LabelOp`: `op_id`, `kind` (`label` or `move`), `at`, `finished_at`, `class_name` (the name written; class ids are never served), `target_cluster_id`, `target_kind` (`class` or `candidate`), `label_source`, `target` (`crop_ids` or `selection`), `selected`, `count`, `current` (items still carrying the label), `status`, `undone`, `undoable`, `last_undo` | `422` for `limit` above 50; `422 invalid_request` for an `after` that is not an operation id |
+| POST | `/label_ops/{op_id}/undo` | `{dry_run}` (default `true`) | `LabelOpUndoResponse`: `{op_id, dry_run, status, matched, restored, already_undone, kept_changed, kept_holdout, kept_stale_class}` | `404 label_op_not_found`; `409 already_undone`, `label_op_busy` (another undo is running in the project), `label_op_in_progress` (the operation is still being written) |
 
 - `status` is `writing`, `interrupted` (the writer died; its items are found through the tag),
   `written`, `undoing`, `undo_interrupted` (re-send the undo to resume) or `undone`. `undoable` is
@@ -1389,22 +1389,21 @@ and the resolve route share one selection, so counts agree. Each term is
 
 Both term lists are empty by default. `term_rules` serves the active rules.
 
-A write that errors on an item for any reason other than a `409` (a failed bulk request, a
-mapping error) is reported in that item's `failed` entry (`{crop_id, reason: "write_failed"}`) on
-`POST /crops/discard_batch`, `POST /review/new_class_proposals/resolve` and the assist apply, next to
-`conflicts`; `conflicts` is only a real concurrent edit. A job that reports counts only (label
-operations, the assist loop) fails when an item cannot be written.
+A bulk write is one operation of claims appended in chunks of 1,000, so there is no per-item conflict
+or failure list: a person's or import's validated class, a test-holdout item and an item that no longer
+exists are skipped and counted (`skipped`, `not_found`), and the rest are written. A job that reports
+counts only (label operations, the assist loop) fails when a chunk cannot be written.
 
 `POST /review/new_class_proposals/resolve` takes `{label, class_id | create:
 {class_name, group, notes}, label_source}`. Exactly one of `class_id` and
 `create` (`422` otherwise). An unknown `class_id` is `400`; a duplicate
 `create.class_name` is `409` with no item writes. It matches every pending
 item proposing `label` (never a validated, review-dismissed, excluded or
-test-holdout item), writes each item independently and re-checks at write
-time. Response: `{class_id, class_name, created, label, matched, matched_ids,
-updated, updated_ids, conflicts[], skipped}`. `dry_run=true` reports the match
-without writing or creating anything. Writes are undoable with
-`POST /crops/label/undo_batch` on `updated_ids`. A resolve over more pending
+test-holdout item), writes them as one operation of claims (an item that became
+validated, excluded or held out meanwhile is in `skipped`). Response: `{class_id, class_name,
+created, label, matched, matched_ids, updated, updated_ids, skipped}`. `dry_run=true` reports the match
+without writing or creating anything. The step-back undo,
+`POST /crops/label/undo_batch` on `updated_ids`, withdraws each item's resolve claims. A resolve over more pending
 items than its safety cap is `422`.
 
 ## Classes

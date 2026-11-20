@@ -1,116 +1,160 @@
-"""Resolve the pending VLM new-class proposals of a term: the write half of
+"""New-class flags and proposals on the record: ``POST /crops/flag_new_class`` and the write half of
 ``POST /review/new_class_proposals/resolve``.
 
-The request writes a batch of up to ``OP_BATCH_SYNC_MAX`` ids itself; a larger one is a
-``review_resolve_batch`` job that runs :func:`run_resolve_job` over the ids in ``job_items``. Both
-write through :func:`~src.clients.occ_bulk.occ_bulk_rounds`: one ``_mget`` and one conditional
-``_bulk`` per page of 500, a 409 re-read and retried, the proposal re-checked against the fresh
-document on every attempt, so an item that someone resolved in the meantime is skipped, never
-overwritten.
+A flag is one ``needs_new_class`` claim per item, written as one ``flag_new_class`` operation. A resolve
+is one operation of ``class_set`` claims (via ``resolve``): up to ``OP_BATCH_SYNC_MAX`` ids are written
+by the request itself (:func:`resolve_items`); a larger one is a ``review_resolve_batch`` job that runs
+:func:`run_resolve_job` over the ids in ``job_items``, a page of
+:data:`~src.services.record.human.CHUNK` per transaction (:func:`~src.services.record.human.write_page`).
+The proposal is re-checked on the folded item under its lock (:func:`is_open_proposal`), so an item that
+someone resolved, dismissed or excluded in the meantime is skipped, never overwritten. Which ids a term
+matches is still read from the search index (lane S2b moves that read).
 """
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from opensearchpy.exceptions import OpenSearchException
-
-from src.clients.occ import OCC_BULK_PAGE_SIZE
-from src.clients.occ_bulk import BulkFailure, failed_entry, occ_bulk_rounds
-from src.config.curation_accessors import items_index
-from src.core.logging import get_logger
+from src.config.project_context import current_project_id
 from src.db.repos import job_items
-from src.services.curation.class_label import ItemLabel, class_label_update
-from src.services.curation.new_class_terms import is_open_proposal
-from src.services.embedding_spaces.readers import vector_source_excludes
+from src.db.repos.records import new_label_operation_id, save_label_operation
+from src.db.session import async_session_factory, project_tx
+from src.domain import claim_builders
+from src.domain.ingest_class_sources import HUMAN_CLASS_SOURCE
 from src.services.jobs.service import start_job
+from src.services.record.human import CHUNK, Act, open_operation, run_act, write_page
+from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
-    import uuid
+    from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.jobs import JobRow
+    from src.domain.fold_state import ItemState
+    from src.services.record.human import Builder, BuilderFor, Seen
     from src.tasks.runtime.context import JobContext
-
-logger = get_logger(__name__)
 
 KIND = 'review_resolve_batch'
 RESOLVE_WRITER = 'human:resolve_new_class'
-RESOLVE_MAX_RETRIES = 5
+FLAG_WRITER = 'human:flag_new_class'
 
 
 @dataclass
 class ResolveOutcome:
-    """What a resolve did, per crop id."""
+    """What a resolve did, per crop id: ``skipped`` holds the ids that were no longer an open
+    proposal for the label or no longer name an item."""
 
     updated_ids: list[str] = field(default_factory=list)
     skipped: list[str] = field(default_factory=list)
-    conflicts: list[dict[str, Any]] = field(default_factory=list)
-    failed: list[dict[str, str]] = field(default_factory=list)
 
 
-async def resolve_pending_proposals(
-    opensearch: Any,
-    crop_ids: list[str],
-    *,
-    label: str,
-    class_id: int,
-    class_name: str,
-    label_source: str,
-) -> ResolveOutcome:
-    """Label every crop in ``crop_ids`` that is still an open proposal for ``label``.
+@dataclass(frozen=True)
+class FlagResult:
+    flagged: list[str]
+    """Wire ids of the items flagged."""
+    missing: list[str]
+    """Wire ids that no longer name an item."""
 
-    A crop that is gone or no longer pending this proposal is ``skipped`` and not written; one
-    whose write kept conflicting is a ``conflicts`` entry carrying its current
-    ``class_source``; one whose write errored is a ``failed`` entry. Every write records a restorable ``class_id_history`` snapshot.
-    """
-    out = ResolveOutcome()
-    human = ItemLabel.human(
-        class_id=class_id,
-        class_name=class_name,
-        label_source=label_source,
-        writer=RESOLVE_WRITER,
+
+def flag_builder(note: str | None, op_id: str) -> Builder:
+    """Flagging an already flagged item writes again, so the note and the time are the newest."""
+
+    def build(seen: Seen) -> Act:
+        return Act(claims=claim_builders.flag_new_class(seen.view, note=note, op_id=op_id))
+
+    return build
+
+
+async def flag_items(crop_ids: Sequence[str], *, note: str | None) -> FlagResult:
+    """Queue the items for a curator to give them a class that does not exist yet."""
+
+    async def build_for(_session: AsyncSession, op_id: str) -> Builder:
+        return flag_builder(note, op_id)
+
+    done = await run_act(
+        current_project_id(),
+        crop_ids,
+        kind='flag_new_class',
+        created_by=FLAG_WRITER,
+        params={'selected': len(crop_ids), 'note': note},
+        build_for=build_for,
+    )
+    return FlagResult(list(done.written), list(done.missing))
+
+
+def is_open_proposal(state: ItemState, label: str) -> bool:
+    """The rule of the review queue's selection, on a folded item: the VLM proposed exactly
+    ``label``, nobody has decided the item (a person's label, an exclusion, a dismissal, the
+    frozen holdout) and it has no class yet."""
+    return (
+        state.needs_new_class
+        and state.vlm_suggestion_name == label
+        and not state.class_validated
+        and not state.excluded
+        and not state.holdout
+        and state.review_dismissed_at is None
+        and state.class_id is None
     )
 
-    def prepare(doc_id: str, doc: dict[str, Any] | None) -> dict[str, Any] | None:
-        source = None if doc is None else doc.get('_source') or {}
-        if source is None or not is_open_proposal(source, label):
-            out.skipped.append(doc_id)
-            return None
-        return {**class_label_update(source, human), 'needs_new_class': False}
 
-    def on_written(doc_id: str) -> None:
-        out.updated_ids.append(doc_id)
+def resolve_builder(params: dict[str, Any], op_id: str) -> Builder:
+    """The act of a resolve: the open proposals of ``params['label']`` get the class."""
+    classified = {
+        'class_id': params['class_id'],
+        'class_name': params['class_name'],
+        'class_source': HUMAN_CLASS_SOURCE,
+    }
 
-    def on_failed(doc_id: str, doc: dict[str, Any] | None, why: BulkFailure) -> None:
-        if why != 'conflict':
-            out.failed.append(failed_entry(doc_id))
-            return
-        source = (doc or {}).get('_source') or {}
-        out.conflicts.append({'crop_id': doc_id, 'current_source': source.get('class_source')})
+    def build(seen: Seen) -> Act:
+        if not is_open_proposal(seen.state, params['label']):
+            return Act()
+        claims = claim_builders.resolve_new_class(
+            seen.view,
+            class_name=params['class_name'],
+            class_id_hint=params['class_id'],
+            label_source=params['label_source'],
+            op_id=op_id,
+        )
+        return Act(claims=claims, classified=classified)
 
-    await occ_bulk_rounds(
-        opensearch,
-        index=items_index(),
-        ids=crop_ids,
-        prepare=prepare,
-        on_written=on_written,
-        on_failed=on_failed,
-        max_retries=RESOLVE_MAX_RETRIES,
-        source_excludes=await vector_source_excludes(),
+    return build
+
+
+def _resolve_builder_for(params: dict[str, Any]) -> BuilderFor:
+    async def make(_session: AsyncSession, op_id: str) -> Builder:
+        return resolve_builder(params, op_id)
+
+    return make
+
+
+def _operation_params(params: dict[str, Any], total: int) -> dict[str, Any]:
+    return {
+        'selected': total,
+        'label': params['label'],
+        'class_id': params['class_id'],
+        'class_name': params['class_name'],
+        'created': params['created'],
+    }
+
+
+async def resolve_items(crop_ids: Sequence[str], params: dict[str, Any]) -> ResolveOutcome:
+    """Label every crop in ``crop_ids`` that is still an open proposal for ``params['label']``, as
+    one ``resolve`` operation. A crop that is gone or no longer pending this proposal is ``skipped``."""
+    if not crop_ids:
+        return ResolveOutcome()
+    done = await run_act(
+        current_project_id(),
+        crop_ids,
+        kind='resolve',
+        created_by=RESOLVE_WRITER,
+        params=_operation_params(params, len(crop_ids)),
+        build_for=_resolve_builder_for(params),
     )
-    return out
-
-
-async def refresh_items(opensearch: Any) -> None:
-    """Make the written labels visible to the queue and summary reads."""
-    try:
-        await opensearch.indices.refresh(index=items_index())
-    except OpenSearchException as exc:
-        logger.warning('resolve_new_class_refresh_failed', error=str(exc))
+    return ResolveOutcome(list(done.written), [*done.skipped, *done.missing])
 
 
 def response_body(params: dict[str, Any], matched: int, outcome: ResolveOutcome) -> dict[str, Any]:
@@ -123,8 +167,6 @@ def response_body(params: dict[str, Any], matched: int, outcome: ResolveOutcome)
         'matched': matched,
         'updated': len(outcome.updated_ids),
         'updated_ids': outcome.updated_ids,
-        'conflicts': outcome.conflicts,
-        'failed': outcome.failed,
         'skipped': outcome.skipped,
     }
 
@@ -132,68 +174,72 @@ def response_body(params: dict[str, Any], matched: int, outcome: ResolveOutcome)
 async def queue_resolve_job(
     session: AsyncSession, project: uuid.UUID, params: dict[str, Any], crop_ids: list[str]
 ) -> JobRow:
-    """Queue :data:`KIND` over ``crop_ids`` (kept in ``job_items``); 409 ``job_busy`` while one is active."""
+    """Queue :data:`KIND` over ``crop_ids`` (kept in ``job_items``), with the operation's row opened in
+    the same transaction; 409 ``job_busy`` while one is active."""
+    async with session.begin():
+        op_id = await new_label_operation_id(session)
 
     async def rows(inner: AsyncSession, job: JobRow) -> None:
+        await open_operation(
+            inner,
+            project,
+            kind='resolve',
+            created_by=RESOLVE_WRITER,
+            params=_operation_params(params, len(crop_ids)),
+            op_id=op_id,
+            job_id=job.id,
+        )
         await job_items.add_items(inner, job.id, crop_ids)
 
     started = await start_job(
         session,
         KIND,
         project,
-        params={**params, 'total': len(crop_ids)},
+        params={**params, 'op_id': str(op_id), 'total': len(crop_ids)},
         requested_by='api',
         with_rows=rows,
     )
     return started.job
 
 
-async def run_resolve_job(ctx: JobContext, opensearch: Any) -> dict[str, Any]:
-    """The ``review_resolve_batch`` job body: the ids in ``job_items``, page by page.
+async def run_resolve_job(ctx: JobContext) -> dict[str, Any]:
+    """The ``review_resolve_batch`` job body: the ids in ``job_items``, one chunk per page.
 
     The checkpoint holds the position and the outcome so far, so a resume continues at the page
-    where it stopped; a page already written reads as not pending and cannot be written twice.
+    where it stopped; a page already written reads as no longer pending and cannot be written twice.
     """
     params = dict(ctx.params)
+    project = current_project_id()
+    op_id = params['op_id']
     total = int(params['total'])
     cursor = ctx.resume_from or {}
     done = int(cursor.get('done', 0))
     out = ResolveOutcome(
-        updated_ids=list(cursor.get('updated_ids', [])),
-        skipped=list(cursor.get('skipped', [])),
-        conflicts=list(cursor.get('conflicts', [])),
-        failed=list(cursor.get('failed', [])),
+        updated_ids=list(cursor.get('updated_ids', [])), skipped=list(cursor.get('skipped', []))
     )
+    build_for = _resolve_builder_for(params)
     while done < total and not ctx.cancelled():
         async with ctx.session() as session:
-            page = await job_items.read_items(
-                session, ctx.job_id, start=done, limit=OCC_BULK_PAGE_SIZE
-            )
+            page = await job_items.read_items(session, ctx.job_id, start=done, limit=CHUNK)
         if not page:
             break
-        part = await resolve_pending_proposals(
-            opensearch,
-            page,
-            label=params['label'],
-            class_id=params['class_id'],
-            class_name=params['class_name'],
-            label_source=params['label_source'],
-        )
-        out.updated_ids += part.updated_ids
-        out.skipped += part.skipped
-        out.conflicts += part.conflicts
-        out.failed += part.failed
+        written = await write_page(project, op_id, build_for, page)
+        out.updated_ids += written.written
+        out.skipped += [*written.skipped, *written.missing]
         done += len(page)
-        await ctx.checkpoint(
-            {
-                'done': done,
-                'updated_ids': out.updated_ids,
-                'skipped': out.skipped,
-                'conflicts': out.conflicts,
-                'failed': out.failed,
-            }
-        )
+        await ctx.checkpoint({'done': done, 'updated_ids': out.updated_ids, 'skipped': out.skipped})
         await ctx.progress(done, total, 'writing', {'updated': len(out.updated_ids)})
-    if out.updated_ids:
-        await refresh_items(opensearch)
+    if done >= total:
+        async with async_session_factory()() as session, project_tx(session, project):
+            await save_label_operation(
+                session,
+                project,
+                uuid.UUID(op_id),
+                status='written',
+                params={
+                    **_operation_params(params, total),
+                    'count': len(out.updated_ids),
+                    'finished_at': now_iso(),
+                },
+            )
     return {**response_body(params, total, out), 'complete': done >= total}

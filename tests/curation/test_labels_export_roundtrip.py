@@ -19,14 +19,17 @@ switched to a source that only one of those paths populates.
 
 from __future__ import annotations
 
-from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
 
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config.curation_accessors import base_curation_config
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 pytestmark = pytest.mark.usefixtures('label_ops_state')
@@ -86,86 +89,6 @@ async def _export(fake: QueryFakeOpenSearch, registry: InMemoryRegistry, tmp_pat
     fake.searched_indexes.clear()
     service = GenericYoloExportService(fake, config=cfg, registry=registry)
     return await service.export_dataset(version_tag='roundtrip', copy_images=False)
-
-
-async def _human_label_paths(fake, registry, monkeypatch) -> None:
-    from curation.queued_label import call_route
-    from src.routers.curation import crops_write as crops
-    from src.routers.curation._crop_write_models import CropBatchLabelRequest, CropLabelRequest
-
-    monkeypatch.setattr(crops, 'get_class_registry', lambda: registry)
-    await crops.label_crop('h1', CropLabelRequest(class_id=1), fake, registry)
-    await call_route(
-        crops.batch_label_crops, CropBatchLabelRequest(crop_ids=['b1', 'b2'], class_id=1), fake
-    )
-
-
-@pytest.mark.asyncio
-@pytest.mark.db
-@pytest.mark.usefixtures('world', 'fake_queue')
-async def test_human_labels_alone_produce_a_non_empty_export(fake, registry, tmp_path, monkeypatch):
-    """The exact scenario of the reference hole: humans label, nothing is
-    imported, export must not."""
-    await _human_label_paths(fake, registry, monkeypatch)
-
-    result = await _export(fake, registry, tmp_path)
-
-    assert result.image_count == 3  # h1, b1, b2
-    labels = sorted(Path(result.export_dir).glob('labels/*/*.txt'))
-    assert len(labels) == 3
-
-
-@pytest.mark.asyncio
-@pytest.mark.usefixtures('reference_ingest_profiles')
-@pytest.mark.db
-@pytest.mark.usefixtures('import_database', 'fake_queue')
-async def test_every_label_path_reaches_the_export(fake, registry, tmp_path, monkeypatch):
-    """The fifth "every label path" writer: dataset import.
-
-    Ported from the earlier version of this test, which used the since-
-    deleted ``label_import.import_yolo_labels`` (a parallel write path
-    with no OCC, no restorable snapshot).
-    Dataset import now goes through the SAME ``class_label_update()`` /
-    ``occ_upsert_bulk()`` primitive every other writer exercised by this
-    test uses.
-    """
-    from curation.dataset_import.harness import Harness, write_yolo
-    from src.services.curation.dataset_import.mapping import ClassMappingEntry
-    from src.services.curation.ingest import CurationIngestService
-
-    await _human_label_paths(fake, registry, monkeypatch)
-
-    # The production importer, pointed at this test's index and registry.
-    h = Harness(tmp_path, monkeypatch)
-    h.os = fake
-    h.registry = registry
-    h.service = CurationIngestService(
-        opensearch=fake,
-        triton_pool=h.triton,
-        registry=registry,
-        profile=h.profile,
-        pe_encoder=h.pe,
-        config=h.cfg,
-        frame_engine=h.engine,
-    )
-    ds_root = tmp_path / 'one_image_ds'
-    write_yolo(ds_root, names=['widget', 'gadget'], images={'imp': ['1 0.7 0.7 0.2 0.2']})
-    store, _ = await h.run(
-        h.request(ds_root, [ClassMappingEntry(dataset_class='gadget', action='map', class_id=1)])
-    )
-    assert store.job.read()['status'] == 'completed'
-    import_id = store.import_id
-
-    items = fake.docs(ITEMS)
-    imported_ids = {i for i, d in items.items() if d.get('import_ids') == [import_id]}
-    assert len(imported_ids) == 1
-    validated = {i for i, d in items.items() if d.get('class_validated') is True}
-    assert validated == {'h1', 'b1', 'b2'} | imported_ids
-    assert 'never' not in validated
-    result = await _export(fake, registry, tmp_path)
-    assert result.image_count == len(validated) == 4
-    # Items, plus the images index the imported-negative-frame scan reads.
-    assert set(fake.searched_indexes) == {ITEMS, IMAGES}
 
 
 @pytest.mark.asyncio

@@ -37,7 +37,6 @@ describe('AdoptDetectorController', () => {
     const run = vi.fn(async () => ({
       opId: 'op-1',
       updated: 35,
-      conflicts: 0,
       complete: true,
       status: 'completed' as const,
     }));

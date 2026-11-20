@@ -32,7 +32,6 @@ def served_op(op_id: str) -> dict:
         target='crop_ids',
         selected=1,
         count=1,
-        conflicts=0,
         current=1,
         status='written',
         undone=False,

@@ -73,9 +73,6 @@ async function revertBatch(ids: string[], region: boolean): Promise<Crop[]> {
   if (res.nothing_to_undo.length > 0) {
     parts.push(`${res.nothing_to_undo.length} nothing to undo.`);
   }
-  if (res.conflicts.length > 0) {
-    parts.push(`${res.conflicts.length} conflict(s).`);
-  }
   toastStore.success(parts.join(' '));
   return res.items;
 }
@@ -176,10 +173,10 @@ class UndoStore {
    * Record the crops a discard or a new-class resolve just landed on (writes that are not
    * label operations; Z undoes them through the class history), as ONE undo
    * entry for the whole write. Call with the server's own `updated_ids`
-   * (never the request ids minus conflicts computed locally) — the
+   * (never the request ids minus the ones the write skipped, computed locally) — the
    * served list is the only authoritative record of which crops the
    * write actually reached. Skipped entirely when the write reached no
-   * crop (every id conflicted), so Z never pops a no-op entry.
+   * crop (every id was skipped), so Z never pops a no-op entry.
    */
   recordWrites(updatedIds: string[]): void {
     if (updatedIds.length === 0) return;

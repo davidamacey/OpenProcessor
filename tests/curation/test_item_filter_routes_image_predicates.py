@@ -173,13 +173,15 @@ def _world() -> QueryFakeOpenSearch:
 
 
 # These handlers go on to read the database after the filter is resolved (display numbers,
-# the dataset snapshot, the export directory, the cluster move); the offline tier has none, so they may answer
+# the dataset snapshot, the export directory, the cluster move, the claims an exclude or restore writes); the offline tier has none, so they may answer
 # 5xx here. The missing-join guard below still covers them.
 NEEDS_DATABASE = frozenset(
     {
         ('GET', '/clusters'),
         ('GET', '/images'),
         ('GET', '/stats/dataset'),
+        ('POST', '/crops/batch_exclude'),
+        ('POST', '/crops/batch_unexclude'),
         ('POST', '/crops/move'),
         ('POST', '/export/yolo'),
         ('POST', '/export/yolo/preview'),

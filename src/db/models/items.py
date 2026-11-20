@@ -160,7 +160,12 @@ class ClassOpinion(Base):
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
 
 
-Index('ix_class_opinions_op', ClassOpinion.op_id, postgresql_where=text('op_id IS NOT NULL'))
+Index(
+    'ix_class_opinions_op',
+    ClassOpinion.op_id,
+    ClassOpinion.item_key,
+    postgresql_where=text('op_id IS NOT NULL'),
+)
 Index(
     'ix_class_opinions_raw_label',
     ClassOpinion.project_id,

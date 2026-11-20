@@ -13,7 +13,9 @@ from fastapi.testclient import TestClient
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config.curation_accessors import base_curation_config
 from src.domain.item_geometry import NOT_AN_OBJECT
+from src.routers.curation import crops_exclude
 from src.schemas.curation.exclusion import ExcludeReason
+from src.services.curation.exclusion import ExclusionResult
 
 
 ITEMS = base_curation_config().items_index
@@ -40,25 +42,37 @@ def test_reasons_are_served() -> None:
     assert NOT_AN_OBJECT in {r['id'] for r in reasons}
 
 
-def test_unknown_reason_is_refused() -> None:
+class _Recorder:
+    def __init__(self) -> None:
+        self.calls: list[tuple[list[str], str]] = []
+
+    async def exclude(self, ids: Any, *, reason: str) -> ExclusionResult:
+        self.calls.append((list(ids), reason))
+        return ExclusionResult(list(ids), [])
+
+
+@pytest.fixture
+def recorder(monkeypatch: pytest.MonkeyPatch) -> _Recorder:
+    rec = _Recorder()
+    monkeypatch.setattr(crops_exclude, 'exclude_items', rec.exclude)
+    return rec
+
+
+def test_unknown_reason_is_refused(recorder: _Recorder) -> None:
     fake = QueryFakeOpenSearch({ITEMS: {'a': {'crop_id': 'a'}}})
     resp = _client(fake).post(
         f'{BASE}/crops/batch_exclude', json={'crop_ids': ['a'], 'reason': 'because'}
     )
     assert resp.status_code == 422
-    assert 'class_excluded' not in fake.docs(ITEMS)['a']
+    assert recorder.calls == []
 
 
 @pytest.mark.parametrize('reason', get_args(ExcludeReason))
-def test_every_served_reason_is_accepted_and_recorded(reason: str) -> None:
+def test_every_served_reason_is_accepted_and_recorded(reason: str, recorder: _Recorder) -> None:
     fake = QueryFakeOpenSearch({ITEMS: {'a': {'crop_id': 'a'}}})
     resp = _client(fake).post(
         f'{BASE}/crops/batch_exclude', json={'crop_ids': ['a'], 'reason': reason}
     )
     assert resp.status_code == 200, resp.text
-    doc = fake.docs(ITEMS)['a']
-    assert (doc['class_excluded'], doc['excluded_reason'], doc['excluded_by']) == (
-        True,
-        reason,
-        'human',
-    )
+    assert resp.json() == {'excluded': 1, 'updated_ids': ['a'], 'errors': 0}
+    assert recorder.calls == [(['a'], reason)]

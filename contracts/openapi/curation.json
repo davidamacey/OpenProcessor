@@ -9015,13 +9015,6 @@
       "CropUndoBatchResponse": {
         "description": "``POST /crops/label/undo_batch``.",
         "properties": {
-          "conflicts": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Conflicts",
-            "type": "array"
-          },
           "items": {
             "items": {
               "additionalProperties": true,
@@ -9053,7 +9046,6 @@
           "items",
           "undone",
           "nothing_to_undo",
-          "conflicts",
           "not_found"
         ],
         "title": "CropUndoBatchResponse",
@@ -20244,17 +20236,6 @@
             ],
             "title": "Class Name"
           },
-          "conflicts": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Conflicts"
-          },
           "count": {
             "anyOf": [
               {
@@ -20373,7 +20354,6 @@
           "target",
           "selected",
           "count",
-          "conflicts",
           "current",
           "status",
           "undone",
@@ -20466,10 +20446,6 @@
             "title": "At",
             "type": "string"
           },
-          "conflicts": {
-            "title": "Conflicts",
-            "type": "integer"
-          },
           "kept_changed": {
             "title": "Kept Changed",
             "type": "integer"
@@ -20493,8 +20469,7 @@
           "already_undone",
           "kept_changed",
           "kept_holdout",
-          "kept_stale_class",
-          "conflicts"
+          "kept_stale_class"
         ],
         "title": "LabelOpUndoPass",
         "type": "object"
@@ -20512,21 +20487,10 @@
         "type": "object"
       },
       "LabelOpUndoResponse": {
-        "description": "What an undo pass did (or, for a dry run, would do) per item.\n\n``matched`` is the operation's members and equals ``restored + already_undone +\nkept_changed + kept_holdout + kept_stale_class + conflicts``.",
+        "description": "What an undo pass did (or, for a dry run, would do) per item.\n\n``matched`` is the operation's items and equals ``restored + already_undone +\nkept_changed + kept_holdout + kept_stale_class``.",
         "properties": {
           "already_undone": {
             "title": "Already Undone",
-            "type": "integer"
-          },
-          "conflict_ids": {
-            "items": {
-              "type": "string"
-            },
-            "title": "Conflict Ids",
-            "type": "array"
-          },
-          "conflicts": {
-            "title": "Conflicts",
             "type": "integer"
           },
           "dry_run": {
@@ -20571,9 +20535,7 @@
           "already_undone",
           "kept_changed",
           "kept_holdout",
-          "kept_stale_class",
-          "conflicts",
-          "conflict_ids"
+          "kept_stale_class"
         ],
         "title": "LabelOpUndoResponse",
         "type": "object"
@@ -35026,30 +34988,6 @@
         "title": "ResearchConfigSchema",
         "type": "object"
       },
-      "ResolveConflict": {
-        "properties": {
-          "crop_id": {
-            "title": "Crop Id",
-            "type": "string"
-          },
-          "current_source": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Current Source"
-          }
-        },
-        "required": [
-          "crop_id"
-        ],
-        "title": "ResolveConflict",
-        "type": "object"
-      },
       "ResolveNewClassCreate": {
         "description": "``create`` payload on ``POST /review/new_class_proposals/resolve``:\nregister a brand-new registry class before resolving the term. Same\nslug rule as ``ClassCreateRequest.name`` (``class_name`` here, to\nmatch the term the VLM proposed rather than an internal field name).",
         "properties": {
@@ -35144,23 +35082,9 @@
             "title": "Class Name",
             "type": "string"
           },
-          "conflicts": {
-            "items": {
-              "$ref": "#/components/schemas/ResolveConflict"
-            },
-            "title": "Conflicts",
-            "type": "array"
-          },
           "created": {
             "title": "Created",
             "type": "boolean"
-          },
-          "failed": {
-            "items": {
-              "$ref": "#/components/schemas/WriteFailure"
-            },
-            "title": "Failed",
-            "type": "array"
           },
           "label": {
             "title": "Label",
@@ -44667,25 +44591,6 @@
         "title": "WorkflowSteps",
         "type": "object"
       },
-      "WriteFailure": {
-        "description": "An item the write errored on (not a concurrent edit): ``reason`` is ``write_failed``.",
-        "properties": {
-          "crop_id": {
-            "title": "Crop Id",
-            "type": "string"
-          },
-          "reason": {
-            "title": "Reason",
-            "type": "string"
-          }
-        },
-        "required": [
-          "crop_id",
-          "reason"
-        ],
-        "title": "WriteFailure",
-        "type": "object"
-      },
       "_PathLookupRequest": {
         "description": "Bulk path-existence check input. Capped client-side to 10k paths.",
         "properties": {
@@ -46593,7 +46498,7 @@
     },
     "/curation/projects/{project}/assist/loops/{loop_id}/rollback": {
       "post": {
-        "description": "Undo the loop's propagations (only those of `node_paths` when given): each is a label\noperation, restored only while the item is as the loop left it. A dry run (the default)\ncounts. An item changed by anyone since, or locked, validated, excluded or in the holdout,\nis kept and counted in `kept_changed`. 409 `assist_loop_running` while the loop is live:\ncancel or pause it first.",
+        "description": "Undo the loop's propagations (only those of `node_paths` when given): each is a label\noperation whose opinion rows are deleted. A dry run (the default) counts. 409 `assist_loop_running` while the loop is live:\ncancel or pause it first.",
         "operationId": "rollback_assist_loop_curation_projects__project__assist_loops__loop_id__rollback_post",
         "parameters": [
           {
@@ -51339,7 +51244,7 @@
     },
     "/curation/projects/{project}/crops/batch_exclude": {
       "post": {
-        "description": "Exclude crops from training + clustering (reversible).\n\nSets ``class_excluded=true`` plus provenance (``excluded_at``,\n``excluded_by``, ``excluded_reason``); the crop keeps its place in the\nserving partition. The\nresidual-pool fetch, the trainer export, the cluster listing, and\nthe default crop browse all filter ``class_excluded=true`` out, so\nan excluded crop never re-appears in a cluster or training set until\nit's un-excluded.\n\nNon-destructive: the crop document stays in OpenSearch for audit and\nprovenance, and the pre-exclusion validation is\nrecorded (``excluded_prior_*``) so un-exclude can restore them.\n``reason`` defaults to ``'ignore'``; pass a tag like\n``'blurry'`` to record why (e.g. a whole cluster of blurry items).",
+        "description": "Exclude crops from training + clustering (reversible).\n\nWrites an ``excluded`` claim for each crop; the crop keeps its place in the\nserving partition. The residual-pool fetch, the trainer export, the cluster\nlisting, and the default crop browse all leave an excluded crop out, so it\nnever re-appears in a cluster or training set until it's un-excluded.\n\nNon-destructive: the crop's record stays for audit and provenance, and its\nearlier class decision is still in the log, so un-exclude brings it back.\n``reason`` defaults to ``'ignore'``; pass a tag like\n``'blurry'`` to record why (e.g. a whole cluster of blurry items).\n``errors`` counts the crops that no longer exist.",
         "operationId": "batch_exclude_crops_curation_projects__project__crops_batch_exclude_post",
         "parameters": [
           {
@@ -51400,7 +51305,7 @@
     },
     "/curation/projects/{project}/crops/batch_label": {
       "put": {
-        "description": "Bulk label many crops with a single class_id.\n\nEach crop is updated via ``occ_update_one`` so a concurrent worker\nwrite can't silently clobber the human edit and the prior class\nassignment is snapshotted into ``class_id_history``. Returns\n``{updated, conflicts: [{crop_id, current_source}]}`` — conflicts\nlist crops whose OCC retries were exhausted.",
+        "description": "Bulk label many crops with a single class_id.\n\nThe write is queued as a recorded operation (202 with the job id and the ``op_id``);\neach item gets a class claim, so the operation can be undone by id.",
         "operationId": "batch_label_crops_curation_projects__project__crops_batch_label_put",
         "parameters": [
           {
@@ -51526,7 +51431,7 @@
     },
     "/curation/projects/{project}/crops/batch_unexclude": {
       "post": {
-        "description": "Reverse an exclusion (Undo path for Ignore).\n\nClears ``class_excluded`` + provenance and restores the validation\nrecorded at exclude time; the crop never left its cluster. Crops that aren't excluded\nare left untouched.",
+        "description": "Reverse an exclusion (Undo path for Ignore).\n\nWrites a ``restored`` claim: the crop is counted again and the class decision\nit had before the exclusion stands; it never left its cluster. Crops that aren't\nexcluded are left untouched. ``errors`` counts the crops that no longer exist.",
         "operationId": "batch_unexclude_crops_curation_projects__project__crops_batch_unexclude_post",
         "parameters": [
           {
@@ -51587,7 +51492,7 @@
     },
     "/curation/projects/{project}/crops/discard_batch": {
       "post": {
-        "description": "Batch form of ``POST /crops/{crop_id}/discard``. Returns ``items``\n(post-write wire items), ``discarded``, ``conflicts`` / ``not_found`` id lists and\n``failed`` (``{crop_id, reason: 'write_failed'}`` per item the write errored on). Undo with ``POST /crops/label/undo_batch``\npassing the discarded ids.",
+        "description": "Batch form of ``POST /crops/{crop_id}/discard``. Returns ``items`` (post-write wire\nitems), ``discarded`` and the ``not_found`` ids. Undo with ``POST /crops/label/undo_batch``\npassing the discarded ids.",
         "operationId": "discard_crops_curation_projects__project__crops_discard_batch_post",
         "parameters": [
           {
@@ -51642,7 +51547,7 @@
     },
     "/curation/projects/{project}/crops/flag_new_class": {
       "post": {
-        "description": "Flag crops as needing a new class label (curator queue).\n\nSource imagery can contain object types beyond the current class\nregistry. Labelers flag a crop; a curator later batch-reviews the\nqueue, decides if a new class warrants creation via\n``POST /curation/classes``, and labels the flagged crops.",
+        "description": "Flag crops as needing a new class label (curator queue).\n\nSource imagery can contain object types beyond the current class\nregistry. Labelers flag a crop; a curator later batch-reviews the\nqueue, decides if a new class warrants creation via\n``POST /curation/classes``, and labels the flagged crops. Each flag is a claim\nof one ``flag_new_class`` operation; ``errors`` counts the crops that no longer exist.",
         "operationId": "flag_new_class_curation_projects__project__crops_flag_new_class_post",
         "parameters": [
           {
@@ -51697,7 +51602,7 @@
     },
     "/curation/projects/{project}/crops/label/undo_batch": {
       "post": {
-        "description": "Batch form of ``POST /crops/{crop_id}/label/undo``.\n\nEach crop is restored independently to its own state before its most\nrecent human class write — so undoing a ``batch_label`` or ``move``\nmeans passing the same ``crop_ids``. Returns ``items`` (restored wire\nitems), ``undone``, and per-crop ``nothing_to_undo`` / ``conflicts``\n/ ``not_found`` id lists. ``409`` when no crop had anything to undo.",
+        "description": "Batch form of ``POST /crops/{crop_id}/label/undo``.\n\nEach crop is stepped back independently over its own most recent decision, so undoing a\n``batch_label`` or ``move`` means passing the same ``crop_ids``. Returns ``items`` (restored\nwire items), ``undone``, and per-crop ``nothing_to_undo`` / ``not_found`` id lists. ``409``\nwhen no crop had anything to undo.",
         "operationId": "undo_crop_labels_curation_projects__project__crops_label_undo_batch_post",
         "parameters": [
           {
@@ -52756,7 +52661,7 @@
     },
     "/curation/projects/{project}/crops/region/undo_batch": {
       "post": {
-        "description": "Batch form of ``POST /crops/{crop_id}/region/undo`` — undo a bulk\nregion write by passing the same ``crop_ids``. Each crop is restored\nindependently, through the paged bulk OCC loop (one read and one\nconditional write per 500 ids). Returns ``items`` (restored wire items),\n``undone``, and per-crop ``nothing_to_undo`` / ``conflicts`` /\n``not_found`` id lists. ``409`` when no crop had anything to undo.\n\nMore than ``OP_BATCH_SYNC_MAX`` crops (default 500) are queued instead:\n``202`` with ``job_id``; the job's ``result`` at ``GET /jobs/{job_id}``\ncarries the same id lists without ``items``.",
+        "description": "Batch form of ``POST /crops/{crop_id}/region/undo`` — undo a bulk\nregion write by passing the same ``crop_ids``. Each crop is stepped back\nindependently, in chunks of 1,000. Returns ``items`` (restored wire\nitems), ``undone``, and per-crop ``nothing_to_undo`` / ``not_found`` id\nlists. ``409`` when no crop had anything to undo.\n\nMore than ``OP_BATCH_SYNC_MAX`` crops (default 500) are queued instead:\n``202`` with ``job_id``; the job's ``result`` at ``GET /jobs/{job_id}``\ncarries the same id lists without ``items``.",
         "operationId": "undo_crop_regions_curation_projects__project__crops_region_undo_batch_post",
         "parameters": [
           {
@@ -52881,7 +52786,7 @@
     },
     "/curation/projects/{project}/crops/{crop_id}/discard": {
       "post": {
-        "description": "Discard an item, as a recorded human write.\n\n``clear_class`` (default ``true``): the item doesn't belong in its\nclass/cluster — class, provenance and validation are cleared and it\ndrops to the residual pool (no ``cluster_uid``).\n``dismiss_from_review`` (default ``false``): hide it from every\n``/review`` tab (``review_dismissed_at``). The pre-write state is\nsnapshotted, so ``POST /crops/{crop_id}/label/undo`` restores it\nexactly. Returns the post-write item. ``422`` when neither is set.",
+        "description": "Discard an item, as a recorded human decision.\n\n``clear_class`` (default ``true``): the item doesn't belong in its\nclass/cluster: its class is cleared and it drops to the residual pool.\n``dismiss_from_review`` (default ``false``): hide it from every\n``/review`` tab. Both are one operation, so ``POST /crops/{crop_id}/label/undo`` brings\nthem back together. Returns the post-write item. ``422`` when neither is set.",
         "operationId": "discard_crop_curation_projects__project__crops__crop_id__discard_post",
         "parameters": [
           {
@@ -52945,7 +52850,7 @@
     },
     "/curation/projects/{project}/crops/{crop_id}/geometry": {
       "patch": {
-        "description": "Move or resize an item's box. `expected_geometry_revision` is the revision the editor\nholds (0 for an item never edited); a stale one is `409 geometry_conflict` carrying the\ncurrent item. Region boxes the new box would leave outside it are `422 regions_outside_item`\nuntil they are listed in `drop_region_box_ids`. The old vector is dropped and the item\nre-embedded in this request.",
+        "description": "Move or resize an item's box. `expected_geometry_revision` is the revision the editor\nholds (0 for an item never edited); a stale one is `409 geometry_conflict` carrying the\ncurrent item. Region boxes the new box would leave outside it are `422 regions_outside_item`\nuntil they are listed in `drop_region_box_ids`. The move is one operation of claims; the item's\nvector of the old box is never read again, and the request embeds the new box: the answer is\n`embedding_state: embedded`, or `deferred` with `embedding_message` when the encoder could not.",
         "operationId": "patch_geometry_curation_projects__project__crops__crop_id__geometry_patch",
         "parameters": [
           {
@@ -53028,7 +52933,7 @@
     },
     "/curation/projects/{project}/crops/{crop_id}/geometry/undo": {
       "post": {
-        "description": "Put the box back to what it was before the newest edit that is not already undone.\n`expected_geometry_revision` is the revision the editor holds; a newer one is\n`409 geometry_conflict` carrying the current item, so nobody's move is undone unseen.\n`409 nothing_to_undo` when none is left; an undo of an undo is not restorable. `409\nregions_changed` when the edit dropped region boxes and a region write came since.",
+        "description": "Put the box back to what it was before the newest edit that is not already undone.\n`expected_geometry_revision` is the revision the editor holds; a newer one is\n`409 geometry_conflict` carrying the current item, so nobody's move is undone unseen.\n`409 nothing_to_undo` when none is left; an undo is a withdraw, never undone itself. `409\nregions_changed` when the edit dropped region boxes and a region write came since.",
         "operationId": "undo_crop_geometry_curation_projects__project__crops__crop_id__geometry_undo_post",
         "parameters": [
           {
@@ -53111,7 +53016,7 @@
     },
     "/curation/projects/{project}/crops/{crop_id}/history": {
       "get": {
-        "description": "The item's class history, oldest first: ``{crop_id, entries}``.\n\nEach entry is the item's class state *before* one write\n(``class_id``, ``class_name``, ``class_source``, ``label_source``,\n``confidence``, ``class_detector*``, ``class_labeler``,\n``class_labeled_at``, ``class_validated``, the item's ``cluster_*``\nplacement; ``review_dismissed_*`` on discards) plus ``writer``\n(who made that write, e.g. ``human:label_crop``, ``vlm_pipeline``) and\n``at``. Keys a writer didn't record are ``null``.",
+        "description": "The item's class decisions, oldest first: ``{crop_id, entries}``.\n\nEach entry is one claim of the class layer or one review dismissal: ``class_name``,\n``class_id`` (the class's id when it was written), ``label_source``, ``class_validated``,\n``writer`` (who made it, e.g. ``human:label_crop``), ``at``, ``op_id``, ``kind`` and\n``withdrawn`` (an undo took it back). Keys a claim doesn't carry are ``null``.",
         "operationId": "crop_history_curation_projects__project__crops__crop_id__history_get",
         "parameters": [
           {
@@ -53165,7 +53070,7 @@
     },
     "/curation/projects/{project}/crops/{crop_id}/label": {
       "delete": {
-        "description": "Undo the most recent human class label (legacy Undo route).\n\nSame restore as ``POST /crops/{crop_id}/label/undo``; the one\ndifference is that with no human write on record it resets the crop\nto unlabeled (class and provenance cleared, nothing invented) instead\nof answering ``409``. Only the class side is touched; the region-side\nvalidated flag is independent.",
+        "description": "Undo the most recent human class label (legacy Undo route).\n\nSame step back as ``POST /crops/{crop_id}/label/undo``; the one difference is that with no\nhuman decision on record it resets the crop to unlabeled (the machine's results are hidden,\nnothing invented) instead of answering ``409``. Only the class side is touched; the\nregion-side validated flag is independent.",
         "operationId": "unlabel_crop_curation_projects__project__crops__crop_id__label_delete",
         "parameters": [
           {
@@ -53217,7 +53122,7 @@
         ]
       },
       "put": {
-        "description": "Set the validated class on a single item, as a recorded label operation.\n\nThe write is synchronous: the operation's record is written in this request (the same\nrecord, tagging and undo as a bulk label, with no job behind it) and ``op_id`` is\nanswered. ``POST /label_ops/{op_id}/undo`` restores the previous class and the operation\nshows in ``GET /label_ops``. ``404`` for an unknown item, ``409`` when a concurrent write\noutlasts the retries.",
+        "description": "Set the validated class on a single item, as a recorded label operation.\n\nThe write is synchronous: the operation's record is written in this request (the same\nrecord, tagging and undo as a bulk label, with no job behind it) and ``op_id`` is\nanswered. ``POST /label_ops/{op_id}/undo`` restores the previous class and the operation\nshows in ``GET /label_ops``. ``404`` for an unknown item.",
         "operationId": "label_crop_curation_projects__project__crops__crop_id__label_put",
         "parameters": [
           {
@@ -53279,7 +53184,7 @@
     },
     "/curation/projects/{project}/crops/{crop_id}/label/undo": {
       "post": {
-        "description": "Restore the crop to its state before its most recent human class write.\n\nWhatever that state was — an earlier validated human label, a VLM\nsuggestion, an ingest proposal, unlabeled — class, provenance,\nvalidation and cluster placement come back exactly as recorded.\nRepeated calls step back through successive human writes. Returns the\nrestored item (shared wire format). ``409`` when the crop has no human\nclass write left to undo.",
+        "description": "Step the crop back over its most recent human class decision.\n\nWhatever that decision replaced comes back: an earlier validated human label, a VLM\nsuggestion, an ingest proposal, unlabeled. A discard comes back whole, the class and the\nreview state together. Repeated calls step back through successive decisions; a bulk accept is\nnot stepped back over. Returns the restored item (shared wire format). ``409`` when the crop\nhas no such decision left to undo.",
         "operationId": "undo_crop_label_curation_projects__project__crops__crop_id__label_undo_post",
         "parameters": [
           {
@@ -53514,7 +53419,7 @@
     },
     "/curation/projects/{project}/crops/{crop_id}/probe_dismiss": {
       "post": {
-        "description": "Keep the label against the model's disagreement (\"Keep my label\").\n\nRecords ``probe_dismissed_at`` / ``probe_dismissed_class`` /\n``probe_dismissed_model_version`` and a ``probe_dismiss`` entry in the item's edit\nhistory; the item leaves the Disagreements queue until a new probe run scores it\nagain. The class is untouched. ``POST /crops/{crop_id}/probe_dismiss/undo`` reverses it.\nReturns the post-write item; ``409`` when the model does not disagree with the label.",
+        "description": "Keep the label against the model's disagreement (\"Keep my label\").\n\nThe item leaves the Disagreements queue until a new probe run scores it again. The class is\nuntouched. ``POST /crops/{crop_id}/probe_dismiss/undo`` reverses it. Returns the post-write\nitem; ``409`` when the model does not disagree with the label.",
         "operationId": "dismiss_probe_disagreement_curation_projects__project__crops__crop_id__probe_dismiss_post",
         "parameters": [
           {
@@ -54061,7 +53966,7 @@
     },
     "/curation/projects/{project}/crops/{crop_id}/review_dismiss": {
       "post": {
-        "description": "Permanently dismiss a crop from every /review queue.\n\nStamps ``review_dismissed_at`` + ``review_dismissed_by``. The\nreview_queue handler excludes any crop where ``review_dismissed_at``\nexists, so this is one-way: once an operator says 'I never want to\nsee this again in review', it's gone from every tab. The crop's\nunderlying class / region state is left intact — only the review\nvisibility changes.",
+        "description": "Permanently dismiss a crop from every /review queue.\n\nA review-dismissal claim: the review queues skip the crop until\n``POST /crops/{crop_id}/review_undismiss`` writes the opposite claim. The crop's\nunderlying class / region state is left intact — only the review\nvisibility changes.",
         "operationId": "review_dismiss_crop_curation_projects__project__crops__crop_id__review_dismiss_post",
         "parameters": [
           {
@@ -54115,7 +54020,7 @@
     },
     "/curation/projects/{project}/crops/{crop_id}/review_undismiss": {
       "post": {
-        "description": "Return an item hidden from review to the queues (clears\n``review_dismissed_at`` / ``review_dismissed_by``). For a dismissal made\nby ``POST /crops/{id}/discard``, ``label/undo`` does the same and also\nrestores the class. Returns the post-write item.",
+        "description": "Return an item hidden from review to the queues. For a dismissal made\nby ``POST /crops/{id}/discard``, ``label/undo`` does the same and also\nrestores the class. Returns the post-write item.",
         "operationId": "review_undismiss_curation_projects__project__crops__crop_id__review_undismiss_post",
         "parameters": [
           {
@@ -54257,7 +54162,7 @@
     },
     "/curation/projects/{project}/crops/{crop_id}/vlm_dismiss": {
       "post": {
-        "description": "Reject the VLM's class suggestion on this item.\n\nRecords ``vlm_dismissed_class_id`` / ``vlm_dismissed_class_name`` /\n``vlm_dismissed_at``; while the VLM's suggestion is the dismissed one,\n``vlm_proposed_class_*`` are null and ``proposed_class_*`` no longer\napply it. The class itself is untouched (label or discard it as a\nseparate write). ``POST /crops/{crop_id}/vlm_dismiss/undo`` reverses it.\nReturns the post-write item; ``409`` when the item has no VLM\nsuggestion.",
+        "description": "Reject the VLM's class suggestion on this item.\n\nWhile the VLM's suggestion is the dismissed one, ``vlm_proposed_class_*`` are null and\n``proposed_class_*`` no longer apply it. The class itself is untouched (label or discard it as\na separate write). ``POST /crops/{crop_id}/vlm_dismiss/undo`` reverses it. Returns the\npost-write item; ``409`` when the item has no VLM suggestion.",
         "operationId": "dismiss_vlm_suggestion_curation_projects__project__crops__crop_id__vlm_dismiss_post",
         "parameters": [
           {
@@ -54311,7 +54216,7 @@
     },
     "/curation/projects/{project}/crops/{crop_id}/vlm_dismiss/undo": {
       "post": {
-        "description": "Undo the most recent ``POST /crops/{crop_id}/vlm_dismiss``: the\n``vlm_dismissed_*`` fields go back to what they were before it, so the\ndismissed VLM suggestion is live again (``vlm_proposed_class_*`` /\n``proposed_class_*`` apply it). Returns the restored item; ``409`` when\nthere is no dismissal left to undo.",
+        "description": "Undo the most recent ``POST /crops/{crop_id}/vlm_dismiss``: the\ndismissed VLM suggestion is live again (``vlm_proposed_class_*`` /\n``proposed_class_*`` apply it). Returns the restored item; ``409`` when\nthere is no dismissal left to undo.",
         "operationId": "undo_vlm_dismiss_curation_projects__project__crops__crop_id__vlm_dismiss_undo_post",
         "parameters": [
           {
@@ -58378,7 +58283,7 @@
     },
     "/curation/projects/{project}/images/{image_id}/items": {
       "post": {
-        "description": "Create an item from a box a person drew. The class is resolved by name (an unknown or\ndeprecated one is `unknown_class`); the item carries a human class and human geometry, is held\nout when the image is, and is embedded in this request (a failure keeps the item and serves\n`embedding_state: deferred` with a message). Sending the same `request_id` again returns the\nfirst item with `created: false`; with another box or class it is `409 request_id_reused`\ncarrying the stored item.",
+        "description": "Create an item from a box a person drew. The class is resolved by name (an unknown or\ndeprecated one is `unknown_class`); the item carries a human class and human geometry, is held\nout when the image is, and is embedded in the request (`embedding_state: embedded`, or `deferred` with\n`embedding_message` when the encoder could not). Sending the same `request_id` again returns the first item with `created: false`; with another box or class it is `409 request_id_reused`\ncarrying the stored item.",
         "operationId": "create_item_curation_projects__project__images__image_id__items_post",
         "parameters": [
           {
@@ -61313,7 +61218,7 @@
     },
     "/curation/projects/{project}/label_ops/{op_id}/undo": {
       "post": {
-        "description": "Undo a bulk label or move, item by item, from the stored operation.\n\nAn item is restored only while it still carries the operation's label and\nnothing changed it since: a later edit, an exclusion, a class merge or the\ntest holdout keeps the item as it is, and a restore target whose class was\nrenamed is refused (``kept_stale_class``). ``dry_run`` (the default) counts\nwhat would happen and writes nothing; send ``{\"dry_run\": false}`` to queue\nthe pass as a ``label_undo`` job (202 with the job id and the ``op_id``).",
+        "description": "Undo a bulk label or move: every claim the operation made is withdrawn, item by item.\n\nThe answer counts what each item gets: ``restored``, ``already_undone``, ``kept_holdout``\n(a later holdout freeze keeps the class), ``kept_changed`` (a later decision of the same\nkind stands) and ``kept_stale_class`` (the class it goes back to was renamed away or\ndeleted). ``dry_run`` (the default) counts and writes nothing; send ``{\"dry_run\": false}``\nto queue the pass as a ``label_undo`` job (202 with the job id and the ``op_id``).",
         "operationId": "undo_op_curation_projects__project__label_ops__op_id__undo_post",
         "parameters": [
           {
@@ -69146,7 +69051,7 @@
     },
     "/curation/projects/{project}/review/new_class_proposals/resolve": {
       "post": {
-        "description": "Bulk-resolve every new-class queue item proposing ``label`` — the\nsame selection ``GET /review/new_class_proposals`` and its summary use\n(``vlm_new_class_pending`` rows and ``needs_new_class`` flags, never a\nvalidated, dismissed, excluded or test-holdout item), so ``matched``\nequals the summary's ``count`` for the term.\n\nUnlike relabeling ``GET /review/new_class_proposals/summary``'s\n``sample_crop_ids`` (capped at 20) one at a time, this selects and\nwrites **every** matching, still-pending item for the term in one\ncall — the backend owns the \"resolve this term\" decision, not the\nclient re-issuing ``PUT /crops/batch_label`` per page of samples.\n\nExactly one of ``class_id`` (map to an existing registry class) /\n``create`` (register a new one first, through the same path as\n``POST /classes``) must be set — ``422`` otherwise. An unknown\n``class_id`` is ``400``; a duplicate ``create.class_name`` is ``409``\nand writes nothing. ``create`` happens before any item write — if\nnothing matches, the class is still created (the operator asked for\nit) and ``matched`` reports ``0``.\n\nItems are written through the paged bulk OCC loop (one read and one\nconditional write per 500 ids), re-checking at write time that each is\nstill pending this exact proposal; an item whose state changed in the\nmeantime is reported in ``skipped``, not written. Above\n``OP_BATCH_SYNC_MAX`` matching items (default 500) the write is queued\ninstead: ``202`` with ``job_id``, and the same body is the job's\n``result`` at ``GET /jobs/{job_id}`` (without ``matched_ids``). Every write records\na restorable ``class_id_history`` snapshot, so\n``POST /crops/label/undo_batch`` on ``updated_ids`` puts the item\nback exactly as a pending proposal.\n\n``?dry_run=true`` reports ``matched`` / ``matched_ids`` and writes or\ncreates nothing (``class_id`` is ``null`` when ``create`` was given).",
+        "description": "Bulk-resolve every new-class queue item proposing ``label`` — the\nsame selection ``GET /review/new_class_proposals`` and its summary use\n(``vlm_new_class_pending`` rows and ``needs_new_class`` flags, never a\nvalidated, dismissed, excluded or test-holdout item), so ``matched``\nequals the summary's ``count`` for the term.\n\nUnlike relabeling ``GET /review/new_class_proposals/summary``'s\n``sample_crop_ids`` (capped at 20) one at a time, this selects and\nwrites **every** matching, still-pending item for the term in one\ncall — the backend owns the \"resolve this term\" decision, not the\nclient re-issuing ``PUT /crops/batch_label`` per page of samples.\n\nExactly one of ``class_id`` (map to an existing registry class) /\n``create`` (register a new one first, through the same path as\n``POST /classes``) must be set — ``422`` otherwise. An unknown\n``class_id`` is ``400``; a duplicate ``create.class_name`` is ``409``\nand writes nothing. ``create`` happens before any item write — if\nnothing matches, the class is still created (the operator asked for\nit) and ``matched`` reports ``0``.\n\nThe items are written as one ``resolve`` operation of claims, re-checking under each item's\nlock that it is still pending this exact proposal; an item whose state changed in the\nmeantime is reported in ``skipped``, not written. Above\n``OP_BATCH_SYNC_MAX`` matching items (default 500) the write is queued\ninstead: ``202`` with ``job_id``, and the same body is the job's\n``result`` at ``GET /jobs/{job_id}`` (without ``matched_ids``). A step-back undo\n(``POST /crops/label/undo_batch`` on ``updated_ids``) puts each item back as a pending proposal.\n\n``?dry_run=true`` reports ``matched`` / ``matched_ids`` and writes or\ncreates nothing (``class_id`` is ``null`` when ``create`` was given).",
         "operationId": "resolve_new_class_proposal_curation_projects__project__review_new_class_proposals_resolve_post",
         "parameters": [
           {

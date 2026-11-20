@@ -369,13 +369,7 @@ export function createClusterSearchModes(s: ClusterSearchModesState) {
         try {
           const out = await runLabelOp(await bulkLabel(ids, cls.id));
           undoStore.recordLabelOp(out.opId, ids);
-          if (out.conflicts > 0) {
-            toastStore.warn(
-              `Labeled ${out.updated} of ${ids.length} → ${cls.name} (${out.conflicts} blocked by worker).`,
-            );
-          } else {
-            toastStore.success(`Labeled ${out.updated} → ${cls.name}.`);
-          }
+          toastStore.success(`Labeled ${out.updated} → ${cls.name}.`);
         } catch (e) {
           toastStore.error(`Label failed: ${apiErrorText(e)}`);
           for (const prior of priors) replaceSearchCrop(prior);

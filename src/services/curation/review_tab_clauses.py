@@ -45,7 +45,7 @@ is an outlier of its cluster (the cutoff the retired centroid distance of 0.35 g
 
 # Both fields are keyword-mapped (see the model_disagreements note below), so the
 # comparison is plain doc-value equality. ``detector_class_name`` is stored in
-# registry-name form (item_doc.DETECTOR_FIELDS), the same form as ``class_name``.
+# registry-name form, the same form as ``class_name``.
 DETECTOR_DISAGREES_SCRIPT = (
     "doc.containsKey('detector_class_name') && doc['detector_class_name'].size() > 0 && "
     "doc.containsKey('class_name') && doc['class_name'].size() > 0 && "

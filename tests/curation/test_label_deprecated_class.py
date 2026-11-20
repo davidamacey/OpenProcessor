@@ -9,16 +9,19 @@ import pytest
 from _class_registry_fake import use_registry
 
 from curation.query_fakes import QueryFakeOpenSearch
-from curation.test_crops_undo_exclude import ITEMS, _proposal_doc
+from src.config.curation_accessors import base_curation_config
 from src.core.db_session import get_db
 
 
 if TYPE_CHECKING:
     from _class_registry_fake import InMemoryRegistry
 
-pytest_plugins = ['_records_world']
-
 BASE = '/curation/projects/default'
+ITEMS = base_curation_config().items_index
+
+
+def _proposal_doc(crop_id: str) -> dict[str, object]:
+    return {'crop_id': crop_id, 'class_source': 'detector_proposal', 'class_validated': False}
 
 
 @pytest.fixture
@@ -52,9 +55,15 @@ def test_batch_label_is_refused(client_for, deprecated_ids, which: str) -> None:
     assert 'unknown class_id' in r.text
 
 
-@pytest.mark.db
-@pytest.mark.usefixtures('world')
-def test_an_active_class_is_still_accepted(client_for, deprecated_ids) -> None:
+def test_an_active_class_is_still_accepted(
+    client_for, deprecated_ids, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.routers.curation import crops_write
+
+    async def recorded(crop_ids: list[str], **_kw: object) -> dict[str, object]:
+        return {'updated': 1, 'updated_ids': crop_ids, 'op_id': 'op-fixed'}
+
+    monkeypatch.setattr(crops_write, 'write_recorded', recorded)
     fake = QueryFakeOpenSearch({ITEMS: {'c1': _proposal_doc('c1')}})
     r = client_for(fake).put(f'{BASE}/crops/c1/label', json={'class_id': deprecated_ids['active']})
     assert r.status_code == 200, r.text

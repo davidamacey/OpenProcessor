@@ -1,29 +1,24 @@
-"""The pure rules of a label operation: its id, what it wrote, and the per-item
-decision an undo makes.
+"""The pure rules of a label operation: its id, its kinds, and the per-item outcome an undo reports.
 
-An operation is one bulk human class write (batch label or move). Undoing it
-restores each item whose next undo step is that operation and leaves every other
-item alone. Imports only ``src.domain`` and ``src.utils``.
+An operation is one act of a person (or of the label loop on a person's behalf) that wrote claims
+or machine opinions carrying its id. Undoing it withdraws every live claim it made (15a section
+3.5); the outcome of an item says what the person will see, and is decided from the item's own
+claims. Imports only ``src.domain`` and ``src.utils``.
 """
 
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
-from enum import Enum
-from typing import TYPE_CHECKING, Any, Literal
+from enum import StrEnum
+from typing import TYPE_CHECKING, Literal
 
-from src.domain.history import op_write_undone
-from src.domain.ingest_class_sources import (
-    DETECTOR_CLASS_SOURCE,
-    HUMAN_CLASS_SOURCE,
-    PROPAGATED_CLASS_SOURCE,
-)
-from src.utils.class_names import normalize_class_name
+from src.domain.claim_kinds import ACTOR_RANK, KINDS, ClaimKind, Layer
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Sequence
+
+    from src.domain.claims import Claim
 
 LabelOpKind = Literal[
     'label',
@@ -33,154 +28,84 @@ LabelOpKind = Literal[
     'adopt_detector',
     'accept_machine',
 ]
+"""The kinds the label-history list serves: bulk class acts. The other kinds of
+``label_operations.kind`` group the claims of a single act and are never listed."""
 
 LABEL_OP_ID_RE = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
 """A label operation id is the lowercase uuid of its ``label_operations`` row; matched with
 ``fullmatch`` before any query is built from an id."""
 
 
-class UndoOutcome(str, Enum):  # noqa: UP042 -- str-valued members are serialised as the plain count keys
-    RESTORE = 'restore'
+class UndoOutcome(StrEnum):
+    """What an undo does for one item, first matching rule wins (15a section 3.5)."""
+
+    RESTORED = 'restored'
     ALREADY_UNDONE = 'already_undone'
     KEPT_CHANGED = 'kept_changed'
     KEPT_HOLDOUT = 'kept_holdout'
     KEPT_STALE_CLASS = 'kept_stale_class'
 
 
-@dataclass(frozen=True)
-class OpFingerprint:
-    """What the operation wrote on every item. ``None`` means "not compared"."""
-
-    op_id: str
-    writer: str
-    at: str
-    class_name: str | None
-    class_source: str | None
-    class_validated: bool
-    cluster_uid: str | None
+_FLAG_PAIRS: tuple[frozenset[ClaimKind], ...] = (
+    frozenset({ClaimKind.EXCLUDED, ClaimKind.RESTORED}),
+    frozenset({ClaimKind.REVIEW_DISMISSED, ClaimKind.REVIEW_RESTORED}),
+)
 
 
-def label_fingerprint(*, op_id: str, writer: str, at: str, class_name: str) -> OpFingerprint:
-    return OpFingerprint(op_id, writer, at, class_name, HUMAN_CLASS_SOURCE, True, None)
+def competing_kinds(kind: ClaimKind) -> frozenset[ClaimKind]:
+    """The kinds that decide the same thing as ``kind``: a newer one of them replaces it.
+
+    A layer is too coarse for the flags (a dismissal and an exclusion do not compete), so the flag
+    layer is split into the pairs that undo one another and each other kind alone."""
+    layer = KINDS[kind].layer
+    if layer is Layer.FLAG:
+        return next((pair for pair in _FLAG_PAIRS if kind in pair), frozenset({kind}))
+    return frozenset(k for k, info in KINDS.items() if info.layer is layer)
 
 
-def propagated_fingerprint(*, op_id: str, writer: str, at: str, class_name: str) -> OpFingerprint:
-    """A class the assist loop propagated: a machine label, so never validated."""
-    return OpFingerprint(op_id, writer, at, class_name, PROPAGATED_CLASS_SOURCE, False, None)
+def _live(claims: Sequence[Claim]) -> list[Claim]:
+    withdrawn = {c.withdraws_claim_id for c in claims if c.kind is ClaimKind.WITHDRAW}
+    return [c for c in claims if c.kind is not ClaimKind.WITHDRAW and c.claim_id not in withdrawn]
 
 
-def detector_fingerprint(*, op_id: str, writer: str, at: str) -> OpFingerprint:
-    """The detector's own class adopted for items that had none: a machine label, never
-    validated, and a different class on every item, so no class name is compared."""
-    return OpFingerprint(op_id, writer, at, None, DETECTOR_CLASS_SOURCE, False, None)
+def live_claims_of(claims: Sequence[Claim], op_id: str) -> list[Claim]:
+    """The operation's claims on the item that no withdraw names yet, oldest first."""
+    return [c for c in _live(claims) if c.op_id == op_id]
 
 
-def accept_fingerprint(*, op_id: str, writer: str, at: str) -> OpFingerprint:
-    """A machine label a person bulk-accepted: validated and human-sourced, on a different class
-    for every item, so no class name is compared."""
-    return OpFingerprint(op_id, writer, at, None, HUMAN_CLASS_SOURCE, True, None)
-
-
-def move_fingerprint(*, op_id: str, writer: str, at: str, cluster_uid: str) -> OpFingerprint:
-    """A move into a cluster of the serving partition: only the placement and the unvalidated
-    state are compared."""
-    return OpFingerprint(op_id, writer, at, None, None, False, cluster_uid)
-
-
-def _excluded_after(source: dict[str, Any], fp: OpFingerprint) -> bool:
-    if not source.get('class_excluded'):
-        return False
-    stamp = source.get('excluded_at')
-    return not (stamp and stamp < fp.at)
-
-
-def _matches_fingerprint(source: dict[str, Any], fp: OpFingerprint) -> bool:
-    if bool(source.get('class_validated')) != fp.class_validated:
-        return False
-    if fp.class_source is not None and source.get('class_source') != fp.class_source:
-        return False
-    if fp.cluster_uid is not None and source.get('cluster_uid') != fp.cluster_uid:
-        return False
-    if fp.class_name is not None:
-        return normalize_class_name(source.get('class_name') or '') == normalize_class_name(
-            fp.class_name
-        )
-    return True
-
-
-def undo_outcome(
-    source: dict[str, Any] | None,
-    fp: OpFingerprint,
-    *,
-    prior: dict[str, Any] | None,
-    registry_name: Callable[[int], str | None],
-) -> UndoOutcome:
-    """What an undo of the operation does to one item. First matching rule wins.
-
-    ``prior`` is the item's state before the operation, as recorded in
-    ``label_operation_members.prior``; an item with none recorded is kept.
-    """
-    if source is None:
-        return UndoOutcome.KEPT_CHANGED
-    history = source.get('class_id_history')
-    if source.get('label_op_id') != fp.op_id:
-        if op_write_undone(history, fp.op_id):
-            return UndoOutcome.ALREADY_UNDONE
-        return UndoOutcome.KEPT_CHANGED
-    if source.get('test_holdout'):
+def undo_outcome(claims: Sequence[Claim], op_id: str, *, unresolved_without: bool) -> UndoOutcome:
+    """What an undo of ``op_id`` does for the item whose every claim (withdraws included) is
+    ``claims``. ``unresolved_without`` says the item's fold without the operation's claims gives a
+    class that no longer resolves (renamed away or deleted)."""
+    mine = live_claims_of(claims, op_id)
+    if not mine:
+        return UndoOutcome.ALREADY_UNDONE
+    others = [c for c in _live(claims) if c.op_id != op_id]
+    class_claims = [c for c in mine if KINDS[c.kind].layer is Layer.CLASS]
+    if class_claims and any(
+        c.kind is ClaimKind.HOLDOUT_FROZEN and c.claim_id > class_claims[0].claim_id for c in others
+    ):
         return UndoOutcome.KEPT_HOLDOUT
-    if prior is None:
-        return UndoOutcome.KEPT_CHANGED
-    if _excluded_after(source, fp) or not _matches_fingerprint(source, fp):
-        return UndoOutcome.KEPT_CHANGED
-    restore_id = prior.get('class_id')
-    if restore_id is not None and normalize_class_name(
-        registry_name(int(restore_id)) or ''
-    ) != normalize_class_name(prior.get('class_name') or ''):
+    for claim in mine:
+        competing = competing_kinds(claim.kind)
+        if any(
+            o.kind in competing
+            and o.kind is not ClaimKind.HOLDOUT_FROZEN
+            and o.claim_id > claim.claim_id
+            and ACTOR_RANK[o.actor_kind] >= ACTOR_RANK[claim.actor_kind]
+            for o in others
+        ):
+            return UndoOutcome.KEPT_CHANGED
+    if class_claims and unresolved_without:
         return UndoOutcome.KEPT_STALE_CLASS
-    return UndoOutcome.RESTORE
-
-
-def current_query(fp: OpFingerprint) -> dict[str, Any]:
-    """The query-expressible part of :func:`undo_outcome`'s ``RESTORE``: items that
-    still carry the operation's label. The stack and registry rules cannot be
-    expressed; a tagged item always has the operation on top of its stack, so this
-    overcounts only items whose restore target class was renamed or deleted."""
-    filters: list[dict[str, Any]] = [
-        {'term': {'label_op_id': fp.op_id}},
-        {'term': {'class_validated': fp.class_validated}},
-    ]
-    if fp.class_source is not None:
-        filters.append({'term': {'class_source': fp.class_source}})
-    if fp.cluster_uid is not None:
-        filters.append({'term': {'cluster_uid': fp.cluster_uid}})
-    if fp.class_name is not None:
-        filters.append({'term': {'class_name': fp.class_name}})
-    return {
-        'bool': {
-            'filter': filters,
-            'must_not': [
-                {'term': {'test_holdout': True}},
-                {
-                    'bool': {
-                        'must': [{'term': {'class_excluded': True}}],
-                        'must_not': [{'range': {'excluded_at': {'lt': fp.at}}}],
-                    }
-                },
-            ],
-        }
-    }
+    return UndoOutcome.RESTORED
 
 
 __all__ = [
     'LABEL_OP_ID_RE',
     'LabelOpKind',
-    'OpFingerprint',
     'UndoOutcome',
-    'accept_fingerprint',
-    'current_query',
-    'detector_fingerprint',
-    'label_fingerprint',
-    'move_fingerprint',
+    'competing_kinds',
+    'live_claims_of',
     'undo_outcome',
 ]

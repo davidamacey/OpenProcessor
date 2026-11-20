@@ -11,44 +11,23 @@ from __future__ import annotations
 from typing import Any
 
 from curation.query_fakes import matches
-from src.services.curation.item_doc import DetectedItem, build_item_doc
 
 
 def _fresh_unlabeled_doc() -> dict[str, Any]:
-    item = DetectedItem(
-        bbox_pixel=(10.0, 10.0, 110.0, 90.0),
-        score=0.9,
-        class_source='item_proposal',
-        proposal_name='car',
-        pe_embedding=[0.1] * 8,
-    )
-    return build_item_doc(
-        vector_field='pe_embedding',
-        state_field='embedding_state',
-        crop_id='c1',
-        image_id='i1',
-        image_path='/data/a.jpg',
-        source='test',
-        request_id='r1',
-        bbox_norm=[0.1, 0.1, 0.5, 0.5],
-        item=item,
-        now='2026-01-01T00:00:00Z',
-        crop_area_norm=0.16,
-        crop_rank_in_image=0,
-        blur_full_var=None,
-        blur_lap_var=None,
-        blur_lap_ratio=None,
-    )
+    return {
+        'crop_id': 'c1',
+        'image_id': 'i1',
+        'bbox_norm': [0.1, 0.1, 0.5, 0.5],
+        'class_source': 'item_proposal',
+        'proposal_name': 'car',
+        'class_validated': False,
+        'test_holdout': False,
+        'pe_embedding': [0.1] * 8,
+    }
 
 
 def _bool(must: list[dict[str, Any]], must_not: list[dict[str, Any]]) -> dict[str, Any]:
     return {'bool': {'must': must, 'must_not': must_not}}
-
-
-def test_item_doc_writes_the_item_embedding_field() -> None:
-    doc = _fresh_unlabeled_doc()
-    assert 'pe_embedding' in doc
-    assert 'class_id' not in doc or doc['class_id'] is None
 
 
 def test_fresh_unlabeled_item_is_in_review_all_tab() -> None:

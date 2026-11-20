@@ -412,17 +412,6 @@ export interface ClusterFilter
   representatives_limit?: number;
 }
 
-/** An item a batch write errored on for a reason other than a concurrent edit. */
-export interface WriteFailure {
-  crop_id: string;
-  reason: 'write_failed';
-}
-
-export interface BulkLabelConflict {
-  crop_id: string;
-  current_source: string | null;
-}
-
 /** `POST {API_PREFIX}/crops/label/undo_batch` response — batch form of
  *  `undoCropLabel`. Each crop is restored independently to its own state
  *  before its most recent human class write; `items` carries only the
@@ -431,7 +420,6 @@ export interface CropUndoBatchResult {
   items: Crop[];
   undone: number;
   nothing_to_undo: string[];
-  conflicts: string[];
   not_found: string[];
 }
 

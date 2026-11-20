@@ -1,8 +1,7 @@
 """Run a queued label operation in the test process, as the worker would.
 
 The batch relabel and move routes queue a ``label_op`` job and answer 202 (4A-5); tests that
-call a route function or the route itself then run the handler body here against the same
-fake OpenSearch, so they can still assert on what the job wrote.
+call a route function or the route itself then run the handler body here so they can still assert on what the job answered.
 """
 
 from __future__ import annotations
@@ -12,7 +11,6 @@ import uuid
 from typing import Any
 
 from curation.jobs_a.ctx import FakeCtx
-from src.config import get_curation_config
 from src.config.project_context import current_project_id
 from src.db.repos import jobs as repo
 from src.db.session import async_session_factory, project_tx
@@ -39,23 +37,15 @@ async def run_job(job_id: str, runner: Any) -> Any:
             await cancel_job(session, job.id, project_id, requested_by='test')
 
 
-async def written(fake: Any, accepted: dict[str, Any]) -> dict[str, Any]:
-    """A 202 body -> run the relabel job -> the shape the synchronous route used to answer."""
+async def written(_fake: Any, accepted: dict[str, Any]) -> dict[str, Any]:
+    """A 202 body -> run the relabel job -> its result (``op_id``, ``updated``)."""
     from src.services.curation.label_ops.record import run_relabel
 
     accepted = _body(accepted)
     if accepted.get('job_id') is None:  # an empty selection queues nothing; a dry run is a read
         return accepted
-    result = await run_job(accepted['job_id'], lambda ctx: run_relabel(ctx, fake))
-    docs = fake.docs(get_curation_config().items_index)
-    return {
-        'updated': result['updated'],
-        'updated_ids': sorted(
-            i for i, d in docs.items() if d.get('label_op_id') == result['op_id']
-        ),
-        'conflicts': result['conflicts'],
-        'op_id': result['op_id'],
-    }
+    result = await run_job(accepted['job_id'], run_relabel)
+    return {'updated': result['updated'], 'op_id': result['op_id']}
 
 
 async def call_route(route: Any, payload: Any, fake: Any) -> dict[str, Any]:

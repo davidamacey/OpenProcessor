@@ -1,13 +1,17 @@
-"""The accuracy audit end to end over an in-memory items index: draw a sample,
-queue it, record the human verdicts, report.
+"""The accuracy audit over an in-memory items index: draw a sample, queue it, record the human
+verdicts, report.
 
-Verdicts are written the way the label routes write them, through
-``class_label_update`` (the single human class writer), so the outcome stamp is
-tested where it really happens.
+The draw reads its candidates from the index (lane S2b moves that read) and writes one
+``audit_sampled`` claim per drawn crop (``audit_builder``). ``Marks`` replaces the claim write: it
+runs the real builder on each crop as its document shows it and then marks that document the way the
+search projection does, so the queue and report reads below (still on the index) see the draw. The
+claims against real rows are in ``tests/db/test_label_writes.py`` (pending the wave run); the verdict
+of a later human label is the fold's (``tests/domain``).
 """
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -16,10 +20,15 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.query_fakes import QueryFakeOpenSearch
+from curation.seen_fakes import seen
 from src.config.curation_accessors import base_curation_config
 from src.domain.audit_math import AUDIT_OUTCOME, AUDIT_SAMPLE
+from src.domain.claim_kinds import ClaimKind
+from src.domain.claim_payloads import AuditSampled
+from src.services.curation import audit
 from src.services.curation.class_label import ItemLabel, class_label_update
 from src.services.curation.holdout import build_cohort_query
+from src.services.record.human import ActResult
 
 
 ITEMS = base_curation_config().items_index
@@ -60,6 +69,61 @@ def _population() -> dict[str, dict[str, Any]]:
 @pytest.fixture
 def fake() -> QueryFakeOpenSearch:
     return QueryFakeOpenSearch({ITEMS: _population()})
+
+
+class Marks:
+    """The claim write of the draw, over the documents of one fake index."""
+
+    def __init__(self, fake: QueryFakeOpenSearch) -> None:
+        self.fake = fake
+        self.operations: list[dict[str, Any]] = []
+
+    def use(self, fake: QueryFakeOpenSearch) -> None:
+        self.fake = fake
+
+    async def run_act(
+        self, _project: Any, crop_ids: Any, *, kind: str, build_for: Any, **kw: Any
+    ) -> ActResult:
+        build = await build_for(None, 'op-audit')
+        docs = self.fake.docs(ITEMS)
+        written: list[str] = []
+        for key, crop_id in enumerate(crop_ids, 1):
+            doc = docs[crop_id]
+            act = build(
+                seen(
+                    key=key,
+                    class_name=doc.get('class_name'),
+                    class_source=doc.get('class_source'),
+                    class_validated=bool(doc.get('class_validated')),
+                    holdout=bool(doc.get('test_holdout')),
+                    detector_class_name=doc.get('detector_class_name'),
+                    audit_sample=bool(doc.get(AUDIT_SAMPLE)),
+                )
+            )
+            if act.empty:
+                continue
+            [claim] = act.claims
+            assert claim.kind is ClaimKind.AUDIT_SAMPLED
+            assert isinstance(claim.payload, AuditSampled)
+            doc.update(
+                {
+                    AUDIT_SAMPLE: True,
+                    'audit_batch_id': claim.payload.batch_id,
+                    'audit_label_name': claim.payload.label_name,
+                    'audit_label_source': claim.payload.label_source,
+                }
+            )
+            written.append(crop_id)
+        self.operations.append({'kind': kind, 'selected': len(crop_ids), 'written': written, **kw})
+        return ActResult(uuid.UUID(int=5), tuple(written), (), ())
+
+
+@pytest.fixture(autouse=True)
+def marks(fake: QueryFakeOpenSearch, monkeypatch: pytest.MonkeyPatch) -> Marks:
+    rec = Marks(fake)
+    monkeypatch.setattr(audit, 'run_act', rec.run_act)
+    monkeypatch.setattr(audit, 'current_project_id', lambda: uuid.UUID(int=1))
+    return rec
 
 
 @pytest.fixture
@@ -108,7 +172,7 @@ def test_start_draws_a_stratified_sample_from_eligible_crops_only(
 
 
 def test_the_sample_is_deterministic_and_never_redraws_a_sampled_crop(
-    client: TestClient, fake: QueryFakeOpenSearch
+    client: TestClient, fake: QueryFakeOpenSearch, marks: Marks
 ) -> None:
     first = _start(client).json()
     drawn = _sampled(fake)
@@ -119,6 +183,7 @@ def test_the_sample_is_deterministic_and_never_redraws_a_sampled_crop(
     assert first['batch_id'] != second.json()['batch_id']
     # the same population and parameters pick the same crops
     fresh = QueryFakeOpenSearch({ITEMS: _population()})
+    marks.use(fresh)
     fresh_drawn = {k for k, d in _run_start(fresh).items() if d.get(AUDIT_SAMPLE)}
     assert fresh_drawn == drawn
 
@@ -293,16 +358,38 @@ def test_two_starts_in_the_same_clock_second_get_different_batch_ids(
     assert sorted([later['batch_id'], first['batch_id']]) == [first['batch_id'], later['batch_id']]
 
 
-@pytest.mark.asyncio
-async def test_the_report_counts_every_crop_the_draw_just_marked() -> None:
-    """The draw returns, then the page reads the report. The marks must be visible to
-    that read; unrefreshed, the counter lagged the draw ("192 still waiting", then
-    300 on reload, for a draw of 300)."""
-    from curation.query_fakes import NearRealTimeFakeOpenSearch
-    from src.services.curation.audit import load_report, start_audit
+def test_the_draw_is_one_audit_start_operation_with_a_claim_per_drawn_crop(
+    client: TestClient, fake: QueryFakeOpenSearch, marks: Marks
+) -> None:
+    body = _start(client).json()
+    [operation] = marks.operations
+    assert operation['kind'] == 'audit_start'
+    assert operation['created_by'] == 'human:audit_start'
+    assert operation['params'] == {'selected': 5, 'batch_id': body['batch_id']}
+    assert set(operation['written']) == _sampled(fake)
 
-    nrt = NearRealTimeFakeOpenSearch({ITEMS: _population()})
-    drawn = await start_audit(nrt, min_per_class=2, sample_size=5)
-    report = await load_report(nrt)
-    assert drawn['sampled'] == 5
-    assert report['pending'] == drawn['sampled']
+
+@pytest.mark.parametrize(
+    'change',
+    [
+        {'class_validated': True},
+        {'holdout': True},
+        {'class_source': 'human'},
+        {'audit_sample': True},
+        {'class_name': None},
+        {'detector_class_name': None},
+    ],
+)
+def test_an_item_that_is_decided_drawn_or_without_an_answer_is_not_marked(
+    change: dict[str, Any],
+) -> None:
+    open_item = {'class_name': 'car', 'class_source': 'vlm', 'detector_class_name': 'car'}
+    assert not audit.audit_builder('audit-1', 'op-1')(seen(**open_item)).empty
+    assert audit.audit_builder('audit-1', 'op-1')(seen(**{**open_item, **change})).empty
+
+
+def test_the_mark_keeps_the_machine_label_the_crop_had_when_drawn() -> None:
+    item = seen(class_name='truck', class_source='vlm', detector_class_name='car')
+    [claim] = audit.audit_builder('audit-9', 'op-1')(item).claims
+    assert claim.payload == AuditSampled(batch_id='audit-9', label_name='truck', label_source='vlm')
+    assert claim.op_id == 'op-1'

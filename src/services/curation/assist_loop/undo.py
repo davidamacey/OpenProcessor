@@ -2,8 +2,8 @@
 
 Every propagated node is one recorded label operation (kind ``assist_loop_propagate``, writer
 ``assist_loop:<loop_id>``), so rolling a loop back is the undo every label operation has: an
-item is restored only while it is exactly as the operation left it, and anything changed since,
-locked, validated, excluded or in the holdout is kept and counted. Restoring is idempotent.
+operation's opinion rows are deleted and each item folded again, so a class a person set since
+stands (it was never the loop's to take). Restoring is idempotent.
 
 The operations are the loop's by writer, not only the ones its node rows link: a slice that
 died inside a propagation wrote an operation its node row never learned of.
@@ -12,19 +12,18 @@ died inside a propagation wrote an operation its node row never learned of.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from src.core.exceptions import RequestRejectedError
 from src.services.curation.label_ops.store import list_ops
 from src.services.curation.label_ops.undo import restore_op, undo_dry_run
-from src.services.curation.registry_access import current_registry
 
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
 _OPS_SCANNED = 50
-_COUNTS = ('matched', 'restored', 'kept_changed', 'conflicts')
+_COUNTS = ('matched', 'restored', 'kept_changed')
 
 
 @dataclass
@@ -36,6 +35,7 @@ class UndoResult:
     """Restored, or that a dry run would restore."""
     kept_changed: int = 0
     conflicts: int = 0
+    """Always 0: a claim write cannot conflict; the wire field goes with lane S8a-iii."""
     ops: list[str] = field(default_factory=list)
 
 
@@ -52,7 +52,6 @@ async def loop_op_ids(
 
 
 async def undo_loop(
-    opensearch: Any,
     *,
     loop_id: str,
     links: Mapping[str, str],
@@ -60,19 +59,17 @@ async def undo_loop(
     dry_run: bool = True,
 ) -> UndoResult:
     """Undo the loop's operations and add their counts."""
-    names = {c.class_id: c.class_name for c in (await current_registry()).classes}
     result = UndoResult(dry_run=dry_run)
     for op_id in await loop_op_ids(loop_id, links, node_paths):
         try:
-            one = (
-                await undo_dry_run(opensearch, op_id, registry_name=names.get)
-                if dry_run
-                else await restore_op(opensearch, op_id, names.get)
-            )
+            one = await undo_dry_run(op_id) if dry_run else await restore_op(op_id)
         except RequestRejectedError as refusal:
-            if getattr(refusal, 'detail', {}).get('error') == 'already_undone':
+            if (getattr(refusal, 'detail', None) or {}).get('error') == 'already_undone':
                 continue
             raise
+        if one is None:  # only a cancelled job context answers None; this call has none
+            msg = f'undo of {op_id} answered no pass'
+            raise RuntimeError(msg)
         result.ops.append(op_id)
         for key in _COUNTS:
             setattr(result, key, getattr(result, key) + int(one[key]))

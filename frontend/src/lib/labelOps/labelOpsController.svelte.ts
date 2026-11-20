@@ -4,7 +4,7 @@
  * /label_ops/{id}/undo`; the real undo is a queued job it follows).
  *
  * Thin: whether an operation is undoable, what an undo would restore and
- * what it would keep (changed, holdout, stale class, conflicts) are all
+ * what it would keep (changed, holdout, stale class) are all
  * served. Nothing here counts or decides; it sequences dry run -> confirm.
  * The list pages by the served `next_after` (Load older), newest first.
  */

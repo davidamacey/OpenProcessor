@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Label operations and undo: a label, move, discard, resolve or undo is written as claims, so there is no "conflict" any more. The undo dialog (`/label-ops`) lists restored, already undone and the three kept outcomes only (no "Conflicts" row, no "Conflicting items" list, no "Conflicts when written" fact), the selection and cluster toasts no longer say "blocked" or "blocked by worker" (a move whose job stopped early says so), the undo toast drops its "conflict(s)" part, and the discard and new-class resolve toasts drop the per-item conflict and failed counts.
 - Gallery and image Table: the total reads "10,000+" when the server stopped counting at its cap and "many" when it could not count in time. The note "The item filter matched more images than can be listed; narrow it" is gone (a photo matches when any of its items does, with no cap), and the image Table sorts by unlabeled in both directions at any time (it was refused until every image was counted).
 - Map: the note "The filter matches more photos than the map can use at once" is gone: the item part of a filter is answered in the same read, with no cap on the photos it matches.
 - The live event stream reads the photo of a `crop.created` event by its `image_id` (the event no longer carries `image_path`).

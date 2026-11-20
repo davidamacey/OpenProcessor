@@ -157,9 +157,8 @@ class ItemLabel:
 def class_label_fields(label: ItemLabel) -> dict[str, Any]:
     """The class fields for a BRAND NEW item (no prior state to snapshot).
 
-    Used by ``build_item_doc`` (``item_doc.py``) when ``DetectedItem.label``
-    is set — a labeled object from a dataset import, or (in principle) any
-    future first-write labeler.
+    The first write of a labeled object (a dataset import, or in principle any
+    future first-write labeler).
     """
     if label.source == 'human':
         fields: dict[str, Any] = {

@@ -81,7 +81,7 @@ describe('assignClassToSelected', () => {
   });
 
   it('uses bulkLabel, follows the job and records the operation for undo for a multi-crop selection', async () => {
-    mockLabelOp(bulkLabel, { updated: 2, conflicts: 0 });
+    mockLabelOp(bulkLabel, { updated: 2 });
     vi.spyOn(classesStore, 'byId').mockReturnValue({ id: 3, name: 'widget_a' } as never);
     const recordSpy = vi.spyOn(undoStore, 'recordLabelOp');
     const successSpy = vi.spyOn(toastStore, 'success').mockImplementation(() => 'x');
@@ -101,7 +101,7 @@ describe('assignClassToSelected', () => {
   });
 
   it("re-reads the served first page after a successful assign, so the footer count is the server's", async () => {
-    mockLabelOp(bulkLabel, { updated: 2, conflicts: 0 });
+    mockLabelOp(bulkLabel, { updated: 2 });
     vi.spyOn(classesStore, 'byId').mockReturnValue({ id: 3, name: 'widget_a' } as never);
     const { sel, controller, loadFirst } = setup([crop('a'), crop('b')]);
     sel.ids = new Set(['a', 'b']);
@@ -208,7 +208,7 @@ describe('handleClassDrop', () => {
   const cls: RegistryClass = { id: 7, name: 'truck' } as RegistryClass;
 
   it('prefers dragIds over droppedIds and the selection, and clears dragIds after reading it', async () => {
-    mockLabelOp(bulkLabel, { updated: 1, conflicts: 0 });
+    mockLabelOp(bulkLabel, { updated: 1 });
     const a = crop('a');
     const b = crop('b');
     const { sel, controller, setDragIds, getDragIds } = setup([a, b]);
@@ -222,7 +222,7 @@ describe('handleClassDrop', () => {
   });
 
   it('falls back to droppedIds when no drag is in flight', async () => {
-    mockLabelOp(bulkLabel, { updated: 1, conflicts: 0 });
+    mockLabelOp(bulkLabel, { updated: 1 });
     const b = crop('b');
     const { controller } = setup([b]);
 
@@ -232,7 +232,7 @@ describe('handleClassDrop', () => {
   });
 
   it('falls back to the selection when there is no drag and no dropped id (class-hotkey path)', async () => {
-    mockLabelOp(bulkLabel, { updated: 1, conflicts: 0 });
+    mockLabelOp(bulkLabel, { updated: 1 });
     const a = crop('a');
     const { sel, controller } = setup([a]);
     sel.ids = new Set(['a']);
@@ -318,20 +318,5 @@ describe('handleClassDrop', () => {
     expect(successSpy).toHaveBeenCalledWith('Labeled 1 → truck.');
     expect(warnSpy).not.toHaveBeenCalled();
     expect(loadFirst).not.toHaveBeenCalled();
-  });
-
-  it('reloads and warns with the served counts when a worker blocked some of the drop', async () => {
-    mockLabelOp(bulkLabel, { updated: 1, conflicts: 1 });
-    const warnSpy = vi.spyOn(toastStore, 'warn').mockImplementation(() => 'x');
-    const a = crop('a');
-    const b = crop('b');
-    const { loadFirst, controller } = setup([a, b]);
-
-    await controller.handleClassDrop(cls, ['a', 'b']);
-
-    expect(loadFirst).toHaveBeenCalledTimes(1);
-    expect(warnSpy).toHaveBeenCalledWith(
-      'Labeled 1 of 2 → truck (1 blocked by worker). Reloading.',
-    );
   });
 });

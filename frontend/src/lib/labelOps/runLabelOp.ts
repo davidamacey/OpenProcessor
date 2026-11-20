@@ -1,7 +1,7 @@
 /**
  * Run a recorded label operation to its end: the relabel / move routes answer
  * 202 (`op_id`, `job_id`), the write happens in a queued job, and the counts
- * (`updated`, `conflicts`) are on that job's `result`. This follows the job and
+ * (`updated`) are on that job's `result`. This follows the job and
  * hands the caller those server counts; nothing is counted here.
  */
 import { previewLabelOpUndo, queueLabelOpUndo } from '$lib/api_labelOps';
@@ -13,7 +13,6 @@ export interface LabelOpOutcome {
   /** The recorded operation (undo it by id); null when nothing was queued. */
   opId: string | null;
   updated: number;
-  conflicts: number;
   /** False when the job stopped (paused) before it reached every item. */
   complete: boolean;
   status: JobStatus;
@@ -29,7 +28,7 @@ export async function runLabelOp(
   opts: FollowJobOptions = {},
 ): Promise<LabelOpOutcome> {
   if (accepted.job_id == null) {
-    return { opId: null, updated: 0, conflicts: 0, complete: true, status: 'completed' };
+    return { opId: null, updated: 0, complete: true, status: 'completed' };
   }
   const job = await followJob(accepted.job_id, opts);
   if (!JOB_DONE_STATUSES.includes(job.status) && job.status !== 'paused') {
@@ -41,7 +40,6 @@ export async function runLabelOp(
   return {
     opId: accepted.op_id ?? (typeof result.op_id === 'string' ? result.op_id : null),
     updated: count(result.updated),
-    conflicts: count(result.conflicts),
     complete: job.status !== 'paused' && result.complete !== false,
     status: job.status,
   };

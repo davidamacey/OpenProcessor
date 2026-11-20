@@ -267,7 +267,7 @@ async def member_page(
 
 
 async def rollback(
-    session: AsyncSession, opensearch: Any, loop_id: str, request: LoopRollbackRequest
+    session: AsyncSession, loop_id: str, request: LoopRollbackRequest
 ) -> LoopRollbackResponse:
     """The label-operation undo over the loop's propagations (409 ``assist_loop_running``
     while the loop is live: cancel or pause it first)."""
@@ -282,7 +282,6 @@ async def rollback(
         )
     links = await _read(session, lambda s: rows.node_ops(s, run.id))
     result = await undo_loop(
-        opensearch,
         loop_id=loop_id,
         links=links,
         node_paths=request.node_paths,
