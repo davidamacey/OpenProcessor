@@ -98,6 +98,7 @@ class RecordStandIn:
         self.vectors: list[tuple[str, str, Sequence[float]]] = []
         self.analysers: dict[int, tuple[str, str, str]] = {}
         self.analyser_params: dict[int, dict[str, Any]] = {}
+        self.item_lines: dict[str, tuple[tuple[str, str, str], list[Any]]] = {}
         self._box_keys: dict[tuple[int, str], int] = {}
 
     def status(self, crop_id: str) -> str | None:
@@ -215,6 +216,11 @@ class RecordStandIn:
                 self.vectors.append((self._items[item_key].crop_id, box_id, vector))
             return len(rows)
 
+        async def item_lines(_s: Any, _p: Any, analyser_id: int, lines: Any) -> None:
+            self.calls.append('item_lines')
+            for k, rows in lines.items():
+                self.item_lines[self._items[k].crop_id] = (self.analysers[analyser_id], list(rows))
+
         async def analyser(_s: Any, **kw: Any) -> int:
             identity = (kw['kind'], kw['name'], kw['version'])
             for known, existing in self.analysers.items():
@@ -257,6 +263,7 @@ class RecordStandIn:
                 'apply': apply,
                 'box_keys_of_items': box_keys,
                 'replace_box_vectors': replace,
+                'replace_item_lines': item_lines,
                 'get_primary_space': space,
                 'get_or_create_analyser': analyser,
                 'fold_context': context,

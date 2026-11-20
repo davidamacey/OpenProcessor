@@ -1,0 +1,110 @@
+"""Writers of the text-search copies and of the item-crop OCR lines (15b section 8).
+
+Fragment and word search read owner-read copies (``txt.item_box_text``, ``txt.item_line_text``)
+through security-definer functions, because row security keeps ``LIKE`` off an index on the
+tables themselves. The copies are written only through ``txt.put_box_text`` and
+``txt.put_line_text``, which take rows of the bound project only; each call here passes arrays
+ordered by ``item_key``. Every function takes a session already inside ``project_tx`` and never
+commits; the caller holds the ``items`` locks of the keys it passes (lock rank 6, 15a section 7),
+so two writers of one item serialise before they read what they copy.
+"""
+
+from __future__ import annotations
+
+from typing import TYPE_CHECKING, Any, Final
+
+from sqlalchemy import ARRAY, BigInteger, Text, bindparam, delete, insert, select, text
+
+from src.db.models.boxes import TextLine
+from src.db.models.items import Item
+from src.db.repos.upserts import any_of
+from src.domain.item_text import item_text_tokens
+
+
+if TYPE_CHECKING:
+    import uuid
+    from collections.abc import Collection, Mapping, Sequence
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+PUT_CHUNK: Final = 10000
+"""The most keys one ``txt.put_*`` call accepts (``txt_search.sql``)."""
+
+_PUT_BOX_TEXT = text(
+    'SELECT txt.put_box_text(s.keys, s.folds) FROM ('
+    'SELECT array_agg(c.k ORDER BY c.k) AS keys, array_agg(x.folds ORDER BY c.k) AS folds '
+    'FROM unnest(:changed) AS c(k) LEFT JOIN LATERAL ('
+    "SELECT string_agg(b.text_fold, ' ' ORDER BY b.box_id) AS folds FROM box_state b "
+    'WHERE b.item_key = c.k AND b.text_fold IS NOT NULL) x ON true) s'
+).bindparams(bindparam('changed', type_=ARRAY(BigInteger())))
+
+_PUT_LINE_TEXT = text('SELECT txt.put_line_text(:keys, :words)').bindparams(
+    bindparam('keys', type_=ARRAY(BigInteger())),
+    bindparam('words', type_=ARRAY(Text())),
+)
+
+
+async def put_box_text(session: AsyncSession, changed: Collection[int]) -> None:
+    """Copy the folded box texts of the ``changed`` items from ``box_state`` into the fragment copy:
+    the item's ``text_fold`` values joined by a space in box id order; an item with no text left
+    loses its copy row. Runs after ``box_state`` is written, in the same transaction."""
+    keys = sorted(set(changed))
+    for start in range(0, len(keys), PUT_CHUNK):
+        await session.execute(_PUT_BOX_TEXT, {'changed': keys[start : start + PUT_CHUNK]})
+
+
+async def put_line_text(session: AsyncSession, words: Mapping[int, str | None]) -> None:
+    """Set each item's word copy to ``words[k]`` (its search tokens joined by a space; ``None``
+    removes the item's copy row)."""
+    keys = sorted(words)
+    for start in range(0, len(keys), PUT_CHUNK):
+        part = keys[start : start + PUT_CHUNK]
+        await session.execute(_PUT_LINE_TEXT, {'keys': part, 'words': [words[k] for k in part]})
+
+
+async def replace_item_lines(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    analyser_id: int,
+    lines: Mapping[int, Sequence[dict[str, Any]]],
+) -> None:
+    """Replace each item's crop OCR lines (``text_lines`` rows with its ``item_key``) with ``lines``
+    (the shape of :func:`~src.domain.item_text.item_text_lines`, in reading order) and its word copy
+    with their search tokens (:func:`~src.domain.item_text.item_text_tokens`); an item read with no
+    line keeps none. Whole-photo lines (``item_key`` NULL) are not touched."""
+    if not lines:
+        return
+    keys = sorted(lines)
+    await session.execute(delete(TextLine).where(any_of(TextLine.item_key, keys)))
+    photos = dict(
+        (
+            await session.execute(
+                select(Item.item_key, Item.photo_key).where(any_of(Item.item_key, keys))
+            )
+        )
+        .tuples()
+        .all()
+    )
+    rows = [
+        {
+            'project_id': project_id,
+            'photo_key': photos[k],
+            'item_key': k,
+            'analyser_id': analyser_id,
+            'seq': seq,
+            'text': ln['text'],
+            'box_norm': list(ln['box_norm']),
+            'rec_score': ln.get('confidence'),
+            'rel_height': ln.get('rel_height'),
+        }
+        for k in keys
+        if k in photos
+        for seq, ln in enumerate(lines[k])
+    ]
+    if rows:
+        await session.execute(insert(TextLine), rows)
+    words = {k: ' '.join(item_text_tokens(lines[k])) or None for k in keys if k in photos}
+    await put_line_text(session, words)
+
+
+__all__ = ['PUT_CHUNK', 'put_box_text', 'put_line_text', 'replace_item_lines']

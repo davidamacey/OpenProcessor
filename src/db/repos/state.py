@@ -38,6 +38,7 @@ from sqlalchemy.dialects.postgresql import UUID, insert as pg_insert
 from src.db.models.item_state import BoxStateRow, ItemStateRow
 from src.db.models.photos import Photo, PhotoCapture
 from src.db.models.summaries import PhotoCounts
+from src.db.repos import text_search
 from src.db.repos.upserts import any_of, fill_template, upsert_returning
 from src.domain import tallies
 from src.domain.wire_ids import to_uuid
@@ -234,7 +235,8 @@ async def _sync_sort_columns(session: AsyncSession, rows: Sequence[Any]) -> None
 _STALE_BOXES = text(
     'DELETE FROM box_state b WHERE b.item_key = ANY(:items) AND NOT EXISTS ('
     'SELECT 1 FROM unnest(:keep_items, :keep_boxes) AS k(item_key, box_id) '
-    'WHERE k.item_key = b.item_key AND k.box_id = b.box_id) RETURNING b.detector, b.state'
+    'WHERE k.item_key = b.item_key AND k.box_id = b.box_id) '
+    'RETURNING b.item_key, b.text_fold, b.detector, b.state'
 ).bindparams(
     bindparam('items', type_=ARRAY(BigInteger())),
     bindparam('keep_items', type_=ARRAY(BigInteger())),
@@ -247,8 +249,10 @@ async def _store_boxes(
     project_id: uuid.UUID,
     folds: Mapping[int, ItemFold],
     box_keys: Mapping[int, Mapping[str, int]],
-) -> tuple[int, list[tallies.BoxChange]]:
-    """Write the box rows that differ and delete the rows of boxes the fold no longer shows."""
+) -> tuple[int, list[tallies.BoxChange], set[int]]:
+    """Write the box rows that differ and delete the rows of boxes the fold no longer shows.
+
+    Also answers the items whose box texts changed (a ``text_fold`` written, changed or removed)."""
     rows = [
         box_state_row(project_id, k, b, box_keys.get(k, {}))
         for k, f in sorted(folds.items())
@@ -259,19 +263,28 @@ async def _store_boxes(
         BoxStateRow,
         rows,
         key=('item_key', 'box_id'),
-        returning=_returning(_BOX_COLUMNS, 'box_row_key'),
-    )
-    changes = [tallies.BoxChange(*_pair(r, _BOX_COLUMNS)) for r in written]
-    stale = await session.execute(
-        _STALE_BOXES,
-        {
-            'items': sorted(folds),
-            'keep_items': [r['item_key'] for r in rows],
-            'keep_boxes': [r['box_id'] for r in rows],
+        returning={
+            'k': 'new.item_key',
+            'o_text_fold': 'old.text_fold',
+            'n_text_fold': 'new.text_fold',
+            **_returning(_BOX_COLUMNS, 'box_row_key'),
         },
     )
+    changes = [tallies.BoxChange(*_pair(r, _BOX_COLUMNS)) for r in written]
+    texts = {r.k for r in written if r.o_text_fold != r.n_text_fold}
+    stale = (
+        await session.execute(
+            _STALE_BOXES,
+            {
+                'items': sorted(folds),
+                'keep_items': [r['item_key'] for r in rows],
+                'keep_boxes': [r['box_id'] for r in rows],
+            },
+        )
+    ).all()
     removed = [tallies.BoxChange({'detector': g.detector, 'state': g.state}, None) for g in stale]
-    return len(written) + len(removed), [*changes, *removed]
+    texts |= {g.item_key for g in stale if g.text_fold is not None}
+    return len(written) + len(removed), [*changes, *removed], texts
 
 
 async def _delete_items(
@@ -418,8 +431,8 @@ async def store_states(
 ) -> StoreOutcome:
     """Write state and emit the summary deltas of the write, in the caller's transaction (15b 6.2).
 
-    In order: the item and box upserts (``folds``; ``box_keys`` maps each item to its boxes' keys),
-    the vanished items (``delete_items``), the capture upsert (``capture``: ``photo_capture`` rows),
+    In order: the item and box upserts (``folds``; ``box_keys`` maps each item to its boxes' keys)
+    and the fragment copy of the items whose box texts changed (``txt.put_box_text``), the vanished items (``delete_items``), the capture upsert (``capture``: ``photo_capture`` rows),
     the photos an erasure or a project delete removes (``delete_photos``: the caller holds the photos
     ``FOR UPDATE``; their catalogue delete cascades afterwards), the new photos (``photos_added``:
     ``sum_photos`` and a zero ``photo_counts`` row), then one read of what the keys lack
@@ -431,9 +444,13 @@ async def store_states(
     if folds:
         count, changed = await _store_items(session, project_id, folds)
         items += changed
-        box_count, box_changes = await _store_boxes(session, project_id, folds, box_keys or {})
+        box_count, box_changes, texts = await _store_boxes(
+            session, project_id, folds, box_keys or {}
+        )
         boxes += box_changes
         written += count + box_count
+        if texts:
+            await text_search.put_box_text(session, texts)
     if delete_items:
         more_items, more_boxes = await _delete_items(session, item_keys=delete_items)
         items += more_items

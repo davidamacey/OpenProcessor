@@ -33,9 +33,11 @@ from src.db.repos.region_results import (
     prepare_region_write,
 )
 from src.db.repos.results import ResultWrite
+from src.db.repos.text_search import replace_item_lines
 from src.db.repos.vectors import box_keys_of_items, replace_box_vectors
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
+from src.domain.item_text import ITEM_TEXT_LINES_FIELD
 from src.domain.region_boxes import RegionBox, derive_status
 from src.domain.text_consensus import TEXT_SOURCE_OCR, TEXT_SOURCE_VLM
 from src.services.curation.class_sources import VLM_UNMATCHED_CLASS_SOURCE
@@ -58,6 +60,7 @@ if TYPE_CHECKING:
 logger = get_logger('curation_worker')
 
 _NO_PROFILE = 'region'
+_ITEM_TEXT_READER = ('text_reader', 'ocr', '1')
 
 
 def _current_config_stamp() -> tuple[str | None, int | None, str | None]:
@@ -368,6 +371,24 @@ async def _store_vectors(
     )
 
 
+async def _store_item_lines(
+    session: AsyncSession,
+    project: uuid.UUID,
+    live: Mapping[int, _ItemTask],
+    analysers: _Analysers,
+) -> None:
+    """Replace the item-crop OCR lines (and their word copy) of the items this pass read; an item
+    whose read failed (no ``item_text_update``) keeps what it had."""
+    lines = {
+        key: list(task.item_text_update.get(ITEM_TEXT_LINES_FIELD) or [])
+        for key, task in live.items()
+        if task.item_text_update
+    }
+    if lines:
+        reader = await analysers.get(_ITEM_TEXT_READER)
+        await replace_item_lines(session, project, reader, lines)
+
+
 async def _bulk_update_one_project(tasks: list[_ItemTask]) -> tuple[int, int]:
     """One transaction for the tasks of one (already-bound) project.
 
@@ -421,6 +442,7 @@ async def _bulk_update_one_project(tasks: list[_ItemTask]) -> tuple[int, int]:
             item_keys=sorted(live),
             context=await fold_context(session, project),
         )
+        await _store_item_lines(session, project, live, analysers)
         if vectors_ok:
             rows = next((w.rows for w in prepared.writes if w.table == 'region_boxes'), [])
             await _store_vectors(session, project, live, boxes, rows)
