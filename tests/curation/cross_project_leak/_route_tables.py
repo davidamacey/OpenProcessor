@@ -151,7 +151,6 @@ NO_WRITE: dict[tuple[str, str], str] = {
         'the sweep sends no mapping, so it is refused before anything is queued; the '
         'import job is covered in tests/families_b/test_dataset_import_job.py'
     ),
-    ('POST', '/classes/merge'): 'queues the class_merge job; the job relabels (tests/families_b)',
     ('POST', '/datasets/imports/{import_id}/cancel'): 'the sweep has no live import to cancel',
     ('POST', '/datasets/imports/{import_id}/resume'): 'the sweep has no interrupted import',
     ('POST', '/datasets/imports/{import_id}/undo'): 'a dry run reads the ledger; writes nothing',
@@ -409,7 +408,6 @@ UNSEEDED_WRITES: dict[tuple[str, str], str] = {
     ('PUT', '/classes/{class_id}'): _CLASS_REGISTRY_IN_POSTGRES,
     ('POST', '/classes/{class_id}/restore'): _CLASS_REGISTRY_IN_POSTGRES,
     ('POST', '/classes/{class_id}/deprecate'): _CLASS_REGISTRY_IN_POSTGRES,
-    ('POST', '/classes/merge'): _CLASS_REGISTRY_IN_POSTGRES,
     ('POST', '/classes/seed_from_detector'): _CLASS_REGISTRY_IN_POSTGRES,
     ('POST', '/bakeoff/run'): 'needs a resolvable contender model list, not seeded',
     ('POST', '/train/promote/{job_id}'): 'needs an exported best.onnx, not seeded',

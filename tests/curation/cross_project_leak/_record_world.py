@@ -106,7 +106,7 @@ def _machine_rows(
     item is the proposal), the VLM's class for the items that have one (a suggestion to dismiss, an
     audit candidate), the probe's class that disagrees with it, and the VLM's proposal of a class
     that does not exist yet."""
-    for n in (2, 3, *WRITE_ITEMS):
+    for n in (*RECORD_ITEMS, *WRITE_ITEMS):
         conn.execute(
             'INSERT INTO detections (project_id, photo_key, item_key, analyser_id, bbox, class_name, '
             'confidence) SELECT %s, photo_key, item_key, %s, %s::real[], %s, 0.9 FROM items '
@@ -141,6 +141,19 @@ def _machine_rows(
     )
 
 
+def _registry_rows(conn: Any, project: uuid.UUID, slug: str) -> None:
+    """The two classes of the project's registry in PostgreSQL (the fold resolves a class name
+    against these rows; the search-side fake registry holds the same two): without them a VLM
+    opinion names a class that does not exist and gives the item no suggestion."""
+    for class_id, name in ((1, CLASS_NAMES[slug]), (2, f'{slug}_second')):
+        conn.execute(
+            'INSERT INTO project_classes (project_id, class_id, name, name_key) '
+            'VALUES (%s, %s, %s, %s)',
+            (project, class_id, name, name),
+        )
+    conn.execute('UPDATE class_registries SET next_class_id = 3 WHERE project_id = %s', (project,))
+
+
 def seed_record(conn: Any, slug: str, project: uuid.UUID, root: Path) -> None:
     """Two photos (the first with a position and the items), the items ``RECORD_ITEMS`` on it with
     the box ``b1`` on item 4, and the counts and summaries the lists, the map and the totals read."""
@@ -159,10 +172,22 @@ def seed_record(conn: Any, slug: str, project: uuid.UUID, root: Path) -> None:
     photos = {n: _photo(conn, project, slug, n, root) for n in IMAGE_FILES}
     items = {n: _item(conn, project, slug, photos[1], n) for n in RECORD_ITEMS}
     items.update({n: _item(conn, project, slug, photos[2], n) for n in WRITE_ITEMS})
+    # The box is the region stage's machine box, so a write that folds the photo again keeps it.
     conn.execute(
-        'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, ordinal) '
-        "VALUES (%s, %s, 'b1', %s::real[], 'proposed', 0)",
-        (project, items[4], BOX),
+        'INSERT INTO item_region_results (item_key, project_id, analyser_id, status) '
+        "VALUES (%s, %s, %s, 'detected')",
+        (items[4], project, analyser),
+    )
+    box = conn.execute(
+        'INSERT INTO region_boxes (project_id, item_key, box_id, analyser_id, region_seq, bbox, '
+        "state) VALUES (%s, %s, 'b1', %s, 1, %s::real[], 'proposed') RETURNING box_key",
+        (project, items[4], analyser, BOX),
+    ).fetchone()
+    assert box is not None
+    conn.execute(
+        'INSERT INTO box_state (project_id, item_key, box_id, box_key, bbox, state, ordinal) '
+        "VALUES (%s, %s, 'b1', %s, %s::real[], 'proposed', 0)",
+        (project, items[4], box[0], BOX),
     )
     conn.execute(
         'INSERT INTO photo_capture (photo_key, project_id, analyser_id, exif_status, '
@@ -185,5 +210,6 @@ def seed_record(conn: Any, slug: str, project: uuid.UUID, root: Path) -> None:
         'GROUP BY p.project_id, p.source, c.lat IS NOT NULL',
         (project,),
     )
+    _registry_rows(conn, project, slug)
     _machine_rows(conn, project, slug, analyser, items)
     fill_item_summary(conn, project)
