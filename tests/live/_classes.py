@@ -53,7 +53,6 @@ UNSURE = frozenset(
     {
         'test_class_registry_live',
         'test_live_annotation',
-        'test_live_bulk_occ',
         'test_live_capture_map',
         'test_live_classes',
         'test_live_clusters',

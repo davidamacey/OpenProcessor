@@ -36,7 +36,7 @@ curl -s "$API/curation/projects/cars/label_ops?limit=50&after=$NEXT"   # older p
 ```
 
 Newest first (`limit` 1 to 50, default 20; `undoable=true` keeps only undoable ones). Per
-operation: `kind` (`label` or `move`), `class_name`, `selected`, `count`, `conflicts`,
+operation: `kind` (`label` or `move`), `class_name`, `selected`, `count`,
 `current` (items still carrying this label), `status`, `undone`, `undoable`, `last_undo`. An
 operation is undoable while `current` is above zero and it is not being written or undone.
 `next_after` is the last `op_id` of the page while older ones exist, else `null`; pass it as
@@ -62,8 +62,7 @@ undo wins:
 | `kept_holdout` | In the frozen test holdout | nothing |
 | `kept_stale_class` | The class to restore was renamed, merged or deleted | nothing |
 
-`matched` is the sum of these five plus `conflicts` (conditional writes that lost a race; ids
-in `conflict_ids`).
+`matched` is the sum of these five.
 
 - Undo is per item: an operation with some edited items is still undoable for the rest.
 - Operations can be undone in any order. If B relabelled part of A, undoing A keeps those

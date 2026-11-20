@@ -35004,30 +35004,6 @@
         "title": "ResearchConfigSchema",
         "type": "object"
       },
-      "ResolveConflict": {
-        "properties": {
-          "crop_id": {
-            "title": "Crop Id",
-            "type": "string"
-          },
-          "current_source": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Current Source"
-          }
-        },
-        "required": [
-          "crop_id"
-        ],
-        "title": "ResolveConflict",
-        "type": "object"
-      },
       "ResolveNewClassCreate": {
         "description": "``create`` payload on ``POST /review/new_class_proposals/resolve``:\nregister a brand-new registry class before resolving the term. Same\nslug rule as ``ClassCreateRequest.name`` (``class_name`` here, to\nmatch the term the VLM proposed rather than an internal field name).",
         "properties": {
@@ -35122,23 +35098,9 @@
             "title": "Class Name",
             "type": "string"
           },
-          "conflicts": {
-            "items": {
-              "$ref": "#/components/schemas/ResolveConflict"
-            },
-            "title": "Conflicts",
-            "type": "array"
-          },
           "created": {
             "title": "Created",
             "type": "boolean"
-          },
-          "failed": {
-            "items": {
-              "$ref": "#/components/schemas/WriteFailure"
-            },
-            "title": "Failed",
-            "type": "array"
           },
           "label": {
             "title": "Label",
@@ -44644,25 +44606,6 @@
           "workspace_default_view"
         ],
         "title": "WorkflowSteps",
-        "type": "object"
-      },
-      "WriteFailure": {
-        "description": "An item the write errored on (not a concurrent edit): ``reason`` is ``write_failed``.",
-        "properties": {
-          "crop_id": {
-            "title": "Crop Id",
-            "type": "string"
-          },
-          "reason": {
-            "title": "Reason",
-            "type": "string"
-          }
-        },
-        "required": [
-          "crop_id",
-          "reason"
-        ],
-        "title": "WriteFailure",
         "type": "object"
       },
       "_PathLookupRequest": {
