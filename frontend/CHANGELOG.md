@@ -20,6 +20,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Boxes by detector: each detector's boxes, chip, label tag and object row carry its own colour (`--color-detector-1..6`, in served order), and box labels no longer overlap in the overlay or the editor.
 - Ingest: "Ingest N paths" is a secondary button beside the primary "Start bulk ingest"; a batch toast follows the served status (a partial result is a warning, not a success) and below 768 px sits under the top bar.
 - Config editors show "No revisions yet" when a document has no revisions; the settings header names the project once; the photo overlay's close button sits inside the dialog at 430 px.
+- Workspace rail: a queue the server cannot read yet shows disabled with its reason under the name, and no count; counts read "10,000+" or "many" like the review header.
 
 ### Added
 
