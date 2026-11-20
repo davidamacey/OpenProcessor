@@ -19,14 +19,19 @@ from typing import Any
 import _storage_seed as seed
 import psycopg
 import pytest
+from _records_world import project_lock_key
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.box_vector_sync import (
     boxes_without_current_vector_sql,
     drop_vectors_of_dropped_boxes_sql,
 )
+from src.db.repos.embedding_spaces import SpaceRow, get_primary_space
 from src.db.repos.reindex_reads import EMBEDDED_BOX_STATES
 from src.db.session import async_session_factory, project_tx
+from src.db.vector_ddl import qualified_of
+from src.domain.embedding_spaces import Target
+from src.services.curation import region_box_refresh as refresh
 from src.services.curation.region_box_edits import patch_builder, put_builder
 from src.services.curation.region_writes import write_one
 from src.services.record.apply import apply
@@ -65,6 +70,23 @@ class Edited:
     def vectors(self) -> int:
         return self.one(f'SELECT count(*) FROM {SCRATCH}')
 
+    def stored_vectors(self) -> int:
+        """Rows of the project's own box vector table for its box."""
+        return self.one(f'SELECT count(*) FROM {self.table} WHERE subject_key = %s', self.box_key)
+
+    def store_vector(self, input_rev: int) -> None:
+        """A vector in the project's box vector table, computed from ``input_rev`` of its item."""
+        with psycopg.connect(self.pg.conninfo('super'), autocommit=True) as conn:
+            conn.execute(
+                f'INSERT INTO {self.table} (subject_key, project_id, input_rev, embedding) '
+                'VALUES (%s, %s, %s, CAST(CAST(array(SELECT 0.5::real FROM generate_series(1, '
+                f'{self.dim})) AS vector({self.dim})) AS halfvec({self.dim})))',
+                (self.box_key, self.project, input_rev),
+            )
+
+    table: str = ''
+    dim: int = 0
+
 
 def _fold(project: uuid.UUID, keys: list[int]) -> None:
     async def run() -> None:
@@ -100,7 +122,18 @@ def edited(pg_env: Any, world: uuid.UUID) -> Edited:
             f'INSERT INTO {SCRATCH} VALUES (%s, %s, 0, %s::real[])', (box_key, world, '{1,2}')
         )
     _fold(world, [item])
-    return Edited(pg_env, world, item, box_key)
+    edited = Edited(pg_env, world, item, box_key)
+    space = asyncio.run(_box_space(world))
+    edited.table = qualified_of(project_lock_key(pg_env, world), space)
+    edited.dim = space.dim
+    return edited
+
+
+async def _box_space(project: uuid.UUID) -> SpaceRow:
+    async with async_session_factory()() as session, project_tx(session, project):
+        space = await get_primary_space(session, project, Target.BOX)
+    assert space is not None, 'the project has a primary box space'
+    return space
 
 
 def _delete_every_box(edited: Edited, expected: int | None = None) -> Any:
@@ -117,30 +150,40 @@ def _delete_every_box(edited: Edited, expected: int | None = None) -> Any:
     )
 
 
-def test_a_deleted_box_keeps_no_vector_row(edited: Edited) -> None:
-    assert (edited.boxes(), edited.vectors()) == (1, 1)
+def test_a_deleted_box_keeps_no_vector_row(edited: Edited, monkeypatch: pytest.MonkeyPatch) -> None:
+    """The refresh the edit's route runs deletes the vector row of a box the edit dropped, in the
+    project's own box vector table (it fails when a deleted box keeps its row)."""
+    monkeypatch.setattr(refresh, 'app_embed_route', lambda: None)
+    edited.store_vector(edited.revision())
+    assert (edited.boxes(), edited.stored_vectors()) == (1, 1)
     _delete_every_box(edited)
     assert edited.boxes() == 0
-    with psycopg.connect(edited.pg.conninfo('super'), autocommit=True) as conn:
-        dropped = conn.execute(
-            drop_vectors_of_dropped_boxes_sql(SCRATCH)
-            .replace(':items', '%(items)s')
-            .replace(':states', '%(states)s'),
-            {'items': [edited.item], 'states': list(EMBEDDED_BOX_STATES)},
-        ).rowcount
-    assert dropped == 1, 'the box is gone from box_state, so its vector row goes'
-    assert edited.vectors() == 0
+    assert edited.stored_vectors() == 0
 
 
-def test_a_rejected_box_loses_its_vector_and_an_accepted_one_keeps_it(edited: Edited) -> None:
+def test_a_box_with_a_current_vector_is_not_embedded_again(
+    edited: Edited, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The refresh reads "missing" from the vector table: a box whose vector was computed at its
+    item's revision is not pending, a box whose vector is of another revision is."""
+    monkeypatch.setattr(refresh, 'app_embed_route', lambda: None)
+    edited.store_vector(edited.revision())
+    assert asyncio.run(refresh.refresh_box_embeddings([edited.crop])) == {
+        'embedded': 0,
+        'pending': 0,
+    }
     with psycopg.connect(edited.pg.conninfo('super'), autocommit=True) as conn:
-        params = {'items': [edited.item], 'states': list(EMBEDDED_BOX_STATES)}
-        sql = (
-            drop_vectors_of_dropped_boxes_sql(SCRATCH)
-            .replace(':items', '%(items)s')
-            .replace(':states', '%(states)s')
-        )
-        assert conn.execute(sql, params).rowcount == 0, 'an accepted box keeps its vector'
+        conn.execute(f'UPDATE {edited.table} SET input_rev = input_rev + 1')
+    assert asyncio.run(refresh.refresh_box_embeddings([edited.crop])) == {
+        'embedded': 0,
+        'pending': 1,
+    }
+
+
+def test_a_rejected_box_loses_its_vector(edited: Edited, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(refresh, 'app_embed_route', lambda: None)
+    edited.store_vector(edited.revision())
+    assert edited.stored_vectors() == 1
     asyncio.run(
         write_one(
             edited.crop,
@@ -152,8 +195,7 @@ def test_a_rejected_box_loses_its_vector_and_an_accepted_one_keeps_it(edited: Ed
             ),
         )
     )
-    with psycopg.connect(edited.pg.conninfo('super'), autocommit=True) as conn:
-        assert conn.execute(sql, params).rowcount == 1
+    assert edited.stored_vectors() == 0, 'a rejected box carries no vector'
 
 
 def test_a_stale_revision_is_refused_under_the_lock_and_leaves_no_operation(
