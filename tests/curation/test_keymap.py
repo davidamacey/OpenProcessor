@@ -295,11 +295,14 @@ def fake_os():
 @pytest.fixture
 def client(registry: InMemoryRegistry, fake_os, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
+    from _class_registry_fake import serve_class_counts
+
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+    serve_class_counts(app, monkeypatch, lambda: (0, 0, 0))
     with TestClient(app) as c:
         yield c
 

@@ -102,6 +102,21 @@ def _stats_client(monkeypatch: pytest.MonkeyPatch, counts: ClassCounts) -> TestC
     return TestClient(app)
 
 
+def _classes_client(monkeypatch: pytest.MonkeyPatch, counts: ClassCounts) -> TestClient:
+    """``/classes`` over fixed summary counts (the statement: tests/db/test_stats_routes.py)."""
+    from _class_registry_fake import serve_class_counts
+
+    from src.routers.curation import router as curation_router
+
+    monkeypatch.setattr('src.routers.curation.get_class_registry', _Reg)
+    app = FastAPI()
+    from _curation_app import mount_curation_routers
+
+    mount_curation_routers(app, curation_router)
+    serve_class_counts(app, monkeypatch, lambda: (0, 0, 0), listing=lambda: counts)
+    return TestClient(app)
+
+
 def _client(monkeypatch: pytest.MonkeyPatch, search_resp: dict[str, Any]) -> TestClient:
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
@@ -136,20 +151,6 @@ def _client_with_fake(
     return TestClient(app), fake
 
 
-_BY_CLASS = {
-    'aggregations': {
-        'by_class': {
-            'buckets': [
-                {'key': 1, 'doc_count': 900, 'validated': {'doc_count': 600}},
-                {'key': 2, 'doc_count': 300, 'validated': {'doc_count': 150}},
-                {'key': 3, 'doc_count': 30, 'validated': {'doc_count': 10}},
-            ]
-        },
-        'by_cluster': {'buckets': []},
-    }
-}
-
-
 def test_stats_classes_serves_adequacy_and_aug_target(monkeypatch: pytest.MonkeyPatch) -> None:
     r = _stats_client(
         monkeypatch,
@@ -165,7 +166,8 @@ def test_stats_classes_serves_adequacy_and_aug_target(monkeypatch: pytest.Monkey
 
 
 def test_classes_list_serves_adequacy(monkeypatch: pytest.MonkeyPatch) -> None:
-    r = _client(monkeypatch, _BY_CLASS).get('/curation/projects/default/classes')
+    counts = ClassCounts(count={1: 900, 2: 300, 3: 30}, validated={1: 600, 2: 150, 3: 10})
+    r = _classes_client(monkeypatch, counts).get('/curation/projects/default/classes')
     assert r.status_code == 200, r.text
     body = r.json()
     assert body['thresholds'] == EXPECTED
@@ -174,31 +176,6 @@ def test_classes_list_serves_adequacy(monkeypatch: pytest.MonkeyPatch) -> None:
         2: 'warn',
         3: 'block',
     }
-
-
-_BY_CLASS_WITH_HOLDOUT_AND_EXCLUDED = {
-    'aggregations': {
-        'by_class': {
-            'buckets': [
-                {
-                    'key': 1,
-                    'doc_count': 900,
-                    'validated': {'doc_count': 600},
-                    'validated_test_holdout': {'doc_count': 5},
-                    'validated_excluded': {'doc_count': 3},
-                },
-                {
-                    'key': 2,
-                    'doc_count': 30,
-                    'validated': {'doc_count': 10},
-                    'validated_test_holdout': {'doc_count': 5},
-                    'validated_excluded': {'doc_count': 0},
-                },
-            ]
-        },
-        'by_cluster': {'buckets': []},
-    }
-}
 
 
 def test_stats_classes_serves_trainable_minus_holdout_and_excluded(
@@ -226,9 +203,13 @@ def test_stats_classes_serves_trainable_minus_holdout_and_excluded(
 def test_classes_list_serves_trainable_minus_holdout_and_excluded(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    r = _client(monkeypatch, _BY_CLASS_WITH_HOLDOUT_AND_EXCLUDED).get(
-        '/curation/projects/default/classes'
+    counts = ClassCounts(
+        count={1: 900, 2: 30},
+        validated={1: 600, 2: 10},
+        validated_test_holdout={1: 5, 2: 5},
+        validated_excluded={1: 3, 2: 0},
     )
+    r = _classes_client(monkeypatch, counts).get('/curation/projects/default/classes')
     assert r.status_code == 200, r.text
     rows = {c['class_id']: c for c in r.json()['classes']}
     assert rows[1]['trainable'] == 600 - 5 - 3
@@ -239,16 +220,9 @@ def test_classes_list_serves_trainable_minus_holdout_and_excluded(
 def test_classes_has_no_cluster_aggregation(monkeypatch: pytest.MonkeyPatch) -> None:
     """The class list counts items by class; the integer cluster ids it once bucketed
     (cluster_size) are gone."""
-    resp = {
-        'aggregations': {
-            'by_class': {'buckets': [{'key': 1, 'doc_count': 5, 'validated': {'doc_count': 5}}]},
-        }
-    }
-    client, fake = _client_with_fake(monkeypatch, resp)
+    client = _classes_client(monkeypatch, ClassCounts(count={1: 5}, validated={1: 5}))
     r = client.get('/curation/projects/default/classes')
     assert r.status_code == 200, r.text
-
-    assert 'by_cluster' not in fake.search.call_args.kwargs['body']['aggs']
     rows = {c['class_id']: c for c in r.json()['classes']}
     assert rows[1]['sample_count'] == 5
     assert 'cluster_size' not in rows[1]

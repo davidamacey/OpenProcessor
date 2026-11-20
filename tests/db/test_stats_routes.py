@@ -5,9 +5,14 @@ filtered items; both must say the same where they overlap. Run by the wave (need
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from _curation_app import SCOPED
 from fastapi.testclient import TestClient
+
+from src.db.session import async_session_factory
+from src.services.curation.class_counts import read_class_counts
 
 
 pytest_plugins = ['_records_world', 'test_review_routes']
@@ -47,3 +52,14 @@ def test_a_filter_counts_the_items_it_selects_the_same_way(client) -> None:
 def test_an_unbuildable_filter_is_a_400(client) -> None:
     refused = client.get(f'{SCOPED}/stats/dataset', params={'min_area': 0.9, 'max_area': 0.1})
     assert refused.status_code == 400
+
+
+def test_class_counts_come_from_the_summaries(client, world) -> None:
+    async def read():
+        async with async_session_factory()() as session:
+            return await read_class_counts(session, world)
+
+    counts = asyncio.run(read())
+    assert counts.count == {1: 5, 2: 2}  # c1 c2 c3 h1 i1 | m1 m2
+    assert counts.validated.get(1) == 2  # h1 and i1
+    assert counts.validated.get(2, 0) == 0

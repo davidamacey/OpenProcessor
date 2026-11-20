@@ -52,14 +52,8 @@ def fake_os() -> AsyncMock:
 @pytest.fixture
 def merge_counts(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int, int]]:
     """``class_counts`` of the merge route (holdout, relabel, validated), read from the record in
-    production; a test sets ``merge_counts[0]``."""
-    counts = [(0, 0, 0)]
-
-    async def class_counts(_session: Any, _class_id: int) -> tuple[int, int, int]:
-        return counts[0]
-
-    monkeypatch.setattr('src.routers.curation.classes_merge.class_counts', class_counts)
-    return counts
+    production; a test sets ``merge_counts[0]``; the ``client`` serves them."""
+    return [(0, 0, 0)]
 
 
 @pytest.fixture
@@ -70,7 +64,8 @@ def client(
     merge_counts: list[tuple[int, int, int]],
 ):
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
-    from src.core.db_session import get_db
+    from _class_registry_fake import serve_class_counts
+
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
     app = FastAPI()
@@ -79,10 +74,7 @@ def client(
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
 
-    async def no_session() -> Any:
-        yield None
-
-    app.dependency_overrides[get_db] = no_session
+    serve_class_counts(app, monkeypatch, lambda: merge_counts[0])
     with TestClient(app) as c:
         yield c
 
