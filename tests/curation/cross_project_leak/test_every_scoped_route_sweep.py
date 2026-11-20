@@ -59,6 +59,7 @@ from curation.cross_project_leak._constants import (
     RECORD_ITEMS,
     SCOPED,
     SLUGS,
+    WRITE_ITEMS,
     crop_wire_id,
     image_id,
 )
@@ -172,7 +173,7 @@ def _markers(slug: str) -> tuple[str, ...]:
         ),
         CLASS_NAMES[slug],
         # the wire ids of the record rows carry no slug, so each id is a marker of its own
-        *(crop_wire_id(slug, n) for n in RECORD_ITEMS),
+        *(crop_wire_id(slug, n) for n in (*RECORD_ITEMS, *WRITE_ITEMS)),
         *(image_id(slug, n) for n in RECORD_IMAGES),
     )
 

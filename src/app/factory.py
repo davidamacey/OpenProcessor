@@ -23,6 +23,7 @@ from src.core.error_handlers import (
     triton_deadline_response,
     triton_unavailable_response,
     upstream_unavailable_response,
+    wire_id_not_found_response,
 )
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger, get_request_id, is_safe_request_id
@@ -34,6 +35,7 @@ from src.core.upload_limits import (
     too_large_response,
     upload_too_large_handler,
 )
+from src.domain.wire_ids import WireIdError
 from src.routers import (
     analyze_router,
     clusters_router,
@@ -190,6 +192,7 @@ def create_app() -> FastAPI:
     application.exception_handler(UpstreamError)(upstream_unavailable_response)
     application.exception_handler(FacesDisabledError)(faces_disabled_response)
     application.exception_handler(EngineUnavailableError)(engine_unavailable_response)
+    application.exception_handler(WireIdError)(wire_id_not_found_response)
     install_database_error_handlers(application)
 
     # Global Exception Handler - include request ID for debugging

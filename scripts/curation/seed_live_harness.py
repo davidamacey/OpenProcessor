@@ -275,7 +275,7 @@ def _region_fields(region: str, *, global_index: int, vector: Any) -> dict[str, 
         {
             'box_id': f'b{k + 1}',
             'bbox': _region_bbox_for(global_index + k * 5),
-            'state': 'false_positive' if is_fp else 'accepted',
+            'state': RegionStatus.FALSE_POSITIVE.value if is_fp else 'accepted',
             'score': round(0.35 + ((global_index + k) % 60) / 100.0, 3),
             'vector': _round_vec(np.roll(vector, k) if k else vector),
         }

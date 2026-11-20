@@ -17,7 +17,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 from src.domain.embedding_spaces import Role, Target
-from src.services.curation import ingest_dedup, ingest_index
+from src.services.curation import ingest_dedup, ingest_index, object_ingest
 from src.services.record.attach import AttachOutcome
 
 
@@ -151,6 +151,16 @@ class Record:
             if row.content_sha256 in wanted
         }
 
+    async def known_source_identifiers(
+        self, _s: Any, _p: Any, identifiers: Iterable[str]
+    ) -> dict[str, str]:
+        wanted = set(identifiers)
+        return {
+            row.source_identifier: image_id
+            for image_id, row in self.photos.items()
+            if row.source_identifier in wanted
+        }
+
     async def photo_keys_by_image_id(self, _s: Any, _p: Any, ids: Iterable[str]) -> dict[str, int]:
         return {i: self.photo_keys[i] for i in ids if i in self.photo_keys}
 
@@ -248,6 +258,12 @@ class Record:
             monkeypatch.setattr(module, 'bound_project_id', bound)
             monkeypatch.setattr(module, 'photos_by_sha256', self.photos_by_sha256)
             monkeypatch.setattr(module, 'photo_keys_by_image_id', self.photo_keys_by_image_id)
+        monkeypatch.setattr(object_ingest, 'async_session_factory', lambda: _Session)
+        monkeypatch.setattr(object_ingest, 'project_tx', no_tx)
+        monkeypatch.setattr(object_ingest, 'current_project_id', lambda: project)
+        monkeypatch.setattr(
+            object_ingest, 'known_source_identifiers', self.known_source_identifiers
+        )
         for name in (
             'list_spaces',
             'missing_vector_tables',

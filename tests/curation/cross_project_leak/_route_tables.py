@@ -4,7 +4,13 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from curation.cross_project_leak._constants import SCOPED, crop_wire_id, image_id
+from curation.cross_project_leak._constants import (
+    GEOMETRY_ITEM,
+    OPINION_ITEM,
+    SCOPED,
+    crop_wire_id,
+    image_id,
+)
 
 
 if TYPE_CHECKING:
@@ -38,6 +44,23 @@ RECORD_CROP_FOR: dict[tuple[str, str], int] = {
     ('GET', '/crops/{crop_id}/preview_box'): 1,
     ('GET', '/crops/{crop_id}/thumbnail'): 1,
     ('GET', '/crops/{crop_id}/region_thumbnail'): 4,
+    # The writes of the record. Reads run first and the foreign-id check reads items 1 and 4 after
+    # every write, so the writes act on items 2 and 3 (an unlabeled item; a labeled one), except those
+    # that need the item the VLM and the probe have an opinion on, and the geometry routes (their own item).
+    ('GET', '/crops/{crop_id}/history'): 3,
+    ('PUT', '/crops/{crop_id}/label'): 2,
+    ('DELETE', '/crops/{crop_id}/label'): 3,
+    ('POST', '/crops/{crop_id}/label/undo'): 3,
+    ('POST', '/crops/{crop_id}/discard'): 3,
+    ('PATCH', '/crops/{crop_id}/geometry'): GEOMETRY_ITEM,
+    ('POST', '/crops/{crop_id}/geometry/undo'): GEOMETRY_ITEM,
+    ('POST', '/crops/{crop_id}/review_dismiss'): 2,
+    ('POST', '/crops/{crop_id}/review_undismiss'): 2,
+    ('POST', '/crops/{crop_id}/vlm_dismiss'): OPINION_ITEM,
+    ('POST', '/crops/{crop_id}/vlm_dismiss/undo'): OPINION_ITEM,
+    ('POST', '/crops/{crop_id}/probe_dismiss'): OPINION_ITEM,
+    ('POST', '/crops/{crop_id}/probe_dismiss/undo'): OPINION_ITEM,
+    ('POST', '/crops/{crop_id}/region/undo'): 3,
 }
 
 # Reads of an image of the record: image 1 carries the items; the pixel routes read image 2, the
@@ -128,7 +151,6 @@ NO_WRITE: dict[tuple[str, str], str] = {
         'the sweep sends no mapping, so it is refused before anything is queued; the '
         'import job is covered in tests/families_b/test_dataset_import_job.py'
     ),
-    ('POST', '/classes/merge'): 'queues the class_merge job; the job relabels (tests/families_b)',
     ('POST', '/datasets/imports/{import_id}/cancel'): 'the sweep has no live import to cancel',
     ('POST', '/datasets/imports/{import_id}/resume'): 'the sweep has no interrupted import',
     ('POST', '/datasets/imports/{import_id}/undo'): 'a dry run reads the ledger; writes nothing',
@@ -236,14 +258,9 @@ NO_WRITE: dict[tuple[str, str], str] = {
     ): 'runs a profile over a stored crop and previews; never writes',
 }
 
-# Routes whose ``{crop_id}`` is a seeded item other than ``-item-0001``,
+# Routes of the search index whose ``{crop_id}`` is a seeded item other than ``-item-0001``,
 # because they act on state that item does not have.
 CROP_FOR: dict[tuple[str, str], str] = {
-    ('POST', '/crops/{crop_id}/vlm_dismiss'): 'item-0004',
-    ('POST', '/crops/{crop_id}/vlm_dismiss/undo'): 'item-0004',
-    ('POST', '/crops/{crop_id}/probe_dismiss'): 'item-0004',
-    ('POST', '/crops/{crop_id}/probe_dismiss/undo'): 'item-0004',
-    ('POST', '/crops/{crop_id}/region/undo'): 'item-0005',
     # an unlocked item: the default item-0001 is a validated set (locked)
     ('POST', '/crops/{crop_id}/reprocess'): 'item-0002',
 }
@@ -391,7 +408,6 @@ UNSEEDED_WRITES: dict[tuple[str, str], str] = {
     ('PUT', '/classes/{class_id}'): _CLASS_REGISTRY_IN_POSTGRES,
     ('POST', '/classes/{class_id}/restore'): _CLASS_REGISTRY_IN_POSTGRES,
     ('POST', '/classes/{class_id}/deprecate'): _CLASS_REGISTRY_IN_POSTGRES,
-    ('POST', '/classes/merge'): _CLASS_REGISTRY_IN_POSTGRES,
     ('POST', '/classes/seed_from_detector'): _CLASS_REGISTRY_IN_POSTGRES,
     ('POST', '/bakeoff/run'): 'needs a resolvable contender model list, not seeded',
     ('POST', '/train/promote/{job_id}'): 'needs an exported best.onnx, not seeded',
