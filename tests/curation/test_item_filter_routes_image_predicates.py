@@ -179,6 +179,8 @@ NEEDS_DATABASE = frozenset(
     {
         ('GET', '/clusters'),
         ('GET', '/images'),
+        ('GET', '/review/tabs'),
+        ('GET', '/stats/classes'),
         ('GET', '/stats/dataset'),
         ('POST', '/crops/batch_exclude'),
         ('POST', '/crops/batch_unexclude'),
