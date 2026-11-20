@@ -124,14 +124,10 @@ def engine_pools(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
 
 @pytest.mark.asyncio
 async def test_the_reindex_encoder_opens_an_engine_pool(
-    monkeypatch: pytest.MonkeyPatch, engine_pools: list[dict[str, Any]]
+    engine_pools: list[dict[str, Any]],
 ) -> None:
     from src.tasks import embedding_reindex
 
-    async def opensearch(_timeout: int) -> Any:
-        return SimpleNamespace()
-
-    monkeypatch.setattr(embedding_reindex, 'opensearch_client', opensearch)
     await embedding_reindex._encoder()
     assert engine_pools == [{'pool_size': 4, 'max_concurrent': 64}]
 
