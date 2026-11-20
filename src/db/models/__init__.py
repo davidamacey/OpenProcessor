@@ -51,7 +51,6 @@ from src.db.models.datasets import (
     IngestSource,
     IngestSourceFile,
     LabelOperation,
-    LabelOperationMember,
 )
 from src.db.models.embeddings import (
     EmbeddingEvaluationRun,
@@ -206,7 +205,6 @@ __all__ = [
     'JobAttempt',
     'JobItem',
     'LabelOperation',
-    'LabelOperationMember',
     'MembershipState',
     'Model',
     'ModelEngine',

@@ -32,7 +32,7 @@ TABLES = {
     'gpu_devices', 'gpu_reservations',
     'dataset_uploads', 'dataset_imports', 'dataset_import_images', 'combine_runs',
     'combine_sources', 'ingest_sources', 'ingest_source_files', 'label_operations',
-    'label_operation_members', 'holdout_freezes',
+    'holdout_freezes',
     'dataset_exports', 'training_runs', 'models', 'model_engines', 'promotions', 'model_shares',
     'bakeoff_runs', 'upgrade_runs', 'privacy_purges',
 }  # fmt: skip
@@ -96,7 +96,7 @@ _SCOPED = {
     'dataset_imports', 'ingest_sources', 'label_operations', 'holdout_freezes',
     'dataset_exports', 'training_runs', 'promotions', 'bakeoff_runs', 'combine_runs',
     'job_attempts', 'job_items', 'gpu_reservations', 'dataset_import_images',
-    'combine_sources', 'ingest_source_files', 'label_operation_members', 'config_revisions',
+    'combine_sources', 'ingest_source_files', 'config_revisions',
     'vlm_endpoint_probes',
 }  # fmt: skip
 POLICIES |= {(t, f'p_{t}_project') for t in _SCOPED}
@@ -139,7 +139,6 @@ FOREIGN_KEYS = {
     ('ingest_sources', 'project_id', 'projects', 'c'),
     ('job_attempts', 'job_id', 'jobs', 'c'), ('job_items', 'job_id', 'jobs', 'c'),
     ('jobs', 'parent_job_id', 'jobs', 'n'), ('jobs', 'project_id', 'projects', 'c'),
-    ('label_operation_members', 'op_id', 'label_operations', 'c'),
     ('label_operations', 'job_id', 'jobs', 'n'),
     ('label_operations', 'project_id', 'projects', 'c'),
     ('model_engines', 'build_job_id', 'jobs', 'n'), ('model_engines', 'model_id', 'models', 'c'),
