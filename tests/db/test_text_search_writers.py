@@ -7,6 +7,7 @@ is found by word prefix. A later write with no text removes the copy (15b sectio
 
 from __future__ import annotations
 
+import random
 import uuid
 from typing import Any
 
@@ -16,8 +17,15 @@ from _storage_seed import analyser, detection, item, photo
 from sqlalchemy import text
 
 from src.db.repos.region_results import NewBox, RegionItemResult, prepare_region_write
-from src.db.repos.text_search import replace_item_lines
+from src.db.repos.text_search import fuzzy_candidate_folds, replace_item_lines
 from src.db.session import async_session_factory, project_tx
+from src.domain.region_text import (
+    TRIGRAM_MIN_KEY,
+    distance1_variants,
+    kept_folds,
+    trigram_threshold,
+    word_similarity,
+)
 from src.services.record.apply import apply
 from src.services.record.context import fold_context
 
@@ -74,6 +82,48 @@ async def test_a_stored_box_text_is_found_by_fragment_and_leaves_with_the_text(
 
     await _write_box(project, item_key, det, reader, None)
     assert await _found(project, 'SELECT * FROM txt.fragment_items(:q, 10)', '12C') == []
+
+
+def test_pg_trgm_computes_the_transcribed_word_similarity_and_passes_the_threshold(
+    pg_env: Any,
+) -> None:
+    """The offline proof (tests/domain/test_fuzzy_threshold.py) runs on a transcription of
+    pg_trgm; this checks the transcription against the server's own ``word_similarity``."""
+    rng = random.Random(9)
+    pairs: list[tuple[str, str]] = []
+    for _ in range(60):
+        key = ''.join(rng.choice('AB01C') for _ in range(rng.randint(TRIGRAM_MIN_KEY, 12)))
+        variants = rng.sample(distance1_variants(key, frozenset('AB01CZ')) or [], 8)
+        pairs.extend((key, rng.choice([v, f'QQ7 {v}', f'{v} Q7Q'])) for v in variants)
+    with psycopg.connect(pg_env.conninfo('super')) as conn:
+        for key, target in pairs:
+            row = conn.execute('SELECT public.word_similarity(%s, %s)', (key, target)).fetchone()
+            assert row is not None
+            assert row[0] == pytest.approx(word_similarity(key, target), abs=1e-6), (key, target)
+            assert row[0] >= trigram_threshold(key), (key, target)
+
+
+@pytest.mark.asyncio
+async def test_the_trigram_form_finds_every_stored_text_at_distance_one(
+    pg_env: Any, world: uuid.UUID
+) -> None:
+    key = 'AB12CD'
+    near = {'AB12QD', 'AB12CXD', 'AB2CD', 'BA12CD', 'AB12CD'}
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        det = analyser(conn, name='primary')
+        reader = analyser(conn, kind='text_reader', name='ocr')
+        keys = []
+        for n, _ in enumerate([*sorted(near), 'ZZ99QQ']):
+            photo_key = photo(conn, world, f'fz{n}')
+            keys.append(item(conn, world, photo_key, f'fz{n}'))
+            detection(conn, world, photo_key, keys[-1], det)
+    for k, read in zip(keys, [*sorted(near), 'ZZ99QQ'], strict=True):
+        await _write_box(world, k, det, reader, read)
+
+    async with async_session_factory()() as session, project_tx(session, world):
+        folds, capped = await fuzzy_candidate_folds(session, world, key, trigram_threshold(key))
+    assert not capped
+    assert set(kept_folds(key, folds)) == near
 
 
 @pytest.mark.asyncio

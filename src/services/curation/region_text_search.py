@@ -13,16 +13,30 @@ supports ``wildcard`` queries and a normalizer, not fuzzy).
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.config import get_region_fields
 from src.config.curation_accessors import items_index
+from src.db.repos.text_search import fuzzy_candidate_folds
 from src.domain.region_boxes import read_boxes
-from src.domain.region_text import TextMatch, fold, fragment_key
+from src.domain.region_text import (
+    BoxTextQuery,
+    TextMatch,
+    box_text_query,
+    fold,
+    fragment_key,
+    kept_folds,
+)
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Mapping
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.config.detection_profile import DetectionProfile
 
 FUZZY_FUZZINESS = 1
 FUZZY_MAX_EXPANSIONS = 50
@@ -53,6 +67,37 @@ async def same_text_key(opensearch: Any, ref: str) -> str:
             return box.text_fold
     msg = f'no text on box {ref!r}'
     raise LookupError(msg)
+
+
+@dataclass(frozen=True)
+class ResolvedBoxText:
+    """A box-text search ready for ``box_text_predicate``; ``total_unknown`` when the trigram
+    candidates reached their cap, so a total over it would undercount."""
+
+    query: BoxTextQuery
+    total_unknown: bool = False
+
+
+async def resolve_box_text(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    text: str,
+    match: TextMatch,
+    profile: DetectionProfile,
+) -> ResolvedBoxText:
+    """The search under the active profile's confusable map and ``text_charset``. The trigram
+    form reads its candidates (X7) and keeps the folds within distance 1, so what reaches the page
+    is one equality on X33. Runs inside the caller's ``project_tx``.
+
+    Raises:
+        TextTooShortError, FuzzyNotSupportedError, ValueError: as ``box_text_query``.
+    """
+    q = box_text_query(text, match, profile.text_confusables, profile.text_charset)
+    if q.trigram is None:
+        return ResolvedBoxText(q)
+    key, threshold = q.trigram
+    folds, capped = await fuzzy_candidate_folds(session, project_id, key, threshold)
+    return ResolvedBoxText(BoxTextQuery(folds=kept_folds(key, folds)), total_unknown=capped)
 
 
 def region_text_match_clause(

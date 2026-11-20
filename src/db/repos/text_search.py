@@ -44,6 +44,39 @@ _PUT_LINE_TEXT = text('SELECT txt.put_line_text(:keys, :words)').bindparams(
 )
 
 
+FUZZY_CANDIDATES_MAX: Final = 10001
+"""The list cap plus one: this many candidates mark the total unknown (15b section 8, step 4)."""
+
+_FUZZY_CANDIDATE_FOLDS = text(
+    'WITH tk AS MATERIALIZED (SELECT k.item_key FROM txt.fuzzy_items(:key, :threshold, :cap) '
+    'AS k(item_key)) '
+    'SELECT (SELECT count(*) FROM tk) AS n, ARRAY(SELECT DISTINCT b.text_fold FROM box_state b '
+    'WHERE b.project_id = :project AND b.item_key IN (SELECT item_key FROM tk) '
+    'AND b.text_fold IS NOT NULL) AS folds'
+)
+
+
+async def fuzzy_candidate_folds(
+    session: AsyncSession, project_id: uuid.UUID, key: str, threshold: float
+) -> tuple[list[str], bool]:
+    """Step 4 of 15b section 8: the stored folds of the items whose fragment copy holds a word
+    with ``key <% word`` at ``threshold`` (X7 through ``txt.fuzzy_items``), read from
+    ``box_state`` under its policy by ``uq_box_state_item_box``; and whether the candidates reached
+    :data:`FUZZY_CANDIDATES_MAX`. The caller keeps the folds within distance 1."""
+    row = (
+        await session.execute(
+            _FUZZY_CANDIDATE_FOLDS,
+            {
+                'key': key,
+                'threshold': threshold,
+                'cap': FUZZY_CANDIDATES_MAX,
+                'project': project_id,
+            },
+        )
+    ).one()
+    return list(row.folds), int(row.n) >= FUZZY_CANDIDATES_MAX
+
+
 async def put_box_text(session: AsyncSession, changed: Collection[int]) -> None:
     """Copy the folded box texts of the ``changed`` items from ``box_state`` into the fragment copy:
     the item's ``text_fold`` values joined by a space in box id order; an item with no text left
