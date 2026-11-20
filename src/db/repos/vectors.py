@@ -156,6 +156,23 @@ async def delete_box_vectors_of_items(
     return deleted
 
 
+async def box_keys_of_items(
+    session: AsyncSession, item_keys: Iterable[int]
+) -> dict[tuple[int, str], int]:
+    """The ``box_key`` of each box of the items, by (item key, box id): the subjects of the box space.
+    One statement; ``uq_region_boxes_item_box`` leads with ``item_key``."""
+    items = sorted(set(item_keys))
+    if not items:
+        return {}
+    rows = await session.execute(
+        text(
+            'SELECT item_key, box_id, box_key FROM region_boxes WHERE item_key = ANY(CAST(:items AS bigint[]))'
+        ),
+        {'items': items},
+    )
+    return {(r.item_key, r.box_id): r.box_key for r in rows}
+
+
 async def record_gaps(
     session: AsyncSession,
     project_id: uuid.UUID,
