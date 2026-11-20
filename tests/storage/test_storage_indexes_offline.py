@@ -129,6 +129,10 @@ def test_the_model_indexes_are_the_ones_the_migration_creates(upgrade: str) -> N
         name: ' '.join(f'CREATE INDEX {name} ON {rest}'.split())
         for name, rest in re.findall(r'^CREATE INDEX (\w+) ON (.*);$', upgrade, flags=re.M)
     }
+    # 0013 re-creates this one as the composite the operation walk needs
+    migration['ix_class_opinions_op'] = (
+        'CREATE INDEX ix_class_opinions_op ON class_opinions (op_id, item_key) WHERE op_id IS NOT NULL'
+    )
     modelled = {
         index.name: ' '.join(
             str(CreateIndex(index).compile(dialect=postgresql.dialect())).replace('\n', ' ').split()

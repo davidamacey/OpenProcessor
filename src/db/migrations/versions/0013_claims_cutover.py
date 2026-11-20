@@ -28,9 +28,18 @@ depends_on = None
 
 def upgrade() -> None:
     op.drop_table('label_operation_members')
+    # the keyset walk and the delete of one operation's opinions filter op_id and order or match item_key
+    op.execute('DROP INDEX ix_class_opinions_op')
+    op.execute(
+        'CREATE INDEX ix_class_opinions_op ON class_opinions (op_id, item_key) WHERE op_id IS NOT NULL'
+    )
 
 
 def downgrade() -> None:
+    op.execute('DROP INDEX ix_class_opinions_op')
+    op.execute(
+        'CREATE INDEX ix_class_opinions_op ON class_opinions (op_id) WHERE op_id IS NOT NULL'
+    )
     op.execute(
         """
         CREATE TABLE label_operation_members (
