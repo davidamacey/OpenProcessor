@@ -16,7 +16,8 @@ from src.config.curation_accessors import base_curation_config
 from src.config.project_context import bind_project
 from src.config.projects import new_project_record
 from src.db.session import async_session_factory, deployment_tx, project_tx
-from src.services.projects.records import new_project_for
+from src.services.projects.lifecycle import create_vector_tables
+from src.services.projects.records import new_project_for, record_from_row
 from src.services.projects.store import create_with_default_spaces
 
 
@@ -32,6 +33,7 @@ async def make_project(slug: str | None = None) -> uuid.UUID:
     name = slug or f'nd-{uuid.uuid4().hex[:10]}'
     async with async_session_factory()() as session, deployment_tx(session, 'test create'):
         row = await create_with_default_spaces(session, new_project_for(name, display_name=name))
+    await create_vector_tables(record_from_row(row))
     return row.id
 
 

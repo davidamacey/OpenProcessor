@@ -16,11 +16,11 @@ def test_copies_group_with_their_originals_and_strangers_do_not() -> None:
     originals = rng.normal(size=(40, 256)).astype(np.float32)
     copies = originals[:3] + rng.normal(scale=0.02, size=(3, 256)).astype(np.float32)
     mat = unit_rows(np.vstack([originals, copies]))
-    ids = [f'img{n:03d}' for n in range(len(mat))]
+    ids = list(range(len(mat)))
 
     edges = exact_edges(ids, mat, k=64, min_cosine=rules.DEFAULT_IMAGE_DEDUP_COSINE)
     groups = rules.group_members(
         rules.effective_edges(edges, rules.DEFAULT_IMAGE_DEDUP_COSINE), rules.DEFAULT_MAX_GROUP_SIZE
     ).groups
 
-    assert groups == [['img000', 'img040'], ['img001', 'img041'], ['img002', 'img042']]
+    assert groups == [[0, 40], [1, 41], [2, 42]]

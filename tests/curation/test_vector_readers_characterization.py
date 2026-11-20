@@ -14,7 +14,6 @@ import pytest
 from src.services.curation.clustering.outliers import compute_centroid_distances
 from src.services.curation.clustering.pool_snapshot import snapshot_items
 from src.services.curation.selection.pool_fetch import fetch_pool_embeddings
-from src.services.near_duplicates.vectors import scan_items_of_images, scan_members
 from tests.curation.vector_os_fake import VectorOS, random_docs
 
 
@@ -89,33 +88,3 @@ async def test_outlier_distances_match_the_centroid_distance_of_the_stored_vecto
     assert sorted(got) == sorted(expected)
     for doc_id, dist in expected.items():
         assert got[doc_id] == pytest.approx(dist, abs=1e-6)
-
-
-def _unit(v: np.ndarray) -> np.ndarray:
-    n = np.linalg.norm(v)
-    return (v / n).astype(np.float32) if n > 0 else np.zeros_like(v)
-
-
-@pytest.mark.asyncio
-async def test_scan_members_are_unit_rows_with_item_fields() -> None:
-    docs = random_docs(25, seed=4)
-    want = _with_vector(docs)
-    seen = {}
-    async for page in scan_members(cast('Any', VectorOS(docs)), index='i', field=FIELD, item=True):
-        seen.update({m.member_id: m for m in page})
-    assert sorted(seen) == sorted(want)
-    for doc_id, vec in want.items():
-        assert np.allclose(seen[doc_id].vector, _unit(vec), atol=1e-7)
-        assert seen[doc_id].vector.dtype == np.float32
-        assert seen[doc_id].image_id is not None
-        assert seen[doc_id].detector_class == 'car'
-
-
-@pytest.mark.asyncio
-async def test_scan_items_of_images_returns_the_members_of_those_images() -> None:
-    docs = random_docs(25, seed=5)
-    want = _with_vector(docs)
-    found = await scan_items_of_images(
-        cast('Any', VectorOS(docs)), index='i', field=FIELD, image_ids=['img-0']
-    )
-    assert sorted(m.member_id for m in found) == sorted(want)

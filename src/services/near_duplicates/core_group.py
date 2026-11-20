@@ -15,9 +15,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from src.clients.opensearch.names import IndexName
 from src.services.near_duplicates import projection, rescore
 from src.services.near_duplicates.plan import core_plan
-from src.services.near_duplicates.runs import Env
+from src.services.near_duplicates.runs import CoreSource, Env
 
 
 if TYPE_CHECKING:
@@ -46,7 +47,12 @@ class CoreDrain:
 def core_env(client: AsyncOpenSearch, *, scope: SessionScope, job_id: uuid.UUID | None) -> Env:
     """The run environment of the core level: no project, no profile."""
     return Env(
-        scope=scope, client=client, project_id=None, profile=None, plan=core_plan(), job_id=job_id
+        scope=scope,
+        project_id=None,
+        profile=None,
+        plan=core_plan(),
+        job_id=job_id,
+        core=CoreSource(client, IndexName.GLOBAL.value, 'global_embedding'),
     )
 
 
@@ -67,7 +73,7 @@ async def drain(env: Env, *, cancelled: Callable[[], bool] = lambda: False) -> C
         runs += 1
         expired.extend(outcome.expired)
         grouped = outcome.summary.grouped_members
-        await projection.apply_run(env, outcome.summary.run_id, None)
+        await projection.apply_run(env, outcome.summary.run_id)
         if outcome.claimed == outcome.missing_vectors:
             break
     return CoreDrain(claimed, runs, missing, grouped, tuple(sorted(expired)))

@@ -20,18 +20,27 @@ from __future__ import annotations
 
 import datetime as dt
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from src.db.repos import near_dup as repo, near_dup_pending as pending_repo
+from src.db.repos import (
+    duplicate_verdicts as verdicts,
+    near_dup as repo,
+    near_dup_pending as pending_repo,
+)
+from src.db.repos.vector_search import knn_by_keys
 from src.domain import near_dup as rules
+from src.domain.embedding_spaces import Target
+from src.domain.near_dup import order_pair
 from src.services.near_duplicates import candidates
 from src.services.near_duplicates.grouping import copied, group_edges, with_lineage
 from src.services.near_duplicates.runs import Env, RunSummary, write_and_flip
-from src.services.near_duplicates.vectors import MemberDoc, fetch_members
+from src.services.near_duplicates.vectors import MemberDoc, fetch_members, project_source
 
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
+
+    from src.services.near_duplicates.runs import CoreSource
 
 CLAIM_BATCH = 5000
 MISSING_MAX_AGE = dt.timedelta(hours=24)
@@ -46,66 +55,86 @@ class RescoreOutcome:
     summary: RunSummary | None
     claimed: int
     missing_vectors: int
-    regrouped: frozenset[str] = frozenset()
-    """The members whose groups were recomputed (the claimed ones and everything joined to them)."""
+    regrouped: frozenset[int] = frozenset()
+    """The member keys whose groups were recomputed (the claimed ones and everything joined to them)."""
     expired: tuple[str, ...] = ()
-    """Pending members dropped for staying without a vector past ``MISSING_MAX_AGE``."""
+    """The wire (core: image) ids of pending members dropped for staying without a vector past
+    ``MISSING_MAX_AGE``."""
 
 
-async def _leak_partitions(env: Env) -> dict[str, list[str]]:
-    """Item level: each image mapped to the images of its current ``leak`` group."""
+async def _leak_partitions(env: Env) -> dict[int, list[int]]:
+    """Item level: each photo key mapped to the photo keys of its current image ``leak`` group."""
     async with env.scope() as session:
         run = await repo.current_run(session, env.project_id, 'image')
         groups = [] if run is None else await repo.load_groups(session, run.id, 'leak')
-    return {image: list(g.members) for g in groups for image in g.members}
+    return {photo: list(g.members) for g in groups for photo in g.members}
 
 
-async def _new_edges(env: Env, members: Mapping[str, MemberDoc]) -> list[tuple[str, str, float]]:
-    plan = env.plan
-    vectors = {m: d.vector for m, d in members.items()}
-    if not plan.is_item:
-        return await candidates.knn_edges(
-            env.client,
-            index=plan.index,
-            field=plan.field,
-            members=vectors,
-            k=plan.k,
-            min_cosine=plan.lowest_cut,
-        )
-    partitions = await _leak_partitions(env)
-    scoped = {m: v for m, v in vectors.items() if members[m].image_id in partitions}
-
-    def narrowed(member: str) -> dict[str, Any]:
-        return {'terms': {'image_id': partitions[members[member].image_id or '']}}
-
-    def accept(member: str, hit: dict[str, Any]) -> bool:
-        mine = members[member]
-        if hit.get('image_id') == mine.image_id:
-            return False
-        return not (
-            plan.same_detector_class and hit.get('detector_class_name') != mine.detector_class
-        )
-
-    return await candidates.knn_edges(
-        env.client,
-        index=plan.index,
-        field=plan.field,
-        members=scoped,
-        k=plan.k,
-        min_cosine=plan.lowest_cut,
-        extra_source=('image_id', 'detector_class_name'),
-        filter_for=narrowed,
-        accept=accept,
+async def _core_edges(
+    env: Env, core: CoreSource, members: Mapping[int, MemberDoc]
+) -> list[tuple[int, int, float]]:
+    """The core level's kNN in the core global index, by image id, back to content keys at the
+    boundary (a neighbour with no content row cannot be stored and is left out)."""
+    async with env.scope() as session:
+        image_ids = await repo.core_image_ids(session, members)
+    found = await candidates.knn_edges(
+        core.client,
+        index=core.index,
+        field=core.field,
+        members={image_ids[m]: d.vector for m, d in members.items() if m in image_ids},
+        k=env.plan.k,
+        min_cosine=env.plan.lowest_cut,
+    )
+    async with env.scope() as session:
+        keys = await repo.core_keys(session, {i for a, b, _ in found for i in (a, b)})
+    return sorted(
+        (*order_pair(keys[a], keys[b]), s) for a, b, s in found if a in keys and b in keys
     )
 
 
+async def _item_edges(env: Env, members: Mapping[int, MemberDoc]) -> list[tuple[int, int, float]]:
+    """Item level: each claimed item's neighbours inside its photo's image leak group, one
+    statement per group (an item whose photo is in no leak group has no candidate)."""
+    project, table, _dim = project_source(env)
+    partitions = await _leak_partitions(env)
+    by_group: dict[tuple[int, ...], list[int]] = {}
+    for key, doc in members.items():
+        group = partitions.get(doc.photo_key) if doc.photo_key is not None else None
+        if group is not None:
+            by_group.setdefault(tuple(sorted(group)), []).append(key)
+    edges: list[tuple[int, int, float]] = []
+    async with env.scope() as session:
+        for scope, keys in sorted(by_group.items()):
+            found = await knn_by_keys(
+                session, project, table=table, keys=keys, k=env.plan.k, target=Target.ITEM,
+                scope=scope, same_class=env.plan.same_detector_class,
+            )  # fmt: skip
+            edges.extend(candidates.neighbour_edges(found, env.plan.lowest_cut))
+    return sorted(set(edges))
+
+
+async def _new_edges(env: Env, members: Mapping[int, MemberDoc]) -> list[tuple[int, int, float]]:
+    if not members:
+        return []
+    if env.core is not None:
+        return await _core_edges(env, env.core, members)
+    if env.plan.is_item:
+        return await _item_edges(env, members)
+    project, table, _dim = project_source(env)
+    async with env.scope() as session:
+        found = await knn_by_keys(
+            session, project, table=table, keys=sorted(members), k=env.plan.k, target=Target.FRAME
+        )
+    return candidates.neighbour_edges(found, env.plan.lowest_cut)
+
+
 async def _closure(
-    env: Env, seeds: set[str], decisions: Mapping[tuple[str, str], str]
-) -> tuple[set[str], list[tuple[str, str, float]]]:
+    env: Env, seeds: set[int], decisions: Mapping[tuple[int, int], str]
+) -> tuple[set[int], list[tuple[int, int, float]]]:
     """The members reachable from ``seeds`` over stored edges and ``same`` decisions."""
     reached = set(seeds)
     frontier = set(seeds)
-    edges: dict[tuple[str, str], float] = {}
+    edges: dict[tuple[int, int], float] = {}
     while frontier:
         async with env.scope() as session:
             found = await repo.load_edges(
@@ -128,10 +157,10 @@ async def _closure(
 
 async def _affected(
     env: Env,
-    claimed: list[str],
+    claimed: list[int],
     parent_groups: tuple[list[repo.StoredGroup], list[repo.StoredGroup]],
-    decisions: Mapping[tuple[str, str], str],
-) -> tuple[set[str], list[tuple[str, str, float]]]:
+    decisions: Mapping[tuple[int, int], str],
+) -> tuple[set[int], list[tuple[int, int, float]]]:
     """The members to regroup and every stored edge among them: claimed members, whole parent
     groups they touch, and everything joined to either, repeated until nothing new joins."""
     affected = set(claimed)
@@ -146,7 +175,7 @@ async def _affected(
         affected = grown
 
 
-def _touching(groups: list[repo.StoredGroup], nodes: set[str]) -> list[repo.StoredGroup]:
+def _touching(groups: list[repo.StoredGroup], nodes: set[int]) -> list[repo.StoredGroup]:
     return [g for g in groups if nodes.intersection(g.members)]
 
 
@@ -165,24 +194,21 @@ async def rescore(env: Env) -> RescoreOutcome:
         return RescoreOutcome(None, 0, 0)
     claimed_ids = sorted(c.member_id for c in claimed)
     live = [c.member_id for c in claimed if c.reason != 'deleted']
-    members = await fetch_members(
-        env.client, index=env.plan.index, field=env.plan.field, ids=live, item=env.plan.is_item
-    )
+    members = await fetch_members(env, live)
     gone = sorted(set(live) - members.keys())
     edges = await _new_edges(env, members)
     async with env.scope() as session:
         await repo.replace_edges(
             session, env.project_id, env.plan.level, env.plan.space_key, claimed_ids, edges
         )
-        decisions = await repo.load_decisions(session, env.project_id, env.plan.level)
+        decisions = await verdicts.live_pairs(session, env.project_id, env.plan.level)
         parent_dedup = [] if parent is None else await repo.load_groups(session, parent.id, 'dedup')
         parent_leak = [] if parent is None else await repo.load_groups(session, parent.id, 'leak')
     affected, scoped_edges = await _affected(
         env, claimed_ids, (parent_dedup, parent_leak), decisions
     )
     grouped = await group_edges(
-        env.client,
-        env.plan,
+        env,
         scoped_edges,
         {p: d for p, d in decisions.items() if p[0] in affected or p[1] in affected},
         members,
@@ -208,4 +234,10 @@ async def rescore(env: Env) -> RescoreOutcome:
             session, env.job_id, [m for m in claimed_ids if m not in set(gone)]
         )
         expired = await pending_repo.expire_claimed(session, env.job_id, gone, MISSING_MAX_AGE)
-    return RescoreOutcome(summary, len(claimed_ids), len(gone), frozenset(affected), tuple(expired))
+        if env.project_id is None:
+            named = await repo.core_image_ids(session, expired)
+        else:
+            named = await repo.member_wire_ids(session, env.project_id, env.plan.level, expired)
+    return RescoreOutcome(
+        summary, len(claimed_ids), len(gone), frozenset(affected), tuple(sorted(named.values()))
+    )

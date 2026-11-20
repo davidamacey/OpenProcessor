@@ -29,6 +29,7 @@ SCOPE = FilterScope(
     class_family=(3, 9),
     exclude_family=(4,),
     class_id_family=(5,),
+    project_id=uuid.UUID(int=1),
     item_vector_table='vec.v7_i_pe_item_v1',
     item_space_id=ITEM_SPACE,
 )

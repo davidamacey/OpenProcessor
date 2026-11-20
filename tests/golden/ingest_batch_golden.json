@@ -3888,7 +3888,24 @@
   }
  },
  "no_skip_duplicates": {
-  "content_rows": [],
+  "content_rows": [
+   [
+    "id-a",
+    "id-a"
+   ],
+   [
+    "id-b",
+    "/p/b.jpg"
+   ],
+   [
+    "id-c",
+    "/p/c.jpg"
+   ],
+   [
+    "id-d",
+    "/p/d.jpg"
+   ]
+  ],
   "engine_calls": [
    [
     "jpeg-bytes-a",

@@ -68,6 +68,13 @@ class Claim(Base):
             'claim_id',
             postgresql_where=text('subject_entity_key IS NOT NULL'),
         ),
+        # the live duplicate verdicts of a project and their page, newest first (0015)
+        Index(
+            'ix_claims_dup_verdict',
+            'project_id',
+            text('claim_id DESC'),
+            postgresql_where=text("kind = 'duplicate_verdict'"),
+        ),
         Index(
             'uq_claims_withdraws',
             'withdraws_claim_id',

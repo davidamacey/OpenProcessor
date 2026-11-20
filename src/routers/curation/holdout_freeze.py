@@ -8,8 +8,7 @@ from typing import Any
 from fastapi import Depends, HTTPException, Query
 
 from src.core.db_session import DbSessionDep
-from src.routers._errors import server_error
-from src.routers.curation._common import OpenSearchDep, router
+from src.routers.curation._common import router
 from src.routers.curation._holdout_models import TestHoldoutFreezeRequest, TestHoldoutFreezeResponse
 from src.routers.curation.near_dup_gate import require_near_dup_freezable
 from src.schemas.curation.holdout import HoldoutStats
@@ -23,7 +22,6 @@ from src.services.curation import holdout_freeze as svc
 )
 async def freeze_test_holdout(
     payload: TestHoldoutFreezeRequest,
-    opensearch: OpenSearchDep,
     session: DbSessionDep,
     force: bool = Query(False, description='Allow re-running freeze (overwrites existing).'),
 ) -> TestHoldoutFreezeResponse:
@@ -43,35 +41,25 @@ async def freeze_test_holdout(
     never a success, and silently returning 200 with ``sha256('')`` hid
     that this endpoint has never actually frozen anything. Persists a
     durable freeze record (a ``holdout_freezes`` row and a snapshot of the crop-id
-    list) so a bad freeze can be diagnosed and reverted. The row is written first
-    inside the transaction that wraps the flagging: a database error refuses the
-    freeze before any item changes, and a failed flagging rolls the row back.
+    list) so a bad freeze can be diagnosed and reverted. The row, its operation and
+    the selected set are written first, in one transaction; the items are then held
+    out in chunks. A freeze cut short is continued by the next call over the same
+    stored set; a call while another one is writing it answers 409.
     """
     try:
-        result = await svc.freeze_test_holdout(
-            opensearch, session, percent=payload.percent, force=force
-        )
+        result = await svc.freeze_test_holdout(session, percent=payload.percent, force=force)
     except svc.HoldoutExistsError as exc:
         raise HTTPException(
             status_code=409, detail='test holdout already exists; pass ?force=true to re-run'
         ) from exc
-    except svc.HoldoutCheckError as exc:
-        raise HTTPException(
-            status_code=503, detail='could not check for an existing test holdout'
-        ) from exc
-    except svc.HoldoutSearchError as exc:
-        raise server_error(503, 'opensearch error', exc) from exc
-    except svc.HoldoutFlagError as exc:
-        raise server_error(503, 'bulk failed', exc) from exc
+    except svc.FreezeInProgressError as exc:
+        raise HTTPException(status_code=409, detail='freeze in progress') from exc
     except svc.EmptyHoldoutCohortError as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
     return TestHoldoutFreezeResponse(**asdict(result))
 
 
 @router.get('/test_holdout/stats', response_model=HoldoutStats)
-async def test_holdout_stats(opensearch: OpenSearchDep) -> dict[str, Any]:
+async def test_holdout_stats(session: DbSessionDep) -> dict[str, Any]:
     """Per-class test-set counts."""
-    try:
-        return await svc.holdout_stats(opensearch)
-    except Exception as exc:
-        raise server_error(503, 'opensearch error', exc) from exc
+    return await svc.holdout_stats(session)

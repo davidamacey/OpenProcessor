@@ -32,9 +32,9 @@ from src.config.project_context import current_project_id, run_in_executor_bound
 from src.core.logging import get_logger
 from src.db.queries.item_filter import (
     PENDING_REVIEW,
-    FilterNotMovedError,
     FilterSql,
     item_filter_sql,
+    near_dups,
     refuse_pending,
     visibility_clauses,
 )
@@ -112,13 +112,13 @@ def _prepared(
     if min_blur_ratio is not None:
         update['min_blur_ratio'] = max(min_blur_ratio, base.min_blur_ratio or 0.0)
     merged = base.model_copy(update=update)
-    if hide_near_duplicates:
-        raise FilterNotMovedError('near_dups', ('hide_near_duplicates',))
     refuse_pending(merged)
     # With no tab a search keeps the review queue's invariants: validated, dismissed and excluded
     # items stay out; a tab names its own cohort.
     extra = [] if tab else [PENDING_REVIEW]
     extra.extend(visibility_clauses(include_test=include_test, include_excluded=True))
+    if hide_near_duplicates:
+        extra.append(near_dups.hidden_clause())
     params: dict[str, object] = {}
     if date_from is not None:
         extra.append('s.created_at >= CAST(:search_from AS timestamptz)')

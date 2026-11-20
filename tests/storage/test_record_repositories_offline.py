@@ -154,7 +154,9 @@ def _drafts() -> list[ClaimDraft]:
         *claim_builders.exclude(view, reason='not_an_object', op_id=OP),
         *claim_builders.holdout_freeze(view, freeze_id=OP, machine_class=None, op_id=OP),
         claim_builders.withdraw(5, view, op_id=OP),
-        *claim_builders.duplicate_verdict(CROP, 'cd' * 16, level='crop', decision='same'),
+        *claim_builders.duplicate_verdict(
+            CROP, 'cd' * 16, verdict_id=uuid.uuid4(), level='crop', decision='same'
+        ),
     ]
 
 

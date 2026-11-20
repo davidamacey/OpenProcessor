@@ -2,8 +2,9 @@
 
 At freeze, ``H`` is the selected cohort ``H0`` plus every member of every current item-level
 ``leak`` group that holds an item of ``H0`` (a group is a connected component, so the closure is
-transitive by construction). The flag goes through the OCC bulk writer; a conflict or an error
-refuses the freeze, so the record always covers exactly the flagged ids.
+transitive by construction). Holding an item out is a ``holdout_frozen`` claim on the record
+(:func:`freeze_builder`), written as a bulk human act: the freeze through ``human.write_act``, an
+item run's absorb chunk by chunk inside the run's transaction.
 """
 
 from __future__ import annotations
@@ -11,15 +12,18 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.clients.occ import occ_skip_on_conflict_bulk
 from src.core.exceptions import RequestRejectedError
-from src.db.repos import near_dup as repo
+from src.db.repos import items, near_dup as repo
+from src.db.repos.fold_load import load_registry
 from src.db.repos.near_dup_holdout import Move, record_moves, stamp_freeze
-from src.db.repos.records import current_holdout_freeze
+from src.db.repos.records import current_holdout_freeze, save_label_operation
 from src.db.session import project_tx
-from src.services.embedding_spaces.readers import vector_source_excludes
+from src.domain import claim_builders
+from src.domain.fold_class import freeze_machine_class
 from src.services.events.publish import apublish
 from src.services.near_duplicates import status as near_dup_status
+from src.services.record.context import fold_context
+from src.services.record.human import Act, chunks, open_operation, write_chunk
 from src.utils.timeutil import now_iso
 
 
@@ -27,8 +31,35 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Collection
 
-    from opensearchpy import AsyncOpenSearch
     from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.services.record.human import Builder, BuilderFor, Seen
+
+FREEZE_OP_KIND = 'holdout_freeze'
+"""``label_operations.kind`` of a freeze and of an absorb (15a 3.5): never listed, never undone."""
+FREEZE_WRITER = 'human:holdout_freeze'
+ABSORB_WRITER = 'human:holdout_absorb'
+
+
+def freeze_builder(project_id: uuid.UUID, freeze_id: uuid.UUID) -> BuilderFor:
+    """The act that holds an item out under ``freeze_id``: one ``holdout_frozen`` claim that
+    records the machine class the item shows now (``None``: frozen with no class)."""
+
+    async def build_for(session: AsyncSession, op_id: str) -> Builder:
+        registry = await load_registry(session, project_id)
+        settings = (await fold_context(session, project_id)).settings
+
+        def build(seen: Seen) -> Act:
+            machine = freeze_machine_class(seen.inputs, registry, settings)
+            return Act(
+                claim_builders.holdout_freeze(
+                    seen.view, freeze_id=str(freeze_id), machine_class=machine, op_id=op_id
+                )
+            )
+
+        return build
+
+    return build_for
 
 
 @dataclass(frozen=True)
@@ -36,18 +67,33 @@ class Closure:
     moves: tuple[Move, ...]
     image_run_id: uuid.UUID | None
     item_run_id: uuid.UUID | None
+    moved_ids: tuple[str, ...] = ()
+    """The crop ids of the moved items (what the freeze flags and snapshots)."""
 
-    @property
-    def moved_ids(self) -> list[str]:
-        return [m.item_id for m in self.moves]
+
+def _moves(
+    held: Collection[int], groups: Collection[repo.StoredGroup | repo.GroupToWrite]
+) -> list[Move]:
+    """Each member of a leak group that holds a held-out item, not held out itself, anchored on
+    the lowest-key held-out member of its group."""
+    moves: dict[int, Move] = {}
+    for group in groups:
+        anchors = sorted(set(held).intersection(group.members))
+        if not anchors:
+            continue
+        for member in group.members:
+            if member not in held:
+                moves.setdefault(member, Move(member, anchors[0], group.lineage_id))
+    return sorted(moves.values(), key=lambda m: m.item_id)
 
 
 async def leak_closure(
     session: AsyncSession, project_id: uuid.UUID, selected: Collection[str]
 ) -> Closure:
-    """The items the current item-level leak groups pull into the holdout with ``selected``.
+    """The items the current item-level leak groups pull into the holdout with ``selected``
+    (crop ids, turned into item keys in one read).
 
-    Runs inside ``project_tx``. Each moved item names its anchor (the lowest-id selected member
+    Runs inside ``project_tx``. Each moved item names its anchor (the lowest-key selected member
     of its group). A project with no current item run moves nothing.
     """
     image = await repo.current_run(session, project_id, 'image')
@@ -55,39 +101,12 @@ async def leak_closure(
     image_id = None if image is None else image.id
     if item is None:
         return Closure((), image_id, None)
-    held = set(selected)
-    moves: dict[str, Move] = {}
-    for group in await repo.load_groups(session, item.id, 'leak'):
-        anchors = sorted(held.intersection(group.members))
-        if not anchors:
-            continue
-        for member in group.members:
-            if member not in held:
-                moves.setdefault(member, Move(member, anchors[0], group.lineage_id))
-    return Closure(tuple(sorted(moves.values(), key=lambda m: m.item_id)), image_id, item.id)
-
-
-async def flag_held_out(client: AsyncOpenSearch, index: str, item_ids: list[str]) -> None:
-    """Set ``test_holdout`` on every id, or raise 502 when any write did not land."""
-    now = now_iso()
-    result = await occ_skip_on_conflict_bulk(
-        client,
-        vector_excludes=await vector_source_excludes(),
-        doc_ids=item_ids,
-        merger=lambda _id, _source: {'test_holdout': True, 'updated_at': now},
-        index=index,
-        refresh=True,
-        writer_id='holdout_freeze',
+    held = set((await items.item_keys_by_crop_id(session, project_id, selected)).values())
+    moves = _moves(held, await repo.load_groups(session, item.id, 'leak'))
+    wire_ids = await repo.member_wire_ids(session, project_id, 'item', [m.item_id for m in moves])
+    return Closure(
+        tuple(moves), image_id, item.id, tuple(sorted(wire_ids[m.item_id] for m in moves))
     )
-    unflagged = result['skipped_ids'] + [e['doc_id'] for e in result['errors']]
-    if unflagged:
-        raise RequestRejectedError(
-            status_code=502,
-            detail=(
-                f'holdout freeze incomplete: {len(unflagged)} of {len(item_ids)} items '
-                f'were not flagged (ids: {unflagged[:20]}); no record persisted, retry'
-            ),
-        )
 
 
 async def record_closure(
@@ -161,59 +180,52 @@ async def require_freezable(session: AsyncSession, project_id: uuid.UUID) -> Non
         raise _refuse(stale)
 
 
-MGET_CHUNK = 500
-
-
-async def _held_out(client: AsyncOpenSearch, index: str, ids: list[str]) -> set[str]:
-    held: set[str] = set()
-    for start in range(0, len(ids), MGET_CHUNK):
-        resp = await client.mget(
-            index=index,
-            body={'ids': ids[start : start + MGET_CHUNK]},
-            _source_includes=['test_holdout'],
-        )
-        held.update(
-            d['_id'] for d in resp['docs'] if d.get('found') and d['_source'].get('test_holdout')
-        )
-    return held
-
-
 async def absorb(
     session: AsyncSession,
-    client: AsyncOpenSearch,
     *,
-    index: str,
     project_id: uuid.UUID,
     run_id: uuid.UUID,
     leak: Collection[repo.GroupToWrite],
 ) -> int:
     """After a freeze: move the non-held-out members of mixed leak groups into the holdout.
 
-    Called by an item-level run before it flips current, inside its transaction. A project with no
-    frozen holdout absorbs nothing. The flag is set first (OCC writer, a failed write fails the
-    run), then the move rows and the ``holdout.near_dup_absorbed`` event are written with the
-    run's own transaction. Returns the number of items moved.
+    Called by an item-level run inside its transaction once its run rows are written and flipped
+    (lock order: the run rows first, then the item locks in ascending item key, the same as the
+    freeze's freeze row then items). A project with no frozen holdout absorbs nothing. Which
+    members are held out is read from the record (``item_state.holdout``); the moved items get a
+    ``holdout_frozen`` claim of the current freeze as one operation, chunk by chunk, then the move
+    rows and the ``holdout.near_dup_absorbed`` event, all in the run's transaction. Returns the
+    number of items moved.
     """
     freeze = await current_holdout_freeze(session, project_id)
     if freeze is None:
         return 0
     grouped = [g for g in leak if len(g.members) > 1]
-    held = await _held_out(client, index, sorted({m for g in grouped for m in g.members}))
-    moves: dict[str, Move] = {}
-    for group in grouped:
-        anchors = sorted(held.intersection(group.members))
-        if not anchors:
-            continue
-        for member in group.members:
-            if member not in held:
-                moves.setdefault(member, Move(member, anchors[0], group.lineage_id))
+    facts = await repo.member_facts(
+        session, project_id, 'item', {m for g in grouped for m in g.members}
+    )
+    moves = _moves({key for key, fact in facts.items() if fact.in_holdout}, grouped)
     if not moves:
         return 0
-    await flag_held_out(client, index, sorted(moves))
-    await record_moves(
-        session, project_id, freeze_id=freeze.id, run_id=run_id,
-        moves=sorted(moves.values(), key=lambda m: m.item_id),
-    )  # fmt: skip
+    params = {'freeze_id': str(freeze.id), 'run_id': str(run_id)}
+    op_id = await open_operation(
+        session, project_id, kind=FREEZE_OP_KIND, created_by=ABSORB_WRITER, params=params
+    )
+    build = await freeze_builder(project_id, freeze.id)(session, str(op_id))
+    context = await fold_context(session, project_id)
+    written = 0
+    for chunk in chunks(m.item_id for m in moves):
+        written += len(
+            (await write_chunk(session, project_id, chunk, build, context=context)).written
+        )
+    await save_label_operation(
+        session,
+        project_id,
+        op_id,
+        status='written',
+        params={**params, 'count': written, 'finished_at': now_iso()},
+    )
+    await record_moves(session, project_id, freeze_id=freeze.id, run_id=run_id, moves=moves)
     await apublish(
         'holdout.near_dup_absorbed',
         {'run_id': str(run_id), 'moved': len(moves), 'freeze_id': str(freeze.id)},

@@ -22,14 +22,12 @@ from src.services.near_duplicates.vectors import MemberDoc, fetch_members
 if TYPE_CHECKING:
     from collections.abc import Mapping
 
-    from opensearchpy import AsyncOpenSearch
-
     from src.db.repos.near_dup import StoredGroup
-    from src.services.near_duplicates.plan import LevelPlan
+    from src.services.near_duplicates.runs import Env
 
 
 class StaleEdgeError(RuntimeError):
-    """An edge names a member that has no vector in the index."""
+    """An edge names a member that has no vector any more."""
 
 
 @dataclass(frozen=True)
@@ -42,21 +40,21 @@ class Grouped:
 
 
 def _purpose_edges(
-    edges: list[tuple[str, str, float]],
+    edges: list[tuple[int, int, float]],
     cut: float,
-    decisions: Mapping[tuple[str, str], str],
-) -> dict[tuple[str, str], float]:
+    decisions: Mapping[tuple[int, int], str],
+) -> dict[tuple[int, int], float]:
     return rules.effective_edges(edges, cut, decisions)
 
 
 async def group_edges(
-    client: AsyncOpenSearch,
-    plan: LevelPlan,
-    edges: list[tuple[str, str, float]],
-    decisions: Mapping[tuple[str, str], str],
-    known: Mapping[str, MemberDoc] | None = None,
+    env: Env,
+    edges: list[tuple[int, int, float]],
+    decisions: Mapping[tuple[int, int], str],
+    known: Mapping[int, MemberDoc] | None = None,
 ) -> Grouped:
     """Components at the dedup and the leak cut; ``known`` spares a re-read of vectors in hand."""
+    plan = env.plan
     per_purpose = {'dedup': _purpose_edges(edges, plan.dedup_cosine, decisions)}
     if plan.has_leak:
         per_purpose['leak'] = _purpose_edges(edges, plan.leak_cosine, decisions)
@@ -65,15 +63,7 @@ async def group_edges(
     docs = dict(known or {})
     missing = wanted - docs.keys()
     if missing:
-        docs.update(
-            await fetch_members(
-                client,
-                index=plan.index,
-                field=plan.field,
-                ids=missing,
-                item=plan.is_item,
-            )
-        )
+        docs.update(await fetch_members(env, missing))
     lost = wanted - docs.keys()
     if lost:
         msg = f'{len(lost)} grouped members have no vector (first: {sorted(lost)[0]})'
@@ -99,8 +89,8 @@ def with_lineage(
 ) -> list[GroupToWrite]:
     """Rows to write: a group overlapping a parent group (Jaccard >= 0.5) keeps its lineage id,
     the others take one of the ``fresh`` ids (at least ``len(groups)`` of them)."""
-    new = {str(i): g.members for i, g in enumerate(groups)}
-    old = {str(i): g.members for i, g in enumerate(parent)}
+    new = {str(i): [str(m) for m in g.members] for i, g in enumerate(groups)}
+    old = {str(i): [str(m) for m in g.members] for i, g in enumerate(parent)}
     matched = match_groups(old, new).by_new
     out: list[GroupToWrite] = []
     for i, group in enumerate(groups):

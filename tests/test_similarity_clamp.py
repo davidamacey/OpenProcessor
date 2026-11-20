@@ -80,5 +80,5 @@ def test_exact_edges_clamped(monkeypatch):
             )
 
     monkeypatch.setattr(candidates, '_flat_index', lambda dim, use_gpu: _Index())
-    edges = candidates.exact_edges(['a', 'b'], np.ones((2, 3), np.float32), k=1, min_cosine=0.5)
+    edges = candidates.exact_edges([1, 2], np.ones((2, 3), np.float32), k=1, min_cosine=0.5)
     assert [e[2] for e in edges] == [1.0]

@@ -35,5 +35,4 @@ KINDS: tuple[JobKind, ...] = (
     _kind('near_dup_score', 'near_dup', auto_resume=True),
     _kind('near_dup_group', 'near_dup', auto_resume=False),
     _kind('near_dup_rescore', 'near_dup', auto_resume=True, max_queue_wait_s=3600),
-    _kind('near_dup_projection_sync', 'near_dup_projection', auto_resume=True),
 )

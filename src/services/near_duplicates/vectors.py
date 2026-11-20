@@ -1,124 +1,131 @@
-"""Read the vectors a near-duplicate run groups: by id (mget) or the whole level (PIT pages)."""
+"""Read the vectors a near-duplicate run groups, by member key.
+
+A project level reads its space's vector table on the record (``vector_stream``): a frame by its
+photo key, an item by its item key with the photo it stands on and its detector class. The core
+level reads the core global index (``env.core``): its member key is the image's
+``image_contents.id``, turned into the index's image id at this boundary and back.
+"""
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 
-from src.services.curation.clustering.vector_read import iter_vector_pages
+from src.db.repos import near_dup as repo
+from src.db.repos.vector_stream import (
+    read_items_by_keys,
+    read_items_of_photos,
+    read_vectors_by_keys,
+    stream_frame_vectors,
+)
 from src.services.near_duplicates.candidates import unit_rows
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterable
+    import uuid
+    from collections.abc import Iterable
 
-    from opensearchpy import AsyncOpenSearch
-
-    from src.services.curation.clustering.vector_read import VectorPage
+    from src.db.repos.vector_stream import ItemVector
+    from src.services.near_duplicates.runs import CoreSource, Env
 
 MGET_CHUNK = 500
-ITEM_FIELDS = ('image_id', 'detector_class_name')
-TERMS_CHUNK = 1000
+FRAME_BATCH = 20_000
 
 
 @dataclass(frozen=True)
 class MemberDoc:
-    """One group member: its id, unit vector, and for an item its image and detector class."""
+    """One group member: its key, unit vector, and for an item its photo key and detector class."""
 
-    member_id: str
+    member_id: int
     vector: np.ndarray
-    image_id: str | None = None
+    photo_key: int | None = None
     detector_class: str | None = None
 
 
-def _member(doc_id: str, source: dict[str, Any], field: str, *, item: bool) -> MemberDoc | None:
-    raw = source.get(field)
-    if not raw:
-        return None
+def project_source(env: Env) -> tuple[uuid.UUID, str, int]:
+    """The project, vector table and dimension a project level reads (fail closed otherwise)."""
+    if env.project_id is None or env.plan.vector_table is None:
+        msg = f'the {env.plan.level} level has no project vector table'
+        raise RuntimeError(msg)
+    return env.project_id, env.plan.vector_table, env.plan.dim
+
+
+def _item_member(item: ItemVector) -> MemberDoc:
     return MemberDoc(
-        doc_id,
-        unit_rows([raw])[0],
-        source.get('image_id') if item else None,
-        source.get('detector_class_name') if item else None,
+        item.item_key, unit_rows(item.vector.reshape(1, -1))[0], item.photo_key, item.detector_class
     )
 
 
-async def fetch_members(
-    client: AsyncOpenSearch, *, index: str, field: str, ids: Iterable[str], item: bool
-) -> dict[str, MemberDoc]:
-    """The members of ``ids`` that exist and carry a vector; the others are simply absent."""
-    wanted = sorted(set(ids))
-    found: dict[str, MemberDoc] = {}
-    includes = [field, *ITEM_FIELDS] if item else [field]
+async def _core_members(env: Env, core: CoreSource, keys: list[int]) -> dict[int, MemberDoc]:
+    async with env.scope() as session:
+        image_ids = await repo.core_image_ids(session, keys)
+    key_of = {image_id: key for key, image_id in image_ids.items()}
+    wanted = sorted(key_of)
+    found: dict[int, MemberDoc] = {}
     for start in range(0, len(wanted), MGET_CHUNK):
-        response = await client.mget(
-            index=index,
+        response = await core.client.mget(
+            index=core.index,
             body={'ids': wanted[start : start + MGET_CHUNK]},
-            _source_includes=includes,
+            _source_includes=[core.field],
         )
         for doc in response.get('docs') or []:
-            if not doc.get('found'):
-                continue
-            member = _member(doc['_id'], doc.get('_source') or {}, field, item=item)
-            if member is not None:
-                found[member.member_id] = member
+            raw = (doc.get('_source') or {}).get(core.field) if doc.get('found') else None
+            if raw:
+                key = key_of[doc['_id']]
+                found[key] = MemberDoc(key, unit_rows([raw])[0])
     return found
 
 
-def _page_members(page: VectorPage, *, item: bool) -> list[MemberDoc]:
-    unit = unit_rows(page.matrix)
-    return [
-        MemberDoc(
-            doc_id,
-            unit[row],
-            source.get('image_id') if item else None,
-            source.get('detector_class_name') if item else None,
+async def fetch_members(env: Env, keys: Iterable[int]) -> dict[int, MemberDoc]:
+    """The members of ``keys`` that exist and carry a vector; the others are simply absent."""
+    wanted = sorted(set(keys))
+    if not wanted:
+        return {}
+    if env.core is not None:
+        return await _core_members(env, env.core, wanted)
+    project, table, dim = project_source(env)
+    async with env.scope() as session:
+        if env.plan.is_item:
+            items = await read_items_by_keys(
+                session, project, table=table, dim=dim, item_keys=wanted
+            )
+            return {i.item_key: _item_member(i) for i in items}
+        vectors = await read_vectors_by_keys(session, project, table=table, dim=dim, keys=wanted)
+    return {key: MemberDoc(key, unit_rows(v.reshape(1, -1))[0]) for key, v in vectors.items()}
+
+
+async def all_frames(env: Env) -> dict[int, MemberDoc]:
+    """Every frame of the level's space that has a vector, read in photo-key batches."""
+    project, _table, _dim = project_source(env)
+    found: dict[int, MemberDoc] = {}
+    after = 0
+    while True:
+        async with env.scope() as session:
+            block = await stream_frame_vectors(
+                session, project, env.plan.space_key, after, FRAME_BATCH
+            )
+        if not block.photo_keys:
+            return found
+        unit = unit_rows(block.matrix)
+        found.update((k, MemberDoc(k, unit[row])) for row, k in enumerate(block.photo_keys))
+        after = block.photo_keys[-1]
+
+
+async def items_of_photos(env: Env, photo_keys: Iterable[int]) -> list[MemberDoc]:
+    """Every item with a vector that stands on one of ``photo_keys``."""
+    project, table, dim = project_source(env)
+    async with env.scope() as session:
+        items = await read_items_of_photos(
+            session, project, table=table, dim=dim, photo_keys=sorted(set(photo_keys))
         )
-        for row, (doc_id, source) in enumerate(zip(page.ids, page.sources, strict=True))
-    ]
+    return [_item_member(i) for i in items]
 
 
-async def scan_members(
-    client: AsyncOpenSearch, *, index: str, field: str, item: bool
-) -> AsyncIterator[list[MemberDoc]]:
-    """Pages of every member of the index that has a vector."""
-    async for page in iter_vector_pages(
-        client,
-        index=index,
-        field=field,
-        query={'exists': {'field': field}},
-        source=ITEM_FIELDS if item else (),
-    ):
-        yield _page_members(page, item=item)
-
-
-def stack(members: Iterable[MemberDoc]) -> tuple[list[str], np.ndarray]:
-    """Members sorted by id, with their vectors as one matrix."""
+def stack(members: Iterable[MemberDoc]) -> tuple[list[int], np.ndarray]:
+    """Members sorted by key, with their vectors as one matrix."""
     ordered = sorted(members, key=lambda m: m.member_id)
     if not ordered:
         return [], np.zeros((0, 0), dtype=np.float32)
     return [m.member_id for m in ordered], np.stack([m.vector for m in ordered])
-
-
-async def scan_items_of_images(
-    client: AsyncOpenSearch, *, index: str, field: str, image_ids: Iterable[str]
-) -> list[MemberDoc]:
-    """Every item with a vector that stands on one of ``image_ids``."""
-    wanted = sorted(set(image_ids))
-    found: list[MemberDoc] = []
-    for start in range(0, len(wanted), TERMS_CHUNK):
-        query = {
-            'bool': {
-                'filter': [
-                    {'terms': {'image_id': wanted[start : start + TERMS_CHUNK]}},
-                    {'exists': {'field': field}},
-                ]
-            }
-        }
-        async for page in iter_vector_pages(
-            client, index=index, field=field, query=query, source=ITEM_FIELDS
-        ):
-            found.extend(_page_members(page, item=True))
-    return found

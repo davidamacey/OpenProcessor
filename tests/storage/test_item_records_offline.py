@@ -16,12 +16,14 @@ from sqlalchemy.dialects import postgresql
 
 from src.db.models.item_state import ItemStateRow
 from src.db.repos.item_records import ItemStateRecord, load_item_records
+from src.db.repos.near_dup import PhotoGroup
 
 
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 NOW = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+PROJECT = uuid.UUID(int=77)
 ADDED_BY_0011 = {
     'detector_class_name',
     'detector_confidence',
@@ -34,6 +36,12 @@ ADDED_BY_0011 = {
 class _Row:
     def __init__(self, **values: Any) -> None:
         self._mapping = values
+
+    def __getattr__(self, name: str) -> Any:
+        try:
+            return self._mapping[name]
+        except KeyError:
+            raise AttributeError(name) from None
 
 
 class _Session:
@@ -64,6 +72,7 @@ def _state_row(item_key: int, photo_key: int = 100) -> dict[str, Any]:
         **flags,
         **numbers,
         'item_key': item_key,
+        'project_id': PROJECT,
         'item_crop_id': uuid.UUID(int=item_key),
         'image_id': uuid.UUID(int=photo_key),
         'photo_source': 'camera',
@@ -106,11 +115,26 @@ def test_no_keys_means_no_statement() -> None:
 def test_every_family_is_one_statement_by_set_never_one_per_item() -> None:
     session = _Session([_state_row(1), _state_row(2), _state_row(3)])
     _run(session, [1, 2, 3])
-    assert len(session.statements) == 12
+    assert len(session.statements) == 13
     for statement in session.statements:
         assert '= ANY' in statement
     assert 'FROM item_state AS s JOIN photos AS p' in session.statements[0]
     assert 'LEFT OUTER JOIN project_classes AS c' in session.statements[0]
+
+
+def test_the_near_dup_group_of_a_page_is_one_read_and_mapped_to_its_item() -> None:
+    lineage = uuid.UUID(int=500)
+    group_row = {'key': 2, 'lineage_id': lineage, 'member_count': 3, 'is_representative': False}
+    session = _Session([_state_row(1), _state_row(2), _state_row(3)], *[[]] * 11, [group_row])
+    records = _run(session, [1, 2, 3])
+    reads = [s for s in session.statements if 'near_dup_members' in s]
+    assert len(reads) == 1
+    assert "r.level = 'item'" in reads[0]
+    assert 'r.project_id = %(project)s' in reads[0]
+    by_key = {r.item_key: r.near_dup for r in records}
+    assert by_key[1] is None
+    assert by_key[3] is None
+    assert by_key[2] == PhotoGroup(lineage, 3, False)
 
 
 def test_the_wire_keys_never_leave_through_the_record_ids() -> None:

@@ -185,9 +185,6 @@ def test_a_queue_of_a_family_that_has_not_moved_is_refused_naming_it(client) -> 
     disagreements = client.get(f'{SCOPED}/review/disagreements')
     assert disagreements.status_code == 400
     assert 'probe' in disagreements.json()['detail']
-    near = client.get(f'{SCOPED}/review/to_label', params={'hide_near_duplicates': 'true'})
-    assert near.status_code == 400
-    assert 'near duplicates' in near.json()['detail']
     locate = client.get(
         f'{SCOPED}/review/disagreements/locate', params={'crop_id': client.crops['l1'].hex}
     )

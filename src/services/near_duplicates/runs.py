@@ -1,8 +1,7 @@
 """Write a grouping run and flip it current, in one transaction.
 
 The flip is the only place a run becomes ``current``: the old current run is superseded, the
-new one finished with its counters, the projection task queued (``near_dup_run``) and the
-``near_dup.run`` event written, all or nothing. Older runs beyond the retention are pruned.
+new one finished with its counters and the ``near_dup.run`` event written, all or nothing. Older runs beyond the retention are pruned.
 """
 
 from __future__ import annotations
@@ -31,19 +30,30 @@ type SessionScope = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 
 @dataclass(frozen=True)
-class Env:
-    """Everything a run needs: how to open a scoped session, the client, the plan.
+class CoreSource:
+    """Where the core level reads its vectors and projects its groups: the core global index."""
 
-    The core level has no project and no profile (``None`` for both): its session is a core or
-    deployment scope and its plan is :func:`~src.services.near_duplicates.plan.core_plan`.
+    client: AsyncOpenSearch
+    index: str
+    field: str
+
+
+@dataclass(frozen=True)
+class Env:
+    """Everything a run needs: how to open a scoped session, the plan, and where vectors come from.
+
+    A project level reads the record (its space's vector table, ``plan.vector_table``) and needs no
+    search client. The core level has no project and no profile (``None`` for both): its session is
+    a core or deployment scope, its plan is :func:`~src.services.near_duplicates.plan.core_plan`
+    and ``core`` names the core global index; only :func:`core_group.core_env` sets it.
     """
 
     scope: SessionScope
-    client: AsyncOpenSearch
     project_id: uuid.UUID | None
     profile: ActiveProfile | None
     plan: LevelPlan
     job_id: uuid.UUID | None
+    core: CoreSource | None = None
 
 
 @dataclass(frozen=True)
@@ -105,18 +115,16 @@ async def write_and_flip(
         await repo.write_groups(session, run_id, 'leak', leak)
         run = await repo.get_run(session, run_id)
         assert run is not None  # inserted above
-        if env.plan.is_item:
-            assert env.project_id is not None  # an item run is always a project run
-            counters['holdout_absorbed'] = await absorb(
-                session,
-                env.client,
-                index=env.plan.index,
-                project_id=env.project_id,
-                run_id=run_id,
-                leak=leak,
-            )
         await repo.flip_current(session, run, counters)
         await repo.prune_runs(session, env.project_id, env.plan.level, rules.KEPT_SUPERSEDED_RUNS)
+        if env.plan.is_item:
+            # After every run row: the absorb's item locks come last (lock order, absorb's doc).
+            assert env.project_id is not None  # an item run is always a project run
+            counters['holdout_absorbed'] = await absorb(
+                session, project_id=env.project_id, run_id=run_id, leak=leak
+            )
+            if counters['holdout_absorbed']:
+                await repo.finish_run(session, run_id, counters, status='current')
         if env.project_id is not None:  # a core run has no project stream to publish on
             await apublish(
                 'near_dup.run',

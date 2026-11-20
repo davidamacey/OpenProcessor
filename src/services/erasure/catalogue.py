@@ -96,8 +96,6 @@ CATALOGUE: tuple[Entry, ...] = (
     Entry('near_dup_edges', 'a_id', 'explicit'),
     Entry('near_dup_edges', 'b_id', 'explicit'),
     Entry('holdout_near_dup_moves', 'item_id', 'explicit', 'items'),
-    Entry('near_dup_decisions', 'a_id', 'explicit'),
-    Entry('near_dup_decisions', 'b_id', 'explicit'),
     Entry('near_dup_pending', 'member_id', 'explicit'),
     Entry('dataset_import_images', 'image_id', 'explicit'),
     Entry('ingest_source_files', 'image_id', 'explicit'),

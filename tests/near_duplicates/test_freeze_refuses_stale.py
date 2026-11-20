@@ -6,29 +6,25 @@ current item-level run to pull in (and is refused without one); a re-freeze is r
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
+import pytest_asyncio
 
 from src.core.exceptions import RequestRejectedError
 from src.db.session import async_session_factory
-from src.services.near_duplicates import holdout, status
+from src.services.near_duplicates import holdout
 from src.services.near_duplicates.build import full_build
-from src.services.near_duplicates.pending import enqueue_pending
+from src.services.near_duplicates.pending import enqueue_keys
 
-from .engine import IMAGES, image_docs, make_env, plan
+from .engine import make_env, patch_space_resolution, seed_images
 from .test_holdout_near_duplicates import _make_freeze
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
 
 
-@pytest.fixture(autouse=True)
-def _space(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def resolved(_target, _key=None):
-        return SimpleNamespace(space_key=plan().space_key)
-
-    monkeypatch.setattr(status, 'embedding_space', resolved)
+@pytest_asyncio.fixture(autouse=True)
+async def _space(project, monkeypatch: pytest.MonkeyPatch) -> None:
+    await patch_space_resolution(monkeypatch, project)
 
 
 async def _refusal(project, check=None) -> dict:
@@ -41,7 +37,8 @@ async def _refusal(project, check=None) -> dict:
 
 
 async def _build_both_levels(pg, project) -> None:
-    env, _ = await make_env(pg, project, {IMAGES: image_docs({'g': ['a1', 'a2']}, ['s1'])})
+    lib = await seed_images(pg, project, {'g': ['a1', 'a2']}, ['s1'])
+    env = await make_env(pg, lib)
     await full_build(env)
     # an empty item level that is current, so only the case under test is stale
     from .test_item_level_chain import _build_item_run
@@ -60,9 +57,10 @@ async def test_a_project_with_no_run_is_refused_and_names_the_levels(pg, project
 
 
 async def _enqueue_pending(pg, project) -> None:
-    env, _ = await make_env(pg, project, {IMAGES: {}})
+    lib = await seed_images(pg, project, {}, ['a1'])
+    env = await make_env(pg, lib)
     async with env.scope() as session:
-        await enqueue_pending(session, project, 'image', ['a1'], 'vector_changed')
+        await enqueue_keys(session, project, 'image', [lib.photos['a1']], 'vector_changed')
 
 
 async def test_pending_rows_refuse(pg, project) -> None:

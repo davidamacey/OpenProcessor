@@ -106,9 +106,9 @@ def product_groups(x: np.ndarray, cut: float) -> list[list[int]]:
     from src.domain.near_dup import group_members
 
     i, j = edges_from_vectors(x, floor=cut).at(cut)
-    edges = {(f'{a:09d}', f'{b:09d}'): 1.0 for a, b in zip(i.tolist(), j.tolist(), strict=True)}
+    edges = {(int(a), int(b)): 1.0 for a, b in zip(i.tolist(), j.tolist(), strict=True)}
     found = group_members(edges, max_group_size=x.shape[0]).groups
-    return [[int(m) for m in g] for g in found]
+    return [list(g) for g in found]
 
 
 def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:

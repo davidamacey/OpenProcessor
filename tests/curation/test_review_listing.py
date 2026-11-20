@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import pytest
 
-from src.db.queries.item_filter import FilterNotMovedError
 from src.services.curation.review_filters import ReviewFilters
 from src.services.curation.review_listing import review_filter
 
@@ -54,8 +53,3 @@ def test_a_non_finite_floor_is_refused() -> None:
 def test_combine_conflict_is_a_state_column() -> None:
     _, extra = review_filter('to_label', ReviewFilters(combine_conflict=True))
     assert extra == ['s.combine_conflict']
-
-
-def test_hiding_near_duplicates_names_the_family_not_moved() -> None:
-    with pytest.raises(FilterNotMovedError, match='near duplicates'):
-        review_filter('to_label', ReviewFilters(hide_near_duplicates=True))

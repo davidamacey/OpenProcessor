@@ -17,6 +17,10 @@ from typing import TYPE_CHECKING, Any, Final
 from sqlalchemy import text
 
 from src.db.queries.item_filter import item_filter_sql, set_fields, visibility_clauses
+from src.db.queries.item_filter.near_dups import (
+    photo_clauses as near_dup_photo_clauses,
+    split_group_fields,
+)
 from src.db.queries.item_filter.photos import PhotoBinder, in_box, photo_clauses, split_photo_fields
 from src.db.queries.keyset import before_clause, column_label, order_terms
 from src.db.queries.totals import scalar_in_budget
@@ -106,6 +110,7 @@ def translate_filter(
         ValueError: a malformed band or id.
     """
     photo_part, item_part = split_photo_fields(f)
+    group_part, item_part = split_group_fields(item_part)
     binder = PhotoBinder()
     conjuncts = photo_clauses(
         photo_part,
@@ -115,6 +120,7 @@ def translate_filter(
         capture=capture,
         policy=scope.location_policy or 'store',
     )
+    conjuncts.extend(near_dup_photo_clauses(group_part, binder, key=key, project=scope.project_id))
     if not set_fields(item_part):
         return PhotoFilterSql(conjuncts, '', binder.params)
     extra = visibility_clauses(

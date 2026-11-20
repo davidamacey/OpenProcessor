@@ -518,23 +518,6 @@
     },
     {
       "auto_resume": true,
-      "exclusive_group": "near_dup_projection",
-      "exclusive_scope": "level",
-      "gpu_affinity": "none",
-      "hard_limit_s": 11700,
-      "max_attempts": 3,
-      "max_queue_wait_s": 86400,
-      "name": "near_dup_projection_sync",
-      "pausable": false,
-      "project_scope": "project",
-      "queue": "jobs",
-      "runtime": "python",
-      "slice_s": null,
-      "soft_limit_s": 10800,
-      "task_name": "op.near_dup.projection_sync"
-    },
-    {
-      "auto_resume": true,
       "exclusive_group": "near_dup",
       "exclusive_scope": "level",
       "gpu_affinity": "none",

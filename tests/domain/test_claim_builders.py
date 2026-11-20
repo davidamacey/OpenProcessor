@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 import pytest
@@ -94,7 +95,7 @@ def test_discard_variants() -> None:
             ClaimKind.HOLDOUT_FROZEN,
         ),
         (
-            cb.duplicate_verdict('a', 'b', level='crop', decision='same'),
+            cb.duplicate_verdict('a', 'b', verdict_id=uuid.uuid4(), level='crop', decision='same'),
             ClaimKind.DUPLICATE_VERDICT,
         ),
     ],

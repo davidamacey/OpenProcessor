@@ -42,6 +42,7 @@ from src.db.repos.results import ResultWrite
 from src.db.repos.vectors import delete_box_vectors_of_items, delete_vectors
 from src.domain.claim_match import DetectionRef, match_items
 from src.domain.embedding_spaces import Target
+from src.services.near_duplicates.pending import enqueue_keys
 from src.services.record.apply import apply
 
 
@@ -182,6 +183,9 @@ async def _delete_vanished(
         session, lock_key, [s for s in spaces if s.target is Target.BOX], vanished
     )
     await delete_items(session, vanished)
+    # An item has no foreign key to the runs that group it (a member is a bare key), so its groups
+    # learn of the delete from a pending row: the next rescore drops the member and regroups.
+    await enqueue_keys(session, project, 'item', vanished, 'deleted')
     return tuple(sorted(vanished))
 
 

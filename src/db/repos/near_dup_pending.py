@@ -37,7 +37,7 @@ async def enqueue_pending(
     session: AsyncSession,
     project_id: uuid.UUID | None,
     level: str,
-    member_ids: Iterable[str],
+    member_ids: Iterable[int],
     reason: str,
 ) -> int:
     """Mark members stale; returns how many distinct members were written.
@@ -70,7 +70,7 @@ async def enqueue_pending(
 
 @dataclass(frozen=True)
 class ClaimedMember:
-    member_id: str
+    member_id: int
     reason: str
 
 
@@ -98,7 +98,7 @@ async def claim_pending(
     return [ClaimedMember(r.member_id, r.reason) for r in rows]
 
 
-async def drain_claimed(session: AsyncSession, job_id: uuid.UUID, member_ids: Iterable[str]) -> int:
+async def drain_claimed(session: AsyncSession, job_id: uuid.UUID, member_ids: Iterable[int]) -> int:
     """Delete the rows ``job_id`` still holds for ``member_ids``; a row re-enqueued meanwhile was
     released from the claim by :func:`enqueue_pending` and stays."""
     ids = list(member_ids)
@@ -115,13 +115,13 @@ async def drain_claimed(session: AsyncSession, job_id: uuid.UUID, member_ids: It
 
 
 async def expire_claimed(
-    session: AsyncSession, job_id: uuid.UUID, member_ids: Iterable[str], max_age: dt.timedelta
-) -> list[str]:
+    session: AsyncSession, job_id: uuid.UUID, member_ids: Iterable[int], max_age: dt.timedelta
+) -> list[int]:
     """Delete the rows ``job_id`` holds for ``member_ids`` that were enqueued more than
     ``max_age`` ago; returns their member ids (a re-enqueue re-ages a row, so only a member
     that stayed unresolved the whole time expires)."""
     ids = list(member_ids)
-    expired: list[str] = []
+    expired: list[int] = []
     for start in range(0, len(ids), CHUNK):
         rows = await session.execute(
             delete(NearDupPending)

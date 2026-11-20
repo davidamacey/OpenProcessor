@@ -9,5 +9,4 @@ ROUTES: dict[str, str] = {
     'op.near_dup.score': TaskQueues.JOBS,
     'op.near_dup.group': TaskQueues.JOBS,
     'op.near_dup.rescore': TaskQueues.JOBS,
-    'op.near_dup.projection_sync': TaskQueues.JOBS,
 }

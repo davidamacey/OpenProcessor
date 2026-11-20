@@ -140,9 +140,9 @@ def test_search_text_no_hits_returns_empty(app_client: _Client):
 
 
 def test_search_text_a_filter_that_has_not_moved_is_400(app_client: _Client):
-    resp = app_client.get(TEXT, params={'q': 'truck', 'hide_near_duplicates': 'true'})
+    resp = app_client.get(TEXT, params={'q': 'truck', 'cluster_uid': CROP})
     assert resp.status_code == 400
-    assert 'hide_near_duplicates' in resp.text
+    assert 'cluster_uids' in resp.text
 
 
 def test_search_text_503_hides_the_exception_text(

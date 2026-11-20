@@ -12,14 +12,15 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from curation.photo_world import BASE, ScriptedImages, card, images_client, located, page
-from src.db.queries.item_filter import FilterNotMovedError, FilterScope
+from src.db.queries.item_filter import FilterNotMovedError, FilterScope, near_dups
 from src.db.repos import photo_reads
 from src.db.repos.item_reads import HiddenResult
+from src.db.repos.near_dup import PhotoGroup
 from src.db.repos.photo_reads import PhotoLocation
 from src.domain.image_query import ImageQuery, ImageQueryError, ImageViewParams
 from src.domain.item_filter import ItemFilter
 from src.domain.list_totals import Total
-from src.schemas.curation.images import ImagePage
+from src.schemas.curation.images import ImageNearDup, ImagePage
 from src.services.curation import image_view
 from src.services.curation.list_counts import CarriedCounts
 from src.services.curation.list_cursor import CursorError, decode_cursor_state
@@ -53,6 +54,12 @@ class Reads:
         self.counted = 0
         self.total = Total.exact(0)
         self.located = PhotoLocation(exists=False)
+        self.groups: dict[int, dict[str, PhotoGroup]] = {}
+        self.group_reads: list[list[int]] = []
+
+    async def photo_groups(self, _s: Any, _p: Any, keys: Any) -> dict[int, dict[str, PhotoGroup]]:
+        self.group_reads.append(sorted(keys))
+        return self.groups
 
     async def page_rows(self, _s: Any, segment: Any, flt: Any, **kw: Any) -> list[dict[str, Any]]:
         self.segments.append((segment, kw['limit']))
@@ -100,6 +107,7 @@ def reads(monkeypatch: pytest.MonkeyPatch) -> Reads:
         'hidden_in_record': hidden,
     }.items():  # fmt: skip
         monkeypatch.setattr(image_view, name, value)
+    monkeypatch.setattr(image_view.near_dup_repo, 'photo_groups', r.photo_groups)
     for name, value in {
         'page_rows': r.page_rows, 'count_photos': count, 'photo_totals': totals,
         'analyser_names': names, 'locate_photo': locate, 'pin_image_ids': wire_id,
@@ -142,9 +150,50 @@ async def test_an_unknown_sort_is_refused(reads: Reads) -> None:
 
 
 @pytest.mark.asyncio
-async def test_near_dup_waits_for_its_tables(reads: Reads) -> None:
-    with pytest.raises(FilterNotMovedError, match='near_dup'):
-        await image_view.image_page(SESSION, _q(near_dup='member'), 'store')
+async def test_the_near_dup_view_is_a_photo_conjunct_on_the_current_image_run(
+    reads: Reads,
+) -> None:
+    await image_view.image_page(SESSION, _q(near_dup='member'), 'store')
+    (clause,) = [c for c in reads.filters[-1].photo if 'near_dup_members' in c]
+    assert clause == near_dups.view_clause('member', key='p.photo_key', project='p.project_id')
+    assert "r.level = 'image' AND r.status = 'current'" in clause
+    assert 'NOT m.is_representative' in clause
+
+
+@pytest.mark.asyncio
+async def test_a_page_of_cards_reads_the_near_duplicate_groups_once_for_the_whole_page(
+    reads: Reads,
+) -> None:
+    reads.rows['v'] = [_row(9), _row(8)]
+    lineage = uuid.UUID(int=500)
+    reads.groups = {
+        9: {'dedup': PhotoGroup(lineage, 4, True)},
+        8: {'leak': PhotoGroup(uuid.UUID(int=501), 2, False)},
+    }
+    got = await image_view.image_page(SESSION, _q(), 'store')
+    assert reads.group_reads == [[8, 9]]
+    first, second = got.items
+    assert first.near_dup == ImageNearDup(
+        group_id=str(lineage), purpose='dedup', size=4, is_representative=True
+    )
+    assert second.near_dup == ImageNearDup(group_id=str(uuid.UUID(int=501)), purpose='leak')
+
+
+@pytest.mark.asyncio
+async def test_a_dedup_group_wins_over_a_leak_group_and_a_photo_in_none_serves_null(
+    reads: Reads,
+) -> None:
+    reads.rows['v'] = [_row(9), _row(8)]
+    reads.groups = {
+        9: {
+            'leak': PhotoGroup(uuid.UUID(int=501), 2, False),
+            'dedup': PhotoGroup(uuid.UUID(int=500), 3, False),
+        }
+    }
+    got = await image_view.image_page(SESSION, _q(), 'store')
+    assert got.items[0].near_dup is not None
+    assert got.items[0].near_dup.purpose == 'dedup'
+    assert got.items[1].near_dup is None
 
 
 @pytest.mark.asyncio
@@ -281,7 +330,7 @@ def test_the_gallery_route_serves_the_capped_total_and_no_join_note(
 
 
 @pytest.mark.parametrize(
-    'error', [ImageQueryError('bad sort'), FilterNotMovedError('near_dups', ('near_dup',))]
+    'error', [ImageQueryError('bad sort'), FilterNotMovedError('clusters', ('cluster_uids',))]
 )
 def test_a_refused_query_is_a_400(
     client: TestClient, script: ScriptedImages, error: Exception

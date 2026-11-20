@@ -24,7 +24,7 @@ from typing import TYPE_CHECKING, Any
 from opensearchpy.exceptions import OpenSearchException
 
 from src.clients import photo_path
-from src.config.curation_accessors import images_index
+from src.config.curation_accessors import images_index, items_index
 from src.config.env import EnvError
 from src.config.project_context import current_project_key
 from src.core.logging import get_logger
@@ -44,6 +44,18 @@ _BULK_PAGE = 500
 _MAX_ROUNDS = 4
 
 Deletable = Callable[[str, dict[str, Any]], Awaitable[bool]]
+
+
+def _near_dup_level(index: str) -> str:
+    """The near-duplicate level of the bound project's images or items index (fail closed)."""
+    if index == images_index():
+        return 'image'
+    if index == items_index():
+        return 'item'
+    msg = f'index {index!r} is not an images or items index of the bound project'
+    raise ValueError(msg)
+
+
 """Called with a document's id and fresh ``_source``; ``True`` keeps it on the
 delete list. Async so a predicate may consult the index (an image is only
 deletable while no item stands on it)."""
@@ -130,7 +142,7 @@ async def _delete_round(
     if not body:
         return deleted, gone, []
     try:
-        level = near_dup_pending.level_of_index(index)
+        level = _near_dup_level(index)
         await near_dup_pending.enqueue_pending_bound(level, targets, 'deleted')
         if level == 'item':
             # The images docs list their items; a listed item is never deleted first (a crash in

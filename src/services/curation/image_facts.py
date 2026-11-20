@@ -4,9 +4,16 @@ the URLs of its pixels. Shared by the gallery card, the single-image view and th
 from __future__ import annotations
 
 import posixpath
+from typing import TYPE_CHECKING
 
 from src.domain.location_policy import COARSE_DECIMALS
-from src.schemas.curation.images import ImageLocation
+from src.schemas.curation.images import ImageLocation, ImageNearDup
+
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from src.db.repos.near_dup import PhotoGroup
 
 
 def stored_file_name(source_identifier: str | None, storage_key: str) -> str:
@@ -35,3 +42,20 @@ def thumbnail_url(prefix: str, image_id: str) -> str:
 
 def file_url(prefix: str, image_id: str) -> str:
     return f'{prefix}/images/{image_id}/file'
+
+
+def near_dup_of(groups: Mapping[str, PhotoGroup] | None) -> ImageNearDup | None:
+    """The card's near-duplicate block: the dedup group when the photo is in one, else the leak
+    group; ``None`` for a photo in neither. A leak group serves no size or role."""
+    if not groups:
+        return None
+    if (dedup := groups.get('dedup')) is not None:
+        return ImageNearDup(
+            group_id=str(dedup.lineage_id),
+            purpose='dedup',
+            size=dedup.group_size,
+            is_representative=dedup.is_representative,
+        )
+    if (leak := groups.get('leak')) is not None:
+        return ImageNearDup(group_id=str(leak.lineage_id), purpose='leak')
+    return None

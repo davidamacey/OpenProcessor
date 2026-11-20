@@ -7,6 +7,7 @@ in ``[0, 1]``) in the frame of the photo's decode (``subject_frame`` on the clai
 
 from __future__ import annotations
 
+import uuid
 from typing import Any, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, field_validator
@@ -241,6 +242,10 @@ class CombineConflict(Payload):
 
 
 class DuplicateVerdict(Payload):
+    """``id`` is the verdict's wire id (``NearDupDecisionView.id``, the ``DELETE`` path), minted at
+    the act: the claim id is an integer key and never leaves the server."""
+
+    id: uuid.UUID
     level: Literal['image', 'crop']
     decision: Literal['same', 'different']
 

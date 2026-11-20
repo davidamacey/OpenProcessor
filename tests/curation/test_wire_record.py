@@ -22,6 +22,7 @@ from src.db.repos.item_records import (
     ScoreRecord,
     TextLineRecord,
 )
+from src.db.repos.near_dup import PhotoGroup
 from src.routers.curation._item_models import ItemDoc
 from src.services.curation.wire import (
     ITEM_WIRE_KEYS,
@@ -232,3 +233,15 @@ def test_a_page_is_served_in_the_order_of_its_records() -> None:
     second = _record(crop_id=uuid.UUID(int=2), state=_state(crop_id=uuid.UUID(int=2)))
     pages = serialize_records([second, first])
     assert [p['crop_id'] for p in pages] == [uuid.UUID(int=2).hex, uuid.UUID(int=1).hex]
+
+
+def test_the_item_serves_its_near_dup_group_from_the_record() -> None:
+    lineage = uuid.UUID(int=500)
+    grouped = serialize_record(_record(near_dup=PhotoGroup(lineage, 3, False)), api_prefix='/p')
+    assert grouped['near_dup_group_id'] == lineage.hex
+    assert grouped['near_dup_group_size'] == 3
+    assert grouped['near_dup_is_representative'] is False
+    alone = serialize_record(_record(), api_prefix='/p')
+    assert alone['near_dup_group_id'] is None
+    assert alone['near_dup_group_size'] is None
+    assert alone['near_dup_is_representative'] is None

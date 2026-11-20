@@ -97,10 +97,14 @@ class World:
             self.calls.append(('delete_items', list(keys)))
             return len(keys)
 
+        async def enqueue_keys(_s: Any, project: Any, level: str, keys: Any, reason: str) -> int:
+            self.calls.append(('enqueue_keys', (project, level, list(keys), reason)))
+            return len(keys)
+
         fakes = (
             lock_photos, load_photos, load_subject_claims_of_photos, item_keys_by_crop_id,
             insert_items, item_keys_of_photos, apply, list_spaces, delete_vectors,
-            delete_box_vectors_of_items, delete_items,
+            delete_box_vectors_of_items, delete_items, enqueue_keys,
         )  # fmt: skip
         for fake in fakes:
             monkeypatch.setattr(attach_module, fake.__name__, fake)
@@ -205,6 +209,20 @@ def test_a_vanished_item_goes_with_its_vectors_in_the_item_spaces_only(world: Wo
     assert world.call('delete_vectors') == (LOCK_KEY, ['clip'], [9])
     assert world.call('delete_items') == [9]
     assert out.deleted == (9,)
+
+
+def test_a_vanished_item_is_marked_deleted_for_the_item_level_rescore(world: World) -> None:
+    world.items['gone'] = (9, PHOTO)
+    world.vanish = (9,)
+    _run(world, {})
+    assert world.call('enqueue_keys') == (PROJECT, 'item', [9], 'deleted')
+    names = [n for n, _ in world.calls]
+    assert names.index('delete_items') < names.index('enqueue_keys')
+
+
+def test_nothing_is_marked_when_no_item_vanished(world: World) -> None:
+    _run(world, {PHOTO: [_found('new')]})
+    assert not world.called('enqueue_keys')
 
 
 def test_a_vanished_items_box_vectors_go_by_its_boxes_before_the_item_row(world: World) -> None:

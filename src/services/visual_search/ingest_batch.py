@@ -81,12 +81,15 @@ async def _claim_contents(
     documents: list[dict[str, Any]],
     face_documents: list[dict[str, Any]],
     contents: dict[str, ContentRef],
+    *,
+    refuse_duplicates: bool,
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]]]:
     """Store the exact content of each document in one transaction, before its images document.
 
-    Returns ``(documents, face documents, duplicates, errors)`` without the images that lost:
-    content a concurrent request (or an earlier image of this batch) stored first are duplicates of
-    that image, and an image id that already holds other bytes is refused.
+    Returns ``(documents, face documents, duplicates, errors)`` without the images that lost: an
+    image id that already holds other bytes is refused, and when ``refuse_duplicates`` is set,
+    content a concurrent request (or an earlier image of this batch) stored first is a duplicate
+    of that image. Otherwise such a copy is kept and gets no row: the holder's row stands for it.
     """
     from src.services.near_duplicates import content_key
 
@@ -96,14 +99,15 @@ async def _claim_contents(
             for d in documents
         ]
     )
-    lost = claims.duplicates.keys() | claims.conflicts.keys()
+    refused = claims.duplicates if refuse_duplicates else {}
+    lost = refused.keys() | claims.conflicts.keys()
     duplicates = [
         {
             'image_id': image_id,
             'existing_image_id': verdict.holder,
             'imohash': next(d['imohash'] for d in documents if d['image_id'] == image_id),
         }
-        for image_id, verdict in claims.duplicates.items()
+        for image_id, verdict in refused.items()
     ]
     errors = [{'image_id': i, 'error': why} for i, why in claims.conflicts.items()]
     return (
@@ -226,10 +230,11 @@ class IngestBatchMixin:
             datetime.now(UTC).isoformat(),
         )
 
-        # Step 4b: Store each image's exact content, one transaction for the batch. An image whose
-        # bytes a concurrent request stored first is a duplicate of that image, not indexed twice.
+        # Step 4b: Store each image's exact content, one transaction for the batch. When skipping
+        # duplicates, an image whose bytes a concurrent request stored first is a duplicate of that
+        # image, not indexed twice.
         claimed_away: set[str] = set()
-        if skip_duplicates and documents:
+        if documents:
             offered = {d['image_id'] for d in documents}
             documents, face_documents, raced, refused = await _claim_contents(
                 documents,
@@ -238,6 +243,7 @@ class IngestBatchMixin:
                     img[1]: contents[i]
                     for img, i in zip(to_process, to_process_indices, strict=True)
                 },
+                refuse_duplicates=skip_duplicates,
             )
             duplicates += raced
             errors += refused

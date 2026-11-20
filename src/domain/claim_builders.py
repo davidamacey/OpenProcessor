@@ -39,6 +39,7 @@ from src.domain.claims import ClaimDraft, Subject
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Collection, Iterable, Sequence
 
     from src.domain.claim_payloads import Box4
@@ -146,6 +147,11 @@ class LiveOperation:
 
 def withdraw(claim_id: int, view: ItemView, *, op_id: str | None) -> ClaimDraft:
     del view
+    return withdraw_claim(claim_id, op_id=op_id)
+
+
+def withdraw_claim(claim_id: int, *, op_id: str | None) -> ClaimDraft:
+    """A person's withdraw of one claim that names no item (a duplicate verdict on a pair)."""
     return ClaimDraft(
         ActorKind.HUMAN,
         HUMAN_ACTOR,
@@ -268,11 +274,18 @@ def forget_holdout_freeze(
 
 
 def duplicate_verdict(
-    first: str, second: str, *, level: str, decision: str, photo_key: int | None = None
+    first: str,
+    second: str,
+    *,
+    verdict_id: uuid.UUID,
+    level: str,
+    decision: str,
+    photo_key: int | None = None,
 ) -> list[ClaimDraft]:
-    """``POST /near_duplicates/decisions``: a verdict on a pair; the ``DELETE`` is a withdraw."""
+    """``POST /near_duplicates/decisions``: a verdict on a pair; the ``DELETE`` is a withdraw of
+    the claim whose payload carries ``verdict_id``."""
     subject = Subject(SubjectKind.PAIR, photo_key=photo_key, crop_id=first, pair_id=second)
-    payload = DuplicateVerdict(level=level, decision=decision)
+    payload = DuplicateVerdict(id=verdict_id, level=level, decision=decision)
     return [
         ClaimDraft(
             ActorKind.HUMAN, HUMAN_ACTOR, None, ClaimKind.DUPLICATE_VERDICT, subject, payload

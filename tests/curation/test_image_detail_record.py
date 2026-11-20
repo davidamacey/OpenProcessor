@@ -12,6 +12,7 @@ import pytest
 
 from curation.crops_route_fakes import record
 from src.db.repos.item_records import BoxRecord
+from src.db.repos.near_dup import PhotoGroup
 from src.db.repos.photo_reads import PhotoDetail
 from src.services.curation import image_detail
 from src.services.curation.image_boxes import detectors_of, record_box_views
@@ -56,6 +57,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
             record(2, holdout=True, detector_analyser_id=None),
         ],
         'names': {10: ('yolo11', '1')},
+        'groups': {},
         'calls': [],
     }
 
@@ -76,6 +78,11 @@ def world(monkeypatch: pytest.MonkeyPatch) -> dict[str, Any]:
         state['calls'].append(('names', sorted(ids)))
         return state['names']
 
+    async def groups(_s: Any, _p: Any, keys: Any) -> dict[int, dict[str, PhotoGroup]]:
+        state['calls'].append(('groups', list(keys)))
+        return state['groups']
+
+    monkeypatch.setattr(image_detail.near_dup_repo, 'photo_groups', groups)
     monkeypatch.setattr(image_detail, 'project_tx', tx)
     monkeypatch.setattr(image_detail.photo_reads, 'photo_detail', photo_detail)
     monkeypatch.setattr(image_detail, 'load_item_records', load)
@@ -116,7 +123,26 @@ async def test_the_page_reads_in_one_transaction_by_keys_with_outlines_and_one_n
         ('photo_detail', IMAGE),
         ('load', [1, 2], True),
         ('names', [10]),
+        ('groups', [1]),
     ]
+
+
+@pytest.mark.asyncio
+async def test_the_page_serves_the_photos_near_duplicate_group(world: dict[str, Any]) -> None:
+    lineage = uuid.UUID(int=5)
+    world['groups'] = {1: {'dedup': PhotoGroup(lineage, 3, False)}}
+    body = await _page()
+    assert body is not None
+    assert body['image']['near_dup'] == {
+        'group_id': str(lineage), 'purpose': 'dedup', 'size': 3, 'is_representative': False,
+    }  # fmt: skip
+
+
+@pytest.mark.asyncio
+async def test_a_photo_in_no_group_serves_no_near_duplicate_block(world: dict[str, Any]) -> None:
+    body = await _page()
+    assert body is not None
+    assert body['image']['near_dup'] is None
 
 
 @pytest.mark.asyncio

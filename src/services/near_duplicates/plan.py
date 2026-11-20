@@ -1,7 +1,8 @@
-"""What one run of one level needs: the index, the vector field, the cuts and the guards.
+"""What one run of one level needs: the space and its vector table, the cuts and the guards.
 
 Resolved once per job from the active profile and the registry (``embedding_space``), so no
-reader computes a field name and a run records the exact space it grouped.
+reader computes a table name and a run records the exact space it grouped. The core level reads
+the core global index instead (``runs.CoreSource``): its plan has no vector table.
 """
 
 from __future__ import annotations
@@ -9,8 +10,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.clients.opensearch.names import IndexName
-from src.config.project_context import current_project
 from src.domain import near_dup as rules
 from src.domain.embedding_spaces import Target
 from src.services.core_encoder import core_space
@@ -28,9 +27,10 @@ _TARGETS = {IMAGE: Target.FRAME, ITEM: Target.ITEM}
 @dataclass(frozen=True)
 class LevelPlan:
     level: str
-    index: str
-    field: str
     space_key: str
+    vector_table: str | None
+    """The space's vector table (``embedding_spaces.vector_table``); ``None`` for the core level."""
+    dim: int
     dedup_cosine: float
     leak_cosine: float
     k: int
@@ -70,12 +70,11 @@ async def level_plan(profile: ActiveProfile, level: str) -> LevelPlan:
         raise ValueError(msg)
     section = profile.body.image if level == IMAGE else profile.body.item
     space = await embedding_space(_TARGETS[level], section.space_key)
-    index = current_project().record.resources.indexes[space.index_role]  # type: ignore[index]
     return LevelPlan(
         level=level,
-        index=index,
-        field=space.vector_field,
         space_key=space.space_key,
+        vector_table=space.vector_table,
+        dim=space.dim,
         dedup_cosine=section.dedup_cosine,
         leak_cosine=section.leak_cosine,
         k=profile.body.image.k,
@@ -85,16 +84,16 @@ async def level_plan(profile: ActiveProfile, level: str) -> LevelPlan:
 
 
 def core_plan() -> LevelPlan:
-    """The plan of the core global index: the core encoder's ``global_embedding``, one cut, no profile.
+    """The plan of the core global index: the core encoder's space, one cut, no profile.
 
     The core index belongs to no project, so there is no embedding-space registry entry to
     resolve and no profile to read: the cut is the code default and the space is the core encoder's (``core_space``).
     """
     return LevelPlan(
         level=rules.CORE,
-        index=IndexName.GLOBAL.value,
-        field='global_embedding',
         space_key=core_space('frame'),
+        vector_table=None,
+        dim=0,
         dedup_cosine=rules.DEFAULT_CORE_DEDUP_COSINE,
         leak_cosine=rules.DEFAULT_CORE_DEDUP_COSINE,
         k=rules.DEFAULT_K,

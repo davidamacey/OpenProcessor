@@ -1,4 +1,5 @@
-"""Near-duplicate repository: pending rows, candidate edges, runs, groups and decisions.
+"""Near-duplicate repository: pending rows, candidate edges, runs and groups (a verdict is a
+claim, :mod:`src.db.repos.duplicate_verdicts`).
 
 Every function takes a session already inside ``project_tx`` (or ``deployment_tx`` for the core
 index) and never commits. A pending row is written before the OpenSearch write it describes:
@@ -14,15 +15,19 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from src.db.models.classes import SearchProjectionTask
+from src.db.models.items import Item
 from src.db.models.near_dup import (
-    NearDupDecision,
+    ImageContent,
     NearDupEdge,
     NearDupGroup,
     NearDupMember,
     NearDupPending,
     NearDupRun,
 )
+from src.db.models.photos import Photo
+from src.db.repos.upserts import any_of
+from src.db.vector_names import checked_table
+from src.domain.wire_ids import to_wire
 
 
 if TYPE_CHECKING:
@@ -41,13 +46,183 @@ def _same_project(column: Any, project_id: uuid.UUID | None) -> Any:
     return column.is_(None) if project_id is None else column == project_id
 
 
+async def member_wire_ids(
+    session: AsyncSession, project_id: uuid.UUID, level: str, keys: Iterable[int]
+) -> dict[int, str]:
+    """``member key -> wire id`` of a project level: a photo key to its image id
+    (``photos_pkey``), an item key to its crop id (``items_pkey``); one read, a gone key absent."""
+    wanted = sorted(set(keys))
+    if not wanted:
+        return {}
+    if level == 'image':
+        rows = await session.execute(
+            select(Photo.photo_key.label('key'), Photo.image_id.label('wire')).where(
+                Photo.project_id == project_id, any_of(Photo.photo_key, wanted)
+            )
+        )
+    else:
+        rows = await session.execute(
+            select(Item.item_key.label('key'), Item.crop_id.label('wire')).where(
+                Item.project_id == project_id, any_of(Item.item_key, wanted)
+            )
+        )
+    return {r.key: to_wire(r.wire) for r in rows}
+
+
+async def core_keys(session: AsyncSession, image_ids: Iterable[str]) -> dict[str, int]:
+    """``image id -> image_contents.id`` of the core global index (``uq_image_contents_image``):
+    the core level's member key. An image with no content row is absent."""
+    wanted = sorted(set(image_ids))
+    if not wanted:
+        return {}
+    rows = await session.execute(
+        select(ImageContent.image_id, ImageContent.id).where(
+            ImageContent.project_id.is_(None), any_of(ImageContent.image_id, wanted)
+        )
+    )
+    return {r.image_id: r.id for r in rows}
+
+
+async def core_image_ids(session: AsyncSession, keys: Iterable[int]) -> dict[int, str]:
+    """The inverse of :func:`core_keys` (``image_contents_pkey``)."""
+    wanted = sorted(set(keys))
+    if not wanted:
+        return {}
+    rows = await session.execute(
+        select(ImageContent.id, ImageContent.image_id).where(
+            ImageContent.project_id.is_(None), any_of(ImageContent.id, wanted)
+        )
+    )
+    return {r.id: r.image_id for r in rows}
+
+
+@dataclass(frozen=True)
+class MemberFacts:
+    """What a group member shows beside its picture."""
+
+    image_id: str
+    class_name: str | None
+    """The item's class (``None`` for no class, and at the image level)."""
+    in_holdout: bool
+    """The item is held out; at the image level, any item of the photo is."""
+
+
+_ITEM_FACTS_SQL = text(
+    'SELECT s.item_key AS key, p.image_id, pc.name AS class_name, s.holdout AS held '
+    'FROM item_state s JOIN photos p ON p.photo_key = s.photo_key '
+    'LEFT JOIN project_classes pc ON pc.project_id = s.project_id AND pc.class_id = s.class_id '
+    'WHERE s.project_id = :project AND s.item_key = ANY(:keys)'
+)
+_PHOTO_FACTS_SQL = text(
+    'SELECT p.photo_key AS key, p.image_id, NULL AS class_name, '
+    'EXISTS (SELECT 1 FROM item_state s WHERE s.photo_key = p.photo_key AND s.holdout) AS held '
+    'FROM photos p WHERE p.project_id = :project AND p.photo_key = ANY(:keys)'
+)
+
+
+async def member_facts(
+    session: AsyncSession, project_id: uuid.UUID, level: str, keys: Iterable[int]
+) -> dict[int, MemberFacts]:
+    """``member key -> facts`` in one read: an item by ``item_state_pkey`` with its photo
+    (``photos_pkey``) and class (``project_classes_pkey``); a photo by ``photos_pkey`` with its
+    held-out items (``ix_item_state_photo_rank``). A gone key is absent."""
+    wanted = sorted(set(keys))
+    if not wanted:
+        return {}
+    statement = _PHOTO_FACTS_SQL if level == 'image' else _ITEM_FACTS_SQL
+    rows = await session.execute(statement, {'project': project_id, 'keys': wanted})
+    return {r.key: MemberFacts(to_wire(r.image_id), r.class_name, bool(r.held)) for r in rows}
+
+
+@dataclass(frozen=True)
+class PhotoGroup:
+    """A photo's place in one group of the current image run."""
+
+    lineage_id: uuid.UUID
+    group_size: int
+    is_representative: bool
+
+
+# The current run by ``uq_near_dup_runs_current``, its members by ``pk_near_dup_members``
+# (run, purpose, member: all three are index conditions), the group by ``pk_near_dup_groups``.
+_PHOTO_GROUPS_SQL = text(
+    'SELECT m.member_id AS key, m.purpose, g.lineage_id, g.member_count, m.is_representative '
+    'FROM near_dup_runs r JOIN near_dup_members m ON m.run_id = r.id '
+    'JOIN near_dup_groups g ON g.id = m.group_id '
+    "WHERE r.project_id = :project AND r.level = 'image' AND r.status = 'current' "
+    "AND m.purpose = ANY(ARRAY['dedup', 'leak']) AND m.member_id = ANY(:keys)"
+)
+
+
+async def photo_groups(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Iterable[int]
+) -> dict[int, dict[str, PhotoGroup]]:
+    """``photo key -> {purpose: group}`` of the current image run, in one read for the whole set
+    (a page of cards asks once); a photo in no group is absent."""
+    wanted = sorted(set(photo_keys))
+    if not wanted:
+        return {}
+    rows = await session.execute(_PHOTO_GROUPS_SQL, {'project': project_id, 'keys': wanted})
+    out: dict[int, dict[str, PhotoGroup]] = {}
+    for r in rows:
+        out.setdefault(r.key, {})[r.purpose] = PhotoGroup(
+            r.lineage_id, r.member_count, bool(r.is_representative)
+        )
+    return out
+
+
+# The same read at the item level, dedup groups only: the item wire's own group.
+_ITEM_GROUPS_SQL = text(
+    'SELECT m.member_id AS key, g.lineage_id, g.member_count, m.is_representative '
+    'FROM near_dup_runs r JOIN near_dup_members m ON m.run_id = r.id '
+    'JOIN near_dup_groups g ON g.id = m.group_id '
+    "WHERE r.project_id = :project AND r.level = 'item' AND r.status = 'current' "
+    "AND m.purpose = 'dedup' AND m.member_id = ANY(:keys)"
+)
+
+
+async def item_groups(
+    session: AsyncSession, project_id: uuid.UUID, item_keys: Iterable[int]
+) -> dict[int, PhotoGroup]:
+    """``item key -> dedup group`` of the current item run, in one read for the whole set (a page
+    of items asks once); an item in no group is absent."""
+    wanted = sorted(set(item_keys))
+    if not wanted:
+        return {}
+    rows = await session.execute(_ITEM_GROUPS_SQL, {'project': project_id, 'keys': wanted})
+    return {
+        r.key: PhotoGroup(r.lineage_id, r.member_count, bool(r.is_representative)) for r in rows
+    }
+
+
+async def count_without_vector(
+    session: AsyncSession, project_id: uuid.UUID, level: str, vector_table: str, *, cap: int
+) -> int:
+    """How many photos (image level) or items (item level) of the project hold no vector in
+    ``vector_table``, counted up to ``cap``: the project's rows by ``ix_photos_project_photo`` or
+    ``ix_item_state_updated``, each probed on the vector table's primary key."""
+    source, subject = (
+        ('photos s', 's.photo_key') if level == 'image' else ('item_state s', 's.item_key')
+    )
+    vec = checked_table(vector_table)
+    row = await session.execute(
+        text(
+            f'SELECT count(*) FROM (SELECT 1 FROM {source} WHERE s.project_id = :project '  # nosec B608 - validated table name, bound values
+            f'AND NOT EXISTS (SELECT 1 FROM {vec} v WHERE v.subject_key = {subject}) '
+            'LIMIT :cap) c'
+        ),
+        {'project': project_id, 'cap': cap},
+    )
+    return int(row.scalar_one())
+
+
 async def replace_edges(
     session: AsyncSession,
     project_id: uuid.UUID | None,
     level: str,
     space: str,
-    member_ids: Sequence[str],
-    edges: Iterable[tuple[str, str, float]],
+    member_ids: Sequence[int],
+    edges: Iterable[tuple[int, int, float]],
 ) -> None:
     """Drop every stored edge touching ``member_ids`` and store ``edges`` (``a < b``) instead."""
     for start in range(0, len(member_ids), EDGE_CHUNK):
@@ -103,8 +278,8 @@ async def load_edges(
     space: str,
     *,
     min_score: float,
-    touching: Sequence[str] | None = None,
-) -> list[tuple[str, str, float]]:
+    touching: Sequence[int] | None = None,
+) -> list[tuple[int, int, float]]:
     """Stored edges at or above ``min_score``; with ``touching``, only those with an endpoint in it."""
     base = and_(
         _same_project(NearDupEdge.project_id, project_id),
@@ -117,7 +292,7 @@ async def load_edges(
             select(NearDupEdge.a_id, NearDupEdge.b_id, NearDupEdge.score).where(base)
         )
         return [(r.a_id, r.b_id, float(r.score)) for r in rows]
-    found: dict[tuple[str, str], float] = {}
+    found: dict[tuple[int, int], float] = {}
     for start in range(0, len(touching), EDGE_CHUNK):
         ids = touching[start : start + EDGE_CHUNK]
         rows = await session.execute(
@@ -128,20 +303,6 @@ async def load_edges(
         for r in rows:
             found[(r.a_id, r.b_id)] = float(r.score)
     return [(a, b, s) for (a, b), s in found.items()]
-
-
-async def load_decisions(
-    session: AsyncSession, project_id: uuid.UUID | None, level: str
-) -> dict[tuple[str, str], str]:
-    """The human decisions of one (project, level); the core level has none (no project owns one)."""
-    if project_id is None:
-        return {}
-    rows = await session.execute(
-        select(NearDupDecision.a_id, NearDupDecision.b_id, NearDupDecision.decision).where(
-            NearDupDecision.project_id == project_id, NearDupDecision.level == level
-        )
-    )
-    return {(r.a_id, r.b_id): r.decision for r in rows}
 
 
 @dataclass(frozen=True)
@@ -246,9 +407,9 @@ async def new_ids(session: AsyncSession, count: int) -> list[uuid.UUID]:
 @dataclass(frozen=True)
 class GroupToWrite:
     lineage_id: uuid.UUID
-    representative_id: str
-    members: Sequence[str]
-    cosine_to_rep: Mapping[str, float]
+    representative_id: int
+    members: Sequence[int]
+    cosine_to_rep: Mapping[int, float]
     min_edge_cosine: float
     min_cosine_to_rep: float
 
@@ -301,9 +462,9 @@ async def write_groups(
 @dataclass(frozen=True)
 class StoredGroup:
     lineage_id: uuid.UUID
-    representative_id: str
-    members: tuple[str, ...]
-    cosine_to_rep: Mapping[str, float]
+    representative_id: int
+    members: tuple[int, ...]
+    cosine_to_rep: Mapping[int, float]
     min_edge_cosine: float
     min_cosine_to_rep: float
 
@@ -317,7 +478,7 @@ async def load_groups(session: AsyncSession, run_id: uuid.UUID, purpose: str) ->
         )
     ).scalars()
     by_id = {g.id: g for g in groups}
-    members: dict[uuid.UUID, dict[str, float]] = {gid: {} for gid in by_id}
+    members: dict[uuid.UUID, dict[int, float]] = {gid: {} for gid in by_id}
     rows = await session.execute(
         select(NearDupMember.group_id, NearDupMember.member_id, NearDupMember.cosine_to_rep).where(
             NearDupMember.run_id == run_id, NearDupMember.purpose == purpose
@@ -345,10 +506,11 @@ async def finish_run(
 
 
 async def flip_current(session: AsyncSession, run: RunRow, counters: Mapping[str, int]) -> None:
-    """Make ``run`` the one ``current`` run of its (project, level) and queue its projection.
+    """Make ``run`` the one ``current`` run of its (project, level).
 
     The partial unique index makes two current runs impossible; the old one is superseded first
-    inside the same transaction. Core runs have no project and no projection task.
+    inside the same transaction. Readers join the members of the current run; only the core level
+    projects its run to the core index (``projection.apply_run``).
     """
     await session.execute(
         update(NearDupRun)
@@ -360,14 +522,6 @@ async def flip_current(session: AsyncSession, run: RunRow, counters: Mapping[str
         .values(status='superseded')
     )
     await finish_run(session, run.id, counters, status='current')
-    if run.project_id is not None:
-        session.add(
-            SearchProjectionTask(
-                project_id=run.project_id,
-                kind='near_dup_run',
-                payload={'run_id': str(run.id), 'level': run.level},
-            )
-        )
     await session.flush()
 
 
@@ -402,7 +556,7 @@ class MemberState:
 
 async def member_states(
     session: AsyncSession, run_id: uuid.UUID
-) -> dict[tuple[str, str], MemberState]:
+) -> dict[tuple[str, int], MemberState]:
     """``(purpose, member_id) -> state`` for every grouped member of one run."""
     rows = await session.execute(
         select(
@@ -424,17 +578,9 @@ async def member_states(
     }
 
 
-async def mark_projection_done(session: AsyncSession, task_id: uuid.UUID) -> None:
-    await session.execute(
-        update(SearchProjectionTask)
-        .where(SearchProjectionTask.id == task_id, SearchProjectionTask.done_at.is_(None))
-        .values(done_at=func.now())
-    )
-
-
 async def parent_member_states(
     session: AsyncSession, run_id: uuid.UUID, mode: str
-) -> dict[tuple[str, str], MemberState] | None:
+) -> dict[tuple[str, int], MemberState] | None:
     """The parent run's member states for an incremental run; ``None`` for a full run, whose
     projection rewrites everything and removes what is stale."""
     if mode != 'incremental':
@@ -473,7 +619,7 @@ class GroupSummaryRow:
     lineage_id: uuid.UUID
     purpose: str
     member_count: int
-    representative_id: str
+    representative_id: int
     min_edge_cosine: float
     min_cosine_to_rep: float
     has_holdout: bool
@@ -520,7 +666,7 @@ async def page_groups(
 
 async def group_with_members(
     session: AsyncSession, run_id: uuid.UUID, lineage_id: uuid.UUID, purpose: str
-) -> tuple[GroupSummaryRow, list[tuple[str, bool, float]]] | None:
+) -> tuple[GroupSummaryRow, list[tuple[int, bool, float]]] | None:
     group = await session.scalar(
         select(NearDupGroup).where(
             NearDupGroup.run_id == run_id,
@@ -540,107 +686,3 @@ async def group_with_members(
     return _summary(group), [
         (r.member_id, r.is_representative, float(r.cosine_to_rep)) for r in rows
     ]
-
-
-@dataclass(frozen=True)
-class DecisionRow:
-    id: uuid.UUID
-    level: str
-    a_id: str
-    b_id: str
-    decision: str
-    decided_by: str
-    decided_at: Any
-
-
-def _decision(d: NearDupDecision) -> DecisionRow:
-    return DecisionRow(d.id, d.level, d.a_id, d.b_id, d.decision, d.decided_by, d.decided_at)
-
-
-async def upsert_decision(
-    session: AsyncSession,
-    project_id: uuid.UUID,
-    *,
-    level: str,
-    a_id: str,
-    b_id: str,
-    decision: str,
-    decided_by: str,
-) -> DecisionRow:
-    lo, hi = (a_id, b_id) if a_id < b_id else (b_id, a_id)
-    insert = pg_insert(NearDupDecision).values(
-        project_id=project_id,
-        level=level,
-        a_id=lo,
-        b_id=hi,
-        decision=decision,
-        decided_by=decided_by,
-    )
-    stmt = insert.on_conflict_do_update(
-        constraint='uq_near_dup_decisions_pair',
-        set_={
-            'decision': insert.excluded.decision,
-            'decided_by': insert.excluded.decided_by,
-            'decided_at': func.now(),
-        },
-    ).returning(NearDupDecision)
-    return _decision((await session.execute(stmt)).scalar_one())
-
-
-async def delete_decision(
-    session: AsyncSession, project_id: uuid.UUID, decision_id: uuid.UUID
-) -> DecisionRow | None:
-    row = await session.scalar(
-        select(NearDupDecision).where(
-            NearDupDecision.id == decision_id, NearDupDecision.project_id == project_id
-        )
-    )
-    if row is None:
-        return None
-    kept = _decision(row)
-    await session.delete(row)
-    await session.flush()
-    return kept
-
-
-async def page_decisions(
-    session: AsyncSession,
-    project_id: uuid.UUID,
-    *,
-    level: str | None,
-    member_id: str | None,
-    after: tuple[dt.datetime, uuid.UUID] | None,
-    limit: int,
-) -> list[DecisionRow]:
-    """Decisions newest first; ``after`` is the ``(decided_at, id)`` of the last row seen."""
-    stmt = select(NearDupDecision).where(NearDupDecision.project_id == project_id)
-    if level is not None:
-        stmt = stmt.where(NearDupDecision.level == level)
-    if member_id is not None:
-        stmt = stmt.where(or_(NearDupDecision.a_id == member_id, NearDupDecision.b_id == member_id))
-    if after is not None:
-        decided_at, decision_id = after
-        stmt = stmt.where(
-            or_(
-                NearDupDecision.decided_at < decided_at,
-                and_(NearDupDecision.decided_at == decided_at, NearDupDecision.id < decision_id),
-            )
-        )
-    rows = await session.scalars(
-        stmt.order_by(NearDupDecision.decided_at.desc(), NearDupDecision.id.desc()).limit(limit)
-    )
-    return [_decision(d) for d in rows]
-
-
-async def decisions_with(
-    session: AsyncSession, project_id: uuid.UUID, level: str, member_id: str
-) -> list[DecisionRow]:
-    """Every decision that names ``member_id``."""
-    rows = await session.scalars(
-        select(NearDupDecision).where(
-            NearDupDecision.project_id == project_id,
-            NearDupDecision.level == level,
-            or_(NearDupDecision.a_id == member_id, NearDupDecision.b_id == member_id),
-        )
-    )
-    return [_decision(d) for d in rows]

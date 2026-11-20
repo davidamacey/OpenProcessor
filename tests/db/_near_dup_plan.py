@@ -1,4 +1,4 @@
-"""The objects of 02d section 3 (revision 0003_near_duplicates), written by hand from the plan.
+"""The objects of 02d section 3 (revision 0003_near_duplicates; 0015 drops near_dup_decisions), by hand.
 
 Not read from the models, so a model and a migration that drift together still fail.
 ``test_schema_matches_plan.py`` merges these sets into its exact comparisons.
@@ -9,14 +9,14 @@ from __future__ import annotations
 
 TABLES = {
     'image_contents', 'near_dup_runs', 'near_dup_groups', 'near_dup_members', 'near_dup_edges',
-    'near_dup_decisions', 'near_dup_pending', 'holdout_near_dup_moves',
+    'near_dup_pending', 'holdout_near_dup_moves',
 }  # fmt: skip
 
 UNPROTECTED: set[str] = set()
 
 UNIQUE_CONSTRAINTS = {
     'uq_image_contents_image', 'uq_near_dup_runs_id_project_id',
-    'uq_near_dup_groups_id_project_id', 'uq_near_dup_edges_pair', 'uq_near_dup_decisions_pair',
+    'uq_near_dup_groups_id_project_id', 'uq_near_dup_edges_pair',
     'uq_near_dup_pending_member', 'uq_holdout_near_dup_moves_item',
 }  # fmt: skip
 
@@ -41,8 +41,7 @@ NULLS_NOT_DISTINCT = {
 NAMED_CHECKS = {
     'ck_near_dup_runs_level', 'ck_near_dup_runs_mode', 'ck_near_dup_runs_status',
     'ck_near_dup_groups_purpose', 'ck_near_dup_members_purpose', 'ck_near_dup_edges_level',
-    'ck_near_dup_edges_kind', 'ck_near_dup_decisions_level', 'ck_near_dup_decisions_decision',
-    'ck_near_dup_pending_level', 'ck_near_dup_pending_reason',
+    'ck_near_dup_edges_kind', 'ck_near_dup_pending_level', 'ck_near_dup_pending_reason',
 }  # fmt: skip
 
 FUNCTIONS = {'near_dup_children_project_from_run'}
@@ -64,7 +63,6 @@ FOREIGN_KEYS = {
     ('near_dup_members', 'run_id', 'near_dup_runs', 'c'),
     ('near_dup_members', 'group_id', 'near_dup_groups', 'c'),
     ('near_dup_edges', 'project_id', 'projects', 'c'),
-    ('near_dup_decisions', 'project_id', 'projects', 'c'),
     ('near_dup_pending', 'project_id', 'projects', 'c'),
     ('near_dup_pending', 'claimed_by_job_id', 'jobs', 'n'),
     ('holdout_near_dup_moves', 'project_id', 'projects', 'c'),

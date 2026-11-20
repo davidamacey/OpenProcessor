@@ -26,14 +26,12 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import json
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.clients.storage.roots import build_rooted_store
 from src.config.project_context import current_project, current_project_id
 from src.config.storage import storage_root_paths
-from src.core.exceptions import RequestRejectedError
 from src.db.repos.records import HoldoutFreezeRow, forget_holdout_freeze, freeze_holdout
 from src.db.session import project_tx
 from src.domain.storage_keys import make_key
@@ -42,7 +40,6 @@ from src.services.curation.dataset_thresholds import MIN_TEST_CROPS_PER_CLASS
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import AsyncIterator
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -55,179 +52,6 @@ MIN_TEST_PER_CLASS = MIN_TEST_CROPS_PER_CLASS
 FreezeKind = Literal['curated', 'import']
 # Where an import freeze's snapshots live, under the project's holdout area.
 IMPORT_FREEZE_DIR = 'imports'
-
-# Composite-agg page size (max distinct (class_id, source) strata per
-# page) and the per-stratum scan page size. Today's cohort (~380 human-
-# validated crops across ~30 classes x 1 source) is nowhere near
-# either limit.
-#
-# A per-bucket ``top_hits`` was tried first and rejected: OpenSearch's
-# default ``index.max_inner_result_window`` is 100, so any stratum over
-# 100 crops (several exist live, e.g. class 18 has 193) 400s regardless of
-# how the cap is chosen — raising the cap just moves the ceiling, it can't
-# remove it without an index-settings change. Confirmed live against a
-# disposable index during Phase 2 verification. A real per-stratum scan
-# (``search_after``, no result-window limit) is correct at any size.
-_STRATA_PAGE_SIZE = 1000
-_STRATUM_SCAN_PAGE_SIZE = 1000
-# Safety valve against a pathological/buggy infinite loop, not a real cap:
-# 500 pages x 1000/page = 500k crop_ids for one (class_id, source)
-# stratum, ~1300x today's entire cohort (382 crops).
-_STRATUM_SCAN_MAX_PAGES = 500
-
-# Sentinels for the composite agg's missing_bucket strata (a doc with no
-# class_id or no source). class_id uses -1 (never a real class id);
-# source uses an explicit string sentinel since '' was already a
-# plausible (if unlikely) real value and would be ambiguous with "missing".
-_MISSING_CLASS_ID_STRATUM = -1
-_MISSING_HOLDOUT_SOURCE_STRATUM = '__none__'
-
-
-def _equals_or_missing(field: str, value: Any, missing_sentinel: Any) -> dict[str, Any]:
-    """``{'term': {field: value}}``, or (when ``value`` is the missing
-    sentinel) a clause matching docs where ``field`` doesn't exist at all."""
-    if value == missing_sentinel:
-        return {'bool': {'must_not': [{'exists': {'field': field}}]}}
-    return {'term': {field: value}}
-
-
-def build_cohort_query() -> dict[str, Any]:
-    """The freeze cohort: human-validated crops only.
-
-    The retired
-    ``label_source`` filter referenced values nothing in the repo ever
-    writes (0 matches, live).
-    ``class_source`` is mapped ``keyword`` directly on the live index — no
-    ``.keyword`` subfield exists (queries against it were 400ing /
-    silently matching nothing until this fix).
-    """
-    return {
-        'bool': {
-            'filter': [
-                {'term': {'class_validated': True}},
-                {'term': {'class_source': 'human'}},
-            ]
-        }
-    }
-
-
-async def scan_stratum_crop_ids(
-    opensearch: Any, index: str, cohort_query: dict[str, Any], class_id: int, source: str
-) -> list[str]:
-    """Real per-(class_id, source) scan for every matching ``crop_id``,
-    via ``search_after`` — no OpenSearch result-window limit, unlike
-    ``top_hits`` (which 400s past ``index.max_inner_result_window``, 100 by
-    default, on any stratum bigger than that; see the module-level
-    ``_STRATUM_SCAN_PAGE_SIZE`` comment above).
-    """
-    stratum_query = {
-        'bool': {
-            'filter': [
-                cohort_query,
-                _equals_or_missing('class_id', class_id, _MISSING_CLASS_ID_STRATUM),
-                _equals_or_missing('source', source, _MISSING_HOLDOUT_SOURCE_STRATUM),
-            ]
-        }
-    }
-    ids: list[str] = []
-    search_after: list[Any] | None = None
-    for _page in range(_STRATUM_SCAN_MAX_PAGES):
-        body: dict[str, Any] = {
-            'size': _STRATUM_SCAN_PAGE_SIZE,
-            'query': stratum_query,
-            'sort': [{'crop_id': 'asc'}, {'_id': 'asc'}],
-            '_source': ['crop_id'],
-        }
-        if search_after is not None:
-            body['search_after'] = search_after
-        resp = await opensearch.search(index=index, body=body)
-        hits = (resp.get('hits') or {}).get('hits', [])
-        if not hits:
-            break
-        for h in hits:
-            crop_id = (h.get('_source') or {}).get('crop_id')
-            if crop_id:
-                ids.append(crop_id)
-        if len(hits) < _STRATUM_SCAN_PAGE_SIZE:
-            break
-        search_after = hits[-1].get('sort')
-    else:
-        raise RequestRejectedError(
-            status_code=503,
-            detail=(
-                f'stratum (class_id={class_id}, source={source}) exceeded '
-                f'{_STRATUM_SCAN_MAX_PAGES} scan pages; refusing to freeze a '
-                'possibly-truncated sample'
-            ),
-        )
-    return ids
-
-
-async def fetch_cohort_strata(
-    opensearch: Any, index: str, query: dict[str, Any]
-) -> list[dict[str, Any]]:
-    """Enumerate every ``(class_id, source)`` stratum in the
-    cohort via composite agg (following ``after_key`` across pages), then
-    real-scan each stratum for its full ``crop_id`` list.
-
-    Three bugs fixed in this call site:
-
-    - ``source`` is mapped ``keyword`` directly on the live index — no
-      ``.keyword`` subfield exists; querying one either 400s or (composite
-      agg) silently returns nothing.
-    - The original single ``size: 1000`` composite page silently dropped
-      any strata beyond the first 1000 — never triggered in the current
-      ~30-class cohort, but wrong. Follow ``after_key`` until it's absent.
-    - The original per-bucket ``top_hits(size: 1000)`` cap 400s past
-      OpenSearch's default ``index.max_inner_result_window`` (100) on any
-      real stratum over 100 crops — replaced with a genuine per-stratum
-      scan (:func:`scan_stratum_crop_ids`).
-
-    Returns one dict per stratum: ``{'class_id': int, 'source': str,
-    'crop_ids': list[str]}``.
-    """
-    buckets: list[dict[str, Any]] = []
-    after_key: dict[str, Any] | None = None
-    while True:
-        composite: dict[str, Any] = {
-            'size': _STRATA_PAGE_SIZE,
-            'sources': [
-                # missing_bucket keeps docs with no class_id/source
-                # in the strata enumeration (as an explicit null key)
-                # instead of silently dropping them from the composite agg
-                # entirely -- a doc missing one of these fields would
-                # otherwise never be frozen into any stratum at all.
-                {'class_id': {'terms': {'field': 'class_id', 'missing_bucket': True}}},
-                {'source': {'terms': {'field': 'source', 'missing_bucket': True}}},
-            ],
-        }
-        if after_key:
-            composite['after'] = after_key
-        body = {
-            'size': 0,
-            'query': query,
-            'aggs': {'strata': {'composite': composite}},
-        }
-        resp = await opensearch.search(index=index, body=body)
-        strata = (resp.get('aggregations') or {}).get('strata') or {}
-        page_buckets = strata.get('buckets', [])
-        for bucket in page_buckets:
-            key = bucket.get('key') or {}
-            # `int(key.get('class_id') or -1)` treated class_id == 0
-            # the same as a missing key (`0 or -1` == -1 in Python),
-            # silently misbucketing every class-0 crop as "unknown". Only
-            # an actually-missing/None key (missing_bucket above) falls
-            # back to the sentinel now.
-            raw_class_id = key.get('class_id')
-            class_id = int(raw_class_id) if raw_class_id is not None else _MISSING_CLASS_ID_STRATUM
-            raw_source = key.get('source')
-            source = str(raw_source) if raw_source is not None else _MISSING_HOLDOUT_SOURCE_STRATUM
-            crop_ids = await scan_stratum_crop_ids(opensearch, index, query, class_id, source)
-            buckets.append({'class_id': class_id, 'source': source, 'crop_ids': crop_ids})
-        after_key = strata.get('after_key')
-        if not after_key or not page_buckets:
-            break
-    return buckets
 
 
 def select_test_holdout(
@@ -363,25 +187,3 @@ async def forget_freeze(session: AsyncSession, freeze_id: uuid.UUID) -> bool:
     project_id = current_project_id()
     async with project_tx(session, project_id):
         return await forget_holdout_freeze(session, project_id, freeze_id)
-
-
-@asynccontextmanager
-async def freeze_transaction(
-    session: AsyncSession, *, item_count: int, snapshot_storage_key: str
-) -> AsyncIterator[HoldoutFreezeRow]:
-    """The curated freeze: its row is written first and committed only if the block completes.
-
-    The caller flags the items inside the block. A database error refuses the freeze before any
-    item changes (fail closed); an error raised inside the block rolls the row back, so a record
-    always covers exactly the flagged ids.
-    """
-    project_id = current_project_id()
-    async with project_tx(session, project_id):
-        yield await freeze_holdout(
-            session,
-            project_id,
-            source='manual',
-            item_count=item_count,
-            frozen_by='api',
-            snapshot_storage_key=snapshot_storage_key,
-        )

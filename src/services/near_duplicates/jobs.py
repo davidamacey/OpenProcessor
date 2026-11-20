@@ -13,7 +13,7 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 from src.services.jobs.bound import bound_job_project
-from src.services.near_duplicates import build, chain, projection, rescore
+from src.services.near_duplicates import build, chain, rescore
 from src.services.near_duplicates.plan import level_plan
 from src.services.near_duplicates.profiles import active_profile
 from src.services.near_duplicates.runs import Env
@@ -32,14 +32,8 @@ async def job_env(ctx: JobContext, level: str) -> AsyncIterator[Env]:
         async with ctx.session() as session:
             profile = await active_profile(session, project_id)
         plan = await level_plan(profile, level)
-        client = await ctx.client('opensearch')
         yield Env(
-            scope=ctx.session,
-            client=client,
-            project_id=project_id,
-            profile=profile,
-            plan=plan,
-            job_id=ctx.job_id,
+            scope=ctx.session, project_id=project_id, profile=profile, plan=plan, job_id=ctx.job_id
         )
 
 
@@ -105,15 +99,3 @@ async def run_rescore(ctx: JobContext) -> dict[str, Any]:
             'missing_vectors': outcome.missing_vectors,
         }
         return _chained(result, item_job)
-
-
-async def projection_sync(ctx: JobContext) -> dict[str, Any]:
-    """``near_dup_projection_sync``: write one run's fields to the index."""
-    run_id = uuid.UUID(str(ctx.params['run_id']))
-    raw_task = ctx.params.get('projection_task_id')
-    async with job_env(ctx, _level(ctx)) as env:
-        await ctx.progress(0, None, 'projection')
-        done = await projection.apply_run(
-            env, run_id, None if raw_task is None else uuid.UUID(str(raw_task))
-        )
-    return {'skipped': done.skipped, 'written': done.written, 'cleared': done.cleared}

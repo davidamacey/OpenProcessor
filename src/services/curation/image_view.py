@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final
 
 from src.config.project_context import current_project_id, project_api_base
-from src.db.queries.item_filter import FilterNotMovedError, refuse_pending
+from src.db.queries.item_filter import near_dups, refuse_pending
 from src.db.queries.keyset import (
     Direction,
     Segment,
@@ -27,7 +27,7 @@ from src.db.queries.keyset import (
     order_terms,
     sort_spec,
 )
-from src.db.repos import photo_reads
+from src.db.repos import near_dup as near_dup_repo, photo_reads
 from src.db.repos.item_reads import resolve_scope
 from src.db.repos.item_records import load_item_records
 from src.db.repos.photo_reads import PageFilter, PageSegment, PhotoRow
@@ -39,7 +39,7 @@ from src.schemas.curation.images import ImageCard, ImageCounts, ImageLocate, Ima
 from src.schemas.curation.views import HiddenCounts
 from src.services.curation.hidden_counts import hidden_in_record
 from src.services.curation.image_boxes import record_box_views
-from src.services.curation.image_facts import stored_file_name, thumbnail_url
+from src.services.curation.image_facts import near_dup_of, stored_file_name, thumbnail_url
 from src.services.curation.list_counts import CarriedCounts, carried_counts
 from src.services.curation.list_cursor import cursor_for_row, decode_cursor_state, split_rows
 
@@ -51,6 +51,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.item_records import ItemRecord
+    from src.db.repos.near_dup import PhotoGroup
     from src.schemas.curation.images import BoxView
 
 EMPTY_MESSAGES: Final = {
@@ -113,11 +114,6 @@ def _sort_of(sort_id: str) -> _Sort:
     return _SORTS[sort_id]
 
 
-def _refuse_near_dup(q: ImageQuery) -> None:
-    if q.view.near_dup is not None:
-        raise FilterNotMovedError('near_dups', ('near_dup',))
-
-
 def _page_filter(q: ImageQuery, translated: photo_reads.PhotoFilterSql) -> PageFilter:
     """The photo list's own parameters beside the translated item filter."""
     photo = list(translated.photo)
@@ -126,6 +122,10 @@ def _page_filter(q: ImageQuery, translated: photo_reads.PhotoFilterSql) -> PageF
     if q.view.source is not None:
         photo.append('p.source = :view_source')
         params['view_source'] = q.view.source
+    if q.view.near_dup is not None:
+        photo.append(
+            near_dups.view_clause(q.view.near_dup, key='p.photo_key', project='p.project_id')
+        )
     if q.view.label_state is not None:
         counts.append(_LABEL_STATE[q.view.label_state])
     if q.view.in_holdout is not None:
@@ -213,7 +213,13 @@ def _boxes(photo: PhotoRow, records: Mapping[int, list[ItemRecord]], names: Any)
     return record_box_views(records.get(photo.photo_key, []), names)
 
 
-def _card(photo: PhotoRow, prefix: str, policy: str, boxes: list[BoxView]) -> ImageCard:
+def _card(
+    photo: PhotoRow,
+    prefix: str,
+    policy: str,
+    boxes: list[BoxView],
+    groups: Mapping[str, PhotoGroup] | None,
+) -> ImageCard:
     taken = photo.taken_utc or photo.taken_local
     return ImageCard(
         image_id=photo.image_id,
@@ -232,7 +238,7 @@ def _card(photo: PhotoRow, prefix: str, policy: str, boxes: list[BoxView]) -> Im
             unlabeled=photo.unlabeled,
             in_holdout=photo.in_holdout,
         ),
-        near_dup=None,
+        near_dup=near_dup_of(groups),
         boxes=boxes,
         boxes_truncated=len(photo.item_keys) >= photo_reads.CARD_ITEMS_MAX
         and photo.items > len(photo.item_keys),
@@ -245,11 +251,10 @@ async def image_page(session: AsyncSession, q: ImageQuery, policy: str) -> Image
     Raises:
         ImageQueryError: an unknown sort.
         CursorError: a foreign cursor.
-        FilterNotMovedError: a filter of a family that has not moved (``near_dup`` among them).
+        FilterNotMovedError: a filter of a family that has not moved.
         ValueError: a malformed filter value.
     """
     refuse_pending(q.item_filter)
-    _refuse_near_dup(q)
     sort = _sort_of(q.view.sort_id)
     state = None if q.cursor is None else decode_cursor_state(q.cursor, sort.spec)
     carried = carried_counts(q.cursor, sort_id=q.view.sort_id)
@@ -281,11 +286,17 @@ async def image_page(session: AsyncSession, q: ImageQuery, policy: str) -> Image
             session,
             [r.state.detector_analyser_id for r in records if r.state.detector_analyser_id],
         )
+        groups = await near_dup_repo.photo_groups(
+            session, project_id, [p.photo_key for p in photos]
+        )
     by_photo: dict[int, list[ItemRecord]] = {}
     for record in records:
         by_photo.setdefault(record.photo_key, []).append(record)
     prefix = project_api_base()
-    cards = [_card(p, prefix, policy, _boxes(p, by_photo, names)) for p in photos]
+    cards = [
+        _card(p, prefix, policy, _boxes(p, by_photo, names), groups.get(p.photo_key))
+        for p in photos
+    ]
     empty = None
     if not cards:
         empty = 'no_match' if q.narrowed() else 'no_images'
@@ -330,7 +341,6 @@ async def locate_image(
     """
     del policy
     refuse_pending(q.item_filter)
-    _refuse_near_dup(q)
     sort = _sort_of(q.view.sort_id)
     project_id = current_project_id()
     try:

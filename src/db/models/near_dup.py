@@ -1,4 +1,8 @@
-"""Exact content keys, near-duplicate runs, groups, members, edges, decisions and pending rows.
+"""Exact content keys, near-duplicate runs, groups, members, edges and pending rows.
+
+A member is an integer key (15a section 2.3): ``photos.photo_key`` at the image level,
+``items.item_key`` at the item level, ``image_contents.id`` at the core level. A duplicate verdict is
+a claim, so there is no decisions table since ``0015_near_dup_cutover``.
 
 Research near-duplicates plan (09d section 5.1) with the changes of 02d section 3: groups and
 members carry a denormalized ``project_id`` copied from their run by a trigger (so their policy is
@@ -158,7 +162,7 @@ class NearDupGroup(Base):
     project_id: Mapped[uuid.UUID | None]
     purpose: Mapped[str]
     lineage_id: Mapped[uuid.UUID]
-    representative_id: Mapped[str]
+    representative_id: Mapped[int] = mapped_column(BigInteger)
     member_count: Mapped[int] = mapped_column(Integer)
     min_edge_cosine: Mapped[float] = mapped_column(REAL)
     min_cosine_to_rep: Mapped[float] = mapped_column(REAL)
@@ -188,7 +192,7 @@ class NearDupMember(Base):
         ForeignKey('near_dup_runs.id', ondelete='CASCADE'), primary_key=True
     )
     purpose: Mapped[str] = mapped_column(primary_key=True)
-    member_id: Mapped[str] = mapped_column(primary_key=True)
+    member_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     project_id: Mapped[uuid.UUID | None]
     group_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey('near_dup_groups.id', ondelete='CASCADE')
@@ -220,31 +224,11 @@ class NearDupEdge(Base):
     project_id: Mapped[uuid.UUID | None] = mapped_column(_project_fk())
     level: Mapped[str]
     space: Mapped[str]
-    a_id: Mapped[str]
-    b_id: Mapped[str]
+    a_id: Mapped[int] = mapped_column(BigInteger)
+    b_id: Mapped[int] = mapped_column(BigInteger)
     kind: Mapped[str]
     score: Mapped[float] = mapped_column(REAL)
     computed_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
-
-
-class NearDupDecision(Base):
-    __tablename__ = 'near_dup_decisions'
-    __table_args__ = (
-        UniqueConstraint('project_id', 'level', 'a_id', 'b_id', name='uq_near_dup_decisions_pair'),
-        check('level', in_list('level', vocab.PROJECT_LEVELS)),
-        check('decision', in_list('decision', vocab.DECISIONS)),
-        check('ordered', 'a_id < b_id'),
-    )
-
-    id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
-    project_id: Mapped[uuid.UUID] = mapped_column(_project_fk())
-    level: Mapped[str]
-    a_id: Mapped[str]
-    b_id: Mapped[str]
-    decision: Mapped[str]
-    decided_by: Mapped[str]
-    decided_by_user_id: Mapped[uuid.UUID | None]
-    decided_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
 
 
 class NearDupPending(Base):
@@ -265,7 +249,7 @@ class NearDupPending(Base):
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
     project_id: Mapped[uuid.UUID | None] = mapped_column(_project_fk())
     level: Mapped[str]
-    member_id: Mapped[str]
+    member_id: Mapped[int] = mapped_column(BigInteger)
     reason: Mapped[str]
     enqueued_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     claimed_by_job_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -281,8 +265,8 @@ class HoldoutNearDupMove(Base):
 
     id: Mapped[int] = mapped_column(BigInteger, Identity(always=True), primary_key=True)
     project_id: Mapped[uuid.UUID] = mapped_column(_project_fk())
-    item_id: Mapped[str]
-    anchor_item_id: Mapped[str]
+    item_id: Mapped[int] = mapped_column(BigInteger)
+    anchor_item_id: Mapped[int] = mapped_column(BigInteger)
     group_id: Mapped[uuid.UUID | None]
     freeze_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey('holdout_freezes.id', ondelete='CASCADE')
