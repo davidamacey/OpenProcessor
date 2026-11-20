@@ -376,20 +376,29 @@ def not_stale_registry(monkeypatch: pytest.MonkeyPatch) -> Any:
     return registry
 
 
-async def aseed_project(slug: str, *, status: str = 'active', **columns: Any) -> Any:
-    """A project row in the test database (not its indexes), optionally with columns set raw."""
+async def aseed_project(
+    slug: str, *, status: str = 'active', vector_tables: bool = False, **columns: Any
+) -> Any:
+    """A project row in the test database (not its indexes), optionally with columns set raw.
+
+    ``vector_tables``: the project is made as a real one is (its three default spaces in the create
+    transaction, then their vector tables), so ingest and vector writes into it do not refuse as
+    ``project_predates_record``."""
     from sqlalchemy import update
 
     from src.db.models.projects import Project
     from src.db.repos import projects as repo
+    from src.services.projects.lifecycle import create_vector_tables
     from src.services.projects.records import new_project_for, record_from_row
-    from src.services.projects.store import run_repo
+    from src.services.projects.store import create_with_default_spaces, run_repo
 
     row = await run_repo(
         'seed a test project',
-        repo.create_project,
+        create_with_default_spaces if vector_tables else repo.create_project,
         new_project_for(slug, display_name=slug.title(), status='active'),
     )
+    if vector_tables:
+        await create_vector_tables(record_from_row(row))
 
     async def _set(session: Any) -> Any:
         values = {'status': status, **columns}
