@@ -198,9 +198,10 @@ def _item_vectors(conn: Any, project: uuid.UUID, items: dict[int, int]) -> None:
         )
 
 
-def seed_record(conn: Any, slug: str, project: uuid.UUID, root: Path) -> None:
+def seed_record(conn: Any, slug: str, project: uuid.UUID, root: Path) -> dict[int, int]:
     """Two photos (the first with a position and the items), the items ``RECORD_ITEMS`` on it with
-    the box ``b1`` on item 4, and the counts and summaries the lists, the map and the totals read."""
+    the box ``b1`` on item 4, and the counts and summaries the lists, the map and the totals read.
+    Returns the photo keys by image number."""
     conn.execute(
         'INSERT INTO analysers (kind, name, version, config_sha256) '
         "VALUES ('detector', 'primary', '1', %s) ON CONFLICT DO NOTHING",
@@ -259,3 +260,4 @@ def seed_record(conn: Any, slug: str, project: uuid.UUID, root: Path) -> None:
         (project,),
     )
     fill_item_summary(conn, project)
+    return photos
