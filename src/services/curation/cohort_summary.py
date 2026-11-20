@@ -28,10 +28,14 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class CohortCount:
-    """A cohort's size and its items per group (a class id, or a detector name)."""
+    """A cohort's size and its items per group (a class id, or a detector name).
+
+    ``groups_unknown``: the grouped count ran over its budget, so ``groups`` is empty and says
+    nothing about any group."""
 
     total: Total
     groups: dict[Any, int]
+    groups_unknown: bool = False
 
 
 UNDECIDED_ID = 'detector_proposals'
@@ -62,9 +66,14 @@ def build_summary(
     rows: dict[str, dict[str, Any]] = {}
     by_name: dict[str, str] = {}
     cohort_ids = [c['id'] for c in cohorts]
-    undecided_total = undecided.total.n
-    if undecided_total:
+    listed_undecided = bool(
+        undecided.total.n or undecided.total.unknown or undecided.groups_unknown
+    )
+    if listed_undecided:
         cohort_ids.append(UNDECIDED_ID)
+    unknown_ids = [c['id'] for c in cohorts if results[c['id']].groups_unknown]
+    if undecided.groups_unknown:
+        unknown_ids.append(UNDECIDED_ID)
 
     def new_row(class_id: int | None, name: str, kind: str) -> dict[str, Any]:
         return {
@@ -72,6 +81,7 @@ def build_summary(
             'class_name': name,
             'kind': kind,
             'counts': dict.fromkeys(cohort_ids, 0),
+            'counts_unknown': list(unknown_ids),
         }
 
     for c in active_classes(classes):
@@ -91,8 +101,8 @@ def build_summary(
             key = f'd{slug}'
             rows.setdefault(key, new_row(None, slug, 'detector'))
         rows[key]['counts'][UNDECIDED_ID] = count
-    served = [{**c, 'total': results[c['id']].total.n} for c in cohorts]
-    if undecided_total:
+    served = [{**c, **results[c['id']].total.as_wire()} for c in cohorts]
+    if listed_undecided:
         served.append(
             {
                 'id': UNDECIDED_ID,
@@ -102,7 +112,7 @@ def build_summary(
                 'endpoint': UNDECIDED.endpoint,
                 'params': dict(UNDECIDED.params),
                 'row_kind': UNDECIDED.row_kind,
-                'total': undecided_total,
+                **undecided.total.as_wire(),
             }
         )
     ordered = sorted(

@@ -1203,9 +1203,12 @@ Rows. `GET /regions`, `/regions/training_candidates`,
 `/regions/clusters` and the items of the batch box routes are rows: the full
 wire item plus `region_box_id` (`null` for an item-level row). `total` counts
 items (`hasMore = page * page_size < total`), `total_rows` counts rows, and a
-page returns every row of its items. `rows_truncated` is `true` when an item
-on the page matched more boxes than `index.max_inner_result_window` reports,
-so some of its rows are missing.
+page returns every row of its items. Pages come newest item first (`item_key` descending). Each count
+says what it is: `total` and `total_rows` stop at 10,000 (`total_capped`, `total_rows_capped`), and
+when a count did not finish in its time budget (or a fuzzy `text` search read its candidate limit)
+`total_unknown` / `total_rows_unknown` is `true` and the number means nothing: show "many". A count
+that did not finish is never served as a number. `rows_truncated` is gone: every matching box of a
+page item is a row.
 
 `GET /regions` filters. The box filters (`detector`, `min_score`,
 `max_score`, `text`, `box_state`) all apply to the same box, and each matching box is its own row.
@@ -1215,6 +1218,10 @@ With no box filter and no `status` the rows are the accepted and
 `GET /regions/statuses` (`400` otherwise) and lists every item in that status
 as item rows. `box_state` is `proposed`, `accepted`, `rejected` or
 `false_positive` (`400` otherwise).
+
+`text` with no `text_match` is a fragment of 3 or more characters (shorter: `400 text_too_short`).
+`cluster_uid` on `GET /regions` answers `400` ("not available yet") until the cluster reads move to
+the record store (lane S6a).
 
 `training_candidates` modes:
 

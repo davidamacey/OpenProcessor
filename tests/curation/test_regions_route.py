@@ -156,7 +156,20 @@ def test_each_matching_box_is_its_own_row_and_the_totals_pass_through(
     assert rows == [(two, 'b1'), (two, 'b2'), (one, 'b1')]
     assert (body['total'], body['total_rows'], body['limit']) == (2, 3, 50)
     assert body['next_cursor'] is None
-    assert body['rows_truncated'] is False
+    assert 'rows_truncated' not in body  # the record returns every matching box of a page item
+    assert (body['total_capped'], body['total_unknown']) == (False, False)
+    assert (body['total_rows_capped'], body['total_rows_unknown']) == (False, False)
+
+
+def test_a_capped_or_unfinished_count_is_served_as_such_never_as_a_number(
+    client: TestClient, script: _Script
+) -> None:
+    script.page = RegionRowPage({}, [], None, Total.of_count(10_001, 10_000), Total.not_counted())
+
+    body = client.get(f'{BASE}/regions').json()
+
+    assert (body['total'], body['total_capped'], body['total_unknown']) == (10_000, True, False)
+    assert (body['total_rows_capped'], body['total_rows_unknown']) == (False, True)
 
 
 def test_an_item_level_row_has_a_null_box_id(client: TestClient, script: _Script) -> None:

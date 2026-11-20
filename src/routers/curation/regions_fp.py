@@ -25,13 +25,14 @@ from fastapi import Query
 
 from src.config.project_context import current_project, current_project_id, project_api_base
 from src.core.db_session import DbSessionDep
+from src.domain.list_totals import Total
 from src.routers._errors import server_error
 from src.routers.curation._common import OpenSearchDep, RegionProfileDep, router
 from src.routers.curation._error_models import REGION_PROFILE_RESPONSES
 from src.routers.curation._region_row_models import RegionFpPage
 from src.routers.curation._region_status_models import RegionClusterList
 from src.schemas.curation.region_fp import RegionFpCentroidsStarted
-from src.services.curation.region_box_page import rows_for_pairs
+from src.services.curation.region_box_page import rows_for_pairs, totals_wire
 from src.services.curation.region_fp_clusters import region_cluster_cards
 from src.services.jobs.service import start_job
 
@@ -167,9 +168,7 @@ async def suspected_false_positives(
     if not store.load():
         return {
             'items': [],
-            'total': 0,
-            'total_rows': 0,
-            'rows_truncated': False,
+            **totals_wire(Total.exact(0), Total.exact(0)),
             'page': page,
             'page_size': page_size,
             'centroids_built': False,
@@ -225,9 +224,7 @@ async def suspected_false_positives(
     )
     return {
         'items': items,
-        'total': total,
-        'total_rows': total,
-        'rows_truncated': False,
+        **totals_wire(Total.exact(total), Total.exact(total)),
         'page': page,
         'page_size': page_size,
         'threshold': threshold,

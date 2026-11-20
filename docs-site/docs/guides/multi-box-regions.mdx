@@ -142,8 +142,10 @@ Box routes return one row per matching box, with `region_box_id`; filters apply 
 | `GET /regions/suspected_false_positives` | Boxes ranked by distance to a false-positive sub-centroid |
 | `GET /regions/training_candidates` | `mode`: `detector_blind_spots`, `low_conf_correct`, `disagreement`, `human_corrected`, `false_positives` |
 
-A page has `items`, `limit`, `next_cursor`, `total` (items), `total_rows` (rows) and
-`rows_truncated` (an item matched more boxes than the index returns).
+A page has `items`, `limit`, `next_cursor`, `total` (items) and `total_rows` (rows), newest item
+first. A count stops at 10,000 (`total_capped`, `total_rows_capped`); when it did not finish in time
+`total_unknown` or `total_rows_unknown` is `true` and the screen shows "many". Every matching box of a
+page item is a row. `text` alone is a fragment of 3 or more characters.
 
 ```bash
 curl -s "$API/curation/projects/cars/regions?box_state=accepted&min_score=0.5&limit=50"

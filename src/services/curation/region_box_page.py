@@ -136,9 +136,10 @@ async def region_row_page(
             :func:`item_filter_sql` and :func:`resolve_box_text`.
     """
     async with project_tx(session, project_id):
-        scope, _ = await scope_with_box_text(
+        scope, filter_text = await scope_with_box_text(
             session, project_id, f, await resolve_scope(session, project_id, f), profile
         )
+        totals_unknown = filter_text is not None and filter_text.total_unknown
         boxes = BoxPageFilter(
             states=(box.box_state,) if box.box_state else (),
             detector=box.detector,
@@ -150,12 +151,20 @@ async def region_row_page(
                 session, project_id, box.text, box.text_match or 'fragment', profile
             )
             boxes = replace(boxes, text=resolved.query, text_keys=resolved.item_keys)
+            totals_unknown = totals_unknown or resolved.total_unknown
         item_level = status is not None and not boxes.has_box_filter()
         if not boxes.states and status is None:
             boxes = replace(boxes, states=DEFAULT_BOX_STATES)
         where = _item_where(f, scope, status=status, verified=verified, include_test=include_test)
         return await read_box_page(
-            session, project_id, boxes, where, item_level=item_level, cursor=cursor, limit=limit
+            session,
+            project_id,
+            boxes,
+            where,
+            item_level=item_level,
+            cursor=cursor,
+            limit=limit,
+            totals_unknown=totals_unknown,
         )
 
 
@@ -168,10 +177,12 @@ async def read_box_page(
     item_level: bool,
     cursor: str | None,
     limit: int,
+    totals_unknown: bool = False,
 ) -> RegionRowPage:
     """One page of items (and their matching boxes) for ``boxes`` over the items ``where`` selects
     (over ``item_state s``). Runs inside the caller's ``project_tx``: every statement reads one
-    snapshot.
+    snapshot. ``totals_unknown``: the caller's text candidates reached their cap, so a count over
+    them would undercount; neither total is counted and both are served unknown.
 
     Raises:
         CursorError: a cursor another route minted.
@@ -189,23 +200,34 @@ async def read_box_page(
     keys, more = found[:limit], len(found) > limit
     rows = await _page_rows(session, boxes, keys, params, item_level=item_level)
     records = await load_item_records(session, keys)
-    total, total_rows = await _totals(session, project_id, boxes, where, item_level=item_level)
+    if totals_unknown:
+        total = total_rows = Total.not_counted()
+    else:
+        total, total_rows = await _totals(session, project_id, boxes, where, item_level=item_level)
     next_cursor = encode_cursor(REGION_SORT, [keys[-1]]) if more and keys else None
     return RegionRowPage({r.item_key: r for r in records}, rows, next_cursor, total, total_rows)
+
+
+def totals_wire(total: Total, total_rows: Total) -> dict[str, Any]:
+    """The six total fields of a region page: the item count and the row count, each with whether
+    it is capped or unfinished (``total_unknown``: ``n`` means nothing)."""
+    return {
+        **total.as_wire(),
+        'total_rows': total_rows.n,
+        'total_rows_capped': total_rows.capped,
+        'total_rows_unknown': total_rows.unknown,
+    }
 
 
 def region_page_to_wire(
     page: RegionRowPage, limit: int, row_keys: Mapping[str, Any] | None = None
 ) -> dict[str, Any]:
     """The ``RegionRowPage`` envelope: each row is its item's wire item plus ``region_box_id`` and
-    the route's own ``row_keys``. ``rows_truncated`` stays ``False`` (the inner-hit window is gone;
-    the field goes with the wire change)."""
+    the route's own ``row_keys``, then :func:`totals_wire`."""
     wire = dict(zip(page.records, serialize_records(list(page.records.values())), strict=True))
     return {
         'items': [as_row(wire[key], box_id, **(row_keys or {})) for key, box_id in page.rows],
-        'total': page.total.n,
-        'total_rows': page.total_rows.n,
-        'rows_truncated': False,
+        **totals_wire(page.total, page.total_rows),
         'next_cursor': page.next_cursor,
         'limit': limit,
     }

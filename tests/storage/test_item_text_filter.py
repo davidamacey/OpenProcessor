@@ -157,3 +157,25 @@ def test_a_short_word_resolves_to_the_per_item_test() -> None:
     assert scope.item_words == ('AB',)
     assert scope.item_words_keys is None
     assert session.sql == []
+
+
+def test_a_word_probe_that_named_the_cap_leaves_the_total_to_the_budgeted_count(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The per-item test reads every item, so the capped count over it is whole; when that count
+    runs over its budget the total is served unknown, never as a number."""
+    from src.db.queries import totals
+    from src.db.queries.item_filter import FilterSql
+
+    async def over_budget(*_a: Any, **_k: Any) -> None:
+        return None
+
+    monkeypatch.setattr(totals, 'scalar_in_budget', over_budget)
+    where = item_filter_sql(ItemFilter(item_text='plate'), _scope(('PLATE',), None))
+    assert 'line_text_has' in where.where  # the broad probe's predicate, not a list of keys
+
+    found = _run(
+        totals.count_items(cast('Any', object()), _PROJECT, FilterSql(where.where, {}), cap=10_000)
+    )
+
+    assert (found.unknown, found.n) == (True, 0)

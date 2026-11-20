@@ -61,6 +61,8 @@ def _by_id(client: TestClient, **params: Any) -> dict[str, dict[str, Any]]:
             'params',
             'row_kind',
             'count',
+            'count_capped',
+            'count_unknown',
         }
     return {c['id']: c for c in cohorts}
 
@@ -84,6 +86,28 @@ def test_each_cohort_serves_its_count_for_the_class(client: TestClient, counts: 
     (call,) = counts.await_args_list
     assert len(call.args[2]) == len(cohorts)
     assert {q.item_filter.class_id for q in call.args[2]} == {4}
+
+
+def test_a_cohort_count_past_its_budget_is_served_unknown_never_as_zero(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    served = [Total.exact(7), Total.not_counted(), Total.of_count(10_001, 10_000)]
+
+    async def totals(_session: Any, _project: Any, queries: list[Any], _profile: Any) -> list[Any]:
+        return [served[i % len(served)] for i, _ in enumerate(queries)]
+
+    monkeypatch.setattr('src.routers.curation.cohorts.cohort_totals', totals)
+    monkeypatch.setattr(
+        'src.routers.curation.cohorts.current_project_id', lambda: uuid.UUID(int=77)
+    )
+
+    cohorts = list(_by_id(client, class_id=4).values())
+
+    assert [(c['count'], c['count_capped'], c['count_unknown']) for c in cohorts[:3]] == [
+        (7, False, False),
+        (None, False, True),
+        (10_000, True, False),
+    ]
 
 
 def test_no_class_means_nocounts(client: TestClient, counts: AsyncMock) -> None:

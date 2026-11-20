@@ -33,7 +33,8 @@ MAX_GROUPS = 5000
 """Classes (or detector names) one cohort's grouped count reads."""
 
 GROUPED_BUDGET_MS = 2_000
-"""A grouped count that runs over this answers no counts for its cohort (``Total.not_counted``)."""
+"""A grouped count that runs over this answers no counts for its cohort: its total and every group
+are served unknown (``Total.not_counted``, ``CohortCount.groups_unknown``)."""
 
 
 @dataclass(frozen=True)
@@ -91,7 +92,7 @@ async def _count(
         session, project_id, where, group, limit=MAX_GROUPS, budget_ms=GROUPED_BUDGET_MS
     )
     if groups is None:
-        return CohortCount(Total.not_counted(), {})
+        return CohortCount(Total.not_counted(), {}, groups_unknown=True)
     return CohortCount(total, groups)
 
 

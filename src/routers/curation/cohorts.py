@@ -50,7 +50,7 @@ async def training_cohorts(
     Region cohorts appear only with a region profile."""
     cohorts = cohort_catalog(class_id)
     if class_id is None:
-        return {'cohorts': [{**c, 'count': None} for c in cohorts]}
+        return {'cohorts': [{**c, 'count': None} for c in cohorts]}  # flags default to false
     try:
         totals = await cohort_totals(
             session,
@@ -60,7 +60,17 @@ async def training_cohorts(
         )
     except (FilterNotMovedError, UnknownCandidateModeError, ValueError) as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    return {'cohorts': [{**c, 'count': t.n} for c, t in zip(cohorts, totals, strict=True)]}
+    return {
+        'cohorts': [
+            {
+                **c,
+                'count': None if t.unknown else t.n,
+                'count_capped': t.capped,
+                'count_unknown': t.unknown,
+            }
+            for c, t in zip(cohorts, totals, strict=True)
+        ]
+    }
 
 
 @router.get('/training_cohorts/summary', response_model=TrainingCohortSummary)

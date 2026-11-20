@@ -4,20 +4,24 @@ fan-out. What the grouped counts return is ``tests/db/test_cohort_counts.py``.""
 from __future__ import annotations
 
 import uuid
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from src.domain.item_filter import ItemFilter
 from src.domain.list_totals import Total
 from src.services.curation.cohort_summary import UNDECIDED_ID, CohortCount, build_summary
 from src.services.curation.training_cohorts import cohort_catalog
 
 
 if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
     from src.services.curation.cohort_counts import CohortQuery
 
 
@@ -97,6 +101,96 @@ def test_the_undecided_cohort_is_left_out_when_every_item_has_a_class() -> None:
     summary = build_summary(cohort_catalog(), _results(), _count(0, {}), CLASSES)
     assert UNDECIDED_ID not in [c['id'] for c in summary['cohorts']]
     assert all(UNDECIDED_ID not in r['counts'] for r in summary['rows'])
+
+
+def test_a_cohort_whose_grouped_count_was_dropped_is_unknown_in_the_total_and_in_every_row() -> (
+    None
+):
+    results = _results(validated={1: 5}, needs_labeling={1: 7})
+    results['needs_labeling'] = CohortCount(Total.not_counted(), {}, groups_unknown=True)
+
+    summary = build_summary(cohort_catalog(), results, _count(0, {}), CLASSES)
+
+    totals = {c['id']: c for c in summary['cohorts']}
+    assert (totals['needs_labeling']['total_unknown'], totals['validated']['total_unknown']) == (
+        True,
+        False,
+    )
+    for row in summary['rows']:
+        assert row['counts_unknown'] == ['needs_labeling']
+        assert (
+            row['counts']['needs_labeling'] == 0
+        )  # a placeholder: the marker says it means nothing
+
+
+def test_a_capped_total_is_served_capped() -> None:
+    results = _results()
+    results['validated'] = CohortCount(Total.of_count(10_001, 10_000), {1: 9})
+
+    summary = build_summary(cohort_catalog(), results, _count(0, {}), CLASSES)
+
+    validated = next(c for c in summary['cohorts'] if c['id'] == 'validated')
+    assert (validated['total'], validated['total_capped'], validated['total_unknown']) == (
+        10_000,
+        True,
+        False,
+    )
+
+
+def test_an_undecided_cohort_that_was_not_counted_is_listed_unknown_not_left_out() -> None:
+    undecided = CohortCount(Total.not_counted(), {}, groups_unknown=True)
+
+    summary = build_summary(cohort_catalog(), _results(), undecided, CLASSES)
+
+    last = summary['cohorts'][-1]
+    assert (last['id'], last['total_unknown']) == (UNDECIDED_ID, True)
+    assert all(UNDECIDED_ID in r['counts'] for r in summary['rows'])
+    assert all(r['counts_unknown'] == [UNDECIDED_ID] for r in summary['rows'])
+
+
+def test_a_total_over_its_budget_with_finished_groups_keeps_the_group_counts_known() -> None:
+    results = _results(validated={1: 5})
+    results['validated'] = CohortCount(Total.not_counted(), {1: 5})
+
+    summary = build_summary(cohort_catalog(), results, _count(0, {}), CLASSES)
+
+    assert next(c for c in summary['cohorts'] if c['id'] == 'validated')['total_unknown'] is True
+    assert all(r['counts_unknown'] == [] for r in summary['rows'])
+
+
+@pytest.mark.asyncio
+async def test_the_reader_marks_a_cohort_unknown_when_its_grouped_count_ran_over(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.db.queries.item_filter import FilterSql
+    from src.services.curation import cohort_counts
+
+    async def where(*_a: Any) -> FilterSql:
+        return FilterSql('', {})
+
+    async def total(*_a: Any, **_k: Any) -> Total:
+        return Total.exact(12)
+
+    async def over_budget(*_a: Any, **_k: Any) -> None:
+        return None
+
+    @asynccontextmanager
+    async def no_tx(*_a: Any) -> AsyncIterator[None]:
+        yield
+
+    monkeypatch.setattr(cohort_counts, 'project_tx', no_tx)
+    monkeypatch.setattr(cohort_counts, '_where', where)
+    monkeypatch.setattr(cohort_counts, 'count_items', total)
+    monkeypatch.setattr(cohort_counts, 'grouped_item_counts', over_budget)
+
+    query = cohort_counts.CohortQuery(ItemFilter())
+    (found,), _undecided = await cohort_counts.cohort_summary_counts(
+        cast('Any', object()), uuid.UUID(int=1), [query], query, cast('Any', object())
+    )
+
+    assert found.total.unknown is True  # the 12 the count did finish is not served for it
+    assert found.groups_unknown is True
+    assert found.groups == {}
 
 
 @pytest.fixture
