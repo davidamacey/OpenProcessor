@@ -138,3 +138,9 @@ def test_ranked_lists_parses_json_rows(monkeypatch: pytest.MonkeyPatch, tmp_path
     monkeypatch.setattr(db, 'run_psql', lambda *_a, **_k: '')
     with pytest.raises(RuntimeError):
         db.ranked_lists(tmp_path, 5)
+
+
+def test_schema_creates_the_vector_extension_before_halfvec() -> None:
+    assert db.SCHEMA_SQL.index('CREATE EXTENSION IF NOT EXISTS vector') < db.SCHEMA_SQL.index(
+        'halfvec'
+    )
