@@ -17,7 +17,7 @@ from _class_registry_fake import InMemoryRegistry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.query_fakes import QueryFakeOpenSearch
+from curation.query_fakes import QueryFakeOpenSearch, proposal_ids_stand_in
 from curation.seen_fakes import seen
 from src.config.curation_accessors import base_curation_config
 from src.domain.claim_kinds import ClaimKind
@@ -78,6 +78,7 @@ def _client(fake: Any, registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPat
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     app.dependency_overrides[get_db] = lambda: None  # no job is queued below 500 ids
+    monkeypatch.setattr(review_resolve, '_pending_crop_ids', proposal_ids_stand_in(fake, ITEMS))
     return TestClient(app)
 
 

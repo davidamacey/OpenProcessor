@@ -86,6 +86,23 @@ async def selection_crop_ids(
     return sorted(found) if sample == 'random' else found
 
 
+async def proposal_crop_ids(
+    session: AsyncSession, project_id: uuid.UUID, where: FilterSql, label: str, *, limit: int
+) -> list[str]:
+    """Up to ``limit`` crop ids of the new-class queue (``where``) whose open proposal is ``label``,
+    in id order: the VLM's pending opinion for the name, read through ``ix_class_opinions_proposed``."""
+    rows = await session.execute(
+        text(
+            f'SELECT s.crop_id FROM {_FROM} WHERE {_conditions(where)} '  # nosec B608  fixed fragments
+            'AND EXISTS (SELECT 1 FROM class_opinions o WHERE o.project_id = s.project_id '
+            "AND o.item_key = s.item_key AND o.outcome = 'new_class_pending' "
+            'AND o.proposed_class = :sel_label) ORDER BY s.crop_id LIMIT :sel_limit'
+        ),
+        {**where.params, 'flt_project': project_id, 'sel_label': label, 'sel_limit': limit},
+    )
+    return [str(r.crop_id) for r in rows]
+
+
 @dataclass(frozen=True)
 class SelectionAggregates:
     detections: int

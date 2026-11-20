@@ -207,4 +207,33 @@ async def test_the_selection_cluster_count_reads_the_memberships_by_partition_an
     )
     [(statement, params)] = recorder.statements
     plan = _explain(conn, statement, params)
-    assert 'cluster_memberships_pkey' in plan or 'pk_cluster_memberships' in plan, plan
+    assert 'ix_cluster_memberships_cluster' in plan, plan
+    assert 'Seq Scan on cluster_memberships' not in plan, plan
+
+
+async def test_the_proposals_of_a_term_read_the_partial_proposal_index_and_stop_at_the_limit(
+    planner,
+) -> None:
+    conn, project = planner
+    # the index is partial: only the few open proposals are in it, the other opinions are many
+    conn.execute(
+        'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, outcome, '
+        'proposed_class) SELECT item_key, project_id, %s, 1, %s, %s FROM item_state '
+        'WHERE project_id = %s AND item_key %% 100 = 0',
+        ('vlm', 'new_class_pending', 'sidecar', project),
+    )
+    conn.execute(
+        'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, outcome) '
+        'SELECT item_key, project_id, %s, 1, %s FROM item_state WHERE project_id = %s',
+        ('classifier', 'matched', project),
+    )
+    conn.execute('ANALYZE class_opinions')
+    recorder = _Recorder()
+    await selection_reads.proposal_crop_ids(
+        cast('AsyncSession', recorder), project, _where(), 'sidecar', limit=5001
+    )
+    [(statement, params)] = recorder.statements
+    plan = _explain(conn, statement, params)
+    assert 'ix_class_opinions_proposed' in plan, plan
+    assert 'Seq Scan on class_opinions' not in plan, plan
+    assert 'Limit' in plan, plan
