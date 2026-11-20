@@ -1,8 +1,8 @@
 # Photo quality score (run R5)
 
-Decision: not yet run (the coordinator fills this one line after the full run: "tiers and head: ...; prompt pairs: ...; eyes and smile: lanes Q2a and Q2b run or not run, and the graph-conversion warning").
+Decision: tiers and head: the tiers (sharpness, exposure, faces) are not better than sharpness alone (0.223 against 0.223, identical picks) and sharpness is barely above chance (0.196); the LAION head clears the registered bar by 0.0005 (gain 0.0419 against spread 0.0414) with a bootstrap interval of -0.022 to +0.118, so it is not recommended on this evidence and lane L-B3 picks the sharpest photo and a person's pick wins; prompt pairs: missed (T2+P is 0.0117 below T2), no prompt-pair head, lane L-B3 computes none; eyes and smile: the closed-eyes line is missed (precision under 0.90 in 3 of 10 half-directions) and the judge groups cannot test the eyes line (1 group with faces), so lanes Q2a and Q2b are not run, `eyes_open` stays empty and nothing ranks "more smiling faces" (smile alone passes its bar at 0.937 to 0.949, but the card closes both lanes on any missed line), and if they are ever reopened the bundle holds TFLite graphs so Q2a must prove a conversion to ONNX or TensorRT or stop.
 
-Run card: chapter 3, run R5. Status: registered 20 November 2026, nothing scored yet. Scripts: `scripts/research/photo_quality/`. Tests: `tests/research_scripts/test_photo_quality.py`.
+Run card: chapter 3, run R5. Status: run finished 20 November 2026; results and decision below. Scripts: `scripts/research/photo_quality/`. Tests: `tests/research_scripts/test_photo_quality.py`.
 
 ## Registered before any scoring
 
@@ -101,3 +101,74 @@ Arm E on the full sets, landmarker on the CPU (no delegate), score names `eyeBli
 | `genki4k` | 4,000 | 99.2% | 3,122 (64 px and yaw at most 0.35 rad) | 27.1 | agreement 0.937 to 0.949 on 1,561 per half; seed 0: 0.946 and 0.948 |
 
 Against the registered bars: recall and not-found share pass; closed-eyes precision is under 0.90 in 3 of 10 half-directions (0.897 on seed 0 direction 1; 0.890, 0.880 elsewhere), so the CEW line is not met in both directions on seed 0. Smile passes (all above 0.85). Wilson intervals and the verdict are computed at the write-up.
+
+## Results (20 November 2026, numbers only)
+
+Inputs: 1,625 photos had signals extracted and PE vectors computed (PE logit scale 99.886, the scale used for the phrase pairs). Judge truth: 300 groups drawn, both passes answered all 300, the two passes agreed on 172 (57%); the 128 disagreements were dropped. 172 is above the registered floor of 150, so the truth is thin but usable. Five splits by group id (seeds 0 to 4), about 86 groups per scoring half. The pooled bootstrap in the comparison table ran over 165 groups; the log does not say why 7 of the 172 are absent from it. Chance level (mean of 1 over group size): 0.196.
+
+### Pick accuracy per arm (mean over the 5 scoring halves)
+
+| Arm | Per split (seed 0 to 4) | Mean | Seed spread (sd) |
+|---|---|---|---|
+| S, sharpness alone | 0.186, 0.221, 0.244, 0.209, 0.256 | 0.223 | 0.0278 |
+| T1, plus exposure | identical to S | 0.223 | 0.0278 |
+| T2, plus faces | identical to S | 0.223 | 0.0278 |
+| T2+E, eyes and smile led | identical to S | 0.223 | 0.0278 |
+| T2+H, plus LAION head | 0.291, 0.302, 0.256, 0.198, 0.279 | 0.265 | 0.0414 |
+| T2+P, plus prompt pairs | 0.186, 0.186, 0.186, 0.174, 0.209 | 0.188 | 0.0127 |
+
+### Bars, arm by arm
+
+| Line | Registered bar | Result | Verdict |
+|---|---|---|---|
+| T2 against S | better by more than the spread | gain 0.000, bootstrap 95% interval 0.000 to 0.000, spread 0.0278 | missed |
+| T2+H against T2 | better by more than the spread | split gain 0.0419 against spread 0.0414; pooled difference +0.0475, bootstrap 95% interval -0.0217 to +0.1177 | bar met by 0.0005; interval spans zero; not recommended |
+| T2+P against T2 | better by more than the spread | split gain -0.0349 against spread 0.0278; pooled difference -0.0117, interval -0.0582 to +0.0338 | missed (worse than the tiers alone, below chance) |
+| T2+E against T2 | better by more than the spread | gain 0.000 | missed; not testable (see the faces problem) |
+| Closed eyes on `cew` | precision at least 0.90 and recall at least 0.80, both directions; not found at most 0.10 | precision 0.880 to 0.919 over 5 seeds and both directions, under 0.90 in 3 of 10 half-directions (0.880, 0.890, 0.897); recall 0.965 to 0.977; not found 1.49% (found 98.5%, 2,386 usable of 2,423); full-set cut 0.2568 | MISSED on precision. Seed 0 is 0.897 and 0.909, so the registered primary split also misses in direction 1. Recall and found share pass. |
+| Smile on `genki4k` | agreement at least 0.85, both directions | 0.937 to 0.949 over 5 seeds and both directions, 1,561 faces per half; lowest half Wilson 95% interval 0.923 to 0.948, highest 0.937 to 0.959; found 99.2%, 3,122 usable; full-set cut 0.3236 | met |
+| Tiers with eyes and smile on the judge groups | better by more than the spread | not testable | not measured |
+
+The CEW miss is a miss. The closed-eyes precision bar is 0.90 in both directions on the scoring half; it held in 7 of 10 half-directions and failed in 3, and the lowest value (0.880) has a Wilson interval of 0.861 to 0.898 on 1,193 faces, wholly under the bar. Recall of 0.97 does not offset it: the bar is on both numbers. The card's rule for a missed line applies as written.
+
+### The faces problem
+
+The judge groups are same-camera bursts and almost none hold a face of 64 px or more: the "faces" subset has 1 group. With one group the face tier can neither help nor hurt, which is why T2 and T2+E return exactly the picks of S on every split. So the eyes tier and the smile tier were not tested on the judge groups at all; the third line of arm E is "not measured", not "no gain". The only evidence for arm E is the two public face sets, which measure whether the landmarker can tell closed eyes and smiles apart (smile: yes; eyes: not at the registered precision), not whether ranking a burst by them picks the photo a person prefers. Testing that needs a set of face bursts, which this run does not have.
+
+Why T1 and T2 equal S: on every split the fit chose a sharpness band of tau 0 (only exact ties go to the next tier), and exposure and the face tier break no exact ties among these photos. The tiers as registered therefore reduce to sharpness alone on this truth.
+
+### Arm H and arm P in detail
+
+- Head (LAION improved aesthetic predictor, MLP on the CLIP ViT-L/14 image embedding). The fit chose tau 0.2 or 0.3, letting the head choose among photos whose sharpness is within that band. Accuracy 0.265 against 0.223, but the seed spread of the head arm is 0.0414 and the gain of 0.0419 clears it by 0.0005, with a pooled bootstrap interval of -0.022 to +0.118. By the letter of the bar it passes; by the evidence it is not distinguishable from no gain. Not recommended; a head with a restrictive licence is not at issue because this one does not ship on this result. Parity check on 12 photos: head cosine 1.0000 against the reference. NIMA and MUSIQ were not measured: no weights this run may load without the PolyForm Noncommercial IQA-PyTorch or a TensorFlow stack. Q-Align is an offline re-ranker, not a head.
+- Prompt pairs (arm P). Five pairs written before scoring (see above), scale 99.886 (the PE model's own learned logit scale; CLIP-IQA equation 3 has no scale). T2+P is 0.188, below chance and below T2; no head from this arm. `pair_score` is not computed by lane L-B3.
+
+### Licences (as stated)
+
+| Candidate | Licence line | Used here |
+|---|---|---|
+| MediaPipe Face Landmarker bundle and the `mediapipe` 1.2.3 package | both model cards "Apache License, Version 2.0"; package "Apache 2.0" | measured; Linux x86-64 CPU, default XNNPACK CPU delegate; median 35.4 ms per `cew` image, 27.1 ms per `genki4k` image (images, not faces: one face each) |
+| PE-Core-L14-336 | "License: Apache-2.0" | vectors and the phrase pairs |
+| LAION improved aesthetic predictor | repository Apache-2.0 | measured; not recommended |
+| CLIP ViT-L/14 (OpenAI weights) | not recorded in the run logs; read it from the model page before any use | image encoder of the head |
+
+The landmarker's intended use is AR on selfie video; its cards say its outputs "do not provide facial recognition or identification".
+
+### Eyes and smile (table read by lanes Q2a, Q2b and B0c)
+
+| Item | Value |
+|---|---|
+| Score names used (read from the model's output at the dry run) | `eyeBlinkLeft`, `eyeBlinkRight` (closed = the lower of the two); `mouthSmileLeft`, `mouthSmileRight` (smile = their mean) |
+| Closed-eyes cut (full `cew`, highest recall at precision 0.90) | 0.2568 (per-half cuts 0.243 to 0.275); the line is missed, so this cut is not adopted |
+| Smile cut (full `genki4k`, best accuracy) | 0.3236 (per-half cuts 0.221 to 0.358) |
+| Smallest face side | 64 px |
+| Yaw limit | 0.35 rad (smile line only) |
+| Lanes Q2a, Q2b | not run |
+
+### What is not proven
+
+- The truth is one hosted model (Haiku) standing in for a person. It was shuffled twice and the two passes disagreed on 43% of groups, which says the "best shot" of a burst is often not clear even to the judge; the 172 kept groups are the easy ones and the true pick accuracy of any arm on all bursts is unknown. A person's choice may differ from the judge's.
+- 172 groups, about 86 per scoring half, give wide intervals: one group is 1.2 points of accuracy, and the seed spread alone is 2.8 to 4.1 points. Small real gains cannot be seen, and a gain of the size the head shows cannot be told from noise.
+- One image set (set P), one kind of scene (same-camera bursts at most 10 s apart, cut to 6 photos). Nothing here says how a score behaves on other cameras, video frames or portrait bursts.
+- Eyes and smile were never tested on bursts (1 face group), only on two public face sets of small, near-frontal crops (`cew` 100 x 100, with possible shared identities across halves, as the card warned).
+- Sharpness is barely above chance on this truth (0.223 against 0.196): either the judge does not choose by sharpness in these bursts, or this sharpness measure is a poor stand-in for it. This run cannot say which.
+- Set P is a private set; only counts and rates appear here.
