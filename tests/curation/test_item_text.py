@@ -7,13 +7,7 @@ from typing import Any
 import pytest
 from _embedding_registry_fake import DEFAULT_STATE_FIELDS
 
-from curation.crops_route_fakes import (
-    BASE,
-    Scripted,
-    assert_not_moved,
-    refusing_client,
-    scripted_client,
-)
+from curation.crops_route_fakes import BASE, Scripted, refusing_client, scripted_client
 from src.clients.curation_opensearch.bodies_core import _items_body
 from src.domain.item_text import (
     ITEM_TEXT_LINES_FIELD,
@@ -137,9 +131,12 @@ class TestWireAndMapping:
         assert props[ITEM_TEXT_TOKENS_FIELD]['type'] == 'keyword'
 
 
-def test_the_item_text_filter_waits_for_the_boxes_family(monkeypatch: pytest.MonkeyPatch) -> None:
-    # lane S4a moves the item text onto the record and restores the prefix rule of ``TestQuery``
-    assert_not_moved(refusing_client(monkeypatch), 'item_text', 'item_text', item_text='Smith mot')
+def test_an_item_text_with_no_letter_or_digit_is_a_400_before_any_statement(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    r = refusing_client(monkeypatch).get(f'{BASE}/crops', params={'item_text': ' -- '})
+    assert r.status_code == 400, r.text
+    assert 'item_text must contain a letter or digit' in r.json()['detail']
 
 
 def test_no_item_text_param_is_no_item_text_constraint(monkeypatch: pytest.MonkeyPatch) -> None:

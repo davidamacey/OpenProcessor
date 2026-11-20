@@ -41,6 +41,12 @@ class FilterScope:
     """The filter's ``region_text`` resolved by :func:`src.services.curation.region_text_search.
     resolve_box_text`: the match form, and for a fragment the item keys the fragment copy named
     (``None``: the copy named more than the list cap, so the per-item test is the predicate)."""
+    item_words: tuple[str, ...] | None = None
+    item_words_keys: tuple[int, ...] | None = None
+    """The filter's ``item_text`` resolved by :func:`src.db.repos.item_reads.resolve_scope`: its
+    words as the word copy stores them, and the item keys ``txt.word_items`` named (``None``: the
+    longest word is short or the probe named more than the list cap, so the per-item test is the
+    predicate)."""
 
 
 @dataclass

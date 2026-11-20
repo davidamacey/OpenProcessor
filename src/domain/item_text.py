@@ -64,6 +64,32 @@ def normalize_tokens(text: str) -> list[str]:
     return [w.upper() for w in _WORD.findall(text)]
 
 
+ITEM_TEXT_WORDS_MAX = 16
+ITEM_TEXT_WORD_LENGTH_MAX = 64
+"""The most words, and the longest word, ``txt.word_items`` and ``txt.line_text_has`` accept."""
+
+
+def item_text_words(q: str) -> tuple[str, ...]:
+    """The words of an ``item_text`` query as the word copy stores them: upper case letter and
+    digit runs in order, without repeats (a repeated word asks nothing more).
+
+    Raises:
+        ValueError: no letter or digit is left, more than :data:`ITEM_TEXT_WORDS_MAX` distinct
+            words, or a word over :data:`ITEM_TEXT_WORD_LENGTH_MAX` characters.
+    """
+    words = tuple(dict.fromkeys(normalize_tokens(q)))
+    if not words:
+        msg = 'item_text must contain a letter or digit'
+        raise ValueError(msg)
+    if len(words) > ITEM_TEXT_WORDS_MAX:
+        msg = f'item_text may have at most {ITEM_TEXT_WORDS_MAX} words'
+        raise ValueError(msg)
+    if max(map(len, words)) > ITEM_TEXT_WORD_LENGTH_MAX:
+        msg = f'an item_text word may have at most {ITEM_TEXT_WORD_LENGTH_MAX} characters'
+        raise ValueError(msg)
+    return words
+
+
 def item_text_lines(lines: Iterable[OcrLine], *, min_confidence: float) -> list[dict[str, Any]]:
     """Wire/storage shape of the item-crop OCR lines kept for search.
 
@@ -144,10 +170,13 @@ __all__ = [
     'ITEM_TEXT_LINES_FIELD',
     'ITEM_TEXT_MAPPING',
     'ITEM_TEXT_TOKENS_FIELD',
+    'ITEM_TEXT_WORDS_MAX',
+    'ITEM_TEXT_WORD_LENGTH_MAX',
     'item_text_lines',
     'item_text_lines_to_wire',
     'item_text_query',
     'item_text_tokens',
     'item_text_update',
+    'item_text_words',
     'normalize_tokens',
 ]

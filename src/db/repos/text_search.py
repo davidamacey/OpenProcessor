@@ -77,17 +77,33 @@ async def fuzzy_candidate_folds(
     return list(row.folds), int(row.n) >= FUZZY_CANDIDATES_MAX
 
 
-_FRAGMENT_PROBE = text(
-    'WITH tk AS MATERIALIZED (SELECT k.item_key FROM txt.fragment_items(:frag, :cap) '
-    'AS k(item_key)) '
+_PROBE_TAIL = (
     'SELECT count(*) AS n, count(i.item_key) AS visible, '
     "coalesce(array_agg(i.item_key ORDER BY i.item_key DESC) FILTER (WHERE i.item_key IS NOT NULL), '{}') "
     'AS keys FROM tk LEFT JOIN items i ON i.item_key = tk.item_key'
 )
+_FRAGMENT_PROBE = text(
+    'WITH tk AS MATERIALIZED (SELECT k.item_key FROM txt.fragment_items(:frag, :cap) '
+    f'AS k(item_key)) {_PROBE_TAIL}'  # nosec B608  constant fragments; values are bound
+)
+_WORD_PROBE = text(
+    'WITH tk AS MATERIALIZED (SELECT k.item_key FROM txt.word_items(:words, :cap) '
+    f'AS k(item_key)) {_PROBE_TAIL}'  # nosec B608  constant fragments; values are bound
+).bindparams(bindparam('words', type_=ARRAY(Text())))
+
+WORD_PROBE_MIN_LENGTH: Final = 3
+"""A query whose longest word is shorter has no trigram to read: ``txt.word_items`` refuses it."""
 
 
 class TextIsolationFaultError(RuntimeError):
-    """The fragment copy named an item the bound project cannot see (15b section 8, step 1)."""
+    """The text copy named an item the bound project cannot see (15b section 8, step 1)."""
+
+
+def _visible_keys(row: Any, what: str) -> tuple[int, ...] | None:
+    if int(row.n) > int(row.visible):
+        msg = f'text_isolation_fault: the {what} copy named an item outside the project'
+        raise TextIsolationFaultError(msg)
+    return None if int(row.n) >= FUZZY_CANDIDATES_MAX else tuple(int(k) for k in row.keys)
 
 
 async def fragment_item_keys(session: AsyncSession, frag: str) -> tuple[int, ...] | None:
@@ -101,10 +117,24 @@ async def fragment_item_keys(session: AsyncSession, frag: str) -> tuple[int, ...
     row = (
         await session.execute(_FRAGMENT_PROBE, {'frag': frag, 'cap': FUZZY_CANDIDATES_MAX})
     ).one()
-    if int(row.n) > int(row.visible):
-        msg = 'text_isolation_fault: the fragment copy named an item outside the project'
-        raise TextIsolationFaultError(msg)
-    return None if int(row.n) >= FUZZY_CANDIDATES_MAX else tuple(int(k) for k in row.keys)
+    return _visible_keys(row, 'fragment')
+
+
+async def word_item_keys(session: AsyncSession, words: Sequence[str]) -> tuple[int, ...] | None:
+    """The route probe of an item-text query (X25, through ``txt.word_items``): the visible item
+    keys, newest first, or ``None`` when the caller takes the per-item test instead: the longest
+    word is under :data:`WORD_PROBE_MIN_LENGTH` characters (nothing is asked) or the probe named
+    :data:`FUZZY_CANDIDATES_MAX` items.
+
+    Raises:
+        TextIsolationFaultError: a key of the copy does not join to ``items`` of this project.
+    """
+    if max(map(len, words)) < WORD_PROBE_MIN_LENGTH:
+        return None
+    row = (
+        await session.execute(_WORD_PROBE, {'words': list(words), 'cap': FUZZY_CANDIDATES_MAX})
+    ).one()
+    return _visible_keys(row, 'word')
 
 
 _BOX_TEXT_FOLD = text(
