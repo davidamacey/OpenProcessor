@@ -65,6 +65,7 @@ def _task(item: PendingRegionItem, policy_verify: str, project: Any) -> _ItemTas
         stored_boxes=list(item.boxes),
         region_revision=item.region_revision,
         region_box_seq=item.box_seq,
+        region_run_verify=item.run_verify,
         policy_verify=policy_verify,
         project=project,
     )

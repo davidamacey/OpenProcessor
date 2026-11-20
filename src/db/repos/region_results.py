@@ -21,8 +21,10 @@ from sqlalchemy import (
     ARRAY,
     BigInteger,
     Integer,
+    Text,
     and_,
     bindparam,
+    cast,
     delete,
     func,
     literal,
@@ -36,12 +38,13 @@ from src.db.models.boxes import RegionBox
 from src.db.models.classes import ProjectClass
 from src.db.models.item_state import ItemStateRow
 from src.db.models.items import Detection, Item, ItemRegionResult
+from src.db.models.jobs import Job, JobItem
 from src.db.models.photos import Photo
 from src.db.repos.claims import load_claims_for_items
 from src.db.repos.items import in_parent_classes, lock_items
 from src.db.repos.results import ResultWrite
 from src.db.repos.upserts import any_of
-from src.domain import region_boxes as box_elements
+from src.domain import job_states, region_boxes as box_elements
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_layers import split_claims
 from src.domain.claim_match import BoxRef, match_boxes
@@ -298,6 +301,9 @@ async def prepare_region_write(
     return RegionPrepared(_writes(live, plans, region_seqs), keys, skipped)
 
 
+ASSIST_RUN_KIND = 'assist_run'
+"""The job kind of an assist run (``services.curation.assist.job.KIND``): its ``job_items`` name the
+items it re-queued and its params' ``verify`` is how the worker verifies them."""
 _PENDING = (RegionStatus.PENDING_DETECTION.value, RegionStatus.PENDING_VERIFICATION.value)
 _BOX_COLUMNS = (
     'box_id', 'bbox', 'state', 'score', 'detector', 'detector_version', 'source', 'confidence',
@@ -325,6 +331,7 @@ class PendingRegionItem:
     holdout: bool
     region_revision: int
     box_seq: int
+    run_verify: str | None
     boxes: tuple[box_elements.RegionBox, ...]
 
 
@@ -340,7 +347,10 @@ def pending_region_statement(
     out, joined by key to ``item_state``, ``items`` and ``photos``. The stored boxes come with each
     row (``uq_region_boxes_item_box``), the proposal name by ``uq_detections_item_analyser``. With
     ``parent_classes`` only items whose class or detector proposal is one of them, lower case, as
-    ``pending_region_counts_statement`` counts them."""
+    ``pending_region_counts_statement`` counts them. ``run_verify`` is the ``verify`` param of the
+    project's non-terminal assist job that holds the item in ``job_items`` (the unique
+    ``(job_id, item_id)`` key; the item's wire id), unless the item's last region write
+    (``detected_at``) came after that job started: the choice is spent by the write."""
     box = func.jsonb_build_object(
         *(part for name in _BOX_COLUMNS for part in (literal(name), getattr(RegionBox, name)))
     )
@@ -363,6 +373,21 @@ def pending_region_statement(
         .limit(1)
         .scalar_subquery()
     )
+    run_verify = (
+        select(Job.params['verify'].astext)
+        .join(JobItem, JobItem.job_id == Job.id)
+        .where(
+            Job.project_id == project_id,
+            Job.kind == ASSIST_RUN_KIND,
+            Job.status.in_(sorted(job_states.ACTIVE)),
+            Job.started_at.is_not(None),
+            JobItem.item_id == func.replace(cast(Item.crop_id, Text), '-', ''),
+            ItemRegionResult.detected_at <= Job.started_at,
+        )
+        .order_by(Job.created_at.desc())
+        .limit(1)
+        .scalar_subquery()
+    )
     statement: Select[*tuple[Any, ...]] = (
         select(
             ItemRegionResult.item_key,
@@ -379,6 +404,7 @@ def pending_region_statement(
             Photo.image_id,
             Photo.storage_key,
             proposal.label('proposal_name'),
+            run_verify.label('run_verify'),
             boxes.label('boxes'),
         )
         .select_from(ItemRegionResult)
@@ -444,6 +470,7 @@ async def pending_region_items(
             holdout=r.holdout,
             region_revision=r.region_revision,
             box_seq=r.box_seq,
+            run_verify=r.run_verify,
             boxes=tuple(_stored_box(b) for b in r.boxes),
         )
         for r in rows

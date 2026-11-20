@@ -9,12 +9,17 @@ and the claims by item; the gate runs them at the chapter's size (``ANALYZE`` fi
 
 from __future__ import annotations
 
+import asyncio
+import datetime as dt
 import uuid
 from typing import Any
 
 import psycopg
 import pytest
 from _storage_seed import analyser, detection, item, photo
+from fixtures.job_rows import insert_row
+from psycopg.types.json import Jsonb
+from sqlalchemy import text
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos.claims import append_claims
@@ -72,6 +77,105 @@ async def _write(
     return {item_key: {box_id: key for (_item, box_id), key in keys.items()}}
 
 
+async def _person_draws(
+    session: Any, project: uuid.UUID, photo_key: int, item_key: int, crop_hex: str
+) -> None:
+    """The person's box ``b9`` (a ``box_created`` claim, folded), in the caller's transaction."""
+    subject = Subject(
+        SubjectKind.BOX, photo_key=photo_key, crop_id=crop_hex, box_id='b9', bbox=PERSON, frame=1
+    )
+    payload = BoxCreated(item_bbox=ITEM_BOX, bbox=PERSON, state='accepted', region_seq=1)
+    await append_claims(
+        session,
+        project,
+        [ClaimDraft(ActorKind.HUMAN, 'person', None, ClaimKind.BOX_CREATED, subject, payload)],
+    )
+    await apply(
+        session, project, item_keys=[item_key], context=await fold_context(session, project)
+    )
+
+
+async def _worker_writes(
+    session: Any, project: uuid.UUID, item_key: int, analyser_id: int, box: Box4
+) -> None:
+    prepared = await prepare_region_write(
+        session, [RegionItemResult(item_key, analyser_id, [NewBox(box, 'proposed')])]
+    )
+    await apply(
+        session,
+        project,
+        results=prepared.writes,
+        item_keys=prepared.item_keys,
+        context=await fold_context(session, project),
+    )
+
+
+def _crop_hex(pg: Any, item_key: int) -> str:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        row = conn.execute('SELECT crop_id FROM items WHERE item_key = %s', (item_key,)).fetchone()
+    assert row is not None
+    return str(row[0].hex)
+
+
+@pytest.mark.asyncio
+async def test_a_box_edit_committed_between_the_workers_read_and_its_write_survives(
+    seeded: Any,
+) -> None:
+    """Two interleaved transactions: the worker's transaction has read the item (its poll) when the
+    person's box edit commits in another; the worker then writes. Nothing the worker read is
+    re-checked by a lock rule: the write replaces machine boxes only, so the person's box and its
+    claim are still there and the revision moved."""
+    pg, project, photo_key, item_key, det = seeded
+    await _write(project, item_key, det, MACHINE)
+    before = _state(pg, item_key)
+
+    async with async_session_factory()() as worker, project_tx(worker, project):
+        # the worker's read: the item as the person had not yet edited it
+        await worker.execute(
+            text('SELECT region_seq FROM items WHERE item_key = :k'), {'k': item_key}
+        )
+        async with async_session_factory()() as person, project_tx(person, project):
+            await _person_draws(person, project, photo_key, item_key, _crop_hex(pg, item_key))
+        mid = _state(pg, item_key)
+        assert 'b9' in mid['boxes'], 'the person committed before the worker wrote'
+        await _worker_writes(worker, project, item_key, det, (0.21, 0.2, 0.41, 0.4))
+    after = _state(pg, item_key)
+
+    assert 'b9' in after['boxes']
+    assert after['claims'] == mid['claims'] == before['claims'] + 1
+    assert after['region_seq'] == before['region_seq'] + 1
+    assert after['region_revision'] > mid['region_revision']
+
+
+@pytest.mark.asyncio
+async def test_a_worker_write_waits_for_the_item_lock_of_a_box_edit_in_flight(seeded: Any) -> None:
+    """The person's transaction holds the item (it folded its claim) and has not committed; the
+    worker's write for the same item blocks on the item lock (rank 6), then runs after the commit
+    over the person's committed box. Two writers of one item serialise, neither loses its write."""
+    pg, project, photo_key, item_key, det = seeded
+    await _write(project, item_key, det, MACHINE)
+    before = _state(pg, item_key)
+
+    async with async_session_factory()() as person, project_tx(person, project):
+        await _person_draws(person, project, photo_key, item_key, _crop_hex(pg, item_key))
+
+        async def worker() -> None:
+            async with async_session_factory()() as session, project_tx(session, project):
+                await _worker_writes(session, project, item_key, det, (0.21, 0.2, 0.41, 0.4))
+
+        task = asyncio.create_task(worker())
+        done, _pending = await asyncio.wait({task}, timeout=1.0)
+        assert not done, 'the worker must wait for the person transaction that holds the item'
+        assert 'b9' not in _state(pg, item_key)['boxes'], 'the person has not committed yet'
+    await asyncio.wait_for(task, timeout=30)
+    after = _state(pg, item_key)
+
+    assert 'b9' in after['boxes']
+    assert after['claims'] == before['claims'] + 1
+    assert after['region_seq'] == before['region_seq'] + 1
+    assert after['region_revision'] > before['region_revision']
+
+
 @pytest.mark.asyncio
 async def test_a_worker_write_keeps_the_persons_box_and_grows_the_revision(seeded: Any) -> None:
     pg, project, photo_key, item_key, det = seeded
@@ -82,23 +186,7 @@ async def test_a_worker_write_keeps_the_persons_box_and_grows_the_revision(seede
             'SELECT crop_id FROM items WHERE item_key = %s', (item_key,)
         ).fetchall()[0][0]
     async with async_session_factory()() as session, project_tx(session, project):
-        subject = Subject(
-            SubjectKind.BOX,
-            photo_key=photo_key,
-            crop_id=crop.hex,
-            box_id='b9',
-            bbox=PERSON,
-            frame=1,
-        )
-        payload = BoxCreated(item_bbox=ITEM_BOX, bbox=PERSON, state='accepted', region_seq=1)
-        await append_claims(
-            session,
-            project,
-            [ClaimDraft(ActorKind.HUMAN, 'person', None, ClaimKind.BOX_CREATED, subject, payload)],
-        )
-        await apply(
-            session, project, item_keys=[item_key], context=await fold_context(session, project)
-        )
+        await _person_draws(session, project, photo_key, item_key, crop.hex)
     before = _state(pg, item_key)
 
     second = await _write(project, item_key, det, (0.21, 0.2, 0.41, 0.4))
@@ -131,6 +219,8 @@ def test_the_worker_poll_reads_the_pending_index(seeded: Any, parents: tuple[str
     plan = '\n'.join(r[0] for r in rows)
     assert 'ix_item_region_results_pending' in plan, plan
     assert 'uq_region_boxes_item_box' in plan, plan
+    assert 'ix_jobs_project_recent' in plan, plan  # the project's assist jobs ...
+    assert 'uq_job_items_job_id_item_id' in plan, plan  # ... and the item in one of them
     assert 'Seq Scan' not in plan, plan
 
 
@@ -166,6 +256,79 @@ async def test_the_poll_skips_items_outside_the_profiles_parent_classes(seeded: 
 
     assert await polled(('car',)) == {item_key}
     assert await polled(()) == {item_key, other}
+
+
+async def _pending_with_job(
+    seeded: Any, *, job_status: str = 'running', kind: str = 'assist_run', written: str = '-1 hour'
+) -> uuid.UUID:
+    """The seeded item pending, held by a job of ``kind`` in ``job_status`` that started 10 minutes
+    ago with ``verify = 'none'``; its last region write is ``written`` relative to now."""
+    pg, project, _photo_key, item_key, det = seeded
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            'INSERT INTO item_region_results (item_key, project_id, analyser_id, status, '
+            "detected_at) VALUES (%s, %s, %s, 'pending_detection', now() + %s::interval)",
+            (item_key, project, det, written),
+        )
+        crop = conn.execute('SELECT crop_id FROM items WHERE item_key = %s', (item_key,)).fetchone()
+        assert crop is not None
+    started = None if job_status == 'queued' else dt.datetime.now(dt.UTC) - dt.timedelta(minutes=10)
+    job = insert_row(
+        pg, project, job_status, kind, params=Jsonb({'verify': 'none'}), started_at=started
+    )
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            'INSERT INTO job_items (job_id, position, item_id) VALUES (%s, 0, %s)',
+            (job, crop[0].hex),
+        )
+    async with async_session_factory()() as session, project_tx(session, project):
+        await apply(
+            session, project, item_keys=[item_key], context=await fold_context(session, project)
+        )
+    return project
+
+
+async def _run_verify_polled(project: uuid.UUID) -> str | None:
+    async with async_session_factory()() as session, project_tx(session, project):
+        [found] = await pending_region_items(session, project, limit=10)
+    return found.run_verify
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('job_status', ['running', 'paused', 'cancelling'])
+async def test_the_poll_carries_the_verify_of_a_live_assist_job_holding_the_item(
+    seeded: Any, job_status: str
+) -> None:
+    project = await _pending_with_job(seeded, job_status=job_status)
+
+    assert await _run_verify_polled(project) == 'none'
+
+
+@pytest.mark.asyncio
+async def test_a_queued_job_has_requeued_nothing_so_it_carries_no_choice(seeded: Any) -> None:
+    project = await _pending_with_job(seeded, job_status='queued')
+
+    assert await _run_verify_polled(project) is None
+
+
+@pytest.mark.asyncio
+async def test_a_region_write_after_the_jobs_start_spends_the_choice(seeded: Any) -> None:
+    project = await _pending_with_job(seeded, written='+1 minute')
+
+    assert await _run_verify_polled(project) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('job_status', 'kind'),
+    [('completed', 'assist_run'), ('failed', 'assist_run'), ('running', 'noop')],
+)
+async def test_a_finished_job_or_another_kind_carries_no_choice(
+    seeded: Any, job_status: str, kind: str
+) -> None:
+    project = await _pending_with_job(seeded, job_status=job_status, kind=kind)
+
+    assert await _run_verify_polled(project) is None
 
 
 def _state(pg: Any, item_key: int) -> dict[str, Any]:

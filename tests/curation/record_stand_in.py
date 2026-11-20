@@ -76,7 +76,17 @@ class _Stored:
     status: str | None
     box_seq: int = 0
     region_seq: int = 0
+    written_at: int | None = None
     boxes: dict[str, dict[str, Any]] = field(default_factory=dict)
+
+
+@dataclass(frozen=True)
+class _AssistJob:
+    """A non-terminal assist job: its params' ``verify`` and its ``job_items`` (crop ids)."""
+
+    verify: str
+    crop_ids: frozenset[str]
+    started_at: int
 
 
 class RecordStandIn:
@@ -100,6 +110,20 @@ class RecordStandIn:
         self.analyser_params: dict[int, dict[str, Any]] = {}
         self.item_lines: dict[str, tuple[tuple[str, str, str], list[Any]]] = {}
         self._box_keys: dict[tuple[int, str], int] = {}
+        self._jobs: list[_AssistJob] = []
+
+    def start_assist_job(self, verify: str, crop_ids: Sequence[str]) -> None:
+        """A running assist job whose ``job_items`` hold ``crop_ids`` and whose params carry ``verify``.
+        An item written after this call has spent the choice (the poll's rule: a region write after
+        the job's start)."""
+        self._jobs.append(_AssistJob(verify, frozenset(crop_ids), len(self.writes)))
+
+    def _run_verify(self, item: _Stored) -> str | None:
+        for job in reversed(self._jobs):
+            spent = item.written_at is not None and item.written_at >= job.started_at
+            if item.crop_id in job.crop_ids and not spent:
+                return job.verify
+        return None
 
     def status(self, crop_id: str) -> str | None:
         """The item's stored region status now."""
@@ -137,6 +161,7 @@ class RecordStandIn:
             holdout=bool(doc.get('test_holdout')),
             region_revision=1 + item.region_seq,
             box_seq=item.box_seq,
+            run_verify=self._run_verify(item),
             boxes=tuple(_domain_box(r) for r in item.boxes.values()),
         )
 
@@ -288,6 +313,7 @@ class RecordStandIn:
                     per_item[row['item_key']].rows.setdefault(write.table, []).append(dict(row))
         for key, item_write in per_item.items():
             item = self._items[key]
+            item.written_at = len(self.writes)
             item.status = item_write.status
             if 'region_boxes' in item_write.rows:
                 item.region_seq += 1

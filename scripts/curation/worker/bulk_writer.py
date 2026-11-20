@@ -271,6 +271,8 @@ async def _item_result(
         'gate_skip': outcome.get('gate_skip'),
         'detector_chain': chain,
         'set_complete': None,
+        # The poll's "spent" rule (a write after an assist job started) reads it.
+        'detected_at': datetime.now(UTC),
     }
     results = [ResultWrite('item_region_results', [row])]
     vlm_model = task.vlm_identity.model if task.vlm_identity is not None else 'vlm'
