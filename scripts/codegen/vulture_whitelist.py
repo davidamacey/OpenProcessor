@@ -167,3 +167,38 @@ _.renditions_analyser  # src/db/repos/analysers.py, the analyser of a photo_deri
 _.insert_vectors  # src/db/repos/vectors.py, the vectors of a commit group: first caller lane S1a-ii step 3 (chapter 2); entry removed by that step
 _.record_gaps  # src/db/repos/vectors.py, why a subject has no vector: first caller lane S1a-ii step 3 (chapter 2); entry removed by that step
 _.lock_original_hashes  # src/db/repos/photos.py, the lock on a stored original's hash: first caller lane S1a-ii step 3 commit_group (chapter 2), ER-a and L-M1b (chapter 4); entry removed by that step
+_.AnnotationsRequest  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A1 (chapter 4); entry removed by that lane
+_.LibraryOpResponse  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A1 (chapter 4); entry removed by that lane
+_.TrashRequest  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A1 (chapter 4); entry removed by that lane
+_.TrashEmptyRequest  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A1 (chapter 4); entry removed by that lane
+_.TrashEmptyResponse  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A1 (chapter 4); entry removed by that lane
+_.TrashEmptyJobResult  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A1 (chapter 4); entry removed by that lane
+_.TrashPage  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A1 (chapter 4); entry removed by that lane
+_.ByContentResponse  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A2 (chapter 4); entry removed by that lane
+_.LibrarySummary  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.TimelineBuckets  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.TimelineBucketsQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.TimelineLocate  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.TimelineLocateQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.TimelinePhotos  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.TimelinePhotosQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.NeighboursQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.PhotoNeighbours  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.Facets  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.FacetsQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.RuleInvalidDetail  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.RulePreview  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.RulePreviewRequest  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.RuleSchema  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.SmartAlbumWrite  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.SmartAlbums  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A3 (chapter 4); entry removed by that lane
+_.Albums  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A5 (chapter 4); entry removed by that lane
+_.AlbumCreate  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A5 (chapter 4); entry removed by that lane
+_.AlbumPatch  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A5 (chapter 4); entry removed by that lane
+_.AlbumReorderRequest  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A5 (chapter 4); entry removed by that lane
+_.Places  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A6 (chapter 4); entry removed by that lane
+_.PlacesQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A6 (chapter 4); entry removed by that lane
+_.LibrarySearch  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A6 (chapter 4); entry removed by that lane
+_.SearchQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A6 (chapter 4); entry removed by that lane
+_.SearchSuggest  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A6 (chapter 4); entry removed by that lane
+_.SuggestQuery  # src/schemas/curation/library_organise.py wire model of a route: first caller lane L-A6 (chapter 4); entry removed by that lane

@@ -2685,3 +2685,17 @@ here. After a model is promoted, `probe` (run the model over the items, from the
 comes first; once items are scored, `review_disagreements` carries the Disagreements queue count and is
 done when the queue is empty. `train` is done when a run finished and its latest finished run trained
 every class with enough trainable crops.
+
+## Library wire models: organise
+
+The gallery's wire models are written before its routes. The organise phase and every photo model
+the other phases share are in `src/schemas/curation/library_organise.py`: `LibraryFilter` (with the
+person terms), `LibrarySelection` (`image_ids` xor `filter`, never an exclusion list),
+`LibraryOpResponse`, `PhotoTile`, `PhotoDetail` (with `people`, `files` and `faces`), `LibrarySummary`,
+`TimelinePhotos`, the album, smart-album, trash, place, search and facet models, and `KeptForModels`.
+A list answer carries `next_cursor`, `total`, `total_capped` and `total_unknown`; a write that
+carries `expected_revision` keeps it; no field names the search service, a projection or a drain; an
+integer key never appears. Every model has one example, which the frontend stubs use as data.
+`scripts/codegen/export_api_contracts.py` writes them to `contracts/openapi/library_models.json`
+(an OpenAPI document with no paths; answers with every field required, requests with defaults
+optional). Run `make contracts` after a change.
