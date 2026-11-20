@@ -130,9 +130,9 @@ def test_a_key_of_another_project_is_an_isolation_fault() -> None:
 
 def test_resolve_scope_reads_the_words_only_for_a_filter_that_sets_item_text() -> None:
     plain = _Session()
-    assert (
-        _run(item_reads.resolve_scope(cast('Any', plain), _PROJECT, ItemFilter())) == FilterScope()
-    )
+    assert _run(
+        item_reads.resolve_scope(cast('Any', plain), _PROJECT, ItemFilter())
+    ) == FilterScope(project_id=_PROJECT)
     assert plain.sql == []
     session = _Session({'n': 1, 'visible': 1, 'keys': [5]})
     scope = _run(
