@@ -6,6 +6,7 @@ statement can use."""
 from __future__ import annotations
 
 import secrets
+import types
 import uuid
 from typing import TYPE_CHECKING, Any, cast
 
@@ -14,9 +15,10 @@ import pytest
 from _research_seed import make_project
 from sqlalchemy.dialects import postgresql
 
+from src.db.queries.item_filter import FilterSql
 from src.db.queries.item_filter.review import tab_sql
 from src.db.queries.item_filter.scope import Binder
-from src.db.repos import class_counts, review_counts
+from src.db.repos import class_counts, review_counts, selection_reads
 from src.domain import review_tabs
 
 
@@ -35,6 +37,15 @@ class _Scalar:
 
     def scalar(self) -> bool:
         return False
+
+    def scalar_one(self) -> int:
+        return 0
+
+    def one(self) -> Any:
+        return types.SimpleNamespace(
+            detections=0, images=0, locked=0, in_holdout=0, unlabeled=0, located=0,
+            taken_from=None, taken_to=None,
+        )  # fmt: skip
 
 
 class _Recorder:
@@ -143,3 +154,57 @@ async def test_the_scores_exist_probe_reads_the_scores_by_project(planner) -> No
     [(statement, params)] = recorder.statements
     plan = _explain(conn, statement, params)
     assert 'Seq Scan' not in plan, plan
+
+
+def _where() -> FilterSql:
+    return FilterSql('s.class_id IS NULL', {})
+
+
+async def test_a_selection_id_read_is_bounded_by_the_count_guard_and_uses_the_project_index(
+    planner,
+) -> None:
+    conn, project = planner
+    recorder = _Recorder()
+    await selection_reads.selection_crop_ids(
+        cast('AsyncSession', recorder), project, _where(), limit=20000
+    )
+    [(statement, params)] = recorder.statements
+    plan = _explain(conn, statement, params)
+    assert 'Seq Scan' not in plan, plan
+    assert 'LIMIT' in str(statement) or 'Limit' in plan, plan
+
+
+async def test_the_selection_aggregates_read_item_state_by_project_and_photos_by_key(
+    planner,
+) -> None:
+    conn, project = planner
+    recorder = _Recorder()
+    await selection_reads.selection_aggregates(cast('AsyncSession', recorder), project, _where())
+    [(statement, params)] = recorder.statements
+    plan = _explain(conn, statement, params)
+    assert 'Seq Scan on item_state' not in plan, plan
+    assert 'photo_capture' in plan, plan
+
+
+async def test_the_selection_class_counts_join_the_registry_by_its_key(planner) -> None:
+    conn, project = planner
+    recorder = _Recorder()
+    await selection_reads.selection_class_counts(
+        cast('AsyncSession', recorder), project, _where(), top=10
+    )
+    [(statement, params)] = recorder.statements
+    plan = _explain(conn, statement, params)
+    assert 'Seq Scan on item_state' not in plan, plan
+
+
+async def test_the_selection_cluster_count_reads_the_memberships_by_partition_and_item(
+    planner,
+) -> None:
+    conn, project = planner
+    recorder = _Recorder()
+    await selection_reads.selection_cluster_count(
+        cast('AsyncSession', recorder), project, _where(), partition_id=uuid.uuid4()
+    )
+    [(statement, params)] = recorder.statements
+    plan = _explain(conn, statement, params)
+    assert 'cluster_memberships_pkey' in plan or 'pk_cluster_memberships' in plan, plan
