@@ -29,7 +29,7 @@ from src.domain.region_boxes import RegionBox
 from src.schemas.curation.config_common import error_body
 from src.services.curation.edit_history import GEOMETRY_UNDO_WRITER, GEOMETRY_WRITER
 from src.services.curation.image_detail import written_image
-from src.services.curation.item_embed_inline import EmbedOutcome, pending_embedding
+from src.services.curation.item_embed_inline import EmbedOutcome, embed_item_inline
 from src.services.curation.label_undo import CropNotFoundError, item_by_id, newest_operation_with
 from src.services.record.human import Act, run_one
 
@@ -242,7 +242,7 @@ async def _write(
     await _forget_old_crop(image_id, before['bbox_norm'], item['bbox_norm'])
     async with async_session_factory()() as session:
         boxes, counts = await written_image(session, project, image_id)
-    return GeometryResult(item, boxes, counts, pending_embedding())
+    return GeometryResult(item, boxes, counts, await embed_item_inline(crop_id))
 
 
 async def edit_geometry(

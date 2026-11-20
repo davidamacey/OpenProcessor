@@ -29,8 +29,8 @@ from src.services.curation.image_item_write import create_drawn_item
 async def create_item(image_id: str, payload: ItemCreateRequest) -> dict[str, Any] | JSONResponse:
     """Create an item from a box a person drew. The class is resolved by name (an unknown or
     deprecated one is `unknown_class`); the item carries a human class and human geometry, is held
-    out when the image is, and is served `embedding_state: deferred` with a message until the
-    embed job makes its vector. Sending the same `request_id` again returns the first item with `created: false`; with another box or class it is `409 request_id_reused`
+    out when the image is, and is embedded in the request (`embedding_state: embedded`, or `deferred` with
+    `embedding_message` when the encoder could not). Sending the same `request_id` again returns the first item with `created: false`; with another box or class it is `409 request_id_reused`
     carrying the stored item."""
     drawn = await create_drawn_item(
         image_id=image_id,

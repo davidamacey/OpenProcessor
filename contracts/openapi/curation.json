@@ -52850,7 +52850,7 @@
     },
     "/curation/projects/{project}/crops/{crop_id}/geometry": {
       "patch": {
-        "description": "Move or resize an item's box. `expected_geometry_revision` is the revision the editor\nholds (0 for an item never edited); a stale one is `409 geometry_conflict` carrying the\ncurrent item. Region boxes the new box would leave outside it are `422 regions_outside_item`\nuntil they are listed in `drop_region_box_ids`. The move is one operation of claims; the item's\nvector of the old box is never read again, and the item is served `embedding_state: deferred`\nuntil the embed job makes the new one.",
+        "description": "Move or resize an item's box. `expected_geometry_revision` is the revision the editor\nholds (0 for an item never edited); a stale one is `409 geometry_conflict` carrying the\ncurrent item. Region boxes the new box would leave outside it are `422 regions_outside_item`\nuntil they are listed in `drop_region_box_ids`. The move is one operation of claims; the item's\nvector of the old box is never read again, and the request embeds the new box: the answer is\n`embedding_state: embedded`, or `deferred` with `embedding_message` when the encoder could not.",
         "operationId": "patch_geometry_curation_projects__project__crops__crop_id__geometry_patch",
         "parameters": [
           {
@@ -58283,7 +58283,7 @@
     },
     "/curation/projects/{project}/images/{image_id}/items": {
       "post": {
-        "description": "Create an item from a box a person drew. The class is resolved by name (an unknown or\ndeprecated one is `unknown_class`); the item carries a human class and human geometry, is held\nout when the image is, and is served `embedding_state: deferred` with a message until the\nembed job makes its vector. Sending the same `request_id` again returns the first item with `created: false`; with another box or class it is `409 request_id_reused`\ncarrying the stored item.",
+        "description": "Create an item from a box a person drew. The class is resolved by name (an unknown or\ndeprecated one is `unknown_class`); the item carries a human class and human geometry, is held\nout when the image is, and is embedded in the request (`embedding_state: embedded`, or `deferred` with\n`embedding_message` when the encoder could not). Sending the same `request_id` again returns the first item with `created: false`; with another box or class it is `409 request_id_reused`\ncarrying the stored item.",
         "operationId": "create_item_curation_projects__project__images__image_id__items_post",
         "parameters": [
           {

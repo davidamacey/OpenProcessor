@@ -38,8 +38,8 @@ async def patch_geometry(crop_id: str, payload: GeometryPatchRequest) -> dict[st
     holds (0 for an item never edited); a stale one is `409 geometry_conflict` carrying the
     current item. Region boxes the new box would leave outside it are `422 regions_outside_item`
     until they are listed in `drop_region_box_ids`. The move is one operation of claims; the item's
-    vector of the old box is never read again, and the item is served `embedding_state: deferred`
-    until the embed job makes the new one."""
+    vector of the old box is never read again, and the request embeds the new box: the answer is
+    `embedding_state: embedded`, or `deferred` with `embedding_message` when the encoder could not."""
     result = await edit_geometry(
         crop_id,
         bbox=payload.bbox_norm,

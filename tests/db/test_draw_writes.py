@@ -14,17 +14,24 @@ import asyncio
 import uuid
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 import psycopg
 import pytest
 from _storage_seed import analyser, detection, item, photo, wire
 
+from src.config.project_context import current_project
 from src.core.exceptions import RequestRejectedError
+from src.db import vector_ddl
 from src.db.repos import claims as claims_repo
 from src.db.session import async_session_factory, project_tx
 from src.domain import claim_builders
 from src.domain.claim_builders import ItemView
 from src.services.classes import registry as registry_module
+from src.services.curation import item_embed_inline
 from src.services.curation.image_item_write import create_drawn_item
+from src.services.curation.item_geometry import edit_geometry
+from src.services.curation.reprocess_gpu_embed import StoredBoxVectors
+from src.services.projects.lifecycle import create_vector_tables
 from src.services.record.apply import apply
 from src.services.record.context import fold_context
 
@@ -250,3 +257,132 @@ def test_the_claims_of_the_siblings_are_read_through_the_photo_claim_index(
         plan = _plan(conn, sql)
     assert 'ix_claims_photo' in plan, plan
     assert 'Seq Scan on claims' not in plan, plan
+
+
+class Engine:
+    """The frame engine as the inline embed meets it: one vector per call, the boxes it was asked for
+    kept; ``during`` runs once inside the first call (a person editing while the engine works)."""
+
+    def __init__(self, dim: int) -> None:
+        self.dim = dim
+        self.boxes: list[list[float]] = []
+        self.during: Any = None
+
+    async def embed(self, _route: Any, _file: Any, boxes: Any, *, frame: bool) -> StoredBoxVectors:
+        assert frame is False
+        self.boxes.append([float(v) for v in boxes[0]])
+        if self.during is not None:
+            during, self.during = self.during, None
+            await during()
+        return StoredBoxVectors(None, np.full((1, self.dim), 0.5, np.float32))
+
+
+class VectorWorld:
+    def __init__(self, seeded: Seeded, engine: Engine, table: str) -> None:
+        self.seeded = seeded
+        self.engine = engine
+        self.table = table
+
+    def vectors(self) -> list[tuple[Any, ...]]:
+        return self.seeded.rows(f'SELECT subject_key, input_rev FROM {self.table}')  # nosec B608
+
+
+@pytest.fixture
+def vector_world(seeded: Seeded, monkeypatch: pytest.MonkeyPatch) -> VectorWorld:
+    """The project with its vector tables and a stand-in engine; the photo has the hash and the key the
+    engine reads it by."""
+    record = current_project().record
+    assert record.lock_key is not None
+    asyncio.run(create_vector_tables(record))
+    [(dim, space_key)] = seeded.rows(
+        'SELECT dim, space_key FROM embedding_spaces '
+        "WHERE project_id = %s AND target = 'item' AND role = 'primary'",
+        [seeded.project],
+    )
+    with psycopg.connect(seeded.pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            'UPDATE photos SET content_sha256 = %s, storage_key = %s WHERE photo_key = %s',
+            (bytes(32), 'source/tests/p0.jpg', seeded.photo_key),
+        )
+    engine = Engine(dim)
+
+    async def _guard(*_targets: Any) -> None:
+        return None
+
+    monkeypatch.setattr(item_embed_inline, 'app_embed_route', lambda: object())
+    monkeypatch.setattr(item_embed_inline, 'embed_on_gpu', engine.embed)
+    monkeypatch.setattr(item_embed_inline, 'require_encoder_for', _guard)
+    table = vector_ddl.qualified(record.lock_key, 'item', space_key)
+    return VectorWorld(seeded, engine, table)
+
+
+def _item_key(seeded: Seeded, crop_id: str) -> int:
+    [(key,)] = seeded.rows('SELECT item_key FROM items WHERE crop_id = %s', [uuid.UUID(crop_id)])
+    return int(key)
+
+
+def test_a_drawn_item_is_embedded_in_the_request_against_its_geometry_revision(
+    vector_world: VectorWorld,
+) -> None:
+    seeded = vector_world.seeded
+    drawn = _draw(seeded, uuid.uuid4())
+
+    assert (drawn.embed.state, drawn.embed.message) == ('embedded', None)
+    assert vector_world.vectors() == [
+        (_item_key(seeded, str(drawn.item['crop_id'])), drawn.item['geometry_revision'])
+    ]
+    assert [round(v, 6) for v in vector_world.engine.boxes[0]] == BOX
+
+
+def test_a_moved_box_replaces_its_vector_with_one_of_the_new_revision(
+    vector_world: VectorWorld,
+) -> None:
+    seeded = vector_world.seeded
+    drawn = _draw(seeded, uuid.uuid4())
+    crop_id = str(drawn.item['crop_id'])
+    drawn_revision = drawn.item['geometry_revision']
+
+    moved = asyncio.run(
+        edit_geometry(
+            crop_id,
+            bbox=[0.1, 0.1, 0.5, 0.5],
+            expected_revision=drawn_revision,
+            drop_region_box_ids=[],
+        )
+    )
+
+    assert moved.embed.state == 'embedded'
+    assert vector_world.vectors() == [(_item_key(seeded, crop_id), drawn_revision + 1)]
+
+
+def test_a_box_moved_again_while_the_engine_ran_keeps_only_the_newer_vector(
+    vector_world: VectorWorld,
+) -> None:
+    seeded = vector_world.seeded
+    drawn = _draw(seeded, uuid.uuid4())
+    crop_id = str(drawn.item['crop_id'])
+    drawn_revision = drawn.item['geometry_revision']
+
+    async def second_edit() -> None:
+        await edit_geometry(
+            crop_id,
+            bbox=[0.3, 0.3, 0.7, 0.7],
+            expected_revision=drawn_revision + 1,
+            drop_region_box_ids=[],
+        )
+
+    async def first_edit() -> Any:
+        vector_world.engine.during = second_edit
+        return await edit_geometry(
+            crop_id,
+            bbox=[0.1, 0.1, 0.5, 0.5],
+            expected_revision=drawn_revision,
+            drop_region_box_ids=[],
+        )
+
+    # the first edit writes the next revision; its engine call lets a second write the one after
+    moved = asyncio.run(first_edit())
+
+    assert moved.embed.state == 'deferred'
+    assert moved.embed.message == item_embed_inline.MOVED_AGAIN_MESSAGE
+    assert vector_world.vectors() == [(_item_key(seeded, crop_id), drawn_revision + 2)]

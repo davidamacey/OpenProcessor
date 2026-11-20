@@ -24,7 +24,7 @@ from curation.reprocess_fixtures import (
 )
 from scripts.curation.worker import bulk_writer
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
-from src.services.curation import ingest_index
+from src.services.curation import ingest_index, item_embed_inline
 from src.services.curation.ingest_finish import PhotoJob, finish_photos
 from src.services.curation.reprocess_embed import EmbedTarget, reembed_items
 
@@ -119,6 +119,37 @@ async def test_the_single_image_index_path_refuses_before_it_embeds(old_item_spa
     service = SimpleNamespace()
     with pytest.raises(EmbeddingSpaceError):
         await ingest_index.index_items(service, SimpleNamespace(), [])  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_the_inline_embed_of_an_old_item_space_stays_deferred_and_asks_no_engine(
+    monkeypatch: pytest.MonkeyPatch, old_item_space
+) -> None:
+    asked: list[object] = []
+
+    async def engine(*args: Any, **kwargs: Any) -> None:
+        asked.append(args)
+
+    monkeypatch.setattr(item_embed_inline, 'app_embed_route', lambda: object())
+    monkeypatch.setattr(item_embed_inline, 'embed_on_gpu', engine)
+
+    outcome = await item_embed_inline.embed_item_inline('0' * 32)
+
+    assert outcome.state == 'deferred'
+    assert outcome.message is not None
+    assert 'older_encoder_image' in outcome.message
+    assert asked == []  # refused before any GPU work
+
+
+@pytest.mark.asyncio
+async def test_the_inline_embed_without_an_engine_is_deferred_with_its_reason(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(item_embed_inline, 'app_embed_route', lambda: None)
+
+    outcome = await item_embed_inline.embed_item_inline('0' * 32)
+
+    assert (outcome.state, outcome.message) == ('deferred', item_embed_inline.NO_ENCODER_MESSAGE)
 
 
 @pytest.mark.asyncio

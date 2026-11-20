@@ -31,7 +31,7 @@ from src.schemas.curation.config_common import error_body
 from src.services.classes.resolve import class_id_for_name, class_name_for_id
 from src.services.curation.edit_history import GEOMETRY_WRITER
 from src.services.curation.image_detail import written_image
-from src.services.curation.item_embed_inline import EmbedOutcome, pending_embedding
+from src.services.curation.item_embed_inline import EmbedOutcome, embed_item_inline
 from src.services.curation.item_geometry import checked_box
 from src.services.curation.label_undo import item_by_id
 from src.services.near_duplicates.pending import enqueue_pending
@@ -99,7 +99,7 @@ def _repeat(stored: dict[str, Any], box: Sequence[float], class_name: str) -> di
 async def _answer(item: dict[str, Any], *, created: bool) -> DrawnItem:
     async with async_session_factory()() as session:
         boxes, counts = await written_image(session, current_project_id(), str(item['image_id']))
-    return DrawnItem(item, created, boxes, counts, pending_embedding())
+    return DrawnItem(item, created, boxes, counts, await embed_item_inline(str(item['crop_id'])))
 
 
 async def _stored_item(crop_id: str) -> dict[str, Any] | None:
