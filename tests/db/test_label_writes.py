@@ -28,7 +28,7 @@ from src.services.curation.item_geometry import edit_geometry, undo_geometry
 from src.services.curation.label_ops import undo
 from src.services.curation.label_ops.record import builder_for, write_recorded
 from src.services.curation.label_ops.store import NewLabelOp
-from src.services.curation.label_undo import step_back
+from src.services.curation.label_undo import review_dismiss, review_undismiss, step_back
 from src.services.curation.new_class_resolve import flag_items, resolve_items
 
 
@@ -76,6 +76,15 @@ class Seeded:
             ).fetchone()
         assert row is not None
         return [*map(float, row[0]), row[1]]
+
+    def review_dismissed(self, n: int) -> bool:
+        with psycopg.connect(self.pg.conninfo('super'), autocommit=True) as conn:
+            row = conn.execute(
+                'SELECT review_dismissed_at IS NOT NULL FROM item_state WHERE item_key = %s',
+                (self.items[n],),
+            ).fetchone()
+        assert row is not None
+        return bool(row[0])
 
     def set_holdout(self, n: int) -> None:
         """Freeze the item the way the product does: a ``holdout_frozen`` claim, folded."""
@@ -285,6 +294,19 @@ def test_exclude_and_restore_flip_the_state_and_a_second_restore_writes_nothing(
     back = asyncio.run(restore_items(seeded.crops[:3]))
     assert sorted(back.changed) == sorted(seeded.crops[:2]), 'item 2 was never excluded'
     assert not seeded.excluded(0)
+
+
+def test_a_dismissal_hides_the_item_from_review_and_an_undismissal_returns_it(
+    seeded: Seeded,
+) -> None:
+    assert not seeded.review_dismissed(0)
+
+    asyncio.run(review_dismiss(seeded.crops[0]))
+    assert seeded.review_dismissed(0)
+    assert not seeded.review_dismissed(1), 'only the dismissed item'
+
+    asyncio.run(review_undismiss(seeded.crops[0]))
+    assert not seeded.review_dismissed(0)
 
 
 def test_a_move_with_a_stale_revision_is_refused_and_leaves_no_operation_behind(
