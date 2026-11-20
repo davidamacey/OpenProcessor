@@ -31,6 +31,10 @@ CANDIDATES_SQL = text(
     'LIMIT :limit'
 )
 
+# The report scan's predicate on ``item_state`` (a partial index would be keyed
+# ``(project_id, item_key) WHERE audit_sample AND class_validated AND audit_outcome IS NOT NULL
+# AND detector_class_name IS NOT NULL``); the per-row claim lookup is the claims index on
+# ``(photo_key, subject_crop_id)``.
 VERDICTS_SQL = text(
     'SELECT s.detector_class_name AS detector, a.label_name, a.label_source, '
     'pc.name AS human, s.audit_outcome AS outcome '
