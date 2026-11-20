@@ -1,16 +1,14 @@
 """The ``embed`` scope: recompute derived vectors.
 
 Embeddings are derived data, not labels, so locked items are included. Per
-item: the PE crop embedding (``pe_embedding``) and one region embedding per
-embeddable box (accepted and false-positive; ``region_box_embeddings``,
-written through ``write_box_embeddings`` so the box list is never touched);
-per image: the whole-frame PE embedding on the images doc. Written: the
-vectors, ``embedding_state`` and, for an item that had neither a class nor a
-cluster (stored without a vector), the cluster placement ingest would have
-given it. Class fields are never written.
+item: the crop vector in the primary item space and one vector per embeddable
+box (accepted and false-positive) in the primary box space; per image: the
+whole-frame vector in the primary frame space. Each is stored through the
+record (:mod:`~src.db.repos.vectors`), against the revision its box stood at.
+Class fields and cluster membership are never written.
 
 ``reembed_items`` is the one function behind the ``embed`` reprocess scope, the inline embed of
-a drawn or edited box, the box refresh and ``scripts/curation/backfill_region_embeddings.py``.
+a drawn or edited box and the box refresh.
 Every photo goes to the frame engine by its stored key
 (:mod:`~src.services.curation.reprocess_gpu_embed`); Python decodes no pixels. An engine that
 cannot take the call raises ``EngineUnavailableError``; a photo it cannot read counts
@@ -23,41 +21,39 @@ import asyncio
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-import numpy as np
-
-from src.clients.occ import occ_skip_on_conflict_bulk
-from src.config import get_curation_config
+from src.config.project_context import current_project_id, current_project_key
 from src.core.logging import get_logger
-from src.domain.embedding_spaces import Target
-from src.domain.embedding_state import EMBEDDED
+from src.db.repos.embedding_spaces import get_primary_space
+from src.db.repos.items import item_keys_by_crop_id, lock_items
+from src.db.repos.photos import photo_keys_by_image_id
+from src.db.repos.reindex_reads import docs_by_keys
+from src.db.repos.vectors import (
+    VectorRow,
+    box_keys_of_items,
+    missing_vector_tables,
+    replace_box_vectors,
+    replace_vectors,
+)
+from src.db.session import async_session_factory, project_tx
+from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.domain.region_boxes import read_boxes
 from src.services.curation.engine_detect import photo_file_for_path
-from src.services.curation.ingest_index import place_vectors
-from src.services.curation.item_doc import placement_fields
 from src.services.curation.region_box_edits import same_box
-from src.services.curation.region_box_embeddings import (
-    embeddable,
-    entry_for,
-    missing_boxes,
-    write_box_embeddings,
-)
+from src.services.curation.region_box_embeddings import embeddable, missing_boxes
 from src.services.curation.reprocess_gpu_embed import embed_on_gpu
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
-from src.services.embedding_spaces.readers import (
-    WriteFields,
-    frame_vector_field,
-    item_write_fields,
-    vector_source_excludes,
-)
 from src.services.near_duplicates import pending as near_dup_pending
 from src.utils.vectors import float_list
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Sequence
 
-    from opensearchpy import AsyncOpenSearch
+    import numpy as np
+    from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.repos.embedding_spaces import SpaceRow
     from src.domain.content_ref import PhotoFile
     from src.domain.region_boxes import RegionBox
     from src.services.curation.reprocess_gpu_embed import GpuEmbedRoute
@@ -140,51 +136,10 @@ async def _target_vectors(
     )
 
 
-async def _bulk_update(
-    opensearch: AsyncOpenSearch, index: str, docs: list[tuple[str, dict[str, Any]]]
-) -> None:
-    for start in range(0, len(docs), 500):
-        body: list[dict[str, Any]] = []
-        for doc_id, fields in docs[start : start + 500]:
-            body.append({'update': {'_index': index, '_id': doc_id}})
-            body.append({'doc': fields})
-        resp = await opensearch.bulk(body=body, refresh=False)
-        if isinstance(resp, dict) and resp.get('errors'):
-            raise RuntimeError(f'embedding bulk update failed: {str(resp.get("items"))[:300]}')
-
-
-async def _write_item_vectors(
-    opensearch: AsyncOpenSearch,
-    index: str,
-    fields: dict[str, dict[str, Any]],
-    boxes: dict[str, Any],
-) -> None:
-    """Write each item's vector fields, unless its box is no longer the one embedded. A person
-    who moves a box while the encoder runs has already cleared the vector of the old box; the
-    conditional write lets that stand instead of putting the old box's vector on the new one, and
-    a conflicting write is skipped (the item stays ``deferred`` for the next embed pass)."""
-
-    def merge(doc_id: str, src: dict[str, Any]) -> dict[str, Any]:
-        return fields[doc_id] if same_box(src.get('bbox_norm'), boxes.get(doc_id)) else {}
-
-    await occ_skip_on_conflict_bulk(
-        opensearch,
-        doc_ids=list(fields),
-        merger=merge,
-        vector_excludes=await vector_source_excludes(),
-        index=index,
-        writer_id='worker:reembed',
-    )
-
-
 @dataclass
 class _Writes:
     """What a pass writes once every image is embedded, and its counters."""
 
-    place: bool
-    """Whether crops never placed in the serving partition are placed once embedded."""
-    item_fields: WriteFields
-    frame_vector_field: str
     counts: dict[str, int] = field(
         default_factory=lambda: dict.fromkeys(
             (
@@ -198,12 +153,12 @@ class _Writes:
             0,
         )
     )
-    items: dict[str, dict[str, Any]] = field(default_factory=dict)
-    images: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
-    boxes: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
-    embedded_boxes: dict[str, Any] = field(default_factory=dict)
-    """The crop box each item's vector was computed from."""
-    unplaced: dict[str, Any] = field(default_factory=dict)
+    frames: dict[str, list[float]] = field(default_factory=dict)
+    """``image_id`` to its whole-frame vector."""
+    crops: dict[str, tuple[Sequence[float], list[float]]] = field(default_factory=dict)
+    """``crop_id`` to the box its vector was computed from and the vector."""
+    boxes: dict[str, list[tuple[str, Sequence[float], list[float]]]] = field(default_factory=dict)
+    """``crop_id`` to ``(box_id, box, vector)`` of each region box embedded."""
 
     def add(
         self,
@@ -215,37 +170,110 @@ class _Writes:
         self.counts['images'] += 1
         self.counts['items'] += len(target.items)
         if vectors.frame is not None:
-            self.images.append(
-                (target.image_id, {self.frame_vector_field: float_list(vectors.frame)})
-            )
+            self.frames[target.image_id] = float_list(vectors.frame)
             self.counts['frame_written'] += 1
         for (cid, src), vec in zip(boxed, vectors.crops, strict=True):
-            update = self.items.setdefault(cid, {})
-            self.embedded_boxes[cid] = src['bbox_norm']
-            update[self.item_fields.vector_field] = float_list(vec)
-            update[self.item_fields.state_field] = EMBEDDED
-            if self.place and not src.get('cluster_partition_id'):
-                self.unplaced[cid] = vec
+            self.crops[cid] = (src['bbox_norm'], float_list(vec))
             self.counts['crop_written'] += 1
         for (cid, box), region_vec in zip(work, vectors.regions, strict=True):
-            self.boxes.setdefault(cid, []).append(entry_for(box, region_vec))
+            self.boxes.setdefault(cid, []).append(
+                (box.box_id, box.bbox_norm, float_list(region_vec))
+            )
             self.counts['region_written'] += 1
 
 
+async def _space_of(session: AsyncSession, project: uuid.UUID, target: Target) -> SpaceRow:
+    space = await get_primary_space(session, project, target)
+    if space is None or await missing_vector_tables(session, current_project_key(), [space]):
+        raise EmbeddingSpaceError(
+            'embedding_space_not_found',
+            f'the project has no {target.value} vector table',
+            status=404,
+        )
+    return space
+
+
+async def _write_crops(
+    session: AsyncSession,
+    project: uuid.UUID,
+    crops: dict[str, tuple[Sequence[float], list[float]]],
+    keys: dict[str, int],
+) -> None:
+    """Replace each item's vector, unless its box is no longer the one embedded. A person who moves
+    a box while the encoder runs has already cleared the vector of the old box; the check lets that
+    stand instead of putting the old box's vector on the new one (the item stays without a vector
+    for the next embed pass). The vector is stored against the item's revision read under its lock."""
+    space = await _space_of(session, project, Target.ITEM)
+    docs = {
+        d.key: d for d in await docs_by_keys(session, project, Target.ITEM, sorted(keys.values()))
+    }
+    rows = [
+        VectorRow(keys[cid], vector, docs[keys[cid]].input_rev)
+        for cid, (box, vector) in crops.items()
+        if cid in keys and keys[cid] in docs and same_box(box, docs[keys[cid]].bbox)
+    ]
+    await replace_vectors(session, project, current_project_key(), space, rows)
+
+
+async def _write_regions(
+    session: AsyncSession,
+    project: uuid.UUID,
+    boxes: dict[str, list[tuple[str, Sequence[float], list[float]]]],
+    keys: dict[str, int],
+) -> None:
+    """Replace the vector of each region box that still has the geometry it was embedded at."""
+    space = await _space_of(session, project, Target.BOX)
+    box_keys = await box_keys_of_items(session, keys.values())
+    wanted = {
+        box_keys[(keys[cid], box_id)]: (box, vector)
+        for cid, entries in boxes.items()
+        if cid in keys
+        for box_id, box, vector in entries
+        if (keys[cid], box_id) in box_keys
+    }
+    docs = {d.key: d for d in await docs_by_keys(session, project, Target.BOX, sorted(wanted))}
+    await replace_box_vectors(
+        session,
+        project,
+        space.space_key,
+        [(k, v) for k, (box, v) in wanted.items() if k in docs and same_box(box, docs[k].bbox)],
+    )
+
+
+async def _write_vectors(writes: _Writes) -> None:
+    """Store the pass's vectors through the record, in one transaction: the items it touches are
+    locked first, in key order, as every other writer of their vectors does."""
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        keys = await item_keys_by_crop_id(session, project, {*writes.crops, *writes.boxes})
+        await lock_items(session, sorted(keys.values()))
+        if writes.crops:
+            await _write_crops(session, project, writes.crops, keys)
+        if writes.boxes:
+            await _write_regions(session, project, writes.boxes, keys)
+        if writes.frames:
+            space = await _space_of(session, project, Target.FRAME)
+            photos = await photo_keys_by_image_id(session, project, writes.frames)
+            await replace_vectors(
+                session,
+                project,
+                current_project_key(),
+                space,
+                [VectorRow(photos[i], v, 0) for i, v in writes.frames.items() if i in photos],
+            )
+
+
 async def reembed_items(
-    opensearch: AsyncOpenSearch,
     gpu: GpuEmbedRoute,
     targets: list[EmbedTarget],
     *,
     parts: frozenset[str] = ALL_PARTS,
     only_missing: bool = False,
-    place_in_clusters: bool = True,
     gate: asyncio.Semaphore | None = None,
 ) -> dict[str, int]:
     """Recompute the vectors named by ``parts`` (``crop``, ``frame``,
     ``region``) for every target; ``only_missing`` limits the region part to
-    boxes with no valid stored vector; ``place_in_clusters`` false leaves the
-    newly embedded crops out of the clusters; ``gpu`` is the frame-engine route every photo goes
+    boxes with no valid stored vector; ``gpu`` is the frame-engine route every photo goes
     to; ``gate`` bounds the images in flight (default: its own, one
     per call). Returns counters:
     ``images``, ``items``, ``crop_written``, ``frame_written``,
@@ -254,10 +282,7 @@ async def reembed_items(
     await require_encoder_for(
         *(t for part, t in (('crop', Target.ITEM), ('region', Target.BOX)) if part in parts)
     )
-    cfg = get_curation_config()
-    writes = _Writes(
-        'crop' in parts and place_in_clusters, await item_write_fields(), await frame_vector_field()
-    )
+    writes = _Writes()
     gate = gate or new_image_gate()
 
     async def embed_target(target: EmbedTarget) -> None:
@@ -298,20 +323,9 @@ async def reembed_items(
         if isinstance(outcome, BaseException):
             raise outcome
 
-    if writes.unplaced:
-        placements = await place_vectors(
-            list(writes.unplaced), np.asarray(list(writes.unplaced.values()), dtype=np.float32)
-        )
-        for placement in placements:
-            writes.items[placement.item_id].update(placement_fields(placement))
-    await near_dup_pending.enqueue_pending_bound('item', writes.items, 'vector_changed')
-    await near_dup_pending.enqueue_pending_bound(
-        'image', [doc_id for doc_id, _ in writes.images], 'vector_changed'
-    )
-    await _write_item_vectors(opensearch, cfg.items_index, writes.items, writes.embedded_boxes)
-    await _bulk_update(opensearch, cfg.images_index, writes.images)
-    if writes.boxes:
-        await write_box_embeddings(opensearch, index=cfg.items_index, by_crop=writes.boxes)
+    await near_dup_pending.enqueue_pending_bound('item', writes.crops, 'vector_changed')
+    await near_dup_pending.enqueue_pending_bound('image', writes.frames, 'vector_changed')
+    await _write_vectors(writes)
     return writes.counts
 
 

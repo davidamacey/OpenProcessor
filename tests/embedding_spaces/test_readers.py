@@ -15,7 +15,6 @@ async def test_the_default_project_reads_the_zero_six_fields() -> None:
     assert await readers.item_vector_field() == 'pe_embedding'
     fields = await readers.item_write_fields()
     assert (fields.vector_field, fields.state_field) == ('pe_embedding', 'embedding_state')
-    assert await readers.frame_vector_field() == 'pe_embedding'
 
 
 @pytest.mark.asyncio

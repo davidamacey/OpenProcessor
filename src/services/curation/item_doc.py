@@ -108,18 +108,6 @@ def detector_crop_id(
     )
 
 
-def placement_fields(placed: Placement) -> dict[str, Any]:
-    """The item fields that record where the serving partition placed it."""
-    return {
-        'cluster_partition_id': str(placed.partition_id),
-        'cluster_uid': None if placed.cluster_uid is None else str(placed.cluster_uid),
-        'cluster_state': placed.state,
-        'cluster_score': placed.score,
-        'cluster_margin': placed.margin,
-        'cluster_assigned_by': placed.assigned_by,
-    }
-
-
 __all__ = [
     'INGEST_CLASS_LABELER',
     'DetectedItem',

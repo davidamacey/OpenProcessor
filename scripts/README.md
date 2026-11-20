@@ -163,7 +163,6 @@ Most are dry-run by default and write only with `--apply`, under OCC; check `--h
 | Path | What it does |
 |---|---|
 | `backfill_scores.py` | Backfill item-quality scores |
-| `backfill_region_embeddings.py` | Write `region_box_embeddings` for every embeddable box that has none (human-drawn, moved or older boxes) |
 | `run_probe.py` | Probe-inference backfill: writes the `probe_pred_*` fields behind the uncertainty and model-disagreement review tabs; `--resume` skips items already scored by the same `--model-version` |
 | `requeue_regions.py` | Re-run the region stage on items parked in a terminal failure status, through the same selection and lock rule as `POST /curation/projects/{project}/reprocess`. `--missing-status` backfills items with no region status. Never touches human- or import-owned boxes |
 | `rederive_region_text.py` | Re-choose each box's `text` from its stored VLM and OCR readings under the profile's text rules; never changes human text |

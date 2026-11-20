@@ -10,7 +10,7 @@ from typing import Any
 import numpy as np
 import pytest
 
-from curation.reprocess_fixtures import FakeEngineRoute, item, jpeg_bytes, make_fake, servable_root
+from curation.reprocess_fixtures import FakeEngineRoute, item, jpeg_bytes, servable_root
 from src.services.curation import reprocess_images
 from src.services.curation.reprocess_embed import EmbedTarget, reembed_items
 from src.services.curation.reprocess_embed_spec import EmbedSpec
@@ -31,7 +31,6 @@ class _Pass:
         monkeypatch.setattr(reprocess_images, 'existing_images', self.existing_images)
         monkeypatch.setattr(reprocess_images, 'embed_targets', self.embed_targets)
         monkeypatch.setattr(reprocess_images, 'reembed_items', self.reembed_items)
-        monkeypatch.setattr(reprocess_images, 'get_ingest_policy', self.policy)
         monkeypatch.setattr(
             reprocess_images, 'get_curation_config', lambda: SimpleNamespace(images_index='img')
         )
@@ -45,10 +44,7 @@ class _Pass:
             raise RuntimeError('targets read failed')
         return list(docs)
 
-    async def policy(self) -> Any:
-        return SimpleNamespace(clustering=SimpleNamespace(automatic=False))
-
-    async def reembed_items(self, _os: Any, _pe: Any, targets: list[str], **_kw: Any) -> dict:
+    async def reembed_items(self, _pe: Any, targets: list[str], **_kw: Any) -> dict:
         self.events.append(('embed', tuple(targets)))
         self.processed.append(list(targets))
         if len(self.processed) == 1:
@@ -213,10 +209,6 @@ async def test_chunks_in_flight_share_one_image_bound(
         targets.append(
             EmbedTarget(image_id=f'img-{i}', image_path=str(path), items=[(f'c{i}', doc)])
         )
-    fake = make_fake(
-        [t.items[0][1] for t in targets],
-        [{'image_id': t.image_id, 'image_path': t.image_path} for t in targets],
-    )
 
     class PE:
         inflight = peak = 0
@@ -230,11 +222,7 @@ async def test_chunks_in_flight_share_one_image_bound(
 
     gate = asyncio.Semaphore(2)
     await asyncio.gather(
-        reembed_items(
-            fake, FakeEngineRoute(PE()), targets[:3], parts=frozenset({'crop'}), gate=gate
-        ),
-        reembed_items(
-            fake, FakeEngineRoute(PE()), targets[3:], parts=frozenset({'crop'}), gate=gate
-        ),
+        reembed_items(FakeEngineRoute(PE()), targets[:3], parts=frozenset({'crop'}), gate=gate),
+        reembed_items(FakeEngineRoute(PE()), targets[3:], parts=frozenset({'crop'}), gate=gate),
     )
     assert PE.peak == 2  # six images, two calls, one bound of two

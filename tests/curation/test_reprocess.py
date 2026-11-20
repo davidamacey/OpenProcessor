@@ -27,7 +27,6 @@ from curation.reprocess_fixtures import (
     servable_root,
 )
 from src.domain.region_boxes import read_boxes
-from src.services.curation.region_box_embeddings import current_vectors
 from src.services.curation.reprocess import apply_reprocess, plan_reprocess
 from src.services.curation.reprocess_models import (
     ReprocessFilter,
@@ -341,7 +340,7 @@ async def test_vlm_filter_target_counts_by_query_and_applies_to_the_same_cohort(
 
 @pytest.mark.asyncio
 async def test_embed_rewrites_vectors_only_and_includes_locked_items(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written_vectors: Any
 ) -> None:
     root = servable_root(tmp_path, monkeypatch)
     path = root / 'a.jpg'
@@ -368,22 +367,17 @@ async def test_embed_rewrites_vectors_only_and_includes_locked_items(
     )  # fmt: skip
     embed = _result(resp, 'embed')
     assert (embed.selected, embed.locked_skipped, embed.queued, embed.failed) == (1, 0, 1, 0)
-    after = docs(fake)
-    for cid in ('locked', 'plain'):
-        changed = {k for k in after[cid] if after[cid][k] != before[cid].get(k)}
-        assert changed <= {'pe_embedding', 'embedding_state', F.box_embeddings}, (cid, changed)
-        assert after[cid]['pe_embedding'] == [0.0, 0.0, 1.0]
-    assert current_vectors(after['locked']) == {'b1': pytest.approx([0.0, 0.0, 1.0])}
-    assert F.box_embeddings not in after['plain']  # no accepted/false-positive box to embed
-    image_after = fake.docs(images_index())['img-1']
-    assert image_after['pe_embedding'] == [0.0, 1.0, 0.0]
-    assert {k for k in image_after if image_after[k] != image_before.get(k)} == {'pe_embedding'}
+    assert docs(fake) == before  # the pass writes vectors to the record, never the documents
+    assert fake.docs(images_index())['img-1'] == image_before
+    assert written_vectors.crops == {'locked': [0.0, 0.0, 1.0], 'plain': [0.0, 0.0, 1.0]}
+    assert written_vectors.boxes == {'locked': {'b1': pytest.approx([0.0, 0.0, 1.0])}}
+    assert written_vectors.frames == {'img-1': [0.0, 1.0, 0.0]}
     assert pe.frame_calls == 1
 
 
 @pytest.mark.asyncio
 async def test_embed_is_the_retry_path_for_a_failed_item(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written_vectors: Any
 ) -> None:
     root = servable_root(tmp_path, monkeypatch)
     path = root / 'a.jpg'
@@ -399,9 +393,7 @@ async def test_embed_is_the_retry_path_for_a_failed_item(
         service_factory=_factory(service),
     )  # fmt: skip
 
-    doc = docs(fake)['failed']
-    assert doc['pe_embedding'] == [0.0, 0.0, 1.0]
-    assert doc['embedding_state'] == 'embedded'
+    assert written_vectors.crops == {'failed': [0.0, 0.0, 1.0]}
 
 
 @pytest.mark.asyncio

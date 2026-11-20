@@ -173,7 +173,7 @@ async def run(args: argparse.Namespace) -> int:
     )
 
     # LG-1: write RegionFields.embedding at flush time so a fresh install
-    # doesn't depend solely on scripts/curation/backfill_region_embeddings.py
+    # doesn't depend solely on the re-index of the box space
     # (the one-off catch-up for items ingested before this stage existed).
     # Gated: disabled entirely by OP_REGION_EMBED_ENABLED=false, or
     # auto-disabled with a warning if Triton doesn't report pe_image_encoder

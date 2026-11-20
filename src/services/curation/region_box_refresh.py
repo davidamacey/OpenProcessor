@@ -85,9 +85,7 @@ async def refresh_box_embeddings(
         if missing_boxes(src)
     ]
     try:
-        counts = await reembed_items(
-            opensearch, route, targets, parts=REGION_PART, only_missing=True
-        )
+        counts = await reembed_items(route, targets, parts=REGION_PART, only_missing=True)
     except Exception as exc:
         logger.warning('box_refresh_embed_failed', error=str(exc))
         return {'embedded': 0, 'pending': before}
