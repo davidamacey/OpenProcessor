@@ -88,3 +88,16 @@ If the judge's two passes agree on fewer than 150 groups the truth is too thin a
 | CLIP ViT-L/14 (OpenAI weights) | read on the day by the run and written in the results |
 
 Evaluation sets are research data: used for measurement only, never published. The landmarker's intended use is AR on selfie video; its cards say its outputs "do not provide facial recognition or identification". The bundle holds TFLite graphs; the product serves ONNX and TensorRT, so lane Q2a must prove a conversion or stop.
+
+## Run log: CPU steps (20 November 2026, numbers only)
+
+Draw: 300 judge groups from `setp_bursts` (seed 20261120, cut to at most 6, byte-identical copies dropped), 600 sheets (two passes of 300), call budget 600 calls reserved. Output under `artifacts_local/research/R5/judge/` (private).
+
+Arm E on the full sets, landmarker on the CPU (no delegate), score names `eyeBlinkLeft`, `eyeBlinkRight` (closed = lower of the two) and `mouthSmileLeft`, `mouthSmileRight` (smile = mean):
+
+| Set | Faces | Found | Usable | Median ms per image | Result (5 split seeds, both directions) |
+|---|---|---|---|---|---|
+| `cew` | 2,423 | 98.5% (not found 1.5%) | 2,386 | 35.4 | precision 0.880 to 0.919, recall 0.965 to 0.977; seed 0: 0.897 / 0.969 and 0.909 / 0.969 |
+| `genki4k` | 4,000 | 99.2% | 3,122 (64 px and yaw at most 0.35 rad) | 27.1 | agreement 0.937 to 0.949 on 1,561 per half; seed 0: 0.946 and 0.948 |
+
+Against the registered bars: recall and not-found share pass; closed-eyes precision is under 0.90 in 3 of 10 half-directions (0.897 on seed 0 direction 1; 0.890, 0.880 elsewhere), so the CEW line is not met in both directions on seed 0. Smile passes (all above 0.85). Wilson intervals and the verdict are computed at the write-up.
