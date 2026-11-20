@@ -1,0 +1,224 @@
+"""Press every control of every view state once, on stub data (UX audit, step A).
+
+For each enabled button, link, tab, switch, checkbox and menu item it records what changed within
+one second: the address, a dialog, a message (status or alert), a request, the control's own state
+or the page itself. It exits non-zero when a control does nothing visible, when a console error or
+a failed request follows a press, or when a dialog does not close on Escape or does not hand
+focus back to the control that opened it. Text fields and selects are not pressed. Links that
+leave the app are not followed. Pressing is safe only because every request here is answered by
+the stub; never point this at a real backend.
+
+    e2e/.venv/bin/python e2e/audit/press_controls.py OUT_DIR [--route TEXT] [--app-url URL]
+
+Writes `OUT_DIR/presses.json` and the pictures `collect_controls.py` takes, at 1440 px only.
+"""
+
+from __future__ import annotations
+
+import contextlib
+import importlib
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+collect_controls = importlib.import_module('collect_controls')
+
+WIDTH = 1440
+CHANGE_WAIT_MS = 1000
+ESCAPE_WAIT_MS = 1000
+MAX_CONTROLS = 80
+NOT_PRESSED = frozenset({'textbox', 'combobox', 'option'})
+
+WATCH_JS = """
+() => {
+  if (window.__audit) return;
+  const audit = { mutations: 0, requests: 0 };
+  window.__audit = audit;
+  new MutationObserver((m) => { audit.mutations += m.length; })
+    .observe(document.documentElement, { subtree: true, childList: true, attributes: true,
+                                         characterData: true });
+  const fetch0 = window.fetch;
+  window.fetch = function (...a) { audit.requests += 1; return fetch0.apply(this, a); };
+  const send0 = XMLHttpRequest.prototype.send;
+  XMLHttpRequest.prototype.send = function (...a) { audit.requests += 1; return send0.apply(this, a); };
+}
+"""
+
+SNAPSHOT_JS = """
+() => ({
+  mutations: window.__audit ? window.__audit.mutations : -1,
+  requests: window.__audit ? window.__audit.requests : -1,
+  href: location.href,
+  dialogs: [...document.querySelectorAll('[role=dialog],[role=alertdialog],dialog[open]')]
+    .filter((d) => d.checkVisibility()).length,
+  messages: [...document.querySelectorAll('[role=status],[role=alert],[aria-live]:not([aria-live=off])')]
+    .map((m) => (m.innerText || '').trim()).filter(Boolean).join('|'),
+})
+"""
+
+OWN_STATE_JS = """
+(el) => JSON.stringify([
+  el.getAttribute('aria-expanded'), el.getAttribute('aria-pressed'),
+  el.getAttribute('aria-selected'), el.getAttribute('aria-checked'), el.getAttribute('aria-current'),
+  el.disabled, el.checked, el.className, (el.innerText || '').trim(),
+])
+"""
+
+FOCUS_BACK_JS = '(el) => document.activeElement === el || el.contains(document.activeElement)'
+
+CHANGED_JS = """
+(before) => {
+  const a = window.__audit;
+  if (!a) return true;
+  const dialogs = [...document.querySelectorAll('[role=dialog],[role=alertdialog],dialog[open]')]
+    .filter((d) => d.checkVisibility()).length;
+  return a.mutations > before.mutations || a.requests > before.requests
+    || location.href !== before.href || dialogs !== before.dialogs;
+}
+"""
+
+
+def _same_address(a: str, b: str) -> bool:
+    return urlparse(a)[:5] == urlparse(b)[:5]
+
+
+def press_failures(record: dict[str, Any]) -> list[str]:
+    """The failing conditions of step A that one press record meets."""
+    where = f'{record["role"]} {record["element"]} ({record["name"]})'
+    found = []
+    if record['skipped']:
+        return found
+    if not record['changed']:
+        found.append(f'{where}: does nothing visible')
+    found += [f'{where}: {f} after the press' for f in record['new_log_failures']]
+    if record['dialog_opened']:
+        if not record['closed_on_escape']:
+            found.append(f'{where}: its dialog does not close on Escape')
+        elif not record['focus_returned']:
+            found.append(f'{where}: focus does not return after its dialog closes')
+    return found
+
+
+def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
+    record: dict[str, Any] = {k: control[k] for k in ('audit_id', 'element', 'role', 'name')} | {
+        'skipped': '',
+        'changed': False,
+        'address_changed': False,
+        'dialog_opened': False,
+        'closed_on_escape': None,
+        'focus_returned': None,
+        'message': '',
+        'own_state_changed': False,
+        'requests': 0,
+        'new_log_failures': [],
+    }
+    target = page.locator(f'[data-audit-id="{control["audit_id"]}"]')
+    if target.count() != 1:
+        record['skipped'] = 'the control is gone from the page'
+        return record
+    if not control['enabled'] or control['role'] in NOT_PRESSED:
+        record['skipped'] = 'disabled' if not control['enabled'] else 'a field, not pressed'
+        return record
+    href = target.get_attribute('href') or ''
+    if (
+        href.startswith(('http://', 'https://'))
+        and urlparse(href).netloc != urlparse(page.url).netloc
+    ):
+        record['skipped'] = 'leaves the app'
+        return record
+    before = page.evaluate(SNAPSHOT_JS)
+    own_before = target.evaluate(OWN_STATE_JS)
+    log_before = len(log.failures())
+    target.click(timeout=CHANGE_WAIT_MS * 3)
+    with contextlib.suppress(collect_controls.PlaywrightError):  # a timeout is the finding
+        page.wait_for_function(CHANGED_JS, arg=before, timeout=CHANGE_WAIT_MS)
+    after = page.evaluate(SNAPSHOT_JS)
+    record['address_changed'] = not _same_address(before['href'], after['href'])
+    record['dialog_opened'] = after['dialogs'] > before['dialogs']
+    record['message'] = after['messages'] if after['messages'] != before['messages'] else ''
+    record['requests'] = after['requests'] - before['requests']
+    record['own_state_changed'] = (
+        target.count() == 1 and target.evaluate(OWN_STATE_JS) != own_before
+    )
+    record['changed'] = any(
+        (
+            after['mutations'] > before['mutations'],
+            record['requests'],
+            record['address_changed'],
+            record['dialog_opened'],
+            record['message'],
+            record['own_state_changed'],
+        )
+    )
+    record['new_log_failures'] = log.failures()[log_before:]
+    if record['dialog_opened']:
+        _close_with_escape(page, target, record)
+    return record
+
+
+def _close_with_escape(page: Any, target: Any, record: dict[str, Any]) -> None:
+    page.keyboard.press('Escape')
+    try:
+        page.wait_for_function(
+            "() => ![...document.querySelectorAll('[role=dialog],[role=alertdialog],dialog[open]')]"
+            '.some((d) => d.checkVisibility())',
+            timeout=ESCAPE_WAIT_MS,
+        )
+        record['closed_on_escape'] = True
+    except collect_controls.PlaywrightError:
+        record['closed_on_escape'] = False
+        return
+    record['focus_returned'] = target.count() == 1 and target.evaluate(FOCUS_BACK_JS)
+
+
+def press_all(
+    page: Any,
+    log: Any,
+    reopen: Callable[[], tuple[Any, Any]] | None = None,
+    max_controls: int = MAX_CONTROLS,
+) -> list[dict[str, Any]]:
+    """Press each control of `page` once. `reopen` gives back a fresh `(page, log)` of the same
+    state; it is used after a press that left the page or left a dialog open."""
+    page.evaluate(WATCH_JS)
+    controls = collect_controls.inspect_page(page)['controls'][:max_controls]
+    records = []
+    for control in controls:
+        record = _press_one(page, control, log)
+        records.append(record)
+        left_page = record['address_changed'] or record['closed_on_escape'] is False
+        if left_page and reopen is not None:
+            page, log = reopen()
+            page.evaluate(WATCH_JS)
+            collect_controls.inspect_page(page)  # tags the controls again
+    return records
+
+
+def analyse_presses(session: Any) -> dict[str, Any]:
+    def reopen() -> tuple[Any, Any]:
+        session.reopen()
+        return session.page, session.log
+
+    records = press_all(session.page, session.log, reopen)
+    return {
+        'presses': records,
+        'failures': [f for r in records for f in press_failures(r)],
+    }
+
+
+def main(argv: list[str] | None = None, views: list[Any] | None = None) -> int:
+    return collect_controls.run_audit(
+        'presses',
+        analyse_presses,
+        argv,
+        fail_on_log=False,
+        views=views,
+        widths=(WIDTH,),
+    )
+
+
+if __name__ == '__main__':
+    sys.exit(main())

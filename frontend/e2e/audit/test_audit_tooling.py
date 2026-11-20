@@ -19,6 +19,7 @@ import pytest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 collect_controls = importlib.import_module('collect_controls')
+press_controls = importlib.import_module('press_controls')
 states = importlib.import_module('states')
 
 ICON = '<svg width="12" height="12" viewBox="0 0 12 12"><path d="M0 0h12v12z"/></svg>'
@@ -100,6 +101,66 @@ def run_outside_the_event_loop(call):
     """The sync Playwright API refuses to start inside pytest-playwright's running loop."""
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:
         return pool.submit(call).result(timeout=120)
+
+
+PRESS_PAGE = """
+<main>
+  <button id="works" style="width:90px;height:32px"
+    onclick="document.getElementById('out').textContent='done'">Works</button>
+  <button id="dead" style="width:90px;height:32px">Does nothing</button>
+  <button id="open-good" style="width:90px;height:32px" onclick="openDialog('good')">Good dialog</button>
+  <button id="open-stuck" style="width:90px;height:32px" onclick="openDialog('stuck')">Stuck dialog</button>
+  <p id="out"></p>
+  <div id="dlg" role="dialog" hidden style="padding:8px">
+    <button id="inside" style="width:60px;height:32px">Inside</button>
+  </div>
+</main>
+<script>
+  let opener = null, kind = '';
+  function openDialog(k) {
+    kind = k; opener = document.activeElement;
+    document.getElementById('dlg').hidden = false;
+    document.getElementById('inside').focus();
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || kind !== 'good') return;
+    document.getElementById('dlg').hidden = true;
+    opener.focus();
+  });
+</script>
+"""
+
+
+def press_records(page) -> dict[str, dict]:
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(PRESS_PAGE)
+    log = collect_controls.PageLog(page)
+    records = press_controls.press_all(page, log)
+    return {r['name']: r for r in records}
+
+
+def test_a_button_that_does_nothing_is_reported(page):
+    records = press_records(page)
+    assert press_controls.press_failures(records['Works']) == []
+    assert any('does nothing' in f for f in press_controls.press_failures(records['Does nothing']))
+
+
+def test_a_dialog_that_closes_on_escape_and_returns_focus_is_clean(page):
+    assert press_controls.press_failures(press_records(page)['Good dialog']) == []
+
+
+def test_a_dialog_that_ignores_escape_is_reported(page):
+    found = press_controls.press_failures(press_records(page)['Stuck dialog'])
+    assert any('does not close on Escape' in f for f in found)
+
+
+def test_a_console_error_after_a_press_is_reported(page):
+    page.set_content(
+        '<button style="width:90px;height:32px" onclick="console.error(\'boom\')">Breaks</button>'
+    )
+    log = collect_controls.PageLog(page)
+    (record,) = press_controls.press_all(page, log)
+    assert any('boom' in f for f in press_controls.press_failures(record))
 
 
 @pytest.fixture

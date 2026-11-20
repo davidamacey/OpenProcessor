@@ -87,11 +87,13 @@ INSPECT_JS = """
     const hides = cs.overflowX === 'hidden' || cs.overflowX === 'clip' || cs.textOverflow === 'ellipsis';
     return hides && el.scrollWidth > el.clientWidth + 1;
   };
-  const controls = [...document.querySelectorAll(SELECTOR)].filter(visible).map((el) => {
+  const controls = [...document.querySelectorAll(SELECTOR)].filter(visible).map((el, index) => {
+    el.setAttribute('data-audit-id', String(index));
     const r = el.getBoundingClientRect();
     const cs = getComputedStyle(el);
     const label = labelOf(el);
     return {
+      audit_id: index,
       element: describe(el),
       role: roleOf(el),
       label,
@@ -183,9 +185,6 @@ class PageLog:
         ]
 
 
-Analyse = Callable[[Any, Any, int, PageLog], dict[str, Any]]
-
-
 @contextlib.contextmanager
 def serve_app(preset: str | None) -> Iterator[str]:
     """The URL of the built app: `preset`, `E2E_APP_URL`, or a build served by `vite preview`."""
@@ -236,10 +235,11 @@ def run_audit(
     *,
     fail_on_log: bool = True,
     views: list[Any] | None = None,
+    widths: tuple[int, ...] = WIDTHS,
 ) -> int:
     """Open every selected view state at every width, picture it, run `analyse`, write `<name>.json`.
 
-    `analyse(page, stub, width, log)` returns a dict with a `failures` list. Returns the exit code:
+    `analyse(session)` returns a dict with a `failures` list. Returns the exit code:
     1 when any failure, an uncovered route or a state that would not open was recorded.
     """
     args = parse_args(__doc__ or name, argv)
@@ -253,7 +253,7 @@ def run_audit(
             _audit_one(browser, app_url, view, state, width, args.out, analyse, fail_on_log)
             for view in selected
             for state in view.states
-            for width in WIDTHS
+            for width in widths
         )
         browser.close()
     failures = sum(len(r['failures']) for r in results) + len(uncovered)
@@ -262,6 +262,41 @@ def run_audit(
     (args.out / f'{name}.json').write_text(json.dumps(report, indent=2))
     sys.stdout.write(f'{name}: {len(results)} view states, {failures} failures -> {args.out}\n')
     return 1 if failures else 0
+
+
+class Session:
+    """One view state open on a page of its own; `reopen` starts it again on a fresh page."""
+
+    def __init__(self, browser: Any, app_url: str, view: Any, state: Any, width: int) -> None:
+        self.browser, self.app_url, self.view, self.state, self.width = (
+            browser,
+            app_url,
+            view,
+            state,
+            width,
+        )
+        self.context: Any = None
+        self.page: Any = None
+        self.stub: Any = None
+        self.log: Any = None
+
+    def reopen(self) -> None:
+        self.close()
+        self.context = self.browser.new_context(
+            viewport={'width': self.width, 'height': VIEWPORT_HEIGHT}
+        )
+        self.page = self.context.new_page()
+        self.page.set_default_timeout(NAV_TIMEOUT_MS)
+        self.log = PageLog(self.page)
+        self.stub = states.open_state(self.page, self.app_url, self.view, self.state)
+
+    def close(self) -> None:
+        if self.context is not None:
+            self.context.close()
+            self.context = None
+
+
+Analyse = Callable[[Session], dict[str, Any]]
 
 
 def _audit_one(
@@ -275,32 +310,29 @@ def _audit_one(
     fail_on_log: bool,
 ) -> dict[str, Any]:
     entry: dict[str, Any] = {'view': view.id, 'state': state.name, 'width': width, 'failures': []}
-    context = browser.new_context(viewport={'width': width, 'height': VIEWPORT_HEIGHT})
-    page = context.new_page()
-    page.set_default_timeout(NAV_TIMEOUT_MS)
-    log = PageLog(page)
+    session = Session(browser, app_url, view, state, width)
     try:
-        stub = states.open_state(page, app_url, view, state)
+        session.reopen()
         folder = out / view.id
         folder.mkdir(parents=True, exist_ok=True)
         picture = folder / f'{state.name}-{width}.png'
-        page.screenshot(path=str(picture), full_page=True)
+        session.page.screenshot(path=str(picture), full_page=True)
         entry['picture'] = str(picture.relative_to(out))
-        entry.update(analyse(page, stub, width, log))
+        entry.update(analyse(session))
         if fail_on_log and state.name not in QUIET_STATES:
-            entry['failures'] += log.failures()
-        entry['console_errors'] = log.console_errors
-        entry['failed_requests'] = log.failed_requests
+            entry['failures'] += session.log.failures()
+        entry['console_errors'] = session.log.console_errors
+        entry['failed_requests'] = session.log.failed_requests
     except (PlaywrightError, AssertionError) as exc:
         entry['failures'].append(f'could not open: {type(exc).__name__}: {str(exc)[:300]}')
     finally:
-        context.close()
+        session.close()
     return entry
 
 
-def analyse_controls(page: Any, _stub: Any, width: int, _log: PageLog) -> dict[str, Any]:
-    data = inspect_page(page)
-    return {**data, 'failures': control_failures(data, width)}
+def analyse_controls(session: Session) -> dict[str, Any]:
+    data = inspect_page(session.page)
+    return {**data, 'failures': control_failures(data, session.width)}
 
 
 def main(argv: list[str] | None = None, views: list[Any] | None = None) -> int:
