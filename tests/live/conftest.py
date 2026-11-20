@@ -59,7 +59,8 @@ FAKE_VLM_URL = os.environ.get('VERIFY_FAKE_VLM_URL', 'http://localhost:14704')
 API_PREFIX = os.environ.get('VERIFY_API_PREFIX', '/curation')
 # Every curation route lives under the project prefix; the live stack's
 # env-named indexes belong to `default`.
-PROJECT_PREFIX = f'{API_PREFIX}/projects/{os.environ.get("VERIFY_PROJECT", "default")}'
+PROJECT_SLUG = os.environ.get('VERIFY_PROJECT', 'default')
+PROJECT_PREFIX = f'{API_PREFIX}/projects/{PROJECT_SLUG}'
 # The only curation routes outside a project.
 _GLOBAL_PATHS = ('/projects', '/health', '/events')
 # `default`'s OpenSearch indexes: OP_PROJECT_INDEX_PREFIX=verify_prj_ in the compose file. The
@@ -453,7 +454,7 @@ def fake_vlm(harness_safety_guard: None) -> Any:
         client.post('/__reset')
 
 
-def _seed_harness(api: Any, opensearch: Any) -> dict[str, Any]:
+def _seed_harness(api: Any) -> dict[str, Any]:
     """Wipe + reseed the harness, inside the API container.
 
     Running the seeder in-container (rather than from the host) keeps a
@@ -476,8 +477,10 @@ def _seed_harness(api: Any, opensearch: Any) -> dict[str, Any]:
             f'seeding failed (exit {proc.returncode}):\n{proc.stdout}\n{proc.stderr}',
             returncode=3,
         )
-    count = opensearch.get(f'/{INDEXES["items"]}/_count').json()['count']
-    assert count >= 400, f'seed produced only {count} item docs'
+    # Imported here: _ingest_support imports this module, so a top-level import would be a cycle.
+    from ._ingest_support import wait_for_rows
+
+    count = wait_for_rows(PROJECT_SLUG, 'items', 400, timeout_s=30.0)
     # The API caches its index bootstrap flag and registry mtime; a probe
     # request after seeding makes sure it has re-read both before the
     # first assertion-bearing call.
@@ -501,7 +504,7 @@ def _seed_harness(api: Any, opensearch: Any) -> dict[str, Any]:
 
 
 @pytest.fixture(scope='session', autouse=True)
-def seeded(api: Any, opensearch: Any, tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
+def seeded(api: Any, tmp_path_factory: pytest.TempPathFactory) -> dict[str, Any]:
     """Wipe + reseed the harness once per run, also when pytest-xdist runs several workers.
 
     A session fixture runs once in every xdist worker, and a second wipe would delete what the
@@ -511,14 +514,14 @@ def seeded(api: Any, opensearch: Any, tmp_path_factory: pytest.TempPathFactory) 
     execute only once", with the standard library's ``fcntl`` instead of a lock package).
     """
     if os.environ.get('PYTEST_XDIST_WORKER') is None:
-        return _seed_harness(api, opensearch)
+        return _seed_harness(api)
     shared = tmp_path_factory.getbasetemp().parent
     with (shared / 'seeded.lock').open('w') as lock:
         fcntl.flock(lock, fcntl.LOCK_EX)
         done = shared / 'seeded.json'
         if done.exists():
             return json.loads(done.read_text())
-        result = _seed_harness(api, opensearch)
+        result = _seed_harness(api)
         done.write_text(json.dumps(result))
         return result
 
