@@ -8,6 +8,8 @@ specs, its labels) asks this stand-in for the three reads and checks the route's
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from dataclasses import dataclass, field
 from typing import Any
 
 from src.core.db_session import get_db
@@ -45,3 +47,63 @@ def serve_review_rail(
     monkeypatch.setattr(review_router, 'has_pending_audit', audit_pending)
     monkeypatch.setattr(review_router, 'review_tab_totals', totals)
     app.dependency_overrides[get_db] = no_session
+
+
+@dataclass
+class QueueCalls:
+    """What ``GET /review/{tab}`` and ``/locate`` asked of the record: (tab, filters, keywords)."""
+
+    pages: list[tuple[str, Any, dict[str, Any]]] = field(default_factory=list)
+    locates: list[tuple[str, Any, dict[str, Any]]] = field(default_factory=list)
+
+
+def serve_review_queue(
+    app: Any,
+    monkeypatch: Any,
+    *,
+    records: list[Any] | None = None,
+    total: int | None = None,
+    next_cursor: str | None = None,
+    member: bool = True,
+    on_ask: Callable[[str, Any], None] | None = None,
+    **rail: Any,
+) -> QueueCalls:
+    """The queue pages and the locate of ``/review/{tab}`` answered from ``records``.
+
+    Every call is recorded. ``on_ask(tab, filters)`` runs first, so a stand-in can raise what the
+    record's own statement building raises (a ``ValueError`` for a bad filter). What the
+    statements return is proved on PostgreSQL by ``tests/db/test_review_routes.py``."""
+    from curation.crops_route_fakes import counts
+    from src.routers.curation import review as review_router
+    from src.services.curation.crop_listing import CropLocation, CropPage
+    from src.services.curation.list_locate import Absent, ListLocation
+
+    serve_review_rail(app, monkeypatch, **rail)
+    calls = QueueCalls()
+    held = list(records or [])
+    n = len(held) if total is None else total
+
+    async def page(_s: Any, _p: Any, tab: str, filters: Any, **kw: Any) -> CropPage:
+        if on_ask is not None:
+            on_ask(tab, filters)
+        calls.pages.append((tab, filters, kw))
+        return CropPage(held, next_cursor, counts(Total.exact(n)))
+
+    async def locate(_s: Any, _p: Any, tab: str, filters: Any, **kw: Any) -> CropLocation:
+        if on_ask is not None:
+            on_ask(tab, filters)
+        calls.locates.append((tab, filters, kw))
+        where = ListLocation(0, n, None, 'after') if member else Absent('filtered_out')
+        return CropLocation(where, Total.exact(n))
+
+    monkeypatch.setattr(review_router, 'review_page', page)
+    monkeypatch.setattr(review_router, 'review_locate_item', locate)
+    return calls
+
+
+def review_client(monkeypatch: Any) -> Any:
+    """A client of the curation routers whose sort-option reads (the search side) find an empty index."""
+    from curation.paging_fakes import PagingOpenSearch, crops_client
+    from src.config.curation_accessors import base_curation_config
+
+    return crops_client(PagingOpenSearch({base_curation_config().items_index: {}}), monkeypatch)
