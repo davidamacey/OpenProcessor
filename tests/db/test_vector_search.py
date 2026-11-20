@@ -137,7 +137,7 @@ def _seed_boxes(conn: psycopg.Connection[Any], project: uuid.UUID) -> None:
     )
     conn.execute(
         'INSERT INTO box_state (project_id, item_key, box_id, box_key, bbox, state, ordinal) '
-        "SELECT project_id, item_key, box_id, box_key, bbox, 'proposed', 0 FROM region_boxes "
+        "SELECT project_id, item_key, box_id, box_key, bbox, 'accepted', 0 FROM region_boxes "
         'WHERE project_id = %s',
         (project,),
     )
@@ -154,7 +154,9 @@ def world(pg: PgDatabase) -> World:
             conn, item_space, '(SELECT * FROM item_state WHERE item_key % 5 <> 0)', 'x.item_key'
         )
         _seed_boxes(conn, project)
-        _fill_vectors(conn, box_space, 'box_state', 'x.box_key')
+        _fill_vectors(
+            conn, box_space, '(SELECT * FROM box_state WHERE box_key % 5 <> 0)', 'x.box_key'
+        )
         for space in (item_space, box_space):
             conn.execute(f'ANALYZE {space.vector_table}')
         conn.execute('ANALYZE box_state')
@@ -414,7 +416,7 @@ def test_the_writers_probe_and_delete_the_vector_table_by_its_primary_key(
                 (space.id, [3, 4, 5]),
             )
         )
-    assert 'vector_gaps_pkey' in gaps, gaps
+    assert 'pk_vector_gaps' in gaps, gaps
 
 
 def test_the_box_revision_read_probes_box_state_and_item_state_by_key(
@@ -430,7 +432,7 @@ def test_the_box_revision_read_probes_box_state_and_item_state_by_key(
     _, plans = _plan_run(pg, run, settings=('enable_seqscan = off',))
     assert 'Seq Scan on box_state' not in plans[-1], plans[-1]
     assert 'Seq Scan on item_state' not in plans[-1], plans[-1]
-    assert 'item_state_pkey' in plans[-1], plans[-1]
+    assert 'pk_item_state' in plans[-1], plans[-1]
 
 
 # --- what the re-index job reads from the record (``src/db/repos/reindex_reads.py``) ---------------
@@ -439,9 +441,9 @@ def test_the_box_revision_read_probes_box_state_and_item_state_by_key(
 @pytest.mark.parametrize(
     ('target', 'index'),
     [
-        (Target.ITEM, 'item_state_pkey'),
+        (Target.ITEM, 'pk_item_state'),
         (Target.BOX, 'ix_box_state_box_key'),
-        (Target.FRAME, 'photos_pkey'),
+        (Target.FRAME, 'ix_photos_project_photo'),
     ],
 )
 def test_a_reindex_page_walks_the_subject_keys_by_index_and_a_backfill_probes_the_vector_key(
