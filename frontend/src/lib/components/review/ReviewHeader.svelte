@@ -76,10 +76,10 @@
   <span
     data-testid="queue-counter"
     class="text-meta text-fg-2 tabular-nums"
-    title="{queue.items.length.toLocaleString()} loaded of {queue.total.toLocaleString()}"
+    title="{queue.items.length.toLocaleString()} loaded of {queue.totalText}"
   >
     {queue.items.length > 0
-      ? `#${loader.currentPosition.toLocaleString()} of ${queue.total.toLocaleString()}`
+      ? `#${loader.currentPosition.toLocaleString()} of ${queue.totalText}`
       : '—'}
   </span>
   <HiddenItemsNote hidden={loader.hidden} />
