@@ -80,7 +80,7 @@ SLUG_QUERIES: dict[tuple[str, str], Callable[[str], dict[str, dict[str, str]]]] 
     ('GET', '/review/{tab}/locate'): lambda slug: {'params': {'crop_id': f'{slug}-item-0001'}},
     ('GET', '/images/locate'): lambda slug: {'params': {'target_image_id': image_id(slug)}},
     ('GET', '/crops/locate'): lambda slug: {'params': {'crop_id': crop_wire_id(slug)}},
-    ('GET', '/search/similar'): lambda slug: {'params': {'crop_id': f'{slug}-item-0001'}},
+    ('GET', '/search/similar'): lambda slug: {'params': {'crop_id': crop_wire_id(slug)}},
     ('GET', '/search/text'): lambda _slug: {'params': {'q': 'truck'}},
     ('GET', '/regions/training_candidates'): lambda _slug: {'params': {'mode': 'human_corrected'}},
 }

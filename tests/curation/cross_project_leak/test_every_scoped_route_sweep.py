@@ -419,7 +419,6 @@ def test_every_scoped_route_stays_inside_the_bound_project(
     async def item_space(_target: object) -> object:  # the sweep has no embedding-space rows
         return type('Space', (), {'vector_field': 'pe_embedding'})()
 
-    monkeypatch.setattr('src.routers.curation.select.embedding_space', item_space)
     monkeypatch.setattr('src.services.curation.embedding_viz_read.embedding_space', item_space)
     monkeypatch.setattr('src.routers.curation.cluster_partitions.embedding_space', item_space)
     monkeypatch.setattr(
