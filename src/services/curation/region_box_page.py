@@ -133,7 +133,6 @@ async def region_row_page(
         FilterNotMovedError, TextTooShortError, FuzzyNotSupportedError, ValueError: as
             :func:`item_filter_sql` and :func:`resolve_box_text`.
     """
-    after = _after(cursor)
     async with project_tx(session, project_id):
         scope, _ = await scope_with_box_text(
             session, project_id, f, await resolve_scope(session, project_id, f), profile
@@ -153,20 +152,42 @@ async def region_row_page(
         if not boxes.states and status is None:
             boxes = replace(boxes, states=DEFAULT_BOX_STATES)
         where = _item_where(f, scope, status=status, verified=verified, include_test=include_test)
-        mine = Binder(prefix='bx')
-        params: dict[str, Any] = {'flt_project': project_id}
-        if item_level:
-            sql = items_only_statement(where.where, mine, after=after, limit=limit + 1)
-        else:
-            sql = box_items_statement(boxes, where.where, mine, after=after, limit=limit + 1)
-        found = [
-            int(r[0])
-            for r in await _column(session, sql, {**where.params, **mine.params, **params})
-        ]
-        keys, more = found[:limit], len(found) > limit
-        rows = await _page_rows(session, boxes, keys, params, item_level=item_level)
-        records = await load_item_records(session, keys)
-        total, total_rows = await _totals(session, project_id, boxes, where, item_level=item_level)
+        return await read_box_page(
+            session, project_id, boxes, where, item_level=item_level, cursor=cursor, limit=limit
+        )
+
+
+async def read_box_page(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    boxes: BoxPageFilter,
+    where: FilterSql,
+    *,
+    item_level: bool,
+    cursor: str | None,
+    limit: int,
+) -> RegionRowPage:
+    """One page of items (and their matching boxes) for ``boxes`` over the items ``where`` selects
+    (over ``item_state s``). Runs inside the caller's ``project_tx``: every statement reads one
+    snapshot.
+
+    Raises:
+        CursorError: a cursor another route minted.
+    """
+    after = _after(cursor)
+    mine = Binder(prefix='bx')
+    params: dict[str, Any] = {'flt_project': project_id}
+    if item_level:
+        sql = items_only_statement(where.where, mine, after=after, limit=limit + 1)
+    else:
+        sql = box_items_statement(boxes, where.where, mine, after=after, limit=limit + 1)
+    found = [
+        int(r[0]) for r in await _column(session, sql, {**where.params, **mine.params, **params})
+    ]
+    keys, more = found[:limit], len(found) > limit
+    rows = await _page_rows(session, boxes, keys, params, item_level=item_level)
+    records = await load_item_records(session, keys)
+    total, total_rows = await _totals(session, project_id, boxes, where, item_level=item_level)
     next_cursor = encode_cursor(REGION_SORT, [keys[-1]]) if more and keys else None
     return RegionRowPage({r.item_key: r for r in records}, rows, next_cursor, total, total_rows)
 
