@@ -48,6 +48,7 @@ from src.domain import job_states, region_boxes as box_elements
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claim_layers import split_claims
 from src.domain.claim_match import BoxRef, match_boxes
+from src.domain.storage_keys import make_key
 from src.domain.wire_ids import to_uuid, to_wire
 
 
@@ -447,7 +448,7 @@ async def pending_region_items(
             item_key=r.item_key,
             crop_id=to_wire(r.crop_id),
             image_id=to_wire(r.image_id),
-            storage_key=r.storage_key,
+            storage_key=make_key(*r.storage_key.split('/')),
             bbox=(r.bbox[0], r.bbox[1], r.bbox[2], r.bbox[3]),
             status=r.status,
             class_name=r.class_name,

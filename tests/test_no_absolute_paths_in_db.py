@@ -30,6 +30,9 @@ NOT_STORAGE_KEYS = frozenset(
         # integer join keys of a photo and a box row, never a path
         'photo_key',
         'box_key',
+        # item and box keys again: a search's excluded subject and the by-key map of a box read
+        'excluded_key',
+        'by_key',
         'model_key',
         'source_key',
         'index_prefix',
