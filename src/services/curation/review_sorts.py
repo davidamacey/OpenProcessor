@@ -205,7 +205,7 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
         ReviewSort(
             id=REGION_SCORE_SORT,
             label='Region detection score',
-            order='region_score:desc',
+            order=f'{REGION_SCORE_SORT}:desc',
             requires_field=fields.max_score,
             status='stable',
             description=(

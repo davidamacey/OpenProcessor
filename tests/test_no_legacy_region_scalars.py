@@ -39,6 +39,10 @@ number of occurrences so a new one in the same file fails):
   sort reads ``region_max_score``); the id is spelled once, as
   ``REGION_SCORE_SORT``, which the sort's definition, the default-sort map and
   the queue-only map use.
+- ``src/db/repos/item_reads.py``: the same served sort id, as the key of the record's sort table
+  (the sort reads ``region_max_score``); the db layer cannot import the service's constant.
+- ``src/services/curation/review_listing.py``: ``region_text`` is the item filter's plate-text
+  parameter (the same listing filter as ``_crop_params.py``), handed to the filter as its key.
 - ``src/services/labeling/vlm_prompts.py``: the default prompt packs spell
   the same three VLM reply keys in their instruction text (any number of
   times -- it is prompt prose); only those three names are exempt there.
@@ -130,6 +134,8 @@ LITERAL_ALLOWLIST: dict[str, dict[str, int]] = {
         'region_text': 1,
     },
     'src/services/curation/review_sorts.py': {'region_score': 1},
+    'src/db/repos/item_reads.py': {'region_score': 1},
+    'src/services/curation/review_listing.py': {'region_text': 1},
     # The `region_text` / `region_text_match` query parameters of the crops
     # listing: filter names that search the per-box `text_fold`,
     # not the retired item-level storage scalar. Pinned to the four spellings.

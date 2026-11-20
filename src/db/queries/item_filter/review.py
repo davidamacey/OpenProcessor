@@ -34,7 +34,12 @@ if TYPE_CHECKING:
 
 FIELDS = frozenset({'review_tab'})
 
-REGION_STATUS_FILTERS = ('all', 'detected', 'verify_rejected', 'has_rejected_box')
+REGION_STATUS_FILTERS = (
+    'all',
+    RegionStatus.DETECTED.value,
+    RegionStatus.VERIFY_REJECTED.value,
+    'has_rejected_box',
+)
 """The ``region_status`` values of the regions queue (``all`` is the tab's own predicate)."""
 
 _OPEN_CONDS = (
