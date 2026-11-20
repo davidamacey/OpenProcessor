@@ -21,7 +21,8 @@
     void reviewTabsVocabularyStore.load(countQuery);
   });
 
-  // A queue that cannot fill is not served, so there is no row for it.
+  // A queue that cannot fill is not served; one whose rows cannot be read yet is served as
+  // unavailable and shows disabled with its reason.
   const queues = $derived(reviewTabsVocabularyStore.list);
   // The served first queue with work: where Review opens with no queue chosen.
   const defaultQueue = $derived(reviewTabsVocabularyStore.defaultTab);
@@ -41,24 +42,39 @@
     <h2 class="p-3 text-meta font-semibold text-fg-2">Queues</h2>
     <ul>
       {#each queues as q (q.id)}
+        {@const reason = reviewTabsVocabularyStore.unavailableReasonFor(q.id)}
         <li>
           <button
             type="button"
-            class="flex min-h-9 w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-body hover:bg-surface-1 {ws
-              .url.queue === q.id
+            class="flex min-h-9 w-full items-center justify-between gap-2 px-3 py-1.5 text-left text-body {reason
+              ? 'cursor-not-allowed text-fg-2 opacity-60'
+              : 'hover:bg-surface-1'} {ws.url.queue === q.id && !reason
               ? 'bg-surface-2 text-white'
               : 'text-fg-2'} {q.id === defaultQueue ? 'font-semibold' : ''}"
             data-default-queue={q.id === defaultQueue ? 'true' : undefined}
             aria-current={ws.url.queue === q.id ? 'true' : undefined}
-            title={q.description}
+            aria-disabled={reason ? 'true' : undefined}
+            aria-describedby={reason ? `queue-${q.id}-reason` : undefined}
+            title={reason ?? q.description}
             data-testid="queue-{q.id}"
-            onclick={() => ws.setQueue(ws.url.queue === q.id ? null : q.id)}
+            onclick={() => {
+              if (!reason) ws.setQueue(ws.url.queue === q.id ? null : q.id);
+            }}
           >
             <span class="truncate">{q.label}</span>
             <span class="text-meta text-fg-2 tabular-nums"
-              >{q.count.toLocaleString()}</span
+              >{reviewTabsVocabularyStore.countTextFor(q.id) ?? ''}</span
             >
           </button>
+          {#if reason}
+            <p
+              id="queue-{q.id}-reason"
+              class="px-3 pb-1.5 text-meta text-fg-2"
+              data-testid="queue-{q.id}-reason"
+            >
+              {reason}
+            </p>
+          {/if}
         </li>
       {/each}
     </ul>

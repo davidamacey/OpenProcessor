@@ -25,11 +25,16 @@ BASE = '/curation/projects/default'
 def _client(fake: Any) -> TestClient:
     from _curation_app import mount_curation_routers
 
+    from src.core.db_session import get_db
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
+
+    async def no_session() -> Any:
+        yield None  # explicit crop_ids resolve without a statement
 
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
+    app.dependency_overrides[get_db] = no_session
     return TestClient(app)
 
 

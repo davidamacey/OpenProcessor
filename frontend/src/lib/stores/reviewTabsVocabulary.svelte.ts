@@ -8,6 +8,7 @@
  * its own static label — a failed read never breaks the rail.
  */
 
+import { formatTotal } from '$lib/format/count';
 import {
   getReviewTabs,
   type ReviewEmptyState,
@@ -80,6 +81,20 @@ class ReviewTabsVocabularyStore {
   /** Served item count of a tab; `null` when the served list has no entry for it. */
   countFor(endpointId: string): number | null {
     return this.#byId.get(endpointId)?.count ?? null;
+  }
+
+  /** The count as the person reads it ("1,204", "10,000+", "many"); `null` when the served list
+   *  has no entry for the tab or the queue is not available. */
+  countTextFor(endpointId: string): string | null {
+    const entry = this.#byId.get(endpointId);
+    if (!entry || !entry.available) return null;
+    return formatTotal(entry.count, entry.count_capped, entry.count_unknown);
+  }
+
+  /** Why the queue cannot be read yet (help text for a disabled tab); `null` when it can. */
+  unavailableReasonFor(endpointId: string): string | null {
+    const entry = this.#byId.get(endpointId);
+    return entry && !entry.available ? entry.unavailable_reason : null;
   }
 
   /** Served description, for use as a tooltip; `null` when empty or unknown. */

@@ -396,6 +396,10 @@ def review_tab(tab_id: str, label: str, **over: Any) -> dict[str, Any]:
         'filter_defaults': {},
         'filter_specs': [],
         'count': 0,
+        'count_capped': False,
+        'count_unknown': False,
+        'available': True,
+        'unavailable_reason': None,
         **over,
     }
 

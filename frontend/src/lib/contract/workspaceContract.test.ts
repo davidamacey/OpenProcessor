@@ -24,7 +24,6 @@ describe('workspace contract', () => {
         taken_from: true,
         taken_to: true,
         located: true,
-        join_truncated: true,
         summary_text: true,
       }),
     );

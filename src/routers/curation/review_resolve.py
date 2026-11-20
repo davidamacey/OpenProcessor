@@ -15,18 +15,19 @@ from fastapi import HTTPException, Query
 from fastapi.responses import JSONResponse
 
 from src.config.batch_sync import batch_sync_max
-from src.config.curation_accessors import items_index
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
-from src.routers._errors import server_error
 from src.routers.curation._batch_job_models import BatchJobAccepted
 from src.routers.curation._class_models import ResolveNewClassRequest, ResolveNewClassResponse
-from src.routers.curation._common import OpenSearchDep, get_class_registry, router
+from src.routers.curation._common import get_class_registry, router
 from src.routers.curation.classes_write import create_registry_class
 from src.services.classes.registry import ClassRegistryError
-from src.services.curation.export_support import scroll_hits
-from src.services.curation.new_class_resolve import queue_resolve_job, resolve_items, response_body
-from src.services.curation.new_class_terms import proposal_term_query
+from src.services.curation.new_class_resolve import (
+    pending_proposal_ids,
+    queue_resolve_job,
+    resolve_items,
+    response_body,
+)
 
 
 # Above this many matching pending items, refuse rather than silently
@@ -36,32 +37,21 @@ from src.services.curation.new_class_terms import proposal_term_query
 _RESOLVE_SAFETY_CAP = 5000
 
 
-async def _pending_crop_ids(opensearch: Any, label: str) -> list[str]:
-    """Every open proposal for ``label`` (the selection the queue and its summary use)."""
-    query = proposal_term_query(label)
-    try:
-        count_resp = await opensearch.count(index=items_index(), body={'query': query})
-    except Exception as exc:
-        raise server_error(503, 'opensearch unavailable', exc) from exc
-    total = int(count_resp.get('count', 0))
-    if total > _RESOLVE_SAFETY_CAP:
+async def _pending_crop_ids(session: Any, label: str) -> list[str]:
+    """Every open proposal for ``label`` (the selection the queue and its summary use); more than
+    the safety cap is refused, not truncated."""
+    ids = await pending_proposal_ids(
+        session, current_project_id(), label, limit=_RESOLVE_SAFETY_CAP + 1
+    )
+    if len(ids) > _RESOLVE_SAFETY_CAP:
         raise HTTPException(
             status_code=422,
             detail=(
-                f'{total} pending items propose {label!r}, over the '
+                f'more than {_RESOLVE_SAFETY_CAP} pending items propose {label!r}, over the '
                 f'{_RESOLVE_SAFETY_CAP}-item safety cap; resolve in smaller batches'
             ),
         )
-    try:
-        hits = await scroll_hits(opensearch, index=items_index(), query=query, source=['crop_id'])
-    except Exception as exc:
-        raise server_error(503, 'opensearch unavailable', exc) from exc
-    out: list[str] = []
-    for h in hits:
-        cid = (h.get('_source') or {}).get('crop_id') or h.get('_id')
-        if cid:
-            out.append(str(cid))
-    return out
+    return ids
 
 
 async def _target_class(
@@ -105,7 +95,6 @@ async def _queue_resolve(session: Any, params: dict[str, Any], crop_ids: list[st
 )
 async def resolve_new_class_proposal(
     payload: ResolveNewClassRequest,
-    opensearch: OpenSearchDep,
     session: DbSessionDep,
     dry_run: bool = Query(False, description='Report the match without writing or creating.'),
 ) -> ResolveNewClassResponse | JSONResponse:
@@ -143,7 +132,7 @@ async def resolve_new_class_proposal(
     if (payload.class_id is None) == (payload.create is None):
         raise HTTPException(status_code=422, detail='exactly one of class_id or create is required')
 
-    crop_ids = await _pending_crop_ids(opensearch, payload.label)
+    crop_ids = await _pending_crop_ids(session, payload.label)
     class_id, class_name, created = await _target_class(payload, dry_run=dry_run)
     if dry_run:
         return ResolveNewClassResponse(

@@ -3,15 +3,21 @@ accepts (``sort_options``), plus the held-out test count the Export table sorts 
 
 from __future__ import annotations
 
+import uuid
+from collections.abc import AsyncIterator
 from types import SimpleNamespace
-from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from src.services.curation.class_counts import parse_class_counts
+from src.core.db_session import get_db
+from src.services.curation.class_counts import ClassCounts
+
+
+async def _no_session() -> AsyncIterator[None]:
+    yield None
 
 
 pytest_plugins = ['_records_world']
@@ -27,43 +33,24 @@ NAMES = {1: 'bus', 2: 'Apple', 3: 'cat'}
 TEST_COUNTS = {1: 4, 2: 1, 3: 9}
 
 
-def _aggs() -> dict[str, Any]:
-    return {
-        'by_class': {
-            'buckets': [
-                {
-                    'key': k,
-                    'doc_count': n,
-                    'validated': {'doc_count': v},
-                    'validated_test_holdout': {'doc_count': h},
-                    'validated_excluded': {'doc_count': x},
-                }
-                for k, n, v, h, x in BUCKETS
-            ]
-        }
-    }
-
-
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from _curation_app import mount_curation_routers
 
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
-    aggs = _aggs()
-    monkeypatch.setattr(
-        'src.services.curation.stats_classes.fetch_class_counts',
-        AsyncMock(return_value=(parse_class_counts(aggs), aggs)),
+    counts = ClassCounts(
+        count={k: n for k, n, *_ in BUCKETS},
+        validated={k: v for k, _, v, *_ in BUCKETS},
+        validated_test_holdout={k: h for k, _, _, h, _ in BUCKETS},
+        validated_excluded={k: x for k, *_, x in BUCKETS},
+        holdout=TEST_COUNTS,
     )
     monkeypatch.setattr(
-        'src.services.curation.stats_classes.holdout_stats',
-        AsyncMock(
-            return_value={
-                'by_class': [
-                    {'key': k, 'doc_count': n, 'deficient': n < 5} for k, n in TEST_COUNTS.items()
-                ]
-            }
-        ),
+        'src.services.curation.stats_classes.read_class_counts', AsyncMock(return_value=counts)
+    )
+    monkeypatch.setattr(
+        'src.services.curation.stats_classes.current_project_id', lambda: uuid.uuid4()
     )
     registry = SimpleNamespace(
         snapshot=AsyncMock(
@@ -78,7 +65,7 @@ def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr('src.routers.curation.stats.get_class_registry', lambda: registry)
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: AsyncMock()
+    app.dependency_overrides[get_db] = _no_session
     return TestClient(app)
 
 

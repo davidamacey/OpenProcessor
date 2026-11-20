@@ -151,7 +151,6 @@ export interface SelectionSummary {
   taken_from?: string | null;
   taken_to?: string | null;
   located: number;
-  join_truncated: boolean;
   summary_text: string;
 }
 

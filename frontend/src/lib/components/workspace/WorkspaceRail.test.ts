@@ -18,6 +18,7 @@ import { getReviewTabs, type ReviewTabVocabularyEntry } from '$lib/api_review';
 
 let target: HTMLDivElement;
 let instance: ReturnType<typeof mount> | null = null;
+const setQueue = vi.fn();
 const prevClasses = classesStore.classes;
 
 function tab(id: string, label: string, count: number): ReviewTabVocabularyEntry {
@@ -29,6 +30,10 @@ function tab(id: string, label: string, count: number): ReviewTabVocabularyEntry
     filter_defaults: {},
     filter_specs: [],
     count,
+    count_capped: false,
+    count_unknown: false,
+    available: true,
+    unavailable_reason: null,
   };
 }
 
@@ -43,6 +48,7 @@ const EMPTY_STATE = {
 beforeEach(() => {
   reviewTabsVocabularyStore.resetForProjectChange();
   vi.mocked(getReviewTabs).mockReset();
+  setQueue.mockReset();
   vi.mocked(getReviewTabs).mockResolvedValue({
     tabs: TABS,
     empty_state: EMPTY_STATE,
@@ -61,7 +67,7 @@ beforeEach(() => {
     itemQuery: () => ({ class_name: ['widget'], review_tab: 'to_label' }),
     railOpen: true,
     filter: { classNames: [] },
-    setQueue: vi.fn(),
+    setQueue,
     toggleRail: vi.fn(),
     applyFilter: vi.fn(),
   };
@@ -86,6 +92,38 @@ describe('WorkspaceRail', () => {
       b.textContent?.replace(/\s+/g, ' ').trim(),
     );
     expect(counts).toEqual(['To label 1,234', 'All 5']);
+  });
+
+  it('a queue that cannot be read yet is disabled and says why, with no count', () => {
+    const waiting: ReviewTabVocabularyEntry = {
+      ...tab('outliers', 'Outliers', 0),
+      available: false,
+      unavailable_reason: 'Cluster fit has not moved to the record yet.',
+    };
+    reviewTabsVocabularyStore.list = [...TABS, waiting];
+    flushSync();
+    const row = target.querySelector<HTMLElement>('[data-testid="queue-outliers"]')!;
+    expect(row.getAttribute('aria-disabled')).toBe('true');
+    expect(row.textContent?.replace(/\s+/g, ' ').trim()).toBe('Outliers');
+    expect(
+      target.querySelector('[data-testid="queue-outliers-reason"]')?.textContent?.trim(),
+    ).toBe('Cluster fit has not moved to the record yet.');
+    row.click();
+    expect(setQueue).not.toHaveBeenCalled();
+    target.querySelector<HTMLElement>('[data-testid="queue-all"]')!.click();
+    expect(setQueue).toHaveBeenCalledWith('all');
+  });
+
+  it('a capped or unknown count reads as 10,000+ or many', () => {
+    reviewTabsVocabularyStore.list = [
+      { ...tab('to_label', 'To label', 10000), count_capped: true },
+      { ...tab('all', 'All', 0), count_unknown: true },
+    ];
+    flushSync();
+    const counts = [...target.querySelectorAll('[data-testid^="queue-"]')].map((b) =>
+      b.textContent?.replace(/\s+/g, ' ').trim(),
+    );
+    expect(counts).toEqual(['To label 10,000+', 'All many']);
   });
 
   it('class counts are the served count, in the served order', () => {

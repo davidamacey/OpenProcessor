@@ -9,9 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Dashboard statistics: the counts come from the record's summaries (exact with no filter). The embedding card is hidden while the vector counts are not on the record (`embedding` is `null`, never a zero), the region counts are of region boxes, and `GET /stats/classes` serves only the typed per-class rows and thresholds (the raw `by_class` aggregation and `join_truncated` are gone).
 - Label operations and undo: a label, move, discard, resolve or undo is written as claims, so there is no "conflict" any more. The undo dialog (`/label-ops`) lists restored, already undone and the three kept outcomes only (no "Conflicts" row, no "Conflicting items" list, no "Conflicts when written" fact), the selection and cluster toasts no longer say "blocked" or "blocked by worker" (a move whose job stopped early says so), the undo toast drops its "conflict(s)" part, and the discard and new-class resolve toasts drop the per-item conflict and failed counts.
 - Gallery and image Table: the total reads "10,000+" when the server stopped counting at its cap and "many" when it could not count in time. The note "The item filter matched more images than can be listed; narrow it" is gone (a photo matches when any of its items does, with no cap), and the image Table sorts by unlabeled in both directions at any time (it was refused until every image was counted).
 - Map: the note "The filter matches more photos than the map can use at once" is gone: the item part of a filter is answered in the same read, with no cap on the photos it matches.
+- Review: the counter of a queue reads "10,000+" when the server stopped counting at its cap and "many" when it could not count in time. The queue rail serves each queue's count the same way, and a queue that cannot be read yet comes with its reason and is shown disabled instead of as empty; "Find disagreements" in the next steps says so in the same way.
 - The live event stream reads the photo of a `crop.created` event by its `image_id` (the event no longer carries `image_path`).
 - Object lists (Matching items, Detections, Table): a total the server stopped counting at its cap reads "10,000+", one it could not count in time reads "many", and the note of items left out marks a capped count with a plus.
 - The item panel no longer shows the photo's server path (the "src:" line); the item and region rows carry no path field, and a photo is found by its id and the served image URLs.
@@ -19,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Boxes by detector: each detector's boxes, chip, label tag and object row carry its own colour (`--color-detector-1..6`, in served order), and box labels no longer overlap in the overlay or the editor.
 - Ingest: "Ingest N paths" is a secondary button beside the primary "Start bulk ingest"; a batch toast follows the served status (a partial result is a warning, not a success) and below 768 px sits under the top bar.
 - Config editors show "No revisions yet" when a document has no revisions; the settings header names the project once; the photo overlay's close button sits inside the dialog at 430 px.
+- Workspace rail: a queue the server cannot read yet shows disabled with its reason under the name, and no count; counts read "10,000+" or "many" like the review header.
 
 ### Added
 

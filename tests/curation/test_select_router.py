@@ -611,17 +611,15 @@ def _items_url(job_id: str = '00000000-0000-0000-0000-000000000001') -> str:
 def test_select_items_pages_the_stored_result_in_order(
     select_app_client: _Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    ids = [f'c{i}' for i in range(5)]
+    ids = [str(uuid.uuid4()) for _ in range(5)]
     monkeypatch.setattr('src.routers.curation.select.stored_selection', _stored(ids))
-    hydrated: list[list[str]] = []
 
-    async def by_ids(_os: Any, wanted: list[str]) -> list[dict[str, Any]]:
-        hydrated.append(wanted)
-        return [{'crop_id': c} for c in wanted]
+    async def by_ids(_session: Any, _project: Any, wanted: list[Any]) -> list[str]:
+        return [str(w) for w in wanted]
 
-    monkeypatch.setattr('src.routers.curation.select.crops_by_ids', by_ids)
+    monkeypatch.setattr('src.routers.curation.select.crop_records_by_wire_ids', by_ids)
     monkeypatch.setattr(
-        'src.routers.curation.select.attach_item_display_nos', AsyncMock(return_value=None)
+        'src.routers.curation.select.serialize_records', lambda rs: [{'crop_id': r} for r in rs]
     )
 
     first = select_app_client.get(_items_url(), params={'limit': 2}).json()
@@ -633,7 +631,7 @@ def test_select_items_pages_the_stored_result_in_order(
     ).json()
 
     pages = [[c['crop_id'] for c in p['crops']] for p in (first, second, last)]
-    assert pages == [['c0', 'c1'], ['c2', 'c3'], ['c4']]
+    assert pages == [ids[0:2], ids[2:4], ids[4:]]
     assert [p['total'] for p in (first, second, last)] == [5, 5, 5]
     assert last['next_cursor'] is None
     assert len({c for page in pages for c in page}) == 5

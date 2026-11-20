@@ -37,6 +37,10 @@ function tab(id: string, label: string, over: Record<string, unknown> = {}) {
     filter_defaults: {},
     filter_specs: [],
     count: 0,
+    count_capped: false,
+    count_unknown: false,
+    available: true,
+    unavailable_reason: null,
     ...over,
   };
 }
@@ -335,5 +339,36 @@ describe('reviewTabsVocabularyStore served queue counts', () => {
     );
     await first;
     expect(reviewTabsVocabularyStore.countFor('to_label')).toBe(3);
+  });
+});
+
+describe('reviewTabsVocabularyStore count text and availability', () => {
+  it('reads a capped count as "10,000+", an unknown one as "many", an unavailable queue as null', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue(
+        jsonResponse(200, {
+          tabs: [
+            tab('to_label', 'To label', { count: 10000, count_capped: true }),
+            tab('check_machine', 'Check', { count_unknown: true }),
+            tab('disagreements', 'Disagreements', {
+              available: false,
+              unavailable_reason: 'not moved yet',
+            }),
+          ],
+          empty_state: EMPTY_STATE,
+          default_tab: null,
+        }),
+      ),
+    );
+    await reviewTabsVocabularyStore.init();
+
+    expect(reviewTabsVocabularyStore.countTextFor('to_label')).toBe('10,000+');
+    expect(reviewTabsVocabularyStore.countTextFor('check_machine')).toBe('many');
+    expect(reviewTabsVocabularyStore.countTextFor('disagreements')).toBeNull();
+    expect(reviewTabsVocabularyStore.unavailableReasonFor('disagreements')).toBe(
+      'not moved yet',
+    );
+    expect(reviewTabsVocabularyStore.unavailableReasonFor('to_label')).toBeNull();
   });
 });

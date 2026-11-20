@@ -13,32 +13,8 @@ from src.config.region_fields import get_region_fields
 from src.domain.item_filter import ItemFilter
 from src.services.curation import semantic_search
 from src.services.curation.crop_orders import ordered_crops_page
-from src.services.curation.stats_embedding import embedding_aggregations, embedding_summary
 from src.services.projects.combine.copy_docs import transform_item
 from tests.curation import search_fakes
-
-
-def test_stats_summary_splits_reasons_and_counts_unknown_legacy() -> None:
-    aggs = {
-        'embedded_items': {'doc_count': 6},
-        'embedding_states': {'buckets': {'embedded': {'doc_count': 5}, 'failed': {'doc_count': 2}}},
-    }
-    assert embedding_summary(aggs, 10) == {
-        'embedded': 6,
-        'not_embedded': 4,
-        'by_state': {
-            'embedded': 5,
-            'not_selected': 0,
-            'deferred': 0,
-            'failed': 2,
-            'unknown': 3,
-        },
-    }
-    assert set(embedding_aggregations(embedding=DEFAULT_WRITE_FIELDS)) == {
-        'embedding_states',
-        'embedded_items',
-        'legacy_embedded_items',
-    }
 
 
 def _terms_fields(node: Any) -> list[str]:
@@ -49,18 +25,6 @@ def _terms_fields(node: Any) -> list[str]:
         for v in node.values():
             found += _terms_fields(v)
     return found
-
-
-def test_stats_never_terms_aggregates_embedding_state() -> None:
-    # A text-mapped legacy field 400s on a terms aggregation.
-    assert 'embedding_state' not in _terms_fields(
-        embedding_aggregations(embedding=DEFAULT_WRITE_FIELDS)
-    )
-    filters = embedding_aggregations(embedding=DEFAULT_WRITE_FIELDS)['embedding_states']['filters'][
-        'filters'
-    ]
-    assert set(filters) == {'embedded', 'not_selected', 'deferred', 'failed'}
-    assert filters['failed'] == {'match_phrase': {'embedding_state': 'failed'}}
 
 
 def test_item_filter_state_uses_the_shared_state_clause() -> None:
@@ -196,38 +160,4 @@ async def test_pipeline_snapshot_counts_items_waiting_for_a_vector() -> None:
     aggs = os_fake.search.call_args.kwargs['body']['aggs']
     assert aggs['unembedded']['filter'] == {
         'bool': {'must_not': [{'exists': {'field': 'pe_embedding'}}]}
-    }
-
-
-def test_legacy_items_with_a_vector_count_as_embedded_in_by_state() -> None:
-    aggs = {
-        'embedded_items': {'doc_count': 2740},
-        'legacy_embedded_items': {'doc_count': 2740},
-        'embedding_states': {'buckets': {}},
-    }
-    summary = embedding_summary(aggs, 2740)
-    assert summary['embedded'] == summary['by_state']['embedded'] == 2740
-    assert summary['by_state']['unknown'] == 0
-    assert sum(summary['by_state'].values()) == 2740
-
-
-def test_by_state_end_to_end_over_mixed_legacy_and_stated_items() -> None:
-    from curation.query_fakes import _aggregate
-
-    docs: list[dict[str, Any]] = [
-        {'pe_embedding': [1.0], 'embedding_state': 'embedded'},
-        {'pe_embedding': [1.0]},
-        {'embedding_state': 'failed'},
-        {'embedding_state': 'some_future_state'},
-        {},
-    ]
-    summary = embedding_summary(
-        _aggregate(docs, embedding_aggregations(embedding=DEFAULT_WRITE_FIELDS)), len(docs)
-    )
-    assert summary['by_state'] == {
-        'embedded': 2,
-        'not_selected': 0,
-        'deferred': 0,
-        'failed': 1,
-        'unknown': 2,
     }

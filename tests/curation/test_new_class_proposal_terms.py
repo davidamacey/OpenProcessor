@@ -1,7 +1,6 @@
 """DQ-M11: new-class proposals are one selection, and junk terms are flagged.
 
-- ``GET /review/new_class_proposals/summary`` counts exactly the items
-  ``GET /review/new_class_proposals`` serves (it used to count only
+- ``GET /review/new_class_proposals/summary`` counts the items of the new-class selection (it used to count only
   ``vlm_new_class_pending`` rows, ignoring human / VLM ``needs_new_class``
   flags and dismissed / excluded items, so 164 != 191 live).
 - A resolve for a term matches exactly the summary's count for that term.
@@ -20,7 +19,7 @@ from _class_registry_fake import InMemoryRegistry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.query_fakes import QueryFakeOpenSearch
+from curation.query_fakes import QueryFakeOpenSearch, proposal_ids_stand_in
 from src.config.curation_accessors import base_curation_config
 from src.services.curation.new_class_terms import ProposalTermRules, classify_term
 
@@ -38,7 +37,7 @@ def registry(tmp_path: Any) -> InMemoryRegistry:
 
 def _client(fake: Any, registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.core.db_session import get_db
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import _raw_opensearch_dep, review_resolve, router as curation_router
 
     monkeypatch.setattr(
         'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
@@ -54,6 +53,7 @@ def _client(fake: Any, registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPat
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     app.dependency_overrides[get_db] = lambda: None  # no job is queued below 500 ids
+    monkeypatch.setattr(review_resolve, '_pending_crop_ids', proposal_ids_stand_in(fake, ITEMS))
     return TestClient(app)
 
 
@@ -104,44 +104,18 @@ def _docs() -> dict[str, dict[str, Any]]:
     }
 
 
-def test_summary_total_equals_the_queue_total(
+def test_summary_counts_the_queue_selection(
     registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The queue's own members (and that no_answer and already-classed items stay out of it) are
+    proved on PostgreSQL by ``tests/db/test_review_new_class_queue.py``; the summary still reads
+    OpenSearch and counts the same nine."""
     client = _client(QueryFakeOpenSearch({ITEMS: _docs()}), registry, monkeypatch)
-    queue = client.get(
-        '/curation/projects/default/review/new_class_proposals', params={'page_size': 100}
-    ).json()
     summary = client.get('/curation/projects/default/review/new_class_proposals/summary').json()
-    assert summary['total_pending'] == queue['total'] == 9
+    assert summary['total_pending'] == 9
     assert summary['without_term'] == 1
     counted = sum(t['count'] for t in summary['top_terms'] + summary['flagged_terms'])
     assert counted + summary['without_term'] == summary['total_pending']
-
-
-def test_no_answer_items_are_excluded_from_the_queue(
-    registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """R5: a VLM attempt with no answer at all (empty_reason=no_answer)
-    proposed nothing, so it must never appear in the new-class queue."""
-    client = _client(QueryFakeOpenSearch({ITEMS: _docs()}), registry, monkeypatch)
-    queue = client.get(
-        '/curation/projects/default/review/new_class_proposals', params={'page_size': 100}
-    ).json()
-    ids = {row['crop_id'] for row in queue['items']}
-    assert 'no_answer1' not in ids
-
-
-def test_already_classed_items_are_excluded_from_the_queue(
-    registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    """R5: once an item has a resolved class_id, a stale needs_new_class
-    flag must not keep surfacing it as a new-class proposal."""
-    client = _client(QueryFakeOpenSearch({ITEMS: _docs()}), registry, monkeypatch)
-    queue = client.get(
-        '/curation/projects/default/review/new_class_proposals', params={'page_size': 100}
-    ).json()
-    ids = {row['crop_id'] for row in queue['items']}
-    assert 'already_classed' not in ids
 
 
 def test_term_count_equals_resolve_match(

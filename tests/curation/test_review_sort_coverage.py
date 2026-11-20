@@ -18,7 +18,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from opensearchpy.exceptions import OpenSearchException
 
-from curation.query_fakes import QueryFakeOpenSearch
 from src.config.curation_accessors import base_curation_config
 
 
@@ -63,11 +62,11 @@ async def test_zero_coverage_tab_default_falls_back_with_reason() -> None:
     from src.services.curation import review_sorts
 
     os_ = _CoverageOpenSearch({'vlm_confidence': 5})
-    clause, applied, reason = await review_sorts.build_sort(
+    order, applied, reason = await review_sorts.build_sort(
         None, tab='disagreements', opensearch=os_
     )
     assert applied == 'detector_disagreement_default'
-    assert clause == review_sorts.get_review_sorts()['detector_disagreement_default'].clause
+    assert order == review_sorts.get_review_sorts()['detector_disagreement_default'].order
     assert reason is not None
     assert 'Model disagreement (most confident first)' in reason
 
@@ -78,7 +77,7 @@ async def test_fallback_chain_ends_at_recent() -> None:
 
     os_ = _CoverageOpenSearch({})
     for tab in ('to_label', 'check_machine', 'disagreements', 'regions'):
-        _clause, applied, reason = await review_sorts.build_sort(None, tab=tab, opensearch=os_)
+        _order, applied, reason = await review_sorts.build_sort(None, tab=tab, opensearch=os_)
         assert applied == 'recent', tab
         assert reason, tab
 
@@ -88,7 +87,7 @@ async def test_covered_default_is_kept() -> None:
     from src.services.curation import review_sorts
 
     os_ = _CoverageOpenSearch({'probe_pred_entropy': 1})
-    _clause, applied, reason = await review_sorts.build_sort(
+    _order, applied, reason = await review_sorts.build_sort(
         None, tab='disagreements', opensearch=os_
     )
     assert applied == 'disagreement_entropy_asc'
@@ -104,7 +103,7 @@ async def test_unknown_coverage_never_triggers_a_fallback() -> None:
         async def search(self, **_kw: Any) -> dict[str, Any]:
             raise OpenSearchException('down')
 
-    _clause, applied, reason = await review_sorts.build_sort(
+    _order, applied, reason = await review_sorts.build_sort(
         None, tab='disagreements', opensearch=_Broken()
     )
     assert applied == 'disagreement_entropy_asc'
@@ -119,7 +118,7 @@ async def test_zero_coverage_pinned_default_falls_back(monkeypatch: pytest.Monke
         'src.services.curation.strategy_registry.resolve_effective_default',
         AsyncMock(return_value='uncertainty_entropy'),
     )
-    _clause, applied, reason = await review_sorts.build_sort(
+    _order, applied, reason = await review_sorts.build_sort(
         None, tab='new_class_proposals', opensearch=_CoverageOpenSearch({})
     )
     assert applied == 'recent'
@@ -131,44 +130,11 @@ async def test_zero_coverage_pinned_default_falls_back(monkeypatch: pytest.Monke
 async def test_explicit_sort_is_honored_even_at_zero_coverage() -> None:
     from src.services.curation import review_sorts
 
-    _clause, applied, reason = await review_sorts.build_sort(
+    _order, applied, reason = await review_sorts.build_sort(
         'uncertainty_entropy', tab='to_label', opensearch=_CoverageOpenSearch({})
     )
     assert applied == 'uncertainty_entropy'
     assert reason is None
-
-
-@pytest.fixture
-def review_client(monkeypatch: pytest.MonkeyPatch):
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-
-    fake = QueryFakeOpenSearch(
-        {ITEMS: {'a': _item('a', cluster_score=0.3), 'b': _item('b', cluster_score=0.1)}}
-    )
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
-    install(monkeypatch)
-    return revision_aware(TestClient(app))
-
-
-def test_review_route_reports_the_fallback(review_client: TestClient) -> None:
-    r = review_client.get('/curation/projects/default/review/disagreements')
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body['sort_applied'] == 'recent'
-    assert body['sort_fallback_reason'] == (
-        "Sorted by Recently updated. 'Model disagreement (most confident first)' needs a probe run."
-    )
-
-    r = review_client.get(
-        '/curation/projects/default/review/disagreements/locate', params={'crop_id': 'a'}
-    )
-    assert r.status_code == 200, r.text
-    assert r.json()['sort_applied'] == 'recent'
-    assert r.json()['sort_fallback_reason'].startswith('Sorted by Recently updated')
 
 
 class _SettingsWithCoverage:

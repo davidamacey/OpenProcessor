@@ -41,6 +41,10 @@ REVIEW_TABS = {
             'label': REGION_TAB_LABEL,
             'description': '',
             'count': 0,
+            'count_capped': False,
+            'count_unknown': False,
+            'available': True,
+            'unavailable_reason': None,
             'filters': ['text', 'region_status'],
             'filter_defaults': {'region_status': 'all'},
             'filter_specs': [

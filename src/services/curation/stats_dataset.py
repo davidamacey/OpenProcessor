@@ -1,17 +1,21 @@
-"""``GET /stats/dataset``: the dashboard payload built from one ``size: 0`` search.
+"""``GET /stats/dataset``: the dashboard payload built from the record's summaries.
 
-``build_dataset_stats`` runs the aggregation body of :mod:`stats_dataset_query` and rolls the
-buckets up into the fixed wire fields Cropwright reads plus the pipeline dashboard fields. The
-Triton repository listing (for the region stall reason) is injected by the caller.
+``build_dataset_stats`` reads the grouped rows of :mod:`src.db.repos.stats_reads` (exact from the
+``_now`` views, or grouped over the filtered items) and rolls them up into the fixed wire fields
+Cropwright reads plus the pipeline dashboard fields. The Triton repository listing (for the region
+stall reason) is injected by the caller.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.config.curation_accessors import items_index
-from src.config.region_fields import get_region_fields
+from src.config.region_source import CANDIDATE_IMPORT
 from src.config.region_state import RegionStatus
+from src.db.queries.item_filter import item_filter_sql
+from src.db.repos import stats_reads
+from src.db.repos.item_reads import resolve_scope
+from src.db.session import project_tx
 from src.domain.ingest_class_sources import (
     CLASSIFIER_VLM_AGREEMENT_CLASS_SOURCE,
     CLUSTER_MAJORITY_CLASS_SOURCE,
@@ -22,32 +26,26 @@ from src.domain.ingest_class_sources import (
     classifier_class_sources,
     unlabeled_proposal_class_sources,
 )
+from src.domain.tallies import NO_CLASS
 from src.services.curation import stats_imports as imp
 from src.services.curation.region_dependency_health import check_region_dependencies, stall_reason
-from src.services.curation.stats_dataset_query import (
-    StatsQueryError,
-    build_dataset_query_body,
-    filter_query,
-)
-from src.services.curation.stats_embedding import embedding_summary
 from src.services.detection.profile_registry import region_profile_or_neutral
-from src.services.embedding_spaces.readers import item_write_fields
 from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Awaitable, Callable
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.repos.stats_reads import BoxRow, ItemRow, RegionRow
     from src.domain.item_filter import ItemFilter
 
 
-# Provenance keys that mean "human-applied or human-validated", used to
-# avoid double-counting class_source buckets against the ``by_human``
-# rollup which is already computed from class_validated / the region
-# validated flag.
 _HUMAN_SOURCE_PREFIXES = ('human',)
+# The region state of an item the region stage has not seen reads as the sentinel text.
+_NO_STATUS = ''
 
 
 def sum_prefixed(buckets: dict[str, int], prefix: str) -> int:
@@ -58,63 +56,47 @@ def sum_prefixed(buckets: dict[str, int], prefix: str) -> int:
     return sum(cnt for k, cnt in buckets.items() if k.startswith(prefix))
 
 
-def rollup_class_sources(buckets: list[dict[str, Any]]) -> dict[str, int]:
-    """Roll up ``class_source`` buckets into dashboard taxonomy.
+def _by(rows: Any, key: str) -> dict[str, int]:
+    """Counts summed per value of ``key`` (a column of the row tuple)."""
+    out: dict[str, int] = {}
+    for r in rows:
+        out[getattr(r, key)] = out.get(getattr(r, key), 0) + r.n
+    return out
 
-    Returns a dict of class label provenance counts. ``by_human``
-    counts ONLY rows whose ``class_source`` is a human-prefixed value
-    (e.g. 'human', 'human_move'). A majority-agreement auto-validator
-    also sets ``class_validated=True`` but that's auto-validation, not a
-    human label — using the validated flag here would inflate by_human.
-    Region-detector breakdown (detector / segmenter / human) is computed
-    separately by the caller via region-detector aggregations.
 
-    Callers pass ONLY ``class_sources_with_class`` buckets (docs that
-    carry a class_id — see ``build_dataset_query_body``). This
-    function used to also bucket a ``by_proposal`` count here, but the
-    unlabeled-proposal class_source values (``unlabeled_proposal_class_sources``)
-    are, by construction, the detector's "no class assigned yet" marker
-    -- such a doc never carries a class_id, so it can never appear in
-    ``class_sources_with_class``. ``by_proposal`` was therefore always 0
-    on every real deployment. See ``count_by_proposal`` for the fixed
-    accounting, now sourced from the class-less buckets and reported
-    under ``unlabeled`` instead.
+def rollup_class_sources(by_source: dict[str, int]) -> dict[str, int]:
+    """Roll up the ``class_source`` counts of items that carry a class into the dashboard taxonomy.
+
+    ``by_human`` counts ONLY a human-prefixed source ('human', 'human_move'): an auto-validator
+    also sets ``class_validated`` but that is not a human label. Class-less items never come here
+    (a detector proposal is counted under ``unlabeled.by_proposal``).
     """
     classifier_sources = classifier_class_sources() | {
         CLUSTER_MAJORITY_CLASS_SOURCE,
         CLASSIFIER_VLM_AGREEMENT_CLASS_SOURCE,
     }
-    by_human = 0
-    by_vlm = 0
-    by_classifier = 0
-    by_detector = 0
-    by_other = 0
-    by_import = 0
-    for b in buckets:
-        key = str(b.get('key', ''))
-        cnt = int(b.get('doc_count', 0))
-        if key == LABEL_IMPORT_CLASS_SOURCE:
-            by_import += cnt
-        elif key.startswith(_HUMAN_SOURCE_PREFIXES):
-            by_human += cnt
-        elif key.startswith(VLM_CLASS_SOURCE):
-            by_vlm += cnt
-        elif key == DETECTOR_CLASS_SOURCE:
-            by_detector += cnt
-        elif key in classifier_sources:
-            by_classifier += cnt
-        else:
-            # Truly unknown / future provenance — surface in 'other'
-            # rather than dropping.
-            by_other += cnt
-    return {
-        'by_human': by_human,
-        'by_vlm': by_vlm,
-        'by_classifier': by_classifier,
-        'by_detector': by_detector,
-        'by_import': by_import,
-        'other': by_other,
+    out = {
+        'by_human': 0,
+        'by_vlm': 0,
+        'by_classifier': 0,
+        'by_detector': 0,
+        'by_import': 0,
+        'other': 0,
     }
+    for key, cnt in by_source.items():
+        if key == LABEL_IMPORT_CLASS_SOURCE:
+            out['by_import'] += cnt
+        elif key.startswith(_HUMAN_SOURCE_PREFIXES):
+            out['by_human'] += cnt
+        elif key.startswith(VLM_CLASS_SOURCE):
+            out['by_vlm'] += cnt
+        elif key == DETECTOR_CLASS_SOURCE:
+            out['by_detector'] += cnt
+        elif key in classifier_sources:
+            out['by_classifier'] += cnt
+        else:
+            out['other'] += cnt
+    return out
 
 
 _LABELED_ROW_LABELS = (
@@ -145,18 +127,11 @@ def labeled_block(rollup: dict[str, int]) -> dict[str, Any]:
     }
 
 
-def count_by_proposal(buckets: list[dict[str, Any]]) -> int:
-    """Sum ``class_source`` buckets that are a detector's "proposed but not
-    yet classified" marker (``unlabeled_proposal_class_sources()`` plus the
-    ingest-model default). Takes ``class_sources_no_class`` buckets (docs
-    with NO class_id) -- these sources never carry a class_id, so counting
-    them here (not in ``rollup_class_sources``) is what makes the number
-    non-zero. A subset of ``unlabeled.no_label_source``, surfaced
-    explicitly the same way ``vlm_no_class`` is."""
+def count_by_proposal(no_class: dict[str, int]) -> int:
+    """Class-less items whose source is a detector's "proposed but not yet classified" marker
+    (``unlabeled_proposal_class_sources()`` plus the ingest-model default)."""
     proposal_sources = unlabeled_proposal_class_sources() | {DEFAULT_PROPOSAL_CLASS_SOURCE}
-    return sum(
-        int(b.get('doc_count', 0)) for b in buckets if str(b.get('key', '')) in proposal_sources
-    )
+    return sum(n for k, n in no_class.items() if k in proposal_sources)
 
 
 async def read_last_clustering_meta(
@@ -166,9 +141,8 @@ async def read_last_clustering_meta(
 ) -> dict[str, Any]:
     """The last finished item clustering run, from the newest ``ready`` or ``discarded``
     partition (whichever path started the run). ``cluster_count`` is the run's own count (the
-    caller replaces it with the index total and moves this to ``last_run_cluster_count``). With
-    no partition the time and method are ``None`` and the counts fall back to the index
-    aggregates."""
+    caller serves it as the current count and as ``last_run_cluster_count``). With no partition
+    the time and method are ``None`` and the counts fall back to ``fallback_*``."""
     from src.config.project_context import current_project_id
     from src.db.session import project_tx
     from src.services.clustering.partitions import list_partitions
@@ -193,8 +167,18 @@ async def read_last_clustering_meta(
     }
 
 
+async def _rows(
+    session: AsyncSession, project_id: uuid.UUID, item_filter: ItemFilter
+) -> tuple[list[ItemRow], list[RegionRow], list[BoxRow]]:
+    async with project_tx(session, project_id):
+        if item_filter.is_empty():
+            return await stats_reads.unfiltered_rows(session, project_id)
+        scope = await resolve_scope(session, project_id, item_filter)
+        where = item_filter_sql(item_filter, scope)
+        return await stats_reads.filtered_rows(session, project_id, where)
+
+
 async def build_dataset_stats(
-    opensearch: Any,
     item_filter: ItemFilter,
     session: AsyncSession,
     *,
@@ -202,217 +186,92 @@ async def build_dataset_stats(
 ) -> dict[str, Any]:
     """Overall dataset balance + label-source + pipeline breakdown.
 
-    Single ``_search?size=0`` with composite aggregations. ``total_crops``,
-    ``validated``, ``test_holdout`` and ``by_source`` are fixed wire fields
-    that Cropwright reads.
+    ``total_crops``, ``validated``, ``test_holdout`` and ``by_source`` are fixed wire fields that
+    Cropwright reads. Counts come from the summaries, so with no filter they are exact; a region
+    count is of region boxes. ``embedding`` is ``None`` until the vector tables are on the record,
+    never a zero.
 
-    The dashboard fields:
-
-    - ``as_of`` — ISO8601 timestamp of the query.
-    - ``labeled.{by_human, by_vlm, by_classifier, other}`` — rolled-up counts
-      derived from ``class_source`` plus the ``class_validated`` /
-      region-validated flags.
-    - ``unlabeled.{pending_detection, pending_verification, no_label_source,
-      vlm_no_class, by_proposal}`` — the region-status field plus crops with
-      no ``class_id``. ``by_proposal`` is the fixed accounting for
-      detector-proposed-but-not-yet-classified crops (moved here from the
-      always-0 ``labeled.by_proposal``, since those class_source values
-      never carry a class_id).
-    - ``in_progress.region_drain_total_unfinished`` — matches the value
-      returned by ``/curation/ingest/region_drain``.
-    - ``clusters.{last_run_at, cluster_count, residual_count, noise_count, method}`` —
-      sourced from the record each clustering run writes (``clustering.last_run``);
-      ``cluster_count`` falls back to the live ``cluster_uid`` cardinality.
-
-    ``repository_index`` lists the Triton model repository for the stall reason. Raises
-    :class:`InvalidItemFilterError` for a filter that cannot be built and
-    :class:`StatsQueryError` when the search fails.
+    Raises ``ValueError`` for a filter that cannot be built and
+    :class:`~src.db.queries.item_filter.FilterNotMovedError` for one of a family not moved.
     """
-    fields = get_region_fields()
-    embedding = await item_write_fields()
-    body = build_dataset_query_body(fields, embedding)
-    truncated = False
-    if not item_filter.is_empty():
-        body['query'], truncated = await filter_query(opensearch, item_filter, embedding)
-    try:
-        # This is also the query the SSE stats stream re-runs
-        # every ~10-15s (see pipeline_events.py's TTL cache). Shard
-        # request-cache eligible (size:0, no `now`/random scoring) —
-        # OpenSearch invalidates it on every index refresh anyway, so
-        # this only helps (bursts of refresh-free polls hit cache) and
-        # can't make results staler than they already are.
-        resp = await opensearch.search(index=items_index(), body=body, request_cache=True)
-    except Exception as exc:
-        raise StatsQueryError from exc
+    from src.config.project_context import current_project_id
 
-    total = (resp.get('hits') or {}).get('total', {}).get('value', 0)
-    aggs = resp.get('aggregations') or {}
+    project_id = current_project_id()
+    items, regions, boxes = await _rows(session, project_id, item_filter)
 
-    # Rollup is built from ``class_sources_with_class`` (docs that
-    # actually carry a class_id), not the flat ``class_sources`` agg --
-    # otherwise a class-less vlm_unmatched/vlm_new_class_pending crop
-    # counts as VLM-labeled. See the agg comment in
-    # ``build_dataset_query_body``.
-    with_class_buckets = ((aggs.get('class_sources_with_class') or {}).get('by_source') or {}).get(
-        'buckets'
-    ) or []
-    rollup = rollup_class_sources(with_class_buckets)
-
-    no_class_buckets = ((aggs.get('class_sources_no_class') or {}).get('by_source') or {}).get(
-        'buckets'
-    ) or []
-    vlm_no_class = sum_prefixed(
-        {str(b.get('key', '')): int(b.get('doc_count', 0)) for b in no_class_buckets},
-        VLM_CLASS_SOURCE,
+    total = sum(r.n for r in items)
+    with_class = [r for r in items if r.class_id != NO_CLASS]
+    no_class = [r for r in items if r.class_id == NO_CLASS]
+    rollup = rollup_class_sources(_by(with_class, 'class_source'))
+    no_class_sources = _by(no_class, 'class_source')
+    vlm_no_class = sum_prefixed(no_class_sources, VLM_CLASS_SOURCE)
+    by_proposal = count_by_proposal(no_class_sources)
+    validated = sum(r.n for r in items if r.class_validated)
+    validated_by_import = sum(
+        r.n for r in items if r.class_validated and r.class_source == LABEL_IMPORT_CLASS_SOURCE
     )
-    # was miscounted as (always-zero) labeled.by_proposal; these
-    # sources never carry a class_id, so the real count only exists among
-    # the class-less buckets.
-    by_proposal = count_by_proposal(no_class_buckets)
 
-    # Region-detector rollup — separate from class label rollup.
-    # by_detector counts crops where the profile's primary region detector
-    # found the region; by_segmenter where its secondary segmenter did.
-    # region_total is the denominator for "% of crops with a region detection".
     profile = region_profile_or_neutral()
-    region_detector_buckets: dict[str, int] = {}
-    for b in ((aggs.get('region_detectors') or {}).get('by_detector') or {}).get('buckets') or []:
-        # `crops.doc_count` (M1 fix), not the bucket's own `doc_count` --
-        # the bucket counts BOXES under the nested agg; `reverse_nested`
-        # un-nests back to the parent crop, so a crop with >1 matching box
-        # is counted once.
-        crop_count = (b.get('crops') or {}).get('doc_count', b.get('doc_count', 0))
-        region_detector_buckets[str(b.get('key', ''))] = int(crop_count)
-    regions_by_detector = sum_prefixed(region_detector_buckets, profile.detector_model)
-    regions_by_segmenter = sum_prefixed(region_detector_buckets, profile.segmenter_name)
-    regions_by_human_drew = sum_prefixed(region_detector_buckets, profile.human_detector_name)
-    region_total_detected = sum(region_detector_buckets.values())
+    detector_boxes = _by(boxes, 'detector')
+    regions_by_detector = sum_prefixed(detector_boxes, profile.detector_model)
+    regions_by_segmenter = sum_prefixed(detector_boxes, profile.segmenter_name)
+    regions_by_human_drew = sum_prefixed(detector_boxes, profile.human_detector_name)
+    boxed = sum(b.n for b in boxes if b.state in ('accepted', RegionStatus.FALSE_POSITIVE.value))
 
-    # region-verifier rollup — distinct attribution of who confirmed the
-    # region, regardless of who detected the bbox. A region is verified
-    # either by a human or by the VLM (whose verifier value is the VLM's
-    # model id, so "not human" is the only deployment-neutral test).
-    region_verifier_buckets: dict[str, int] = {}
-    for b in (aggs.get('region_verifiers') or {}).get('buckets') or []:
-        region_verifier_buckets[str(b.get('key', ''))] = int(b.get('doc_count', 0))
-    regions_verified_by_human = sum_prefixed(region_verifier_buckets, profile.human_detector_name)
-    regions_verified_by_vlm = imp.verified_by_vlm(
-        region_verifier_buckets, regions_verified_by_human
+    verifier_counts = {k: n for k, n in _by(regions, 'region_verifier').items() if k}
+    verified_by_human = sum_prefixed(verifier_counts, profile.human_detector_name)
+    verified_by_vlm = imp.verified_by_vlm(verifier_counts, verified_by_human)
+    human = profile.human_detector_name
+    validated_by_human = sum(
+        r.n for r in regions if r.region_validated and r.region_verifier in ('human', human)
+    )
+    validated_by_import_regions = sum(
+        r.n for r in regions if r.region_validated and r.region_verifier == imp.IMPORT_VERIFIER
     )
 
-    # Validated-by-human union (drew the bbox OR confirmed an AI bbox).
-    # This is the honest "you reviewed N regions" count for the dashboard.
-    regions_validated_by_human = int(
-        (aggs.get('regions_validated_by_human') or {}).get('doc_count', 0)
-    )
-
-    region_status_buckets: dict[str, int] = {}
-    for b in (aggs.get('region_status') or {}).get('buckets') or []:
-        region_status_buckets[str(b.get('key', ''))] = int(b.get('doc_count', 0))
-
-    pending_buckets: dict[str, int] = {}
-    in_scope = aggs.get('region_pending_in_scope') or {}
-    for b in (in_scope.get('by_status') or {}).get('buckets') or []:
-        pending_buckets[str(b.get('key', ''))] = int(b.get('doc_count', 0))
-    pending_detection = pending_buckets.get(RegionStatus.PENDING_DETECTION, 0)
-    pending_verification = pending_buckets.get(RegionStatus.PENDING_VERIFICATION, 0)
-    region_drain_total_unfinished = pending_detection + pending_verification
-
-    # V-1: same stall-reason computation GET /ingest/region_drain serves,
-    # mirrored here so the dashboard's "In-flight pipeline" panel (which
-    # reads this endpoint, not region_drain) can render *why* the queue
-    # isn't shrinking instead of a bare "0 (stalled)".
+    status_counts = _by(regions, 'region_status')
+    pending_detection = status_counts.get(RegionStatus.PENDING_DETECTION, 0)
+    pending_verification = status_counts.get(RegionStatus.PENDING_VERIFICATION, 0)
     region_deps = await check_region_dependencies(session, repository_index, profile)
     region_stall_reason = stall_reason(region_deps, pending_detection=pending_detection)
 
-    boxed = int((aggs.get('region_boxed') or {}).get('doc_count', 0))
-    no_label_source = int((aggs.get('no_label_source') or {}).get('doc_count', 0))
-
-    cluster_meta = await read_last_clustering_meta(
-        session,
-        fallback_residual=int((aggs.get('noise_clusters') or {}).get('doc_count', 0)),
-        fallback_noise=int((aggs.get('noise_clusters') or {}).get('doc_count', 0)),
-    )
-    # The last run's count (often a residual pass) is not the index total: serve both.
+    cluster_meta = await read_last_clustering_meta(session, fallback_residual=0, fallback_noise=0)
     cluster_meta['last_run_cluster_count'] = cluster_meta['cluster_count'] or None
-    cluster_meta['cluster_count'] = int(
-        ((aggs.get('distinct_clusters') or {}).get('n') or {}).get('value', 0)
-    )
 
     return {
         'as_of': now_iso(),
-        'join_truncated': truncated,
-        # --- wire fields Cropwright's getStats() reads (do not remove) ----
-        'total_crops': int(total),
-        'validated': (aggs.get('validated') or {}).get('doc_count', 0),
-        'validated_by_import': imp.count_in(aggs, 'validated_by_import'),
-        'test_holdout': (aggs.get('test_holdout') or {}).get('doc_count', 0),
-        'by_source': (aggs.get('by_source') or {}).get('buckets', []),
-        # --- dashboard fields ---------------------------------------------
-        'labeled': {
-            # Class-label provenance (denominator = total_crops).
-            # by_human counts class_source startswith 'human' — the actual
-            # "human labeled the class" signal. Auto-validation (majority
-            # agreement) lives in by_classifier, not by_human.
-            **labeled_block(rollup),
-        },
-        # Region-detection provenance (denominator = total_crops).
-        #
-        # - ``by_detector`` / ``by_segmenter`` / ``by_human_drew`` are the
-        #   *detector* counts (who created the bbox). by_human_drew is
-        #   the strict 'operator drew a new bbox from scratch' count.
-        # - ``verified_by_human`` / ``verified_by_vlm`` are the
-        #   *verifier* counts (who said 'yes that's a region').
-        # - ``validated_by_human`` is the union — every region the
-        #   operator touched, whether they drew the bbox or confirmed an
-        #   AI-proposed one. This is the honest 'I reviewed N regions'
-        #   number the dashboard surfaces to the operator.
+        'total_crops': total,
+        'validated': validated,
+        'validated_by_import': validated_by_import,
+        'test_holdout': sum(r.n for r in items if r.holdout),
+        'by_source': [{'key': k, 'doc_count': n} for k, n in sorted(_by(items, 'source').items())],
+        'labeled': labeled_block(rollup),
         'regions': {
-            # boxed = crops with a region bbox right now (the honest
-            # "crops with a region" count). confirmed = the pipeline said
-            # it's a real region (region status == 'detected').
-            # total_detected sums detector CREDIT and includes
-            # rejected/failed attempts, so it overstates real regions —
-            # kept for back-compat but no longer the headline number.
             'boxed': boxed,
-            'coverage_share': _share(boxed, int(total)),
-            'confirmed': region_status_buckets.get(RegionStatus.DETECTED, 0),
-            'total_detected': region_total_detected,
+            'coverage_share': _share(boxed, total),
+            'confirmed': status_counts.get(RegionStatus.DETECTED, 0),
+            'total_detected': sum(detector_boxes.values()),
             'by_detector': regions_by_detector,
             'by_segmenter': regions_by_segmenter,
             'by_human_drew': regions_by_human_drew,
-            'verified_by_human': regions_verified_by_human,
-            'verified_by_vlm': regions_verified_by_vlm,
-            'validated_by_human': regions_validated_by_human,
-            **imp.import_region_counts(aggs, region_verifier_buckets, region_detector_buckets),
+            'verified_by_human': verified_by_human,
+            'verified_by_vlm': verified_by_vlm,
+            'validated_by_human': validated_by_human,
+            'by_import': detector_boxes.get(CANDIDATE_IMPORT, 0),
+            'verified_by_import': verifier_counts.get(imp.IMPORT_VERIFIER, 0),
+            'validated_by_import': validated_by_import_regions,
         },
         'unlabeled': {
             'pending_detection': pending_detection,
             'pending_verification': pending_verification,
-            'no_label_source': no_label_source,
-            # Crops a VLM answered or proposed but that never got a
-            # class_id (sources "vlm_unmatched" / "vlm_new_class_pending")
-            # -- these used to be double counted as VLM labeled in the
-            # "labeled" section above even though they carry no class.
-            # They are a subset of no_label_source, surfaced explicitly so
-            # a dashboard can tell "no class_source at all" apart from
-            # "the VLM tried but didn't land on a registry class".
+            'no_label_source': sum(r.n for r in no_class),
             'vlm_no_class': vlm_no_class,
-            # the detector proposed this crop as an object of
-            # interest but nothing has classified it yet -- moved here
-            # from labeled.by_proposal, which was structurally always 0
-            # (these class_source values never carry a class_id, so they
-            # could never appear in the class_id-scoped rollup that fed
-            # it). A subset of no_label_source, same as vlm_no_class.
             'by_proposal': by_proposal,
         },
         'in_progress': {
-            'region_drain_total_unfinished': region_drain_total_unfinished,
-            # V-1: null when nothing is pending or every region-profile
-            # Triton dependency is READY; otherwise a human-readable line
-            # naming which dependency is down and since when.
+            'region_drain_total_unfinished': pending_detection + pending_verification,
             'region_stall_reason': region_stall_reason,
         },
         'clusters': cluster_meta,
-        'embedding': embedding_summary(aggs, int(total)),
+        'embedding': None,
     }

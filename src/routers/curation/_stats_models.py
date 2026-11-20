@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, Field
 
 from src.schemas.curation.views import SortOption
 from src.services.curation.stats_embedding import EmbeddingBreakdown
@@ -85,10 +85,6 @@ class ClusterStats(BaseModel):
 
 class DatasetStatsResponse(BaseModel):
     as_of: str
-    join_truncated: bool = Field(
-        description='The area, location or group predicates matched more images than the join '
-        'could use, so the numbers may be incomplete.'
-    )
     total_crops: int
     validated: int
     validated_by_import: int
@@ -99,7 +95,9 @@ class DatasetStatsResponse(BaseModel):
     unlabeled: UnlabeledStats
     in_progress: InProgressStats
     clusters: ClusterStats
-    embedding: EmbeddingBreakdown
+    embedding: EmbeddingBreakdown | None = Field(
+        description='Null until the vector tables are on the record: unknown, never zero.'
+    )
 
 
 __all__ = ['DatasetStatsResponse']
@@ -130,11 +128,8 @@ class ClassStatsThresholds(BaseModel):
 
 
 class ClassStatsResponse(BaseModel):
-    """``GET /stats/classes``: the registry-joined ``classes`` and ``thresholds`` beside the
-    raw OpenSearch ``aggregations`` (``by_class`` and the like), which are carried as extras
-    so none is dropped."""
-
-    model_config = ConfigDict(extra='allow')
+    """``GET /stats/classes``: the registry-joined per-class counts from the summaries and the
+    ``thresholds`` behind them."""
 
     classes: list[ClassStatsRow]
     thresholds: ClassStatsThresholds

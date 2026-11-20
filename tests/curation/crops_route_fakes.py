@@ -126,10 +126,22 @@ def refusing_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     client = crops_client(PagingOpenSearch({}), monkeypatch)
 
     async def no_session() -> Any:
-        yield object()
+        yield NoStatementSession()
 
     client.app.dependency_overrides[get_db] = no_session
     return client
+
+
+class NoStatementSession:
+    """A session that opens a scoped block but answers no statement: a refusal raised while the
+    filter is built still reaches the route, a read would fail the test."""
+
+    def in_transaction(self) -> bool:
+        return False
+
+    async def execute(self, *_a: Any, **_kw: Any) -> Any:
+        msg = 'a refused filter must not reach a statement'
+        raise AssertionError(msg)
 
 
 def assert_not_moved(
@@ -147,6 +159,7 @@ def assert_not_moved(
 __all__ = [
     'BASE',
     'ListLocation',
+    'NoStatementSession',
     'Scripted',
     'assert_not_moved',
     'counts',

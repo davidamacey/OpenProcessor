@@ -8,22 +8,14 @@ from src.services.curation.workflow_steps import WorkflowFacts, build_steps
 
 
 def test_the_detector_source_is_its_own_provenance_not_other() -> None:
-    rollup = rollup_class_sources(
-        [
-            {'key': 'detector', 'doc_count': 1131},
-            {'key': 'human', 'doc_count': 4},
-            {'key': 'mystery_writer', 'doc_count': 2},
-        ]
-    )
+    rollup = rollup_class_sources({'detector': 1131, 'human': 4, 'mystery_writer': 2})
     assert rollup['by_detector'] == 1131
     assert rollup['by_human'] == 4
     assert rollup['other'] == 2
 
 
 def test_the_rows_name_the_detector_label_and_sum_to_the_total() -> None:
-    rollup = rollup_class_sources(
-        [{'key': 'detector', 'doc_count': 1131}, {'key': 'external_label', 'doc_count': 185}]
-    )
+    rollup = rollup_class_sources({'detector': 1131, 'external_label': 185})
     block = labeled_block(rollup)
     rows = {r['key']: r for r in block['rows']}
     assert rows['by_detector']['label'] == 'Detector, unchecked'

@@ -55,18 +55,6 @@ def proposal_query(*, include_test: bool = False) -> dict[str, Any]:
     return {'bool': {'must': must, 'must_not': must_not}}
 
 
-def proposal_term_query(label: str, *, include_test: bool = False) -> dict[str, Any]:
-    """The queue's items proposing exactly ``label``."""
-    return {
-        'bool': {
-            'filter': [
-                proposal_query(include_test=include_test),
-                {'term': {PROPOSED_NAME_FIELD: label}},
-            ]
-        }
-    }
-
-
 def normalize_term(term: str) -> str:
     """Lowercase, trimmed, spaces and hyphens folded to ``_``."""
     return '_'.join(term.strip().lower().replace('-', ' ').replace('_', ' ').split())
@@ -169,5 +157,4 @@ __all__ = [
     'load_term_rules',
     'normalize_term',
     'proposal_query',
-    'proposal_term_query',
 ]

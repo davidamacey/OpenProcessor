@@ -16,6 +16,7 @@ from src.db.repos.item_records import (
     DetectionRecord,
     ItemRecord,
     ItemStateRecord,
+    OpinionRecord,
     ProbeRecord,
     RegionResultRecord,
     ScoreRecord,
@@ -108,6 +109,29 @@ def test_a_vlm_suggestion_is_proposed_until_a_person_dismisses_it() -> None:
     )
     assert dismissed['vlm_proposed_class_id'] is None
     assert dismissed['proposed_class_name'] == ''
+
+
+def _vlm_opinion(**over: Any) -> OpinionRecord:
+    base: dict[str, Any] = {f.name: None for f in fields(OpinionRecord)} | {
+        'source': 'vlm', 'analyser_id': 1, 'outcome': 'answered',
+    }  # fmt: skip
+    return OpinionRecord(**(base | over))
+
+
+def test_a_new_class_proposal_is_proposed_by_name_with_no_class_id() -> None:
+    state = _state(class_source='vlm_new_class_pending')
+    opinion = _vlm_opinion(proposed_class='gizmo')
+    wired = serialize_record(_record(state=state, opinions=(opinion,)), api_prefix='')
+    assert (wired['vlm_proposed_class_id'], wired['vlm_proposed_class_name']) == (None, 'gizmo')
+    assert (wired['proposed_class_id'], wired['proposed_class_name']) == (None, 'gizmo')
+
+
+def test_the_proposal_falls_back_to_the_current_class_without_a_suggestion() -> None:
+    state = _state(class_id=3, class_source='vlm_unmatched')
+    opinion = _vlm_opinion(raw_class='mystery', proposed_class='stale')
+    wired = serialize_record(_record(state=state, opinions=(opinion,)), api_prefix='')
+    assert (wired['vlm_proposed_class_id'], wired['vlm_proposed_class_name']) == (None, None)
+    assert (wired['proposed_class_id'], wired['proposed_class_name']) == (3, 'mystery')
 
 
 def test_the_lock_rule_is_the_folded_state() -> None:

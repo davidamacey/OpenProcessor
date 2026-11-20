@@ -19,6 +19,7 @@ from src.config import IndexRole, index_name
 from src.config.curation_accessors import base_curation_config
 from src.domain.geo_box import GeoBox
 from src.domain.item_filter import ItemFilter
+from src.domain.list_totals import Total
 from src.domain.location_policy import snap_box, snap_polygon
 from src.routers.curation import (
     _item_filter_params as params_module,
@@ -29,6 +30,8 @@ from src.routers.curation import (
 )
 from src.services.curation import image_join
 from src.services.curation.item_filter import item_filter_clauses
+from src.services.curation.list_locate import Absent
+from src.services.curation.review_listing import TabTotal
 
 
 def test_coarse_policy_rounds_a_box_outward() -> None:
@@ -189,6 +192,11 @@ REFUSED_ROUTES = {'/detections/summary'}
 # The search routes and the diverse selection read the record through ItemFilter and item_filter_sql;
 # ``test_geo_bbox_reaches_the_filter_of_the_search_and_selection_routes`` proves the predicate is handed on.
 SEARCH_ROUTES = {'/search/text', '/search/similar', '/search/image'}
+# The statistics read the summaries or the filtered items; the test below proves each hands the filter on.
+STATS_ROUTES = {'/stats/classes', '/stats/dataset'}
+# The review queues read the record too; ``test_geo_bbox_reaches_the_review_queues`` proves each hands the
+# filter on, and tests/db/test_review_routes.py::test_a_filter_narrows_the_page_and_its_total the rows.
+REVIEW_ROUTES = {'/review/tabs', '/review/{tab}', '/review/{tab}/locate'}
 
 
 def _sent(fake: QueryFakeOpenSearch) -> str:
@@ -214,7 +222,12 @@ def _recording_world() -> _Recording:
 
 
 @pytest.mark.parametrize(
-    ('method', 'path'), [r for r in _filter_routes() if r[1] not in RECORD_ROUTES | SEARCH_ROUTES]
+    ('method', 'path'),
+    [
+        r
+        for r in _filter_routes()
+        if r[1] not in RECORD_ROUTES | SEARCH_ROUTES | STATS_ROUTES | REVIEW_ROUTES
+    ],
 )
 def test_geo_bbox_narrows_every_filter_route(
     monkeypatch: pytest.MonkeyPatch, request: pytest.FixtureRequest, method: str, path: str
@@ -297,6 +310,61 @@ def test_geo_bbox_reaches_the_filter_of_the_search_and_selection_routes() -> Non
     assert (
         pool_scope(item_filter=asked, review_tab=None, cluster_uid=None).item_filter.geo_bbox == box
     )
+
+
+def test_geo_bbox_reaches_the_review_queues(monkeypatch: pytest.MonkeyPatch) -> None:
+    from curation.crops_route_fakes import counts
+    from curation.review_rail_fakes import serve_review_rail
+    from src.routers.curation import review as review_route
+    from src.services.curation.crop_listing import CropLocation, CropPage
+    from src.services.curation.review_listing import review_filter
+
+    asked: dict[str, Any] = {}
+
+    async def page(_s: Any, _p: Any, tab: str, filters: Any, **_kw: Any) -> CropPage:
+        asked['page'] = review_filter(tab, filters)[0].geo_bbox
+        return CropPage([], None, counts(Total.exact(0)))
+
+    async def locate(_s: Any, _p: Any, tab: str, filters: Any, **_kw: Any) -> CropLocation:
+        asked['locate'] = review_filter(tab, filters)[0].geo_bbox
+        return CropLocation(Absent('not_found'), Total.exact(0))
+
+    async def totals(_s: Any, _p: Any, tabs: list[str], filters: Any) -> dict[str, Any]:
+        asked['tabs'] = review_filter('to_label', filters)[0].geo_bbox
+        return {t: TabTotal(Total.exact(0), None) for t in tabs}
+
+    client = _client(_world(), monkeypatch)
+    serve_review_rail(client.app, monkeypatch)
+    monkeypatch.setattr(review_route, 'review_tab_totals', totals)
+    monkeypatch.setattr(review_route, 'review_page', page)
+    monkeypatch.setattr(review_route, 'review_locate_item', locate)
+    monkeypatch.setattr(review_route, 'current_project_id', lambda: uuid.UUID(int=77))
+    crop = uuid.UUID(int=1).hex
+    for path, extra in (
+        ('/review/tabs', {}),
+        ('/review/to_label', {}),
+        ('/review/to_label/locate', {'crop_id': crop}),
+    ):
+        got = client.get(BASE + path, params={'geo_bbox': BOX, **extra})
+        assert got.status_code == 200, (path, got.text[:300])
+    box = GeoBox(west=7, south=46, east=9, north=48)
+    assert asked == {'tabs': box, 'page': box, 'locate': box}
+
+
+def test_geo_bbox_reaches_the_statistics(monkeypatch: pytest.MonkeyPatch) -> None:
+    seen: list[ItemFilter] = []
+
+    async def recording(*args: Any, **_kw: Any) -> dict[str, Any]:
+        seen.append(next(a for a in args if isinstance(a, ItemFilter)))
+        raise ValueError('stop here')
+
+    monkeypatch.setattr('src.routers.curation.stats.class_stats', recording)
+    monkeypatch.setattr('src.routers.curation.stats.build_dataset_stats', recording)
+    client = _client(_world(), monkeypatch)
+    for path in sorted(STATS_ROUTES):
+        got = client.get(BASE + path, params={'geo_bbox': BOX})
+        assert got.status_code == 400, (path, got.text[:300])
+    assert [f.geo_bbox for f in seen] == [GeoBox(west=7, south=46, east=9, north=48)] * 2
 
 
 def _recording_map(seen: list[ItemFilter]) -> Any:

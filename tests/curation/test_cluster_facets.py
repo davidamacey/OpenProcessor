@@ -84,11 +84,10 @@ def test_the_object_list_cannot_count_a_cluster_until_its_family_moves(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Every facet count below used to be checked against the total of the matching ``GET /crops``.
-    # The list refuses a cluster filter until lane S6a moves the clusters (and a tab until S2b),
-    # which restore those cross-checks.
+    # The list refuses a cluster filter until lane S6a moves the clusters, which restores those
+    # cross-checks.
     refusing = refusing_client(monkeypatch)
     assert_not_moved(refusing, 'clusters', 'cluster_uids', cluster_uid=uid(1))
-    assert_not_moved(refusing, 'review', 'review_tab', review_tab='outliers')
 
 
 def test_the_response_has_the_documented_shape(client: TestClient) -> None:

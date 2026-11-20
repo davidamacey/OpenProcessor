@@ -1,64 +1,37 @@
-"""`GET /review/{tab}` pages by cursor and reads past the 10,000-row window."""
+"""`GET /review/{tab}` refuses a cursor minted for another sort.
+
+Paging a queue to its end past 10,000 rows is proved on PostgreSQL by
+``tests/db/test_review_routes.py::test_to_label_holds_the_open_unlabeled_items_and_pages_to_the_end``.
+"""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
 
-from curation.paging_fakes import PagingOpenSearch, crops_client
-from src.config.curation_accessors import base_curation_config
+from curation.review_rail_fakes import review_client, serve_review_rail
+from src.services.curation.list_cursor import encode_cursor
 
 
 if TYPE_CHECKING:
     from fastapi.testclient import TestClient
 
-ITEMS = base_curation_config().items_index
 BASE = '/curation/projects/default'
-N = 10_050
 
 
 @pytest.fixture
 def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    docs = {
-        f'c{i:05d}': {
-            'crop_id': f'c{i:05d}',
-            'image_id': f'img-{i}',
-            'bbox_norm': [0.1, 0.1, 0.5, 0.5],
-            'class_source': 'vlm_unmatched',
-            'updated_at': f'2026-01-01T00:{i // 3600:02d}:{(i // 60) % 60:02d}:{i % 60:02d}',
-        }
-        for i in range(N)
-    }
-    return crops_client(PagingOpenSearch({ITEMS: docs}), monkeypatch)
-
-
-def test_queue_reads_past_ten_thousand(client: TestClient) -> None:
-    seen: list[str] = []
-    cursor: str | None = None
-    while True:
-        params: dict[str, Any] = {'limit': 200, 'sort': 'recent'}
-        if cursor:
-            params['cursor'] = cursor
-        r = client.get(f'{BASE}/review/to_label', params=params)
-        assert r.status_code == 200, r.text
-        page = r.json()
-        assert 'page' not in page
-        assert page['limit'] == 200
-        assert page['total'] == N
-        seen += [i['id'] for i in page['items']]
-        cursor = page['next_cursor']
-        if cursor is None:
-            break
-    assert len(seen) == N
-    assert len(set(seen)) == N
+    client = review_client(monkeypatch)
+    serve_review_rail(client.app, monkeypatch)
+    return client
 
 
 def test_cursor_of_another_sort_is_refused(client: TestClient) -> None:
-    first = client.get(f'{BASE}/review/to_label', params={'limit': 5, 'sort': 'recent'}).json()
+    foreign = encode_cursor('detector_confidence:desc', [0.5, 1])
     r = client.get(
         f'{BASE}/review/to_label',
-        params={'cursor': first['next_cursor'], 'sort': 'atypicality'},
+        params={'cursor': foreign, 'sort': 'recent'},
     )
     assert r.status_code == 400
     assert r.json()['detail']['error'] == 'cursor_invalid'

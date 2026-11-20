@@ -152,6 +152,15 @@ def test_disagreements_step_carries_the_queue_count_and_is_done_when_empty() -> 
     assert 'probe' not in [s.id for s in build_steps(DONE).steps]
 
 
+def test_an_unavailable_disagreements_queue_is_served_with_its_reason_and_never_as_empty() -> None:
+    reason = 'Filtering by review_tab is not available yet: the probe filter has not moved.'
+    step = _step(
+        dataclasses.replace(DONE, disagreements_unavailable=reason), 'review_disagreements'
+    )
+    assert (step.done, step.detail) == (False, reason)
+    assert 'Disagreements is empty' not in step.detail
+
+
 def test_everything_done_has_no_next_step() -> None:
     result = build_steps(dataclasses.replace(DONE, promoted_model=False))
     assert result.next is None

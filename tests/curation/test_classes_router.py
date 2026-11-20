@@ -22,6 +22,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation._keymap_expectations import DEFAULT_RESERVED_HOTKEYS
+from src.services.curation.class_counts import ClassCounts
 from src.services.curation.keymap import reserved_hotkeys
 
 
@@ -48,8 +49,17 @@ def fake_opensearch() -> AsyncMock:
 
 
 @pytest.fixture
+def item_counts() -> dict[str, ClassCounts]:
+    """What the item summary says per class; tests set ``item_counts['value']``."""
+    return {'value': ClassCounts()}
+
+
+@pytest.fixture
 def app_client(
-    registry: InMemoryRegistry, fake_opensearch: AsyncMock, monkeypatch: pytest.MonkeyPatch
+    registry: InMemoryRegistry,
+    fake_opensearch: AsyncMock,
+    item_counts: dict[str, ClassCounts],
+    monkeypatch: pytest.MonkeyPatch,
 ):
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
 
@@ -60,6 +70,7 @@ def app_client(
 
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_opensearch
+    serve_class_counts(app, monkeypatch, lambda: (0, 0, 0), lambda: item_counts['value'])
 
     with TestClient(app) as client:
         yield client
@@ -130,20 +141,34 @@ def test_get_class_unknown_id_is_404(app_client: TestClient) -> None:
 
 
 def test_list_classes_exposes_merged_into_for_a_merged_class(
-    app_client: TestClient, registry: InMemoryRegistry
+    app_client: TestClient, registry: InMemoryRegistry, item_counts: dict[str, ClassCounts]
 ) -> None:
     listed = app_client.get('/curation/projects/default/classes').json()['classes']
     by_id = {c['class_id']: c for c in listed}
     source_id, target_id = min(by_id), max(by_id)
 
     # The merge is a queued job (tests/families_b/test_class_merge_job.py); the job's registry
-    # half is what the class list serves.
+    # half is what the class list serves, and the source still holds items until the job moves them.
     asyncio.run(registry.merge_class(source_id, target_id))
+    item_counts['value'] = ClassCounts(count={source_id: 2})
 
     listed_after = app_client.get('/curation/projects/default/classes').json()['classes']
     by_id_after = {c['class_id']: c for c in listed_after}
     assert by_id_after[source_id]['merged_into'] == target_id
     assert by_id_after[target_id]['merged_into'] is None
+
+
+def test_list_classes_leaves_out_a_merged_class_that_holds_no_items(
+    app_client: TestClient, registry: InMemoryRegistry
+) -> None:
+    listed = app_client.get('/curation/projects/default/classes').json()['classes']
+    source_id, target_id = min(c['class_id'] for c in listed), max(c['class_id'] for c in listed)
+
+    asyncio.run(registry.merge_class(source_id, target_id))
+
+    after = app_client.get('/curation/projects/default/classes').json()['classes']
+    assert [c['class_id'] for c in after] == [target_id]
+    assert app_client.get(f'/curation/projects/default/classes/{source_id}').status_code == 404
 
 
 def test_list_classes_merged_into_is_null_for_an_unmerged_class(

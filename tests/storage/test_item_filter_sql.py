@@ -210,3 +210,18 @@ def test_a_table_name_outside_the_form_is_refused_before_it_reaches_a_statement(
     scope = FilterScope(item_vector_table='vec.v1_i_x; DROP TABLE items', item_space_id=ITEM_SPACE)
     with pytest.raises(ValueError, match='not a vector table name'):
         item_filter_sql(ItemFilter(embedding_state=['embedded']), scope)
+
+
+@pytest.mark.parametrize('tab', ['primary_low_conf', 'classifier_blind_spots'])
+def test_a_primary_subject_tab_keeps_the_two_largest_boxes_unless_a_rank_is_asked(tab: str) -> None:
+    default = _build(review_tab=tab)
+    assert 's.rank <= ' in default.where
+    assert 2 in default.params.values()
+    asked = _build(review_tab=tab, max_rank=5)
+    assert 5 in asked.params.values()
+    assert 2 not in asked.params.values()
+    assert asked.where.count('s.rank <= ') == 1
+
+
+def test_a_tab_without_a_rank_default_leaves_the_rank_alone() -> None:
+    assert 's.rank' not in _build(review_tab='to_label').where

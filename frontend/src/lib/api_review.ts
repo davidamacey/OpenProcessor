@@ -74,6 +74,13 @@ export interface ReviewTabVocabularyEntry {
   filter_specs: ReviewFilterSpec[];
   /** Items the queue holds under the filter the request carried. */
   count: number;
+  /** `count` stopped at the server's cap: show "10,000+". */
+  count_capped: boolean;
+  /** The count did not finish in time: show "many". */
+  count_unknown: boolean;
+  /** False when the queue cannot be read yet: show it disabled with `unavailable_reason`. */
+  available: boolean;
+  unavailable_reason: string | null;
 }
 
 /** `empty_state` on `GET {API_PREFIX}/review/tabs` — whether the
@@ -87,7 +94,7 @@ export interface ReviewEmptyState {
   /** Whether any labeled-dataset import has written labels. */
   /** v0.4.0: whether any item has no vector, and the request that would
    *  embed them (served only then). */
-  has_unembedded_items: boolean;
+  has_unembedded_items: boolean | null;
   suggested_reprocess: ReprocessRequest | null;
 }
 

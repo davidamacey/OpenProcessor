@@ -155,7 +155,8 @@ def test_a_deep_link_locates_its_item_with_one_request(stub, page, app_url):
                 'sort_fallback_reason': None,
                 'empty_reason': None,
                 'hidden': {'test_holdout': 0, 'excluded': 0},
-                'join_truncated': False,
+                'total_capped': False,
+                'total_unknown': False,
             },
         )
 
@@ -200,7 +201,8 @@ def _queue(items: list[dict], **over) -> dict:
         'sort_fallback_reason': None,
         'empty_reason': None,
         'hidden': {'test_holdout': 0, 'excluded': 0},
-        'join_truncated': False,
+        'total_capped': False,
+        'total_unknown': False,
         **over,
     }
 

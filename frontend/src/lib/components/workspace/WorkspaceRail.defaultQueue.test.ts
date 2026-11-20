@@ -19,6 +19,10 @@ const tab = (id: string, count: number): ReviewTabVocabularyEntry => ({
   filter_defaults: {},
   filter_specs: [],
   count,
+  count_capped: false,
+  count_unknown: false,
+  available: true,
+  unavailable_reason: null,
 });
 
 let target: HTMLDivElement;

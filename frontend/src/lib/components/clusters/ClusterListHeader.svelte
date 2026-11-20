@@ -74,10 +74,12 @@
       const id = slot.capabilities.queue?.endpointId;
       if (!id || !reviewTabsVocabularyStore.hasEntry(id)) continue;
       const count = reviewTabsVocabularyStore.countFor(id);
-      if (count == null || count <= 0) continue;
+      const countText = reviewTabsVocabularyStore.countTextFor(id);
+      if (count == null || countText == null || (count <= 0 && countText !== 'many'))
+        continue;
       return {
         id,
-        count,
+        countText,
         label: reviewTabsVocabularyStore.labelFor(
           id,
           slot.capabilities.queue?.tabLabel ?? slot.label.plural,
@@ -207,7 +209,7 @@
   {#if regionQueue && gridMode}
     <p class="mt-2 text-meta text-fg-2" data-testid="region-boxes-line">
       Region boxes:
-      <span class="tabular-nums">{regionQueue.count.toLocaleString()}</span>
+      <span class="tabular-nums">{regionQueue.countText}</span>
       {regionQueue.label} to confirm
       <button
         type="button"
