@@ -20,6 +20,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 collect_controls = importlib.import_module('collect_controls')
 press_controls = importlib.import_module('press_controls')
+collect_words = importlib.import_module('collect_words')
 states = importlib.import_module('states')
 
 ICON = '<svg width="12" height="12" viewBox="0 0 12 12"><path d="M0 0h12v12z"/></svg>'
@@ -161,6 +162,34 @@ def test_a_console_error_after_a_press_is_reported(page):
     log = collect_controls.PageLog(page)
     (record,) = press_controls.press_all(page, log)
     assert any('boom' in f for f in press_controls.press_failures(record))
+
+
+WORDS_PAGE = """
+<title>Fixture screen</title>
+<main>
+  <h1>Photos</h1>
+  <label for="f">Folder</label>
+  <input id="f" placeholder="Pick a folder" aria-describedby="h" style="height:32px">
+  <p id="h">The folder is read, never changed.</p>
+  <button title="Starts the import" style="width:90px;height:32px">Import</button>
+  <div role="status">Nothing yet</div>
+</main>
+"""
+
+
+def test_the_words_come_in_reading_order_with_their_kind(page):
+    page.set_content(WORDS_PAGE)
+    words = [(w['kind'], w['text']) for w in collect_words.collect_words(page)]
+    assert words == [
+        ('title', 'Fixture screen'),
+        ('heading', 'Photos'),
+        ('label', 'Folder'),
+        ('placeholder', 'Pick a folder'),
+        ('help', 'The folder is read, never changed.'),
+        ('button', 'Import'),
+        ('tooltip', 'Starts the import'),
+        ('message', 'Nothing yet'),
+    ]
 
 
 @pytest.fixture
