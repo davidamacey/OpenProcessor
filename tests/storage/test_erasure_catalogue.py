@@ -93,6 +93,6 @@ def test_an_explicit_entry_has_no_foreign_key_that_would_cascade(entry: catalogu
 
 def test_the_vector_delete_is_by_subject_key_in_the_spaces_table() -> None:
     assert (
-        catalogue.vector_delete_statement(12, 'frame_pe')
-        == 'DELETE FROM vec.v12_frame_pe WHERE subject_key = ANY(:keys)'
+        catalogue.vector_delete_statement(12, 'frame', 'frame_pe')
+        == 'DELETE FROM vec.v12_f_frame_pe WHERE subject_key = ANY(:keys)'
     )

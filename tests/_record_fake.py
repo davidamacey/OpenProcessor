@@ -110,8 +110,8 @@ class Record:
     async def list_spaces(self, _s: Any, _p: Any, **_kw: Any) -> list[Any]:
         return list(self.spaces)
 
-    async def missing_vector_tables(self, _s: Any, _lock: int, keys: Iterable[str]) -> list[str]:
-        return sorted(k for k in keys if k in self.missing_tables)
+    async def missing_vector_tables(self, _s: Any, _lock: int, spaces: Iterable[Any]) -> list[str]:
+        return sorted(s.space_key for s in spaces if s.space_key in self.missing_tables)
 
     async def fold_context(self, _s: Any, _p: Any) -> Any:
         return SimpleNamespace()
@@ -203,9 +203,9 @@ class Record:
         )
 
     async def insert_vectors(
-        self, _s: Any, _p: Any, _lock: int, space_key: str, rows: Sequence[VectorRow]
+        self, _s: Any, _p: Any, _lock: int, target_space: Any, rows: Sequence[VectorRow]
     ) -> int:
-        space = self.vectors.setdefault(space_key, {})
+        space = self.vectors.setdefault(target_space.space_key, {})
         for row in rows:
             space[row.subject_key] = list(row.embedding)
         return len(rows)

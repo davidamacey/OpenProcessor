@@ -46,18 +46,18 @@ async def create_space_tables(lock_key: int, spaces: Sequence[SpaceRow]) -> list
     created: list[str] = []
     try:
         in_tx = engine.execution_options(isolation_level='READ COMMITTED')
-        for space in sorted(spaces, key=lambda s: s.space_key):
-            table = vector_ddl.qualified(lock_key, space.space_key)
+        for space in sorted(spaces, key=lambda s: (s.target, s.space_key)):
+            table = vector_ddl.qualified_of(lock_key, space)
             async with in_tx.begin() as conn:
                 if await _exists(conn, table):
-                    await _require_row_security(conn, lock_key, space.space_key)
+                    await _require_row_security(conn, lock_key, space)
                     continue
                 await conn.execute(text(f"SET LOCAL lock_timeout = '{CREATE_LOCK_TIMEOUT}'"))
                 for statement in vector_ddl.create_statements(
-                    lock_key, space.space_key, space.dim, app_role=app_role
+                    lock_key, space.target, space.space_key, space.dim, app_role=app_role
                 ):
                     await conn.execute(text(statement))
-                await _require_row_security(conn, lock_key, space.space_key)
+                await _require_row_security(conn, lock_key, space)
             created.append(table)
     finally:
         await engine.dispose()
@@ -69,11 +69,13 @@ async def _exists(conn: AsyncConnection, table: str) -> bool:
     return bool(found.scalar_one())
 
 
-async def _require_row_security(conn: AsyncConnection, lock_key: int, space_key: str) -> None:
-    flags = await conn.execute(text(vector_ddl.row_security_flags(lock_key, space_key)))
+async def _require_row_security(conn: AsyncConnection, lock_key: int, space: SpaceRow) -> None:
+    flags = await conn.execute(
+        text(vector_ddl.row_security_flags(lock_key, space.target, space.space_key))
+    )
     if flags.scalar_one() is not True:
         msg = (
-            f'vector table {vector_ddl.qualified(lock_key, space_key)} does not have row-level '
+            f'vector table {vector_ddl.qualified_of(lock_key, space)} does not have row-level '
             'security enabled and forced'
         )
         raise VectorTableError(msg)

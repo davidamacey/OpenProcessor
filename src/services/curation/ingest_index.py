@@ -309,8 +309,8 @@ async def _write_spaces(session: AsyncSession, project: uuid.UUID, lock_key: int
     if item is None:
         raise project_predates_record(slug)
     frame = primary.get(Target.FRAME)
-    keys = [item.space_key] + ([frame.space_key] if frame is not None else [])
-    if await missing_vector_tables(session, lock_key, keys):
+    wanted = [item] + ([frame] if frame is not None else [])
+    if await missing_vector_tables(session, lock_key, wanted):
         raise project_predates_record(slug)
     return _Spaces(item, frame)
 
@@ -559,7 +559,7 @@ async def _write_vectors(
                 vectors.append(VectorRow(key, [float(v) for v in item.pe_embedding]))
             else:
                 gaps.append((key, 'failed' if item.embedding_state == FAILED else 'not_selected'))
-    await insert_vectors(session, project, lock_key, spaces.item.space_key, vectors)
+    await insert_vectors(session, project, lock_key, spaces.item, vectors)
     await record_gaps(session, project, spaces.item.id, gaps)
     if spaces.frame is None:
         return
@@ -573,7 +573,7 @@ async def _write_vectors(
             frame_gaps.append(
                 (group.photo_keys[i], 'not_selected' if frame_mode_none else 'failed')
             )
-    await insert_vectors(session, project, lock_key, spaces.frame.space_key, frames)
+    await insert_vectors(session, project, lock_key, spaces.frame, frames)
     await record_gaps(session, project, spaces.frame.id, frame_gaps)
 
 

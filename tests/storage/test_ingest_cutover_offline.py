@@ -11,6 +11,7 @@ import asyncio
 import importlib
 import io
 import uuid
+from types import SimpleNamespace
 
 import _storage_plan as plan  # tests/db is put on the path by tests/storage/conftest.py
 import pytest
@@ -31,6 +32,10 @@ from src.domain.frame_engine_wire import PROTOCOL_VERSION
 
 REVISION = 'src.db.migrations.versions.0012_ingest_cutover'
 PROJECT = uuid.UUID('00000000-0000-0000-0000-0000000000a1')
+
+
+def _space(target: str, space_key: str) -> SimpleNamespace:
+    return SimpleNamespace(target=target, space_key=space_key)
 
 
 def _render(name: str) -> str:
@@ -123,10 +128,13 @@ def test_renditions_analyser_names_the_engine_table_of_renditions() -> None:
 def test_insert_vectors_is_one_statement_into_the_space_table() -> None:
     session = FakeSession(FakeResult(rowcount=2))
     rows = [vectors.VectorRow(11, [0.5, -1.0]), vectors.VectorRow(12, [0.25, 2.0], input_rev=3)]
-    assert asyncio.run(vectors.insert_vectors(session, PROJECT, 42, 'item_clip', rows)) == 2
+    assert (
+        asyncio.run(vectors.insert_vectors(session, PROJECT, 42, _space('item', 'item_clip'), rows))
+        == 2
+    )
     assert len(session.calls) == 1
     statement, params = session.calls[0]
-    assert 'INSERT INTO vec.v42_item_clip ' in str(statement)
+    assert 'INSERT INTO vec.v42_i_item_clip ' in str(statement)
     assert 'CAST(t.e AS halfvec)' in str(statement)
     assert statement.get_execution_options().get('preserve_rowcount') is True
     assert params == {
@@ -139,7 +147,10 @@ def test_insert_vectors_is_one_statement_into_the_space_table() -> None:
 
 def test_insert_vectors_sends_nothing_for_no_rows_and_refuses_a_value_that_is_not_finite() -> None:
     session = FakeSession()
-    assert asyncio.run(vectors.insert_vectors(session, PROJECT, 42, 'item_clip', [])) == 0
+    assert (
+        asyncio.run(vectors.insert_vectors(session, PROJECT, 42, _space('item', 'item_clip'), []))
+        == 0
+    )
     assert session.calls == []
     for bad in ([], [float('nan')], [1.0, float('inf')]):
         with pytest.raises(vectors.VectorShapeError):
@@ -150,33 +161,45 @@ def test_insert_vectors_refuses_a_space_key_that_is_not_a_name() -> None:
     with pytest.raises(ValueError, match='not a space'):
         asyncio.run(
             vectors.insert_vectors(
-                FakeSession(), PROJECT, 42, 'x; DROP TABLE photos', [vectors.VectorRow(1, [1.0])]
+                FakeSession(),
+                PROJECT,
+                42,
+                _space('item', 'x; DROP TABLE photos'),
+                [vectors.VectorRow(1, [1.0])],
             )
         )
 
 
 def test_delete_vectors_is_one_statement_per_space_table() -> None:
     session = FakeSession(FakeResult(rowcount=1), FakeResult(rowcount=2))
-    deleted = asyncio.run(vectors.delete_vectors(session, 42, ['item_b', 'item_a'], [5, 3, 5]))
+    deleted = asyncio.run(
+        vectors.delete_vectors(
+            session, 42, [_space('item', 'item_b'), _space('item', 'item_a')], [5, 3, 5]
+        )
+    )
     assert deleted == 3
     assert [str(s).split(' WHERE')[0] for s, _ in session.calls] == [
-        'DELETE FROM vec.v42_item_a',
-        'DELETE FROM vec.v42_item_b',
+        'DELETE FROM vec.v42_i_item_a',
+        'DELETE FROM vec.v42_i_item_b',
     ]
     assert all(p == {'keys': [3, 5]} for _, p in session.calls)
-    assert asyncio.run(vectors.delete_vectors(FakeSession(), 42, ['item_a'], [])) == 0
+    assert (
+        asyncio.run(vectors.delete_vectors(FakeSession(), 42, [_space('item', 'item_a')], [])) == 0
+    )
 
 
 def test_box_vectors_of_items_go_by_the_items_boxes_one_statement_per_box_space() -> None:
     session = FakeSession(FakeResult(rowcount=2), FakeResult(rowcount=0))
     deleted = asyncio.run(
-        vectors.delete_box_vectors_of_items(session, 42, ['box_b', 'box_a'], [9, 7, 9])
+        vectors.delete_box_vectors_of_items(
+            session, 42, [_space('box', 'box_b'), _space('box', 'box_a')], [9, 7, 9]
+        )
     )
     assert deleted == 2
     statements = [' '.join(str(s).split()) for s, _ in session.calls]
     assert [s.split(' USING')[0] for s in statements] == [
-        'DELETE FROM vec.v42_box_a AS v',
-        'DELETE FROM vec.v42_box_b AS v',
+        'DELETE FROM vec.v42_b_box_a AS v',
+        'DELETE FROM vec.v42_b_box_b AS v',
     ]
     assert all(
         'USING region_boxes AS b WHERE v.subject_key = b.box_key '
@@ -184,7 +207,12 @@ def test_box_vectors_of_items_go_by_the_items_boxes_one_statement_per_box_space(
         for s in statements
     )
     assert all(p == {'items': [7, 9]} for _, p in session.calls)
-    assert asyncio.run(vectors.delete_box_vectors_of_items(FakeSession(), 42, ['box_a'], [])) == 0
+    assert (
+        asyncio.run(
+            vectors.delete_box_vectors_of_items(FakeSession(), 42, [_space('box', 'box_a')], [])
+        )
+        == 0
+    )
 
 
 def test_record_gaps_upserts_one_row_per_subject() -> None:

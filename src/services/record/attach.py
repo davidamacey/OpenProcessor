@@ -176,10 +176,10 @@ async def _delete_vanished(
         return ()
     spaces = await list_spaces(session, project, live_only=True)
     await delete_vectors(
-        session, lock_key, [s.space_key for s in spaces if s.target in ITEM_TARGETS], vanished
+        session, lock_key, [s for s in spaces if s.target in ITEM_TARGETS], vanished
     )
     await delete_box_vectors_of_items(
-        session, lock_key, [s.space_key for s in spaces if s.target is Target.BOX], vanished
+        session, lock_key, [s for s in spaces if s.target is Target.BOX], vanished
     )
     await delete_items(session, vanished)
     return tuple(sorted(vanished))

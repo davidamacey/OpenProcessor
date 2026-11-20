@@ -142,18 +142,22 @@ def test_an_item_that_lost_its_last_detection_goes_with_its_item_and_box_vectors
             [box_key] = (await box_keys_of_items(session, [item_key])).values()
             item_dim, box_dim = primary[Target.ITEM].dim, primary[Target.BOX].dim
             await insert_vectors(
-                session, record.id, lock_key, primary[Target.ITEM].space_key,
+                session, record.id, lock_key, primary[Target.ITEM],
                 [VectorRow(item_key, [0.5] * item_dim)],
             )  # fmt: skip
             await insert_vectors(
-                session, record.id, lock_key, primary[Target.BOX].space_key,
+                session, record.id, lock_key, primary[Target.BOX],
                 [VectorRow(box_key, [0.5] * box_dim)],
             )  # fmt: skip
-            item_table = vector_ddl.qualified(lock_key, primary[Target.ITEM].space_key)
-            box_table = vector_ddl.qualified(lock_key, primary[Target.BOX].space_key)
+            item_table = vector_ddl.qualified_of(lock_key, primary[Target.ITEM])
+            box_table = vector_ddl.qualified_of(lock_key, primary[Target.BOX])
             before = (
                 await _scalar(session, f'SELECT count(*) FROM {item_table}'),
                 await _scalar(session, f'SELECT count(*) FROM {box_table}'),
+            )
+            # a re-detect removes the rows it replaces before attach (attach.py, module docstring)
+            await session.execute(
+                text('DELETE FROM detections WHERE photo_key = :p'), {'p': photo_key}
             )
             gone = await attach(session, record.id, [photo_key], {}, CONTEXT, lock_key=lock_key)
             after = (

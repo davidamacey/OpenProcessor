@@ -518,9 +518,7 @@ async def _write_vectors(
 
     live = await list_spaces(session, project, live_only=True)
     primary = {s.target: s for s in live if s.role is Role.PRIMARY}
-    missing = await missing_vector_tables(
-        session, lock_key, [s.space_key for s in primary.values()]
-    )
+    missing = await missing_vector_tables(session, lock_key, list(primary.values()))
     if missing:
         _fail(f'the project has no vector tables for the spaces {missing}: create a new project')
     created = set(attached.created)
@@ -529,7 +527,7 @@ async def _write_vectors(
         session,
         project,
         lock_key,
-        primary[Target.ITEM].space_key,
+        primary[Target.ITEM],
         [VectorRow(attached.item_keys[d['crop_id']], d['vector']) for d in made],
     )
     box_keys = await box_keys_of_items(session, [attached.item_keys[d['crop_id']] for d in made])
@@ -537,7 +535,7 @@ async def _write_vectors(
         session,
         project,
         lock_key,
-        primary[Target.BOX].space_key,
+        primary[Target.BOX],
         [
             VectorRow(box_keys[(attached.item_keys[d['crop_id']], b['box_id'])], b['vector'])
             for d in made
@@ -550,7 +548,7 @@ async def _write_vectors(
         session,
         project,
         lock_key,
-        primary[Target.FRAME].space_key,
+        primary[Target.FRAME],
         [
             VectorRow(key, _round_vec(frames[int(image_id, 16) % N_IMAGES]))
             for image_id, key in new_photos.items()

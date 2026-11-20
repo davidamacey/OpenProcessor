@@ -1,7 +1,7 @@
 """Vectors of a project's embedding spaces, one table per space, and why a subject has none (15a section 6).
 
 Every function takes a session already inside ``project_tx`` and never commits. A space's table is
-``vec.v<lock_key>_<space_key>`` (:func:`src.db.vector_ddl.qualified`, which validates both parts before
+``vec.v<lock_key>_<target code>_<space_key>`` (:func:`src.db.vector_ddl.qualified`, which validates the parts before
 a name reaches a statement); the application role may select, insert and delete there, never update,
 so a vector is replaced whole. The table has no foreign key to its subject (the template cannot know
 which table its key points to): a writer that deletes a subject deletes its vectors in the same
@@ -27,7 +27,7 @@ from sqlalchemy import text
 
 from src.db.models.items import VectorGap
 from src.db.repos.upserts import upsert_distinct
-from src.db.vector_ddl import qualified
+from src.db.vector_ddl import SpaceName, qualified_of
 
 
 if TYPE_CHECKING:
@@ -60,19 +60,19 @@ def vector_literal(values: Sequence[float]) -> str:
 
 
 async def missing_vector_tables(
-    session: AsyncSession, lock_key: int, space_keys: Iterable[str]
+    session: AsyncSession, lock_key: int, spaces: Iterable[SpaceName]
 ) -> list[str]:
-    """The spaces among ``space_keys`` whose table does not exist (a project made before the record
-    store has none), one ``to_regclass`` statement."""
-    keys = sorted(set(space_keys))
-    if not keys:
+    """The ``space_key`` of each of ``spaces`` whose table does not exist (a project made before the
+    record store has none), one ``to_regclass`` statement."""
+    named = {qualified_of(lock_key, s): s.space_key for s in spaces}
+    if not named:
         return []
     rows = await session.execute(
         text(
             'SELECT t.k FROM unnest(CAST(:keys AS text[]), CAST(:names AS text[])) AS t(k, n) '
-            'WHERE to_regclass(t.n) IS NULL ORDER BY t.k'
+            'WHERE to_regclass(t.n) IS NULL ORDER BY t.k, t.n'
         ),
-        {'keys': keys, 'names': [qualified(lock_key, k) for k in keys]},
+        {'keys': list(named.values()), 'names': list(named)},
     )
     return [r.k for r in rows]
 
@@ -81,7 +81,7 @@ async def insert_vectors(
     session: AsyncSession,
     project_id: uuid.UUID,
     lock_key: int,
-    space_key: str,
+    space: SpaceName,
     rows: Sequence[VectorRow],
 ) -> int:
     """Insert one vector per new subject into the space's table, one statement; the rows inserted.
@@ -93,7 +93,7 @@ async def insert_vectors(
         return 0
     result = await session.execute(
         text(
-            f'INSERT INTO {qualified(lock_key, space_key)} '  # nosec B608  name validated by qualified()
+            f'INSERT INTO {qualified_of(lock_key, space)} '  # nosec B608  name validated by qualified_of()
             '(subject_key, project_id, input_rev, embedding) '
             'SELECT t.k, CAST(:project AS uuid), t.r, CAST(t.e AS halfvec) '
             'FROM unnest(CAST(:keys AS bigint[]), CAST(:revs AS integer[]), CAST(:vecs AS text[])) '
@@ -110,7 +110,7 @@ async def insert_vectors(
 
 
 async def delete_vectors(
-    session: AsyncSession, lock_key: int, space_keys: Iterable[str], subject_keys: Iterable[int]
+    session: AsyncSession, lock_key: int, spaces: Iterable[SpaceName], subject_keys: Iterable[int]
 ) -> int:
     """Delete the vectors of subjects that are gone, one ``DELETE ... = ANY`` per space table (each
     table's primary key); the rows deleted."""
@@ -118,10 +118,10 @@ async def delete_vectors(
     if not keys:
         return 0
     deleted = 0
-    for space_key in sorted(set(space_keys)):
+    for table in sorted({qualified_of(lock_key, s) for s in spaces}):
         result = await session.execute(
             text(
-                f'DELETE FROM {qualified(lock_key, space_key)} '  # nosec B608  validated name
+                f'DELETE FROM {table} '  # nosec B608  validated name
                 'WHERE subject_key = ANY(CAST(:keys AS bigint[]))'
             ),
             {'keys': keys},
@@ -131,7 +131,7 @@ async def delete_vectors(
 
 
 async def delete_box_vectors_of_items(
-    session: AsyncSession, lock_key: int, space_keys: Iterable[str], item_keys: Iterable[int]
+    session: AsyncSession, lock_key: int, spaces: Iterable[SpaceName], item_keys: Iterable[int]
 ) -> int:
     """Delete the box-space vectors of the boxes of items that are gone, one statement per box space
     table; the rows deleted.
@@ -143,10 +143,10 @@ async def delete_box_vectors_of_items(
     if not items:
         return 0
     deleted = 0
-    for space_key in sorted(set(space_keys)):
+    for table in sorted({qualified_of(lock_key, s) for s in spaces}):
         result = await session.execute(
             text(
-                f'DELETE FROM {qualified(lock_key, space_key)} AS v '  # nosec B608  validated name
+                f'DELETE FROM {table} AS v '  # nosec B608  validated name
                 'USING region_boxes AS b WHERE v.subject_key = b.box_key '
                 'AND b.item_key = ANY(CAST(:items AS bigint[]))'
             ),

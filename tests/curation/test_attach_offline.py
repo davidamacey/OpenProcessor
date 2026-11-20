@@ -77,14 +77,19 @@ class World:
             return [_space(key, target) for key, target in self.spaces]
 
         async def delete_vectors(_s: Any, lock_key: int, spaces: Any, keys: Any) -> int:
-            self.calls.append(('delete_vectors', (lock_key, list(spaces), list(keys))))
+            self.calls.append(
+                ('delete_vectors', (lock_key, [s.space_key for s in spaces], list(keys)))
+            )
             return 0
 
         async def delete_box_vectors_of_items(
             _s: Any, lock_key: int, spaces: Any, items: Any
         ) -> int:
             self.calls.append(
-                ('delete_box_vectors_of_items', (lock_key, list(spaces), list(items)))
+                (
+                    'delete_box_vectors_of_items',
+                    (lock_key, [s.space_key for s in spaces], list(items)),
+                )
             )
             return 0
 

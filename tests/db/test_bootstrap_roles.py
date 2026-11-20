@@ -77,11 +77,13 @@ def test_the_vector_role_makes_a_table_in_vec_that_references_projects_and_the_a
 ) -> None:
     with psycopg.connect(pg.conninfo('vector'), autocommit=True) as vector:
         for statement in vector_ddl.create_statements(
-            0, 'probe_space', 8, app_role=pg.settings.app_user
+            0, 'item', 'probe_space', 8, app_role=pg.settings.app_user
         ):
             vector.execute(statement)
-        assert vector.execute(vector_ddl.row_security_flags(0, 'probe_space')).fetchone() == (True,)
-        vector.execute(vector_ddl.drop_statement(0, 'probe_space'))
+        assert vector.execute(
+            vector_ddl.row_security_flags(0, 'item', 'probe_space')
+        ).fetchone() == (True,)
+        vector.execute(vector_ddl.drop_statement(0, 'item', 'probe_space'))
     with (
         psycopg.connect(pg.conninfo('app'), autocommit=True) as app,
         pytest.raises(errors.InsufficientPrivilege),

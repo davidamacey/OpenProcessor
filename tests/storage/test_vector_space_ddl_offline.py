@@ -24,6 +24,7 @@ if TYPE_CHECKING:
 class _Space:
     space_key: str
     dim: int
+    target: str = 'item'
 
 
 class _Result:
@@ -77,17 +78,17 @@ def engine(monkeypatch: pytest.MonkeyPatch) -> _Engine:
     return fake
 
 
-_SPACES = [_Space('item_pe', 1024), _Space('frame_pe', 1024)]
+_SPACES = [_Space('item_pe', 1024), _Space('frame_pe', 1024, 'frame')]
 
 
 def test_each_missing_table_is_made_whole_in_its_own_transaction_with_its_checks(
     engine: _Engine,
 ) -> None:
     created = asyncio.run(ddl.create_space_tables(7, _SPACES))  # type: ignore[arg-type]
-    assert created == ['vec.v7_frame_pe', 'vec.v7_item_pe']
+    assert created == ['vec.v7_f_frame_pe', 'vec.v7_i_item_pe']
     assert engine.isolation == ['READ COMMITTED']
     assert len(engine.transactions) == 2
-    for tx, key in zip(engine.transactions, ('frame_pe', 'item_pe'), strict=True):
+    for tx, key in zip(engine.transactions, ('f_frame_pe', 'i_item_pe'), strict=True):
         assert tx[0].startswith('SELECT to_regclass')
         assert tx[1] == "SET LOCAL lock_timeout = '30s'"
         assert tx[2].startswith(f'CREATE TABLE vec.v7_{key} (')
@@ -107,9 +108,9 @@ def test_a_rerun_makes_nothing_and_checks_the_tables_again(engine: _Engine) -> N
 def test_a_table_without_forced_row_security_is_refused_and_the_pool_is_closed(
     engine: _Engine,
 ) -> None:
-    engine.existing.add('vec.v7_item_pe')
-    engine.flags_off.add('vec.v7_item_pe')
-    with pytest.raises(ddl.VectorTableError, match=re.escape('vec.v7_item_pe')):
+    engine.existing.add('vec.v7_i_item_pe')
+    engine.flags_off.add('vec.v7_i_item_pe')
+    with pytest.raises(ddl.VectorTableError, match=re.escape('vec.v7_i_item_pe')):
         asyncio.run(ddl.create_space_tables(7, [_Space('item_pe', 1024)]))  # type: ignore[list-item]
     assert engine.disposed
 
@@ -127,12 +128,12 @@ def test_a_project_create_makes_the_tables_of_the_spaces_its_row_stored(
 
     async def create(lock_key: int, spaces: Any) -> list[str]:
         seen['create'] = (lock_key, spaces)
-        return ['vec.v7_item_pe']
+        return ['vec.v7_i_item_pe']
 
     monkeypatch.setattr(lifecycle, 'run_repo', run_repo)
     monkeypatch.setattr(lifecycle, 'create_space_tables', create)
     record = _record(id=project_id, lock_key=7)
-    assert asyncio.run(lifecycle.create_vector_tables(record)) == ['vec.v7_item_pe']
+    assert asyncio.run(lifecycle.create_vector_tables(record)) == ['vec.v7_i_item_pe']
     assert seen['read'] == (lifecycle.list_spaces, (project_id,))
     assert seen['create'] == (7, stored)
 
