@@ -31,14 +31,11 @@ REGISTER = {'model_key': 'mobileclip2_s2', 'model_version': 2, 'target': 'item'}
 
 
 class FakeCapacity:
-    def __init__(self, docs: int = 1000, free: int = 10**12) -> None:
-        self.docs, self.free = docs, free
+    def __init__(self, docs: int = 1000) -> None:
+        self.docs = docs
 
     async def doc_count(self, _target) -> int:
         return self.docs
-
-    async def free_bytes(self) -> int:
-        return self.free
 
 
 def record_for(project: uuid.UUID, slug: str) -> ProjectRecord:
@@ -183,14 +180,17 @@ async def test_a_repeat_with_the_same_idempotency_key_answers_the_first_job(
     assert jobs_of(pg, alpha) == 1
 
 
-async def test_a_data_path_without_twice_the_estimate_refuses_and_leaves_no_space(
+async def test_a_subject_count_that_cannot_be_read_refuses_and_leaves_no_space(
     app, pg, client, capacity
 ) -> None:
+    async def unreadable(_target) -> int:
+        raise RuntimeError('summary unavailable')
+
     alpha = project(app, pg, 'alpha')
-    capacity.docs, capacity.free = 1_000_000, 1_000_000_000  # needs ~2 GB x 2, has 1 GB
+    capacity.doc_count = unreadable
     r = await client.post(url(alpha, '/spaces'), json=REGISTER)
     assert r.status_code == 409
-    assert r.json()['detail']['error'] == 'embedding_insufficient_storage'
+    assert r.json()['detail']['error'] == 'embedding_capacity_unknown'
     assert space_statuses(pg, alpha) == ['retired']
     assert jobs_of(pg, alpha) == 0
 

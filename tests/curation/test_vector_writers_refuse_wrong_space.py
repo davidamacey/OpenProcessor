@@ -14,14 +14,7 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 from _embedding_registry_fake import new_space
 
-from curation.reprocess_fixtures import (
-    FakeEngineRoute,
-    docs,
-    item,
-    jpeg_bytes,
-    make_fake,
-    servable_root,
-)
+from curation.reprocess_fixtures import FakeEngineRoute, item, jpeg_bytes, servable_root
 from scripts.curation.worker import bulk_writer
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.services.curation import ingest_index, item_embed_inline
@@ -62,7 +55,7 @@ def old_box_space(embedding_registry) -> None:
     embedding_registry.add(new_space(Target.BOX, 'older_encoder'), primary=True)
 
 
-def _world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, list[EmbedTarget]]:
+def _world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> list[EmbedTarget]:
     root = servable_root(tmp_path, monkeypatch)
     path = root / 'im.jpg'
     path.write_bytes(jpeg_bytes(seed=1))
@@ -70,30 +63,30 @@ def _world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> tuple[Any, list[E
         'c0', image_id='img-0', image_path=str(path), bbox_norm=BOX, class_id=1, class_name='x'
     )
     target = EmbedTarget(image_id='img-0', image_path=str(path), items=[('c0', doc)])
-    return make_fake([doc], [{'image_id': 'img-0', 'image_path': str(path)}]), [target]
+    return [target]
 
 
 @pytest.mark.asyncio
 async def test_the_embed_pass_writes_no_crop_vector_into_an_old_item_space(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old_item_space
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old_item_space, written_vectors: Any
 ) -> None:
-    fake, targets = _world(tmp_path, monkeypatch)
+    targets = _world(tmp_path, monkeypatch)
     pe = CountingPE()
     with pytest.raises(EmbeddingSpaceError) as err:
-        await reembed_items(fake, FakeEngineRoute(pe), targets, parts=frozenset({'crop'}))
+        await reembed_items(FakeEngineRoute(pe), targets, parts=frozenset({'crop'}))
     assert 'older_encoder_image' in err.value.detail
     assert pe.calls == 0  # refused before any GPU work
-    assert not [k for k in docs(fake)['c0'] if 'embedding' in k and k != 'embedding_state']
+    assert written_vectors.crops == {}
 
 
 @pytest.mark.asyncio
 async def test_the_embed_pass_writes_no_region_vector_into_an_old_box_space(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old_box_space
 ) -> None:
-    fake, targets = _world(tmp_path, monkeypatch)
+    targets = _world(tmp_path, monkeypatch)
     pe = CountingPE()
     with pytest.raises(EmbeddingSpaceError):
-        await reembed_items(fake, FakeEngineRoute(pe), targets, parts=frozenset({'region'}))
+        await reembed_items(FakeEngineRoute(pe), targets, parts=frozenset({'region'}))
     assert pe.calls == 0
 
 
@@ -101,9 +94,9 @@ async def test_the_embed_pass_writes_no_region_vector_into_an_old_box_space(
 async def test_an_old_box_space_does_not_stop_the_item_vectors(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, old_box_space
 ) -> None:
-    fake, targets = _world(tmp_path, monkeypatch)
+    targets = _world(tmp_path, monkeypatch)
     pe = CountingPE()
-    counts = await reembed_items(fake, FakeEngineRoute(pe), targets, parts=frozenset({'crop'}))
+    counts = await reembed_items(FakeEngineRoute(pe), targets, parts=frozenset({'crop'}))
     assert counts['crop_written'] == 1
 
 

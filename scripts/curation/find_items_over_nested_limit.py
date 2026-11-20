@@ -10,7 +10,7 @@ them; it never writes.
 Exit code 0: none. Exit code 1: at least one (the list is on stdout). Which boxes to remove is a
 human decision; ``--repair-plan`` prints, per item, how many boxes at least. The repair write is a
 box-list edit that brings the item under the limit (``PUT .../crops/{crop_id}/regions``): it also
-empties the item's box vectors, which ``backfill_region_embeddings.py`` re-creates.
+empties the item's box vectors, which the embed pass of a reprocess re-creates.
 
     python3 scripts/curation/find_items_over_nested_limit.py --project my-project
     python3 scripts/curation/find_items_over_nested_limit.py --project my-project --repair-plan
@@ -50,7 +50,7 @@ REPAIR_NOTE = (
     'embedding-state backfill leave them as they are. The repair is one box-list write that '
     'brings the item under the limit (PUT /curation/projects/{project}/crops/{crop_id}/regions '
     'with the boxes to keep; which to remove is a human decision). It also empties the '
-    "item's box vectors; backfill_region_embeddings.py --apply re-creates them. Every other "
+    "item's box vectors; the embed pass of a reprocess re-creates them. Every other "
     'write on such an item is refused.'
 )
 

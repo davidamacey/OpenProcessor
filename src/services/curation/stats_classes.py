@@ -1,4 +1,4 @@
-"""``GET /stats/classes``: per-class total/validated breakdown joined to the registry names.
+"""``GET /stats/classes``: per-class total/validated breakdown from the summaries, joined to the registry names.
 
 ``trainable`` = validated minus frozen test-holdout minus human-excluded crops, so every page
 agrees on the number (see :mod:`src.services.curation.class_counts`). ``trainable_gap`` is the
@@ -9,15 +9,23 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.services.curation.class_counts import fetch_class_counts
-from src.services.curation.dataset_thresholds import adequacy, aug_target, dataset_thresholds
-from src.services.curation.holdout_freeze import holdout_stats
-from src.services.curation.stats_dataset_query import StatsQueryError, filter_query
-from src.services.embedding_spaces.readers import item_write_fields
+from src.config.project_context import current_project_id
+from src.db.queries.item_filter import item_filter_sql
+from src.db.repos.item_reads import resolve_scope
+from src.db.session import project_tx
+from src.services.curation.class_counts import read_class_counts
+from src.services.curation.dataset_thresholds import (
+    MIN_TEST_CROPS_PER_CLASS,
+    adequacy,
+    aug_target,
+    dataset_thresholds,
+)
 
 
 if TYPE_CHECKING:
     from collections.abc import Callable
+
+    from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.item_filter import ItemFilter
     from src.schemas.curation.views import SortOption
@@ -76,26 +84,23 @@ class ClassRegistryUnavailableError(Exception):
 
 
 async def class_stats(
-    opensearch: Any,
+    session: AsyncSession,
     item_filter: ItemFilter,
     registry: Callable[[], ClassRegistry],
     sort: str | None = None,
 ) -> dict[str, Any]:
-    """The raw ``by_class`` aggregation plus a flattened ``classes`` list and the ``thresholds``
-    behind it. Raises ``InvalidItemFilterError`` for a filter that cannot be built,
-    :class:`StatsQueryError` when the search fails and :class:`ClassRegistryUnavailableError`
-    when the registry fails, and ``ValueError`` for an unknown ``sort``."""
+    """The per-class ``classes`` list and the ``thresholds`` behind it. Raises ``ValueError`` for
+    an unknown ``sort`` or a filter that cannot be built, :class:`FilterNotMovedError` for a filter
+    of a family not moved, and :class:`ClassRegistryUnavailableError` when the registry fails."""
     sort_field, descending = parse_class_sort(sort)
-    query = (
-        None
-        if item_filter.is_empty()
-        else (await filter_query(opensearch, item_filter, await item_write_fields()))[0]
-    )
-    try:
-        counts, aggs = await fetch_class_counts(opensearch, query=query, by_source=True)
-        held_out = {b['key']: b for b in (await holdout_stats(opensearch))['by_class']}
-    except Exception as exc:
-        raise StatsQueryError from exc
+    project_id = current_project_id()
+    where = None
+    if not item_filter.is_empty():
+        async with project_tx(session, project_id):
+            where = item_filter_sql(
+                item_filter, await resolve_scope(session, project_id, item_filter)
+            )
+    counts = await read_class_counts(session, project_id, where=where)
 
     threshold_values = dataset_thresholds()
     hard_min = int(threshold_values.get('block_below', 0))
@@ -109,7 +114,7 @@ async def class_stats(
             n_valid = counts.validated.get(c.class_id, 0)
             n_trainable = counts.trainable(c.class_id)
             target = aug_target(n_valid)
-            test = held_out.get(c.class_id)
+            test = counts.holdout.get(c.class_id, 0)
             classes.append(
                 {
                     'class_id': c.class_id,
@@ -121,8 +126,8 @@ async def class_stats(
                     'adequacy': adequacy(n_valid),
                     'aug_target': target,
                     'aug_gap': target - n_valid,
-                    'test_count': int(test['doc_count']) if test else 0,
-                    'test_deficient': bool(test['deficient']) if test else False,
+                    'test_count': test,
+                    'test_deficient': 0 < test < MIN_TEST_CROPS_PER_CLASS,
                 }
             )
     except Exception as exc:
@@ -130,7 +135,6 @@ async def class_stats(
 
     sort_class_rows(classes, sort_field, descending=descending)
     return {
-        **aggs,
         'classes': classes,
         'thresholds': threshold_values,
         'sort_applied': f'{sort_field}:{"desc" if descending else "asc"}',

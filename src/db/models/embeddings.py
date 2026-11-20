@@ -74,14 +74,13 @@ class EmbeddingSpace(Base):
         UniqueConstraint(
             'project_id', 'index_role', 'vector_field', name='uq_embedding_spaces_vector_field'
         ),
+        UniqueConstraint('vector_table', name='uq_embedding_spaces_vector_table'),
         check('space_key', "space_key ~ '^[a-z][a-z0-9_]{2,47}$'"),
         check('target', in_list('target', SPACE_TARGETS)),
         check('dim', 'dim BETWEEN 8 AND 4096'),
         check('role', in_list('role', SPACE_ROLES)),
         check('status', in_list('status', SPACE_STATUSES)),
         check('index_role', in_list('index_role', SPACE_INDEX_ROLES)),
-        check('box_has_nested_path', "(target = 'box') = (nested_path IS NOT NULL)"),
-        check('frame_in_images', "(target = 'frame') = (index_role = 'images')"),
         check('primary_is_ready', "role <> 'primary' OR status = 'ready'"),
         Index(
             'uq_embedding_spaces_one_primary',
@@ -110,7 +109,8 @@ class EmbeddingSpace(Base):
     vector_field: Mapped[str]
     state_field: Mapped[str | None]
     nested_path: Mapped[str | None]
-    knn_method: Mapped[Any] = mapped_column(JSONB)
+    vector_table: Mapped[str]
+    vector_index: Mapped[Any] = mapped_column(JSONB)
     revision: Mapped[int] = mapped_column(BigInteger, server_default='1')
     built_by_job_id: Mapped[uuid.UUID | None] = mapped_column(
         ForeignKey('jobs.id', ondelete='SET NULL')

@@ -1032,7 +1032,7 @@ A person's drawn, moved or deleted box is locked: re-detect, open-vocabulary run
 | PATCH | `/crops/{crop_id}/geometry` | `{bbox_norm, expected_geometry_revision, drop_region_box_ids[]}` | `GeometryWritten`: `{item, image_boxes[], embedding_state, embedding_message}` | `404`; `409 geometry_conflict` with `current_geometry_revision` and the current `item`; `422 regions_outside_item` with `box_ids` until they are listed in `drop_region_box_ids`; the box refusals above |
 | GET | `/exclude_reasons` | | `{reasons: [{id, label}]}` | |
 
-- The drawn item has a human class, `geometry_source: human`, `geometry_revision: 1`, and is held out (with the image's `dataset_split`) when the image's items are. It is embedded in the request; when that fails the write stands and `embedding_state` is `deferred` with a served `embedding_message`.
+- The drawn item has a human class, `geometry_source: human`, `geometry_revision: 2`, and is held out (with the image's `dataset_split`) when the image's items are. It is embedded in the request; when that fails the write stands and `embedding_state` is `deferred` with a served `embedding_message`.
 - A move keeps the machine's box once in `detector_bbox_norm`, clears the vector, evicts the cached crop picture and re-ranks the image. The `crop_id` never changes.
 - Delete is `POST /crops/batch_exclude` with `reason: not_an_object`; `POST /crops/batch_unexclude` restores it. The item stays a document, so its box keeps blocking a re-detect.
 
@@ -1293,7 +1293,14 @@ items under that filter. The other tab ids (`all`, `mismatches`, `vlm_low_conf`,
 `classifier_blind_spots`, `imported`) are `review_tab` filter values on every list route and are
 `404 not_a_queue` as `/review/{tab}` paths.
 
-`{tabs: [{id, label, description, filters, filter_defaults, filter_specs, count}], empty_state}`.
+`{tabs: [{id, label, description, filters, filter_defaults, filter_specs, count, count_capped,
+count_unknown, available, unavailable_reason}], default_tab, empty_state}`. `count` is exact when a
+summary answers it; `count_capped` says it stopped at the cap (read "10,000+") and `count_unknown`
+that the count did not finish in time (read "many"). A queue whose rows cannot be read yet is
+listed with `available` false, `count` 0 and the sentence in `unavailable_reason` (a client shows
+the tab disabled with that sentence as help text); the rail never fails whole and never drops a tab
+silently. `default_tab` is the first available queue with work (an unknown count counts as work),
+`null` when every queue is empty.
 `filters` is the list of query parameters a queue honors (a parameter that is
 not listed is accepted and ignored). `filter_defaults` is the value applied
 when a parameter is omitted. `filter_specs` self-describes EVERY filter in
@@ -1306,13 +1313,14 @@ detector labels of `GET /ingest/config`), `bool`, `number` / `integer`
 (`min`, `max`) or `text`. `empty_state` is `{has_probe_predictions,
 has_item_scores, has_unembedded_items,
 suggested_reprocess}`: `suggested_reprocess` is the dry-run embed
-`ReprocessRequest` exactly when `has_unembedded_items`, so an empty queue
-can offer the embed action.
+`ReprocessRequest` exactly when `has_unembedded_items` is true, so an empty queue
+can offer the embed action. `has_unembedded_items` is `null`, and `suggested_reprocess` `null`,
+until the vector state is on the record (lane S3): unknown, never false.
 
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/review/tabs` | `ReviewTabsResponse` |
-| GET | `/review/{queue}` | `ReviewQueuePage` (`404 not_a_queue` for any other id): `items[]` (item plus `reason`), `total`, `limit`, `next_cursor`, `sort_applied`, `sort_fallback_reason`, `empty_reason` |
+| GET | `/review/{queue}` | `ReviewQueuePage` (`404 not_a_queue` for any other id): `items[]` (item plus `reason`), `total` (with `total_capped`, `total_unknown`), `limit`, `next_cursor`, `sort_applied`, `sort_fallback_reason`, `empty_reason` |
 | GET | `/review/{queue}/locate` | `ReviewLocateResponse`: where one item sits in a queue. `crop_id` required. Same filters and `sort` as the queue |
 | GET | `/review/new_class_proposals/summary` | `size`, `samples`. Counts and terms behind the `new_class_proposals` tab |
 | POST | `/review/new_class_proposals/resolve` | bulk-resolve every item proposing one name. `dry_run` query |
@@ -1541,7 +1549,7 @@ embedding space create, build and retire; `POST /near_duplicates/runs`; `POST /s
 |---|---|---|
 | GET | `/curation/embedding/models` | the encoder versions the deployment can serve |
 | GET | `/embedding/spaces` | the project's spaces (`target` filter): `space_key`, target, dimension, role (`primary`, `optional`, `candidate`), status, the model version, `vector_field` |
-| POST | `/embedding/spaces` | `EmbeddingSpaceRegisterRequest` (`model_key`, `model_version`, `target`, optional `dim`); `202` with `space_key`, `bytes_estimate`, `job_id`, `run_id`. `409 embedding_space_exists`, `409 embedding_model_unavailable`, `409 embedding_insufficient_storage`, `409 embedding_capacity_unknown` |
+| POST | `/embedding/spaces` | `EmbeddingSpaceRegisterRequest` (`model_key`, `model_version`, `target`, optional `dim`); `202` with `space_key`, `bytes_estimate`, `job_id`, `run_id`. `409 embedding_space_exists`, `409 embedding_model_unavailable`, `409 embedding_capacity_unknown` |
 | POST | `/embedding/spaces/{space_key}/build` | fill the space (`202`, a reindex run) |
 | POST | `/embedding/spaces/{space_key}/promote` | make it the primary of its target (one fenced transaction; the old primary becomes optional; starts a cluster run and a near-duplicate score on the new primary). `409 embedding_space_not_ready`, `409 embedding_evaluation_missing` |
 | POST | `/embedding/spaces/{space_key}/retire` | `202`; removes the space and its field |
@@ -2440,7 +2448,7 @@ classes are reported.
 | GET | `/scores/status` | job state |
 | POST | `/scores/cancel` | |
 | GET | `/scores/coverage` | `{coverage}`: how many items carry each score field. Read-only routes work with the flag off |
-| POST | `/select/diverse` | `{k, scope: {cluster_uid, filters, review_tab}, seed_crop_id}`. Answers inline with `{crop_ids, method, version, n_pool}` (`200`) when the pool is small enough (`OP_SELECT_SYNC_MAX_OPS`), otherwise starts a background job (`202`). `400` when `OP_SELECT_DIVERSE_ENABLED` is off, `409` while a job runs |
+| POST | `/select/diverse` | `{k, scope: {cluster_uid, review_tab, item_filter}, seed_crop_id}`. Answers inline with `{crop_ids, method, version, n_pool}` (`200`) when the pool is small enough (`OP_SELECT_SYNC_MAX_OPS`), otherwise starts a background job (`202`). `400` when `OP_SELECT_DIVERSE_ENABLED` is off, `409` while a job runs |
 | GET | `/select/status` | job state. `result` (`crop_ids`, `method`, `version`, `n_pool`) is set once `status` is `completed` |
 | POST | `/select/cancel` | |
 | GET | `/viz/projection` | the shared item filter (including `viz_box=x1,y1,x2,y2`, a box drawn on the scatter; an inverted box is `422`), `max_points` (default 50000). Points the filter leaves out are served with `matched: false`; `legend` lists `{class_name, colour_index, count}`. `400` when `OP_VIZ_PROJECTION_ENABLED` is off |
@@ -2482,9 +2490,10 @@ items is `422`. Response: `n_frozen`, `n_classes_covered`,
   verifier), `verified_by_import`, `validated_by_human`,
   `validated_by_import`. The detector and segmenter buckets match the active
   profile's names.
-- `embedding`: `{embedded, not_embedded, by_state}`; `by_state` always has the keys
-  `embedded`, `not_selected`, `deferred`, `failed` and `unknown` (items written before
-  `embedding_state` existed; it is not a value of the `embedding_state` filter).
+- `embedding`: `{embedded, not_embedded, by_state}` over the primary item space (the items the
+  filter selects); `by_state` always has the keys `embedded`, `not_selected`, `deferred` and
+  `failed`, the values of the `embedding_state` filter. `null` when the project has no primary
+  item space.
 - `validated_by_import`, `as_of`, `total_crops`, `validated`, `test_holdout`,
   `by_source`, `in_progress` (with `region_stall_reason`, the same text as
   `GET /ingest/region_drain`).

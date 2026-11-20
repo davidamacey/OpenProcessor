@@ -243,7 +243,6 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 "scripts/bench/**/*.py" = ["E402"]
 "scripts/research/**/*.py" = ["E402"]
 "scripts/datasets/*.py" = ["E402"]
-"scripts/curation/backfill_region_embeddings.py" = ["E402"]
 "scripts/curation/backfill_scores.py" = ["E402"]
 "scripts/curation/bulk_ingest.py" = ["E402"]
 "scripts/curation/cluster_raw_labels.py" = ["E402"]
@@ -268,7 +267,6 @@ dummy-variable-rgx = "^(_+|(_+[a-zA-Z0-9_]*[a-zA-Z0-9]+?))$"
 "scripts/codegen/vulture_whitelist.py" = ["B018"]
 # Tests that import a script or tool module by bare name put its directory on sys.path (or
 # `pytest.importorskip` an optional dependency) first, so the import cannot precede that setup.
-"tests/curation/test_backfill_region_embeddings.py" = ["E402"]
 "tests/curation/test_mlflow_callbacks.py" = ["E402"]
 "tests/curation/test_test_split_identity.py" = ["E402"]
 "tests/curation/test_trainer_mlflow_guard.py" = ["E402"]

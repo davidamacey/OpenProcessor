@@ -330,7 +330,6 @@ def record_rows(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch)
 
     fake.install(monkeypatch)
     monkeypatch.setattr('src.services.curation.ingest_index.place_new', no_placement)
-    monkeypatch.setattr('src.services.curation.reprocess_embed.place_vectors', no_placement)
     return fake
 
 

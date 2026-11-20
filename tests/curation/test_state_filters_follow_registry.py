@@ -59,16 +59,11 @@ def client(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS, embedding_reg
 P = f'{_common.config.api_prefix}/projects/default'
 
 
-def test_the_embedding_filters_wait_for_the_vectors_family(monkeypatch: pytest.MonkeyPatch) -> None:
-    # lane S3 moves them and restores the rule of the old cases: after a flip the filter asks for the
-    # primary space's vector and state, never the retired names
-    refusing = refusing_client(monkeypatch)
-    assert_not_moved(refusing, 'vectors', 'embedding_state', embedding_state='embedded')
-    assert_not_moved(refusing, 'vectors', 'embedding_state', embedding_state='failed')
-
-
-def test_the_all_review_tab_waits_for_the_review_family(monkeypatch: pytest.MonkeyPatch) -> None:
-    assert_not_moved(refusing_client(monkeypatch), 'review', 'review_tab', review_tab='all')
+def test_the_all_review_tab_waits_for_the_cluster_fit_family(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # the tab reads the cluster membership, which lane S6a moves
+    assert_not_moved(refusing_client(monkeypatch), 'cluster fit', 'review_tab', review_tab='all')
 
 
 def test_semantic_search_requires_the_primary_vector(client: TestClient) -> None:

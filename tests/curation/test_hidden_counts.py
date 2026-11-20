@@ -63,39 +63,3 @@ async def test_a_failed_count_fails_the_page_instead_of_reporting_zero() -> None
     fake.search = AsyncMock(side_effect=RuntimeError('down'))
     with pytest.raises(RuntimeError):
         await hidden_counts(fake, [], include_test=False, include_excluded=False)
-
-
-def test_the_review_page_serves_what_it_hides(monkeypatch: pytest.MonkeyPatch) -> None:
-    from fastapi import FastAPI
-    from fastapi.testclient import TestClient
-
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-    from src.services.curation import index_bootstrap
-
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
-    fake = AsyncMock()
-
-    async def search(*, index: str, body: dict[str, Any], **_: Any) -> dict[str, Any]:
-        if body.get('size') == 0 and 'hidden' in (body.get('aggs') or {}):
-            return {
-                'aggregations': {
-                    'hidden': {
-                        'buckets': {
-                            'test_holdout': {'doc_count': 25},
-                            'excluded': {'doc_count': 4},
-                        }
-                    }
-                }
-            }
-        return {'hits': {'total': {'value': 0}, 'hits': []}}
-
-    fake.search = search
-    fake.count = AsyncMock(return_value={'count': 0})
-    from _curation_app import mount_curation_routers
-
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
-    client = TestClient(app)
-    review = client.get('/curation/projects/default/review/to_label').json()
-    assert review['hidden'] == {'test_holdout': 25, 'excluded': 4}

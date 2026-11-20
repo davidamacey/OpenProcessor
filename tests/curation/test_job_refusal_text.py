@@ -95,16 +95,12 @@ async def test_a_reprocess_refused_by_the_space_fails_with_the_text_not_a_count_
     async def embed_targets(_os: Any, docs: dict[str, Any], _spec: Any) -> list[str]:
         return list(docs)
 
-    async def policy() -> Any:
-        return SimpleNamespace(clustering=SimpleNamespace(automatic=False))
-
     async def refuse(*_a: Any, **_kw: Any) -> dict[str, int]:
         raise _refusal()
 
     monkeypatch.setattr(reprocess_images, 'existing_images', existing_images)
     monkeypatch.setattr(reprocess_images, 'embed_targets', embed_targets)
     monkeypatch.setattr(reprocess_images, 'reembed_items', refuse)
-    monkeypatch.setattr(reprocess_images, 'get_ingest_policy', policy)
     monkeypatch.setattr(
         reprocess_images, 'get_curation_config', lambda: SimpleNamespace(images_index='img')
     )

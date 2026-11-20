@@ -64,9 +64,11 @@ def test_a_100_doc_build_completes_and_the_space_is_ready(pg, engine) -> None:
     assert _space_status(pg, space) == 'ready'
     assert len(index.vectors) == 100
     # only the verify sample (the last five documents) is encoded a second time
-    assert {d for d, n in encoder.calls.items() if n == 2} == {f'd{i:03d}' for i in range(95, 100)}
+    assert {d for d, n in encoder.calls.items() if n == 2} == set(range(96, 101))
     assert max(encoder.calls.values()) == 2
-    assert index.mapped == ['items']
+    assert len(index.mapped) == 1
+    assert index.finished == index.mapped  # the index is built before the space is ready
+    assert index.mapped[0].startswith('vec.v')
     [(done, total, finished)] = sql(
         pg,
         'SELECT docs_done, docs_total, finished_at IS NOT NULL FROM embedding_reindex_runs '
@@ -91,23 +93,23 @@ def test_a_killed_run_resumes_without_re_encoding_a_finished_document(pg, engine
     run_job(KINDS[KIND], _handler(index, encoder), {}, str(job.id))
     assert sql(pg, 'SELECT status FROM jobs WHERE id = %s', job.id) == [('completed',)]
     assert len(index.vectors) == 100
-    finished_before_the_kill = {f'd{i:03d}' for i in range(50)}
+    finished_before_the_kill = set(range(1, 51))
     assert not finished_before_the_kill & set(encoder.calls)
     assert _space_status(pg, space) == 'ready'
 
 
-def test_a_box_that_moved_after_the_read_is_skipped_as_deferred(pg, engine) -> None:
-    index, encoder = FakeIndex(10, boxes=True), CountingEncoder()
+def test_a_subject_that_moved_after_the_read_is_skipped(pg, engine) -> None:
+    index, encoder = FakeIndex(10), CountingEncoder()
 
     def move(idx):
-        idx.bbox['d003'] = (0.1, 0.1, 0.6, 0.6)
+        idx.rev[3] = 1
         idx.on_write = None
 
     index.on_write = move
     _, space, job = _start(engine, pg, batch=10)
     run_job(KINDS[KIND], _handler(index, encoder), {}, str(job.id))
-    assert index.state['d003'] == 'deferred'
-    assert 'd003' not in index.vectors
+    assert 3 not in index.vectors
+    assert 3 not in index.gaps  # a moved subject has no vector, which is what the table says
     assert len(index.vectors) == 9
     [(done, skipped)] = sql(
         pg,
@@ -119,10 +121,10 @@ def test_a_box_that_moved_after_the_read_is_skipped_as_deferred(pg, engine) -> N
 
 
 def test_an_undecodable_document_is_failed_and_the_job_completes_with_errors(pg, engine) -> None:
-    index, encoder = FakeIndex(10), CountingEncoder(skip=frozenset({'d004'}))
+    index, encoder = FakeIndex(10), CountingEncoder(skip=frozenset({4}))
     _, _, job = _start(engine, pg)
     run_job(KINDS[KIND], _handler(index, encoder), {}, str(job.id))
-    assert index.state['d004'] == 'failed'
+    assert index.gaps[4] == 'failed'
     assert sql(pg, 'SELECT status FROM jobs WHERE id = %s', job.id) == [('completed_with_errors',)]
 
 
@@ -132,7 +134,7 @@ def test_a_failed_verify_marks_the_space_failed(pg, engine) -> None:
 
     async def corrupting(space, writes):
         out = await real_write(space, writes)
-        index.vectors['d009'] = [0.0, 0.0, 1.0]  # stored vector no longer matches a re-encode
+        index.vectors[9] = [0.0, 0.0, 1.0]  # stored vector no longer matches a re-encode
         return out
 
     index.write = corrupting  # type: ignore[method-assign]

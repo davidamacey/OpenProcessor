@@ -11,21 +11,29 @@ here, once, so the action runs on exactly the ids a dry run counted.
 from __future__ import annotations
 
 import random
-from typing import TYPE_CHECKING, Any, Literal, Self
+from typing import TYPE_CHECKING, Any, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
+from src.db.queries.item_filter import (
+    FilterNotMovedError,
+    FilterSql,
+    item_filter_sql,
+    refuse_pending,
+    visibility_clauses,
+)
+from src.db.queries.totals import count_items
+from src.db.repos.item_reads import resolve_scope
+from src.db.repos.selection_reads import Sample, ids_where, parse_crop_ids, selection_crop_ids
+from src.db.session import project_tx
 from src.domain.item_filter import MAX_SELECTION_IDS, ItemFilter
-from src.services.curation.image_join import resolve_filter_join
-from src.services.curation.item_filter import item_filter_clauses, visibility_clauses
-from src.services.embedding_spaces.readers import item_write_fields
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
+    import uuid
 
-    from src.services.curation.image_join import ImageJoin
-    from src.services.embedding_spaces.readers import WriteFields
+    from opensearchpy import AsyncOpenSearch
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 
 MAX_BULK_SELECTION = 20_000
@@ -33,9 +41,8 @@ MAX_BULK_SELECTION = 20_000
 Also the most items one label operation can have written."""
 # A filter that matches more than this cannot be capped or sampled here: narrow it.
 MAX_SELECTION_SCAN = 500_000
+SCAN_BUDGET_MS = 2000
 _PAGE = 5000
-
-Sample = Literal['random', 'largest']
 
 
 class SelectionError(ValueError):
@@ -71,21 +78,6 @@ class ItemSelection(BaseModel):
             msg = 'an empty filter selects every item; set a filter field or a limit'
             raise ValueError(msg)
         return self
-
-
-def selection_query(
-    sel: ItemSelection, embedding: WriteFields, image_join: ImageJoin | None = None
-) -> dict[str, Any]:
-    """The items query for a filter selection (``ValueError`` from a bad band)."""
-    assert sel.filter is not None
-    clauses = [
-        *item_filter_clauses(sel.filter, embedding=embedding, image_join=image_join),
-        *visibility_clauses(
-            include_test=sel.include_test,
-            include_excluded=sel.include_excluded or 'excluded' in sel.filter.review_status,
-        ),
-    ]
-    return {'bool': {'filter': clauses}} if clauses else {'match_all': {}}
 
 
 async def _scan(
@@ -143,30 +135,77 @@ async def resolve_ids(
     return [crop_id for crop_id, _ in found]
 
 
+async def selection_where(
+    session: AsyncSession, project_id: uuid.UUID, sel: ItemSelection
+) -> FilterSql:
+    """The selection as SQL over ``item_state s`` (call inside ``project_tx``). Explicit ids name
+    the items asked for; a filter leaves out hold-out and human-ignored items unless asked.
+
+    Raises:
+        ValueError: a malformed band or id.
+        FilterNotMovedError: the filter reads a family that has not moved.
+    """
+    if sel.crop_ids is not None:
+        return ids_where(parse_crop_ids(sel.crop_ids))
+    assert sel.filter is not None
+    refuse_pending(sel.filter)
+    extra = visibility_clauses(
+        include_test=sel.include_test,
+        include_excluded=sel.include_excluded or 'excluded' in sel.filter.review_status,
+    )
+    scope = await resolve_scope(session, project_id, sel.filter)
+    return item_filter_sql(sel.filter, scope, extra=extra)
+
+
 async def resolve_selection(
-    opensearch: AsyncOpenSearch, sel: ItemSelection, *, index: str
+    session: AsyncSession, project_id: uuid.UUID, sel: ItemSelection
 ) -> list[str]:
-    """The crop ids the selection names, in a stable order (explicit ids keep
-    the caller's order, deduplicated)."""
+    """The crop ids the selection names (explicit ids keep the caller's order, deduplicated; a
+    filter is read from the record in ``crop_id`` order, or capped by ``limit`` / ``sample``).
+    Without a ``limit`` a selection above ``MAX_BULK_SELECTION`` is refused, never truncated.
+
+    Raises:
+        SelectionError: a malformed filter, a family that has not moved, or a filter that
+            matches more than ``MAX_SELECTION_SCAN`` items (a ``limit`` set) or ``MAX_BULK_SELECTION``.
+    """
     if sel.crop_ids is not None:
         return list(dict.fromkeys(sel.crop_ids))
     try:
-        assert sel.filter is not None
-        join = await resolve_filter_join(opensearch, sel.filter)
-        query = selection_query(sel, await item_write_fields(), join)
-    except ValueError as exc:
+        async with project_tx(session, project_id):
+            where = await selection_where(session, project_id, sel)
+            scanned = MAX_SELECTION_SCAN if sel.limit is not None else MAX_BULK_SELECTION
+            total = await count_items(
+                session, project_id, where, cap=scanned, budget_ms=SCAN_BUDGET_MS
+            )
+            if total.capped or total.unknown:
+                msg = (
+                    f'the filter matches more than {scanned} items; narrow it'
+                    if sel.limit is not None
+                    else f'the selection names more than {MAX_BULK_SELECTION} items; '
+                    f'the limit is {MAX_BULK_SELECTION} (set limit)'
+                )
+                raise SelectionError(msg)
+            return await selection_crop_ids(
+                session,
+                project_id,
+                where,
+                limit=sel.limit if sel.limit is not None else MAX_BULK_SELECTION,
+                sample=sel.sample,
+                seed=sel.seed,
+            )
+    except SelectionError:
+        raise
+    except (ValueError, FilterNotMovedError) as exc:
         raise SelectionError(str(exc)) from exc
-    return await resolve_ids(
-        opensearch, query, index=index, limit=sel.limit, sample=sel.sample, seed=sel.seed
-    )
 
 
 __all__ = [
     'MAX_BULK_SELECTION',
     'MAX_SELECTION_SCAN',
+    'SCAN_BUDGET_MS',
     'ItemSelection',
     'SelectionError',
     'resolve_ids',
     'resolve_selection',
-    'selection_query',
+    'selection_where',
 ]

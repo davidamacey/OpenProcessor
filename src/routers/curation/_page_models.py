@@ -23,7 +23,13 @@ class ReviewItemDoc(ItemDoc):
 class ReviewQueuePage(BaseModel):
     """``GET /review/{tab}``."""
 
-    total: int
+    total: int = Field(description='Items in the queue; at most 10,000 when `total_capped`.')
+    total_capped: bool = Field(
+        default=False, description='The queue has more items than `total` says.'
+    )
+    total_unknown: bool = Field(
+        default=False, description='The count did not finish in time; `total` means nothing.'
+    )
     next_cursor: str | None = Field(
         description='Pass as `cursor` for the next page; null on the last page.'
     )
@@ -43,11 +49,6 @@ class ReviewQueuePage(BaseModel):
     hidden: HiddenCounts = Field(
         description='Items this queue hides: the test holdout and ignored items.'
     )
-    join_truncated: bool = Field(
-        default=False,
-        description='The area, location or group predicates matched more images than the join '
-        'could use, so the queue may be incomplete.',
-    )
 
 
 class ReviewLocateResponse(BaseModel):
@@ -57,7 +58,17 @@ class ReviewLocateResponse(BaseModel):
     crop_id: str
     in_queue: bool
     index: int | None = Field(description='0-based position in the queue; null when not in it.')
-    total: int = Field(description='Items in the queue.')
+    total: int = Field(description='Items in the queue; at most 10,000 when `total_capped`.')
+    total_capped: bool = Field(
+        default=False, description='The queue has more items than `total` says.'
+    )
+    total_unknown: bool = Field(
+        default=False, description='The count did not finish in time; `total` means nothing.'
+    )
+    index_capped: bool = Field(
+        default=False,
+        description='`index` is a lower bound: more than 10,000 items come before this one.',
+    )
     cursor_before: str | None = Field(
         description='Pass as `cursor` to `GET /review/{tab}` for the page that starts at this '
         'item; null for the first row and when not in the queue.'

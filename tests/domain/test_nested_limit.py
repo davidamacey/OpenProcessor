@@ -8,7 +8,7 @@ import pytest
 from src.clients.curation_opensearch.assist_fields import ASSIST_ITEM_MAPPING
 from src.clients.curation_opensearch.bodies_core import _items_body
 from src.config.region_fields import get_region_fields
-from src.domain.embedding_spaces import Target, physical_names
+from src.domain.embedding_spaces import Target
 from src.domain.nested_limit import (
     ASSIST_FIELD,
     NESTED_DOCS_LIMIT,
@@ -21,6 +21,7 @@ from src.domain.nested_limit import (
     over_limit_ids,
     painless_guard,
 )
+from tests._legacy_space_names import physical_names
 
 
 F = get_region_fields()

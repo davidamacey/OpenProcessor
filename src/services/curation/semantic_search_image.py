@@ -3,11 +3,11 @@
 The picture goes to the frame engine once, with the optional normalized ``box`` (the whole
 picture when none), and comes back as one PE-Core **image** tower vector made with the *crop*
 preprocessing -- the one the indexed item and box vectors were made with -- then ranked by the
-same filtered kNN page the text and similar searches use. Nothing is written: not to disk, not
-to the index.
+same filtered vector search the text and similar searches use. Nothing is written: not to disk,
+not to the database.
 
 The picture is either the uploaded bytes or an image already in the bound project (``image_id``:
-its stored path under the configured source roots, sent to the engine as a file key).
+its stored key, sent to the engine as a file key).
 """
 
 from __future__ import annotations
@@ -16,39 +16,35 @@ import math
 from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
-from opensearchpy.exceptions import NotFoundError
 
 from src.clients.pe_encoder import _l2_normalize, crop_encoder_build
-from src.clients.photo_path import (
-    PhotoPathCallError,
-    PhotoPathError,
-    UnservablePathError,
-    file_key,
-    get_photo_path_client,
-)
+from src.clients.photo_path import PhotoPathCallError, PhotoPathError, get_photo_path_client
 from src.config import CurationConfig, get_curation_config
-from src.config.project_context import current_project
-from src.config.region_fields import RegionFields, get_region_fields
-from src.core.exceptions import EngineUnavailableError
+from src.config.project_context import current_project, current_project_id
+from src.core.exceptions import EngineUnavailableError, RequestRejectedError
 from src.core.logging import get_logger
+from src.db.repos.vectors import vector_literal
+from src.db.session import project_tx
 from src.domain import frame_engine_wire as wire
-from src.domain.content_ref import PhotoFile
-from src.domain.embedding_spaces import ResolvedSpace, require_encoder
+from src.domain.content_ref import ContentRef, PhotoFile
+from src.domain.embedding_spaces import require_encoder
 from src.schemas.curation.search_target import SearchTarget
 from src.services import engine_inference
+from src.services.curation.image_serving import find_photo
 from src.services.curation.ingest_gpu_decode import crop_embed_spec
-from src.services.curation.semantic_search import _filter_for
+from src.services.curation.semantic_search import lookup, prepare_filter, search_where
 from src.services.curation.semantic_search_run import QueryVector, resolve_search_spaces, run_search
-from src.services.embedding_spaces.readers import item_write_fields
 from src.services.rejections import rejection
 from src.utils.upstream_errors import UpstreamError
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Sequence
 
+    from sqlalchemy.ext.asyncio import AsyncSession
+
     from src.domain.item_filter import ItemFilter
-    from src.services.curation.image_join import ImageJoin
 
 logger = get_logger(__name__)
 
@@ -77,34 +73,33 @@ def _too_large(what: str, limit: str) -> Exception:
     return rejection(413, 'upload_too_large', f'{what} exceeds {limit}')
 
 
-async def _stored_photo(opensearch: Any, image_id: str, cfg: CurationConfig) -> PhotoFile:
-    """The file of project image ``image_id`` for the engine to read: looked up in the bound
-    project's images index, its stored path resolved under a configured source root (never a
-    client-supplied path), then fingerprinted by the front."""
-    from src.services.curation.image_serving import resolved_image_path
-
+async def _stored_photo(
+    session: AsyncSession, project_id: uuid.UUID, image_id: str, cfg: CurationConfig
+) -> PhotoFile:
+    """The file of project image ``image_id`` for the engine to read: the photo row of the bound
+    project (a photo another project holds is a 404), its stored key, fingerprinted by the front
+    when the row has no content hash yet."""
     try:
-        resp = await opensearch.get(index=cfg.images_index, id=image_id)
-    except Exception as exc:
-        if not isinstance(exc, NotFoundError):
-            raise
-        resp = {'found': False}
-    source = resp.get('_source') if resp.get('found', True) else None
-    image_path = (source or {}).get('image_path')
-    if not image_path:
-        raise rejection(404, 'image_not_found', f"no image '{image_id}' in this project")
-    try:
-        key = file_key(str(resolved_image_path(image_path)))
-    except UnservablePathError as exc:
-        raise rejection(404, 'image_not_found', f"image '{image_id}' has no readable file") from exc
-    (found,) = await get_photo_path_client().fingerprint([key])
+        source = await find_photo(session, project_id, image_id)
+    except RequestRejectedError as exc:
+        raise rejection(404, 'image_not_found', f"no image '{image_id}' in this project") from exc
+    if source.size_bytes > cfg.search_image_max_bytes:
+        raise _too_large(f'image {image_id}', f'{cfg.search_image_max_bytes} bytes')
+    if source.content_sha256 is not None:
+        return PhotoFile(
+            source.storage_key,
+            ContentRef(source.size_bytes, source.imohash, source.content_sha256),
+        )
+    (found,) = await get_photo_path_client().fingerprint([source.storage_key])
     if isinstance(found, PhotoPathError):
         if found.kind in {'not_found', 'not_readable'}:
             raise rejection(404, 'image_not_found', f"image '{image_id}' has no readable file")
-        raise PhotoPathCallError(f'fingerprint of {key}: {found.kind}: {found.detail}')
+        raise PhotoPathCallError(
+            f'fingerprint of {source.storage_key}: {found.kind}: {found.detail}'
+        )
     if found.size > cfg.search_image_max_bytes:
         raise _too_large(f'image {image_id}', f'{cfg.search_image_max_bytes} bytes')
-    return PhotoFile(key, found)
+    return PhotoFile(source.storage_key, found)
 
 
 async def _query_vector(photo: Photo, box: Box | None) -> np.ndarray:
@@ -144,41 +139,48 @@ async def _query_vector(photo: Photo, box: Box | None) -> np.ndarray:
 
 async def semantic_image_search(
     *,
-    opensearch: Any,
+    session: AsyncSession,
     data: bytes | None,
     image_id: str | None,
     box: Box | None,
     page: int,
     page_size: int,
     target: SearchTarget = SearchTarget.ITEM,
-    cluster_uid: str | None = None,
+    cluster_uid: uuid.UUID | None = None,
     tab: str | None = None,
     date_from: str | None = None,
     date_to: str | None = None,
-    max_rank: int | None = None,
     min_blur_ratio: float | None = None,
     hide_near_duplicates: bool = False,
     min_score: float | None = None,
     include_test: bool = False,
-    image_join: ImageJoin | None = None,
     item_filter: ItemFilter | None = None,
     space_key: str | None = None,
     fuse: Sequence[str] = (),
     config: CurationConfig | None = None,
-    fields: RegionFields | None = None,
 ) -> dict[str, Any]:
     """Rank items (or, with ``target=box``, their boxes) by similarity to a picture.
 
     Exactly one of ``data`` (already size-checked bytes) and ``image_id`` names the picture. An
-    encoder that cannot answer is 503 ``image_encoder_unavailable``, never an empty page.
+    encoder that cannot answer is 503 ``image_encoder_unavailable``, never an empty page. The
+    transaction opens after the engine answered.
     """
     if (data is None) == (image_id is None):
         raise rejection(400, 'invalid_request', 'send exactly one of image and image_id')
     cfg = config or get_curation_config()
-    region_fields = fields or get_region_fields()
-
+    project_id = current_project_id()
+    flt = prepare_filter(
+        item_filter,
+        tab=tab,
+        cluster_uid=cluster_uid,
+        date_from=date_from,
+        date_to=date_to,
+        min_blur_ratio=min_blur_ratio,
+        hide_near_duplicates=hide_near_duplicates,
+        include_test=include_test,
+    )
     photo: Photo = (
-        await _stored_photo(opensearch, image_id, cfg)
+        await _stored_photo(session, project_id, image_id, cfg)
         if image_id is not None
         else cast('bytes', data)
     )
@@ -192,33 +194,18 @@ async def semantic_image_search(
             served_build=crop_encoder_build(),
             status=422,
         )
-    vector = await _query_vector(photo, box)
-
-    async def vector_for(space: ResolvedSpace) -> QueryVector:
-        return QueryVector(vector.tolist(), space.space_key)
-
-    filter_clause = _filter_for(
-        embedding=await item_write_fields(),
-        item_filter=item_filter,
-        tab=tab,
-        cluster_uid=cluster_uid,
-        date_from=date_from,
-        date_to=date_to,
-        max_rank=max_rank,
-        min_blur_ratio=min_blur_ratio,
-        hide_near_duplicates=hide_near_duplicates,
-        include_test=include_test,
-        image_join=image_join,
-    )
-    return await run_search(
-        opensearch=opensearch,
-        spaces=spaces,
-        vector_for=vector_for,
-        filter_clause=filter_clause,
-        page=page,
-        page_size=page_size,
-        min_score=min_score,
-        cfg=cfg,
-        fields=region_fields,
-        target=target,
-    )
+    literal = vector_literal((await _query_vector(photo, box)).tolist())
+    vectors = {s.space_key: QueryVector(literal, s.space_key) for s in spaces}
+    async with project_tx(session, project_id):
+        where = await search_where(session, project_id, flt)
+        return await run_search(
+            session,
+            project_id,
+            spaces=spaces,
+            vector_for=lookup(vectors),
+            where=where,
+            page=page,
+            page_size=page_size,
+            min_score=min_score,
+            target=target,
+        )

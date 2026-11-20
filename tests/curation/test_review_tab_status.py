@@ -1,17 +1,23 @@
-"""``GET /review/tabs`` lists the queues that can fill, each with the items it holds under the filter."""
+"""The rail's status: which queues exist and the total each holds, read from the record."""
 
 from __future__ import annotations
 
-from typing import Any
-from unittest.mock import AsyncMock
+import uuid
+from contextlib import asynccontextmanager
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
-from src.routers.curation import _raw_opensearch_dep, router as curation_router
-from src.services.curation import review_tab_status as rts
+from src.domain.list_totals import Total
+from src.services.curation import review_listing, review_tab_status as rts
 from src.services.curation.review_filters import ReviewFilters
+
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+PROJECT = uuid.UUID(int=1)
 
 
 def test_the_audit_queue_is_absent_without_a_pending_sample() -> None:
@@ -22,55 +28,69 @@ def test_the_audit_queue_is_absent_without_a_pending_sample() -> None:
 
 
 @pytest.mark.asyncio
-async def test_counts_come_from_one_msearch_with_exact_totals() -> None:
-    fake = AsyncMock()
-    fake.msearch = AsyncMock(
-        return_value={
-            'responses': [
-                {'hits': {'total': {'value': 12}}},
-                {'hits': {'total': {'value': 3}}},
-            ]
-        }
-    )
-    counts = await rts.tab_counts(fake, ['to_label', 'check_machine'], ReviewFilters())
-    assert counts == {'to_label': 12, 'check_machine': 3}
-    fake.msearch.assert_awaited_once()
-    payload = fake.msearch.await_args.kwargs['body']
-    assert len(payload) == 4
-    assert payload[1]['size'] == 0
-    assert payload[1]['track_total_hits'] is True
+@pytest.mark.parametrize(('count', 'pending'), [(0, False), (3, True)])
+async def test_a_pending_audit_is_the_summary_count_of_the_audit_tab(
+    monkeypatch: pytest.MonkeyPatch, count: int, pending: bool
+) -> None:
+    seen: list[Any] = []
+
+    async def tab_totals(
+        _s: Any, _p: Any, tabs: list[str], *, include_test: bool
+    ) -> dict[str, int]:
+        seen.append((tabs, include_test))
+        return {'audit': count}
+
+    @asynccontextmanager
+    async def project_tx(_s: Any, _p: Any) -> Any:
+        yield
+
+    monkeypatch.setattr(rts, 'tab_totals', tab_totals)
+    monkeypatch.setattr(rts, 'project_tx', project_tx)
+    assert await rts.has_pending_audit(cast('AsyncSession', SimpleNamespace()), PROJECT) is pending
+    assert seen == [(['audit'], True)]
 
 
 @pytest.mark.asyncio
-async def test_a_failed_msearch_entry_fails_the_call() -> None:
-    fake = AsyncMock()
-    fake.msearch = AsyncMock(return_value={'responses': [{'error': {'type': 'boom'}}]})
-    with pytest.raises(RuntimeError):
-        await rts.tab_counts(fake, ['to_label'], ReviewFilters())
+async def test_a_queue_of_an_unmoved_family_is_unavailable_and_never_zero(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    @asynccontextmanager
+    async def project_tx(_s: Any, _p: Any) -> Any:
+        yield
 
+    async def resolve_scope(*_a: Any) -> Any:
+        return SimpleNamespace(location_policy=None)
 
-def _client(fake: Any) -> TestClient:
-    from _curation_app import mount_curation_routers
+    async def list_total(*_a: Any, **_k: Any) -> Total:
+        return Total(12)
 
-    app = FastAPI()
-    mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
-    return TestClient(app)
+    monkeypatch.setattr(review_listing, 'project_tx', project_tx)
+    monkeypatch.setattr(review_listing, 'resolve_scope', resolve_scope)
+    monkeypatch.setattr(review_listing, 'list_total', list_total)
+    real = review_listing.item_filter_sql
+    monkeypatch.setattr(
+        review_listing,
+        'item_filter_sql',
+        lambda f, scope, extra=(): (
+            real(f, scope, extra=extra) if f.review_tab == 'disagreements' else 'TRUE'
+        ),
+    )
 
+    found = await review_listing.review_tab_totals(
+        cast('AsyncSession', SimpleNamespace()),
+        PROJECT,
+        ['to_label', 'disagreements'],
+        ReviewFilters(),
+    )
+    assert found['to_label'].total == Total(12)
+    assert found['disagreements'].total is None
+    assert 'has not moved' in (found['disagreements'].unavailable or '')
 
-def test_route_serves_a_count_per_listed_queue() -> None:
-    fake = AsyncMock()
-    fake.count = AsyncMock(return_value={'count': 0})
-
-    async def msearch(*, body: list[dict[str, Any]]) -> dict[str, Any]:
-        return {'responses': [{'hits': {'total': {'value': 5}}} for _ in body[::2]]}
-
-    fake.msearch = msearch
-    tabs = {
-        t['id']: t
-        for t in _client(fake).get('/curation/projects/default/review/tabs').json()['tabs']
-    }
-    # No audit sample is pending (every count is 0), so that queue is not listed.
-    assert 'audit' not in tabs
-    assert {t['count'] for t in tabs.values()} == {5}
-    assert {'available', 'unavailable_reason'}.isdisjoint(tabs['to_label'])
+    found = await review_listing.review_tab_totals(
+        cast('AsyncSession', SimpleNamespace()),
+        PROJECT,
+        ['to_label'],
+        ReviewFilters(hide_near_duplicates=True),
+    )
+    assert found['to_label'].total is None
+    assert 'near duplicates' in (found['to_label'].unavailable or '')

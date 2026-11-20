@@ -2,39 +2,28 @@
 
 Split out of :mod:`review_queries` (which owns tab *selection*) to keep
 that module under the 700-LOC pre-commit ceiling -- this module owns
-*why a queue came back empty*, computed from live index state rather than
+*why a queue came back empty*, computed from the record's state rather than
 a canned string, so the labeler can tell an operator what to actually do
 instead of a bare "Queue empty."
 """
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from src.config import IndexRole, get_curation_config, index_name
-from src.domain.embedding_state import not_embedded_clause
+from src.db.repos import embedding_spaces
+from src.db.repos.review_counts import has_item_scores, has_probe_predictions
+from src.db.repos.vector_search import count_unembedded
+from src.db.session import project_tx
+from src.domain.embedding_spaces import Target
 from src.domain.item_filter import ItemFilter
 from src.services.curation.detections_summary import suggested_embed_request
-from src.services.embedding_spaces.readers import item_vector_field
 
 
-def _items_index() -> str:
-    return index_name(get_curation_config(), IndexRole.ITEMS)
+if TYPE_CHECKING:
+    import uuid
 
-
-async def _field_has_any_value(opensearch: Any, field: str) -> bool:
-    resp = await opensearch.count(
-        index=_items_index(), body={'query': {'exists': {'field': field}}}
-    )
-    return int(resp.get('count', 0)) > 0
-
-
-async def _count_unembedded(opensearch: Any) -> int:
-    vector_field = await item_vector_field()
-    resp = await opensearch.count(
-        index=_items_index(), body={'query': not_embedded_clause(vector_field)}
-    )
-    return int(resp.get('count', 0))
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 
 REGION_PROFILE_OFF_REASON = (
@@ -50,7 +39,9 @@ def region_queue_is_off(tab: str) -> bool:
     return tab == 'regions' and get_active_region_profile() is None
 
 
-async def compute_empty_reason(tab: str, filters: Any, opensearch: Any) -> str:
+async def compute_empty_reason(
+    tab: str, filters: Any, session: AsyncSession, project_id: uuid.UUID
+) -> str:
     """A real-state reason for a zero-result ``GET /review/{queue}``:
 
     - the caller asked for a ``min_mistakenness`` floor but no item has
@@ -59,8 +50,8 @@ async def compute_empty_reason(tab: str, filters: Any, opensearch: Any) -> str:
       proposals";
     - otherwise -> "no items match".
     """
-    if getattr(filters, 'min_mistakenness', None) is not None and not await _field_has_any_value(
-        opensearch, 'mistakenness_score'
+    if getattr(filters, 'min_mistakenness', None) is not None and not await has_item_scores(
+        session, project_id, 'mistakenness'
     ):
         return 'item scores never computed'
     if tab == 'new_class_proposals':
@@ -68,21 +59,37 @@ async def compute_empty_reason(tab: str, filters: Any, opensearch: Any) -> str:
     return 'no items match'
 
 
-async def review_tabs_empty_state(opensearch: Any) -> dict[str, Any]:
-    """The underlying-state flags :func:`compute_empty_reason` reads,
-    served once on ``GET /review/tabs`` so a client can annotate ANY
-    tab's zero-result state without one ``count`` round-trip per tab.
-    ``suggested_reprocess`` (the shared embed request) is set exactly when
+async def _has_unembedded_items(session: AsyncSession, project_id: uuid.UUID) -> bool | None:
+    """Some item of the project has no vector in the primary item space (a capped ``EXISTS``); ``None``
+    when the project has no primary item space, so no embed action is offered."""
+    space = await embedding_spaces.get_primary_space(session, project_id, Target.ITEM)
+    if space is None:
+        return None
+    missing = await count_unembedded(
+        session,
+        project_id,
+        target=Target.ITEM,
+        table=space.vector_table,
+        where='',
+        params={},
+        cap=1,
+    )
+    return missing > 0
+
+
+async def review_tabs_empty_state(session: AsyncSession, project_id: uuid.UUID) -> dict[str, Any]:
+    """The underlying-state flags :func:`compute_empty_reason` reads, served once on
+    ``GET /review/tabs`` so a client can annotate ANY tab's zero-result state without a read per
+    tab. ``suggested_reprocess`` (the shared embed request) is set exactly when
     ``has_unembedded_items``, so an empty queue can offer the embed action."""
-    has_probe_predictions = await _field_has_any_value(opensearch, 'probe_pred_entropy')
-    has_item_scores = await _field_has_any_value(opensearch, 'mistakenness_score')
-    unembedded = await _count_unembedded(opensearch)
-    return {
-        'has_probe_predictions': has_probe_predictions,
-        'has_item_scores': has_item_scores,
-        'has_unembedded_items': unembedded > 0,
-        'suggested_reprocess': suggested_embed_request(ItemFilter()) if unembedded else None,
-    }
+    async with project_tx(session, project_id):
+        unembedded = await _has_unembedded_items(session, project_id)
+        return {
+            'has_probe_predictions': await has_probe_predictions(session, project_id),
+            'has_item_scores': await has_item_scores(session, project_id, 'mistakenness'),
+            'has_unembedded_items': unembedded,
+            'suggested_reprocess': suggested_embed_request(ItemFilter()) if unembedded else None,
+        }
 
 
 __all__ = [

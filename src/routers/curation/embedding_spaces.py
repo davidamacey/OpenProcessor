@@ -13,10 +13,8 @@ from typing import TYPE_CHECKING, Annotated
 
 from fastapi import Depends, Header, Query
 
-from src.config.curation_accessors import images_index, items_index
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
-from src.core.dependencies import get_curation_opensearch
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.routers.curation._common import router
 from src.routers.curation._embedding_space_models import (
@@ -36,10 +34,10 @@ from src.routers.curation._embedding_space_models import (
 )
 from src.routers.curation.projects import global_router
 from src.services.embedding_spaces import flip, spaces, start, views
-from src.services.embedding_spaces.capacity import OpenSearchCapacity, SpaceCapacity
+from src.services.embedding_spaces.capacity import RecordCapacity, SpaceCapacity
 from src.services.embedding_spaces.dependents import queue_dependents
 from src.services.embedding_spaces.reindex import ReindexIndex, ReindexMode
-from src.services.embedding_spaces.reindex_opensearch import OpenSearchReindexIndex
+from src.services.embedding_spaces.reindex_vectors import RecordReindexIndex
 from src.services.jobs.service import rejection
 
 
@@ -57,14 +55,14 @@ REQUESTER = 'api'
 
 
 async def _capacity() -> SpaceCapacity:
-    return OpenSearchCapacity(await get_curation_opensearch(), items_index(), images_index())
+    return RecordCapacity(current_project_id())
 
 
 CapacityDep = Annotated[SpaceCapacity, Depends(_capacity)]
 
 
 async def _index() -> ReindexIndex:
-    return OpenSearchReindexIndex(await get_curation_opensearch())
+    return RecordReindexIndex()
 
 
 IndexDep = Annotated[ReindexIndex, Depends(_index)]
@@ -193,7 +191,7 @@ async def register_embedding_space(
     idempotency_key: IdempotencyKey = None,
 ) -> EmbeddingSpaceStartResponse:
     """Register a candidate space and start its build. 409 `embedding_space_exists`, 422
-    `embedding_model_unavailable`, 409 `embedding_insufficient_storage` when the data path is short."""
+    `embedding_model_unavailable`, 409 `embedding_capacity_unknown` when the subject count cannot be read."""
     result = await start.register_and_build(
         session,
         current_project_id(),

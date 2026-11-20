@@ -9,15 +9,18 @@ that still read the search index.
 
 from __future__ import annotations
 
+import asyncio
 import hashlib
 import uuid
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 from db._item_read_support import fill_item_summary
 
 from curation.cross_project_leak._constants import (
     AUDIT_ITEM,
     CLASS_NAMES,
+    EMBED_DIM,
     OPINION_ITEM,
     PROPOSAL_ITEM,
     RECORD_ITEMS,
@@ -154,6 +157,47 @@ def _registry_rows(conn: Any, project: uuid.UUID, slug: str) -> None:
     conn.execute('UPDATE class_registries SET next_class_id = 3 WHERE project_id = %s', (project,))
 
 
+def _fold_audit_item(project: uuid.UUID, item_key: int) -> None:
+    """Fold ``AUDIT_ITEM`` from its detector row and the VLM's matched class, as the product gives an
+    item the machine class and the detector's answer the audit draw needs (``CANDIDATES_SQL``): the
+    state is the fold's, not a row written here."""
+    from src.db.session import async_session_factory, project_tx
+    from src.services.record.apply import apply
+    from src.services.record.context import fold_context
+
+    async def fold() -> None:
+        async with async_session_factory()() as session, project_tx(session, project):
+            outcome = await apply(
+                session,
+                project,
+                item_keys=[item_key],
+                context=await fold_context(session, project),
+            )
+        assert outcome.state_rows_written, 'the fold left the audit item as it was'
+
+    asyncio.run(fold())
+
+
+def _item_vectors(conn: Any, project: uuid.UUID, items: dict[int, int]) -> None:
+    """A stored vector for each item of ``RECORD_ITEMS`` in the project's primary item space, so
+    the routes that read a stored vector (search by similarity) find their source and the ranking
+    reads only this project's table. The vectors are distinct per item."""
+    row = conn.execute(
+        "SELECT vector_table FROM embedding_spaces WHERE project_id = %s AND target = 'item' "
+        "AND role = 'primary'",
+        (project,),
+    ).fetchone()
+    assert row is not None
+    for n in RECORD_ITEMS:
+        vector = np.random.default_rng(n).normal(size=EMBED_DIM)
+        vector /= np.linalg.norm(vector)
+        conn.execute(
+            f'INSERT INTO {row[0]} (subject_key, project_id, input_rev, embedding) '
+            'VALUES (%s, %s, 0, %s::halfvec)',
+            (items[n], project, '[' + ','.join(f'{x:.6f}' for x in vector) + ']'),
+        )
+
+
 def seed_record(conn: Any, slug: str, project: uuid.UUID, root: Path) -> None:
     """Two photos (the first with a position and the items), the items ``RECORD_ITEMS`` on it with
     the box ``b1`` on item 4, and the counts and summaries the lists, the map and the totals read."""
@@ -172,6 +216,7 @@ def seed_record(conn: Any, slug: str, project: uuid.UUID, root: Path) -> None:
     photos = {n: _photo(conn, project, slug, n, root) for n in IMAGE_FILES}
     items = {n: _item(conn, project, slug, photos[1], n) for n in RECORD_ITEMS}
     items.update({n: _item(conn, project, slug, photos[2], n) for n in WRITE_ITEMS})
+    _item_vectors(conn, project, items)
     # The box is the region stage's machine box, so a write that folds the photo again keeps it.
     conn.execute(
         'INSERT INTO item_region_results (item_key, project_id, analyser_id, status) '
@@ -194,6 +239,9 @@ def seed_record(conn: Any, slug: str, project: uuid.UUID, root: Path) -> None:
         "has_location, lat, lon) VALUES (%s, %s, %s, 'ok', true, %s, %s)",
         (photos[1], project, analyser, *LOCATION),
     )
+    _registry_rows(conn, project, slug)
+    _machine_rows(conn, project, slug, analyser, items)
+    _fold_audit_item(project, items[AUDIT_ITEM])
     conn.execute(
         'INSERT INTO photo_counts (photo_key, project_id, items, labeled, validated, unlabeled, '
         'in_holdout) SELECT p.photo_key, p.project_id, count(s.item_key), count(s.class_id), '
@@ -210,6 +258,4 @@ def seed_record(conn: Any, slug: str, project: uuid.UUID, root: Path) -> None:
         'GROUP BY p.project_id, p.source, c.lat IS NOT NULL',
         (project,),
     )
-    _registry_rows(conn, project, slug)
-    _machine_rows(conn, project, slug, analyser, items)
     fill_item_summary(conn, project)

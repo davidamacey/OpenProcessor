@@ -259,6 +259,11 @@ PARTIAL_INDEXES_0011 = {
     'ix_class_opinions_proposed',
 }  # fmt: skip
 PARTIAL_INDEXES_0012 = {'ix_photos_run_tag'}  # the photos of one upload run (ingest status)
+# revision 0014: the audit report's verdict scan (S2b): sampled, validated, judged items only
+PARTIAL_INDEXES_0014 = {'ix_item_state_audit_report'}
+# revision 0014: the to_label queue's default sort (S2b, detector_confidence DESC); plain, because that
+# queue's predicate is built by the reader, not fixed by the index
+PLAIN_INDEXES_0014 = {'ix_item_state_detector_confidence'}
 PLAIN_INDEXES_0011 = {
     'ix_item_state_updated', 'ix_item_state_class_updated', 'ix_item_state_photo_rank',
     'ix_box_state_detector_state', 'ix_box_state_state', 'ix_box_state_detector',
@@ -293,11 +298,13 @@ ALL_PARTIAL_INDEXES = (
     | {f'ix_{t}_{c}' for t, c, partial in _ALL_FK_INDEXES if partial}
     | PARTIAL_INDEXES_0011
     | PARTIAL_INDEXES_0012
+    | PARTIAL_INDEXES_0014
 )
 ALL_PLAIN_INDEXES = (
     PLAIN_INDEXES
     | {f'ix_{t}_{c}' for t, c, partial in _ALL_FK_INDEXES if not partial}
     | PLAIN_INDEXES_0011
+    | PLAIN_INDEXES_0014
 ) - DROPPED_INDEXES_0011
 ALL_FOREIGN_KEYS = FOREIGN_KEYS | ADDED_FOREIGN_KEYS | FOREIGN_KEYS_0011 | FOREIGN_KEYS_TXT
 

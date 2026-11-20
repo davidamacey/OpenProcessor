@@ -9,7 +9,7 @@ from typing import Any
 import pytest
 from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 
-from curation.crops_route_fakes import Scripted, scripted_client
+from curation.crops_route_fakes import Scripted, assert_not_moved, refusing_client, scripted_client
 from src.db.queries.item_filter import FilterScope, item_filter_sql
 from src.db.repos.item_reads import object_sort
 from src.domain.item_filter import ItemFilter
@@ -115,10 +115,10 @@ def test_the_detector_confidence_sort_puts_missing_values_last_and_ties_on_the_k
     ]
 
 
-def test_a_review_tab_filter_on_the_object_list_waits_for_the_review_family(
+def test_a_review_tab_filter_on_the_object_list_waits_for_the_probe_family(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    client = scripted_client(monkeypatch, Scripted())
-    got = client.get(f'{URL}/crops', params={'review_tab': 'disagreements'})
-    assert got.status_code == 400
-    assert 'review filter has not moved' in got.json()['detail']
+    # the tab reads the probe results, which lane S7b moves
+    assert_not_moved(
+        refusing_client(monkeypatch), 'probe', 'review_tab', review_tab='disagreements'
+    )

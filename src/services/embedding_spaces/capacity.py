@@ -1,66 +1,54 @@
-"""Does the OpenSearch data path have room for a new vector field?
+"""How big would a new vector space be, and is that a sensible size to start?
 
-A new space writes ``dim`` float32 per document plus the HNSW graph; the check asks for twice the
-plain vector bytes. It fails closed: a cluster that cannot answer refuses the start.
+A new space stores ``dim`` 16-bit floats per subject plus its HNSW graph. The estimate is the plain
+vector bytes; the target's subject count comes from the summaries (:func:`src.db.repos.reindex_reads.count_subjects`,
+15b row 78), so asking costs no scan. There is no free-space check: PostgreSQL offers no SQL read of the
+free disk and refuses a write itself when the volume is full (fix log ``plan_review_1119/fixlog_ch2.md``).
+It fails closed: a count that cannot be read refuses the start.
 """
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Protocol
 
+from src.db.repos.reindex_reads import count_subjects
+from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import EmbeddingSpaceError
 
 
 if TYPE_CHECKING:
+    import uuid
+
     from src.domain.embedding_spaces import Target
 
-BYTES_PER_FLOAT = 4
-HEADROOM_FACTOR = 2
+BYTES_PER_HALF = 2
 
 
 class SpaceCapacity(Protocol):
     async def doc_count(self, target: Target) -> int: ...
 
-    async def free_bytes(self) -> int:
-        """The smallest free space over the data nodes' data paths."""
-        ...
-
 
 def bytes_estimate(docs: int, dim: int) -> int:
-    return docs * dim * BYTES_PER_FLOAT
+    return docs * dim * BYTES_PER_HALF
 
 
 async def require_room(capacity: SpaceCapacity, target: Target, dim: int) -> int:
-    """The estimated bytes of the new field; 409 ``embedding_insufficient_storage`` if short."""
+    """The estimated bytes of the new space's vectors; ``embedding_capacity_unknown`` when the
+    count cannot be read."""
     try:
-        estimate = bytes_estimate(await capacity.doc_count(target), dim)
-        free = await capacity.free_bytes()
+        return bytes_estimate(await capacity.doc_count(target), dim)
     except Exception as exc:  # fail closed: an unanswered question is a refusal
         raise EmbeddingSpaceError(
-            'embedding_capacity_unknown', f'cannot read the index size or free space: {exc}'
+            'embedding_capacity_unknown', f'cannot read the subject count: {exc}'
         ) from exc
-    if free < HEADROOM_FACTOR * estimate:
-        raise EmbeddingSpaceError(
-            'embedding_insufficient_storage',
-            f'the new field needs about {estimate} bytes and the data path has {free} free; '
-            f'{HEADROOM_FACTOR}x the estimate is required',
-        )
-    return estimate
 
 
-class OpenSearchCapacity:
-    """``SpaceCapacity`` over the project-guarded client and the bound project's index names."""
+class RecordCapacity:
+    """``SpaceCapacity`` over the project's summaries."""
 
-    def __init__(self, client: Any, items_index: str, images_index: str) -> None:
-        self._client = client
-        self._indexes = {'frame': images_index}
-        self._items = items_index
+    def __init__(self, project_id: uuid.UUID) -> None:
+        self._project = project_id
 
     async def doc_count(self, target: Target) -> int:
-        index = self._indexes.get(target.value, self._items)
-        return int((await self._client.count(index=index))['count'])
-
-    async def free_bytes(self) -> int:
-        stats = await self._client.nodes.stats(metric='fs')
-        nodes = stats['nodes'].values()
-        return min(int(n['fs']['total']['available_in_bytes']) for n in nodes)
+        async with async_session_factory()() as session, project_tx(session, self._project):
+            return await count_subjects(session, self._project, target)

@@ -1,9 +1,8 @@
 """The ``embed`` scope as embed-missing: item-unit selection, only the missing,
-cluster placement of a newly embedded item, dry run equal to the applied run."""
+dry run equal to the applied run."""
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -13,14 +12,12 @@ from curation.reprocess_fixtures import (
     FakePE,
     FakeTriton,
     docs,
-    images_index,
     item,
     jpeg_bytes,
     make_fake,
     make_service,
     servable_root,
 )
-from src.services.curation import reprocess_embed
 from src.services.curation.reprocess import apply_reprocess
 from src.services.curation.reprocess_models import (
     EmbedOptions,
@@ -98,7 +95,7 @@ def _factory(service: Any) -> Any:
 
 @pytest.mark.asyncio
 async def test_a_class_filter_embeds_only_that_class(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written_vectors: Any
 ) -> None:
     fake, pe, service = _world(tmp_path, monkeypatch)
     resp = await apply_reprocess(
@@ -107,29 +104,25 @@ async def test_a_class_filter_embeds_only_that_class(
         service_factory=_factory(service),
     )
     assert pe.crop_calls == 1
-    after = docs(fake)
-    assert after['car']['embedding_state'] == 'embedded'
-    assert after['car']['pe_embedding'] == [0.0, 0.0, 1.0]
-    for untouched in ('dog', 'bad', 'human'):
-        assert 'pe_embedding' not in after[untouched], untouched
+    assert written_vectors.crops == {'car': [0.0, 0.0, 1.0]}
     assert resp.scopes[0].detail['crop_written'] == 1
 
 
 @pytest.mark.asyncio
 async def test_only_missing_skips_an_item_that_already_has_a_vector(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written_vectors: Any
 ) -> None:
     fake, pe, service = _world(tmp_path, monkeypatch)
     await apply_reprocess(fake, _req(crops=['car', 'have']), service_factory=_factory(service))
     assert pe.crop_calls == 1
-    assert docs(fake)['have']['pe_embedding'] == [9.0, 9.0, 9.0]  # kept
+    assert 'have' not in written_vectors.crops  # kept
     assert pe.frame_calls == 0  # only-missing leaves the frame vector alone
-    assert fake.docs(images_index())['img-1']['pe_embedding'] == [0.5, 0.5, 0.5]
+    assert written_vectors.frames == {}
 
 
 @pytest.mark.asyncio
 async def test_without_only_missing_the_selection_is_rewritten(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written_vectors: Any
 ) -> None:
     fake, pe, service = _world(tmp_path, monkeypatch)
     resp = await apply_reprocess(
@@ -137,82 +130,30 @@ async def test_without_only_missing_the_selection_is_rewritten(
     )
     assert resp.scopes[0].detail['crop_written'] == 2
     assert pe.crop_calls == 1  # both items carry one box: the photo's plan embeds it once
-    assert docs(fake)['have']['pe_embedding'] == [0.0, 0.0, 1.0]
+    assert written_vectors.crops['have'] == [0.0, 0.0, 1.0]
 
 
 @pytest.mark.asyncio
 async def test_failed_items_are_retried_without_touching_the_rest_of_the_image(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written_vectors: Any
 ) -> None:
     fake, pe, service = _world(tmp_path, monkeypatch)
     await apply_reprocess(
         fake, _req(ReprocessFilter(embedding_state=['failed'])), service_factory=_factory(service)
     )
     assert pe.crop_calls == 1
-    assert docs(fake)['bad']['embedding_state'] == 'embedded'
-    assert docs(fake)['car']['embedding_state'] == 'not_selected'
+    assert list(written_vectors.crops) == ['bad']
 
 
 @pytest.mark.asyncio
-async def test_a_locked_item_is_embedded_but_its_class_fields_never_change(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_a_locked_item_is_embedded_but_its_document_never_changes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written_vectors: Any
 ) -> None:
     fake, _, service = _world(tmp_path, monkeypatch)
     before = dict(docs(fake)['human'])
     await apply_reprocess(fake, _req(crops=['human']), service_factory=_factory(service))
-    after = docs(fake)['human']
-    assert after['embedding_state'] == 'embedded'
-    assert {k for k in after if after[k] != before.get(k)} == {'pe_embedding', 'embedding_state'}
-
-
-def _fake_placement(monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    import uuid
-
-    from src.services.clustering.assign import Placement
-
-    partition, cluster = uuid.uuid4(), uuid.uuid4()
-    placed: list[str] = []
-
-    async def place(item_ids: Any, _vectors: Any) -> list[Placement]:
-        placed.extend(item_ids)
-        return [Placement(i, partition, cluster, 'assigned', 0.9, 0.2) for i in item_ids]
-
-    monkeypatch.setattr(reprocess_embed, 'place_vectors', place)
-    return placed
-
-
-@pytest.mark.asyncio
-async def test_a_newly_embedded_unplaced_item_is_placed_like_an_ingested_one(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    placed = _fake_placement(monkeypatch)
-    fake, _, service = _world(tmp_path, monkeypatch)
-    await apply_reprocess(fake, _req(crops=['car', 'human']), service_factory=_factory(service))
-    car = docs(fake)['car']
-    assert car['cluster_state'] == 'assigned'
-    assert car['cluster_assigned_by'] == 'incremental'
-    assert car['cluster_uid']
-    assert car['cluster_partition_id']
-    assert 'cluster_id' not in car
-    assert placed == ['car']  # the item that already has a placement keeps it
-    assert docs(fake)['human']['cluster_uid'] == 'old-cluster'
-    assert docs(fake)['human']['cluster_partition_id'] == 'old-partition'
-
-
-@pytest.mark.asyncio
-async def test_nothing_is_placed_when_the_project_turned_automatic_clustering_off(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    placed = _fake_placement(monkeypatch)
-    fake, _, service = _world(tmp_path, monkeypatch)
-
-    async def automatic_off() -> Any:
-        return SimpleNamespace(clustering=SimpleNamespace(automatic=False))
-
-    monkeypatch.setattr('src.services.curation.reprocess_images.get_ingest_policy', automatic_off)
-    await apply_reprocess(fake, _req(crops=['car']), service_factory=_factory(service))
-    assert placed == []
-    assert 'cluster_uid' not in docs(fake)['car']
+    assert list(written_vectors.crops) == ['human']
+    assert docs(fake)['human'] == before  # the pass writes vectors to the record, nothing else
 
 
 @pytest.mark.asyncio

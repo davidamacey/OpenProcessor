@@ -794,3 +794,23 @@ class NearRealTimeFakeOpenSearch(QueryFakeOpenSearch):
             return await super().count(index=index, body=body)
         finally:
             self.store = live
+
+
+def proposal_ids_stand_in(fake: QueryFakeOpenSearch, index: str) -> Any:
+    """Stands in for ``review_resolve._pending_crop_ids``: the open proposals of a term among the
+    fake's documents (the record read is ``tests/db/test_review_queue.py``)."""
+    from src.services.curation.new_class_terms import proposal_query
+
+    async def pending(_session: Any, label: str) -> list[str]:
+        resp = await fake.search(
+            index=index,
+            body={
+                'size': 10000,
+                'query': {
+                    'bool': {'filter': [proposal_query(), {'term': {'vlm_proposed_class': label}}]}
+                },
+            },
+        )
+        return [h['_id'] for h in resp['hits']['hits']]
+
+    return pending

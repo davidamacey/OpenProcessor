@@ -1,11 +1,11 @@
 """Review-queue sort/filter strategy registry.
 
 A ``get_method``/``available_methods``-style registry for the *sort* axis — a :class:`ReviewSort` never assigns a crop
-to a cluster or mutates any doc; it only picks the OpenSearch ``sort`` clause
-``GET /curation/review/{tab}`` uses to order an already-built query.
+to a cluster or mutates any doc; it only names the record sort
+(:func:`src.db.repos.item_reads.object_sort`) ``GET /curation/review/{tab}`` orders its page by.
 
 ``default_sort_for_tab`` is the single source of truth for the sort each queue opens with
-(``tests/curation/test_review_sorts.py`` pins the clauses).
+(``tests/curation/test_review_sorts.py`` pins them).
 
 Selection semantics: ``?sort`` absent or literal
 ``'default'`` resolves per-tab and always succeeds. An explicit, *unknown*
@@ -29,32 +29,12 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.config.region_fields import get_region_fields
-from src.services.curation.crop_browse import CROP_SORT_LABELS, parse_crop_sort
+from src.services.curation.crop_browse import CROP_SORT_LABELS
 
 
 if TYPE_CHECKING:
     from src.schemas.curation.views import SortOption
     from src.services.curation.strategy_flags import StrategyStatus
-
-
-# ``vlm_confidence`` is a keyword, so sorting the field would order its words
-# (high, low, medium). Hard cases come first: a missing or unrecognised value
-# ranks 0, then low, medium, high.
-VLM_CONFIDENCE_ORDER: tuple[str, ...] = ('low', 'medium', 'high')
-VLM_CONFIDENCE_RANK_SORT: dict[str, Any] = {
-    '_script': {
-        'type': 'number',
-        'order': 'asc',
-        'script': {
-            'lang': 'painless',
-            'source': (
-                "doc.containsKey('vlm_confidence') && doc['vlm_confidence'].size() > 0 "
-                "? params.ranks.getOrDefault(doc['vlm_confidence'].value, 0) : 0"
-            ),
-            'params': {'ranks': {v: i + 1 for i, v in enumerate(VLM_CONFIDENCE_ORDER)}},
-        },
-    }
-}
 
 
 @dataclass(frozen=True)
@@ -63,10 +43,11 @@ class ReviewSort:
 
     id: str
     label: str
-    clause: list[dict[str, Any]]
-    """OpenSearch ``sort`` body fragment. Empty for the ``'default'``
-    sentinel entry, which never reaches OpenSearch as-is — ``build_sort``
-    intercepts it before that would happen."""
+    order: str
+    """The record's sort id (``<field>:<asc|desc>``, :func:`src.db.repos.item_reads.object_sort`)
+    the queue is read in. Empty for the ``'default'`` sentinel entry, which ``build_sort``
+    resolves to a tab's own order first. A sort whose family has not moved names a field
+    ``object_sort`` refuses with ``SortNotMovedError``."""
     requires_field: str | None
     """Field whose presence this sort actually depends on for a meaningful
     order (``None`` for fields like ``updated_at`` every crop always has).
@@ -88,7 +69,7 @@ def _crop_sort(sort_id: str, *, requires_field: str) -> ReviewSort:
     return ReviewSort(
         id=sort_id,
         label=CROP_SORT_LABELS[field][direction],
-        clause=parse_crop_sort(sort_id)[1],
+        order=sort_id,
         requires_field=requires_field,
         status='stable',
         description=f'The same order as the {sort_id!r} sort of GET /crops.',
@@ -134,7 +115,7 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
         ReviewSort(
             id='default',
             label='Default (per tab)',
-            clause=[],
+            order='',
             requires_field=None,
             status='stable',
             description=(
@@ -145,7 +126,7 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
         ReviewSort(
             id='recent',
             label='Recently updated',
-            clause=[{'updated_at': {'order': 'desc'}}],
+            order='updated_at:desc',
             requires_field=None,
             status='stable',
             description=('Most recently touched crop first. The fallback every sort ends at.'),
@@ -155,8 +136,7 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
         ReviewSort(
             id=AUDIT_SAMPLE_ORDER,
             label='Sample order',
-            # No sort key: the crop_id tiebreak every review query ends in is the order.
-            clause=[],
+            order='crop_id:asc',
             requires_field=None,
             status='stable',
             description='The audit sample in a stable order. Default for the audit queue.',
@@ -164,15 +144,7 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
         ReviewSort(
             id='representativeness',
             label='Representativeness',
-            clause=[
-                {
-                    'cluster_score': {
-                        'order': 'desc',
-                        'missing': '_last',
-                        'unmapped_type': 'double',
-                    }
-                }
-            ],
+            order='cluster_score:desc',
             requires_field='cluster_score',
             status='stable',
             description=(
@@ -183,15 +155,7 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
         ReviewSort(
             id='atypicality',
             label='Atypicality (outlier-first)',
-            clause=[
-                {
-                    'cluster_score': {
-                        'order': 'asc',
-                        'missing': '_last',
-                        'unmapped_type': 'double',
-                    }
-                }
-            ],
+            order='cluster_score:asc',
             requires_field='cluster_score',
             status='stable',
             description=(
@@ -201,15 +165,7 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
         ReviewSort(
             id='uncertainty_entropy',
             label='Uncertainty (probe entropy)',
-            clause=[
-                {
-                    'probe_pred_entropy': {
-                        'order': 'desc',
-                        'missing': '_last',
-                        'unmapped_type': 'double',
-                    }
-                }
-            ],
+            order='probe_entropy:desc',
             requires_field='probe_pred_entropy',
             status='stable',
             description=(
@@ -220,15 +176,7 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
         ReviewSort(
             id='mistakenness',
             label='Mistakenness',
-            clause=[
-                {
-                    'mistakenness_score': {
-                        'order': 'desc',
-                        'missing': '_last',
-                        'unmapped_type': 'double',
-                    }
-                }
-            ],
+            order='mistakenness_score:desc',
             requires_field='mistakenness_score',
             status=_mistakenness_status(),
             description=(
@@ -242,15 +190,7 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
         ReviewSort(
             id='uniqueness',
             label='Uniqueness',
-            clause=[
-                {
-                    'uniqueness_score': {
-                        'order': 'desc',
-                        'missing': '_last',
-                        'unmapped_type': 'double',
-                    }
-                }
-            ],
+            order='uniqueness_score:desc',
             requires_field='uniqueness_score',
             status=_uniqueness_status(),
             description=(
@@ -265,28 +205,7 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
         ReviewSort(
             id=REGION_SCORE_SORT,
             label='Region detection score',
-            # Sort on the flat `region_max_score` item
-            # field, not the legacy `region_score`/`region_candidate_score`
-            # scalars. Nothing in the region worker ever writes those two --
-            # only dead code (verify.py's now-uncalled doc builders) and
-            # human single-box paths do -- so on an index the worker wrote this
-            # sort tied on `missing: '_last'` for every item and fell back
-            # to the crop_id tiebreak, silently burying high-confidence
-            # items last. `region_max_score` is maintained by every box
-            # writer (worker, per-box routes, region_meta/batch_status) via
-            # `boxes_write_fields`, is flat (needs no nested sort, unlike a
-            # per-box field), and already covers a rejected-only item since
-            # `boxes_write_fields` takes the max over every box's score
-            # regardless of state -- so no second sort key is needed.
-            clause=[
-                {
-                    fields.max_score: {
-                        'order': 'desc',
-                        'missing': '_last',
-                        'unmapped_type': 'double',
-                    }
-                },
-            ],
+            order=f'{REGION_SCORE_SORT}:desc',
             requires_field=fields.max_score,
             status='stable',
             description=(
@@ -298,15 +217,7 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
         ReviewSort(
             id='disagreement_entropy_asc',
             label='Model disagreement (most confident first)',
-            clause=[
-                {
-                    'probe_pred_entropy': {
-                        'order': 'asc',
-                        'missing': '_last',
-                        'unmapped_type': 'double',
-                    }
-                }
-            ],
+            order='probe_entropy:asc',
             requires_field='probe_pred_entropy',
             status='stable',
             description=(
@@ -317,10 +228,7 @@ def _build_review_sorts() -> dict[str, ReviewSort]:
         ReviewSort(
             id='detector_disagreement_default',
             label='Least VLM confidence first, then detector confidence',
-            clause=[
-                VLM_CONFIDENCE_RANK_SORT,
-                {'confidence': {'order': 'desc', 'missing': '_last', 'unmapped_type': 'double'}},
-            ],
+            order='vlm_confidence_rank:asc',
             requires_field='vlm_confidence',
             status='stable',
             description=(
@@ -453,11 +361,11 @@ def default_sort_for_tab(tab: str) -> str:
 
 async def build_sort(
     sort_id: str | None, *, tab: str, opensearch: Any | None = None
-) -> tuple[list[dict[str, Any]], str, str | None]:
-    """Resolve a ``?sort=`` query value for ``tab`` into an OpenSearch sort
-    clause.
+) -> tuple[str, str, str | None]:
+    """Resolve a ``?sort=`` query value for ``tab`` into a record sort id.
 
-    Returns ``(clause, applied_id, fallback_reason)``:
+    Returns ``(order, applied_id, fallback_reason)`` (``order`` is the id
+    :func:`src.db.repos.item_reads.object_sort` reads):
 
     * ``sort_id`` is ``None`` or ``'default'`` → the tab's own default
       (:func:`default_sort_for_tab`) when it has one; otherwise the
@@ -466,7 +374,7 @@ async def build_sort(
       otherwise ``'recent'``. A deployment default never overrides a
       tab's own default. Always succeeds; ``fallback_reason`` is ``None``.
     * ``sort_id`` names a ``'stable'``/``'experimental'`` entry → that
-      entry's clause is used; ``fallback_reason`` is ``None``.
+      entry's order is used; ``fallback_reason`` is ``None``.
     * ``sort_id`` is unknown, or names a ``'shadow'``/``'disabled'`` entry →
       raises :class:`ValueError` (the router converts this to
       ``RequestRejectedError(400, ...)``). This is an explicit user-facing
@@ -477,7 +385,7 @@ async def build_sort(
 
     ``fallback_reason`` is non-``None`` only when a resolved default (the
     first bullet) orders by a field with 0% coverage in the items index:
-    the returned clause/id are then the first covered sort in the tab's
+    the returned order/id are then the first covered sort in the tab's
     fallback chain (see :func:`_first_covered`). Needs ``opensearch``.
 
     ``opensearch``, when given, is threaded into
@@ -501,14 +409,14 @@ async def build_sort(
         reason = None
         if opensearch is not None:
             applied_id, reason = await _first_covered(applied_id, tab, registry, opensearch)
-        return list(registry[applied_id].clause), applied_id, reason
+        return registry[applied_id].order, applied_id, reason
 
     rs = registry.get(sort_id)
     if rs is None:
         raise ValueError(f'unknown review sort {sort_id!r}; valid: {sorted(registry)}')
     if rs.status in ('shadow', 'disabled'):
         raise ValueError(f'review sort {sort_id!r} is not selectable (status={rs.status!r})')
-    return list(rs.clause), rs.id, None
+    return rs.order, rs.id, None
 
 
 __all__ = [

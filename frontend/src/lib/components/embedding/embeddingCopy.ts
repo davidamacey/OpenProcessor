@@ -66,11 +66,11 @@ export interface EmbeddingStateChip {
   count: number;
 }
 
-const CHIP_ORDER = ['failed', 'deferred', 'not_selected', 'unknown'];
+const CHIP_ORDER = ['failed', 'deferred', 'not_selected'];
 
 /** The served `by_state` as chips: states with a count only, `embedded`
  *  left out (the totals already say it), the three no-vector states named
- *  by the badge copy, any other key (legacy `unknown`) verbatim. */
+ *  by the badge copy, any other key verbatim. */
 export function embeddingStateChips(
   byState: Record<string, number> | null | undefined,
 ): EmbeddingStateChip[] {

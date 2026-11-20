@@ -19,11 +19,8 @@ from prometheus_client import REGISTRY
 from tritonclient.utils import InferenceServerException
 
 from curation.reprocess_fixtures import (
-    F,
     FakeTriton,
     box,
-    docs,
-    images_index,
     item,
     jpeg_bytes,
     make_fake,
@@ -179,12 +176,12 @@ def _world(
 
 @pytest.mark.asyncio
 async def test_a_small_photo_is_embedded_from_the_gpu_decode_with_its_stored_boxes(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront, written_vectors: Any
 ) -> None:
     triton = Engine()
-    fake, service, data, target = _world(tmp_path, monkeypatch, triton, photo_front)
+    _fake, service, data, target = _world(tmp_path, monkeypatch, triton, photo_front)
     before = _sample('gpu')
-    counts = await reembed_items(fake, await gpu_embed_route(service), [target])
+    counts = await reembed_items(await gpu_embed_route(service), [target])
 
     [call] = triton.streams
     # the engine is given the file's key, size and imohash, never the bytes
@@ -204,14 +201,12 @@ async def test_a_small_photo_is_embedded_from_the_gpu_decode_with_its_stored_box
     # sent once and the rejected box not at all.
     np.testing.assert_array_equal(call['boxes'], np.array([CROP_BOX, REGION_BOX], np.float64))
 
-    stored = docs(fake)['c0']
-    assert stored['pe_embedding'] == pytest.approx(_unit([1.0, 0.0, 0.0]))
-    assert stored['embedding_state'] == 'embedded'
-    vectors = {e['box_id']: e['embedding'] for e in stored[F.box_embeddings]}
+    assert written_vectors.crops['c0'] == pytest.approx(_unit([1.0, 0.0, 0.0]))
+    vectors = written_vectors.boxes['c0']
     assert vectors['b1'] == pytest.approx(_unit([1.0, 1.0, 0.0]))
     assert vectors['b2'] == pytest.approx(_unit([1.0, 0.0, 0.0]))
     assert set(vectors) == {'b1', 'b2'}
-    assert fake.docs(images_index())['img-1']['pe_embedding'] == pytest.approx([0.0, 0.0, 1.0])
+    assert written_vectors.frames['img-1'] == pytest.approx([0.0, 0.0, 1.0])
     assert counts['crop_written'] == 1
     assert counts['frame_written'] == 1
     assert counts['region_written'] == 2
@@ -221,26 +216,30 @@ async def test_a_small_photo_is_embedded_from_the_gpu_decode_with_its_stored_box
 @pytest.mark.parametrize('status', ['progressive', 'over_budget', 'corrupt'])
 @pytest.mark.asyncio
 async def test_a_photo_the_engine_cannot_read_is_one_missing_photo(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront, status: str
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    photo_front: PhotoFront,
+    status: str,
+    written_vectors: Any,
 ) -> None:
     triton = Engine(status=status)
-    fake, service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
-    counts = await reembed_items(fake, await gpu_embed_route(service), [target])
+    _fake, service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
+    counts = await reembed_items(await gpu_embed_route(service), [target])
     assert len(triton.streams) == 1
     assert counts['missing_image'] == 1
     assert (counts['crop_written'], counts['frame_written'], counts['region_written']) == (0, 0, 0)
-    assert 'pe_embedding' not in docs(fake)['c0']
+    assert written_vectors.crops == {}
 
 
 @pytest.mark.asyncio
 async def test_an_engine_out_of_gpu_memory_refuses_the_pass_it_is_not_a_missing_photo(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront
 ) -> None:
-    fake, service, _data, target = _world(
+    _fake, service, _data, target = _world(
         tmp_path, monkeypatch, Engine(status='gpu_memory'), photo_front
     )
     with pytest.raises(EngineUnavailableError, match='gpu_memory'):
-        await reembed_items(fake, await gpu_embed_route(service), [target])
+        await reembed_items(await gpu_embed_route(service), [target])
 
 
 @pytest.mark.parametrize(
@@ -252,7 +251,11 @@ async def test_an_engine_out_of_gpu_memory_refuses_the_pass_it_is_not_a_missing_
 )
 @pytest.mark.asyncio
 async def test_an_engine_that_cannot_take_the_call_refuses_the_pass(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront, fail: Exception
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    photo_front: PhotoFront,
+    fail: Exception,
+    written_vectors: Any,
 ) -> None:
     async def tick(_s: float) -> None:
         await asyncio.sleep(0.01)
@@ -262,22 +265,22 @@ async def test_an_engine_that_cannot_take_the_call_refuses_the_pass(
     monkeypatch.setattr(frame_engine, 'RETRY_SLEEP', tick)
     triton = Engine()
     triton.fail = fail
-    fake, service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
+    _fake, service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
     with pytest.raises(EngineUnavailableError):
-        await reembed_items(fake, await gpu_embed_route(service), [target])
-    assert 'pe_embedding' not in docs(fake)['c0']
+        await reembed_items(await gpu_embed_route(service), [target])
+    assert written_vectors.crops == {}
 
 
 @pytest.mark.asyncio
 async def test_an_answer_with_the_wrong_row_count_is_refused_not_stored(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront, written_vectors: Any
 ) -> None:
     triton = Engine()
     triton.rows_short = True
-    fake, service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
+    _fake, service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
     with pytest.raises(ValueError, match='embeddings for 2 boxes'):
-        await reembed_items(fake, await gpu_embed_route(service), [target])
-    assert 'pe_embedding' not in docs(fake)['c0']
+        await reembed_items(await gpu_embed_route(service), [target])
+    assert written_vectors.crops == {}
 
 
 @pytest.mark.asyncio
@@ -303,7 +306,7 @@ async def test_a_service_without_an_engine_client_gives_no_route(
 
 @pytest.mark.asyncio
 async def test_the_reprocess_embed_scope_takes_the_gpu_route(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront, written_vectors: Any
 ) -> None:
     triton = Engine()
     fake, service, _data, _target = _world(tmp_path, monkeypatch, triton, photo_front)
@@ -317,22 +320,22 @@ async def test_the_reprocess_embed_scope_takes_the_gpu_route(
     assert not cancelled
     assert (res.queued, res.failed) == (1, 0)
     assert len(triton.streams) == 1
-    assert docs(fake)['c0']['pe_embedding'] == pytest.approx(_unit([1.0, 0.0, 0.0]))
+    assert written_vectors.crops['c0'] == pytest.approx(_unit([1.0, 0.0, 0.0]))
 
 
 @pytest.mark.asyncio
 async def test_only_the_parts_asked_for_are_sent_and_written(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront, written_vectors: Any
 ) -> None:
     triton = Engine()
-    fake, service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
+    _fake, service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
     counts = await reembed_items(
-        fake, await gpu_embed_route(service), [target], parts=frozenset({'region'})
+        await gpu_embed_route(service), [target], parts=frozenset({'region'})
     )
     [call] = triton.streams
     np.testing.assert_array_equal(call['boxes'], np.array([REGION_BOX, CROP_BOX], np.float64))
     assert (counts['crop_written'], counts['frame_written'], counts['region_written']) == (0, 0, 2)
-    assert 'pe_embedding' not in fake.docs(images_index())['img-1']
+    assert (written_vectors.crops, written_vectors.frames) == ({}, {})
 
 
 @pytest.mark.asyncio
@@ -340,9 +343,9 @@ async def test_a_photo_whose_file_is_gone_is_one_missing_photo_and_no_engine_cal
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, photo_front: PhotoFront
 ) -> None:
     triton = Engine()
-    fake, service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
+    _fake, service, _data, target = _world(tmp_path, monkeypatch, triton, photo_front)
     Path(target.image_path).unlink()
-    counts = await reembed_items(fake, await gpu_embed_route(service), [target])
+    counts = await reembed_items(await gpu_embed_route(service), [target])
     assert counts['missing_image'] == 1
     assert (counts['crop_written'], counts['frame_written'], counts['region_written']) == (0, 0, 0)
     assert triton.streams == []

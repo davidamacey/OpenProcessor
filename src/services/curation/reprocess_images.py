@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any
 from src.config import get_curation_config
 from src.core.logging import get_logger
 from src.domain.embedding_spaces import EmbeddingSpaceError
-from src.services.curation.ingest_policy_store import get_ingest_policy
 from src.services.curation.reprocess_detect import redetect_image
 from src.services.curation.reprocess_embed import ALL_PARTS, new_image_gate, reembed_items
 from src.services.curation.reprocess_embed_spec import EmbedSpec, embed_targets
@@ -115,14 +114,11 @@ async def embed_image_chunk(
     try:
         if isinstance(targets, BaseException):
             raise targets
-        policy = await get_ingest_policy()
         counts = await reembed_items(
-            opensearch,
             gpu,
             targets if targets is not None else await embed_targets(opensearch, docs, spec),
             parts=spec.part_set,
             only_missing=spec.only_missing,
-            place_in_clusters=policy.clustering.automatic,
             gate=gate,
         )
     except EmbeddingSpaceError:

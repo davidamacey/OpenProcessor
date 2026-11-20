@@ -60,7 +60,7 @@ async def selection(ctx: JobContext) -> JobResult:
     from src.services.curation.selection.job import run_selection_job
 
     async with support.bound_project(ctx):
-        return JobResult(await run_selection_job(ctx, await ctx.client('opensearch')))
+        return JobResult(await run_selection_job(ctx))
 
 
 async def embedding_viz(ctx: JobContext) -> JobResult:

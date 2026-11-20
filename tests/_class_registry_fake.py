@@ -288,13 +288,18 @@ def registry_of(record: Any) -> InMemoryRegistry:
 
 
 def serve_class_counts(
-    app: Any, monkeypatch: Any, counts: Callable[[], tuple[int, int, int]]
+    app: Any,
+    monkeypatch: Any,
+    counts: Callable[[], tuple[int, int, int]],
+    listing: Callable[[], Any] | None = None,
 ) -> list[int]:
     """Answer the class routes' summary read with ``counts()`` (holdout, relabel, validated) and no
-    database; returns the class ids asked about."""
+    database; returns the class ids asked about. ``listing()`` gives the per-class counts
+    ``GET /classes`` serves (a ``ClassCounts``; none by default)."""
     from src.core.db_session import get_db
     from src.db.repos.classes import ClassItemCounts
-    from src.routers.curation import classes_merge, classes_write
+    from src.routers.curation import classes as classes_router, classes_merge, classes_write
+    from src.services.curation.class_counts import ClassCounts
 
     asked: list[int] = []
 
@@ -305,7 +310,12 @@ def serve_class_counts(
     async def no_database() -> Any:
         yield None
 
+    async def listed(_session: Any, _project: Any) -> Any:
+        return listing() if listing is not None else ClassCounts()
+
     for module in (classes_merge, classes_write):
         monkeypatch.setattr(module, 'class_counts', counted)
+    monkeypatch.setattr(classes_router, 'read_class_counts', listed)
+    monkeypatch.setattr(classes_router, 'current_project_id', lambda: 'project-id')
     app.dependency_overrides[get_db] = no_database
     return asked

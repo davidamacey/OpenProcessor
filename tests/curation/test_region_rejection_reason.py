@@ -13,6 +13,9 @@ the served rejection-reason vocabulary (kind ``model_verdict`` /
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+from typing import Any
+
 from src.config.region_rejection import (
     REJECT_REASON_NO_VERDICT,
     REJECT_REASON_SANITY_PREFIX,
@@ -46,43 +49,25 @@ def test_unrecognized_reason_falls_back_to_the_raw_value() -> None:
     assert text == 'rejected: a human free-text reason'
 
 
-class _Fields:
-    status = 'region_status'
-    boxes = 'region_boxes'
-
-
-def _rejected_box(reason: str) -> dict[str, object]:
-    return {
-        'box_id': 'b1',
-        'bbox_norm': [0.1, 0.1, 0.2, 0.2],
-        'state': 'rejected',
-        'rejection_reason': reason,
-    }
+def _record(status: str, *reasons: str) -> Any:
+    boxes = [SimpleNamespace(state='rejected', rejection_reason=r) for r in reasons]
+    return SimpleNamespace(state=SimpleNamespace(region_status=status), boxes=boxes)
 
 
 def test_region_reason_for_no_verdict_item_never_says_rejected() -> None:
     """The exact live scenario: a verify_rejected item with a recorded
     no-verdict rejection reason must not have its per-item reason claim
     "rejected" anywhere."""
-    src = {
-        'region_status': 'verify_rejected',
-        'region_boxes': [_rejected_box(REJECT_REASON_NO_VERDICT)],
-    }
-    text = region_reason(src, _Fields(), default='unused')
+    text = region_reason(_record('verify_rejected', REJECT_REASON_NO_VERDICT), default='unused')
     assert text == 'needs human review: verifier gave no verdict'
     assert 'rejected' not in text
 
 
 def test_region_reason_for_model_verdict_item_says_rejected_only() -> None:
-    src = {
-        'region_status': 'verify_rejected',
-        'region_boxes': [_rejected_box(REJECT_REASON_VERIFIER)],
-    }
-    text = region_reason(src, _Fields(), default='unused')
+    text = region_reason(_record('verify_rejected', REJECT_REASON_VERIFIER), default='unused')
     assert text.startswith('rejected:')
     assert 'needs human review' not in text
 
 
 def test_region_reason_passes_through_default_when_not_rejected() -> None:
-    src = {'region_status': 'detected'}
-    assert region_reason(src, _Fields(), default='some other reason') == 'some other reason'
+    assert region_reason(_record('detected'), default='some other reason') == 'some other reason'

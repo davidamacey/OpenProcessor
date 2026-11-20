@@ -314,7 +314,7 @@ The rule, `src/domain/nested_limit.py`:
   out; the limit therefore holds before the embed stage runs.
 - An item that already holds 150 or more (written before the limit) accepts no write but one: a
   box-list write that brings it under the limit, which also empties its box vectors (they are
-  read back wrong); the box embed stage and `backfill_region_embeddings.py` re-create them.
+  read back wrong); the box embed stage re-creates them.
   `scripts/curation/find_items_over_nested_limit.py --project <slug> [--repair-plan]` lists such
   items and exits 1 when any exist.
 - The cluster projection scripts and the embedding-state backfill leave such an item as it is and
@@ -333,7 +333,6 @@ take an item there), and for such an item they persist wrong box vectors; repair
 | scores | `src/services/curation/item_scores/job.py` | `uniqueness_*`, `mistakenness_*` |
 | near-duplicate projection | `src/services/near_duplicates/projection.py` | `near_dup_*` (bulk, clear script, `update_by_query`) |
 | source backfill | `src/services/source_backfill/capture.py`, `location_purge.py` | `capture*` (bulk, `update_by_query`) |
-| embedding space re-index | `src/services/embedding_spaces/reindex_opensearch.py` | the new space's vectors (bulk, `update_by_query`) |
 
 `region_revision` is bumped by any write that changes a box's state, geometry or
 text (a cluster-only write does not). Editors send it back as

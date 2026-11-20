@@ -24,7 +24,7 @@ from curation.reprocess_fixtures import (
 )
 from curation.test_regions_router import _FakeRegionOS
 from src.domain.region_boxes import read_boxes
-from src.services.curation.region_box_embeddings import current_vectors, entry_for
+from src.services.curation.region_box_embeddings import current_vectors, embeddable, entry_for
 from src.services.curation.region_box_refresh import refresh_box_embeddings
 
 
@@ -78,7 +78,7 @@ async def _refresh(fake: Any, pe: Any) -> dict[str, int]:
 
 @pytest.mark.asyncio
 async def test_new_and_moved_boxes_are_embedded_and_valid_ones_left_alone(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written_vectors: Any
 ) -> None:
     fake = _world(tmp_path, monkeypatch)
     pe = FakePE()
@@ -86,11 +86,10 @@ async def test_new_and_moved_boxes_are_embedded_and_valid_ones_left_alone(
 
     assert result == {'embedded': 2, 'pending': 0}
     assert pe.crop_calls == 2  # new + moved; kept has a valid vector, proposed is not embeddable
-    vectors = current_vectors(docs(fake)['c1'])
-    assert vectors['kept'] == [7.0, 7.0, 7.0]  # untouched
+    vectors = written_vectors.boxes['c1']
+    assert set(vectors) == {'new', 'moved'}  # kept is valid, proposed is not embeddable
     assert vectors['new'] == pytest.approx([0.0, 0.0, 1.0])
     assert vectors['moved'] == pytest.approx([0.0, 0.0, 1.0])
-    assert 'proposed' not in vectors
 
 
 @pytest.mark.asyncio
@@ -134,8 +133,8 @@ async def test_nothing_missing_means_no_encoder_call(
 ) -> None:
     fake = _world(tmp_path, monkeypatch)
     pe = FakePE()
-    await _refresh(fake, pe)
-    pe.crop_calls = 0
+    doc = docs(fake)['c1']
+    doc[F.box_embeddings] = [entry_for(b, [7.0, 7.0, 7.0]) for b in embeddable(read_boxes(doc, F))]
     assert await _refresh(fake, pe) == {'embedded': 0, 'pending': 0}
     assert pe.crop_calls == 0
     assert read_boxes(docs(fake)['c1'], F)  # the box list itself was never rewritten

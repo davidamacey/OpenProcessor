@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
+from src.domain.review_tabs import DEFAULT_MAX_RANK
 from src.services.curation import review_filter_specs
 from src.services.curation.review_filters import REGION_STATUS_DEFAULT
 
@@ -70,7 +71,7 @@ def review_tab_label(tab: str) -> str:
 
 
 # Query filters every tab honours (``GET /review/{tab}`` and its locate
-# twin). ``build_tab_query`` / ``build_review_request`` read this same
+# twin). ``build_tab_query`` reads this same
 # table, so the served catalog can never advertise a filter a tab ignores.
 COMMON_FILTERS: tuple[str, ...] = (
     'include_test',
@@ -97,20 +98,17 @@ COMMON_FILTERS: tuple[str, ...] = (
 TAB_EXTRA_FILTERS: dict[str, tuple[str, ...]] = {
     'regions': ('text', 'region_text_match', 'region_status'),
 }
-# A filter value a tab applies when the client omits it (the two "primary subject" ids, which are
-# ``review_tab`` filter values, are rank-limited by definition).
-PRIMARY_SUBJECT_MAX_RANK = 2
+# A filter value a tab applies when the client omits it.
 TAB_FILTER_DEFAULTS: dict[str, dict[str, Any]] = {
-    'primary_low_conf': {'max_rank': PRIMARY_SUBJECT_MAX_RANK},
-    'classifier_blind_spots': {'max_rank': PRIMARY_SUBJECT_MAX_RANK},
+    **{tab: {'max_rank': rank} for tab, rank in DEFAULT_MAX_RANK.items()},
     'regions': {'region_status': REGION_STATUS_DEFAULT},
 }
 
 
 def default_tab(tabs: Iterable[Mapping[str, Any]]) -> str | None:
-    """The first queue in served order that holds work (``count`` above zero), else ``None``:
-    the queue Review opens on when the address names none."""
-    return next((str(t['id']) for t in tabs if t['count'] > 0), None)
+    """The first queue in served order that holds work (``count`` above zero, or an unknown count),
+    else ``None``: the queue Review opens on when the address names none."""
+    return next((str(t['id']) for t in tabs if t['count'] > 0 or t.get('count_unknown')), None)
 
 
 def tab_filters(tab: str) -> tuple[str, ...]:

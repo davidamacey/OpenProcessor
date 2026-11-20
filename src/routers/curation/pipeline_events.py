@@ -15,17 +15,12 @@ from __future__ import annotations
 
 import asyncio
 import time
-from typing import TYPE_CHECKING, Any
-
-
-if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
-
 from collections.abc import AsyncIterator
+from typing import Any
 
 from fastapi.sse import EventSourceResponse, ServerSentEvent
 
-from src.routers.curation._common import OpenSearchDep, router
+from src.routers.curation._common import router
 
 
 # The dataset-stats aggregation used to re-run once per SSE client
@@ -58,11 +53,11 @@ def _marker(state: dict[str, Any]) -> tuple[Any, ...]:
     )
 
 
-async def _aggregate_stats(slug: str, opensearch: AsyncOpenSearch) -> dict[str, Any]:
+async def _aggregate_stats(slug: str) -> dict[str, Any]:
     from src.routers.curation.stats import stats_dataset
 
     try:
-        payload = await stats_dataset(opensearch)
+        payload = await stats_dataset()
     except Exception as exc:
         payload = {'error': f'{type(exc).__name__}: {exc}'}
     _stats_cache_payload[slug] = payload
@@ -70,7 +65,7 @@ async def _aggregate_stats(slug: str, opensearch: AsyncOpenSearch) -> dict[str, 
     return payload
 
 
-async def _cached_stats_payload(opensearch: AsyncOpenSearch) -> dict[str, Any]:
+async def _cached_stats_payload() -> dict[str, Any]:
     """Return the dataset-stats payload, refreshing at most once per
     ``_STATS_CACHE_TTL_SECONDS`` per project, shared across that
     project's concurrent SSE connections only."""
@@ -81,7 +76,7 @@ async def _cached_stats_payload(opensearch: AsyncOpenSearch) -> dict[str, Any]:
         return _stats_cache_payload[slug]
     task = _stats_inflight.get(slug)
     if task is None:
-        task = asyncio.create_task(_aggregate_stats(slug, opensearch))
+        task = asyncio.create_task(_aggregate_stats(slug))
         _stats_inflight[slug] = task
         task.add_done_callback(lambda _done: _stats_inflight.pop(slug, None))
     # Shielded: a tab that disconnects must not cancel the aggregation the others wait on.
@@ -100,7 +95,7 @@ async def _cached_stats_payload(opensearch: AsyncOpenSearch) -> dict[str, Any]:
         }
     },
 )
-async def pipeline_events(opensearch: OpenSearchDep) -> AsyncIterator[ServerSentEvent]:
+async def pipeline_events() -> AsyncIterator[ServerSentEvent]:
     """Server-sent events stream for the curation dashboard.
 
     Replaces a ``GET /curation/stats/dataset`` polling loop. One open
@@ -140,7 +135,7 @@ async def pipeline_events(opensearch: OpenSearchDep) -> AsyncIterator[ServerSent
         :func:`_cached_stats_payload`'s module-level TTL cache —
         the REST ``/curation/stats/dataset`` endpoint's body, not a
         separate query."""
-        return await _cached_stats_payload(opensearch)
+        return await _cached_stats_payload()
 
     STATE_POLL_SECONDS = 1.0
 

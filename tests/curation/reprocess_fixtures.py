@@ -119,6 +119,23 @@ def make_fake(
     )
 
 
+class WrittenVectors:
+    """What the embed pass stored through the record, by wire id (the write itself is a database
+    statement, tested under ``tests/db``): ``crops`` and ``frames`` hold a vector each, ``boxes``
+    one per box id."""
+
+    def __init__(self) -> None:
+        self.crops: dict[str, list[float]] = {}
+        self.boxes: dict[str, dict[str, list[float]]] = {}
+        self.frames: dict[str, list[float]] = {}
+
+    async def write(self, writes: Any) -> None:
+        self.crops.update({cid: vector for cid, (_box, vector) in writes.crops.items()})
+        for cid, entries in writes.boxes.items():
+            self.boxes.setdefault(cid, {}).update({bid: vec for bid, _box, vec in entries})
+        self.frames.update(writes.frames)
+
+
 def docs(fake: QueryFakeOpenSearch) -> dict[str, dict[str, Any]]:
     return fake.docs(items_index())
 

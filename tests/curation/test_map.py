@@ -190,7 +190,7 @@ async def test_an_unfiltered_map_counts_from_the_summary(monkeypatch: pytest.Mon
 async def test_a_filter_of_an_unmoved_family_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     Recorder(monkeypatch)
     with pytest.raises(FilterNotMovedError):
-        await _cells('store', ItemFilter(embedding_state=['deferred']))
+        await _cells('store', ItemFilter(cluster_uids=[uuid.UUID(int=5)]))
 
 
 @pytest.mark.asyncio

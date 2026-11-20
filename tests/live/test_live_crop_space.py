@@ -14,8 +14,8 @@ from typing import Any
 
 import pytest
 
-from ._ingest_support import count, ingest_project, picture
-from .conftest import API_PREFIX, refresh
+from ._ingest_support import ingest_project, picture
+from .conftest import API_PREFIX
 
 
 pytestmark = pytest.mark.live
@@ -56,10 +56,8 @@ def test_a_new_project_is_on_the_deployments_crop_space_and_its_vectors_are_stor
         )
         assert resp.status_code == 200, f'ingest into the matching project: {resp.text}'
         assert [r['status'] for r in resp.json()['results']] == ['success'] * 3, resp.text
-        items = count(opensearch, project.items_index)
-        assert items >= 3, items
+        items = project.wait_for_rows('items', 3)
 
-        refresh(opensearch, project.items_index)
         after = api.get(f'{project.prefix}/embedding/spaces')
         assert after.status_code == 200, after.text
         item_space = next(

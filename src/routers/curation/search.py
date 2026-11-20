@@ -17,14 +17,15 @@ from typing import Annotated, Any
 from fastapi import HTTPException, Query, Request, Response
 
 from src.config.settings import TritonModelConfig
+from src.core.db_session import DbSessionDep
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
 from src.core.wire_json import WireJSONResponse
 from src.domain.embedding_spaces import EmbeddingSpaceError
-from src.routers.curation._common import OpenSearchDep, router
+from src.routers.curation._common import router
 from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.routers.curation._page_models import SearchSimilarResponse, SearchTextResponse
-from src.routers.curation._search_params import SearchWindowQuery, checked_filter_join
+from src.routers.curation._search_params import SearchWindowQuery, require_search_enabled
 from src.schemas.curation.config_common import ApiErrorResponse
 from src.schemas.curation.search_target import SearchTarget
 from src.services.curation import semantic_search
@@ -45,7 +46,7 @@ def _get_pe_encoder(request: Request) -> Any:
 @router.get('/search/text', response_model=None, responses={200: {'model': SearchTextResponse}})
 async def search_text(
     request: Request,
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     item_filter: ItemFilterQuery,
     window: SearchWindowQuery,
     q: Annotated[
@@ -71,16 +72,15 @@ async def search_text(
         ),
     ] = SearchTarget.ITEM,
 ) -> Response:
-    """Semantic kNN search over the items index's ``pe_embedding`` field.
+    """Semantic search over the space's item or box vectors.
 
     Encodes ``q`` through the PE-Core-L14-336 text tower
     (:class:`src.clients.pe_encoder.PEEncoder`, off the event loop via the
-    shared executor), builds a kNN query filtered the same way
-    ``GET /curation/review/{tab}`` filters its cohorts, and returns
+    shared executor), then ranks the items the filter keeps, and returns
     ``{items, total, page, page_size}`` — same envelope shape as
     ``GET /curation/review/{tab}``.
     """
-    join = await checked_filter_join(opensearch, item_filter)
+    require_search_enabled()
 
     pe_encoder = _get_pe_encoder(request)
     if pe_encoder is None or not pe_encoder.ensure_text_ready():
@@ -109,15 +109,14 @@ async def search_text(
 
         try:
             result = await semantic_search.semantic_text_search(
-                opensearch=opensearch,
+                session=session,
                 pe_encoder=pe_encoder,
                 executor=executor,
                 query=q,
                 tab=tab,
                 item_filter=item_filter,
-                image_join=join,
                 target=target,
-                cluster_uid=None if cluster_uid is None else str(cluster_uid),
+                cluster_uid=cluster_uid,
                 **window.service_kwargs(),
             )
         except (HTTPException, RequestRejectedError, EmbeddingSpaceError):
@@ -142,7 +141,7 @@ async def search_text(
     },
 )
 async def search_similar(
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     item_filter: ItemFilterQuery,
     window: SearchWindowQuery,
     crop_id: Annotated[
@@ -167,26 +166,25 @@ async def search_similar(
         ),
     ] = SearchTarget.ITEM,
 ) -> Response:
-    """kNN over ``pe_embedding`` using the stored vector of ``crop_id`` as the query.
+    """Nearest items to the stored vector of ``crop_id``.
 
     No encoder is involved. Same filters, default exclusions and page shape as
     ``GET /search/text``; ``semantic_score`` is the similarity to the source crop (or box,
     with ``box_id``).
     """
-    join = await checked_filter_join(opensearch, item_filter)
+    require_search_enabled()
 
     with bind_search_timer('similar') as timer:
         try:
             result = await semantic_search.semantic_similar_search(
-                opensearch=opensearch,
+                session=session,
                 crop_id=crop_id,
                 box_id=box_id,
                 target=target,
                 exclude_self=exclude_self,
                 tab=tab,
                 item_filter=item_filter,
-                image_join=join,
-                cluster_uid=None if cluster_uid is None else str(cluster_uid),
+                cluster_uid=cluster_uid,
                 **window.service_kwargs(),
             )
         except (HTTPException, RequestRejectedError, EmbeddingSpaceError):

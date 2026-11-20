@@ -1,9 +1,9 @@
 """Per-box region-embedding stage for the curation detection worker.
 
 Embeds (PE-Core, 1024-d, L2-normalized) every box a pass accepted -- the
-live counterpart to ``scripts/curation/backfill_region_embeddings.py``,
-which catches boxes that arrived without one (human-drawn boxes, items
-accepted before this stage existed). Region clustering and
+live counterpart to the re-index of the box space, which catches boxes
+that arrived without one (human-drawn boxes, items accepted before this
+stage existed). Region clustering and
 ``GET /regions/suspected_false_positives``
 (:mod:`src.services.clustering.region_fp`) key off
 these vectors.

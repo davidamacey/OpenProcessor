@@ -46,19 +46,19 @@ def test_class_source_rollup_buckets(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv('OP_INGEST_PRIMARY_NAME', 'proposer')
     monkeypatch.setenv('OP_INGEST_SECONDARY_DETECTOR_MODEL', 'classifier')
     monkeypatch.setenv('OP_INGEST_SECONDARY_NAME', 'clf')
-    buckets = [
-        {'key': 'human', 'doc_count': 1},
-        {'key': 'vlm', 'doc_count': 2},
-        {'key': 'vlm_unmatched', 'doc_count': 3},
-        {'key': 'clf_model', 'doc_count': 4},
-        {'key': 'cluster_majority_agreement', 'doc_count': 6},
-        {'key': 'classifier_vlm_agreement', 'doc_count': 7},
-        {'key': 'proposer_proposal', 'doc_count': 5},
-        {'key': 'proposer_low_conf', 'doc_count': 10},
-        {'key': 'unlabeled_proposal', 'doc_count': 8},
-        {'key': 'detector', 'doc_count': 11},
-        {'key': 'something_else', 'doc_count': 9},
-    ]
+    buckets = {
+        'human': 1,
+        'vlm': 2,
+        'vlm_unmatched': 3,
+        'clf_model': 4,
+        'cluster_majority_agreement': 6,
+        'classifier_vlm_agreement': 7,
+        'proposer_proposal': 5,
+        'proposer_low_conf': 10,
+        'unlabeled_proposal': 8,
+        'detector': 11,
+        'something_else': 9,
+    }
     # proposal sources never carry a class_id (they're the
     # detector's "no class assigned yet" marker), so this function --
     # which callers only ever feed class_id-scoped buckets -- no longer
@@ -80,13 +80,13 @@ def test_count_by_proposal_sums_proposal_and_low_conf_and_default_sources(
     """The fixed accounting for 'detector proposed it, nothing has
     classified it yet' -- fed class-less (no class_id) buckets."""
     monkeypatch.setenv('OP_INGEST_PRIMARY_NAME', 'proposer')
-    no_class_buckets = [
-        {'key': 'proposer_proposal', 'doc_count': 5},
-        {'key': 'proposer_low_conf', 'doc_count': 10},
-        {'key': 'unlabeled_proposal', 'doc_count': 8},
-        {'key': 'vlm_unmatched', 'doc_count': 3},
-        {'key': '__none__', 'doc_count': 2},
-    ]
+    no_class_buckets = {
+        'proposer_proposal': 5,
+        'proposer_low_conf': 10,
+        'unlabeled_proposal': 8,
+        'vlm_unmatched': 3,
+        '__none__': 2,
+    }
     assert count_by_proposal(no_class_buckets) == 23
 
 

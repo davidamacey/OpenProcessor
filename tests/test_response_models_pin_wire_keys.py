@@ -165,12 +165,10 @@ def test_single_class_status_branches_keep_exactly_their_keys(tmp_path: Path, mo
     assert len(body) == 15
 
 
-def test_class_stats_keeps_raw_aggregations() -> None:
+def test_class_stats_keeps_every_key() -> None:
     from src.routers.curation._stats_models import ClassStatsResponse
 
     body = {
-        'by_class': {'buckets': [{'key': 1, 'doc_count': 2}]},
-        'by_source': {'x': 1},
         'classes': [
             {
                 'class_id': 1,

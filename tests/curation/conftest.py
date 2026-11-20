@@ -300,6 +300,17 @@ def derived_engine(derived_store: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
 
 
 @pytest.fixture(autouse=True)
+def written_vectors(monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The embed pass's vector writes, captured instead of sent to the database."""
+    from curation.reprocess_fixtures import WrittenVectors
+    from src.services.curation import reprocess_embed
+
+    captured = WrittenVectors()
+    monkeypatch.setattr(reprocess_embed, '_write_vectors', captured.write)
+    return captured
+
+
+@pytest.fixture(autouse=True)
 def _fake_embed_engine(monkeypatch: pytest.MonkeyPatch) -> None:
     """The embed pass makes its vectors from a ``FakePE`` instead of calling a frame engine (a
     module that sends a real engine call through a fake server overrides this fixture with a

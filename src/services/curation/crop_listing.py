@@ -21,6 +21,7 @@ from src.db.repos.item_reads import (
     resolve_scope,
 )
 from src.db.repos.item_records import ItemRecord, load_item_records
+from src.db.repos.selection_reads import parse_crop_ids
 from src.db.session import project_tx
 from src.domain.item_filter import ItemFilter
 from src.services.curation.crop_browse import parse_crop_sort
@@ -249,6 +250,13 @@ async def crop_locate(
             session, project_id, f, scope, sort, crop_id, total, extra=extra
         )
     return CropLocation(found, total)
+
+
+async def crop_records_by_wire_ids(
+    session: AsyncSession, project_id: uuid.UUID, crop_ids: Sequence[str]
+) -> list[ItemRecord]:
+    """`crop_records_by_ids` for wire strings: a string that is not a UUID names no crop."""
+    return await crop_records_by_ids(session, project_id, parse_crop_ids(crop_ids))
 
 
 async def crop_records_by_ids(

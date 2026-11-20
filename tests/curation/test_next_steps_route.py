@@ -29,9 +29,7 @@ def _client(monkeypatch: pytest.MonkeyPatch, facts: WorkflowFacts) -> TestClient
 
     registry = SimpleNamespace(snapshot=AsyncMock(return_value=SimpleNamespace(classes=[])))
     monkeypatch.setattr(workflow_steps, 'get_class_registry', lambda: registry)
-    monkeypatch.setattr(
-        workflow_steps, 'fetch_class_counts', AsyncMock(return_value=(ClassCounts(), {}))
-    )
+    monkeypatch.setattr(workflow_steps, 'read_class_counts', AsyncMock(return_value=ClassCounts()))
     monkeypatch.setattr(workflow_steps, 'current_project_id', lambda: 'project-id')
     gather = AsyncMock(return_value=facts)
     monkeypatch.setattr(workflow_steps, 'gather_facts', gather)

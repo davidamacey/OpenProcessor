@@ -70,11 +70,6 @@ async def item_state_fields() -> dict[str, str]:
     }
 
 
-async def frame_vector_field() -> str:
-    """The vector field of the bound project's primary frame space (the images index)."""
-    return (await embedding_space(Target.FRAME)).vector_field
-
-
 async def box_vector_list_count() -> int:
     """How many box-vector lists one item of the bound project can carry: its live box spaces
     (each is a nested list with up to one entry per box), and at least the default one."""

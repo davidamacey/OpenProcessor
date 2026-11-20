@@ -175,7 +175,6 @@ const CASES: [string, string[]][] = [
       embedded: true,
       failed: true,
       not_selected: true,
-      unknown: true,
     }),
   ],
   [

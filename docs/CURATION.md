@@ -332,8 +332,8 @@ the primary: `POST /curation/projects/{project}/embedding/spaces` registers a ca
 keeps serving), the search and cluster routes take that space as `space` so you can compare, and
 `.../spaces/{space_key}/promote` swaps it in as the primary in one step (the previous primary
 becomes optional; promote starts a new cluster run and a near-duplicate score on the new vectors).
-`.../retire` removes a space and its field. A build refuses when the storage estimate does not
-fit (`embedding_insufficient_storage`); a space that is not yet ready answers
+`.../retire` removes a space and its field. A build refuses when the subject count it sizes
+the space from cannot be read (`embedding_capacity_unknown`); a space that is not yet ready answers
 `embedding_space_not_ready`. `GET .../embedding/spaces` lists them and
 `GET /curation/embedding/models` lists the encoder versions the deployment can serve. Items report
 `embedding_states` per space.

@@ -62,7 +62,8 @@ def _review_queue(stub) -> None:
         'sort_fallback_reason': None,
         'empty_reason': None,
         'hidden': {'test_holdout': 0, 'excluded': 0},
-        'join_truncated': False,
+        'total_capped': False,
+        'total_unknown': False,
     }
     stub.on('GET', r'/review/to_label(\?|$)', page_)
     stub.on('GET', r'/review/to_label/locate(\?|$)', located)

@@ -26,7 +26,7 @@ pytestmark = pytest.mark.usefixtures('reference_region_profile')
 pytest_plugins = ['_records_world']
 
 
-def _client(fake: Any) -> TestClient:
+def _client(fake: Any, session: Any = None) -> TestClient:
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
     app = FastAPI()
@@ -34,6 +34,10 @@ def _client(fake: Any) -> TestClient:
 
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
+    if session is not None:
+        from src.core.db_session import get_db
+
+        app.dependency_overrides[get_db] = session
     return TestClient(app)
 
 
@@ -71,9 +75,22 @@ def test_stats_classes_registry_failure_is_503(monkeypatch: pytest.MonkeyPatch) 
             raise OSError('registry unreadable')
 
     monkeypatch.setattr('src.routers.curation.get_class_registry', _BrokenRegistry)
-    fake = AsyncMock()
-    fake.search = AsyncMock(return_value={'aggregations': {'by_class': {'buckets': []}}})
-    r = _client(fake).get('/curation/projects/default/stats/classes')
+    import uuid
+
+    from src.services.curation.class_counts import ClassCounts
+
+    async def no_session() -> Any:
+        yield None
+
+    monkeypatch.setattr(
+        'src.services.curation.stats_classes.current_project_id', lambda: uuid.uuid4()
+    )
+    monkeypatch.setattr(
+        'src.services.curation.stats_classes.read_class_counts',
+        AsyncMock(return_value=ClassCounts()),
+    )
+    client = _client(AsyncMock(), session=no_session)
+    r = client.get('/curation/projects/default/stats/classes')
     assert r.status_code == 503, r.text
 
 

@@ -27,7 +27,8 @@ from src.services.curation.review_tabs import QUEUES
 
 
 @pytest.fixture
-def client() -> Any:
+def client(monkeypatch: pytest.MonkeyPatch) -> Any:
+    from curation.review_rail_fakes import serve_review_rail
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
     app = FastAPI()
@@ -39,6 +40,7 @@ def client() -> Any:
     fake = install_msearch(empty_registry_reads(AsyncMock()))
     fake.count = AsyncMock(return_value={'count': 0})
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
+    serve_review_rail(app, monkeypatch)
     with TestClient(app) as c:
         yield c
 

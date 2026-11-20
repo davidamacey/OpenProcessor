@@ -105,12 +105,13 @@ export interface DatasetStats {
     method: string | null;
   };
   /** v0.4.0: items with and without a vector, and the served per-state
-   *  breakdown (legacy items report under `unknown`). Required on the wire. */
+   *  breakdown. `null` when the project has no primary item space: unknown,
+   *  never zero (the card is hidden). */
   embedding: {
     embedded: number;
     not_embedded: number;
     by_state: Record<string, number>;
-  };
+  } | null;
 }
 
 /**

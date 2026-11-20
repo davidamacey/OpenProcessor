@@ -8,16 +8,10 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from src.clients.curation_opensearch.base import default_knn_spec
-from src.domain.embedding_spaces import (
-    ResolvedSpace,
-    Target,
-    legacy_names,
-    physical_names,
-    space_key,
-)
+from src.domain.embedding_spaces import ResolvedSpace, Target, space_key
 from src.services.embedding_spaces import resolve
 from src.services.embedding_spaces.readers import WriteFields
+from tests._legacy_space_names import legacy_names, physical_names
 
 
 if TYPE_CHECKING:
@@ -42,7 +36,7 @@ def default_space(target: Target, key: str = DEFAULT_KEY, dim: int = DIM) -> Res
         # frame vectors come from the frame encoder, item and box vectors from the crop encoder
         triton_image_model='pe_image_encoder' if target is Target.FRAME else 'pe_crop_encoder',
         triton_text_model='pe_text_encoder',
-        knn_method=default_knn_spec(),
+        vector_table=f'vec.v1_{"f" if target is Target.FRAME else "b" if target is Target.BOX else "i"}_{key}',
         # the frame encoder's 336 input; the crop encoder's default 224
         input_size=336 if target is Target.FRAME else 224,
     )
@@ -66,7 +60,7 @@ def new_space(
         model_version=1,
         triton_image_model=f'{model_key}_image',
         triton_text_model=text_model,
-        knn_method=default_knn_spec(),
+        vector_table=f'vec.v1_{"f" if target is Target.FRAME else "b" if target is Target.BOX else "i"}_{key}',
         input_size=224,
     )
 

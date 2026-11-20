@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from dataclasses import replace
 
 import pytest
@@ -10,7 +11,7 @@ from sqlalchemy.exc import IntegrityError
 
 from src.db.repos import embedding_spaces as repo
 from src.db.session import async_session_factory, project_tx
-from src.domain.embedding_spaces import EmbeddingSpaceError, KnnMethodSpec, Role, Status, Target
+from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Status, Target, VectorIndexSpec
 from src.services.embedding_spaces import spaces
 from src.services.embedding_spaces.flip import promote
 from tests.embedding_spaces._seed import make_project, shipped_engines
@@ -23,7 +24,7 @@ ENGINES = shipped_engines()
 CATALOG_VERSION = {'mobileclip2_s2': 2, 'pe_core_l14_336': 1}
 
 
-async def _noop_mapping(_role: str, _body: dict) -> None:
+async def _noop_mapping(_space: object) -> None:
     return None
 
 
@@ -43,7 +44,7 @@ async def _register(session, project, key='mobileclip2_s2', target=Target.ITEM, 
 async def _ready(session, project, key='mobileclip2_s2', target=Target.ITEM):
     row = await _register(session, project, key, target)
     await spaces.begin_build(
-        session, project, target=target, key=row.space_key, put_mapping=_noop_mapping
+        session, project, target=target, key=row.space_key, prepare=_noop_mapping
     )
     return await spaces.mark_ready(session, project, target=target, key=row.space_key)
 
@@ -65,10 +66,8 @@ async def test_register_and_read_back(pg_env, catalog) -> None:
             Status.PENDING,
             Role.CANDIDATE,
         )
-        assert (row.vector_field, row.state_field) == (
-            'vec_mobileclip2_s2_v2',
-            'vec_mobileclip2_s2_v2_state',
-        )
+        assert re.fullmatch(r'vec\.v\d+_i_mobileclip2_s2_v2', row.vector_table)
+        assert row.vector_index == VectorIndexSpec()
         listed = await spaces.list_project_spaces(session, project)
     assert [r.space_key for r in listed] == ['mobileclip2_s2_v2']
 
@@ -79,8 +78,6 @@ async def _add_second_primary(session, project) -> None:
         row = replace(
             spaces.default_space_rows(project, frame=version, crop=version, created_by='test')[0],
             space_key='alt_v1',
-            vector_field='vec_alt_v1',
-            state_field='vec_alt_v1_state',
         )
         await repo.add_space(session, row)
 
@@ -99,7 +96,7 @@ async def test_promote_of_a_building_space_answers_409(pg_env, catalog) -> None:
         await _default_primary(session, project)
         row = await _register(session, project)
         await spaces.begin_build(
-            session, project, target=Target.ITEM, key=row.space_key, put_mapping=_noop_mapping
+            session, project, target=Target.ITEM, key=row.space_key, prepare=_noop_mapping
         )
         with pytest.raises(EmbeddingSpaceError) as err:
             await promote(session, project, target=Target.ITEM, key=row.space_key)
@@ -175,11 +172,7 @@ async def test_at_most_three_live_spaces_per_target(pg_env, catalog) -> None:
                     dim=512,
                     role=Role.OPTIONAL,
                     status=Status.PENDING,
-                    index_role='items',
-                    vector_field='vec_extra_v1',
-                    state_field=None,
-                    nested_path=None,
-                    knn_method=KnnMethodSpec(),
+                    vector_index=VectorIndexSpec(),
                     created_by='test',
                 ),
             )
@@ -221,32 +214,27 @@ async def test_the_primary_cannot_be_retired_and_an_optional_one_can(pg_env, cat
         assert done.retired_at is not None
 
 
-async def test_begin_build_puts_the_new_fields_and_a_refusal_keeps_the_space_pending(
+async def test_begin_build_prepares_the_table_and_a_refusal_keeps_the_space_pending(
     pg_env, catalog
 ) -> None:
     project, _ = make_project(pg_env.conninfo('super'))
-    seen: list[tuple[str, dict]] = []
+    seen: list[str] = []
 
-    async def record(role: str, body: dict) -> None:
-        seen.append((role, body))
+    async def record(space) -> None:
+        seen.append(space.vector_table)
 
-    async def refuse(_role: str, _body: dict) -> None:
-        raise RuntimeError('mapping refused')
+    async def refuse(_space) -> None:
+        raise RuntimeError('table refused')
 
     async with async_session_factory()() as session:
         row = await _register(session, project, target=Target.BOX)
         with pytest.raises(RuntimeError, match='refused'):
             await spaces.begin_build(
-                session, project, target=Target.BOX, key=row.space_key, put_mapping=refuse
+                session, project, target=Target.BOX, key=row.space_key, prepare=refuse
             )
         still = await spaces.list_project_spaces(session, project, Target.BOX)
         assert still[0].status is Status.PENDING
         await spaces.begin_build(
-            session, project, target=Target.BOX, key=row.space_key, put_mapping=record
+            session, project, target=Target.BOX, key=row.space_key, prepare=record
         )
-    role, body = seen[0]
-    assert role == 'items'
-    assert list(body) == ['boxvec_mobileclip2_s2_v2']
-    nested = body['boxvec_mobileclip2_s2_v2']
-    assert nested['type'] == 'nested'
-    assert nested['properties']['embedding']['dimension'] == 512
+    assert seen == [row.vector_table]
