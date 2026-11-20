@@ -92,7 +92,6 @@ describe('discardCropsBatch', () => {
       jsonResponse({
         items: [rawItem('a'), rawItem('b')],
         discarded: 2,
-        conflicts: [],
         not_found: [],
       }),
     );

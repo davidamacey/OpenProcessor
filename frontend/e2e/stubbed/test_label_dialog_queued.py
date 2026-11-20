@@ -23,7 +23,7 @@ def test_a_queued_label_shows_the_jobs_ahead_and_runs_in_the_background(stub, pa
             return job('job-q', status='queued', queue='interactive', queue_ahead=2)
         return job(
             'job-q',
-            result={'op_id': 'op-q', 'updated': 3, 'conflicts': 0, 'complete': True},
+            result={'op_id': 'op-q', 'updated': 3, 'complete': True},
         )
 
     stub.on('PUT', r'/crops/batch_label$', label)

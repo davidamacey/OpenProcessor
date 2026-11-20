@@ -21,7 +21,6 @@ UNDO_PASS = {
     'kept_changed': 0,
     'kept_holdout': 0,
     'kept_stale_class': 0,
-    'conflicts': 0,
 }
 
 OPS = [
@@ -36,7 +35,6 @@ OPS = [
         target='selection',
         selected=12,
         count=12,
-        conflicts=0,
         current=12,
         status='written',
         undone=False,
@@ -55,7 +53,6 @@ OPS = [
         target='crop_ids',
         selected=3,
         count=3,
-        conflicts=0,
         current=0,
         status='undone',
         undone=True,
@@ -69,12 +66,10 @@ DRY = undo_response(
     'op-2',
     dry_run=True,
     status='written',
-    matched=12,
+    matched=11,
     restored=9,
     kept_changed=1,
     kept_holdout=1,
-    conflicts=1,
-    conflict_ids=['crop-conflict-1'],
 )
 
 
@@ -180,7 +175,6 @@ def test_history_list_dry_run_then_confirm(stub, page, app_url):
         )
         expect(page.get_by_test_id('label-op-restored')).to_contain_text('9')
         expect(page.get_by_test_id('label-op-kept_holdout')).to_contain_text('1')
-        expect(page.get_by_test_id('label-op-conflict-ids')).to_contain_text('crop-conflict-1')
         assert bodies
         assert all(b['dry_run'] is True for b in bodies)
         shot(page, f'dry-run-{tag}', env_var='LABEL_OPS_SHOTS')

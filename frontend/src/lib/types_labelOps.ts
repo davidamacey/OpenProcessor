@@ -22,7 +22,6 @@ export interface LabelOpUndoPass {
   kept_changed: number;
   kept_holdout: number;
   kept_stale_class: number;
-  conflicts: number;
 }
 
 /** `LabelOp`: one recorded bulk label or move. Class identity is the name. */
@@ -43,7 +42,6 @@ export interface LabelOp {
   target: 'crop_ids' | 'selection';
   selected: number;
   count: number | null;
-  conflicts: number | null;
   current: number;
   status: LabelOpStatus;
   undone: boolean;
@@ -52,7 +50,7 @@ export interface LabelOp {
 }
 
 /** `LabelOpAccepted`: the 202 of a queued relabel, move or undo. Follow
- *  `job_id` at `GET /jobs/{job_id}`; its `result` is `{op_id, updated, conflicts,
+ *  `job_id` at `GET /jobs/{job_id}`; its `result` is `{op_id, updated,
  *  complete}` for a relabel or move. An empty selection is answered with all
  *  three fields null (nothing was queued). */
 export interface LabelOpAccepted {
@@ -97,8 +95,6 @@ export interface LabelOpUndoResponse {
   kept_changed: number;
   kept_holdout: number;
   kept_stale_class: number;
-  conflicts: number;
-  conflict_ids: string[];
 }
 
 /** Operations per `GET /label_ops` page (within the served `limit` range, pinned by the contract test). */

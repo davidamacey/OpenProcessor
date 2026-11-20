@@ -89,7 +89,7 @@ def register_base(stub, *, fail_put_label: bool = False) -> None:
 
     def batch_label_handler(req, _m):
         ids = (_json(req) or {}).get('crop_ids', [])
-        return (200, {'updated': len(ids), 'updated_ids': ids, 'conflicts': []})
+        return (200, {'updated': len(ids), 'updated_ids': ids})
 
     stub.on('PUT', r'/crops/[^/]+/label$', label_handler)
     stub.on('PUT', r'/crops/batch_label$', batch_label_handler)

@@ -1,7 +1,6 @@
 <!--
   One operation's detail and its undo. Undo is two steps: the served dry run
-  is shown first (what would be restored and what would be kept, with the
-  conflicts), and only then does Confirm write.
+  is shown first (what would be restored and what would be kept), and only then does Confirm write.
 -->
 <script lang="ts">
   import Modal from '$lib/components/Modal.svelte';
@@ -25,7 +24,6 @@
     ['kept_changed', 'Kept: changed since'],
     ['kept_holdout', 'Kept: test holdout'],
     ['kept_stale_class', 'Kept: restore class renamed'],
-    ['conflicts', 'Conflicts'],
   ];
 
   const facts = $derived<[string, string][]>([
@@ -38,7 +36,6 @@
     ['Target', humanizeId(op.target)],
     ['Selected', formatCount(op.selected)],
     ['Items written', formatCount(op.count)],
-    ['Conflicts when written', formatCount(op.conflicts)],
     ['Still carrying the label', formatCount(op.current)],
   ]);
 </script>
@@ -85,7 +82,6 @@
           Kept, restore class renamed:
           <span class="tabular-nums">{op.last_undo.kept_stale_class}</span>
         </li>
-        <li>Conflicts: <span class="tabular-nums">{op.last_undo.conflicts}</span></li>
       </ul>
     </section>
   {/if}
@@ -124,16 +120,6 @@
           </li>
         {/each}
       </ul>
-      {#if r.conflict_ids.length}
-        <div class="mt-2 text-meta" data-testid="label-op-conflict-ids">
-          <p class="text-warn-text">Conflicting items:</p>
-          <ul class="max-h-24 overflow-y-auto break-all text-fg-2">
-            {#each r.conflict_ids as id (id)}
-              <li><code>{id}</code></li>
-            {/each}
-          </ul>
-        </div>
-      {/if}
     </section>
   {/if}
 

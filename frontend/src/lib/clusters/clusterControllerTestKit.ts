@@ -88,7 +88,7 @@ export const ACCEPTED = { op_id: 'op1', job_id: 'job1', status: 'queued' } as co
 
 /** A finished relabel job as `GET /jobs/{id}` serves it. */
 export function doneJob(
-  o: { updated: number; conflicts?: number },
+  o: { updated: number; complete?: boolean },
   id = 'job1',
 ): JobView {
   return {
@@ -98,8 +98,7 @@ export function doneJob(
     result: {
       op_id: 'op1',
       updated: o.updated,
-      conflicts: o.conflicts ?? 0,
-      complete: true,
+      complete: o.complete ?? true,
     },
   } as unknown as JobView;
 }
@@ -108,7 +107,7 @@ export function doneJob(
  *  The test file must `vi.mock('$lib/api_jobs')` so `getJob` is a mock. */
 export function mockLabelOp(
   write: unknown,
-  o: { updated: number; conflicts?: number },
+  o: { updated: number; complete?: boolean },
 ): void {
   (write as Mock).mockResolvedValue(ACCEPTED);
   (getJob as unknown as Mock).mockResolvedValue(doneJob(o));

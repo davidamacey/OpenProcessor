@@ -2,7 +2,7 @@
  * Review wire types: tabs, queue items, search hits, diverse selection and
  * new-class resolution.
  */
-import type { BulkLabelConflict, Crop, WriteFailure } from '$lib/types';
+import type { Crop } from '$lib/types';
 import type { ItemFilter } from '$lib/types_itemFilter';
 
 // A queue-capable slot's tab id is the structural `slot:${SlotKey}` template (SlotReviewTab), not a
@@ -133,7 +133,7 @@ export interface ResolveNewClassRequest {
 /** `POST {API_PREFIX}/review/new_class_proposals/resolve` response.
  *  `class_id` is null only under `?dry_run=true` when `create` was
  *  given (nothing was created yet to have an id). `?dry_run=true` also
- *  leaves `updated`/`updated_ids`/`conflicts`/`failed`/`skipped` at their empty
+ *  leaves `updated`/`updated_ids`/`skipped` at their empty
  *  defaults — only `matched`/`matched_ids` are meaningful for a dry run. */
 export interface ResolveNewClassResponse {
   class_id: number | null;
@@ -144,7 +144,5 @@ export interface ResolveNewClassResponse {
   matched_ids: string[];
   updated: number;
   updated_ids: string[];
-  conflicts: BulkLabelConflict[];
-  failed: WriteFailure[];
   skipped: string[];
 }

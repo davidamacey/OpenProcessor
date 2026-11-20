@@ -4,13 +4,7 @@
  */
 import { apiFetch, assertNonEmptyBatch, scoped } from '$lib/api';
 import { mapRawCrop, type RawCrop } from '$lib/api_cropMap';
-import type {
-  BulkLabelConflict,
-  Crop,
-  CropRegionUndoBatchResult,
-  CropUndoBatchResult,
-  WriteFailure,
-} from '$lib/types';
+import type { Crop, CropRegionUndoBatchResult, CropUndoBatchResult } from '$lib/types';
 import type { SlotSpec } from '$lib/annotations/types';
 import type { GeometryPatchBody, GeometryWrittenWire } from '$lib/types_editor';
 import type { ExcludeReasonEntry, SelectionExcludeResult } from '$lib/types_itemFilter';
@@ -82,7 +76,6 @@ export async function undoLabelBatch(
     items?: RawCrop[];
     undone?: number;
     nothing_to_undo?: string[];
-    conflicts?: string[];
     not_found?: string[];
   };
   const raw = await apiFetch<Raw>(
@@ -94,7 +87,6 @@ export async function undoLabelBatch(
     items: (raw.items ?? []).map(mapRawCrop),
     undone: raw.undone ?? 0,
     nothing_to_undo: raw.nothing_to_undo ?? [],
-    conflicts: raw.conflicts ?? [],
     not_found: raw.not_found ?? [],
   };
 }
@@ -128,13 +120,11 @@ export async function discardCrop(
 export interface DiscardBatchResult {
   items: Crop[];
   discarded: number;
-  conflicts: BulkLabelConflict[];
   not_found: string[];
-  failed: WriteFailure[];
 }
 
 /** Bulk variant of `discardCrop`. `items` carries only the crops actually
- *  discarded — conflicted/not-found ids are reported separately. */
+ *  discarded — not-found ids are reported separately. */
 export async function discardCropsBatch(
   cropIds: string[],
   opts: DiscardOptions = {},
@@ -144,15 +134,13 @@ export async function discardCropsBatch(
   const raw = await apiFetch<{
     items: RawCrop[];
     discarded: number;
-    conflicts: BulkLabelConflict[];
     not_found: string[];
-    failed?: WriteFailure[];
   }>(
     `${scoped()}/crops/discard_batch`,
     { method: 'POST', body: JSON.stringify({ crop_ids: cropIds, ...opts }) },
     signal,
   );
-  return { ...raw, failed: raw.failed ?? [], items: raw.items.map(mapRawCrop) };
+  return { ...raw, items: raw.items.map(mapRawCrop) };
 }
 
 /**
@@ -285,7 +273,6 @@ export async function undoCropRegionBatch(
     items?: RawCrop[];
     undone?: number;
     nothing_to_undo?: string[];
-    conflicts?: string[];
     not_found?: string[];
   };
   const raw = await apiFetch<Raw>(
@@ -297,7 +284,6 @@ export async function undoCropRegionBatch(
     items: (raw.items ?? []).map(mapRawCrop),
     undone: raw.undone ?? 0,
     nothing_to_undo: raw.nothing_to_undo ?? [],
-    conflicts: raw.conflicts ?? [],
     not_found: raw.not_found ?? [],
   };
 }

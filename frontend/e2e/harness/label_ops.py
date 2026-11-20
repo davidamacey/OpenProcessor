@@ -16,7 +16,6 @@ def stub_label_op(
     op_id: str,
     *,
     updated: int = 1,
-    conflicts: int = 0,
     method: str = 'POST',
     calls: list[tuple[str, dict[str, Any]]] | None = None,
 ) -> str:
@@ -38,7 +37,6 @@ def stub_label_op(
             result={
                 'op_id': op_id,
                 'updated': updated,
-                'conflicts': conflicts,
                 'complete': True,
             },
         ),

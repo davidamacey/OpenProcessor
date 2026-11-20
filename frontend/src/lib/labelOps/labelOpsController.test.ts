@@ -16,7 +16,6 @@ function op(id: string, over: Partial<LabelOp> = {}): LabelOp {
     target: 'selection',
     selected: 10,
     count: 10,
-    conflicts: 0,
     current: 10,
     status: 'written',
     undone: false,
@@ -40,8 +39,6 @@ function undoResult(
     kept_changed: 1,
     kept_holdout: 0,
     kept_stale_class: 0,
-    conflicts: 1,
-    conflict_ids: ['c1'],
     ...over,
   };
 }
@@ -235,7 +232,6 @@ describe('LabelOpsController', () => {
     expect(deps.undo).toHaveBeenCalledTimes(1);
     expect(deps.undo).toHaveBeenCalledWith('a', true);
     expect(ctl.phase).toBe('ready');
-    expect(ctl.result?.conflict_ids).toEqual(['c1']);
   });
 
   it('confirm is refused before a dry run was shown', async () => {

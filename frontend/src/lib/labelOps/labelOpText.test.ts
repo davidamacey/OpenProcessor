@@ -13,7 +13,6 @@ const op = (over: Partial<LabelOp>): LabelOp => ({
   target: 'selection',
   selected: 24,
   count: 24,
-  conflicts: 0,
   current: 24,
   status: 'written',
   undone: false,

@@ -66,9 +66,7 @@ describe('discardSelected then undoLast', () => {
     vi.mocked(discardCropsBatch).mockResolvedValue({
       items: [crop('a')],
       discarded: 1,
-      conflicts: [],
       not_found: ['b'],
-      failed: [],
     });
     const errorSpy = vi.spyOn(toastStore, 'error').mockImplementation(() => 'x');
     const a = crop('a');

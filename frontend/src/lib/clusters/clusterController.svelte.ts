@@ -158,11 +158,6 @@ export function createClusterActionController(opts: ClusterActionControllerOptio
       } else {
         const out = await runLabelOp(await bulkLabel(ids, classId));
         undoStore.recordLabelOp(out.opId, ids);
-        if (out.conflicts > 0) {
-          toastStore.warn(
-            `Labeled ${out.updated} of ${ids.length} (${out.conflicts} blocked by worker).`,
-          );
-        }
       }
       toastStore.success(`Labeled ${ids.length} crop${ids.length === 1 ? '' : 's'}.`);
       sel.ids = new SvelteSet();
@@ -222,16 +217,7 @@ export function createClusterActionController(opts: ClusterActionControllerOptio
     try {
       const out = await runLabelOp(await bulkLabel(ids, cls.id));
       undoStore.recordLabelOp(out.opId, ids);
-      if (out.conflicts > 0) {
-        // A concurrent worker (typically the VLM worker) beat us on
-        // some crops: reload so the grid shows what the server holds.
-        toastStore.warn(
-          `Labeled ${out.updated} of ${ids.length} → ${cls.name} (${out.conflicts} blocked by worker). Reloading.`,
-        );
-        void loadFirst();
-      } else {
-        toastStore.success(`Labeled ${out.updated} → ${cls.name}.`);
-      }
+      toastStore.success(`Labeled ${out.updated} → ${cls.name}.`);
       // See assignClassToSelected's comment — refresh the server-owned
       // per-class validated/labeled counts the header chip reads.
       void classesStore.refresh();
@@ -350,9 +336,6 @@ export function createClusterActionController(opts: ClusterActionControllerOptio
         const res = await discardCropsBatch(ids);
         succeededIds = res.items.map((c) => c.id);
         failedCount = ids.length - succeededIds.length;
-        if (res.failed.length > 0) {
-          lastError = `${res.failed.length} could not be written`;
-        }
       }
     } catch (e) {
       lastError = apiErrorText(e);
@@ -465,12 +448,12 @@ export function createClusterActionController(opts: ClusterActionControllerOptio
       // undo it by operation id (Z).
       const out = await runLabelOp(await moveCropsToCluster(ids, targetClusterUid));
       undoStore.recordLabelOp(out.opId, ids);
-      if (out.conflicts > 0 || !out.complete) {
-        // Items a worker held (or a job that stopped) stay in this cluster:
-        // let them back in once the reload below re-syncs.
+      if (!out.complete) {
+        // A job that stopped before it reached every item: the rest stay in
+        // this cluster; let them back in once the reload below re-syncs.
         exclusionGuard.release(ids);
         toastStore.warn(
-          `Moved ${out.updated} of ${ids.length} crop${ids.length === 1 ? '' : 's'} (${out.conflicts} blocked by worker). Reloading.`,
+          `Moved ${out.updated} of ${ids.length} crop${ids.length === 1 ? '' : 's'} (the job stopped early). Reloading.`,
         );
         void loadFirst();
       } else {

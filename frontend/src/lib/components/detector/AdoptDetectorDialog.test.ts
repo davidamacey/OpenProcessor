@@ -23,7 +23,6 @@ describe('AdoptDetectorDialog', () => {
     const run = vi.fn(async () => ({
       opId: 'op-9',
       updated: 37,
-      conflicts: 0,
       complete: true,
       status: 'completed' as const,
     }));

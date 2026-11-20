@@ -68,14 +68,12 @@ export function createNewClassProposalsController() {
    * every crop it touched, batched through `undo_batch` when there's
    * more than one id), and toast the served counts. Never a
    * client-computed count: `matched` only ever comes from the dry-run/
-   * real response, `updated`/`conflicts`/`skipped` only from the real
+   * real response, `updated`/`skipped` only from the real
    * resolve's response.
    */
   function reportResolve(res: ResolveNewClassResponse, verb: string): void {
     if (res.updated_ids.length > 0) undoStore.recordWrites(res.updated_ids);
     const parts = [`${res.updated} updated`];
-    if (res.conflicts.length > 0) parts.push(`${res.conflicts.length} conflict(s)`);
-    if (res.failed.length > 0) parts.push(`${res.failed.length} failed to write`);
     if (res.skipped.length > 0) parts.push(`${res.skipped.length} skipped`);
     toastStore.success(`${verb} — ${parts.join(', ')}.`);
   }

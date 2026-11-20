@@ -76,7 +76,7 @@ describe('undoStore', () => {
     expect(undoStore.stack[0]!.crop_ids).toEqual(['a']);
   });
 
-  it('recordWrites() pushes nothing for an empty served list (e.g. every id conflicted)', () => {
+  it('recordWrites() pushes nothing for an empty served list (e.g. every id was skipped)', () => {
     undoStore.recordWrites([]);
     expect(undoStore.stack).toHaveLength(0);
   });
@@ -178,7 +178,6 @@ describe('undoStore.undoLast — multi-crop entry routes to the batch undo endpo
         ],
         undone: 3,
         nothing_to_undo: [],
-        conflicts: [],
         not_found: [],
       }),
     );
@@ -201,7 +200,7 @@ describe('undoStore.undoLast — multi-crop entry routes to the batch undo endpo
     expect(toastStore.toasts.at(-1)?.text).toMatch(/Reverted 3\./);
   });
 
-  it('surfaces nothing_to_undo and conflicts counts in the toast when non-zero', async () => {
+  it('surfaces nothing_to_undo counts in the toast when non-zero', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn().mockResolvedValue(
@@ -209,12 +208,11 @@ describe('undoStore.undoLast — multi-crop entry routes to the batch undo endpo
           items: [{ crop_id: 'c1', class_id: 1, class_name: 'widget_a' }],
           undone: 1,
           nothing_to_undo: ['c2'],
-          conflicts: ['c3'],
           not_found: [],
         }),
       ),
     );
-    undoStore.recordWrites(['c1', 'c2', 'c3']);
+    undoStore.recordWrites(['c1', 'c2']);
 
     const crops = await undoStore.undoLast();
 
@@ -222,7 +220,6 @@ describe('undoStore.undoLast — multi-crop entry routes to the batch undo endpo
     const toast = toastStore.toasts.at(-1);
     expect(toast?.text).toMatch(/Reverted 1\./);
     expect(toast?.text).toMatch(/1 nothing to undo/);
-    expect(toast?.text).toMatch(/1 conflict\(s\)/);
   });
 
   it('409 (nothing in the batch had anything to undo) returns [] and does not re-push', async () => {
@@ -305,7 +302,6 @@ describe("undoStore.undoLast — kind: 'region' routes to the region undo endpoi
         ],
         undone: 2,
         nothing_to_undo: [],
-        conflicts: [],
         not_found: [],
       }),
     );

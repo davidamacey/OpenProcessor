@@ -232,7 +232,7 @@ describe('SelectionActionDialog', () => {
         id: 'job1',
         status: 'completed',
         progress: {},
-        result: { op_id: 'op1', updated: 24, conflicts: 0 },
+        result: { op_id: 'op1', updated: 24 },
       } as never);
     const { controller, onapplied } = mountDialog();
     controller.classId = 5;
