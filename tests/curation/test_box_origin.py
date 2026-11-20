@@ -9,45 +9,21 @@ from typing import Any
 from src.clients.curation_opensearch.bodies_core import _items_body
 from src.clients.curation_opensearch.items_extra import DETECTOR_MAPPING
 from src.services.curation.class_label import ItemLabel, class_label_update
-from src.services.curation.item_doc import DETECTOR_FIELDS, DetectedItem, build_item_doc
 from src.services.curation.wire import serialize_item
 
 
 PAIR = ('box_detector', 'box_detector_version')
 
 
-def _doc(item: DetectedItem) -> dict[str, Any]:
-    return build_item_doc(
-        vector_field='pe_embedding',
-        state_field='embedding_state',
-        crop_id='c1',
-        image_id='i1',
-        image_path='/data/a.jpg',
-        source='t',
-        request_id='r',
-        bbox_norm=[0.1, 0.1, 0.5, 0.5],
-        item=item,
-        now='2026-01-01T00:00:00Z',
-        crop_area_norm=0.16,
-        crop_rank_in_image=1,
-        blur_full_var=None,
-        blur_lap_var=None,
-        blur_lap_ratio=None,
-    )
-
-
-def test_the_pair_is_written_once_with_the_other_detector_fields() -> None:
-    doc = _doc(DetectedItem((0, 0, 1, 1), 0.9, box_detector='car-det', box_detector_version='2'))
-    assert (doc['box_detector'], doc['box_detector_version']) == ('car-det', '2')
-    assert set(PAIR) <= set(DETECTOR_FIELDS)
-
-
-def test_an_item_without_an_origin_writes_no_pair_and_det_source_is_not_stored() -> None:
-    doc = _doc(DetectedItem((0, 0, 1, 1), 0.9))
-    assert not set(PAIR) & set(doc)
-    assert 'det_source' not in _doc(
-        DetectedItem((0, 0, 1, 1), 0.9, box_detector='a', box_detector_version='1', det_source=2)
-    )
+def _stored() -> dict[str, Any]:
+    return {
+        'crop_id': 'c1',
+        'image_id': 'i1',
+        'bbox_norm': [0.1, 0.1, 0.5, 0.5],
+        'class_source': 'primary_model',
+        'box_detector': 'car-det',
+        'box_detector_version': '2',
+    }
 
 
 def test_the_mapping_holds_both_keywords_and_the_index_body_carries_them() -> None:
@@ -58,7 +34,7 @@ def test_the_mapping_holds_both_keywords_and_the_index_body_carries_them() -> No
 
 
 def test_a_class_decision_leaves_the_pair() -> None:
-    stored = _doc(DetectedItem((0, 0, 1, 1), 0.9, box_detector='car-det', box_detector_version='2'))
+    stored = _stored()
     label = ItemLabel.human(class_id=3, class_name='car', label_source='human', writer='human:test')
     update = class_label_update(stored, label)
     assert not set(PAIR) & set(update)
@@ -67,5 +43,5 @@ def test_a_class_decision_leaves_the_pair() -> None:
 def test_the_wire_item_is_not_changed_by_the_pair() -> None:
     from _embedding_registry_fake import DEFAULT_STATE_FIELDS
 
-    doc = _doc(DetectedItem((0, 0, 1, 1), 0.9, box_detector='a', box_detector_version='1'))
+    doc = _stored()
     serialize_item(doc, state_fields=DEFAULT_STATE_FIELDS)

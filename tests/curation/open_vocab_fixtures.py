@@ -21,8 +21,8 @@ from curation.reprocess_fixtures import (
     seed_search_from_record,
     servable_root,
 )
+from curation.search_docs import search_image_doc
 from src.config import curation_accessors
-from src.services.curation.item_doc import build_image_doc
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.detection.open_vocab_set import decode_open_vocab_set
 from src.services.detection.segmenter_http import SegmenterCallError
@@ -136,8 +136,7 @@ async def ingested_world(
         path.write_bytes(jpeg_bytes(size, seed=i))
         res = await service.ingest_one(offline_file(path.read_bytes()), str(path))
         assert res.status == 'success'
-        fake.docs(images_index())[res.image_id] = build_image_doc(
-            vector_field='embedding',
+        fake.docs(images_index())[res.image_id] = search_image_doc(
             image_id=res.image_id,
             image_path=str(path),
             source='directory',

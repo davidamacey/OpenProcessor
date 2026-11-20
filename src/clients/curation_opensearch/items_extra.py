@@ -19,8 +19,7 @@ if TYPE_CHECKING:
     from opensearchpy import AsyncOpenSearch
 
 
-# The detector's own answer, written once at ingest
-# (src/services/curation/item_doc.py DETECTOR_FIELDS).
+# The detector's own answer, written once at ingest.
 DETECTOR_MAPPING: dict[str, Any] = {
     'detector_class_name': {'type': 'keyword'},
     'detector_class_id': {'type': 'integer'},

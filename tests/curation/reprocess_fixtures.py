@@ -149,11 +149,11 @@ def seed_search_from_record(
     lanes S4b and S8d move them, and ingest now writes only the record: the photo and the items
     ingest stored there are mirrored here, so those readers find them. Returns the item ids.
     """
-    from src.services.curation.item_doc import DetectedItem, build_image_doc, build_item_doc
+    from curation.search_docs import search_image_doc, search_item_doc
+    from src.services.curation.item_doc import DetectedItem
 
     width, height = size
-    fake.docs(images_index())[image_id] = build_image_doc(
-        vector_field='embedding',
+    fake.docs(images_index())[image_id] = search_image_doc(
         image_id=image_id,
         image_path=path,
         source=record.photos[image_id].source,
@@ -183,22 +183,15 @@ def seed_search_from_record(
         )
         if kind == 'open_vocab':
             _as_open_vocab_hit(found, row, name, version)
-        fake.docs(items_index())[crop_id] = build_item_doc(
+        fake.docs(items_index())[crop_id] = search_item_doc(
             crop_id=crop_id,
             image_id=image_id,
             image_path=path,
             source=record.photos[image_id].source,
-            request_id='req',
             bbox_norm=[x1, y1, x2, y2],
             item=found,
             now=NOW,
-            crop_area_norm=(x2 - x1) * (y2 - y1),
-            crop_rank_in_image=rank,
-            vector_field='embedding',
-            state_field='embedding_state',
-            blur_full_var=None,
-            blur_lap_var=None,
-            blur_lap_ratio=None,
+            rank=rank,
         )
     return ids
 
