@@ -1293,7 +1293,14 @@ items under that filter. The other tab ids (`all`, `mismatches`, `vlm_low_conf`,
 `classifier_blind_spots`, `imported`) are `review_tab` filter values on every list route and are
 `404 not_a_queue` as `/review/{tab}` paths.
 
-`{tabs: [{id, label, description, filters, filter_defaults, filter_specs, count}], empty_state}`.
+`{tabs: [{id, label, description, filters, filter_defaults, filter_specs, count, count_capped,
+count_unknown, available, unavailable_reason}], default_tab, empty_state}`. `count` is exact when a
+summary answers it; `count_capped` says it stopped at the cap (read "10,000+") and `count_unknown`
+that the count did not finish in time (read "many"). A queue whose rows cannot be read yet is
+listed with `available` false, `count` 0 and the sentence in `unavailable_reason` (a client shows
+the tab disabled with that sentence as help text); the rail never fails whole and never drops a tab
+silently. `default_tab` is the first available queue with work (an unknown count counts as work),
+`null` when every queue is empty.
 `filters` is the list of query parameters a queue honors (a parameter that is
 not listed is accepted and ignored). `filter_defaults` is the value applied
 when a parameter is omitted. `filter_specs` self-describes EVERY filter in
@@ -1306,13 +1313,14 @@ detector labels of `GET /ingest/config`), `bool`, `number` / `integer`
 (`min`, `max`) or `text`. `empty_state` is `{has_probe_predictions,
 has_item_scores, has_unembedded_items,
 suggested_reprocess}`: `suggested_reprocess` is the dry-run embed
-`ReprocessRequest` exactly when `has_unembedded_items`, so an empty queue
-can offer the embed action.
+`ReprocessRequest` exactly when `has_unembedded_items` is true, so an empty queue
+can offer the embed action. `has_unembedded_items` is `null`, and `suggested_reprocess` `null`,
+until the vector state is on the record (lane S3): unknown, never false.
 
 | Method | Path | Notes |
 |---|---|---|
 | GET | `/review/tabs` | `ReviewTabsResponse` |
-| GET | `/review/{queue}` | `ReviewQueuePage` (`404 not_a_queue` for any other id): `items[]` (item plus `reason`), `total`, `limit`, `next_cursor`, `sort_applied`, `sort_fallback_reason`, `empty_reason` |
+| GET | `/review/{queue}` | `ReviewQueuePage` (`404 not_a_queue` for any other id): `items[]` (item plus `reason`), `total` (with `total_capped`, `total_unknown`), `limit`, `next_cursor`, `sort_applied`, `sort_fallback_reason`, `empty_reason` |
 | GET | `/review/{queue}/locate` | `ReviewLocateResponse`: where one item sits in a queue. `crop_id` required. Same filters and `sort` as the queue |
 | GET | `/review/new_class_proposals/summary` | `size`, `samples`. Counts and terms behind the `new_class_proposals` tab |
 | POST | `/review/new_class_proposals/resolve` | bulk-resolve every item proposing one name. `dry_run` query |
