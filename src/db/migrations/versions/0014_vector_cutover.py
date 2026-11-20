@@ -14,7 +14,10 @@ in ``vector_field`` (the unique key ``uq_embedding_spaces_vector_field`` keeps h
 in the other two; the last reader's lane (S9a) drops the four columns and the constraint.
 
 ``ix_item_state_detector_confidence`` (``item_state (project_id, detector_confidence DESC, item_key)``,
-plain) serves the to_label queue's default sort.
+plain) serves the to_label queue's default sort. ``ix_item_state_audit_report``
+(``item_state (project_id, item_key)`` where the item was sampled for audit, is validated and has an
+outcome and a detector class name) serves the audit report's verdict scan (``VERDICTS_SQL`` of
+``src/db/repos/audit_reads.py``).
 
 The table name is ``vec.v<projects.lock_key>_<target code>_<space_key>`` as
 ``src.db.vector_ddl.table_name`` builds it. The migration repeats the four target codes in SQL
@@ -62,6 +65,12 @@ def upgrade() -> None:
         'CREATE INDEX ix_item_state_detector_confidence ON item_state '
         '(project_id, detector_confidence DESC, item_key)'
     )
+    # the audit report's verdict scan (lane S2b): only the sampled, validated, judged items
+    op.execute(
+        'CREATE INDEX ix_item_state_audit_report ON item_state (project_id, item_key) '
+        'WHERE audit_sample AND class_validated AND audit_outcome IS NOT NULL '
+        'AND detector_class_name IS NOT NULL'
+    )
     op.execute('ALTER TABLE embedding_spaces DROP COLUMN knn_method')
     op.execute(
         'ALTER TABLE embedding_spaces DROP CONSTRAINT ck_embedding_spaces_box_has_nested_path'
@@ -70,6 +79,7 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
+    op.execute('DROP INDEX ix_item_state_audit_report')
     op.execute('DROP INDEX ix_item_state_detector_confidence')
     op.execute(
         'ALTER TABLE embedding_spaces ADD CONSTRAINT ck_embedding_spaces_frame_in_images '

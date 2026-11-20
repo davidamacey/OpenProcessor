@@ -138,6 +138,15 @@ Index(
     ItemStateRow.item_key,
 )
 Index(
+    'ix_item_state_audit_report',
+    ItemStateRow.project_id,
+    ItemStateRow.item_key,
+    postgresql_where=text(
+        'audit_sample AND class_validated AND audit_outcome IS NOT NULL '
+        'AND detector_class_name IS NOT NULL'
+    ),
+)
+Index(
     'ix_item_state_detector',
     ItemStateRow.project_id,
     ItemStateRow.detector_analyser_id,
