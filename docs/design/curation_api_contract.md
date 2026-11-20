@@ -2490,9 +2490,10 @@ items is `422`. Response: `n_frozen`, `n_classes_covered`,
   verifier), `verified_by_import`, `validated_by_human`,
   `validated_by_import`. The detector and segmenter buckets match the active
   profile's names.
-- `embedding`: `{embedded, not_embedded, by_state}`; `by_state` always has the keys
-  `embedded`, `not_selected`, `deferred`, `failed` and `unknown` (items written before
-  `embedding_state` existed; it is not a value of the `embedding_state` filter).
+- `embedding`: `{embedded, not_embedded, by_state}` over the primary item space (the items the
+  filter selects); `by_state` always has the keys `embedded`, `not_selected`, `deferred` and
+  `failed`, the values of the `embedding_state` filter. `null` when the project has no primary
+  item space.
 - `validated_by_import`, `as_of`, `total_crops`, `validated`, `test_holdout`,
   `by_source`, `in_progress` (with `region_stall_reason`, the same text as
   `GET /ingest/region_drain`).

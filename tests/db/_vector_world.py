@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _item_read_support import seed_items
+from _item_read_support import PlanSession, seed_items
 
 from src.db.repos.embedding_spaces import SpaceRow, list_spaces
 from src.domain.embedding_spaces import Target
@@ -25,6 +25,8 @@ from src.services.projects.store import run_repo
 
 
 if TYPE_CHECKING:
+    from collections.abc import Callable, Coroutine
+
     from fixtures.postgres import PgDatabase
 
 ROWS = 2000
@@ -113,3 +115,56 @@ def search_world(pg: PgDatabase) -> World:
         for table in ('item_state', 'items', 'box_state'):
             conn.execute(f'ANALYZE {table}')
     return World(project, item_space, box_space, item_space.dim)
+
+
+# --- the plan runner of the vector plan tests ------------------------------------------------------
+
+
+class _More:
+    """The result methods ``PlanSession``'s rows lack and the repository calls."""
+
+    def __init__(self, rows: Any) -> None:
+        self._rows = rows
+
+    def all(self) -> list[Any]:
+        return self._rows.all()
+
+    def scalar_one(self) -> Any:
+        return self._rows.scalar_one()
+
+    def one_or_none(self) -> Any:
+        found = self._rows.all()
+        return found[0] if found else None
+
+    def scalar_one_or_none(self) -> Any:
+        found = self.one_or_none()
+        return None if found is None else next(iter(found._mapping.values()))
+
+
+class _Session(PlanSession):
+    async def execute(self, statement: Any, params: Any = None) -> Any:
+        return _More(await super().execute(statement, params))
+
+
+def _bare(table: str) -> str:
+    return table.split('.', 1)[1]
+
+
+def _plan_run(
+    pg: PgDatabase,
+    call: Callable[[_Session], Coroutine[Any, Any, Any]],
+    *,
+    settings: tuple[str, ...] = ('enable_seqscan = off',),
+) -> tuple[Any, list[str]]:
+    """Run ``call`` on a session that EXPLAINs every statement; the planner settings are the test's."""
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        for setting in settings:
+            conn.execute(f'SET {setting}')
+        session = _Session(conn)
+        result = asyncio.run(call(session))
+        return result, session.plans
+
+
+def _no_scan_of(plans: list[str], table: str) -> None:
+    for plan in plans:
+        assert f'Seq Scan on {_bare(table)}' not in plan, plan

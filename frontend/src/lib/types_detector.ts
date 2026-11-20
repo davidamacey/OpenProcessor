@@ -146,7 +146,6 @@ export interface EmbeddingByState {
   embedded?: number;
   failed?: number;
   not_selected?: number;
-  unknown?: number;
 }
 
 export interface EmbeddingBreakdown {

@@ -10902,7 +10902,7 @@
                 "type": "null"
               }
             ],
-            "description": "Null until the vector tables are on the record: unknown, never zero."
+            "description": "Items per embedding state in the primary item space; null when the project has none: unknown, never zero."
           },
           "in_progress": {
             "$ref": "#/components/schemas/InProgressStats"
@@ -11668,7 +11668,7 @@
         "type": "object"
       },
       "EmbeddingByState": {
-        "description": "Items per recorded ``embedding_state``; every key is always present.",
+        "description": "Items per ``embedding_state`` (the four values of the filter); every key is always present.",
         "properties": {
           "deferred": {
             "default": 0,
@@ -11688,12 +11688,6 @@
           "not_selected": {
             "default": 0,
             "title": "Not Selected",
-            "type": "integer"
-          },
-          "unknown": {
-            "default": 0,
-            "description": "Items written before embedding_state existed that have no vector (no recorded state; not a value of the filter). A legacy item with a vector counts as embedded.",
-            "title": "Unknown",
             "type": "integer"
           }
         },

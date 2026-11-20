@@ -18,8 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _item_read_support import PlanSession
-from _vector_world import World, new_project
+from _vector_world import World, _bare, _no_scan_of, _plan_run, _Session, new_project
 from sqlalchemy import text
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql
@@ -33,8 +32,6 @@ from src.services.vector_index.build import build_index
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine
-
     from fixtures.postgres import PgDatabase
 
 
@@ -43,56 +40,6 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'bound_asyn
 
 LIMIT = 50
 EXACT_WHERE = 's.class_id = 1'
-
-
-class _More:
-    """The result methods ``PlanSession``'s rows lack and the repository calls."""
-
-    def __init__(self, rows: Any) -> None:
-        self._rows = rows
-
-    def all(self) -> list[Any]:
-        return self._rows.all()
-
-    def scalar_one(self) -> Any:
-        return self._rows.scalar_one()
-
-    def one_or_none(self) -> Any:
-        found = self._rows.all()
-        return found[0] if found else None
-
-    def scalar_one_or_none(self) -> Any:
-        found = self.one_or_none()
-        return None if found is None else next(iter(found._mapping.values()))
-
-
-class _Session(PlanSession):
-    async def execute(self, statement: Any, params: Any = None) -> Any:
-        return _More(await super().execute(statement, params))
-
-
-def _bare(table: str) -> str:
-    return table.split('.', 1)[1]
-
-
-def _plan_run(
-    pg: PgDatabase,
-    call: Callable[[_Session], Coroutine[Any, Any, Any]],
-    *,
-    settings: tuple[str, ...] = ('enable_seqscan = off',),
-) -> tuple[Any, list[str]]:
-    """Run ``call`` on a session that EXPLAINs every statement; the planner settings are the test's."""
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        for setting in settings:
-            conn.execute(f'SET {setting}')
-        session = _Session(conn)
-        result = asyncio.run(call(session))
-        return result, session.plans
-
-
-def _no_scan_of(plans: list[str], table: str) -> None:
-    for plan in plans:
-        assert f'Seq Scan on {_bare(table)}' not in plan, plan
 
 
 def test_the_exact_path_reads_the_filtered_rows_by_key_and_sorts_by_distance(

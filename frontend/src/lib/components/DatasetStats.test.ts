@@ -371,7 +371,7 @@ describe('DatasetStats', () => {
     expect(banner?.getAttribute('title')).toBe(raw);
   });
 
-  it('shows the served embedding counts and per-state chips, "unknown" verbatim', () => {
+  it('shows the served embedding counts and per-state chips', () => {
     target = document.createElement('div');
     document.body.appendChild(target);
     instance = mount(DatasetStats, { target, props: {} });
@@ -386,9 +386,8 @@ describe('DatasetStats', () => {
           by_state: {
             embedded: 900,
             not_selected: 60,
-            deferred: 0,
+            deferred: 25,
             failed: 15,
-            unknown: 25,
           },
         },
       }) as unknown as Record<string, unknown>,
@@ -401,11 +400,11 @@ describe('DatasetStats', () => {
     const chips = [
       ...card.querySelectorAll('[data-testid="embedding-by-state"] span'),
     ].map((c) => c.textContent?.replace(/\s+/g, ' ').trim());
-    // Only states with a count are chips; legacy items report as `unknown`.
+    // Only states with a count are chips, the failures first.
     expect(chips).toEqual([
       'No vector: encoder failed 15',
+      'No vector yet 25',
       'Not embedded 60',
-      'unknown 25',
     ]);
   });
 

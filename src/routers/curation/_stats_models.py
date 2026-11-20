@@ -96,7 +96,7 @@ class DatasetStatsResponse(BaseModel):
     in_progress: InProgressStats
     clusters: ClusterStats
     embedding: EmbeddingBreakdown | None = Field(
-        description='Null until the vector tables are on the record: unknown, never zero.'
+        description='Items per embedding state in the primary item space; null when the project has none: unknown, never zero.'
     )
 
 

@@ -13,9 +13,10 @@ from typing import TYPE_CHECKING, Any
 from src.config.region_source import CANDIDATE_IMPORT
 from src.config.region_state import RegionStatus
 from src.db.queries.item_filter import item_filter_sql
-from src.db.repos import stats_reads
+from src.db.repos import embedding_spaces, stats_reads, vector_state_counts
 from src.db.repos.item_reads import resolve_scope
 from src.db.session import project_tx
+from src.domain.embedding_spaces import Target
 from src.domain.ingest_class_sources import (
     CLASSIFIER_VLM_AGREEMENT_CLASS_SOURCE,
     CLUSTER_MAJORITY_CLASS_SOURCE,
@@ -29,6 +30,7 @@ from src.domain.ingest_class_sources import (
 from src.domain.tallies import NO_CLASS
 from src.services.curation import stats_imports as imp
 from src.services.curation.region_dependency_health import check_region_dependencies, stall_reason
+from src.services.curation.stats_embedding import EmbeddingBreakdown, EmbeddingByState
 from src.services.detection.profile_registry import region_profile_or_neutral
 from src.utils.timeutil import now_iso
 
@@ -39,6 +41,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.queries.item_filter import FilterSql
     from src.db.repos.stats_reads import BoxRow, ItemRow, RegionRow
     from src.domain.item_filter import ItemFilter
 
@@ -167,15 +170,39 @@ async def read_last_clustering_meta(
     }
 
 
-async def _rows(
+async def _embedding_block(
+    session: AsyncSession, project_id: uuid.UUID, where: FilterSql | None
+) -> dict[str, Any] | None:
+    """Items per embedding state in the primary item space; ``None`` when the project has no
+    primary item space (unknown, never zero)."""
+    space = await embedding_spaces.get_primary_space(session, project_id, Target.ITEM)
+    if space is None:
+        return None
+    n = await vector_state_counts.count_by_state(
+        session, project_id, table=space.vector_table, space_id=space.id, where=where
+    )
+    return EmbeddingBreakdown(
+        embedded=n.embedded,
+        not_embedded=n.not_selected + n.deferred + n.failed,
+        by_state=EmbeddingByState(
+            embedded=n.embedded, not_selected=n.not_selected, deferred=n.deferred, failed=n.failed
+        ),
+    ).model_dump()
+
+
+async def _read(
     session: AsyncSession, project_id: uuid.UUID, item_filter: ItemFilter
-) -> tuple[list[ItemRow], list[RegionRow], list[BoxRow]]:
+) -> tuple[list[ItemRow], list[RegionRow], list[BoxRow], dict[str, Any] | None]:
+    """The summary rows and the embedding block of the items the filter selects, in one transaction."""
     async with project_tx(session, project_id):
         if item_filter.is_empty():
-            return await stats_reads.unfiltered_rows(session, project_id)
-        scope = await resolve_scope(session, project_id, item_filter)
-        where = item_filter_sql(item_filter, scope)
-        return await stats_reads.filtered_rows(session, project_id, where)
+            where = None
+            items, regions, boxes = await stats_reads.unfiltered_rows(session, project_id)
+        else:
+            scope = await resolve_scope(session, project_id, item_filter)
+            where = item_filter_sql(item_filter, scope)
+            items, regions, boxes = await stats_reads.filtered_rows(session, project_id, where)
+        return items, regions, boxes, await _embedding_block(session, project_id, where)
 
 
 async def build_dataset_stats(
@@ -188,8 +215,8 @@ async def build_dataset_stats(
 
     ``total_crops``, ``validated``, ``test_holdout`` and ``by_source`` are fixed wire fields that
     Cropwright reads. Counts come from the summaries, so with no filter they are exact; a region
-    count is of region boxes. ``embedding`` is ``None`` until the vector tables are on the record,
-    never a zero.
+    count is of region boxes. ``embedding`` counts the items per state in the primary item space
+    (``None`` for a project without one: unknown, never a zero).
 
     Raises ``ValueError`` for a filter that cannot be built and
     :class:`~src.db.queries.item_filter.FilterNotMovedError` for one of a family not moved.
@@ -197,7 +224,7 @@ async def build_dataset_stats(
     from src.config.project_context import current_project_id
 
     project_id = current_project_id()
-    items, regions, boxes = await _rows(session, project_id, item_filter)
+    items, regions, boxes, embedding = await _read(session, project_id, item_filter)
 
     total = sum(r.n for r in items)
     with_class = [r for r in items if r.class_id != NO_CLASS]
@@ -273,5 +300,5 @@ async def build_dataset_stats(
             'region_stall_reason': region_stall_reason,
         },
         'clusters': cluster_meta,
-        'embedding': None,
+        'embedding': embedding,
     }

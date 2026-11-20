@@ -37,7 +37,13 @@ def test_the_dashboard_counts_are_exact_from_the_summaries(client) -> None:
     assert body['labeled']['total'] == 7
     assert body['unlabeled']['no_label_source'] == 10
     assert sum(b['doc_count'] for b in body['by_source']) == 17
-    assert body['embedding'] is None, 'unknown until the vector tables are on the record'
+    # no item of this project has a vector yet: every one is awaiting its embedding (the counts per
+    # state against real vectors and gaps are held by tests/db/test_vector_state_counts.py)
+    assert body['embedding'] == {
+        'embedded': 0,
+        'not_embedded': 17,
+        'by_state': {'embedded': 0, 'not_selected': 0, 'deferred': 17, 'failed': 0},
+    }
     assert 'join_truncated' not in body
 
 
@@ -47,6 +53,7 @@ def test_a_filter_counts_the_items_it_selects_the_same_way(client) -> None:
     assert body['validated'] == 2
     assert body['labeled']['by_human'] == 1
     assert body['labeled']['by_import'] == 1
+    assert body['embedding']['by_state']['deferred'] == 2, 'the embedding block follows the filter'
 
 
 def test_an_unbuildable_filter_is_a_400(client) -> None:

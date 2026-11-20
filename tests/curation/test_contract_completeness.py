@@ -100,18 +100,10 @@ def test_the_review_tab_catalog_no_longer_lists_class_id() -> None:
 # --- dataset stats ------------------------------------------------------------
 
 
-def test_the_legacy_unknown_state_is_a_typed_documented_key() -> None:
-    assert 'unknown' in EmbeddingByState.model_fields
-    assert EmbeddingByState.model_fields['unknown'].description
+def test_the_embedding_states_are_the_four_filter_values() -> None:
+    assert set(EmbeddingByState.model_fields) == {'embedded', 'not_selected', 'deferred', 'failed'}
     schema = _contract()['components']['schemas']['EmbeddingByState']
-    assert set(schema['properties']) == {
-        'embedded',
-        'not_selected',
-        'deferred',
-        'failed',
-        'unknown',
-    }
-    assert 'embedding_state' in schema['properties']['unknown']['description']
+    assert set(schema['properties']) == set(EmbeddingByState.model_fields)
 
 
 @pytest.mark.db
