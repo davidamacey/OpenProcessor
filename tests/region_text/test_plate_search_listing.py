@@ -3,7 +3,9 @@ and a behavioural check that the clauses find what the writer stored."""
 
 from __future__ import annotations
 
+import contextlib
 import fnmatch
+import uuid
 from typing import Any
 
 import pytest
@@ -91,26 +93,54 @@ def _doc(**box: Any) -> dict[str, Any]:
     }
 
 
+CROP = uuid.UUID(int=1)
+PROJECT = uuid.UUID(int=77)
+
+
+@pytest.fixture
+def stored_folds(monkeypatch: pytest.MonkeyPatch) -> dict[tuple[uuid.UUID, str], str | None]:
+    """Box texts by ``(crop id, box id)``; the statement is ``tests/db/test_region_pair_rows.py``."""
+    from src.services.curation import region_text_search
+
+    folds: dict[tuple[uuid.UUID, str], str | None] = {}
+
+    @contextlib.asynccontextmanager
+    async def tx(_session: Any, _project: Any) -> Any:
+        yield
+
+    async def box_text_fold(_session: Any, crop_id: uuid.UUID, box_id: str) -> str | None:
+        return folds.get((crop_id, box_id))
+
+    monkeypatch.setattr(region_text_search, 'project_tx', tx)
+    monkeypatch.setattr(region_text_search, 'box_text_fold', box_text_fold)
+    return folds
+
+
 @pytest.mark.asyncio
-async def test_same_text_key_reads_the_stored_fold() -> None:
-    fake = QueryFakeOpenSearch({ITEMS: {'i1': {'crop_id': 'i1', **_doc(text_fold='QWE456RTY012')}}})
+async def test_same_text_key_reads_the_stored_fold(
+    stored_folds: dict[tuple[uuid.UUID, str], str | None],
+) -> None:
+    stored_folds[CROP, 'b1'] = 'QWE456RTY012'
 
-    assert await same_text_key(fake, 'i1:b1') == 'QWE456RTY012'
+    assert await same_text_key(None, PROJECT, f'{CROP}:b1') == 'QWE456RTY012'  # type: ignore[arg-type]
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize('ref', ['i1:b9', 'nope:b1'])
-async def test_same_text_key_missing_box_or_item_is_a_lookup_error(ref: str) -> None:
-    fake = QueryFakeOpenSearch({ITEMS: {'i1': {'crop_id': 'i1', **_doc(text_fold='QWE456RTY012')}}})
+@pytest.mark.parametrize('ref', [f'{CROP}:b9', f'{uuid.UUID(int=2)}:b1', 'nope:b1', f'{CROP}:b2'])
+async def test_same_text_key_missing_box_or_item_or_text_is_a_lookup_error(
+    ref: str, stored_folds: dict[tuple[uuid.UUID, str], str | None]
+) -> None:
+    stored_folds[CROP, 'b1'] = 'QWE456RTY012'
+    stored_folds[CROP, 'b2'] = None
 
     with pytest.raises(LookupError):
-        await same_text_key(fake, ref)
+        await same_text_key(None, PROJECT, ref)  # type: ignore[arg-type]
 
 
 @pytest.mark.asyncio
 async def test_same_text_key_refuses_a_malformed_ref() -> None:
     with pytest.raises(ValueError, match='<item_id>:<box_id>'):
-        await same_text_key(QueryFakeOpenSearch({ITEMS: {}}), 'no-colon')
+        await same_text_key(None, PROJECT, 'no-colon')  # type: ignore[arg-type]
 
 
 def test_same_text_as_with_region_text_is_400() -> None:

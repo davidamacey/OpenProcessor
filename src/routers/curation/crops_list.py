@@ -113,7 +113,7 @@ async def list_crops(
     include_excluded = browse.include_excluded or 'excluded' in item_filter.review_status
     if browse.order != 'default':
         ranked = await _computed_order(
-            opensearch, item_filter, browse, cursor, limit, include_excluded
+            opensearch, session, item_filter, browse, cursor, limit, include_excluded
         )
         if ranked is not None:
             return ranked
@@ -153,6 +153,7 @@ async def list_crops(
 
 async def _computed_order(
     opensearch: Any,
+    session: DbSessionDep,
     item_filter: Any,
     browse: Any,
     cursor: str | None,
@@ -161,7 +162,7 @@ async def _computed_order(
 ) -> JSONResponse | None:
     """``order=outliers|core_first|diverse`` rank the matched pool in memory (lane S6c moves them
     with the vectors); ``None`` from the ranker falls back to the plain sort."""
-    listing = await resolve_listing(opensearch, item_filter, browse)
+    listing = await resolve_listing(opensearch, session, current_project_id(), item_filter, browse)
     try:
         n_pool = int(
             (await opensearch.count(index=items_index(), body={'query': listing.query_clause}))[

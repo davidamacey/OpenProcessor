@@ -26,7 +26,6 @@ from src.routers.curation import _common
 from src.routers.curation._item_models import ItemDoc
 from src.schemas.curation.search_target import SearchTarget
 from src.services.curation import index_bootstrap, semantic_search_run, wire
-from src.services.curation.region_rows import INNER_HITS_NAME
 from src.services.curation.wire import (
     ITEM_WIRE_KEYS,
     REGION_WIRE_ATTRS,
@@ -98,16 +97,10 @@ class _FakeItemsOS:
         self.boxes_key = boxes_key
 
     def _hit(self) -> dict[str, Any]:
-        # Every stored box "matches" a box-selecting query, the way the real
-        # nested `inner_hits` would report it.
-        matched = [
-            {'_nested': {'offset': i}} for i, _ in enumerate(self.doc.get(self.boxes_key, []))
-        ]
         return {
             '_id': self.doc['crop_id'],
             '_source': dict(self.doc),
             '_score': 0.77,
-            'inner_hits': {INNER_HITS_NAME: {'hits': {'hits': matched}}},
         }
 
     async def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:

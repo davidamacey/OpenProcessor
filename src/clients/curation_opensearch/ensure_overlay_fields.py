@@ -23,24 +23,16 @@ if TYPE_CHECKING:
 _INNER_RESULT_WINDOWS: dict[str, int] = {}
 
 
-def inner_result_window(index: str) -> int | None:
-    """The ``index.max_inner_result_window`` :func:`ensure_items_inner_result_window`
-    last read back for ``index`` (``None`` before it ran in this process)."""
-    return _INNER_RESULT_WINDOWS.get(index)
-
-
 async def ensure_items_inner_result_window(
     client: AsyncOpenSearch,
 ) -> dict[str, Any]:
     """Raise ``index.max_inner_result_window`` on the items index to at least
     ``region_max_boxes_per_write``.
 
-    The region list routes ask a nested query for ``inner_hits`` (which
-    boxes of an item matched) sized to the most boxes one item may hold;
-    OpenSearch rejects an ``inner_hits.size`` above this dynamic setting
-    (default 100). Never lowers it, and issues no write when the current
-    value already suffices. The effective value is remembered per index
-    (:func:`inner_result_window`) so a reader can clamp to it.
+    A nested query for ``inner_hits`` (which boxes of an item matched) sized to the most boxes
+    one item may hold is rejected above this dynamic setting (default 100). Never lowers it, and
+    issues no write when the current value already suffices. The effective value is remembered per
+    index. Lane S9a deletes this with the OpenSearch items index.
     """
     index = config.items_index
     wanted = int(config.region_max_boxes_per_write)

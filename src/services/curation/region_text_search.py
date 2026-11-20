@@ -1,25 +1,20 @@
 """Plate-text search on a box: exact, fuzzy and fragment match on the folded text.
 
 The query is folded with the active profile's confusable map (``src/domain/region_text.py``), so
-it is compared with the stored ``text_fold`` key in the same alphabet. Exact is a ``term`` and
-fuzzy a ``fuzzy`` query on the ``text_fold`` keyword; fragment is a ``wildcard`` query on its
-``text_fold.sub`` wildcard sub-field (the type indexes substrings for ``*q*``).
-
-OpenSearch: https://docs.opensearch.org/latest/query-dsl/term/fuzzy/ (``fuzziness``,
-``transpositions``, ``prefix_length``, ``max_expansions``),
-https://docs.opensearch.org/latest/mappings/supported-field-types/wildcard/ (the wildcard field
-supports ``wildcard`` queries and a normalizer, not fuzzy).
+it is compared with the stored ``text_fold`` key in the same alphabet. The record resolves it
+(``resolve_box_text``, the trigram copy and ``same_text_key``); ``region_text_match_clause`` is the
+search-engine form of the same three matches (an exact ``term``, a ``fuzzy`` query, a ``wildcard``
+on the substring sub-field) that the legacy item filter still builds until lane S9a deletes it.
 """
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from src.config import get_region_fields
-from src.config.curation_accessors import items_index
-from src.db.repos.text_search import fragment_item_keys, fuzzy_candidate_folds
-from src.domain.region_boxes import read_boxes
+from src.db.repos.text_search import box_text_fold, fragment_item_keys, fuzzy_candidate_folds
+from src.db.session import project_tx
 from src.domain.region_text import (
     BoxTextQuery,
     TextMatch,
@@ -31,7 +26,6 @@ from src.domain.region_text import (
 
 
 if TYPE_CHECKING:
-    import uuid
     from collections.abc import Mapping
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -48,7 +42,7 @@ def _escape_wildcard(value: str) -> str:
     return value.replace('\\', '\\\\').replace('*', '\\*').replace('?', '\\?')
 
 
-async def same_text_key(opensearch: Any, ref: str) -> str:
+async def same_text_key(session: AsyncSession, project_id: uuid.UUID, ref: str) -> str:
     """The folded text of the box ``ref`` (``<item_id>:<box_id>``) names, read server-side.
 
     Raises ``ValueError`` for a malformed ref and ``LookupError`` when the item or box is
@@ -58,17 +52,18 @@ async def same_text_key(opensearch: Any, ref: str) -> str:
     if not item_id or not box_id:
         msg = 'same_text_as must be <item_id>:<box_id>'
         raise ValueError(msg)
-    boxes_field = get_region_fields().boxes
-    resp = await opensearch.mget(
-        index=items_index(), body={'ids': [item_id]}, _source_includes=[boxes_field]
-    )
-    [doc] = resp.get('docs') or [{}]
-    source = doc.get('_source') or {} if doc.get('found') else {}
-    for box in read_boxes(source):
-        if box.box_id == box_id and box.text_fold:
-            return box.text_fold
-    msg = f'no text on box {ref!r}'
-    raise LookupError(msg)
+    found = None
+    try:
+        crop_id = uuid.UUID(item_id)
+    except ValueError:
+        crop_id = None
+    if crop_id is not None:
+        async with project_tx(session, project_id):
+            found = await box_text_fold(session, crop_id, box_id)
+    if not found:
+        msg = f'no text on box {ref!r}'
+        raise LookupError(msg)
+    return found
 
 
 @dataclass(frozen=True)

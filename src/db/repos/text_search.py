@@ -107,6 +107,20 @@ async def fragment_item_keys(session: AsyncSession, frag: str) -> tuple[int, ...
     return None if int(row.n) >= FUZZY_CANDIDATES_MAX else tuple(int(k) for k in row.keys)
 
 
+_BOX_TEXT_FOLD = text(
+    'SELECT b.text_fold FROM items i JOIN box_state b ON b.item_key = i.item_key '
+    'WHERE i.crop_id = :crop AND b.box_id = :box'
+)
+
+
+async def box_text_fold(session: AsyncSession, crop_id: uuid.UUID, box_id: str) -> str | None:
+    """The folded text of box ``box_id`` of the item ``crop_id`` of the bound project, or ``None``
+    when there is no such box or it has no text. By the item's unique ``crop_id`` and
+    ``uq_box_state_item_box``: one row."""
+    row = (await session.execute(_BOX_TEXT_FOLD, {'crop': crop_id, 'box': box_id})).first()
+    return None if row is None else row.text_fold
+
+
 async def put_box_text(session: AsyncSession, changed: Collection[int]) -> None:
     """Copy the folded box texts of the ``changed`` items from ``box_state`` into the fragment copy:
     the item's ``text_fold`` values joined by a space in box id order; an item with no text left

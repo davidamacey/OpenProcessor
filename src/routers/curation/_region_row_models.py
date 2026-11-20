@@ -1,7 +1,7 @@
 """Wire models for the region list routes: rows and their page envelope.
 
 Documentation/OpenAPI models only -- handlers return
-:func:`~src.services.curation.region_rows.search_region_rows` output
+:func:`~src.services.curation.region_box_page.region_page_to_wire` output
 directly. Leaf module.
 """
 
