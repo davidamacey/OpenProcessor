@@ -322,3 +322,69 @@ def test_run_spec_on_a_lone_face_returns_one_cluster_for_every_method():
         {'method': 'immich', 'params': {'max_distance': 0.3, 'min_faces': 3}},
     ):
         assert sw.run_spec(spec, one).shape == (1,)
+
+
+def test_run_eval_heldout_option_writes_the_held_out_scores_and_flags_a_small_split(tmp_path):
+    import json
+    import sys
+
+    from scripts.research.face_grouping import run_eval
+
+    rng = np.random.default_rng(0)
+    _fake_set(tmp_path, 'lfw', lambda k: f'{k:04d}', rng)
+    _fake_set(tmp_path, 'calfw', lambda k: f'{k:04d}', rng)
+    _fake_set(tmp_path, 'cplfw', lambda k: str(k), rng)
+    out = tmp_path / 'out'
+    argv, sys.argv = sys.argv, ['run_eval', str(tmp_path), str(out), '--heldout']
+    try:
+        code = run_eval.main()
+    finally:
+        sys.argv = argv
+    result = json.loads((out / 'heldout.json').read_text())
+    assert code == 3  # 216 faces cannot hold 2,000 automatic assignments
+    assert result['stop_fewer_than_2000_automatic'] is True
+    assert result['faces_fit'] + result['faces_test'] == 216
+    assert result['identities_fit'] + result['identities_test'] == 6
+    assert (out / 'test_faces.npz').exists()
+    assert not (out / 'results.json').exists()
+
+
+def test_candidate_face_rows_scale_boxes_and_landmarks_to_pixels_and_head_keeps_rows_of_the_first_images():
+    from scripts.research.face_grouping import candidate_model as cm
+
+    rows = cm.face_rows(
+        np.array([[0.1, 0.2, 0.5, 0.8]]),
+        np.array([[0.2, 0.3, 0.4, 0.3, 0.3, 0.5, 0.22, 0.7, 0.38, 0.7]]),
+        200,
+        100,
+    )
+    assert rows.shape == (1, 15)
+    assert rows[0, :4].tolist() == pytest.approx([20, 20, 80, 60])
+    assert rows[0, 4:14].tolist() == pytest.approx([40, 30, 80, 30, 60, 50, 44, 70, 76, 70])
+    z = {
+        'files': np.array(['a', 'b', 'c']),
+        'identity': np.array(['x', 'y', 'z']),
+        'width': np.array([1, 2, 3]),
+        'height': np.array([1, 2, 3]),
+        'face_img': np.array([0, 1, 1, 2]),
+        'box': np.zeros((4, 4)),
+        'landmarks': np.zeros((4, 10)),
+        'score': np.zeros(4),
+        'quality': np.zeros(4),
+        'emb': np.zeros((4, 3)),
+    }
+    small = cm.head(z, 2)
+    assert small['files'].tolist() == ['a', 'b']
+    assert small['face_img'].tolist() == [0, 1, 1]
+    assert small['emb'].shape == (3, 3)
+
+
+def test_arcface_blob_is_rgb_scaled_to_minus_one_one():
+    from scripts.research.face_grouping import candidate_model as cm
+
+    bgr = np.zeros((112, 112, 3), np.uint8)
+    bgr[..., 0], bgr[..., 2] = 255, 0  # pure blue in BGR
+    blob = cm.arcface_blob([bgr])
+    assert blob.shape == (1, 3, 112, 112)
+    assert blob[0, 2, 0, 0] == pytest.approx(1.0)  # blue is the third (RGB) channel
+    assert blob[0, 0, 0, 0] == pytest.approx(-1.0)

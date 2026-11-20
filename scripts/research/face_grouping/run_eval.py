@@ -3,7 +3,9 @@
     python -I run_eval.py <eval_faces_dir> <out_dir>
 
 ``<eval_faces_dir>`` holds ``lfw.npz``, ``calfw.npz``, ``cplfw.npz`` (``extract_embeddings.py``) and the
-copied set directories with their pairs files. Writes ``results.json`` and ``results.md`` into ``out_dir``.
+copied set directories with their pairs files. Writes ``results.json`` and ``results.md`` into ``out_dir``. With ``--heldout`` only the held-out identity protocol
+runs (run R1 of chapter 3, ``heldout.py``) and ``heldout.json`` is written; the exit code is 3 when the split holds
+fewer than 2,000 automatic assignments.
 """
 
 from __future__ import annotations
@@ -22,6 +24,7 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.research.face_grouping import (
     datasets as ds,
     evaluate as ev,
+    heldout,
     report,
     scores as sc,
     sweep as sw,
@@ -57,7 +60,14 @@ def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument('eval_dir', type=Path)
     ap.add_argument('out_dir', type=Path)
+    ap.add_argument(
+        '--heldout',
+        action='store_true',
+        help='run only the held-out identity protocol (heldout.py); writes heldout.json and test_faces.npz',
+    )
     args = ap.parse_args()
+    if args.heldout:
+        return heldout.run(args.eval_dir, args.out_dir)
     args.out_dir.mkdir(parents=True, exist_ok=True)
 
     sets = {n: ds.load_set(args.eval_dir, n) for n in ds.SETS}
