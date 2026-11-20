@@ -171,6 +171,30 @@ async def photo_groups(
     return out
 
 
+# The same read at the item level, dedup groups only: the item wire's own group.
+_ITEM_GROUPS_SQL = text(
+    'SELECT m.member_id AS key, g.lineage_id, g.member_count, m.is_representative '
+    'FROM near_dup_runs r JOIN near_dup_members m ON m.run_id = r.id '
+    'JOIN near_dup_groups g ON g.id = m.group_id '
+    "WHERE r.project_id = :project AND r.level = 'item' AND r.status = 'current' "
+    "AND m.purpose = 'dedup' AND m.member_id = ANY(:keys)"
+)
+
+
+async def item_groups(
+    session: AsyncSession, project_id: uuid.UUID, item_keys: Iterable[int]
+) -> dict[int, PhotoGroup]:
+    """``item key -> dedup group`` of the current item run, in one read for the whole set (a page
+    of items asks once); an item in no group is absent."""
+    wanted = sorted(set(item_keys))
+    if not wanted:
+        return {}
+    rows = await session.execute(_ITEM_GROUPS_SQL, {'project': project_id, 'keys': wanted})
+    return {
+        r.key: PhotoGroup(r.lineage_id, r.member_count, bool(r.is_representative)) for r in rows
+    }
+
+
 async def count_without_vector(
     session: AsyncSession, project_id: uuid.UUID, level: str, vector_table: str, *, cap: int
 ) -> int:

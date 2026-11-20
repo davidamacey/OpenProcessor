@@ -337,8 +337,8 @@ def test_names_resolve_to_a_class_family_and_unknown_names_are_proposals() -> No
 
 def test_a_filter_with_no_class_terms_reads_no_registry() -> None:
     session = _Session()
-    assert (
-        _run(resolve_scope(cast('AsyncSession', session), PROJECT, ItemFilter())) == FilterScope()
+    assert _run(resolve_scope(cast('AsyncSession', session), PROJECT, ItemFilter())) == FilterScope(
+        project_id=PROJECT
     )
     assert session.sql == []
 

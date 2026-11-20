@@ -26,6 +26,7 @@ from src.db.models.item_state import BoxStateRow
 from src.db.models.items import ClassOpinion, Detection, ItemNote, ItemRegionResult
 from src.db.models.photos import PhotoCapture
 from src.db.models.scores import AssistAnswer, ItemProjection, ItemScore, ProbePrediction
+from src.db.repos.near_dup import item_groups
 
 
 if TYPE_CHECKING:
@@ -36,6 +37,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.base import Base
+    from src.db.repos.near_dup import PhotoGroup
 
 
 @dataclass(frozen=True)
@@ -288,6 +290,8 @@ class ItemRecord:
     notes: tuple[NoteRecord, ...] = ()
     text_lines: tuple[TextLineRecord, ...] = ()
     capture: CaptureRecord | None = None
+    near_dup: PhotoGroup | None = None
+    """The item's dedup group in the current item run (:func:`near_dup.item_groups`)."""
 
 
 _STATE_COLUMNS = tuple(f.name for f in fields(ItemStateRecord))
@@ -298,6 +302,7 @@ _P = table('photos', column('photo_key'), column('image_id'), column('source')).
 _C = table('project_classes', column('project_id'), column('class_id'), column('name')).alias('c')
 _STATE_SELECT = select(
     _S.c.item_key,
+    _S.c.project_id,
     _S.c.crop_id.label('item_crop_id'),
     _P.c.image_id,
     _P.c.source.label('photo_source'),
@@ -449,7 +454,7 @@ def _optional[T: DataclassInstance](record: type[T], row: dict[str, Any] | None)
     return None if row is None else _build(record, row)
 
 
-def _record(state: dict[str, Any], fam: _Families) -> ItemRecord:
+def _record(state: dict[str, Any], fam: _Families, groups: dict[int, PhotoGroup]) -> ItemRecord:
     key = state['item_key']
     detections = (_build(DetectionRecord, r) for r in fam.detections.get(key, ()))
     region = fam.regions.get(key)
@@ -476,6 +481,7 @@ def _record(state: dict[str, Any], fam: _Families) -> ItemRecord:
         notes=tuple(_build(NoteRecord, r) for r in fam.notes.get(key, ())),
         text_lines=tuple(_build(TextLineRecord, r) for r in fam.lines.get(key, ())),
         capture=fam.captures.get(state['photo_key']),
+        near_dup=groups.get(key),
     )
 
 
@@ -494,4 +500,8 @@ async def load_item_records(
     }
     photo_keys = sorted({r['photo_key'] for r in states.values()})
     fam = await _load_families(session, list(states), photo_keys, with_masks=with_masks)
-    return [_record(states[key], fam) for key in keys if key in states]
+    # One project per session (row-level security); an empty page read nothing above.
+    groups: dict[int, PhotoGroup] = {}
+    for project in {r['project_id'] for r in states.values()}:
+        groups.update(await item_groups(session, project, list(states)))
+    return [_record(states[key], fam, groups) for key in keys if key in states]

@@ -22,6 +22,9 @@ from src.db.queries.item_filter.scope import Binder
 from src.domain.item_filter import ItemFilter
 
 
+PROJECT = uuid.UUID(int=42)
+
+
 def test_the_family_is_registered_and_no_longer_pending() -> None:
     assert 'near_dups' in FAMILIES
     assert 'near_dups' not in PENDING
@@ -30,11 +33,13 @@ def test_the_family_is_registered_and_no_longer_pending() -> None:
 
 def test_a_group_asks_the_current_run_of_both_levels_through_its_lineage() -> None:
     group = uuid.uuid4()
-    sql = item_filter_sql(ItemFilter(near_dup_group=group), FilterScope())
-    assert sql.params == {'flt0': group}
-    assert set(re.findall(r':(flt\d+)', sql.where)) == {'flt0'}
+    sql = item_filter_sql(ItemFilter(near_dup_group=group), FilterScope(project_id=PROJECT))
+    assert sql.params == {'flt0': group, 'flt1': PROJECT}
+    assert set(re.findall(r':(flt\d+)', sql.where)) == {'flt0', 'flt1'}
     assert 'g.lineage_id = CAST(:flt0 AS uuid)' in sql.where
     assert sql.where.count("r.status = 'current'") == 2
+    # a bound constant beside row-level security, not a column of the outer row
+    assert sql.where.count('r.project_id = CAST(:flt1 AS uuid)') == 2  # one per level
     assert "r.level = 'image'" in sql.where
     assert "r.level = 'item'" in sql.where
     assert 's.photo_key = ANY(ARRAY(' in sql.where
@@ -44,11 +49,22 @@ def test_a_group_asks_the_current_run_of_both_levels_through_its_lineage() -> No
 
 def test_the_photo_list_asks_the_image_level_only_on_its_own_photo_key() -> None:
     b = Binder()
-    (clause,) = photo_clauses(ItemFilter(near_dup_group=uuid.uuid4()), b, key='p.photo_key')
+    (clause,) = photo_clauses(
+        ItemFilter(near_dup_group=uuid.uuid4()), b, key='p.photo_key', project=PROJECT
+    )
     assert clause.startswith('p.photo_key = ANY(ARRAY(')
     assert "r.level = 'item'" not in clause
-    assert len(b.params) == 1
-    assert photo_clauses(ItemFilter(), Binder(), key='p.photo_key') == []
+    assert 'r.project_id = CAST(:flt1 AS uuid)' in clause
+    assert len(b.params) == 2
+    assert photo_clauses(ItemFilter(), Binder(), key='p.photo_key', project=None) == []
+
+
+def test_a_group_filter_with_no_bound_project_refuses() -> None:
+    f = ItemFilter(near_dup_group=uuid.uuid4())
+    with pytest.raises(ValueError, match='bound project'):
+        item_filter_sql(f, FilterScope())
+    with pytest.raises(ValueError, match='bound project'):
+        photo_clauses(f, Binder(), key='p.photo_key', project=None)
 
 
 def test_the_group_fields_split_off_the_rest_of_the_filter() -> None:

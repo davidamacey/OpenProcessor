@@ -30,6 +30,10 @@ class FilterScope:
     location_policy: str | None = None
     """The bound project's ``location_policy`` (one of ``LOCATION_POLICIES``), read when the filter
     has a location field; ``None`` when no field needs it."""
+    project_id: uuid.UUID | None = None
+    """The bound project, for a field whose lookup is not a per-row match on the outer row (the
+    near-duplicate group): it names the project beside row-level security. Set by
+    :func:`~src.db.repos.item_reads.resolve_scope`."""
     item_vector_table: str | None = None
     item_space_id: uuid.UUID | None = None
     """The project's primary item space (its vector table and id), read when the filter sets

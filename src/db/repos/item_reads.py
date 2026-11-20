@@ -185,7 +185,7 @@ async def resolve_scope(session: AsyncSession, project_id: uuid.UUID, f: ItemFil
     space = await _item_space(session, project_id) if 'embedding_state' in fields else {}
     wanted = {'class_names', 'exclude_class_names', 'class_id'} & fields
     if not wanted:
-        return FilterScope(location_policy=policy, **space)
+        return FilterScope(location_policy=policy, project_id=project_id, **space)
     rows = (
         await session.execute(
             select(
@@ -215,6 +215,7 @@ async def resolve_scope(session: AsyncSession, project_id: uuid.UUID, f: ItemFil
         exclude_family=family(excluded),
         class_id_family=family({f.class_id}) if f.class_id is not None else (),
         location_policy=policy,
+        project_id=project_id,
         **space,
     )
 

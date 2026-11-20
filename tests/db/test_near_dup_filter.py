@@ -145,8 +145,11 @@ def _items_where(pg: PgDatabase, project: uuid.UUID, where: str, params: dict[st
     return _plan_run(pg, lambda s: s.execute(statement, {'project': project, **params}))
 
 
-def _item_keys(pg: PgDatabase, project: uuid.UUID, f: ItemFilter) -> tuple[list[int], list[str]]:
-    sql = item_filter_sql(f, FilterScope())
+def _item_keys(
+    pg: PgDatabase, project: uuid.UUID, f: ItemFilter, *, named: uuid.UUID | None = None
+) -> tuple[list[int], list[str]]:
+    """``named`` is the project the filter's scope names; it defaults to the session's project."""
+    sql = item_filter_sql(f, FilterScope(project_id=named or project))
     rows, plans = _items_where(pg, project, sql.where, sql.params)
     return [r.item_key for r in rows.all()], plans
 
@@ -239,13 +242,38 @@ def test_the_photo_list_asks_a_group_of_its_own_photos_without_needing_items(
 ) -> None:
     translated = photo_reads.translate_filter(
         ItemFilter(near_dup_group=seeded.image_group),
-        FilterScope(),
+        FilterScope(project_id=seeded.project),
         key='p.photo_key',
         photo='p',
     )
     assert translated.items == ''
     photos, _ = _photo_keys(pg, seeded.project, ' AND '.join(translated.photo), translated.params)
     assert photos == seeded.photos[0:3]
+
+
+def test_the_group_names_its_bound_project_beside_row_level_security(
+    pg: PgDatabase, seeded: Seeded
+) -> None:
+    """Under project P's own session (so its groups are visible), a filter whose scope names
+    project Q matches nothing: the predicate is the bound project, not only the policy."""
+    for group in (seeded.image_group, seeded.item_group, seeded.leak_group):
+        wrong, _ = _item_keys(
+            pg,
+            seeded.project,
+            ItemFilter(near_dup_group=group),
+            named=seeded.other_project,
+        )
+        assert wrong == []
+    translated = photo_reads.translate_filter(
+        ItemFilter(near_dup_group=seeded.image_group),
+        FilterScope(project_id=seeded.other_project),
+        key='p.photo_key',
+        photo='p',
+    )
+    photos, _ = _photo_keys(pg, seeded.project, ' AND '.join(translated.photo), translated.params)
+    assert photos == []
+    right, _ = _item_keys(pg, seeded.project, ItemFilter(near_dup_group=seeded.image_group))
+    assert right == seeded.items_on(seeded.photos[0:3])
 
 
 @pytest.mark.parametrize(
@@ -287,6 +315,23 @@ def test_the_cards_groups_are_one_read_with_the_dedup_and_the_leak_group_apart(
     assert found[seeded.photos[0]]['dedup'] == repo.PhotoGroup(seeded.image_group, 3, True)
     assert found[seeded.photos[2]]['dedup'] == repo.PhotoGroup(seeded.image_group, 3, False)
     assert found[seeded.photos[4]] == {'leak': repo.PhotoGroup(seeded.leak_group, 2, False)}
+
+
+def test_the_items_groups_are_one_read_of_the_current_item_run_by_their_keys(
+    pg: PgDatabase, seeded: Seeded
+) -> None:
+    keys = [*seeded.items[8:15], *seeded.other_items]
+    found, plans = _plan_run(pg, lambda s: repo.item_groups(s, seeded.project, keys))
+    assert len(plans) == 1, plans
+    assert set(found) == set(seeded.items[10:13])
+    assert found[seeded.items[10]] == repo.PhotoGroup(seeded.item_group, 3, True)
+    assert found[seeded.items[12]] == repo.PhotoGroup(seeded.item_group, 3, False)
+    other, _ = _plan_run(pg, lambda s: repo.item_groups(s, seeded.other_project, seeded.items))
+    assert other == {}
+    _, plans = _plan_run(pg, lambda s: repo.item_groups(s, seeded.project, seeded.items[:60]))
+    assert any('uq_near_dup_runs_current' in p for p in plans), plans
+    assert any('pk_near_dup_members' in p for p in plans), plans
+    _no_scan_of(plans, 'public.near_dup_members')
 
 
 def test_the_cards_groups_of_another_project_are_never_read(pg: PgDatabase, seeded: Seeded) -> None:

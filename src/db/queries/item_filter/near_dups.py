@@ -14,9 +14,9 @@ project and level), never by scanning the member table:
   leak and hides nothing.
 
 A per-row member test names the caller's project (``r.project_id = <alias>.project_id``). The
-group lookup is read once for the whole statement, so it names no project: it is bounded by the
-tables' row-level security and by the keys, which are identities no two projects share. Both rest
-on the run tables being under row-level security.
+group lookup is read once for the whole statement, so it names the project as a bound value
+(``r.project_id = :flt<n>``, from ``FilterScope.project_id``), not a correlated column: that keeps
+it one read, and no read relies on row-level security and global keys alone.
 """
 
 from __future__ import annotations
@@ -25,6 +25,8 @@ from typing import TYPE_CHECKING, Final
 
 
 if TYPE_CHECKING:
+    import uuid
+
     from src.db.queries.item_filter.scope import Binder, FilterScope
     from src.domain.image_query import NearDupFilter
     from src.domain.item_filter import ItemFilter
@@ -51,34 +53,45 @@ def _member(level: str, key: str, project: str, *conditions: str) -> str:
     return f'EXISTS (SELECT 1 FROM near_dup_runs r JOIN near_dup_members m ON m.run_id = r.id WHERE {where})'  # nosec B608  constant fragments; no input text
 
 
-def _group_keys(level: str, group: str) -> str:
-    """The member keys of the group whose lineage id is ``group``, in the current run of ``level``."""
+def _group_keys(level: str, group: str, project: str) -> str:
+    """The member keys of the group whose lineage id is ``group``, in the current run of ``level``
+    of the bound ``project``."""
     return (
-        'SELECT m.member_id FROM near_dup_groups g '  # nosec B608  constant fragments; the group is a bound value
+        'SELECT m.member_id FROM near_dup_groups g '  # nosec B608  constant fragments; group and project are bound values
         'JOIN near_dup_runs r ON r.id = g.run_id '
         'JOIN near_dup_members m ON m.group_id = g.id '
-        f"WHERE g.lineage_id = {group} AND r.level = '{level}' AND r.status = 'current'"
+        f"WHERE g.lineage_id = {group} AND r.project_id = {project} AND r.level = '{level}' "
+        "AND r.status = 'current'"
     )
 
 
-def photo_clauses(f: ItemFilter, b: Binder, *, key: str) -> list[str]:
+def _bound_project(project: uuid.UUID | None, b: Binder) -> str:
+    """The bound project of the statement; a filter with no project refuses (fail closed)."""
+    if project is None:
+        msg = 'a near_dup_group filter needs the bound project (resolve_scope sets it)'
+        raise ValueError(msg)
+    return b.bind(project, cast='uuid')
+
+
+def photo_clauses(f: ItemFilter, b: Binder, *, key: str, project: uuid.UUID | None) -> list[str]:
     """The group of ``f`` asked of the photo ``key`` names (the photo list and the map): the
     photo is a member of the group at the image level."""
     if f.near_dup_group is None:
         return []
     group = b.bind(f.near_dup_group, cast='uuid')
-    return [f'{key} = ANY(ARRAY({_group_keys(IMAGE, group)}))']
+    bound = _bound_project(project, b)
+    return [f'{key} = ANY(ARRAY({_group_keys(IMAGE, group, bound)}))']
 
 
 def clauses(f: ItemFilter, scope: FilterScope, b: Binder) -> list[str]:
     """The group of the item filter: the item is a member itself (item level) or sits on a photo
     that is one (image level)."""
-    del scope
     if f.near_dup_group is None:
         return []
     group = b.bind(f.near_dup_group, cast='uuid')
-    on_photo = f's.photo_key = ANY(ARRAY({_group_keys(IMAGE, group)}))'
-    on_item = f's.item_key = ANY(ARRAY({_group_keys(ITEM, group)}))'
+    bound = _bound_project(scope.project_id, b)
+    on_photo = f's.photo_key = ANY(ARRAY({_group_keys(IMAGE, group, bound)}))'
+    on_item = f's.item_key = ANY(ARRAY({_group_keys(ITEM, group, bound)}))'
     return [f'({on_photo} OR {on_item})']
 
 

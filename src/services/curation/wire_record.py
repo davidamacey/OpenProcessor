@@ -290,12 +290,13 @@ def serialize_record(
     items and looked it up once; ``api_prefix`` defaults to the bound project's base.
 
     Not read from the record yet, because their rows belong to later slices or to a read of the
-    page's analysers: the cluster, the near-duplicate group, the embedding states, the analyser
+    page's analysers: the cluster, the embedding states, the analyser
     names (``class_detector``, ``vlm_endpoint``, ``probe_model_version``, ``mistakenness_method``),
     claim actors and the dataset provenance of the photo. They are served as null, empty or
     false."""
     prefix = _api_prefix() if api_prefix is None else api_prefix
     s = record.state
+    group = record.near_dup
     crop_id = to_wire(record.crop_id)
     vlm = next((o for o in record.opinions if o.source == 'vlm'), None)
     vlm_class_id, vlm_class_name = _vlm_suggestion_of(record)
@@ -394,9 +395,9 @@ def serialize_record(
         'mask_polygon': _outline(open_vocab.mask_polygon if open_vocab else None),
         **_record_probe(record),
         **_record_scores(record),
-        'near_dup_group_id': None,
-        'near_dup_group_size': None,
-        'near_dup_is_representative': None,
+        'near_dup_group_id': None if group is None else to_wire(group.lineage_id),
+        'near_dup_group_size': None if group is None else group.group_size,
+        'near_dup_is_representative': None if group is None else group.is_representative,
         'updated_at': _iso(s.updated_at) or '',
         'geometry_revision': s.geometry_revision,
         'geometry_source': s.geometry_source,

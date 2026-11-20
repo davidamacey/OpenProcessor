@@ -120,7 +120,7 @@ def translate_filter(
         capture=capture,
         policy=scope.location_policy or 'store',
     )
-    conjuncts.extend(near_dup_photo_clauses(group_part, binder, key=key))
+    conjuncts.extend(near_dup_photo_clauses(group_part, binder, key=key, project=scope.project_id))
     if not set_fields(item_part):
         return PhotoFilterSql(conjuncts, '', binder.params)
     extra = visibility_clauses(
