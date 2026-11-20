@@ -38,15 +38,19 @@ if TYPE_CHECKING:
 
 
 async def _create_active(slug: str) -> None:
-    """One project row, ``active`` the way a finished create leaves it (no indexes to build), with the default spaces a real create writes."""
-    from src.services.projects.records import new_project_for
+    """One project row, ``active`` the way a finished create leaves it (no indexes to build), with
+    the default spaces a real create writes and their vector tables, so ingest does not refuse the
+    project as ``project_predates_record``."""
+    from src.services.projects.lifecycle import create_vector_tables
+    from src.services.projects.records import new_project_for, record_from_row
     from src.services.projects.store import create_with_default_spaces, run_repo
 
-    await run_repo(
+    row = await run_repo(
         'seed the leak environment',
         create_with_default_spaces,
         new_project_for(slug, display_name=slug.title(), status='active'),
     )
+    await create_vector_tables(record_from_row(row))
 
 
 class _LeakPEEncoder(FakePEEncoder):
@@ -240,6 +244,7 @@ def leak_env(
         _seed_vlm(env, slug)
     env.events = captured_events
     env.pg_ids = seed_pg_rows(pg, records, tmp_path)
+    env.pg_conninfo = pg.conninfo('super')
     for slug, record in records.items():
         seed_world_files(
             record, env.pg_ids[slug]['train_job_id'], tmp_path, env.pg_ids[slug]['loop_id']
