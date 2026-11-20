@@ -23,7 +23,6 @@ from typing import Any
 import numpy as np
 from fastapi import Query
 
-from src.config.curation_accessors import items_index
 from src.config.project_context import current_project, current_project_id, project_api_base
 from src.core.db_session import DbSessionDep
 from src.routers._errors import server_error
@@ -31,10 +30,9 @@ from src.routers.curation._common import OpenSearchDep, RegionProfileDep, router
 from src.routers.curation._error_models import REGION_PROFILE_RESPONSES
 from src.routers.curation._region_row_models import RegionFpPage
 from src.routers.curation._region_status_models import RegionClusterList
-from src.routers.curation.regions import region_source_excludes
 from src.schemas.curation.region_fp import RegionFpCentroidsStarted
+from src.services.curation.region_box_page import rows_for_pairs
 from src.services.curation.region_fp_clusters import region_cluster_cards
-from src.services.curation.region_rows import rows_for_pairs
 from src.services.jobs.service import start_job
 
 
@@ -67,6 +65,7 @@ _suspected_fp_cache: dict[
 )
 async def list_region_clusters(
     opensearch: OpenSearchDep,
+    session: DbSessionDep,
     _profile: RegionProfileDep,
     max_clusters: int = Query(500, ge=1, le=2000),
     per_cluster: int = Query(4, ge=1, le=20),
@@ -85,10 +84,10 @@ async def list_region_clusters(
     try:
         clusters = await region_cluster_cards(
             opensearch,
+            session,
             max_clusters=max_clusters,
             per_cluster=per_cluster,
             max_rank=max_rank,
-            source_excludes=await region_source_excludes(),
         )
     except Exception as exc:
         raise server_error(503, 'opensearch unavailable', exc) from exc
@@ -135,6 +134,7 @@ async def build_fp_centroids_endpoint(
 )
 async def suspected_false_positives(
     opensearch: OpenSearchDep,
+    session: DbSessionDep,
     _profile: RegionProfileDep,
     threshold: float | None = Query(
         None, ge=0.0, le=2.0, description=f'Max distance; default {SUSPECTED_FP_MAX_DISTANCE}.'
@@ -216,13 +216,12 @@ async def suspected_false_positives(
     total = len(scored)
     page_slice = scored[(page - 1) * page_size : (page - 1) * page_size + page_size]
     items = await rows_for_pairs(
-        opensearch,
-        index=items_index(),
-        pairs=[
+        session,
+        current_project_id(),
+        [
             (crop_id, box_id, {'suspected_fp_distance': d, 'nearest_fp_subid': sub})
             for d, crop_id, box_id, sub in page_slice
         ],
-        source_excludes=await region_source_excludes(),
     )
     return {
         'items': items,

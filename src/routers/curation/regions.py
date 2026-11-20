@@ -32,18 +32,11 @@ from src.services.curation.list_cursor import CursorError
 from src.services.curation.region_box_page import BoxQuery, region_page_to_wire, region_row_page
 from src.services.curation.region_vocabulary import region_vocabulary_catalog
 from src.services.curation.training_candidates import UnknownCandidateModeError, candidate_page
-from src.services.curation.wire import item_list_source_excludes
-from src.services.embedding_spaces.readers import max_boxes_per_write, vector_source_excludes
+from src.services.embedding_spaces.readers import max_boxes_per_write
 from src.services.labeling.vlm_endpoints import refresh_vlm_state
 
 
 _STATUS_VALUES = frozenset(s.value for s in RegionStatus)
-
-
-async def region_source_excludes() -> list[str]:
-    """Large embedding fields (1024 floats) + class_id_history (a list-only field no browse
-    renderer reads): excluded from the browse ``_source``."""
-    return item_list_source_excludes(await vector_source_excludes())
 
 
 @router.get(

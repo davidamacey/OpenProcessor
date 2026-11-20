@@ -8,6 +8,7 @@ one item row each. Runs inside one ``project_tx`` so the statements see one snap
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
@@ -25,10 +26,11 @@ from src.db.queries.item_filter.boxes import (
 )
 from src.db.queries.item_filter.scope import Binder
 from src.db.queries.totals import count_items
-from src.db.repos.item_reads import resolve_scope
+from src.db.repos.item_reads import ids_to_item_keys, resolve_scope
 from src.db.repos.item_records import ItemRecord, load_item_records
 from src.db.session import project_tx
 from src.domain.list_totals import TOTAL_CAP, Total
+from src.domain.wire_ids import to_wire
 from src.services.curation.list_cursor import CursorError, decode_cursor, encode_cursor
 from src.services.curation.region_rows import as_row
 from src.services.curation.region_text_search import resolve_box_text, scope_with_box_text
@@ -36,8 +38,7 @@ from src.services.curation.wire import serialize_records
 
 
 if TYPE_CHECKING:
-    import uuid
-    from collections.abc import Mapping
+    from collections.abc import Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -208,6 +209,32 @@ def region_page_to_wire(
         'next_cursor': page.next_cursor,
         'limit': limit,
     }
+
+
+async def rows_for_pairs(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    pairs: Sequence[tuple[str, str | None, dict[str, Any]]],
+) -> list[dict[str, Any]]:
+    """Rows for ``(crop_id, region_box_id, row_keys)`` triples, in order, for routes that pick
+    their boxes themselves (the FP matcher's scored list, a cluster card's representatives). One
+    read for all of them; an item that no longer exists, or an id that is not a crop id, yields no
+    row."""
+    parsed: list[tuple[str, str | None, dict[str, Any]]] = []
+    for crop_id, box_id, row_keys in pairs:
+        try:
+            parsed.append((to_wire(uuid.UUID(crop_id)), box_id, row_keys))
+        except ValueError:
+            continue
+    if not parsed:
+        return []
+    async with project_tx(session, project_id):
+        keys = await ids_to_item_keys(
+            session, project_id, [uuid.UUID(c) for c in dict.fromkeys(c for c, _b, _k in parsed)]
+        )
+        records = await load_item_records(session, keys)
+    wire = {w['crop_id']: w for w in serialize_records(records)}
+    return [as_row(wire[c], box_id, **row_keys) for c, box_id, row_keys in parsed if c in wire]
 
 
 async def _page_rows(
