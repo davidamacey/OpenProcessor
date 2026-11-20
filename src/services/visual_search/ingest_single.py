@@ -176,20 +176,20 @@ class IngestSingleMixin:
             global_embedding, boxes = _index_vectors(products, enable_detection)
 
             # The content row goes before the images document it describes (one transaction
-            # under the imohash lock: a concurrent copy of these bytes loses here).
-            if skip_duplicates:
-                claims = await content_key.claim_many_core(
-                    [content_key.CoreEntry(content, image_id, image_path or image_id)]
-                )
-                if image_id in claims.duplicates:
-                    won = claims.duplicates[image_id]
-                    return _duplicate(image_id, image_hash, won.holder or '', won.holder_path)
-                if image_id in claims.conflicts:
-                    return {
-                        'status': 'error',
-                        'image_id': image_id,
-                        'error': claims.conflicts[image_id],
-                    }
+            # under the imohash lock: a concurrent copy of these bytes loses here when skipping
+            # duplicates; otherwise the copy is stored and the holder's row stands for it).
+            claims = await content_key.claim_many_core(
+                [content_key.CoreEntry(content, image_id, image_path or image_id)]
+            )
+            if skip_duplicates and image_id in claims.duplicates:
+                won = claims.duplicates[image_id]
+                return _duplicate(image_id, image_hash, won.holder or '', won.holder_path)
+            if image_id in claims.conflicts:
+                return {
+                    'status': 'error',
+                    'image_id': image_id,
+                    'error': claims.conflicts[image_id],
+                }
 
             # The pending row goes before the index write it describes (an extra row costs one
             # idempotent rescore; a missing one would leave a stale group nobody knows about).
