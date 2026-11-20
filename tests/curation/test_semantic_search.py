@@ -86,12 +86,26 @@ def test_prepare_filter_min_blur_ratio_keeps_the_stricter_floor() -> None:
     assert prepare_filter(None, min_blur_ratio=0.2).item_filter.min_blur_ratio == 0.2
 
 
-def test_prepare_filter_a_tab_names_its_own_cohort_and_waits_for_its_family() -> None:
-    """The review tabs move with lane S2b: until then a tab is refused, never ignored."""
+def test_prepare_filter_a_tab_names_its_own_cohort() -> None:
+    """A tab replaces the default review-queue clause with its own cohort."""
+    flt = prepare_filter(None, tab='to_label')
+    assert flt.item_filter.review_tab == 'to_label'
+    assert PENDING_REVIEW not in flt.extra
+    assert PENDING_REVIEW in prepare_filter(None).extra
+
+
+@pytest.mark.parametrize(
+    ('tab', 'needle'),
+    [('no_such_tab', 'unknown review tab'), ('outliers', 'review_tab'), ('uncertainty', 'probe')],
+)
+def test_prepare_filter_refuses_a_tab_it_cannot_answer_before_any_query(
+    tab: str, needle: str
+) -> None:
+    """An unknown tab, or one whose family has not moved, is a 400 here, never a 500 later."""
     with pytest.raises(RequestRejectedError) as raised:
-        prepare_filter(None, tab='to_label')
+        prepare_filter(None, tab=tab)
     assert raised.value.status_code == 400
-    assert 'review_tab' in str(raised.value.detail)
+    assert needle in str(raised.value.detail)
 
 
 def test_prepare_filter_hide_near_duplicates_waits_for_lane_s5() -> None:

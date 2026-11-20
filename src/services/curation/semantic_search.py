@@ -38,6 +38,7 @@ from src.db.queries.item_filter import (
     refuse_pending,
     visibility_clauses,
 )
+from src.db.queries.item_filter.review import check_tab
 from src.db.repos import vector_search
 from src.db.repos.item_reads import resolve_scope
 from src.db.repos.vectors import vector_literal
@@ -104,6 +105,7 @@ def _prepared(
     base = item_filter or ItemFilter()
     update: dict[str, Any] = {}
     if tab is not None:
+        check_tab(tab)  # model_copy does not validate
         update['review_tab'] = tab
     if cluster_uid is not None:
         update['cluster_uids'] = [*base.cluster_uids, cluster_uid]
