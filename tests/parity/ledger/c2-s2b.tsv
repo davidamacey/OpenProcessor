@@ -66,3 +66,15 @@ tests/curation/test_review_max_rank.py::test_text_is_ignored_off_the_regions_tab
 tests/curation/test_review_tab_status.py::test_a_failed_msearch_entry_fails_the_call	gone: the rail no longer reads OpenSearch
 tests/curation/test_review_tab_status.py::test_counts_come_from_one_msearch_with_exact_totals	gone: the rail no longer reads OpenSearch; the totals are held by test_a_queue_of_an_unmoved_family_is_unavailable_and_never_zero
 tests/curation/test_review_tab_status.py::test_route_serves_a_count_per_listed_queue	gone: the route read OpenSearch fakes; the record statements are held by tests/curation/test_review_max_rank.py, test_review_tab_status.py and tests/db/test_review_routes.py (lane S2b)
+tests/curation/test_audit_flow.py::test_start_draws_a_stratified_sample_from_eligible_crops_only	python: tests/db/test_audit_reads.py::test_the_draw_marks_eligible_crops_and_the_report_counts_the_verdicts
+tests/curation/test_audit_flow.py::test_the_sample_is_deterministic_and_never_redraws_a_sampled_crop	python: tests/db/test_audit_reads.py::test_the_draw_marks_eligible_crops_and_the_report_counts_the_verdicts
+tests/curation/test_audit_flow.py::test_start_with_nothing_eligible_is_a_409	gone: the index fake is gone; the audit reads are held by tests/db/test_audit_reads.py (lane S2b)
+tests/curation/test_audit_flow.py::test_start_skips_a_crop_that_became_human_validated_after_the_scan	python: tests/curation/test_audit_flow.py::test_an_item_that_is_decided_drawn_or_without_an_answer_is_not_marked
+tests/curation/test_audit_flow.py::test_the_audit_queue_lists_the_sampled_crops_still_waiting_for_a_human	gone: the index fake is gone; the audit reads are held by tests/db/test_audit_reads.py (lane S2b)
+tests/curation/test_audit_flow.py::test_the_audit_queue_route_is_gone	gone: the index fake is gone; the audit reads are held by tests/db/test_audit_reads.py (lane S2b)
+tests/curation/test_audit_flow.py::test_a_human_verdict_stamps_the_outcome_and_the_report_counts_it	python: tests/db/test_audit_reads.py::test_the_draw_marks_eligible_crops_and_the_report_counts_the_verdicts
+tests/curation/test_audit_flow.py::test_an_undone_verdict_drops_out_of_the_report	gone: the index fake is gone; the audit reads are held by tests/db/test_audit_reads.py (lane S2b)
+tests/curation/test_audit_flow.py::test_only_a_human_verdict_on_a_sampled_crop_is_stamped	gone: the index fake is gone; the audit reads are held by tests/db/test_audit_reads.py (lane S2b)
+tests/curation/test_audit_flow.py::test_audited_human_labels_are_holdout_eligible_and_unaudited_vlm_labels_are_not	gone: the index fake is gone; the audit reads are held by tests/db/test_audit_reads.py (lane S2b)
+tests/curation/test_audit_flow.py::test_two_starts_in_the_same_clock_second_get_different_batch_ids	gone: the index fake is gone; the audit reads are held by tests/db/test_audit_reads.py (lane S2b)
+tests/curation/test_audit_flow.py::test_the_draw_is_one_audit_start_operation_with_a_claim_per_drawn_crop	gone: the index fake is gone; the audit reads are held by tests/db/test_audit_reads.py (lane S2b)

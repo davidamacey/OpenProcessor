@@ -1032,7 +1032,7 @@ A person's drawn, moved or deleted box is locked: re-detect, open-vocabulary run
 | PATCH | `/crops/{crop_id}/geometry` | `{bbox_norm, expected_geometry_revision, drop_region_box_ids[]}` | `GeometryWritten`: `{item, image_boxes[], embedding_state, embedding_message}` | `404`; `409 geometry_conflict` with `current_geometry_revision` and the current `item`; `422 regions_outside_item` with `box_ids` until they are listed in `drop_region_box_ids`; the box refusals above |
 | GET | `/exclude_reasons` | | `{reasons: [{id, label}]}` | |
 
-- The drawn item has a human class, `geometry_source: human`, `geometry_revision: 1`, and is held out (with the image's `dataset_split`) when the image's items are. It is embedded in the request; when that fails the write stands and `embedding_state` is `deferred` with a served `embedding_message`.
+- The drawn item has a human class, `geometry_source: human`, `geometry_revision: 2`, and is held out (with the image's `dataset_split`) when the image's items are. It is embedded in the request; when that fails the write stands and `embedding_state` is `deferred` with a served `embedding_message`.
 - A move keeps the machine's box once in `detector_bbox_norm`, clears the vector, evicts the cached crop picture and re-ranks the image. The `crop_id` never changes.
 - Delete is `POST /crops/batch_exclude` with `reason: not_an_object`; `POST /crops/batch_unexclude` restores it. The item stays a document, so its box keeps blocking a re-detect.
 

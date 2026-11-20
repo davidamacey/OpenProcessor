@@ -16,6 +16,7 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from src.config.curation_accessors import items_index
+from src.db.session import async_session_factory
 from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
 from src.schemas.curation.quality import (
     ClassCoverage,
@@ -389,11 +390,13 @@ async def gather_facts(
         index=items_index(),
         body={'query': {'bool': {'filter': [{'term': {'test_holdout': True}}]}}},
     )
+    async with async_session_factory()() as session:
+        audit = await load_report(session)
     return ReadinessFacts(
         coverage=coverage,
         class_ids=ids,
         holdout_items=int(held['count']),
-        audit=await load_report(opensearch),
+        audit=audit,
         near_dup_stale=near_dup_stale,
         unlabeled_on_exportable=await _unlabeled_on_exportable(opensearch),
         export=await _export_state(opensearch),
