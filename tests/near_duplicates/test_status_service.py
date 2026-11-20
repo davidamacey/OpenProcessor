@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import uuid
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -165,8 +166,22 @@ async def test_a_bad_cursor_is_422(project) -> None:
     assert bad.value.status_code == 422
 
 
+def _photos(pg, project, count: int = 2) -> list[str]:
+    """``count`` photos of the project, by wire id in ascending order."""
+    ids = sorted(uuid.uuid4().hex for _ in range(count))
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as c:
+        for n, image_id in enumerate(ids):
+            c.execute(
+                'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, '
+                "height, frame, decode_route, source) VALUES (%s, %s, %s, %s, 10, 640, 480, 1, 'gpu', "
+                "'test')",
+                (project, uuid.UUID(image_id), bytes([n + 1]) * 16, f'root/{image_id}.jpg'),
+            )
+    return ids
+
+
 async def test_a_decision_is_stored_once_and_marks_both_members(pg, project) -> None:
-    a, z = 'aa' * 16, 'ff' * 16
+    a, z = _photos(pg, project)
     body = wire.NearDupDecisionIn(level='image', a_id=z, b_id=a, decision='different')
     async with async_session_factory()() as session:
         first = await service.decide(session, project, body)
@@ -201,6 +216,37 @@ async def test_a_decision_naming_no_wire_id_is_refused(project) -> None:
         with pytest.raises(RequestRejectedError) as bad:
             await service.decide(session, project, body)
     assert bad.value.status_code == 422
+
+
+async def test_a_decision_on_a_member_the_project_does_not_hold_is_404(pg, project) -> None:
+    (a,) = _photos(pg, project, 1)
+    body = wire.NearDupDecisionIn(level='image', a_id=a, b_id='ff' * 16, decision='same')
+    async with async_session_factory()() as session:
+        with pytest.raises(RequestRejectedError) as gone:
+            await service.decide(session, project, body)
+    assert gone.value.status_code == 404
+
+
+async def test_two_concurrent_decides_leave_one_live_verdict(pg, project) -> None:
+    """Ruling 7 of lane S5: both decides lock the pair before they read its live verdict, so the
+    second waits, sees the first's verdict and withdraws it (one live verdict, one id)."""
+    a, z = _photos(pg, project)
+
+    async def decide(decision: str) -> wire.NearDupDecisionView:
+        body = wire.NearDupDecisionIn(level='image', a_id=a, b_id=z, decision=decision)
+        async with async_session_factory()() as session:
+            return await service.decide(session, project, body)
+
+    async with asyncio.timeout(30), asyncio.TaskGroup() as group:
+        tasks = [group.create_task(decide(d)) for d in ('same', 'different')]
+    assert tasks[0].result().id == tasks[1].result().id
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as c:
+        live = c.execute(
+            "SELECT count(*) FROM claims c WHERE c.project_id = %s AND c.kind = 'duplicate_verdict' "
+            'AND NOT EXISTS (SELECT 1 FROM claims w WHERE w.withdraws_claim_id = c.claim_id)',
+            (project,),
+        ).fetchone()
+    assert live == (1,)
 
 
 def test_a_decision_needs_two_different_members() -> None:

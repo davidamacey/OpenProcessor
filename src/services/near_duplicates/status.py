@@ -14,7 +14,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from src.config.project_context import current_project
-from src.db.repos import claims, duplicate_verdicts as verdicts, near_dup as repo
+from src.db.repos import claims, duplicate_verdicts as verdicts, items, near_dup as repo, photos
 from src.db.session import project_tx
 from src.domain import claim_builders
 from src.domain.embedding_spaces import Target
@@ -301,15 +301,43 @@ async def decisions(
     )
 
 
+async def _lock_pair(
+    session: AsyncSession, project: uuid.UUID, level: str, first: str, second: str
+) -> dict[str, int]:
+    """Lock both members of a pair, in key order, and return the keys of those that exist.
+
+    Every verdict write on a pair holds these locks before it reads the pair's live verdict, so
+    two concurrent writes on one pair queue up and the second sees the first's verdict (read
+    committed: each statement reads what committed before it). An item is locked by
+    ``lock_items`` (rank 6, 15a section 7); a photo by ``lock_photos`` (rank 5), since a photo
+    with no items would leave nothing to lock."""
+    if level == 'image':
+        keys = await photos.photo_keys_by_image_id(session, project, (first, second))
+        held = set(await photos.lock_photos(session, keys.values()))
+    else:
+        keys = await items.item_keys_by_crop_id(session, project, (first, second))
+        held = set(await items.lock_items(session, keys.values()))
+    return {member: key for member, key in keys.items() if key in held}
+
+
 async def decide(
     session: AsyncSession, project: uuid.UUID, body: wire.NearDupDecisionIn
 ) -> wire.NearDupDecisionView:
     """Record the verdict as a claim and mark both members pending, so the next rescore applies
     it. A live verdict on the same pair is withdrawn in the same write and its id carries over:
-    a pair holds one verdict, whose ``DELETE`` stays the same."""
+    a pair holds one verdict, whose ``DELETE`` stays the same. A member that is not one of the
+    project's is refused (404)."""
     first, second = sorted((body.a_id, body.b_id))
     _check_members(first, second)
     async with project_tx(session, project):
+        keys = await _lock_pair(session, project, body.level, first, second)
+        missing = sorted({first, second} - keys.keys())
+        if missing:
+            raise rejection(
+                404,
+                'member_not_found',  # type: ignore[arg-type]
+                f'no {body.level} {missing[0]} in this project',
+            )
         live = await verdicts.verdicts_of_pair(
             session, project, level=body.level, first=first, second=second
         )
@@ -331,9 +359,13 @@ async def decide(
 
 
 async def undecide(session: AsyncSession, project: uuid.UUID, decision_id: uuid.UUID) -> None:
-    """Withdraw the live verdict ``decision_id`` and mark both members pending."""
+    """Withdraw the live verdict ``decision_id`` and mark both members pending. The verdict is
+    read again once its pair is locked: a concurrent withdraw that committed first makes it 404."""
     async with project_tx(session, project):
         row = await verdicts.find_verdict(session, project, decision_id)
+        if row is not None:
+            await _lock_pair(session, project, row.level, row.first, row.second)
+            row = await verdicts.find_verdict(session, project, decision_id)
         if row is None:
             raise rejection(404, 'decision_not_found', f'no decision {decision_id}')  # type: ignore[arg-type]
         await claims.append_claims(
