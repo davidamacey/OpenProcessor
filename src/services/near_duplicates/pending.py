@@ -14,8 +14,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from src.config.curation_roles import IndexRole
-from src.config.project_context import current_project
 from src.db.repos import items, near_dup as repo, near_dup_pending as pending_repo, photos
 from src.db.session import async_session_factory, project_tx
 from src.domain import near_dup as rules
@@ -98,14 +96,3 @@ async def enqueue_pending_bound(level: str, member_ids: Iterable[str], reason: s
     project_id = await bound_project_id()
     async with async_session_factory()() as session, project_tx(session, project_id):
         return await enqueue_pending(session, project_id, level, ids, reason)
-
-
-def level_of_index(index: str) -> str:
-    """The near-duplicate level of one of the bound project's index names (fail closed)."""
-    indexes = current_project().record.resources.indexes
-    if indexes.get(IndexRole.IMAGES) == index:
-        return 'image'
-    if indexes.get(IndexRole.ITEMS) == index:
-        return 'item'
-    msg = f'index {index!r} is not an images or items index of the bound project'
-    raise PendingError(msg)

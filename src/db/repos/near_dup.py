@@ -26,6 +26,7 @@ from src.db.models.near_dup import (
 )
 from src.db.models.photos import Photo
 from src.db.repos.upserts import any_of
+from src.db.vector_names import checked_table
 from src.domain.wire_ids import to_wire
 
 
@@ -93,6 +94,65 @@ async def core_image_ids(session: AsyncSession, keys: Iterable[int]) -> dict[int
         )
     )
     return {r.id: r.image_id for r in rows}
+
+
+@dataclass(frozen=True)
+class MemberFacts:
+    """What a group member shows beside its picture."""
+
+    image_id: str
+    class_name: str | None
+    """The item's class (``None`` for no class, and at the image level)."""
+    in_holdout: bool
+    """The item is held out; at the image level, any item of the photo is."""
+
+
+_ITEM_FACTS_SQL = text(
+    'SELECT s.item_key AS key, p.image_id, pc.name AS class_name, s.holdout AS held '
+    'FROM item_state s JOIN photos p ON p.photo_key = s.photo_key '
+    'LEFT JOIN project_classes pc ON pc.project_id = s.project_id AND pc.class_id = s.class_id '
+    'WHERE s.project_id = :project AND s.item_key = ANY(:keys)'
+)
+_PHOTO_FACTS_SQL = text(
+    'SELECT p.photo_key AS key, p.image_id, NULL AS class_name, '
+    'EXISTS (SELECT 1 FROM item_state s WHERE s.photo_key = p.photo_key AND s.holdout) AS held '
+    'FROM photos p WHERE p.project_id = :project AND p.photo_key = ANY(:keys)'
+)
+
+
+async def member_facts(
+    session: AsyncSession, project_id: uuid.UUID, level: str, keys: Iterable[int]
+) -> dict[int, MemberFacts]:
+    """``member key -> facts`` in one read: an item by ``item_state_pkey`` with its photo
+    (``photos_pkey``) and class (``project_classes_pkey``); a photo by ``photos_pkey`` with its
+    held-out items (``ix_item_state_photo_rank``). A gone key is absent."""
+    wanted = sorted(set(keys))
+    if not wanted:
+        return {}
+    statement = _PHOTO_FACTS_SQL if level == 'image' else _ITEM_FACTS_SQL
+    rows = await session.execute(statement, {'project': project_id, 'keys': wanted})
+    return {r.key: MemberFacts(to_wire(r.image_id), r.class_name, bool(r.held)) for r in rows}
+
+
+async def count_without_vector(
+    session: AsyncSession, project_id: uuid.UUID, level: str, vector_table: str, *, cap: int
+) -> int:
+    """How many photos (image level) or items (item level) of the project hold no vector in
+    ``vector_table``, counted up to ``cap``: the project's rows by ``ix_photos_project_photo`` or
+    ``ix_item_state_updated``, each probed on the vector table's primary key."""
+    source, subject = (
+        ('photos s', 's.photo_key') if level == 'image' else ('item_state s', 's.item_key')
+    )
+    vec = checked_table(vector_table)
+    row = await session.execute(
+        text(
+            f'SELECT count(*) FROM (SELECT 1 FROM {source} WHERE s.project_id = :project '  # nosec B608 - validated table name, bound values
+            f'AND NOT EXISTS (SELECT 1 FROM {vec} v WHERE v.subject_key = {subject}) '
+            'LIMIT :cap) c'
+        ),
+        {'project': project_id, 'cap': cap},
+    )
+    return int(row.scalar_one())
 
 
 async def replace_edges(

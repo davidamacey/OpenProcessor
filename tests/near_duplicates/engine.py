@@ -197,14 +197,26 @@ class Library:
         with psycopg.connect(self.pg.conninfo('super'), autocommit=True) as conn:
             self._put(conn, self.frame, self.photos[name], vector)
 
-    def drop_photo(self, name: str) -> None:
-        """Delete a photo and its frame vector."""
+    def drop_vector(self, name: str) -> None:
+        """Delete the frame vector of a photo; the photo stays."""
         with psycopg.connect(self.pg.conninfo('super'), autocommit=True) as conn:
             conn.execute(
                 f'DELETE FROM {self.frame.vector_table} WHERE subject_key = %s',
                 (self.photos[name],),
             )
+
+    def drop_photo(self, name: str) -> None:
+        """Delete a photo and its frame vector."""
+        self.drop_vector(name)
+        with psycopg.connect(self.pg.conninfo('super'), autocommit=True) as conn:
             conn.execute('DELETE FROM photos WHERE photo_key = %s', (self.photos[name],))
+
+    def hold_out(self, name: str) -> None:
+        """Mark a seeded item held out on its state row (what the fold of a freeze stores)."""
+        with psycopg.connect(self.pg.conninfo('super'), autocommit=True) as conn:
+            conn.execute(
+                'UPDATE item_state SET holdout = true WHERE item_key = %s', (self.items[name],)
+            )
 
     def _put(
         self, conn: psycopg.Connection[Any], space: SpaceRow, key: int, vector: list[float]

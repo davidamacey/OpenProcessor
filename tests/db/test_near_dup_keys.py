@@ -12,6 +12,9 @@ runner, the planner set as ``test_vector_search.py`` sets it):
 * the member keys turn into wire ids by the photo and item primary keys (``member_wire_ids``), and
   the core level's keys and image ids by ``uq_image_contents_image`` and the content primary key
   (``core_keys``, ``core_image_ids``);
+* a group member's facts read ``item_state`` and ``photos`` by their primary keys
+  (``member_facts``), and the count of members with no vector probes the vector table by its
+  primary key (``count_without_vector``);
 * the three verdict reads (the page, the find by verdict id, the live verdicts of a pair) walk
   ``ix_claims_dup_verdict`` and never scan ``claims``.
 
@@ -213,6 +216,49 @@ def test_the_member_wire_ids_read_the_photo_and_item_primary_keys(
     assert 'photos_pkey' in plans[0], plans[0]
     assert 'items_pkey' in plans[1], plans[1]
     for scanned in ('public.photos', 'public.items'):
+        _no_scan_of(plans, scanned)
+
+
+def test_the_member_facts_read_items_and_photos_by_their_keys(
+    pg: PgDatabase, search_world: World
+) -> None:
+    keys = list(range(1, 200))
+
+    async def call(session: Any) -> Any:
+        items = await repo.member_facts(session, search_world.project, 'item', keys)
+        photos = await repo.member_facts(session, search_world.project, 'image', keys)
+        return items, photos
+
+    (items, photos), plans = _plan_run(pg, call)
+    assert items
+    assert photos
+    assert len(plans) == 2, plans
+    assert 'item_state_pkey' in plans[0], plans[0]
+    assert 'photos_pkey' in plans[1], plans[1]
+    for scanned in ('public.item_state', 'public.photos'):
+        _no_scan_of(plans, scanned)
+
+
+def test_the_count_without_vector_probes_the_vector_table_by_its_primary_key(
+    pg: PgDatabase, search_world: World
+) -> None:
+    """The world has no frame space: the photo count probes the item vector table, which is the
+    same plan shape (the project's photos, each probed on a vector primary key)."""
+    table = search_world.item_space.vector_table
+
+    async def call(session: Any) -> Any:
+        items = await repo.count_without_vector(
+            session, search_world.project, 'item', table, cap=100_000
+        )
+        photos = await repo.count_without_vector(
+            session, search_world.project, 'image', table, cap=100_000
+        )
+        return items, photos
+
+    (items, photos), plans = _plan_run(pg, call)
+    assert (items, photos) >= (0, 0)
+    assert len(plans) == 2, plans
+    for scanned in (table, 'public.item_state', 'public.photos'):
         _no_scan_of(plans, scanned)
 
 

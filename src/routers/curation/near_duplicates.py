@@ -16,7 +16,7 @@ from fastapi import Query, Response
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
-from src.routers.curation._common import OpenSearchDep, router
+from src.routers.curation._common import router
 from src.schemas.curation import near_duplicates as wire
 from src.services.near_duplicates import status as service
 
@@ -58,7 +58,6 @@ async def get_near_duplicate_run(session: DbSessionDep, run_id: uuid.UUID) -> wi
 @router.get('/near_duplicates/groups', response_model=wire.NearDupGroupPage, tags=[TAG])
 async def list_near_duplicate_groups(
     session: DbSessionDep,
-    opensearch: OpenSearchDep,
     level: Annotated[wire.Level, Query()],
     purpose: Annotated[wire.Purpose, Query()] = 'dedup',
     min_size: Annotated[int, Query(ge=2)] = 2,
@@ -70,7 +69,6 @@ async def list_near_duplicate_groups(
     return await service.groups(
         session,
         current_project_id(),
-        opensearch,
         level=level,
         purpose=purpose,
         min_size=min_size,
@@ -85,12 +83,11 @@ async def list_near_duplicate_groups(
 )
 async def get_near_duplicate_group(
     session: DbSessionDep,
-    opensearch: OpenSearchDep,
     group_id: uuid.UUID,
     level: Annotated[wire.Level, Query()],
 ) -> wire.NearDupGroupDetail:
     """One group with each member's picture, class, holdout state and pin to the representative."""
-    return await service.group(session, current_project_id(), opensearch, level, group_id)
+    return await service.group(session, current_project_id(), level, group_id)
 
 
 @router.get('/near_duplicates/decisions', response_model=wire.NearDupDecisionPage, tags=[TAG])

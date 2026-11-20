@@ -4,12 +4,12 @@ representative, the decisions list, and why an empty answer is empty."""
 from __future__ import annotations
 
 import uuid
-from unittest.mock import AsyncMock
 
 import pytest
 import pytest_asyncio
 
-from src.db.session import async_session_factory
+from src.db.repos import near_dup as near_dup_repo
+from src.db.session import async_session_factory, project_tx
 from src.schemas.curation import near_duplicates as wire
 from src.services.near_duplicates import member_views, status as service
 from src.services.near_duplicates.build import full_build
@@ -31,39 +31,27 @@ def test_a_thumbnail_is_the_r3_image_route_at_the_image_level_and_the_crop_route
     assert member_views.thumbnail_url('item', 'crop-1') == f'{api_base}/crops/crop-1/thumbnail'
 
 
+@pytest.mark.db
 @pytest.mark.asyncio
-async def test_item_facts_read_class_image_and_holdout_in_one_query() -> None:
-    os_client = AsyncMock()
-    os_client.search = AsyncMock(
-        return_value={
-            'hits': {
-                'hits': [
-                    {'_id': 'c1', '_source': {'image_id': 'i1', 'class_name': 'van'}},
-                    {
-                        '_id': 'c2',
-                        '_source': {'image_id': 'i2', 'class_name': None, 'test_holdout': True},
-                    },
-                ]
-            }
-        }
+async def test_member_facts_read_the_image_and_holdout_of_items_and_photos(pg, project) -> None:
+    lib = await seed_images(pg, project, {}, ['i1', 'i2'])
+    flat = [1.0] + [0.0] * (lib.item.dim - 1)
+    lib.add_items({'c1': ('i1', flat, None), 'c2': ('i2', flat, None)})
+    lib.hold_out('c2')
+    async with async_session_factory()() as session, project_tx(session, project):
+        by_item = await near_dup_repo.member_facts(
+            session, project, 'item', [lib.items['c1'], lib.items['c2']]
+        )
+        by_photo = await near_dup_repo.member_facts(
+            session, project, 'image', [lib.photos['i1'], lib.photos['i2']]
+        )
+    assert by_item[lib.items['c1']] == near_dup_repo.MemberFacts(lib.wire('i1'), None, False)
+    assert by_item[lib.items['c2']] == near_dup_repo.MemberFacts(lib.wire('i2'), None, True)
+    assert (by_photo[lib.photos['i1']].in_holdout, by_photo[lib.photos['i2']].in_holdout) == (
+        False,
+        True,
     )
-    facts = await member_views.item_facts(os_client, 'item', ['c1', 'c2'])
-    assert os_client.search.await_count == 1
-    assert facts['c1'] == {'image_id': 'i1', 'class_name': 'van', 'in_holdout': False}
-    assert facts['c2']['in_holdout'] is True
-
-
-@pytest.mark.asyncio
-async def test_an_image_is_in_the_holdout_when_an_item_standing_on_it_is() -> None:
-    os_client = AsyncMock()
-    os_client.search = AsyncMock(
-        return_value={'aggregations': {'held': {'buckets': [{'key': 'i2', 'doc_count': 1}]}}}
-    )
-    facts = await member_views.item_facts(os_client, 'image', ['i1', 'i2'])
-    assert os_client.search.await_count == 1
-    assert (facts['i1']['in_holdout'], facts['i2']['in_holdout']) == (False, True)
-    assert facts['i2']['image_id'] == 'i2'
-    assert facts['i2']['class_name'] is None
+    assert by_photo[lib.photos['i2']].image_id == lib.wire('i2')
 
 
 def test_a_member_view_of_an_item_names_its_crop_and_its_pin(api_base: str) -> None:
@@ -71,7 +59,7 @@ def test_a_member_view_of_an_item_names_its_crop_and_its_pin(api_base: str) -> N
     view = member_views.member_view(
         'item',
         ('c1', False, 0.99),
-        {'c1': {'image_id': 'i1', 'class_name': 'van', 'in_holdout': True}},
+        {'c1': near_dup_repo.MemberFacts('i1', 'van', True)},
         {'c1': pin},
     )
     assert (view.crop_id, view.image_id, view.class_name, view.in_holdout) == (
@@ -150,16 +138,11 @@ async def test_a_group_detail_serves_the_pin_to_the_representative(
     lib = await seed_images(pg, project, {'g': ['a1', 'a2', 'a3']}, ['s1'])
     _w = lib.wire
     await full_build(await make_env(pg, lib))
-    os_client = AsyncMock(
-        search=AsyncMock(
-            return_value={
-                'aggregations': {'held': {'buckets': [{'key': _w('a2'), 'doc_count': 1}]}}
-            }
-        )
-    )
+    lib.add_items({'on_a2': ('a2', [1.0] + [0.0] * (lib.item.dim - 1), None)})
+    lib.hold_out('on_a2')
     async with async_session_factory()() as session:
         page = await service.groups(
-            session, project, AsyncMock(), level='image', purpose='dedup', min_size=2, has_holdout=None,
+            session, project, level='image', purpose='dedup', min_size=2, has_holdout=None,
             cursor=None, limit=10,
         )  # fmt: skip
     group = page.items[0]
@@ -168,7 +151,7 @@ async def test_a_group_detail_serves_the_pin_to_the_representative(
     )
     gid = uuid.UUID(group.group_id)
     async with async_session_factory()() as session:
-        before = await service.group(session, project, os_client, 'image', gid)
+        before = await service.group(session, project, 'image', gid)
     assert all(m.decision is None for m in before.members)
     other = next(m.member_id for m in before.members if not m.is_representative)
     async with async_session_factory()() as session:
@@ -180,7 +163,7 @@ async def test_a_group_detail_serves_the_pin_to_the_representative(
             ),
         )
     async with async_session_factory()() as session:
-        after = await service.group(session, project, os_client, 'image', gid)
+        after = await service.group(session, project, 'image', gid)
     by_id = {m.member_id: m for m in after.members}
     assert by_id[other].decision == wire.NearDupPin(id=pinned.id, kind='different')
     assert by_id[group.representative_id].decision is None
@@ -194,11 +177,9 @@ async def test_a_group_detail_serves_the_pin_to_the_representative(
 async def test_an_empty_page_names_the_cut_and_the_scored_count(pg, project, spaces: None) -> None:
     lib = await seed_images(pg, project, {}, ['s1', 's2', 's3'])
     await full_build(await make_env(pg, lib))
-    opensearch = AsyncMock()
-    opensearch.count.return_value = {'count': 0}
     async with async_session_factory()() as session:
         page = await service.groups(
-            session, project, opensearch, level='image', purpose='dedup', min_size=2, has_holdout=None,
+            session, project, level='image', purpose='dedup', min_size=2, has_holdout=None,
             cursor=None, limit=10,
         )  # fmt: skip
     assert page.items == []
@@ -210,17 +191,16 @@ async def test_an_empty_page_names_the_cut_and_the_scored_count(pg, project, spa
 async def test_an_empty_page_counts_the_images_without_a_vector(pg, project, spaces: None) -> None:
     lib = await seed_images(pg, project, {}, ['s1', 's2', 's3'])
     await full_build(await make_env(pg, lib))
-    opensearch = AsyncMock()
-    opensearch.count.return_value = {'count': 2}
+    lib.drop_vector('s1')
+    lib.drop_vector('s2')
     async with async_session_factory()() as session:
         page = await service.groups(
-            session, project, opensearch, level='image', purpose='dedup', min_size=2, has_holdout=None,
+            session, project, level='image', purpose='dedup', min_size=2, has_holdout=None,
             cursor=None, limit=10,
         )  # fmt: skip
     assert (page.empty_reason or '').startswith(
         '0 dedup groups at cosine 0.98 among 3 images; 2 images have no vector'
     )
-    opensearch.count.assert_awaited_once()
 
 
 @pytest.mark.db
@@ -228,7 +208,7 @@ async def test_an_empty_page_counts_the_images_without_a_vector(pg, project, spa
 async def test_a_level_with_no_run_says_to_build_it(project, spaces: None) -> None:
     async with async_session_factory()() as session:
         page = await service.groups(
-            session, project, AsyncMock(), level='item', purpose='dedup', min_size=2, has_holdout=None,
+            session, project, level='item', purpose='dedup', min_size=2, has_holdout=None,
             cursor=None, limit=10,
         )  # fmt: skip
     assert page.empty_reason == 'no item-level run yet: build it to find near-duplicates'

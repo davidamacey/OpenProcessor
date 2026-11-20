@@ -11,9 +11,8 @@ from __future__ import annotations
 import base64
 import binascii
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from src.config.project_context import current_project
 from src.db.repos import claims, duplicate_verdicts as verdicts, items, near_dup as repo, photos
 from src.db.session import project_tx
 from src.domain import claim_builders
@@ -161,7 +160,6 @@ def _encode_cursor(row: repo.GroupSummaryRow) -> str:
 async def groups(
     session: AsyncSession,
     project: uuid.UUID,
-    opensearch: Any,
     *,
     level: wire.Level,
     purpose: wire.Purpose,
@@ -194,21 +192,23 @@ async def groups(
         empty_reason=None
         if rows or cursor
         else empty_reason_text(
-            current, level, purpose, await _without_vector(opensearch, session, project, level)
+            current, level, purpose, await _without_vector(session, project, level)
         ),
     )
 
 
-async def _without_vector(
-    opensearch: Any, session: AsyncSession, project: uuid.UUID, level: wire.Level
-) -> int:
-    """How many documents of the level's index hold no vector of the level's space: a run can
-    only compare the others."""
+WITHOUT_VECTOR_CAP = 100_000
+"""The count of members with no vector stops here: the empty page names it, it never scans on."""
+
+
+async def _without_vector(session: AsyncSession, project: uuid.UUID, level: wire.Level) -> int:
+    """How many photos or items hold no vector of the level's space: a run can only compare the
+    others."""
     async with project_tx(session, project):
         space = await embedding_space(_TARGETS[level])
-    index = current_project().record.resources.indexes[space.index_role]  # type: ignore[index]
-    body = {'query': {'bool': {'must_not': [{'exists': {'field': space.vector_field}}]}}}
-    return int((await opensearch.count(index=index, body=body))['count'])
+        return await repo.count_without_vector(
+            session, project, level, space.vector_table, cap=WITHOUT_VECTOR_CAP
+        )
 
 
 def empty_reason_text(
@@ -230,7 +230,6 @@ def empty_reason_text(
 async def group(
     session: AsyncSession,
     project: uuid.UUID,
-    opensearch: Any,
     level: wire.Level,
     group_id: uuid.UUID,
 ) -> wire.NearDupGroupDetail:
@@ -247,7 +246,8 @@ async def group(
         members = [(wire_ids[m], rep, c) for m, rep, c in keyed if m in wire_ids]
         representative = wire_ids[summary.representative_id]
         pinned = await verdicts.live_verdicts(session, project, level, member=representative)
-    facts = await member_views.item_facts(opensearch, level, [m for m, _rep, _c in members])
+        keyed_facts = await repo.member_facts(session, project, level, wire_ids)
+    facts = {wire_ids[k]: f for k, f in keyed_facts.items()}
     pins = member_views.pins_to(representative, pinned)
     return wire.NearDupGroupDetail(
         group=_summary_view(level, summary, wire_ids),

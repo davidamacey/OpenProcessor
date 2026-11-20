@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import uuid
 from types import SimpleNamespace
-from unittest.mock import AsyncMock
 
 import psycopg
 import pytest
@@ -105,26 +104,20 @@ async def test_groups_page_by_size_and_open_by_lineage(pg, project) -> None:
     run = await full_build(env)
     async with async_session_factory()() as session:
         first = await service.groups(
-            session, project, AsyncMock(), level='image', purpose='dedup', min_size=2, has_holdout=None,
+            session, project, level='image', purpose='dedup', min_size=2, has_holdout=None,
             cursor=None, limit=1,
         )  # fmt: skip
     assert [g.size for g in first.items] == [3]
     assert first.next_cursor is not None
     async with async_session_factory()() as session:
         second = await service.groups(
-            session, project, AsyncMock(), level='image', purpose='dedup', min_size=2, has_holdout=None,
+            session, project, level='image', purpose='dedup', min_size=2, has_holdout=None,
             cursor=first.next_cursor, limit=1,
         )  # fmt: skip
     assert [g.size for g in second.items] == [2]
     assert second.next_cursor is None
     async with async_session_factory()() as session:
-        detail = await service.group(
-            session,
-            project,
-            AsyncMock(search=AsyncMock(return_value={'aggregations': {'held': {'buckets': []}}})),
-            'image',
-            uuid.UUID(first.items[0].group_id),
-        )
+        detail = await service.group(session, project, 'image', uuid.UUID(first.items[0].group_id))
     assert {m.member_id for m in detail.members} == {lib.wire(n) for n in ('a1', 'a2', 'a3')}
     assert sum(m.is_representative for m in detail.members) == 1
     async with async_session_factory()() as session:
@@ -147,7 +140,7 @@ async def test_another_projects_runs_and_groups_are_not_found(pg, project) -> No
     assert missing.value.status_code == 404
     async with async_session_factory()() as session:
         page = await service.groups(
-            session, other, AsyncMock(), level='image', purpose='dedup', min_size=2, has_holdout=None,
+            session, other, level='image', purpose='dedup', min_size=2, has_holdout=None,
             cursor=None, limit=10,
         )  # fmt: skip
     assert page.items == []
@@ -157,7 +150,7 @@ async def test_a_bad_cursor_is_422(project) -> None:
     async with async_session_factory()() as session:
         with pytest.raises(RequestRejectedError) as bad:
             await service.groups(
-                session, project, AsyncMock(), level='image', purpose='dedup', min_size=2, has_holdout=None,
+                session, project, level='image', purpose='dedup', min_size=2, has_holdout=None,
                 cursor='not-a-cursor', limit=10,
             )  # fmt: skip
     assert bad.value.status_code == 422
