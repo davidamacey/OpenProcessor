@@ -20,7 +20,8 @@ from src.db.repos.vectors import VectorRow
 
 
 PROJECT = uuid.uuid4()
-SPACE = SimpleNamespace(target='item', space_key='pe_core_l14_336_v1')
+SPACE_ID = uuid.uuid4()
+SPACE = SimpleNamespace(id=SPACE_ID, target='item', space_key='pe_core_l14_336_v1')
 TABLE = vector_ddl.qualified(7, 'item', 'pe_core_l14_336_v1')
 
 
@@ -107,16 +108,18 @@ def test_replace_stages_then_deletes_the_old_vectors_then_inserts_from_the_stagi
     _replace([VectorRow(5, [0.5, 0.25], 3), VectorRow(2, [1.0, 0.0], 4)], session)
 
     kinds = [k for k, _ in session.log]
-    assert kinds == ['sql', 'copy', 'staged', 'staged', 'sql', 'sql', 'sql']
-    create, delete, insert, clear = session.sql()
+    assert kinds == ['sql', 'copy', 'staged', 'staged', 'sql', 'sql', 'sql', 'sql']
+    create, delete, insert, gaps, clear = session.sql()
     assert create == vectors.CREATE_STAGING
     assert delete.startswith(f'DELETE FROM {TABLE} WHERE subject_key = ANY(')
     assert insert.startswith(f'INSERT INTO {TABLE} ')
     assert 'FROM vector_staging' in insert
+    assert gaps == vectors.delete_gaps_sql()
     assert clear == vectors.CLEAR_STAGING
     staged = [v for k, v in session.log if k == 'staged']
     assert staged == [(5, 3, '[0.5,0.25]'), (2, 4, '[1.0,0.0]')]
     assert session.log[4][1][1] == {'keys': [2, 5]}  # sorted keys: one ordered pass over the pkey
+    assert session.log[6][1][1] == {'space': SPACE_ID, 'keys': [2, 5]}
 
 
 def test_a_key_given_twice_keeps_its_last_vector() -> None:
@@ -143,6 +146,7 @@ def test_has_current_vector_probes_the_table_by_key_and_revision() -> None:
 
 
 BOX_SPACE = SimpleNamespace(
+    id=SPACE_ID,
     vector_table=vector_ddl.qualified(7, 'box', 'pe_core_l14_336_v1'),
     space_key='pe_core_l14_336_v1',
 )

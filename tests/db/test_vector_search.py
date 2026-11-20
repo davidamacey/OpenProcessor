@@ -403,6 +403,18 @@ def test_the_writers_probe_and_delete_the_vector_table_by_its_primary_key(
         )
     assert f'Index Scan using {_bare(table)}_pkey' in delete or 'Bitmap' in delete, delete
     assert f'Seq Scan on {_bare(table)}' not in delete, delete
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        gaps = '\n'.join(
+            r[0]
+            for r in conn.execute(
+                'EXPLAIN '
+                + vectors.delete_gaps_sql()
+                .replace(':space', '%s')
+                .replace('CAST(:keys AS bigint[])', '%s'),
+                (space.id, [3, 4, 5]),
+            )
+        )
+    assert 'vector_gaps_pkey' in gaps, gaps
 
 
 def test_the_box_revision_read_probes_box_state_and_item_state_by_key(

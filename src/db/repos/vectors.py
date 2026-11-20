@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import text
 
 from src.db.models.items import VectorGap
-from src.db.repos.embedding_spaces import get_space
+from src.db.repos.embedding_spaces import SpaceRow, get_space
 from src.db.repos.upserts import upsert_distinct
 from src.db.vector_ddl import SpaceName, qualified_of
 from src.db.vector_names import checked_table
@@ -155,15 +155,24 @@ async def _copy_staged(session: AsyncSession, rows: Iterable[tuple[int, int, str
             await copy.write_row(row)
 
 
+def delete_gaps_sql() -> str:
+    """Forget why subjects had no vector once they have one: the primary key ``(space_id, subject_key)``."""
+    return (
+        'DELETE FROM vector_gaps WHERE space_id = :space '
+        'AND subject_key = ANY(CAST(:keys AS bigint[]))'
+    )
+
+
 async def _replace_in(
     session: AsyncSession,
     project_id: uuid.UUID,
+    space_id: uuid.UUID,
     table: str,
     rows: Sequence[tuple[int, int, Sequence[float]]],
 ) -> int:
     """Stage ``(subject_key, input_rev, embedding)`` rows, delete the old vectors of their subjects
     and insert the new ones, in the caller's transaction; the rows written. A key given twice keeps
-    its last vector."""
+    its last vector. The gaps that said why the subjects had no vector go with it."""
     latest = {key: (key, rev, vector_literal(vector)) for key, rev, vector in rows}
     await _copy_staged(session, latest.values())
     await session.execute(text(delete_by_keys_sql(table)), {'keys': sorted(latest)})
@@ -171,6 +180,7 @@ async def _replace_in(
         text(move_staging_sql(table)).execution_options(preserve_rowcount=True),
         {'project': project_id},
     )
+    await session.execute(text(delete_gaps_sql()), {'space': space_id, 'keys': sorted(latest)})
     await session.execute(text(CLEAR_STAGING))
     return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
 
@@ -179,7 +189,7 @@ async def replace_vectors(
     session: AsyncSession,
     project_id: uuid.UUID,
     lock_key: int,
-    space: SpaceName,
+    space: SpaceRow,
     rows: Sequence[VectorRow],
 ) -> int:
     """Store the vectors of ``rows`` in the space's table, each replacing the one the subject had
@@ -192,6 +202,7 @@ async def replace_vectors(
     return await _replace_in(
         session,
         project_id,
+        space.id,
         qualified_of(lock_key, space),
         [(r.subject_key, r.input_rev, r.embedding) for r in rows],
     )
@@ -233,7 +244,7 @@ async def replace_box_vectors(
     live = [(r.box_key, r.input_rev, by_key[r.box_key]) for r in revisions]
     if not live:
         return 0
-    return await _replace_in(session, project_id, table, live)
+    return await _replace_in(session, project_id, space.id, table, live)
 
 
 async def has_current_vector(
