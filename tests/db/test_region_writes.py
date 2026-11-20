@@ -21,6 +21,7 @@ from src.db.repos.claims import append_claims
 from src.db.repos.region_results import (
     NewBox,
     RegionItemResult,
+    pending_region_items,
     pending_region_statement,
     prepare_region_write,
 )
@@ -131,6 +132,40 @@ def test_the_worker_poll_reads_the_pending_index(seeded: Any, parents: tuple[str
     assert 'ix_item_region_results_pending' in plan, plan
     assert 'uq_region_boxes_item_box' in plan, plan
     assert 'Seq Scan' not in plan, plan
+
+
+@pytest.mark.asyncio
+async def test_the_poll_skips_items_outside_the_profiles_parent_classes(seeded: Any) -> None:
+    """An item seeded under an earlier scope stays out of the poll: only a proposal (or class) name
+    in the parents, whatever its case, is polled."""
+    pg, project, photo_key, item_key, det = seeded
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        other = item(conn, project, photo_key, 'i1')
+        detection(conn, project, photo_key, other, det)
+        for key, name in ((item_key, 'CAR'), (other, 'person')):
+            conn.execute(
+                'UPDATE detections SET proposal_name = %s WHERE item_key = %s', (name, key)
+            )
+            conn.execute(
+                'INSERT INTO item_region_results (item_key, project_id, analyser_id, status) '
+                "VALUES (%s, %s, %s, 'pending_detection')",
+                (key, project, det),
+            )
+    async with async_session_factory()() as session, project_tx(session, project):
+        await apply(  # the poll joins item_state: fold the two items
+            session,
+            project,
+            item_keys=[item_key, other],
+            context=await fold_context(session, project),
+        )
+
+    async def polled(parents: tuple[str, ...]) -> set[int]:
+        async with async_session_factory()() as session, project_tx(session, project):
+            found = await pending_region_items(session, project, limit=10, parent_classes=parents)
+        return {p.item_key for p in found}
+
+    assert await polled(('car',)) == {item_key}
+    assert await polled(()) == {item_key, other}
 
 
 def _state(pg: Any, item_key: int) -> dict[str, Any]:

@@ -7,15 +7,18 @@ include them.
 
 from __future__ import annotations
 
+import re
+import uuid
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
+from sqlalchemy.dialects import postgresql
 
-from scripts.curation.worker.cascade import _build_pending_query
 from src.config import get_region_fields
 from src.config.region_state import RegionStatus
+from src.db.repos.region_results import pending_region_statement
 from src.services.curation import ops_metrics_refresh, region_eval_data
 from src.services.training.preflight_checks import count_pending_ingest
 
@@ -38,9 +41,16 @@ def _status_terms(node: Any) -> list[set[str]]:
     return found
 
 
-def test_the_worker_pending_query_names_only_current_statuses() -> None:
-    (terms,) = _status_terms(_build_pending_query())
-    assert terms == {RegionStatus.PENDING_DETECTION.value, RegionStatus.PENDING_VERIFICATION.value}
+def test_the_worker_pending_statement_names_only_current_statuses() -> None:
+    compiled = pending_region_statement(uuid.uuid4(), limit=1).compile(
+        dialect=postgresql.psycopg.dialect(),
+        compile_kwargs={'render_postcompile': True},
+    )
+    (listed,) = re.findall(r'item_region_results\.status IN \(([^)]*)\)', str(compiled))
+    assert {s.strip().strip("'") for s in listed.split(',')} == {
+        RegionStatus.PENDING_DETECTION.value,
+        RegionStatus.PENDING_VERIFICATION.value,
+    }
 
 
 def test_the_queue_depth_aggregations_name_only_current_statuses() -> None:

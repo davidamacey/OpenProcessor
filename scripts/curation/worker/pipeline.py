@@ -50,7 +50,6 @@ class PipelineContext:
 
     args: argparse.Namespace
     stop_event: asyncio.Event
-    opensearch: Any
     started_at: float
     region_embed_engine: Any
     project_registry: Any

@@ -48,7 +48,7 @@ def _ctx(pe: Any) -> SimpleNamespace:
 def _record_writes(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     written: list[list[str]] = []
 
-    async def bulk_update(_opensearch: Any, tasks: list[_ItemTask]) -> tuple[int, int]:
+    async def bulk_update(tasks: list[_ItemTask]) -> tuple[int, int]:
         written.append([t.crop_id for t in tasks])
         return len(tasks), 0
 

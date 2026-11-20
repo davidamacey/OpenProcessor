@@ -426,61 +426,50 @@ def _task() -> _ItemTask:
 
 
 @pytest.mark.asyncio
-async def test_a_write_carries_the_identity_of_the_call_not_of_the_runtime_at_write_time() -> None:
-    """An item called the old endpoint, then a swap happened before its
-    write flushed: the write must still name the endpoint that answered."""
-    from curation.occ_fakes import make_bulk_response, make_bulk_update_item, make_mget_response
-    from src.config import get_region_fields
+async def test_a_write_carries_the_identity_of_the_call_not_of_the_runtime_at_write_time(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """An item called the old model, then a swap happened before its
+    write flushed: the class opinion must still name the model that answered
+    (the record keeps the model as the opinion's analyser)."""
+    from curation.record_stand_in import RecordStandIn
 
-    F = get_region_fields()
+    record = RecordStandIn({'c1': {'region_status': 'pending_detection'}})
+    record.install(monkeypatch)
     task = _task()
-    task.update_doc = {F.status: 'detected', F.count: 1}
+    task.update_doc = {
+        'region_status': 'detected',
+        'class_source': 'vlm',
+        'class_name': 'car',
+    }
     task.mark_vlm_called(VlmIdentity('old@3', 'org/old-model'))
 
-    async def _mget(*, body: dict[str, Any]) -> dict[str, Any]:
-        return make_mget_response({d['_id']: {F.status: 'pending_detection'} for d in body['docs']})
+    written, _ = await _bulk_update([task])
 
-    async def _bulk(*, body: list[dict[str, Any]], **_kw: Any) -> dict[str, Any]:
-        return make_bulk_response(
-            [make_bulk_update_item(a['update']['_id'], status=200) for a in body[0::2]]
-        )
-
-    opensearch = MagicMock()
-    opensearch.mget = AsyncMock(side_effect=_mget)
-    opensearch.bulk = AsyncMock(side_effect=_bulk)
-    written, _ = await _bulk_update(opensearch, [task])
     assert written == 1
-    assert opensearch.bulk.await_args is not None
-    doc = opensearch.bulk.await_args.kwargs['body'][1]['doc']
-    assert doc['vlm_endpoint'] == 'old@3'
-    assert doc['vlm_model'] == 'org/old-model'
+    assert ('vlm', 'org/old-model', '1') in record.analysers.values()
+    (opinion,) = record.writes_of('c1')[0].table('class_opinions')
+    assert opinion['outcome'] == 'matched'
+    assert opinion['analyser_id'] == next(
+        k for k, v in record.analysers.items() if v == ('vlm', 'org/old-model', '1')
+    )
 
 
 @pytest.mark.asyncio
-async def test_an_item_that_never_called_the_vlm_is_stamped_with_no_endpoint() -> None:
-    from curation.occ_fakes import make_bulk_response, make_bulk_update_item, make_mget_response
-    from src.config import get_region_fields
+async def test_an_item_that_never_called_the_vlm_is_stamped_with_no_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from curation.record_stand_in import RecordStandIn
 
-    F = get_region_fields()
+    record = RecordStandIn({'c1': {'region_status': 'pending_detection'}})
+    record.install(monkeypatch)
     task = _task()
-    task.update_doc = {F.status: 'detected', F.count: 1}
+    task.update_doc = {'region_status': 'detected'}
 
-    async def _mget(*, body: dict[str, Any]) -> dict[str, Any]:
-        return make_mget_response({d['_id']: {F.status: 'pending_detection'} for d in body['docs']})
+    await _bulk_update([task])
 
-    async def _bulk(*, body: list[dict[str, Any]], **_kw: Any) -> dict[str, Any]:
-        return make_bulk_response(
-            [make_bulk_update_item(a['update']['_id'], status=200) for a in body[0::2]]
-        )
-
-    opensearch = MagicMock()
-    opensearch.mget = AsyncMock(side_effect=_mget)
-    opensearch.bulk = AsyncMock(side_effect=_bulk)
-    await _bulk_update(opensearch, [task])
-    assert opensearch.bulk.await_args is not None
-    doc = opensearch.bulk.await_args.kwargs['body'][1]['doc']
-    assert 'vlm_endpoint' not in doc
-    assert 'vlm_model' not in doc
+    assert record.writes_of('c1')[0].table('class_opinions') == []
+    assert not any(kind == 'vlm' for kind, _name, _version in record.analysers.values())
 
 
 @pytest.mark.asyncio

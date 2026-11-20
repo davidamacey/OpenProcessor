@@ -21,11 +21,9 @@ from sqlalchemy import (
     ARRAY,
     BigInteger,
     Integer,
-    String,
     and_,
     bindparam,
     delete,
-    exists,
     func,
     literal,
     select,
@@ -40,7 +38,7 @@ from src.db.models.item_state import ItemStateRow
 from src.db.models.items import Detection, Item, ItemRegionResult
 from src.db.models.photos import Photo
 from src.db.repos.claims import load_claims_for_items
-from src.db.repos.items import lock_items
+from src.db.repos.items import in_parent_classes, lock_items
 from src.db.repos.results import ResultWrite
 from src.db.repos.upserts import any_of
 from src.domain import region_boxes as box_elements
@@ -406,14 +404,8 @@ def pending_region_statement(
     if busy:
         statement = statement.where(~any_of(Item.crop_id, sorted({to_uuid(c) for c in busy})))
     if parent_classes:
-        wanted = [p.lower() for p in parent_classes]
-        by_proposal = exists().where(
-            Detection.item_key == ItemRegionResult.item_key,
-            Detection.project_id == project_id,
-            any_of(func.lower(Detection.proposal_name, type_=String), wanted),
-        )
         statement = statement.where(
-            any_of(func.lower(ProjectClass.name, type_=String), wanted) | by_proposal
+            in_parent_classes(project_id, [p.lower() for p in parent_classes])
         )
     return statement
 

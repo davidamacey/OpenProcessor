@@ -15,13 +15,12 @@ from __future__ import annotations
 # ruff: noqa: E402
 from typing import TYPE_CHECKING, Any
 
-from src.config import get_region_fields
-from src.config.region_state import RegionStatus
+from src.clients import photo_path
+from src.clients.storage.roots import RootNotConfiguredError
+from src.config.project_context import current_project_id
 from src.core.logging import get_logger
-from src.domain.region_boxes import read_boxes
-from src.services.curation.class_write_guard import CLASS_GUARD_SOURCE_FIELDS, class_state_token
-from src.services.curation.over_limit_memo import MEMO, bound_project_box_vector_paths
-from src.services.curation.region_scope import parent_classes_clause
+from src.db.repos.region_results import PendingRegionItem, pending_region_items
+from src.db.session import async_session_factory, project_tx
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.services.detection.profile_registry import get_active_region_profile
 
@@ -31,168 +30,70 @@ logger = get_logger('curation_worker')
 
 from scripts.curation.worker.state import _ItemTask
 from scripts.curation.worker.verify_policy import project_region_verify
-from src.config.curation_accessors import items_index
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
-
     from scripts.curation.worker.client import SegmenterClient
     from scripts.curation.worker.region_cuts import ItemCuts
 
 
-def _build_pending_query(exclude_ids: list[str] | None = None) -> dict[str, Any]:
-    """Crops needing the worker's attention: pending detection or pending verification.
-
-    Skips crops whose region status is already terminal so we never
-    overwrite a human or detector verdict on a re-run.
-
-    Deliberately **not** filtered on ``test_holdout`` (P0-3): this query
-    feeds the whole worker pipeline, which writes region fields
-    unconditionally for every fetched crop. Excluding holdout crops here
-    would silently starve them of region detection too, violating the
-    region-fields-stay-unconditional rule. The test_holdout guard for
-    this worker is scoped to the class-field write path only — see
-    ``pipeline._should_classify`` (checks ``task.test_holdout``).
-
-    None of these clauses score, so they belong in filter context
-    (cacheable, no scoring pass) rather than ``must``. ``exclude_ids`` —
-    the caller's in-flight set — is pushed server-side via
-    ``must_not: {ids: ...}`` instead of being filtered out in Python
-    after over-fetching ``batch_size + len(in_flight)`` docs. Items outside
-    the profile's ``parent_classes`` are skipped even if seeded pending.
-    """
-    F = get_region_fields()
-    query: dict[str, Any] = {
-        'bool': {
-            'filter': [
-                {'exists': {'field': 'image_path'}},
-                {'exists': {'field': 'bbox_norm'}},
-                {
-                    'terms': {
-                        F.status: [
-                            RegionStatus.PENDING_DETECTION,
-                            RegionStatus.PENDING_VERIFICATION,
-                        ]
-                    }
-                },
-            ],
-        },
-    }
-    profile = get_active_region_profile()
-    scope = parent_classes_clause(profile.parent_classes) if profile is not None else None
-    if scope is not None:
-        query['bool']['filter'].append(scope)
-    if exclude_ids:
-        query['bool']['must_not'] = [{'ids': {'values': exclude_ids}}]
-    return query
+def _photo_path(item: PendingRegionItem) -> str:
+    """The stored photo's absolute path, or ``''`` for a key no root serves: the stage reports
+    that photo as unreadable, as it always did for a path it cannot read."""
+    try:
+        return str(photo_path.key_path(item.storage_key))
+    except (photo_path.UnservablePathError, RootNotConfiguredError) as exc:
+        logger.warning('region_photo_unservable', crop_id=item.crop_id, error=str(exc))
+        return ''
 
 
-async def _search_pending(
-    opensearch: AsyncOpenSearch, batch_size: int, exclude_ids: list[str]
-) -> list[dict[str, Any]]:
-    """One page of pending crops, oldest first (``_source`` is an explicit includes list: the
-    worker needs bbox/class fields for every task it dispatches, and the ``assist`` attributes
-    for the nested-document count)."""
-    F = get_region_fields()
-    body = {
-        'size': batch_size,
-        '_source': [
-            'crop_id',
-            'image_id',
-            'image_path',
-            'bbox_norm',
-            F.status,
-            F.revision,
-            F.box_seq,
-            F.boxes,
-            'class_name',
-            'proposal_name',
-            'class_source',
-            'class_validated',
-            'confidence',
-            'request_id',
-            'test_holdout',
-            'region_run_verify',
-            'region_run_id',
-            'assist',
-            *CLASS_GUARD_SOURCE_FIELDS,
-        ],
-        'track_total_hits': False,
-        'query': _build_pending_query(exclude_ids=exclude_ids),
-        'sort': [{'created_at': {'order': 'asc', 'unmapped_type': 'date'}}, {'crop_id': 'asc'}],
-    }
-    resp = await opensearch.search(index=items_index(), body=body)
-    return (resp.get('hits') or {}).get('hits') or []
+def _task(item: PendingRegionItem, policy_verify: str, project: Any) -> _ItemTask:
+    # Holdout items are fetched too: region detection is unconditional, the holdout guards only
+    # the class question (``pipeline._should_classify``).
+    return _ItemTask(
+        crop_id=item.crop_id,
+        image_id=item.image_id,
+        image_path=_photo_path(item),
+        item_bbox_norm=item.bbox,
+        region_status=item.status,
+        class_name=item.class_name or '',
+        proposal_name=item.proposal_name or '',
+        class_source=item.class_source or '',
+        class_confidence=item.class_confidence or 0.0,
+        class_validated=item.class_validated,
+        test_holdout=item.holdout,
+        stored_boxes=list(item.boxes),
+        region_revision=item.region_revision,
+        region_box_seq=item.box_seq,
+        policy_verify=policy_verify,
+        project=project,
+    )
 
 
 async def _fetch_pending(
-    opensearch: AsyncOpenSearch,
     *,
     batch_size: int,
     exclude_ids: list[str] | None = None,
     project: Any = None,
 ) -> list[_ItemTask]:
-    """Pull up to ``batch_size`` pending crops, oldest first.
-
-    ``track_total_hits: False`` (the exact match count is never
-    read here) and a ``crop_id`` sort tiebreaker for stable ordering
-    among same-``created_at`` crops. ``_source`` stays an explicit
-    includes list (unlike the VLM worker's ids-only fetch) — this
-    worker needs bbox/class fields for every task it dispatches.
-    """
-    F = get_region_fields()
-    over_limit = 0
-    while True:
-        hits = await _search_pending(
-            opensearch, batch_size, [*(exclude_ids or []), *MEMO.excluded()]
+    """Up to ``batch_size`` items of the bound project the region stage owes a pass, in key order,
+    the in-flight crops (``exclude_ids``) left out; items outside the active profile's
+    ``parent_classes`` are not fetched. One read of the record
+    (:func:`~src.db.repos.region_results.pending_region_items`); the session closes before the
+    policy is read."""
+    profile = get_active_region_profile()
+    parents = profile.parent_classes if profile is not None else ()
+    project_id = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project_id):
+        items = await pending_region_items(
+            session,
+            project_id,
+            limit=batch_size,
+            busy=exclude_ids or (),
+            parent_classes=sorted(parents),
         )
-        if not hits:
-            break
-        hits, over = MEMO.split(hits, await bound_project_box_vector_paths())
-        over_limit += len(over)
-        # A page of nothing but over-limit items says nothing about the work behind it.
-        if hits or len(over) < batch_size:
-            break
-    if over_limit:
-        logger.warning('region_worker_skipped_over_nested_limit', items=over_limit)
-    policy_verify = await project_region_verify() if hits else 'vlm'
-    tasks: list[_ItemTask] = []
-    for h in hits:
-        src = h.get('_source') or {}
-        bbox = src.get('bbox_norm')
-        if not bbox or len(bbox) != 4:
-            continue
-        tasks.append(
-            _ItemTask(
-                crop_id=h['_id'],
-                image_id=str(src.get('image_id') or ''),
-                image_path=str(src.get('image_path') or ''),
-                item_bbox_norm=(
-                    float(bbox[0]),
-                    float(bbox[1]),
-                    float(bbox[2]),
-                    float(bbox[3]),
-                ),
-                region_status=src.get(F.status),
-                class_name=str(src.get('class_name') or ''),
-                proposal_name=str(src.get('proposal_name') or ''),
-                class_source=str(src.get('class_source') or ''),
-                class_confidence=float(src.get('confidence') or 0.0),
-                class_validated=bool(src.get('class_validated') or False),
-                test_holdout=bool(src.get('test_holdout') or False),
-                stored_boxes=read_boxes(src, F),
-                region_revision=int(src.get(F.revision) or 0),
-                region_box_seq=int(src.get(F.box_seq) or 0),
-                request_id=str(src.get('request_id') or '-'),
-                class_token=class_state_token(src),
-                region_run_verify=src.get('region_run_verify'),
-                region_run_id=src.get('region_run_id'),
-                policy_verify=policy_verify,
-                project=project,
-            )
-        )
-    return tasks
+    policy_verify = await project_region_verify() if items else 'vlm'
+    return [_task(item, policy_verify, project) for item in items]
 
 
 # fetch_pending_multi_project lives in fairness.py (700 LOC ceiling).

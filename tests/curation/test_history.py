@@ -253,14 +253,18 @@ class TestRegionChain:
 # =============================================================================
 
 
-async def _run_curation_worker_case() -> list[dict[str, Any]]:
-    from curation.occ_fakes import make_bulk_response, make_bulk_update_item, make_mget_response
+async def _run_curation_worker_case(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """The class opinions one worker write appends (the record keeps history as rows)."""
+    from curation.record_stand_in import RecordStandIn
     from scripts.curation.worker.bulk_writer import _bulk_update
     from scripts.curation.worker.state import _ItemTask
     from src.config import get_region_fields
-    from src.services.curation.class_write_guard import class_state_token
 
     F = get_region_fields()
+    record = RecordStandIn(
+        {'crop-1': {F.status: 'pending', 'class_name': 'class_a', 'class_source': 'item_model'}}
+    )
+    record.install(monkeypatch)
     t = _ItemTask(
         project=current_project().record,
         crop_id='crop-1',
@@ -279,40 +283,20 @@ async def _run_curation_worker_case() -> list[dict[str, Any]]:
         F.status: 'detected',
     }
 
-    source = {
-        'class_id': 5,
-        'class_name': 'class_a',
-        'class_source': 'item_model',
-        'class_validated': False,
-        # Still in the pending state the task was fetched in.
-        F.status: 'pending',
-    }
-    # ... and the class state it was fetched in.
-    t.class_token = class_state_token(source)
-
-    from unittest.mock import AsyncMock
-
-    opensearch = AsyncMock()
-    opensearch.mget = AsyncMock(return_value=make_mget_response({'crop-1': source}))
-    opensearch.bulk = AsyncMock(
-        return_value=make_bulk_response([make_bulk_update_item('crop-1', status=200)])
-    )
-
-    n_written, _n_skipped = await _bulk_update(opensearch, [t])
+    n_written, _n_skipped = await _bulk_update([t])
     assert n_written == 1
-    assert opensearch.bulk.await_args is not None
-    bulk_body = opensearch.bulk.await_args.kwargs['body']
-    written_doc = bulk_body[1]['doc']
-    return written_doc.get('class_id_history') or []
+    return record.writes_of('crop-1')[0].table('class_opinions')
 
 
 @pytest.mark.asyncio
-async def test_curation_worker_appends_history() -> None:
-    history = await _run_curation_worker_case()
-    assert history, 'curation worker: no class_id_history entry was written'
-    assert history[-1]['writer'] == 'region_worker'
-    assert history[-1]['class_id'] == 5
-    assert history[-1]['class_source'] == 'item_model'
+async def test_curation_worker_appends_history(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A worker's class answer is one appended class_opinions row: the earlier
+    # opinions stay (no document to overwrite), so the history is the rows.
+    opinions = await _run_curation_worker_case(monkeypatch)
+    assert len(opinions) == 1, 'curation worker: no class opinion was appended'
+    assert opinions[0]['source'] == 'vlm'
+    assert opinions[0]['outcome'] == 'matched'
+    assert opinions[0]['class_name'] == 'camaro'
 
 
 if __name__ == '__main__':

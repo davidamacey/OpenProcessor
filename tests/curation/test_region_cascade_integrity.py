@@ -28,7 +28,8 @@ from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK, PromptPack
 if TYPE_CHECKING:
     from pathlib import Path
 
-from curation.region_cascade_helpers import _accept, _drive_worker, _FakeOpenSearch, _item, _profile
+from curation.record_stand_in import RecordStandIn
+from curation.region_cascade_helpers import _accept, _drive_worker, _item, _profile
 
 
 pytestmark = pytest.mark.usefixtures('reference_region_profile')
@@ -48,11 +49,11 @@ class TestRunnerUsesDeploymentPromptPack:
         from src.services.labeling import vlm_prompts as vlm_prompts_mod
 
         monkeypatch.setattr(vlm_prompts_mod, 'active_prompt_pack', lambda *_a, **_k: pack)
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         mocks = await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=RegionCandidate(bbox_norm=(0.3, 0.6, 0.6, 0.75), score=0.9, source='det'),
             segmenter=None,
             reply=_accept(),
@@ -69,29 +70,14 @@ _CANONICAL = re.compile(r'^[^:@\s]+:[^:@\s][^@\s]*$')
 
 class TestOnePassPerItem:
     @pytest.mark.asyncio
-    @pytest.mark.parametrize(
-        ('search_delay', 'lag_searches'),
-        [
-            # Refresh lag: the write isn't searchable for a few polls.
-            (0.0, 5),
-            # A search in flight while the write lands returns pre-write state.
-            (0.15, 0),
-        ],
-    )
     async def test_item_detected_and_verified_once(
-        self,
-        tmp_path: Path,
-        monkeypatch: pytest.MonkeyPatch,
-        search_delay: float,
-        lag_searches: int,
+        self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        fake_os = _FakeOpenSearch(
-            {'c1': _item()}, search_delay=search_delay, lag_searches=lag_searches
-        )
+        record = RecordStandIn({'c1': _item()})
         mocks = await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=RegionCandidate(bbox_norm=(0.3, 0.6, 0.6, 0.75), score=0.9, source='det'),
             segmenter=None,
             reply=_accept(),
@@ -103,24 +89,23 @@ class TestOnePassPerItem:
             for c in call.args[0]
         ]
         assert verified == ['c1']
-        assert len(fake_os.writes) == 1
+        (write,) = record.writes
 
-        F = get_region_fields()
-        doc = fake_os.live['c1']
         det = _profile().detector_model
-        assert doc[F.status] == 'detected'
-        assert doc[F.boxes][0]['text'] == 'DNV20'
-        assert doc[F.boxes][0]['state'] == 'accepted'
-        assert doc[F.detector_chain] == [f'{det}:hit', f'{det}:combined_verify_ok']
+        assert write.status == 'detected'
+        assert [t['text'] for t in write.boxes[0]['texts']] == ['DNV20']
+        assert write.boxes[0]['state'] == 'accepted'
+        assert write.result['detector_chain'] == [f'{det}:hit', f'{det}:combined_verify_ok']
 
     @pytest.mark.asyncio
-    async def test_stale_write_is_dropped_by_the_writer(self) -> None:
-        """Backstop: a result computed from a pending state the doc has
+    async def test_stale_write_is_dropped_by_the_writer(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Backstop: a result computed from a pending state the item has
         already left (a duplicate consumer, or a human edit) never lands."""
         F = get_region_fields()
-        fake_os = _FakeOpenSearch(
-            {'c1': {**_item(), F.status: 'detected'}}, search_delay=0.0, lag_searches=0
-        )
+        record = RecordStandIn({'c1': {**_item(), F.status: 'detected'}})
+        record.install(monkeypatch)
         task = _ItemTask(
             project=current_project().record,
             crop_id='c1',
@@ -132,9 +117,9 @@ class TestOnePassPerItem:
         )
         task.update_doc = {F.status: 'detected', F.reason: 'again'}
         task.detection_trace = ['det:hit']
-        n_written, _ = await _bulk_update(fake_os, [task])
+        n_written, _ = await _bulk_update([task])
         assert n_written == 0
-        assert fake_os.writes == []
+        assert record.writes == []
 
 
 class TestChainFormatMatchesReaders:
@@ -145,17 +130,17 @@ class TestChainFormatMatchesReaders:
         from src.routers.curation.regions import _training_candidate_query
 
         profile = _profile()
-        fake_os = _FakeOpenSearch({'c1': _item()}, search_delay=0.0, lag_searches=0)
+        record = RecordStandIn({'c1': _item()})
         await _drive_worker(
             tmp_path,
             monkeypatch,
-            fake_os=fake_os,
+            record=record,
             primary=None,
             segmenter=RegionCandidate(bbox_norm=(0.3, 0.6, 0.6, 0.75), score=0.8, source='seg'),
             reply=_accept(),
         )
         F = get_region_fields()
-        chain = fake_os.live['c1'][F.detector_chain]
+        chain = record.writes_of('c1')[-1].result['detector_chain']
         assert chain == [
             f'{profile.detector_model}:miss',
             'vlm_visible:yes',

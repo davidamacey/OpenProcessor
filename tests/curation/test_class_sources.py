@@ -183,6 +183,9 @@ _DYNAMIC_WRITES: dict[str, str | None] = {
     # Label import: caller-chosen, default 'external_label'.
     'label_source': 'external_label',
     'item.class_source': None,
+    # The region worker's poll: the record's source of the item, read into the task (no write).
+    'r.class_source': None,
+    "item.class_source or ''": None,
     # The audit draw's lock check passes the folded state's source to is_locked_class: a read.
     'state.class_source': None,
     # The crop gate's lock check builds a read-only doc from the task.

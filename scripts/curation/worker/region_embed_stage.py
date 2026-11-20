@@ -13,12 +13,10 @@ stored rectangle (the cut the ``embed`` reprocess scope makes) and answers one v
 never from the item-crop JPEG (a JPEG round trip moves the vector of a small box, #360). A photo
 is one engine call for all of its boxes; no picture reaches Python.
 
-Box ids are only final inside the write-time merge
-(:func:`~scripts.curation.worker.bulk_writer._merge` mints them against the
-live doc), so this stage keys its vectors by the box's pre-merge id
-(``_ItemTask.box_vectors``); the merge maps them onto the final ids and
-:func:`~scripts.curation.worker.bulk_writer._write_box_embeddings` writes
-them after the box list landed.
+Box ids are only final inside the write (``prepare_region_write`` plans them in
+the writer's transaction), so this stage keys its vectors by the box's pre-write
+id (``_ItemTask.box_vectors``); the writer maps them onto the final ids and
+stores them in the same transaction as the box list.
 """
 
 from __future__ import annotations

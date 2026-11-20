@@ -98,10 +98,11 @@ class FairnessScheduler:
         return self._poll_state.setdefault(slug, _ProjectPollState())
 
     def record_fetch_result(self, slug: str, n_fetched: int, *, now: float | None = None) -> None:
-        """Feed back one poll's result: empty polls back off, any work
-        keeps the project due every cycle."""
+        """Feed back one poll's result: an empty poll of a project with nothing in flight backs off,
+        any work (fetched, or in flight and left out of the poll) keeps the project due every cycle,
+        so an item released for a retry is polled again at once."""
         st = self._state_for(slug)
-        if n_fetched > 0:
+        if n_fetched > 0 or st.in_flight > 0:
             st.record_nonempty()
         else:
             st.record_empty(time.monotonic() if now is None else now)
@@ -234,7 +235,6 @@ async def liveness_loop(
 
 
 async def fetch_pending_multi_project(
-    opensearch: Any,
     *,
     registry: Any,
     scheduler: FairnessScheduler,
@@ -264,9 +264,7 @@ async def fetch_pending_multi_project(
 
     async def _fetch(plan: CyclePlan, n: int) -> int:
         with bind_project(plan.record):
-            got = await _fetch_pending(
-                opensearch, batch_size=n, exclude_ids=excluded, project=plan.record
-            )
+            got = await _fetch_pending(batch_size=n, exclude_ids=excluded, project=plan.record)
         tasks.extend(got)
         excluded.extend(t.crop_id for t in got)
         taken[plan.record.slug] = taken.get(plan.record.slug, 0) + len(got)

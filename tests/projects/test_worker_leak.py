@@ -277,15 +277,46 @@ class _CatalogVlm:
 
 @pytest.mark.asyncio
 async def test_detection_worker_keeps_every_read_and_write_in_its_project(
-    projects: dict[str, ProjectRecord],
-    world: tuple[AsyncOpenSearch, _RecordingTransport],
+    projects: dict[str, ProjectRecord], monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    client, transport = world
-    rejected_before = cross_project_access_count()
+    from curation.record_stand_in import RecordStandIn
+
+    from scripts.curation.worker import bulk_writer, cascade
+
+    status = get_region_fields().status
+    record = RecordStandIn(
+        {
+            f'{slug}-{i}': {status: 'pending_detection', 'bbox_norm': [0.1, 0.1, 0.5, 0.5]}
+            for slug in SLUGS
+            for i in range(7)
+        }
+    )
+    record.install(monkeypatch)
+    polled_as: list[str] = []
+    applied_as: list[tuple[str, int]] = []
+    poll, apply = cascade.pending_region_items, bulk_writer.apply
+
+    def bound_slug() -> str:
+        bound = try_current_project()
+        assert bound is not None, 'the worker touched the record unbound'
+        return bound.record.slug
+
+    async def scoped_poll(*a: Any, **kw: Any) -> list[Any]:
+        slug = bound_slug()
+        polled_as.append(slug)
+        items = await poll(*a, **{**kw, 'limit': 100})
+        return [i for i in items if i.crop_id.startswith(f'{slug}-')][: kw['limit']]
+
+    async def scoped_apply(*a: Any, **kw: Any) -> None:
+        before = len(record.writes)
+        await apply(*a, **kw)
+        applied_as.extend((bound_slug(), n) for n in range(before, len(record.writes)))
+
+    monkeypatch.setattr(cascade, 'pending_region_items', scoped_poll)
+    monkeypatch.setattr(bulk_writer, 'apply', scoped_apply)
     vlm = _CatalogVlm()
 
     tasks = await fetch_pending_multi_project(
-        client,
         registry=_Snapshot(list(projects.values())),
         scheduler=FairnessScheduler(),
         fetch_n=8,
@@ -328,27 +359,29 @@ async def test_detection_worker_keeps_every_read_and_write_in_its_project(
 
     # Interleave the two projects' items across concurrent consumers.
     await asyncio.gather(*(_consume(t) for t in sorted(tasks, key=lambda t: t.crop_id[-1])))
-    written, _ = await _bulk_update(client, tasks)
+    written, _ = await _bulk_update(tasks)
     assert written == len(tasks)
 
-    assert cross_project_access_count() == rejected_before
-    _assert_no_cross_project_calls(transport, projects)
-    owner = _index_owner(projects)
-    for index, doc_id, doc in transport.writes:
-        slug = owner[index]
-        assert doc_id.startswith(f'{slug}-'), f'{doc_id} written into {slug} index {index}'
+    # Every poll ran bound to a project, one per project at least.
+    assert set(polled_as) == set(SLUGS)
+    assert len(applied_as) == len(tasks)
+    for slug, n in applied_as:
+        write = record.writes[n]
+        assert write.crop_id.startswith(f'{slug}-'), f'{write.crop_id} written while {slug} bound'
         # Classified against its own project's catalog, never alpha's
-        # process-wide list: the name and registry id are that project's.
-        assert doc['class_name'] == CLASSES[slug][-1]
+        # process-wide list: the name is that project's.
+        (opinion,) = write.table('class_opinions')
+        assert opinion['class_name'] == CLASSES[slug][-1]
     for img_id, shown in vlm.prompts:
         assert shown == CLASSES[img_id.split('-')[0]], f'{img_id} saw {shown}'
 
 
 @pytest.mark.asyncio
-async def test_detection_writer_refuses_an_unowned_task(
-    world: tuple[AsyncOpenSearch, _RecordingTransport],
-) -> None:
-    client, transport = world
+async def test_detection_writer_refuses_an_unowned_task(monkeypatch: pytest.MonkeyPatch) -> None:
+    from curation.record_stand_in import RecordStandIn
+
+    record = RecordStandIn({'alpha-0': {get_region_fields().status: 'pending_detection'}})
+    record.install(monkeypatch)
     task = _ItemTask(
         crop_id='alpha-0',
         image_path='',
@@ -358,8 +391,8 @@ async def test_detection_writer_refuses_an_unowned_task(
     )
     task.update_doc = {get_region_fields().status: 'detected'}
     with pytest.raises(ValueError, match='has no project'):
-        await _bulk_update(client, [task])
-    assert transport.writes == []
+        await _bulk_update([task])
+    assert record.writes == []
 
 
 @pytest.mark.asyncio

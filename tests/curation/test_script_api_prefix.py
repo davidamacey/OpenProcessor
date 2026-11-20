@@ -146,7 +146,7 @@ async def test_worker_event_publisher_posts_to_the_bound_project(
 
     class _Task:
         crop_id = 'beta-item-1'
-        update_doc = {bulk_writer.get_region_fields().status: 'detected'}
+        update_doc = {'region_status': 'detected'}
 
     monkeypatch.setattr(bulk_writer, '_EVENT_API_URL', 'http://api')
     monkeypatch.setattr(bulk_writer, '_EVENT_CLIENT', _Client())

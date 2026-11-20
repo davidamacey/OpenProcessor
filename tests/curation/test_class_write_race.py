@@ -24,12 +24,7 @@ from _class_registry_fake import InMemoryRegistry
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config import CurationConfig, get_region_fields
 from src.config.curation_accessors import base_curation_config
-from src.config.project_context import current_project
-from src.services.curation.class_write_guard import (
-    CLASS_GUARD_SOURCE_FIELDS,
-    ClassWriteGuard,
-    class_state_token,
-)
+from src.services.curation.class_write_guard import ClassWriteGuard, class_state_token
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmClassPrediction
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
@@ -250,90 +245,3 @@ async def test_registry_reclassify_skips_item_touched_after_read(tmp_path: Path)
     docs = fake.docs(index)
     assert docs['t']['class_source'] == 'vlm_unmatched'
     assert docs['u']['class_source'] == 'vlm_reclassified'
-
-
-# ---------------------------------------------------------------- detection worker
-
-
-@pytest.mark.asyncio
-async def test_worker_fetch_requests_guard_fields_and_records_token() -> None:
-    from scripts.curation.worker.cascade import _fetch_pending
-
-    doc = {
-        'crop_id': 'w1',
-        'image_path': '/x.jpg',
-        'bbox_norm': [0.1, 0.1, 0.5, 0.5],
-        'created_at': '2026-01-01',
-        F.status: 'pending_detection',
-        'class_id': 3,
-        'class_source': 'det_model',
-    }
-    fake = QueryFakeOpenSearch({ITEMS: {'w1': doc}})
-    bodies: list[dict[str, Any]] = []
-    orig = fake.search
-
-    async def _search(**kw: Any) -> dict[str, Any]:
-        bodies.append(kw['body'])
-        return await orig(**kw)
-
-    fake.search = _search
-    [task] = await _fetch_pending(fake, batch_size=5)
-    assert set(CLASS_GUARD_SOURCE_FIELDS) <= set(bodies[0]['_source'])
-    assert task.class_token == class_state_token(doc)
-
-
-@pytest.mark.asyncio
-async def test_worker_drops_class_fields_when_class_changed_after_read() -> None:
-    from scripts.curation.worker.bulk_writer import _bulk_update
-    from scripts.curation.worker.state import _ItemTask
-    from src.config.curation_accessors import items_index
-
-    read = _discarded('w1') | {F.status: 'pending_detection'}
-    fake = QueryFakeOpenSearch({items_index(): {'w1': dict(read)}})
-    task = _ItemTask(
-        project=current_project().record,
-        crop_id='w1',
-        image_path='/x.jpg',
-        item_bbox_norm=(0.1, 0.1, 0.5, 0.5),
-        region_status='pending_detection',
-        class_name='',
-        group='',
-        class_token=class_state_token(read),
-    )
-    task.update_doc = {
-        F.status: 'detected',
-        'class_id': 7,
-        'class_name': 'sportscar',
-        'class_source': 'vlm',
-        'label_source': 'vlm',
-    }
-    _hook_mget(fake, lambda: _restored_by_undo(fake.docs(items_index())['w1']))
-    written, _skipped = await _bulk_update(fake, [task])
-
-    doc = fake.docs(items_index())['w1']
-    assert written == 1
-    assert doc[F.status] == 'detected'
-    assert (doc['class_id'], doc['class_source']) == (12, 'det_model')
-
-
-@pytest.mark.asyncio
-async def test_worker_writes_class_when_unchanged() -> None:
-    from scripts.curation.worker.bulk_writer import _bulk_update
-    from scripts.curation.worker.state import _ItemTask
-    from src.config.curation_accessors import items_index
-
-    read = _plain('w2') | {F.status: 'pending_detection'}
-    fake = QueryFakeOpenSearch({items_index(): {'w2': dict(read)}})
-    task = _ItemTask(
-        project=current_project().record,
-        crop_id='w2',
-        image_path='/x.jpg',
-        item_bbox_norm=(0.1, 0.1, 0.5, 0.5),
-        region_status='pending_detection',
-        class_name='',
-        group='',
-        class_token=class_state_token(read),
-    )
-    task.update_doc = {F.status: 'detected', 'class_id': 7, 'class_source': 'vlm'}
-    await _bulk_update(fake, [task])
-    assert fake.docs(items_index())['w2']['class_id'] == 7

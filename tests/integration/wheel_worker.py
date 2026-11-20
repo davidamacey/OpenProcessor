@@ -80,7 +80,6 @@ async def run_region_worker(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     *,
-    cluster: Any,
     records: list[ProjectRecord],
     segmenter: Callable[[], list[RegionCandidate]],
     done: Callable[[], bool],
@@ -96,7 +95,6 @@ async def run_region_worker(
     )
     monkeypatch.setattr(runner_mod, 'open_routed_pool', AsyncMock(return_value=pool))
     monkeypatch.setattr(runner_mod, 'sync_router', AsyncMock())
-    monkeypatch.setattr(runner_mod, 'make_script_opensearch', MagicMock(return_value=cluster))
     install_static_project_registry(monkeypatch, records)
 
     primary_det = MagicMock()
@@ -148,7 +146,6 @@ async def run_region_worker(
 
     args = parse_args(
         [
-            '--opensearch=http://os.invalid:9200',
             '--triton=triton.invalid:8001',
             '--segmenter-url=http://seg.invalid:8000',
             '--continuous',
