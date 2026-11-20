@@ -553,7 +553,7 @@ def test_select_items_pages_the_stored_result_in_order(
     async def by_ids(_session: Any, _project: Any, wanted: list[Any]) -> list[str]:
         return [str(w) for w in wanted]
 
-    monkeypatch.setattr('src.routers.curation.select.crop_records_by_ids', by_ids)
+    monkeypatch.setattr('src.routers.curation.select.crop_records_by_wire_ids', by_ids)
     monkeypatch.setattr(
         'src.routers.curation.select.serialize_records', lambda rs: [{'crop_id': r} for r in rs]
     )

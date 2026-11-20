@@ -288,3 +288,11 @@ def test_a_queue_of_an_unmoved_family_is_listed_unavailable_with_its_reason_neve
         assert tab['count'] == 0
         assert tab['count_unknown'] is False
     assert 'probe' in tabs['disagreements']['unavailable_reason']
+
+
+def test_the_imported_value_is_no_queue_but_filters_the_object_list(client) -> None:
+    assert 'imported' not in _rail(client)
+    assert client.get(f'{SCOPED}/review/imported').status_code == 404
+    listed = client.get(f'{SCOPED}/crops', params={'review_tab': 'imported', 'limit': 50})
+    assert listed.status_code == 200, listed.text
+    assert _ids(client, listed.json()['crops']) == {'i1'}

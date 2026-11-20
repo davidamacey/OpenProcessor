@@ -12,7 +12,6 @@ from __future__ import annotations
 import pytest
 from _embedding_registry_fake import DEFAULT_STATE_FIELDS
 
-from curation.crops_route_fakes import assert_not_moved, refusing_client
 from src.domain.ingest_class_sources import classifier_class_sources, is_classifier_class_source
 from src.services.curation.class_sources import (
     VLM_CATEGORY_SCORE,
@@ -26,12 +25,13 @@ from src.services.curation.wire import serialize_item
 MODEL_SOURCE = 'secondary_model'
 
 
-def test_vlm_low_conf_filter_waits_for_the_review_family(monkeypatch: pytest.MonkeyPatch) -> None:
-    # lane S2b moves the tab ids onto the record and restores the rule: select on the VLM's own
-    # confidence (a high detector score does not hide it) and ignore a stale VLM category
-    assert_not_moved(
-        refusing_client(monkeypatch), 'review', 'review_tab', review_tab='vlm_low_conf'
-    )
+def test_vlm_low_conf_filter_selects_on_the_vlm_confidence_not_the_detector_score() -> None:
+    from src.db.queries.item_filter import FilterScope, item_filter_sql
+    from src.domain.item_filter import ItemFilter
+
+    where = item_filter_sql(ItemFilter(review_tab='vlm_low_conf'), FilterScope()).where
+    assert "s.vlm_confidence IN ('medium', 'low')" in where, where
+    assert 'confidence <' not in where.replace('vlm_confidence', ''), where
 
 
 def test_vlm_label_serves_the_vlm_confidence() -> None:
