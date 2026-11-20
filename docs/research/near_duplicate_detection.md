@@ -312,7 +312,7 @@ Same families, MobileCLIP **harness** vectors: pooled 0.904 vs 0.564, q60 0.953,
 
 ## 9. Run R4: the next near-copy cuts and the burst rule
 
-Decision: pending (run R4 not yet scored; the coordinator fills this line from the results below).
+Decision: no near-copy cut closes every bar on both samples and no burst rule reaches purity 0.95, so by the registered rules today's near-copy cut (0.98) stays and no burst tier is built; stacks are exact copy and near-copy only. The best near-copy cut is 0.9225 (misses one bar on the second sample by one group, section 9.4); the best burst rule is a 10 s chain with no vector cut (purity 0.933, section 9.5). Both shortfalls and what is not proven are in sections 9.4 to 9.6.
 
 Status: registered 2026-11-20 before any score of this section was read. Code: `scripts/research/near_dup/` (`sweep.py` extended, `bursts.py` and `window_counts.py` new), tests in `tests/research_scripts/`. Raw outputs and the private vectors: `artifacts_local/research/R4/` (gitignored). Published sources: [SSCD](https://arxiv.org/abs/2202.10261) and the [Image Similarity Challenge 2021](https://arxiv.org/abs/2106.09672) (copy detection with one descriptor and a similarity cut).
 
@@ -337,3 +337,79 @@ Truth: the Apple burst id of the files (metadata, private map `privlib_bursts`, 
 - Bar: mean group purity at least 0.95. The cut is chosen as the loosest cut (lowest cosine) of the grid whose purity bar holds, by highest mean completeness at equal purity; there is no held-out half because the choice is one of five grid values per window and the numbers of all are published.
 - If the bar is missed for every window and cut: no burst tier (stacks are exact copy and near-copy only). The bar is never moved.
 - The Apple picked photo is not in the files; no "best shot" measure is made.
+
+### 9.4 Results: near-copy cuts (`pe_frame`, single linkage, public data)
+
+Scored on 2026-11-20 with code commit `364f722fc`; control cosine 0.98 on the same vectors. The control recovers 0.29 of the copies pooled on `nd_copies` (T-q60 recall 0.014 to 0.017) and 0.226 on `nd_copies_t2` (T-q60 0.000, T-half 0.074).
+
+`nd_copies` (28,000 items, 2,000 originals, 3 split seeds, calibration half). Every cut passes all four bars in every split (no transform below the control); the highest cut of the grid, 0.925, is chosen in all three splits:
+
+| Cut | False groups (seeds 1, 2, 3) | Upper Wilson bound (max over seeds) | T-q60 (seeds 1, 2, 3) | T-half | T-crop90 | Pooled copy recall (seeds 1, 2, 3) | Largest group |
+|---|---|---|---|---|---|---|---|
+| 0.915 | 4, 4, 5 of about 1,035 | 1.13 % | 0.977, 0.981, 0.975 | 0.999 | 0.998 to 0.999 | 0.960, 0.963, 0.960 | 42 |
+| 0.9175 | 3, 2, 3 | 0.84 % | 0.971, 0.970, 0.965 | 0.998 | 0.998 to 0.999 | 0.954, 0.953, 0.951 | 42 |
+| 0.92 | 3, 2, 3 | 0.83 % | 0.955, 0.956, 0.951 | 0.998 | 0.997 to 0.998 | 0.943, 0.942, 0.940 | 41 |
+| 0.9225 | 3, 2, 3 | 0.81 % | 0.939, 0.941, 0.935 | 0.998 | 0.996 to 0.997 | 0.931, 0.931, 0.928 | 41 |
+| 0.925 | 3, 2, 3 | 0.80 % | 0.919, 0.919, 0.915 | 0.997 | 0.996 to 0.997 | 0.917, 0.917, 0.914 | 29 |
+
+Test half at 0.925 (read once per seed): false-group rate 0.18 % (2 groups of about 1,110; Wilson upper bound 0.65 to 0.66 %), T-q60 0.920, 0.920, 0.924, T-half 0.998, T-crop90 0.997 or 0.998, pooled recall 0.915 to 0.919: all four bars pass in all three seeds. The upper bound exceeds 0.5 %, as in section 2.2.
+
+`nd_copies_t2` (4,172 items, 298 families; every cut fixed, nothing re-chosen). No cut passes all four bars:
+
+| Cut | False groups | False-group rate (Wilson 95 %) | T-q60 | T-half | T-crop90 | Pooled recall | Bar missed |
+|---|---|---|---|---|---|---|---|
+| 0.915 | 2 of 306 | 0.65 % (0.18 to 2.35 %) | 0.980 | 1.000 | 1.000 | 0.966 | bar 1 (point estimate) |
+| 0.9175 | 2 of 309 | 0.65 % (up to 2.33 %) | 0.970 | 1.000 | 1.000 | 0.958 | bar 1 |
+| 0.92 | 2 of 317 | 0.63 % (up to 2.27 %) | 0.953 | 1.000 | 1.000 | 0.945 | bar 1 |
+| 0.9225 | 2 of 329 | 0.61 % (up to 2.19 %) | 0.919 | 1.000 | 1.000 | 0.924 | bar 1 |
+| 0.925 | 1 of 340 | 0.29 % (0.05 to 1.65 %) | 0.896 | 1.000 | 1.000 | 0.906 | bar 2 (T-q60 below 0.90) |
+
+No transform falls below the control at any cut. Every cut up to 0.9225 fails only on the false-group point estimate: two false groups where the bar of 0.5 % allows 1.5 of about 300 (one group is 0.3 points at this sample size, so the bar can only be met with at most one false group). At 0.925 the false groups drop to one but T-q60 is 0.896, the same 0.4-point miss as section 8 (it did not move with the grid). The two false groups of 0.915 to 0.9225 and the one of 0.925 were not examined (no picture viewed in this lane), so whether they are two different originals that really look alike (section 1.5 notes COCO and Open Images hold their own near-duplicates) is not known.
+
+`copydays` (388 items; recall and mixed groups only, never used to choose): pooled recall 0.135, 0.122, 0.109, 0.100, 0.096 at 0.915, 0.9175, 0.92, 0.9225, 0.925 (control not rerun); mixed groups 9 of 35, 9 of 32, 7 of 27, 6 of 24, 6 of 24. Its bar-free numbers show the grid does not recover strong Copydays edits (most of the 229 strong copies are not grouped), and its mixed groups (about a quarter) are far above 0.5 %. Copydays has 388 images, so it is read as a warning, not a bar.
+
+Outcome of the registered choice rule: no cut passes both samples, so today's 0.98 stays. Best cut and shortfall for the record: 0.9225 (T-q60 0.939 on `nd_copies`, 0.919 on `nd_copies_t2`; the one missed bar is 2 false groups of 329 on `nd_copies_t2`, 0.61 % against 0.5 %). The curve is published above; none of the alternatives was re-chosen after reading the second sample.
+
+### 9.5 Results: bursts (the personal library, machine-only; numbers only)
+
+Truth: 645 burst-id groups, 7,178 photos (622 groups of 3 or more); no photo lacks a capture time (0 unplaced). Items scored: 7,730 (the burst photos plus 552 same-camera photos a 10 s chain joins to them); 55 items (HEIC) cannot be decoded by the pinned harness: they take part in the time-only arm and are singletons in the vector arms. Vectors: `pe_frame` (1,024 values, 7,675 photos) and `mobileclip_frame` (512 values, 7,675 photos), encoded on GPU 2 by the machine pipeline only.
+
+Time gaps (CPU, whole seconds): the share of the 7,178 burst photos within 2, 5, 10 s of the photo before it in the same camera's timeline is 6,563 (91.4 %), 6,582 (91.7 %), 6,615 (92.2 %); inside the burst, 6,533 of 6,533 photos that have a previous burst photo are within 2 s (every in-burst gap is at most 2 s; 645 photos are first in their burst). Chains of window 2, 5, 10 s that hold a burst: 633, 622, 600; of these, chains that also hold photos of no burst: 39, 53, 71; the largest chain holding a burst is 207 photos at every window.
+
+Mean group purity (groups of 2 or more; 95 % bootstrap interval; bar 0.95), `pe_frame` and `mobileclip_frame` by the looser cut inside the chain:
+
+| Window | Arm | Groups pe / mc | Purity pe | Purity mc | Photo-weighted purity pe / mc | Completeness pe / mc |
+|---|---|---|---|---|---|---|
+| 2 s | time only | 711 | 0.869 (0.844 to 0.892) | same | 0.914 | 1.000 |
+| 2 s | cut 0.80 | 715 / 724 | 0.881 | 0.881 | 0.920 / 0.920 | 0.992 / 0.987 |
+| 2 s | cut 0.85 | 721 / 727 | 0.881 | 0.883 | 0.927 / 0.927 | 0.987 / 0.984 |
+| 2 s | cut 0.88 | 725 / 724 | 0.881 | 0.883 | 0.926 / 0.927 | 0.985 / 0.980 |
+| 2 s | cut 0.90 | 730 / 723 | 0.878 | 0.885 | 0.927 / 0.927 | 0.983 / 0.978 |
+| 2 s | cut 0.92 | 729 / 729 | 0.880 | 0.879 | 0.928 / 0.927 | 0.980 / 0.975 |
+| 5 s | time only | 655 | 0.912 (0.892 to 0.931) | same | 0.899 | 1.000 |
+| 5 s | cut 0.80 | 664 / 672 | 0.922 | 0.923 | 0.907 / 0.907 | 0.992 / 0.987 |
+| 5 s | cut 0.85 | 670 / 677 | 0.922 | 0.923 | 0.913 / 0.914 | 0.987 / 0.984 |
+| 5 s | cut 0.88 | 675 / 673 | 0.921 | 0.924 | 0.914 / 0.914 | 0.985 / 0.980 |
+| 5 s | cut 0.90 | 677 / 675 | 0.921 | 0.923 | 0.915 / 0.914 | 0.983 / 0.978 |
+| 5 s | cut 0.92 | 678 / 681 | 0.921 | 0.917 | 0.915 / 0.915 | 0.980 / 0.975 |
+| 10 s | time only | 600 | 0.933 (0.918 to 0.947) | same | 0.870 | 1.000 |
+| 10 s | cut 0.80 | 619 / 626 | 0.932 | 0.934 (0.919 to 0.948) | 0.880 / 0.879 | 0.992 / 0.987 |
+| 10 s | cut 0.85 | 628 / 635 | 0.929 | 0.931 | 0.887 / 0.887 | 0.987 / 0.984 |
+| 10 s | cut 0.88 | 633 / 633 | 0.929 | 0.930 | 0.888 / 0.888 | 0.985 / 0.980 |
+| 10 s | cut 0.90 | 636 / 637 | 0.928 | 0.926 | 0.888 / 0.888 | 0.983 / 0.978 |
+| 10 s | cut 0.92 | 642 / 646 | 0.920 | 0.919 | 0.889 / 0.891 | 0.980 / 0.975 |
+
+Result against the bar: purity 0.95 is missed in every window, cut and space. The best value is 0.934 (10 s, `mobileclip_frame`, cut 0.80, interval 0.919 to 0.948); no interval reaches 0.95 (the highest upper end is 0.948). The vector cut changes mean purity by at most 0.013 within a window and at 10 s a tighter cut lowers purity (0.932 to 0.920 in `pe_frame`); a tighter cut mainly lowers completeness (0.992 to 0.980 in `pe_frame`, 0.987 to 0.975 in `mobileclip_frame`): complete bursts fall from 625 to 601 and from 618 to 593 of 645. A wider window raises mean purity (0.869, 0.912, 0.933 time only) because fewer in-burst groups are split off as pairs, but lowers photo-weighted purity (0.914, 0.899, 0.870) because more non-burst photos join large chains. The two spaces are within 0.01 of each other at every point.
+
+### 9.6 Findings and what is not proven
+
+1. Near-copy: lowering the cut from 0.98 to 0.92 to 0.925 raises pooled copy recall from 0.29 to 0.91 to 0.96 on `nd_copies` and from 0.226 to 0.906 to 0.966 on `nd_copies_t2`, with no transform below the control. The registered bar is missed by one false group at 0.915 to 0.9225 and by 0.4 points of T-q60 at 0.925 on the second sample, so the rule keeps 0.98. This is a statement about the registered rule, not about the cut: the false groups are not examined, and the second sample has about 300 groups, where one false group is 0.3 points.
+2. The false-group count does not fall with the cut from 0.915 to 0.9225 (two groups at every cut of the second sample, three on the calibration halves): this is consistent with a few fixed pairs (possibly real near-duplicate originals of the public sets, section 1.5) rather than a drift with the cut. Not verified: the pairs were not identified and no picture was viewed.
+3. Bursts: the capture-time chain alone already finds the bursts (completeness 1.000, 645 of 645 complete) but its groups also hold photos of no Apple burst id (purity 0.869 at 2 s to 0.933 at 10 s). A visual cut inside the chain does not remove them: the same purity within 0.013 and a lower completeness. A photo with no burst id is counted wrong by the card, but a photo shot within seconds of a burst on the same camera may itself be a burst the camera did not tag: so the purity here is a lower bound for "a group of one visual burst" and an upper bound on the share of tagged-only truth. Whether the mixed groups are real mixed scenes was not looked at (no picture viewed), so the bar is not met and also not shown to be unreachable.
+4. Not measured: which shot of a burst is best (the Apple picked mark is not in the files); HEIC photos in the vector arms (55 of 7,730 are singletons there); groups made by a rule other than single linkage inside the chain; bursts of other cameras or of other photographers' libraries (one library, one owner); video frames.
+
+### 9.7 Hand-off to lane L-B3, licences and reproduction
+
+- L-B3 builds stacks by exact copy (content hash) and near-copy only with today's 0.98 near-copy cut (`src/domain/near_dup.py`) as the registered rule leaves it; the best cut and its shortfall (0.9225; 0.61 % false groups against 0.5 %, 2 groups of 329) are recorded above for the owner to weigh against the 0.98 control's recall of 0.226 to 0.29. No burst tier and no burst window are handed over (purity 0.95 not reached at 2, 5 or 10 s, either space).
+- Licences: no new data or model is added by this run: `nd_copies`, `nd_copies_t2` and `copydays` are the registered sets of section 1.12; PE and MobileCLIP are the product models. The personal-library photos were read by the machine pipeline only; the vectors, paths and burst map stay private under `artifacts_local/research/R4/` and the committed text holds counts and scores only.
+- Reproduce: `scripts/research/near_dup/sweep.py` (cuts), `window_counts.py` (time gaps), `bursts.py` (chains and scoring; run as a module so the repo is on the path, since `python -I` cannot import `scripts`), at code commit `364f722fc`.
