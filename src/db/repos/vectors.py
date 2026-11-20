@@ -26,8 +26,11 @@ from typing import TYPE_CHECKING
 from sqlalchemy import text
 
 from src.db.models.items import VectorGap
+from src.db.repos.embedding_spaces import get_space
 from src.db.repos.upserts import upsert_distinct
 from src.db.vector_ddl import SpaceName, qualified_of
+from src.db.vector_names import checked_table
+from src.domain.embedding_spaces import Target
 
 
 if TYPE_CHECKING:
@@ -35,6 +38,10 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+
+class VectorSpaceError(ValueError):
+    """A write named a space the project does not have."""
 
 
 class VectorShapeError(ValueError):
@@ -188,6 +195,45 @@ async def replace_vectors(
         qualified_of(lock_key, space),
         [(r.subject_key, r.input_rev, r.embedding) for r in rows],
     )
+
+
+def box_revisions_sql() -> str:
+    """The region revision each live box's item stands at: the ``input_rev`` of a box vector. A key with
+    no ``box_state`` row (a box deleted or moved since) is not returned. ``box_state`` is probed by the
+    partial ``box_key`` index, ``item_state`` by its primary key."""
+    return (
+        'SELECT bs.box_key AS box_key, s.region_revision AS input_rev '
+        'FROM unnest(CAST(:keys AS bigint[])) AS t(k) '
+        'JOIN box_state bs ON bs.box_key = t.k AND bs.project_id = :project '
+        'JOIN item_state s ON s.item_key = bs.item_key'
+    )
+
+
+async def replace_box_vectors(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    space_key: str,
+    rows: Sequence[tuple[int, Sequence[float]]],
+) -> int:
+    """Store the vector of each ``box_key`` in the box space ``space_key``'s table, replacing the one the
+    box had; the rows written. A key with no ``box_state`` row is skipped: the box was deleted or moved
+    since it was embedded. Each vector is stored against its item's current region revision.
+
+    Raises :class:`VectorSpaceError` when the project has no such box space."""
+    if not rows:
+        return 0
+    space = await get_space(session, project_id, Target.BOX, space_key)
+    if space is None:
+        raise VectorSpaceError(f'the project has no box space {space_key!r}')
+    table = checked_table(space.vector_table)
+    by_key = dict(rows)
+    revisions = await session.execute(
+        text(box_revisions_sql()), {'keys': sorted(by_key), 'project': project_id}
+    )
+    live = [(r.box_key, r.input_rev, by_key[r.box_key]) for r in revisions]
+    if not live:
+        return 0
+    return await _replace_in(session, project_id, table, live)
 
 
 async def has_current_vector(

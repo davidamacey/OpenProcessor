@@ -170,3 +170,4 @@ _.build_index  # src/services/vector_index/build.py, the concurrent index build 
 _.drop_index  # src/services/vector_index/build.py: first caller lane S3 step 3 (chapter 2); entry removed by that step
 _.reset_table  # src/services/vector_index/build.py, failed -> building: first caller lane S3 step 3 (chapter 2); entry removed by that step
 _.retire_table  # src/services/vector_index/build.py, retiring -> retired: first caller lane S3 step 3 (chapter 2); entry removed by that step
+_.replace_box_vectors  # src/db/repos/vectors.py, the box space write: first caller lane S3 step 3 reprocess_embed (chapter 2), S4a, S4b; entry removed by that commit

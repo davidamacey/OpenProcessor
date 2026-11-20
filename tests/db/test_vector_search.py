@@ -403,3 +403,19 @@ def test_the_writers_probe_and_delete_the_vector_table_by_its_primary_key(
         )
     assert f'Index Scan using {_bare(table)}_pkey' in delete or 'Bitmap' in delete, delete
     assert f'Seq Scan on {_bare(table)}' not in delete, delete
+
+
+def test_the_box_revision_read_probes_box_state_and_item_state_by_key(
+    pg: PgDatabase, world: World
+) -> None:
+    """The read of ``replace_box_vectors`` follows the keys it is given: no scan of ``box_state``."""
+
+    async def run(session: _Session) -> Any:
+        return await session.execute(
+            text(vectors.box_revisions_sql()), {'keys': [1, 2, 3], 'project': world.project}
+        )
+
+    _, plans = _plan_run(pg, run, settings=('enable_seqscan = off',))
+    assert 'Seq Scan on box_state' not in plans[-1], plans[-1]
+    assert 'Seq Scan on item_state' not in plans[-1], plans[-1]
+    assert 'item_state_pkey' in plans[-1], plans[-1]
