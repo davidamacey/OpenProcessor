@@ -106,7 +106,7 @@ async def test_ingest_service_503s_on_retired_prefix(clean_env: pytest.MonkeyPat
     clean_env.setenv('OP_DETECTION_DETECTOR_MODEL', 'item_proposer')
     clean_env.setattr(main_module.app.state, 'pe_encoder', object(), raising=False)
     with pytest.raises(RequestRejectedError) as info:
-        await get_ingest_service(object(), object())
+        await get_ingest_service(object())
     assert info.value.status_code == 503
     assert 'OP_INGEST_PRIMARY_' in str(info.value.detail)
 

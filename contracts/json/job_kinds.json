@@ -4,8 +4,8 @@
     "CLUSTER_REFRESH": 14,
     "DB_BACKUP": 19,
     "GPU_ARBITER": 13,
-    "IMAGE_COUNTS_DRAIN": 21,
     "INGEST_DISPATCH": 10,
+    "LIBRARY_ORIGINAL_HASH": 33,
     "MIGRATE": 2,
     "NEAR_DUP_CORE": 20,
     "NEAR_DUP_RESCORE": 17,
@@ -413,23 +413,6 @@
       "slice_s": null,
       "soft_limit_s": 1800,
       "task_name": "op.record_derived.fold_rebuild"
-    },
-    {
-      "auto_resume": true,
-      "exclusive_group": "image_counts_backfill",
-      "exclusive_scope": "",
-      "gpu_affinity": "none",
-      "hard_limit_s": 2100,
-      "max_attempts": 3,
-      "max_queue_wait_s": 86400,
-      "name": "image_counts_backfill",
-      "pausable": true,
-      "project_scope": "project",
-      "queue": "jobs",
-      "runtime": "python",
-      "slice_s": 600,
-      "soft_limit_s": 1800,
-      "task_name": "op.image_counts.backfill"
     },
     {
       "auto_resume": false,

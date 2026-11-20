@@ -12,7 +12,6 @@ from src.services.curation.ingest_models import (
     ERROR_KIND_BUSY,
     ERROR_KIND_DATABASE_BUSY,
     ERROR_KIND_ENGINE_UNAVAILABLE,
-    ERROR_KIND_INCOMPLETE_WRITE,
     TRANSIENT_ERROR_KINDS,
 )
 
@@ -22,7 +21,6 @@ def test_every_transient_kind_has_a_pause_and_no_other_kind_has_one() -> None:
     assert {
         ERROR_KIND_ENGINE_UNAVAILABLE,
         ERROR_KIND_DATABASE_BUSY,
-        ERROR_KIND_INCOMPLETE_WRITE,
         ERROR_KIND_BUSY,
     } == TRANSIENT_ERROR_KINDS
     assert not TRANSIENT_ERROR_KINDS & queue.TERMINAL_ERROR_KINDS
@@ -57,4 +55,4 @@ def test_retry_after_raises_a_pause_and_never_shortens_it() -> None:
 
 def test_no_pause_passes_the_cap_however_long_the_api_asked() -> None:
     assert queue.retry_pause_s(ERROR_KIND_BUSY, 86_400.0) == queue.MAX_RETRY_PAUSE_S
-    assert queue.retry_pause_s(ERROR_KIND_INCOMPLETE_WRITE, 86_400.0) == queue.MAX_RETRY_PAUSE_S
+    assert queue.retry_pause_s(ERROR_KIND_DATABASE_BUSY, 86_400.0) == queue.MAX_RETRY_PAUSE_S

@@ -11,8 +11,7 @@ cluster. OpenSearch semantics: https://docs.opensearch.org/latest/api-reference/
 It runs in the ``api`` container, over the product's own writer, with a client whose ``bulk`` fails
 the first items-index write (the fault the bug needed: the images doc stored, the items step
 failed), then repairs the photo through the same writer and deletes one item through
-``delete_items``. The consistency audit (``scripts/bench/ingest_consistency.py``) runs on the
-harness project at the end: 0 inconsistencies.
+``delete_items``.
 """
 
 from __future__ import annotations

@@ -1,15 +1,17 @@
-"""The location-purge step: bring every stored coordinate of the project within its policy.
+"""The location-purge step: bring every stored position of the project within its policy.
 
-``drop`` removes every position field from the images index (`capture.location`, altitude,
-accuracy, heading, precision); ``store_coarse`` rounds a stored exact position to 0.01 degree and
-removes the finer detail; ``store`` changes nothing. The step runs as bounded `update_by_query`
-calls (OpenSearch `max_docs`, `conflicts=proceed`) over the documents that still violate the
-policy, so a re-run finds nothing and writes nothing. Its record is counts only: no coordinate,
-image id or path is returned, logged or audited.
+``drop`` removes the position (latitude, longitude, altitude, accuracy, heading, precision) from
+every ``photo_capture`` row; ``store_coarse`` rounds an exact position to the coarse grid and removes
+the finer detail; ``store`` changes nothing. The rule is the one ingest applies
+(:func:`apply_location_policy`), so a purged row equals what ingest would store under the policy.
+The step walks the project's photos in key order, one transaction a page: it locks the page's
+located capture rows, rewrites the ones the policy does not allow through
+``store_states(capture=...)`` (the ``located`` count moves with them) and a re-run writes nothing.
+Its record is counts only: no coordinate, image id or path is returned, logged or audited.
 
 Another process may serve the previous policy for up to ``POLICY_CACHE_TTL_S`` after a switch, so
-the first pass waits that long (once per run) before scanning; an image written by such a process
-in the window is then still caught.
+the step waits that long (once per run) before it starts; a photo written by such a process in the
+window is then still caught.
 """
 
 from __future__ import annotations
@@ -17,87 +19,76 @@ from __future__ import annotations
 import asyncio
 from typing import TYPE_CHECKING, Any, Final, NamedTuple
 
-from src.clients.curation_opensearch.capture_fields import LOCATION_FIELDS
-from src.config.curation_accessors import images_index
-from src.core.logging import get_logger
-from src.domain.location_policy import COARSE_DECIMALS
+from src.db.repos.photos import located_captures, photo_page
+from src.db.repos.state import store_states
+from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
+from src.domain.location_policy import apply_location_policy
 from src.services.curation.location_policy_store import POLICY_CACHE_TTL_S
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
+    import uuid
 
-logger = get_logger(__name__)
+    from sqlalchemy.ext.asyncio import AsyncSession
 
-PURGE_BATCH: Final = 5000
+PURGE_BATCH: Final = 1000
 SETTLE_S: Final = POLICY_CACHE_TTL_S + 1
 
-_DROP_SCRIPT = (
-    "if (ctx._source.capture == null) { ctx.op = 'noop' } "
-    'else { for (f in params.fields) { ctx._source.capture.remove(f) } }'
-)
-_COARSE_SCRIPT = """
-def c = ctx._source.capture;
-if (c == null || c.location == null) { ctx.op = 'noop' }
-else {
-  def lat = Math.round(c.location.lat * params.scale) / params.scale;
-  def lon = Math.round(c.location.lon * params.scale) / params.scale;
-  c.remove('altitude_m'); c.remove('location_accuracy_m'); c.remove('heading_deg');
-  if (lat == 0 && lon == 0) { c.remove('location'); c.remove('location_precision') }
-  else { c.location = ['lat': lat, 'lon': lon]; c.location_precision = 'coarse' }
-}
-"""
+_POSITION: Final = (
+    'lat', 'lon', 'altitude_m', 'location_accuracy_m', 'heading_deg', 'location_precision',
+)  # fmt: skip
 
 
-def _query(policy: str) -> dict[str, Any]:
-    if policy == 'drop':
-        return {
-            'bool': {'should': [{'exists': {'field': f'capture.{f}'}} for f in LOCATION_FIELDS]}
-        }
-    return {
-        'bool': {
-            'filter': [{'exists': {'field': 'capture.location'}}],
-            'must_not': [{'term': {'capture.location_precision': 'coarse'}}],
-        }
-    }
+class PageCounts(NamedTuple):
+    """What one page did: the last photo key it covered (``None``: the walk is done) and the
+    capture rows it changed."""
 
-
-def _script(policy: str) -> dict[str, Any]:
-    if policy == 'drop':
-        return {
-            'lang': 'painless',
-            'source': _DROP_SCRIPT,
-            'params': {'fields': list(LOCATION_FIELDS)},
-        }
-    return {
-        'lang': 'painless',
-        'source': _COARSE_SCRIPT,
-        'params': {'scale': float(10**COARSE_DECIMALS)},
-    }
-
-
-class PassCounts(NamedTuple):
-    """What one pass did: documents changed, and documents skipped on a version conflict."""
-
+    last_photo_key: int | None
     updated: int
-    conflicts: int
 
 
-async def purge_pass(client: AsyncOpenSearch, policy: str) -> PassCounts:
-    """One bounded `update_by_query` pass. With `conflicts=proceed` a document a concurrent writer
-    changed after the snapshot is skipped and counted in `version_conflicts` instead of failing
-    the call, so a pass that only skipped is not "nothing left": the caller repeats it
-    (OpenSearch docs, update by query: https://docs.opensearch.org/latest/api-reference/document-apis/update-by-query/)."""
-    if policy == 'store':
-        return PassCounts(0, 0)
-    resp = await client.update_by_query(
-        index=images_index(),
-        body={'query': _query(policy), 'script': _script(policy)},
-        max_docs=PURGE_BATCH,
-        conflicts='proceed',
-        refresh=True,
+def within_policy(row: dict[str, Any], policy: str) -> dict[str, Any]:
+    """``row`` (a located ``photo_capture`` row) with its position as ``policy`` allows."""
+    stored = CaptureLocation(
+        latitude=row['lat'],
+        longitude=row['lon'],
+        altitude_m=row['altitude_m'],
+        accuracy_m=row['location_accuracy_m'],
+        heading_deg=row['heading_deg'],
+        precision=row['location_precision'],
     )
-    return PassCounts(int(resp.get('updated', 0)), int(resp.get('version_conflicts', 0)))
+    meta = CaptureMetadata(exif_status=row['exif_status'], location=stored)
+    place = apply_location_policy(meta, policy).location
+    kept = (
+        dict.fromkeys(_POSITION)
+        if place is None
+        else {
+            'lat': place.latitude,
+            'lon': place.longitude,
+            'altitude_m': place.altitude_m,
+            'location_accuracy_m': place.accuracy_m,
+            'heading_deg': place.heading_deg,
+            'location_precision': place.precision,
+        }
+    )
+    return {**row, **kept}
+
+
+async def purge_page(
+    session: AsyncSession, project_id: uuid.UUID, policy: str, after_photo_key: int
+) -> PageCounts:
+    """One page of the walk, in the caller's transaction."""
+    keys = await photo_page(session, project_id, after_photo_key=after_photo_key, limit=PURGE_BATCH)
+    if not keys:
+        return PageCounts(None, 0)
+    changed = [
+        kept
+        for row in await located_captures(session, keys)
+        if (kept := within_policy(row, policy)) != row
+    ]
+    if changed:
+        await store_states(session, project_id, capture=changed)
+    return PageCounts(keys[-1], len(changed))
 
 
 async def settle() -> None:
@@ -105,4 +96,4 @@ async def settle() -> None:
     await asyncio.sleep(SETTLE_S)
 
 
-__all__ = ['PURGE_BATCH', 'SETTLE_S', 'PassCounts', 'purge_pass', 'settle']
+__all__ = ['PURGE_BATCH', 'SETTLE_S', 'PageCounts', 'purge_page', 'settle', 'within_policy']

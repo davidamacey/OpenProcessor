@@ -9,7 +9,7 @@ an already-labeled dataset is ``POST /datasets/imports`` (see
 ``/import_labels*`` routes this module used to carry are deleted
 outright (no 410). Everything else in this
 module (status/backlog introspection, the path-existence lookup) is
-unchanged pure-OpenSearch read queries.
+read queries over the record.
 
 The ingest endpoints require a detector to be configured — a
 ``DetectionProfile`` naming a Triton model that already serves item
@@ -32,7 +32,7 @@ from src.core.disk_space import DISK_GUARD
 from src.core.exceptions import EngineUnavailableError
 from src.domain.content_ref import PhotoFile
 from src.routers._errors import server_error
-from src.routers.curation._common import OpenSearchDep, RegistryDep, router
+from src.routers.curation._common import RegistryDep, router
 from src.routers.curation._common_models import (
     CurationBatchIngestResponse as _BatchIngestResponse,
     IngestImageRequest,
@@ -63,7 +63,6 @@ from src.services.curation.ingest_models import ERROR_KIND_DECODE_FAILED, ERROR_
 from src.services.curation.ingest_policy_store import get_ingest_policy
 from src.services.curation.ingest_reads import ingest_summary, known_image_paths
 from src.services.curation.ingest_service_factory import get_ingest_service
-from src.services.curation.open_vocab_ingest import schedule_open_vocab_after_ingest
 
 
 if TYPE_CHECKING:
@@ -107,7 +106,6 @@ class IngestBatchRequest(BaseModel):
 @router.post('/ingest/image', dependencies=[DISK_GUARD], response_model=IngestImageResponse)
 async def curation_ingest_image(
     body: IngestImageRequest,
-    opensearch: OpenSearchDep,
     registry: RegistryDep,
 ) -> IngestImageResponse:
     """Ingest a single image from a path already reachable inside the container."""
@@ -117,18 +115,14 @@ async def curation_ingest_image(
     if isinstance(file, photo_path.PhotoPathError):
         raise HTTPException(status_code=404, detail=f'cannot read {body.path}: {file.detail}')
 
-    service = await get_ingest_service(opensearch, registry)
+    service = await get_ingest_service(registry)
     result = await service.ingest_one(file, body.path, source=body.source)
-    await service.refresh_indexes()
-    if result.status == 'success' and result.image_id:
-        await schedule_open_vocab_after_ingest(opensearch, [result.image_id])
     return image_response(result)
 
 
 @router.post('/ingest/batch', dependencies=[DISK_GUARD], response_model=_BatchIngestResponse)
 async def curation_ingest_batch(
     body: IngestBatchRequest,
-    opensearch: OpenSearchDep,
     registry: RegistryDep,
 ) -> _BatchIngestResponse:
     """Ingest a batch of images from paths already reachable inside the container.
@@ -150,7 +144,7 @@ async def curation_ingest_batch(
             status_code=413,
             detail=f'{len(body.items)} items exceeds the per-request limit of {max_items}',
         )
-    service = await get_ingest_service(opensearch, registry)
+    service = await get_ingest_service(registry)
 
     files: list[PhotoFile] = []
     paths: list[str] = []
@@ -196,17 +190,12 @@ async def curation_ingest_batch(
         if files
         else None
     )
-    if batch_result is not None:
-        await schedule_open_vocab_after_ingest(
-            opensearch,
-            [r.image_id for r in batch_result.results if r.status == 'success' and r.image_id],
-        )
     return batch_response(batch_result, failed_early)
 
 
 @router.get('/ingest/status', response_model=IngestStatusResponse)
 async def ingest_status(
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     run_id: Annotated[
         str | None,
         Query(description='Scope counts to one POST /ingest/upload run_id.'),
@@ -219,9 +208,9 @@ async def ingest_status(
     set by ``POST /ingest/upload``'s optional ``run_id`` form field.
     """
     try:
-        summary = await ingest_summary(opensearch, run_id)
+        summary = await ingest_summary(session, run_id)
     except Exception as exc:
-        raise server_error(503, 'opensearch unavailable', exc) from exc
+        raise server_error(503, 'database unavailable', exc) from exc
     return IngestStatusResponse(**summary)
 
 
@@ -287,7 +276,7 @@ async def ingest_config() -> IngestConfigResponse:
 
 @router.get('/ingest/region_drain', response_model=IngestRegionDrainResponse)
 async def ingest_region_drain(
-    opensearch: OpenSearchDep, session: DbSessionDep
+    session: DbSessionDep,
 ) -> IngestRegionDrainResponse:
     """Region-detection worklog: how many items are still waiting for the
     detection worker.
@@ -331,11 +320,11 @@ async def ingest_region_drain(
     from src.services.models.triton_control import TritonControlService
 
     try:
-        pending_detection, pending_verification = await pending_region_counts(opensearch)
+        pending_detection, pending_verification = await pending_region_counts(session)
     except Exception as exc:
         # Never answer zeros on an outage: total_unfinished == 0 is the
         # "worker caught up" signal a walker proceeds on.
-        raise server_error(503, 'opensearch unavailable', exc) from exc
+        raise server_error(503, 'database unavailable', exc) from exc
     total_unfinished = pending_detection + pending_verification
     verdict = await observe_drain(session, total_unfinished)
 
@@ -373,7 +362,7 @@ async def ingest_region_drain(
 )
 async def curation_ingest_path_lookup(
     body: _PathLookupRequest,
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
 ) -> _PathLookupResponse:
     """Filter a list of paths down to those already ingested.
 
@@ -388,4 +377,4 @@ async def curation_ingest_path_lookup(
     if not body.image_paths:
         return _PathLookupResponse(known_paths={})
 
-    return _PathLookupResponse(known_paths=await known_image_paths(opensearch, body.image_paths))
+    return _PathLookupResponse(known_paths=await known_image_paths(session, body.image_paths))

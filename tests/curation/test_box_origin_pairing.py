@@ -6,12 +6,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import pytest
-
-from curation.query_fakes import QueryFakeOpenSearch
-from src.services.curation import repair_match
 from src.services.curation.proposal_merge import ExistingItem, Proposal, merge_item_proposals
-from src.services.curation.repair_match import plan_repair
 
 
 BOX = (0.1, 0.1, 0.5, 0.5)
@@ -114,43 +109,6 @@ def test_without_a_list_every_unmatched_unlocked_item_is_stale_as_today() -> Non
 def test_a_locked_item_is_never_removed_whatever_its_detector() -> None:
     plan = merge_item_proposals([_item('b', B, locked=True)], [], remove_stale=True, detectors=[A])
     assert plan.removed == []
-
-
-# ---------------------------------------------------------------- the repair of a failed ingest
-
-INDEX = 'items'
-
-
-def _stored(**fields: Any) -> dict[str, Any]:
-    return {'image_id': 'img', 'bbox_norm': list(BOX), 'class_name': 'car', **fields}
-
-
-def _crop_doc(origin: tuple[str, str] | None, cid: str) -> dict[str, Any]:
-    name, version = origin or (None, None)
-    doc: dict[str, Any] = {'crop_id': cid, 'bbox_norm': list(BOX), 'class_name': 'car'}
-    if name:
-        doc.update(box_detector=name, box_detector_version=version)
-    return doc
-
-
-@pytest.mark.asyncio
-async def test_a_repair_creates_the_detection_of_a_detector_whose_item_is_missing() -> None:
-    fake = QueryFakeOpenSearch(
-        {INDEX: {'a': _stored(box_detector='det-a', box_detector_version='1')}}
-    )
-    plan = await plan_repair(fake, INDEX, 'img', ['a'], [_crop_doc(A, 'a'), _crop_doc(B, 'b')])
-    assert [d['crop_id'] for d in plan.to_create] == ['b']
-
-
-@pytest.mark.asyncio
-async def test_a_repair_skips_a_detection_an_item_without_origin_stands_for() -> None:
-    fake = QueryFakeOpenSearch({INDEX: {'x': _stored()}})
-    plan = await plan_repair(fake, INDEX, 'img', ['x'], [_crop_doc(B, 'b')])
-    assert plan.to_create == []
-
-
-def test_the_repair_reads_the_origin_of_the_stored_items() -> None:
-    assert {'box_detector', 'box_detector_version'} <= set(repair_match._includes())
 
 
 # ---------------------------------------------------------------- the import's propose mode

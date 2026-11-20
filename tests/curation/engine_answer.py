@@ -68,6 +68,7 @@ def engine_answer(
     derived: wire.DerivedSpec | None = None,
     det_source: np.ndarray | None = None,
     detector_errors: list[dict[str, object]] | None = None,
+    frame: int | None = 1,
 ) -> EngineAnswer:
     """The answer for a decoded ``width`` x ``height`` photo under ``plan``.
 
@@ -81,7 +82,8 @@ def engine_answer(
     ``det_source`` (one detector index per detection row; zeros by default) says which of the plan's
     detectors gave each row; ``det_letterbox`` has one row per detector, each from the photo and that
     detector's own input size; ``detector_errors`` are the failed later detectors
-    (``{"detector": 2, "error": "..."}``)."""
+    (``{"detector": 2, "error": "..."}``). ``frame`` is the orientation the pixels are in (lane N1);
+    ``None`` answers none."""
     branches: dict[str, tuple[wire.BranchState, str]] = dict.fromkeys(plan.branches, ('ok', ''))
     if failed_branch is not None:
         branches[failed_branch] = ('error', wire.MODEL_ERROR)
@@ -134,7 +136,9 @@ def engine_answer(
         )
         out[wire.CROP_EMBEDDINGS] = rows[picked].astype(np.float32)
         out[wire.CROP_EMBEDDED] = picked
-    wanted = {wire.SIZE, *wire.expected_outputs(plan, derived=derived is not None)}
+    if frame is not None:
+        out[wire.FRAME] = np.array([frame], np.int32)
+    wanted = {wire.SIZE, wire.FRAME, *wire.expected_outputs(plan, derived=derived is not None)}
     return EngineAnswer(
         wire.STATUS_OK, route, branches, {k: v for k, v in out.items() if k in wanted}
     )

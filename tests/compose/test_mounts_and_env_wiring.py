@@ -288,7 +288,7 @@ _DERIVED_FILE_SERVICES = (
 
 
 def test_services_that_reach_derived_files_have_the_front_address_and_the_store() -> None:
-    from compose.test_store_volume import mounts
+    from compose.test_store_volume import STORE_WRITERS, mounts
 
     services = _services()
     for name in _DERIVED_FILE_SERVICES:
@@ -298,7 +298,8 @@ def test_services_that_reach_derived_files_have_the_front_address_and_the_store(
         )
         store = mounts(services[name]).get('/data/store')
         assert store is not None, f'{name} does not mount the store at /data/store'
-        assert store['read_only'] is True, f'{name} mounts the store read-write'
+        # api-py writes exports and the training snapshot (lane FS-b).
+        assert store['read_only'] is (name not in STORE_WRITERS), f'{name} mounts the store wrongly'
 
 
 def test_the_harness_gives_every_process_the_front_address_and_the_store() -> None:

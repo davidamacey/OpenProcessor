@@ -39,17 +39,17 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 
-async def _service_factory(opensearch: Any, registry: Any) -> Any:
+async def _service_factory(registry: Any) -> Any:
     from src.services.curation.ingest_service_factory import get_ingest_service
 
-    return await get_ingest_service(opensearch, registry)
+    return await get_ingest_service(registry)
 
 
 async def _run(
     request: ReprocessRequest, opensearch: Any, registry: Any, session: AsyncSession
 ) -> ReprocessWireResponse:
     async def factory() -> Any:
-        return await _service_factory(opensearch, registry)
+        return await _service_factory(registry)
 
     try:
         result = await apply_reprocess(

@@ -1,4 +1,4 @@
-"""Ingest items: detection of one image's items and the bulk write of its documents.
+"""Ingest items: detection of one image's items and the registry classes they name.
 
 :class:`IngestItemsMixin` is mixed into
 :class:`~src.services.curation.ingest.CurationIngestService`, which provides the
@@ -8,11 +8,10 @@ collaborators declared below.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Protocol
+from typing import TYPE_CHECKING, Protocol
 
 from sqlalchemy.exc import SQLAlchemyError, TimeoutError as PoolTimeoutError
 
-from src.config import get_region_fields
 from src.core.logging import get_logger
 from src.db.repos.classes import ClassRegistryError
 from src.services.curation.ingest_policy import (
@@ -22,7 +21,6 @@ from src.services.curation.ingest_policy import (
     awaits_class_by_name,
     registry_name_index,
 )
-from src.services.curation.ingest_writer import IngestWriteError, RepairTarget, get_ingest_writer
 from src.services.curation.ops_metrics import count_batch_fallback
 from src.utils.class_names import class_name_deprecation_index, normalize_class_name
 from src.utils.stage_timing import stage_timer
@@ -32,7 +30,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from src.clients.curation_opensearch import ClassRegistryFile
-    from src.config import CurationConfig, DetectionProfile
+    from src.config import DetectionProfile
     from src.services.curation.ingest_detect import WholeImageDetector
     from src.services.curation.ingest_models import DetectorError
     from src.services.curation.item_doc import DetectedItem
@@ -64,84 +62,17 @@ class DetectResult:
 
 
 class IngestItemsMixin:
-    """Detection and bulk-write steps of :class:`~src.services.curation.ingest.CurationIngestService`."""
+    """Detection and class steps of :class:`~src.services.curation.ingest.CurationIngestService`."""
 
-    opensearch: Any
     registry: ClassRegistryFile
     profile: DetectionProfile
-    config: CurationConfig
     detector: WholeImageDetector
-    region_seed_status: Any
     policy: IngestPolicy
     # Creates a detector label's registry class; ``None`` resolves only against the registry as
     # it is (a caller with no registry to write to).
     class_ensurer: ClassEnsurer | None
     # Classes this service already created, by registry name: one registry write per name.
     ensured_classes: dict[str, tuple[int, str]]
-
-    # Fields whose presence on an existing items doc signals a human
-    # write that ingest must never clobber on re-ingest.
-    _CROP_HUMAN_FIELD_GUARDS = ('label_source', 'class_source')
-
-    async def _bulk_index(
-        self,
-        image_doc: dict[str, Any] | None,
-        crop_docs: list[dict[str, Any]],
-        created_ids: list[str] | None = None,
-        *,
-        seed_region: bool = True,
-        repair: RepairTarget | None = None,
-    ) -> dict[str, int]:
-        """Write 1 images doc (create) + N items docs (OCC upsert) through the process's
-        coalescing writer (:mod:`~src.services.curation.ingest_writer`), which batches them
-        with other images' documents and answers for this image alone. ``duplicate`` is 1
-        when the images doc already existed and is whole: then nothing was written;
-        ``incomplete`` is 1 when it exists and misses items a live writer may still be
-        writing: nothing was written either.
-
-        ``repair`` completes an image already stored incomplete (``image_doc`` is then None): the
-        items no existing item stands for are created, none is rewritten; ``repaired`` is 1 when
-        this call completed one, also when a 409 on the create found an incomplete doc nobody is
-        writing.
-
-        ``created_ids`` (optional out-list) receives the crop_id of every items doc this call
-        newly created. A unit with any document refused, or whose flush failed, raises
-        :class:`~src.services.curation.ingest_writer.IngestWriteError`: a photo is reported
-        stored only when all of it is.
-        """
-        seeding = seed_region and self.region_seed_status is not None
-        with stage_timer('opensearch_write'):
-            unit = await get_ingest_writer(self.opensearch).write(
-                image_doc,
-                crop_docs,
-                images_index=self.config.images_index,
-                items_index=self.config.items_index,
-                guards=self._CROP_HUMAN_FIELD_GUARDS,
-                fill_if_absent=(get_region_fields().status,) if seeding else (),
-                repair=repair,
-            )
-        if unit.refused or unit.failure:
-            logger.warning('ingest_bulk_failed', refused=unit.refused[:3], failure=unit.failure)
-            reason = '; '.join(unit.refused[:3]) or str(unit.failure)
-            raise IngestWriteError(reason, release_claim=unit.image_absent)
-        if created_ids is not None:
-            created_ids.extend(unit.created_ids)
-        queued = 0
-        if seeding:
-            status_field = get_region_fields().status
-            seeded = {d['crop_id'] for d in crop_docs if d.get(status_field) is not None}
-            queued = len(seeded.intersection(unit.created_ids)) + unit.filled_absent
-        return {
-            'duplicate': int(unit.duplicate),
-            'incomplete': int(unit.incomplete),
-            'repaired': int(unit.repaired),
-            'images_indexed': unit.images_indexed,
-            'crops_created': unit.created,
-            'crops_updated': unit.updated,
-            'crops_preserved_human': unit.preserved_human,
-            'crops_final_conflicts': unit.final_conflicts,
-            'region_queued': queued,
-        }
 
     async def filter_detections(
         self,

@@ -1,14 +1,14 @@
-"""Ingest dedup: the exact-content lookups against ``image_contents``.
+"""Ingest dedup: the exact-content lookup against the project's ``photos``, before the engine runs.
 
 :class:`IngestDedupMixin` is mixed into
-:class:`~src.services.curation.ingest.CurationIngestService`, which provides
-``opensearch`` and ``config``. A content row without its images document (a crash between the
-row and the document) is released and the content treated as new, so it can be ingested again.
+:class:`~src.services.curation.ingest.CurationIngestService`. A photo is stored whole in one
+transaction (:func:`~src.services.curation.ingest_index.commit_group`), so a stored photo with the
+same SHA-256 is a ``duplicate`` and there is nothing to repair.
 
-A stored image is a ``duplicate`` only when it is whole (:mod:`src.domain.image_completeness`):
-every item its doc lists exists. One that is not is either repaired by this ingest (its writer
-marked the failure, or it is older than :data:`REPAIR_AFTER_S`) or answered ``incomplete_write``
-(a writer may still be writing it).
+A file's new id derives from its ``imohash`` (:func:`content_key.content_image_id`); when a photo
+with other bytes already holds that id (an ``imohash`` collision), the id derives from its SHA-256.
+The engine writes the photo's derived files under that id, so it is decided here, before the call;
+``commit_group`` checks it again under the ``imohash`` lock.
 """
 
 from __future__ import annotations
@@ -16,120 +16,63 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from src.clients.optional_doc import get_doc_or_none
-from src.core.logging import get_logger
-from src.domain.image_completeness import STATE_FIELDS
-from src.services.curation.image_completeness import Completeness, classify
-from src.services.curation.ingest_models import ERROR_KIND_INCOMPLETE_WRITE, IngestResult
-from src.services.curation.ingest_writer import REPAIR_AFTER_S
-from src.services.curation.ops_metrics import count_whole_event
-from src.services.near_duplicates import content_key
+from src.db.repos.photos import photo_keys_by_image_id, photos_by_sha256
+from src.db.session import async_session_factory, project_tx
+from src.services.config_store.bound_project import bound_project_id
+from src.services.near_duplicates.content_key import content_image_id
 
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from src.config import CurationConfig
     from src.domain.content_ref import ContentRef
-
-
-logger = get_logger(__name__)
 
 
 @dataclass(frozen=True)
 class Resolved:
-    """One file against the stored contents."""
+    """One file against the stored photos."""
 
     existing: dict[str, Any] | None
-    """The images doc view (``image_id``, ``image_path``, ``dataset_split``) that holds these
-    exact bytes, or None."""
+    """The stored photo that holds these exact bytes (``{'image_id': ...}``), or None."""
     key: str
-    """What a new image of these bytes derives its id from (:func:`content_key.content_image_id`)."""
-    completeness: Completeness = 'complete'
-    """Of ``existing``: ``complete`` (a duplicate), ``repair`` (an item is missing and no live
-    writer can be writing it: ingest it again) or ``in_flight`` (an item is missing, a writer may
-    still be writing it)."""
+    """What a new photo of these bytes derives its id from (:func:`content_key.content_image_id`):
+    the ``imohash``, or the SHA-256 when another photo holds the ``imohash``'s id."""
 
 
 class IngestDedupMixin:
     """Dedup lookups of :class:`~src.services.curation.ingest.CurationIngestService`."""
 
-    opensearch: Any
-    config: CurationConfig
-
     async def _lookup_image(self, content: ContentRef) -> Resolved:
-        """The stored image that holds this exact content (if any) and the key a new one uses."""
+        """The stored photo that holds this exact content (if any) and the key a new one uses."""
         return (await self.resolve_contents([content]))[0]
 
     async def stored_image(self, image_id: str) -> dict[str, Any] | None:
-        """The images doc ``image_id`` (``image_id``, ``image_path``, ``dataset_split``)
-        read by id, so it sees a write the index has not refreshed yet; None when absent."""
-        resp = await get_doc_or_none(self.opensearch, self.config.images_index, image_id)
-        if resp is None:
-            return None
-        return _stored_view(image_id, resp['_source'])
+        """The stored photo ``image_id`` (``{'image_id': ...}``), or None when the project has none."""
+        project = await bound_project_id()
+        async with async_session_factory()() as session, project_tx(session, project):
+            found = await photo_keys_by_image_id(session, project, [image_id])
+        return {'image_id': image_id} if image_id in found else None
 
     async def resolve_contents(self, entries: Sequence[ContentRef]) -> list[Resolved]:
-        """Each file's content against the stored contents.
-
-        One query finds the imohashes the project stores; only those files are compared by
-        SHA-256 (:mod:`~src.services.near_duplicates.content_key`), and one ``mget`` confirms the
-        holders' documents exist. A row whose document is gone is released and answers None.
-        """
+        """Each file's content against the stored photos: one read by SHA-256, one by the ids the
+        other files would take."""
         if not entries:
             return []
-        verdicts = await content_key.resolve_many_bound(entries)
-        ids = sorted({v.holder for v in verdicts if v.holder is not None})
-        docs: dict[str, dict[str, Any]] = {}
-        if ids:
-            resp = await self.opensearch.mget(
-                index=self.config.images_index,
-                body={'ids': ids},
-                _source_includes=['image_path', 'dataset_split', *STATE_FIELDS],
+        project = await bound_project_id()
+        shas = [bytes.fromhex(c.sha256) for c in entries]
+        async with async_session_factory()() as session, project_tx(session, project):
+            held = await photos_by_sha256(session, project, shas)
+            fresh = [c for c, sha in zip(entries, shas, strict=True) if sha not in held]
+            taken = await photo_keys_by_image_id(
+                session, project, [content_image_id(c.imohash) for c in fresh]
             )
-            docs = {
-                d['_id']: d.get('_source') or {} for d in resp.get('docs') or [] if d.get('found')
-            }
-            orphans = [i for i in ids if i not in docs]
-            if orphans:
-                logger.warning('ingest_content_row_without_image', n=len(orphans))
-                await content_key.release_bound(orphans)
-        states = await classify(
-            self.opensearch, self.config.items_index, docs, repair_after_s=REPAIR_AFTER_S
-        )
-        return [
-            self._resolved(v.holder, v.key, docs, states)
-            if v.holder is not None and v.holder in docs
-            else Resolved(None, v.key)
-            for v in verdicts
-        ]
-
-    @staticmethod
-    def _resolved(
-        holder: str, key: str, docs: dict[str, dict[str, Any]], states: dict[str, Completeness]
-    ) -> Resolved:
-        return Resolved(_stored_view(holder, docs[holder]), key, states[holder])
-
-
-def held_back_result(
-    resolved: Resolved, image_path: str, imohash: str, source_identifier: str | None
-) -> IngestResult:
-    """The answer for a photo whose stored image misses items a live writer may still be
-    writing (``resolved.completeness == 'in_flight'``): not stored yet, send it again later."""
-    count_whole_event('held_back')
-    image_id = (resolved.existing or {}).get('image_id', '')
-    return IngestResult(
-        status='failed',
-        image_id=image_id,
-        image_path=image_path,
-        source_identifier=source_identifier,
-        imohash=imohash,
-        error=f'image {image_id} is stored incomplete and may still be written; retry later',
-        error_kind=ERROR_KIND_INCOMPLETE_WRITE,
-    )
-
-
-def _stored_view(image_id: str, source: dict[str, Any]) -> dict[str, Any]:
-    view: dict[str, Any] = {'image_id': image_id}
-    view.update({k: source[k] for k in ('image_path', 'dataset_split') if k in source})
-    return view
+        resolved: list[Resolved] = []
+        for content, sha in zip(entries, shas, strict=True):
+            holder = held.get(sha)
+            if holder is not None:
+                resolved.append(Resolved({'image_id': holder[1]}, content.imohash))
+            elif content_image_id(content.imohash) in taken:
+                resolved.append(Resolved(None, content.sha256))
+            else:
+                resolved.append(Resolved(None, content.imohash))
+        return resolved

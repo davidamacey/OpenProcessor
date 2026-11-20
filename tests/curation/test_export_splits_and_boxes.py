@@ -194,3 +194,6 @@ async def test_letterbox_resize_is_refused(tmp_path):
     service = generic_service(tmp_path, [], ['alpha'])
     with pytest.raises(ValueError, match='letterbox'):
         await service.export_dataset(resize_mode='letterbox')
+
+
+pytestmark = pytest.mark.usefixtures('export_store')

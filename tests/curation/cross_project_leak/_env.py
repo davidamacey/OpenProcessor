@@ -108,6 +108,11 @@ def leak_env(
     }.items():
         monkeypatch.setenv(f'OP_{name}', str(tmp_path / sub))
     monkeypatch.setenv('OP_S3_ALLOWED', 'sweep-allowed-bucket')
+    # Before the project records are built: a record with a key keeps its exports in the store
+    # (``projects/<key>/derived/exports``), and the registry rebuilds each record from the setting.
+    store_root = tmp_path / 'store'
+    store_root.mkdir()
+    monkeypatch.setenv('OP_STORAGE_URL', f'file://{store_root}')
     # A route that queues a job (class merge, upload, dataset import) sends its message to a
     # recorder and wakes nobody: there is no broker or Valkey in the sweep.
     fake_producer = FakeProducer()
@@ -330,9 +335,6 @@ def leak_env(
     monkeypatch.setattr(semantic_search_image, 'get_photo_path_client', lambda: front)
     # A picture route that misses asks the engine to write the file once: the fake engine writes
     # it into a local store, where the reader looks (the store the front would serve).
-    store_root = tmp_path / 'store'
-    store_root.mkdir()
-    monkeypatch.setenv('OP_STORAGE_URL', f'file://{store_root}')
     monkeypatch.setattr(derived_files, 'call_engine', FakeDerivedEngine(store_root))
 
     # The repository index is the server's own list of models; with no server the control

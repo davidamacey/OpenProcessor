@@ -17,7 +17,6 @@ EXPECTED = {
     'reaper',
     'ingest_dispatch',
     'open_vocab_sweep',
-    'image_counts_drain',
     'job_stats',
     'vlm_batch_staging_sweep',
     'upload_sweep',
@@ -70,10 +69,6 @@ def test_the_compactor_tick_runs_every_five_seconds_and_the_drift_check_daily() 
     schedule = build_schedule()
     assert schedule['sum_compact']['schedule'] == 5.0
     assert schedule['sum_drift_check']['schedule'] == 24 * 60 * 60.0
-
-
-def test_the_image_counts_drain_runs_every_five_seconds() -> None:
-    assert build_schedule()['image_counts_drain']['schedule'] == 5.0
 
 
 def test_the_ingest_dispatch_interval_is_the_env_value_and_zero_turns_it_off(

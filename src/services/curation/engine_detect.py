@@ -38,6 +38,7 @@ from src.services.curation.ingest_gpu_decode import (
     GRID_RENDITION,
     EngineFailure,
     GpuDecodeFrame,
+    answered_frame,
     call_engine,
     crop_embed_spec,
     detector_spec,
@@ -292,6 +293,8 @@ async def frame_for_items(
         crop_embeddings=crops,
         blur_sums=blur,
         det_of={id(item): i for i, item in enumerate(items)},
+        frame=answered_frame(out),
+        storage_key=file.key,
     )
 
 

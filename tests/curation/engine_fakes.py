@@ -96,6 +96,7 @@ def engine_result(
     box_count: int | None = None,
     det_source: np.ndarray | None = None,
     detector_errors: list[dict[str, object]] | None = None,
+    frame: int | None = 1,
 ) -> _Result:
     """The tensors of one answer as the client reads them (the text ones as one BYTES element)."""
     answer = (
@@ -115,6 +116,7 @@ def engine_result(
             box_count=box_count,
             det_source=det_source,
             detector_errors=detector_errors,
+            frame=frame,
         )
     )
     return _Result(
@@ -159,6 +161,8 @@ class Engine:
         self.det_source: np.ndarray | None = None
         #: failed later detectors, ``{"detector": 2, "error": "..."}``
         self.detector_errors: list[dict[str, object]] | None = None
+        #: the orientation frame answered (``None``: an answer without one)
+        self.frame: int | None = 1
 
     async def probe_model_ready(
         self, model: str, *, channel: int = 0, timeout: float | None = None
@@ -211,6 +215,7 @@ class Engine:
             detections=self.detections,
             det_source=self.det_source,
             detector_errors=self.detector_errors,
+            frame=self.frame,
             box_count=named[wire.BOXES].shape()[0] if wire.BOXES in named else None,
         )
 

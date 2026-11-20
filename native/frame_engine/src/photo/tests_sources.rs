@@ -40,6 +40,7 @@ async fn stored_boxes_stand_in_for_the_detector_in_the_requests_order() {
         names,
         [
             "size",
+            "frame",
             "crop_embeddings",
             "crop_embedded",
             "blur_sums",

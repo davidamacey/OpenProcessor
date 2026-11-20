@@ -118,6 +118,35 @@ async fn a_jpeg_and_a_png_give_their_real_size_and_one_box() {
     }
 }
 
+/// `frame` is the orientation the decode applied, read from the picture's own tag.
+#[tokio::test]
+async fn the_decoding_stub_answers_the_orientation_it_applied() {
+    let stub = decoding();
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/golden/host");
+    let frame_of = |a: &PhotoAnswer| match output(a, "frame") {
+        Tensor::Int32 { shape, data } => {
+            assert_eq!(shape, &[1]);
+            data[0]
+        }
+        _ => panic!("frame is INT32"),
+    };
+    for (file, frame) in [
+        ("jpeg_exif_orientation_1.jpg", 1),
+        ("jpeg_exif_orientation_3.jpg", 3),
+        ("jpeg_exif_orientation_6.jpg", 6),
+        ("jpeg_exif_orientation_8.jpg", 8),
+        ("jpeg_exif_orientation_9.jpg", 1),
+        ("png_exif_orientation_6.png", 6),
+    ] {
+        let bytes = std::fs::read(format!("{dir}/{file}")).expect("fixture");
+        let a = answer(&stub, &bytes, PLAN).await;
+        assert_eq!(a.status, "ok", "{file}");
+        assert_eq!(frame_of(&a), frame, "{file}");
+    }
+    let plain = answer(&stub, &jpeg([200, 30, 30]), PLAN).await;
+    assert_eq!(frame_of(&plain), 1, "no tag: stored order");
+}
+
 #[tokio::test]
 async fn the_same_picture_gives_the_same_vectors_and_colours_give_different_ones() {
     let stub = decoding();

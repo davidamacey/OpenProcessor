@@ -60,6 +60,7 @@ SHAPES: dict[str, list[int]] = {
     'decode_route': [1],
     'branch_status': [1],
     'size': [2],
+    'frame': [1],
     'det_boxes': [-1, 4],
     'det_scores': [-1],
     'det_classes': [-1],

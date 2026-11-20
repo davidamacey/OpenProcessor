@@ -1,6 +1,6 @@
 # Lane S1b-i (chapter 2): the object list reads the record; its tests of the search-index path are replaced by route tests over a scripted service, SQL-text tests and database tests (pending wave run).
 tests/curation/test_crops_browse_params.py::test_crops_serve_the_clusters_display_no	gone: the object list serves no cluster until the cluster family moves (lane S6c restores the display number from the membership rows)
-tests/curation/test_crops_browse_params.py::test_source_param_filters_on_source_field	python: tests/curation/test_crops_browse_params.py::test_source_param_waits_for_the_photos_filter_and_the_old_name_is_ignored
+tests/curation/test_crops_browse_params.py::test_source_param_filters_on_source_field	python: tests/curation/test_crops_browse_params.py::test_source_param_is_a_photo_filter_and_the_old_name_is_ignored
 tests/curation/test_crops_cursor.py::test_a_sort_with_missing_values_pages_without_repeats	python: tests/db/test_item_reads.py::test_a_walk_reads_every_row_once_in_both_segments
 tests/curation/test_crops_cursor.py::test_reads_past_ten_thousand	python: tests/db/test_item_reads.py::test_a_count_over_ten_thousand_rows_is_capped_and_a_summary_is_exact
 tests/curation/test_crops_cursor.py::test_sort_by_class_name_and_validated	python: tests/db/test_item_reads.py::test_a_walk_reads_every_row_once_in_both_segments

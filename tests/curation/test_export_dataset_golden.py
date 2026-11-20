@@ -23,6 +23,7 @@ from curation.export_fakes import make_registry
 from curation.index_fakes import FakeIndicesApi
 from src.config import CurationConfig
 from src.services.curation.export import GenericYoloExportService
+from src.services.curation.export_support import export_path, exports_key
 
 
 GOLDEN = Path(__file__).parent / 'golden' / 'export_dataset.json'
@@ -116,15 +117,20 @@ CASES: dict[str, dict[str, Any]] = {
 }
 
 
-def _normalize(value: Any, export_dir: str) -> Any:
+def _normalize(value: Any, export_dir: str, dataset_dir: str = '') -> Any:
     if isinstance(value, dict):
         return {
-            k: ('<time>' if k in VOLATILE else _normalize(v, export_dir)) for k, v in value.items()
+            k: ('<time>' if k in VOLATILE else _normalize(v, export_dir, dataset_dir))
+            for k, v in value.items()
         }
     if isinstance(value, list):
-        return [_normalize(v, export_dir) for v in value]
+        return [_normalize(v, export_dir, dataset_dir) for v in value]
     if isinstance(value, str):
-        return value.replace(export_dir, '<TMP>')
+        # The dataset folder is in the store now; the golden file still names it <TMP>/dataset.
+        if not dataset_dir:
+            return value.replace(export_dir, '<TMP>')
+        exports = str(export_path(exports_key()))
+        return value.replace(dataset_dir, '<TMP>/dataset').replace(exports, '<TMP>/exports')
     return value
 
 
@@ -135,21 +141,21 @@ async def _run(tmp_path: Path, name: str, kwargs: dict[str, Any]) -> dict[str, A
     service = GenericYoloExportService(
         fake, config=cfg, registry=make_registry(tmp_path / name / 'registry', ['car', 'truck'])
     )
-    out_dir = tmp_path / name / 'dataset'
-    result = await service.export_dataset(export_dir=out_dir, copy_images=False, **kwargs)
+    out_dir = export_path(exports_key(name))
+    result = await service.export_dataset(export_name=name, copy_images=False, **kwargs)
     export_dir = str(tmp_path / name)
     files = {
-        str(p.relative_to(out_dir)): _normalize(p.read_text(), export_dir)
+        str(p.relative_to(out_dir)): _normalize(p.read_text(), export_dir, str(out_dir))
         for p in sorted(out_dir.rglob('*'))
         if p.is_file()
     }
     for fname in ('manifest.json', 'class_registry.json'):
-        files[fname] = _normalize(json.loads(files[fname]), export_dir)
+        files[fname] = _normalize(json.loads(files[fname]), export_dir, str(out_dir))
     return {
         'files': files,
-        'result': _normalize(dataclasses.asdict(result), export_dir),
+        'result': _normalize(dataclasses.asdict(result), export_dir, str(out_dir)),
         'current_link_target': _normalize(
-            str(Path(cfg.export_root / 'current').resolve()), export_dir
+            str(export_path(exports_key('current')).resolve()), export_dir, str(out_dir)
         ),
     }
 
@@ -186,3 +192,6 @@ async def test_the_golden_corpus_reaches_the_interesting_export_paths(
     assert capped['sampling_mode'] == 'stratified_even'
     assert capped['images_dropped_not_fully_labeled'] == 1
     assert capped['negative_images'] == 0
+
+
+pytestmark = pytest.mark.usefixtures('export_store')

@@ -111,14 +111,16 @@ def test_an_imohash_may_repeat_and_a_sha256_is_stored_once_per_project(conn, wor
         'INSERT INTO image_contents (project_id, imohash, content_sha256, image_id, image_path, '
         'size_bytes) VALUES (%s, %s, %s, %s, %s, 1) ON CONFLICT DO NOTHING RETURNING id'
     )
-    for index, owner in enumerate((world['a'], world['b'], None)):
-        assert conn.execute(sql, (owner, _HASH, None, f'img-{index}', '/p')).fetchone() is not None
-        assert conn.execute(sql, (owner, _HASH, None, f'dup-{index}', '/p')).fetchone() is not None
-        assert conn.execute(sql, (owner, _HASH, _SHA, f'sha-{index}', '/p')).fetchone() is not None
-        assert conn.execute(sql, (owner, _HASH, _SHA, f'again-{index}', '/p')).fetchone() is None
-    assert conn.execute(sql, (world['a'], _HASH, None, 'img-0', '/p')).fetchone() is None
+    assert conn.execute(sql, (None, _HASH, None, 'img-0', '/p')).fetchone() is not None
+    assert conn.execute(sql, (None, _HASH, None, 'dup-0', '/p')).fetchone() is not None
+    assert conn.execute(sql, (None, _HASH, _SHA, 'sha-0', '/p')).fetchone() is not None
+    assert conn.execute(sql, (None, _HASH, _SHA, 'again-0', '/p')).fetchone() is None
+    assert conn.execute(sql, (None, _HASH, None, 'img-0', '/p')).fetchone() is None
     with pytest.raises(errors.CheckViolation):
-        conn.execute(sql, (world['a'], 'not-a-hash', None, 'bad', '/p'))
+        conn.execute(sql, (None, 'not-a-hash', None, 'bad', '/p'))
+    # a project's photos are photos rows since 0012_ingest_cutover
+    with pytest.raises(errors.CheckViolation, match='ck_image_contents_core_only'):
+        conn.execute(sql, (world['a'], _HASH, None, 'img-1', '/p'))
 
 
 def test_a_pair_is_stored_in_order(conn, world) -> None:
@@ -174,11 +176,6 @@ def test_a_project_scope_sees_only_its_rows_in_every_table(pg, conn, world) -> N
         )
     for owner in (world['a'], world['b']):  # no row may come from another test of the module
         conn.execute(
-            'INSERT INTO image_contents (project_id, imohash, image_id, image_path, size_bytes) '
-            "VALUES (%s, %s, 'scope-img', '/p', 1) ON CONFLICT DO NOTHING",
-            (owner, 'c' * 32),
-        )
-        conn.execute(
             'INSERT INTO near_dup_pending (project_id, level, member_id, reason) '
             "VALUES (%s, 'image', 'scope-m', 'added') ON CONFLICT DO NOTHING",
             (owner,),
@@ -188,8 +185,9 @@ def test_a_project_scope_sees_only_its_rows_in_every_table(pg, conn, world) -> N
         "VALUES (%s, 'item', 'a', 'b', 'same', 'u')",
         (world['a'],),
     )
-    for table in ('image_contents', 'near_dup_runs', 'near_dup_groups', 'near_dup_members',
-                  'near_dup_pending', 'near_dup_decisions'):  # fmt: skip
+    # image_contents holds no project row since 0012_ingest_cutover (its CHECK)
+    for table in ('near_dup_runs', 'near_dup_groups', 'near_dup_members', 'near_dup_pending',
+                  'near_dup_decisions'):  # fmt: skip
         total = _visible(pg, table, 'deployment')
         mine = _visible(pg, table, 'project', world['a'])
         theirs = _visible(pg, table, 'project', world['b'])

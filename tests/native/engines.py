@@ -75,6 +75,8 @@ def free_ports(n: int) -> list[int]:
 
 
 STUB_SIZE = (96, 64)
+#: The orientation the stub answers as the frame of its photo: it decodes nothing, so stored order.
+STUB_FRAME = 1
 ENCODER_DIM = 1024
 FACE_DIM = 512
 _FRAME_BOXES = [(0.1, 0.1, 0.5, 0.6), (0.5, 0.3, 0.9, 0.9)]
@@ -175,7 +177,10 @@ def stub_outputs(plan: wire.EnginePlan, rows: int) -> dict[str, Any]:
         wire.DERIVATIVE_JPEGS: [b'\xff\xd8' + r.name.encode() for r in plan.derivatives],
     }
     every.update(detect)
-    out: dict[str, Any] = {wire.SIZE: np.array(STUB_SIZE, np.int32)}
+    out: dict[str, Any] = {
+        wire.SIZE: np.array(STUB_SIZE, np.int32),
+        wire.FRAME: np.array([STUB_FRAME], np.int32),
+    }
     out.update({name: every[name] for name in wire.expected_outputs(plan)})
     return out
 

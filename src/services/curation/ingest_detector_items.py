@@ -20,6 +20,7 @@ from src.services.curation.ingest_models import DetectorError
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
+    from src.config import DetectionProfile
     from src.services.curation.ingest_detect import WholeImageDetector
     from src.services.curation.item_doc import DetectedItem
 
@@ -65,10 +66,17 @@ def items_for_detectors(
         profile = detector.profile
         for row, item in zip(rows, found, strict=True):
             item.det_source = k
-            item.box_detector = profile.detector_model or profile.name
-            item.box_detector_version = profile.detector_version
+            item.box_detector, item.box_detector_version = detector_identity(profile)
             items[int(row)] = item
     return [item for item in items if item is not None]
+
+
+def detector_identity(profile: DetectionProfile) -> tuple[str, str | None]:
+    """The name and version of the detector a profile entry runs: its stored model, or the entry's
+    name when the model is empty. The one spelling of a detector's identity (box origin, analyser
+    row, the active profile's detector list)."""
+    name = profile.detector_model if profile.detector_model else profile.name
+    return name, profile.detector_version
 
 
 def detector_errors(
@@ -82,7 +90,7 @@ def detector_errors(
     for failure in failures:
         k = int(failure['detector'])
         profile = detectors[k].profile if 0 <= k < len(detectors) else None
-        model = (profile.detector_model or profile.name) if profile is not None else str(k)
+        model = detector_identity(profile)[0] if profile is not None else str(k)
         errors.append(DetectorError(detector=k, model=model, error=str(failure['error'])))
     return errors
 
@@ -103,5 +111,6 @@ __all__ = [
     'DetectorSourceError',
     'decode_detector_answer',
     'detector_errors',
+    'detector_identity',
     'items_for_detectors',
 ]

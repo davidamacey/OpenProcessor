@@ -22,7 +22,7 @@ from src.db.types import EMPTY_OBJECT, NOW, check, in_list
 ANALYSER_KINDS = (
     'detector', 'open_vocab', 'region_stage', 'text_reader', 'vlm', 'classifier', 'probe',
     'score', 'projection', 'capture_parser', 'encoder', 'face_detector', 'assist',
-    'raw_label_clustering', 'import',
+    'raw_label_clustering', 'import', 'renditions',
 )  # fmt: skip
 LEDGER_STATES = ('pending', 'done', 'failed', 'skipped')
 

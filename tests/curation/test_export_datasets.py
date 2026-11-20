@@ -11,6 +11,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.routers.curation._common import config as curation_config
+from src.services.curation.export_support import export_path, exports_key
 
 
 if TYPE_CHECKING:
@@ -26,10 +27,9 @@ def _write_export(d: Path, **meta: Any) -> None:
 
 
 @pytest.fixture
-def export_root(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
-    # The bound project's export root: <OP_PROJECTS_DATA_ROOT>/default/exports.
-    monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects'))
-    root = tmp_path / 'projects' / 'default' / 'exports'
+def export_root(export_store: Path) -> Path:
+    # The bound project's export root: in the store, ``projects/1/derived/exports``.
+    root = export_path(exports_key())
     # Multi-class versions directly under the root, `current` -> v2.
     _write_export(root / 'v1', version_tag='v1', exported_at='2026-01-01', image_count=10)
     _write_export(

@@ -72,6 +72,7 @@ def _docs(n: int = N) -> dict[str, dict[str, Any]]:
 
 
 def _client(fake: Any, monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    from src.core.db_session import get_db
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
     from src.services.curation.clustering import outliers
 
@@ -84,6 +85,11 @@ def _client(fake: Any, monkeypatch: pytest.MonkeyPatch) -> TestClient:
 
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
+
+    async def no_session() -> Any:  # the computed orders still rank in the search index (lane S6c)
+        yield None
+
+    app.dependency_overrides[get_db] = no_session
     return TestClient(app)
 
 

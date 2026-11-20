@@ -150,7 +150,7 @@ async fn the_ingest_plan_answers_every_output_in_wire_order_and_releases_everyth
     );
     let names: Vec<&str> = answer.outputs.iter().map(|(n, _)| n.as_str()).collect();
     let plan = parse_plan(INGEST.as_bytes(), false, false).expect("plan");
-    let mut wanted = vec!["size"];
+    let mut wanted = vec!["size", "frame"];
     wanted.extend(plan.expected_outputs());
     assert_eq!(names, wanted);
     assert_eq!(
@@ -159,6 +159,14 @@ async fn the_ingest_plan_answers_every_output_in_wire_order_and_releases_everyth
             shape: vec![2],
             data: vec![1000, 750]
         })
+    );
+    assert_eq!(
+        output(&answer, "frame"),
+        Some(&Tensor::Int32 {
+            shape: vec![1],
+            data: vec![1]
+        }),
+        "no EXIF tag: stored order"
     );
     assert_eq!(shape(output(&answer, "det_boxes").expect("boxes")), [3, 4]);
     assert_eq!(shape(output(&answer, "blur_sums").expect("blur")), [4, 3]);
@@ -528,7 +536,7 @@ async fn a_rejected_detector_call_fails_detect_and_embed_crops_only() {
     let names: Vec<&str> = answer.outputs.iter().map(|(n, _)| n.as_str()).collect();
     assert_eq!(
         names,
-        ["size", "whole_embedding"],
+        ["size", "frame", "whole_embedding"],
         "no crop JPEGs without rectangles"
     );
     let text = b.flow.metrics.render();

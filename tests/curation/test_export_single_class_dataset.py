@@ -27,7 +27,12 @@ from src.services.curation.export_single_class_rows import (
     reproject_into_crop,
     xyxy_to_yolo,
 )
-from src.services.curation.export_support import frozen_test_sha_of, label_content_sha
+from src.services.curation.export_support import (
+    export_path,
+    exports_key,
+    frozen_test_sha_of,
+    label_content_sha,
+)
 
 
 # ---------------------------------------------------------------------------
@@ -192,10 +197,10 @@ async def test_single_class_export_writes_labels_yaml_and_symlink(tmp_path):
 
     # The profile gets its OWN current symlink, under its own root — the
     # multi-class export root is untouched.
-    link = tmp_path / 'exports' / 'regions' / 'current'
+    link = export_path(exports_key('regions', 'current'))
     assert link.resolve() == export_dir.resolve()
-    assert not (tmp_path / 'exports' / 'current').exists()
-    assert resolve_current_single_class_dir(profile, service.config) == export_dir.resolve()
+    assert not export_path(exports_key('current')).exists()
+    assert resolve_current_single_class_dir(profile) == export_dir.resolve()
 
 
 @pytest.mark.asyncio
@@ -326,10 +331,10 @@ async def test_symlink_flip_retargets_a_previous_export(tmp_path):
     profile = SingleClassExportProfile(class_ids=(0,))
     service = single_class_service(tmp_path, FakeOpenSearch(docs), profile)
 
-    first = await service.export(export_dir=tmp_path / 'e1', copy_images=False)
-    second = await service.export(export_dir=tmp_path / 'e2', copy_images=False)
+    first = await service.export(export_name='e1', copy_images=False)
+    second = await service.export(export_name='e2', copy_images=False)
 
-    link = tmp_path / 'exports' / 'single_class' / 'current'
+    link = export_path(exports_key('single_class', 'current'))
     assert link.resolve() == Path(second.export_dir).resolve()
     assert link.resolve() != Path(first.export_dir).resolve()
 
@@ -467,6 +472,9 @@ async def test_manifest_shape_matches_reference_single_class_export(tmp_path):
 
     # ...and the atomically-flipped current symlink the reference export
     # also guaranteed.
-    link = tmp_path / 'exports' / 'regions' / 'current'
+    link = export_path(exports_key('regions', 'current'))
     assert link.is_symlink()
     assert link.resolve() == export_dir.resolve()
+
+
+pytestmark = pytest.mark.usefixtures('export_store')

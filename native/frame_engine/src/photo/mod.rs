@@ -493,7 +493,7 @@ where
             .after_round1(&photo, &runs, round1, sent, &late, frame)
             .await?;
         later.finish(&mut work, &runs, &self.dictionary).await?;
-        let mut outputs = ordered(plan, size, work.answers.out);
+        let mut outputs = ordered(plan, size, source.frame, work.answers.out);
         outputs.extend(work.derived.map(DerivedWork::into_output));
         Ok(PhotoAnswer {
             status: "ok".into(),
@@ -537,10 +537,12 @@ fn settle_job_time(clock: &mut StageClock, waited: f64, stages: Vec<(&'static st
     clock.merge(stages);
 }
 
-/// `size`, then the plan's outputs in the wire module's order, those the photo has.
+/// `size` and `frame` (the orientation the pixels were made in), then the plan's outputs in the
+/// wire module's order, those the photo has.
 fn ordered(
     plan: &EnginePlan,
     (w, h): (u32, u32),
+    frame: u32,
     mut out: Vec<(&'static str, Tensor)>,
 ) -> Vec<(String, Tensor)> {
     let size = Tensor::Int32 {
@@ -550,7 +552,11 @@ fn ordered(
             i32::try_from(h).unwrap_or(i32::MAX),
         ],
     };
-    let mut ordered = vec![("size".to_owned(), size)];
+    let frame = Tensor::Int32 {
+        shape: vec![1],
+        data: vec![i32::try_from(frame).unwrap_or(1)],
+    };
+    let mut ordered = vec![("size".to_owned(), size), ("frame".to_owned(), frame)];
     for name in plan.expected_outputs() {
         if let Some(k) = out.iter().position(|(n, _)| *n == name) {
             let (_, t) = out.swap_remove(k);

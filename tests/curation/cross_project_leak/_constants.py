@@ -18,6 +18,18 @@ def image_id(slug: str, n: int = 1) -> str:
     return uuid.uuid5(uuid.NAMESPACE_DNS, f'{slug}-img-{n:04d}').hex
 
 
+def crop_wire_id(slug: str, n: int = 1) -> str:
+    """The wire id of seeded item ``n`` of project ``slug`` in the record: 32 lowercase hex. The
+    search documents of the same item keep the id ``<slug>-item-<n>`` (routes still on that path)."""
+    return uuid.uuid5(uuid.NAMESPACE_DNS, f'{slug}-item-{n:04d}').hex
+
+
+#: The items (and their numbers) each project holds as rows of the record.
+RECORD_ITEMS = (1, 2, 3, 4)
+#: The images each project holds as rows of the record (image 1 carries the items).
+RECORD_IMAGES = (1, 2)
+
+
 #: A well-formed image id no project holds.
 UNKNOWN_IMAGE_ID = 'f' * 32
 

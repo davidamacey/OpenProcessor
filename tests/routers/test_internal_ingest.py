@@ -118,7 +118,7 @@ def fake_world(monkeypatch: pytest.MonkeyPatch, calls: Calls) -> dict[str, Any]:
             status='success', summary=IngestSummary(successful=len(results)), results=results
         )
 
-    async def get_ingest_service(_opensearch: Any, _registry: Any) -> object:
+    async def get_ingest_service(_registry: Any) -> object:
         return object()
 
     monkeypatch.setattr('src.routers.curation._project_deps.get_project_registry', Registry)

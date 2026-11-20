@@ -17,6 +17,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation import query_fakes
+from curation.crops_route_fakes import assert_not_moved, refusing_client
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config.curation_accessors import base_curation_config
 from src.services.curation import review_queries, review_sorts, review_tabs
@@ -98,13 +99,12 @@ def client(fake: QueryFakeOpenSearch, monkeypatch: pytest.MonkeyPatch) -> TestCl
     return TestClient(app)
 
 
-def test_the_filter_value_lists_only_unvalidated_vlm_disagreements(client: TestClient) -> None:
-    body = client.get(
-        '/curation/projects/default/crops',
-        params={'review_tab': 'detector_disagreements', 'limit': 100},
-    ).json()
-    assert {c['crop_id'] for c in body['crops']} == FIVE
-    assert body['total'] == 5  # the count is the listed set, nothing hidden
+def test_the_filter_value_waits_for_the_review_family(monkeypatch: pytest.MonkeyPatch) -> None:
+    # lane S2b moves the tab ids onto the record and restores the rule: the unvalidated items whose
+    # VLM class differs from the detector's own
+    assert_not_moved(
+        refusing_client(monkeypatch), 'review', 'review_tab', review_tab='detector_disagreements'
+    )
 
 
 def test_the_queue_lists_them_with_the_vlm_that_matched_no_class(client: TestClient) -> None:

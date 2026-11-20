@@ -1,0 +1,268 @@
+"""An in-memory record for the offline tier: what ingest's commit group and its dedup lookup ask of
+PostgreSQL, answered from dictionaries.
+
+The ``record_rows`` fixture (``tests/conftest.py``) installs it for every test without the ``db``
+marker. It keeps the photos (by wire id and SHA-256), the items (by wire id), the rows the group
+wrote (detections, ``photo_derivatives``, ``photo_capture``, vectors, gaps, the ledger), the pending
+marks and the ``crop.created`` events, and ``calls`` in the order the group made them, so a test
+reads the decision. The statements themselves are ``tests/db/test_ingest_record.py``.
+"""
+
+from __future__ import annotations
+
+import uuid
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, cast
+
+from src.domain.embedding_spaces import Role, Target
+from src.services.curation import ingest_dedup, ingest_index
+from src.services.record.attach import AttachOutcome
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
+
+    import pytest
+
+    from src.db.repos.analysers import LedgerEntry
+    from src.db.repos.photos import NewPhoto
+    from src.db.repos.vectors import VectorRow
+    from src.services.record.attach import FoundObject
+
+
+class _Session:
+    def __init__(self) -> None:
+        self.sync_session = SimpleNamespace(info={})
+
+    async def __aenter__(self) -> _Session:
+        return self
+
+    async def __aexit__(self, *_exc: object) -> None:
+        return None
+
+    def in_transaction(self) -> bool:
+        return False
+
+
+def _space(target: Target, key: str) -> Any:
+    return SimpleNamespace(
+        id=uuid.uuid5(uuid.NAMESPACE_OID, key), space_key=key, target=target, role=Role.PRIMARY
+    )
+
+
+@dataclass
+class Record:
+    """The record of one test's project."""
+
+    photos: dict[str, NewPhoto] = field(default_factory=dict)
+    """Wire id to the row inserted."""
+    photo_keys: dict[str, int] = field(default_factory=dict)
+    items: dict[str, tuple[int, int]] = field(default_factory=dict)
+    """Item wire id to ``(item_key, photo_key)``."""
+    detections: list[dict[str, Any]] = field(default_factory=list)
+    """Each found object's ``detections`` row, with ``photo_key`` and ``crop_id`` added."""
+    results: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
+    captures: list[dict[str, Any]] = field(default_factory=list)
+    analysers: dict[tuple[str, str, str], int] = field(default_factory=dict)
+    analyser_params: dict[int, dict[str, Any]] = field(default_factory=dict)
+    vectors: dict[str, dict[int, list[float]]] = field(default_factory=dict)
+    """Space key to subject key to vector."""
+    gaps: dict[uuid.UUID, dict[int, str]] = field(default_factory=dict)
+    ledger: list[LedgerEntry] = field(default_factory=list)
+    pending: list[tuple[str, list[str], str]] = field(default_factory=list)
+    events: list[tuple[str, str]] = field(default_factory=list)
+    """``(crop_id, image_id)`` of each ``crop.created``."""
+    calls: list[tuple[str, Any]] = field(default_factory=list)
+    spaces: list[Any] = field(
+        default_factory=lambda: [
+            _space(Target.ITEM, 'item_space'),
+            _space(Target.FRAME, 'frame_space'),
+        ]
+    )
+    missing_tables: set[str] = field(default_factory=set)
+    next_key: int = 1
+
+    def _key(self) -> int:
+        self.next_key += 1
+        return self.next_key
+
+    def item_ids_of(self, image_id: str) -> list[str]:
+        key = self.photo_keys[image_id]
+        return sorted(cid for cid, (_, photo) in self.items.items() if photo == key)
+
+    def vectors_of(self, space_key: str) -> dict[int, list[float]]:
+        """The vectors stored in a space, by subject key."""
+        return self.vectors.get(space_key, {})
+
+    def gaps_of(self, space_key: str) -> dict[int, str]:
+        """The reason each subject of a space has no vector, by subject key."""
+        space = next(s for s in self.spaces if s.space_key == space_key)
+        return self.gaps.get(space.id, {})
+
+    def detection_of(self, crop_id: str) -> dict[str, Any]:
+        """The ``detections`` row a found object wrote."""
+        return next(d for d in self.detections if d['crop_id'] == crop_id)
+
+    # -- the repositories ingest_index and ingest_dedup call --------------------------------------
+
+    async def list_spaces(self, _s: Any, _p: Any, **_kw: Any) -> list[Any]:
+        return list(self.spaces)
+
+    async def missing_vector_tables(self, _s: Any, _lock: int, spaces: Iterable[Any]) -> list[str]:
+        return sorted(s.space_key for s in spaces if s.space_key in self.missing_tables)
+
+    async def fold_context(self, _s: Any, _p: Any) -> Any:
+        return SimpleNamespace()
+
+    async def get_or_create_analyser(
+        self, _s: Any, *, kind: str, name: str, version: str, params: Mapping[str, Any]
+    ) -> int:
+        key = (kind, name, version)
+        if key not in self.analysers:
+            self.analysers[key] = self._key()
+            self.analyser_params[self.analysers[key]] = dict(params)
+        return self.analysers[key]
+
+    async def renditions_analyser(self, s: Any) -> int:
+        return await self.get_or_create_analyser(
+            s, kind='renditions', name='engine', version='1', params={}
+        )
+
+    async def capture_analyser(self, s: Any) -> int:
+        return await self.get_or_create_analyser(
+            s, kind='capture_parser', name='capture', version='1', params={}
+        )
+
+    async def lock_imohashes(self, _s: Any, _p: Any, imohashes: Sequence[str]) -> None:
+        self.calls.append(('lock_imohashes', list(imohashes)))
+
+    async def lock_original_hashes(self, _s: Any, _lock: int, shas: Sequence[str]) -> None:
+        self.calls.append(('lock_original_hashes', list(shas)))
+
+    async def photos_by_sha256(
+        self, _s: Any, _p: Any, shas: Iterable[bytes]
+    ) -> dict[bytes, tuple[int, str]]:
+        wanted = set(shas)
+        return {
+            row.content_sha256: (self.photo_keys[i], i)
+            for i, row in self.photos.items()
+            if row.content_sha256 in wanted
+        }
+
+    async def photo_keys_by_image_id(self, _s: Any, _p: Any, ids: Iterable[str]) -> dict[str, int]:
+        return {i: self.photo_keys[i] for i in ids if i in self.photo_keys}
+
+    async def insert_photos(self, _s: Any, _p: Any, rows: Sequence[NewPhoto]) -> dict[str, int]:
+        self.calls.append(('insert_photos', [r.image_id for r in rows]))
+        stored: dict[str, int] = {}
+        for row in rows:
+            if row.image_id in self.photos:
+                continue
+            self.photos[row.image_id] = row
+            self.photo_keys[row.image_id] = stored[row.image_id] = self._key()
+        return stored
+
+    async def attach(
+        self,
+        _s: Any,
+        _p: Any,
+        photo_keys: Sequence[int],
+        detections: Mapping[int, Sequence[FoundObject]],
+        _context: Any,
+        *,
+        lock_key: int,
+        results: Sequence[Any] = (),
+        capture: Sequence[Mapping[str, Any]] = (),
+    ) -> AttachOutcome:
+        self.calls.append(('attach', list(photo_keys)))
+        known = set(self.photo_keys.values())
+        keys: dict[str, int] = {}
+        created: list[int] = []
+        for photo in photo_keys:
+            for obj in detections.get(photo, ()) if photo in known else ():
+                if obj.crop_id not in self.items:
+                    self.items[obj.crop_id] = (self._key(), photo)
+                    created.append(self.items[obj.crop_id][0])
+                keys[obj.crop_id] = self.items[obj.crop_id][0]
+                self.detections.append(
+                    {**obj.detection, 'photo_key': photo, 'crop_id': obj.crop_id}
+                )
+        for write in results:
+            self.results += [(write.table, dict(row)) for row in write.rows]
+        self.captures += [dict(row) for row in capture]
+        return AttachOutcome(
+            item_keys=keys,
+            item_ids={cid: cid for cid in keys},
+            created=tuple(sorted(created)),
+            deleted=(),
+            missing_photos=tuple(k for k in photo_keys if k not in known),
+            frame_mismatch=(),
+            applied=cast('Any', None),
+        )
+
+    async def insert_vectors(
+        self, _s: Any, _p: Any, _lock: int, target_space: Any, rows: Sequence[VectorRow]
+    ) -> int:
+        space = self.vectors.setdefault(target_space.space_key, {})
+        for row in rows:
+            space[row.subject_key] = list(row.embedding)
+        return len(rows)
+
+    async def record_gaps(
+        self, _s: Any, _p: Any, space_id: uuid.UUID, gaps: Sequence[tuple[int, str]]
+    ) -> int:
+        self.gaps.setdefault(space_id, {}).update(dict(gaps))
+        return len(gaps)
+
+    async def record_ledger(self, _s: Any, _p: Any, entries: Sequence[LedgerEntry]) -> int:
+        self.ledger += list(entries)
+        return len(entries)
+
+    async def enqueue_pending(
+        self, _s: Any, _p: Any, level: str, ids: Iterable[str], reason: str
+    ) -> int:
+        members = sorted(ids)
+        self.pending.append((level, members, reason))
+        return len(members)
+
+    async def apublish_crops_created(
+        self, crops: Sequence[tuple[str, str]], *, session: Any = None
+    ) -> None:
+        self.events += list(crops)
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        project = uuid.uuid4()
+
+        @asynccontextmanager
+        async def no_tx(session: Any, _project: Any) -> AsyncIterator[Any]:
+            yield session
+
+        async def bound() -> uuid.UUID:
+            return project
+
+        for module in (ingest_index, ingest_dedup):
+            monkeypatch.setattr(module, 'async_session_factory', lambda: _Session)
+            monkeypatch.setattr(module, 'project_tx', no_tx)
+            monkeypatch.setattr(module, 'bound_project_id', bound)
+            monkeypatch.setattr(module, 'photos_by_sha256', self.photos_by_sha256)
+            monkeypatch.setattr(module, 'photo_keys_by_image_id', self.photo_keys_by_image_id)
+        for name in (
+            'list_spaces',
+            'missing_vector_tables',
+            'fold_context',
+            'get_or_create_analyser',
+            'renditions_analyser',
+            'capture_analyser',
+            'lock_imohashes',
+            'lock_original_hashes',
+            'insert_photos',
+            'attach',
+            'insert_vectors',
+            'record_gaps',
+            'record_ledger',
+            'enqueue_pending',
+            'apublish_crops_created',
+        ):
+            monkeypatch.setattr(ingest_index, name, getattr(self, name))

@@ -129,7 +129,36 @@ def is_project_export_path(resolved: Path) -> bool:
         parts = resolved.relative_to(projects_data_root().resolve()).parts
     except ValueError:
         return False
-    return len(parts) >= 2 and parts[1] == EXPORTS_DIR
+    if len(parts) >= 2 and parts[1] == EXPORTS_DIR:
+        return True
+    return _is_store_export_path(resolved)
+
+
+def _is_store_export_path(resolved: Path) -> bool:
+    """``<store>/projects/<key>/derived/exports/...``: where an export of a project with a key is."""
+    from src.config.storage import store_local_dir
+
+    store = store_local_dir()
+    if store is None:
+        return False
+    try:
+        parts = resolved.relative_to(store.resolve()).parts
+    except ValueError:
+        return False
+    return len(parts) >= 4 and parts[0] == 'projects' and parts[2:4] == ('derived', EXPORTS_DIR)
+
+
+def _export_root(slug: str, lock_key: int | None) -> Path:
+    """The folder of a project's exports: in the store for a project with a key (and a local
+    store), else under the projects data root."""
+    if lock_key is not None:
+        from src.config.storage import storage_root_paths
+        from src.domain.storage_keys import store_kind_key
+
+        store = storage_root_paths().store
+        if store is not None:
+            return store / store_kind_key(str(lock_key), 'exports').removeprefix('store/')
+    return projects_data_root() / slug / EXPORTS_DIR
 
 
 def resources_from_stored(
@@ -139,9 +168,13 @@ def resources_from_stored(
     model_prefix: str,
     mlflow_experiment: str,
     indexes: Mapping[str, str],
+    lock_key: int | None = None,
 ) -> ProjectResources:
     """A project's resources from what its row stores (index names, prefixes, experiment);
-    the directories derive from the slug and the deployment's roots."""
+    the directories derive from the slug and the deployment's roots. With ``lock_key`` the export
+    root is in the store (``projects/<key>/derived/exports``); without, the unbound default config,
+    a record not yet stored and the capacity probe, it stays under the projects data root and
+    nothing writes an export there."""
     from src.config.curation_roles import IndexRole
 
     by_role: dict[IndexRole, str] = {IndexRole(role): name for role, name in indexes.items()}
@@ -149,7 +182,7 @@ def resources_from_stored(
     return ProjectResources(
         indexes=by_role,
         class_registry_path=data_root / 'class_registry.json',
-        export_root=data_root / EXPORTS_DIR,
+        export_root=_export_root(slug, lock_key),
         upload_root=base.state_dir / 'projects' / slug / 'uploads',
         bakeoff_eval_root=data_root / 'bakeoff_eval',
         project_state_dir=base.state_dir / 'projects' / slug,
@@ -187,7 +220,9 @@ def new_project_names(slug: str) -> ProjectNames:
     )
 
 
-def resources_for_new(slug: str, base: CurationConfig) -> ProjectResources:
+def resources_for_new(
+    slug: str, base: CurationConfig, *, lock_key: int | None = None
+) -> ProjectResources:
     """Resources for a brand-new project ``slug``."""
     names = new_project_names(slug)
     return resources_from_stored(
@@ -196,6 +231,7 @@ def resources_for_new(slug: str, base: CurationConfig) -> ProjectResources:
         model_prefix=names.model_prefix,
         mlflow_experiment=names.mlflow_experiment,
         indexes=names.indexes,
+        lock_key=lock_key,
     )
 
 

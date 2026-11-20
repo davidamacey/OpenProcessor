@@ -14,6 +14,7 @@ from src.core.logging import get_logger
 from src.services.classes.registry import get_class_registry
 from src.services.classes.resolve import ensure_classes_by_name
 from src.services.curation.detector_vocabulary import DETECTOR_CLASS_GROUP, detector_class_notes
+from src.services.curation.ingest_detector_items import detector_identity
 from src.utils.class_names import normalize_class_name
 
 
@@ -38,7 +39,7 @@ def registry_class_for(
         # The index is context for the operator, never an identity.
         logger.info(
             'detector_class_unmapped',
-            detector=profile.detector_model or profile.name,
+            detector=detector_identity(profile)[0],
             model_name=name,
             model_index=model_index,
         )

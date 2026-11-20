@@ -1,13 +1,14 @@
 """Storage keys and fixed names of one training run: the log, the served metric artifacts.
 
-A run's ``artifact_prefix`` is ``projects/<slug>/training/<job id>`` (the ``projects`` storage
-root, 02c section 5). Both the API (reads) and the trainer (writes) build keys here, so the two
+A run's ``artifact_prefix`` is ``store/projects/<project key>/derived/training/<job id>`` (the
+``store`` root); a run made before that keeps ``projects/<slug>/training/<job id>`` on the
+``projects`` root. Both the API (reads) and the trainer (writes) build keys here, so the two
 sides cannot disagree.
 """
 
 from __future__ import annotations
 
-from src.domain.storage_keys import make_key, parse_key
+from src.domain.storage_keys import make_key, parse_key, store_kind_key
 
 
 RUN_LOG_NAME = 'run.log'
@@ -36,8 +37,9 @@ RUN_ARTIFACT_WHITELIST = frozenset(
 REGISTRY_SNAPSHOT_NAME = 'registry_snapshot.json'
 
 
-def run_prefix(slug: str, job_id: str) -> str:
-    return make_key('projects', slug, 'training', job_id)
+def run_prefix(project_key: int, job_id: str) -> str:
+    """``store/projects/<key>/derived/training/<job id>``: where a run's files are in the store."""
+    return store_kind_key(str(project_key), 'training', job_id)
 
 
 def run_object_key(prefix: str, name: str) -> str:

@@ -81,9 +81,7 @@ def _merge(
     return BatchIngestResult(status=status, summary=summary, results=results)
 
 
-async def ingest_uploaded(
-    request: UploadedRequest, *, opensearch: Any, registry: Any
-) -> BatchIngestResult:
+async def ingest_uploaded(request: UploadedRequest, *, registry: Any) -> BatchIngestResult:
     """Keep the request's landed photos, ingest the kept files and return one result per photo.
 
     Raises :class:`~src.core.exceptions.EngineUnavailableError` (503) when the front cannot keep
@@ -111,7 +109,7 @@ async def ingest_uploaded(
 
     batch: BatchIngestResult | None = None
     if files:
-        service = await get_ingest_service(opensearch, registry)
+        service = await get_ingest_service(registry)
         batch = await ingest_landed(
             service,
             files,

@@ -51,7 +51,6 @@ import json
 import random
 from collections import defaultdict
 from datetime import UTC, datetime
-from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from src.config import CurationConfig, get_curation_config
@@ -85,6 +84,8 @@ from src.services.curation.export_support import (
     atomic_symlink_flip,
     atomic_write_text,
     even_stratified_sample,
+    export_path,
+    exports_key,
     frozen_test_sha_of,
     label_content_sha,
     source_frozen_test_sha,
@@ -100,6 +101,8 @@ from src.services.near_duplicates.collapse import collapse_near_duplicates as co
 
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from src.clients.curation_opensearch import ClassRegistryFile
 
 
@@ -136,7 +139,7 @@ class SingleClassExportService:
     async def export(
         self,
         *,
-        export_dir: Path | None = None,
+        export_name: str | None = None,
         version_tag: str = '',
         seed: int = 42,
         skip_test_split: bool = False,
@@ -150,8 +153,8 @@ class SingleClassExportService:
         """Materialize the dataset and return its integrity envelope.
 
         Args:
-            export_dir: Staging-dir override. ``None`` = a timestamped dir
-                under the profile's output root.
+            export_name: Folder name under the profile's exports folder.
+                ``None`` = a timestamped folder.
             version_tag: Free-form tag recorded in the manifest.
             seed: RNG seed for both the cap sample and the split, so
                 recording it makes the export re-derivable.
@@ -221,7 +224,9 @@ class SingleClassExportService:
             )
 
         resolved_dir = (
-            Path(export_dir) if export_dir else allocate_export_dir(self._output_root(), started)
+            export_path(self._exports_key(export_name), write=True)
+            if export_name
+            else export_path(allocate_export_dir(self._exports_key(), started), write=True)
         )
         for split in ('train', 'val', 'test'):
             (resolved_dir / 'images' / split).mkdir(parents=True, exist_ok=True)
@@ -293,7 +298,7 @@ class SingleClassExportService:
         manifest_path = resolved_dir / MANIFEST_FILENAME
         atomic_write_text(manifest_path, json.dumps(manifest, indent=2, sort_keys=True))
 
-        current_symlink = self._output_root() / self.profile.current_link_name
+        current_symlink = export_path(self._exports_key(self.profile.current_link_name), write=True)
         atomic_symlink_flip(current_symlink, resolved_dir)
 
         logger.info(
@@ -339,8 +344,8 @@ class SingleClassExportService:
                 msg = "image_mode='item_crop' is only valid with box_source='region'"
                 raise ValueError(msg)
 
-    def _output_root(self) -> Path:
-        return self.profile.output_root or (self.config.export_root / self.profile.name)
+    def _exports_key(self, *parts: str) -> str:
+        return exports_key(self.profile.name, *parts)
 
     def _resolve_class_names(self, registry: ClassRegistryFile) -> list[str]:
         """Dataset class names, ordered to match the dense label ids."""
@@ -461,10 +466,7 @@ class SingleClassExportService:
         return counts, dict(distribution), image_jobs
 
 
-def resolve_current_single_class_dir(
-    profile: SingleClassExportProfile,
-    config: CurationConfig | None = None,
-) -> Path:
+def resolve_current_single_class_dir(profile: SingleClassExportProfile) -> Path:
     """Resolve a profile's current export dir via its own ``current`` symlink.
 
     Scoped to the profile's own output root — never the multi-class
@@ -473,9 +475,7 @@ def resolve_current_single_class_dir(
     Raises:
         FileNotFoundError: this profile has never produced an export.
     """
-    cfg = config or get_curation_config()
-    root = profile.output_root or (cfg.export_root / profile.name)
-    current = root / profile.current_link_name
+    current = export_path(exports_key(profile.name, profile.current_link_name))
     if not (current.is_symlink() or current.exists()):
         msg = f'no current export symlink for profile {profile.name!r}'
         raise FileNotFoundError(msg)

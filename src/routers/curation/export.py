@@ -146,13 +146,10 @@ async def export_yolo(
     ``split_object_counts`` are label lines). ``422`` (``nothing to export:
     <reason>``) when no image is exportable; nothing is written then.
     """
-    from pathlib import Path as _Path
-
-    export_dir = _Path(payload.export_dir) if payload.export_dir else None
     service = GenericYoloExportService(opensearch, location_policy=get_location_policy)
     try:
         result = await service.export_dataset(
-            export_dir=export_dir,
+            export_name=payload.export_dir,
             version_tag=payload.version_tag,
             seed=payload.seed,
             max_images=payload.max_images,

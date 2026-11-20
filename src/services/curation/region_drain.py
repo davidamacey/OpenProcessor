@@ -19,13 +19,13 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from src.config import RegionStatus, get_region_fields
-from src.config.curation_accessors import items_index
+from src.config import RegionStatus
 from src.config.env import env_float, env_int
 from src.config.project_context import current_project_id
+from src.db.repos.items import pending_region_counts as pending_counts
 from src.db.repos.records import modify_project_state
 from src.db.session import project_tx
-from src.services.curation.region_scope import active_parent_classes, parent_classes_clause
+from src.services.curation.region_scope import active_parent_classes
 
 
 if TYPE_CHECKING:
@@ -44,24 +44,23 @@ def region_drain_stable_polls() -> int:
     return env_int('OP_REGION_DRAIN_STABLE_POLLS', 3)
 
 
-async def pending_region_counts(opensearch: Any) -> tuple[int, int]:
+async def pending_region_counts(session: AsyncSession) -> tuple[int, int]:
     """``(pending_detection, pending_verification)``: the items still waiting for the region
-    worker, by region status. An OpenSearch failure propagates: never answer zeros on an outage,
+    worker, by region status. A database failure propagates: never answer zeros on an outage,
     since zero unfinished is the "worker caught up" signal a walker proceeds on."""
-    fields = get_region_fields()
-    body: dict[str, Any] = {
-        'size': 0,
-        'aggs': {'by_status': {'terms': {'field': fields.status, 'size': 16}}},
-    }
     # Only items in the active profile's scope: the worker never picks up the rest.
-    scope = parent_classes_clause(active_parent_classes())
-    if scope is not None:
-        body['query'] = {'bool': {'filter': [scope]}}
-    resp = await opensearch.search(index=items_index(), body=body)
-    raw: dict[str, int] = {}
-    for bucket in (resp.get('aggregations') or {}).get('by_status', {}).get('buckets', []):
-        raw[bucket.get('key', '')] = int(bucket.get('doc_count', 0))
-    return raw.get(RegionStatus.PENDING_DETECTION, 0), raw.get(RegionStatus.PENDING_VERIFICATION, 0)
+    parents = sorted({n.strip().lower() for n in active_parent_classes() if n and n.strip()})
+    project_id = current_project_id()
+    async with project_tx(session, project_id):
+        counts = await pending_counts(
+            session,
+            project_id,
+            [RegionStatus.PENDING_DETECTION.value, RegionStatus.PENDING_VERIFICATION.value],
+            parents,
+        )
+    return counts[RegionStatus.PENDING_DETECTION.value], counts[
+        RegionStatus.PENDING_VERIFICATION.value
+    ]
 
 
 @dataclass(frozen=True)

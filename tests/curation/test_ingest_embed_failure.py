@@ -28,27 +28,29 @@ def failing_encoder(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_encoder_failure_marks_items_failed_and_counts_them(failing_encoder: None) -> None:
-    svc, os_fake, _ = _make_service()
+async def test_encoder_failure_marks_items_failed_and_counts_them(
+    failing_encoder: None, record_rows: Any
+) -> None:
+    svc, _os, _ = _make_service()
     result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
 
     assert result.status == 'success'
     assert (result.n_crops, result.n_embedded, result.n_not_embedded) == (1, 0, 1)
     assert result.n_embed_failed == 1
-    [doc] = list(os_fake.items.values())
-    assert doc['embedding_state'] == 'failed'
-    assert 'pe_embedding' not in doc
+    [item_key] = [key for key, _photo in record_rows.items.values()]
+    assert record_rows.gaps_of('item_space') == {item_key: 'failed'}
+    assert record_rows.vectors_of('item_space') == {}
 
 
 @pytest.mark.asyncio
-async def test_success_marks_items_embedded() -> None:
-    svc, os_fake, _ = _make_service()
+async def test_success_marks_items_embedded(record_rows: Any) -> None:
+    svc, _os, _ = _make_service()
     result = await svc.ingest_one(offline_file(_jpeg_bytes()), '/tmp/a.jpg')
 
     assert (result.n_embedded, result.n_not_embedded, result.n_embed_failed) == (1, 0, 0)
-    [doc] = list(os_fake.items.values())
-    assert doc['embedding_state'] == 'embedded'
-    assert 'pe_embedding' in doc
+    [item_key] = [key for key, _photo in record_rows.items.values()]
+    assert list(record_rows.vectors_of('item_space')) == [item_key]
+    assert record_rows.gaps_of('item_space') == {}
 
 
 @pytest.mark.asyncio

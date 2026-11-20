@@ -151,13 +151,23 @@ async def apublish(
 
 
 async def apublish_many(
-    events: Sequence[tuple[str, Mapping[str, Any]]], *, project: Target = None
+    events: Sequence[tuple[str, Mapping[str, Any]]],
+    *,
+    project: Target = None,
+    session: AsyncSession | None = None,
 ) -> None:
-    """Several events in one transaction (one wake-up), for a batch of ingest or label writes."""
+    """Several events in one transaction (one wake-up), for a batch of ingest or label writes; with
+    ``session`` the rows join that transaction and the wake-up follows its commit."""
     if not events:
         return
     target = _resolve(project)
-    await _write_async(target, [(event_type, _stamp(payload)) for event_type, payload in events])
+    stamped = [(event_type, _stamp(payload)) for event_type, payload in events]
+    if session is None:
+        await _write_async(target, stamped)
+        return
+    inserted = await insert_events_async(session, target, stamped)
+    for project_id in {row.project_id for row in inserted}:
+        _pend_wake(session.sync_session, project_id)
 
 
 def _global_body(event_type: str, target: str | None, fields: dict[str, Any]) -> dict[str, Any]:
@@ -181,13 +191,16 @@ async def apublish_global_event(
     await apublish(event_type, _global_body(event_type, target, fields), project=GLOBAL)
 
 
-async def apublish_crops_created(crops: Sequence[tuple[str, str]]) -> None:
-    """``crop.created`` for each ``(crop_id, image_path)``."""
+async def apublish_crops_created(
+    crops: Sequence[tuple[str, str]], *, session: AsyncSession | None = None
+) -> None:
+    """``crop.created`` for each ``(crop_id, image_id)``; with ``session``, in its transaction."""
     await apublish_many(
         [
-            ('crop.created', {'topic': 'crop', 'crop_id': crop_id, 'image_path': image_path})
-            for crop_id, image_path in crops
-        ]
+            ('crop.created', {'topic': 'crop', 'crop_id': crop_id, 'image_id': image_id})
+            for crop_id, image_id in crops
+        ],
+        session=session,
     )
 
 

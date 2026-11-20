@@ -11,6 +11,7 @@ from pydantic import TypeAdapter
 
 from curation import query_fakes
 from curation._cluster_cards_helpers import bucket, cards_by_id, list_cards, os_returning, uid
+from curation.crops_route_fakes import assert_not_moved, refusing_client
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config.curation_accessors import base_curation_config
 from src.domain.item_filter import ItemFilter
@@ -353,7 +354,7 @@ URL = '/curation/projects/default'
 
 @pytest.mark.asyncio
 async def test_review_counts_equal_what_the_review_query_matches(
-    client: TestClient, fake: QueryFakeOpenSearch
+    client: TestClient, fake: QueryFakeOpenSearch, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     body = client.get(f'{URL}/clusters', params={'per_cluster': 0}).json()
     cards = {c['cluster_uid']: c for c in body['items']}
@@ -366,10 +367,11 @@ async def test_review_counts_equal_what_the_review_query_matches(
             }
             matched = (await fake.count(index=ITEMS, body={'query': in_cluster}))['count']
             assert card['review_counts'][tab] == matched, (cluster_uid, tab)
-    # The route itself, across both clusters.
+    # The object list serves a tab only once lane S2b moves the review family; until then it
+    # refuses it, so the totals of the two routes cannot be compared yet.
+    refusing = refusing_client(monkeypatch)
     for tab in cc.CLUSTER_REVIEW_TABS:
-        served = client.get(f'{URL}/crops', params={'review_tab': tab, 'limit': 100}).json()
-        assert served['total'] == sum(c['review_counts'][tab] for c in cards.values()), tab
+        assert_not_moved(refusing, 'review', 'review_tab', review_tab=tab)
     # a1 (low VLM confidence), a3 (outlier) and a4 (unmatched) are in the queue; a2 only
     # disagrees with the detector (its own tab) and a5 is clean.
     one, two = cards[uid(1)], cards[uid(2)]

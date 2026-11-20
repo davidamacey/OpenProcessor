@@ -138,7 +138,7 @@ def cascade_tables() -> frozenset[str]:
     )
 
 
-def vector_delete_statement(lock_key: int, space_key: str) -> str:
+def vector_delete_statement(lock_key: int, target: str, space_key: str) -> str:
     """The delete of a subject's vectors, run before the photo delete: a vector table has no foreign
     key to its subject (the template cannot know which table the key points to)."""
-    return f'DELETE FROM {qualified(lock_key, space_key)} WHERE subject_key = ANY(:keys)'  # nosec B608  validated names
+    return f'DELETE FROM {qualified(lock_key, target, space_key)} WHERE subject_key = ANY(:keys)'  # nosec B608  validated names

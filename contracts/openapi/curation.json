@@ -7973,7 +7973,9 @@
               "audit_no_candidates",
               "audit_required",
               "audit_precision_low",
-              "not_a_queue"
+              "not_a_queue",
+              "project_predates_record",
+              "import_labels_not_moved"
             ],
             "title": "Error",
             "type": "string"
@@ -14572,24 +14574,6 @@
           "in_holdout"
         ],
         "title": "ImageCounts",
-        "type": "object"
-      },
-      "ImageCountsBackfillStarted": {
-        "properties": {
-          "job_id": {
-            "title": "Job Id",
-            "type": "string"
-          },
-          "kind": {
-            "title": "Kind",
-            "type": "string"
-          }
-        },
-        "required": [
-          "job_id",
-          "kind"
-        ],
-        "title": "ImageCountsBackfillStarted",
         "type": "object"
       },
       "ImageDetail": {
@@ -39556,7 +39540,6 @@
               {
                 "items": {
                   "enum": [
-                    "content",
                     "capture",
                     "location_purge"
                   ],
@@ -39569,7 +39552,7 @@
                 "type": "null"
               }
             ],
-            "description": "`content`: the exact-content key; `capture`: EXIF time, camera and GPS under the project's location policy; `location_purge`: bring stored coordinates within the policy. Omitted: all three, in that order.",
+            "description": "`capture`: EXIF time, camera and GPS under the project's location policy, for every photo that has none; `location_purge`: bring stored coordinates within the policy. Omitted: both, in that order.",
             "title": "Steps"
           }
         },
@@ -44703,7 +44686,7 @@
             ],
             "title": "Extra"
           },
-          "image_path": {
+          "image_id": {
             "anyOf": [
               {
                 "type": "string"
@@ -44712,7 +44695,7 @@
                 "type": "null"
               }
             ],
-            "title": "Image Path"
+            "title": "Image Id"
           },
           "region_count": {
             "anyOf": [
@@ -56780,50 +56763,6 @@
         "summary": "Curation Health",
         "tags": [
           "Curation"
-        ]
-      }
-    },
-    "/curation/projects/{project}/image_counts/backfill": {
-      "post": {
-        "description": "Count the items of every stored image (the gallery's served sort and label-state filter).",
-        "operationId": "start_image_counts_backfill_curation_projects__project__image_counts_backfill_post",
-        "parameters": [
-          {
-            "in": "path",
-            "name": "project",
-            "required": true,
-            "schema": {
-              "title": "Project",
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "202": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ImageCountsBackfillStarted"
-                }
-              }
-            },
-            "description": "Successful Response"
-          },
-          "422": {
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/HTTPValidationError"
-                }
-              }
-            },
-            "description": "Validation Error"
-          }
-        },
-        "summary": "Start Image Counts Backfill",
-        "tags": [
-          "Curation",
-          "Images"
         ]
       }
     },

@@ -248,7 +248,9 @@ def test_the_undo_walk_pages_an_operations_live_claims_by_id() -> None:
 
 
 def test_a_photo_insert_answers_only_the_photos_it_stored() -> None:
-    new = photos.NewPhoto(CROP, b'\x00' * 16, 'root/a.jpg', 10, 4, 3, 1, 'gpu', 'upload')
+    new = photos.NewPhoto(
+        CROP, b'\x00' * 16, b'\x00' * 32, 'root/a.jpg', 10, 4, 3, 1, 'gpu', 'upload'
+    )
     session = FakeSession(
         FakeResult([Row(photo_key=11, image_id=uuid.UUID(CROP))]),
         FakeResult(),  # the zero photo_counts row

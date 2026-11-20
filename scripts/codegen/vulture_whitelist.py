@@ -101,9 +101,7 @@ _.photos_needing  # src/db/repos/analysers.py; wired by storage steps 2 to 4; en
 _.live_claims_of_operation  # src/db/repos/claims.py; wired by storage steps 2 to 4; entry removed by that lane
 _.insert_items  # src/db/repos/items.py; wired by storage steps 2 to 4; entry removed by that lane
 _.item_keys_by_crop_id  # src/db/repos/items.py; wired by storage steps 2 to 4; entry removed by that lane
-_.create_statements  # src/db/vector_ddl.py; wired by storage steps 2 to 4; entry removed by that lane
 _.drop_statement  # src/db/vector_ddl.py; wired by storage steps 2 to 4; entry removed by that lane
-_.row_security_flags  # src/db/vector_ddl.py; wired by storage steps 2 to 4; entry removed by that lane
 _.cascade_tables  # src/services/erasure/catalogue.py; wired by storage steps 2 to 4; entry removed by that lane
 _.vector_delete_statement  # src/services/erasure/catalogue.py; wired by storage steps 2 to 4; entry removed by that lane
 _.NOT_ERASED  # src/services/erasure/catalogue.py; wired by storage steps 2 to 4; entry removed by that lane
@@ -164,3 +162,8 @@ _.exc_type  # src/utils/stage_timing.py: a parameter of the context-manager prot
 _.wait_for_writers  # the wait for in-flight writers of 15b section 6.7 (src/db/repos/sum_compact.py): first caller lane S6a (chapter 2); entry removed by that lane
 _.scroll_ids  # src/clients/opensearch/scroll.py: no caller since the class merge job left it; deleted with the module in phase 3 (INTERFACE section 8), its test is tests/test_scroll_cleanup.py
 _._compile_explain  # src/db/queries/totals.py: the SQLAlchemy @compiles hook of the Explain construct; SQLAlchemy calls it by registration
+_.fold_context  # the fold's context built from the project's active profile: first caller lane S1c step 2 / S1a-ii (chapter 2); entry removed by that lane
+_.renditions_analyser  # src/db/repos/analysers.py, the analyser of a photo_derivatives row: first caller lane S1a-ii step 3 (chapter 2); entry removed by that step
+_.insert_vectors  # src/db/repos/vectors.py, the vectors of a commit group: first caller lane S1a-ii step 3 (chapter 2); entry removed by that step
+_.record_gaps  # src/db/repos/vectors.py, why a subject has no vector: first caller lane S1a-ii step 3 (chapter 2); entry removed by that step
+_.lock_original_hashes  # src/db/repos/photos.py, the lock on a stored original's hash: first caller lane S1a-ii step 3 commit_group (chapter 2), ER-a and L-M1b (chapter 4); entry removed by that step

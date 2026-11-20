@@ -129,7 +129,6 @@ tests/curation/test_region_undo.py::test_undo_unknown_crop_is_404	python: tests/
 tests/curation/test_region_undo.py::test_undo_with_no_region_write_is_409	python: tests/curation/test_label_undo_routes.py::test_the_region_undo_steps_back_over_box_and_region_claims
 tests/curation/test_region_undo.py::test_vlm_dismiss_undo_restores_suggestion	python: tests/curation/test_label_undo_routes.py::test_the_region_undo_steps_back_over_box_and_region_claims
 tests/curation/test_region_undo.py::test_vlm_dismiss_undo_without_dismissal_is_409	python: tests/curation/test_label_undo_routes.py::test_the_region_undo_steps_back_over_box_and_region_claims
-tests/curation/test_review_dismissal.py::test_dismissed_list_and_undismiss	python: tests/curation/test_label_undo_routes.py::test_review_dismiss_of_an_unknown_crop_is_404
 tests/curation/test_router_wireup.py::test_human_class_writers_replace_detector_provenance	python: tests/curation/test_label_builders.py::test_the_single_label_is_one_class_claim_of_the_operation
 tests/curation/test_router_wireup.py::test_unlabel_crop_clears_stale_human_provenance	python: tests/curation/test_label_builders.py::test_the_single_label_is_one_class_claim_of_the_operation
 tests/curation/test_undo_batch_bulk.py::test_discard_batch_is_bulk	python: tests/curation/test_label_undo_routes.py::test_the_batch_undo_serves_each_crops_outcome_and_no_conflicts
@@ -207,3 +206,4 @@ tests/live/test_live_bulk_occ.py::test_resolve_retries_a_single_conflict_and_com
 tests/live/test_live_bulk_occ.py::test_the_lock_rule_a_human_write_mid_batch_is_never_overwritten	gone: the file imported the deleted OCC bulk writers; its ids were pending for slice S4b, which replaces them with tests/live/test_live_concurrent_claims.py
 tests/live/test_live_bulk_occ.py::test_edit_undo_batch_over_http_restores_all	gone: the file imported the deleted OCC bulk writers; its ids were pending for slice S4b, which replaces them with tests/live/test_live_concurrent_claims.py
 tests/live/test_live_bulk_occ.py::test_edit_undo_a_document_that_keeps_conflicting_is_a_per_item_conflict	gone: the file imported the deleted OCC bulk writers; its ids were pending for slice S4b, which replaces them with tests/live/test_live_concurrent_claims.py
+tests/curation/test_review_dismissal.py::test_undismiss_returns_the_item_to_the_queues	gone: undismiss writes a claim since S2a-i (needs a database); its db test (dismiss then undismiss flips review_dismissed_at) is written in S2a-i last step in tests/db/test_label_writes.py

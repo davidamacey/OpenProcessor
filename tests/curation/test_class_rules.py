@@ -50,8 +50,27 @@ def fake_os() -> AsyncMock:
 
 
 @pytest.fixture
-def client(registry: InMemoryRegistry, fake_os: AsyncMock, monkeypatch: pytest.MonkeyPatch):
+def merge_counts(monkeypatch: pytest.MonkeyPatch) -> list[tuple[int, int, int]]:
+    """``class_counts`` of the merge route (holdout, relabel, validated), read from the record in
+    production; a test sets ``merge_counts[0]``."""
+    counts = [(0, 0, 0)]
+
+    async def class_counts(_session: Any, _class_id: int) -> tuple[int, int, int]:
+        return counts[0]
+
+    monkeypatch.setattr('src.routers.curation.classes_merge.class_counts', class_counts)
+    return counts
+
+
+@pytest.fixture
+def client(
+    registry: InMemoryRegistry,
+    fake_os: AsyncMock,
+    monkeypatch: pytest.MonkeyPatch,
+    merge_counts: list[tuple[int, int, int]],
+):
     monkeypatch.setattr('src.routers.curation.get_class_registry', lambda: registry)
+    from src.core.db_session import get_db
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
     app = FastAPI()
@@ -59,6 +78,11 @@ def client(registry: InMemoryRegistry, fake_os: AsyncMock, monkeypatch: pytest.M
 
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+
+    async def no_session() -> Any:
+        yield None
+
+    app.dependency_overrides[get_db] = no_session
     with TestClient(app) as c:
         yield c
 
@@ -145,18 +169,12 @@ def test_list_serves_reserved_hotkeys_and_added_at(client: TestClient) -> None:
 
 
 def test_merge_dry_run_reports_counts_without_writing(
-    client: TestClient, registry: InMemoryRegistry, fake_os: AsyncMock
+    client: TestClient,
+    registry: InMemoryRegistry,
+    fake_os: AsyncMock,
+    merge_counts: list[tuple[int, int, int]],
 ) -> None:
-    async def _count(*, index: str, body: dict[str, Any]) -> dict[str, int]:
-        text = str(body)
-        if 'must_not' not in text:
-            # holdout-blocking query: source class AND test_holdout, no negation.
-            return {'count': 2}
-        if 'class_validated' in text:
-            return {'count': 7}
-        return {'count': 40}
-
-    fake_os.count = AsyncMock(side_effect=_count)
+    merge_counts[0] = (2, 40, 7)
     r = client.post(
         '/curation/projects/default/classes/merge?dry_run=true',
         json={'source_id': 1, 'target_id': 0},

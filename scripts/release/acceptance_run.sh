@@ -119,7 +119,8 @@ Options:
                          finds no root on a 100-image set and the phase skips with 422 no_roots)
   --vlm-switch-id ID     enable vlm_switch: `./openprocessor vlm use ID --yes`
   --vlm-switch-force     add --force to vlm use
-  --upgrade-version vX   enable installer_upgrade (upgrade to vX, then --rollback)
+  --upgrade-version vX   enable installer_upgrade (same-version upgrade and the 0.6.0 refusal; the value
+                         is ignored, any non-empty text enables the checks)
   --frame-engine-metrics-url U  frame engine metrics endpoint (default $OP_FRAME_ENGINE_METRICS_URL, e.g.
                          http://127.0.0.1:4613/metrics); enables the op_frame_engine_stage_* check when the
                          GPU decode route is active

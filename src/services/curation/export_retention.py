@@ -21,14 +21,16 @@ from __future__ import annotations
 
 import contextlib
 import re
-import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.clients.storage.roots import build_rooted_store
 from src.config.project_context import current_project_id
+from src.config.storage import storage_root_paths
 from src.core.logging import get_logger
 from src.db.repos import training_runs as runs_repo
 from src.db.session import sync_project_tx, sync_session_factory
+from src.services.curation.export_support import export_path, exports_key
 from src.services.training.bakeoff_pins import active_bakeoff_specs
 
 
@@ -59,12 +61,12 @@ def _run_export_dirs() -> set[str]:
         return runs_repo.export_dirs(session)
 
 
-def collect_export_pins(*, export_root: Path) -> set[Path]:
+def collect_export_pins() -> set[Path]:
     """Every export directory that must never be pruned.
 
     Sources (a database error propagates, so a prune never proceeds without its pins):
 
-    * the resolved target of ``<export_root>/current``;
+    * the resolved target of the project's exports ``current`` link;
     * every export directory a training run of the bound project was queued with or whose
       manifest records as its lineage, read from ``training_runs``;
     * every dataset ``path`` (and the quantize calibration dataset) in the params of an
@@ -72,7 +74,7 @@ def collect_export_pins(*, export_root: Path) -> set[Path]:
     """
     pins: set[Path] = set()
 
-    current = export_root / 'current'
+    current = export_path(exports_key('current'))
     if current.is_symlink() or current.exists():
         with contextlib.suppress(OSError):
             pins.add(current.resolve())
@@ -125,7 +127,7 @@ def plan_export_prune(
 
 
 def apply_export_prune(paths: list[Path]) -> dict[str, int]:
-    """``shutil.rmtree`` each planned dir; log name + size. Never raises --
+    """Delete each planned dir from the store; log name + size. Never raises --
     a per-dir failure is logged and the loop continues."""
     removed = 0
     removed_bytes = 0
@@ -135,7 +137,7 @@ def apply_export_prune(paths: list[Path]) -> dict[str, int]:
         except OSError:
             size = 0
         try:
-            shutil.rmtree(path)
+            build_rooted_store(storage_root_paths()).delete_prefix(exports_key(path.name))
         except OSError as exc:
             logger.warning('export_prune_failed', path=str(path), error=str(exc))
             continue
@@ -155,8 +157,8 @@ def prune_exports_after_write(config: CurationConfig) -> None:
     keep_last = config.export_keep_last
     if keep_last <= 0:
         return
-    pins = collect_export_pins(export_root=config.export_root)
-    plan = plan_export_prune(config.export_root, keep_last, pins)
+    pins = collect_export_pins()
+    plan = plan_export_prune(export_path(exports_key()), keep_last, pins)
     if not plan:
         return
     result = apply_export_prune(plan)

@@ -50,6 +50,8 @@ pub struct HostFrame {
     pub width: u32,
     /// Rows of the upright frame.
     pub height: u32,
+    /// The EXIF orientation 1 to 8 applied to make it (1: stored order).
+    pub frame: u32,
 }
 
 /// A photo the host route admitted: its pixel count by the header and the bytes it reserves.
@@ -57,6 +59,8 @@ pub struct HostFrame {
 pub struct Admitted {
     /// `(width, height)` of the upright frame.
     pub size: (u32, u32),
+    /// The EXIF orientation 1 to 8 the decode will apply (1: stored order).
+    pub frame: u32,
     /// `(width, height)` as stored, what `prep_budget.host_need_bytes` measures.
     pub stored: (u32, u32),
     /// The embedded profile of an `RGB` or `RGBA` image, for the colour step.
@@ -150,6 +154,7 @@ pub fn admit(data: &[u8], max_megapixels: f64) -> Result<Admitted, &'static str>
     }
     Ok(Admitted {
         size: oriented_dims(w, h, tag),
+        frame: orientation::frame(tag),
         stored: (w, h),
         icc: profile(data).map_err(failed)?,
     })
@@ -180,7 +185,12 @@ pub fn decode(data: &[u8]) -> Result<HostFrame, String> {
     } else {
         (p.rgb, p.width, p.height)
     };
-    Ok(HostFrame { rgb, width, height })
+    Ok(HostFrame {
+        rgb,
+        width,
+        height,
+        frame: orientation::frame(tag),
+    })
 }
 
 /// Step 2: the frame decoded on the lane.

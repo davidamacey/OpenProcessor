@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from _content_fake import PhotoFront
+    from _record_fake import Record
 
 
 pytestmark = pytest.mark.usefixtures('offline_photos')
@@ -42,9 +43,9 @@ def _every_file_has_one_imohash(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.asyncio
-async def test_a_colliding_file_is_its_own_image_and_a_copy_finds_it(content_rows) -> None:
+async def test_a_colliding_file_is_its_own_image_and_a_copy_finds_it(record_rows: Record) -> None:
     first, second = _jpeg_bytes(seed=1), _jpeg_bytes(seed=2)
-    svc, os_fake, _ = _make_service()
+    svc, _os, _ = _make_service()
 
     a = await svc.ingest_one(offline_file(first), '/a.jpg')
     b = await svc.ingest_one(offline_file(second), '/b.jpg')
@@ -52,7 +53,7 @@ async def test_a_colliding_file_is_its_own_image_and_a_copy_finds_it(content_row
     assert (a.status, b.status) == ('success', 'success')
     assert a.image_id == content_image_id(SHARED)
     assert b.image_id == content_image_id(sha256_hex(second))
-    assert len(os_fake.images) == 2
+    assert len(record_rows.photos) == 2
     assert (await svc.ingest_one(offline_file(second), '/b-copy.jpg')).image_id == b.image_id
     again = await svc.ingest_one(offline_file(first), '/a-copy.jpg')
     assert (again.status, again.image_id) == ('duplicate', a.image_id)
@@ -60,10 +61,10 @@ async def test_a_colliding_file_is_its_own_image_and_a_copy_finds_it(content_row
 
 @pytest.mark.asyncio
 async def test_colliding_files_in_one_batch_are_stored_and_a_repeat_is_a_duplicate(
-    content_rows,
+    record_rows: Record,
 ) -> None:
     first, second = _jpeg_bytes(seed=1), _jpeg_bytes(seed=2)
-    svc, os_fake, _ = _make_service()
+    svc, _os, _ = _make_service()
 
     batch = await svc.ingest_batch(
         offline_files([first, second, first]), ['/a.jpg', '/b.jpg', '/a-copy.jpg']
@@ -72,16 +73,16 @@ async def test_colliding_files_in_one_batch_are_stored_and_a_repeat_is_a_duplica
     assert [r.status for r in batch.results] == ['success', 'success', 'duplicate']
     assert batch.results[2].image_id == batch.results[0].image_id
     assert len({r.image_id for r in batch.results}) == 2
-    assert len(os_fake.images) == 2
+    assert len(record_rows.photos) == 2
 
 
 @pytest.mark.asyncio
 async def test_colliding_files_go_to_the_engine_in_separate_waves_and_a_copy_is_a_duplicate(
-    tmp_path: Path, photo_front: PhotoFront
+    tmp_path: Path, photo_front: PhotoFront, record_rows: Record
 ) -> None:
     """The front's content of two files with one ``imohash``: the second file is decided once
     the first is stored, so it is its own image; the copy of the first never reaches the engine."""
-    svc, os_fake, _triton, engine, sizes = engine_service(tmp_path)
+    svc, _os, _triton, engine, sizes = engine_service(tmp_path)
     first = register(sizes, _jpeg_bytes((64, 48), seed=1), (64, 48))
     second = register(sizes, _jpeg_bytes((64, 48), seed=2), (64, 48))
 
@@ -104,4 +105,4 @@ async def test_colliding_files_go_to_the_engine_in_separate_waves_and_a_copy_is_
     assert batch.results[2].image_id == batch.results[0].image_id
     assert waves == [1, 1]
     assert len(engine.calls) == 2
-    assert len(os_fake.images) == 2
+    assert len(record_rows.photos) == 2

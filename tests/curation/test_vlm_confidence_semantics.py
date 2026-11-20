@@ -9,16 +9,10 @@ could print beside a VLM label was that detector score.
 
 from __future__ import annotations
 
-from typing import Any
-from unittest.mock import AsyncMock
-
 import pytest
 from _embedding_registry_fake import DEFAULT_STATE_FIELDS
-from fastapi import FastAPI
-from fastapi.testclient import TestClient
 
-from curation.query_fakes import QueryFakeOpenSearch
-from src.config.curation_accessors import base_curation_config
+from curation.crops_route_fakes import assert_not_moved, refusing_client
 from src.domain.ingest_class_sources import classifier_class_sources, is_classifier_class_source
 from src.services.curation.class_sources import (
     VLM_CATEGORY_SCORE,
@@ -29,67 +23,15 @@ from src.services.curation.review_tabs import QUEUE_LABELS
 from src.services.curation.wire import serialize_item
 
 
-ITEMS = base_curation_config().items_index
 MODEL_SOURCE = 'secondary_model'
 
 
-def _client(fake: Any, monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-
-    monkeypatch.setattr(
-        'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
+def test_vlm_low_conf_filter_waits_for_the_review_family(monkeypatch: pytest.MonkeyPatch) -> None:
+    # lane S2b moves the tab ids onto the record and restores the rule: select on the VLM's own
+    # confidence (a high detector score does not hide it) and ignore a stale VLM category
+    assert_not_moved(
+        refusing_client(monkeypatch), 'review', 'review_tab', review_tab='vlm_low_conf'
     )
-    monkeypatch.setattr(
-        'src.services.curation.strategy_registry.resolve_effective_default',
-        AsyncMock(return_value=None),
-    )
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
-    return TestClient(app)
-
-
-def _docs() -> dict[str, dict[str, Any]]:
-    return {
-        # VLM unsure on a crop the detector scored highly: must be queued.
-        'vlm_low_detector_high': {
-            'class_source': 'vlm',
-            'vlm_confidence': 'low',
-            'confidence': 0.95,
-        },
-        'vlm_medium': {'class_source': 'vlm', 'vlm_confidence': 'medium', 'confidence': 0.3},
-        'vlm_new_pending_low': {
-            'class_source': 'vlm_new_class_pending',
-            'vlm_confidence': 'low',
-            'confidence': 0.9,
-        },
-        'vlm_high': {'class_source': 'vlm', 'vlm_confidence': 'high', 'confidence': 0.3},
-        # Relabelled by a classifier after the VLM ran: the stale VLM
-        # category no longer describes the current label.
-        'stale_vlm_on_model_label': {
-            'class_source': MODEL_SOURCE,
-            'vlm_confidence': 'low',
-            'confidence': 0.3,
-        },
-    }
-
-
-def test_vlm_low_conf_filter_selects_on_the_vlm_confidence_only(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    docs = {k: {'crop_id': k, **v} for k, v in _docs().items()}
-    client = _client(QueryFakeOpenSearch({ITEMS: docs}), monkeypatch)
-    r = client.get(
-        '/curation/projects/default/crops', params={'review_tab': 'vlm_low_conf', 'limit': 50}
-    )
-    assert r.status_code == 200, r.text
-    assert {i['crop_id'] for i in r.json()['crops']} == {
-        'vlm_low_detector_high',
-        'vlm_medium',
-        'vlm_new_pending_low',
-    }
 
 
 def test_vlm_label_serves_the_vlm_confidence() -> None:

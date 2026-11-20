@@ -1,5 +1,5 @@
-"""``GET {P}/clusters/{cluster_uid}/facets``: every count is what the matching filtered
-``GET /crops`` returns."""
+"""``GET {P}/clusters/{cluster_uid}/facets``: the counts of one cluster's members (holdout and
+ignored items are not members for a reviewer)."""
 
 from __future__ import annotations
 
@@ -10,6 +10,7 @@ from pydantic import TypeAdapter
 
 from curation import query_fakes
 from curation._cluster_cards_helpers import curation_client, uid
+from curation.crops_route_fakes import assert_not_moved, refusing_client
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config.curation_accessors import base_curation_config
 from src.schemas.curation.clusters import ClusterFacets
@@ -79,10 +80,15 @@ def _facets(client: TestClient, cluster: int = 1) -> dict[str, Any]:
     return resp.json()
 
 
-def _crops_total(client: TestClient, **params: Any) -> int:
-    resp = client.get(f'{URL}/crops', params={'cluster_uid': uid(1), 'page_size': 1, **params})
-    assert resp.status_code == 200, resp.text
-    return resp.json()['total']
+def test_the_object_list_cannot_count_a_cluster_until_its_family_moves(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Every facet count below used to be checked against the total of the matching ``GET /crops``.
+    # The list refuses a cluster filter until lane S6a moves the clusters (and a tab until S2b),
+    # which restore those cross-checks.
+    refusing = refusing_client(monkeypatch)
+    assert_not_moved(refusing, 'clusters', 'cluster_uids', cluster_uid=uid(1))
+    assert_not_moved(refusing, 'review', 'review_tab', review_tab='outliers')
 
 
 def test_the_response_has_the_documented_shape(client: TestClient) -> None:
@@ -91,7 +97,6 @@ def test_the_response_has_the_documented_shape(client: TestClient) -> None:
     assert body['cluster_uid'] == uid(1)
     # holdout and excluded members are not members for a reviewer
     assert body['total'] == 8
-    assert _crops_total(client) == body['total']
     assert len(body['detector_confidence']) == 10
     assert [t['value'] for t in body['review_tabs']] == list(cluster_cards.CLUSTER_REVIEW_TABS)
 
@@ -101,31 +106,23 @@ def test_other_clusters_holdout_and_excluded_values_never_appear(client: TestCli
     assert values == {'car', 'bus'}
 
 
-def test_detector_class_counts_equal_the_filtered_crops(client: TestClient) -> None:
+def test_detector_class_counts_are_the_cluster_members_per_class(client: TestClient) -> None:
     facet = _facets(client)['detector_classes']
     assert {f['value']: f['count'] for f in facet} == {'car': 5, 'bus': 2}
-    for entry in facet:
-        assert entry['count'] == _crops_total(client, detector_class_name=entry['value'])
 
 
-def test_class_source_counts_equal_the_filtered_crops(client: TestClient) -> None:
+def test_class_source_counts_are_the_cluster_members_per_source(client: TestClient) -> None:
     facet = _facets(client)['class_sources']
     assert {f['value']: f['count'] for f in facet} == {'vlm': 5, 'human': 2, 'vlm_unmatched': 1}
-    for entry in facet:
-        assert entry['count'] == _crops_total(client, class_source=entry['value'])
 
 
-def test_validation_counts_equal_the_filtered_crops(client: TestClient) -> None:
+def test_validation_counts_split_the_cluster_members(client: TestClient) -> None:
     validation = _facets(client)['validation']
     assert validation == {'validated': 2, 'unvalidated': 6}
-    assert validation['validated'] == _crops_total(client, label_validated=True)
-    assert validation['unvalidated'] == _crops_total(client, label_validated=False)
 
 
-def test_review_tab_counts_equal_the_filtered_crops(client: TestClient) -> None:
+def test_review_tab_counts_are_the_cluster_members_per_tab(client: TestClient) -> None:
     tabs = {t['value']: t['count'] for t in _facets(client)['review_tabs']}
-    for tab, count in tabs.items():
-        assert count == _crops_total(client, review_tab=tab), tab
     assert tabs['outliers'] == 1
     assert tabs['detector_disagreements'] == 2
     assert tabs['all'] >= tabs['outliers']
@@ -141,7 +138,7 @@ def test_every_review_tab_facet_is_served_with_a_label_the_ui_can_show(client: T
     assert {f['label'] for f in _facets(client)['detector_classes']} == {None}
 
 
-def test_confidence_histogram_bins_are_the_filtered_crops_and_sum_to_the_total(
+def test_confidence_histogram_bins_sum_to_the_total(
     client: TestClient,
 ) -> None:
     body = _facets(client)
@@ -155,11 +152,6 @@ def test_confidence_histogram_bins_are_the_filtered_crops_and_sum_to_the_total(
     assert counts[9] == 2  # 0.95, 1.0
     assert sum(counts) + body['detector_confidence_missing'] == body['total']
     assert body['detector_confidence_missing'] == 1
-    for b in bins:
-        params: dict[str, Any] = {'detector_conf_min': b['min']}
-        if b['max'] is not None:
-            params['detector_conf_max'] = b['max']
-        assert b['count'] == _crops_total(client, **params), b
 
 
 def test_the_class_lists_are_capped_at_twenty(monkeypatch: pytest.MonkeyPatch) -> None:

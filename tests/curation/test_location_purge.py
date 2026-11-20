@@ -1,4 +1,4 @@
-"""The location-purge step: every stored coordinate is brought within the policy, counts only (CM-4)."""
+"""The location-purge step: every stored position is brought within the policy, counts only (CM-4)."""
 
 from __future__ import annotations
 
@@ -6,112 +6,120 @@ from typing import Any
 
 import pytest
 
-from curation.capture_backfill_fakes import BackfillCtx, FakeBackfillOpenSearch, bind_backfill
-from src.services.source_backfill import job
+from curation.capture_backfill_fakes import BackfillCtx, CaptureRecord, bind_backfill
+from src.services.source_backfill import job, location_purge
 from src.tasks.runtime.context import JobResult
 
 
-def _image(lat: float, lon: float, **extra: Any) -> dict[str, Any]:
+def _row(photo_key: int, lat: float | None, lon: float | None, **extra: Any) -> dict[str, Any]:
+    located = lat is not None
     return {
-        'image_path': '/x.jpg',
-        'capture': {
-            'parser': 'capture@1',
-            'has_location': True,
-            'location': {'lat': lat, 'lon': lon},
-            'altitude_m': 410.0,
-            'location_accuracy_m': 4.0,
-            'heading_deg': 90.0,
-            'location_precision': 'exact',
-            'camera_make': 'Acme',
-            **extra,
-        },
+        'photo_key': photo_key,
+        'analyser_id': 5,
+        'exif_status': 'ok',
+        'has_location': True,
+        'lat': lat,
+        'lon': lon,
+        'altitude_m': 410.0 if located else None,
+        'location_accuracy_m': 4.0 if located else None,
+        'heading_deg': 90.0 if located else None,
+        'location_precision': 'exact' if located else None,
+        'camera_make': 'Acme',
+        **extra,
     }
+
+
+def _seed(record: CaptureRecord, *rows: dict[str, Any]) -> None:
+    for row in rows:
+        record.photos[row['photo_key']] = f'k{row["photo_key"]}'
+        record.captures[row['photo_key']] = row
+
+
+_POSITION = ('lat', 'lon', 'altitude_m', 'location_accuracy_m', 'heading_deg', 'location_precision')
 
 
 @pytest.mark.asyncio
 async def test_a_switch_to_drop_removes_every_position_field_and_a_rerun_writes_nothing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    bind_backfill(monkeypatch, 'drop')
-    images: dict[str, dict[str, Any]] = {
-        'a': _image(47.123456, 8.987654),
-        'b': _image(-33.9, 151.2),
-        'c': {'image_path': '/y'},
-    }
-    client = FakeBackfillOpenSearch(images, {})
+    record = bind_backfill(monkeypatch, 'drop')
+    _seed(record, _row(1, 47.123456, 8.987654), _row(2, -33.9, 151.2), _row(3, None, None))
+    record.photos[4] = 'k4'  # a photo with no capture row at all
 
-    first = await job.run(BackfillCtx(client, ['location_purge']))
+    first = await job.run(BackfillCtx(['location_purge']))
 
     assert isinstance(first, JobResult)
     assert first.result is not None
     assert first.result['location_purged'] == 2
-    for key in ('a', 'b'):
-        cap = images[key]['capture']
-        assert not {'location', 'altitude_m', 'location_accuracy_m', 'heading_deg'} & set(cap)
-        assert cap['has_location'] is True
-        assert cap['camera_make'] == 'Acme'
-    assert 'capture' not in images['c']
+    for key in (1, 2):
+        row = record.captures[key]
+        assert {f: row[f] for f in _POSITION} == dict.fromkeys(_POSITION)
+        assert row['has_location'] is True
+        assert row['camera_make'] == 'Acme'
     assert '47.12' not in str(first.result)
 
-    second = await job.run(BackfillCtx(client, ['location_purge']))
+    writes = record.capture_writes
+    second = await job.run(BackfillCtx(['location_purge']))
     assert isinstance(second, JobResult)
     assert second.result is not None
     assert second.result['location_purged'] == 0
+    assert record.capture_writes == writes
 
 
 @pytest.mark.asyncio
 async def test_a_switch_to_store_coarse_rounds_exact_positions_and_leaves_coarse_ones(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    bind_backfill(monkeypatch, 'store_coarse')
-    images: dict[str, dict[str, Any]] = {
-        'a': _image(47.123456, 8.987654),
-        'b': _image(10.0, 20.0, location_precision='coarse'),
-    }
-    client = FakeBackfillOpenSearch(images, {})
+    record = bind_backfill(monkeypatch, 'store_coarse')
+    coarse = _row(
+        2, 10.0, 20.0, location_precision='coarse', altitude_m=None, location_accuracy_m=None,
+        heading_deg=None,
+    )  # fmt: skip
+    _seed(record, _row(1, 47.123456, 8.987654), coarse)
 
-    first = await job.run(BackfillCtx(client, ['location_purge']))
+    first = await job.run(BackfillCtx(['location_purge']))
 
     assert isinstance(first, JobResult)
     assert first.result is not None
     assert first.result['location_purged'] == 1
-    cap = images['a']['capture']
-    assert (cap['location'], cap['location_precision']) == ({'lat': 47.12, 'lon': 8.99}, 'coarse')
-    assert 'altitude_m' not in cap
-    assert images['b']['capture']['altitude_m'] == 410.0
+    row = record.captures[1]
+    assert (row['lat'], row['lon'], row['location_precision']) == (47.12, 8.99, 'coarse')
+    assert (row['altitude_m'], row['location_accuracy_m'], row['heading_deg']) == (None,) * 3
+    assert record.captures[2] == coarse
 
 
 @pytest.mark.asyncio
-async def test_store_leaves_everything_and_asks_nothing_of_the_index(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    bind_backfill(monkeypatch, 'store')
-    images: dict[str, dict[str, Any]] = {'a': _image(47.1, 8.9)}
-    client = FakeBackfillOpenSearch(images, {})
-    await job.run(BackfillCtx(client, ['location_purge']))
-    assert client.by_query_calls == []
-    assert images['a']['capture']['location'] == {'lat': 47.1, 'lon': 8.9}
+async def test_store_leaves_everything_and_reads_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
+    record = bind_backfill(monkeypatch, 'store')
+    _seed(record, _row(1, 47.1, 8.9))
+    await job.run(BackfillCtx(['location_purge']))
+    assert record.pages == []
+    assert (record.captures[1]['lat'], record.captures[1]['lon']) == (47.1, 8.9)
 
 
 @pytest.mark.asyncio
-async def test_the_pass_is_bounded_and_the_first_pass_waits_for_every_cached_policy(
+async def test_the_walk_is_paged_and_the_first_page_waits_for_every_cached_policy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    bind_backfill(monkeypatch, 'drop')
+    record = bind_backfill(monkeypatch, 'drop')
     waits: list[int] = []
 
     async def settle() -> None:
         waits.append(1)
 
     monkeypatch.setattr(job, 'settle', settle)
-    client = FakeBackfillOpenSearch({'a': _image(1.5, 2.5)}, {})
-    ctx = BackfillCtx(client, ['location_purge'])
-    await job.run(ctx)
+    monkeypatch.setattr(location_purge, 'PURGE_BATCH', 2)
+    _seed(record, _row(1, 1.5, 2.5), _row(2, 1.5, 2.5), _row(3, 1.5, 2.5))
+    ctx = BackfillCtx(['location_purge'])
+    result = await job.run(ctx)
+    assert isinstance(result, JobResult)
+    assert result.result is not None
+    assert result.result['location_purged'] == 3
     assert waits == [1]
-    assert client.by_query_calls[0]['max_docs'] == 5000
-    assert client.by_query_calls[0]['conflicts'] == 'proceed'
+    assert record.pages == [2, 2, 2]
+    assert [c['purge_after'] for c in ctx.checkpoints] == [2, 3]
 
-    resumed = BackfillCtx(client, ['location_purge'], resume_from=ctx.checkpoints[-1])
+    resumed = BackfillCtx(['location_purge'], resume_from=ctx.checkpoints[0])
     await job.run(resumed)
     assert waits == [1]
 
@@ -121,87 +129,36 @@ async def test_the_purge_reads_the_stored_policy_not_this_workers_cached_one(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """An earlier job in the same worker cached `store`; the switch to `drop` was stored after."""
-    bind_backfill(monkeypatch, 'store')
+    record = bind_backfill(monkeypatch, 'store')
 
     async def read(*, fresh: bool = False) -> tuple[str, int]:
         return ('drop', 2) if fresh else ('store', 1)
 
     monkeypatch.setattr(job, 'read_location_policy', read)
-    images = {'a': _image(1.5, 2.5)}
-    client = FakeBackfillOpenSearch(images, {})
-    await job.run(BackfillCtx(client, ['location_purge']))
-    assert client.by_query_calls, 'the purge ran under the stale cached policy and did nothing'
-    assert 'location' not in images['a']['capture']
+    _seed(record, _row(1, 1.5, 2.5))
+    await job.run(BackfillCtx(['location_purge']))
+    assert record.captures[1]['lat'] is None, 'the purge ran under the stale cached policy'
 
 
 @pytest.mark.asyncio
 async def test_an_unknown_step_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     bind_backfill(monkeypatch, 'drop')
-    with pytest.raises(job.UnknownStepError):
-        await job.run(BackfillCtx(FakeBackfillOpenSearch({}, {}), ['frobnicate']))
+    for step in ('frobnicate', 'content'):
+        with pytest.raises(job.UnknownStepError):
+            await job.run(BackfillCtx([step]))
 
 
-class _ConflictingOpenSearch(FakeBackfillOpenSearch):
-    """The first ``conflict_passes`` passes skip every document on a version conflict, as
-    `conflicts=proceed` does when a concurrent writer touched them."""
+def test_a_purged_row_is_what_ingest_stores_under_the_policy() -> None:
+    from src.domain.capture_metadata import CaptureLocation, CaptureMetadata
+    from src.services.source_backfill.capture import capture_row
 
-    def __init__(self, images: dict[str, dict[str, Any]], conflict_passes: int | None) -> None:
-        super().__init__(images, {})
-        self.conflict_passes = conflict_passes
-
-    async def update_by_query(
-        self, *, index: str, body: dict[str, Any], **kw: Any
-    ) -> dict[str, Any]:
-        if self.conflict_passes is None or len(self.by_query_calls) < self.conflict_passes:
-            self.by_query_calls.append({'index': index, 'body': body, **kw})
-            return {'updated': 0, 'version_conflicts': 1}
-        return await super().update_by_query(index=index, body=body, **kw)
-
-
-@pytest.fixture
-def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
-    waited: list[float] = []
-
-    async def sleep(seconds: float) -> None:
-        waited.append(seconds)
-
-    monkeypatch.setattr(job.asyncio, 'sleep', sleep)
-    return waited
-
-
-@pytest.mark.asyncio
-async def test_a_pass_with_conflicts_then_a_clean_pass_completes_and_counts_only_updates(
-    monkeypatch: pytest.MonkeyPatch, sleeps: list[float]
-) -> None:
-    bind_backfill(monkeypatch, 'store_coarse')
-    monkeypatch.setattr(job, 'settle', lambda: _noop())
-    images = {'a': _image(47.123456, 8.987654)}
-    client = _ConflictingOpenSearch(images, conflict_passes=2)
-
-    result = await job.run(BackfillCtx(client, ['location_purge']))
-
-    assert isinstance(result, JobResult)
-    assert result.result is not None
-    assert result.result['location_purged'] == 1
-    assert images['a']['capture']['location_precision'] == 'coarse'
-    assert sleeps == [job.CONFLICT_BACKOFF_S] * 2
-
-
-@pytest.mark.asyncio
-async def test_persistent_conflicts_fail_the_job_instead_of_completing(
-    monkeypatch: pytest.MonkeyPatch, sleeps: list[float]
-) -> None:
-    bind_backfill(monkeypatch, 'store_coarse')
-    monkeypatch.setattr(job, 'settle', lambda: _noop())
-    images = {'a': _image(47.123456, 8.987654)}
-    client = _ConflictingOpenSearch(images, conflict_passes=None)
-
-    with pytest.raises(job.PurgeIncompleteError, match='1 documents still hold coordinates'):
-        await job.run(BackfillCtx(client, ['location_purge']))
-
-    assert len(client.by_query_calls) == job.MAX_CONFLICT_PASSES
-    assert images['a']['capture']['location_precision'] == 'exact'
-
-
-async def _noop() -> None:
-    return None
+    meta = CaptureMetadata(
+        exif_status='ok',
+        has_location=True,
+        location=CaptureLocation(47.123456, 8.987654, 410.0, 4.0, 90.0),
+    )
+    stored = capture_row(meta, 'store', photo_key=1, analyser_id=5)
+    for policy in ('drop', 'store_coarse'):
+        assert location_purge.within_policy(stored, policy) == capture_row(
+            meta, policy, photo_key=1, analyser_id=5
+        )

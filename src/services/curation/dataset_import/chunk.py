@@ -44,6 +44,7 @@ from src.services.curation.ingest_models import ERROR_KIND_DECODE_FAILED, Ingest
 from src.services.curation.ingest_stage import read_capture
 from src.services.curation.proposal_merge import count_disagreements
 from src.services.embedding_spaces.readers import vector_source_excludes
+from src.services.rejections import rejection
 from src.utils.timeutil import now_iso
 
 
@@ -268,13 +269,19 @@ async def _import_one(
     state = entry.label_state
     if state == 'labeled' and not boxes.items and not boxes.regions:
         state = 'unlabeled'  # every box was skipped: says nothing about the frame
+    if boxes.items or boxes.regions:
+        raise rejection(
+            409,
+            'import_labels_not_moved',
+            'importing labels is not available yet: import labels move to the record store in '
+            'lane S7a; import the photos without labels, or wait for that change',
+        )
 
     loaded = await _ingest_entry_image(ctx, entry, stored)
     if isinstance(loaded, _Rejected):
         return await _reject(ctx, base, loaded, report)
     img = loaded.img
     created_image = prior.get('image_created') if prior else img.created
-    img.image_extra = _image_stamp(ctx, entry, state, {})
     now = now_iso()
 
     plan = await plan_image(ctx, entry, boxes, state, img, prior, loaded.detections)
@@ -300,8 +307,7 @@ async def _import_one(
     await ctx.ledger.write_ahead(base['rel_path'], row)
 
     # ---- apply
-    seed = ctx.options.processing == 'propose'
-    outcome = await ctx.service.index_items(img, new.all(), seed_region=seed)
+    outcome = await ctx.service.index_items(img, new.all())
     if outcome.result.status == 'duplicate':
         return await _import_onto_stored(ctx, entry, prior, img, base)
     if outcome.result.status == 'failed':

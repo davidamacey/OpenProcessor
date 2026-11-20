@@ -39,7 +39,6 @@ from typing import TYPE_CHECKING, Literal
 
 from src.core.exceptions import EngineUnavailableError
 from src.core.logging import get_logger
-from src.services.curation.ingest_dedup import held_back_result
 from src.services.curation.ingest_finish import PhotoJob
 from src.services.curation.ingest_gpu_decode import engine_ready, require_engine_stage
 from src.services.curation.ingest_models import (
@@ -206,21 +205,8 @@ async def run_ingest_batch(
 
     hashes = [f.content.imohash for f in files]
     resolved = await service.resolve_contents([f.content for f in files])
-    # A stored image that misses items is no duplicate: one nobody is writing is ingested again
-    # (it completes the image), one a writer may still be writing is answered at once.
-    existing_ids = [
-        r.existing['image_id'] if r.existing is not None and r.completeness != 'repair' else None
-        for r in resolved
-    ]
-    stored: dict[int, IngestResult] = {
-        i: record_ingest_result(
-            held_back_result(
-                r, image_paths[i], hashes[i], source_identifiers[i] if source_identifiers else None
-            )
-        )
-        for i, r in enumerate(resolved)
-        if r.completeness == 'in_flight'
-    }
+    existing_ids = [r.existing['image_id'] if r.existing is not None else None for r in resolved]
+    stored: dict[int, IngestResult] = {}
 
     batch_dup_of, non_dup = _group_batch(hashes, files, existing_ids)
 

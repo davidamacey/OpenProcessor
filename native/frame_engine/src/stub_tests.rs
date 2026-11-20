@@ -32,8 +32,8 @@ async fn a_plain_photo_gets_every_tensor_of_its_plan_with_the_contracts_types() 
             ("ok", "gpu")
         );
         let names: Vec<&str> = answer.outputs.iter().map(|(n, _)| n.as_str()).collect();
-        assert_eq!(names[0], "size");
-        assert_eq!(&names[1..], expected.as_slice());
+        assert_eq!(names[..2], ["size", "frame"]);
+        assert_eq!(&names[2..], expected.as_slice());
         for (name, tensor) in &answer.outputs {
             let declared = contract().tensor(name).expect("a protocol tensor");
             assert_eq!(tensor.datatype(), declared.datatype, "{name}");
@@ -55,6 +55,7 @@ async fn given_boxes_get_the_frames_blur_row_then_one_per_box() {
         names,
         [
             "size",
+            "frame",
             "crop_embeddings",
             "crop_embedded",
             "blur_sums",

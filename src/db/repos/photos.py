@@ -6,20 +6,32 @@ photo is its content-derived ``image_id`` (32 hex digits); the repository conver
 
 The duplicate check of ingest is the unique key itself: ``insert_photos`` answers the photos it
 stored, and a photo that already existed is absent from the answer (``ON CONFLICT DO NOTHING``).
-The sorted advisory locks on the imohash are the ones ``image_contents`` takes today (#358): one copy,
-imported from there until the ingest lane drops that table and moves them here.
+The sorted advisory locks on the imohash (#358) live here, rank 3 of the lock order; the core API's
+content key (``image_contents``) imports them back, so there is one copy. The locks on a stored
+original's SHA-256 (class ``LIBRARY_ORIGINAL_HASH``) follow them, before any row lock.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import select, update
+from sqlalchemy import (
+    ColumnElement,
+    DateTime,
+    Select,
+    column,
+    func,
+    literal_column,
+    select,
+    table,
+    text,
+    update,
+)
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from src.db.models.photos import Photo
-from src.db.repos.image_contents import lock_imohash, lock_imohashes
+from src.config.advisory_locks import LIBRARY_ORIGINAL_HASH
+from src.db.models.photos import Photo, PhotoCapture
 from src.db.repos.state import store_states
 from src.db.repos.upserts import any_of
 from src.domain.wire_ids import to_uuid, to_wire
@@ -36,12 +48,21 @@ CHUNK = 2000
 __all__ = [
     'NewPhoto',
     'PhotoRow',
+    'ingest_summary',
+    'ingest_summary_days_statement',
+    'ingest_summary_sources_statement',
     'insert_photos',
+    'known_source_identifiers',
+    'known_source_identifiers_statement',
     'load_photos',
+    'located_captures',
     'lock_imohash',
     'lock_imohashes',
+    'lock_original_hashes',
     'lock_photos',
     'photo_keys_by_image_id',
+    'photo_page',
+    'photos_by_sha256',
     'set_content_sha256',
 ]
 
@@ -50,6 +71,7 @@ __all__ = [
 class NewPhoto:
     image_id: str
     imohash: bytes
+    content_sha256: bytes
     storage_key: str
     size_bytes: int
     width: int
@@ -84,6 +106,7 @@ def _values(project_id: uuid.UUID, photo: NewPhoto) -> dict[str, object]:
         'project_id': project_id,
         'image_id': to_uuid(photo.image_id),
         'imohash': photo.imohash,
+        'content_sha256': photo.content_sha256,
         'storage_key': photo.storage_key,
         'size_bytes': photo.size_bytes,
         'width': photo.width,
@@ -132,6 +155,26 @@ async def photo_keys_by_image_id(
     return {to_wire(r.image_id): r.photo_key for r in rows}
 
 
+async def photos_by_sha256(
+    session: AsyncSession, project_id: uuid.UUID, sha256s: Iterable[bytes]
+) -> dict[bytes, tuple[int, str]]:
+    """The photos of the project that hold these exact bytes: SHA-256 to ``(photo_key, image_id)``
+    (one query on ``uq_photos_sha256``; ``= ANY`` implies the index's ``IS NOT NULL``)."""
+    wanted = sorted(set(sha256s))
+    if not wanted:
+        return {}
+    rows = await session.execute(
+        select(Photo.content_sha256, Photo.photo_key, Photo.image_id).where(
+            Photo.project_id == project_id, any_of(Photo.content_sha256, wanted)
+        )
+    )
+    return {
+        bytes(r.content_sha256): (r.photo_key, to_wire(r.image_id))
+        for r in rows
+        if r.content_sha256 is not None
+    }
+
+
 async def load_photos(
     session: AsyncSession, project_id: uuid.UUID, photo_keys: Iterable[int]
 ) -> list[PhotoRow]:
@@ -150,6 +193,65 @@ async def load_photos(
         )
         for p in rows.scalars()
     ]  # fmt: skip
+
+
+def _lock_key(project_id: uuid.UUID | None, imohash: str) -> str:
+    return f'image_contents:{project_id}:{imohash}'
+
+
+async def lock_imohash(session: AsyncSession, project_id: uuid.UUID | None, imohash: str) -> None:
+    """``pg_advisory_xact_lock`` on a 64-bit key of (project, imohash), held to the end of the
+    transaction. Two imohashes that share a hashed key only wait for each other."""
+    await session.execute(
+        text('SELECT pg_advisory_xact_lock(hashtextextended(:key, 0))'),
+        {'key': _lock_key(project_id, imohash)},
+    )
+
+
+async def lock_imohashes(
+    session: AsyncSession, project_id: uuid.UUID | None, imohashes: Sequence[str]
+) -> None:
+    """:func:`lock_imohash` for every ``imohash``, taken one after the other in the order given
+    (callers pass them sorted, so two transactions that take several locks never wait on each
+    other in a cycle: https://www.postgresql.org/docs/18/explicit-locking.html, "Deadlocks").
+
+    One statement: the ordered subquery with ``OFFSET 0`` is the documented shape for a locking
+    function over a derived row set (same page, "Advisory Locks")."""
+    if not imohashes:
+        return
+    await session.execute(
+        text(
+            'SELECT pg_advisory_xact_lock(hashtextextended(q.k, 0)) FROM '
+            '(SELECT k FROM unnest(CAST(:keys AS text[])) WITH ORDINALITY AS t(k, n) '
+            'ORDER BY n OFFSET 0) AS q'
+        ),
+        {'keys': [_lock_key(project_id, h) for h in imohashes]},
+    )
+
+
+# The two-key form takes an int4 second key, which hashtext gives (hashtextextended is int8); the
+# one-key and two-key forms never collide (https://www.postgresql.org/docs/18/explicit-locking.html,
+# "Advisory Locks").
+_LOCK_ORIGINALS = text(
+    f'SELECT pg_advisory_xact_lock({LIBRARY_ORIGINAL_HASH}, '  # nosec B608  an int constant
+    "hashtext(CAST(:project_key AS text) || ':' || q.k)) "
+    'FROM (SELECT k FROM unnest(CAST(:keys AS text[])) AS t(k) ORDER BY k OFFSET 0) AS q'
+)
+
+
+async def lock_original_hashes(
+    session: AsyncSession, project_lock_key: int, sha256_hexes: Sequence[str]
+) -> None:
+    """Lock each stored original's SHA-256 (hex) in the project to the end of the transaction, in
+    sorted order, one statement.
+
+    Every writer that records a row naming a stored original takes it after the imohash locks and
+    before its row locks; the erasure of an original takes it alone, then re-checks that no row
+    names the original, so neither can wait on the other in a cycle (15a section 7)."""
+    keys = sorted(set(sha256_hexes))
+    if not keys:
+        return
+    await session.execute(_LOCK_ORIGINALS, {'project_key': project_lock_key, 'keys': keys})
 
 
 async def lock_photos(session: AsyncSession, photo_keys: Iterable[int]) -> list[int]:
@@ -180,3 +282,138 @@ async def set_content_sha256(session: AsyncSession, photo_key: int, sha256: byte
         .values(content_sha256=sha256)
     )
     return bool(result.rowcount)  # type: ignore[attr-defined]
+
+
+def photo_page_statement(project_id: uuid.UUID, after_photo_key: int, limit: int) -> Select[Any]:
+    """The next ``limit`` photo keys of a project after ``after_photo_key``, in key order
+    (``ix_photos_project_photo``)."""
+    return (
+        select(Photo.photo_key)
+        .where(Photo.project_id == project_id, Photo.photo_key > after_photo_key)
+        .order_by(Photo.photo_key)
+        .limit(limit)
+    )
+
+
+async def photo_page(
+    session: AsyncSession, project_id: uuid.UUID, *, after_photo_key: int, limit: int
+) -> list[int]:
+    """A keyset page of the project's photo keys (a walk over every photo, one page a statement)."""
+    rows = await session.execute(photo_page_statement(project_id, after_photo_key, limit))
+    return [r.photo_key for r in rows]
+
+
+def located_captures_statement(photo_keys: Sequence[int]) -> Select[Any]:
+    """The capture rows of ``photo_keys`` that hold a position, locked for the rewrite
+    (the ``photo_capture`` primary key)."""
+    return (
+        select(PhotoCapture)
+        .where(any_of(PhotoCapture.photo_key, photo_keys), PhotoCapture.lat.is_not(None))
+        .order_by(PhotoCapture.photo_key)
+        .with_for_update()
+    )
+
+
+async def located_captures(
+    session: AsyncSession, photo_keys: Iterable[int]
+) -> list[dict[str, Any]]:
+    """The located capture rows of ``photo_keys`` as ``store_states(capture=...)`` rows (every column
+    but ``project_id``), locked until the caller's transaction ends."""
+    keys = sorted(set(photo_keys))
+    if not keys:
+        return []
+    columns = [c.key for c in PhotoCapture.__table__.columns if c.key != 'project_id']
+    found = await session.execute(located_captures_statement(keys))
+    return [{c: getattr(row, c) for c in columns} for row in found.scalars()]
+
+
+SUMMARY_DAYS = 14
+IDENTIFIER_CHUNK = 10_000
+
+_DAY: ColumnElement[str] = literal_column("'day'")
+_UTC: ColumnElement[str] = literal_column("'UTC'")
+_SUM_PHOTOS_NOW = table('sum_photos_now', column('project_id'), column('source'), column('n'))
+
+
+def ingest_summary_sources_statement(
+    project_id: uuid.UUID, run_tag: str | None
+) -> Select[*tuple[Any, ...]]:
+    """Photo counts by source: the summary view for the whole project (``pk_sum_photos``); for one
+    ingest run, the run's photos (``ix_photos_run_tag``)."""
+    if run_tag is None:
+        return (
+            select(_SUM_PHOTOS_NOW.c.source, func.sum(_SUM_PHOTOS_NOW.c.n).label('n'))
+            .where(_SUM_PHOTOS_NOW.c.project_id == project_id)
+            .group_by(_SUM_PHOTOS_NOW.c.source)
+            .order_by(literal_column('n').desc(), _SUM_PHOTOS_NOW.c.source)
+        )
+    return (
+        select(Photo.source, func.count().label('n'))
+        .where(Photo.project_id == project_id, Photo.ingest_run_tag == run_tag)
+        .group_by(Photo.source)
+        .order_by(literal_column('n').desc(), Photo.source)
+    )
+
+
+def ingest_summary_days_statement(
+    project_id: uuid.UUID, run_tag: str | None
+) -> Select[*tuple[Any, ...]]:
+    """Photos added per UTC day over the last ``SUMMARY_DAYS`` days, newest first
+    (``ix_photos_created_brin``; ``ix_photos_run_tag`` for one run)."""
+    day = func.date_trunc(_DAY, Photo.created_at, _UTC, type_=DateTime(timezone=True))
+    since = func.date_trunc(_DAY, func.now(), _UTC, type_=DateTime(timezone=True)) - text(
+        f"interval '{SUMMARY_DAYS} days'"
+    )
+    statement = select(day.label('day'), func.count().label('n')).where(
+        Photo.project_id == project_id, Photo.created_at >= since
+    )
+    if run_tag is not None:
+        statement = statement.where(Photo.ingest_run_tag == run_tag)
+    return statement.group_by(day).order_by(day.desc())
+
+
+async def ingest_summary(
+    session: AsyncSession, project_id: uuid.UUID, run_tag: str | None
+) -> dict[str, Any]:
+    """The project's (or one run's) photo counts by source and by day, for ``GET /ingest/status``."""
+    sources = (await session.execute(ingest_summary_sources_statement(project_id, run_tag))).all()
+    days = (await session.execute(ingest_summary_days_statement(project_id, run_tag))).all()
+    return {
+        'total': sum(int(r.n) for r in sources),
+        'by_source': [{'key': r.source, 'doc_count': int(r.n)} for r in sources],
+        'by_day': [
+            {
+                'key_as_string': r.day.isoformat(),
+                'key': int(r.day.timestamp() * 1000),
+                'doc_count': int(r.n),
+            }
+            for r in days
+        ],
+    }
+
+
+def known_source_identifiers_statement(
+    project_id: uuid.UUID, identifiers: Sequence[str]
+) -> Select[*tuple[Any, ...]]:
+    """The photos whose client identifier is among ``identifiers`` (``ix_photos_source_identifier``;
+    ``= ANY`` implies the index's ``IS NOT NULL``)."""
+    return (
+        select(Photo.source_identifier, Photo.image_id)
+        .where(Photo.project_id == project_id, any_of(Photo.source_identifier, list(identifiers)))
+        .order_by(Photo.photo_key)
+    )
+
+
+async def known_source_identifiers(
+    session: AsyncSession, project_id: uuid.UUID, identifiers: Iterable[str]
+) -> dict[str, str]:
+    """``{source_identifier: image_id}`` of the identifiers the project already stores (one query a
+    chunk of ``IDENTIFIER_CHUNK``; the earliest photo answers an identifier two photos share)."""
+    wanted = sorted(set(identifiers))
+    found: dict[str, str] = {}
+    for start in range(0, len(wanted), IDENTIFIER_CHUNK):
+        chunk = wanted[start : start + IDENTIFIER_CHUNK]
+        rows = await session.execute(known_source_identifiers_statement(project_id, chunk))
+        for row in rows:
+            found.setdefault(row.source_identifier, to_wire(row.image_id))
+    return found

@@ -18,6 +18,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation import query_fakes
+from curation.crops_route_fakes import assert_not_moved, refusing_client
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config.curation_accessors import base_curation_config
 from src.services.curation import review_sorts
@@ -192,9 +193,6 @@ def test_model_disagreements_skip_classes_the_model_has_no_opinion_on(
     assert _ids(client.get(f'{BASE}/review/disagreements')) == ['opinion']
     counts = {t['id']: t['count'] for t in _tabs(client)}
     assert counts['disagreements'] == 1
-    assert _ids(client.get(f'{BASE}/crops', params={'review_tab': 'disagreements'}), 'crops') == [
-        'opinion'
-    ]
 
 
 def test_dismissed_model_disagreement_leaves_the_queue(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -238,13 +236,11 @@ def test_unfillable_queue_is_absent_and_named_in_next_steps() -> None:
     assert 'audit sample' in step.detail.lower()
 
 
-def test_old_tab_id_still_filters_crops(monkeypatch: pytest.MonkeyPatch) -> None:
-    docs = {
-        'far': _machine('far', cluster_score=0.2),
-        'near': _machine('near', cluster_score=0.95),
-    }
-    response = _client(docs, monkeypatch).get(f'{BASE}/crops', params={'review_tab': 'outliers'})
-    assert _ids(response, 'crops') == ['far']
+def test_the_tab_filter_of_the_object_list_waits_for_the_review_family(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # lane S2b moves the tab ids onto the record, old ids included
+    assert_not_moved(refusing_client(monkeypatch), 'review', 'review_tab', review_tab='outliers')
 
 
 @pytest.mark.parametrize('tab', ['outliers', 'all', 'mismatches', 'imported', 'not_a_tab'])

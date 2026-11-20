@@ -169,3 +169,6 @@ async def test_manifest_counts_rows_dropped_for_unregistered_class_ids(tmp_path)
     assert manifest['image_count'] == 1
     assert manifest['dropped_unregistered_class_ids'] == {'10000': 2}
     assert not list(Path(result.export_dir).glob('labels/*/ghost*.txt'))
+
+
+pytestmark = pytest.mark.usefixtures('export_store')

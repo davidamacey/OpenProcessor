@@ -17,6 +17,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from curation.crops_route_fakes import Scripted, script_services
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config import IndexRole, index_name
 from src.config.curation_accessors import base_curation_config
@@ -229,6 +230,7 @@ def client(_app: FastAPI, monkeypatch: pytest.MonkeyPatch) -> Iterator[TestClien
     ):
         monkeypatch.setattr(target, _policy)
     monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
+    script_services(monkeypatch, Scripted())  # the lists that read the record run no statement here
     fake = install_msearch(_world())
     _app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     _app.dependency_overrides[get_db] = lambda: MagicMock()

@@ -18,9 +18,10 @@ from pathlib import PurePosixPath
 from typing import TYPE_CHECKING, Any
 
 from src.clients import photo_path
-from src.config.curation_accessors import images_index
-from src.config.project_context import current_project_key
+from src.config.project_context import current_project_id, current_project_key
 from src.core.exceptions import EngineUnavailableError
+from src.db.repos.photos import known_source_identifiers
+from src.db.session import async_session_factory, project_tx
 from src.domain.content_ref import PhotoFile
 from src.services.curation.bulk_ingest.object_store import ObjectRef
 from src.services.curation.ingest_models import (
@@ -69,24 +70,13 @@ def _failure(ref: ObjectRef, error_kind: str, error: str) -> IngestResult:
     )
 
 
-async def _already_stored(opensearch: Any, uris: list[str]) -> dict[str, str]:
+async def _already_stored(uris: list[str]) -> dict[str, str]:
     """``{source_identifier: image_id}`` for the exact references already stored."""
     if not uris:
         return {}
-    resp = await opensearch.search(
-        index=images_index(),
-        body={
-            'size': len(uris),
-            '_source': ['image_id', 'source_identifier'],
-            'query': {'terms': {'source_identifier': uris}},
-        },
-    )
-    found: dict[str, str] = {}
-    for hit in resp.get('hits', {}).get('hits', []):
-        src = hit.get('_source') or {}
-        if src.get('source_identifier') and src.get('image_id'):
-            found[src['source_identifier']] = src['image_id']
-    return found
+    project_id = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project_id):
+        return await known_source_identifiers(session, project_id, uris)
 
 
 def _refuse_unsupported(
@@ -162,7 +152,6 @@ async def _land_and_keep(
 
 async def ingest_objects(
     service: CurationIngestService,
-    opensearch: Any,
     refs: list[ObjectRef],
     *,
     accepted_extensions: Sequence[str],
@@ -173,7 +162,7 @@ async def ingest_objects(
 
     Raises :class:`~src.core.exceptions.EngineUnavailableError` when the front cannot answer.
     """
-    stored = await _already_stored(opensearch, [r.to_uri() for r in refs if r.etag])
+    stored = await _already_stored([r.to_uri() for r in refs if r.etag])
     outcome = ObjectIngestOutcome(
         duplicates=[
             IngestResult(

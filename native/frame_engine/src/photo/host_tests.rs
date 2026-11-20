@@ -51,6 +51,69 @@ async fn host_route_photos_are_decoded_on_the_lane_and_answer_their_route_and_up
     assert_released(&b).await;
 }
 
+fn frame_of(a: &PhotoAnswer) -> Option<Vec<i32>> {
+    match output(a, "frame") {
+        Some(Tensor::Int32 { shape, data }) => {
+            assert_eq!(shape, &vec![1], "frame is one INT32");
+            Some(data.clone())
+        }
+        _ => None,
+    }
+}
+
+#[tokio::test]
+async fn every_decoded_photo_answers_the_orientation_its_pixels_are_in() {
+    let b = bed();
+    for (file, route, frame) in [
+        // the GPU route: the header's tag, 1 when absent or out of range
+        ("jpeg_exif_orientation_1.jpg", "gpu", 1),
+        ("jpeg_exif_orientation_3.jpg", "gpu", 3),
+        ("jpeg_exif_orientation_6.jpg", "gpu", 6),
+        ("jpeg_exif_orientation_8.jpg", "gpu", 8),
+        ("jpeg_exif_orientation_9.jpg", "gpu", 1),
+        // the host route applies the tag it read (EXIF, else XMP) to every format that has one
+        // the header route reads the EXIF block only: an XMP-only tag is not applied, so 1
+        ("jpeg_xmp_orientation_3.jpg", "gpu", 1),
+        ("png_exif_orientation_6.png", "cpu_not_jpeg", 6),
+        ("png_exif_orientation_3.png", "cpu_not_jpeg", 3),
+        ("webp_exif_orientation_6.webp", "cpu_not_jpeg", 6),
+        ("tiff_exif_orientation_6.tif", "cpu_not_jpeg", 6),
+        // no tag: the pixels are in stored order
+        ("png_rgb.png", "cpu_not_jpeg", 1),
+        ("gif_p.gif", "cpu_not_jpeg", 1),
+        ("jpeg_progressive.jpg", "cpu_progressive", 1),
+        ("jpeg_cmyk.jpg", "cpu_components", 1),
+    ] {
+        let answer = b
+            .flow
+            .process(photo_of(corpus(file), INGEST))
+            .await
+            .expect("answer");
+        assert_eq!(answer.status, "ok", "{file}");
+        assert_eq!(answer.decode_route, route, "{file}");
+        assert_eq!(frame_of(&answer), Some(vec![frame]), "{file}");
+    }
+    assert_released(&b).await;
+}
+
+#[tokio::test]
+async fn a_photo_that_decoded_nowhere_answers_no_frame() {
+    let b = bed();
+    for file in [
+        "damaged_text.bin",
+        "huge_png_header.png",
+        "damaged_soi_only.jpg",
+    ] {
+        let answer = b
+            .flow
+            .process(photo_of(corpus(file), INGEST))
+            .await
+            .expect("answer");
+        assert_eq!(answer.decode_route, "none", "{file}");
+        assert_eq!(frame_of(&answer), None, "{file}");
+    }
+}
+
 #[tokio::test]
 async fn host_refusals_come_before_the_budget_and_decode_failures_after_it() {
     let b = bed();

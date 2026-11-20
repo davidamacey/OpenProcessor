@@ -88,6 +88,27 @@ def test_the_model_version_is_the_protocol_version() -> None:
     assert PROTOCOL['model']['version'] == str(wire.PROTOCOL_VERSION)
 
 
+def test_the_frame_is_one_int32_the_engine_answers_beside_the_size_of_a_decoded_photo() -> None:
+    outputs = {t['name']: t for t in PROTOCOL['outputs']}
+    assert (outputs['frame']['datatype'], outputs['frame']['shape']) == ('INT32', [1])
+    assert wire.FRAME == 'frame'
+    assert wire.OUTPUT_DATATYPES[wire.FRAME] == 'INT32'
+    # like ``size``: not one of the three every answer carries, and no branch's output
+    assert 'frame' not in PROTOCOL['always_present_outputs']
+    assert all('frame' not in names for names in PROTOCOL['branch_outputs'].values())
+    assert 'frame' not in wire.expected_outputs(wire.parse_plan(_FRAME_PLAN, has_boxes=False))
+    assert '``frame``' in (wire.__doc__ or '')
+
+
+_FRAME_PLAN = json.dumps(
+    {
+        'version': 1,
+        'branches': ['detect'],
+        'detector': {'model': 'd', 'input_size': 640, 'letterbox_fill': 114},
+    }
+)
+
+
 # ---------------------------------------------------------------------------- read by key
 # The engine's optional ``source`` input (plan 17 N2). No Python function says what a ``source``
 # document means: the cases are a table, and the
