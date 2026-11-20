@@ -6,6 +6,7 @@ in the serving partition: one page of documents, never the whole cluster.
 
 from __future__ import annotations
 
+import uuid
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
@@ -77,6 +78,8 @@ def _client(fake: Any, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.services.curation.clustering import outliers
 
     outliers._CACHE.clear()
+    # the list resolves its filter against the record: the bound project needs a database id
+    monkeypatch.setattr('src.routers.curation.crops_list.current_project_id', uuid.uuid4)
     monkeypatch.setattr(
         'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
     )
