@@ -14,7 +14,13 @@ from src.config.projects import new_project_names
 from src.db.repos import jobs as repo
 from src.db.session import sync_deployment_tx, sync_project_tx
 from src.db.vector_ddl import TARGET_CODES
-from src.domain.embedding_spaces import index_role_for
+from src.domain.embedding_spaces import (
+    LEGACY_BOX_NESTED_PATH,
+    LEGACY_ITEM_STATE_FIELD,
+    LEGACY_ITEM_VECTOR_FIELD,
+    Target,
+    index_role_for,
+)
 
 
 if TYPE_CHECKING:
@@ -22,6 +28,14 @@ if TYPE_CHECKING:
 
     from fixtures.postgres import PgDatabase
     from sqlalchemy.engine import Engine
+
+# The search fields (vector, state, nested path) of a project's first primary space per target,
+# as the add_space of the embedding_spaces repository gives them.
+_LEGACY_COLUMNS: dict[Target, tuple[str, str | None, str | None]] = {
+    Target.ITEM: (LEGACY_ITEM_VECTOR_FIELD, LEGACY_ITEM_STATE_FIELD, None),
+    Target.BOX: (f'{LEGACY_BOX_NESTED_PATH}.embedding', None, LEGACY_BOX_NESTED_PATH),
+    Target.FRAME: (LEGACY_ITEM_VECTOR_FIELD, None, None),
+}
 
 
 def make_project(pg: PgDatabase, slug: str | None = None, status: str = 'active') -> uuid.UUID:
@@ -70,12 +84,16 @@ def seed_default_spaces(pg: PgDatabase, project: uuid.UUID) -> None:
     assert crop is not None, 'the shipped catalog carries the crop encoder'
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         for row in default_space_rows(project, frame=frame, crop=crop, created_by='test'):
+            # the first primary space of a target keeps the 0.6.0 search fields, as add_space writes
+            # them (an item space without a state field refuses every item filter)
+            vector_field, state_field, nested_path = _LEGACY_COLUMNS[row.target]
             conn.execute(
                 'INSERT INTO embedding_spaces (project_id, space_key, model_version_id, target, '
-                'dim, role, status, index_role, vector_field, vector_table, vector_index, created_by) '
-                'SELECT %s, %s, %s, %s, %s, %s, %s, %s, t.name, t.name, %s::jsonb, %s FROM '
-                "(SELECT 'vec.v' || lock_key || '_' || %s || '_' || %s AS name FROM projects "
-                'WHERE id = %s) AS t',
+                'dim, role, status, index_role, vector_field, state_field, nested_path, '
+                'vector_table, vector_index, created_by) '
+                'SELECT %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, t.name, '
+                "%s::jsonb, %s FROM (SELECT 'vec.v' || lock_key || '_' || %s || '_' || %s AS name "
+                'FROM projects WHERE id = %s) AS t',
                 (
                     row.project_id,
                     row.space_key,
@@ -85,6 +103,9 @@ def seed_default_spaces(pg: PgDatabase, project: uuid.UUID) -> None:
                     row.role.value,
                     row.status.value,
                     index_role_for(row.target),
+                    vector_field,
+                    state_field,
+                    nested_path,
                     json.dumps(row.vector_index.model_dump(mode='json')),
                     row.created_by,
                     TARGET_CODES[row.target],

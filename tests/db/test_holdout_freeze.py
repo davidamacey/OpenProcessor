@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
+from _item_read_support import new_project, seed_items
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from test_audit_reads import _machine_label
@@ -391,18 +392,20 @@ def _plan(conn: Any, sql: str) -> str:
 
 
 def test_the_cohort_page_walks_the_item_state_primary_key_in_order(cohort: Seeded) -> None:
+    # the planner's own choice, no setting touched, at a size where a scan of the table would show
     with psycopg.connect(
         cohort.pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        conn.execute('ANALYZE')
-        conn.execute('SET enable_seqscan = off')
-        # four rows: the planner would sort a project-index bitmap read; with the sort made
-        # costly, only a path that delivers the key order itself (the primary key) is left
-        conn.execute('SET enable_bitmapscan = off')
-        conn.execute('SET enable_sort = off')
-        sql = str(holdout_repo._COHORT_SQL).replace(':project', f"'{cohort.project}'")
-        sql = sql.replace(':after', '0').replace(':limit', '10000').replace(':no_class', '-1')
-        plan = _plan(conn, sql)
+        project = new_project(conn)
+        seed_items(conn, project, 200_000)
+        conn.execute(
+            "UPDATE item_state SET class_source = 'human' WHERE project_id = %s AND class_validated",
+            (project,),
+        )
+        conn.execute('ANALYZE item_state')
+        sql = str(holdout_repo._COHORT_SQL).replace(':project', f"'{project}'")
+        sql = sql.replace(':after', '0').replace(':limit', str(holdout_repo.COHORT_PAGE))
+        plan = _plan(conn, sql.replace(':no_class', '-1'))
     assert 'Seq Scan' not in plan, plan
     assert 'pk_item_state' in plan, plan
     assert 'Sort' not in plan, 'the page is in key order from the index, not sorted'

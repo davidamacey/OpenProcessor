@@ -3,6 +3,7 @@ rescoring: one ``near_dup_pending`` row per level, reason ``vector_changed``."""
 
 from __future__ import annotations
 
+import uuid
 from typing import TYPE_CHECKING, Any
 
 import psycopg
@@ -36,6 +37,12 @@ if TYPE_CHECKING:
 pytestmark = pytest.mark.db
 
 
+def _key(cursor: psycopg.Cursor[Any]) -> int:
+    row = cursor.fetchone()
+    assert row is not None
+    return int(row[0])
+
+
 @pytest.mark.asyncio
 async def test_a_reprocess_that_changes_a_vector_adds_one_pending_row_per_level(
     job_env: Any,
@@ -49,12 +56,29 @@ async def test_a_reprocess_that_changes_a_vector_adds_one_pending_row_per_level(
     seed_default_spaces(job_env, project)  # the reprocess reads the project's item space
     resolve.clear_cache()
     monkeypatch.setattr(current_project().record, 'id', project, raising=False)
+    image_id, crop_id = uuid.uuid4().hex, uuid.uuid4().hex
+    with psycopg.connect(job_env.conninfo('super'), autocommit=True) as conn:
+        photo_key = _key(
+            conn.execute(
+                'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, '
+                "height, frame, decode_route, source) VALUES (%s, %s, %s, 'source/a.jpg', 10, 640, "
+                "480, 1, 'gpu', 'test') RETURNING photo_key",
+                (project, image_id, bytes(16)),
+            )
+        )
+        item_key = _key(
+            conn.execute(
+                'INSERT INTO items (project_id, photo_key, crop_id) VALUES (%s, %s, %s) '
+                'RETURNING item_key',
+                (project, photo_key, crop_id),
+            )
+        )
     root = servable_root(tmp_path, monkeypatch)
     path = root / 'a.jpg'
     path.write_bytes(jpeg_bytes())
     fake = make_fake(
-        [item('car', image_id='img-1', image_path=str(path), bbox_norm=(0.1, 0.1, 0.5, 0.5))],
-        [{'image_id': 'img-1', 'image_path': str(path), 'pe_embedding': [0.5, 0.5, 0.5]}],
+        [item(crop_id, image_id=image_id, image_path=str(path), bbox_norm=(0.1, 0.1, 0.5, 0.5))],
+        [{'image_id': image_id, 'image_path': str(path), 'pe_embedding': [0.5, 0.5, 0.5]}],
     )
     service = make_service(fake, FakeTriton([]), FakePE())
     cfg = reprocess_job.get_curation_config()
@@ -66,7 +90,7 @@ async def test_a_reprocess_that_changes_a_vector_adds_one_pending_row_per_level(
             project,
             request={},
             scopes=['embed'],
-            image_ids=['img-1'],
+            image_ids=[image_id],
             embed=EmbedSpec(crop_ids=None, only_missing=False, parts=['crop', 'frame']),
         )
     ctx = FakeCtx(project, job.id, job.params)
@@ -79,4 +103,7 @@ async def test_a_reprocess_that_changes_a_vector_adds_one_pending_row_per_level(
             'ORDER BY level',
             (project,),
         ).fetchall()
-    assert rows == [('image', 'img-1', 'vector_changed'), ('item', 'car', 'vector_changed')]
+    assert rows == [
+        ('image', photo_key, 'vector_changed'),
+        ('item', item_key, 'vector_changed'),
+    ]
