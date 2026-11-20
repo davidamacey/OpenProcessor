@@ -69,4 +69,23 @@ pillow-heif 1.8.1 (libheif 1.23.6 wheel, LGPL-3.0) against the ImageMagick refer
 | Mean absolute pixel difference of the 400 differing | 0.019 on the 0-255 scale (worst file 0.084) |
 | Total decoded | 4,881 megapixels |
 
-Not yet run: the colour half (engine vectors, GPU window), decode timing per megapixel (quiet host) and the decision.
+### Colour half: engine vectors (run 20 November, GPU 2, gate image `gate-c36f5faa8`)
+
+Vectors from the Rust engine (branch `embed_frame`, `PE_IMAGE_MODEL` at `PE_SIZE`) by file key, 500 pairs; the
+conversion counter of the engine rose by 567 converted frames (the 500 "on" twins plus 67 other tagged frames), so the
+"on" arm was converted on the card.
+
+| Arm (cosine to the sRGB original) | At least 0.99 | Rate (Wilson 95%) | Min / p1 / p5 / median |
+|---|---|---|---|
+| Conversion on (twin as written) | 448 of 500 | 0.896 (0.866 to 0.920) | 0.870 / 0.968 / 0.983 / 0.996 |
+| Conversion off (profile removed) | 447 of 500 | 0.894 (0.864 to 0.918) | 0.901 / 0.973 / 0.986 / 0.996 |
+
+- Bar (cosine at least 0.99 for every pair with the conversion on): **missed**, 52 pairs below 0.99.
+- Mean cosine on minus off: +0.00024, paired bootstrap 95% interval -0.000005 to +0.00045: the conversion made no
+  measurable difference to the vector at this sample. 41 pairs are below 0.99 in both arms (11 only with it on, 12 only
+  with it off), so the misses follow the photo, not the arm; the twin is a JPEG re-encode (quality 95), which this run
+  did not separate from the colour effect (a control re-encoded in sRGB was not part of the registered method).
+- Per the card's "if the bar is missed": reported to the coordinator for the engine owner; profile kinds that failed: all
+  misses are Display P3 twins (the only profile in the colour half). The decision and the cause are not settled here.
+
+Not yet run: decode timing per megapixel (quiet host) and the decision.
