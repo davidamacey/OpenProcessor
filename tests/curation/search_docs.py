@@ -90,4 +90,5 @@ def search_item_doc(
                 labeled_at=now,
             )
         )
+    doc.update(item.extra_fields)
     return doc
