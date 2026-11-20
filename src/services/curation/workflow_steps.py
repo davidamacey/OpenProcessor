@@ -15,12 +15,11 @@ from typing import TYPE_CHECKING, Any, Final, Literal
 
 from sqlalchemy import exists, func, select
 
-from src.config.curation_accessors import items_index
 from src.db.models.jobs import Job
 from src.db.models.training import Promotion, TrainingRun
 from src.db.repos import near_dup as near_dup_repo
 from src.db.repos.photo_reads import photo_totals
-from src.db.repos.review_counts import tab_totals
+from src.db.repos.review_counts import has_probe_predictions, tab_totals
 from src.db.session import project_tx
 from src.domain import job_states as js
 from src.domain.class_hotkeys import free_letters
@@ -28,15 +27,16 @@ from src.schemas.curation.workflow_steps import WorkflowStep, WorkflowSteps
 from src.services.classes.registry import keymap_letters
 from src.services.clustering.assign import serving_partition_id
 from src.services.clustering.partitions import list_partitions
-from src.services.curation import review_queries, review_tabs
-from src.services.curation.audit import has_pending_sample
+from src.services.curation import review_tabs
 from src.services.curation.dataset_thresholds import HARD_MIN_CROPS_PER_CLASS, adequacy
 from src.services.curation.detector_adoption import detector_census, plan_adoption
 from src.services.curation.detector_vocabulary import DETECTOR_CLASS_GROUP
 from src.services.curation.export_datasets import scan_export_datasets
 from src.services.curation.open_vocab_run import OPEN_VOCAB_CLASS_GROUP
 from src.services.curation.region_class import REGION_CLASS_GROUP
-from src.services.curation.review_tab_status import NO_AUDIT_SAMPLE
+from src.services.curation.review_filters import ReviewFilters
+from src.services.curation.review_listing import review_tab_totals
+from src.services.curation.review_tab_status import NO_AUDIT_SAMPLE, has_pending_audit
 
 
 if TYPE_CHECKING:
@@ -70,6 +70,7 @@ class WorkflowFacts:
     promoted_model: bool = False
     probe_scored: bool = False
     disagreements: int = 0
+    disagreements_unavailable: str | None = None
     audit_pending: bool = False
     detector_classes_missing: int = 0
     detector_items_undecided: int = 0
@@ -186,6 +187,15 @@ def _disagreements_step(f: WorkflowFacts) -> WorkflowStep:
             'Train page or the Workspace More menu to fill the Disagreements queue.',
             done=False,
             section='train',
+        )
+    if f.disagreements_unavailable:
+        return WorkflowStep(
+            id='review_disagreements',
+            label='Review where the model disagrees with the labels',
+            detail=f.disagreements_unavailable,
+            done=False,
+            section='workspace',
+            query='queue=disagreements',
         )
     count = _plural(f.disagreements, 'item', 'items')
     return WorkflowStep(
@@ -344,27 +354,12 @@ async def gather_facts(
     classes: list[Any],
     counts: ClassCounts,
 ) -> WorkflowFacts:
-    must, must_not, _reason = review_queries.build_tab_query(
-        'disagreements', include_test=False, text=None, max_rank=None, vector_field=None
-    )
-    disagreements = int(
-        (
-            await opensearch.count(
-                index=items_index(),
-                body={'query': {'bool': {'must': must, 'must_not': must_not}}},
-            )
-        )['count']
-    )
-    probe_scored = (
-        int(
-            (
-                await opensearch.count(
-                    index=items_index(), body={'query': {'exists': {'field': 'probe_pred_class'}}}
-                )
-            )['count']
-        )
-        > 0
-    )
+    queue = (await review_tab_totals(session, project, ['disagreements'], ReviewFilters()))[
+        'disagreements'
+    ]
+    async with project_tx(session, project):
+        probe_scored = await has_probe_predictions(session, project)
+    audit_pending = await has_pending_audit(session, project)
     plan = plan_adoption(await detector_census(opensearch), classes)
     async with project_tx(session, project):
         totals = await photo_totals(session, project)
@@ -394,8 +389,9 @@ async def gather_facts(
             training_finished=len(finished),
             training_classes_missing=classes_left_out(classes, counts, finished[:1]),
             probe_scored=probe_scored,
-            disagreements=disagreements,
-            audit_pending=await has_pending_sample(opensearch),
+            disagreements=queue.total.n if queue.total else 0,
+            disagreements_unavailable=queue.unavailable,
+            audit_pending=audit_pending,
             detector_classes_missing=len(plan.create),
             detector_items_undecided=plan.items,
             machine_labels_unchecked=unchecked,
