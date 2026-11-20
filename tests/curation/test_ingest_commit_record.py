@@ -17,6 +17,7 @@ from sqlalchemy.exc import OperationalError, TimeoutError as PoolTimeoutError
 
 from src.config import DetectionProfile
 from src.core.exceptions import RequestRejectedError
+from src.db.repos.analysers import config_sha256
 from src.db.repos.photos import NewPhoto
 from src.domain import frame_engine_wire as wire
 from src.domain.content_ref import ContentRef
@@ -464,3 +465,18 @@ async def test_a_lost_database_reaches_the_caller_and_is_not_retried_per_photo(
     with pytest.raises((PoolTimeoutError, OperationalError)):
         await _commit(_photo('d1'), _photo('d2'))
     assert calls == [1]
+
+
+def test_a_detectors_settings_are_json_for_the_analysers_hash() -> None:
+    profile = DetectionProfile(
+        name='primary',
+        detector_model=A[0],
+        detector_version=A[1],
+        parent_classes=frozenset({'truck', 'car'}),
+    )
+    service = SimpleNamespace(profile=profile, later_profiles=())
+
+    settings = ingest_index._profile_settings(cast('Any', service))[A]
+
+    assert settings['parent_classes'] == ['car', 'truck']
+    assert config_sha256(settings)

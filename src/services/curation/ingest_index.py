@@ -316,9 +316,13 @@ async def _write_spaces(session: AsyncSession, project: uuid.UUID, lock_key: int
 
 
 def _profile_settings(service: CurationIngestService) -> dict[tuple[str, str | None], Any]:
-    """Each detector of the service's list by its box-origin pair, with its entry's settings."""
+    """Each detector of the service's list by its box-origin pair, with its entry's settings (a set
+    is a sorted list: the analyser's settings are hashed as JSON)."""
     return {
-        detector_identity(p): dataclasses.asdict(p)
+        detector_identity(p): {
+            k: sorted(v) if isinstance(v, frozenset) else v
+            for k, v in dataclasses.asdict(p).items()
+        }
         for p in (service.profile, *service.later_profiles)
     }
 
