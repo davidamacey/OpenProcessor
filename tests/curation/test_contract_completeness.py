@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 from pathlib import Path
 from typing import Any, get_args
-from unittest.mock import AsyncMock
 
 import pytest
 
@@ -16,7 +15,7 @@ from src.routers.curation._stats_models import DatasetStatsResponse
 from src.routers.curation.stats import stats_dataset
 from src.services.curation import review_tabs
 from src.services.curation.review_filter_specs import EMBEDDING_STATE_LABELS, FILTER_SPECS
-from src.services.curation.stats_embedding import EmbeddingByState, embedding_summary
+from src.services.curation.stats_embedding import EmbeddingByState
 
 
 pytest_plugins = ['_records_world']
@@ -115,29 +114,11 @@ def test_the_legacy_unknown_state_is_a_typed_documented_key() -> None:
     assert 'embedding_state' in schema['properties']['unknown']['description']
 
 
-def test_by_state_always_carries_every_key() -> None:
-    summary = embedding_summary({'embedded_items': {'doc_count': 1}}, 0)
-    assert summary['by_state'] == {
-        'embedded': 0,
-        'not_selected': 0,
-        'deferred': 0,
-        'failed': 0,
-        'unknown': 0,
-    }
-
-
-def test_a_state_outside_the_vocabulary_counts_as_unknown_instead_of_vanishing() -> None:
-    aggs = {'embedding_states': {'buckets': {'failed': {'doc_count': 0}}}}
-    assert embedding_summary(aggs, 5)['by_state']['unknown'] == 5
-
-
 @pytest.mark.db
 @pytest.mark.asyncio
 async def test_the_stats_model_names_every_key_the_route_emits(world: Any) -> None:
     """A key the model lacks would be a field clients cannot see in the contract."""
-    os_client = AsyncMock()
-    os_client.search = AsyncMock(return_value={'hits': {'total': {'value': 0}}, 'aggregations': {}})
-    payload = await stats_dataset(os_client)
+    payload = await stats_dataset()
     assert DatasetStatsResponse.model_validate(payload).model_dump(mode='json') == payload
 
 

@@ -5450,8 +5450,7 @@
         "type": "object"
       },
       "ClassStatsResponse": {
-        "additionalProperties": true,
-        "description": "``GET /stats/classes``: the registry-joined ``classes`` and ``thresholds`` beside the\nraw OpenSearch ``aggregations`` (``by_class`` and the like), which are carried as extras\nso none is dropped.",
+        "description": "``GET /stats/classes``: the registry-joined per-class counts from the summaries and the\n``thresholds`` behind them.",
         "properties": {
           "classes": {
             "items": {
@@ -10895,15 +10894,18 @@
             "$ref": "#/components/schemas/ClusterStats"
           },
           "embedding": {
-            "$ref": "#/components/schemas/EmbeddingBreakdown"
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/EmbeddingBreakdown"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the vector tables are on the record: unknown, never zero."
           },
           "in_progress": {
             "$ref": "#/components/schemas/InProgressStats"
-          },
-          "join_truncated": {
-            "description": "The area, location or group predicates matched more images than the join could use, so the numbers may be incomplete.",
-            "title": "Join Truncated",
-            "type": "boolean"
           },
           "labeled": {
             "$ref": "#/components/schemas/LabeledStats"
@@ -10933,7 +10935,6 @@
         },
         "required": [
           "as_of",
-          "join_truncated",
           "total_crops",
           "validated",
           "validated_by_import",
@@ -74738,7 +74739,7 @@
     },
     "/curation/projects/{project}/stats/classes": {
       "get": {
-        "description": "Per-class total/validated breakdown.\n\nReturns both the raw ``by_class`` aggregation and a flattened ``classes``\narray (``{class_id, class_name, count, validated_count, trainable,\ntrainable_gap, adequacy, aug_target, aug_gap}``, plus the ``thresholds``\nbehind them) joined against the registry for the names. The labeler's\n``getStats()`` (Export + Home pages) consumes ``classes`` — the\naggregation alone has no class names, so without this join the Export\ndataset table renders empty.\n\n``trainable`` = validated minus frozen test-holdout minus human-excluded\ncrops — the frontend used to compute ``validated - holdout`` itself\nclient-side; this serves the real number (also excluding\n``class_excluded`` crops, which the client-side version didn't\naccount for) so every page agrees. ``trainable_gap`` is the shortfall\nagainst :func:`dataset_thresholds`'s per-class minimum, floored at 0.",
+        "description": "Per-class total/validated breakdown.\n\nReturns the ``classes`` array (``{class_id, class_name, count, validated_count, trainable,\ntrainable_gap, adequacy, aug_target, aug_gap}``, plus the ``thresholds``\nbehind them), counted from the summaries and joined against the registry for the names.\nThe labeler's ``getStats()`` (Export + Home pages) consumes ``classes``.\n\n``trainable`` = validated minus frozen test-holdout minus human-excluded\ncrops — the frontend used to compute ``validated - holdout`` itself\nclient-side; this serves the real number (also excluding\n``class_excluded`` crops, which the client-side version didn't\naccount for) so every page agrees. ``trainable_gap`` is the shortfall\nagainst :func:`dataset_thresholds`'s per-class minimum, floored at 0.",
         "operationId": "stats_classes_curation_projects__project__stats_classes_get",
         "parameters": [
           {

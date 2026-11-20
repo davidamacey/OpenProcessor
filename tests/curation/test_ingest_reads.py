@@ -206,16 +206,3 @@ async def test_a_status_with_no_item_counts_zero() -> None:
         [],
     )
     assert got == {'pending_detection': 3, 'pending_verification': 0}
-
-
-def test_dataset_stats_count_pending_only_in_scope(monkeypatch: pytest.MonkeyPatch) -> None:
-    from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
-
-    from src.config import get_region_fields
-    from src.services.curation import stats_dataset_query as q
-
-    monkeypatch.setattr(q, 'active_parent_classes', lambda: ['car'])
-    agg = q.build_dataset_query_body(get_region_fields(), embedding=DEFAULT_WRITE_FIELDS)['aggs'][
-        'region_pending_in_scope'
-    ]
-    assert 'should' in agg['filter']['bool']
