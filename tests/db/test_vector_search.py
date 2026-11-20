@@ -14,24 +14,20 @@ from __future__ import annotations
 
 import asyncio
 import uuid
-from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _item_read_support import PlanSession, seed_items
+from _item_read_support import PlanSession
+from _vector_world import World, new_project
 from sqlalchemy import text
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql
 from src.db.repos import reindex_reads, vector_search, vectors
-from src.db.repos.embedding_spaces import SpaceRow, list_spaces
 from src.db.repos.vectors import vector_literal
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Target, VectorIndexSpec
 from src.domain.item_filter import ItemFilter
-from src.services.projects import lifecycle
-from src.services.projects.records import record_from_row
-from src.services.projects.store import run_repo
 from src.services.vector_index import paths
 from src.services.vector_index.build import build_index
 
@@ -42,17 +38,9 @@ if TYPE_CHECKING:
     from fixtures.postgres import PgDatabase
 
 
-@dataclass
-class World:
-    project: uuid.UUID
-    item_space: SpaceRow
-    box_space: SpaceRow
-    dim: int
-
-
+pytest_plugins = ['_vector_world']
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'bound_async_engine')]
 
-ROWS = 2000
 LIMIT = 50
 EXACT_WHERE = 's.class_id = 1'
 
@@ -85,82 +73,6 @@ class _Session(PlanSession):
 
 def _bare(table: str) -> str:
     return table.split('.', 1)[1]
-
-
-def _new_project() -> uuid.UUID:
-    slug = f'vs-{uuid.uuid4().hex[:8]}'
-
-    async def _create() -> uuid.UUID:
-        row = await run_repo('a test project', lifecycle.building_row_for(slug, display_name=slug))
-        record = record_from_row(row)
-        await lifecycle.create_vector_tables(record)
-        assert record.id is not None
-        return record.id
-
-    return asyncio.run(_create())
-
-
-def _space(project: uuid.UUID, target: Target) -> SpaceRow:
-    async def _read() -> SpaceRow:
-        spaces = await run_repo('read the spaces', list_spaces, project, target=target)
-        return next(s for s in spaces if s.target == target.value)
-
-    return asyncio.run(_read())
-
-
-def _fill_vectors(conn: psycopg.Connection[Any], space: SpaceRow, source: str, key: str) -> None:
-    """One random vector per subject; the ``WHERE`` keeps the subquery correlated, so it is drawn per row."""
-    conn.execute(
-        f'INSERT INTO {space.vector_table} (subject_key, project_id, input_rev, embedding) '
-        f'SELECT {key}, x.project_id, 0, CAST(CAST(array(SELECT random()::real '
-        f'FROM generate_series(1, {int(space.dim)}) WHERE x.project_id IS NOT NULL) AS vector({int(space.dim)})) '
-        f'AS halfvec({int(space.dim)})) FROM {source} x'
-    )
-
-
-def _seed_boxes(conn: psycopg.Connection[Any], project: uuid.UUID) -> None:
-    analyser = conn.execute(
-        "INSERT INTO analysers (kind, name, version, config_sha256) VALUES ('detector', 'vs', '1', %s) "
-        'ON CONFLICT DO NOTHING RETURNING analyser_id',
-        ('d' * 64,),
-    ).fetchone()
-    found = (
-        analyser or conn.execute("SELECT analyser_id FROM analysers WHERE name = 'vs'").fetchone()
-    )
-    assert found is not None
-    analyser_id = found[0]
-    conn.execute(
-        'INSERT INTO region_boxes (project_id, item_key, box_id, analyser_id, region_seq, bbox, state) '
-        "SELECT project_id, item_key, 'b1', %s, 1, '{0,0,1,1}', 'proposed' FROM item_state "
-        'WHERE project_id = %s',
-        (analyser_id, project),
-    )
-    conn.execute(
-        'INSERT INTO box_state (project_id, item_key, box_id, box_key, bbox, state, ordinal) '
-        "SELECT project_id, item_key, box_id, box_key, bbox, 'accepted', 0 FROM region_boxes "
-        'WHERE project_id = %s',
-        (project,),
-    )
-
-
-@pytest.fixture
-def world(pg: PgDatabase) -> World:
-    """A project with ``ROWS`` items, a vector for every item but every fifth, and a box vector for each."""
-    project = _new_project()
-    item_space, box_space = _space(project, Target.ITEM), _space(project, Target.BOX)
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        seed_items(conn, project, ROWS)
-        _fill_vectors(
-            conn, item_space, '(SELECT * FROM item_state WHERE item_key % 5 <> 0)', 'x.item_key'
-        )
-        _seed_boxes(conn, project)
-        _fill_vectors(
-            conn, box_space, '(SELECT * FROM box_state WHERE box_key % 5 <> 0)', 'x.box_key'
-        )
-        for space in (item_space, box_space):
-            conn.execute(f'ANALYZE {space.vector_table}')
-        conn.execute('ANALYZE box_state')
-    return World(project, item_space, box_space, item_space.dim)
 
 
 def _plan_run(
@@ -345,7 +257,7 @@ def test_the_embedding_state_filter_probes_the_vector_table_by_key(
 
 def test_a_search_under_another_projects_scope_reads_nothing(world: World) -> None:
     """Row security hides the vector rows and the item rows; the project predicate is also in the SQL."""
-    other = _new_project()
+    other = new_project()
     table = world.item_space.vector_table
     query = vector_literal([0.5] * world.dim)
 

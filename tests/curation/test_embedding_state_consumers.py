@@ -80,15 +80,9 @@ def _review_all() -> dict[str, Any]:
     return _bool(must, must_not)
 
 
-def _select_diverse() -> dict[str, Any]:
-    from src.routers.curation.select import SelectDiverseScope, _build_scope_query
-
-    return _build_scope_query(SelectDiverseScope(), 'pe_embedding')
-
-
 @pytest.mark.parametrize(
     'build',
-    [_vlm_worker, _vlm_sweep, _vlm_cluster_scope, _review_all, _select_diverse],
+    [_vlm_worker, _vlm_sweep, _vlm_cluster_scope, _review_all],
     ids=lambda f: f.__name__,
 )
 def test_consumer_takes_the_embedded_twin_and_not_the_vectorless_item(build: Any) -> None:

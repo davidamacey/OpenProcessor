@@ -5,8 +5,8 @@ docstring); above the documented sync-ops budget it queues this job instead. A C
 :func:`run_selection_job`: k-center-greedy at pool scale (n~128k, k~1000) is 1-2 minutes of CPU,
 too slow for a request.
 
-Read-only with respect to crop documents: the job only reads embeddings and returns the selected
-ids as its result; it never issues an OpenSearch ``update`` or ``bulk`` write.
+Read-only: the job reads the pool's vectors from the record in one statement and returns the
+selected ids as its result; it writes nothing else.
 """
 
 from __future__ import annotations
@@ -23,7 +23,6 @@ if TYPE_CHECKING:
     import uuid
 
     import numpy as np
-    from opensearchpy import AsyncOpenSearch
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.jobs import JobRow
@@ -39,28 +38,18 @@ async def start(
     session: AsyncSession,
     project: uuid.UUID,
     *,
-    index: str,
-    query: dict[str, Any],
     k: int,
     seed_crop_id: str | None,
     scope: dict[str, Any],
     max_n: int,
-    embedding_field: str,
 ) -> JobRow:
-    """Queue the selection (409 ``job_busy`` while one is active)."""
+    """Queue the selection (409 ``job_busy`` while one is active). ``scope`` is the request's scope
+    dumped as JSON: the job rebuilds the pool's filter from it."""
     started = await start_job(
         session,
         KIND,
         project,
-        params={
-            'index': index,
-            'query': query,
-            'k': k,
-            'seed_crop_id': seed_crop_id,
-            'scope': scope,
-            'max_n': max_n,
-            'embedding_field': embedding_field,
-        },
+        params={'k': k, 'seed_crop_id': seed_crop_id, 'scope': scope, 'max_n': max_n},
         requested_by='api',
     )
     return started.job
@@ -89,23 +78,31 @@ def state_dict(view: JobView | None) -> dict[str, Any]:
     }
 
 
-async def run_selection_job(ctx: JobContext, opensearch: AsyncOpenSearch) -> dict[str, Any]:
-    """Actual compute body: one pool fetch (capped only by the generous job-path ``max_n``), one
+async def run_selection_job(ctx: JobContext) -> dict[str, Any]:
+    """Actual compute body: one pool read (capped only by the generous job-path ``max_n``), one
     ``k_center_greedy`` call, done. A cancel is checked once before the (uninterruptible) greedy
-    call: its tight numpy loop has no natural point to look inside."""
+    call: its tight numpy loop has no natural point to look inside. The read's transaction ends
+    before the compute starts."""
     from src.services.curation.selection import k_center_greedy
-    from src.services.curation.selection.pool_fetch import fetch_pool_embeddings, l2_normalize
+    from src.services.curation.selection.pool_fetch import fetch_pool, l2_normalize, open_pool
+    from src.services.curation.selection.scope import pool_scope_of
 
     params = ctx.params
     if ctx.cancelled():
         return {'cancelled': True}
-    ids, embeddings, _truncated = await fetch_pool_embeddings(
-        opensearch,
-        params['index'],
-        params['query'],
-        cap=params['max_n'],
-        embedding_field=params['embedding_field'],
-    )
+    scope = pool_scope_of(params['scope'])
+    project = ctx.project_id
+    if project is None:
+        msg = 'a selection job belongs to a project'
+        raise ValueError(msg)
+    async with ctx.session() as session:
+        pool = await fetch_pool(
+            session, project, await open_pool(session, project, scope), cap=params['max_n']
+        )
+    if pool.truncated:
+        msg = f'the scope holds more than {params["max_n"]} items with a vector; narrow the scope'
+        raise ValueError(msg)
+    ids, embeddings = pool.ids, pool.matrix
     await ctx.progress(0, len(ids), 'selecting')
     if not ids:
         return {

@@ -39211,7 +39211,7 @@
         "type": "object"
       },
       "SelectDiverseScope": {
-        "description": "Which crops the selection draws from. Every field optional;\ncombining ``cluster_uid`` + ``review_tab`` + ``filters`` intersects\nthem (AND), matching ``GET /curation/crops``'s own filter-combination style.",
+        "description": "Which crops the selection draws from. Every field optional;\ncombining ``cluster_uid`` + ``review_tab`` + ``item_filter`` intersects\nthem (AND), matching ``GET /curation/crops``'s own filter-combination style.",
         "properties": {
           "cluster_uid": {
             "anyOf": [
@@ -39224,19 +39224,6 @@
               }
             ],
             "title": "Cluster Uid"
-          },
-          "filters": {
-            "anyOf": [
-              {
-                "additionalProperties": true,
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Generic exact-match term filters keyed by OpenSearch field name (e.g. {\"class_id\": 7}). List values become a `terms` clause.",
-            "title": "Filters"
           },
           "item_filter": {
             "anyOf": [
@@ -74223,7 +74210,7 @@
     },
     "/curation/projects/{project}/select/diverse": {
       "post": {
-        "description": "Pool-scale diversity selection — k-center-greedy over an arbitrary\nscope (cluster / review tab / generic filters), bigger than what fits\nin one ``GET /curation/crops`` page.\n\nAnswers inline (``200``, ``{crop_ids, method, version, n_pool}``) when\nthe scoped pool is small enough per ``OP_SELECT_SYNC_MAX_OPS``;\notherwise queues a ``selection`` job and returns ``202`` with\n``{job_id, status: 'queued', ...}`` (409 ``job_busy`` while one is active) — poll ``GET /curation/select/status``.\nNever writes anything to OpenSearch (read-only selection).",
+        "description": "Pool-scale diversity selection — k-center-greedy over an arbitrary\nscope (cluster / review tab / item filter), bigger than what fits\nin one ``GET /curation/crops`` page.\n\nAnswers inline (``200``, ``{crop_ids, method, version, n_pool}``) when\nthe scoped pool is small enough per ``OP_SELECT_SYNC_MAX_OPS``;\notherwise queues a ``selection`` job and returns ``202`` with\n``{job_id, status: 'queued', ...}`` (409 ``job_busy`` while one is active) — poll ``GET /curation/select/status``.\nRead-only: the pool is read from the record and nothing is written.",
         "operationId": "select_diverse_curation_projects__project__select_diverse_post",
         "parameters": [
           {

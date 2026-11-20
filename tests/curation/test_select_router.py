@@ -20,6 +20,7 @@ it directly without a router.
 from __future__ import annotations
 
 import uuid
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
@@ -29,6 +30,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from src.services.curation.selection.pool_fetch import PoolRead
 from tests.curation.vector_os_fake import docvalue_hit, no_point_in_time
 
 
@@ -36,6 +38,7 @@ class _Client(TestClient):
     """The test client with the fakes its fixture hangs on it."""
 
     fake_os: Any
+    pool: Any
 
 
 if TYPE_CHECKING:
@@ -83,62 +86,86 @@ def _orthonormal_pool(n: int, d: int = 8) -> list[tuple[str, list[float]]]:
 
 
 # =============================================================================
-# _build_scope_query — pure function, no app needed
+# pool_scope: the request's scope as one item filter over the record
 # =============================================================================
 
 
-def test_scope_query_always_excludes_test_holdout() -> None:
-    from src.routers.curation.select import SelectDiverseScope, _build_scope_query
+def test_the_scope_never_holds_the_test_holdout() -> None:
+    from src.services.curation.selection.scope import pool_scope
 
-    q = _build_scope_query(SelectDiverseScope(), 'pe_embedding')
-    assert {'term': {'test_holdout': True}} in q['bool']['must_not']
-
-
-def test_scope_query_cluster_uid_filter() -> None:
-    from src.routers.curation.select import SelectDiverseScope, _build_scope_query
-
-    uid = uuid.uuid4()
-    q = _build_scope_query(SelectDiverseScope(cluster_uid=uid), 'pe_embedding')
-    assert {'term': {'cluster_uid': str(uid)}} in q['bool']['must']
+    scope = pool_scope(item_filter=None, review_tab=None, cluster_uid=None)
+    assert 'NOT s.holdout' in scope.extra
 
 
-def test_scope_query_generic_filters_scalar_and_list() -> None:
-    from src.routers.curation.select import SelectDiverseScope, _build_scope_query
+def test_the_scope_hides_set_aside_items_unless_the_filter_asks_for_them() -> None:
+    from src.domain.item_filter import ItemFilter
+    from src.services.curation.selection.scope import pool_scope
 
-    q = _build_scope_query(
-        SelectDiverseScope(filters={'class_id': 7, 'source': ['a', 'b']}), 'pe_embedding'
+    plain = pool_scope(item_filter=ItemFilter(), review_tab=None, cluster_uid=None)
+    asked = pool_scope(
+        item_filter=ItemFilter(review_status=['excluded']), review_tab=None, cluster_uid=None
     )
-    assert {'term': {'class_id': 7}} in q['bool']['must']
-    assert {'terms': {'source': ['a', 'b']}} in q['bool']['must']
+    assert 'NOT s.excluded' in plain.extra
+    assert 'NOT s.excluded' not in asked.extra
 
 
-def test_scope_query_review_tab_reuses_review_queries() -> None:
-    from src.routers.curation.select import SelectDiverseScope, _build_scope_query
+def test_the_cluster_and_the_tab_become_fields_of_the_filter(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from src.domain.item_filter import ItemFilter
+    from src.services.curation.selection import scope as scope_module
 
-    q = _build_scope_query(SelectDiverseScope(review_tab='outliers'), 'pe_embedding')
-    # review_queries.build_tab_query's 'outliers' tab adds the
-    # cluster_score clause verbatim (outlier_flagged -- never
-    # written anywhere -- was deleted, so this is no longer wrapped in a
-    # should).
-    assert {'range': {'cluster_score': {'lte': 0.65}}} in q['bool']['must']
-
-
-def test_scope_query_carries_the_workspace_item_filter_clauses() -> None:
-    from src.routers.curation.select import SelectDiverseScope, _build_scope_query
-
-    clause = {'term': {'class_name': 'car'}}
-    q = _build_scope_query(SelectDiverseScope(), 'pe_embedding', [clause])
-    assert clause in q['bool']['must']
-    assert {'term': {'test_holdout': True}} in q['bool']['must_not']
+    monkeypatch.setattr(scope_module, 'refuse_pending', lambda _f: None)
+    uid = uuid.uuid4()
+    merged = scope_module.pool_scope(
+        item_filter=ItemFilter(class_names=['car']), review_tab='outliers', cluster_uid=uid
+    ).item_filter
+    assert (merged.class_names, merged.review_tab, merged.cluster_uids) == (
+        ['car'],
+        'outliers',
+        [uid],
+    )
 
 
-def test_scope_query_unknown_review_tab_raises_http_400() -> None:
-    from src.core.exceptions import RequestRejectedError
-    from src.routers.curation.select import SelectDiverseScope, _build_scope_query
+def test_a_tab_that_contradicts_the_filters_own_is_refused() -> None:
+    from src.domain.item_filter import ItemFilter
+    from src.services.curation.selection.scope import pool_scope
 
-    with pytest.raises(RequestRejectedError) as exc_info:
-        _build_scope_query(SelectDiverseScope(review_tab='not_a_real_tab'), 'pe_embedding')
-    assert exc_info.value.status_code == 400
+    with pytest.raises(ValueError, match='contradicts'):
+        pool_scope(
+            item_filter=ItemFilter(review_tab='outliers'), review_tab='low_conf', cluster_uid=None
+        )
+
+
+def test_a_family_that_has_not_moved_to_the_record_refuses_the_scope() -> None:
+    from src.db.queries.item_filter import FilterNotMovedError
+    from src.services.curation.selection.scope import pool_scope
+
+    with pytest.raises(FilterNotMovedError):
+        pool_scope(item_filter=None, review_tab=None, cluster_uid=uuid.uuid4())
+
+
+def test_a_stored_scope_rebuilds_the_same_filter(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.services.curation.selection import scope as scope_module
+
+    monkeypatch.setattr(scope_module, 'refuse_pending', lambda _f: None)
+    uid = uuid.uuid4()
+    request = _request_scope(uid)
+    stored = request.model_dump(mode='json')
+    rebuilt = scope_module.pool_scope_of(stored)
+    direct = scope_module.pool_scope(
+        item_filter=request.item_filter, review_tab=request.review_tab, cluster_uid=uid
+    )
+    assert rebuilt == direct
+
+
+def _request_scope(uid: uuid.UUID) -> Any:
+    from src.domain.item_filter import ItemFilter
+    from src.routers.curation.select import SelectDiverseScope
+
+    return SelectDiverseScope(
+        cluster_uid=uid, review_tab='outliers', item_filter=ItemFilter(class_names=['car'])
+    )
 
 
 # =============================================================================
@@ -373,26 +400,56 @@ def test_get_crops_order_diverse_falls_back_when_helper_returns_none(
 # =============================================================================
 
 
+class _FakePool:
+    """The record's side of the selection: how many items the scope keeps and the pool it reads."""
+
+    def __init__(self) -> None:
+        self.count = 0
+        self.read = PoolRead([], np.zeros((0, 0), dtype=np.float32), False)
+        self.open_error: Exception | None = None
+        self.scopes: list[Any] = []
+        self.caps: list[int] = []
+
+
 @pytest.fixture
 def select_app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.core.db_session import get_db
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
-    async def space(_target):
-        return SimpleNamespace(vector_field='pe_embedding')
+    pool = _FakePool()
 
-    monkeypatch.setattr('src.routers.curation.select.embedding_space', space)
+    async def open_pool(_session, _project, scope):
+        if pool.open_error is not None:
+            raise pool.open_error
+        pool.scopes.append(scope)
+        return 'query'
+
+    async def pool_count(_session, _project, _query, *, cap):
+        pool.caps.append(cap)
+        return pool.count
+
+    async def fetch_pool(_session, _project, _query, *, cap):
+        return pool.read
+
+    @asynccontextmanager
+    async def project_tx(_session, _project):
+        yield None
+
+    monkeypatch.setattr('src.routers.curation.select.open_pool', open_pool)
+    monkeypatch.setattr('src.routers.curation.select.pool_count', pool_count)
+    monkeypatch.setattr('src.routers.curation.select.fetch_pool', fetch_pool)
+    monkeypatch.setattr('src.routers.curation.select.project_tx', project_tx)
     monkeypatch.setattr('src.routers.curation.select.current_project_id', lambda: 'project-id')
     monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
     monkeypatch.setattr(
         'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
     )
 
-    fake_os = AsyncMock()
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
+    fake_os = AsyncMock()
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
 
     async def no_database():
@@ -401,6 +458,7 @@ def select_app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     app.dependency_overrides[get_db] = no_database
     client = _Client(app)
     client.fake_os = fake_os
+    client.pool = pool
     return client
 
 
@@ -422,69 +480,75 @@ def test_select_diverse_disabled_400(
     assert 'disabled' in r.json()['detail']
 
 
-def test_select_diverse_unknown_review_tab_400(select_app_client: _Client) -> None:
+def test_select_diverse_unmoved_filter_family_400(select_app_client: _Client) -> None:
+    """A tab or a cluster is a filter family that reads the record only once it has moved there:
+    until then the scope is refused, never answered without the predicate."""
     r = select_app_client.post(
-        '/curation/projects/default/select/diverse', json={'k': 5, 'scope': {'review_tab': 'nope'}}
+        '/curation/projects/default/select/diverse',
+        json={'k': 5, 'scope': {'cluster_uid': str(uuid.uuid4())}},
     )
     assert r.status_code == 400
+    assert 'clusters' in r.json()['detail']
 
 
 def test_select_diverse_sync_path_respects_k_and_stays_in_scope(
     select_app_client: _Client,
 ) -> None:
     pool = _orthonormal_pool(6)
-    select_app_client.fake_os.count = AsyncMock(return_value={'count': 6})
-    hits = [docvalue_hit(cid, emb) for cid, emb in pool]
-    select_app_client.fake_os.create_pit = no_point_in_time()
-    select_app_client.fake_os.search = AsyncMock(
-        return_value={'_scroll_id': 'sid', 'hits': {'hits': hits}}
+    ids = [cid for cid, _ in pool]
+    select_app_client.pool.count = 6
+    select_app_client.pool.read = PoolRead(
+        ids, np.array([emb for _, emb in pool], dtype=np.float32), False
     )
-    select_app_client.fake_os.scroll = AsyncMock(
-        return_value={'_scroll_id': 'sid', 'hits': {'hits': []}}
-    )
-    select_app_client.fake_os.clear_scroll = AsyncMock(return_value=None)
 
-    r = select_app_client.post(
-        '/curation/projects/default/select/diverse',
-        json={'k': 3, 'scope': {'cluster_uid': str(uuid.uuid4())}},
-    )
+    r = select_app_client.post('/curation/projects/default/select/diverse', json={'k': 3})
     assert r.status_code == 200
     body = r.json()
     assert body['method'] == 'kcenter_greedy'
     assert body['version'] == 'v1'
     assert body['n_pool'] == 6
     assert len(body['crop_ids']) == 3
-    assert set(body['crop_ids']) <= {cid for cid, _ in pool}
+    assert set(body['crop_ids']) <= set(ids)
 
 
 def test_select_diverse_scope_takes_the_workspace_item_filter(
     select_app_client: _Client,
 ) -> None:
-    select_app_client.fake_os.count = AsyncMock(return_value={'count': 0})
-    select_app_client.fake_os.search = AsyncMock(
-        return_value={'_scroll_id': 'sid', 'hits': {'hits': []}}
-    )
-    select_app_client.fake_os.scroll = AsyncMock(
-        return_value={'_scroll_id': 'sid', 'hits': {'hits': []}}
-    )
-    select_app_client.fake_os.clear_scroll = AsyncMock(return_value=None)
-
     r = select_app_client.post(
         '/curation/projects/default/select/diverse',
         json={'k': 3, 'scope': {'item_filter': {'class_names': ['car']}}},
     )
     assert r.status_code == 200
-    query = select_app_client.fake_os.count.await_args.kwargs['body']['query']
-    assert 'car' in str(query['bool']['must'])
-    assert {'term': {'test_holdout': True}} in query['bool']['must_not']
+    assert r.json()['n_pool'] == 0
+    [scope] = select_app_client.pool.scopes
+    assert scope.item_filter.class_names == ['car']
+    assert 'NOT s.holdout' in scope.extra
 
 
 def test_select_diverse_refuses_a_bad_item_filter(select_app_client: _Client) -> None:
+    """The filter SQL refuses a malformed band (a ``ValueError``): the route answers 400."""
+    select_app_client.pool.open_error = ValueError('conf_min is above conf_max')
     r = select_app_client.post(
         '/curation/projects/default/select/diverse',
         json={'k': 3, 'scope': {'item_filter': {'conf_min': 0.9, 'conf_max': 0.1}}},
     )
     assert r.status_code == 400
+    assert 'conf_min' in r.json()['detail']
+
+
+def test_select_diverse_without_a_primary_space_is_409(select_app_client: _Client) -> None:
+    from src.services.curation.selection.pool_fetch import PoolSpaceError
+
+    select_app_client.pool.open_error = PoolSpaceError('no primary item space')
+    r = select_app_client.post('/curation/projects/default/select/diverse', json={'k': 3})
+    assert r.status_code == 409
+
+
+def test_select_diverse_counts_one_past_the_fetch_cap(select_app_client: _Client) -> None:
+    from src.services.curation.diverse_order import max_n
+
+    select_app_client.post('/curation/projects/default/select/diverse', json={'k': 3})
+    assert select_app_client.pool.caps == [max_n() + 1]
 
 
 def test_select_diverse_job_path_for_large_pool(
@@ -493,7 +557,7 @@ def test_select_diverse_job_path_for_large_pool(
     """A tiny OP_SELECT_SYNC_MAX_OPS forces the job path: the route queues the job and answers
     202 with its state (the queue, busy and run paths are in ``tests/curation/jobs_a``)."""
     monkeypatch.setenv('OP_SELECT_SYNC_MAX_OPS', '1')
-    select_app_client.fake_os.count = AsyncMock(return_value={'count': 50_000})
+    select_app_client.pool.count = 50_000
     queued = SimpleNamespace(
         id='j1',
         status='queued',
@@ -512,7 +576,7 @@ def test_select_diverse_job_path_for_large_pool(
     assert (r.json()['status'], r.json()['k']) == ('queued', 1000)
     assert start.await_args is not None
     assert start.await_args.kwargs['k'] == 1000
-    assert start.await_args.kwargs['embedding_field'] == 'pe_embedding'
+    assert set(start.await_args.kwargs) == {'k', 'seed_crop_id', 'scope', 'max_n'}
 
 
 def test_select_status_idle_with_no_job(
@@ -629,6 +693,7 @@ _SELECTION_SOURCE_FILES = (
     'src/services/curation/selection/__init__.py',
     'src/services/curation/selection/kcenter_greedy.py',
     'src/services/curation/selection/pool_fetch.py',
+    'src/services/curation/selection/scope.py',
     'src/services/curation/selection/job.py',
     'src/services/curation/diverse_order.py',
     'src/routers/curation/select.py',
@@ -657,24 +722,16 @@ def test_selection_overlay_never_mutates_opensearch() -> None:
             )
 
 
-def test_selection_overlay_query_filters_never_write(monkeypatch: pytest.MonkeyPatch) -> None:
-    """``cluster_uid`` legitimately appears as a *read*-side query filter
-    (``SelectDiverseScope.cluster_uid`` -> ``{'term': {'cluster_uid': ...}}``,
-    same as GET /curation/crops's own cluster_uid filter) — that's fine.
-    What must never happen is any of those field names appearing on the
-    *write* side of a bulk/update doc body. Combined with
-    ``test_selection_overlay_never_mutates_opensearch`` (which proves
-    there is no write call at all in this package), the two tests
-    together are the real guarantee: no write call exists, therefore no
-    field -- forbidden or otherwise -- is ever written."""
-    from src.routers.curation.select import SelectDiverseScope, _build_scope_query
+def test_the_pool_statement_only_reads_the_record() -> None:
+    """The selection reads its pool with one ``COPY ... TO STDOUT`` over a ``SELECT``: a statement
+    that cannot write, and it names none of the cluster fields the selection must never change."""
+    from src.db.repos.vector_stream import item_stream_sql
 
-    q = _build_scope_query(SelectDiverseScope(cluster_uid=uuid.uuid4()), 'pe_embedding')
-    # cluster_uid is allowed to appear inside a {'term': {...}} *query*
-    # clause (read-side scoping) -- assert it never appears as a `doc`/
-    # write body key, which this query-builder never produces at all.
-    assert 'doc' not in q
-    assert set(_FORBIDDEN_CLUSTER_FIELDS) & set(q.keys()) == set()
+    sql = item_stream_sql('vec.v7_i_pe_item_v1', where='NOT s.holdout', limit=True)
+    assert sql.startswith('COPY (SELECT ')
+    assert sql.endswith('TO STDOUT (FORMAT BINARY)')
+    assert not {'INSERT', 'UPDATE', 'DELETE'} & set(sql.upper().split())
+    assert not [f for f in _FORBIDDEN_CLUSTER_FIELDS if f in sql]
 
 
 if __name__ == '__main__':

@@ -1,9 +1,8 @@
 """``POST /curation/select/diverse`` and its ``status`` / ``cancel`` lifecycle.
 
-Pool-scale k-center-greedy selection over crop ``pe_embedding`` vectors; the
-ranking, the flag and the compute budgets live in
-:mod:`src.services.curation.diverse_order`. Read-only: nothing is written to
-OpenSearch.
+Pool-scale k-center-greedy selection over the primary item space's vectors, read from the
+record; the ranking, the flag and the compute budgets live in
+:mod:`src.services.curation.diverse_order`. Read-only: nothing is written.
 """
 
 from __future__ import annotations
@@ -13,36 +12,36 @@ from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import HTTPException, Query
 from fastapi.responses import JSONResponse
-from opensearchpy.exceptions import OpenSearchException
 from pydantic import BaseModel, Field
 
-from src.config.curation_accessors import items_index
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
-from src.domain.embedding_spaces import Target
-from src.domain.embedding_state import embedded_clause
+from src.db.session import project_tx
 from src.domain.item_filter import ItemFilter
 from src.routers.curation._common import OpenSearchDep, router
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._item_models import CropsPageResponse
-from src.services.curation import review_queries
 from src.services.curation.cluster_cards import attach_item_display_nos
 from src.services.curation.crop_browse import crops_page
 from src.services.curation.crop_listing import crops_by_ids
 from src.services.curation.diverse_limits import DIVERSE_SELECT_MAX_K
 from src.services.curation.diverse_order import diverse_enabled, job_max_n, max_n, sync_max_ops
-from src.services.curation.image_join import resolve_filter_join
-from src.services.curation.item_filter import item_filter_clauses, visibility_clauses
 from src.services.curation.list_cursor import CursorError
 from src.services.curation.selection import k_center_greedy
 from src.services.curation.selection.pages import SORT_ID, page_slice, stored_selection
-from src.services.curation.selection.pool_fetch import fetch_pool_embeddings, l2_normalize
-from src.services.embedding_spaces.readers import item_write_fields
-from src.services.embedding_spaces.resolve import embedding_space
+from src.services.curation.selection.pool_fetch import (
+    PoolSpaceError,
+    fetch_pool,
+    l2_normalize,
+    open_pool,
+    pool_count,
+)
+from src.services.curation.selection.scope import pool_scope
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from src.services.curation.selection.pool_fetch import PoolRead
+    from src.services.curation.selection.scope import PoolScope
 
 # =============================================================================
 # POST /curation/select/diverse
@@ -51,20 +50,13 @@ if TYPE_CHECKING:
 
 class SelectDiverseScope(BaseModel):
     """Which crops the selection draws from. Every field optional;
-    combining ``cluster_uid`` + ``review_tab`` + ``filters`` intersects
+    combining ``cluster_uid`` + ``review_tab`` + ``item_filter`` intersects
     them (AND), matching ``GET /curation/crops``'s own filter-combination style."""
 
     cluster_uid: uuid.UUID | None = None
     review_tab: str | None = Field(
         default=None,
         description='A GET /curation/review/{tab} tab id — reuses its match logic verbatim.',
-    )
-    filters: dict[str, Any] | None = Field(
-        default=None,
-        description=(
-            'Generic exact-match term filters keyed by OpenSearch field name '
-            '(e.g. {"class_id": 7}). List values become a `terms` clause.'
-        ),
     )
     item_filter: ItemFilter | None = Field(
         default=None,
@@ -81,77 +73,28 @@ class SelectDiverseRequest(BaseModel):
     seed_crop_id: str | None = None
 
 
-def _build_scope_query(
-    scope: SelectDiverseScope,
-    embedding_field: str,
-    filter_clauses: Sequence[dict[str, Any]] = (),
-) -> dict[str, Any]:
-    """Translate a ``SelectDiverseScope`` into an OpenSearch bool query.
-
-    ``test_holdout=true`` crops are always excluded — no scope can opt
-    back in; this is a training-selection-adjacent
-    operation and must never leak the frozen holdout into what gets
-    labeled next).
-    """
-    must: list[dict[str, Any]] = [embedded_clause(embedding_field)]
-    must_not: list[dict[str, Any]] = [{'term': {'test_holdout': True}}]
-
-    if scope.cluster_uid is not None:
-        must.append({'term': {'cluster_uid': str(scope.cluster_uid)}})
-
-    if scope.review_tab:
-        # Reuses the exact tab match logic GET /curation/review/{tab} uses — no
-        # duplicated/drifting definition of what a tab means. Raises
-        # HTTPException(400) for an unknown tab, same as that endpoint.
-        tab_must, tab_must_not, _reason = review_queries.build_tab_query(
-            scope.review_tab, include_test=False, text=None, max_rank=None
-        )
-        must.extend(tab_must)
-        must_not.extend(tab_must_not)
-
-    must.extend(filter_clauses)
-
-    if scope.filters:
-        for field_name, value in scope.filters.items():
-            if isinstance(value, list):
-                must.append({'terms': {field_name: value}})
-            else:
-                must.append({'term': {field_name: value}})
-
-    return {'bool': {'must': must, 'must_not': must_not}}
-
-
-async def _item_filter_clauses(
-    opensearch: Any, item_filter: ItemFilter | None
-) -> list[dict[str, Any]]:
-    """The clauses of the Workspace filter in the scope; a bad band or area is a 400."""
-    if item_filter is None:
-        return []
+def _pool_scope(scope: SelectDiverseScope) -> PoolScope:
     try:
-        join = await resolve_filter_join(opensearch, item_filter)
-        return [
-            *item_filter_clauses(item_filter, embedding=await item_write_fields(), image_join=join),
-            *visibility_clauses(
-                include_test=False, include_excluded='excluded' in item_filter.review_status
-            ),
-        ]
-    except ValueError as exc:
+        return pool_scope(
+            item_filter=scope.item_filter,
+            review_tab=scope.review_tab,
+            cluster_uid=scope.cluster_uid,
+        )
+    except ValueError as exc:  # includes a filter family that has not moved to the record
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
 @router.post('/select/diverse')
-async def select_diverse(
-    payload: SelectDiverseRequest, opensearch: OpenSearchDep, session: DbSessionDep
-) -> Any:
+async def select_diverse(payload: SelectDiverseRequest, session: DbSessionDep) -> Any:
     """Pool-scale diversity selection — k-center-greedy over an arbitrary
-    scope (cluster / review tab / generic filters), bigger than what fits
+    scope (cluster / review tab / item filter), bigger than what fits
     in one ``GET /curation/crops`` page.
 
     Answers inline (``200``, ``{crop_ids, method, version, n_pool}``) when
     the scoped pool is small enough per ``OP_SELECT_SYNC_MAX_OPS``;
     otherwise queues a ``selection`` job and returns ``202`` with
     ``{job_id, status: 'queued', ...}`` (409 ``job_busy`` while one is active) — poll ``GET /curation/select/status``.
-    Never writes anything to OpenSearch (read-only selection).
+    Read-only: the pool is read from the record and nothing is written.
     """
     if not diverse_enabled():
         raise HTTPException(
@@ -159,65 +102,52 @@ async def select_diverse(
             detail='diversity selection is disabled (set OP_SELECT_DIVERSE_ENABLED=1 to enable)',
         )
 
-    embedding_field = (await embedding_space(Target.ITEM)).vector_field
-    query = _build_scope_query(
-        payload.scope,
-        embedding_field,
-        await _item_filter_clauses(opensearch, payload.scope.item_filter),
-    )
-
-    # Peek at the pool size first (a cheap count, not a fetch) so we can
-    # decide sync-vs-job without paying for an embeddings fetch we might
-    # throw away. Falling back to "assume large" on a count failure is the
-    # safe direction — worst case we start an unnecessary job, never block
-    # the request on an OpenSearch outage.
-    try:
-        count_resp = await opensearch.count(index=items_index(), body={'query': query})
-        n_estimate = int(count_resp.get('count', 0))
-    except OpenSearchException:
-        n_estimate = job_max_n() + 1  # force the job path
-
+    scope = _pool_scope(payload.scope)
+    project = current_project_id()
     fetch_cap = max_n()
-    sync_ops = sync_max_ops()
-    fits_sync_fetch = n_estimate <= fetch_cap
-    fits_sync_ops = n_estimate * payload.k <= sync_ops
+    # A cheap capped count decides sync-vs-job before any vector is read; one more than the cap is
+    # enough to know the pool does not fit. The pool is read in the same transaction, then the
+    # session is released before the selection computes.
+    async with project_tx(session, project):
+        try:
+            query = await open_pool(session, project, scope)
+        except PoolSpaceError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        n_estimate = await pool_count(session, project, query, cap=fetch_cap + 1)
+        pool: PoolRead | None = None
+        if n_estimate <= fetch_cap and n_estimate * payload.k <= sync_max_ops():
+            pool = await fetch_pool(session, project, query, cap=fetch_cap)
 
-    if fits_sync_fetch and fits_sync_ops:
-        ids, embeddings, truncated = await fetch_pool_embeddings(
-            opensearch, items_index(), query, cap=fetch_cap, embedding_field=embedding_field
+    # A pool that outgrew the cap between the count and the read (concurrent writes) falls through to
+    # the job path rather than answering over a partial pool.
+    if pool is not None and not pool.truncated:
+        ids = pool.ids
+        if not ids:
+            return {'crop_ids': [], 'method': 'kcenter_greedy', 'version': 'v1', 'n_pool': 0}
+        seed_idx = (
+            ids.index(payload.seed_crop_id)
+            if payload.seed_crop_id is not None and payload.seed_crop_id in ids
+            else None
         )
-        if truncated:
-            # The count-based estimate underestimated (race with concurrent
-            # writes) — fall through to the job path rather than silently
-            # answering over a partial pool.
-            pass
-        else:
-            seed_idx: int | None = None
-            if payload.seed_crop_id is not None and payload.seed_crop_id in ids:
-                seed_idx = ids.index(payload.seed_crop_id)
-            if not ids:
-                return {'crop_ids': [], 'method': 'kcenter_greedy', 'version': 'v1', 'n_pool': 0}
-            order_idx = k_center_greedy(l2_normalize(embeddings), payload.k, seed_idx=seed_idx)
-            crop_ids = [ids[i] for i in order_idx.tolist()]
-            return {
-                'crop_ids': crop_ids,
-                'method': 'kcenter_greedy',
-                'version': 'v1',
-                'n_pool': len(ids),
-            }
+        order_idx = k_center_greedy(l2_normalize(pool.matrix), payload.k, seed_idx=seed_idx)
+        return {
+            'crop_ids': [ids[i] for i in order_idx.tolist()],
+            'method': 'kcenter_greedy',
+            'version': 'v1',
+            'n_pool': len(ids),
+        }
 
     from src.services.curation.selection import job as select_job
 
     await select_job.start(
         session,
-        current_project_id(),
-        index=items_index(),
-        query=query,
+        project,
         k=payload.k,
         seed_crop_id=payload.seed_crop_id,
-        scope=payload.scope.model_dump(),
+        scope=payload.scope.model_dump(mode='json'),
         max_n=job_max_n(),
-        embedding_field=embedding_field,
     )
     return JSONResponse(status_code=202, content=await _state(session))
 

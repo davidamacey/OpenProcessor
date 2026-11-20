@@ -82,3 +82,12 @@ tests/curation/test_backfill_region_embeddings.py::test_selection_query_matches_
 tests/curation/test_reprocess_embed_missing.py::test_a_newly_embedded_unplaced_item_is_placed_like_an_ingested_one	gone: the embed pass no longer places an item in a cluster (lane S6a owns the memberships)
 tests/curation/test_reprocess_embed_missing.py::test_nothing_is_placed_when_the_project_turned_automatic_clustering_off	gone: the embed pass no longer places an item in a cluster (lane S6a owns the memberships)
 tests/curation/test_reprocess_embed_missing.py::test_a_locked_item_is_embedded_but_its_class_fields_never_change	python: tests/curation/test_reprocess_embed_missing.py::test_a_locked_item_is_embedded_but_its_document_never_changes
+tests/curation/test_select_router.py::test_scope_query_always_excludes_test_holdout	python: tests/curation/test_select_router.py::test_the_scope_never_holds_the_test_holdout
+tests/curation/test_select_router.py::test_scope_query_cluster_uid_filter	python: tests/curation/test_select_router.py::test_the_cluster_and_the_tab_become_fields_of_the_filter
+tests/curation/test_select_router.py::test_scope_query_generic_filters_scalar_and_list	gone: the scope's `filters` (search-engine field names with terms) is removed from the wire; the item filter names the fields of the record
+tests/curation/test_select_router.py::test_scope_query_review_tab_reuses_review_queries	python: tests/curation/test_select_router.py::test_the_cluster_and_the_tab_become_fields_of_the_filter
+tests/curation/test_select_router.py::test_scope_query_carries_the_workspace_item_filter_clauses	python: tests/curation/test_select_router.py::test_select_diverse_scope_takes_the_workspace_item_filter
+tests/curation/test_select_router.py::test_scope_query_unknown_review_tab_raises_http_400	python: tests/curation/test_select_router.py::test_a_family_that_has_not_moved_to_the_record_refuses_the_scope
+tests/curation/test_select_router.py::test_select_diverse_unknown_review_tab_400	python: tests/curation/test_select_router.py::test_select_diverse_unmoved_filter_family_400
+tests/curation/test_select_router.py::test_selection_overlay_query_filters_never_write	python: tests/curation/test_select_router.py::test_the_pool_statement_only_reads_the_record
+tests/curation/test_embedding_state_consumers.py::test_consumer_takes_the_embedded_twin_and_not_the_vectorless_item[_select_diverse]	gone: the selection pool is the join of the vector table with item_state, so an item without a vector is never in it (tests/db/test_vector_stream.py reads the rows)

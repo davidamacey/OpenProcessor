@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pytest
@@ -15,7 +16,11 @@ from src.db.session import async_session_factory
 from src.services.curation import embedding_viz
 from src.services.curation.item_scores import job as scores
 from src.services.curation.selection import job as selection
+from src.services.curation.selection.pool_fetch import PoolRead
 
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 pytestmark = pytest.mark.db
 
@@ -30,13 +35,10 @@ async def start_selection(project):
         return await selection.start(
             session,
             project,
-            index='p__items',
-            query={'match_all': {}},
             k=3,
             seed_crop_id=None,
-            scope={'cluster_uid': 'c-4'},
+            scope={'review_tab': 'outliers', 'item_filter': {'class_names': ['car']}},
             max_n=100,
-            embedding_field='pe_embedding',
         )
 
 
@@ -151,17 +153,35 @@ async def test_the_selection_run_returns_k_diverse_ids_and_status_serves_them(
     ids = ['a', 'b', 'c', 'd']
     vecs = np.array([[1, 0], [0.99, 0.1], [0, 1], [-1, 0]], dtype=np.float32)
     seen: dict[str, Any] = {}
+    pool_query = object()
 
-    async def fetch(_os, index, query, *, cap, embedding_field):
-        seen.update(index=index, cap=cap, field=embedding_field)
-        return ids, vecs, False
+    async def open_pool(_session, project_id, scope):
+        seen.update(project=project_id, scope=scope)
+        return pool_query
 
-    monkeypatch.setattr('src.services.curation.selection.pool_fetch.fetch_pool_embeddings', fetch)
-    result = await selection.run_selection_job(
-        FakeCtx(project, job.id, job.params), cast('Any', object())
+    async def fetch(_session, _project, query, *, cap):
+        seen.update(query=query, cap=cap)
+        return PoolRead(ids, vecs, False)
+
+    @asynccontextmanager
+    async def session() -> AsyncIterator[None]:
+        yield None
+
+    monkeypatch.setattr('src.services.curation.selection.pool_fetch.open_pool', open_pool)
+    monkeypatch.setattr('src.services.curation.selection.pool_fetch.fetch_pool', fetch)
+    monkeypatch.setattr(
+        'src.services.curation.selection.scope.pool_scope_of', lambda stored: ('scope', stored)
     )
+    ctx = FakeCtx(project, job.id, job.params)
+    ctx.session = session
+    result = await selection.run_selection_job(ctx)
 
-    assert seen == {'index': 'p__items', 'cap': 100, 'field': 'pe_embedding'}
+    assert seen == {
+        'project': project,
+        'scope': ('scope', {'review_tab': 'outliers', 'item_filter': {'class_names': ['car']}}),
+        'query': pool_query,
+        'cap': 100,
+    }
     chosen = result['selection']['crop_ids']
     assert len(chosen) == 3
     assert {'a', 'b'} - set(chosen)  # the near-identical pair is not both picked
