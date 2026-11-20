@@ -60,61 +60,31 @@ def tab_family_not_moved(tab: str) -> str | None:
     return None
 
 
-def _literal(value: object) -> str:
-    if isinstance(value, bool):
-        return 'true' if value else 'false'
-    if isinstance(value, int | float):
-        return repr(value)
-    return "'" + str(value).replace("'", "''") + "'"
-
-
-_ITEM_OPS = {
-    'eq': 's.{c} IS NOT DISTINCT FROM {v}',
-    'ne': 's.{c} IS DISTINCT FROM {v}',
-    'in': 'coalesce(s.{c} IN ({v}), false)',
-    'is_null': 's.{c} IS NULL',
-    'not_null': 's.{c} IS NOT NULL',
-    'contains': 'coalesce(strpos(s.{c}, {v}) > 0, false)',
-    'gte': 'coalesce(s.{c} >= {v}, false)',
-    'lte': 'coalesce(s.{c} <= {v}, false)',
-    'lt': 'coalesce(s.{c} < {v}, false)',
+_SOURCE_NAMES = {
+    'classifier_sources': classifier_class_sources,
+    'proposal_sources': unlabeled_proposal_class_sources,
 }
-
-
-def _item_leaf(cond: Cond) -> str:
-    """One condition on an ``item_state`` column: the form of ``review_tabs.sql_predicate``."""
-    if cond.op in ('is_null', 'not_null'):
-        value = ''
-    elif cond.op == 'in':
-        value = ', '.join(_literal(v) for v in cond.value)
-    else:
-        value = _literal(cond.value)
-    return _ITEM_OPS[cond.op].format(c=cond.column, v=value)
 
 
 def _sources(values: frozenset[str], b: Binder) -> str:
     return b.bind(sorted(values), cast='text[]')
 
 
-def _leaf(cond: Cond, siblings: tuple[Expr, ...], b: Binder) -> str:
+def _leaf(cond: Cond, b: Binder) -> str:
     if cond.reads == 'registry':
         return f'coalesce({_DETECTOR_SLUG} <> {_REGISTRY_KEY}, false)'
-    if cond.reads == 'deployment':
-        low_confidence = any(
-            isinstance(p, Cond) and p.column == 'class_confidence' for p in siblings
-        )
-        names = classifier_class_sources() if low_confidence else unlabeled_proposal_class_sources()
-        return f'coalesce(s.class_source = ANY({_sources(names, b)}), false)'
-    return _item_leaf(cond)
+    if cond.reads in _SOURCE_NAMES:
+        return f'coalesce(s.class_source = ANY({_sources(_SOURCE_NAMES[cond.reads](), b)}), false)'
+    return review_tabs.leaf_sql(cond, 's')
 
 
-def _expr(expr: Expr, b: Binder, siblings: tuple[Expr, ...] = ()) -> str:
+def _expr(expr: Expr, b: Binder) -> str:
     if isinstance(expr, Cond):
-        return _leaf(expr, siblings, b)
+        return _leaf(expr, b)
     if isinstance(expr, Not):
         return f'NOT ({_expr(expr.part, b)})'
     joiner = ' AND ' if isinstance(expr, All) else ' OR '
-    return '(' + joiner.join(_expr(p, b, expr.parts) for p in expr.parts) + ')'
+    return '(' + joiner.join(_expr(p, b) for p in expr.parts) + ')'
 
 
 def _opens_with_the_default(expr: Expr) -> bool:

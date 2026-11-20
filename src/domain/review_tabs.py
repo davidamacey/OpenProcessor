@@ -5,7 +5,7 @@ same table gives the Python reading (:func:`matches`) and the SQL reading (:func
 a property test asserts both select the same rows. A tab is **counted** (a key of ``sum_review``,
 and later of ``sum_cluster_review``) when every column it reads is a column of ``item_state`` or the
 membership score; a tab that reads a result table (the probe), the class registry (a class name) or
-the deployment's class-source names is not counted: its totals are read on demand.
+the deployment's class-source names (``classifier_sources`` and ``proposal_sources``) is not counted: its totals are read on demand.
 
 The shared default (:data:`_OPEN`) is today's must-not list: not validated, not dismissed from review,
 not excluded. The frozen test holdout is not part of a tab: ``sum_review`` carries ``holdout`` in its
@@ -25,7 +25,9 @@ from src.domain.ingest_class_sources import LABEL_IMPORT_CLASS_SOURCE, VLM_CLASS
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
 
-Reads = Literal['item', 'membership', 'result', 'registry', 'deployment']
+Reads = Literal[
+    'item', 'membership', 'result', 'registry', 'classifier_sources', 'proposal_sources'
+]
 Op = Literal['eq', 'ne', 'in', 'is_null', 'not_null', 'contains', 'gte', 'lte', 'lt', 'ne_column']
 
 OUTLIER_SCORE_MAX = 0.65
@@ -85,7 +87,7 @@ _MODEL_DISAGREES = (
     Cond('probe_class', 'ne_column', 'class_name', reads='registry'),
     Cond('probe_dismissed_at', 'is_null', reads='result'),
 )
-_UNLABELED_PROPOSAL = Cond('class_source', 'in', None, reads='deployment')
+_UNLABELED_PROPOSAL = Cond('class_source', 'in', None, reads='proposal_sources')
 _INSIDE_VLM = Cond('class_source', 'in', VLM_CLASS_SOURCES)
 _HAS_ACCEPTED_BOX = Cond('region_count', 'gte', 1)
 _REJECTED_CANDIDATE = All(
@@ -113,7 +115,7 @@ TABS: dict[str, Expr] = {
                 (
                     All(
                         (
-                            Cond('class_source', 'in', None, reads='deployment'),
+                            Cond('class_source', 'in', None, reads='classifier_sources'),
                             Cond('class_confidence', 'lt', LOW_CONFIDENCE_MAX),
                         )
                     ),
@@ -272,7 +274,8 @@ _SQL: dict[str, str] = {
 }
 
 
-def _sql_test(test: Cond, alias: str) -> str:
+def leaf_sql(test: Cond, alias: str) -> str:
+    """One condition on an ``alias`` state column as SQL, never NULL; the form every tab's SQL shares."""
     column = f'{alias}.{test.column}'
     if test.op == 'ne_column':
         return f'coalesce({column} <> {alias}.{test.value}, false)'
@@ -287,7 +290,7 @@ def _sql_test(test: Cond, alias: str) -> str:
 
 def _sql(expr: Expr, alias: str) -> str:
     if isinstance(expr, Cond):
-        return _sql_test(expr, alias)
+        return leaf_sql(expr, alias)
     if isinstance(expr, Not):
         return f'NOT ({_sql(expr.part, alias)})'
     joiner = ' AND ' if isinstance(expr, All) else ' OR '

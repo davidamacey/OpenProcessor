@@ -42,7 +42,7 @@ def test_a_tab_that_compares_with_the_class_name_reads_the_registry_so_it_is_not
 
 @pytest.mark.parametrize('tab', ['primary_low_conf', 'classifier_blind_spots'])
 def test_a_tab_named_by_the_deployments_class_sources_is_not_counted(tab: str) -> None:
-    assert review_tabs.reads_of(tab) >= {'deployment'}
+    assert review_tabs.reads_of(tab) & {'classifier_sources', 'proposal_sources'}
     assert not review_tabs.counted(tab)
 
 
