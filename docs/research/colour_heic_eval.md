@@ -56,4 +56,17 @@ coordinator's decision. The bar is never moved.
 
 ## Results
 
-Not yet run.
+### HEIC decode counts (run 20 November, CPU, `--no-timing`)
+
+pillow-heif 1.8.1 (libheif 1.23.6 wheel, LGPL-3.0) against the ImageMagick reference decode on the system libheif.
+
+| Measure | Value |
+|---|---|
+| Files | 400 |
+| Decoded | 400 (0 failed; bar of 0 failed met) |
+| Oriented size matches reference | 400 of 400 |
+| Pixel checksum identical | 0 of 400 (libheif versions differ) |
+| Mean absolute pixel difference of the 400 differing | 0.019 on the 0-255 scale (worst file 0.084) |
+| Total decoded | 4,881 megapixels |
+
+Not yet run: the colour half (engine vectors, GPU window), decode timing per megapixel (quiet host) and the decision.
