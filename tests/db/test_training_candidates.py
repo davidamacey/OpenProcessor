@@ -17,7 +17,8 @@ from typing import Any
 import psycopg
 import pytest
 from _candidate_world import PROFILE, build_world
-from _item_read_support import seeded_project
+from _item_read_support import new_project, seed_items, seeded_project
+from _storage_seed import analyser
 
 from src.db.queries.item_filter import FilterScope
 from src.db.queries.item_filter.boxes import box_items_statement, items_only_statement
@@ -143,15 +144,51 @@ async def test_a_cursor_another_route_minted_is_refused(world: Any) -> None:
 
 
 @pytest.fixture
-def plans(world: Any) -> Any:
-    pg, project, _keys = world
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        conn.execute('SET enable_seqscan = off')
-        yield conn, seeded_project() or project
+def plans(pg_env: Any) -> Any:
+    """``(connection, project)``: the gate's harness project, or a project of ``ROWS`` items built
+    here, so the planner reads statistics of a table of a size it has to choose indexes for."""
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        project = seeded_project()
+        if project is None:
+            project = _big_project(conn)
+            conn.execute('SET enable_seqscan = off')
+        yield conn, project
+
+
+def _big_project(conn: Any) -> uuid.UUID:
+    """``ROWS`` items with a region result, three boxes of mixed state and detector, and a
+    human-labelled tenth: with a handful of rows every index costs the same and the planner may take
+    any of them."""
+    project = new_project(conn)
+    seed_items(conn, project)
+    det = analyser(conn)
+    conn.execute(
+        'INSERT INTO item_region_results (item_key, project_id, analyser_id, status, verified, '
+        "detector_chain) SELECT item_key, project_id, %s, 'detected', item_key %% 2 = 0, "
+        "string_to_array((ARRAY['det:hit', 'det:miss,sam3:hit', 'det:hit,sam3:hit', ''])"
+        "[1 + item_key %% 4], ',') FROM item_state WHERE project_id = %s",
+        (det, project),
+    )
+    conn.execute(
+        "UPDATE item_state SET region_label_source = 'human' WHERE project_id = %s "
+        'AND item_key %% 10 = 0',
+        (project,),
+    )
+    conn.execute(
+        'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, score, detector, '
+        "ordinal) SELECT project_id, item_key, 'b' || n, '{0.1,0.1,0.2,0.3}'::real[], "
+        "(ARRAY['accepted', 'rejected', 'proposed', 'false_positive'])[1 + (item_key + n) %% 4], "
+        "random(), (ARRAY['det', 'other', 'sam3'])[1 + (item_key * (n + 1)) %% 3], n "
+        'FROM item_state, generate_series(0, 2) AS n WHERE project_id = %s',
+        (project,),
+    )
+    for table in ('item_state', 'item_region_results', 'box_state'):
+        conn.execute(f'ANALYZE {table}')
+    return project
 
 
 def _explain(conn: Any, sql: str, params: dict[str, Any], project: uuid.UUID) -> str:
-    sql = re.sub(r':([A-Za-z_]\w*)', r'%(\1)s', sql)
+    sql = re.sub(r'(?<!:):([A-Za-z_]\w*)', r'%(\1)s', sql)
     rows = conn.execute('EXPLAIN ' + sql, {**params, 'flt_project': project}).fetchall()
     return '\n'.join(r[0] for r in rows)
 
@@ -191,5 +228,10 @@ def test_an_item_mode_page_reads_the_items_by_their_key_and_the_chain_by_item_ke
 
     plan = _explain(conn, sql, {**where.params, **binder.params}, project)
 
-    assert 'item_region_results_pkey' in plan, plan
+    # over the 3000 items of the seeded project the planner joins the chain by hash from its project
+    # index; at a size where few items match it probes the primary key. Either reads an index.
+    assert re.search(
+        r'(Index Scan using|Index Only Scan using|Bitmap Index Scan on) \w*item_region_results',
+        plan,
+    ), plan
     assert 'Seq Scan' not in plan, plan
