@@ -30,19 +30,40 @@ type SessionScope = Callable[[], AbstractAsyncContextManager[AsyncSession]]
 
 
 @dataclass(frozen=True)
-class Env:
-    """Everything a run needs: how to open a scoped session, the client, the plan.
+class CoreSource:
+    """Where the core level reads its vectors and projects its groups: the core global index."""
 
-    The core level has no project and no profile (``None`` for both): its session is a core or
-    deployment scope and its plan is :func:`~src.services.near_duplicates.plan.core_plan`.
+    client: AsyncOpenSearch
+    index: str
+    field: str
+
+
+@dataclass(frozen=True)
+class HoldoutFlags:
+    """The items index the holdout freeze flags (``test_holdout``): an item run's absorb reads and
+    flags the same store, so the guard never splits from the freeze it extends."""
+
+    client: AsyncOpenSearch
+    index: str
+
+
+@dataclass(frozen=True)
+class Env:
+    """Everything a run needs: how to open a scoped session, the plan, and where vectors come from.
+
+    A project level reads the record (its space's vector table, ``plan.vector_table``) and needs no
+    search client. The core level has no project and no profile (``None`` for both): its session is
+    a core or deployment scope, its plan is :func:`~src.services.near_duplicates.plan.core_plan`
+    and ``core`` names the core global index; only :func:`core_group.core_env` sets it.
     """
 
     scope: SessionScope
-    client: AsyncOpenSearch
     project_id: uuid.UUID | None
     profile: ActiveProfile | None
     plan: LevelPlan
     job_id: uuid.UUID | None
+    core: CoreSource | None = None
+    holdout: HoldoutFlags | None = None
 
 
 @dataclass(frozen=True)
@@ -106,10 +127,13 @@ async def write_and_flip(
         assert run is not None  # inserted above
         if env.plan.is_item:
             assert env.project_id is not None  # an item run is always a project run
+            if env.holdout is None:
+                msg = 'an item-level run needs the holdout store its absorb flags'
+                raise RuntimeError(msg)
             counters['holdout_absorbed'] = await absorb(
                 session,
-                env.client,
-                index=env.plan.index,
+                env.holdout.client,
+                index=env.holdout.index,
                 project_id=env.project_id,
                 run_id=run_id,
                 leak=leak,

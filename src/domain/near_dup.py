@@ -54,7 +54,7 @@ MIN_GROUP_SIZE_GUARD = 2
 KEPT_SUPERSEDED_RUNS = 2
 
 
-def order_pair(a: str, b: str) -> tuple[str, str]:
+def order_pair(a: int, b: int) -> tuple[int, int]:
     """The stored order of a pair: ``a_id < b_id``."""
     return (a, b) if a < b else (b, a)
 
@@ -63,18 +63,18 @@ def order_pair(a: str, b: str) -> tuple[str, str]:
 class Group:
     """One group of a run: members sorted by id, the representative one of them."""
 
-    members: tuple[str, ...]
-    representative: str
-    cosine_to_rep: Mapping[str, float]
+    members: tuple[int, ...]
+    representative: int
+    cosine_to_rep: Mapping[int, float]
     min_edge_cosine: float
     min_cosine_to_rep: float
 
 
 class _UnionFind:
-    def __init__(self, items: Iterable[str]) -> None:
+    def __init__(self, items: Iterable[int]) -> None:
         self._parent = {item: item for item in items}
 
-    def find(self, item: str) -> str:
+    def find(self, item: int) -> int:
         parent = self._parent
         root = item
         while parent[root] != root:
@@ -83,7 +83,7 @@ class _UnionFind:
             parent[item], item = root, parent[item]
         return root
 
-    def union(self, a: str, b: str) -> None:
+    def union(self, a: int, b: int) -> None:
         ra, rb = self.find(a), self.find(b)
         if ra != rb:
             # The smaller id is the root, so the result never depends on the edge order.
@@ -92,16 +92,16 @@ class _UnionFind:
 
 
 def effective_edges(
-    edges: Iterable[tuple[str, str, float]],
+    edges: Iterable[tuple[int, int, float]],
     cut: float,
-    decisions: Mapping[tuple[str, str], str] | None = None,
-) -> dict[tuple[str, str], float]:
+    decisions: Mapping[tuple[int, int], str] | None = None,
+) -> dict[tuple[int, int], float]:
     """Edges at or above ``cut`` with the human decisions applied.
 
     A ``different`` decision removes its edge; a ``same`` decision adds one (score 1.0 when no
     edge exists, so it also survives the size-guard split).
     """
-    kept: dict[tuple[str, str], float] = {}
+    kept: dict[tuple[int, int], float] = {}
     for a, b, score in edges:
         if a != b and score >= cut:
             pair = order_pair(a, b)
@@ -115,21 +115,21 @@ def effective_edges(
     return kept
 
 
-def connected_components(edges: Mapping[tuple[str, str], float]) -> list[list[str]]:
+def connected_components(edges: Mapping[tuple[int, int], float]) -> list[list[int]]:
     """Components of size >= 2, members sorted, components sorted by their first member."""
     nodes = {n for pair in edges for n in pair}
     forest = _UnionFind(nodes)
     for a, b in sorted(edges):
         forest.union(a, b)
-    by_root: dict[str, list[str]] = {}
+    by_root: dict[int, list[int]] = {}
     for node in sorted(nodes):
         by_root.setdefault(forest.find(node), []).append(node)
     return sorted(by_root.values(), key=lambda c: c[0])
 
 
 def split_complete_linkage(
-    component: Sequence[str], edges: Mapping[tuple[str, str], float], max_group_size: int
-) -> list[list[str]]:
+    component: Sequence[int], edges: Mapping[tuple[int, int], float], max_group_size: int
+) -> list[list[int]]:
     """Split one component into groups no larger than ``max_group_size``.
 
     Greedy agglomeration over the component's edges, strongest first: two clusters merge only
@@ -138,7 +138,7 @@ def split_complete_linkage(
     """
     members = set(component)
     inside = {p: s for p, s in edges.items() if p[0] in members and p[1] in members}
-    clusters: dict[str, list[str]] = {n: [n] for n in component}
+    clusters: dict[int, list[int]] = {n: [n] for n in component}
     owner = {n: n for n in component}
     for (a, b), _score in sorted(inside.items(), key=lambda kv: (-kv[1], kv[0])):
         ca, cb = owner[a], owner[b]
@@ -159,13 +159,13 @@ def split_complete_linkage(
 class Components:
     """Member sets of one purpose and how many components the size guard had to split."""
 
-    groups: list[list[str]]
+    groups: list[list[int]]
     oversized_split: int
 
 
-def group_members(edges: Mapping[tuple[str, str], float], max_group_size: int) -> Components:
+def group_members(edges: Mapping[tuple[int, int], float], max_group_size: int) -> Components:
     """Components with the size guard applied (``edges`` already at the cut, decisions applied)."""
-    groups: list[list[str]] = []
+    groups: list[list[int]] = []
     split = 0
     for component in connected_components(edges):
         if len(component) <= max_group_size:
@@ -219,9 +219,9 @@ def collapse_drops(seats: Mapping[str, Seat], preferred: Collection[str] = ()) -
 
 
 def describe_group(
-    members: Sequence[str],
+    members: Sequence[int],
     vectors: np.ndarray,
-    edges: Mapping[tuple[str, str], float],
+    edges: Mapping[tuple[int, int], float],
 ) -> Group:
     """Representative and cosines of one group; ``vectors`` rows follow ``members`` (sorted)."""
     ordered = list(members)

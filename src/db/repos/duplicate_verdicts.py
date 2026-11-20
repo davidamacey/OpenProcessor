@@ -23,6 +23,8 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import BigInteger, Text, bindparam, text
 from sqlalchemy.dialects.postgresql import UUID as PG_UUID
 
+from src.db.repos import items, photos
+from src.domain.near_dup import order_pair
 from src.domain.wire_ids import to_wire
 
 
@@ -180,10 +182,21 @@ async def live_verdicts(
 
 async def live_pairs(
     session: AsyncSession, project_id: uuid.UUID | None, level: str
-) -> dict[tuple[str, str], str]:
-    """``(first, second) -> decision`` of every live verdict of one level, the newest on a pair
-    winning: what a run applies. The core level has none (no project owns one)."""
+) -> dict[tuple[int, int], str]:
+    """``(key, key) -> decision`` of every live verdict of one level, the newest on a pair
+    winning: what a run applies. A verdict names wire ids; they become the level's member keys
+    here, in one read per level (a member gone from the project drops its verdict). The core level
+    has none (no project owns one)."""
     if project_id is None:
         return {}
     newest_first = await live_verdicts(session, project_id, level)
-    return {(v.first, v.second): v.decision for v in reversed(newest_first)}
+    wire_ids = {m for v in newest_first for m in (v.first, v.second)}
+    if level == 'image':
+        keys = await photos.photo_keys_by_image_id(session, project_id, wire_ids)
+    else:
+        keys = await items.item_keys_by_crop_id(session, project_id, wire_ids)
+    return {
+        order_pair(keys[v.first], keys[v.second]): v.decision
+        for v in reversed(newest_first)
+        if v.first in keys and v.second in keys
+    }

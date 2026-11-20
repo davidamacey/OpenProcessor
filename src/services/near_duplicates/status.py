@@ -120,11 +120,14 @@ async def run(session: AsyncSession, project: uuid.UUID, run_id: uuid.UUID) -> w
         return run_view(found)
 
 
-def _summary_view(level: wire.Level, row: repo.GroupSummaryRow) -> wire.NearDupGroupSummary:
+def _summary_view(
+    level: wire.Level, row: repo.GroupSummaryRow, wire_ids: dict[int, str]
+) -> wire.NearDupGroupSummary:
+    representative = wire_ids[row.representative_id]
     return wire.NearDupGroupSummary(
-        representative_thumbnail_url=member_views.thumbnail_url(level, row.representative_id),
+        representative_thumbnail_url=member_views.thumbnail_url(level, representative),
         group_id=str(row.lineage_id), purpose=row.purpose,
-        size=row.member_count, representative_id=row.representative_id,
+        size=row.member_count, representative_id=representative,
         min_edge_cosine=row.min_edge_cosine, min_cosine_to_rep=row.min_cosine_to_rep,
         has_holdout=row.has_holdout,
     )  # fmt: skip
@@ -180,10 +183,13 @@ async def groups(
             session, current.id, purpose=purpose, min_size=min_size, has_holdout=has_holdout,
             after=after, limit=limit + 1,
         )  # fmt: skip
-    page = rows[:limit]
+        page = rows[:limit]
+        wire_ids = await repo.member_wire_ids(
+            session, project, level, [r.representative_id for r in page]
+        )
     more = len(rows) > limit
     return wire.NearDupGroupPage(
-        items=[_summary_view(level, r) for r in page],
+        items=[_summary_view(level, r, wire_ids) for r in page],
         next_cursor=_encode_cursor(page[-1]) if more else None,
         empty_reason=None
         if rows or cursor
@@ -236,14 +242,15 @@ async def group(
                 found = await repo.group_with_members(session, current.id, group_id, purpose)
         if found is None:
             raise rejection(404, 'group_not_found', f'no current {level} group {group_id}')  # type: ignore[arg-type]
-        summary, members = found
-        pinned = await verdicts.live_verdicts(
-            session, project, level, member=summary.representative_id
-        )
+        summary, keyed = found
+        wire_ids = await repo.member_wire_ids(session, project, level, [m for m, _r, _c in keyed])
+        members = [(wire_ids[m], rep, c) for m, rep, c in keyed if m in wire_ids]
+        representative = wire_ids[summary.representative_id]
+        pinned = await verdicts.live_verdicts(session, project, level, member=representative)
     facts = await member_views.item_facts(opensearch, level, [m for m, _rep, _c in members])
-    pins = member_views.pins_to(summary.representative_id, pinned)
+    pins = member_views.pins_to(representative, pinned)
     return wire.NearDupGroupDetail(
-        group=_summary_view(level, summary),
+        group=_summary_view(level, summary, wire_ids),
         members=[member_views.member_view(level, m, facts, pins) for m in members],
     )
 
@@ -348,8 +355,8 @@ async def decide(
             decision=body.decision,
         )  # fmt: skip
         await claims.append_claims(session, project, drafts)
-        await pending.enqueue_pending(
-            session, project, body.level, [first, second], 'vector_changed'
+        await pending.enqueue_keys(
+            session, project, body.level, [keys[first], keys[second]], 'vector_changed'
         )
         row = await verdicts.find_verdict(session, project, verdict_id)
     if row is None:
@@ -363,14 +370,13 @@ async def undecide(session: AsyncSession, project: uuid.UUID, decision_id: uuid.
     read again once its pair is locked: a concurrent withdraw that committed first makes it 404."""
     async with project_tx(session, project):
         row = await verdicts.find_verdict(session, project, decision_id)
+        keys: dict[str, int] = {}
         if row is not None:
-            await _lock_pair(session, project, row.level, row.first, row.second)
+            keys = await _lock_pair(session, project, row.level, row.first, row.second)
             row = await verdicts.find_verdict(session, project, decision_id)
         if row is None:
             raise rejection(404, 'decision_not_found', f'no decision {decision_id}')  # type: ignore[arg-type]
         await claims.append_claims(
             session, project, [claim_builders.withdraw_claim(row.claim_id, op_id=None)]
         )
-        await pending.enqueue_pending(
-            session, project, row.level, [row.first, row.second], 'vector_changed'
-        )
+        await pending.enqueue_keys(session, project, row.level, keys.values(), 'vector_changed')

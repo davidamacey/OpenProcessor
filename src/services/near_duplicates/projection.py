@@ -1,6 +1,7 @@
 """Apply the core level's current run to the core global index: its ``near_dup_*`` fields.
 
-A project run is not projected: its readers join the members of the current run.
+A project run is not projected: its readers join the members of the current run. A member key
+is the image's ``image_contents.id``; the document it names is that row's image id.
 
 Only fields the run owns are written (machine fields; a class or a box is never touched, which
 is what the lock rule asks). A full run sets every grouped member and then removes the group
@@ -16,14 +17,13 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos import near_dup as repo
-from src.domain import near_dup as rules
 
 
 if TYPE_CHECKING:
     import uuid
     from collections.abc import Mapping
 
-    from src.services.near_duplicates.runs import Env
+    from src.services.near_duplicates.runs import CoreSource, Env
 
 FIELDS = (
     'near_dup_group_id',
@@ -52,11 +52,9 @@ def _fields(
     run_id: uuid.UUID,
     dedup: repo.MemberState | None,
     leak: repo.MemberState | None,
-    *,
-    core: bool,
 ) -> dict[str, Any]:
-    """The fields of one member. The core global index also carries the cosine to the
-    representative (its ``/query/duplicates`` wire shape shows it)."""
+    """The fields of one member, with the cosine to the representative (the core
+    ``/query/duplicates`` wire shape shows it)."""
     out: dict[str, Any] = {'near_dup_run_id': str(run_id)}
     if dedup is not None:
         out.update(
@@ -64,24 +62,21 @@ def _fields(
             near_dup_is_representative=dedup.is_representative,
             near_dup_group_size=dedup.group_size,
         )
-        if core:
-            out['near_dup_cosine_to_rep'] = dedup.cosine_to_rep
+        out['near_dup_cosine_to_rep'] = dedup.cosine_to_rep
     if leak is not None:
         out['near_dup_leak_group_id'] = str(leak.lineage_id)
     return out
 
 
-def _by_member(
-    states: Mapping[tuple[str, str], repo.MemberState],
-) -> dict[str, tuple[repo.MemberState | None, repo.MemberState | None]]:
+type _States = dict[int, tuple[repo.MemberState | None, repo.MemberState | None]]
+
+
+def _by_member(states: Mapping[tuple[str, int], repo.MemberState]) -> _States:
     members = {m for _, m in states}
     return {m: (states.get(('dedup', m)), states.get(('leak', m))) for m in members}
 
 
-def _changed(
-    now: dict[str, tuple[repo.MemberState | None, repo.MemberState | None]],
-    before: dict[str, tuple[repo.MemberState | None, repo.MemberState | None]] | None,
-) -> tuple[list[str], list[str]]:
+def _changed(now: _States, before: _States | None) -> tuple[list[int], list[int]]:
     """Members to write and members to clear, against the parent run (``None``: everything)."""
     if before is None:
         return sorted(now), []
@@ -90,9 +85,9 @@ def _changed(
     return write, clear
 
 
-async def _bulk(env: Env, ops: list[dict[str, Any]]) -> None:
+async def _bulk(core: CoreSource, ops: list[dict[str, Any]]) -> None:
     for start in range(0, len(ops), BULK_CHUNK * 2):
-        response = await env.client.bulk(body=ops[start : start + BULK_CHUNK * 2], refresh=False)
+        response = await core.client.bulk(body=ops[start : start + BULK_CHUNK * 2], refresh=False)
         for item in response.get('items') or []:
             result = item.get('update') or {}
             status = int(result.get('status', 0))
@@ -103,6 +98,10 @@ async def _bulk(env: Env, ops: list[dict[str, Any]]) -> None:
 
 async def apply_run(env: Env, run_id: uuid.UUID) -> ProjectionResult:
     """Project ``run_id`` if it is still the level's current run."""
+    core = env.core
+    if core is None:
+        msg = 'only the core level is projected to an index'
+        raise RuntimeError(msg)
     async with env.scope() as session:
         run = await repo.get_run(session, run_id)
         current = await repo.current_run(session, env.project_id, env.plan.level)
@@ -112,19 +111,23 @@ async def apply_run(env: Env, run_id: uuid.UUID) -> ProjectionResult:
         parent = await repo.parent_member_states(session, run_id, run.mode)
     before = None if parent is None else _by_member(parent)
     write, clear = _changed(now, before)
-    index = env.plan.index
+    async with env.scope() as session:
+        image_ids = await repo.core_image_ids(session, [*write, *clear])
+    index = core.index
     ops: list[dict[str, Any]] = []
     for member in write:
-        ops.append({'update': {'_index': index, '_id': member}})
-        ops.append({'doc': _fields(run_id, *now[member], core=env.plan.level == rules.CORE)})
-    await _bulk(env, ops)
+        if member in image_ids:  # a content row released since has no document to write
+            ops.append({'update': {'_index': index, '_id': image_ids[member]}})
+            ops.append({'doc': _fields(run_id, *now[member])})
+    await _bulk(core, ops)
     clear_ops: list[dict[str, Any]] = []
     for member in clear:
-        clear_ops.append({'update': {'_index': index, '_id': member}})
-        clear_ops.append({'script': _CLEAR})
-    await _bulk(env, clear_ops)
+        if member in image_ids:
+            clear_ops.append({'update': {'_index': index, '_id': image_ids[member]}})
+            clear_ops.append({'script': _CLEAR})
+    await _bulk(core, clear_ops)
     if before is None:
-        await env.client.update_by_query(
+        await core.client.update_by_query(
             index=index,
             body={
                 'script': _CLEAR,

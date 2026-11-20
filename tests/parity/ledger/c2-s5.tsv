@@ -1,3 +1,6 @@
 # Slice S5 (near-duplicates and the test holdout). The project-index projection kind goes; verdicts are claims.
 tests/near_duplicates/test_kinds.py::test_the_four_kinds_follow_the_kind_table	python: tests/near_duplicates/test_kinds.py::test_the_three_kinds_follow_the_kind_table
 tests/near_duplicates/test_single_writer.py::test_the_other_level_and_the_projection_group_are_independent	python: tests/near_duplicates/test_single_writer.py::test_the_other_level_and_another_project_are_independent
+tests/curation/test_vector_readers_characterization.py::test_scan_members_are_unit_rows_with_item_fields	gone: the OpenSearch page scan of a near-duplicate level is deleted (lane S5 step 2); a project level reads its vector table by key (vector_stream, tests/storage/test_near_dup_vector_reads.py)
+tests/curation/test_vector_readers_characterization.py::test_scan_items_of_images_returns_the_members_of_those_images	gone: the items-of-images OpenSearch scan is deleted (lane S5 step 2); read_items_of_photos replaces it (tests/storage/test_near_dup_vector_reads.py)
+tests/storage/test_duplicate_verdicts_offline.py::test_the_newest_verdict_on_a_pair_wins_and_the_core_level_has_none	python: tests/storage/test_duplicate_verdicts_offline.py::test_the_newest_verdict_on_a_pair_wins_by_member_keys_and_the_core_level_has_none

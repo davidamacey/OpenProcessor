@@ -4,22 +4,17 @@ representative, the decisions list, and why an empty answer is empty."""
 from __future__ import annotations
 
 import uuid
-from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+import pytest_asyncio
 
 from src.db.session import async_session_factory
 from src.schemas.curation import near_duplicates as wire
 from src.services.near_duplicates import member_views, status as service
 from src.services.near_duplicates.build import full_build
 
-from .engine import IMAGES, image_docs, make_env
-
-
-def _w(name: str) -> str:
-    """A member's wire id: a verdict names its pair by wire id."""
-    return name.encode().hex().ljust(32, '0')
+from .engine import make_env, patch_space_resolution, seed_images
 
 
 @pytest.fixture
@@ -89,21 +84,16 @@ def test_a_member_view_of_an_item_names_its_crop_and_its_pin(api_base: str) -> N
     assert view.thumbnail_url == f'{api_base}/crops/c1/thumbnail'
 
 
-@pytest.fixture(autouse=True)
-def _space(monkeypatch: pytest.MonkeyPatch) -> None:
-    from .engine import plan
-
-    async def resolved(_target, _key=None):
-        return SimpleNamespace(
-            space_key=plan().space_key, index_role='images', vector_field='pe_embedding'
-        )
-
-    monkeypatch.setattr(service, 'embedding_space', resolved)
+@pytest_asyncio.fixture
+async def spaces(project, monkeypatch: pytest.MonkeyPatch) -> None:
+    await patch_space_resolution(monkeypatch, project)
 
 
 @pytest.mark.db
 @pytest.mark.asyncio
-async def test_the_decisions_list_is_newest_first_and_pages_by_cursor(project) -> None:
+async def test_the_decisions_list_is_newest_first_and_pages_by_cursor(pg, project) -> None:
+    lib = await seed_images(pg, project, {}, list('abcdef'))
+    _w = lib.wire
     for a, b in [('a', 'b'), ('c', 'd'), ('e', 'f')]:
         async with async_session_factory()() as session:
             await service.decide(
@@ -132,8 +122,11 @@ async def test_the_decisions_list_is_newest_first_and_pages_by_cursor(project) -
 
 @pytest.mark.db
 @pytest.mark.asyncio
-async def test_decisions_of_another_project_are_not_listed(project) -> None:
+async def test_decisions_of_another_project_are_not_listed(pg, project) -> None:
     from .conftest import make_project
+
+    lib = await seed_images(pg, project, {}, ['a', 'b'])
+    _w = lib.wire
 
     async with async_session_factory()() as session:
         await service.decide(
@@ -152,11 +145,11 @@ async def test_decisions_of_another_project_are_not_listed(project) -> None:
 @pytest.mark.db
 @pytest.mark.asyncio
 async def test_a_group_detail_serves_the_pin_to_the_representative(
-    pg, project, api_base: str
+    pg, project, api_base: str, spaces: None
 ) -> None:
-    docs = {IMAGES: image_docs({'g': [_w('a1'), _w('a2'), _w('a3')]}, [_w('s1')])}
-    env, _ = await make_env(pg, project, docs)
-    await full_build(env)
+    lib = await seed_images(pg, project, {'g': ['a1', 'a2', 'a3']}, ['s1'])
+    _w = lib.wire
+    await full_build(await make_env(pg, lib))
     os_client = AsyncMock(
         search=AsyncMock(
             return_value={
@@ -192,16 +185,15 @@ async def test_a_group_detail_serves_the_pin_to_the_representative(
     assert by_id[other].decision == wire.NearDupPin(id=pinned.id, kind='different')
     assert by_id[group.representative_id].decision is None
     assert by_id[_w('a2')].in_holdout is True
-    assert by_id['a1'].in_holdout is False
+    assert by_id[_w('a1')].in_holdout is False
     assert all(m.image_id == m.member_id and m.crop_id is None for m in after.members)
 
 
 @pytest.mark.db
 @pytest.mark.asyncio
-async def test_an_empty_page_names_the_cut_and_the_scored_count(pg, project) -> None:
-    docs = {IMAGES: image_docs({}, ['s1', 's2', 's3'])}
-    env, _ = await make_env(pg, project, docs)
-    await full_build(env)
+async def test_an_empty_page_names_the_cut_and_the_scored_count(pg, project, spaces: None) -> None:
+    lib = await seed_images(pg, project, {}, ['s1', 's2', 's3'])
+    await full_build(await make_env(pg, lib))
     opensearch = AsyncMock()
     opensearch.count.return_value = {'count': 0}
     async with async_session_factory()() as session:
@@ -215,10 +207,9 @@ async def test_an_empty_page_names_the_cut_and_the_scored_count(pg, project) -> 
 
 @pytest.mark.db
 @pytest.mark.asyncio
-async def test_an_empty_page_counts_the_images_without_a_vector(pg, project) -> None:
-    docs = {IMAGES: image_docs({}, ['s1', 's2', 's3'])}
-    env, _ = await make_env(pg, project, docs)
-    await full_build(env)
+async def test_an_empty_page_counts_the_images_without_a_vector(pg, project, spaces: None) -> None:
+    lib = await seed_images(pg, project, {}, ['s1', 's2', 's3'])
+    await full_build(await make_env(pg, lib))
     opensearch = AsyncMock()
     opensearch.count.return_value = {'count': 2}
     async with async_session_factory()() as session:
@@ -234,7 +225,7 @@ async def test_an_empty_page_counts_the_images_without_a_vector(pg, project) -> 
 
 @pytest.mark.db
 @pytest.mark.asyncio
-async def test_a_level_with_no_run_says_to_build_it(project) -> None:
+async def test_a_level_with_no_run_says_to_build_it(project, spaces: None) -> None:
     async with async_session_factory()() as session:
         page = await service.groups(
             session, project, AsyncMock(), level='item', purpose='dedup', min_size=2, has_holdout=None,

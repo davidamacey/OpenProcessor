@@ -28,8 +28,8 @@ MOVE_CHUNK = 2000
 
 @dataclass(frozen=True)
 class Move:
-    item_id: str
-    anchor_item_id: str
+    item_id: int
+    anchor_item_id: int
     group_id: uuid.UUID
 
 

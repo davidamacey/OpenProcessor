@@ -15,13 +15,18 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from src.db.models.items import Item
 from src.db.models.near_dup import (
+    ImageContent,
     NearDupEdge,
     NearDupGroup,
     NearDupMember,
     NearDupPending,
     NearDupRun,
 )
+from src.db.models.photos import Photo
+from src.db.repos.upserts import any_of
+from src.domain.wire_ids import to_wire
 
 
 if TYPE_CHECKING:
@@ -40,13 +45,63 @@ def _same_project(column: Any, project_id: uuid.UUID | None) -> Any:
     return column.is_(None) if project_id is None else column == project_id
 
 
+async def member_wire_ids(
+    session: AsyncSession, project_id: uuid.UUID, level: str, keys: Iterable[int]
+) -> dict[int, str]:
+    """``member key -> wire id`` of a project level: a photo key to its image id
+    (``photos_pkey``), an item key to its crop id (``items_pkey``); one read, a gone key absent."""
+    wanted = sorted(set(keys))
+    if not wanted:
+        return {}
+    if level == 'image':
+        rows = await session.execute(
+            select(Photo.photo_key.label('key'), Photo.image_id.label('wire')).where(
+                Photo.project_id == project_id, any_of(Photo.photo_key, wanted)
+            )
+        )
+    else:
+        rows = await session.execute(
+            select(Item.item_key.label('key'), Item.crop_id.label('wire')).where(
+                Item.project_id == project_id, any_of(Item.item_key, wanted)
+            )
+        )
+    return {r.key: to_wire(r.wire) for r in rows}
+
+
+async def core_keys(session: AsyncSession, image_ids: Iterable[str]) -> dict[str, int]:
+    """``image id -> image_contents.id`` of the core global index (``uq_image_contents_image``):
+    the core level's member key. An image with no content row is absent."""
+    wanted = sorted(set(image_ids))
+    if not wanted:
+        return {}
+    rows = await session.execute(
+        select(ImageContent.image_id, ImageContent.id).where(
+            ImageContent.project_id.is_(None), any_of(ImageContent.image_id, wanted)
+        )
+    )
+    return {r.image_id: r.id for r in rows}
+
+
+async def core_image_ids(session: AsyncSession, keys: Iterable[int]) -> dict[int, str]:
+    """The inverse of :func:`core_keys` (``image_contents_pkey``)."""
+    wanted = sorted(set(keys))
+    if not wanted:
+        return {}
+    rows = await session.execute(
+        select(ImageContent.id, ImageContent.image_id).where(
+            ImageContent.project_id.is_(None), any_of(ImageContent.id, wanted)
+        )
+    )
+    return {r.id: r.image_id for r in rows}
+
+
 async def replace_edges(
     session: AsyncSession,
     project_id: uuid.UUID | None,
     level: str,
     space: str,
-    member_ids: Sequence[str],
-    edges: Iterable[tuple[str, str, float]],
+    member_ids: Sequence[int],
+    edges: Iterable[tuple[int, int, float]],
 ) -> None:
     """Drop every stored edge touching ``member_ids`` and store ``edges`` (``a < b``) instead."""
     for start in range(0, len(member_ids), EDGE_CHUNK):
@@ -102,8 +157,8 @@ async def load_edges(
     space: str,
     *,
     min_score: float,
-    touching: Sequence[str] | None = None,
-) -> list[tuple[str, str, float]]:
+    touching: Sequence[int] | None = None,
+) -> list[tuple[int, int, float]]:
     """Stored edges at or above ``min_score``; with ``touching``, only those with an endpoint in it."""
     base = and_(
         _same_project(NearDupEdge.project_id, project_id),
@@ -116,7 +171,7 @@ async def load_edges(
             select(NearDupEdge.a_id, NearDupEdge.b_id, NearDupEdge.score).where(base)
         )
         return [(r.a_id, r.b_id, float(r.score)) for r in rows]
-    found: dict[tuple[str, str], float] = {}
+    found: dict[tuple[int, int], float] = {}
     for start in range(0, len(touching), EDGE_CHUNK):
         ids = touching[start : start + EDGE_CHUNK]
         rows = await session.execute(
@@ -231,9 +286,9 @@ async def new_ids(session: AsyncSession, count: int) -> list[uuid.UUID]:
 @dataclass(frozen=True)
 class GroupToWrite:
     lineage_id: uuid.UUID
-    representative_id: str
-    members: Sequence[str]
-    cosine_to_rep: Mapping[str, float]
+    representative_id: int
+    members: Sequence[int]
+    cosine_to_rep: Mapping[int, float]
     min_edge_cosine: float
     min_cosine_to_rep: float
 
@@ -286,9 +341,9 @@ async def write_groups(
 @dataclass(frozen=True)
 class StoredGroup:
     lineage_id: uuid.UUID
-    representative_id: str
-    members: tuple[str, ...]
-    cosine_to_rep: Mapping[str, float]
+    representative_id: int
+    members: tuple[int, ...]
+    cosine_to_rep: Mapping[int, float]
     min_edge_cosine: float
     min_cosine_to_rep: float
 
@@ -302,7 +357,7 @@ async def load_groups(session: AsyncSession, run_id: uuid.UUID, purpose: str) ->
         )
     ).scalars()
     by_id = {g.id: g for g in groups}
-    members: dict[uuid.UUID, dict[str, float]] = {gid: {} for gid in by_id}
+    members: dict[uuid.UUID, dict[int, float]] = {gid: {} for gid in by_id}
     rows = await session.execute(
         select(NearDupMember.group_id, NearDupMember.member_id, NearDupMember.cosine_to_rep).where(
             NearDupMember.run_id == run_id, NearDupMember.purpose == purpose
@@ -380,7 +435,7 @@ class MemberState:
 
 async def member_states(
     session: AsyncSession, run_id: uuid.UUID
-) -> dict[tuple[str, str], MemberState]:
+) -> dict[tuple[str, int], MemberState]:
     """``(purpose, member_id) -> state`` for every grouped member of one run."""
     rows = await session.execute(
         select(
@@ -404,7 +459,7 @@ async def member_states(
 
 async def parent_member_states(
     session: AsyncSession, run_id: uuid.UUID, mode: str
-) -> dict[tuple[str, str], MemberState] | None:
+) -> dict[tuple[str, int], MemberState] | None:
     """The parent run's member states for an incremental run; ``None`` for a full run, whose
     projection rewrites everything and removes what is stale."""
     if mode != 'incremental':
@@ -443,7 +498,7 @@ class GroupSummaryRow:
     lineage_id: uuid.UUID
     purpose: str
     member_count: int
-    representative_id: str
+    representative_id: int
     min_edge_cosine: float
     min_cosine_to_rep: float
     has_holdout: bool
@@ -490,7 +545,7 @@ async def page_groups(
 
 async def group_with_members(
     session: AsyncSession, run_id: uuid.UUID, lineage_id: uuid.UUID, purpose: str
-) -> tuple[GroupSummaryRow, list[tuple[str, bool, float]]] | None:
+) -> tuple[GroupSummaryRow, list[tuple[int, bool, float]]] | None:
     group = await session.scalar(
         select(NearDupGroup).where(
             NearDupGroup.run_id == run_id,

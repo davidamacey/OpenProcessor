@@ -222,6 +222,18 @@ def items_of_photos_sql(table: str) -> str:
     )
 
 
+def items_by_keys_sql(table: str) -> str:
+    """Given items with their photo, detector class and vector: ``item_state`` by its primary key,
+    the vector by its primary key."""
+    vec = checked_table(table)
+    return (
+        'COPY (SELECT s.item_key, s.photo_key, s.detector_class_name, v.embedding '  # nosec B608
+        f'FROM item_state s JOIN {vec} v ON v.subject_key = s.item_key '
+        'WHERE s.project_id = :stream_project AND s.item_key = ANY(:stream_keys) '
+        'ORDER BY s.item_key) TO STDOUT (FORMAT BINARY)'
+    )
+
+
 async def read_vectors_by_keys(
     session: AsyncSession, project_id: uuid.UUID, *, table: str, dim: int, keys: Sequence[int]
 ) -> dict[int, np.ndarray]:
@@ -237,6 +249,20 @@ async def read_vectors_by_keys(
     return found
 
 
+async def _read_items(
+    session: AsyncSession, project_id: uuid.UUID, sql: str, dim: int, keys: Sequence[int]
+) -> list[ItemVector]:
+    ordered = sorted(set(keys))
+    found: list[ItemVector] = []
+    for start in range(0, len(ordered), KEYS_CHUNK):
+        bound = {'stream_project': project_id, 'stream_keys': ordered[start : start + KEYS_CHUNK]}
+        async for item_key, photo_key, detector_class, blob in _copy_rows(
+            session, sql, bound, ['int8', 'int8', 'text', 'bytea']
+        ):
+            found.append(ItemVector(item_key, photo_key, detector_class, decode_halfvec(blob, dim)))
+    return sorted(found, key=lambda v: v.item_key)
+
+
 async def read_items_of_photos(
     session: AsyncSession,
     project_id: uuid.UUID,
@@ -246,13 +272,11 @@ async def read_items_of_photos(
     photo_keys: Sequence[int],
 ) -> list[ItemVector]:
     """Every item with a vector that stands on one of ``photo_keys``, in item-key order."""
-    ordered = sorted(set(photo_keys))
-    found: list[ItemVector] = []
-    sql = items_of_photos_sql(table)
-    for start in range(0, len(ordered), KEYS_CHUNK):
-        bound = {'stream_project': project_id, 'stream_keys': ordered[start : start + KEYS_CHUNK]}
-        async for item_key, photo_key, detector_class, blob in _copy_rows(
-            session, sql, bound, ['int8', 'int8', 'text', 'bytea']
-        ):
-            found.append(ItemVector(item_key, photo_key, detector_class, decode_halfvec(blob, dim)))
-    return sorted(found, key=lambda v: v.item_key)
+    return await _read_items(session, project_id, items_of_photos_sql(table), dim, photo_keys)
+
+
+async def read_items_by_keys(
+    session: AsyncSession, project_id: uuid.UUID, *, table: str, dim: int, item_keys: Sequence[int]
+) -> list[ItemVector]:
+    """The items of ``item_keys`` that have a vector, with their photo and class, in key order."""
+    return await _read_items(session, project_id, items_by_keys_sql(table), dim, item_keys)

@@ -51,7 +51,7 @@ def calls(monkeypatch: pytest.MonkeyPatch) -> Calls:
         (items, 'lock_items', [7, 9]),
         (verdicts, 'verdicts_of_pair', []),
         (claims, 'append_claims', None),
-        (service.pending, 'enqueue_pending', 2),
+        (service.pending, 'enqueue_keys', 2),
     ):
         monkeypatch.setattr(module, name, seen.record(name, result))
     return seen
@@ -72,6 +72,24 @@ async def test_decide_locks_the_pair_before_it_reads_the_live_verdict(
     body = wire.NearDupDecisionIn(level=level, a_id=Z, b_id=A, decision='same')
     await service.decide(object(), PROJECT, body)  # type: ignore[arg-type]
     assert calls.index(lock) < calls.index('verdicts_of_pair') < calls.index('append_claims')
+
+
+@pytest.mark.parametrize(('level', 'keys'), [('image', [1, 2]), ('item', [7, 9])])
+async def test_decide_marks_the_pair_pending_by_the_keys_it_locked(
+    calls: Calls, monkeypatch: pytest.MonkeyPatch, level: str, keys: list[int]
+) -> None:
+    monkeypatch.setattr(verdicts, 'find_verdict', calls.record('find_verdict', _row(level)))
+    marked: list[tuple[str, list[int]]] = []
+
+    async def enqueue(_s: Any, _p: Any, lv: str, member_keys: Any, _reason: str) -> int:
+        marked.append((lv, sorted(member_keys)))
+        return 2
+
+    monkeypatch.setattr(service.pending, 'enqueue_keys', enqueue)
+    body = wire.NearDupDecisionIn(level=level, a_id=Z, b_id=A, decision='same')
+    await service.decide(object(), PROJECT, body)  # type: ignore[arg-type]
+    assert marked == [(level, keys)]
+    assert sum(c.endswith(('_keys_by_image_id', '_by_crop_id')) for c in calls) == 1
 
 
 async def test_decide_refuses_a_member_the_project_does_not_hold(

@@ -1,7 +1,7 @@
 """The full build of one level: every vector, exact kNN, stored edges, groups, a current run.
 
-Image level: exact FAISS search over every vector of the images index (``k`` neighbours, the
-lowest cut). Item level: the same search inside each image ``leak`` group of the current image
+Image level: exact FAISS search over every frame vector of the space (``k`` neighbours, the
+lowest cut), read from the record by photo key. Item level: the same search inside each image ``leak`` group of the current image
 run only (scope ``image_leak_groups``): two crops are compared only when their frames are
 near-duplicates of each other, never two crops of one frame, and only within a detector class
 when the profile says so.
@@ -15,12 +15,7 @@ from src.db.repos import duplicate_verdicts as verdicts, near_dup as repo
 from src.services.near_duplicates import candidates
 from src.services.near_duplicates.grouping import group_edges, with_lineage
 from src.services.near_duplicates.runs import Env, RunSummary, write_and_flip
-from src.services.near_duplicates.vectors import (
-    MemberDoc,
-    scan_items_of_images,
-    scan_members,
-    stack,
-)
+from src.services.near_duplicates.vectors import MemberDoc, all_frames, items_of_photos, stack
 
 
 if TYPE_CHECKING:
@@ -33,21 +28,12 @@ class NoImageRunError(RuntimeError):
     """The item level reads the image level's leak groups; there is no current image run."""
 
 
-async def _all_members(env: Env) -> dict[str, MemberDoc]:
-    found: dict[str, MemberDoc] = {}
-    async for page in scan_members(
-        env.client, index=env.plan.index, field=env.plan.field, item=env.plan.is_item
-    ):
-        found.update((m.member_id, m) for m in page)
-    return found
-
-
-def _image_edges(env: Env, members: dict[str, MemberDoc]) -> list[tuple[str, str, float]]:
+def _image_edges(env: Env, members: dict[int, MemberDoc]) -> list[tuple[int, int, float]]:
     ids, mat = stack(members.values())
     return candidates.exact_edges(ids, mat, k=env.plan.k, min_cosine=env.plan.lowest_cut)
 
 
-async def _item_scope(env: Env) -> tuple[RunRow, list[list[str]]]:
+async def _item_scope(env: Env) -> tuple[RunRow, list[list[int]]]:
     async with env.scope() as session:
         run = await repo.current_run(session, env.project_id, 'image')
         if run is None:
@@ -58,19 +44,17 @@ async def _item_scope(env: Env) -> tuple[RunRow, list[list[str]]]:
 
 
 def _pair_allowed(env: Env, a: MemberDoc, b: MemberDoc) -> bool:
-    if a.image_id == b.image_id:
+    if a.photo_key == b.photo_key:
         return False
     return not (env.plan.same_detector_class and a.detector_class != b.detector_class)
 
 
-async def _item_edges(env: Env) -> tuple[dict[str, MemberDoc], list[tuple[str, str, float]]]:
+async def _item_edges(env: Env) -> tuple[dict[int, MemberDoc], list[tuple[int, int, float]]]:
     _, image_groups = await _item_scope(env)
-    members: dict[str, MemberDoc] = {}
-    edges: list[tuple[str, str, float]] = []
-    for image_ids in image_groups:
-        pool = await scan_items_of_images(
-            env.client, index=env.plan.index, field=env.plan.field, image_ids=image_ids
-        )
+    members: dict[int, MemberDoc] = {}
+    edges: list[tuple[int, int, float]] = []
+    for photo_keys in image_groups:
+        pool = await items_of_photos(env, photo_keys)
         ids, mat = stack(pool)
         by_id = {m.member_id: m for m in pool}
         members.update(by_id)
@@ -84,13 +68,13 @@ async def _item_edges(env: Env) -> tuple[dict[str, MemberDoc], list[tuple[str, s
     return members, edges
 
 
-async def score_full(env: Env) -> tuple[dict[str, MemberDoc], int]:
+async def score_full(env: Env) -> tuple[dict[int, MemberDoc], int]:
     """Replace every stored edge of the level with freshly computed ones; returns the members
     read and how many were scored."""
     if env.plan.is_item:
         members, edges = await _item_edges(env)
     else:
-        members = await _all_members(env)
+        members = await all_frames(env)
         edges = _image_edges(env, members)
     async with env.scope() as session:
         await repo.clear_edges(session, env.project_id, env.plan.level, env.plan.space_key)
@@ -101,7 +85,7 @@ async def score_full(env: Env) -> tuple[dict[str, MemberDoc], int]:
 
 
 async def group_stored(
-    env: Env, *, scored: int, known: dict[str, MemberDoc] | None = None
+    env: Env, *, scored: int, known: dict[int, MemberDoc] | None = None
 ) -> RunSummary:
     """Group the level's stored edges and flip the result current (a ``full`` run)."""
     async with env.scope() as session:
@@ -117,7 +101,7 @@ async def group_stored(
         parent_dedup = [] if parent is None else await repo.load_groups(session, parent.id, 'dedup')
         parent_leak = [] if parent is None else await repo.load_groups(session, parent.id, 'leak')
         fresh = await repo.new_ids(session, 2 * len(edges) + 2)
-    grouped = await group_edges(env.client, env.plan, edges, decisions, known)
+    grouped = await group_edges(env, edges, decisions, known)
     split = len(grouped.dedup)
     return await write_and_flip(
         env,

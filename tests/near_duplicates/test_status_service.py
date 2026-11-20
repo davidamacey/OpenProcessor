@@ -9,6 +9,7 @@ from unittest.mock import AsyncMock
 
 import psycopg
 import pytest
+import pytest_asyncio
 
 from src.core.exceptions import RequestRejectedError
 from src.db.session import async_session_factory
@@ -18,18 +19,15 @@ from src.services.near_duplicates.build import full_build
 from src.services.near_duplicates.pending import enqueue_pending
 
 from .conftest import make_project
-from .engine import IMAGES, image_docs, make_env, plan
+from .engine import make_env, patch_space_resolution, seed_images
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
 
 
-@pytest.fixture(autouse=True)
-def _space(monkeypatch: pytest.MonkeyPatch) -> None:
-    async def resolved(_target, _key=None):
-        return SimpleNamespace(space_key=plan().space_key)
-
-    monkeypatch.setattr(service, 'embedding_space', resolved)
+@pytest_asyncio.fixture(autouse=True)
+async def _space(project, monkeypatch: pytest.MonkeyPatch) -> None:
+    await patch_space_resolution(monkeypatch, project)
 
 
 async def _session():
@@ -54,12 +52,12 @@ async def test_a_new_project_asks_for_a_first_build(project) -> None:
 
 
 async def test_status_follows_pending_rows_and_a_changed_space(pg, project, monkeypatch) -> None:
-    docs = {IMAGES: image_docs({'g': ['a1', 'a2']}, ['s1'])}
-    env, _ = await make_env(pg, project, docs)
+    lib = await seed_images(pg, project, {'g': ['a1', 'a2']}, ['s1'])
+    env = await make_env(pg, lib)
     await full_build(env)
     assert (await _reasons(project)).stale_reasons == []
     async with env.scope() as session:
-        await enqueue_pending(session, project, 'image', ['a1'], 'vector_changed')
+        await enqueue_pending(session, project, 'image', [lib.wire('a1')], 'vector_changed')
     level = await _reasons(project)
     assert (level.stale_reasons, level.pending_count) == (['pending'], 1)
 
@@ -102,8 +100,8 @@ async def test_an_item_run_without_an_image_run_is_refused_at_the_start(
 
 
 async def test_groups_page_by_size_and_open_by_lineage(pg, project) -> None:
-    docs = {IMAGES: image_docs({'big': ['a1', 'a2', 'a3'], 'small': ['b1', 'b2']}, ['s1'])}
-    env, _ = await make_env(pg, project, docs)
+    lib = await seed_images(pg, project, {'big': ['a1', 'a2', 'a3'], 'small': ['b1', 'b2']}, ['s1'])
+    env = await make_env(pg, lib)
     run = await full_build(env)
     async with async_session_factory()() as session:
         first = await service.groups(
@@ -127,7 +125,7 @@ async def test_groups_page_by_size_and_open_by_lineage(pg, project) -> None:
             'image',
             uuid.UUID(first.items[0].group_id),
         )
-    assert {m.member_id for m in detail.members} == {'a1', 'a2', 'a3'}
+    assert {m.member_id for m in detail.members} == {lib.wire(n) for n in ('a1', 'a2', 'a3')}
     assert sum(m.is_representative for m in detail.members) == 1
     async with async_session_factory()() as session:
         listed = await service.runs(session, project, 'image', 10)
@@ -139,9 +137,8 @@ async def test_groups_page_by_size_and_open_by_lineage(pg, project) -> None:
 
 
 async def test_another_projects_runs_and_groups_are_not_found(pg, project) -> None:
-    docs = {IMAGES: image_docs({'g': ['a1', 'a2']}, ['s1'])}
-    env, _ = await make_env(pg, project, docs)
-    run = await full_build(env)
+    lib = await seed_images(pg, project, {'g': ['a1', 'a2']}, ['s1'])
+    run = await full_build(await make_env(pg, lib))
     other = await make_project()
     async with async_session_factory()() as session:
         assert run is not None
@@ -195,12 +192,18 @@ async def test_a_decision_is_stored_once_and_marks_both_members(pg, project) -> 
             'SELECT member_id FROM near_dup_pending WHERE project_id = %s ORDER BY member_id',
             (project,),
         ).fetchall()
+        keys = c.execute(
+            'SELECT photo_key FROM photos WHERE project_id = %s AND image_id = ANY(%s) '
+            'ORDER BY photo_key',
+            (project, [uuid.UUID(a), uuid.UUID(z)]),
+        ).fetchall()
         live = c.execute(
             "SELECT count(*) FROM claims c WHERE c.project_id = %s AND c.kind = 'duplicate_verdict' "
             'AND NOT EXISTS (SELECT 1 FROM claims w WHERE w.withdraws_claim_id = c.claim_id)',
             (project,),
         ).fetchone()
-    assert pend == [(a,), (z,)]
+    assert pend == keys
+    assert len(keys) == 2
     assert live == (1,)
     async with async_session_factory()() as session:
         await service.undecide(session, project, uuid.UUID(first.id))

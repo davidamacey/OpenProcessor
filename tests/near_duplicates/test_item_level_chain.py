@@ -9,14 +9,13 @@ from typing import Any, cast
 import psycopg
 import pytest
 
-from src.config.curation_accessors import get_curation_config
 from src.db.repos import near_dup as repo
 from src.db.session import async_session_factory
 from src.schemas.curation import near_duplicates as wire
 from src.services.near_duplicates import chain, status
 from src.services.near_duplicates.build import full_build
 
-from .engine import IMAGES, image_docs, make_env
+from .engine import make_env, make_library, seed_images
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
@@ -62,8 +61,8 @@ async def _build_item_run(env) -> None:
 async def test_a_full_image_build_starts_a_full_item_build(
     pg, project, job_env, producer, wakes
 ) -> None:
-    docs = {IMAGES: image_docs({'g': ['a1', 'a2']}, ['s1'])}
-    env, _ = await make_env(pg, project, docs)
+    lib = await seed_images(pg, project, {'g': ['a1', 'a2']}, ['s1'])
+    env = await make_env(pg, lib)
     run = await full_build(env)
 
     assert run is not None
@@ -79,28 +78,28 @@ async def test_a_full_image_build_starts_a_full_item_build(
 async def test_an_incremental_run_marks_the_items_of_the_regrouped_images(
     pg, project, job_env, producer, wakes
 ) -> None:
-    items = get_curation_config().items_index
-    docs = {
-        IMAGES: image_docs({'g': ['a1', 'a2']}, ['s1']),
-        items: {
-            'i1': {'image_id': 'a1'},
-            'i2': {'image_id': 'a1'},
-            'i3': {'image_id': 'a2'},
-            'i4': {'image_id': 's1'},
-        },
-    }
-    env, _ = await make_env(pg, project, docs)
+    lib = await seed_images(pg, project, {'g': ['a1', 'a2']}, ['s1'])
+    direction = [1.0] + [0.0] * (lib.item.dim - 1)
+    lib.add_items(
+        {
+            'i1': ('a1', direction, 'car'),
+            'i2': ('a1', direction, 'car'),
+            'i3': ('a2', direction, 'car'),
+            'i4': ('s1', direction, 'car'),
+        }
+    )
+    env = await make_env(pg, lib)
     run = await full_build(env)
     await _build_item_run(env)
 
     assert run is not None
-    started = await chain.after_image_run(env, run.run_id, touched={'a1', 'a2'})
+    started = await chain.after_image_run(
+        env, run.run_id, touched={lib.photos['a1'], lib.photos['a2']}
+    )
 
     assert started is not None
     assert _pending(pg, project) == [
-        ('i1', 'group_changed'),
-        ('i2', 'group_changed'),
-        ('i3', 'group_changed'),
+        (lib.items[name], 'group_changed') for name in ('i1', 'i2', 'i3')
     ]
     ((kind, _, _),) = _jobs(pg, project)
     assert kind == 'near_dup_rescore'
@@ -109,12 +108,12 @@ async def test_an_incremental_run_marks_the_items_of_the_regrouped_images(
 async def test_an_item_level_never_built_gets_a_full_build_not_a_rescore(
     pg, project, job_env, producer, wakes
 ) -> None:
-    docs = {IMAGES: image_docs({'g': ['a1', 'a2']}, [])}
-    env, _ = await make_env(pg, project, docs)
+    lib = await seed_images(pg, project, {'g': ['a1', 'a2']}, [])
+    env = await make_env(pg, lib)
     run = await full_build(env)
 
     assert run is not None
-    await chain.after_image_run(env, run.run_id, touched={'a1'})
+    await chain.after_image_run(env, run.run_id, touched={lib.photos['a1']})
 
     ((kind, _, _),) = _jobs(pg, project)
     assert kind == 'near_dup_score'
@@ -123,8 +122,8 @@ async def test_an_item_level_never_built_gets_a_full_build_not_a_rescore(
 async def test_a_busy_item_level_is_not_an_error_and_the_start_is_idempotent(
     pg, project, job_env, producer, wakes
 ) -> None:
-    docs = {IMAGES: image_docs({'g': ['a1', 'a2']}, [])}
-    env, _ = await make_env(pg, project, docs)
+    lib = await seed_images(pg, project, {'g': ['a1', 'a2']}, [])
+    env = await make_env(pg, lib)
     run = await full_build(env)
     async with async_session_factory()() as session:
         await status.start_run(
@@ -137,7 +136,6 @@ async def test_a_busy_item_level_is_not_an_error_and_the_start_is_idempotent(
 
 
 async def test_the_item_level_does_not_chain(pg, project, job_env, producer, wakes) -> None:
-    items = get_curation_config().items_index
-    env, _ = await make_env(pg, project, {items: {}}, level='item', index=items)
+    env = await make_env(pg, await make_library(pg, project), level='item')
     assert await chain.after_image_run(env, uuid.uuid4(), touched=None) is None
     assert _jobs(pg, project) == []

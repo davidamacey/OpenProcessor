@@ -2,28 +2,24 @@
 
 from __future__ import annotations
 
-import dataclasses
-
 import psycopg
 import pytest
 
 from src.db.repos import near_dup as repo
 from src.services.near_duplicates.build import full_build
 
-from .test_holdout_near_duplicates import ITEMS, _built, _make_freeze, _SeqNoOpenSearch
+from .test_holdout_near_duplicates import ITEMS, _built, _make_freeze
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound')]
 
 
 async def _rebuild_after_freeze(pg, project, held: str):
-    env = await _built(pg, project)
+    env, lib, client = await _built(pg, project)
     _make_freeze(pg, project)
-    docs = env.client.docs
-    docs[ITEMS][held]['test_holdout'] = True
-    client = _SeqNoOpenSearch(docs)
-    summary = await full_build(dataclasses.replace(env, client=client))
-    return env, client, summary
+    client.docs[ITEMS][lib.crop_wire(held)]['test_holdout'] = True
+    summary = await full_build(env)
+    return env, lib, client, summary
 
 
 def _rows(pg, project):
@@ -42,14 +38,17 @@ def _rows(pg, project):
 
 
 async def test_a_mixed_leak_group_is_absorbed_into_the_holdout(pg, project) -> None:
-    env, client, summary = await _rebuild_after_freeze(pg, project, held='i1')
+    env, lib, client, summary = await _rebuild_after_freeze(pg, project, held='i1')
 
     assert summary.holdout_absorbed == 2
-    assert client.docs[ITEMS]['i2']['test_holdout'] is True
-    assert client.docs[ITEMS]['i3']['test_holdout'] is True
-    assert 'test_holdout' not in client.docs[ITEMS]['i4']
+    assert client.docs[ITEMS][lib.crop_wire('i2')]['test_holdout'] is True
+    assert client.docs[ITEMS][lib.crop_wire('i3')]['test_holdout'] is True
+    assert 'test_holdout' not in client.docs[ITEMS][lib.crop_wire('i4')]
     moves, events = _rows(pg, project)
-    assert [(m[0], m[1]) for m in moves] == [('i2', 'i1'), ('i3', 'i1')]
+    assert [(m[0], m[1]) for m in moves] == [
+        (lib.items['i2'], lib.items['i1']),
+        (lib.items['i3'], lib.items['i1']),
+    ]
     assert {m[2] for m in moves} == {summary.run_id}
     assert events == 1
     async with env.scope() as session:
@@ -59,16 +58,17 @@ async def test_a_mixed_leak_group_is_absorbed_into_the_holdout(pg, project) -> N
 
 
 async def test_a_run_with_no_mixed_group_moves_nothing(pg, project) -> None:
-    _, client, summary = await _rebuild_after_freeze(pg, project, held='i6')
+    _, lib, client, summary = await _rebuild_after_freeze(pg, project, held='i6')
 
     assert summary.holdout_absorbed == 0
-    assert not [i for i, d in client.docs[ITEMS].items() if d.get('test_holdout') and i != 'i6']
+    flagged = {c for c, d in client.docs[ITEMS].items() if d.get('test_holdout')}
+    assert flagged == {lib.crop_wire('i6')}
     assert _rows(pg, project) == ([], 0)
 
 
 async def test_a_project_without_a_freeze_absorbs_nothing(pg, project) -> None:
-    env = await _built(pg, project)
-    env.client.docs[ITEMS]['i1']['test_holdout'] = True
-    summary = await full_build(dataclasses.replace(env, client=_SeqNoOpenSearch(env.client.docs)))
+    env, lib, client = await _built(pg, project)
+    client.docs[ITEMS][lib.crop_wire('i1')]['test_holdout'] = True
+    summary = await full_build(env)
     assert summary is not None
     assert summary.holdout_absorbed == 0

@@ -103,9 +103,17 @@ def test_a_walk_reads_pages_down_the_claim_id_until_a_short_page(
     assert [c[1]['before'] for c in session.calls] == [repo.NEWEST, 7]
 
 
-def test_the_newest_verdict_on_a_pair_wins_and_the_core_level_has_none() -> None:
+def test_the_newest_verdict_on_a_pair_wins_by_member_keys_and_the_core_level_has_none(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     older = _stored(3)
     older.payload = {'id': str(VERDICT), 'level': 'crop', 'decision': 'different'}
     session = FakeSession(FakeResult([_stored(9), older]))
-    assert asyncio.run(repo.live_pairs(session, PROJECT, 'item')) == {(A, B): 'same'}
+
+    async def item_keys(_s: object, _p: object, crop_ids: set[str]) -> dict[str, int]:
+        assert crop_ids == {A, B}
+        return {A: 40, B: 7}
+
+    monkeypatch.setattr(repo.items, 'item_keys_by_crop_id', item_keys)
+    assert asyncio.run(repo.live_pairs(session, PROJECT, 'item')) == {(7, 40): 'same'}
     assert asyncio.run(repo.live_pairs(FakeSession(), None, 'item')) == {}

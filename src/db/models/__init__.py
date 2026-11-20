@@ -94,7 +94,6 @@ from src.db.models.jobs import (
 from src.db.models.near_dup import (
     HoldoutNearDupMove,
     ImageContent,
-    NearDupDecision,
     NearDupEdge,
     NearDupGroup,
     NearDupMember,
@@ -209,7 +208,6 @@ __all__ = [
     'Model',
     'ModelEngine',
     'ModelShare',
-    'NearDupDecision',
     'NearDupEdge',
     'NearDupGroup',
     'NearDupMember',

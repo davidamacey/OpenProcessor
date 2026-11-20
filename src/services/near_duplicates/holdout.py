@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING
 
 from src.clients.occ import occ_skip_on_conflict_bulk
 from src.core.exceptions import RequestRejectedError
-from src.db.repos import near_dup as repo
+from src.db.repos import items, near_dup as repo
 from src.db.repos.near_dup_holdout import Move, record_moves, stamp_freeze
 from src.db.repos.records import current_holdout_freeze
 from src.db.session import project_tx
@@ -36,18 +36,33 @@ class Closure:
     moves: tuple[Move, ...]
     image_run_id: uuid.UUID | None
     item_run_id: uuid.UUID | None
+    moved_ids: tuple[str, ...] = ()
+    """The crop ids of the moved items (what the freeze flags and snapshots)."""
 
-    @property
-    def moved_ids(self) -> list[str]:
-        return [m.item_id for m in self.moves]
+
+def _moves(
+    held: Collection[int], groups: Collection[repo.StoredGroup | repo.GroupToWrite]
+) -> list[Move]:
+    """Each member of a leak group that holds a held-out item, not held out itself, anchored on
+    the lowest-key held-out member of its group."""
+    moves: dict[int, Move] = {}
+    for group in groups:
+        anchors = sorted(set(held).intersection(group.members))
+        if not anchors:
+            continue
+        for member in group.members:
+            if member not in held:
+                moves.setdefault(member, Move(member, anchors[0], group.lineage_id))
+    return sorted(moves.values(), key=lambda m: m.item_id)
 
 
 async def leak_closure(
     session: AsyncSession, project_id: uuid.UUID, selected: Collection[str]
 ) -> Closure:
-    """The items the current item-level leak groups pull into the holdout with ``selected``.
+    """The items the current item-level leak groups pull into the holdout with ``selected``
+    (crop ids, turned into item keys in one read).
 
-    Runs inside ``project_tx``. Each moved item names its anchor (the lowest-id selected member
+    Runs inside ``project_tx``. Each moved item names its anchor (the lowest-key selected member
     of its group). A project with no current item run moves nothing.
     """
     image = await repo.current_run(session, project_id, 'image')
@@ -55,16 +70,12 @@ async def leak_closure(
     image_id = None if image is None else image.id
     if item is None:
         return Closure((), image_id, None)
-    held = set(selected)
-    moves: dict[str, Move] = {}
-    for group in await repo.load_groups(session, item.id, 'leak'):
-        anchors = sorted(held.intersection(group.members))
-        if not anchors:
-            continue
-        for member in group.members:
-            if member not in held:
-                moves.setdefault(member, Move(member, anchors[0], group.lineage_id))
-    return Closure(tuple(sorted(moves.values(), key=lambda m: m.item_id)), image_id, item.id)
+    held = set((await items.item_keys_by_crop_id(session, project_id, selected)).values())
+    moves = _moves(held, await repo.load_groups(session, item.id, 'leak'))
+    wire_ids = await repo.member_wire_ids(session, project_id, 'item', [m.item_id for m in moves])
+    return Closure(
+        tuple(moves), image_id, item.id, tuple(sorted(wire_ids[m.item_id] for m in moves))
+    )
 
 
 async def flag_held_out(client: AsyncOpenSearch, index: str, item_ids: list[str]) -> None:
@@ -198,22 +209,16 @@ async def absorb(
     if freeze is None:
         return 0
     grouped = [g for g in leak if len(g.members) > 1]
-    held = await _held_out(client, index, sorted({m for g in grouped for m in g.members}))
-    moves: dict[str, Move] = {}
-    for group in grouped:
-        anchors = sorted(held.intersection(group.members))
-        if not anchors:
-            continue
-        for member in group.members:
-            if member not in held:
-                moves.setdefault(member, Move(member, anchors[0], group.lineage_id))
+    wire_ids = await repo.member_wire_ids(
+        session, project_id, 'item', {m for g in grouped for m in g.members}
+    )
+    held_wire = await _held_out(client, index, sorted(wire_ids.values()))
+    held = {key for key, crop_id in wire_ids.items() if crop_id in held_wire}
+    moves = _moves(held, grouped)
     if not moves:
         return 0
-    await flag_held_out(client, index, sorted(moves))
-    await record_moves(
-        session, project_id, freeze_id=freeze.id, run_id=run_id,
-        moves=sorted(moves.values(), key=lambda m: m.item_id),
-    )  # fmt: skip
+    await flag_held_out(client, index, sorted(wire_ids[m.item_id] for m in moves))
+    await record_moves(session, project_id, freeze_id=freeze.id, run_id=run_id, moves=moves)
     await apublish(
         'holdout.near_dup_absorbed',
         {'run_id': str(run_id), 'moved': len(moves), 'freeze_id': str(freeze.id)},
