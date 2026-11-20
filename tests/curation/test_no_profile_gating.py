@@ -118,7 +118,13 @@ def test_gated_route_is_not_409_with_an_active_profile(
     status the route itself returns for this fake/empty backend, as long
     as it isn't the gate's 409)."""
     from src.domain.list_totals import Total
-    from src.routers.curation import edit_undo, regions as regions_route
+    from src.routers.curation import (
+        edit_undo,
+        regions as regions_route,
+        regions_boxes_edit,
+        regions_edit,
+    )
+    from src.services.curation import region_writes
     from src.services.curation.label_undo import StepBack
     from src.services.curation.region_box_page import RegionRowPage
 
@@ -126,6 +132,18 @@ def test_gated_route_is_not_409_with_an_active_profile(
         return StepBack([], list(crop_ids), [])  # the undo routes read the record, not the index
 
     monkeypatch.setattr(edit_undo, 'step_back', nothing_to_undo)
+
+    async def one_write(
+        crop_id: str, **_kw: Any
+    ) -> region_writes.OneWrite:  # the edits write claims
+        return region_writes.OneWrite({'crop_id': crop_id}, {'embedded': 0, 'pending': 0})
+
+    async def batch_write(crop_ids: Any, **_kw: Any) -> region_writes.BatchWrite:
+        return region_writes.BatchWrite(updated=len(crop_ids))
+
+    for module in (regions_boxes_edit, regions_edit):
+        monkeypatch.setattr(module, 'write_one', one_write)
+        monkeypatch.setattr(module, 'write_batch', batch_write)
 
     async def empty_page(*_a: Any, **_kw: Any) -> Any:  # the region list reads the record
         return RegionRowPage({}, [], None, Total.exact(0), Total.exact(0))

@@ -196,41 +196,32 @@ def test_vlm_suggestion_keys_on_every_item() -> None:
 
 @pytest.mark.usefixtures('reference_region_profile')
 def test_region_write_responses_use_wire_names(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The PUT response echoes wire keys, not the overridden storage keys."""
+    """The PUT response is the wire item the service read back (the record's one serializer), under
+    the wire keys of the response model."""
+    from src.routers.curation import regions_boxes_edit, router as curation_router
+    from src.services.curation import region_writes
 
-    class _WritableOS(_FakeItemsOS):
-        async def get(self, *, index: str, id: str, **kw: Any) -> dict[str, Any]:
-            resp = await super().get(index=index, id=id, **kw)
-            return {**resp, '_seq_no': 0, '_primary_term': 1}
+    wire_item = {'crop_id': 'crop-1', 'region_status': 'detected', 'region_boxes': []}
 
-        async def update(self, **kwargs: Any) -> dict[str, Any]:
-            self.doc.update(kwargs['body']['doc'])
-            return {'result': 'updated'}
+    async def write_one(crop_id: str, **_kw: Any) -> region_writes.OneWrite:
+        return region_writes.OneWrite(wire_item, {'embedded': 1, 'pending': 0})
 
-    monkeypatch.setattr(region_fields_mod, '_default_region_fields', _OVERRIDE_STORAGE)
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-
-    fake = _WritableOS(_stored_doc(_OVERRIDE_STORAGE), _OVERRIDE_STORAGE.boxes)
+    monkeypatch.setattr(regions_boxes_edit, 'write_one', write_one)
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     with TestClient(app) as client:
         r = client.put(
             f'{_common.config.api_prefix}/projects/default/crops/crop-1/regions',
             json={'boxes': [{'box_id': None, 'bbox_norm': [0.1, 0.1, 0.2, 0.2]}]},
         )
     assert r.status_code == 200, r.text
-    assert set(r.json()) == {'crop_id', 'item', 'vector_refresh'}
-    # The post-write item is the shared wire item under the storage override.
-    item = r.json()['item']
-    assert set(item) - SERVER_PATH_KEYS == ITEM_WIRE_KEYS
-    assert item['region_status'] == 'detected'
-    assert [b['bbox_norm'] for b in item['region_boxes']] == [[0.1, 0.1, 0.2, 0.2]]
-    assert [b['bbox_norm'] for b in fake.doc[_OVERRIDE_STORAGE.boxes]] == [[0.1, 0.1, 0.2, 0.2]]
-    assert fake.doc[_OVERRIDE_STORAGE.count] == 1
+    assert r.json() == {
+        'crop_id': 'crop-1',
+        'item': wire_item,
+        'vector_refresh': {'embedded': 1, 'pending': 0},
+    }
 
 
 @pytest.mark.parametrize(

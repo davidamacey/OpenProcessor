@@ -314,6 +314,17 @@ def test_put_regions_refuses_a_contradictory_verdict_before_writing(
     assert spy.calls == []
 
 
+def test_an_unknown_frame_is_a_422_before_anything_is_written(
+    client: TestClient, spy: _Spy
+) -> None:
+    resp = client.put(
+        f'{BASE}/crops/c1/regions',
+        json={'boxes': [{'bbox_norm': [0.1, 0.1, 0.5, 0.5]}], 'frame': 'crop'},
+    )
+    assert resp.status_code == 422
+    assert spy.calls == []
+
+
 def test_a_batch_put_with_a_stored_box_id_is_refused(client: TestClient, spy: _Spy) -> None:
     resp = client.put(
         f'{BASE}/crops/batch_regions', json={'crop_ids': ['c1'], 'boxes': [{'box_id': 'b1'}]}
