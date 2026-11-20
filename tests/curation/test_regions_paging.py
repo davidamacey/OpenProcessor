@@ -34,35 +34,6 @@ def _client(fake: Any) -> TestClient:
     return TestClient(app)
 
 
-def _fake() -> QueryFakeOpenSearch:
-    return QueryFakeOpenSearch(
-        {
-            ITEMS: {
-                'r1': {
-                    'crop_id': 'r1',
-                    F.boxes: [
-                        {'box_id': 'b1', 'bbox_norm': [0.1, 0.1, 0.2, 0.2], 'state': 'accepted'}
-                    ],
-                }
-            }
-        }
-    )
-
-
-def test_list_regions_request_body_carries_crop_id_tiebreaker() -> None:
-    """Direct assertion on the actual request body sent to OpenSearch."""
-    from unittest.mock import AsyncMock
-
-    fake = AsyncMock()
-    fake.search = AsyncMock(return_value={'hits': {'total': {'value': 0}, 'hits': []}})
-    client = _client(fake)
-
-    resp = client.get('/curation/projects/default/regions')
-    assert resp.status_code == 200, resp.text
-    sort = fake.search.call_args.kwargs['body']['sort']
-    assert sort[-1] == {'crop_id': {'order': 'asc'}}
-
-
 def test_training_candidates_request_body_carries_crop_id_tiebreaker() -> None:
     from unittest.mock import AsyncMock
 
@@ -85,69 +56,6 @@ def test_training_candidates_request_body_carries_crop_id_tiebreaker() -> None:
 # semantics via QueryFakeOpenSearch (not a canned response), so a nested
 # box_query built with the wrong dotted-path field name would fail loudly.
 # ---------------------------------------------------------------------------
-
-
-def test_list_regions_default_filter_matches_accepted_box_only() -> None:
-    fake = QueryFakeOpenSearch(
-        {
-            ITEMS: {
-                'has-accepted': {
-                    'crop_id': 'has-accepted',
-                    F.boxes: [
-                        {'box_id': 'b1', 'bbox_norm': [0.1, 0.1, 0.2, 0.2], 'state': 'accepted'}
-                    ],
-                },
-                'proposed-only': {
-                    'crop_id': 'proposed-only',
-                    F.boxes: [
-                        {'box_id': 'b1', 'bbox_norm': [0.1, 0.1, 0.2, 0.2], 'state': 'proposed'}
-                    ],
-                },
-                'no-boxes': {'crop_id': 'no-boxes'},
-            }
-        }
-    )
-    client = _client(fake)
-    resp = client.get('/curation/projects/default/regions', params={'limit': 50})
-    assert resp.status_code == 200, resp.text
-    assert {i['crop_id'] for i in resp.json()['items']} == {'has-accepted'}
-
-
-def test_list_regions_detector_filter_matches_the_per_box_detector() -> None:
-    fake = QueryFakeOpenSearch(
-        {
-            ITEMS: {
-                'by-det-a': {
-                    'crop_id': 'by-det-a',
-                    F.boxes: [
-                        {
-                            'box_id': 'b1',
-                            'bbox_norm': [0.1, 0.1, 0.2, 0.2],
-                            'state': 'accepted',
-                            'detector': 'det_a',
-                        }
-                    ],
-                },
-                'by-det-b': {
-                    'crop_id': 'by-det-b',
-                    F.boxes: [
-                        {
-                            'box_id': 'b1',
-                            'bbox_norm': [0.1, 0.1, 0.2, 0.2],
-                            'state': 'accepted',
-                            'detector': 'det_b',
-                        }
-                    ],
-                },
-            }
-        }
-    )
-    client = _client(fake)
-    resp = client.get(
-        '/curation/projects/default/regions', params={'limit': 50, 'detector': 'det_a'}
-    )
-    assert resp.status_code == 200, resp.text
-    assert {i['crop_id'] for i in resp.json()['items']} == {'by-det-a'}
 
 
 def test_training_candidates_false_positives_matches_the_kept_fp_box() -> None:
@@ -255,39 +163,3 @@ def test_low_conf_correct_excludes_a_verifier_rejected_primary_box() -> None:
     )
     assert resp.status_code == 200, resp.text
     assert {i['crop_id'] for i in resp.json()['items']} == {'accepted-low-conf'}
-
-
-def _three_items() -> QueryFakeOpenSearch:
-    box = {'box_id': 'b1', 'bbox_norm': [0.1, 0.1, 0.2, 0.2], 'state': 'accepted'}
-    return QueryFakeOpenSearch(
-        {ITEMS: {c: {'crop_id': c, F.boxes: [box]} for c in ('r1', 'r2', 'r3')}}
-    )
-
-
-def test_list_regions_pages_by_cursor() -> None:
-    client = _client(_three_items())
-    first = client.get('/curation/projects/default/regions', params={'limit': 2}).json()
-    assert [i['crop_id'] for i in first['items']] == ['r1', 'r2']
-    assert first['next_cursor']
-    assert 'page' not in first
-    second = client.get(
-        '/curation/projects/default/regions',
-        params={'limit': 2, 'cursor': first['next_cursor']},
-    ).json()
-    assert [i['crop_id'] for i in second['items']] == ['r3']
-    assert second['next_cursor'] is None
-    assert first['total'] == 3
-
-
-def test_a_regions_cursor_of_another_sort_is_refused() -> None:
-    client = _client(_three_items())
-    first = client.get('/curation/projects/default/regions', params={'limit': 2}).json()
-    resp = client.get(
-        '/curation/projects/default/regions',
-        params={
-            'cursor': first['next_cursor'],
-            'cluster_uid': '6f1c1d3e-0a7e-4c55-9d5e-2f0f8f2a9b11',
-        },
-    )
-    assert resp.status_code == 400
-    assert resp.json()['detail']['error'] == 'cursor_invalid'

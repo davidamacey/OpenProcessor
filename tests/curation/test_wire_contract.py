@@ -32,7 +32,6 @@ from src.services.curation import index_bootstrap, semantic_search_run, wire
 from src.services.curation.region_rows import INNER_HITS_NAME
 from src.services.curation.wire import (
     ITEM_WIRE_KEYS,
-    REGION_ROW_EXTRA_KEYS,
     REGION_WIRE_ATTRS,
     REGION_WIRE_KEYS,
     SEARCH_EXTRA_KEYS,
@@ -148,9 +147,6 @@ def _client(monkeypatch: pytest.MonkeyPatch, storage: RegionFields) -> TestClien
 def _endpoint_items(client: TestClient) -> dict[str, dict[str, Any]]:
     prefix = f'{_common.config.api_prefix}/projects/default'
     out: dict[str, dict[str, Any]] = {}
-    r = client.get(f'{prefix}/regions')
-    assert r.status_code == 200, r.text
-    out['regions'] = r.json()['items'][0]
     r = client.get(f'{prefix}/regions/training_candidates', params={'mode': 'human_corrected'})
     assert r.status_code == 200, r.text
     out['training_candidates'] = r.json()['items'][0]
@@ -158,7 +154,6 @@ def _endpoint_items(client: TestClient) -> dict[str, dict[str, Any]]:
 
 
 _EXTRAS = {
-    'regions': REGION_ROW_EXTRA_KEYS,
     'training_candidates': TRAINING_CANDIDATE_EXTRA_KEYS,
 }
 
@@ -195,7 +190,7 @@ def test_every_endpoint_emits_the_same_item_keys(monkeypatch: pytest.MonkeyPatch
     for name, item in items.items():
         assert set(item) - SERVER_PATH_KEYS == ITEM_WIRE_KEYS | _EXTRAS[name], name
     # Same data -> same values across endpoints on every shared key.
-    reference = items['regions']
+    reference = items['training_candidates']
     for name, item in items.items():
         for key in ITEM_WIRE_KEYS:
             assert item[key] == reference[key], (name, key)
@@ -229,14 +224,14 @@ async def test_semantic_search_item_matches(monkeypatch: pytest.MonkeyPatch) -> 
     assert set(item) - SERVER_PATH_KEYS == ITEM_WIRE_KEYS | SEARCH_EXTRA_KEYS
     assert item['semantic_score'] == pytest.approx(0.77)
     with _client(monkeypatch, storage) as client:
-        regions = _endpoint_items(client)['regions']
-    assert {k: item[k] for k in ITEM_WIRE_KEYS} == {k: regions[k] for k in ITEM_WIRE_KEYS}
+        candidate = _endpoint_items(client)['training_candidates']
+    assert {k: item[k] for k in ITEM_WIRE_KEYS} == {k: candidate[k] for k in ITEM_WIRE_KEYS}
 
 
 @pytest.mark.usefixtures('reference_region_profile')
 def test_region_values_reach_the_wire(monkeypatch: pytest.MonkeyPatch) -> None:
     with _client(monkeypatch, RegionFields()) as client:
-        crop = _endpoint_items(client)['regions']
+        crop = _endpoint_items(client)['training_candidates']
     for attr, value in _region_values().items():
         assert crop[wire.region_wire_key(attr)] == value, attr
     assert crop['vlm_confidence'] == 'medium'

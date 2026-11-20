@@ -15,6 +15,8 @@ from src.utils.class_names import normalize_class_name
 if TYPE_CHECKING:
     import uuid
 
+    from src.domain.region_text import BoxTextQuery
+
 
 @dataclass(frozen=True)
 class FilterScope:
@@ -34,6 +36,11 @@ class FilterScope:
     item_space_id: uuid.UUID | None = None
     """The project's primary item space (its vector table and id), read when the filter sets
     ``embedding_state``."""
+    box_text: BoxTextQuery | None = None
+    box_text_keys: tuple[int, ...] | None = None
+    """The filter's ``region_text`` resolved by :func:`src.services.curation.region_text_search.
+    resolve_box_text`: the match form, and for a fragment the item keys the fragment copy named
+    (``None``: the copy named more than the list cap, so the per-item test is the predicate)."""
 
 
 @dataclass
@@ -41,9 +48,11 @@ class Binder:
     """Names the bound values of one statement; the page statement adds its own beside them."""
 
     params: dict[str, Any] = field(default_factory=dict)
+    prefix: str = 'flt'
+    """A statement that holds two binders (the filter's and its own) gives its own another prefix."""
 
     def bind(self, value: Any, *, cast: str | None = None) -> str:
-        name = f'flt{len(self.params)}'
+        name = f'{self.prefix}{len(self.params)}'
         self.params[name] = value
         return f'CAST(:{name} AS {cast})' if cast else f':{name}'
 

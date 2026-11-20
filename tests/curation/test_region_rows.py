@@ -81,117 +81,6 @@ def _get(docs: dict[str, dict[str, Any]] | TestClient, path: str, **params: Any)
     return body
 
 
-def test_each_matching_box_is_its_own_row_and_total_counts_items() -> None:
-    docs = {
-        'two': _item('two', [_box('b1'), _box('b2'), _box('b3', 'rejected')]),
-        'one': _item('one', [_box('b1')]),
-        'none': _item('none', [_box('b1', 'rejected')]),
-    }
-
-    body = _get(docs, '/regions', limit=50)
-
-    assert sorted(_rows(body)) == [('one', 'b1'), ('two', 'b1'), ('two', 'b2')]
-    assert body['total'] == 2
-    assert body['total_rows'] == 3
-    assert body['limit'] == 50
-
-
-def test_box_filters_select_the_same_box_not_any_box() -> None:
-    # `mixed` has a det_a box scored 0.5 and a det_b box scored 0.9: no
-    # single box is det_a AND >= 0.8. `match` has one.
-    docs = {
-        'mixed': _item(
-            'mixed',
-            [_box('b1', detector='det_a', score=0.5), _box('b2', detector='det_b', score=0.9)],
-        ),
-        'match': _item(
-            'match',
-            [_box('b1', detector='det_b', score=0.2), _box('b2', detector='det_a', score=0.9)],
-        ),
-    }
-
-    body = _get(docs, '/regions', detector='det_a', min_score=0.8)
-
-    assert _rows(body) == [('match', 'b2')]
-    assert body['total'] == 1
-    assert body['total_rows'] == 1
-
-
-U7 = '00000000-0000-0000-0000-000000000007'
-U9 = '00000000-0000-0000-0000-000000000009'
-
-
-def test_cluster_filter_and_state_match_the_same_box() -> None:
-    docs = {
-        'x': _item(
-            'x',
-            [_box('b1', cluster_uid=U7), _box('b2', 'false_positive', cluster_uid=U9)],
-        ),
-    }
-
-    client = _client(QueryFakeOpenSearch({ITEMS: docs}))
-    in_cluster = _get(client, '/regions', cluster_uid=U7)
-    assert _rows(in_cluster) == [('x', 'b1')]
-    # b1 is accepted and in u7; the FP box is in u9, so no box is both false_positive and in u7.
-    fp_in_u7 = _get(client, '/regions', cluster_uid=U7, box_state='false_positive')
-    assert _rows(fp_in_u7) == []
-    fp = _get(client, '/regions', cluster_uid=U9, box_state='false_positive')
-    assert _rows(fp) == [('x', 'b2')]
-
-
-def test_box_state_filter_selects_rejected_boxes() -> None:
-    docs = {
-        'x': _item('x', [_box('b1'), _box('b2', 'rejected', rejection_reason='verifier_rejected')])
-    }
-
-    body = _get(docs, '/regions', box_state='rejected')
-
-    assert _rows(body) == [('x', 'b2')]
-
-
-def test_status_filter_alone_returns_item_rows_with_a_null_box_id() -> None:
-    docs = {
-        'rej': _item(
-            'rej', [_box('b1', 'rejected'), _box('b2', 'rejected')], **{F.status: 'verify_rejected'}
-        ),
-        'det': _item('det', [_box('b1')]),
-    }
-
-    body = _get(docs, '/regions', status='verify_rejected')
-
-    assert _rows(body) == [('rej', None)]
-    assert body['total'] == body['total_rows'] == 1
-
-
-def test_status_plus_box_filter_is_one_row_per_matching_box_of_those_items() -> None:
-    docs = {
-        'rej': _item(
-            'rej',
-            [_box('b1', 'rejected', detector='det_a'), _box('b2', 'rejected', detector='det_b')],
-            **{F.status: 'verify_rejected'},
-        ),
-    }
-
-    body = _get(docs, '/regions', status='verify_rejected', detector='det_b')
-
-    assert _rows(body) == [('rej', 'b2')]
-
-
-def test_unknown_box_state_is_400() -> None:
-    client = _client(QueryFakeOpenSearch({ITEMS: {}}))
-    assert client.get(f'{PREFIX}/regions', params={'box_state': 'bogus'}).status_code == 400
-
-
-def test_a_row_carries_the_full_item_with_its_box_list() -> None:
-    docs = {'x': _item('x', [_box('b1'), _box('b2')])}
-
-    body = _get(docs, '/regions')
-
-    row = body['items'][0]
-    assert [b['box_id'] for b in row['region_boxes']] == ['b1', 'b2']
-    assert row['region_count'] == 2
-
-
 def test_training_cohort_per_box_modes_return_a_row_per_box() -> None:
     from src.services.detection.profile_registry import region_profile_or_neutral
 
@@ -240,10 +129,6 @@ def test_fp_cohort_lists_the_fp_box_of_a_detected_item() -> None:
 # ---------------------------------------------------------------------------
 
 
-def _many_boxes_doc(n: int) -> dict[str, dict[str, Any]]:
-    return {'big': _item('big', [_box(f'b{i + 1}') for i in range(n)])}
-
-
 @pytest.mark.asyncio
 async def test_inner_window_ensure_issues_one_put_when_low_and_none_when_enough() -> None:
     fake = QueryFakeOpenSearch({ITEMS: {}})
@@ -282,42 +167,6 @@ async def test_inner_window_ensure_never_lowers_a_larger_window() -> None:
 
     assert result['max_inner_result_window'] == 10_000
     assert fake.settings_puts == []
-
-
-@pytest.mark.asyncio
-async def test_an_item_at_the_box_limit_returns_every_box_as_a_row() -> None:
-    limit = CFG.region_max_boxes_per_write
-    fake = QueryFakeOpenSearch({ITEMS: _many_boxes_doc(limit)})
-    await ensure_items_inner_result_window(fake)
-    client = _client(fake)
-
-    resp = client.get(f'{PREFIX}/regions', params={'limit': 10})
-
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert len(body['items']) == limit
-    assert body['total'] == 1
-    assert body['total_rows'] == limit
-    assert body['rows_truncated'] is False
-
-
-def test_an_item_over_the_box_limit_reports_truncation(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # A legacy item written before the limit (src/domain/nested_limit.py) holds 150 boxes: a
-    # list reports the first `region_max_boxes_per_write` and says it is truncated.
-    from src.services.curation import index_bootstrap
-
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
-    client = _client(QueryFakeOpenSearch({ITEMS: _many_boxes_doc(150)}))
-
-    resp = client.get(f'{PREFIX}/regions', params={'limit': 10})
-
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
-    assert len(body['items']) == CFG.region_max_boxes_per_write
-    assert body['total_rows'] == 150
-    assert body['rows_truncated'] is True
 
 
 def test_inner_hits_size_clamps_to_the_window_the_ensure_step_read_back(

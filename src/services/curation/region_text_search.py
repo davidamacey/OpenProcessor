@@ -13,12 +13,12 @@ supports ``wildcard`` queries and a normalizer, not fuzzy).
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from src.config import get_region_fields
 from src.config.curation_accessors import items_index
-from src.db.repos.text_search import fuzzy_candidate_folds
+from src.db.repos.text_search import fragment_item_keys, fuzzy_candidate_folds
 from src.domain.region_boxes import read_boxes
 from src.domain.region_text import (
     BoxTextQuery,
@@ -37,6 +37,8 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.config.detection_profile import DetectionProfile
+    from src.db.queries.item_filter import FilterScope
+    from src.domain.item_filter import ItemFilter
 
 FUZZY_FUZZINESS = 1
 FUZZY_MAX_EXPANSIONS = 50
@@ -76,6 +78,27 @@ class ResolvedBoxText:
 
     query: BoxTextQuery
     total_unknown: bool = False
+    item_keys: tuple[int, ...] | None = None
+    """For a fragment: the items its copy named (``None``: more than the list cap)."""
+
+
+async def scope_with_box_text(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    f: ItemFilter,
+    scope: FilterScope,
+    profile: DetectionProfile,
+) -> tuple[FilterScope, ResolvedBoxText | None]:
+    """``scope`` with the filter's ``region_text`` resolved (no change when it sets none)."""
+    if f.region_text is None:
+        return scope, None
+    resolved = await resolve_box_text(
+        session, project_id, f.region_text, f.region_text_match, profile
+    )
+    return (
+        replace(scope, box_text=resolved.query, box_text_keys=resolved.item_keys),
+        resolved,
+    )
 
 
 async def resolve_box_text(
@@ -93,6 +116,9 @@ async def resolve_box_text(
         TextTooShortError, FuzzyNotSupportedError, ValueError: as ``box_text_query``.
     """
     q = box_text_query(text, match, profile.text_confusables, profile.text_charset)
+    if q.fragment is not None:
+        keys = await fragment_item_keys(session, q.fragment)
+        return ResolvedBoxText(q, item_keys=keys)
     if q.trigram is None:
         return ResolvedBoxText(q)
     key, threshold = q.trigram

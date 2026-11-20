@@ -169,5 +169,3 @@ _.lock_original_hashes  # src/db/repos/photos.py, the lock on a stored original'
 _.stream_frame_vectors  # src/db/repos/vector_stream.py, the whole frame space of a project in key order: first caller lane L-C7b (chapter 5); entry removed by that lane
 _.disagreement_reason  # review_reasons.py, why an item sits in the disagreements queue: first caller lane S8b (chapter 2); entry removed by that lane
 _.mismatch_reason  # review_reasons.py, the reason of a VLM-unmatched item: first caller lane S8b (chapter 2); entry removed by that lane
-_.box_text_predicate  # src/db/queries/item_filter/boxes.py, the box-text conjunct on box_state: first caller lane S4a step 3 box rows (src/services/curation/region_rows.py, chapter 2); entry removed by that commit
-_.resolve_box_text  # src/services/curation/region_text_search.py, a text search under the active profile: first caller lane S4a step 3 box rows (src/routers/curation/regions.py, chapter 2); entry removed by that commit

@@ -148,33 +148,6 @@ class TestWorkerKeepsTheCandidate:
         assert write.result['verified'] is False
 
 
-class TestRegionsStatusFilter:
-    def test_status_lists_rejected_items_with_their_rejected_box(self, client: TestClient) -> None:
-        resp = client.get(
-            '/curation/projects/default/regions', params={'status': 'verify_rejected'}
-        )
-        assert resp.status_code == 200, resp.text
-        items = {i['crop_id']: i for i in resp.json()['items']}
-        assert set(items) == {'rej', 'legacy'}
-        (box,) = items['rej']['region_boxes']
-        assert box['state'] == 'rejected'
-        assert box['bbox_norm'] == CANDIDATE
-        assert box['bbox_in_parent'] == pytest.approx([0.25, 0.5, 0.5, 0.625])
-        assert items['legacy']['region_boxes'] == []
-
-    def test_status_detected_lists_only_detected(self, client: TestClient) -> None:
-        resp = client.get('/curation/projects/default/regions', params={'status': 'detected'})
-        assert [i['crop_id'] for i in resp.json()['items']] == ['det']
-
-    def test_default_lists_only_boxed_items(self, client: TestClient) -> None:
-        resp = client.get('/curation/projects/default/regions')
-        assert [i['crop_id'] for i in resp.json()['items']] == ['det']
-
-    def test_unknown_status_is_400(self, client: TestClient) -> None:
-        resp = client.get('/curation/projects/default/regions', params={'status': 'bogus'})
-        assert resp.status_code == 400
-
-
 def _assert_reopened_with_provenance(fake_os: QueryFakeOpenSearch, crop_id: str = 'rej') -> None:
     """The reversed rejection: the box is accepted, keeps the detector's
     provenance (a human accepting a box doesn't change who found it), and

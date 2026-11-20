@@ -139,7 +139,7 @@ class TestWireAndMapping:
 
 def test_the_item_text_filter_waits_for_the_boxes_family(monkeypatch: pytest.MonkeyPatch) -> None:
     # lane S4a moves the item text onto the record and restores the prefix rule of ``TestQuery``
-    assert_not_moved(refusing_client(monkeypatch), 'boxes', 'item_text', item_text='Smith mot')
+    assert_not_moved(refusing_client(monkeypatch), 'item_text', 'item_text', item_text='Smith mot')
 
 
 def test_no_item_text_param_is_no_item_text_constraint(monkeypatch: pytest.MonkeyPatch) -> None:

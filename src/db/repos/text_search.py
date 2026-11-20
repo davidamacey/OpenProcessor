@@ -77,6 +77,36 @@ async def fuzzy_candidate_folds(
     return list(row.folds), int(row.n) >= FUZZY_CANDIDATES_MAX
 
 
+_FRAGMENT_PROBE = text(
+    'WITH tk AS MATERIALIZED (SELECT k.item_key FROM txt.fragment_items(:frag, :cap) '
+    'AS k(item_key)) '
+    'SELECT count(*) AS n, count(i.item_key) AS visible, '
+    "coalesce(array_agg(i.item_key ORDER BY i.item_key DESC) FILTER (WHERE i.item_key IS NOT NULL), '{}') "
+    'AS keys FROM tk LEFT JOIN items i ON i.item_key = tk.item_key'
+)
+
+
+class TextIsolationFaultError(RuntimeError):
+    """The fragment copy named an item the bound project cannot see (15b section 8, step 1)."""
+
+
+async def fragment_item_keys(session: AsyncSession, frag: str) -> tuple[int, ...] | None:
+    """The route probe of a fragment: the visible item keys of ``txt.fragment_items`` (X7), newest
+    first, or ``None`` when it named :data:`FUZZY_CANDIDATES_MAX` items (the list cap plus one), so
+    the caller takes the per-item test instead.
+
+    Raises:
+        TextIsolationFaultError: a key of the copy does not join to ``items`` of this project.
+    """
+    row = (
+        await session.execute(_FRAGMENT_PROBE, {'frag': frag, 'cap': FUZZY_CANDIDATES_MAX})
+    ).one()
+    if int(row.n) > int(row.visible):
+        msg = 'text_isolation_fault: the fragment copy named an item outside the project'
+        raise TextIsolationFaultError(msg)
+    return None if int(row.n) >= FUZZY_CANDIDATES_MAX else tuple(int(k) for k in row.keys)
+
+
 async def put_box_text(session: AsyncSession, changed: Collection[int]) -> None:
     """Copy the folded box texts of the ``changed`` items from ``box_state`` into the fragment copy:
     the item's ``text_fold`` values joined by a space in box id order; an item with no text left

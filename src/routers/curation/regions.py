@@ -10,15 +10,18 @@ human-edit endpoints that set, clear and patch the sub-bbox live in
 from __future__ import annotations
 
 import contextlib
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from fastapi import HTTPException, Query
 
 from src.config import DetectionProfile, get_region_fields
 from src.config.curation_accessors import items_index
+from src.config.project_context import current_project_id
 from src.config.region_state import RegionStatus, region_status_catalog
+from src.core.db_session import DbSessionDep
+from src.db.queries.item_filter import FilterNotMovedError
 from src.domain.region_boxes import BOX_STATES, box_query
-from src.domain.region_text import TextMatch, TextTooShortError
+from src.domain.region_text import FuzzyNotSupportedError, TextMatch, TextTooShortError
 from src.routers._errors import server_error
 from src.routers.curation._common import OpenSearchDep, RegionProfileDep, router
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
@@ -27,26 +30,15 @@ from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.routers.curation._region_row_models import RegionRowPage
 from src.routers.curation._region_status_models import RegionStatusCatalog
 from src.routers.curation._region_vocabulary_models import RegionVocabularyResponse
-from src.services.curation.image_join import resolve_filter_join
-from src.services.curation.item_filter import item_filter_clauses
 from src.services.curation.list_cursor import CursorError
+from src.services.curation.region_box_page import BoxQuery, region_page_to_wire, region_row_page
 from src.services.curation.region_rows import search_region_rows
-from src.services.curation.region_text_search import region_text_match_clause
 from src.services.curation.region_vocabulary import region_vocabulary_catalog
-from src.services.curation.review_tab_clauses import region_text_clause
 from src.services.curation.training_cohorts import REGION_LOW_SCORE_MAX, TRAINING_CANDIDATE_MODES
 from src.services.curation.wire import item_list_source_excludes
 from src.services.detection.profile_registry import region_profile_or_neutral
-from src.services.embedding_spaces.readers import (
-    item_write_fields,
-    max_boxes_per_write,
-    vector_source_excludes,
-)
+from src.services.embedding_spaces.readers import max_boxes_per_write, vector_source_excludes
 from src.services.labeling.vlm_endpoints import refresh_vlm_state
-
-
-if TYPE_CHECKING:
-    from collections.abc import Mapping
 
 
 _TRAINING_CANDIDATE_MODES = tuple(TRAINING_CANDIDATE_MODES)
@@ -63,101 +55,13 @@ async def region_source_excludes() -> list[str]:
     return item_list_source_excludes(await vector_source_excludes())
 
 
-def _box_clause(parts: list[dict[str, Any]]) -> dict[str, Any] | None:
-    """The one per-box predicate: every part must hold for the SAME box."""
-    return {'bool': {'filter': parts}} if parts else None
-
-
-def _box_filter_parts(
-    *,
-    status: str | None,
-    box_state: str | None,
-    cluster_uid: str | None,
-    min_score: float | None,
-    max_score: float | None,
-    detector: str | None,
-    text: str | None,
-    text_match: TextMatch | None,
-    confusables: Mapping[str, str],
-) -> list[dict[str, Any]]:
-    """The nested-box predicates that must all hold on the SAME box."""
-    F = get_region_fields()
-    parts: list[dict[str, Any]] = []
-    if box_state is not None:
-        parts.append({'term': {f'{F.boxes}.{F.boxes_state}': box_state}})
-    elif status is None:
-        # No status and no explicit box state: the boxes a region browse is
-        # about -- accepted, or false_positive (kept for FP analysis).
-        parts.append(
-            {
-                'terms': {
-                    f'{F.boxes}.{F.boxes_state}': ['accepted', RegionStatus.FALSE_POSITIVE.value]
-                }
-            }
-        )
-    if cluster_uid is not None:
-        parts.append({'term': {f'{F.boxes}.cluster_uid': cluster_uid}})
-    if min_score is not None or max_score is not None:
-        rng: dict[str, float] = {}
-        if min_score is not None:
-            rng['gte'] = min_score
-        if max_score is not None:
-            rng['lte'] = max_score
-        parts.append({'range': {f'{F.boxes}.score': rng}})
-    if detector is not None:
-        parts.append({'term': {f'{F.boxes}.detector': detector}})
-    if text and text_match is not None:
-        parts.append(region_text_match_clause(F.boxes, text, text_match, confusables))
-    elif text:
-        parts.append(region_text_clause(f'{F.boxes}.text', text))
-    return parts
-
-
-def _region_sort(cluster_uid: str | None) -> list[dict[str, Any]]:
-    F = get_region_fields()
-    # In a cluster, float the regions least like its centre (outliers) first. The sort reads the
-    # boxes of the cluster only (the nested filter), so an item with a box in another cluster
-    # doesn't sort by that box.
-    sort: list[dict[str, Any]]
-    if cluster_uid is not None:
-        sort = [
-            {
-                f'{F.boxes}.cluster_score': {
-                    'order': 'asc',
-                    'mode': 'min',
-                    'missing': '_last',
-                    'unmapped_type': 'float',
-                    'nested': {
-                        'path': F.boxes,
-                        'filter': {'term': {f'{F.boxes}.cluster_uid': cluster_uid}},
-                    },
-                }
-            }
-        ]
-    else:
-        # Items order by their most recently detected box: a nested sort
-        # with mode='max' (region_boxes carries detected_at per box).
-        sort = [
-            {
-                f'{F.boxes}.detected_at': {
-                    'order': 'desc',
-                    'missing': '_last',
-                    'unmapped_type': 'date',
-                    'nested': {'path': F.boxes},
-                    'mode': 'max',
-                }
-            }
-        ]
-    return sort
-
-
 @router.get(
     '/regions',
     response_model=None,
     responses={**REGION_PROFILE_RESPONSES, 200: {'model': RegionRowPage}},
 )
 async def list_regions(
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     profile: RegionProfileDep,
     item_filter: ItemFilterQuery,
     cursor: CursorQ = None,
@@ -205,7 +109,6 @@ async def list_regions(
     select items. ``cursor`` / ``limit`` page items; ``total`` counts
     items, ``total_rows`` rows.
     """
-    F = get_region_fields()
     if status is not None and status not in _STATUS_VALUES:
         raise HTTPException(
             status_code=400,
@@ -216,63 +119,35 @@ async def list_regions(
             status_code=400,
             detail=f'box_state must be one of {sorted(BOX_STATES)}; got {box_state!r}',
         )
-
-    try:
-        parts = _box_filter_parts(
-            status=status,
-            box_state=box_state,
-            cluster_uid=cluster_uid,
-            min_score=min_score,
-            max_score=max_score,
-            detector=detector,
-            text=text,
-            text_match=text_match,
-            confusables=profile.text_confusables,
-        )
-    except TextTooShortError as exc:
+    if cluster_uid is not None:
         raise HTTPException(
-            status_code=400, detail={'error': exc.code, 'message': str(exc)}
-        ) from exc
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-
-    filt: list[dict[str, Any]] = []
-    must_not: list[dict[str, Any]] = []
-    if status is not None:
-        filt.append({'term': {F.status: status}})
-    if not include_test:
-        must_not.append({'term': {'test_holdout': True}})
-    try:
-        # `cluster_uid` here names the cluster of a BOX (matched above), not of the item.
-        item_filter = item_filter.model_copy(update={'cluster_uids': []})
-        join = await resolve_filter_join(opensearch, item_filter)
-        filt.extend(
-            item_filter_clauses(item_filter, embedding=await item_write_fields(), image_join=join)
+            status_code=400,
+            detail='Filtering boxes by cluster_uid is not available yet: the clusters filter '
+            'has not moved to the new store.',
         )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    if verified is not None:
-        filt.append({'term': {F.verified: verified}})
-
-    sort = _region_sort(cluster_uid)
-    excludes = await region_source_excludes()
     try:
-        return await search_region_rows(
-            opensearch,
-            index=items_index(),
-            filters=filt,
-            must_not=must_not,
-            sort=sort,
+        page = await region_row_page(
+            session,
+            current_project_id(),
+            # `cluster_uids` of the item filter is the item's cluster; the box's is `cluster_uid`.
+            item_filter.model_copy(update={'cluster_uids': []}),
+            BoxQuery(box_state, detector, min_score, max_score, text, text_match),
+            profile,
+            status=status,
+            verified=verified,
+            include_test=include_test,
             cursor=cursor,
             limit=limit,
-            sort_id='cluster_score:asc' if cluster_uid is not None else 'detected_at:desc',
-            box_clause=_box_clause(parts),
-            source_excludes=excludes,
         )
     except CursorError as exc:
         raise cursor_refused(exc) from exc
-    except Exception as exc:
-        raise server_error(503, 'opensearch unavailable', exc) from exc
+    except (TextTooShortError, FuzzyNotSupportedError) as exc:
+        raise HTTPException(
+            status_code=400, detail={'error': exc.code, 'message': str(exc)}
+        ) from exc
+    except (FilterNotMovedError, ValueError) as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return region_page_to_wire(page, limit)
 
 
 def _training_candidate_query(
