@@ -128,6 +128,19 @@ def newest_operation_with(
     return (picked[-1], live[picked[-1]]) if picked else None
 
 
+def newest_region_write(
+    claims: Sequence[Claim], kinds: frozenset[ClaimKind]
+) -> tuple[str, list[Claim]] | None:
+    """The item's newest operation holding a live claim of ``kinds``, unless it also holds a
+    geometry claim: that is a move (or a drawn item) whose dropped boxes are only part of it, and
+    the geometry undo is the one that takes it back with the checks it makes. ``None`` is then
+    "nothing to undo", never a step back over an older operation behind the move."""
+    newest = newest_operation_with(claims, kinds)
+    if newest is None or any(KINDS[c.kind].layer is Layer.GEOMETRY for c in newest[1]):
+        return None
+    return newest
+
+
 async def step_back(
     crop_ids: Sequence[str], *, require_history: bool, kinds: frozenset[ClaimKind] | None = None
 ) -> StepBack:
@@ -136,7 +149,7 @@ async def step_back(
     ``kinds=None`` is the class step-back: it steps back over a label, batch label, move, resolve
     or discard (not a bulk accept) and, with no ``require_history``, clears the class when there is
     none. With ``kinds`` it steps back over the newest operation holding a live claim of those
-    kinds (a region write, a suggestion dismissal)."""
+    kinds (a region write, a suggestion dismissal), except one that also moved the item."""
     project = current_project_id()
     nothing: set[str] = set()
 
@@ -147,7 +160,7 @@ async def step_back(
 
         def build(seen: Seen) -> Act:
             if kinds is not None:
-                newest = newest_operation_with(seen.inputs.claims, kinds)
+                newest = newest_region_write(seen.inputs.claims, kinds)
                 if newest is None:
                     nothing.add(seen.view.crop_id)
                     return Act()
