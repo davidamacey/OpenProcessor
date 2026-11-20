@@ -151,7 +151,7 @@ def world(pg: PgDatabase) -> World:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         seed_items(conn, project, ROWS)
         _fill_vectors(
-            conn, item_space, '(SELECT * FROM item_state WHERE item_key % 5 <> 0) x', 'x.item_key'
+            conn, item_space, '(SELECT * FROM item_state WHERE item_key % 5 <> 0)', 'x.item_key'
         )
         _seed_boxes(conn, project)
         _fill_vectors(conn, box_space, 'box_state', 'x.box_key')
