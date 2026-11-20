@@ -10,7 +10,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.db.queries.item_filter import FilterSql, item_filter_sql, visibility_clauses
+from src.db.queries.item_filter import (
+    FilterNotMovedError,
+    FilterSql,
+    item_filter_sql,
+    visibility_clauses,
+)
 from src.db.queries.totals import count_items
 from src.db.repos.cohort_counts import CountGroup, grouped_item_counts
 from src.db.repos.item_reads import resolve_scope
@@ -86,7 +91,12 @@ async def _count(
     group: CountGroup,
     profile: DetectionProfile,
 ) -> CohortCount:
-    where = await _where(session, project_id, q, profile)
+    try:
+        where = await _where(session, project_id, q, profile)
+    except FilterNotMovedError:
+        # a cohort whose filter reads a family not on the record yet is served unknown, never zero,
+        # so the other cohorts of the matrix still answer
+        return CohortCount(Total.not_counted(), {}, groups_unknown=True)
     total = await count_items(session, project_id, where, cap=TOTAL_CAP)
     groups = await grouped_item_counts(
         session, project_id, where, group, limit=MAX_GROUPS, budget_ms=GROUPED_BUDGET_MS
