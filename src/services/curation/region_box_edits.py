@@ -19,7 +19,7 @@ from pydantic import ValidationError
 from src.config.region_state import BOX_STATE_ROUTES
 from src.domain import claim_builders_region as regions
 from src.domain.claims import ClaimError
-from src.domain.region_boxes import RegionBox, RegionBoxWriteError
+from src.domain.region_boxes import RegionBox, RegionBoxWriteError, box_seq_floor
 from src.domain.region_edit_rules import (
     BOX_MATCH_TOLERANCE,
     BoxEdit,
@@ -132,20 +132,11 @@ def shown_boxes(seen: Seen) -> list[RegionBox]:
     ]
 
 
-def _number(box_id: str | None) -> int:
-    digits = box_id[1:] if box_id and box_id.startswith('b') else ''
-    return int(digits) if digits.isdigit() else 0
-
-
 def box_seq_of(seen: Seen) -> int:
-    """The highest box number the item has ever had: its machine sequence, its boxes now, and every
-    box any claim of its log names (a withdrawn or deleted box too), so an id is never reused."""
-    return max(
-        [
-            seen.inputs.item.box_seq,
-            *(_number(b.box_id) for b in seen.fold.boxes),
-            *(_number(c.subject.box_id) for c in seen.inputs.claims),
-        ]
+    """The floor a person's new box id is minted above: the one rule the worker uses too
+    (:func:`~src.domain.region_boxes.box_seq_floor`), with the boxes shown now."""
+    return box_seq_floor(
+        seen.inputs.item.box_seq, seen.inputs.claims, (b.box_id for b in seen.fold.boxes)
     )
 
 

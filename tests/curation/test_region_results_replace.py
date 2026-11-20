@@ -9,10 +9,11 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
-from src.db.repos.region_results import box_seq_floor, claimed_boxes, plan_box_ids
+from src.db.repos.region_results import claimed_boxes, plan_box_ids
 from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
 from src.domain.claim_payloads import BoxCreated, BoxMoved, Empty
 from src.domain.claims import ClaimDraft, Subject, commit
+from src.domain.region_boxes import box_seq_floor
 
 
 WHOLE = (0.0, 0.0, 1.0, 1.0)

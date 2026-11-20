@@ -29,6 +29,8 @@ from src.config.region_state import RegionStatus
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
+    from src.domain.claims import Claim
+
 
 BOX_STATES: tuple[str, ...] = (
     'proposed',
@@ -130,6 +132,26 @@ class _HasBoxId(Protocol):
     def box_id(self) -> str: ...
 
 
+def box_id_number(box_id: str | None) -> int:
+    """``N`` of a ``b<N>`` box id; 0 for anything else."""
+    digits = box_id[1:] if box_id and box_id.startswith('b') else ''
+    return int(digits) if digits.isdigit() else 0
+
+
+def box_seq_floor(box_seq: int, claims: Iterable[Claim], shown: Iterable[str] = ()) -> int:
+    """The highest box number an item has ever had: its ``box_seq``, every box id its claim log names
+    (a withdrawn or deleted box too) and the ``shown`` ids. A person's edit does not write
+    ``items.box_seq``, so the person's edits and the worker both mint above this one floor and an id
+    is never reused."""
+    return max(
+        [
+            box_seq,
+            *(box_id_number(c.subject.box_id) for c in claims),
+            *(box_id_number(box_id) for box_id in shown),
+        ]
+    )
+
+
 def next_box_id(existing: Iterable[_HasBoxId], *, seq: int) -> str:
     """``b{max(region_box_seq, max existing id) + 1}``.
 
@@ -137,14 +159,7 @@ def next_box_id(existing: Iterable[_HasBoxId], *, seq: int) -> str:
     high-water mark (``seq``) only ever grows, it is not derived solely
     from what currently exists.
     """
-    max_existing = 0
-    for b in existing:
-        if b.box_id and b.box_id.startswith('b'):
-            try:
-                max_existing = max(max_existing, int(b.box_id[1:]))
-            except ValueError:
-                continue
-    return f'b{max(seq, max_existing) + 1}'
+    return f'b{max([seq, *(box_id_number(b.box_id) for b in existing)]) + 1}'
 
 
 @dataclass(frozen=True)
@@ -411,7 +426,9 @@ __all__ = [
     'RegionBox',
     'RegionBoxWriteError',
     'accepted',
+    'box_id_number',
     'box_query',
+    'box_seq_floor',
     'boxes_write_fields',
     'derive_status',
     'finalize_box_ids',

@@ -22,11 +22,12 @@ from fastapi.testclient import TestClient
 
 from curation.seen_fakes import BOX, REGISTRY, SETTINGS, T0, seen
 from src.core.exceptions import RequestRejectedError
+from src.db.repos.region_results import plan_box_ids
 from src.domain.claim_kinds import ClaimKind
 from src.domain.claims import Claim, ClaimDraft, commit
 from src.domain.fold import fold_item
 from src.domain.fold_state import BoxState
-from src.domain.region_boxes import RegionBoxWriteError
+from src.domain.region_boxes import RegionBoxWriteError, box_seq_floor
 from src.domain.results import DetectionResult, ItemInputs, ItemRow, MachineBox
 from src.routers.curation import regions_boxes_edit, regions_edit
 from src.services.curation import region_writes
@@ -93,6 +94,34 @@ def test_an_id_the_log_ever_named_is_never_minted_again() -> None:
         op_id='op-2',
     )(gone)
     assert [c.subject.box_id for c in again.claims if c.kind is ClaimKind.BOX_CREATED] == ['b2']
+
+
+@pytest.mark.parametrize(('item_box_seq', 'next_id'), [(0, 'b2'), (3, 'b4')])
+def test_a_person_and_the_worker_mint_the_same_next_box_id(item_box_seq: int, next_id: str) -> None:
+    """A person's edit does not write ``items.box_seq``; both writers mint above the one floor of the
+    sequence and the claim log, so a worker re-run never takes an id a person's box holds."""
+    first = put_builder(
+        [{'bbox_norm': (0.2, 0.2, 0.4, 0.4)}],
+        frame='source',
+        whole_set_status=None,
+        expected_revision=None,
+        op_id='op-1',
+    )(seen())
+    shown = seen(claims=_claims(list(first.claims)), boxes=[])
+    item = replace(shown.inputs.item, box_seq=item_box_seq)
+    gone = replace(shown, inputs=replace(shown.inputs, item=item))
+    person = put_builder(
+        [{'bbox_norm': (0.5, 0.5, 0.7, 0.7)}],
+        frame='source',
+        whole_set_status=None,
+        expected_revision=None,
+        op_id='op-2',
+    )(gone)
+    (made,) = [c for c in person.claims if c.kind is ClaimKind.BOX_CREATED]
+    floor = box_seq_floor(item_box_seq, gone.inputs.claims)
+    worker = plan_box_ids({}, {}, [(0.5, 0.5, 0.7, 0.7)], box_seq=floor)
+    assert worker.ids == (made.subject.box_id,) == (next_id,)
+    assert box_seq_of(gone) == floor
 
 
 def test_a_moved_box_is_a_moved_claim_and_a_closed_set_states_every_box() -> None:

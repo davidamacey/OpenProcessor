@@ -109,18 +109,6 @@ class RegionPrepared:
     """Items deleted while the worker decided."""
 
 
-def _id_number(box_id: str) -> int:
-    digits = box_id[1:] if box_id.startswith('b') else ''
-    return int(digits) if digits.isdigit() else 0
-
-
-def box_seq_floor(box_seq: int, claims: Sequence[Claim]) -> int:
-    """The highest box number an item's claim log has ever named (a withdrawn or a person's own box
-    too) or its ``box_seq``: a person's edit does not write ``items.box_seq``, so a machine id is
-    minted above this. The same rule as the human edits' ``box_seq_of``."""
-    return max([box_seq, *(_id_number(c.subject.box_id) for c in claims if c.subject.box_id)])
-
-
 def claimed_boxes(claims: Sequence[Claim]) -> dict[str, list[Box4 | None]]:
     """Per box id a person's live claims name: the box as shown and the box as moved. A box a person
     made owns its own id (``box_seq`` never reuses one), so only machine boxes are listed."""
@@ -160,7 +148,7 @@ def plan_box_ids(
     given: dict[str, str] = {}
     for bid in sorted(mapping, key=lambda b: (b not in old, b)):
         given.setdefault(mapping[bid], bid)
-    top = max([box_seq, *(map(_id_number, (*old, *claimed, *taken)))])
+    top = max([box_seq, *(map(box_elements.box_id_number, (*old, *claimed, *taken)))])
     ids: list[str] = []
     for ref in provisional:
         if ref.box_id in given:
@@ -286,7 +274,7 @@ async def prepare_region_write(
             {bid: box for bid, (_k, box) in stored[i.item_key].items()},
             claimed_boxes(claims[i.item_key]),
             [b.bbox for b in i.boxes],
-            box_seq=box_seq_floor(seqs[i.item_key][0], claims[i.item_key]),
+            box_seq=box_elements.box_seq_floor(seqs[i.item_key][0], claims[i.item_key]),
             taken=imported.get(i.item_key, ()),
         )
         for i in live
@@ -483,7 +471,6 @@ __all__ = [
     'PendingRegionItem',
     'RegionItemResult',
     'RegionPrepared',
-    'box_seq_floor',
     'claimed_boxes',
     'current_statuses',
     'pending_region_items',
