@@ -7,12 +7,11 @@ from src.config.queue import TaskQueues
 from src.config.task_routes import ROUTES
 
 
-def test_the_four_kinds_follow_the_kind_table() -> None:
+def test_the_three_kinds_follow_the_kind_table() -> None:
     expected = {
         'near_dup_score': ('near_dup', True, 86400),
         'near_dup_group': ('near_dup', False, 86400),
         'near_dup_rescore': ('near_dup', True, 3600),
-        'near_dup_projection_sync': ('near_dup_projection', True, 86400),
     }
     for name, (group, resume, wait) in expected.items():
         kind = KINDS[name]

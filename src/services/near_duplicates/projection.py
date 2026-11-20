@@ -1,4 +1,6 @@
-"""Apply the current run to OpenSearch: the ``near_dup_*`` fields of images and items.
+"""Apply the core level's current run to the core global index: its ``near_dup_*`` fields.
+
+A project run is not projected: its readers join the members of the current run.
 
 Only fields the run owns are written (machine fields; a class or a box is never touched, which
 is what the lock rule asks). A full run sets every grouped member and then removes the group
@@ -99,14 +101,12 @@ async def _bulk(env: Env, ops: list[dict[str, Any]]) -> None:
                 raise RuntimeError(msg)
 
 
-async def apply_run(env: Env, run_id: uuid.UUID, task_id: uuid.UUID | None) -> ProjectionResult:
+async def apply_run(env: Env, run_id: uuid.UUID) -> ProjectionResult:
     """Project ``run_id`` if it is still the level's current run."""
     async with env.scope() as session:
         run = await repo.get_run(session, run_id)
         current = await repo.current_run(session, env.project_id, env.plan.level)
         if run is None or current is None or current.id != run_id:
-            if task_id is not None:
-                await repo.mark_projection_done(session, task_id)
             return ProjectionResult(skipped=True, written=0, cleared=0)
         now = _by_member(await repo.member_states(session, run_id))
         parent = await repo.parent_member_states(session, run_id, run.mode)
@@ -138,7 +138,4 @@ async def apply_run(env: Env, run_id: uuid.UUID, task_id: uuid.UUID | None) -> P
             conflicts='proceed',
             refresh=False,
         )
-    if task_id is not None:
-        async with env.scope() as session:
-            await repo.mark_projection_done(session, task_id)
     return ProjectionResult(skipped=False, written=len(write), cleared=len(clear))

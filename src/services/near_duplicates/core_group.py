@@ -67,7 +67,7 @@ async def drain(env: Env, *, cancelled: Callable[[], bool] = lambda: False) -> C
         runs += 1
         expired.extend(outcome.expired)
         grouped = outcome.summary.grouped_members
-        await projection.apply_run(env, outcome.summary.run_id, None)
+        await projection.apply_run(env, outcome.summary.run_id)
         if outcome.claimed == outcome.missing_vectors:
             break
     return CoreDrain(claimed, runs, missing, grouped, tuple(sorted(expired)))

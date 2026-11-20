@@ -37,12 +37,11 @@ async def test_two_concurrent_starts_of_one_level_give_one_job(
     assert refused[0].detail['error'] == 'job_busy'
 
 
-async def test_the_other_level_and_the_projection_group_are_independent(
+async def test_the_other_level_and_another_project_are_independent(
     pg, job_env, bound_async_engine, producer, wakes
 ) -> None:
     project = make_project(pg)
     await _start('near_dup_score', project, 'image')
     await _start('near_dup_score', project, 'item')
-    await _start('near_dup_projection_sync', project, 'image')
     other = make_project(pg)
     await _start('near_dup_score', other, 'image')

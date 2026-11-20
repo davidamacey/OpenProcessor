@@ -1,8 +1,7 @@
 """Write a grouping run and flip it current, in one transaction.
 
 The flip is the only place a run becomes ``current``: the old current run is superseded, the
-new one finished with its counters, the projection task queued (``near_dup_run``) and the
-``near_dup.run`` event written, all or nothing. Older runs beyond the retention are pruned.
+new one finished with its counters and the ``near_dup.run`` event written, all or nothing. Older runs beyond the retention are pruned.
 """
 
 from __future__ import annotations

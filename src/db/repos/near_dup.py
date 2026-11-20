@@ -15,7 +15,6 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import and_, delete, func, or_, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
-from src.db.models.classes import SearchProjectionTask
 from src.db.models.near_dup import (
     NearDupEdge,
     NearDupGroup,
@@ -331,10 +330,11 @@ async def finish_run(
 
 
 async def flip_current(session: AsyncSession, run: RunRow, counters: Mapping[str, int]) -> None:
-    """Make ``run`` the one ``current`` run of its (project, level) and queue its projection.
+    """Make ``run`` the one ``current`` run of its (project, level).
 
     The partial unique index makes two current runs impossible; the old one is superseded first
-    inside the same transaction. Core runs have no project and no projection task.
+    inside the same transaction. Readers join the members of the current run; only the core level
+    projects its run to the core index (``projection.apply_run``).
     """
     await session.execute(
         update(NearDupRun)
@@ -346,14 +346,6 @@ async def flip_current(session: AsyncSession, run: RunRow, counters: Mapping[str
         .values(status='superseded')
     )
     await finish_run(session, run.id, counters, status='current')
-    if run.project_id is not None:
-        session.add(
-            SearchProjectionTask(
-                project_id=run.project_id,
-                kind='near_dup_run',
-                payload={'run_id': str(run.id), 'level': run.level},
-            )
-        )
     await session.flush()
 
 
@@ -408,14 +400,6 @@ async def member_states(
         )
         for r in rows
     }
-
-
-async def mark_projection_done(session: AsyncSession, task_id: uuid.UUID) -> None:
-    await session.execute(
-        update(SearchProjectionTask)
-        .where(SearchProjectionTask.id == task_id, SearchProjectionTask.done_at.is_(None))
-        .values(done_at=func.now())
-    )
 
 
 async def parent_member_states(
