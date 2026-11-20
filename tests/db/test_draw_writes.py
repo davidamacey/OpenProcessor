@@ -23,6 +23,7 @@ from src.db.repos import claims as claims_repo
 from src.db.session import async_session_factory, project_tx
 from src.domain import claim_builders
 from src.domain.claim_builders import ItemView
+from src.services.classes import registry as registry_module
 from src.services.curation.image_item_write import create_drawn_item
 from src.services.record.apply import apply
 from src.services.record.context import fold_context
@@ -79,8 +80,10 @@ class Seeded:
 
 
 @pytest.fixture
-def seeded(pg_env: Any, world: uuid.UUID) -> Seeded:
+def seeded(pg_env: Any, world: uuid.UUID, monkeypatch: pytest.MonkeyPatch) -> Seeded:
     """The bound project, with a registry of one class and one photo with one detected item, folded."""
+    # the draw reads the project's class registry; the autouse in-memory stand-in is replaced by the real one
+    monkeypatch.setattr(registry_module, '_registries', {})
     project = world
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
         conn.execute(

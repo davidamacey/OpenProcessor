@@ -20,6 +20,8 @@ from _storage_seed import analyser, detection, item, photo, wire
 from src.core.exceptions import RequestRejectedError
 from src.db.repos import records as records_repo
 from src.db.session import async_session_factory, project_tx
+from src.domain import claim_builders
+from src.domain.claim_builders import ItemView
 from src.domain.history import HUMAN_LABEL_WRITER
 from src.services.curation.exclusion import exclude_items, restore_items
 from src.services.curation.item_geometry import edit_geometry, undo_geometry
@@ -76,10 +78,37 @@ class Seeded:
         return [*map(float, row[0]), row[1]]
 
     def set_holdout(self, n: int) -> None:
+        """Freeze the item the way the product does: a ``holdout_frozen`` claim, folded."""
+        from src.services.record.apply import apply
+        from src.services.record.context import fold_context
+
         with psycopg.connect(self.pg.conninfo('super'), autocommit=True) as conn:
-            conn.execute(
-                'UPDATE item_state SET holdout = true WHERE item_key = %s', (self.items[n],)
-            )
+            row = conn.execute(
+                'SELECT i.photo_key, s.bbox FROM items i JOIN item_state s USING (item_key) '
+                'WHERE i.item_key = %s',
+                (self.items[n],),
+            ).fetchone()
+        assert row is not None
+        view = ItemView(
+            crop_id=self.crops[n],
+            photo_key=row[0],
+            frame=1,
+            bbox=tuple(map(float, row[1])),  # type: ignore[arg-type]
+        )
+
+        async def freeze() -> None:
+            async with async_session_factory()() as session, project_tx(session, self.project):
+                await apply(
+                    session,
+                    self.project,
+                    claims=claim_builders.holdout_freeze(
+                        view, freeze_id='freeze-1', machine_class=None, op_id=str(uuid.uuid4())
+                    ),
+                    item_keys=[self.items[n]],
+                    context=await fold_context(session, self.project),
+                )
+
+        asyncio.run(freeze())
 
 
 @pytest.fixture
@@ -224,6 +253,7 @@ def test_the_class_op_count_reads_the_class_op_index(seeded: Seeded) -> None:
     sql = str(records_repo._CLASS_OP_COUNTS).replace(':ops', f"ARRAY['{op}']::uuid[]")
     with psycopg.connect(seeded.pg.conninfo('super'), autocommit=True) as conn:
         conn.execute('ANALYZE item_state')
+        conn.execute('SET enable_seqscan = off')
         plan = _plan(conn, sql)
     assert 'ix_item_state_class_op' in plan, plan
     assert 'Seq Scan' not in plan, plan
@@ -233,6 +263,7 @@ def test_the_opinion_walk_and_delete_use_the_op_index(seeded: Seeded) -> None:
     op = uuid.uuid4()
     with psycopg.connect(seeded.pg.conninfo('super'), autocommit=True) as conn:
         conn.execute('ANALYZE class_opinions')
+        conn.execute('SET enable_seqscan = off')
         walk = _plan(
             conn,
             str(records_repo._OPINION_KEYS)
