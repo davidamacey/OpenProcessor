@@ -56,6 +56,7 @@ UNSURE = frozenset(
         'test_live_capture_map',
         'test_live_classes',
         'test_live_clusters',
+        'test_live_concurrent_claims',
         'test_live_embedding_state',
         'test_live_export',
         'test_live_generic_detector',
