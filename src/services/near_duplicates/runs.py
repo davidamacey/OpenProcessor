@@ -39,15 +39,6 @@ class CoreSource:
 
 
 @dataclass(frozen=True)
-class HoldoutFlags:
-    """The items index the holdout freeze flags (``test_holdout``): an item run's absorb reads and
-    flags the same store, so the guard never splits from the freeze it extends."""
-
-    client: AsyncOpenSearch
-    index: str
-
-
-@dataclass(frozen=True)
 class Env:
     """Everything a run needs: how to open a scoped session, the plan, and where vectors come from.
 
@@ -63,7 +54,6 @@ class Env:
     plan: LevelPlan
     job_id: uuid.UUID | None
     core: CoreSource | None = None
-    holdout: HoldoutFlags | None = None
 
 
 @dataclass(frozen=True)
@@ -125,21 +115,16 @@ async def write_and_flip(
         await repo.write_groups(session, run_id, 'leak', leak)
         run = await repo.get_run(session, run_id)
         assert run is not None  # inserted above
-        if env.plan.is_item:
-            assert env.project_id is not None  # an item run is always a project run
-            if env.holdout is None:
-                msg = 'an item-level run needs the holdout store its absorb flags'
-                raise RuntimeError(msg)
-            counters['holdout_absorbed'] = await absorb(
-                session,
-                env.holdout.client,
-                index=env.holdout.index,
-                project_id=env.project_id,
-                run_id=run_id,
-                leak=leak,
-            )
         await repo.flip_current(session, run, counters)
         await repo.prune_runs(session, env.project_id, env.plan.level, rules.KEPT_SUPERSEDED_RUNS)
+        if env.plan.is_item:
+            # After every run row: the absorb's item locks come last (lock order, absorb's doc).
+            assert env.project_id is not None  # an item run is always a project run
+            counters['holdout_absorbed'] = await absorb(
+                session, project_id=env.project_id, run_id=run_id, leak=leak
+            )
+            if counters['holdout_absorbed']:
+                await repo.finish_run(session, run_id, counters, status='current')
         if env.project_id is not None:  # a core run has no project stream to publish on
             await apublish(
                 'near_dup.run',

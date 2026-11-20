@@ -3,22 +3,19 @@
 from __future__ import annotations
 
 import uuid
-from typing import Any, cast
+from typing import Any
 
 import psycopg
 import pytest
 
-from src.core.exceptions import RequestRejectedError
 from src.services.near_duplicates import holdout
 from src.services.near_duplicates.build import full_build
 
 from .engine import Library, basis, make_env, make_library, near
-from .fake_opensearch import FakeNearDupOpenSearch
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound')]
 
-ITEMS = 'op_prj_nd__items'
 GROUPS = {'i1': 0, 'i2': 0, 'i3': 0, 'i4': 1, 'i5': 1, 'i6': 2}
 """Which direction each item (and its photo) stands in: i1, i2, i3 are crops of one vehicle seen in
 three frames, i4 and i5 are near-duplicates of each other, i6 is alone."""
@@ -32,52 +29,21 @@ def _vectors(dim: int) -> dict[str, list[float]]:
     }
 
 
-class _SeqNoOpenSearch(FakeNearDupOpenSearch):
-    """The stand-in with the ``_seq_no`` an OCC write reads, and a conflict switch."""
-
-    conflict: set[str] = set()
-
-    async def mget(
-        self, *, body: dict[str, Any], index: str | None = None, **kw: Any
-    ) -> dict[str, Any]:
-        if 'ids' in body:
-            return await super().mget(index=index or '', body=body, **kw)
-        out = []
-        for ref in body['docs']:
-            source = self.docs[ref['_index']].get(ref['_id'])
-            out.append(
-                {'_id': ref['_id'], 'found': source is not None, '_source': source,
-                 '_seq_no': 1, '_primary_term': 1}
-            )  # fmt: skip
-        return {'docs': out}
-
-    async def bulk(self, *, body: list[dict[str, Any]], **kw: Any) -> dict[str, Any]:
-        keep, items = [], []
-        for action, payload in zip(body[::2], body[1::2], strict=True):
-            if action['update']['_id'] in self.conflict:
-                items.append({'update': {'status': 409}})
-            else:
-                keep += [action, payload]
-        done = await super().bulk(body=keep, **kw)
-        return {'items': items + done['items']}
-
-
-async def _built(pg, project) -> tuple[Any, Library, _SeqNoOpenSearch]:
+async def _built(pg, project) -> tuple[Any, Library]:
     """Photos p1..p6 and one item i1..i6 on each; the image level is built first (the item level
-    groups inside its leak groups). The client holds the flags the freeze writes, by crop id."""
+    groups inside its leak groups)."""
     lib = await make_library(pg, project)
     lib.add_photos({f'p{n}': v for n, v in enumerate(_vectors(lib.frame.dim).values(), 1)})
     items = _vectors(lib.item.dim)
     lib.add_items({name: (f'p{n}', v, 'car') for n, (name, v) in enumerate(items.items(), 1)})
     await full_build(await make_env(pg, lib))
-    client = _SeqNoOpenSearch({ITEMS: {lib.crop_wire(n): {} for n in items}})
-    env = await make_env(pg, lib, level='item', holdout=client, holdout_index=ITEMS)
+    env = await make_env(pg, lib, level='item')
     await full_build(env)
-    return env, lib, client
+    return env, lib
 
 
 async def test_a_near_duplicate_of_a_selected_item_is_held_out_and_counted(pg, project) -> None:
-    env, lib, _ = await _built(pg, project)
+    env, lib = await _built(pg, project)
     async with env.scope() as session:
         closure = await holdout.leak_closure(session, project, {lib.crop_wire('i1')})
 
@@ -88,7 +54,7 @@ async def test_a_near_duplicate_of_a_selected_item_is_held_out_and_counted(pg, p
 
 
 async def test_the_moves_and_the_freeze_record_are_written(pg, project) -> None:
-    env, lib, _ = await _built(pg, project)
+    env, lib = await _built(pg, project)
     async with env.scope() as session:
         closure = await holdout.leak_closure(session, project, {lib.crop_wire('i1')})
         freeze_id = _make_freeze(pg, project)
@@ -116,7 +82,7 @@ async def test_the_moves_and_the_freeze_record_are_written(pg, project) -> None:
 
 
 async def test_an_item_without_a_near_duplicate_moves_nothing(pg, project) -> None:
-    env, lib, _ = await _built(pg, project)
+    env, lib = await _built(pg, project)
     async with env.scope() as session:
         closure = await holdout.leak_closure(session, project, {lib.crop_wire('i6')})
     assert closure.moves == ()
@@ -129,22 +95,6 @@ async def test_a_project_without_an_item_run_moves_nothing(project, pg_registry)
         closure = await holdout.leak_closure(session, project, {uuid.uuid4().hex})
     assert closure.moves == ()
     assert closure.item_run_id is None
-
-
-async def test_the_flag_goes_through_the_occ_writer(pg, project) -> None:
-    client = _SeqNoOpenSearch({ITEMS: {n: {} for n in ('i1', 'i2', 'i3')}})
-    await holdout.flag_held_out(cast('Any', client), ITEMS, ['i1', 'i2'])
-    assert client.docs[ITEMS]['i1']['test_holdout'] is True
-    assert client.docs[ITEMS]['i2']['test_holdout'] is True
-    assert 'test_holdout' not in client.docs[ITEMS]['i3']
-
-
-async def test_a_conflicting_write_refuses_the_freeze() -> None:
-    client = _SeqNoOpenSearch({ITEMS: {n: {} for n in ('i1', 'i2', 'i3')}})
-    client.conflict = {'i2'}
-    with pytest.raises(RequestRejectedError) as raised:
-        await holdout.flag_held_out(cast('Any', client), ITEMS, ['i1', 'i2'])
-    assert raised.value.status_code == 502
 
 
 def _make_freeze(pg, project):

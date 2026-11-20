@@ -25,7 +25,7 @@ from src.services.near_duplicates import status
 from src.services.near_duplicates.core_group import core_env
 from src.services.near_duplicates.plan import LevelPlan
 from src.services.near_duplicates.profiles import active_profile
-from src.services.near_duplicates.runs import Env, HoldoutFlags
+from src.services.near_duplicates.runs import Env
 from src.services.projects.store import run_repo
 
 from .conftest import scope_for
@@ -260,16 +260,8 @@ async def seed_images(
     return lib
 
 
-async def make_env(
-    pg: Any,
-    lib: Library,
-    *,
-    level: str = 'image',
-    holdout: FakeNearDupOpenSearch | None = None,
-    holdout_index: str = '',
-) -> Env:
-    """The run environment of a project level over the record. ``holdout`` is the store an item
-    run's absorb reads and flags (interim, until the freeze moves onto the record)."""
+async def make_env(pg: Any, lib: Library, *, level: str = 'image') -> Env:
+    """The run environment of a project level over the record."""
     scope = scope_for(lib.project)
     async with scope() as session:
         profile = await active_profile(session, lib.project)
@@ -279,7 +271,6 @@ async def make_env(
         profile=profile,
         plan=level_plan_of(lib.item if level == 'item' else lib.frame, level),
         job_id=make_job(pg, lib.project),
-        holdout=None if holdout is None else HoldoutFlags(holdout, holdout_index),  # type: ignore[arg-type]
     )
 
 

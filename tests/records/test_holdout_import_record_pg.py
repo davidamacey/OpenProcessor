@@ -12,9 +12,10 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.config.project_context import current_project_id
+from src.db.repos.near_dup_holdout import _COHORT_SQL
 from src.db.repos.records import current_holdout_freeze, freeze_holdout, list_holdout_freezes
 from src.db.session import project_tx
-from src.services.curation.holdout import build_cohort_query, forget_freeze, record_standing_freeze
+from src.services.curation.holdout import forget_freeze, record_standing_freeze
 
 
 if TYPE_CHECKING:
@@ -103,8 +104,10 @@ async def test_undoing_an_import_drops_its_row_and_never_the_current_freeze(sess
 
 
 def test_the_curated_cohort_never_samples_imported_labels() -> None:
-    filters = build_cohort_query()['bool']['filter']
-    assert {'term': {'class_source': 'human'}} in filters
+    """The statement (its behaviour on rows: tests/db/test_holdout_freeze.py)."""
+    sql = str(_COHORT_SQL)
+    assert "class_source = 'human'" in sql
+    assert 'class_validated' in sql
 
 
 @pytest.fixture

@@ -48,7 +48,7 @@ def _lock_key(pg, project) -> int:
 
 
 async def test_a_deleted_item_is_dropped_from_its_group_by_the_next_rescore(pg, project) -> None:
-    env, lib, _ = await _built(pg, project)
+    env, lib = await _built(pg, project)
     gone, partner = lib.items['i5'], lib.items['i4']  # i4 and i5 are a near-duplicate pair
     assert {gone, partner} <= _members(pg, project, 'item')
 

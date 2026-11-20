@@ -16,6 +16,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from src.db.repos.class_counts import ClassCountRow
 from src.services.curation import dataset_thresholds as thresholds
 from src.services.curation.class_counts import ClassCounts
 
@@ -117,38 +118,39 @@ def _classes_client(monkeypatch: pytest.MonkeyPatch, counts: ClassCounts) -> Tes
     return TestClient(app)
 
 
-def _client(monkeypatch: pytest.MonkeyPatch, search_resp: dict[str, Any]) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+def _holdout_client(
+    monkeypatch: pytest.MonkeyPatch, total: int, rows: list[ClassCountRow]
+) -> TestClient:
+    """``/test_holdout/stats`` over fixed summary reads (the statements:
+    tests/db/test_holdout_freeze.py)."""
+    import uuid
+    from contextlib import asynccontextmanager
 
-    fake = AsyncMock()
-    fake.search = AsyncMock(return_value=search_resp)
-    fake.count = AsyncMock(return_value={'count': 0})
-    monkeypatch.setattr('src.routers.curation.get_class_registry', _Reg)
+    from src.core.db_session import get_db
+    from src.routers.curation import router as curation_router
+    from src.services.curation import holdout_freeze
+
+    async def no_session() -> Any:
+        yield None
+
+    @asynccontextmanager
+    async def no_tx(*_a: Any) -> Any:
+        yield
+
+    monkeypatch.setattr(holdout_freeze, 'current_project_id', lambda: uuid.uuid4())
+    monkeypatch.setattr(holdout_freeze, 'project_tx', no_tx)
+    monkeypatch.setattr(holdout_freeze, 'holdout_total', AsyncMock(return_value=total))
+    monkeypatch.setattr(holdout_freeze, 'class_count_rows', AsyncMock(return_value=rows))
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
+    app.dependency_overrides[get_db] = no_session
     return TestClient(app)
 
 
-def _client_with_fake(
-    monkeypatch: pytest.MonkeyPatch, search_resp: dict[str, Any]
-) -> tuple[TestClient, AsyncMock]:
-    """Same wiring as :func:`_client`, but also hands back the fake so a
-    test can assert on the request body it was called with."""
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-
-    fake = AsyncMock()
-    fake.search = AsyncMock(return_value=search_resp)
-    fake.count = AsyncMock(return_value={'count': 0})
-    monkeypatch.setattr('src.routers.curation.get_class_registry', _Reg)
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
-    return TestClient(app), fake
+def _count(class_id: int, holdout: int) -> ClassCountRow:
+    return ClassCountRow(class_id, holdout + 5, holdout + 2, holdout, 0, holdout)
 
 
 def test_stats_classes_serves_adequacy_and_aug_target(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -229,30 +231,24 @@ def test_classes_has_no_cluster_aggregation(monkeypatch: pytest.MonkeyPatch) -> 
 
 
 def test_holdout_stats_flags_deficient_classes(monkeypatch: pytest.MonkeyPatch) -> None:
-    resp = {
-        'hits': {'total': {'value': 12}},
-        'aggregations': {
-            'by_class': {'buckets': [{'key': 1, 'doc_count': 9}, {'key': 2, 'doc_count': 3}]}
-        },
-    }
-    r = _client(monkeypatch, resp).get('/curation/projects/default/test_holdout/stats')
+    rows = [_count(2, 3), _count(1, 9), _count(4, 0)]
+    r = _holdout_client(monkeypatch, 12, rows).get('/curation/projects/default/test_holdout/stats')
     assert r.status_code == 200, r.text
     body = r.json()
+    assert body['total'] == 12
     assert body['min_test_per_class'] == thresholds.MIN_TEST_CROPS_PER_CLASS
-    assert {b['key']: b['deficient'] for b in body['by_class']} == {1: False, 2: True}
+    assert body['by_class'] == [
+        {'key': 1, 'doc_count': 9, 'deficient': False},
+        {'key': 2, 'doc_count': 3, 'deficient': True},
+    ]
 
 
-def test_holdout_stats_tracks_total_hits(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Without track_total_hits, OpenSearch silently caps the
-    reported total at 10000 even when more docs match -- add it to the
-    request so /test_holdout/stats never lies about the real count."""
-    resp = {
-        'hits': {'total': {'value': 12}},
-        'aggregations': {'by_class': {'buckets': []}},
-    }
-    client, fake = _client_with_fake(monkeypatch, resp)
-    r = client.get('/curation/projects/default/test_holdout/stats')
+def test_holdout_stats_total_is_the_summary_total_not_the_listed_rows(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The total comes from its own read, so a count past what a list would hold is never capped."""
+    r = _holdout_client(monkeypatch, 25_000, [_count(1, 3)]).get(
+        '/curation/projects/default/test_holdout/stats'
+    )
     assert r.status_code == 200, r.text
-
-    body = fake.search.call_args.kwargs['body']
-    assert body['track_total_hits'] is True
+    assert r.json()['total'] == 25_000

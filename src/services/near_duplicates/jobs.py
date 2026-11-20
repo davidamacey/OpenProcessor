@@ -12,12 +12,11 @@ import uuid
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
-from src.config.curation_accessors import items_index
 from src.services.jobs.bound import bound_job_project
 from src.services.near_duplicates import build, chain, rescore
 from src.services.near_duplicates.plan import level_plan
 from src.services.near_duplicates.profiles import active_profile
-from src.services.near_duplicates.runs import Env, HoldoutFlags
+from src.services.near_duplicates.runs import Env
 
 
 if TYPE_CHECKING:
@@ -33,16 +32,8 @@ async def job_env(ctx: JobContext, level: str) -> AsyncIterator[Env]:
         async with ctx.session() as session:
             profile = await active_profile(session, project_id)
         plan = await level_plan(profile, level)
-        holdout = (
-            HoldoutFlags(await ctx.client('opensearch'), items_index()) if plan.is_item else None
-        )
         yield Env(
-            scope=ctx.session,
-            project_id=project_id,
-            profile=profile,
-            plan=plan,
-            job_id=ctx.job_id,
-            holdout=holdout,
+            scope=ctx.session, project_id=project_id, profile=profile, plan=plan, job_id=ctx.job_id
         )
 
 
