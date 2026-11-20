@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from _object_front_fake import ObjectFront
+    from _record_fake import Record
     from fastapi.testclient import TestClient
 
 pytestmark = pytest.mark.integration
@@ -90,16 +91,16 @@ def test_outside_the_allow_list_is_refused_without_a_fetch(
 
 
 def test_ingest_stores_the_reference_and_a_restored_version_is_not_downloaded_again(
-    client: TestClient, store: FakeObjectStore, opensearch: FakeOpenSearch
+    client: TestClient, store: FakeObjectStore, record_rows: Record
 ) -> None:
     items = _items(store, 'in/a0.jpg', 'in/a1.jpg')
     first = client.post(URL, json={'items': items, 'source': 's3_test'})
     assert first.status_code == 200, first.text
     assert first.json()['summary']['successful'] == 2
     expected = {store.ref('imgs', k).to_uri() for k in ('in/a0.jpg', 'in/a1.jpg')}
-    assert {d['source_identifier'] for d in opensearch.images.values()} == expected
+    assert {p.source_identifier for p in record_rows.photos.values()} == expected
     assert {r['source_identifier'] for r in first.json()['results']} == expected
-    assert {d['source'] for d in opensearch.images.values()} == {'s3_test'}
+    assert {p.source for p in record_rows.photos.values()} == {'s3_test'}
 
     gets = len(store.get_calls)
     again = client.post(URL, json={'items': items})
@@ -109,7 +110,7 @@ def test_ingest_stores_the_reference_and_a_restored_version_is_not_downloaded_ag
 
 
 def test_the_front_lands_and_keeps_only_the_objects_not_already_stored(
-    client: TestClient, store: FakeObjectStore, front: ObjectFront, opensearch: FakeOpenSearch
+    client: TestClient, store: FakeObjectStore, front: ObjectFront, record_rows: Record
 ) -> None:
     client.post(URL, json={'items': _items(store, 'in/a0.jpg')})
     both = client.post(URL, json={'items': _items(store, 'in/a0.jpg', 'in/a1.jpg')})
@@ -119,15 +120,15 @@ def test_the_front_lands_and_keeps_only_the_objects_not_already_stored(
     keeps = [keys for call, keys in front.calls if call == 'keep']
     assert len(keeps) == 2
     assert all(key.startswith('landing/12/') for batch in keeps for key in batch)
-    stored = {d['image_path'] for d in opensearch.images.values()}
-    assert all(path.startswith(f'{front.store_dir}/projects/12/originals/') for path in stored)
+    stored = {p.source_identifier for p in record_rows.photos.values()}
+    assert stored == {store.ref('imgs', k).to_uri() for k in ('in/a0.jpg', 'in/a1.jpg')}
 
 
 def test_an_unreachable_front_is_a_retryable_503_and_stores_nothing(
     client: TestClient,
     store: FakeObjectStore,
     front: ObjectFront,
-    opensearch: FakeOpenSearch,
+    record_rows: Record,
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.clients.photo_path import PhotoPathUnavailableError
@@ -139,7 +140,7 @@ def test_an_unreachable_front_is_a_retryable_503_and_stores_nothing(
     resp = client.post(URL, json={'items': _items(store, 'in/a0.jpg')})
     assert resp.status_code == 503
     assert 'Retry-After' in resp.headers
-    assert opensearch.images == {}
+    assert record_rows.photos == {}
 
 
 def test_each_failure_is_classified_and_the_rest_of_the_batch_succeeds(
