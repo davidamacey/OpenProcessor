@@ -17,12 +17,6 @@ if TYPE_CHECKING:
     from pathlib import Path
 
 
-def test_an_uncountable_backlog_warns_instead_of_claiming_idle() -> None:
-    check = ingest_idle_check(None, ['curation-detection-worker'])
-    assert check.severity == 'warn'
-    assert 'could not be counted' in check.message
-
-
 def test_a_counted_backlog_keeps_its_two_outcomes() -> None:
     assert ingest_idle_check(0, ['w']).severity == 'ok'
     busy = ingest_idle_check(7, ['w'])

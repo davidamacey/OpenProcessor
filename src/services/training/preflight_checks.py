@@ -88,21 +88,10 @@ class PreflightReport(BaseModel):
 MIN_FREE_DISK_GB = 50
 
 
-def ingest_idle_check(pending: int | None, stopped: Sequence[str]) -> PreflightCheck:
+def ingest_idle_check(pending: int, stopped: Sequence[str]) -> PreflightCheck:
     """The ``ingest_idle`` check for a claim that stops ``stopped`` containers.
-    An uncountable backlog warns: it must not read as "no ingest backlog"."""
+    ``pending`` is exact (the region summary); a database failure raises before this runs."""
     stopped_names = ', '.join(stopped)
-    if pending is None:
-        return PreflightCheck(
-            name='ingest_idle',
-            severity='warn',
-            message=(
-                'pending ingest could not be counted. This run stops '
-                f'{stopped_names}, which pauses any region detection/verification still '
-                'in flight until the run finishes (it auto-resumes afterward).'
-            ),
-            detail={'stops_containers': list(stopped)},
-        )
     if pending > 0:
         return PreflightCheck(
             name='ingest_idle',

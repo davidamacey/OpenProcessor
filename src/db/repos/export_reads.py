@@ -22,7 +22,7 @@ import json
 import os
 from typing import TYPE_CHECKING, Any, Final
 
-from sqlalchemy import and_, func, select, text, true
+from sqlalchemy import func, literal_column, select, text, true
 from sqlalchemy.orm import aliased
 
 from src.db.models.classes import ProjectClass
@@ -127,9 +127,17 @@ async def last_item_change(session: AsyncSession, project_id: uuid.UUID) -> dt.d
 
 
 def _manifest_statement(cohort: Select[Any]) -> Select[Any]:
-    """The cohort with what a manifest row holds, in ``item_key`` order (``item_state`` is read by its
-    primary key through the cohort; the photo, class and provenance rows are joined by their keys)."""
-    c = cohort.subquery('c')
+    """The cohort with what a manifest row holds, in ``item_key`` order.
+
+    The cohort is ordered alone, in a subquery the planner cannot pull up (narrow rows, before any
+    join), and every other row is a lateral probe with ``LIMIT 1`` (``photos`` by primary key, the
+    class by its key, the provenance and the photo's items by ``photo_key``). A lateral with a
+    limit is not pulled up either, so the plan is a nested loop in the cohort's order and no joined
+    set is ever sorted.
+    """
+    # OFFSET 0 is the documented fence (PostgreSQL docs, "Subquery expressions" / planner): without
+    # it the planner pulls the subquery up and drops its ORDER BY to sort the joined set instead
+    c = cohort.order_by(cohort.selected_columns.item_key).offset(literal_column('0')).subquery('c')
     o = aliased(ItemStateRow, name='o')
     photo_items = (
         select(func.count())
@@ -145,27 +153,38 @@ def _manifest_statement(cohort: Select[Any]) -> Select[Any]:
         .correlate(c)
         .lateral('pv')
     )
+    photo = (
+        select(Photo.image_id, Photo.storage_key)
+        .where(Photo.photo_key == c.c.photo_key)
+        .limit(1)
+        .correlate(c)
+        .lateral('ph')
+    )
+    cls = (
+        select(ProjectClass.name)
+        .where(ProjectClass.project_id == c.c.project_id, ProjectClass.class_id == c.c.class_id)
+        .limit(1)
+        .correlate(c)
+        .lateral('cl')
+    )
     return (
         select(
             c.c.photo_key,
             c.c.item_key,
-            Photo.image_id,
+            photo.c.image_id,
             c.c.crop_id,
-            Photo.storage_key,
+            photo.c.storage_key,
             c.c.bbox,
             c.c.class_id,
-            ProjectClass.name.label('class_name'),
+            cls.c.name.label('class_name'),
             c.c.holdout,
             pv.c.dataset_split,
             pv.c.source_stem,
             photo_items.label('photo_items'),
         )
         .select_from(c)
-        .join(Photo, Photo.photo_key == c.c.photo_key)
-        .outerjoin(
-            ProjectClass,
-            and_(ProjectClass.project_id == c.c.project_id, ProjectClass.class_id == c.c.class_id),
-        )
+        .join(photo, true())
+        .join(cls, true(), isouter=True)
         .join(pv, true(), isouter=True)
         .order_by(c.c.item_key)
     )

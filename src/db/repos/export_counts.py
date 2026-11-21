@@ -2,8 +2,8 @@
 
 The export status, the dataset checklist and the training preflight read the same selection as
 the export (:func:`~src.db.repos.export_reads.export_cohort`), so they cannot disagree with it
-about what is exportable. With no narrowing the count is the sum of ``sum_items_now`` (its primary
-key range, no scan of ``item_state``); a narrowed export counts its cohort up to the guard's cap.
+about what is exportable: the count is the cohort's rows up to the guard's cap, a lower bound
+(``capped``) beyond it. The summary ``sum_items_now`` only answers "nothing validated" cheaply.
 """
 
 from __future__ import annotations
@@ -26,8 +26,8 @@ if TYPE_CHECKING:
 
     from src.domain.item_filter import ItemFilter
 
-# Validated items a person has not set aside. The summary holds no review dismissal, so a
-# validated item that was dismissed is counted here: the export itself refuses an empty manifest.
+# Validated items a person has not excluded: an upper bound of the cohort (the summary holds no
+# review dismissal), so it only settles "nothing to export".
 EXPORTABLE_SUMMARY_SQL = text(
     'SELECT coalesce(sum(n), 0)::bigint FROM sum_items_now '
     'WHERE project_id = :project AND class_validated AND NOT excluded'
@@ -45,12 +45,16 @@ PENDING_STATUSES = [
     RegionStatus.PENDING_DETECTION.value,
     RegionStatus.PENDING_VERIFICATION.value,
 ]
+# The lateral probe fixes the plan: each unclassed item looks up its photo's items by
+# ``ix_item_state_photo_rank`` and the outer ``LIMIT`` stops the walk. A hash semi join would read
+# every validated item of the project before the first row.
 _UNLABELED_ON_EXPORTABLE = (
-    'SELECT count(*) FROM (SELECT 1 FROM item_state u '
+    'SELECT count(*) FROM (SELECT 1 FROM item_state u CROSS JOIN LATERAL ('
+    'SELECT 1 FROM item_state v WHERE v.photo_key = u.photo_key '
+    'AND v.project_id = :project AND {exportable} LIMIT 1) x '
     'WHERE u.project_id = :project AND u.class_id IS NULL AND NOT u.class_validated '
     'AND NOT u.excluded AND NOT u.holdout AND u.review_dismissed_at IS NULL '
-    'AND EXISTS (SELECT 1 FROM item_state v WHERE v.photo_key = u.photo_key '
-    'AND v.project_id = :project AND {exportable}) LIMIT :limit) c'
+    'LIMIT :limit) c'
 )
 
 
@@ -69,10 +73,15 @@ async def count_exportable(
     item_filter: ItemFilter | None = None,
     cap: int = TOTAL_CAP,
 ) -> Total:
-    """What an export would select: exact from the summary with no narrowing, else capped."""
+    """What an export would write: the cohort's rows, counted to ``cap`` (``capped`` says at least
+    ``cap``). With no narrowing a project the summary shows holds nothing exportable is exactly 0
+    without reading ``item_state``: the summary holds every validated item, the cohort fewer."""
     if not _narrowed(item_filter):
-        n = (await session.execute(EXPORTABLE_SUMMARY_SQL, {'project': project_id})).scalar_one()
-        return Total.exact(int(n))
+        upper = (
+            await session.execute(EXPORTABLE_SUMMARY_SQL, {'project': project_id})
+        ).scalar_one()
+        if not upper:
+            return Total.exact(0)
     cohort = await export_cohort(session, project_id, item_filter)
     n, capped = await count_export_cohort(session, cohort, cap)
     return Total(n, capped=capped)

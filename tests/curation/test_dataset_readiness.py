@@ -75,6 +75,7 @@ def _facts(**over: Any) -> ReadinessFacts:
         'audit': GOOD_AUDIT,
         'near_dup_stale': [],
         'unlabeled_on_exportable': 0,
+        'unlabeled_capped': False,
         'export': ('ok', 'export was built from the current items index'),
     }
     return ReadinessFacts(**{**base, **over})
@@ -193,10 +194,19 @@ def test_stale_near_duplicate_groups_warn_and_current_ones_do_not() -> None:
     assert _check(build_readiness(_facts()), 'near_duplicates').severity == 'ok'
 
 
-@pytest.mark.parametrize(('n', 'severity'), [(0, 'ok'), (31, 'warn'), (None, 'warn')])
-def test_unlabelled_objects_on_exportable_photos(n: int | None, severity: str) -> None:
+@pytest.mark.parametrize(('n', 'severity'), [(0, 'ok'), (31, 'warn')])
+def test_unlabelled_objects_on_exportable_photos(n: int, severity: str) -> None:
     check = _check(build_readiness(_facts(unlabeled_on_exportable=n)), 'unlabeled_objects')
-    assert (check.severity, check.count) == (severity, n)
+    assert (check.severity, check.count, check.count_capped) == (severity, n, False)
+
+
+def test_a_capped_unlabelled_count_is_served_as_its_lower_bound() -> None:
+    check = _check(
+        build_readiness(_facts(unlabeled_on_exportable=10_000, unlabeled_capped=True)),
+        'unlabeled_objects',
+    )
+    assert (check.severity, check.count, check.count_capped) == ('warn', 10_000, True)
+    assert check.message.startswith('At least 10,000 ')
 
 
 def test_the_export_check_says_none_stale_or_current() -> None:

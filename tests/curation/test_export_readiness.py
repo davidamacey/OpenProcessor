@@ -63,7 +63,7 @@ async def test_export_with_only_unregistered_classes_refuses(tmp_path: Path) -> 
 
 # the export's retention prune and item space are read from PostgreSQL
 @pytest.mark.db
-@pytest.mark.usefixtures('world')
+@pytest.mark.usefixtures('export_store', 'world')
 @pytest.mark.asyncio
 async def test_export_manifest_records_the_dataset_export_id(tmp_path: Path) -> None:
     service = _service(tmp_path, [manifest_row('a', 0)])

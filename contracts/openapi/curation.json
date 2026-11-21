@@ -29323,6 +29323,12 @@
             "description": "The number the message is about; null when none.",
             "title": "Count"
           },
+          "count_capped": {
+            "default": false,
+            "description": "`count` stopped at the counting cap: there are at least that many.",
+            "title": "Count Capped",
+            "type": "boolean"
+          },
           "id": {
             "title": "Id",
             "type": "string"

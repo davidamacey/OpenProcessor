@@ -1,7 +1,7 @@
 """The export's readiness counts on a real database (pending the wave run).
 
 A project of 20,000 photos with one item each, half validated, five classes (``seed_items``);
-``ANALYZE`` runs in the seed and no planner option is set. The values are compared with a count
+``ANALYZE`` runs in the seed. The values are compared with a count
 over ``item_state``; the plan tests (pattern of ``test_events_cursor.py``) read ``EXPLAIN``: the
 unfiltered count reads the summary and never ``item_state``, the unlabeled-object count reads the
 partial review index and the photo index with no sequential scan of ``item_state``.
@@ -10,16 +10,21 @@ partial review index and the photo index with no sequential scan of ``item_state
 from __future__ import annotations
 
 import uuid
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _item_read_support import new_project, seed_items
+from _item_read_support import fill_item_summary, new_project, seed_items
 from sqlalchemy import text
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos import export_counts as repo
+from src.db.repos.export_reads import export_cohort, write_export_manifest
 from src.db.session import async_session_factory, project_tx
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
@@ -29,9 +34,9 @@ UNLABELED_PHOTOS = 2_000
 
 
 @pytest.fixture(scope='module')
-def world(pg_env: Any) -> tuple[Any, uuid.UUID]:
+def world(pg: Any) -> tuple[Any, uuid.UUID]:
     """The project, with an unclassed second item on each of the first photos."""
-    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         project = new_project(conn)
         seed_items(conn, project, PHOTOS)
         conn.execute(
@@ -49,7 +54,7 @@ def world(pg_env: Any) -> tuple[Any, uuid.UUID]:
             ('{0,0,1,1}', project),
         )
         conn.execute('ANALYZE item_state')
-    return pg_env, project
+    return pg, project
 
 
 def _scalar(pg: Any, sql: str, *params: Any) -> Any:
@@ -60,6 +65,10 @@ def _scalar(pg: Any, sql: str, *params: Any) -> Any:
 def _plan(pg: Any, statement: Any) -> str:
     sql = statement.compile(dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True})
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        # 20,000 rows is under the size where the planner prefers an index over a scan: switching
+        # sequential scans off asks whether an index CAN serve the statement (the 10-million seed
+        # of the gate asks whether the planner chooses it)
+        conn.execute('SET enable_seqscan = off')
         return '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {sql}'))
 
 
@@ -68,13 +77,48 @@ async def test_the_unfiltered_count_is_the_validated_items_not_set_aside(world: 
     pg, project = world
     truth = _scalar(
         pg,
-        'SELECT count(*) FROM item_state WHERE project_id = %s AND class_validated AND NOT excluded',
+        'SELECT count(*) FROM item_state WHERE project_id = %s AND class_validated AND NOT excluded '
+        'AND review_dismissed_at IS NULL',
         project,
     )
     async with async_session_factory()() as session, project_tx(session, project):
         total = await repo.count_exportable(session, project)
     assert (total.n, total.capped) == (truth, False)
     assert truth > 0
+
+
+@pytest.mark.asyncio
+async def test_the_count_equals_the_manifest_rows_with_a_dismissed_and_an_excluded_item(
+    world: Any, tmp_path: Path
+) -> None:
+    pg, _ = world
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        project = new_project(conn)
+        seed_items(conn, project, 300)
+        conn.execute(
+            'UPDATE item_state SET review_dismissed_at = now() WHERE item_key IN ('
+            'SELECT item_key FROM item_state WHERE project_id = %s AND class_validated '
+            'ORDER BY item_key LIMIT 7)',
+            (project,),
+        )
+        conn.execute(
+            'UPDATE item_state SET excluded = true WHERE item_key IN ('
+            'SELECT item_key FROM item_state WHERE project_id = %s AND class_validated '
+            'AND review_dismissed_at IS NULL ORDER BY item_key LIMIT 5)',
+            (project,),
+        )
+        fill_item_summary(conn, project)
+    async with async_session_factory()() as session:
+        async with project_tx(session, project):
+            total = await repo.count_exportable(session, project)
+            cohort = await export_cohort(session, project, None)
+        async with project_tx(session, project):
+            written = await write_export_manifest(session, cohort, tmp_path / 'm.jsonl')
+    assert (total.n, total.capped) == (written, False)
+    validated = _scalar(
+        pg, 'SELECT count(*) FROM item_state WHERE project_id = %s AND class_validated', project
+    )
+    assert written == validated - 7 - 5 > 0
 
 
 @pytest.mark.asyncio
@@ -126,6 +170,16 @@ def test_the_unfiltered_count_reads_the_summary_and_never_item_state(world: Any)
     plan = _plan(pg, repo.EXPORTABLE_SUMMARY_SQL.bindparams(project=project))
     assert 'sum_items' in plan, plan
     assert 'item_state' not in plan, plan
+
+
+@pytest.mark.asyncio
+async def test_the_cohort_count_is_a_limited_read_of_the_projects_items(world: Any) -> None:
+    pg, project = world
+    async with async_session_factory()() as session, project_tx(session, project):
+        cohort = await export_cohort(session, project, None)
+    plan = _plan(pg, cohort.limit(10_001))
+    assert 'Limit' in plan, plan
+    assert 'Seq Scan on item_state' not in plan, plan
 
 
 def test_the_unlabeled_count_reads_indexes_and_never_scans_item_state(world: Any) -> None:

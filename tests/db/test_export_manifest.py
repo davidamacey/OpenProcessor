@@ -1,12 +1,11 @@
 """The export manifest on a real database (pending the wave run).
 
 The writer runs as the application role over a project of 20,000 photos with one item each, half
-validated; ``ANALYZE`` runs inside the fixture and no planner option is set. The first group reads
-the file back against the table, the second shows one snapshot while labelling goes on and no
-transaction left open, the third reads ``EXPLAIN`` of the statements (pattern of
-``test_events_cursor.py``): the cursor walks ``item_state`` by its primary key in ``item_key`` order
-with no sort of the joined set, the readiness count with no narrowing reads ``sum_items_now``, and no
-statement reads ``item_state`` sequentially.
+validated; ``ANALYZE`` runs inside the fixture. The first group reads the file back against the
+table, the second shows one snapshot while labelling goes on and no transaction left open, the
+third reads ``EXPLAIN`` of the statements (pattern of ``test_events_cursor.py``, sequential scans
+off because the table is small): the cursor is a nested loop of index probes in ``item_key`` order
+and no joined set is sorted, and no statement reads ``item_state`` sequentially.
 """
 
 from __future__ import annotations
@@ -33,12 +32,20 @@ PHOTOS = 20_000
 
 
 @pytest.fixture(scope='module')
-def world(pg_env: Any) -> tuple[Any, uuid.UUID]:
-    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+def world(pg: Any) -> tuple[Any, uuid.UUID]:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         project = new_project(conn)
         seed_items(conn, project, PHOTOS)
+        conn.execute(
+            'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, 5)', (project,)
+        )
+        conn.execute(
+            'INSERT INTO project_classes (project_id, class_id, name, name_key) '
+            "SELECT %s, g, 'class ' || g, 'class_' || g FROM generate_series(0, 4) g",
+            (project,),
+        )
         conn.execute('ANALYZE photos')
-    return pg_env, project
+    return pg, project
 
 
 def _scalar(pg: Any, sql: str, *params: Any) -> Any:
@@ -207,9 +214,30 @@ async def test_no_transaction_stays_open_once_the_manifest_is_written(
     )
 
 
+def _sorted_lines(plan: str) -> list[str]:
+    """The text of everything under each ``Sort`` node of ``plan`` (its subtree), one string each."""
+    lines = plan.splitlines()
+    found: list[str] = []
+    for i, line in enumerate(lines):
+        if 'Sort' not in line.split('(')[0] or 'Sort Key' in line:
+            continue
+        depth = len(line) - len(line.lstrip(' ->'))
+        subtree = [line]
+        for below in lines[i + 1 :]:
+            if len(below) - len(below.lstrip(' ->')) <= depth:
+                break
+            subtree.append(below)
+        found.append('\n'.join(subtree[1:]))
+    return found
+
+
 def _explain(pg: Any, statement: Any) -> str:
     compiled = statement.compile(dialect=postgresql.dialect())
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        # 20,000 rows is under the size where the planner prefers an index to a scan: with
+        # sequential scans off the question is whether an index CAN serve the statement (the
+        # 10-million seed of the gate asks whether the planner chooses it)
+        conn.execute('SET enable_seqscan = off')
         return '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {compiled}', compiled.params))
 
 
@@ -219,8 +247,9 @@ async def test_the_manifest_cursor_reads_item_state_by_its_key_without_a_sort(wo
     async with async_session_factory()() as session, project_tx(session, project):
         cohort = await repo.export_cohort(session, project, None)
     plan = _explain(pg, repo._manifest_statement(cohort))
-    assert not re.search(r'\bSort\b', plan), plan
-    assert 'item_state_pkey' in plan, plan
+    for node in _sorted_lines(plan):  # a sort, if any, holds the cohort alone
+        assert not re.search(r'Join|Nested Loop', node), plan
+    assert 'pk_photos' in plan, plan
     assert 'ix_item_state_photo_rank' in plan, plan
     assert 'Seq Scan on item_state' not in plan, plan
 
@@ -231,7 +260,14 @@ async def test_the_capped_count_stops_at_the_cap(world: Any) -> None:
     async with async_session_factory()() as session, project_tx(session, project):
         cohort = await repo.export_cohort(session, project, None)
         assert await repo.count_export_cohort(session, cohort, 100) == (100, True)
-        assert await repo.count_export_cohort(session, cohort, PHOTOS) == (PHOTOS // 2, False)
+        exportable = _scalar(
+            pg,
+            'SELECT count(*) FROM item_state WHERE project_id = %s AND class_validated '
+            'AND NOT excluded AND review_dismissed_at IS NULL',
+            project,
+        )
+        assert 100 < exportable < PHOTOS + 1
+        assert await repo.count_export_cohort(session, cohort, PHOTOS) == (exportable, False)
     plan = _explain(pg, cohort.limit(101))
     assert 'Limit' in plan
 

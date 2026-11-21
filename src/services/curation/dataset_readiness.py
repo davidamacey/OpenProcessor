@@ -48,6 +48,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.clients.curation_opensearch import RegistryClassEntry
+    from src.domain.list_totals import Total
 
 MAX_CLASSES = 5000
 """Distinct classes one coverage count reads."""
@@ -69,8 +70,10 @@ class ReadinessFacts:
     """``GET /audit/report``: audited, pending, detector precision per class."""
     near_dup_stale: list[str]
     """``level:reason`` per stale level of the near-duplicate groups; empty when current."""
-    unlabeled_on_exportable: int | None
-    """Unclassed items on photos that have a validated item; ``None`` when it could not be counted."""
+    unlabeled_on_exportable: int
+    """Unclassed items on photos that have a validated item; at least this many when capped."""
+    unlabeled_capped: bool
+    """The count stopped at the guard's cap: ``unlabeled_on_exportable`` is a lower bound."""
     export: tuple[str, str] | None
     """``(severity, message)`` of the newest export's currency; ``None`` when there is no export."""
 
@@ -216,12 +219,11 @@ def _near_duplicates(f: ReadinessFacts) -> ReadinessCheck:
 
 def _unlabeled(f: ReadinessFacts) -> ReadinessCheck:
     n = f.unlabeled_on_exportable
-    if n is None:
-        message = 'Unlabelled objects on exportable photos could not be counted.'
-    elif n:
+    if n:
+        at_least = 'At least ' if f.unlabeled_capped else ''
         message = (
-            f'{n:,} detected objects on photos that will be exported have no class: the model '
-            'would learn them as background.'
+            f'{at_least}{n:,} detected objects on photos that will be exported have no class: '
+            'the model would learn them as background.'
         )
     else:
         message = 'Every detected object on an exportable photo has a class.'
@@ -231,6 +233,7 @@ def _unlabeled(f: ReadinessFacts) -> ReadinessCheck:
         severity='ok' if n == 0 else 'warn',
         message=message,
         count=n,
+        count_capped=f.unlabeled_capped,
         link=None if n == 0 else _link('workspace', 'view=detections&queue=to_label'),
         classes=[],
     )
@@ -340,12 +343,11 @@ def coverage_rows(
     return rows, ids
 
 
-async def _unlabeled_on_exportable(session: AsyncSession, project_id: uuid.UUID) -> int | None:
+async def _unlabeled_on_exportable(session: AsyncSession, project_id: uuid.UUID) -> Total:
     """Unclassed items on photos that carry an exportable item: the objects an export leaves as
-    background. ``None`` when there are more than the guard's cap, which a number would understate."""
+    background, counted to the guard's cap (a lower bound beyond it)."""
     async with project_tx(session, project_id):
-        total = await unlabeled_on_exportable(session, project_id)
-    return None if total.capped else total.n
+        return await unlabeled_on_exportable(session, project_id)
 
 
 async def _export_state(session: AsyncSession, project_id: uuid.UUID) -> tuple[str, str] | None:
@@ -395,7 +397,8 @@ async def gather_facts(
         holdout_items=int(held['count']),
         audit=audit,
         near_dup_stale=near_dup_stale,
-        unlabeled_on_exportable=unlabeled,
+        unlabeled_on_exportable=unlabeled.n,
+        unlabeled_capped=unlabeled.capped,
         export=export,
     )
 
