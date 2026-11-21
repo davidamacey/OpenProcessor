@@ -6242,6 +6242,11 @@
             "title": "Embedding Field",
             "type": "string"
           },
+          "filling": {
+            "description": "True from the activation until its summaries are filled and the pointer flipped; the counts above are then null (unknown), never a partial number.",
+            "title": "Filling",
+            "type": "boolean"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
@@ -6363,7 +6368,8 @@
           "created_at",
           "parent_partition_id",
           "serving",
-          "serving_revision"
+          "serving_revision",
+          "filling"
         ],
         "title": "ClusterPartitionView",
         "type": "object"

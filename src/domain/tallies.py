@@ -18,10 +18,14 @@ from src.domain import review_tabs
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Iterable, Mapping, Sequence
+    from datetime import datetime
 
 NO_CLASS = -1
 """``class_id`` of a summary key when an item has no class (``item_state.class_id IS NULL``)."""
+CONF_EPSILON = 1e-9
+"""A confidence sum this small is float noise, not a change (a delta of it is dropped)."""
 
 # the delta kinds of ``sum_deltas`` (15b section 6.1); 7 to 10 are the cluster family
 KIND_ITEMS = 1
@@ -31,6 +35,10 @@ KIND_BOX = 4
 KIND_PHOTOS = 5
 KIND_PHOTO_COUNTS = 6
 KINDS = (KIND_ITEMS, KIND_REVIEW, KIND_REGION, KIND_BOX, KIND_PHOTOS, KIND_PHOTO_COUNTS)
+KIND_CLUSTER = 7
+KIND_CLUSTER_CLASS = 8
+KIND_CLUSTER_REVIEW = 9
+KIND_CLUSTER_DUP = 10
 
 COUNTED_ITEM_COLUMNS: tuple[str, ...] = (
     'photo_key',
@@ -65,20 +73,52 @@ def class_key(class_id: int | None) -> int:
 
 
 @dataclass(frozen=True)
+class Membership:
+    """An item's place in one partition the project's item activation names (serving or pending):
+    a cluster of it and the membership score. An unassigned member has no cluster and counts nowhere."""
+
+    partition_id: uuid.UUID
+    cluster_uid: uuid.UUID
+    score: float | None
+
+
+@dataclass(frozen=True)
+class DupGroup:
+    """An item's group in the project's current item near-duplicate run (purpose ``dedup``)."""
+
+    run_id: uuid.UUID
+    group_id: uuid.UUID
+
+
+@dataclass(frozen=True)
 class TallyContext:
-    """What the counted columns lack: each touched photo's ``source`` (15b section 6.2 item 7).
-    The cluster kinds add the changed items' memberships (lane S6a)."""
+    """What the counted columns lack: each touched photo's ``source`` (15b section 6.2 item 7) and,
+    for the cluster kinds, the changed items' memberships and near-duplicate groups (lane S6a)."""
 
     photo_sources: Mapping[int, str]
+    memberships: Mapping[int, Sequence[Membership]] = field(default_factory=dict)
+    dup_groups: Mapping[int, DupGroup] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
 class ItemChange:
     """One item row before and after a write; ``old`` is ``None`` for an insert and ``new`` for a
-    delete. Both hold the columns of :data:`COUNTED_ITEM_COLUMNS`."""
+    delete. Both hold the columns of :data:`COUNTED_ITEM_COLUMNS`. ``item_key`` names the item for the
+    cluster kinds (``None``: the change has no membership to count in)."""
 
     old: Mapping[str, Any] | None
     new: Mapping[str, Any] | None
+    item_key: int | None = None
+
+
+@dataclass(frozen=True)
+class Placed:
+    """An item given memberships after its state row was written (a placement at ingest): its present
+    counted row, counted into the clusters of ``memberships``."""
+
+    item_key: int
+    row: Mapping[str, Any]
+    memberships: Sequence[Membership]
 
 
 @dataclass(frozen=True)
@@ -113,28 +153,52 @@ class Changes:
     captures: Sequence[CaptureChange] = ()
     photos_added: Sequence[int] = ()
     photos_gone: Sequence[PhotoGone] = ()
+    placed: Sequence[Placed] = ()
 
 
 @dataclass(frozen=True)
 class Delta:
     """One row of ``sum_deltas``: the kind, its key columns (by column name) and the signed counts.
     ``n`` is the kind's first measure; ``m`` the others of ``photo_counts`` (labeled, validated,
-    unlabeled, in_holdout)."""
+    unlabeled, in_holdout) or of ``sum_cluster`` (n_all, labelled_live, validated_live,
+    conf_n_live); ``conf_sum`` and ``max_updated`` are the other two measures of ``sum_cluster``."""
 
     kind: int
     key: tuple[tuple[str, Any], ...]
     n: int
     m: tuple[int, ...] | None = None
+    conf_sum: float | None = None
+    max_updated: datetime | None = None
 
 
 @dataclass
 class _Sums:
     totals: dict[tuple[int, tuple[tuple[str, Any], ...]], list[int]] = field(default_factory=dict)
+    conf: dict[tuple[int, tuple[tuple[str, Any], ...]], float] = field(default_factory=dict)
+    newest: dict[tuple[int, tuple[tuple[str, Any], ...]], datetime] = field(default_factory=dict)
 
     def add(self, kind: int, key: tuple[tuple[str, Any], ...], sign: int, *values: int) -> None:
         row = self.totals.setdefault((kind, key), [0] * len(values))
         for i, value in enumerate(values):
             row[i] += sign * value
+
+    def add_cluster(
+        self,
+        key: tuple[tuple[str, Any], ...],
+        sign: int,
+        values: tuple[int, ...],
+        *,
+        conf: float = 0.0,
+        updated: datetime | None = None,
+        kind: int = KIND_CLUSTER,
+    ) -> None:
+        """A cluster-kind contribution; ``conf`` is a signed float sum, ``updated`` a maximum that only a
+        counted new row sets (an old row's removal cannot lower a maximum)."""
+        self.add(kind, key, sign, *values)
+        if conf:
+            self.conf[kind, key] = self.conf.get((kind, key), 0.0) + sign * conf
+        if updated is not None and sign > 0:
+            self.newest[kind, key] = max(updated, self.newest.get((kind, key), updated))
 
 
 def _item_contributions(
@@ -184,6 +248,56 @@ def _item_contributions(
     )
 
 
+def _is_live(row: Mapping[str, Any]) -> bool:
+    """Not excluded and not held out: the members a cluster's live counts hold."""
+    return not row['excluded'] and not row['holdout']
+
+
+def _add_member(
+    sums: _Sums, sign: int, row: Mapping[str, Any], member: Membership, dup: DupGroup | None
+) -> None:
+    """What one item row counts in one cluster: kinds 7 to 10 (the fill's definitions, ``sum_cluster_sql``)."""
+    live = _is_live(row)
+    cluster = (
+        ('partition_id', member.partition_id),
+        ('cluster_uid', member.cluster_uid),
+        ('detector_class_name', row['detector_class_name'] or ''),
+    )
+    confidence = row['detector_confidence']
+    counted_confidence = live and confidence is not None
+    sums.add_cluster(
+        cluster,
+        sign,
+        (
+            int(live),
+            1,
+            int(live and row['class_id'] is not None),
+            int(live and bool(row['class_validated'])),
+            int(counted_confidence),
+        ),
+        conf=float(confidence) if counted_confidence else 0.0,
+        updated=row['updated_at'] if live else None,
+    )
+    if not live:
+        return
+    sums.add_cluster(
+        (*cluster, ('class_id', class_key(row['class_id']))), sign, (1,), kind=KIND_CLUSTER_CLASS
+    )
+    for tab in review_tabs.COUNTED_TABS:
+        if review_tabs.cluster_matches(tab, row, member.score):
+            sums.add_cluster((*cluster, ('tab', tab)), sign, (1,), kind=KIND_CLUSTER_REVIEW)
+    if dup is not None:
+        key = (*cluster, ('run_id', dup.run_id), ('group_id', dup.group_id))
+        sums.add_cluster(key, sign, (1,), kind=KIND_CLUSTER_DUP)
+
+
+def _members_of(
+    sums: _Sums, sign: int, row: Mapping[str, Any], item_key: int, context: TallyContext
+) -> None:
+    for member in context.memberships.get(item_key, ()):
+        _add_member(sums, sign, row, member, context.dup_groups.get(item_key))
+
+
 def tally_deltas(changes: Changes, context: TallyContext) -> list[Delta]:
     """The delta rows of ``changes``: summed per (kind, key), zeros dropped, in a stable order."""
     sums = _Sums()
@@ -193,6 +307,11 @@ def tally_deltas(changes: Changes, context: TallyContext) -> list[Delta]:
                 source = _source(context, row['photo_key'])
                 for kind, key, values in _item_contributions(row, source):
                     sums.add(kind, key, sign, *values)
+                if change.item_key is not None:
+                    _members_of(sums, sign, row, change.item_key, context)
+    for placed in changes.placed:
+        for member in placed.memberships:
+            _add_member(sums, 1, placed.row, member, context.dup_groups.get(placed.item_key))
     for box in changes.boxes:
         for sign, row in ((-1, box.old), (1, box.new)):
             if row is not None:
@@ -217,11 +336,13 @@ def tally_deltas(changes: Changes, context: TallyContext) -> list[Delta]:
     for gone in changes.photos_gone:
         sums.add(KIND_PHOTOS, _photo_key(context, gone.photo_key, located=gone.located), -1, 1)
     return [
-        _delta(kind, key, values)
+        _delta(kind, key, values, sums.conf.get((kind, key)), sums.newest.get((kind, key)))
         for (kind, key), values in sorted(
             sums.totals.items(), key=lambda kv: (kv[0][0], repr(kv[0][1]))
         )
         if any(values)
+        or abs(sums.conf.get((kind, key), 0.0)) > CONF_EPSILON
+        or (kind, key) in sums.newest
     ]
 
 
@@ -240,7 +361,13 @@ def _photo_key(
     return (('source', _source(context, photo_key)), ('located', located))
 
 
-def _delta(kind: int, key: tuple[tuple[str, Any], ...], values: list[int]) -> Delta:
-    if kind == KIND_PHOTO_COUNTS:
-        return Delta(kind, key, values[0], tuple(values[1:]))
+def _delta(
+    kind: int,
+    key: tuple[tuple[str, Any], ...],
+    values: list[int],
+    conf_sum: float | None,
+    max_updated: datetime | None,
+) -> Delta:
+    if kind in (KIND_PHOTO_COUNTS, KIND_CLUSTER):
+        return Delta(kind, key, values[0], tuple(values[1:]), conf_sum, max_updated)
     return Delta(kind, key, values[0])

@@ -31,8 +31,8 @@ class CarryOver:
     uid_of_label: dict[int, uuid.UUID]
     """The identity of every fitted cluster (label >= 0)."""
     lineage: dict[uuid.UUID, ClusterLineage]
-    pinned: dict[str, uuid.UUID] = field(default_factory=dict)
-    """Members the anchor pin moved back into their anchored identity (item key to uid)."""
+    pinned: dict[int, uuid.UUID] = field(default_factory=dict)
+    """Members the anchor pin moved back into their anchored identity (subject key to uid)."""
     stability: float = 1.0
     """Share of the parent's clusters whose identity a new cluster inherited."""
     counts: dict[str, int] = field(default_factory=dict)
@@ -41,15 +41,15 @@ class CarryOver:
 
 async def parent_memberships(
     session: AsyncSession, parent_partition_id: uuid.UUID
-) -> dict[uuid.UUID, set[str]]:
+) -> dict[uuid.UUID, set[int]]:
     rows = await session.execute(
         text(
-            'SELECT cluster_uid, item_key FROM cluster_memberships '
+            'SELECT cluster_uid, subject_key FROM cluster_memberships '
             'WHERE partition_id = :p AND cluster_uid IS NOT NULL'
         ),
         {'p': parent_partition_id},
     )
-    out: dict[uuid.UUID, set[str]] = defaultdict(set)
+    out: dict[uuid.UUID, set[int]] = defaultdict(set)
     for uid, key in rows:
         out[uid].add(key)
     return out
@@ -68,8 +68,8 @@ async def anchored_uids(session: AsyncSession, uids: Collection[uuid.UUID]) -> s
     return {row[0] for row in rows}
 
 
-def _group_by_label(keys: Sequence[str], labels: Sequence[int]) -> dict[int, list[str]]:
-    groups: dict[int, list[str]] = defaultdict(list)
+def _group_by_label(keys: Sequence[int], labels: Sequence[int]) -> dict[int, list[int]]:
+    groups: dict[int, list[int]] = defaultdict(list)
     for key, label in zip(keys, labels, strict=True):
         if label >= 0:
             groups[int(label)].append(key)
@@ -79,13 +79,13 @@ def _group_by_label(keys: Sequence[str], labels: Sequence[int]) -> dict[int, lis
 async def carry_over(
     session: AsyncSession,
     *,
-    keys: Sequence[str],
+    keys: Sequence[int],
     labels: Sequence[int],
     parent_partition_id: uuid.UUID | None,
 ) -> CarryOver:
     """Identities for the fitted clusters (``labels`` >= 0; -1 is unassigned)."""
     new_groups = _group_by_label(keys, labels)
-    old_groups: Mapping[uuid.UUID, set[str]] = (
+    old_groups: Mapping[uuid.UUID, set[int]] = (
         await parent_memberships(session, parent_partition_id) if parent_partition_id else {}
     )
     result = match_groups(old_groups, new_groups)
@@ -114,18 +114,18 @@ async def carry_over(
 
 async def _pin_anchors(
     session: AsyncSession,
-    keys: Sequence[str],
+    keys: Sequence[int],
     labels: Sequence[int],
     uid_of_label: dict[int, uuid.UUID],
     lineage: dict[uuid.UUID, ClusterLineage],
-    old_groups: Mapping[uuid.UUID, set[str]],
-) -> dict[str, uuid.UUID]:
+    old_groups: Mapping[uuid.UUID, set[int]],
+) -> dict[int, uuid.UUID]:
     """Members of an anchored identity that the fit put elsewhere, back into their identity."""
     anchored = await anchored_uids(session, old_groups)
     if not anchored:
         return {}
     present = {key: int(label) for key, label in zip(keys, labels, strict=True)}
-    pinned: dict[str, uuid.UUID] = {}
+    pinned: dict[int, uuid.UUID] = {}
     for uid in sorted(anchored):
         for key in sorted(old_groups[uid]):
             label = present.get(key)

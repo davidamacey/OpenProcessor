@@ -4,6 +4,7 @@ handler builds the centroids, then pulls tight matches only when asked."""
 from __future__ import annotations
 
 import contextlib
+import uuid
 from typing import Any
 
 import pytest
@@ -11,7 +12,9 @@ from fixtures.job_rows import make_project, sql
 
 from src.core.exceptions import RequestRejectedError
 from src.db.session import async_session_factory
+from src.domain.job_failure import JobFailedError
 from src.services.clustering import region_fp_job
+from src.services.clustering.run import RunRefused
 from src.services.jobs.service import start_job
 
 
@@ -46,14 +49,24 @@ async def test_a_second_start_while_one_is_active_is_job_busy(pg, job_env, produ
     assert (busy.value.status_code, busy.value.detail['error']) == (409, 'job_busy')
 
 
+PROJECT = uuid.UUID(int=4)
+
+
 class _Ctx:
-    project_slug = 'p'
-
-    def __init__(self, threshold: float) -> None:
+    def __init__(
+        self,
+        threshold: float,
+        *,
+        slug: str | None = 'p',
+        project_id: uuid.UUID | None = PROJECT,
+    ) -> None:
         self.params = {'auto_fp_threshold': threshold}
+        self.project_slug = slug
+        self.project_id = project_id
 
-    async def client(self, _name: str) -> str:
-        return 'opensearch'
+    @contextlib.asynccontextmanager
+    async def session(self) -> Any:
+        yield 'session'
 
     async def progress(self, *_a: Any) -> None:
         return None
@@ -66,11 +79,13 @@ class _Ctx:
 def calls(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     seen: list[str] = []
 
-    async def build(client: Any) -> dict[str, Any]:
+    async def build(session: Any, project_id: Any) -> dict[str, Any]:
+        assert (session, project_id) == ('session', PROJECT)
         seen.append('build')
         return {'status': 'success'}
 
-    async def auto(client: Any, *, threshold: float) -> dict[str, Any]:
+    async def auto(open_session: Any, project_id: Any, *, threshold: float) -> dict[str, Any]:
+        assert project_id == PROJECT
         seen.append(f'auto:{threshold}')
         return {'status': 'success', 'n_boxes_moved': 3}
 
@@ -96,3 +111,43 @@ async def test_a_threshold_pulls_matches_after_the_build(calls: list[str]) -> No
     result = await region_fp_job.region_fp_centroids(_Ctx(0.2))  # type: ignore[arg-type]
     assert calls == ['build', 'auto:0.2']
     assert result['auto_fp']['n_boxes_moved'] == 3
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    'ctx',
+    [_Ctx(0.0, slug=None), _Ctx(0.0, project_id=None)],
+    ids=['no slug', 'no project id'],
+)
+async def test_a_job_with_no_project_fails_as_run_refused(calls: list[str], ctx: _Ctx) -> None:
+    with pytest.raises(JobFailedError) as failed:
+        await region_fp_job.region_fp_centroids(ctx)  # type: ignore[arg-type]
+
+    assert failed.value.code == 'run_refused'
+    assert 'needs a project' in str(failed.value)
+    assert calls == []
+
+
+@pytest.mark.asyncio
+async def test_a_refusal_of_the_build_fails_the_job_as_run_refused(
+    calls: list[str], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def refuse(_session: Any, _project: Any) -> dict[str, Any]:
+        raise RunRefused('the project has no primary box embedding space')
+
+    monkeypatch.setattr(region_fp_job, 'build_region_fp_centroids', refuse)
+
+    with pytest.raises(JobFailedError) as failed:
+        await region_fp_job.region_fp_centroids(_Ctx(0.2))  # type: ignore[arg-type]
+
+    assert failed.value.code == 'run_refused'
+    assert calls == []
+
+
+def test_the_handler_is_wrapped_as_cluster_run_is() -> None:
+    import inspect
+
+    source = inspect.getsource(region_fp_job.region_fp_centroids)
+    assert 'try:' in source
+    assert 'except RunRefused' in source
+    assert 'opensearch' not in inspect.getsource(region_fp_job)

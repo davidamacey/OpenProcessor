@@ -14,7 +14,6 @@ a     lease expired: ``running -> interrupted`` (``cancelling -> cancelled``), a
 b     interrupted and ``auto_resume``: requeue (a savepoint per row) or ``failed`` exhausted
 c     ``queued`` with no recent dispatch and no marker: send the message again
 d     ``queued`` past its max queue wait: ``failed`` (``queue_wait_exceeded``)
-e, i  projection tasks without a job: start the sync job of their kind
 f     retention
 g     expired stream-worker claims
 h     a system pause whose cause is gone: requeue
@@ -33,13 +32,10 @@ from sqlalchemy.orm import Session
 from src.clients import task_queue
 from src.config import retention
 from src.config.advisory_locks import REAPER
-from src.config.job_kinds import KINDS
-from src.core.exceptions import RequestRejectedError
 from src.db.engine import get_sync_engine
 from src.db.repos import events as events_repo, job_events, jobs as repo, jobs_reaper as q
 from src.db.session import sync_deployment_tx
 from src.services.jobs import blockers, dispatch as dispatching
-from src.services.jobs.service import insert_job
 from src.tasks.runtime.event_wakeup import wake
 
 
@@ -49,12 +45,7 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger(__name__)
 
-REQUESTER = 'reaper'
 EVENT_BATCHES_PER_TICK = 10
-# Projection task kind -> (rule, the job kind that syncs it).
-PROJECTION_JOBS: dict[str, tuple[str, str]] = {
-    'cluster_partition': ('i', 'cluster_projection_sync'),
-}
 
 
 def _mark_all(session: Session, job_ids: list[uuid.UUID]) -> None:
@@ -77,7 +68,6 @@ class ReapReport:
     exhausted: int = 0
     redispatched: int = 0
     queue_wait_failed: int = 0
-    projection_started: int = 0
     system_resumed: int = 0
     claims_deleted: int = 0
     deleted: dict[str, int] = field(default_factory=dict)
@@ -90,7 +80,6 @@ class ReapReport:
             self.exhausted,
             self.redispatched,
             self.queue_wait_failed,
-            self.projection_started,
             self.system_resumed,
             self.claims_deleted,
             *self.deleted.values(),
@@ -156,8 +145,6 @@ class Reaper:
             self.rule_b,
             self.rule_c,
             self.rule_d,
-            self.rule_e,
-            self.rule_i,
             self.rule_h,
             self.rule_g,
             self.rule_f,
@@ -241,46 +228,6 @@ class Reaper:
         rows = self._in_tx('d queue wait', work)
         report.queue_wait_failed = len(rows)
         self._announce(rows)
-
-    def rule_e(self, report: ReapReport) -> None:
-        report.projection_started += self._start_projection_syncs('e')
-
-    def rule_i(self, report: ReapReport) -> None:
-        report.projection_started += self._start_projection_syncs('i')
-
-    def _start_projection_syncs(self, rule: str) -> int:
-        kinds_of_rule = {k: job for k, (r, job) in PROJECTION_JOBS.items() if r == rule}
-        ready = [k for k, job in kinds_of_rule.items() if job in KINDS]
-        if not ready:
-            return 0
-
-        def work(s: Session) -> list[repo.JobRow]:
-            started: list[repo.JobRow] = []
-            for task in q.select_projection_tasks(s, ready):
-                job_kind = kinds_of_rule[task.kind]
-                params = {**dict(task.payload or {}), 'projection_task_id': str(task.id)}
-                try:
-                    result = insert_job(
-                        s,
-                        job_kind,
-                        task.project_id,
-                        params=params,
-                        idempotency_key=f'{rule}:{task.id}',
-                        requested_by=REQUESTER,
-                    )
-                except RequestRejectedError:
-                    continue  # the group is busy: the next tick tries again
-                except ValueError:
-                    logger.exception('projection_task_unstartable task_id=%s', task.id)
-                    continue
-                q.link_projection_task(s, task.id, result.job.id)
-                if result.created:
-                    started.append(result.job)
-            return started
-
-        started = self._in_tx(f'{rule} projection tasks', work)
-        self._announce(started)
-        return self._dispatch_rows(started)
 
     def rule_h(self, report: ReapReport) -> None:
         def work(s: Session) -> list[repo.JobRow]:

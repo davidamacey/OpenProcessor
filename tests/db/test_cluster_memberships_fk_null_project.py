@@ -29,12 +29,12 @@ def conn(pg: PgDatabase):
 
 def test_a_core_membership_of_a_missing_partition_is_refused(conn) -> None:
     with pytest.raises(errors.ForeignKeyViolation, match='cluster_memberships_partition_id'):
-        add_membership(conn, uuid.uuid4(), 'face-1')
+        add_membership(conn, uuid.uuid4(), 1)
 
 
 def test_a_core_membership_of_a_real_core_partition_is_accepted(conn) -> None:
     partition = make_partition(conn, None, target='face')
-    add_membership(conn, partition, 'face-1')
+    add_membership(conn, partition, 1)
     assert conn.execute(
         'SELECT count(*) FROM cluster_memberships WHERE partition_id = %s', (partition,)
     ).fetchone() == (1,)

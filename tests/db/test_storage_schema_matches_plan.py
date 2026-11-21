@@ -90,7 +90,7 @@ def test_the_summary_views_apply_the_callers_row_security(catalog) -> None:
         "SELECT c.relname, coalesce('security_invoker=true' = ANY(c.reloptions), false) "
         "FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'v'"
     ).fetchall()
-    assert {r[0] for r in rows} == plan.VIEWS_0011
+    assert {r[0] for r in rows} == plan.VIEWS_NOW
     assert all(invoker for _, invoker in rows)
 
 

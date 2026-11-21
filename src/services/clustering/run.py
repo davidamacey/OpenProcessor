@@ -147,19 +147,19 @@ def score_rows(
     return scores, margins
 
 
-def input_digest(keys: Sequence[str], method: str, params: Mapping[str, Any], seed: int) -> str:
+def input_digest(keys: Sequence[int], method: str, params: Mapping[str, Any], seed: int) -> str:
     digest = hashlib.sha256()
     digest.update(f'{method}|{sorted(params.items())}|{seed}|{len(keys)}\n'.encode())
     for key in keys:
-        digest.update(key.encode())
+        digest.update(str(key).encode())
         digest.update(b'\n')
     return digest.hexdigest()
 
 
 def _prototypes(
-    keys: Sequence[str], labels: np.ndarray, scores: np.ndarray, fit: Fit
+    keys: Sequence[int], labels: np.ndarray, scores: np.ndarray, fit: Fit
 ) -> tuple[dict[int, list[dict[str, Any]]], dict[int, float]]:
-    """One prototype per cluster: the unit centroid, its size, and the nearest member's key."""
+    """One prototype per cluster: the unit centroid, its size, and the nearest member's subject key."""
     protos: dict[int, list[dict[str, Any]]] = {}
     dispersion: dict[int, float] = {}
     order = np.argsort(labels, kind='stable')
@@ -172,7 +172,7 @@ def _prototypes(
             {
                 'vector': [round(float(v), 6) for v in centroid],
                 'count': len(chunk),
-                'item_key': keys[best],
+                'subject_key': int(keys[best]),
             }
         ]
         dispersion[label] = float(1.0 - scores[chunk].mean())
@@ -180,12 +180,12 @@ def _prototypes(
 
 
 def _diff(
-    parent_labels: Mapping[str, uuid.UUID],
-    keys: Sequence[str],
-    uid_of_key: Mapping[str, uuid.UUID | None],
+    parent_labels: Mapping[int, uuid.UUID],
+    keys: Sequence[int],
+    uid_of_key: Mapping[int, uuid.UUID | None],
     counts: Mapping[str, int],
-    protected: Collection[str],
-    pinned: Mapping[str, Any],
+    protected: Collection[int],
+    pinned: Mapping[int, Any],
 ) -> dict[str, Any]:
     moved = [k for k in keys if k in parent_labels and parent_labels[k] != uid_of_key.get(k)]
     return {
@@ -207,12 +207,12 @@ async def run_partition(
     space: PartitionSpace,
     method: str,
     params: Mapping[str, Any],
-    keys: Sequence[str],
+    keys: Sequence[int],
     vectors: np.ndarray,
     parent_partition_id: uuid.UUID | None = None,
     bands: tuple[uuid.UUID, AssignBands] | None = None,
     profile: tuple[uuid.UUID, int] | None = None,
-    protected_keys: Collection[str] = frozenset(),
+    protected_keys: Collection[int] = frozenset(),
     seed: int = DEFAULT_SEED,
     job_id: uuid.UUID | None = None,
     created_by: str = 'system',
@@ -236,7 +236,7 @@ async def run_partition(
     protos, dispersion = await asyncio.to_thread(_prototypes, sorted_keys, fit.labels, scores, fit)
     band_body = bands[1] if bands else None
     members: list[PartitionMember] = []
-    uid_of_key: dict[str, uuid.UUID | None] = {}
+    uid_of_key: dict[int, uuid.UUID | None] = {}
     for i, key in enumerate(sorted_keys):
         uid = carry.pinned.get(key) or carry.uid_of_label[int(fit.labels[i])]
         state = (
@@ -301,12 +301,12 @@ async def run_partition(
 
 async def _parent_labels(
     session: AsyncSession, parent_partition_id: uuid.UUID | None
-) -> dict[str, uuid.UUID]:
+) -> dict[int, uuid.UUID]:
     if parent_partition_id is None:
         return {}
     rows = await session.execute(
         text(
-            'SELECT item_key, cluster_uid FROM cluster_memberships '
+            'SELECT subject_key, cluster_uid FROM cluster_memberships '
             'WHERE partition_id = :p AND cluster_uid IS NOT NULL'
         ),
         {'p': parent_partition_id},

@@ -2,7 +2,7 @@
 
 Items: every embedded item that is not confidently labelled, validated or shelved (a run
 re-clusters the whole pool and identities are carried over by member overlap). Region boxes: the
-accepted, vectored boxes (``region_box_rows.scroll_box_rows``), keyed ``crop_id:box_id``.
+proposed or accepted, vectored boxes (``vector_stream.stream_box_vectors``), keyed ``crop_id:box_id``.
 The vector field is the one the embedding registry resolved for the project, never an env value.
 """
 
@@ -13,15 +13,20 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 
 from src.config.curation_accessors import items_index
+from src.db.repos.embedding_spaces import get_primary_space
+from src.db.repos.vector_stream import stream_box_vectors
+from src.domain.embedding_spaces import Target
 from src.domain.embedding_state import embedded_clause
 from src.domain.ingest_class_sources import confident_class_sources
 from src.services.curation.clustering.vector_read import read_vectors
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Sequence
 
     from opensearchpy import AsyncOpenSearch
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 BOX_KEY_SEPARATOR = ':'
 GOOD_BOX_STATES: tuple[str, ...] = ('proposed', 'accepted')
@@ -53,14 +58,32 @@ async def snapshot_items(
     return read.ids, read.matrix
 
 
-async def snapshot_boxes(client: AsyncOpenSearch) -> tuple[list[str], np.ndarray]:
-    """``(crop_id:box_id keys, vectors)`` of the good boxes with a current vector, sorted by key."""
-    from src.services.curation.clustering.region_box_rows import scroll_box_rows
-
-    rows = await scroll_box_rows(client, index=items_index(), states=GOOD_BOX_STATES)
-    keyed = sorted(
-        ((f'{r.crop_id}{BOX_KEY_SEPARATOR}{r.box_id}', r.vector) for r in rows), key=lambda p: p[0]
-    )
-    if not keyed:
+async def snapshot_boxes(
+    session: AsyncSession, project_id: uuid.UUID
+) -> tuple[list[str], np.ndarray]:
+    """``(crop_id:box_id keys, vectors)`` of the good boxes with a current vector, sorted by key.
+    The session is inside ``project_tx``; the read is one statement, so one snapshot. Raises
+    :class:`LookupError` when the project has no primary box space."""
+    space = await get_primary_space(session, project_id, Target.BOX)
+    if space is None:
+        msg = 'the project has no primary box embedding space'
+        raise LookupError(msg)
+    keys: list[str] = []
+    blocks: list[np.ndarray] = []
+    async for block in stream_box_vectors(
+        session,
+        project_id,
+        table=space.vector_table,
+        dim=space.dim,
+        states=GOOD_BOX_STATES,
+    ):
+        keys.extend(
+            f'{crop_id}{BOX_KEY_SEPARATOR}{box_id}'
+            for crop_id, box_id in zip(block.crop_ids, block.box_ids, strict=True)
+        )
+        blocks.append(block.matrix)
+    if not keys:
         return [], np.zeros((0, 0), dtype=np.float32)
-    return [k for k, _ in keyed], np.asarray([v for _, v in keyed], dtype=np.float32)
+    matrix = np.concatenate(blocks)
+    order = sorted(range(len(keys)), key=keys.__getitem__)
+    return [keys[i] for i in order], matrix[order]

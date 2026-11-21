@@ -37,8 +37,8 @@ def test_a_membership_with_a_null_project_gets_the_partitions_project(pg, world)
     with psycopg.connect(pg.conninfo('app')) as conn:
         bind_scope(conn, 'project', world['a'])
         conn.execute(
-            'INSERT INTO cluster_memberships (partition_id, project_id, item_key, state) '
-            "VALUES (%s, NULL, 'k', 'unassigned')",
+            'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, state) '
+            "VALUES (%s, NULL, 1, 'unassigned')",
             (world['part_a'],),
         )
         assert conn.execute(
@@ -57,12 +57,12 @@ def test_a_partition_cluster_with_a_null_project_gets_the_partitions_project(pg,
 def test_a_given_project_cannot_override_the_partitions(pg, world) -> None:
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute(
-            'INSERT INTO cluster_memberships (partition_id, project_id, item_key, state) '
-            "VALUES (%s, %s, 'forged', 'unassigned')",
+            'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, state) '
+            "VALUES (%s, %s, 7, 'unassigned')",
             (world['part_b'], world['a']),
         )
         assert conn.execute(
-            "SELECT project_id FROM cluster_memberships WHERE item_key = 'forged'"
+            'SELECT project_id FROM cluster_memberships WHERE subject_key = 7'
         ).fetchone() == (world['b'],)
 
 
@@ -71,8 +71,8 @@ def test_a_project_scope_cannot_write_into_another_projects_partition(pg, world)
         bind_scope(conn, 'project', world['a'])
         with pytest.raises(errors.InsufficientPrivilege, match='row-level security'):
             conn.execute(
-                'INSERT INTO cluster_memberships (partition_id, item_key, state) '
-                "VALUES (%s, 'x', 'unassigned')",
+                'INSERT INTO cluster_memberships (partition_id, subject_key, state) '
+                "VALUES (%s, 8, 'unassigned')",
                 (world['part_b'],),
             )
 
@@ -81,17 +81,17 @@ def test_a_core_partition_keeps_its_null_project_and_stays_in_core_scope(pg, wor
     with psycopg.connect(pg.conninfo('app')) as conn:
         bind_scope(conn, 'core')
         conn.execute(
-            'INSERT INTO cluster_memberships (partition_id, item_key, state) '
-            "VALUES (%s, 'face-1', 'unassigned')",
+            'INSERT INTO cluster_memberships (partition_id, subject_key, state) '
+            "VALUES (%s, 9, 'unassigned')",
             (world['core'],),
         )
         assert conn.execute(
-            "SELECT project_id FROM cluster_memberships WHERE item_key = 'face-1'"
+            'SELECT project_id FROM cluster_memberships WHERE subject_key = 9'
         ).fetchone() == (None,)
         conn.commit()
         bind_scope(conn, 'project', world['a'])
         assert conn.execute(
-            "SELECT count(*) FROM cluster_memberships WHERE item_key = 'face-1'"
+            'SELECT count(*) FROM cluster_memberships WHERE subject_key = 9'
         ).fetchone() == (0,)
         conn.rollback()
         bind_scope(conn, 'core')
@@ -106,7 +106,7 @@ def test_a_membership_of_a_missing_partition_is_refused(pg, world) -> None:
         for project in (None, world['a']):
             with pytest.raises(errors.ForeignKeyViolation):
                 conn.execute(
-                    'INSERT INTO cluster_memberships (partition_id, project_id, item_key, state) '
-                    "VALUES (%s, %s, 'k', 'unassigned')",
+                    'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, state) '
+                    "VALUES (%s, %s, 1, 'unassigned')",
                     (uuid.uuid4(), project),
                 )

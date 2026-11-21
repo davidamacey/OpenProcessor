@@ -76,9 +76,9 @@ def _partition(conn: Any, project: uuid.UUID) -> uuid.UUID:
         "VALUES (%s, %s, 1, 'new', 3)",
         (partition, uid),
     )
-    for key, owner in (('a', uid), ('b', None)):
+    for key, owner in ((1, uid), (2, None)):
         conn.execute(
-            'INSERT INTO cluster_memberships (partition_id, item_key, cluster_uid, state) '
+            'INSERT INTO cluster_memberships (partition_id, subject_key, cluster_uid, state) '
             'VALUES (%s, %s, %s, %s)',
             (partition, key, owner, 'assigned' if owner else 'unassigned'),
         )

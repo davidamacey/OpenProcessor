@@ -235,3 +235,61 @@ async def test_the_wait_returns_true_when_no_writer_is_in_flight_and_false_while
         holder.close()
     async with async_session_factory()() as session, project_tx(session, world['project']):
         assert await sum_compact.wait_for_writers(session, timeout_s=5.0)
+
+
+@pytest.mark.asyncio
+async def test_one_delta_of_each_cluster_kind_is_folded_and_none_is_dropped(world) -> None:
+    """Kinds 7 to 10 reach their base tables and the card (15b 6.5); the compactor once deleted
+    every kind but upserted only 1 to 6."""
+    import _cluster_world as cw
+    from _research_seed import make_profile
+
+    project = world['project']
+    with _super(world) as conn:
+        w = cw.seed_cluster_world(conn, project)
+        cluster = w.clusters[0]
+        run = conn.execute(
+            'INSERT INTO near_dup_runs (project_id, level, mode, status, params, space, algorithm_version, '
+            "profile_config_id, profile_revision, finished_at) VALUES (%s, 'item', 'full', 'current', "
+            "'{}'::jsonb, 'frame', 'v1', %s, %s, now()) RETURNING id",
+            (project, *make_profile(conn, project, 'near_dup_profile')),
+        ).fetchone()[0]
+        group = uuid.uuid4()
+        head = 'INSERT INTO sum_deltas (project_id, kind, partition_id, cluster_uid, detector_class_name'
+        conn.execute(
+            f'{head}, n, m, conf_sum, max_updated) VALUES (%s, 7, %s, %s, %s, 3, ARRAY[4, 2, 1, 2], 1.5, now())',
+            (project, w.pending, cluster, 'car'),
+        )
+        conn.execute(
+            f'{head}, class_id, n) VALUES (%s, 8, %s, %s, %s, 5, 2)',
+            (project, w.pending, cluster, 'car'),
+        )
+        conn.execute(
+            f'{head}, tab, n) VALUES (%s, 9, %s, %s, %s, %s, 2)',
+            (project, w.pending, cluster, 'car', 'to_label'),
+        )
+        conn.execute(
+            f'{head}, run_id, group_id, n) VALUES (%s, 10, %s, %s, %s, %s, %s, 2)',
+            (project, w.pending, cluster, 'car', run, group),
+        )
+    async with async_session_factory()() as session, project_tx(session, project):
+        assert await sum_compact.compact_batch(session, project) == 4
+    with _super(world) as conn:
+        assert conn.execute(
+            'SELECT count(*) FROM sum_deltas WHERE project_id = %s', (project,)
+        ).fetchone() == (0,)
+        base = conn.execute(
+            'SELECT n_all, n_live, labelled_live, validated_live, conf_n_live, conf_sum_live '
+            'FROM sum_cluster WHERE partition_id = %s',
+            (w.pending,),
+        ).fetchall()
+        assert base == [(4, 3, 2, 1, 2, 1.5)]
+        assert conn.execute('SELECT class_id, n FROM sum_cluster_class').fetchall() == [(5, 2)]
+        assert conn.execute('SELECT tab, n FROM sum_cluster_review').fetchall() == [('to_label', 2)]
+        assert conn.execute('SELECT group_id, n FROM sum_cluster_dup').fetchall() == [(group, 2)]
+        card = conn.execute(
+            'SELECT n_live, top_class_ids, top_det, dup_groups, needs_review FROM sum_cluster_card '
+            'WHERE partition_id = %s AND cluster_uid = %s',
+            (w.pending, cluster),
+        ).fetchall()
+        assert card == [(3, [5], 'car', 1, 2)]  # fmt: skip

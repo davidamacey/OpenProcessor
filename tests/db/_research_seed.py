@@ -92,10 +92,10 @@ def add_cluster(conn: Any, partition: uuid.UUID, uid: uuid.UUID, display_no: int
     )
 
 
-def add_membership(conn: Any, partition: uuid.UUID, key: str, uid: uuid.UUID | None = None) -> None:
+def add_membership(conn: Any, partition: uuid.UUID, key: int, uid: uuid.UUID | None = None) -> None:
     state = 'assigned' if uid else 'unassigned'
     conn.execute(
-        'INSERT INTO cluster_memberships (partition_id, item_key, cluster_uid, state) '
+        'INSERT INTO cluster_memberships (partition_id, subject_key, cluster_uid, state) '
         'VALUES (%s, %s, %s, %s)',
         (partition, key, uid, state),
     )
@@ -106,8 +106,8 @@ def ready_partition(conn: Any, project: uuid.UUID | None, **kwargs: Any) -> uuid
     partition = make_partition(conn, project, **kwargs)
     uid = make_identity(conn, project)
     add_cluster(conn, partition, uid)
-    add_membership(conn, partition, 'a', uid)
-    add_membership(conn, partition, 'b')
+    add_membership(conn, partition, 1, uid)
+    add_membership(conn, partition, 2)
     conn.execute("UPDATE cluster_partitions SET status = 'ready' WHERE id = %s", (partition,))
     return partition
 

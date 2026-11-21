@@ -103,19 +103,13 @@ async def list_regions(
             status_code=400,
             detail=f'box_state must be one of {sorted(BOX_STATES)}; got {box_state!r}',
         )
-    if cluster_uid is not None:
-        raise HTTPException(
-            status_code=400,
-            detail='Filtering boxes by cluster_uid is not available yet: the clusters filter '
-            'has not moved to the new store.',
-        )
     try:
         page = await region_row_page(
             session,
             current_project_id(),
             # `cluster_uids` of the item filter is the item's cluster; the box's is `cluster_uid`.
             item_filter.model_copy(update={'cluster_uids': []}),
-            BoxQuery(box_state, detector, min_score, max_score, text, text_match),
+            BoxQuery(box_state, detector, min_score, max_score, text, text_match, cluster_uid),
             profile,
             status=status,
             verified=verified,

@@ -91,7 +91,7 @@ CATALOGUE: tuple[Entry, ...] = (
     Entry('sum_deltas', 'photo_key', 'explicit'),
     Entry('entity_edges', 'subject_key', 'explicit'),
     Entry('membership_state', 'subject_key', 'explicit'),
-    Entry('cluster_memberships', 'item_key', 'explicit', 'items'),
+    Entry('cluster_memberships', 'subject_key', 'explicit', 'items'),
     Entry('near_dup_members', 'member_id', 'explicit'),
     Entry('near_dup_edges', 'a_id', 'explicit'),
     Entry('near_dup_edges', 'b_id', 'explicit'),

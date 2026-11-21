@@ -4,7 +4,7 @@ endpoints and the prompt pack, and survey the roots.
 Everything here only reads, so a dry run is exactly this and nothing more. Refusals are
 structured: 422 ``invalid_request`` (a start without a budget), ``no_class_names``,
 ``no_roots``; 409 ``vlm_not_configured``, ``vlm_external_*`` (the main or the audit
-endpoint), ``clustering_running`` (a clustering run or projection is live: its activation would
+endpoint), ``clustering_running`` (a clustering run or fill is live: its activation would
 re-project the items under the loop).
 """
 
@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING
 
 from src.config.project_context import current_project_id
 from src.db import session as db
-from src.services.clustering.job import PROJECTION_KIND, RUN_KIND
+from src.services.clustering.job import FILL_KIND, RUN_KIND
 from src.services.curation.assist.prepare import images_per_call_for, require_item_classes
 from src.services.curation.assist_loop.audit import resolve_audit_vlm
 from src.services.curation.assist_loop.partition import (
@@ -78,12 +78,12 @@ _LIVE = ('queued', 'running', 'paused', 'cancelling')
 
 
 async def clustering_is_live(session: AsyncSession) -> bool:
-    """Whether a clustering run or projection of the bound project is queued, running, paused
+    """Whether a clustering run or fill of the bound project is queued, running, paused
     or cancelling: either may flip the serving partition under a loop."""
     page = await job_status.list_jobs(
         session,
         project=current_project_id(),
-        kinds=(RUN_KIND, PROJECTION_KIND),
+        kinds=(RUN_KIND, FILL_KIND),
         statuses=_LIVE,
         limit=1,
     )

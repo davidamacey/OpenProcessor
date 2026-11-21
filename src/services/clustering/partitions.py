@@ -32,15 +32,15 @@ if TYPE_CHECKING:
 # copied into a transaction-local temporary table (no policy) and moved with one INSERT ... SELECT,
 # which the policy checks like any insert.
 CREATE_STAGING = (
-    'CREATE TEMPORARY TABLE IF NOT EXISTS cluster_memberships_staging (item_key text, cluster_uid uuid, state text, '
-    'score real, margin real) ON COMMIT DROP'
+    'CREATE TEMPORARY TABLE IF NOT EXISTS cluster_memberships_staging (subject_key bigint, '
+    'cluster_uid uuid, state text, score real, margin real) ON COMMIT DROP'
 )
 COPY_STAGING = (
-    'COPY cluster_memberships_staging (item_key, cluster_uid, state, score, margin) FROM STDIN'
+    'COPY cluster_memberships_staging (subject_key, cluster_uid, state, score, margin) FROM STDIN'
 )
 MOVE_STAGING = (
-    'INSERT INTO cluster_memberships (partition_id, project_id, item_key, cluster_uid, state, '
-    'score, margin) SELECT :partition, :project, item_key, cluster_uid, state, score, margin '
+    'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, state, '
+    'score, margin) SELECT :partition, :project, subject_key, cluster_uid, state, score, margin '
     'FROM cluster_memberships_staging'
 )
 UNASSIGNED = 'unassigned'
@@ -70,7 +70,8 @@ class PartitionSpace:
 
 @dataclass(frozen=True)
 class PartitionMember:
-    item_key: str
+    subject_key: int
+    """An ``item_key`` or a ``box_key`` by the partition's ``target``."""
     cluster_uid: uuid.UUID | None
     state: str = 'assigned'
     score: float | None = None
@@ -112,31 +113,31 @@ class PartitionRecord:
 class _Cluster:
     uid: uuid.UUID
     size: int
-    first_key: str
+    first_key: int
 
 
 def _validate(members: Sequence[PartitionMember]) -> None:
-    seen: set[str] = set()
+    seen: set[int] = set()
     for member in members:
         if member.state not in vocab.MEMBERSHIP_STATES:
             raise PartitionError(f'unknown membership state {member.state!r}')
         if (member.state == UNASSIGNED) != (member.cluster_uid is None):
-            raise PartitionError(f'{member.item_key}: unassigned iff no cluster')
-        if member.item_key in seen:
-            raise PartitionError(f'{member.item_key} is a member twice')
-        seen.add(member.item_key)
+            raise PartitionError(f'{member.subject_key}: unassigned iff no cluster')
+        if member.subject_key in seen:
+            raise PartitionError(f'{member.subject_key} is a member twice')
+        seen.add(member.subject_key)
 
 
 def _clusters(members: Sequence[PartitionMember]) -> list[_Cluster]:
     """Largest first, then by smallest member key: the order of the UI numbers."""
     sizes: Counter[uuid.UUID] = Counter()
-    first: dict[uuid.UUID, str] = {}
+    first: dict[uuid.UUID, int] = {}
     for member in members:
         if member.cluster_uid is None:
             continue
         sizes[member.cluster_uid] += 1
-        if member.cluster_uid not in first or member.item_key < first[member.cluster_uid]:
-            first[member.cluster_uid] = member.item_key
+        if member.cluster_uid not in first or member.subject_key < first[member.cluster_uid]:
+            first[member.cluster_uid] = member.subject_key
     return sorted(
         (_Cluster(uid, n, first[uid]) for uid, n in sizes.items()),
         key=lambda c: (-c.size, c.first_key),
@@ -273,7 +274,7 @@ async def _copy_memberships(
     raw = await connection.get_raw_connection()
     async with raw.driver_connection.cursor() as cursor, cursor.copy(COPY_STAGING) as copy:  # type: ignore[union-attr]
         for m in members:
-            await copy.write_row((m.item_key, m.cluster_uid, m.state, m.score, m.margin))
+            await copy.write_row((m.subject_key, m.cluster_uid, m.state, m.score, m.margin))
     await session.execute(text(MOVE_STAGING), {'partition': partition_id, 'project': project})
     await session.execute(text('TRUNCATE cluster_memberships_staging'))
 
@@ -369,13 +370,22 @@ class PartitionRow:
     parent_partition_id: uuid.UUID | None
     serving: bool
     serving_revision: int | None
+    filling: bool
 
 
+# Until ``fill.fill_and_serve`` ends, the partition is the activation's pending one: its summaries
+# are being written and its counts are unknown (null), never a partial number (S6a ruling 6c). A
+# first activation is serving and pending at once, so it answers ``serving`` and ``filling``.
 _SELECT_PARTITION = (
-    'SELECT p.id, p.target, p.level, p.embedding_field, p.method, p.status, p.n_items, '
-    'p.n_clusters, p.n_review, p.n_unassigned, p.metrics, p.diff, p.created_at::text, '
+    'SELECT p.id, p.target, p.level, p.embedding_field, p.method, p.status, '
+    'CASE WHEN a.pending_partition_id = p.id THEN NULL ELSE p.n_items END, '
+    'CASE WHEN a.pending_partition_id = p.id THEN NULL ELSE p.n_clusters END, '
+    'CASE WHEN a.pending_partition_id = p.id THEN NULL ELSE p.n_review END, '
+    'CASE WHEN a.pending_partition_id = p.id THEN NULL ELSE p.n_unassigned END, '
+    'p.metrics, p.diff, p.created_at::text, '
     'p.parent_partition_id, COALESCE(a.serving_partition_id = p.id, false) AS serving, '
-    'CASE WHEN a.serving_partition_id = p.id THEN a.revision END AS serving_revision '
+    'CASE WHEN a.serving_partition_id = p.id THEN a.revision END AS serving_revision, '
+    'COALESCE(a.pending_partition_id = p.id, false) AS filling '
     'FROM cluster_partitions p LEFT JOIN cluster_activations a ON a.project_id = p.project_id '
     'AND a.target = p.target AND a.level = p.level AND a.embedding_field = p.embedding_field '
 )
