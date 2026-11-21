@@ -18,8 +18,14 @@
 #            built static, then `cargo build --release --locked` of the engine. 3.1.2 is the version
 #            both simplejpeg 1.9.0 and OpenCV 5.0.0.93 bundle, so the crop JPEGs can match byte for
 #            byte; turbojpeg-sys links it through TURBOJPEG_SOURCE=explicit.
-#   runtime  Debian slim, a non-root user, the engine binary and the CUDA libraries. The driver
-#            (libcuda, libnvidia-ml) is mounted by the NVIDIA container toolkit.
+#   runtime  Debian slim, a non-root user, the engine binary, the CUDA libraries and libheif (the
+#            Debian package, shared, with its libde265 decoder plugin: HEIC and HEIF photos). The
+#            driver (libcuda, libnvidia-ml) is mounted by the NVIDIA container toolkit.
+#
+# libheif is LGPL-3.0: the engine links it as a shared library (libheif.so.1 from Debian trixie,
+# 1.23.6 the version run R6 measured), never statically, so the image's user can replace the library
+# with a modified build and the engine runs with it unchanged (ATTRIBUTION.md). Trivy scans the
+# Debian packages, libheif included, so it needs no entry in the bill of materials below.
 
 # Scanning: Trivy reads the Rust crates (Cargo.lock) and Debian packages, but not the C code built
 # into the binary or the CUDA libraries copied from wheels. Trivy's documentation names no way to
@@ -27,7 +33,7 @@
 # scanned beside the image:
 #   trivy image --scanners vuln --severity HIGH,CRITICAL --exit-code 1 <image>
 #   trivy sbom --severity HIGH,CRITICAL --exit-code 1 docker/frame-engine/vendored-c-libraries.cdx.json
-# A version bump below changes that file in the same commit.
+# A version bump of a C library built below changes that file in the same commit.
 
 # -- Stage 1: the CUDA libraries ---------------------------------------------------------------
 FROM python:3.13-slim-trixie@sha256:e48f59cdba69a3cbd9ed2cf0f348d90d45a8d350d98134cf1070bc106ee9ed90 AS wheels
@@ -51,7 +57,7 @@ ARG LIBJPEG_TURBO_VERSION=3.1.2
 ARG LIBJPEG_TURBO_SHA256=8f0012234b464ce50890c490f18194f913a7b1f4e6a03d6644179fa0f867d0cf
 
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates cmake curl g++ make nasm \
+    && apt-get install -y --no-install-recommends ca-certificates cmake curl g++ libheif-dev make nasm pkg-config \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /opt/src
@@ -93,8 +99,10 @@ RUN --mount=type=cache,target=/usr/local/cargo/registry \
 # -- Stage 3: runtime ---------------------------------------------------------------------------
 FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2
 
-# Debian point-release security fixes; nothing else is installed.
+# Debian point-release security fixes, and libheif with the plugin that decodes HEIC's HEVC pictures
+# (the engine binary is linked to libheif.so.1 by `libheif-rs` in native/frame_engine).
 RUN apt-get update && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends libheif1 libheif-plugin-libde265 \
     && rm -rf /var/lib/apt/lists/* \
     && apt-get clean \
     && groupadd -r engine \
