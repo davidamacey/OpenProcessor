@@ -4,8 +4,8 @@ run: needs PostgreSQL 18).
 The behaviour tests run ``cohort_totals`` and ``cohort_summary_counts`` as the application role over
 the eight items of ``_candidate_world``; the mode predicates are
 ``tests/curation/test_training_candidates.py`` and the page rows ``tests/db/test_training_candidates.py``.
-The plan test (pattern of ``test_events_cursor.py``: ``enable_seqscan = off`` so a plan that can use
-an index must) reads the grouped count by class.
+The plan test reads the grouped count by class on a project of 100,000 objects beside another's,
+with the planner at its defaults.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from typing import Any
 import psycopg
 import pytest
 from _candidate_world import PROFILE, build_world
-from _item_read_support import seeded_project
+from _item_read_support import seed_plan_world, seeded_project
 
 from src.db.queries.item_filter import FilterScope, FilterSql, item_filter_sql, visibility_clauses
 from src.db.repos.cohort_counts import grouped_item_counts, grouped_statement
@@ -192,12 +192,11 @@ async def test_a_grouped_count_over_its_budget_answers_none_not_a_partial_matrix
 # --- plans -----------------------------------------------------------------------------------
 
 
-@pytest.fixture
-def plans(world: Any) -> Any:
-    pg, project, _keys = world
+@pytest.fixture(scope='module')
+def plans(pg: Any) -> Any:
+    seeded = seeded_project()
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        conn.execute('SET enable_seqscan = off')
-        yield conn, seeded_project() or project
+        yield conn, (seed_plan_world(conn) if seeded is None else seeded)
 
 
 def test_the_grouped_count_by_class_reads_the_item_state_index_of_its_project(plans: Any) -> None:

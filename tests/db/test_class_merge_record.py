@@ -2,19 +2,21 @@
 
 After a merge every ``_now`` view equals the ``GROUP BY`` of ``item_state``; a merge killed after a
 chunk resumes with the items still on the source; and the statements of the merge name the indexes of
-15a section 2.6 (rule 9, pattern ``test_events_cursor.py`` and ``test_state_plans.py``): the chunk read
+15a section 2.6 (rule 9): the chunk read
 uses X2 and the counts read ``sum_items`` and ``sum_deltas`` by their primary keys, with no sequential
 scan of ``item_state``. The merge appends no claim, so no claim index is read.
 """
 
 from __future__ import annotations
 
+import secrets
 import uuid
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any, cast
 
 import psycopg
 import pytest
+from _item_read_support import fill_item_summary
 from _research_seed import make_project
 from _storage_seed import analyser, detection, item, photo, wire
 from sqlalchemy import text
@@ -207,14 +209,47 @@ def _explain(conn: Any, statement: Any, params: Any) -> str:
     return '\n'.join(r[0] for r in plan.fetchall())
 
 
-@pytest.fixture
+PLAN_ROWS = 100_000
+
+
+def _seed_plan_project(conn: Any) -> uuid.UUID:
+    project = make_project(conn, f'plan-{uuid.uuid4().hex[:8]}')
+    # a registry of 1,000 classes; item keys are global, so each project takes its own block
+    conn.execute(
+        'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
+        'geometry_source, geometry_revision, class_id, class_validated, region_revision, '
+        'created_at, updated_at) '
+        "SELECT %s + n, %s, n, gen_random_uuid(), '{0,0,1,1}', 1, 1, 'detector', 1, n %% 1000, "
+        "n %% 2 = 0, 1, now(), now() - n * interval '1 second' FROM generate_series(1, %s) AS n",
+        (secrets.randbelow(10**6) * PLAN_ROWS + 9_000_000, project, PLAN_ROWS),
+    )
+    fill_item_summary(conn, project)
+    return project
+
+
+def _seed_deltas(conn: Any, projects: list[uuid.UUID]) -> None:
+    # the deltas the compactor has not yet folded (it folds at 10,000), for these projects and for a
+    # deployment of 200 more, so that one project's deltas are a small part of the table
+    conn.execute(
+        'INSERT INTO sum_deltas (project_id, kind, n) SELECT p, 1, 1 FROM '
+        '(SELECT unnest(%s::uuid[]) AS p UNION ALL SELECT gen_random_uuid() FROM generate_series(1, 200)) q, '
+        'generate_series(1, 250)',
+        (projects,),
+    )
+    conn.execute('VACUUM ANALYZE sum_deltas')
+
+
+@pytest.fixture(scope='module')
 def planner(pg):
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = make_project(conn, f'plan-{uuid.uuid4().hex[:8]}')
+        # foreign keys are off for this seeding connection only
+        conn.execute('SET session_replication_role = replica')
+        projects = [_seed_plan_project(conn), _seed_plan_project(conn)]
+        project = projects[1]
+        _seed_deltas(conn, projects)
         conn.execute('ANALYZE')
-        conn.execute('SET enable_seqscan = off')
         yield conn, project
 
 
@@ -222,17 +257,6 @@ async def test_the_chunk_read_uses_x2_and_no_sequential_scan(planner) -> None:
     import datetime as dt
 
     conn, project = planner
-    # on an empty table X1 (updated order) and X2 cost the same; with many classes the class
-    # prefix of X2 is the only cheap read. Foreign keys are off for this seeding connection only.
-    conn.execute('SET session_replication_role = replica')
-    conn.execute(
-        'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
-        'geometry_source, geometry_revision, class_id, region_revision, created_at, updated_at) '
-        "SELECT 9000000 + n, %s, n, gen_random_uuid(), '{0,0,1,1}', 1, 1, 'detector', 1, n %% 50, 1, "
-        "now(), now() - n * interval '1 second' FROM generate_series(1, 20000) AS n",
-        (project,),
-    )
-    conn.execute('ANALYZE item_state')
     recorder = _Recorder()
     session = cast('AsyncSession', recorder)
     after = (dt.datetime.now(dt.UTC), uuid.uuid4())

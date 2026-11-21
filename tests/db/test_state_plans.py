@@ -3,20 +3,20 @@
 Each statement of ``store_states`` and the compactor's batch read names an index of 15a section 2.6 and
 holds no sequential scan of its large table. Following ``test_events_cursor.py`` and chapter 2's rule
 (INTERFACE section 10.8): when ``OP_CH2_SEED_PROJECT`` names a project, the plans are read against that
-project's tables as the harness owner role (no set-up, no clean-up, planner settings untouched, so a
-real sequential scan shows); otherwise the test builds a small project and sets ``enable_seqscan = off``.
+project's tables as the harness owner role (no set-up, no clean-up); otherwise the test builds a
+project of ``PLAN_ROWS`` objects beside another's. The planner keeps its defaults either way, so a
+real sequential scan shows.
 """
 
 from __future__ import annotations
 
 import os
-import uuid
 from typing import Any
 
 import _storage_seed as seed
 import psycopg
 import pytest
-from _research_seed import make_project
+from _item_read_support import PLAN_ROWS, new_project, seed_items
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
@@ -44,14 +44,40 @@ def planner(pg):
             assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
             yield conn, row[0]
             return
-        project = make_project(conn, f'plan-{uuid.uuid4().hex[:8]}')
+        projects = [new_project(conn), new_project(conn)]
+        for owned in projects:
+            seed_items(conn, owned, PLAN_ROWS)
+        project = projects[1]
+        # a box per object, and the deltas the compactor has not yet folded (it folds at 10,000)
+        conn.execute(
+            'INSERT INTO box_state (project_id, item_key, box_id, bbox, state, ordinal) '
+            "SELECT project_id, item_key, 'b1', '{0,0,1,1}', 'detected', 0 FROM item_state "
+            'WHERE project_id = ANY(%s)',
+            (projects,),
+        )
+        # a deployment of 200 more projects, each with its own unfolded deltas
+        conn.execute(
+            "INSERT INTO project_slugs (slug) SELECT 'bulk-' || g FROM generate_series(1, 200) g"
+        )
+        conn.execute(
+            'INSERT INTO projects (id, slug, display_name, status, index_prefix, storage_prefix, '
+            "model_prefix, mlflow_experiment, created_by) SELECT gen_random_uuid(), 'bulk-' || g, "
+            "'bulk-' || g, 'active', 'bulk-' || g || '__', 'projects/bulk-' || g, "
+            "'bulk-' || g || '__', 'bulk-' || g, 'test' FROM generate_series(1, 200) g"
+        )
+        conn.execute(
+            'INSERT INTO sum_deltas (project_id, kind, n) SELECT p.id, 1, 1 FROM projects p, '
+            "generate_series(1, 250) WHERE p.id = ANY(%s) OR p.slug LIKE 'bulk-%%'",
+            (projects,),
+        )
         detector = seed.analyser(conn)
-        for n in range(3):
-            photo = seed.photo(conn, project, f'p{n}')
-            item = seed.item(conn, project, photo, f'i{n}')
-            seed.detection(conn, project, photo, item, detector)
+        # the partial detector index holds the 1 % of objects a detector gave a box to
+        conn.execute(
+            'UPDATE item_state SET detector_analyser_id = %s WHERE project_id = %s '
+            'AND item_key %% 100 = 0',
+            (detector, project),
+        )
         conn.execute('ANALYZE')
-        conn.execute('SET enable_seqscan = off')
         yield conn, project
 
 
@@ -102,17 +128,7 @@ def test_the_box_upsert_arbitrates_on_the_item_and_box_key(planner) -> None:
 
 
 def test_the_tally_context_reads_photos_by_primary_key(planner) -> None:
-    conn, project = planner
-    if not SEED_PROJECT:
-        # on three rows the primary key and X12 (project_id, storage_key, photo_key) cost the same and
-        # the planner may take either; a few thousand rows make the primary key the only cheap read
-        conn.execute(
-            'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, height, '
-            "frame, decode_route, source) SELECT %s, gen_random_uuid(), decode(md5(n::text), 'hex'), "
-            "'bulk/' || n, 10, 640, 480, 1, 'gpu', 'test' FROM generate_series(1, 5000) AS n",
-            (project,),
-        )
-        conn.execute('ANALYZE photos')
+    conn, _project = planner
     statement = select(Photo.photo_key, Photo.source).where(any_of(Photo.photo_key, [1, 2, 3]))
     assert_indexed(explain(conn, statement), 'pk_photos')
 
@@ -153,8 +169,13 @@ def test_the_one_delta_insert_reads_no_table(planner) -> None:
 
 def test_objects_of_a_detector_use_the_detector_index(planner) -> None:
     conn, project = planner
+    detector = conn.execute(
+        'SELECT detector_analyser_id FROM item_state WHERE project_id = %s '
+        'AND detector_analyser_id IS NOT NULL LIMIT 1',
+        (project,),
+    ).fetchone()[0]
     statement = select(ItemStateRow.item_key).where(
-        ItemStateRow.project_id == project, ItemStateRow.detector_analyser_id == 3
+        ItemStateRow.project_id == project, ItemStateRow.detector_analyser_id == detector
     )
     assert_indexed(explain(conn, statement), 'ix_item_state_detector')
 
