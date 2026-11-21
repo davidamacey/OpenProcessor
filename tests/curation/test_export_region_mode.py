@@ -214,6 +214,31 @@ async def test_region_strata_are_the_serving_cluster_of_the_first_box_in_the_rol
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize('image_mode', ['whole_frame', 'item_crop'])
+async def test_background_strata_are_the_serving_item_cluster_of_the_empty_frame(
+    image_mode: ImageMode,
+) -> None:
+    """The baseline's ``bg:{cluster_uid}``: the item-level cluster of a region-free frame; an item
+    with none is ``bg:none``."""
+    docs = [
+        {
+            **_item(0, RegionStatus.NO_REGION_VISIBLE, []),
+            'cluster_uid': CLUSTER_A,
+            'bbox_norm': [0, 0, 1, 1],
+        },
+        {**_item(1, RegionStatus.NO_REGION_VISIBLE, []), 'bbox_norm': [0, 0, 1, 1]},
+        {
+            **_item(2, RegionStatus.DETECTED, [_box('b0', 'accepted', CLUSTER_B)]),
+            'bbox_norm': [0, 0, 1, 1],
+        },
+    ]
+    strata = await _strata(docs, image_mode=image_mode)
+    prefix = 'img' if image_mode == 'whole_frame' else 'crop'
+    assert strata[f'{prefix}-0'] == f'bg:{CLUSTER_A}'
+    assert strata[f'{prefix}-1'] == 'bg:none'
+
+
+@pytest.mark.asyncio
 async def test_a_frame_with_several_items_takes_its_dominant_cluster_stratum():
     docs = [
         _item(0, RegionStatus.DETECTED, [_box('b0', 'accepted', CLUSTER_B)], frame=9),

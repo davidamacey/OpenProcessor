@@ -88,6 +88,7 @@ def rows_from_docs(docs: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
             **(
                 {
                     'region_status': d['region_status'],
+                    'cluster_uid': d.get('cluster_uid'),
                     'boxes': [
                         {
                             'box_id': b.get('box_id'),
