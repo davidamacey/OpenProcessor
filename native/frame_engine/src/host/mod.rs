@@ -20,6 +20,7 @@
 //! both routes (plan 17 section 3, "Colour").
 
 mod formats;
+mod heic;
 mod jpeg;
 pub mod modes;
 pub mod orientation;
@@ -106,6 +107,8 @@ fn probe(data: &[u8]) -> Result<(u32, u32, u32), String> {
         let (exif, xmp) = jpeg_metadata(data);
         let tag = orientation::orientation(exif.as_deref(), xmp).map_err(bad)?;
         Ok((h.width, h.height, tag))
+    } else if heic::is_heif(data) {
+        heic::probe(data)
     } else if png::is_png(data) {
         let m = png::chunks(data)?;
         let tag = orientation::orientation(m.exif.as_deref(), m.xmp).map_err(bad)?;
@@ -122,6 +125,8 @@ fn profile(data: &[u8]) -> Result<Option<Vec<u8>>, String> {
     if is_jpeg(data) {
         let h = jpeg_header(data);
         Ok(if h.components == 3 { h.icc } else { None })
+    } else if heic::is_heif(data) {
+        heic::profile(data)
     } else if png::is_png(data) {
         png::profile(data)
     } else {
@@ -175,6 +180,8 @@ pub fn decode(data: &[u8]) -> Result<HostFrame, String> {
             width: d.width,
             height: d.height,
         }
+    } else if heic::is_heif(data) {
+        heic::decode(data)?
     } else if png::is_png(data) {
         png::decode(data)?
     } else {
