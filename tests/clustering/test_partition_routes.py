@@ -176,7 +176,10 @@ async def test_the_listing_serves_the_revision_the_next_activation_must_send(htt
     listed = {p['id']: p for p in (await http.get(f'{base}/partitions')).json()['partitions']}
     assert listed[str(first)]['serving'] is True
     assert listed[str(first)]['serving_revision'] == 1
+    assert listed[str(first)]['filling'] is True  # its fill never ran: counts stay unknown
+    assert listed[str(first)]['n_items'] is None
     assert listed[str(second)]['serving_revision'] is None
+    assert listed[str(second)]['filling'] is False
 
     moved = await http.put(
         f'{base}/activation',

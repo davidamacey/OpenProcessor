@@ -16,6 +16,7 @@ from _research_seed import add_cluster, make_identity, make_partition, make_proj
 
 from src.db.session import async_session_factory, project_tx
 from src.services.clustering import activation, fill
+from src.services.clustering.partitions import get_partition
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
@@ -60,6 +61,46 @@ async def test_the_pointer_flips_only_after_the_summaries_are_filled(world) -> N
             (w.project,),
         ).fetchone()
     assert row == (w.pending, None)
+
+
+async def _view(project: uuid.UUID, partition: uuid.UUID):
+    async with async_session_factory()() as session, project_tx(session, project):
+        return await get_partition(session, partition)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize('first_activation', [False, True])
+async def test_a_filling_partition_answers_filling_and_never_a_partial_count(
+    world, first_activation: bool
+) -> None:
+    """Ruling 6c: until the fill ends the run's counts are unknown (null), not partial numbers.
+    A first activation is serving and pending at once; it answers filling too."""
+    pg, w = world
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            'UPDATE cluster_partitions SET n_items = 6, n_clusters = 2, n_review = 3, '
+            'n_unassigned = 1 WHERE id = %s',
+            (w.pending,),
+        )
+        if first_activation:
+            conn.execute(
+                'UPDATE cluster_activations SET serving_partition_id = %s WHERE project_id = %s',
+                (w.pending, w.project),
+            )
+    filling = await _view(w.project, w.pending)
+    assert filling is not None
+    assert filling.filling is True
+    assert filling.serving is first_activation
+    assert (filling.n_items, filling.n_clusters, filling.n_review, filling.n_unassigned) == (
+        None, None, None, None,
+    )  # fmt: skip
+    served = await fill.fill_and_serve(async_session_factory(), w.project, w.pending, timeout_s=30)
+    assert served == fill.SERVING
+    done = await _view(w.project, w.pending)
+    assert done is not None
+    assert done.filling is False
+    assert done.serving is True
+    assert (done.n_items, done.n_clusters, done.n_review, done.n_unassigned) == (6, 2, 3, 1)
 
 
 @pytest.mark.asyncio

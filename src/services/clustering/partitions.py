@@ -370,13 +370,22 @@ class PartitionRow:
     parent_partition_id: uuid.UUID | None
     serving: bool
     serving_revision: int | None
+    filling: bool
 
 
+# Until ``fill.fill_and_serve`` ends, the partition is the activation's pending one: its summaries
+# are being written and its counts are unknown (null), never a partial number (S6a ruling 6c). A
+# first activation is serving and pending at once, so it answers ``serving`` and ``filling``.
 _SELECT_PARTITION = (
-    'SELECT p.id, p.target, p.level, p.embedding_field, p.method, p.status, p.n_items, '
-    'p.n_clusters, p.n_review, p.n_unassigned, p.metrics, p.diff, p.created_at::text, '
+    'SELECT p.id, p.target, p.level, p.embedding_field, p.method, p.status, '
+    'CASE WHEN a.pending_partition_id = p.id THEN NULL ELSE p.n_items END, '
+    'CASE WHEN a.pending_partition_id = p.id THEN NULL ELSE p.n_clusters END, '
+    'CASE WHEN a.pending_partition_id = p.id THEN NULL ELSE p.n_review END, '
+    'CASE WHEN a.pending_partition_id = p.id THEN NULL ELSE p.n_unassigned END, '
+    'p.metrics, p.diff, p.created_at::text, '
     'p.parent_partition_id, COALESCE(a.serving_partition_id = p.id, false) AS serving, '
-    'CASE WHEN a.serving_partition_id = p.id THEN a.revision END AS serving_revision '
+    'CASE WHEN a.serving_partition_id = p.id THEN a.revision END AS serving_revision, '
+    'COALESCE(a.pending_partition_id = p.id, false) AS filling '
     'FROM cluster_partitions p LEFT JOIN cluster_activations a ON a.project_id = p.project_id '
     'AND a.target = p.target AND a.level = p.level AND a.embedding_field = p.embedding_field '
 )
