@@ -245,11 +245,48 @@ ADDED_COLUMNS_0011 = {
         'detector_analyser_id',
     ),
 }  # fmt: skip
+# --- revision 0016b_cluster_runs (15a section 2.3, 15b section 6.1 revisions 2 and 3), written by hand ---
+TABLES_0016B = {
+    'sum_cluster', 'sum_cluster_class', 'sum_cluster_review', 'sum_cluster_dup', 'sum_cluster_card',
+}  # fmt: skip
+COLUMNS_0016B = _columns(
+    """
+sum_cluster: partition_id project_id cluster_uid detector_class_name n_all n_live labelled_live validated_live max_updated_live conf_sum_live conf_n_live
+sum_cluster_class: partition_id project_id cluster_uid detector_class_name class_id n
+sum_cluster_review: partition_id project_id cluster_uid detector_class_name tab n
+sum_cluster_dup: partition_id project_id cluster_uid detector_class_name run_id group_id n
+sum_cluster_card: partition_id project_id cluster_uid n_all n_live labelled_live validated_live max_updated_live conf_sum_live conf_n_live needs_review review_n top_class_ids top_class_n top_det dup_groups
+"""
+)  # fmt: skip
+VIEWS_0016B = {
+    'sum_cluster_now', 'sum_cluster_class_now', 'sum_cluster_review_now', 'sum_cluster_dup_now',
+}  # fmt: skip
+VIEWS_NOW = VIEWS_0011 | VIEWS_0016B
+# X22 keeps the name of the 02d index it replaces (``ix_cluster_memberships_cluster``); X23 and the
+# detector form of P7 are plain; the two sum_deltas indexes are partial (a cluster kind's rows only)
+PLAIN_INDEXES_0016B = {'ix_cluster_memberships_score', 'ix_sum_cluster_det'}
+PARTIAL_INDEXES_0016B = {'ix_sum_deltas_cluster', 'ix_sum_deltas_run_id'}
+# the project foreign key of each new table, and the cascade of sum_deltas.run_id (partial index above)
+FK_INDEXES_0016B = {(t, 'project_id', False) for t in TABLES_0016B} | {
+    ('sum_cluster_dup', 'run_id', False)
+}
+POLICIES_0016B = {(t, f'p_{t}_project') for t in TABLES_0016B}
+FOREIGN_KEYS_0016B = (
+    {(t, 'project_id', 'projects', 'c') for t in TABLES_0016B}
+    | {(t, 'partition_id', 'cluster_partitions', 'c') for t in TABLES_0016B}
+    | {
+        ('sum_cluster_dup', 'run_id', 'near_dup_runs', 'c'),
+        ('sum_deltas', 'partition_id', 'cluster_partitions', 'c'),
+        ('sum_deltas', 'run_id', 'near_dup_runs', 'c'),
+    }
+)
+
 COLUMNS_NOW = {
     **{t: (*c, *ADDED_COLUMNS_0011.get(t, ())) for t, c in COLUMNS.items()},
     **COLUMNS_0011,
+    **COLUMNS_0016B,
 }
-TABLES_NOW = TABLES | TABLES_0011
+TABLES_NOW = TABLES | TABLES_0011 | TABLES_0016B
 
 # the index each read needs (15a section 2.6, X-numbers in the migration); partial or plain
 PARTIAL_INDEXES_0011 = {
@@ -305,14 +342,19 @@ ALL_PARTIAL_INDEXES = (
     | PARTIAL_INDEXES_0014
     | PARTIAL_INDEXES_0015
     | PARTIAL_INDEXES_0016
+    | PARTIAL_INDEXES_0016B
 )
 ALL_PLAIN_INDEXES = (
     PLAIN_INDEXES
     | {f'ix_{t}_{c}' for t, c, partial in _ALL_FK_INDEXES if not partial}
     | PLAIN_INDEXES_0011
     | PLAIN_INDEXES_0014
+    | PLAIN_INDEXES_0016B
+    | {f'ix_{t}_{c}' for t, c, _ in FK_INDEXES_0016B}
 ) - DROPPED_INDEXES_0011
-ALL_FOREIGN_KEYS = FOREIGN_KEYS | ADDED_FOREIGN_KEYS | FOREIGN_KEYS_0011 | FOREIGN_KEYS_TXT
+ALL_FOREIGN_KEYS = (
+    FOREIGN_KEYS | ADDED_FOREIGN_KEYS | FOREIGN_KEYS_0011 | FOREIGN_KEYS_TXT | FOREIGN_KEYS_0016B
+)
 
 # --- revision 0012_ingest_cutover (15c S1a-ii; chapter 2 interface section 10.10), written by hand ---
 # The closed set of analysers.kind gains 'renditions' (the CHECK is dropped and made again), and

@@ -207,7 +207,7 @@ async def test_the_selection_cluster_count_reads_the_memberships_by_partition_an
     )
     [(statement, params)] = recorder.statements
     plan = _explain(conn, statement, params)
-    assert 'ix_cluster_memberships_cluster' in plan, plan
+    assert 'pk_cluster_memberships' in plan, plan
     assert 'Seq Scan on cluster_memberships' not in plan, plan
 
 

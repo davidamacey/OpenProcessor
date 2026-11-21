@@ -139,6 +139,8 @@ class NearDupRun(Base):
     holdout_absorbed: Mapped[int] = mapped_column(Integer, server_default='0')
     started_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     finished_at: Mapped[dt.datetime | None]
+    summaries_named_at: Mapped[dt.datetime | None]
+    """Set while the run is ``building``: from then on writers emit duplicate-group deltas (15b 6.7)."""
 
 
 class NearDupGroup(Base):
