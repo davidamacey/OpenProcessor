@@ -196,5 +196,3 @@ _.protected_by_models  # src/services/curation/training_protection.py, the photo
 # Lane S9d-a (chapter 2)
 _.bind_index_inventory_read  # src/services/projects/guard_policy.py, the one `_cat/indices` exemption: its only caller was the storage gauges S9d-a removed; it and its guard tests go with the search guard in S9a / S9d-b (chapter 2)
 # Lane S8a-i (chapter 2)
-# Lane S7c (chapter 2)
-_.detectors_with_counts  # src/db/repos/training_set.py, the detectors of a project with bounded counts: first caller lane S7c step 3 (the service); entry removed by that step
