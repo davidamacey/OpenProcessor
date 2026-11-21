@@ -4,6 +4,7 @@ tests/db/test_photo_reads.py."""
 from __future__ import annotations
 
 import uuid
+from typing import TYPE_CHECKING
 
 import pytest
 
@@ -14,6 +15,7 @@ from src.db.repos.photo_reads import (
     PhotoFilterSql,
     count_matching_photos,
     crop_source,
+    crop_sources,
     map_grid,
     map_grid_statement,
     page_statement,
@@ -23,6 +25,10 @@ from src.db.repos.photo_reads import (
 from src.domain.geo_box import GeoBox
 from src.domain.item_filter import ItemFilter
 from src.domain.item_geometry import crop_revision
+
+
+if TYPE_CHECKING:
+    from collections.abc import Iterator
 
 
 PROJECT = uuid.uuid4()
@@ -177,6 +183,9 @@ class _One:
     def first(self) -> dict[str, object] | None:
         return self._row
 
+    def __iter__(self) -> Iterator[dict[str, object]]:
+        return iter([] if self._row is None else [self._row])
+
 
 class _Rows(_Session):
     def __init__(self, row: dict[str, object] | None) -> None:
@@ -215,11 +224,39 @@ async def test_a_photo_is_read_by_its_unique_wire_id_and_its_hashes_become_hex()
 
 @pytest.mark.asyncio
 async def test_an_item_is_read_by_its_crop_id_with_its_photo_and_box() -> None:
-    row = {**_PHOTO_ROW, 'item_key': 3, 'bbox': [0.1, 0.2, 0.3, 0.4]}
+    row = {
+        **_PHOTO_ROW,
+        'crop_id': uuid.UUID(int=4),
+        'item_key': 3,
+        'bbox': [0.1, 0.2, 0.3, 0.4],
+        'detector_class_name': 'car',
+        'detector_confidence': 0.9,
+    }
     session = _Rows(row)
     got = await crop_source(session, PROJECT, uuid.UUID(int=4))  # type: ignore[arg-type]
     assert got is not None
     assert (got.item_key, got.bbox, got.photo.photo_key) == (3, (0.1, 0.2, 0.3, 0.4), 5)
+    assert (got.detector_class_name, got.detector_confidence) == ('car', 0.9)
     assert got.crop_revision == crop_revision((0.1, 0.2, 0.3, 0.4))
-    assert 'i.project_id = :project AND i.crop_id = :id' in session.sql[0]
+    assert 'i.project_id = :project AND i.crop_id = ANY(:ids)' in session.sql[0]
     assert (await crop_source(_Rows(None), PROJECT, uuid.UUID(int=4))) is None  # type: ignore[arg-type]
+
+
+@pytest.mark.asyncio
+async def test_crop_sources_reads_every_id_in_one_statement_keyed_by_wire_id() -> None:
+    row = {
+        **_PHOTO_ROW,
+        'crop_id': uuid.UUID(int=4),
+        'item_key': 3,
+        'bbox': [0.1, 0.2, 0.3, 0.4],
+        'detector_class_name': None,
+        'detector_confidence': None,
+    }
+    session = _Rows(row)
+    wanted = [uuid.UUID(int=4).hex, uuid.UUID(int=8).hex]
+    got = await crop_sources(session, PROJECT, wanted)  # type: ignore[arg-type]
+    assert list(got) == [uuid.UUID(int=4).hex]
+    assert len(session.sql) == 1
+    assert session.params[0]['ids'] == [uuid.UUID(int=4), uuid.UUID(int=8)]
+    assert await crop_sources(session, PROJECT, []) == {}  # type: ignore[arg-type]
+    assert len(session.sql) == 1
