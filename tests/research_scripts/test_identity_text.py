@@ -696,3 +696,13 @@ def test_the_sensitivity_row_repeats_the_counts_for_boxes_at_confidence_half_or_
     sens = agg['sensitivity_conf_0_5']
     assert sens['detector']['reader']['boxes'] == 3  # confidences 0.9, 0.7 and 0.5 (at the cut)
     assert agg['detector']['reader']['boxes'] == 4
+
+
+def test_no_tier_cut_is_fitted_for_a_vlm_reader():
+    truth = {'a': CAN, 'b': CAN}
+    rows = [
+        {'id': 'a', 'text': CAN, 'conf_min': 0.9, 'conf_kind': 'char_min'},
+        {'id': 'b', 'text': CAN, 'conf_min': 0.8, 'conf_kind': 'char_min'},
+    ]
+    assert evaluate._dev_cut(rows, truth) == pytest.approx(0.8)
+    assert evaluate._dev_cut([r | {'conf_kind': 'token_min'} for r in rows], truth) is None

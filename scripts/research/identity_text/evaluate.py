@@ -142,6 +142,21 @@ def _preds(run_dir: Path, dataset: str) -> dict[str, list[dict[str, Any]]]:
     return out
 
 
+def _dev_cut(dev: list[dict[str, Any]], truth: dict[str, str]) -> float | None:
+    """The tier cut fitted on the dev half; none for a reader whose confidence is a VLM token probability
+    (``token_min``): it is not comparable with the others and no tier is fitted on it."""
+    if dev[0]['conf_kind'] == 'token_min':
+        return None
+    return score.fit_cut(
+        [
+            (r['conf_min'], score.exact(r['text'], truth[r['id']]))
+            for r in dev
+            if r['text'] and r['conf_min'] is not None
+        ],
+        TARGET_PRECISION,
+    )
+
+
 def run_openalpr(run_dir: Path) -> None:
     truth_rows = _load(run_dir / 'truth_openalpr.jsonl')
     truth = {r['id']: r['truth'] for r in truth_rows}
@@ -160,14 +175,7 @@ def run_openalpr(run_dir: Path) -> None:
     for name, rows in preds.items():
         dev = [r for r in rows if half[r['id']] == 'dev']
         test = [r for r in rows if half[r['id']] == 'test']
-        cut = score.fit_cut(
-            [
-                (r['conf_min'], score.exact(r['text'], truth[r['id']]))
-                for r in dev
-                if r['text'] and r['conf_min'] is not None
-            ],
-            TARGET_PRECISION,
-        )
+        cut = _dev_cut(dev, truth)
         agg['readers'][name] = {
             'all': _accuracy(rows, truth),
             'dev': _accuracy(dev, truth),
