@@ -1,0 +1,198 @@
+"""Photos that are several files: the tile's badges, the member files in the info panel, the Live
+Photo motion (plays on hover or press, muted), and "Show original" / "Show edited"."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+from bundles_stub import ALL, BROKEN, EDITED, LIVE, ORPHAN, RAW, first_photo, serve_bundles
+from harness.constants import ACTION_TIMEOUT_MS
+from playwright.sync_api import expect
+from stub_data import LIBRARY_URL
+
+
+DESKTOP = {'width': 1440, 'height': 900}
+NARROW = {'width': 430, 'height': 900}
+
+
+def _tile(stub, page, app_url, i):
+    v = serve_bundles(stub)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{LIBRARY_URL}')
+    tile = page.locator(f'[data-image-id="{first_photo(v, i)}"]')
+    expect(tile).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    return tile.locator('xpath=..')
+
+
+def _open(stub, page, app_url, i, viewport=DESKTOP):
+    v = serve_bundles(stub)
+    page.set_viewport_size(viewport)
+    page.goto(f'{app_url}{LIBRARY_URL}/photo/{first_photo(v, i)}')
+    expect(page.get_by_test_id('viewer-image')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+def _info(page):
+    if page.viewport_size['width'] < 768:
+        page.get_by_test_id('viewer-info-toggle').click()
+    expect(page.get_by_test_id('info-panel')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+def test_a_tile_says_what_the_photo_holds(stub, page, app_url):
+    for i, badges in (
+        (LIVE, ['live']),
+        (EDITED, ['edited']),
+        (RAW, ['raw']),
+        (ALL, ['live', 'edited', 'raw']),
+    ):
+        box = _tile(stub, page, app_url, i)
+        shown = box.get_by_test_id('tile-badges').locator('[data-badge]')
+        expect(shown).to_have_count(len(badges))
+        for badge in badges:
+            expect(box.locator(f'[data-badge="{badge}"]')).to_have_attribute(
+                'title', __import__('re').compile(r'\w')
+            )
+
+
+def test_the_info_panel_lists_every_member_file_with_its_role(stub, page, app_url):
+    _open(stub, page, app_url, ALL)
+    _info(page)
+    rows = page.get_by_test_id('member-files').locator('li')
+    expect(rows).to_have_count(3)
+    expect(rows.nth(0)).to_contain_text('Live Photo motion')
+    expect(rows.nth(0)).to_contain_text('IMG_0003.MOV')
+    expect(rows.nth(1)).to_contain_text('Edited version')
+    expect(rows.nth(2)).to_contain_text('RAW file')
+
+
+def test_an_orphan_member_is_listed(stub, page, app_url):
+    _open(stub, page, app_url, ORPHAN)
+    _info(page)
+    row = page.get_by_test_id('member-files').locator('li')
+    expect(row).to_have_count(1)
+    expect(row).to_contain_text('Edit recipe')
+    expect(row).to_contain_text('IMG_0004.AAE')
+
+
+def test_a_plain_photo_lists_no_member_files(stub, page, app_url):
+    _open(stub, page, app_url, 9)
+    _info(page)
+    expect(page.get_by_test_id('member-files')).to_have_count(0)
+
+
+def _playing(page):
+    return page.evaluate(
+        "() => { const v = document.querySelector('[data-testid=motion-video]');"
+        ' return !!v && !v.paused && v.muted; }'
+    )
+
+
+def test_a_live_photo_plays_muted_on_hover_and_stops_when_the_pointer_leaves(stub, page, app_url):
+    _open(stub, page, app_url, LIVE)
+    expect(page.get_by_test_id('motion-toggle')).to_be_visible()
+    page.get_by_test_id('motion-player').hover()
+    expect(page.get_by_test_id('motion-video')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.wait_for_function(
+        "() => { const v = document.querySelector('[data-testid=motion-video]');"
+        ' return !!v && !v.paused && v.muted; }'
+    )
+    assert _playing(page)
+    page.mouse.move(2, 2)
+    expect(page.get_by_test_id('motion-video')).to_have_count(0)
+
+
+def test_the_live_button_plays_and_pauses_for_a_keyboard_or_a_press(stub, page, app_url):
+    _open(stub, page, app_url, LIVE, NARROW)
+    toggle = page.get_by_test_id('motion-toggle')
+    expect(toggle).to_have_attribute('aria-pressed', 'false')
+    toggle.click()
+    expect(toggle).to_have_attribute('aria-pressed', 'true')
+    expect(page.get_by_test_id('motion-video')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    toggle.click()
+    expect(toggle).to_have_attribute('aria-pressed', 'false')
+    page.mouse.move(2, 2)
+    expect(page.get_by_test_id('motion-video')).to_have_count(0)
+
+
+def test_a_clip_that_cannot_play_leaves_the_still_and_says_so(stub, page, app_url):
+    _open(stub, page, app_url, BROKEN)
+    page.get_by_test_id('motion-player').hover()
+    expect(page.get_by_test_id('motion-failed')).to_contain_text('could not be played')
+    expect(page.get_by_test_id('viewer-image')).to_be_visible()
+    expect(page.get_by_test_id('motion-video')).to_have_count(0)
+
+
+def test_a_photo_without_motion_has_no_live_control(stub, page, app_url):
+    _open(stub, page, app_url, EDITED)
+    expect(page.get_by_test_id('motion-toggle')).to_have_count(0)
+
+
+def test_the_edited_version_shows_first_and_the_toggle_swaps_to_the_original(stub, page, app_url):
+    _open(stub, page, app_url, EDITED)
+    image = page.get_by_test_id('viewer-image')
+    toggle = page.get_by_test_id('version-toggle')
+    expect(image).to_have_attribute('src', re.compile(r'/library/files/.+/edited$'))
+    expect(toggle).to_have_text(re.compile('Show original'))
+    toggle.click()
+    expect(image).to_have_attribute('src', re.compile(r'/library/photos/.+/preview$'))
+    expect(toggle).to_have_text(re.compile('Show edited'))
+    expect(toggle).to_have_attribute('aria-pressed', 'true')
+    toggle.click()
+    expect(image).to_have_attribute('src', re.compile(r'/edited$'))
+
+
+def test_the_choice_is_for_this_photo_only(stub, page, app_url):
+    _open(stub, page, app_url, EDITED)
+    page.get_by_test_id('version-toggle').click()
+    page.reload()
+    expect(page.get_by_test_id('viewer-image')).to_have_attribute('src', re.compile(r'/edited$'))
+    page.get_by_test_id('version-toggle').click()
+    page.keyboard.press('ArrowRight')
+    expect(page.get_by_test_id('viewer-image')).to_have_attribute('src', re.compile(r'/preview$'))
+    expect(page.get_by_test_id('version-toggle')).to_have_count(0)
+    page.keyboard.press('ArrowLeft')
+    expect(page.get_by_test_id('viewer-image')).to_have_attribute('src', re.compile(r'/edited$'))
+
+
+def test_a_photo_without_an_edited_version_has_no_toggle(stub, page, app_url):
+    _open(stub, page, app_url, RAW)
+    expect(page.get_by_test_id('version-toggle')).to_have_count(0)
+
+
+AXE_JS = Path(__file__).resolve().parents[3] / 'node_modules' / 'axe-core' / 'axe.min.js'
+
+
+def _play(page):
+    page.get_by_test_id('motion-player').hover()
+    expect(page.get_by_test_id('motion-video')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+def _unplayable(page):
+    page.get_by_test_id('motion-player').hover()
+    expect(page.get_by_test_id('motion-failed')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+def _files(page):
+    _info(page)
+    expect(page.get_by_test_id('member-files')).to_be_visible()
+
+
+@pytest.mark.parametrize('width', [1440, 430])
+@pytest.mark.parametrize(
+    ('index', 'reveal'),
+    [(LIVE, _play), (BROKEN, _unplayable), (EDITED, lambda page: None), (ALL, _files)],
+    ids=['playing', 'unplayable', 'edited', 'member-files'],
+)
+def test_bundle_screens_have_no_axe_violations(stub, page, app_url, width, index, reveal):
+    _open(stub, page, app_url, index, {'width': width, 'height': 900})
+    reveal(page)
+    page.wait_for_load_state('networkidle')
+    page.add_script_tag(path=str(AXE_JS))
+    result = page.evaluate("axe.run(document, { resultTypes: ['violations'] })")
+    found = [
+        {'rule': v['id'], 'impact': v['impact'], 'nodes': [n['target'] for n in v['nodes'][:5]]}
+        for v in result['violations']
+    ]
+    assert found == [], json.dumps(found, indent=2)

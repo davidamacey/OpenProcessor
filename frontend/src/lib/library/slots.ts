@@ -4,6 +4,7 @@
  * shows nothing, until a filler is appended here (one line per filler, nothing else).
  */
 import type { Component } from 'svelte';
+import MemberFiles from '$components/library/bundles/MemberFiles.svelte';
 import type { MenuItem } from '$components/ui/Menu.svelte';
 import type {
   LibraryFilter,
@@ -37,7 +38,7 @@ export const SLOTS: LibrarySlots = {
   'class.chip.menu': [],
   'viewer.banner': [],
   'info.panel': [],
-  files: [],
+  files: [MemberFiles],
   actions: [],
   'person.menu': [],
 };
