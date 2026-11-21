@@ -45,12 +45,10 @@ def single_class_service(
     profile: SingleClassExportProfile,
     *,
     names: list[str] | None = None,
-    source_root: Path | None = None,
 ) -> SingleClassExportService:
     cfg = CurationConfig(
         export_root=tmp_path / 'exports',
         export_keep_last=0,  # a prune reads its pins from PostgreSQL
-        source_root=source_root or (tmp_path / 'images'),
     )
     return SingleClassExportService(
         source=FakeExportSource(rows_from_docs(docs)),

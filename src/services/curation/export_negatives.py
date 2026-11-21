@@ -30,7 +30,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterable
     from pathlib import Path
 
-    from src.config import CurationConfig
     from src.services.curation.export_split import SplitMode
 
 
@@ -106,7 +105,6 @@ def write_negative_frames(
     *,
     labels_root: Path,
     images_root: Path,
-    config: CurationConfig,
     split_counts: Any,
     test_stems: list[tuple[str | None, str]],
     image_jobs: list[ImageJob],
@@ -125,7 +123,7 @@ def write_negative_frames(
         if split == 'test':
             test_stems.append((frame.import_source_stem, stem))
         if copy_images:
-            src_path = _resolve_source_path(frame.image_path, config)
+            src_path = _resolve_source_path(frame.image_path)
             if src_path is not None:
                 dest = images_root / split / f'{stem}{src_path.suffix or ".jpg"}'
                 image_jobs.append(ImageJob(str(src_path), str(dest), frame.image_id))

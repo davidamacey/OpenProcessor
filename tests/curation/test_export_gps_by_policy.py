@@ -57,7 +57,7 @@ def _doc(image_id: str) -> dict[str, Any]:
     return {
         'crop_id': f'{image_id}-1',
         'image_id': image_id,
-        'image_path': f'{image_id}.jpg',
+        'image_path': f'source/source_root/{image_id}.jpg',
         'bbox_norm': [0.1, 0.1, 0.5, 0.5],
         'class_id': 1,
         'class_name': 'alpha',
@@ -67,7 +67,7 @@ def _doc(image_id: str) -> dict[str, Any]:
 
 
 async def _export(tmp_path: Path, policy: str | None) -> Path:
-    cfg = CurationConfig(export_root=tmp_path / 'exports', source_root=tmp_path / 'src')
+    cfg = CurationConfig(export_root=tmp_path / 'exports')
 
     async def source() -> str:
         assert policy is not None
@@ -94,8 +94,8 @@ def _no_prune(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.fixture
-def sources(tmp_path: Path) -> dict[str, Path]:
-    gps, plain = tmp_path / 'src' / 'gps.jpg', tmp_path / 'src' / 'plain.jpg'
+def sources(photo_front: Any) -> dict[str, Path]:
+    gps, plain = photo_front.root / 'gps.jpg', photo_front.root / 'plain.jpg'
     _jpeg(gps, *GPS_TAGS)
     _jpeg(plain)
     return {'gps': gps, 'plain': plain}

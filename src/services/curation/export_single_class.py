@@ -458,7 +458,7 @@ class SingleClassExportService:
             distribution[row.stratum][split] += 1
             if not copy_images:
                 continue
-            src_path = _resolve_source_path(row.image_path, self.config)
+            src_path = _resolve_source_path(row.image_path)
             if src_path is None:
                 logger.warning(
                     'single_class_export_source_unresolved',

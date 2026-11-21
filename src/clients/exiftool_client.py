@@ -35,14 +35,12 @@ import shutil
 import subprocess
 import threading
 import warnings
-from typing import TYPE_CHECKING, Final
+from pathlib import Path
+from typing import Final
 
 from exiftool import ExifToolHelper
 from exiftool.exceptions import ExifToolException, ExifToolVersionError
 
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 #: The process ExifTool runs under: it sets the parent-death signal, then executes ExifTool in
 #: place (``setpriv --pdeathsig <signal> <program>``, setpriv(1): "set or clear parent death
@@ -153,18 +151,31 @@ class ExifToolClient:
 
     def strip_gps(self, src: str | Path, dest: str | Path) -> None:
         """Write ``dest`` as ``src`` without any GPS tag, losslessly (no re-encode; every other
-        tag is kept): ``exiftool -GPS*= -o dest src``. ``-GPS*=`` also removes the XMP copy of
-        the position that ``-gps:all=`` leaves (https://exiftool.org/exiftool_pod.html, "-TAG=").
-        ``dest`` must not exist. Raises :class:`ExifToolError` when the strip did not succeed."""
+        tag is kept): the bytes are copied to ``dest``, then ``exiftool -GPS*= -overwrite_original
+        dest`` edits the copy in place. ``-o`` is not used: ExifTool cannot write ``-o`` output
+        for a source whose name has no extension (a kept original is ``<sha256>``). ``-GPS*=``
+        also removes the XMP copy of the position that ``-gps:all=`` leaves
+        (https://exiftool.org/exiftool_pod.html, "-TAG=").
+        ``dest`` must not exist and needs the extension of the picture's type. Raises
+        :class:`ExifToolError` when the strip did not succeed; a ``dest`` this call wrote is then
+        removed, never left holding the position."""
         with self._lock:
             try:
+                with Path(src).open('rb') as source, Path(dest).open('xb') as target:
+                    shutil.copyfileobj(source, target)
+            except OSError as exc:
+                msg = f'exiftool GPS strip failed ({type(exc).__name__})'
+                raise ExifToolError(msg) from exc
+            try:
                 helper = self._helper or self._start()
-                helper.execute('-GPS*=', '-o', str(dest), str(src))
+                helper.execute('-GPS*=', '-overwrite_original', str(dest))
             except (ExifToolException, OSError, ValueError, RuntimeError) as exc:
                 self._reset()
+                Path(dest).unlink(missing_ok=True)
                 msg = f'exiftool GPS strip failed ({type(exc).__name__})'
                 raise ExifToolError(msg) from exc
             if helper.last_status:
+                Path(dest).unlink(missing_ok=True)
                 msg = f'exiftool GPS strip failed (exit {helper.last_status})'
                 raise ExifToolError(msg)
 

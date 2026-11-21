@@ -70,6 +70,20 @@ def test_strip_gps_writes_a_copy_without_any_gps_tag_and_keeps_the_rest(
     assert [key for key in _tags(src) if 'GPS' in key], 'the source is left as it was'
 
 
+def test_a_source_without_an_extension_is_stripped_too(
+    client: ExifToolClient, tmp_path: Path
+) -> None:
+    """A kept original is ``originals/<xx>/<sha256>``, a file with no extension."""
+    named = _jpeg(tmp_path, 'gps.jpg', '-GPSLatitude=47.5', '-GPSLatitudeRef=N', '-Make=Acme')
+    src = named.rename(tmp_path / ('ab' + '0' * 62))
+    dest = tmp_path / 'out.jpg'
+    client.strip_gps(src, dest)
+
+    assert not [key for key in _tags(dest) if 'GPS' in key]
+    assert _tags(dest)['EXIF:Make'] == 'Acme'
+    assert [key for key in _tags(src) if 'GPS' in key], 'the source is left as it was'
+
+
 def test_one_process_serves_every_strip(client: ExifToolClient, tmp_path: Path) -> None:
     src = _jpeg(tmp_path, 'a.jpg', '-GPSLatitude=1', '-GPSLatitudeRef=N')
     client.strip_gps(src, tmp_path / 'one.jpg')
