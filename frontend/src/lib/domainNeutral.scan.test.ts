@@ -46,9 +46,10 @@ const DOMAIN_PATTERN = /(?<!tem)plate|\blpr\b|lpr_/i;
  *  Word-bounded so it doesn't false-positive on unrelated words (e.g.
  *  `\bcar\b` doesn't match `cargo`/`cars`/`scar`); `classic_car`/
  *  `sports_car`/`dumptruck` are matched as substrings since they're
- *  compound identifiers, not standalone words. */
+ *  compound identifiers, not standalone words. `sidecar` is not on the list: in a photo library it is the
+ *  metadata file beside a photo (an XMP sidecar), product vocabulary, not a vehicle. */
 const VEHICLE_DOMAIN_PATTERN =
-  /\b(vehicle|sedan|suvs?|motorcycle|bmw|audi|honda|porsche|subaru|pickup|coupe|sidecar|car)\b|classic_car|sports_car|dumptruck/i;
+  /\b(vehicle|sedan|suvs?|motorcycle|bmw|audi|honda|porsche|subaru|pickup|coupe|car)\b|classic_car|sports_car|dumptruck/i;
 
 /** `src/`-relative path -> why it may still match. */
 const ALLOWED: Record<string, string> = {

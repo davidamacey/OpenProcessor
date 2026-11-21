@@ -95,7 +95,7 @@ describe('rule edits', () => {
       schema.fields[1]!,
     );
     expect(isComplete(base)).toBe(false);
-    expect(isComplete(setValue(base, [1], ['car']))).toBe(true);
-    expect(isComplete(setValue(base, [1], ['car', '']))).toBe(false);
+    expect(isComplete(setValue(base, [1], ['beach']))).toBe(true);
+    expect(isComplete(setValue(base, [1], ['beach', '']))).toBe(false);
   });
 });
