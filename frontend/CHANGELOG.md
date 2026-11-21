@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Readiness types: `ReadinessCheck` carries the wire field `count_capped` (the contract test and the fixtures follow the generated contract); the check message the server writes says "at least N" for a capped count.
 - Ready-to-train checklist and Train preflight: the unlabeled-objects check carries `count_capped` and reads "At least N" when the count stopped at its cap; the class-balance check counts what an export writes (a dismissed or excluded item is not counted); the "Latest export" row is judged from the export's record, and the Train preflight no longer lists an `export_generation` row (the export is current when no item changed after it was written).
 - Import undo: the dialog no longer offers "Remove images this import added" and the report has no "Images deleted" row. An undo withdraws the import's claims and keeps every photo in the library (`remove_images` and `images_deleted` left the wire); it still lists "Images kept".
 - Cluster list: a run whose counts are still being written answers `filling` with a served message and no cards (the grid shows the message instead of a wrong count); the list no longer carries the image-join note.

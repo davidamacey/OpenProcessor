@@ -26,6 +26,8 @@ export interface ReadinessCheck {
   severity: ReadinessSeverity;
   message: string;
   count: number | null;
+  /** `count` stopped at the server's counting cap: there are at least that many. */
+  count_capped: boolean;
   link: ReadinessLink | null;
   classes: ReadinessClassRow[];
 }

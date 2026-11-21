@@ -11,6 +11,7 @@ const check = (over: Partial<ReadinessCheck>): ReadinessCheck => ({
   severity: 'block',
   message: '2 classes have under 5 test examples.',
   count: 2,
+  count_capped: false,
   link: { section: 'export', query: null },
   classes: [],
   ...over,
