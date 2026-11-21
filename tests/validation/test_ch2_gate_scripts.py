@@ -67,7 +67,9 @@ def test_the_plan_marks_half_the_detectors_and_one_percent_excluded() -> None:
 def test_the_shipped_plan_list_is_valid() -> None:
     names = seed.read_plan_tests()
     assert 'tests/db/test_state_plans.py' in names
-    assert len(names) == 24
+    # every plan-test module is on the list the gate runs at size (a count would break each time a lane adds one)
+    plan_modules = {f'tests/db/{f.name}' for f in (ROOT / 'tests/db').glob('test_*_plans.py')}
+    assert plan_modules <= set(names), sorted(plan_modules - set(names))
     assert not [n for n in names if not (ROOT / n).is_file()]
 
 
