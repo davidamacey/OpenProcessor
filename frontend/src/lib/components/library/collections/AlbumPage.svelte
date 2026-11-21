@@ -1,0 +1,175 @@
+<script lang="ts">
+  /**
+   * One album: its photos in the grid, and for a hand-made album Edit and Delete beside the
+   * title and, while photos are selected, Remove from album. Favourites is the served album
+   * that holds every heart: its page is `albums/favourites`, it reads the favourite photos
+   * and cannot be edited or deleted.
+   */
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import ConfirmDialog from '$components/ConfirmDialog.svelte';
+  import Button from '$components/ui/Button.svelte';
+  import EmptyState from '$components/ui/EmptyState.svelte';
+  import ErrorState from '$components/ui/ErrorState.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
+  import Skeleton from '$components/ui/Skeleton.svelte';
+  import type { Album } from '$contracts/ts/libraryWire';
+  import { apiErrorText } from '$lib/api_errors';
+  import { deleteAlbum, getAlbum, listAlbums } from '$lib/api_libraryCollections';
+  import { plural } from '$lib/format/plural';
+  import { libraryHref } from '$lib/library/libraryUrl';
+  import { NO_FILTER } from '$lib/library/timelineStore.svelte';
+  import { toastStore } from '$stores/toast.svelte';
+  import AlbumDialog from './AlbumDialog.svelte';
+  import { removeFromAlbumAct } from './collectionActs';
+  import LibraryPhotoList from '$components/library/LibraryPhotoList.svelte';
+
+  let { albumId }: { albumId: string } = $props();
+
+  let status = $state<'loading' | 'ready' | 'failed'>('loading');
+  let error = $state<unknown>(null);
+  let album = $state<Album | null>(null);
+  let editing = $state(false);
+  let deleting = $state(false);
+  let busy = $state(false);
+
+  async function load(signal?: AbortSignal): Promise<void> {
+    status = 'loading';
+    try {
+      if (albumId === 'favourites') {
+        const page = await listAlbums(null, signal);
+        const found = page.albums.find((a) => a.kind === 'favourites');
+        if (!found) throw new Error('The Favourites album was not served.');
+        album = found;
+      } else {
+        album = await getAlbum(albumId, signal);
+      }
+      status = 'ready';
+    } catch (e) {
+      if (signal?.aborted) return;
+      error = e;
+      status = 'failed';
+    }
+  }
+
+  $effect(() => {
+    const ctrl = new AbortController();
+    void load(ctrl.signal);
+    return () => ctrl.abort();
+  });
+
+  // Favourites is the heart on a photo; an album holds photos by membership.
+  const filter = $derived(
+    album?.kind === 'favourites'
+      ? { ...NO_FILTER, favourite: true }
+      : { ...NO_FILTER, album: album?.album_id ?? null },
+  );
+
+  async function remove(): Promise<void> {
+    if (!album || busy) return;
+    busy = true;
+    try {
+      await deleteAlbum(album.album_id);
+      toastStore.success(
+        `Album "${album.title}" deleted. Its photos are still in the library.`,
+      );
+      void goto(resolve(libraryHref('/library/albums') as '/'));
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+      deleting = false;
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+{#if status === 'loading'}
+  <div class="px-3 pt-4 md:px-4" data-testid="album-loading">
+    <PageHeader title="Album" />
+    <div class="grid grid-cols-2 gap-1 md:grid-cols-5">
+      {#each Array.from({ length: 10 }, (_, i) => i) as i (i)}
+        <Skeleton block class="aspect-[3/2]" />
+      {/each}
+    </div>
+  </div>
+{:else if status === 'failed' || !album}
+  <div class="px-3 pt-4 md:px-4">
+    <PageHeader title="Album" />
+    <ErrorState title="This album did not load" {error} onretry={() => void load()} />
+  </div>
+{:else}
+  {@const current = album}
+  <LibraryPhotoList
+    title={current.title}
+    help={current.kind === 'favourites'
+      ? 'Every photo you marked with the heart.'
+      : (current.description ?? undefined)}
+    {filter}
+    failedTitle="The photos of this album did not load"
+  >
+    {#snippet actions()}
+      {#if current.kind === 'manual'}
+        <Button icon="pencil" onclick={() => (editing = true)} data-testid="edit-album"
+          >Edit album</Button
+        >
+        <Button icon="trash" onclick={() => (deleting = true)} data-testid="delete-album"
+          >Delete album</Button
+        >
+      {/if}
+    {/snippet}
+    {#snippet empty()}
+      <EmptyState
+        icon={current.kind === 'favourites' ? 'favourite' : 'album'}
+        title={current.kind === 'favourites'
+          ? 'No favourites yet'
+          : 'This album is empty'}
+        description={current.kind === 'favourites'
+          ? 'Press the heart on a photo, or select photos and choose Favourite, and they appear here.'
+          : 'Select photos in Photos and add them to this album.'}
+      >
+        {#snippet action()}
+          <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}
+            >Go to Photos</a
+          >
+        {/snippet}
+      </EmptyState>
+    {/snippet}
+    {#snippet selectionActs({ run, busy: running })}
+      {#if current.kind === 'manual'}
+        <Button
+          icon="minus"
+          disabled={running}
+          onclick={() => void run(removeFromAlbumAct(current.album_id))}
+          data-testid="remove-from-album">Remove from album</Button
+        >
+      {/if}
+    {/snippet}
+  </LibraryPhotoList>
+
+  {#if editing}
+    <AlbumDialog
+      album={current}
+      onclose={() => (editing = false)}
+      onsaved={(saved) => {
+        album = saved;
+        editing = false;
+        toastStore.success('Album saved');
+      }}
+    />
+  {/if}
+  {#if deleting}
+    <ConfirmDialog
+      title="Delete this album?"
+      confirmLabel="Delete album"
+      danger
+      {busy}
+      onconfirm={() => void remove()}
+      oncancel={() => (deleting = false)}
+    >
+      <p class="text-body text-fg-1">
+        "{current.title}" is removed. Its {plural(current.member_count, 'photo')} stay in the
+        library.
+      </p>
+    </ConfirmDialog>
+  {/if}
+{/if}

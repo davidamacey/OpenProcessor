@@ -205,8 +205,8 @@ def _library_views() -> list[View]:
             ),
         ),
         View(
-            'library-screen-to-come',
-            f'{data.LIBRARY_URL}/albums',
+            'library-no-such-page',
+            f'{data.LIBRARY_URL}/no-such-page',
             (State('full', full, '[data-testid=empty-state]'),),
         ),
         View(
@@ -463,12 +463,230 @@ def _no_photos(data: Any) -> Serve:
     return run
 
 
+def _collection_views() -> list[View]:
+    """Albums, smart albums and the rule builder, keywords, Recently added, Duplicates, Hidden,
+    Archived and Trash (lane L-F2), on `library/collections_stub.py`."""
+    library_dir = str(E2E_DIR / 'stubbed' / 'library')
+    if library_dir not in sys.path:
+        sys.path.insert(0, library_dir)
+    stub_mod = _load('collections_stub')
+    url = _load('library.stub_data').LIBRARY_URL
+    tile = '[data-testid=photo-tile]'
+    served = 'The list could not be read. Try again in a moment.'
+
+    def serve(**kw: Any) -> Serve:
+        return lambda stub: stub_mod.serve_collections(stub, **kw)
+
+    def held(reads: str, *, fail: bool, serve_with: Serve | None = None) -> Serve:
+        # Only the reads matching `reads` wait or fail, so the shell mounts and the screen's
+        # own skeleton or failure shows.
+        def run(stub: Any) -> None:
+            (serve_with or serve())(stub)
+
+            def handle(route: Any) -> None:
+                if fail:
+                    route.fulfill(
+                        status=500,
+                        content_type='application/json',
+                        body=f'{{"detail": "{served}"}}',
+                    )
+
+            stub.page.route(re.compile(reads), handle)
+
+        return run
+
+    def emptied(attr: str | None = None, **kw: Any) -> Serve:
+        def run(stub: Any) -> None:
+            c = stub_mod.serve_collections(stub, **kw)
+            if attr:
+                getattr(c, attr).clear()
+
+        return run
+
+    def many(attr: str, make: Callable[[int], dict[str, Any]], n: int) -> Serve:
+        def run(stub: Any) -> None:
+            c = stub_mod.serve_collections(stub)
+            setattr(c, attr, [make(i) for i in range(n)])
+
+        return run
+
+    def states(
+        ready: str,
+        empty_ready: str,
+        loading_ready: str,
+        reads: str,
+        *,
+        empty: Serve,
+        full: Serve | None = None,
+        many_state: State | None = None,
+    ) -> tuple[State, ...]:
+        base = full or serve()
+        return (
+            State('full', base, ready),
+            State('empty', empty, empty_ready),
+            State('loading', held(reads, fail=False, serve_with=base), loading_ready),
+            State('failed', held(reads, fail=True, serve_with=base), '[data-testid=error-state]'),
+            *([many_state] if many_state else []),
+        )
+
+    # Only the API's reads: the page's own address must still load.
+    API_READS = r'/curation/projects/[^/]+'
+    timeline = API_READS + r'/library/timeline/'
+    empty_state = '[data-testid=empty-state]'
+    photo_list = {'loading_ready': '[data-testid=timeline-loading]', 'reads': timeline}
+
+    def photo_states(**kw: Any) -> tuple[State, ...]:
+        return states(
+            tile,
+            empty_state,
+            empty=emptied(total=0),
+            many_state=State('many', serve(total=20_000, n_months=40), tile),
+            **photo_list,
+            **kw,
+        )
+
+    def key(i: int) -> dict[str, Any]:
+        return stub_mod.keyword(f'k-{i}', f'Keyword {i}', None, f'Keyword {i}', i * 7)
+
+    def album(i: int) -> dict[str, Any]:
+        return stub_mod.album(f'a-{i}', f'Album number {i}', i * 3)
+
+    def smart_new_failed(stub: Any) -> None:
+        stub_mod.serve_collections(stub)
+        stub.on('GET', r'/library/rules/schema$', (500, {'detail': 'The rules could not be read.'}))
+
+    def nested_rule(page: Any) -> None:
+        page.get_by_test_id('add-group').first.click()
+        page.get_by_test_id('add-test').first.click()
+
+    def selecting_trash(page: Any) -> None:
+        page.get_by_test_id('trash-photo').first.click()
+        page.get_by_test_id('restore').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    grid = '[data-testid=collections-grid]'
+    grid_loading = '[data-testid=collections-loading]'
+    trash_many = State(
+        'many',
+        many('trash', lambda i: stub_mod.trash_tile(i, 30 - i % 30), 300),
+        '[data-testid=trash-grid]',
+    )
+    dup = stub_mod.serve_duplicates
+
+    return [
+        View(
+            'library-albums',
+            f'{url}/albums',
+            states(
+                grid,
+                empty_state,
+                grid_loading,
+                API_READS + r'/library/albums(\?|$)',
+                empty=emptied('albums'),
+                many_state=State('many', many('albums', album, 80), grid),
+            ),
+        ),
+        View(
+            'library-album',
+            f'{url}/albums/a-portugal',
+            photo_states(),
+        ),
+        View('library-favourites', f'{url}/albums/favourites', photo_states()),
+        View(
+            'library-smart-albums',
+            f'{url}/smart-albums',
+            states(
+                grid,
+                empty_state,
+                grid_loading,
+                API_READS + r'/library/smart_albums(\?|$)',
+                empty=emptied('smart_albums'),
+            ),
+        ),
+        View('library-smart-album', f'{url}/smart-albums/s-summer', photo_states()),
+        View(
+            'library-smart-album-new',
+            f'{url}/smart-albums/new',
+            (
+                State('full', serve(), '[data-testid=rule-condition]'),
+                State(
+                    'loading',
+                    held(API_READS + r'/library/rules/schema', fail=False),
+                    '[data-testid=rule-loading]',
+                ),
+                State('failed', smart_new_failed, '[data-testid=error-state]'),
+            ),
+        ),
+        View(
+            'library-smart-album-nested',
+            f'{url}/smart-albums/new',
+            (State('full', serve(), '[data-testid=rule-condition]', nested_rule),),
+        ),
+        View(
+            'library-smart-album-edit',
+            f'{url}/smart-albums/s-summer?edit',
+            (State('full', serve(), '[data-testid=preview-count]'),),
+        ),
+        View(
+            'library-keywords',
+            f'{url}/keywords',
+            states(
+                '[data-testid=keyword-tree]',
+                empty_state,
+                '[data-testid=keywords-loading]',
+                API_READS + r'/library/keywords(\?|$)',
+                empty=emptied('keywords'),
+                many_state=State('many', many('keywords', key, 120), '[data-testid=keyword-tree]'),
+            ),
+        ),
+        View(
+            'library-keyword-photos',
+            f'{url}/keywords?keyword=Travel%2FPortugal',
+            photo_states(),
+        ),
+        View('library-recent', f'{url}/recent', photo_states()),
+        View('library-hidden', f'{url}/hidden', photo_states()),
+        View('library-archived', f'{url}/archived', photo_states()),
+        View(
+            'library-trash',
+            f'{url}/trash',
+            states(
+                '[data-testid=trash-grid]',
+                empty_state,
+                '[data-testid=trash-loading]',
+                API_READS + r'/library/trash(\?|$)',
+                empty=emptied('trash'),
+                many_state=trash_many,
+            ),
+        ),
+        View(
+            'library-trash-selecting',
+            f'{url}/trash',
+            (State('full', serve(), '[data-testid=trash-grid]', selecting_trash),),
+        ),
+        View(
+            'library-duplicates',
+            f'{url}/duplicates',
+            (
+                State('full', dup, '[data-testid=duplicate-groups]'),
+                State('empty', lambda stub: dup(stub, groups=[]), empty_state),
+                State(
+                    'loading',
+                    _degraded(dup, fail=False),
+                    '[data-testid=duplicates-loading]',
+                ),
+                State('failed', _degraded(dup, fail=True), '[data-testid=error-state]'),
+            ),
+        ),
+    ]
+
+
 # Frontend lanes append here: View(id, path, (State('full', serve, ready), ...)).
 EXTRA_VIEWS: list[View] = [
     *_library_views(),
     *_metadata_report_views(),
     *_project_link_views(),
     *_people_views(),
+    *_collection_views(),
 ]
 
 

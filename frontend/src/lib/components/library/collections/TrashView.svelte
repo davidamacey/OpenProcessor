@@ -1,0 +1,284 @@
+<script lang="ts">
+  /**
+   * Trash: the photos waiting to be erased, each with the days it has left. Select photos to
+   * restore them. Empty trash first reads what it would erase (the served counts and, when a
+   * trained model still uses copies, the served sentence about it), then asks once.
+   */
+  import { SvelteSet } from 'svelte/reactivity';
+  import { resolve } from '$app/paths';
+  import ConfirmDialog from '$components/ConfirmDialog.svelte';
+  import Button from '$components/ui/Button.svelte';
+  import EmptyState from '$components/ui/EmptyState.svelte';
+  import ErrorState from '$components/ui/ErrorState.svelte';
+  import Icon from '$components/ui/Icon.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
+  import Skeleton from '$components/ui/Skeleton.svelte';
+  import type { TrashEmptyResponse, TrashTile } from '$contracts/ts/libraryWire';
+  import { resolveApiUrl } from '$lib/api';
+  import { apiErrorText } from '$lib/api_errors';
+  import { emptyTrash, listTrash, restorePhotos } from '$lib/api_libraryCollections';
+  import { undoLibraryOperation } from '$lib/api_library';
+  import { plural } from '$lib/format/plural';
+  import { libraryHref } from '$lib/library/libraryUrl';
+  import { placeholderUrl } from '$lib/library/placeholder';
+  import { toastStore } from '$stores/toast.svelte';
+
+  let status = $state<'loading' | 'ready' | 'failed'>('loading');
+  let error = $state<unknown>(null);
+  let photos = $state.raw<TrashTile[]>([]);
+  let total = $state(0);
+  let totalCapped = $state(false);
+  let retentionDays = $state(0);
+  let nextCursor = $state<string | null>(null);
+  let loadingMore = $state(false);
+  const selected = new SvelteSet<string>();
+  let busy = $state(false);
+  let emptying = $state<TrashEmptyResponse | null>(null);
+
+  async function load(signal?: AbortSignal): Promise<void> {
+    status = 'loading';
+    selected.clear();
+    try {
+      const page = await listTrash(null, signal);
+      photos = page.photos;
+      total = page.total;
+      totalCapped = page.total_capped;
+      retentionDays = page.retention_days;
+      nextCursor = page.next_cursor;
+      status = 'ready';
+    } catch (e) {
+      if (signal?.aborted) return;
+      error = e;
+      status = 'failed';
+    }
+  }
+
+  $effect(() => {
+    const ctrl = new AbortController();
+    void load(ctrl.signal);
+    return () => ctrl.abort();
+  });
+
+  async function more(): Promise<void> {
+    if (!nextCursor || loadingMore) return;
+    loadingMore = true;
+    try {
+      const page = await listTrash(nextCursor);
+      photos = [...photos, ...page.photos];
+      nextCursor = page.next_cursor;
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    } finally {
+      loadingMore = false;
+    }
+  }
+
+  function toggle(id: string): void {
+    if (!selected.delete(id)) selected.add(id);
+  }
+
+  async function restore(): Promise<void> {
+    if (busy || selected.size === 0) return;
+    busy = true;
+    try {
+      const res = await restorePhotos({
+        selection: { image_ids: [...selected], filter: null, buckets: null },
+        dry_run: false,
+      });
+      toastStore.push({
+        kind: 'success',
+        text: `${plural(res.n_photos, 'photo')} restored`,
+        ttl_ms: 8000,
+        ...(res.op_id
+          ? {
+              action: {
+                label: 'Undo',
+                run: () => void undo(res.op_id!),
+              },
+            }
+          : {}),
+      });
+      await load();
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function undo(opId: string): Promise<void> {
+    try {
+      await undoLibraryOperation(opId);
+      toastStore.success('Undone');
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    }
+    await load();
+  }
+
+  /** What emptying would erase, read before anything is asked. */
+  async function askEmpty(): Promise<void> {
+    if (busy) return;
+    busy = true;
+    try {
+      emptying = await emptyTrash({ dry_run: true, confirm_count: null });
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function confirmEmpty(): Promise<void> {
+    if (!emptying || busy) return;
+    busy = true;
+    try {
+      const res = await emptyTrash({ dry_run: false, confirm_count: emptying.n_photos });
+      toastStore.success(`Erasing ${plural(res.n_photos, 'photo')} from the trash`);
+      emptying = null;
+      await load();
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    } finally {
+      busy = false;
+    }
+  }
+</script>
+
+<div class="px-3 pt-4 pb-6 md:px-4" data-testid="trash-page">
+  <PageHeader
+    title="Trash"
+    description={status === 'ready' && photos.length > 0
+      ? `${plural(total, 'photo')}${totalCapped ? ' or more' : ''}. Photos are erased ${plural(retentionDays, 'day')} after they were trashed.`
+      : undefined}
+  >
+    {#snippet actions()}
+      {#if selected.size > 0}
+        <span
+          class="text-body text-fg-1 tabular-nums"
+          aria-live="polite"
+          data-testid="trash-count">{plural(selected.size, 'photo')} selected</span
+        >
+        <Button
+          variant="primary"
+          icon="rotate-ccw"
+          loading={busy}
+          onclick={() => void restore()}
+          data-testid="restore">Restore</Button
+        >
+        <Button
+          variant="ghost"
+          icon="x"
+          aria-label="Clear the selection"
+          title="Clear the selection"
+          onclick={() => selected.clear()}
+        />
+      {:else if status === 'ready' && photos.length > 0}
+        <Button
+          variant="danger"
+          icon="trash"
+          loading={busy}
+          onclick={() => void askEmpty()}
+          data-testid="empty-trash">Empty trash</Button
+        >
+      {/if}
+    {/snippet}
+  </PageHeader>
+
+  {#if status === 'loading'}
+    <div class="grid grid-cols-2 gap-2 md:grid-cols-5" data-testid="trash-loading">
+      {#each Array.from({ length: 10 }, (_, i) => i) as i (i)}
+        <Skeleton block class="aspect-square" />
+      {/each}
+    </div>
+  {:else if status === 'failed'}
+    <ErrorState title="Your trash did not load" {error} onretry={() => void load()} />
+  {:else if photos.length === 0}
+    <EmptyState
+      icon="trash"
+      title="The trash is empty"
+      description="Photos you trash wait here before they are erased, so you can still get them back."
+    >
+      {#snippet action()}
+        <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}
+          >Go to Photos</a
+        >
+      {/snippet}
+    </EmptyState>
+  {:else}
+    <ul class="grid grid-cols-2 gap-2 md:grid-cols-5" data-testid="trash-grid">
+      {#each photos as p (p.image_id)}
+        {@const on = selected.has(p.image_id)}
+        <li>
+          <button
+            type="button"
+            class="group relative block w-full overflow-hidden rounded-card bg-surface-2 bg-cover bg-center text-left"
+            style:background-image={placeholderUrl(p.thumbhash)
+              ? `url(${placeholderUrl(p.thumbhash)})`
+              : undefined}
+            aria-pressed={on}
+            aria-label="{p.alt}, {plural(p.days_left, 'day')} left"
+            data-testid="trash-photo"
+            data-image-id={p.image_id}
+            onclick={() => toggle(p.image_id)}
+          >
+            <img
+              src={resolveApiUrl(p.thumbnail_url)}
+              alt=""
+              loading="lazy"
+              class="aspect-square w-full object-cover {on
+                ? 'scale-90 rounded-control'
+                : ''}"
+            />
+            <span
+              class="absolute top-2 left-2 text-fg-1 {on
+                ? 'text-accent-text'
+                : 'opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100'}"
+              aria-hidden="true"
+            >
+              <Icon name={on ? 'circle-check' : 'circle'} size={20} />
+            </span>
+            <span
+              class="block bg-surface-1 px-2 py-1 text-meta text-fg-2 tabular-nums"
+              data-testid="days-left">{plural(p.days_left, 'day')} left</span
+            >
+          </button>
+        </li>
+      {/each}
+    </ul>
+    {#if nextCursor}
+      <div class="mt-4 flex justify-center">
+        <Button loading={loadingMore} onclick={() => void more()} data-testid="load-more"
+          >Show more photos</Button
+        >
+      </div>
+    {/if}
+  {/if}
+</div>
+
+{#if emptying}
+  {@const counts = emptying}
+  <ConfirmDialog
+    title="Empty the trash?"
+    confirmLabel="Empty trash"
+    danger
+    {busy}
+    focusConfirm={false}
+    onconfirm={() => void confirmEmpty()}
+    oncancel={() => (emptying = null)}
+  >
+    <div class="flex flex-col gap-2 text-body text-fg-1" data-testid="empty-dialog">
+      <p>
+        This erases {plural(counts.n_photos, 'photo')} for good, with {plural(
+          counts.n_items,
+          'detected object',
+        )} and {plural(counts.n_faces, 'face')} found in them. It cannot be undone.
+      </p>
+      {#if counts.kept_for_models.n_photos > 0}
+        <p class="text-fg-2" data-testid="kept-for-models">
+          {counts.kept_for_models.sentence}
+        </p>
+      {/if}
+    </div>
+  </ConfirmDialog>
+{/if}
