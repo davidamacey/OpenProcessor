@@ -217,8 +217,196 @@ def _library_views() -> list[View]:
     ]
 
 
+def _places_search_views() -> list[View]:
+    """Places, the map, the tracks, one track and Search (lane L-F3), on
+    `library/stub_places_search.py`."""
+    data = _load('library.stub_data')
+    stubs = _load('library.stub_places_search')
+    places = f'{data.LIBRARY_URL}/places'
+    search = f'{data.LIBRARY_URL}/search'
+
+    def serving(*serves: Serve) -> Serve:
+        def run(stub: Any) -> None:
+            data.serve_library(stub)
+            for serve in serves:
+                serve(stub)
+
+        return run
+
+    def held(base: Serve, pattern: str, *, fail: bool) -> Serve:
+        # Only the screen's own reads wait or fail, so the shell mounts and the screen's own
+        # skeleton or failure shows.
+        def run(stub: Any) -> None:
+            base(stub)
+            stubs.hold(stub, pattern, fail=fail)
+
+        return run
+
+    def empty_page(key: str, **rest: Any) -> Serve:
+        body = {'next_cursor': None, 'total': 0, 'total_capped': False, 'total_unknown': False}
+        return lambda stub: stub.on('GET', rf'/library/{key}$', {**body, **rest})
+
+    def typing(page: Any) -> None:
+        page.get_by_test_id('search-input').fill('por')
+        suggestions = page.get_by_role('listbox', name='Suggestions')
+        suggestions.get_by_role('option').first.wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def filters_drawer(page: Any) -> None:
+        # The Filters button exists only at 430 px; at desktop width the facets sit beside the results.
+        button = page.get_by_test_id('open-facets')
+        if button.is_visible():
+            button.click()
+            page.get_by_test_id('drawer').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    # Every screen of the family answers in every state, so a press that moves to another one
+    # (the Places view switch, a card, the sidebar) finds its reads served.
+    family = (stubs.serve_places, stubs.serve_map, stubs.serve_tracks, stubs.serve_search)
+    everything = serving(*family)
+    places_list = '[data-testid=place-card]'
+    canvas = '[data-testid=places-map] canvas'
+
+    def many_places(stub: Any) -> None:
+        serving(*family, lambda s: stubs.serve_places(s, countries=40))(stub)
+
+    def many_results(stub: Any) -> None:
+        serving(*family, lambda s: stubs.serve_search(s, capped=True))(stub)
+
+    def unlocated_map(stub: Any) -> None:
+        serving(*family, lambda s: stubs.serve_map(s, located=0))(stub)
+
+    def bare_track(stub: Any) -> None:
+        serving(*family, lambda s: stubs.serve_tracks(s, photos=False, points=False))(stub)
+
+    no_places = serving(*family, empty_page('places', level='country', places=[]))
+    no_tracks = serving(*family, empty_page('tracks', tracks=[]))
+
+    return [
+        View(
+            'library-places',
+            places,
+            (
+                State('full', everything, places_list),
+                State(
+                    'empty',
+                    no_places,
+                    '[data-testid=empty-state]',
+                ),
+                State('many', many_places, places_list),
+                State(
+                    'loading',
+                    held(everything, r'/library/places$', fail=False),
+                    '[data-testid=places-loading]',
+                ),
+                State(
+                    'failed',
+                    held(everything, r'/library/places$', fail=True),
+                    '[data-testid=error-state]',
+                ),
+            ),
+        ),
+        View(
+            'library-places-inside',
+            f'{places}?in=country%3APT~Portugal',
+            (State('full', everything, places_list),),
+        ),
+        View(
+            'library-places-map',
+            f'{places}?view=map',
+            (
+                State('full', everything, canvas),
+                State('empty', unlocated_map, '[data-testid=empty-state]'),
+                State(
+                    'loading',
+                    held(everything, r'/map$', fail=False),
+                    '[data-testid=places-map-loading]',
+                ),
+                State('failed', held(everything, r'/map$', fail=True), '[data-testid=error-state]'),
+            ),
+        ),
+        View(
+            'library-places-tracks',
+            f'{places}?view=tracks',
+            (
+                State('full', everything, '[data-testid=track-card]'),
+                State('empty', no_tracks, '[data-testid=empty-state]'),
+                State(
+                    'loading',
+                    held(everything, r'/library/tracks$', fail=False),
+                    '[data-testid=tracks-loading]',
+                ),
+                State(
+                    'failed',
+                    held(everything, r'/library/tracks$', fail=True),
+                    '[data-testid=error-state]',
+                ),
+            ),
+        ),
+        View(
+            'library-track',
+            f'{data.LIBRARY_URL}/tracks/{stubs.TRACK_ID}',
+            (
+                State('full', everything, '[data-testid=track-pin]'),
+                State('empty', bare_track, '[data-testid=track-no-points]'),
+                State(
+                    'loading',
+                    held(everything, r'/library/tracks/[^/]+$', fail=False),
+                    '[data-testid=track-loading]',
+                ),
+                State(
+                    'failed',
+                    held(everything, r'/library/tracks/[^/]+$', fail=True),
+                    '[data-testid=error-state]',
+                ),
+            ),
+        ),
+        View(
+            'library-search',
+            search,
+            (State('empty', everything, '[data-testid=empty-state]'),),
+        ),
+        View(
+            'library-search-results',
+            f'{search}?q=beach',
+            (
+                State('full', everything, '[data-testid=photo-tile]'),
+                State('many', many_results, '[data-testid=photo-tile]'),
+                State(
+                    'loading',
+                    held(everything, r'/library/search$', fail=False),
+                    '[data-testid=search-loading]',
+                ),
+                State(
+                    'failed',
+                    held(everything, r'/library/search$', fail=True),
+                    '[data-testid=error-state]',
+                ),
+            ),
+        ),
+        View(
+            'library-search-filtered',
+            f'{search}?q=beach&camera=Canon+EOS+R5&class=car',
+            (State('full', everything, '[data-testid=photo-tile]'),),
+        ),
+        View(
+            'library-search-no-match',
+            f'{search}?q=nomatch',
+            (State('empty', everything, '[data-testid=empty-state]'),),
+        ),
+        View(
+            'library-search-suggesting',
+            search,
+            (State('full', everything, '[data-testid=empty-state]', typing),),
+        ),
+        View(
+            'library-search-filters',
+            f'{search}?q=beach',
+            (State('full', everything, '[data-testid=photo-tile]', filters_drawer),),
+        ),
+    ]
+
+
 # Frontend lanes append here: View(id, path, (State('full', serve, ready), ...)).
-EXTRA_VIEWS: list[View] = [*_library_views()]
+EXTRA_VIEWS: list[View] = [*_library_views(), *_places_search_views()]
 
 
 def all_views() -> list[View]:
