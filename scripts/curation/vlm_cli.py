@@ -9,7 +9,6 @@ from src.services.projects.script_binding import add_project_argument
 
 
 DEFAULT_API = os.environ.get('OP_API', 'http://localhost:4603')
-DEFAULT_OS = os.environ.get('OPENSEARCH_URL', 'http://localhost:4607')
 
 # Default thresholds match ``pipeline_auto_label``'s skip logic so the
 # worker and the on-demand pipeline make the same decisions.
@@ -28,7 +27,6 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         formatter_class=argparse.ArgumentDefaultsHelpFormatter,
     )
     p.add_argument('--api', default=DEFAULT_API, help='triton-api base URL')
-    p.add_argument('--opensearch', default=DEFAULT_OS, help='OpenSearch base URL')
     p.add_argument(
         '--batch-size',
         type=int,

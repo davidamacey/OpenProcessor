@@ -14,6 +14,7 @@ from _class_registry_fake import InMemoryRegistry, use_registry
 from curation.conftest import SCOPED
 from curation.query_fakes import QueryFakeOpenSearch
 from curation.test_vlm_empty_class_answer import ITEMS, _item
+from curation.vlm_record_world import VlmWorld, item
 from src.services.labeling.vlm_attributes import AttributeSpec
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import AttributeValue, VlmClassPrediction
@@ -58,12 +59,13 @@ class _Labeler:
 
 
 async def _run(monkeypatch: pytest.MonkeyPatch, *, vlm_attributes: bool) -> Any:
-    from curation.conftest import fake_photo_jpegs
     from src.routers.curation.pipeline_public import pipeline_auto_label
-    from src.services.curation import auto_label_run, vlm_batch
+    from src.services.curation import auto_label_run
     from src.services.curation.autolabel import selection, vlm_stage
 
     fake = QueryFakeOpenSearch({ITEMS: {cid: _item(cid) for cid in ('a', 'b')}})
+    world = VlmWorld({cid: item() for cid in ('a', 'b')})
+    world.install(monkeypatch, with_registry=False)
     labeler = _Labeler()
     monkeypatch.setattr(selection, 'classifier_class_sources', lambda: frozenset({'det_model'}))
     monkeypatch.setattr(vlm_stage, 'get_vlm_labeler', lambda *_a, **_k: labeler)
@@ -78,26 +80,25 @@ async def _run(monkeypatch: pytest.MonkeyPatch, *, vlm_attributes: bool) -> Any:
     monkeypatch.setattr(
         'src.services.labeling.vlm_class_names.format_class_catalog', lambda *_a, **_k: ''
     )
-    monkeypatch.setattr(vlm_batch, '_photo_jpegs', fake_photo_jpegs())
     result = await pipeline_auto_label(
         opensearch=fake,
         run_vlm=True,
         vlm_attributes=vlm_attributes,
     )
-    return result, fake, labeler
+    return result, fake, labeler, world
 
 
 @pytest.mark.asyncio
 async def test_a_run_with_attributes_asks_the_combined_call_and_stores_the_slot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    result, fake, labeler = await _run(monkeypatch, vlm_attributes=True)
+    result, fake, labeler, world = await _run(monkeypatch, vlm_attributes=True)
 
     assert labeler.calls == ['assist']
     assert result['stages']['vlm']['updated'] == 2
     for cid in ('a', 'b'):
         doc = fake.store[ITEMS][cid]
-        assert doc['class_name'] == 'sportscar'
+        assert world.written[cid]['class_name'] == 'sportscar'
         slot = doc['assist']
         assert slot['attributes'] == [{'key': 'color', 'value': 'red', 'confidence': 'high'}]
         assert slot['class_name'] == 'sportscar'
@@ -109,7 +110,7 @@ async def test_a_run_with_attributes_asks_the_combined_call_and_stores_the_slot(
 async def test_a_run_without_attributes_keeps_the_classify_call_and_writes_no_slot(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    _result, fake, labeler = await _run(monkeypatch, vlm_attributes=False)
+    _result, fake, labeler, _world = await _run(monkeypatch, vlm_attributes=False)
 
     assert labeler.calls == ['classify']
     assert 'assist' not in fake.store[ITEMS]['a']

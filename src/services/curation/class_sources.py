@@ -19,7 +19,6 @@ from typing import TYPE_CHECKING, Any, Final, Literal, get_args
 
 from src.config.ingest_profiles import ingest_secondary_name
 from src.domain.ingest_class_sources import (
-    CLUSTER_MAJORITY_CLASS_SOURCE,
     DEFAULT_PROPOSAL_CLASS_SOURCE,
     DETECTOR_CLASS_SOURCE,
     HUMAN_CLASS_SOURCE,
@@ -108,7 +107,6 @@ _FIXED_ENTRIES: tuple[tuple[str, str, str, str], ...] = (
         'vlm_reclassified',
         'VLM rematch',
     ),
-    (CLUSTER_MAJORITY_CLASS_SOURCE, 'Cluster majority agreement', 'cluster', 'Cluster'),
     (HUMAN_CLASS_SOURCE, 'Labeled by a human', 'human', 'Human'),
     (HUMAN_MOVE_CLASS_SOURCE, 'Moved to a cluster by a human', 'human', 'Human move'),
     (CLASS_MERGE_CLASS_SOURCE, 'Relabeled by a class merge', 'merge', 'Merge'),

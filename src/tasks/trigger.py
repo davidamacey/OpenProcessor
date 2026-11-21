@@ -85,9 +85,7 @@ async def vlm_label_batch(ctx: JobContext) -> dict[str, Any]:
     params = dict(ctx.params)
     with bound_job_project(ctx, record):
         labeler = await _labeler(params, 'label_batch')
-        return await vlm_batch.run_label_batch(
-            await ctx.client('opensearch'), labeler, params['crop_ids']
-        )
+        return await vlm_batch.run_label_batch(labeler, params['crop_ids'])
 
 
 async def vlm_verify_region_batch(ctx: JobContext) -> dict[str, Any]:

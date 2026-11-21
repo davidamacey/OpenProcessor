@@ -36,6 +36,7 @@ from src.config.projects import new_project_record, resources_for_new
 from src.db import session as db
 from src.db.engine import bind_async_engine
 from src.db.repos import assist_loop as budget_repo, assist_loop_record as rows
+from src.db.repos.photo_reads import CropSource, PhotoSource
 from src.domain.loop_tree import root_path
 from src.services.curation.assist.slot_write import RunMeta
 from src.services.curation.assist_loop import propagate as propagate_module
@@ -54,7 +55,7 @@ from src.services.curation.assist_loop.node_step import RunControl
 from src.services.curation.assist_loop.partition import PartitionReader, PartitionScope, RootReader
 from src.services.curation.assist_loop.record import LoopRecord
 from src.services.curation.assist_loop.snapshots import SnapshotStore
-from src.services.curation.class_write_guard import ClassWriteGuard
+from src.services.curation.derived_files import DerivedPhoto
 from src.services.curation.vlm_class_batch import class_context
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmClassPrediction
@@ -383,6 +384,44 @@ def make_world(monkeypatch: pytest.MonkeyPatch) -> World:
             and world.doc(i).get('class_detector_version') == run_id
         }
 
+    async def read_crops(ids: Any) -> dict[str, CropSource]:
+        found: dict[str, CropSource] = {}
+        for n, crop_id in enumerate(sorted(set(ids))):
+            doc = world.os.docs(ITEMS).get(crop_id)
+            if doc is None:
+                continue
+            photo = PhotoSource(n, doc['image_id'], 'a/frame.jpg', 1, '00', None, 10, 10)
+            found[crop_id] = CropSource(
+                photo,
+                n,
+                tuple(doc['bbox_norm']),
+                doc.get('detector_class_name'),
+                doc.get('detector_confidence'),
+            )
+        return found
+
+    async def write_opinions(_ctx: Any, rows: Mapping[str, dict[str, Any]], _crops: Any) -> int:
+        # The record's rule is the fold's (tests/domain/test_vlm_opinion_locks.py): a matched
+        # answer is this world's class, any other outcome changes no class.
+        for crop_id, row in rows.items():
+            if row['outcome'] == 'matched':
+                world.doc(crop_id).update(
+                    class_id=row['class_id_hint'], class_name=row['class_name'], class_source='vlm'
+                )
+        return len(rows)
+
+    from src.services.curation import vlm_class_batch
+    from src.services.curation.assist import chunk
+    from src.services.curation.assist_loop import audit
+
+    monkeypatch.setattr(
+        vlm_class_batch,
+        'derived_photo',
+        lambda p: DerivedPhoto(p.image_id, f'/data/{p.image_id}.jpg'),
+    )
+    monkeypatch.setattr(chunk, 'read_crops', read_crops)
+    monkeypatch.setattr(chunk, 'write_vlm_opinions', write_opinions)
+    monkeypatch.setattr(audit, 'read_crops', read_crops)
     world.write_double = written
     world.written_by_double = written_by
     monkeypatch.setattr(propagate, '_write_recorded', written)
@@ -526,7 +565,7 @@ async def build_deps(
     judge: FakeVlm | None = None,
 ) -> LoopDeps:
     """The loop's dependencies over the fake world and the fake VLMs."""
-    ctx = await class_context(vlm, ClassWriteGuard('assist_run'), revision=None)
+    ctx = await class_context(vlm, revision=None)
     meta = RunMeta(
         run_id=record.loop_id,
         created_at=CREATED_AT,
@@ -553,7 +592,7 @@ async def build_deps(
             budget,
             AuditJudge(
                 world.os,
-                await class_context(judge, ClassWriteGuard('assist_loop_audit'), revision=None),
+                await class_context(judge, revision=None),
                 images_per_call=lp.images_per_call,
                 semaphore=asyncio.Semaphore(vlm_concurrency),
             ),

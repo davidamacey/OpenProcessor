@@ -16,7 +16,6 @@ from src.services.curation.assist.chunk import process_chunk
 from src.services.curation.assist.proposal import ClassAnswer
 from src.services.curation.assist.slot_write import RunMeta
 from src.services.curation.assist_loop.evaluate import GateParams, judge
-from src.services.curation.class_write_guard import ClassWriteGuard
 from src.services.curation.vlm_class_batch import class_context
 
 
@@ -156,7 +155,7 @@ def world(monkeypatch: pytest.MonkeyPatch) -> World:
 def test_process_chunk_reports_which_crop_gave_which_answer(world: World) -> None:
     ids = sorted(world.truth)
     vlm = FakeVlm(world.truth, answers={ids[0]: None})
-    ctx = asyncio.run(class_context(vlm, ClassWriteGuard('assist_run'), revision=None))
+    ctx = asyncio.run(class_context(vlm, revision=None))
     meta = RunMeta('run1', CREATED_AT, 'fake-vlm@1', 'fake-vlm', 'generic', None)
 
     out = asyncio.run(process_chunk(world.os, ctx, ids, classify=True, attributes=False, meta=meta))

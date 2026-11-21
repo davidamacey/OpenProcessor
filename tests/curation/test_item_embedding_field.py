@@ -39,12 +39,6 @@ def test_fresh_unlabeled_item_is_in_review_all_tab() -> None:
     assert matches(_fresh_unlabeled_doc(), _bool(must, must_not))
 
 
-def test_fresh_unlabeled_item_is_in_vlm_worker_cohort() -> None:
-    from scripts.curation.vlm_pending import _build_pending_query
-
-    assert matches(_fresh_unlabeled_doc(), _build_pending_query(0.8, vector_field='pe_embedding'))
-
-
 def test_pipeline_vlm_sweep_fetches_the_item_embedding() -> None:
     from src.services.curation import auto_label_run
 

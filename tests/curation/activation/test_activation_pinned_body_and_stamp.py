@@ -24,12 +24,12 @@ def _activate_then_put(c):
 
 
 def test_vlm_route_default_serves_pinned_body_and_stamp(app_client):
-    from src.routers.curation.vlm import _default_pack_name
+    from src.services.curation.strategy_defaults import resolve_effective_default
     from src.services.labeling.run_labeler import get_vlm_labeler
     from src.services.labeling.vlm_prompts import prompt_pack_stamp
 
     _activate_then_put(app_client)
-    name = asyncio.run(_default_pack_name(object()))
+    name = asyncio.run(resolve_effective_default('prompt_pack'))
     lab = get_vlm_labeler(name, usage_source=None)
     print('route default', name, lab._pack.class_system[:20], prompt_pack_stamp(lab._pack))
     assert lab._pack.class_system == GENERIC_ITEM_PACK.class_system
@@ -165,13 +165,13 @@ def test_warm_store_transient_fetch_error_keeps_last_good_body(app_client, monke
 
 
 def test_vlm_api_default_labeler_serves_pinned_body(app_client):
-    """/vlm/label_batch & co use get_vlm_labeler(await _default_pack_name(os))."""
-    from src.routers.curation.vlm import _default_pack_name
+    """/vlm/label_batch & co use get_vlm_labeler(await resolve_effective_default('prompt_pack'))."""
+    from src.services.curation.strategy_defaults import resolve_effective_default
     from src.services.labeling.run_labeler import get_vlm_labeler
     from src.services.labeling.vlm_prompts import prompt_pack_stamp
 
     _activate_then_put(app_client)
-    name = asyncio.run(_default_pack_name(object()))
+    name = asyncio.run(resolve_effective_default('prompt_pack'))
     labeler = get_vlm_labeler(name, usage_source=None)
     stamp = prompt_pack_stamp(labeler._pack)
     print('default name', name, 'served', labeler._pack.class_system[:30], 'stamp', stamp)
@@ -261,8 +261,8 @@ def test_active_revision_pin_is_honored(app_client) -> None:
 
 
 def test_per_run_tag_isolated_from_default_path(app_client):
-    from src.routers.curation.vlm import _default_pack_name
     from src.services.curation.autolabel.run_params import resolve_run_prompt_pack
+    from src.services.curation.strategy_defaults import resolve_effective_default
     from src.services.labeling.run_labeler import get_vlm_labeler
     from src.services.labeling.vlm_prompts import prompt_pack_stamp
 
@@ -285,7 +285,7 @@ def test_per_run_tag_isolated_from_default_path(app_client):
     lab = get_vlm_labeler(name, rev, usage_source=None)
     assert rev == 3
     assert prompt_pack_stamp(lab._pack, revision=rev) == 'my_pack@3'
-    d = get_vlm_labeler(asyncio.run(_default_pack_name(object())), usage_source=None)
+    d = get_vlm_labeler(asyncio.run(resolve_effective_default('prompt_pack')), usage_source=None)
     print('per-run', prompt_pack_stamp(lab._pack), 'default route', prompt_pack_stamp(d._pack))
     assert prompt_pack_stamp(d._pack) == 'my_pack@1'
     # per-run draft pin

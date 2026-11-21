@@ -32,6 +32,7 @@ from src.services.config_store.global_store import reset_global_config_store
 from src.services.config_store.store import reset_config_stores
 from src.services.config_store.vlm_activation import activate_vlm
 from src.services.config_store.vlm_endpoints import record_probe, save_endpoint
+from src.services.curation.vlm_rows import opinion_row
 from src.services.detection import profile_registry
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_endpoint_body import VlmEndpointBody
@@ -437,11 +438,8 @@ async def test_a_write_carries_the_identity_of_the_call_not_of_the_runtime_at_wr
     record = RecordStandIn({'c1': {'region_status': 'pending_detection'}})
     record.install(monkeypatch)
     task = _task()
-    task.update_doc = {
-        'region_status': 'detected',
-        'class_source': 'vlm',
-        'class_name': 'car',
-    }
+    task.update_doc = {'region_status': 'detected'}
+    task.opinion_row = opinion_row(outcome='matched', class_name='car', class_id_hint=1)
     task.mark_vlm_called(VlmIdentity('old@3', 'org/old-model'))
 
     written, _ = await _bulk_update([task])

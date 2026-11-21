@@ -34,7 +34,7 @@ from scripts.curation.worker.verify import (
 )
 from src.config.region_rejection import REJECT_REASON_VERIFIER
 from src.config.region_state import RegionStatus
-from src.domain.ingest_class_sources import CLUSTER_MAJORITY_CLASS_SOURCE, classifier_class_sources
+from src.domain.ingest_class_sources import classifier_class_sources
 from src.domain.region_boxes import derive_status, has_human_text, new_box_placeholder
 from src.services.labeling.region_overlay import VlmBoxVerdict
 
@@ -80,7 +80,7 @@ def should_classify(
     if test_holdout:
         return False
     return not (
-        stored_class_source in (classifier_class_sources() | {CLUSTER_MAJORITY_CLASS_SOURCE})
+        stored_class_source in classifier_class_sources()
         and class_confidence >= CLASSIFIER_HIGH_CONF_THRESHOLD
     )
 
@@ -92,8 +92,11 @@ class CombinedResolution:
     outcome: str
     boxes: list[RegionBox] = field(default_factory=list)
     status: RegionStatus | None = None
-    #: Class update + item-level verification fields for the write.
+    #: Region fields and item-level verification fields for the write.
     extra: dict[str, Any] = field(default_factory=dict)
+    #: The VLM's class opinion row and the item's assist row (:class:`~scripts.curation.worker.verify.CombinedParts`).
+    opinion: dict[str, Any] | None = None
+    assist: dict[str, Any] | None = None
     #: Detector-chain entries this resolution adds (after the ``:hit`` one).
     trace: list[str] = field(default_factory=list)
     no_region_visible: bool = False
@@ -126,15 +129,11 @@ async def resolve_combined_reply(
     ``force_resolve`` is the no-verdict cap: every box resolves ``rejected``.
     """
     actor = candidate_actor(candidates[0]) if candidates else 'unknown'
-    class_update = (
+    parts = (
         None
         if reply is None
         else _combined_class_update(
-            reply,
-            effective_class_names,
-            name_to_id=name_to_id,
-            vlm_model=vlm_model,
-            slot_meta=slot_meta,
+            reply, effective_class_names, name_to_id=name_to_id, slot_meta=slot_meta
         )
     )
 
@@ -168,10 +167,12 @@ async def resolve_combined_reply(
             boxes=boxes,
             status=status,
             extra={
-                **(class_update or {}),
+                **(parts.update if parts else {}),
                 # `verified` means the VLM CONFIRMED a region: never here.
                 **item_verification_fields(verified=False, verifier=None),
             },
+            opinion=parts.opinion if parts else None,
+            assist=parts.assist if parts else None,
             trace=chain_entry(actor, 'combined_no_region_visible'),
             no_region_visible=True,
         )
@@ -251,13 +252,15 @@ async def resolve_combined_reply(
         boxes=resolved,
         status=verdict_status,
         extra={
-            **(class_update or {}),
+            **(parts.update if parts else {}),
             **item_verification_fields(
                 verified=any(b.state == 'accepted' for b in resolved),
                 verifier=vlm_model,
                 auto_confirmed=auto_confirmed,
             ),
         },
+        opinion=parts.opinion if parts else None,
+        assist=parts.assist if parts else None,
         trace=trace,
         bbox_wrong=any(b.rejection_reason == REJECT_REASON_VERIFIER for b in boxes),
     )

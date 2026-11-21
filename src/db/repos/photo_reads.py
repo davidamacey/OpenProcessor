@@ -596,6 +596,8 @@ class CropSource:
     photo: PhotoSource
     item_key: int
     bbox: tuple[float, float, float, float]
+    detector_class_name: str | None
+    detector_confidence: float | None
 
     @property
     def crop_revision(self) -> int:
@@ -638,25 +640,43 @@ async def photo_source(
     return None if row is None else _photo_source(row)
 
 
+_CROP_SOURCES_SQL = text(
+    f'SELECT {_PHOTO_COLUMNS}, i.crop_id, s.item_key, s.bbox, '  # nosec B608
+    's.detector_class_name, s.detector_confidence '
+    'FROM items i JOIN item_state s ON s.item_key = i.item_key '
+    'JOIN photos p ON p.photo_key = s.photo_key '
+    'WHERE i.project_id = :project AND i.crop_id = ANY(:ids)'
+)
+
+
+async def crop_sources(
+    session: AsyncSession, project_id: uuid.UUID, crop_ids: Sequence[str]
+) -> dict[str, CropSource]:
+    """``{crop id: item with its photo and box}`` of the items among the wire ids: one statement
+    through the unique crop id (``uq_items_crop_id``), then the two primary keys."""
+    wanted = sorted({to_uuid(c) for c in crop_ids})
+    if not wanted:
+        return {}
+    result = await session.execute(_CROP_SOURCES_SQL, {'project': project_id, 'ids': wanted})
+    found: dict[str, CropSource] = {}
+    for row in result.mappings():
+        x1, y1, x2, y2 = row['bbox']
+        found[to_wire(row['crop_id'])] = CropSource(
+            _photo_source(row),
+            row['item_key'],
+            (x1, y1, x2, y2),
+            row['detector_class_name'],
+            row['detector_confidence'],
+        )
+    return found
+
+
 async def crop_source(
     session: AsyncSession, project_id: uuid.UUID, crop_id: uuid.UUID
 ) -> CropSource | None:
-    """The item of the wire id with its photo, by its unique crop id (``items``) and keys."""
-    sql = (
-        f'SELECT {_PHOTO_COLUMNS}, s.item_key, s.bbox '  # nosec B608
-        'FROM items i JOIN item_state s ON s.item_key = i.item_key '
-        'JOIN photos p ON p.photo_key = s.photo_key '
-        'WHERE i.project_id = :project AND i.crop_id = :id'
-    )
-    row = (
-        (await session.execute(text(sql), {'project': project_id, 'id': crop_id}))
-        .mappings()
-        .first()
-    )
-    if row is None:
-        return None
-    x1, y1, x2, y2 = row['bbox']
-    return CropSource(_photo_source(row), row['item_key'], (x1, y1, x2, y2))
+    """The item of the wire id with its photo: :func:`crop_sources` of one id."""
+    wire = to_wire(crop_id)
+    return (await crop_sources(session, project_id, [wire])).get(wire)
 
 
 async def photo_storage_keys(
@@ -707,6 +727,27 @@ async def crops_of_photos(
         )
         for r in result
     }
+
+
+async def box_bboxes(
+    session: AsyncSession, item_keys: Sequence[int]
+) -> dict[int, list[tuple[float, float, float, float]]]:
+    """The boxes of each item, whatever their state, in box order (one statement,
+    ``uq_box_state_item_box`` by its ``item_key`` prefix)."""
+    if not item_keys:
+        return {}
+    rows = await session.execute(
+        text(
+            'SELECT item_key, bbox FROM box_state WHERE item_key = ANY(:items) '
+            'ORDER BY item_key, box_key'
+        ),
+        {'items': sorted(set(item_keys))},
+    )
+    found: dict[int, list[tuple[float, float, float, float]]] = {}
+    for r in rows:
+        x1, y1, x2, y2 = r.bbox
+        found.setdefault(r.item_key, []).append((x1, y1, x2, y2))
+    return found
 
 
 async def region_bbox(

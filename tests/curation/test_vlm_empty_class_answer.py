@@ -18,11 +18,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
-from _class_registry_fake import InMemoryRegistry
 from _embedding_registry_fake import DEFAULT_STATE_FIELDS, DEFAULT_WRITE_FIELDS
 
 from curation.query_fakes import QueryFakeOpenSearch
@@ -36,10 +35,6 @@ from src.config.vlm_class_attempt import (
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmClassPrediction, VlmCombinedReply
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 ITEMS = base_curation_config().items_index
@@ -68,49 +63,47 @@ class TestCombinedClassUpdate:
         ('class_id', 'reason'),
         [(None, 'no_answer'), (-1, 'no_match'), (2, 'invalid_index'), (99, 'invalid_index')],
     )
-    def test_empty_answer_leaves_class_fields_and_records_attempt(
+    def test_empty_answer_is_an_empty_opinion_with_its_reason(
         self, class_id: int | None, reason: str
     ) -> None:
         reply = VlmCombinedReply(img_id='c', class_id=class_id, class_confidence='low')
-        update = _combined_class_update(
-            reply, self.NAMES, now='2026-09-24T12:00:00+00:00', vlm_model='vlm-model'
+        parts = _combined_class_update(reply, self.NAMES, now='2026-09-24T12:00:00+00:00')
+        opinion = parts.opinion
+        assert opinion is not None
+        assert (opinion['outcome'], opinion['empty_reason']) == ('empty', reason)
+        assert (opinion['class_name'], opinion['raw_class'], opinion['raw_label']) == (
+            None,
+            None,
+            None,
         )
-        assert not CLASS_KEYS & update.keys()
-        assert update[ATTEMPTED] == '2026-09-24T12:00:00+00:00'
-        assert update[REASON] == reason
-        # The region-side markers are unaffected.
-        assert update['vlm_verify_completed_at'] == '2026-09-24T12:00:00+00:00'
+        assert not CLASS_KEYS & parts.update.keys()
+        # The region-side fields are unaffected.
+        assert parts.update['updated_at'] == '2026-09-24T12:00:00+00:00'
 
     def test_named_label_outside_registry_is_unmatched_with_raw_label(self) -> None:
         reply = VlmCombinedReply(
             img_id='c', class_id=None, class_raw='zeppelin', class_confidence='medium'
         )
-        update = _combined_class_update(reply, self.NAMES, now='t', vlm_model='vlm-model')
-        assert update['class_source'] == 'vlm_unmatched'
-        assert update['vlm_raw_class'] == 'zeppelin'
-        assert update['vlm_raw_label'] == 'zeppelin'
-        assert update['vlm_confidence'] == 'medium'
-        assert update[REASON] is None
-        assert update[ATTEMPTED] == 't'
+        opinion = _combined_class_update(reply, self.NAMES, now='t').opinion
+        assert opinion is not None
+        assert opinion['outcome'] == 'unmatched'
+        assert opinion['raw_class'] == 'zeppelin'
+        assert opinion['raw_label'] == 'zeppelin'
+        assert opinion['confidence_cat'] == 'medium'
+        assert opinion['empty_reason'] is None
 
-    def test_resolved_class_clears_empty_reason(self) -> None:
+    def test_resolved_class_is_a_matched_opinion_without_an_empty_reason(self) -> None:
         reply = VlmCombinedReply(img_id='c', class_id=1, class_confidence='high')
-        update = _combined_class_update(
-            reply,
-            self.NAMES,
-            now='t',
-            name_to_id={'widget': 10, 'gadget': 11},
-            vlm_model='vlm-model',
-        )
-        assert (update['class_id'], update['class_source']) == (11, 'vlm')
-        assert update[REASON] is None
-        assert update[ATTEMPTED] == 't'
+        opinion = _combined_class_update(
+            reply, self.NAMES, now='t', name_to_id={'widget': 10, 'gadget': 11}
+        ).opinion
+        assert opinion is not None
+        assert (opinion['class_id_hint'], opinion['outcome']) == (11, 'matched')
+        assert opinion['empty_reason'] is None
 
-    def test_classification_not_requested_records_no_attempt(self) -> None:
+    def test_classification_not_requested_has_no_opinion(self) -> None:
         reply = VlmCombinedReply(img_id='c', class_id=None)
-        update = _combined_class_update(reply, None, now='t', vlm_model='vlm-model')
-        assert ATTEMPTED not in update
-        assert REASON not in update
+        assert _combined_class_update(reply, None, now='t').opinion is None
 
 
 @pytest.mark.asyncio
@@ -124,6 +117,7 @@ async def test_worker_combined_class_write_appends_an_opinion_and_keeps_the_prop
     from scripts.curation.worker.bulk_writer import _bulk_update
     from scripts.curation.worker.state import _ItemTask
     from src.config import get_region_fields
+    from src.services.curation.vlm_rows import combined_opinion
 
     F = get_region_fields()
     record = RecordStandIn(
@@ -139,14 +133,12 @@ async def test_worker_combined_class_write_appends_an_opinion_and_keeps_the_prop
         class_name='',
         group='',
     )
-    t.update_doc = {
-        'class_id': 9,
-        'class_name': 'camaro',
-        'class_source': 'vlm',
-        'label_source': 'vlm',
-        'class_validated': False,
-        F.status: 'detected',
-    }
+    t.update_doc = {F.status: 'detected'}
+    t.opinion_row = combined_opinion(
+        VlmCombinedReply(img_id='crop-1', class_id=0, class_confidence='high'),
+        ['camaro'],
+        {'camaro': 9},
+    )
     await _bulk_update([t])
     write = record.writes_of('crop-1')[0]
     (opinion,) = write.table('class_opinions')
@@ -155,6 +147,7 @@ async def test_worker_combined_class_write_appends_an_opinion_and_keeps_the_prop
         'matched',
         'camaro',
     )
+    assert opinion['via'] == 'combined'
     assert set(write.rows) == {'item_region_results', 'class_opinions'}
 
 
@@ -192,19 +185,16 @@ def _proposal(crop_id: str) -> dict[str, Any]:
 
 
 async def _run_label_batch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preds: dict[str, VlmClassPrediction]
+    monkeypatch: pytest.MonkeyPatch, preds: dict[str, VlmClassPrediction]
 ) -> dict[str, dict[str, Any]]:
-    import src.services.curation.vlm_batch as vlm_mod
-    from curation.conftest import fake_photo_jpegs
+    """The opinion row stored for each answered crop."""
+    from curation.vlm_record_world import VlmWorld, item
     from src.services.curation.vlm_batch import run_label_batch
 
-    monkeypatch.setattr(vlm_mod, '_photo_jpegs', fake_photo_jpegs())
-    reg = InMemoryRegistry()
-    reg.add('widget')
-    reg.add('gadget')
-    monkeypatch.setattr(vlm_mod, 'get_class_registry', lambda: reg)
-    docs = {cid: (_proposal(cid) if cid.startswith('p') else _item(cid)) for cid in preds}
-    fake = QueryFakeOpenSearch({ITEMS: docs})
+    world = VlmWorld({cid: item() for cid in preds})
+    world.registry.add('widget')
+    world.registry.add('gadget')
+    world.install(monkeypatch)
 
     class _Labeler:
         identity = VlmIdentity('env@None', 'test-vlm')
@@ -215,9 +205,8 @@ async def _run_label_batch(
         ) -> list[Any]:
             return [preds[c.img_id] for c in crops]
 
-    labeler = _Labeler()
-    await run_label_batch(fake, labeler, list(preds))
-    return fake.docs(ITEMS)
+    await run_label_batch(_Labeler(), list(preds))
+    return world.written
 
 
 def _pred(cid: str, name: str, **kw: Any) -> VlmClassPrediction:
@@ -225,8 +214,8 @@ def _pred(cid: str, name: str, **kw: Any) -> VlmClassPrediction:
 
 
 @pytest.mark.asyncio
-async def test_label_batch_empty_answers_keep_class_and_record_attempt(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_label_batch_empty_answers_record_the_attempt_without_a_class(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     preds = {
         'p_empty': _pred('p_empty', ''),
@@ -235,78 +224,55 @@ async def test_label_batch_empty_answers_keep_class_and_record_attempt(
         'c_new_no_name': _pred('c_new_no_name', '__new__'),
         'c_down': _pred('c_down', '', failure='request_failed'),
     }
-    docs = await _run_label_batch(tmp_path, monkeypatch, preds)
+    rows = await _run_label_batch(monkeypatch, preds)
 
-    assert (docs['p_empty']['class_source'], docs['p_empty']['label_source']) == (
-        'det_proposal',
-        'det_proposal',
-    )
-    assert docs['p_empty'].get('class_id') is None
-    for cid in ('c_empty', 'c_garbled', 'c_new_no_name'):
-        doc = docs[cid]
-        assert (doc['class_id'], doc['class_source'], doc['label_source']) == (
-            3,
-            'item_model',
-            'item_model',
-        )
-        assert doc.get('vlm_raw_class') is None
-        assert doc.get('vlm_confidence') is None
-        assert doc.get(ATTEMPTED)
-        assert not doc.get('class_id_history')
-    assert docs['p_empty'][REASON] == 'no_answer'
-    assert docs['c_empty'][REASON] == 'no_answer'
-    assert docs['c_garbled'][REASON] == 'unparseable'
-    assert docs['c_new_no_name'][REASON] == 'no_match'
+    for cid, reason in (
+        ('p_empty', 'no_answer'),
+        ('c_empty', 'no_answer'),
+        ('c_garbled', 'unparseable'),
+        ('c_new_no_name', 'no_match'),
+    ):
+        row = rows[cid]
+        assert (row['outcome'], row['empty_reason']) == ('empty', reason)
+        # An empty answer names no class and no raw label: a reply excerpt is not a label.
+        assert (row['class_name'], row['raw_class'], row['raw_label']) == (None, None, None)
+        assert row['confidence_cat'] is None
     # A call that never completed is not an answer: nothing is written.
-    assert docs['c_down'].get(ATTEMPTED) is None
-    assert docs['c_down']['class_source'] == 'item_model'
+    assert 'c_down' not in rows
 
 
 @pytest.mark.asyncio
-async def test_label_batch_real_answers_snapshot_history_and_clear_reason(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_label_batch_real_answers_are_matched_or_unmatched_opinions(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     preds = {
         'c_label': _pred('c_label', 'gadget', conf='high'),
         'p_unmatched': _pred('p_unmatched', 'zeppelin', conf='medium'),
     }
-    docs = await _run_label_batch(tmp_path, monkeypatch, preds)
+    rows = await _run_label_batch(monkeypatch, preds)
 
-    labeled = docs['c_label']
-    assert (labeled['class_name'], labeled['class_source']) == ('gadget', 'vlm')
-    assert labeled[REASON] is None
-    assert labeled[ATTEMPTED]
-    entry = labeled['class_id_history'][-1]
-    assert entry['restorable'] is True
-    assert entry['writer'] == 'vlm_label_batch'
-    assert (entry['class_id'], entry['class_source'], entry['class_detector']) == (
-        3,
-        'item_model',
-        'item',
-    )
-
-    unmatched = docs['p_unmatched']
-    assert unmatched['class_source'] == 'vlm_unmatched'
-    assert unmatched['vlm_raw_class'] == 'zeppelin'
-    assert unmatched[REASON] is None
-    # Even a class-source-only write (no class_id) is snapshotted.
-    snap = unmatched['class_id_history'][-1]
-    assert (snap['class_source'], snap['restorable']) == ('det_proposal', True)
+    labeled = rows['c_label']
+    assert (labeled['class_name'], labeled['outcome']) == ('gadget', 'matched')
+    assert labeled['empty_reason'] is None
+    unmatched = rows['p_unmatched']
+    assert (unmatched['outcome'], unmatched['raw_class']) == ('unmatched', 'zeppelin')
+    assert unmatched['empty_reason'] is None
 
 
 # ---------------------------------------------------------------- auto-label VLM stage
 
 
 @pytest.mark.asyncio
-async def test_pipeline_vlm_stage_empty_answer_keeps_class(
+async def test_pipeline_vlm_stage_empty_answer_is_an_empty_opinion(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from curation.conftest import fake_photo_jpegs
+    from curation.vlm_record_world import VlmWorld, item
     from src.routers.curation.pipeline_public import pipeline_auto_label
-    from src.services.curation import auto_label_run, vlm_batch
+    from src.services.curation import auto_label_run
     from src.services.curation.autolabel import selection, vlm_stage
 
     fake = QueryFakeOpenSearch({ITEMS: {'e': _item('e'), 'g': _item('g'), 'x': _item('x')}})
+    world = VlmWorld({cid: item() for cid in 'egx'})
     answers = {
         'e': VlmClassPrediction(
             img_id='e', class_name='', confidence='low', raw_response=']', failure='unparseable'
@@ -329,26 +295,22 @@ async def test_pipeline_vlm_stage_empty_answer_keeps_class(
         auto_label_run, 'resolve_run_prompt_pack', AsyncMock(return_value=(None, None))
     )
     monkeypatch.setattr(auto_label_run, 'pipeline_health_snapshot', AsyncMock(return_value={}))
-    registry = InMemoryRegistry()
-    registry.seed_rows([{'class_id': 7, 'class_name': 'sportscar'}])
-    monkeypatch.setattr(
-        'src.services.curation.registry_access.get_class_registry', lambda: registry
-    )
+    world.registry.seed_rows([{'class_id': 7, 'class_name': 'sportscar'}])
+    world.install(monkeypatch)
     monkeypatch.setattr(
         'src.services.labeling.vlm_class_names.format_class_catalog', lambda *_a, **_k: ''
     )
-    monkeypatch.setattr(vlm_batch, '_photo_jpegs', fake_photo_jpegs())
 
     await pipeline_auto_label(opensearch=fake, run_vlm=True)
 
-    docs = fake.docs(ITEMS)
     for cid, reason in (('e', 'unparseable'), ('x', 'no_answer')):
-        assert (docs[cid]['class_id'], docs[cid]['class_source']) == (3, 'item_model')
-        assert docs[cid][REASON] == reason
-        assert docs[cid].get('vlm_raw_class') is None
-    assert (docs['g']['class_id'], docs['g']['class_source']) == (7, 'vlm')
-    assert docs['g'][REASON] is None
-    assert docs['g']['class_id_history'][-1]['restorable'] is True
+        assert (world.written[cid]['outcome'], world.written[cid]['empty_reason']) == (
+            'empty',
+            reason,
+        )
+        assert world.written[cid]['raw_class'] is None
+    assert (world.written['g']['outcome'], world.written['g']['class_id_hint']) == ('matched', 7)
+    assert world.written['g']['empty_reason'] is None
 
 
 # ---------------------------------------------------------------- selectors
@@ -362,8 +324,8 @@ def _recent_empty(now: datetime, hours_ago: float) -> dict[str, Any]:
 
 
 @pytest.mark.asyncio
-async def test_selectors_skip_items_with_a_recent_empty_answer() -> None:
-    from scripts.curation.vlm_pending import _build_pending_query
+async def test_the_sweep_skips_items_with_a_recent_empty_answer() -> None:
+    """(The worker's statement is ``tests/curation/test_vlm_work_selection_text.py`` and its plan test.)"""
     from src.services.curation.autolabel.selection import vlm_selection_query
 
     now = datetime.now(UTC)
@@ -377,10 +339,6 @@ async def test_selectors_skip_items_with_a_recent_empty_answer() -> None:
         d['pe_embedding'] = [0.0]
     fake = QueryFakeOpenSearch({ITEMS: docs})
 
-    worker = await fake.search(
-        index=ITEMS,
-        body={'size': 50, 'query': _build_pending_query(0.8, vector_field='pe_embedding')},
-    )
     sweep = await fake.search(
         index=ITEMS,
         body={
@@ -394,9 +352,7 @@ async def test_selectors_skip_items_with_a_recent_empty_answer() -> None:
             ),
         },
     )
-    expected = {'stale_empty', 'answered', 'never'}
-    assert {h['_id'] for h in worker['hits']['hits']} == expected
-    assert {h['_id'] for h in sweep['hits']['hits']} == expected
+    assert {h['_id'] for h in sweep['hits']['hits']} == {'stale_empty', 'answered', 'never'}
 
 
 def test_all_review_tab_surfaces_empty_answers() -> None:

@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from scripts.curation.worker.verify import TaskBoxInput
     from src.config import DetectionProfile
     from src.domain.region_boxes import RegionBox
+    from src.services.curation.assist.slot_write import RunMeta
     from src.services.detection.region_text import OcrLine
     from src.services.labeling.vlm_client import VlmIdentity
 
@@ -189,10 +190,12 @@ class _ItemTask:
     # ``RegionFields.detector_chain`` on every write that produces a
     # region bbox.
     detection_trace: list[str] = field(default_factory=list)
-    # Class-side update from a combined VLM call. Layered onto
-    # ``update_doc`` at write time so subsequent region-cascade writes
-    # don't clobber the class fields (cohort = primary-detector-missed).
-    combined_class_update: dict[str, Any] = field(default_factory=dict)
+    # The class and assist answers of a combined VLM call, written as ``class_opinions`` and
+    # ``assist_answers`` rows with the pass's other results; ``assist_meta`` names the run behind
+    # the assist row (its analyser).
+    opinion_row: dict[str, Any] | None = None
+    assist_row: dict[str, Any] | None = None
+    assist_meta: RunMeta | None = None
     # Item-text OCR: every line read on the item crop this pass (None =
     # not read / read failed), and the item-text fields layered onto
     # whatever region write this pass produces.

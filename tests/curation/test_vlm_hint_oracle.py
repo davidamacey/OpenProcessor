@@ -6,11 +6,16 @@ import asyncio
 import importlib.util
 import json
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 
 
 _PATH = Path(__file__).resolve().parents[2] / 'scripts/curation/bakeoff/vlm_hint_oracle.py'
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
 _spec = importlib.util.spec_from_file_location('vlm_hint_oracle', _PATH)
 assert _spec is not None
 assert _spec.loader is not None
@@ -57,38 +62,87 @@ def test_dump_binds_the_project_without_a_nested_event_loop(
 ) -> None:
     """``dump`` runs under ``asyncio.run``; the sync binder starts its own loop and
     crashed there on a real stack. The async binder must be the one used."""
-    from src.services.projects import guard, script_binding
+    from contextlib import asynccontextmanager
+
+    from src.db import session as db
+    from src.db.repos import vlm_work
+    from src.services.projects import script_binding
 
     bound: list[str] = []
 
     async def _abind(slug: str, *, opensearch_url: str | None = None) -> None:
         bound.append(slug)
 
-    class _Client:
-        async def search(self, **_kw: object) -> dict[str, object]:
-            return {'hits': {'hits': []}}
-
-        async def close(self) -> None:
-            return None
-
     def _sync_bind(*_a: object, **_kw: object) -> None:
         raise AssertionError('sync bind_script_project must not be used inside a loop')
 
+    @asynccontextmanager
+    async def _session() -> AsyncIterator[object]:
+        yield object()
+
+    @asynccontextmanager
+    async def _tx(_session: object, _project: object) -> AsyncIterator[None]:
+        yield
+
+    async def _rows(_s: object, _p: object, *, after: int, limit: int) -> list[vlm_work.OracleRow]:
+        return []
+
     monkeypatch.setattr(script_binding, 'abind_script_project', _abind)
     monkeypatch.setattr(script_binding, 'bind_script_project', _sync_bind)
-    monkeypatch.setattr(guard, 'make_script_opensearch', lambda *_a, **_k: _Client())
+    monkeypatch.setattr(db, 'async_session_factory', lambda: _session)
+    monkeypatch.setattr(db, 'project_tx', _tx)
+    monkeypatch.setattr(vlm_work, 'oracle_rows', _rows)
+    monkeypatch.setattr('src.config.project_context.current_project_id', lambda: 'p-id')
     args = oracle.build_parser().parse_args(
-        [
-            'dump',
-            '--project',
-            'p',
-            '--pack',
-            'k',
-            '--truth-field',
-            't',
-            '--out',
-            str(tmp_path / 'o'),
-        ]
+        ['dump', '--project', 'p', '--out', str(tmp_path / 'o')]
     )
     assert asyncio.run(oracle._dump(args)) == 1  # no records written
     assert bound == ['p']
+
+
+def test_dump_writes_the_oracle_name_and_the_matched_answer_page_by_page(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import asynccontextmanager
+
+    from src.db import session as db
+    from src.db.repos import vlm_work
+    from src.services.projects import script_binding
+
+    pages = [
+        [vlm_work.OracleRow(1, 'c1', 'car', 'car'), vlm_work.OracleRow(2, 'c2', 'bus', '')],
+        [vlm_work.OracleRow(5, 'c3', 'van', 'bus')],
+        [],
+    ]
+    after: list[int] = []
+
+    async def _abind(slug: str) -> None:
+        return None
+
+    @asynccontextmanager
+    async def _session() -> AsyncIterator[object]:
+        yield object()
+
+    @asynccontextmanager
+    async def _tx(_session: object, _project: object) -> AsyncIterator[None]:
+        yield
+
+    async def _rows(_s: object, _p: object, *, after: int, limit: int) -> list[vlm_work.OracleRow]:
+        seen.append(after)
+        return pages.pop(0)
+
+    seen = after
+    monkeypatch.setattr(script_binding, 'abind_script_project', _abind)
+    monkeypatch.setattr(db, 'async_session_factory', lambda: _session)
+    monkeypatch.setattr(db, 'project_tx', _tx)
+    monkeypatch.setattr(vlm_work, 'oracle_rows', _rows)
+    monkeypatch.setattr('src.config.project_context.current_project_id', lambda: 'p-id')
+    out = tmp_path / 'o.jsonl'
+    args = oracle.build_parser().parse_args(['dump', '--project', 'p', '--out', str(out)])
+    assert asyncio.run(oracle._dump(args)) == 0
+    assert seen == [0, 2, 5]
+    assert oracle.load_records(out) == {
+        'c1': _rec('car', 'car'),
+        'c2': _rec('bus', ''),
+        'c3': _rec('van', 'bus'),
+    }

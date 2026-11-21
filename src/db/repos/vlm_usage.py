@@ -1,21 +1,25 @@
 """``vlm_usage_hourly``: one upsert per answered VLM call, for every caller.
 
-The function takes the caller's sync session inside its project transaction and never commits.
+``record_vlm_usage`` takes the caller's sync session inside its project transaction and never commits;
+``crops_since`` is a read on an async session inside ``project_tx``.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-from sqlalchemy import func
+from sqlalchemy import func, text
 from sqlalchemy.dialects.postgresql import insert
 
 from src.db.models.assist_loop import VLM_USAGE_SOURCES, VlmUsageHourly
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     import uuid
+    from collections.abc import Sequence
 
+    from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.orm import Session
 
     from src.domain.vlm_usage import VlmUsage
@@ -57,3 +61,18 @@ def record_vlm_usage(
             },
         )
     )
+
+
+async def crops_since(
+    session: AsyncSession, project_id: uuid.UUID, sources: Sequence[str], since: dt.datetime
+) -> int:
+    """The crops sent to the VLM by ``sources`` since ``since``: the hourly rows of the project
+    (primary key prefix ``project_id``; a few rows per hour and source)."""
+    row = await session.execute(
+        text(
+            'SELECT coalesce(sum(crops), 0) FROM vlm_usage_hourly '
+            'WHERE project_id = :p AND source = ANY(CAST(:sources AS text[])) AND hour >= :since'
+        ),
+        {'p': project_id, 'sources': list(sources), 'since': since},
+    )
+    return int(row.scalar_one())

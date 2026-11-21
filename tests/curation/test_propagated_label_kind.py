@@ -14,7 +14,6 @@ import pytest
 from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 
 from curation.query_fakes import matches
-from scripts.curation.vlm_pending import _build_pending_query
 from src.clients.occ import is_locked_class
 from src.db.queries.cluster_pool import residual_pool_where
 from src.db.repos.export_reads import exportable_clause
@@ -125,10 +124,8 @@ def test_the_automatic_vlm_paths_do_not_relabel_it() -> None:
         classifier_confidence_skip_vlm=0.9,
         now=None,
     )
-    worker = _build_pending_query(0.9, vector_field='pe_embedding')
-    for query in (sweep, worker):
-        assert matches(plain, query), 'control: an unlabeled item is selected'
-        assert not matches(item, query)
+    assert matches(plain, sweep), 'control: an unlabeled item is selected'
+    assert not matches(item, sweep)
 
 
 def test_the_catalog_lists_it_with_its_own_role() -> None:

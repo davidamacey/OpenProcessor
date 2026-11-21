@@ -23,10 +23,6 @@ NEVER_WRITTEN: dict[str, dict[str, Any]] = {
     'human_move': {'class_source': 'human_move', 'class_validated': True},
     'vlm_human_confirmed': {'class_source': 'vlm_human_confirmed', 'class_validated': True},
     'validated_import': {'class_source': 'external_label', 'class_validated': True},
-    'auto_promoted': {
-        'class_source': 'cluster_majority_agreement',
-        'class_validated': True,
-    },
     'holdout': {'class_source': 'vlm', 'holdout': True},
     'excluded': {'class_source': 'vlm', 'excluded': True},
 }

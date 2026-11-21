@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
 """Async VLM labeling worker — overlaps the VLM (GPU 2) with ingest (GPU 0).
 
-Background loop that polls OpenSearch for crops that need the VLM's vision
+Background loop that polls the record for crops that need the VLM's vision
 verdict and dispatches them to /curation/vlm/label_batch in parallel with
 ongoing image ingestion. This unsticks the pipeline at HDD scale where
 the previous "ingest everything → then VLM" sequence wasted 50%+ of
 elapsed time waiting for one GPU while the other was idle.
 
 Selection matches ``pipeline_auto_label``'s skip logic. Idempotent
-(a successful VLM write drops the crop from the next poll's query),
+(a stored VLM opinion drops the crop from the next poll's statement),
 auto-exits after ``--idle-stop-after`` empty polls, and is stoppable
 with SIGINT/SIGTERM (finishes the in-flight batch first).
 
@@ -21,8 +21,7 @@ Usage
 Projects: each producer cycle discovers the active projects, skips
 paused ones (``projects.paused_at``) and gives
 each a fair share of the fetch, rotating which project goes first. A
-project's crops are read from its own items index (through the guarded
-OpenSearch client, bound to that project) and sent to its own
+project's crops are read from the record (bound to that project) and sent to its own
 ``{prefix}/projects/{slug}/vlm/label_batch``. ``--project SLUG``
 restricts the worker to one project.
 
@@ -51,7 +50,7 @@ from scripts.curation._vlm_activity import (
     projects_with_active_vlm,
 )
 from scripts.curation.vlm_cli import parse_args
-from scripts.curation.vlm_pending import _filter_fresh_ids, fetch_pending_ids
+from scripts.curation.vlm_pending import fetch_pending_ids
 from scripts.curation.worker.crash import crash_on_unhandled_exception
 from src.config.project_context import bind_project
 from src.db.engine import run_with_engine
@@ -60,17 +59,11 @@ from src.services.curation.vlm_scope import ScopeCache
 from src.services.curation.worker_liveness import heartbeat_loop
 from src.services.jobs.gpu_pause import vlm_paused
 from src.services.jobs.stream_claims import ProjectClaims
-from src.services.projects.guard import make_script_opensearch
 from src.services.projects.script_binding import bind_script_project, script_project_registry
 
 
 if TYPE_CHECKING:
     import argparse
-
-# How long a released-then-not-yet-refreshed crop id stays in the
-# released_at guard. Mirrors scripts/curation/worker/runner.py's
-# _RELEASED_AT_TTL_S.
-_RELEASED_AT_TTL_S = 300.0
 
 # Backoff after the VLM endpoint (or the API) stops answering: starts at the poll
 # interval, doubles per consecutive failed probe, capped here.
@@ -125,7 +118,6 @@ class _StreamWorker:
     def __init__(self, args: argparse.Namespace) -> None:
         self.args = args
         self.api_prefix = curation_api_prefix()
-        self.opensearch = make_script_opensearch([args.opensearch], timeout=30)
         self.registry = script_project_registry()
         # The projects this replica serves: its fair share of the live replicas (02b section 5).
         self.claims = ProjectClaims('vlm')
@@ -140,21 +132,13 @@ class _StreamWorker:
             'consecutive_empty_polls': 0,
         }
         # Crop ids currently being processed by a consumer (or queued for
-        # a consumer). The producer skips these on its next OS fetch so
-        # we don't double-dispatch. Removed by the consumer once it has
-        # written the terminal class_source back to OS.
+        # a consumer). The producer passes these to its next fetch so we
+        # don't double-dispatch. Removed by the consumer once its chunk is
+        # released: a committed write is read by the next poll.
         # Keyed by (project slug, crop id): the same image in two projects has
         # the same crop id.
         self.in_flight: set[tuple[str, str]] = set()
         self.in_flight_lock = asyncio.Lock()
-        # label_batch writes with refresh=False, so a producer fetch
-        # that starts right after a consumer discards a crop from in_flight
-        # can still see the pre-write state and re-dispatch it (duplicate GPU
-        # work). Ported from the region/SAM worker's runner.py pattern: hold
-        # each released id here for one refresh interval past
-        # _RELEASED_AT_TTL_S, keyed by release time, and require a fetch to
-        # have started after that release to treat the id as fresh again.
-        self.released_at: dict[tuple[str, str], float] = {}
         # Why the worker is making no progress (the VLM endpoint or the API does
         # not answer), or None. While ``backing_off`` the producer sleeps and the
         # consumers release their chunks untouched; when the sleep ends the next
@@ -165,7 +149,7 @@ class _StreamWorker:
         self.backing_off = False
         self.outage_backoff_s = 0.0
         # Queue depth: small buffer between producer and consumers. Just
-        # big enough to absorb one OS fetch latency. Larger doesn't help
+        # big enough to absorb one fetch latency. Larger doesn't help
         # — vLLM's max-num-seqs caps real throughput downstream.
         self.queue: asyncio.Queue[tuple[Any, list[str]] | None] = asyncio.Queue(
             maxsize=args.concurrency * 2
@@ -177,37 +161,24 @@ class _StreamWorker:
             self.stop_event.set()
 
     async def _fetch_project(self, record: Any, n: int) -> list[str]:
-        """This project's fresh pending ids, read under its own binding."""
-        fetch_started = time.monotonic()
+        """This project's pending ids, read under its own binding; the ids in flight are not named."""
         async with self.in_flight_lock:
             exclude_ids = [cid for slug, cid in self.in_flight if slug == record.slug]
         with bind_project(record):
             ids = await fetch_pending_ids(
-                self.opensearch,
                 slug=record.slug,
                 scope_cache=self.scope_cache,
                 batch_size=n,
                 classifier_skip_conf=self.args.classifier_conf_skip,
                 exclude_ids=exclude_ids,
             )
-        # Drop ids still in flight, and ids released since (or shortly
-        # before) this fetch started -- the write used refresh=False, so
-        # a fetch that began around the release may still see stale state.
+        # A chunk enqueued between the read of the in-flight set and the statement is still in it.
         async with self.in_flight_lock:
-            fresh = _filter_fresh_ids(
-                [(record.slug, cid) for cid in ids],
-                in_flight=self.in_flight,
-                released_at=self.released_at,
-                fetch_started=fetch_started,
-            )
-            horizon = fetch_started - _RELEASED_AT_TTL_S
-            for key in [k for k, ts in self.released_at.items() if ts < horizon]:
-                del self.released_at[key]
-        return [cid for _, cid in fresh]
+            return [cid for cid in ids if (record.slug, cid) not in self.in_flight]
 
     async def _enqueue_fresh(self, record: Any, fresh: list[str]) -> None:
         # Chunk + queue. Mark in-flight before queueing so a fast
-        # consumer can't race a slow OS write.
+        # consumer can't race a slow write.
         for i in range(0, len(fresh), self.args.vlm_batch_size):
             chunk = fresh[i : i + self.args.vlm_batch_size]
             async with self.in_flight_lock:
@@ -322,7 +293,7 @@ class _StreamWorker:
             self.rotation += 1
             # In-flight ids are excluded server-side (must_not ids), so a
             # fetch only needs to refill the queue.
-            fetch_n = min(args.vlm_batch_size * args.concurrency * 2, 9000)  # OS hits cap
+            fetch_n = min(args.vlm_batch_size * args.concurrency * 2, 9000)  # one statement's cap
             labelable = await self._labelable(projects)
             share = max(1, fetch_n // max(1, len(labelable)))
             if not await self._fetch_cycle(labelable, share):
@@ -383,11 +354,9 @@ class _StreamWorker:
         except Exception as exc:
             print(f'[vlm-worker] consumer {consumer_id} error: {exc}')
         finally:
-            released = time.monotonic()
             async with self.in_flight_lock:
                 for cid in chunk:
                     self.in_flight.discard((record.slug, cid))
-                    self.released_at[(record.slug, cid)] = released
             self.queue.task_done()
 
     async def consumer(self, consumer_id: int, client: httpx.AsyncClient) -> None:
@@ -471,7 +440,6 @@ class _StreamWorker:
             with contextlib.suppress(asyncio.CancelledError):
                 await heartbeat_task
         await self.claims.arelease_all()
-        await self.opensearch.close()
 
         elapsed_total = time.monotonic() - self.started_at
         rate_total = self.metrics['total_processed'] / max(elapsed_total, 1e-6)
@@ -489,12 +457,11 @@ async def run(args: argparse.Namespace) -> int:
     a continuous flow:
 
       Producer task: pulls chunks of ``vlm_batch_size`` crop_ids
-        from OpenSearch and feeds an asyncio.Queue. Sleeps when the
-        queue is full (backpressure) or when OpenSearch returns
+        from the record and feeds an asyncio.Queue. Sleeps when the
+        queue is full (backpressure) or when the record returns
         nothing. Tracks an ``in_flight`` set so it doesn't re-fetch
-        crops the consumers haven't finished updating yet (the OS
-        ``must_not`` query only excludes them after the API writes
-        their terminal class_source). Each cycle splits the fetch evenly
+        crops the consumers haven't finished updating yet (the
+        statement only excludes them after the API stores their opinion). Each cycle splits the fetch evenly
         over the active, unpaused projects, rotating the first one.
 
       Consumer tasks (N = ``--concurrency``): each pulls a chunk

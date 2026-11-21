@@ -22,8 +22,6 @@ from src.config.ingest_profiles import ingest_primary_name, ingest_secondary_nam
 # writer, not a configured detector).
 VLM_CLASS_SOURCE = 'vlm'
 HUMAN_CLASS_SOURCE = 'human'
-CLUSTER_MAJORITY_CLASS_SOURCE = 'cluster_majority_agreement'
-CLASSIFIER_VLM_AGREEMENT_CLASS_SOURCE = 'classifier_vlm_agreement'
 # Every classifier-written source is ``{profile}{CLASSIFIER_SOURCE_SUFFIX}``
 # by construction, so a per-item reader can recognise one without
 # re-reading the profiles from the environment.
@@ -35,7 +33,7 @@ DEFAULT_PROPOSAL_CLASS_SOURCE = 'unlabeled_proposal'
 OPEN_VOCAB_CLASS_SOURCE = 'open_vocab_proposal'
 # An open-vocabulary hit whose target NAMES a class: the class is the user's
 # word for what the prompt finds, so the VLM never relabels it (its answer
-# is kept as a suggestion, see ``keep_target_class``).
+# is the fold's name-only suggestion: ``fold_class.machine_class``).
 OPEN_VOCAB_TARGET_CLASS_SOURCE = 'open_vocab_target'
 # A class carried from VLM-sampled members to the rest of their cluster node by
 # the auto-label loop (or an explicit apply asking for the same kind): machine
@@ -111,8 +109,6 @@ def confident_class_sources() -> tuple[str, ...]:
 
 __all__ = [
     'CLASSIFIER_SOURCE_SUFFIX',
-    'CLASSIFIER_VLM_AGREEMENT_CLASS_SOURCE',
-    'CLUSTER_MAJORITY_CLASS_SOURCE',
     'DEFAULT_PROPOSAL_CLASS_SOURCE',
     'DETECTOR_CLASS_SOURCE',
     'HUMAN_BULK_ACCEPT_LABEL_SOURCE',

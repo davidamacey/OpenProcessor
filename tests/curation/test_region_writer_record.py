@@ -17,6 +17,9 @@ from scripts.curation.worker.state import _ItemTask
 from src.config import RegionStatus, get_region_fields
 from src.domain.embedding_spaces import EmbeddingSpaceError
 from src.domain.region_boxes import RegionBox
+from src.services.curation.assist.slot_write import RunMeta
+from src.services.curation.vlm_rows import assist_answer_row, combined_opinion
+from src.services.labeling.vlm_models import VlmCombinedReply
 
 
 CROP = '11111111-1111-1111-1111-111111111111'
@@ -120,15 +123,15 @@ def test_a_reverification_keeps_the_stored_boxes_it_did_not_judge() -> None:
 
 
 def test_a_vlm_answer_without_a_class_is_an_empty_opinion() -> None:
-    update = {'vlm_class_empty_reason': 'no_match'}
-    opinion = bulk_writer._class_opinion(update, ('vlm', 'm', '1'))
+    reply = VlmCombinedReply(img_id='c', class_id=-1)
+    opinion = combined_opinion(reply, ['car'], {'car': 1})
     assert opinion is not None
     assert (opinion['outcome'], opinion['class_name'], opinion['empty_reason']) == (
         'empty',
         None,
         'no_match',
     )
-    assert bulk_writer._class_opinion({}, ('vlm', 'm', '1')) is None
+    assert combined_opinion(reply, None, {}) is None
 
 
 @pytest.mark.asyncio
@@ -149,3 +152,28 @@ async def test_a_box_space_of_another_encoder_stores_no_vector(
     assert written == 1
     assert 'replace' not in record.calls
     assert record.vectors == []
+
+
+@pytest.mark.asyncio
+async def test_a_combined_assist_answer_is_written_with_the_runs_analyser(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    meta = RunMeta(
+        run_id='00000000-0000-4000-8000-0000000000aa',
+        created_at='2026-11-20T10:00:00+00:00',
+        vlm_endpoint='ep',
+        vlm_model='qwen',
+        prompt_pack='pack',
+        prompt_pack_revision=2,
+    )
+    record = _record(monkeypatch, status='pending_detection')
+    task = _task(pending_boxes=[_accepted()], pending_empty_status=RegionStatus.NO_REGION_BOX)
+    task.assist_meta = meta
+    task.assist_row = assist_answer_row(
+        meta, class_name='car', class_confidence='high', attributes={}
+    )
+    written, _ = await bulk_writer._bulk_update_one_project([task])
+    assert written == 1
+    (row,) = record.writes_of(CROP)[0].table('assist_answers')
+    assert row['class_name'] == 'car'
+    assert ('assist', 'qwen', '1') in record.analysers.values()

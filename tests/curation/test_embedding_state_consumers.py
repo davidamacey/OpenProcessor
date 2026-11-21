@@ -43,12 +43,6 @@ def _bool(must: list[dict[str, Any]], must_not: list[dict[str, Any]]) -> dict[st
     return {'bool': {'must': must, 'must_not': must_not}}
 
 
-def _vlm_worker() -> dict[str, Any]:
-    from scripts.curation.vlm_pending import _build_pending_query
-
-    return _build_pending_query(0.8, vector_field='pe_embedding')
-
-
 def _vlm_sweep() -> dict[str, Any]:
     from src.services.curation.autolabel.selection import vlm_selection_query
 
@@ -82,7 +76,7 @@ def _review_all() -> dict[str, Any]:
 
 @pytest.mark.parametrize(
     'build',
-    [_vlm_worker, _vlm_sweep, _vlm_cluster_scope, _review_all],
+    [_vlm_sweep, _vlm_cluster_scope, _review_all],
     ids=lambda f: f.__name__,
 )
 def test_consumer_takes_the_embedded_twin_and_not_the_vectorless_item(build: Any) -> None:

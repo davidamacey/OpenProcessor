@@ -21,7 +21,6 @@ import httpx
 from scripts.curation.worker.state import region_outcome, stamp_outcome
 from src.config.project_context import current_project_id, project_api_base
 from src.config.region_state import NO_PROFILE_ANALYSER
-from src.config.vlm_class_attempt import VLM_CLASS_EMPTY_REASON_FIELD
 from src.core.logging import get_logger
 from src.db.repos.analysers import get_or_create_analyser
 from src.db.repos.embedding_spaces import get_primary_space
@@ -41,7 +40,7 @@ from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.domain.item_text import ITEM_TEXT_LINES_FIELD
 from src.domain.region_boxes import RegionBox, derive_status
 from src.domain.text_consensus import TEXT_SOURCE_OCR, TEXT_SOURCE_VLM
-from src.services.curation.class_sources import VLM_UNMATCHED_CLASS_SOURCE
+from src.services.curation.vlm_rows import assist_analyser_key, vlm_analyser_key
 from src.services.curation.wire import region_event_payload
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
 from src.services.near_duplicates import pending as near_dup_pending
@@ -181,33 +180,6 @@ def _final_boxes(task: _ItemTask) -> list[RegionBox]:
     return [*(b for b in task.stored_boxes if b.box_id not in judged), *pending]
 
 
-def _class_opinion(
-    update: Mapping[str, Any], analyser: tuple[str, str, str]
-) -> dict[str, Any] | None:
-    """The VLM's class answer of this pass as a ``class_opinions`` row without ``item_key`` and
-    ``analyser_id``; ``None`` when the pass asked no class question."""
-    source = update.get('class_source')
-    reason = update.get(VLM_CLASS_EMPTY_REASON_FIELD)
-    if source == 'vlm':
-        outcome = 'matched'
-    elif source == VLM_UNMATCHED_CLASS_SOURCE:
-        outcome = 'unmatched'
-    elif reason:
-        outcome = 'empty'
-    else:
-        return None
-    return {
-        'source': 'vlm',
-        'class_name': update.get('class_name') if outcome == 'matched' else None,
-        'class_id_hint': update.get('class_id') if outcome == 'matched' else None,
-        'outcome': outcome,
-        'confidence_cat': update.get('vlm_confidence'),
-        'raw_class': update.get('vlm_raw_class'),
-        'empty_reason': reason,
-        'analyser': analyser,
-    }
-
-
 def _plain(value: Any) -> str:
     """A status as stored: an enum member is its value (``str()`` of one is its name)."""
     return str(getattr(value, 'value', value))
@@ -236,12 +208,40 @@ class _Analysers:
         return self._ids[key]
 
 
+async def _vlm_answers(
+    task: _ItemTask, item_key: int, analysers: _Analysers, pack_stamp: str | None
+) -> list[ResultWrite]:
+    """The combined call's class opinion and assist answer of this task, as result rows."""
+    writes: list[ResultWrite] = []
+    if task.opinion_row is not None:
+        model = task.vlm_identity.model if task.vlm_identity is not None else 'vlm'
+        key, params = vlm_analyser_key(model, pack_stamp)
+        analyser = await analysers.get(key, params)
+        writes.append(
+            ResultWrite(
+                'class_opinions',
+                [{'item_key': item_key, 'analyser_id': analyser, **task.opinion_row}],
+            )
+        )
+    if task.assist_row is not None and task.assist_meta is not None:
+        key, params = assist_analyser_key(task.assist_meta)
+        analyser = await analysers.get(key, params)
+        writes.append(
+            ResultWrite(
+                'assist_answers',
+                [{'item_key': item_key, 'analyser_id': analyser, **task.assist_row}],
+            )
+        )
+    return writes
+
+
 async def _item_result(
     task: _ItemTask,
     item_key: int,
     analysers: _Analysers,
     region_analyser: int,
     boxes: Sequence[RegionBox],
+    pack_stamp: str | None,
 ) -> tuple[RegionItemResult | None, list[ResultWrite]]:
     """What one task writes: its boxes and results (``RegionItemResult``) when it decided a box list,
     else only the item-level rows (a status-only write replaces no box)."""
@@ -275,16 +275,7 @@ async def _item_result(
         'detected_at': datetime.now(UTC),
     }
     results = [ResultWrite('item_region_results', [row])]
-    vlm_model = task.vlm_identity.model if task.vlm_identity is not None else 'vlm'
-    opinion = _class_opinion(task.update_doc, ('vlm', vlm_model, '1'))
-    if opinion is not None:
-        opinion_analyser = await analysers.get(opinion.pop('analyser'))
-        results.append(
-            ResultWrite(
-                'class_opinions',
-                [{'item_key': item_key, 'analyser_id': opinion_analyser, **opinion}],
-            )
-        )
+    results += await _vlm_answers(task, item_key, analysers, pack_stamp)
     if task.pending_boxes is None:
         return None, results
     new_boxes = []
@@ -429,7 +420,9 @@ async def _bulk_update_one_project(tasks: list[_ItemTask]) -> tuple[int, int]:
         boxes: dict[int, list[RegionBox]] = {}
         for key, task in live.items():
             kept = _final_boxes(task)
-            item, results = await _item_result(task, key, analysers, region_analyser, kept)
+            item, results = await _item_result(
+                task, key, analysers, region_analyser, kept, pack_stamp
+            )
             loose += results
             if item is not None:
                 items.append(item)

@@ -8,8 +8,7 @@ import pytest
 
 from curation.test_proposal_denylist import _labeler
 from src.clients.curation_opensearch.bodies_core import _items_body
-from src.services.curation.class_write_guard import ClassWriteGuard
-from src.services.curation.vlm_class_batch import VlmContext, updates_from_predictions
+from src.services.curation.vlm_class_batch import VlmContext, opinions_from_predictions
 from src.services.labeling.vlm_models import ItemCrop, VlmClassPrediction, VlmCombinedReply
 from src.services.labeling.vlm_prompts import REPLY_KEY_CONTRACT
 
@@ -37,12 +36,11 @@ async def test_volunteered_make_and_model_are_ignored_by_the_class_call() -> Non
     assert pred.class_name == 'widget'
     ctx = VlmContext(
         labeler=labeler,
-        guard=ClassWriteGuard('t'),
         class_names=['widget'],
         name_to_id={'widget': 1},
         class_catalog='',
         pack_stamp='p@1',
         force_fit_bypass={'low_conf_skipped': 0, 'attempted': 0},
     )
-    updates, _ = updates_from_predictions([pred], ctx)
-    assert {'vlm_item_make', 'vlm_item_model'}.isdisjoint(updates['c1'])
+    rows, _ = opinions_from_predictions([pred], ctx)
+    assert {'vlm_item_make', 'vlm_item_model', 'make', 'model'}.isdisjoint(rows['c1'])

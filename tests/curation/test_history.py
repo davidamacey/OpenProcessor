@@ -259,6 +259,7 @@ async def _run_curation_worker_case(monkeypatch: pytest.MonkeyPatch) -> list[dic
     from scripts.curation.worker.bulk_writer import _bulk_update
     from scripts.curation.worker.state import _ItemTask
     from src.config import get_region_fields
+    from src.services.curation.vlm_rows import opinion_row
 
     F = get_region_fields()
     record = RecordStandIn(
@@ -274,14 +275,10 @@ async def _run_curation_worker_case(monkeypatch: pytest.MonkeyPatch) -> list[dic
         class_name='audi',
         group='cars',
     )
-    t.update_doc = {
-        'class_id': 9,
-        'class_name': 'camaro',
-        'class_source': 'vlm',
-        'label_source': 'vlm',
-        'class_validated': False,
-        F.status: 'detected',
-    }
+    t.opinion_row = opinion_row(
+        outcome='matched', class_name='camaro', class_id_hint=9, confidence_cat='high'
+    )
+    t.update_doc = {F.status: 'detected'}
 
     n_written, _n_skipped = await _bulk_update([t])
     assert n_written == 1

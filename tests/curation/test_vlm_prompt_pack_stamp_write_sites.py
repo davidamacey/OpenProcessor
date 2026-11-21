@@ -7,12 +7,10 @@ alongside ``RegionFields.profile``/``profile_revision``."""
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
-from _class_registry_fake import InMemoryRegistry
 
-from curation.query_fakes import QueryFakeOpenSearch
 from src.config import get_region_fields
 from src.config.curation_accessors import base_curation_config
 from src.domain.region_boxes import RegionBox, boxes_write_fields
@@ -20,9 +18,6 @@ from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmClassPrediction
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK, prompt_pack_stamp
 
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 ITEMS = base_curation_config().items_index
 F = get_region_fields()
@@ -64,22 +59,20 @@ class _Labeler:
 
 
 @pytest.mark.asyncio
-async def test_label_batch_stamps_vlm_prompt_pack(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import src.services.curation.vlm_batch as vlm_mod
-    from curation.conftest import fake_photo_jpegs
+async def test_label_batch_stamps_vlm_prompt_pack(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The stamp is the opinion's analyser: the writer names it from the context's pack stamp."""
+    from curation.vlm_record_world import VlmWorld, item
     from src.services.curation.vlm_batch import run_label_batch
+    from src.services.curation.vlm_rows import vlm_analyser_key
 
-    monkeypatch.setattr(vlm_mod, '_photo_jpegs', fake_photo_jpegs())
-    reg = InMemoryRegistry()
-    reg.add('widget')
-    monkeypatch.setattr(vlm_mod, 'get_class_registry', lambda: reg)
+    world = VlmWorld({'cand': item()})
+    world.registry.add('widget')
+    world.install(monkeypatch)
 
-    labeler = _Labeler()
-    fake = QueryFakeOpenSearch({ITEMS: {'cand': _item('cand')}})
+    await run_label_batch(_Labeler(), ['cand'])
 
-    await run_label_batch(fake, labeler, ['cand'])
-
-    doc = fake.docs(ITEMS)['cand']
-    assert doc['vlm_prompt_pack'] == prompt_pack_stamp(GENERIC_ITEM_PACK)
+    (ctx,) = world.contexts
+    assert vlm_analyser_key(ctx.labeler.identity.model, ctx.pack_stamp) == (
+        ('vlm', 'test-vlm', '1'),
+        {'prompt_pack': prompt_pack_stamp(GENERIC_ITEM_PACK)},
+    )

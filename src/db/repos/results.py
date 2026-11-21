@@ -15,7 +15,7 @@ because the located count moves with it (15b section 6.2).
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 
 from sqlalchemy import ARRAY, BigInteger, Text, bindparam, or_, text
 
@@ -28,7 +28,7 @@ from src.db.repos.upserts import upsert_distinct
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Mapping, Sequence
+    from collections.abc import Callable, Mapping, Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
     from sqlalchemy.sql.elements import ColumnElement
@@ -100,6 +100,18 @@ def _opinion_guard(table: Any, excluded: Any) -> ColumnElement[bool]:
     return or_(excluded.class_name.is_not(None), table.c.class_name.is_(None))
 
 
+def _assist_guard(table: Any, excluded: Any) -> ColumnElement[bool]:
+    """A run never replaces the answer of a newer run; the same run may write again (a box write
+    after an item write carries the stored ``run_created_at``)."""
+    return cast('ColumnElement[bool]', excluded.run_created_at >= table.c.run_created_at)
+
+
+_GUARDS: dict[str, Callable[[Any, Any], ColumnElement[bool]]] = {
+    'class_opinions': _opinion_guard,
+    'assist_answers': _assist_guard,
+}
+
+
 async def _with_box_keys(
     session: AsyncSession, rows: Sequence[Mapping[str, Any]]
 ) -> list[dict[str, Any]]:
@@ -144,6 +156,6 @@ async def upsert_results(
             spec.model,
             rows,
             key=spec.key,
-            guard=_opinion_guard if write.table == 'class_opinions' else None,
+            guard=_GUARDS.get(write.table),
         )
     return changed

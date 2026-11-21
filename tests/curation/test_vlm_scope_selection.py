@@ -15,7 +15,6 @@ from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 
 from curation.query_fakes import QueryFakeOpenSearch
 from curation.settings_fakes import SettingsFakeOpenSearch
-from scripts.curation.vlm_pending import _build_pending_query
 from src.config.curation_accessors import base_curation_config
 from src.config.vlm_class_attempt import VLM_CLASS_ATTEMPTED_AT_FIELD
 from src.services.curation.autolabel.selection import resolve_vlm_selection, vlm_selection_query
@@ -149,7 +148,6 @@ ALL = {'c1a', 'c1b', 'c1c', 'c2a', 'c2b', 'u1', 'u2', 'noconf'}
 @pytest.mark.asyncio
 async def test_default_policy_is_all_and_changes_nothing() -> None:
     fake = _fake()
-    assert await _ids(fake, _build_pending_query(0.8, vector_field='pe_embedding')) == ALL
     assert (
         await _ids(
             fake,
@@ -165,13 +163,9 @@ async def test_default_policy_is_all_and_changes_nothing() -> None:
 
 
 @pytest.mark.asyncio
-async def test_off_selects_nothing_through_both_selectors() -> None:
+async def test_off_selects_nothing_through_the_sweep() -> None:
     fake = _fake()
     policy = _policy(scope='off')
-    assert (
-        await _ids(fake, _build_pending_query(0.8, vector_field='pe_embedding', policy=policy))
-        == set()
-    )
     sweep = vlm_selection_query(
         embedding=DEFAULT_WRITE_FIELDS,
         class_id=None,
@@ -187,10 +181,6 @@ async def test_uncertain_keeps_low_or_missing_detector_confidence_only() -> None
     fake = _fake()
     policy = _policy(scope='uncertain', conf_max=0.8)
     expected = {'c1b', 'u2', 'noconf'}
-    assert (
-        await _ids(fake, _build_pending_query(0.8, vector_field='pe_embedding', policy=policy))
-        == expected
-    )
     sweep = vlm_selection_query(
         embedding=DEFAULT_WRITE_FIELDS,
         class_id=None,
@@ -209,9 +199,6 @@ async def test_representatives_are_the_k_nearest_per_cluster_plus_unassigned() -
     assert reps == {'human', 'c1a', 'c2a', 'c2b'}
     policy = _policy(scope='representatives', per_cluster=2)
     expected = {'c1a', 'c2a', 'c2b', 'u1', 'u2', 'noconf'}  # c1b/c1c rank behind the human crop
-    worker = _build_pending_query(
-        0.8, vector_field='pe_embedding', policy=policy, representative_ids=reps
-    )
     sweep = vlm_selection_query(
         embedding=DEFAULT_WRITE_FIELDS,
         class_id=None,
@@ -220,7 +207,6 @@ async def test_representatives_are_the_k_nearest_per_cluster_plus_unassigned() -
         policy=policy,
         representative_ids=reps,
     )
-    assert await _ids(fake, worker) == expected
     assert await _ids(fake, sweep) == expected
 
 
@@ -235,12 +221,6 @@ async def test_human_validated_and_excluded_are_never_selected(scope: str) -> No
     fake = _fake()
     policy = _policy(scope=scope)
     reps = await representative_ids(fake, per_cluster=10)
-    worker = await _ids(
-        fake,
-        _build_pending_query(
-            0.8, vector_field='pe_embedding', policy=policy, representative_ids=reps
-        ),
-    )
     sweep = await _ids(
         fake,
         vlm_selection_query(
@@ -252,23 +232,7 @@ async def test_human_validated_and_excluded_are_never_selected(scope: str) -> No
             representative_ids=reps,
         ),
     )
-    assert not {'human', 'excluded', 'frozen', 'shelved'} & (worker | sweep)
-
-
-def test_worker_and_sweep_share_one_scope_function() -> None:
-    policy = _policy(scope='uncertain', conf_max=0.6, sample_frac=0.5)
-    clauses = vlm_scope_clauses(policy, representative_ids=None)
-    worker = _build_pending_query(0.8, vector_field='pe_embedding', policy=policy)
-    sweep = vlm_selection_query(
-        embedding=DEFAULT_WRITE_FIELDS,
-        class_id=None,
-        cluster_uid=None,
-        classifier_confidence_skip_vlm=0.8,
-        policy=policy,
-    )
-    for clause in (*clauses.filter, *clauses.must_not):
-        assert clause in worker['bool']['filter'] + worker['bool']['must_not']
-        assert clause in sweep['bool']['filter'] + sweep['bool']['must_not']
+    assert not {'human', 'excluded', 'frozen', 'shelved'} & sweep
 
 
 def test_sample_frac_below_one_adds_a_stable_per_crop_hash_filter() -> None:
@@ -356,49 +320,3 @@ async def test_pipeline_cap_is_the_smaller_of_max_crops_and_the_daily_budget() -
     exhausted = await _resolve(fake, now=now)
     assert exhausted.cap == 0
     assert await _ids(fake, exhausted.query) == set()
-
-
-# ---------------------------------------------------------------- worker fetch
-
-
-class _Clock:
-    def __init__(self) -> None:
-        self.now = 1000.0
-
-    def __call__(self) -> float:
-        return self.now
-
-
-@pytest.mark.asyncio
-async def test_worker_fetch_applies_scope_budget_and_caches_the_policy_for_30s() -> None:
-    from scripts.curation.vlm_pending import fetch_pending_ids
-    from src.services.curation.vlm_scope import ScopeCache
-
-    docs = _docs()
-    docs['c1a'][VLM_CLASS_ATTEMPTED_AT_FIELD] = datetime.now(UTC).isoformat()
-    fake = _MsearchFake({ITEMS: docs})
-    clock = _Clock()
-    cache = ScopeCache(ttl_s=30.0, clock=clock)
-
-    async def fetch() -> set[str]:
-        ids = await fetch_pending_ids(
-            fake,
-            slug='default',
-            batch_size=50,
-            classifier_skip_conf=0.8,
-            exclude_ids=None,
-            scope_cache=cache,
-        )
-        return set(ids)
-
-    assert await fetch() == ALL
-    await _stored(fake, scope='off')
-    assert await fetch() == ALL  # the cached policy is still in force (under 30 s)
-    clock.now += 31
-    assert await fetch() == set()  # re-read: off
-    await _stored(fake, revision=1, scope='all', max_crops_per_day=3)
-    clock.now += 31
-    assert len(await fetch()) == 2  # 3 per day, 1 already attempted today
-    await _stored(fake, revision=2, scope='all', max_crops_per_day=1)
-    clock.now += 31
-    assert await fetch() == set()  # budget exhausted

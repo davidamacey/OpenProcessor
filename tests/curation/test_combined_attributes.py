@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import dataclasses
 import json
+import uuid
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
@@ -14,7 +15,7 @@ import httpx
 import pytest
 
 from scripts.curation.worker.stage_b import combined_slot_meta
-from scripts.curation.worker.verify import _combined_class_update
+from scripts.curation.worker.verify import CombinedParts, _combined_class_update
 from src.services.curation.assist.slot_write import RunMeta
 from src.services.labeling.vlm_attributes import AttributeSpec
 from src.services.labeling.vlm_client import VlmIdentity
@@ -102,13 +103,12 @@ async def test_a_batched_call_asks_for_and_parses_the_attributes_per_crop() -> N
     assert all(r is not None and r.attributes['color'].value == 'red' for r in replies.values())
 
 
-META = RunMeta('rw_1', '2026-10-15T00:00:00+00:00', 'env@None', 'm', 'cars', 3)
+RUN = uuid.UUID('00000000-0000-4000-8000-0000000000aa')
+META = RunMeta(str(RUN), '2026-10-15T00:00:00+00:00', 'env@None', 'm', 'cars', 3)
 
 
-def _update(reply: VlmCombinedReply, meta: RunMeta | None) -> dict[str, Any]:
-    return _combined_class_update(
-        reply, ['car'], vlm_model='m', name_to_id={'car': 4}, slot_meta=meta
-    )
+def _update(reply: VlmCombinedReply, meta: RunMeta | None) -> CombinedParts:
+    return _combined_class_update(reply, ['car'], name_to_id={'car': 4}, slot_meta=meta)
 
 
 def _reply(**over: Any) -> VlmCombinedReply:
@@ -121,15 +121,16 @@ def _reply(**over: Any) -> VlmCombinedReply:
     )
 
 
-def test_the_class_update_carries_the_assist_slot_when_attributes_were_answered() -> None:
-    slot = _update(_reply(), META)['assist']
-    assert slot['attributes'] == [{'key': 'color', 'value': 'red', 'confidence': 'high'}]
-    assert (slot['class_name'], slot['run_id'], slot['prompt_pack_revision']) == ('car', 'rw_1', 3)
+def test_the_class_update_carries_the_assist_row_when_attributes_were_answered() -> None:
+    row = _update(_reply(), META).assist
+    assert row is not None
+    assert row['attributes'] == [{'key': 'color', 'value': 'red', 'confidence': 'high'}]
+    assert (row['class_name'], row['class_confidence'], row['run_id']) == ('car', 'high', RUN)
 
 
-def test_no_attributes_or_no_meta_writes_no_slot() -> None:
-    assert 'assist' not in _update(_reply(attributes={}), META)
-    assert 'assist' not in _update(_reply(), None)
+def test_no_attributes_or_no_meta_writes_no_assist_row() -> None:
+    assert _update(_reply(attributes={}), META).assist is None
+    assert _update(_reply(), None).assist is None
 
 
 def test_the_slot_meta_names_the_runtimes_endpoint_and_pack() -> None:
@@ -142,4 +143,4 @@ def test_the_slot_meta_names_the_runtimes_endpoint_and_pack() -> None:
         'cars',
         3,
     )
-    assert meta.run_id.startswith('rw_')
+    assert uuid.UUID(meta.run_id).version == 4

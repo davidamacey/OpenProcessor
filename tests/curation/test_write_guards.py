@@ -25,12 +25,11 @@ two restored tests assert against instead.
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
 
-from curation._vlm_test_support import empty_registry_reads
 from scripts.curation.worker.pipeline import _should_classify
 from scripts.curation.worker.state import _ItemTask
 from scripts.curation.worker.verify import _combined_class_update
@@ -127,54 +126,51 @@ class TestShouldClassifyHoldoutGuard:
 # =============================================================================
 
 
-class TestCombinedClassUpdateResetsProvenance:
-    def test_resolved_class_resets_label_source_and_validated(self) -> None:
+class TestCombinedClassUpdateIsAnOpinion:
+    def test_resolved_class_is_a_matched_opinion_not_a_class_write(self) -> None:
         reply = VlmCombinedReply(img_id='crop-1', class_id=0, class_confidence='high')
-        update = _combined_class_update(
-            reply, ['adventurebike'], name_to_id={'adventurebike': 1}, vlm_model='vlm-model'
+        parts = _combined_class_update(reply, ['adventurebike'], name_to_id={'adventurebike': 1})
+        assert parts.opinion is not None
+        assert (parts.opinion['outcome'], parts.opinion['class_name']) == (
+            'matched',
+            'adventurebike',
         )
-        assert update['class_source'] == 'vlm'
-        assert update['label_source'] == 'vlm'
-        assert update['class_validated'] is False
+        assert (parts.opinion['source'], parts.opinion['via']) == ('vlm', 'combined')
+        for key in ('class_source', 'label_source', 'class_validated', 'class_id'):
+            assert key not in parts.update
 
-    def test_vlm_unmatched_also_resets_provenance(self) -> None:
-        # A named label outside the catalog (an empty / -1 answer leaves the
-        # class untouched instead -- tests/curation/test_vlm_empty_class_answer.py).
+    def test_vlm_unmatched_is_an_opinion_without_a_class(self) -> None:
+        # A named label outside the catalog (an empty / -1 answer is an empty opinion
+        # instead -- tests/curation/test_vlm_empty_class_answer.py).
         reply = VlmCombinedReply(
             img_id='crop-1', class_id=None, class_raw='hoverbike', class_confidence='low'
         )
-        update = _combined_class_update(reply, ['adventurebike'], vlm_model='vlm-model')
-        assert update['class_source'] == 'vlm_unmatched'
-        assert update['label_source'] == 'vlm'
-        assert update['class_validated'] is False
+        parts = _combined_class_update(reply, ['adventurebike'])
+        assert parts.opinion is not None
+        assert (parts.opinion['outcome'], parts.opinion['class_name']) == ('unmatched', None)
+        assert parts.opinion['raw_class'] == 'hoverbike'
 
-    def test_classify_skipped_leaves_class_fields_untouched(self) -> None:
-        # class_names=None/[] means the caller (via _should_classify)
-        # decided NOT to ask the VLM to classify — e.g. a human-sourced
-        # or test_holdout crop. No class_source/label_source/
-        # class_validated key should appear at all, so the existing doc
-        # is untouched.
+    def test_classify_skipped_has_no_opinion(self) -> None:
+        # class_names=None/[] means the caller (via _should_classify) decided NOT to ask the
+        # VLM to classify, e.g. a human-sourced or test_holdout crop: no opinion at all.
         reply = VlmCombinedReply(img_id='crop-1', class_id=0, class_confidence='high')
-        update = _combined_class_update(reply, None, vlm_model='vlm-model')
-        assert 'class_source' not in update
-        assert 'label_source' not in update
-        assert 'class_validated' not in update
+        assert _combined_class_update(reply, None).opinion is None
 
     def test_plate_fields_stay_unconditional_when_class_write_suppressed(self) -> None:
         """Region-write non-regression guard: proves the human/holdout
         guards did not leak into region data. region_visible
-        must still be written even when class fields are suppressed."""
+        must still be written even when the class is not asked."""
         reply = VlmCombinedReply(
             img_id='crop-1',
             class_id=0,
             class_confidence='high',
             region_visible=True,
         )
-        update = _combined_class_update(reply, None, vlm_model='vlm-model')
-        assert update[get_region_fields().visible] is True
-        assert 'vlm_item_make' not in update
-        assert 'vlm_item_model' not in update
-        assert 'class_source' not in update
+        parts = _combined_class_update(reply, None)
+        assert parts.update[get_region_fields().visible] is True
+        assert 'vlm_item_make' not in parts.update
+        assert 'vlm_item_model' not in parts.update
+        assert 'class_source' not in parts.update
 
 
 class TestAutomatedClassWritersExcludeTestHoldout:
@@ -221,18 +217,31 @@ class TestAutomatedClassWritersExcludeTestHoldout:
         must_not = body['query']['bool']['must_not']
         assert {'term': {'test_holdout': True}} in must_not
 
-    def test_vlm_label_batch_guard_predicate_skips_holdout_doc(self) -> None:
-        """``vlm_label_batch`` fetches crops by explicit id (no query to
-        filter), so its test_holdout guard is a per-doc predicate
-        consulted inside the OCC merger before any class field is
-        written — this is that predicate."""
-        from src.services.curation.vlm_batch import (
-            is_frozen_test_holdout as _is_frozen_test_holdout,
-        )
+    def test_vlm_label_batch_selection_skips_holdout_locked_and_excluded_items(self) -> None:
+        """``vlm_label_batch`` names crops by explicit id (no query to filter), so the holdout guard
+        is the selection's own predicate: the class half of the item lock (a person's or a validated
+        import's class, or the holdout) and the excluded flag, over the folded state."""
+        from src.db.repos.selection_reads import CLASS_LOCKED
+        from src.db.repos.vlm_work import sendable_where
+        from src.domain.ingest_class_sources import LABEL_IMPORT_CLASS_SOURCE
 
-        assert _is_frozen_test_holdout({'test_holdout': True}) is True
-        assert _is_frozen_test_holdout({'test_holdout': False}) is False
-        assert _is_frozen_test_holdout({}) is False
+        where = sendable_where([2, 1])
+        assert (
+            where.where == f's.item_key = ANY(:sel_keys) AND NOT s.excluded AND NOT {CLASS_LOCKED}'
+        )
+        assert 's.holdout' in CLASS_LOCKED
+        # no source is not a lock: a NULL term would make NOT CLASS_LOCKED drop the item
+        assert CLASS_LOCKED.count('coalesce(') == 2
+        assert "s.class_source LIKE '%human%'" in CLASS_LOCKED
+        assert where.params == {'sel_keys': [1, 2], 'sel_import': LABEL_IMPORT_CLASS_SOURCE}
+
+    def test_a_persons_box_does_not_lock_the_class_for_the_selection(self) -> None:
+        from src.db.repos.selection_reads import CLASS_LOCKED, LOCKED
+
+        assert 'geometry_source' not in CLASS_LOCKED
+        assert 'region_validated' not in CLASS_LOCKED
+        assert CLASS_LOCKED in LOCKED
+        assert 'geometry_source' in LOCKED
 
 
 class TestMergeClassRefusesFrozenCrops:
@@ -307,53 +316,26 @@ class TestStripClassWriteFields:
 
 class TestVlmLabelBatchHumanGuard:
     @pytest.mark.asyncio
-    async def test_human_owned_crop_never_reaches_vlm(self, tmp_path, monkeypatch) -> None:
-        """The gap this guards against: ``vlm_label_batch`` fetches by
-        caller-supplied crop_id with no upstream filter. Without the
-        per-crop ``is_locked_class`` check, a human-owned crop's
-        class_source/label_source could get silently overwritten by
-        whatever the VLM returned.
-        """
-        crop_id = 'human-crop-1'
-
-        import src.services.curation.vlm_batch as vlm_mod
+    async def test_human_owned_crop_never_reaches_vlm(self, monkeypatch) -> None:
+        """The gap this guards against: ``vlm_label_batch`` takes caller-supplied crop ids with no
+        upstream filter. The selection keeps a human-owned crop from the VLM, so no call is spent."""
+        from curation.vlm_record_world import VlmWorld, item
         from src.services.curation.vlm_batch import run_label_batch
 
+        crop_id = 'human-crop-1'
+        world = VlmWorld({crop_id: item(class_source='human', class_validated=True)})
+        world.registry.add('widget')
+        world.install(monkeypatch)
         fake_labeler = AsyncMock()
         fake_labeler.identity = VlmIdentity('env@None', 'test-vlm')
         fake_labeler._pack = GENERIC_ITEM_PACK
         fake_labeler.label_or_propose_batch = AsyncMock(return_value=[])
-        labeler = fake_labeler
 
-        fake_reg = MagicMock()
-        # One class, so the route gets past its no-classes refusal and the
-        # human-owned guard is what keeps the crop from the VLM.
-        fake_reg.snapshot = AsyncMock(
-            return_value=MagicMock(classes=[MagicMock(class_name='widget', deprecated=False)])
-        )
-        monkeypatch.setattr(vlm_mod, 'get_class_registry', lambda: fake_reg)
+        result = await run_label_batch(fake_labeler, [crop_id])
 
-        fake_os = empty_registry_reads(AsyncMock())
-        fake_os.mget = AsyncMock(
-            return_value={
-                'docs': [
-                    {
-                        '_id': crop_id,
-                        'found': True,
-                        '_source': {
-                            'class_source': 'human',
-                            'class_validated': True,
-                            'image_path': '/dev/null/never-read.jpg',
-                            'bbox_norm': [0.0, 0.0, 1.0, 1.0],
-                        },
-                    }
-                ]
-            }
-        )
-
-        result = await run_label_batch(fake_os, labeler, [crop_id])
         fake_labeler.label_or_propose_batch.assert_not_called()
         assert result == {'predicted': 0, 'updated': 0}
+        assert world.written == {}
 
 
 class TestPipelineVlmMergerHumanGuard:

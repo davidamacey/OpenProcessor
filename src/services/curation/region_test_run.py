@@ -34,6 +34,7 @@ from src.services.curation.region_preview import (
     preview_item,
     select_leg_candidates,
 )
+from src.services.curation.vlm_rows import preview_class_fields
 from src.services.detection.cascade_detect.region_detector import RegionDetector
 from src.services.detection.cascade_detect.sanity import crop_norm_to_source_norm
 from src.services.detection.segmenter_http import (
@@ -43,6 +44,7 @@ from src.services.detection.segmenter_http import (
 )
 from src.services.embedding_spaces.readers import item_state_fields
 from src.services.labeling.region_overlay import VlmBoxVerdict
+from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
@@ -316,6 +318,13 @@ async def run_region_test(
             )
         assert resolution.status is not None
         boxes, status, extra = resolution.boxes, resolution.status, resolution.extra
+        if resolution.opinion:
+            extra = {
+                **extra,
+                **preview_class_fields(
+                    resolution.opinion, model=verify.labeler.identity.model, now=now_iso()
+                ),
+            }
         trace.extend(resolution.trace)
 
     box_pass = box_pass_update(

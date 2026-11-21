@@ -815,7 +815,7 @@ client renders an id it does not know verbatim. `contracts/ts/classSources.ts`
 is generated from the catalog.
 
 Fixed ids include `vlm`, `vlm_unmatched`, `vlm_new_class_pending`,
-`vlm_reclassified`, `cluster_majority_agreement`, `human`, `human_move`,
+`vlm_reclassified`, `human`, `human_move`,
 `class_merge` and `external_label` (a validated dataset import).
 
 ### `region_boxes`

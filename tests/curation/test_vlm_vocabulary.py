@@ -27,11 +27,7 @@ _VENDOR_RE = re.compile(r'gemma|(^|_)v6(_|$)', re.IGNORECASE)
 
 
 def test_non_ingest_class_sources_are_vendor_neutral() -> None:
-    for value in (
-        ingest_class_sources.VLM_CLASS_SOURCE,
-        ingest_class_sources.CLUSTER_MAJORITY_CLASS_SOURCE,
-        ingest_class_sources.CLASSIFIER_VLM_AGREEMENT_CLASS_SOURCE,
-    ):
+    for value in (ingest_class_sources.VLM_CLASS_SOURCE,):
         assert not _VENDOR_RE.search(value)
     assert ingest_class_sources.VLM_CLASS_SOURCE == 'vlm'
 
@@ -51,8 +47,6 @@ def test_class_source_rollup_buckets(monkeypatch: pytest.MonkeyPatch) -> None:
         'vlm': 2,
         'vlm_unmatched': 3,
         'clf_model': 4,
-        'cluster_majority_agreement': 6,
-        'classifier_vlm_agreement': 7,
         'proposer_proposal': 5,
         'proposer_low_conf': 10,
         'unlabeled_proposal': 8,
@@ -67,7 +61,7 @@ def test_class_source_rollup_buckets(monkeypatch: pytest.MonkeyPatch) -> None:
     assert rollup_class_sources(buckets) == {
         'by_human': 1,
         'by_vlm': 5,
-        'by_classifier': 17,
+        'by_classifier': 4,
         'by_import': 0,
         'by_detector': 11,
         'other': 32,
