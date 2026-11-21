@@ -12,8 +12,12 @@ import type {
   MetadataOpResponse,
   TimelineBuckets,
   TimelinePhotos,
+  TimelinePhotosQuery,
   TrashRequest,
 } from '$contracts/ts/libraryWire';
+
+/** The served order inside a month (`taken`, or `added` for Recently added). */
+export type TimelineOrder = TimelinePhotosQuery['order'];
 
 /** One page of a month is at most this many photos (`TimelinePhotosQuery.limit`). */
 export const TIMELINE_PAGE_LIMIT = 500;
@@ -37,7 +41,12 @@ export function getTimelineBuckets(
 
 /** `GET {L}/timeline/photos`: one page of one month, in the served order. */
 export function getTimelinePhotos(
-  query: LibraryFilter & { bucket: string; cursor: string | null; limit: number },
+  query: LibraryFilter & {
+    bucket: string;
+    cursor: string | null;
+    limit: number;
+    order?: TimelineOrder;
+  },
   signal?: AbortSignal,
 ): Promise<TimelinePhotos> {
   return apiFetch<TimelinePhotos>(
