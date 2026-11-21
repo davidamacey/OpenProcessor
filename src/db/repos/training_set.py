@@ -68,6 +68,6 @@ async def detectors_with_counts(
     session: AsyncSession, project_id: uuid.UUID, cap: int
 ) -> list[DetectorCount]:
     """The detectors that gave objects to ``project_id``, each with its bounded counts, by name and
-    version. Reads no ``detections`` row: the detector of an object is on its ``item_state`` row."""
+    version. The detector of an object is on its ``item_state`` row, so no other table is read."""
     rows = await session.execute(_DETECTORS, {'project_id': project_id, 'cap': cap})
     return [DetectorCount(*row) for row in rows]
