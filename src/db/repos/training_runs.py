@@ -11,10 +11,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import delete, func, select, text, update
+from sqlalchemy import delete, exists, func, select, text, update
 
 from src.db.models.jobs import Job
-from src.db.models.training import TrainingRun
+from src.db.models.training import Model, TrainingRun
 from src.db.repos import job_events, jobs as jobs_repo
 from src.domain import job_states as js
 from src.domain.storage_keys import make_key
@@ -143,6 +143,18 @@ def refs(session: Session) -> list[tuple[uuid.UUID, str]]:
         .order_by(Job.created_at.desc(), Job.id.desc())
     )
     return [(row.job_id, row.status) for row in session.execute(query)]
+
+
+def job_ids_with_trained_models(session: Session) -> set[uuid.UUID]:
+    """The job ids of the bound project's runs a model of origin ``trained`` points at: the
+    runs whose export protects photos from deletion (``ix_models_training_run_id``). Run retention
+    never removes one, since deleting the run would clear the model's link and end the protection."""
+    trained = exists().where(
+        Model.training_run_id == TrainingRun.id,
+        Model.training_run_id.is_not(None),
+        Model.origin == 'trained',
+    )
+    return set(session.execute(select(TrainingRun.job_id).where(trained)).scalars())
 
 
 def export_dirs(session: Session) -> set[str]:

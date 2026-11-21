@@ -4,8 +4,8 @@
 Two independent prunes, both dry-run by default:
 
 * the training runs (``training_runs`` and job rows) of the bound project -- never a
-  non-terminal run, a promoted run, or one a queued/running bake-off job
-  still references (see ``src.services.training.run_retention``);
+  non-terminal run, a promoted run, a run a trained model points at, or one a
+  queued/running bake-off job still references (see ``src.services.training.run_retention``);
 * bake-off comparison output under each project's ``<bakeoff_results_dir>/out`` -- pure
   keep-last, no pin logic (scored output, not a training artifact).
 
@@ -49,6 +49,7 @@ from src.services.training.run_retention import (
     apply_run_prune,
     bakeoff_out_dir,
     collect_active_bakeoff_run_ids,
+    collect_trained_model_job_ids,
     list_runs,
     plan_bakeoff_out_prune,
     plan_run_prune,
@@ -75,7 +76,7 @@ def _run_one_project(args: argparse.Namespace) -> int:
 
     run_plan = plan_run_prune(
         list_runs(),
-        promoted_job_ids=promoted,
+        promoted_job_ids=promoted | collect_trained_model_job_ids(),
         bakeoff_run_ids=collect_active_bakeoff_run_ids(),
         keep_last=args.keep_last,
     )

@@ -7,6 +7,9 @@ prune of them that never touches:
   one awaiting resume);
 * a run promoted to Triton (the caller passes the ``run_job_id`` of the project's live
   promotions, read from the registry in PostgreSQL);
+* a run a model of origin ``trained`` points at (``collect_trained_model_job_ids``): deleting it
+  would clear the model's link to its export, and the photos of that export would stop being
+  protected from deletion;
 * a run referenced by a queued/running bake-off job (``job_id`` appears as
   a ``models[].run_id`` (or the ``quantize.run_id``) in the params of an active ``bakeoff`` job).
 
@@ -55,6 +58,16 @@ def list_runs() -> list[tuple[uuid.UUID, str]]:
         sync_project_tx(session, current_project_id()),
     ):
         return runs_repo.refs(session)
+
+
+def collect_trained_model_job_ids() -> set[str]:
+    """The ``job_id`` of every run of the bound project that a trained model points at; a database
+    error propagates so a prune never proceeds without knowing which runs are pinned."""
+    with (
+        sync_session_factory()() as session,
+        sync_project_tx(session, current_project_id()),
+    ):
+        return {str(job_id) for job_id in runs_repo.job_ids_with_trained_models(session)}
 
 
 def collect_active_bakeoff_run_ids() -> set[str]:

@@ -8,12 +8,17 @@ import uuid
 import pytest
 from fixtures.job_rows import sql
 
-from src.db.repos import training_runs as runs_repo
+from src.db.repos import models as models_repo, training_runs as runs_repo
 from src.db.session import async_session_factory, project_tx
 from src.services.curation import export_retention
 from src.services.training import jobs
 from src.services.training.job_models import TrainJobSpec
-from src.services.training.run_retention import apply_run_prune, list_runs, plan_run_prune
+from src.services.training.run_retention import (
+    apply_run_prune,
+    collect_trained_model_job_ids,
+    list_runs,
+    plan_run_prune,
+)
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
@@ -114,3 +119,41 @@ async def test_prune_keeps_the_row_when_mlflow_fails(run_env, monkeypatch) -> No
     assert result['removed_runs'] == 0
     assert [f['job_id'] for f in result['failed']] == [str(job)]
     assert sql(run_env.pg, 'SELECT count(*) FROM training_runs WHERE job_id = %s', job) == [(1,)]
+
+
+async def _model_of(run_env, job_id: uuid.UUID, name: str, origin: str) -> None:
+    [(run_id,)] = sql(run_env.pg, 'SELECT id FROM training_runs WHERE job_id = %s', job_id)
+    async with async_session_factory()() as session, project_tx(session, run_env.project):
+        await models_repo.insert_model(
+            session,
+            models_repo.NewModel(
+                project_id=run_env.project,
+                name=name,
+                origin=origin,
+                family='yolo26',
+                task='detect',
+                labels=['car'],
+                artifact_storage_key=f'models/{name}/1/model.onnx',
+                created_by='test',
+                training_run_id=run_id,
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_a_run_a_trained_model_points_at_is_never_planned_for_removal(run_env) -> None:
+    trained, uploaded, plain = [await _start(f'/exports/t{i}') for i in range(3)]
+    newest = await _start('/exports/newest')
+    for job in (trained, uploaded, plain):
+        _complete(run_env.pg, job)
+    await _model_of(run_env, trained, 'cars_v1', 'trained')
+    await _model_of(run_env, uploaded, 'up_v1', 'uploaded')
+
+    pinned = await asyncio.to_thread(collect_trained_model_job_ids)
+    assert pinned == {str(trained)}
+
+    runs = await asyncio.to_thread(list_runs)
+    plan = plan_run_prune(runs, promoted_job_ids=pinned, bakeoff_run_ids=set(), keep_last=1)
+    assert newest not in plan
+    assert trained not in plan
+    assert set(plan) == {uploaded, plain}
