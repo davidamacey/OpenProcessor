@@ -217,8 +217,57 @@ def _library_views() -> list[View]:
     ]
 
 
+def _metadata_report_views() -> list[View]:
+    """The metadata report (lane L-F0), on `library/stub_data.py`."""
+    data = _load('library.stub_data')
+    ready = '[data-testid=report-stats]'
+
+    def full(stub: Any) -> None:
+        data.serve_report(stub)
+
+    def empty(stub: Any) -> None:
+        data.serve_report(
+            stub,
+            data.metadata_report(cameras=0, undated=0, unreadable=0, with_location=0, tracks=0),
+        )
+
+    def many(stub: Any) -> None:
+        cameras = [data.camera_row(i, serial_suffix=f'{i:04d}') for i in range(60)]
+        data.serve_report(stub, data.metadata_report(cameras=0) | {'cameras': cameras})
+
+    def held(*, fail: bool) -> Serve:
+        def run(stub: Any) -> None:
+            full(stub)
+
+            def handle(route: Any) -> None:
+                if fail:
+                    route.fulfill(
+                        status=500,
+                        content_type='application/json',
+                        body='{"detail": "The metadata report could not be read. Try again."}',
+                    )
+
+            stub.page.route('**/library/metadata/report', handle)
+
+        return run
+
+    return [
+        View(
+            'library-metadata',
+            f'{data.LIBRARY_URL}/metadata',
+            (
+                State('full', full, ready),
+                State('empty', empty, '[data-testid=empty-state]'),
+                State('many', many, ready),
+                State('loading', held(fail=False), '[data-testid=report-loading]'),
+                State('failed', held(fail=True), '[data-testid=error-state]'),
+            ),
+        ),
+    ]
+
+
 # Frontend lanes append here: View(id, path, (State('full', serve, ready), ...)).
-EXTRA_VIEWS: list[View] = [*_library_views()]
+EXTRA_VIEWS: list[View] = [*_library_views(), *_metadata_report_views()]
 
 
 def all_views() -> list[View]:
