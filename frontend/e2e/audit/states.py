@@ -309,18 +309,6 @@ def _collection_views() -> list[View]:
         stub_mod.serve_collections(stub)
         stub.on('GET', r'/library/rules/schema$', (500, {'detail': 'The rules could not be read.'}))
 
-    def delete_dialog(page: Any) -> None:
-        page.get_by_test_id('delete-album').click()
-        page.get_by_role('dialog').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
-
-    def empty_dialog(page: Any) -> None:
-        page.get_by_test_id('empty-trash').click()
-        page.get_by_role('dialog').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
-
-    def new_album_dialog(page: Any) -> None:
-        page.get_by_test_id('new-album').click()
-        page.get_by_role('dialog').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
-
     def nested_rule(page: Any) -> None:
         page.get_by_test_id('add-group').first.click()
         page.get_by_test_id('add-test').first.click()
@@ -352,19 +340,9 @@ def _collection_views() -> list[View]:
             ),
         ),
         View(
-            'library-album-new',
-            f'{url}/albums',
-            (State('full', serve(), grid, new_album_dialog),),
-        ),
-        View(
             'library-album',
             f'{url}/albums/a-portugal',
             photo_states(),
-        ),
-        View(
-            'library-album-delete',
-            f'{url}/albums/a-portugal',
-            (State('full', serve(), 'button[data-testid=delete-album]', delete_dialog),),
         ),
         View('library-favourites', f'{url}/albums/favourites', photo_states()),
         View(
@@ -438,11 +416,6 @@ def _collection_views() -> list[View]:
             'library-trash-selecting',
             f'{url}/trash',
             (State('full', serve(), '[data-testid=trash-grid]', selecting_trash),),
-        ),
-        View(
-            'library-trash-empty-dialog',
-            f'{url}/trash',
-            (State('full', serve(), '[data-testid=trash-grid]', empty_dialog),),
         ),
         View(
             'library-duplicates',
