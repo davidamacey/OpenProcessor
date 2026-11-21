@@ -1,0 +1,39 @@
+# End-to-end tests and the UX audit tooling
+
+`stubbed/` is the CI suite (see `../CLAUDE.md`, Testing); `live/` is the read-only tier against a
+real backend. `audit/` holds the UX audit's scripted checks (step A of the audit).
+
+## Running an audit
+
+From `frontend/`, with the e2e environment (`e2e/.venv`) and a built app. Serve it once with
+`npm run build && npx vite preview --port 4173 --strictPort`, then pass `--app-url`
+(or set `E2E_APP_URL`); without one each script builds and serves the app itself.
+
+```bash
+URL=http://localhost:4173
+OUT=../artifacts_local/ux_audit/<chapter>_<point>
+e2e/.venv/bin/python e2e/audit/collect_controls.py $OUT --app-url $URL
+e2e/.venv/bin/python e2e/audit/press_controls.py   $OUT --app-url $URL
+e2e/.venv/bin/python e2e/audit/collect_words.py    $OUT --app-url $URL
+```
+
+Add `--route TEXT` to keep only the views whose id or path contains the text. Every script
+answers requests with the stub, so no backend runs.
+
+| Script                | Writes                                                           | Exits non-zero when                                                                                                                                                                                          |
+| --------------------- | ---------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `collect_controls.py` | `controls.json`, `<view>/<state>-<width>.png` at 1440 and 430 px | a control has no accessible name; an icon-only control has no tooltip; a target is under 24 px; text is clipped; the page scrolls sideways at 430 px; a console error or failed request; a route has no view |
+| `press_controls.py`   | `presses.json` (1440 px)                                         | a control does nothing visible; a console error or failed request follows a press; a dialog does not close on Escape or does not return focus                                                                |
+| `collect_words.py`    | `words.json`                                                     | a view would not open; a route has no view                                                                                                                                                                   |
+
+The `loading` and `failed` states expect failed requests and are not failed for them.
+
+## The registry of views
+
+`audit/states.py` lists every view and its states (`full`, `empty`, `loading`, `failed`,
+`many`), each with the stub that shows it. `full` states come from `PAGES` in
+`stubbed/test_a11y_axe.py`; `loading` and `failed` are derived from them. A frontend lane that
+adds a screen appends a `View(...)` to `EXTRA_VIEWS`. `uncovered_routes()` lists the routes under
+`src/routes/` that no view opens; each one fails the audit.
+
+The tooling's own tests are `audit/test_audit_tooling.py`, on fixture pages.
