@@ -37,6 +37,9 @@ RECORD_ITEMS = (1, 2, 3, 4)
 #: what the VLM proposed a class that does not exist yet for.
 OPINION_ITEM, AUDIT_ITEM, GEOMETRY_ITEM, PROPOSAL_ITEM = 5, 6, 7, 11
 WRITE_ITEMS = (OPINION_ITEM, AUDIT_ITEM, GEOMETRY_ITEM, PROPOSAL_ITEM)
+#: The unlabelled items that make up the residual pool the UMAP refit reads; with the write items
+#: they clear the clustering floor (32 items) so the rebuild runs instead of answering 422.
+POOL_ITEMS = tuple(range(12, 48))
 #: The search documents of these items carry the record's wire id: the routes that choose their
 #: items from the search index (the audit draw, the new-class resolve) write them in the record.
 WIRE_ID_DOCS = (AUDIT_ITEM, PROPOSAL_ITEM)

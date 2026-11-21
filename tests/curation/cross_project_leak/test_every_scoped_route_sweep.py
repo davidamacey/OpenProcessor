@@ -81,6 +81,7 @@ from curation.cross_project_leak._route_tables import (
     UNREACHED_OK,
     UNSEEDED_WRITES,
     UUID_JOB_ID,
+    WRITES_FIRST,
 )
 from curation.cross_project_leak._seeders import NAME_FOR, PREPARE
 from curation.cross_project_leak._store_scope import (
@@ -242,8 +243,14 @@ def _sweep(
     roles: dict[tuple[str, str], collections.Counter[Shape]] = {}
     statuses: dict[tuple[str, str], int] = {}
     client = TestClient(app, raise_server_exceptions=False)
-    # Reads first, against the seeded state; then every write.
-    ordered = sorted(_scoped_routes(app), key=lambda route: route[0] != 'GET')
+    # Reads first, against the seeded state; then the writes that need it whole, then every other write.
+    ordered = sorted(
+        _scoped_routes(app),
+        key=lambda route: (
+            route[0] != 'GET',
+            (route[0], route[1][len(SCOPED) :]) not in WRITES_FIRST,
+        ),
+    )
     for method, template in ordered:
         if template in STREAMING_ROUTES:
             continue
@@ -421,9 +428,6 @@ def test_every_scoped_route_stays_inside_the_bound_project(
 
     monkeypatch.setattr('src.services.curation.embedding_viz_read.embedding_space', item_space)
     monkeypatch.setattr('src.routers.curation.cluster_partitions.embedding_space', item_space)
-    monkeypatch.setattr(
-        'src.services.curation.clustering.embedding_reduce.embedding_space', item_space
-    )
     app = leak_env.app
     routes = _scoped_routes(app)
     assert len(routes) > 100, f'expected the full scoped surface, got {len(routes)} routes'
@@ -444,6 +448,7 @@ def test_every_scoped_route_stays_inside_the_bound_project(
         | (set(READ_IMAGE_FOR) - every)
         | (set(UNREACHED_OK) - every)
         | (set(PREPARE) - every)
+        | (set(WRITES_FIRST) - every)
     )
     assert not stale, f'entries for routes that no longer exist: {stale}'
 

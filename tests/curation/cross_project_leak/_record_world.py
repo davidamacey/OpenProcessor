@@ -22,6 +22,7 @@ from curation.cross_project_leak._constants import (
     CLASS_NAMES,
     EMBED_DIM,
     OPINION_ITEM,
+    POOL_ITEMS,
     PROPOSAL_ITEM,
     RECORD_ITEMS,
     WRITE_ITEMS,
@@ -40,7 +41,7 @@ ITEM_STATES: dict[int, tuple[int | None, str | None, str | None, bool]] = {
     2: (None, None, None, False),
     3: (1, 'human', 'human', True),
     4: (1, 'vlm', 'vlm', False),
-    **dict.fromkeys(WRITE_ITEMS, (None, None, None, False)),
+    **dict.fromkeys((*WRITE_ITEMS, *POOL_ITEMS), (None, None, None, False)),
 }
 #: Image number to the file the seed wrote under the source root (``_seeded_files._seed_files``).
 IMAGE_FILES = {1: 'img-0001', 2: 'lab-0001'}
@@ -179,7 +180,7 @@ def _fold_audit_item(project: uuid.UUID, item_key: int) -> None:
 
 
 def _item_vectors(conn: Any, project: uuid.UUID, items: dict[int, int]) -> None:
-    """A stored vector for each item of ``RECORD_ITEMS`` in the project's primary item space, so
+    """A stored vector for each item of ``RECORD_ITEMS`` and ``POOL_ITEMS`` in the project's primary item space, so
     the routes that read a stored vector (search by similarity) find their source and the ranking
     reads only this project's table. The vectors are distinct per item."""
     row = conn.execute(
@@ -188,7 +189,7 @@ def _item_vectors(conn: Any, project: uuid.UUID, items: dict[int, int]) -> None:
         (project,),
     ).fetchone()
     assert row is not None
-    for n in RECORD_ITEMS:
+    for n in (*RECORD_ITEMS, *POOL_ITEMS):
         vector = np.random.default_rng(n).normal(size=EMBED_DIM)
         vector /= np.linalg.norm(vector)
         conn.execute(
@@ -216,7 +217,7 @@ def seed_record(conn: Any, slug: str, project: uuid.UUID, root: Path) -> dict[in
     analyser = row[0]
     photos = {n: _photo(conn, project, slug, n, root) for n in IMAGE_FILES}
     items = {n: _item(conn, project, slug, photos[1], n) for n in RECORD_ITEMS}
-    items.update({n: _item(conn, project, slug, photos[2], n) for n in WRITE_ITEMS})
+    items.update({n: _item(conn, project, slug, photos[2], n) for n in (*WRITE_ITEMS, *POOL_ITEMS)})
     _item_vectors(conn, project, items)
     # The box is the region stage's machine box, so a write that folds the photo again keeps it.
     conn.execute(
