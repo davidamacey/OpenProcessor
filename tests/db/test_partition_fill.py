@@ -77,11 +77,6 @@ async def test_a_filling_partition_answers_filling_and_never_a_partial_count(
     A first activation is serving and pending at once; it answers filling too."""
     pg, w = world
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        conn.execute(
-            'UPDATE cluster_partitions SET n_items = 6, n_clusters = 2, n_review = 3, '
-            'n_unassigned = 1 WHERE id = %s',
-            (w.pending,),
-        )
         if first_activation:
             conn.execute(
                 'UPDATE cluster_activations SET serving_partition_id = %s WHERE project_id = %s',

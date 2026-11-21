@@ -51,7 +51,9 @@ async def test_the_filled_summaries_equal_the_join_aggregation(pg_env) -> None:
             'GROUP BY 1, 2 HAVING sum(n) <> 0',
             (w.pending,),
         ).fetchall()
-    assert {r[0]: r[1:] for r in view} == pytest.approx(join)
+    assert {r[0] for r in view} == set(join)
+    for row in view:
+        assert row[1:] == pytest.approx(join[row[0]])
     assert {(r[0], r[1]): r[2] for r in classes} == {
         (w.clusters[0], 1): 1,
         (w.clusters[0], -1): 1,
