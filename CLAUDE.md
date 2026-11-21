@@ -114,7 +114,9 @@ GPU placement comes from `.env` (`TRITON_GPU_ID`, `API_GPU_ID`,
 `SEGMENTER_GPU_ID`, `EVALUATOR_GPU_ID`, `VLM_GPU_ID`); the compose files pin no
 GPU. The compose project name is `COMPOSE_PROJECT_NAME` (default
 `openprocessor`). From a git worktree always pass `-p <name>` so you do not
-act on a live stack with the default name.
+act on a live stack with the default name. A worktree has no `secrets/`, so Docker would create
+root-owned empty folders there: set `OP_SECRETS_DIR` to the main checkout's `secrets` folder
+(every compose secret mount reads it; default `./secrets`).
 
 ## Commands
 

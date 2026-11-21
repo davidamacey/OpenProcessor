@@ -66,8 +66,8 @@ services:
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
-      - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
-      - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       # NOT :ro -- stop/start calls over the socket need write access; a read-only bind only
       # restricts the mount point, not what the daemon accepts over it.
       - /var/run/docker.sock:/var/run/docker.sock

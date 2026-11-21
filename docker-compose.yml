@@ -308,8 +308,8 @@ services:
       - path: ./.env
         required: false
     volumes:
-      - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
-      - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - ./models:/app/models
       - ./pytorch_models:/app/pytorch_models
       - ./data:/app/data
@@ -326,7 +326,7 @@ services:
       # `openprocessor vlm key set <slug>`; never stored in OpenSearch. Create
       # the directory (mode 700) before the first `up`, or Docker creates it
       # root-owned.
-      - ./secrets/vlm:/run/secrets/op_vlm:ro
+      - ${OP_SECRETS_DIR:-./secrets}/vlm:/run/secrets/op_vlm:ro
       # G-08: worked-example region profiles / bake-off baselines
       # (OP_REGION_PROFILE_PATH=/app/examples/region_profiles/license_plate.json).
       # examples/ ships baked into the image (see Dockerfile) for this
@@ -503,7 +503,7 @@ services:
       - POSTGRES_PASSWORD_FILE=/run/secrets/op_pg/super_password
     volumes:
       - openprocessor-pg:/var/lib/postgresql
-      - ./secrets/postgres/super_password:/run/secrets/op_pg/super_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/super_password:/run/secrets/op_pg/super_password:ro
     shm_size: 256m
     stop_grace_period: 60s
     healthcheck:
@@ -548,7 +548,7 @@ services:
       - noeviction
     volumes:
       - openprocessor-queue:/data
-      - ./secrets/valkey:/run/secrets/op_valkey:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey:/run/secrets/op_valkey:ro
     healthcheck:
       # The password goes through the environment, never argv.
       test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/op_valkey/password)\" valkey-cli ping | grep -q PONG"]
@@ -592,7 +592,7 @@ services:
       - OP_DB_VECTOR_PASSWORD_FILE=/run/secrets/op_pg/vector_password
       - OPENSEARCH_URL=http://opensearch:9200
     volumes:
-      - ./secrets/postgres:/run/secrets/op_pg:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres:/run/secrets/op_pg:ro
       # the builtin engine seed reads the shipped config.pbtxt files
       - ./models:/app/models:ro
       - ./data:/app/data
@@ -644,15 +644,15 @@ services:
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
-      - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
-      - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
       # The promote job writes the served model under the Triton repository.
       - ./models:/app/models
-      - ./secrets/vlm:/run/secrets/op_vlm:ro
+      - ${OP_SECRETS_DIR:-./secrets}/vlm:/run/secrets/op_vlm:ro
     healthcheck:
       test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "jobs"]
       interval: 30s
@@ -718,8 +718,8 @@ services:
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
-      - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
-      - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
@@ -789,10 +789,10 @@ services:
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
-      - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
-      - ./secrets/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/owner_password:/run/secrets/op_pg/owner_password:ro
       - ${OP_DB_BACKUP_DIR:-./backups/postgres}:/backups/postgres
-      - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
@@ -856,8 +856,8 @@ services:
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
-      - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
-      - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
@@ -914,8 +914,8 @@ services:
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
-      - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
-      - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
@@ -964,8 +964,8 @@ services:
     tmpfs:
       - /run/beat:mode=1777
     volumes:
-      - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
-      - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
     healthcheck:
       # A fresh schedule file; an empty glob fails (a beat that never wrote one is not healthy).
       test: ["CMD", "python", "-c", "import glob,os,sys,time; f=glob.glob('/run/beat/celerybeat-schedule*'); sys.exit(0 if f and time.time()-max(map(os.path.getmtime,f))<300 else 1)"]
@@ -1014,8 +1014,8 @@ services:
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
     volumes:
-      - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
-      - ./secrets/flower:/run/secrets/op_flower:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/flower:/run/secrets/op_flower:ro
     ports:
       - "${OP_BIND_ADDRESS:-127.0.0.1}:4613:5555"  # Flower (not a UI: OP_UI_BIND_ADDRESS does not open it)
     healthcheck:
@@ -1108,8 +1108,8 @@ services:
       - OP_QUEUE_URL=${OP_QUEUE_URL:-redis://valkey:6379/0}
       - OP_QUEUE_PASSWORD_FILE=/run/secrets/op_valkey/password
     volumes:
-      - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
-      - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - ./models:/app/models
       - ./pytorch_models:/app/pytorch_models
       - ./cache/huggingface:/home/appuser/.cache/huggingface
@@ -1235,8 +1235,8 @@ services:
       - path: ./.env
         required: false
     volumes:
-      - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
-      - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       # G-06: same source root, same container path, as api -- the
@@ -1244,7 +1244,7 @@ services:
       # this mount. See docs/CURATION.md "Mounting your image source".
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       # W9.9: VLM API keys by reference (see api's mount).
-      - ./secrets/vlm:/run/secrets/op_vlm:ro
+      - ${OP_SECRETS_DIR:-./secrets}/vlm:/run/secrets/op_vlm:ro
       # G-08: region profile examples (OP_REGION_PROFILE_PATH) ship baked
       # into the image (see Dockerfile); docker-compose.dev.yml overrides
       # with a writable-checkout mount.
@@ -1320,8 +1320,8 @@ services:
       - path: ./.env
         required: false
     volumes:
-      - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
-      - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
     environment:
@@ -1407,15 +1407,15 @@ services:
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
-      - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
-      - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       # The worker resolves item paths against the same source root and class registries as api.
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
       # VLM API keys by reference (see api's mount).
-      - ./secrets/vlm:/run/secrets/op_vlm:ro
+      - ${OP_SECRETS_DIR:-./secrets}/vlm:/run/secrets/op_vlm:ro
     healthcheck:
       test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "autolabel"]
       interval: 30s
@@ -1478,15 +1478,15 @@ services:
     tmpfs:
       - /run/op-prom-worker:mode=1777
     volumes:
-      - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
-      - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       - openprocessor-state:/var/lib/openprocessor
       - openprocessor-store:/data/store:ro
       # The worker resolves item paths against the same source root and class registries as api.
       - ${OP_SOURCE_ROOT_HOST:-./data/source}:/data/source:ro
       - ./data:/app/data
       # VLM API keys by reference (see api's mount).
-      - ./secrets/vlm:/run/secrets/op_vlm:ro
+      - ${OP_SECRETS_DIR:-./secrets}/vlm:/run/secrets/op_vlm:ro
     healthcheck:
       test: ["CMD", "python", "/app/scripts/healthcheck/celery_pool_healthcheck.py", "assist_loop"]
       interval: 30s
@@ -1542,8 +1542,8 @@ services:
       - MLFLOW_TRACKING_URI=http://curation-mlflow:5000
       - MLFLOW_EXPERIMENT_NAME=${MLFLOW_EXPERIMENT_NAME:-openprocessor}
     volumes:
-      - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
-      - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       # Exports are eval datasets: same /app/data path as api, where the API resolved them
       # (per project, under ./data/projects/<project>/exports).
       - ./data:/app/data:ro
@@ -1662,8 +1662,8 @@ services:
       - path: ./.env
         required: false
     volumes:
-      - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
-      - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
       # Run outputs (OP_TRAIN_RUNS_ROOT) + bake-off job drop. This MUST be
       # mounted at the same absolute path here and in api: the trainer
       # records `checkpoint_path` verbatim and promote resolves that exact
@@ -1937,7 +1937,7 @@ services:
       - REDIS_ADDR=redis://valkey:6379
       - REDIS_PASSWORD_FILE=/run/secrets/op_valkey/password
     volumes:
-      - ./secrets/valkey/password:/run/secrets/op_valkey/password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/valkey/password:/run/secrets/op_valkey/password:ro
     networks:
       - triton_net
     depends_on:
