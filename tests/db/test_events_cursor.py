@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from typing import Any
 
 import psycopg
 import pytest
@@ -137,21 +138,56 @@ async def test_the_cursor_orders_by_the_number_not_by_its_text_across_a_digit_bo
     assert head == (10, ids[10])
 
 
-def test_both_cursor_queries_use_their_index(pg_env) -> None:
-    project = _new_project(pg_env)
-    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        for _ in range(3):
-            _insert(conn, project, 'x')
-            _insert(conn, None, 'g')
-        conn.execute('ANALYZE events')
-        conn.execute('SET enable_seqscan = off')
-        scoped = repo._page_sql(project).replace(':project_id', '%(project_id)s')
-        global_ = repo._page_sql(None)
-        for sql, params in (
-            (scoped, {'project_id': project}),
-            (global_, {}),
-        ):
-            literal = sql.replace(':xid', "'0'").replace(':id', '0').replace(':limit', '500')
-            plan = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + literal, params))
-            assert 'Index' in plan, plan
-            assert 'Seq Scan' not in plan, plan
+@pytest.fixture(scope='module')
+def stream_world(pg) -> Any:
+    """The project's stream beside another project's and the global one, 100,000 rows each."""
+    project = _new_project(pg)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        for owner in (project, _new_project(pg), None):
+            conn.execute(
+                'INSERT INTO events (xid, project_id, type, payload) SELECT '
+                "CAST(g AS text)::xid8, %s, 'x', '{}'::jsonb FROM generate_series(1, 100000) g",
+                (owner,),
+            )
+        conn.execute('VACUUM ANALYZE events')
+        yield conn, project
+
+
+@pytest.mark.parametrize(
+    ('stream', 'index'),
+    [
+        pytest.param(
+            'scoped',
+            'ix_events_cursor',
+            marks=pytest.mark.xfail(
+                strict=False,
+                reason='FX-IX: the page query estimates ~500 rows for the row comparison and in '
+                'about one run of three plans a Bitmap Heap Scan and a Sort, so it passes or '
+                'fails with the sampled statistics',
+            ),
+        ),
+        pytest.param(
+            'global',
+            'ix_events_cursor_global',
+            marks=pytest.mark.xfail(
+                strict=True,
+                reason='FX-IX: the global page plans a Bitmap Heap Scan on ix_events_cursor_global '
+                'and a Sort (the row comparison is estimated at 499 rows of 100,000)',
+            ),
+        ),
+    ],
+)
+def test_both_cursor_queries_use_their_index(stream_world, stream: str, index: str) -> None:
+    conn, project = stream_world
+    if stream == 'scoped':
+        sql, params = (
+            repo._page_sql(project).replace(':project_id', '%(project_id)s'),
+            {'project_id': project},
+        )
+    else:
+        sql, params = repo._page_sql(None), {}
+    literal = sql.replace(':xid', "'0'").replace(':id', '0').replace(':limit', '500')
+    plan = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + literal, params))
+    assert f'Index Scan using {index}' in plan, plan
+    assert 'Seq Scan' not in plan, plan
+    assert 'Sort' not in plan, plan

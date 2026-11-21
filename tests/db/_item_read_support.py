@@ -11,11 +11,11 @@ from __future__ import annotations
 import os
 import re
 import uuid
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-
-if TYPE_CHECKING:
-    import psycopg
+import psycopg
+import psycopg.errors
+from sqlalchemy.exc import DBAPIError
 
 
 ROWS = 3000
@@ -144,7 +144,11 @@ class PlanSession:
         sql, values = str(compiled), {**compiled.params, **(params or {})}
         if not sql.startswith(('SET LOCAL', 'EXPLAIN')):
             self.plans.append('\n'.join(r[0] for r in self._conn.execute('EXPLAIN ' + sql, values)))
-        cursor = self._conn.execute(sql, values)
+        try:
+            cursor = self._conn.execute(sql, values)
+        except psycopg.errors.QueryCanceled as exc:
+            # as the engine reports it: a budgeted count answers "not counted" on this error
+            raise DBAPIError(sql, values, exc) from exc
         return _Rows(cursor)
 
 

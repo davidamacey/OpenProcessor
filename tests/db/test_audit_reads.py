@@ -11,6 +11,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _item_read_support import seed_plan_world
 from _storage_seed import analyser
 from test_label_writes import CARS, TRUCKS, Seeded, _label
 
@@ -91,27 +92,63 @@ def test_a_crop_a_person_decided_or_the_holdout_froze_is_not_a_candidate(seeded:
     assert _start(min_per_class=1, sample_size=10)['sampled'] == 2
 
 
-def test_the_two_reads_are_one_statement_each_and_use_the_project_scoped_indexes(
-    seeded: Seeded,
-) -> None:
+@pytest.fixture(scope='module')
+def audit_world(pg: Any) -> Any:
+    """``(connection, project)``: 100,000 objects beside another project's, nearly all human
+    labelled, a fiftieth drawn for the audit and judged (a claim each)."""
     with psycopg.connect(
-        seeded.pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
+        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        conn.execute('ANALYZE')
-        conn.execute('SET enable_seqscan = off')
-        for statement in (audit_reads.CANDIDATES_SQL, audit_reads.VERDICTS_SQL):
-            sql = str(statement).replace(':project', f"'{seeded.project}'")
-            sql = sql.replace(':import_source', "'external_label'").replace(':limit', '500')
-            plan = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + sql))
-            assert 'Seq Scan' not in plan, plan
-        candidates = '\n'.join(
-            r[0]
-            for r in conn.execute(
-                'EXPLAIN '
-                + str(audit_reads.CANDIDATES_SQL)
-                .replace(':project', f"'{seeded.project}'")
-                .replace(':import_source', "'x'")
-                .replace(':limit', '500')
-            )
+        project = seed_plan_world(conn)
+        conn.execute(
+            'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, 5)', (project,)
         )
-        assert 'ix_item_state_review_confidence' in candidates, candidates
+        conn.execute(
+            'INSERT INTO project_classes (project_id, class_id, name, name_key) '
+            "SELECT %s, g, 'c' || g, 'c' || g FROM generate_series(0, 4) g",
+            (project,),
+        )
+        # an audited corpus: a person decided almost every object (the audit draws from the ones
+        # only a machine labelled, a two-hundredth of them), and a fiftieth was drawn and judged
+        # (the other project is an audited corpus too: the planner reads one table's statistics)
+        conn.execute('UPDATE item_state SET class_validated = item_key % 200 <> 1')
+        conn.execute(
+            "UPDATE item_state SET detector_class_name = 'car', "
+            'audit_sample = item_key %% 50 = 0, '
+            "audit_outcome = CASE WHEN item_key %% 50 = 0 THEN 'agree' END WHERE project_id = %s",
+            (project,),
+        )
+        conn.execute(
+            'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
+            "subject_crop_id, subject_bbox, subject_frame, payload) SELECT project_id, 'human', "
+            "'test', 'audit_sampled', 'item', photo_key, crop_id, '{0,0,1,1}', 1, "
+            "jsonb_build_object('label_name', 'car', 'label_source', 'vlm') "
+            'FROM item_state WHERE project_id = %s AND audit_sample',
+            (project,),
+        )
+        conn.execute('VACUUM ANALYZE item_state')
+        conn.execute('ANALYZE claims')
+        yield conn, project
+
+
+def test_the_two_reads_are_one_statement_each_and_use_the_project_scoped_indexes(
+    audit_world: Any,
+) -> None:
+    conn, project = audit_world
+    plans = {}
+    for name, statement in (
+        ('candidates', audit_reads.CANDIDATES_SQL),
+        ('verdicts', audit_reads.VERDICTS_SQL),
+    ):
+        sql = str(statement).replace(':project', f"'{project}'")
+        sql = sql.replace(':import_source', "'external_label'").replace(':limit', '500')
+        plans[name] = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + sql))
+        assert 'Seq Scan on item_state' not in plans[name], plans[name]
+        assert 'Seq Scan on claims' not in plans[name], plans[name]
+    # the candidates are the project's undecided machine-labelled rows: the review partial index or
+    # the class index (its class_id and class_validated prefix) reads them, whichever costs less
+    assert any(
+        index in plans['candidates']
+        for index in ('ix_item_state_review_confidence', 'ix_item_state_class_updated')
+    ), plans['candidates']
+    assert 'ix_item_state_audit_report' in plans['verdicts'], plans['verdicts']

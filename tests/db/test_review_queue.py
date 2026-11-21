@@ -1,11 +1,10 @@
 """Plans of the review queue's statements and of the counts read from the summaries (15a section
 2.6, 15b P3, P8): the index each reads and no sequential scan of ``item_state``. Run by the gate on
-the chapter's seed; here the table is small, so ``enable_seqscan`` is off to show which index a
-statement can use."""
+the chapter's seed; here a project of ROWS objects sits beside another of the same size, and the planner
+keeps its defaults."""
 
 from __future__ import annotations
 
-import re
 import secrets
 import types
 import uuid
@@ -13,6 +12,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import psycopg
 import pytest
+from _item_read_support import fill_item_summary
 from _research_seed import make_project
 from sqlalchemy.dialects import postgresql
 
@@ -28,7 +28,8 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio, pytest.mark.usefixtures('bound_async_engine')]
 
-ROWS = 20000
+ROWS = 100_000
+PARTITION = uuid.uuid4()
 PAGE = 31
 
 
@@ -66,26 +67,69 @@ def _explain(conn: Any, statement: Any, params: Any) -> str:
     return '\n'.join(r[0] for r in plan.fetchall())
 
 
-@pytest.fixture
+def _seed_project(conn: Any) -> uuid.UUID:
+    project = make_project(conn, f'plan-{uuid.uuid4().hex[:8]}')
+    # item_key is global: each seeding takes its own block of keys
+    conn.execute(
+        'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
+        'geometry_source, geometry_revision, class_id, class_confidence, class_validated, '
+        'region_revision, created_at, updated_at) '
+        "SELECT %s + n, %s, n, gen_random_uuid(), '{0,0,1,1}', 1, 1, 'detector', 1, "
+        'CASE WHEN n %% 10 = 0 THEN NULL ELSE n %% 50 END, (n %% 100) / 100.0, n %% 7 = 0, 1, '
+        "now(), now() - n * interval '1 second' FROM generate_series(1, %s) AS n",
+        (secrets.randbelow(10**6) * ROWS + 9_000_000, project, ROWS),
+    )
+    fill_item_summary(conn, project)
+    # a tally per tab and class, the deltas the compactor has not yet folded (it folds at 10,000),
+    # a score for every object and the objects' memberships of one partition
+    conn.execute(
+        'INSERT INTO sum_review (project_id, tab, class_id, holdout, n) SELECT %s, t, c, false, 10 '
+        'FROM unnest(%s::text[]) t, generate_series(0, 49) c',
+        (project, list(review_tabs.TALLIED_TABS)),
+    )
+    conn.execute(
+        'INSERT INTO sum_deltas (project_id, kind, n) SELECT %s, 1, 1 FROM generate_series(1, 10000)',
+        (project,),
+    )
+    conn.execute(
+        'INSERT INTO item_scores (item_key, project_id, kind, analyser_id, score) '
+        "SELECT item_key, project_id, 'mistakenness', 1, random() FROM item_state "
+        'WHERE project_id = %s',
+        (project,),
+    )
+    conn.execute(
+        'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
+        'state, score) SELECT %s, project_id, item_key, md5((item_key %% 500)::text)::uuid, '
+        "'assigned', random() FROM item_state WHERE project_id = %s",
+        (PARTITION, project),
+    )
+    return project
+
+
+@pytest.fixture(scope='module')
 def planner(pg):
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        project = make_project(conn, f'plan-{uuid.uuid4().hex[:8]}')
-        # item_key is global: each seeding takes its own block of keys
         # foreign keys are off for this seeding connection only
         conn.execute('SET session_replication_role = replica')
+        _seed_project(conn)
+        project = _seed_project(conn)
+        # a deployment of 400 more projects with a class registry each, so the project's tally is
+        # a small part of the summary table
         conn.execute(
-            'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
-            'geometry_source, geometry_revision, class_id, class_confidence, class_validated, '
-            'region_revision, created_at, updated_at) '
-            "SELECT %s + n, %s, n, gen_random_uuid(), '{0,0,1,1}', 1, 1, 'detector', 1, "
-            'CASE WHEN n %% 10 = 0 THEN NULL ELSE n %% 50 END, (n %% 100) / 100.0, n %% 7 = 0, 1, '
-            "now(), now() - n * interval '1 second' FROM generate_series(1, %s) AS n",
-            (secrets.randbelow(10**6) * ROWS + 9_000_000, project, ROWS),
+            'INSERT INTO sum_items (project_id, source, class_id, class_source, label_source, '
+            "class_validated, excluded, holdout, n) SELECT p, 'camera', c, '', '', "
+            'false, false, false, 10 FROM (SELECT gen_random_uuid() AS p FROM generate_series(1, 400)) q, '
+            'generate_series(0, 49) c'
+        )
+        conn.execute(
+            'INSERT INTO sum_review (project_id, tab, class_id, holdout, n) SELECT p, t, c, false, 10 '
+            'FROM (SELECT gen_random_uuid() AS p FROM generate_series(1, 400)) q, '
+            'unnest(%s::text[]) t, generate_series(0, 9) c',
+            (list(review_tabs.TALLIED_TABS),),
         )
         conn.execute('ANALYZE')
-        conn.execute('SET enable_seqscan = off')
         yield conn, project
 
 
@@ -149,7 +193,9 @@ async def test_the_to_label_default_sort_reads_the_detector_confidence_index(pla
 
 
 async def test_the_scores_exist_probe_reads_the_scores_by_project(planner) -> None:
-    conn, project = planner
+    conn, _scored = planner
+    # the probe's worst case: a project no analyser has scored yet, beside the scored ones
+    project = make_project(conn, f'unscored-{uuid.uuid4().hex[:8]}')
     recorder = _Recorder()
     await review_counts.has_item_scores(cast('AsyncSession', recorder), project, 'mistakenness')
     [(statement, params)] = recorder.statements
@@ -203,19 +249,21 @@ async def test_the_selection_cluster_count_reads_the_memberships_by_partition_an
 ) -> None:
     conn, project = planner
     recorder = _Recorder()
+    # a selection of a few hundred objects (the unlabelled among the first 2,000 photos) in a
+    # partition of 200,000 members
     await selection_reads.selection_cluster_count(
-        cast('AsyncSession', recorder), project, _where(), partition_id=uuid.uuid4()
+        cast('AsyncSession', recorder),
+        project,
+        FilterSql('s.class_id IS NULL AND s.photo_key <= 2000', {}),
+        partition_id=PARTITION,
     )
     [(statement, params)] = recorder.statements
     plan = _explain(conn, statement, params)
-    # the memberships by partition, from the covering index that also carries cluster_uid (the
-    # primary key does not, and the count reads it); each member's item by the item_state key
-    assert re.search(
-        r'Index (Only )?Scan using \w*cluster_memberships\w* on cluster_memberships', plan
-    ), plan
-    assert 'Index Cond: (partition_id' in plan, plan
-    assert 'pk_item_state' in plan, plan
-    assert 'Seq Scan on cluster_memberships' not in plan, plan
+    # each selected object's membership by the primary key (partition, subject); no index on the
+    # memberships carries cluster_uid, so the count reads the row
+    assert 'Index Scan using pk_cluster_memberships on cluster_memberships' in plan, plan
+    assert 'Index Cond: ((partition_id' in plan, plan
+    assert 'Seq Scan' not in plan, plan
 
 
 async def test_the_proposals_of_a_term_read_the_partial_proposal_index_and_stop_at_the_limit(
