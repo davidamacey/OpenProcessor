@@ -1,8 +1,8 @@
 """Incremental placement of a new item by the serving partition (plan 5.2, 7.1; L1c).
 
-Incremental assignment is not a job: the embedding stage of ingest places each new item at the
-serving partition's nearest prototype with the calibrated bands and writes the item's cluster
-fields with ``cluster_assigned_by = 'incremental'``. Prototypes are read from PostgreSQL once per
+Incremental assignment is not a job: the ingest commit places each new item at the serving
+partition's nearest prototype with the calibrated bands and writes its ``cluster_memberships`` row
+(``src.services.curation.ingest_index``). Prototypes are read from PostgreSQL once per
 partition (an immutable row set, so a cached copy can never be stale) and kept in a small
 in-process cache.
 """
@@ -18,11 +18,15 @@ import numpy as np
 from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy import text
 
+from src.core.logging import get_logger
+
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from sqlalchemy.ext.asyncio import AsyncSession
+
+logger = get_logger(__name__)
 
 ASSIGNED_BY = 'incremental'
 PROTOTYPE_CACHE_SIZE = 8
@@ -185,6 +189,15 @@ async def place_new(
         return []
     prototypes = await load_prototypes(session, partition_id)
     if prototypes is None:
+        return []
+    if np.shape(vectors)[1] != prototypes.matrix.shape[1]:
+        # the serving partition was fitted in another embedding space: there is no place for this vector
+        logger.warning(
+            'placement_skipped_dimension',
+            partition_id=str(partition_id),
+            vector_dim=int(np.shape(vectors)[1]),
+            prototype_dim=int(prototypes.matrix.shape[1]),
+        )
         return []
     placements = []
     for item_id, (row, score, margin) in zip(
