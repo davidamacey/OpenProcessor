@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Library (a project the server marks `kind: library`): a Library group first in the header and a sidebar with every gallery screen (a screen still to come says so). Photos is the timeline: months laid out from the served counts, a month's photos read only as it nears the screen, at most 600 tiles in the page, no jump when a month above loads; ThumbHash placeholders under the served thumbnails, served badges, a year scrubber with a date bubble, arrow-key moves. Selection by check, Ctrl or Cmd, Shift ranges (months not loaded go to the server as month keys), a month's Select and select all; a bulk bar with Favourite, Move to Trash and More, each act answered with the served count and Undo; `library.*` keyboard actions. `?class=` narrows the timeline, shown as class chips. Mount points `tile.badge`, `list.filterbar` and `class.chip.menu` for later screens. Coded on stub data: the library routes are listed as pending in the endpoint catalog until the backend serves them.
+
 ### Removed
 
 - Combine wizard, step Options: the "Duplicate images" choice is gone (the server always merges byte-identical photos into the first source's copy); the request no longer carries `dedup`.
