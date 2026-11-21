@@ -137,6 +137,8 @@ def test_an_empty_album_and_an_empty_list_say_what_to_do(stub, page, app_url):
     c.albums.clear()
     page.goto(f'{app_url}{ALBUMS}')
     expect(page.get_by_test_id('empty-state')).to_contain_text('No albums yet')
+    # One primary act in the view: the empty state's, not the header's too.
+    expect(page.get_by_test_id('new-album')).to_have_count(0)
     expect(
         page.get_by_test_id('empty-state').get_by_role('button', name='New album')
     ).to_be_visible()

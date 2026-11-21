@@ -119,6 +119,7 @@ def test_empty_loading_and_failed_states(stub, page, app_url):
     c.keywords.clear()
     _open(page, app_url, ready='empty-state')
     expect(page.get_by_test_id('empty-state')).to_contain_text('No keywords yet')
+    expect(page.get_by_test_id('new-keyword')).to_have_count(0)
     stub.on('GET', r'/library/keywords$', (500, {'detail': 'The keywords could not be read.'}))
     page.goto(f'{app_url}{KEYWORDS}')
     expect(page.get_by_test_id('error-state-message')).to_contain_text('could not be read')

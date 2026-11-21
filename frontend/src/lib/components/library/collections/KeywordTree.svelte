@@ -42,6 +42,8 @@
   let busy = $state(false);
 
   const shown = $derived(page.url.searchParams.get('keyword'));
+  // The empty state offers the one primary act; the header offers it otherwise.
+  const noKeywords = $derived(status === 'ready' && keywords.length === 0);
   const rows = $derived(keywordRows(keywords, collapsed));
 
   async function load(signal?: AbortSignal): Promise<void> {
@@ -164,12 +166,14 @@
       description="Words you or your files attached to photos. Counts include the keywords inside."
     >
       {#snippet actions()}
-        <Button
-          variant="primary"
-          icon="plus"
-          onclick={() => (dialog = { kind: 'new', parent: null })}
-          data-testid="new-keyword">New keyword</Button
-        >
+        {#if !noKeywords}
+          <Button
+            variant="primary"
+            icon="plus"
+            onclick={() => (dialog = { kind: 'new', parent: null })}
+            data-testid="new-keyword">New keyword</Button
+          >
+        {/if}
       {/snippet}
     </PageHeader>
 

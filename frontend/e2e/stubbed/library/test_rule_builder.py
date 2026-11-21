@@ -209,6 +209,7 @@ def test_empty_and_failed_states(stub, page, app_url):
     c.smart_albums.clear()
     _open(page, app_url, LIST, 'empty-state')
     expect(page.get_by_test_id('empty-state')).to_contain_text('No smart albums yet')
+    expect(page.get_by_test_id('new-smart-album')).to_have_count(0)
     stub.on('GET', r'/library/rules/schema$', (500, {'detail': 'The rules could not be read.'}))
     page.goto(f'{app_url}{NEW}')
     expect(page.get_by_test_id('error-state-message')).to_contain_text('rules could not be read')

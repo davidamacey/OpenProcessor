@@ -7,6 +7,7 @@
   import { resolve } from '$app/paths';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
+  import Icon from '$components/ui/Icon.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import type { SmartAlbum } from '$contracts/ts/libraryWire';
   import { listSmartAlbums } from '$lib/api_libraryCollections';
@@ -44,6 +45,8 @@
     return () => ctrl.abort();
   });
 
+  // The empty state offers the one primary act; the header offers it otherwise.
+  const empty = $derived(status === 'ready' && albums.length === 0);
   const newHref = libraryHref('/library/smart-albums/new');
   const count = (a: SmartAlbum): string =>
     a.count_capped ? `${a.count.toLocaleString()}+ photos` : plural(a.count, 'photo');
@@ -55,11 +58,13 @@
     description="Albums that fill themselves with every photo matching a rule, such as favourites from last summer."
   >
     {#snippet actions()}
-      <a
-        class="btn btn-primary"
-        href={resolve(newHref as '/')}
-        data-testid="new-smart-album">New smart album</a
-      >
+      {#if !empty}
+        <a
+          class="btn btn-primary"
+          href={resolve(newHref as '/')}
+          data-testid="new-smart-album"><Icon name="plus" size={16} />New smart album</a
+        >
+      {/if}
     {/snippet}
   </PageHeader>
 
@@ -78,7 +83,9 @@
       description="Describe the photos you want, and the album keeps itself up to date."
     >
       {#snippet action()}
-        <a class="btn btn-primary" href={resolve(newHref as '/')}>New smart album</a>
+        <a class="btn btn-primary" href={resolve(newHref as '/')}
+          ><Icon name="plus" size={16} />New smart album</a
+        >
       {/snippet}
     </EmptyState>
   {:else}

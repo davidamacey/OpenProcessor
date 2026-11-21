@@ -21,6 +21,8 @@
   let error = $state<unknown>(null);
   let albums = $state.raw<Album[]>([]);
   let creating = $state(false);
+  // The empty state offers the one primary act; the header offers it otherwise.
+  const empty = $derived(status === 'ready' && albums.length === 0);
 
   async function load(signal?: AbortSignal): Promise<void> {
     status = 'loading';
@@ -66,12 +68,14 @@
     description="Collections you make by hand. Photos stay in the library when they leave an album."
   >
     {#snippet actions()}
-      <Button
-        variant="primary"
-        icon="plus"
-        onclick={() => (creating = true)}
-        data-testid="new-album">New album</Button
-      >
+      {#if !empty}
+        <Button
+          variant="primary"
+          icon="plus"
+          onclick={() => (creating = true)}
+          data-testid="new-album">New album</Button
+        >
+      {/if}
     {/snippet}
   </PageHeader>
 

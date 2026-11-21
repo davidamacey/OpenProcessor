@@ -21,7 +21,7 @@
     {#each Array.from({ length: 10 }, (_, i) => i) as i (i)}
       <div class="flex flex-col gap-2">
         <Skeleton block class="aspect-[4/3]" />
-        <Skeleton block class="h-4 w-2/3" />
+        <Skeleton lines={1} class="w-2/3" />
       </div>
     {/each}
   {:else}
