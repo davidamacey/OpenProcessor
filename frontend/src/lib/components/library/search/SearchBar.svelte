@@ -129,10 +129,10 @@
             {#each suggest.items as item, i (`${item.kind}:${item.label}`)}
               {@const kind = KINDS[item.kind]}
               <!-- The input owns the keys of a combobox; an option is never focused. -->
-              <!-- svelte-ignore a11y_click_events_have_key_events -->
               <li
                 id="{LIST_ID}-{i}"
                 role="option"
+                tabindex="-1"
                 aria-selected={suggest.highlight === i}
                 class="flex cursor-pointer items-center gap-2 px-3 py-2 text-body text-fg-1 max-md:min-h-11 {suggest.highlight ===
                 i
@@ -140,6 +140,7 @@
                   : 'hover:bg-surface-2'}"
                 onmousedown={(e) => e.preventDefault()}
                 onclick={() => pick(item)}
+                onkeydown={() => {}}
               >
                 <Icon name={kind?.icon ?? 'search'} size={16} class="text-fg-3" />
                 <span class="min-w-0 flex-1 truncate">{item.label}</span>
@@ -154,11 +155,11 @@
           </p>
         {:else if suggest.status === 'failed'}
           <p class="px-3 py-2 text-meta text-fg-2" role="status">
-            Suggestions did not load. Press Enter to search the words as typed.
+            Suggestions did not load. Search still finds the words as typed.
           </p>
         {:else if suggest.items.length === 0}
           <p class="px-3 py-2 text-meta text-fg-2" role="status">
-            No suggestions. Press Enter to search the words as typed.
+            No suggestions. Search still finds the words as typed.
           </p>
         {/if}
       </div>

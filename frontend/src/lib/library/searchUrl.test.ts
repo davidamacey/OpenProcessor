@@ -12,13 +12,13 @@ describe('the search address', () => {
   it('reads the words and every filter term', () => {
     const state = searchStateOf(
       url(
-        '?q=beach+sunset&class=car&class=dog&place=country%3APT&camera=Canon&lens=RF&keyword=trip&person=anna&text=exit+sign&album=alb-1&from=2019-01-01&to=2019-12-31&bbox=-9.5,38.6,-9,38.9',
+        '?q=beach+sunset&class=tree&class=dog&place=country%3APT&camera=Canon&lens=RF&keyword=trip&person=anna&text=exit+sign&album=alb-1&from=2019-01-01&to=2019-12-31&bbox=-9.5,38.6,-9,38.9',
       ),
     );
     expect(state.q).toBe('beach sunset');
     expect(state.filter).toEqual({
       ...NO_FILTER,
-      class_name: ['car', 'dog'],
+      class_name: ['tree', 'dog'],
       place: ['country:PT'],
       camera_model: ['Canon'],
       lens_model: ['RF'],
@@ -42,7 +42,7 @@ describe('the search address', () => {
       q: 'beach',
       filter: {
         ...NO_FILTER,
-        class_name: ['car'],
+        class_name: ['tree'],
         place: ['country:PT'],
         text: 'exit sign',
         album: 'alb-1',

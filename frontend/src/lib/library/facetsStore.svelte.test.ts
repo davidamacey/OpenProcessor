@@ -4,7 +4,7 @@ import { FacetsStore } from '$lib/library/facetsStore.svelte';
 import { NO_FILTER } from '$lib/library/timelineStore.svelte';
 
 const served = (n: number): Facets => ({
-  fields: { class_name: [{ value: 'car', label: 'car', count: n }] },
+  fields: { class_name: [{ value: 'tree', label: 'tree', count: n }] },
 });
 
 describe('the facets store', () => {
@@ -12,11 +12,11 @@ describe('the facets store', () => {
     const read = vi.fn().mockResolvedValue(served(3));
     const store = new FacetsStore(read);
     expect(store.status).toBe('loading');
-    await store.show({ ...NO_FILTER, class_name: ['car'] });
+    await store.show({ ...NO_FILTER, class_name: ['tree'] });
     expect(store.status).toBe('ready');
     expect(store.facets).toEqual(served(3));
     const query = read.mock.calls[0]![0];
-    expect(query.class_name).toEqual(['car']);
+    expect(query.class_name).toEqual(['tree']);
     expect(query.fields).toEqual([
       'year',
       'class_name',

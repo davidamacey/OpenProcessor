@@ -10,7 +10,7 @@ import {
 describe('a facet value as a library filter term', () => {
   it('turns a class, a country, a camera, a lens and a keyword on and off', () => {
     for (const [field, value, key] of [
-      ['class_name', 'car', 'class_name'],
+      ['class_name', 'tree', 'class_name'],
       ['place_country', 'country:PT', 'place'],
       ['camera_model', 'Canon EOS R5', 'camera_model'],
       ['lens_model', 'RF 24-70mm', 'lens_model'],
@@ -27,12 +27,12 @@ describe('a facet value as a library filter term', () => {
 
   it('keeps the other values of a field when one is turned off', () => {
     const two = toggleFacet(
-      toggleFacet(NO_FILTER, 'class_name', 'car'),
+      toggleFacet(NO_FILTER, 'class_name', 'tree'),
       'class_name',
       'dog',
     );
-    expect(two.class_name).toEqual(['car', 'dog']);
-    expect(toggleFacet(two, 'class_name', 'car').class_name).toEqual(['dog']);
+    expect(two.class_name).toEqual(['tree', 'dog']);
+    expect(toggleFacet(two, 'class_name', 'tree').class_name).toEqual(['dog']);
   });
 
   it('turns a year into the dates of that year, and one year replaces another', () => {
@@ -48,7 +48,7 @@ describe('a facet value as a library filter term', () => {
 
   it('lists one chip per applied term, with the filter that takes it out', () => {
     let filter = toggleFacet(NO_FILTER, 'year', '2019');
-    filter = toggleFacet(filter, 'class_name', 'car');
+    filter = toggleFacet(filter, 'class_name', 'tree');
     filter = toggleFacet(filter, 'place_country', 'country:PT');
     filter = { ...filter, text: 'exit', geo_bbox: [1, 2, 3, 4] };
     const terms = filterTerms(filter, (f, v) =>
@@ -56,14 +56,14 @@ describe('a facet value as a library filter term', () => {
     );
     expect(terms.map((t) => [t.kind, t.label])).toEqual([
       ['other', '2019'],
-      ['class', 'car'],
+      ['class', 'tree'],
       ['other', 'Portugal'],
       ['other', 'Text: exit'],
       ['other', 'Map area'],
     ]);
-    const car = terms.find((t) => t.label === 'car')!;
-    expect(car.without.class_name).toBeNull();
-    expect(car.without.place).toEqual(['country:PT']);
+    const tree = terms.find((t) => t.label === 'tree')!;
+    expect(tree.without.class_name).toBeNull();
+    expect(tree.without.place).toEqual(['country:PT']);
     expect(terms.find((t) => t.label === 'Map area')!.without.geo_bbox).toBeNull();
     expect(terms.find((t) => t.label === '2019')!.without.taken_from).toBeNull();
     expect(filterTerms(NO_FILTER, () => undefined)).toEqual([]);
@@ -78,13 +78,13 @@ describe('a facet value as a library filter term', () => {
   });
 
   it('adds a picked suggestion to the filter, keeping what is already there', () => {
-    const base = toggleFacet(NO_FILTER, 'class_name', 'car');
+    const base = toggleFacet(NO_FILTER, 'class_name', 'tree');
     const picked = applySuggestion(base, {
       ...NO_FILTER,
       class_name: ['dog'],
       place: ['country:PT'],
     });
-    expect(picked.class_name).toEqual(['car', 'dog']);
+    expect(picked.class_name).toEqual(['tree', 'dog']);
     expect(picked.place).toEqual(['country:PT']);
     expect(picked.visibility).toBe('default');
   });
@@ -100,13 +100,13 @@ describe('a facet value as a library filter term', () => {
   });
 
   it('does not repeat a value the filter already has, and a text term replaces the old one', () => {
-    const base = { ...toggleFacet(NO_FILTER, 'class_name', 'car'), text: 'exit' };
+    const base = { ...toggleFacet(NO_FILTER, 'class_name', 'tree'), text: 'exit' };
     const picked = applySuggestion(base, {
       ...NO_FILTER,
-      class_name: ['car'],
+      class_name: ['tree'],
       text: 'stop',
     });
-    expect(picked.class_name).toEqual(['car']);
+    expect(picked.class_name).toEqual(['tree']);
     expect(picked.text).toBe('stop');
   });
 });
