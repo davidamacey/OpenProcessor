@@ -49,6 +49,8 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
+from scripts.curation._project_worker_utils import curation_api_prefix
+
 
 logger = logging.getLogger('library_metadata_parity')
 
@@ -396,7 +398,7 @@ class ApiSource:
     """Build the served dump from ``GET {L}/media/{media_id}/metadata`` and ``GET {L}/tracks/{id}``."""
 
     def __init__(self, base: str, project: str, media_ids: dict[str, str]) -> None:
-        self._lib = f'{base.rstrip("/")}/curation/projects/{project}/library'
+        self._lib = f'{base.rstrip("/")}{curation_api_prefix()}/projects/{project}/library'
         self._ids = media_ids
 
     def _get(self, url: str) -> dict[str, Any]:
