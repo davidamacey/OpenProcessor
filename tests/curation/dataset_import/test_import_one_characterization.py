@@ -6,13 +6,15 @@ test-split freezing, re-imports over locked/changed/unchanged labels and a
 resumed image whose write-ahead row already exists.
 
 The golden file was captured from the implementation before ``_import_one``
-was decomposed.
+was decomposed. A deliberate change of the import's output rewrites each scenario's entry when
+the db tests run with ``OP_REGENERATE_IMPORT_GOLDEN=1``; review the diff of the file.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import json
+import os
 import re
 import uuid
 from pathlib import Path
@@ -35,6 +37,7 @@ from src.services.curation.dataset_import.mapping import ClassMappingEntry
 
 
 GOLDEN = Path(__file__).parent / 'golden' / 'import_one_golden.json'
+REGENERATE = 'OP_REGENERATE_IMPORT_GOLDEN'
 ITEM_KEYS = (
     'image_id',
     'class_name',
@@ -103,11 +106,24 @@ def _pick(doc: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
     return {k: doc[k] for k in keys if k in doc and not (k in EMPTY_IS_ABSENT and not doc[k])}
 
 
+def _ledger_with_named_photos(h: Harness, rows: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """A ledger row names its photo by key, a serial that differs from run to run: check it is
+    the key of the row's own photo, then show it by the photo's stable name."""
+    keys = h.photo_keys
+    for row in rows:
+        if 'photo_key' in row:
+            assert row['photo_key'] == keys[row['image_id']]
+    return [
+        {**row, 'photo_key': f'PHOTO[{row["image_id"]}]'} if 'photo_key' in row else row
+        for row in rows
+    ]
+
+
 def snapshot(h: Harness, store: Any, tmp: Path) -> dict[str, Any]:
     embedded = h.embedded_items()
     snap = {
         'report': store.job.read().get('report'),
-        'ledger': list(store.ledger_rows()),
+        'ledger': _ledger_with_named_photos(h, store.ledger_rows()),
         'items': {
             cid: {**_pick(d, ITEM_KEYS), 'embedded': cid in embedded} for cid, d in h.items.items()
         },
@@ -326,6 +342,10 @@ FREEZING = {'freeze_test_split', 'freeze_updated_item'}
 async def _matches_golden(name: str, tmp_path: Path, monkeypatch) -> None:
     h = Harness(tmp_path, monkeypatch)
     got = await SCENARIOS[name](h, tmp_path)
+    if os.environ.get(REGENERATE):
+        golden = json.loads(GOLDEN.read_text())
+        golden[name] = got
+        GOLDEN.write_text(json.dumps(golden, indent=1, sort_keys=True) + '\n')
     assert got == json.loads(GOLDEN.read_text())[name]
 
 

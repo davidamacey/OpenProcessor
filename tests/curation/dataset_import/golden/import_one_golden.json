@@ -88,6 +88,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[both]]",
     "rel_path": "images/train/both.jpg",
     "report": {
      "boxes_written": 0,
@@ -127,6 +128,7 @@
     "image_path": "<tmp>/ds/images/train/neg.jpg",
     "items": [],
     "label_state": "negative",
+    "photo_key": "PHOTO[IMG[neg]]",
     "rel_path": "images/train/neg.jpg",
     "report": {
      "boxes_written": 0,
@@ -166,6 +168,7 @@
     "image_path": "<tmp>/ds/images/train/skipped.jpg",
     "items": [],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[skipped]]",
     "rel_path": "images/train/skipped.jpg",
     "report": {
      "boxes_written": 0,
@@ -205,6 +208,7 @@
     "image_path": "<tmp>/ds/images/train/unl.jpg",
     "items": [],
     "label_state": "unlabeled",
+    "photo_key": "PHOTO[IMG[unl]]",
     "rel_path": "images/train/unl.jpg",
     "report": {
      "boxes_written": 0,
@@ -364,6 +368,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[t1]]",
     "rel_path": "images/train/t1.jpg",
     "report": {
      "boxes_written": 0,
@@ -412,6 +417,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[e1]]",
     "rel_path": "images/test/e1.jpg",
     "report": {
      "boxes_written": 0,
@@ -451,6 +457,7 @@
     "image_path": "<tmp>/ds/images/test/e2.jpg",
     "items": [],
     "label_state": "negative",
+    "photo_key": "PHOTO[IMG[e2]]",
     "rel_path": "images/test/e2.jpg",
     "report": {
      "boxes_written": 0,
@@ -556,6 +563,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[e1]]",
     "rel_path": "images/test/e1.jpg",
     "report": {
      "boxes_written": 0,
@@ -656,7 +664,9 @@
     "dataset_split": "train",
     "embedded": true,
     "image_id": "IMG[far]",
-    "import_ids": [],
+    "import_ids": [
+     "<import>"
+    ],
     "import_source_stem": "far",
     "label_source": null,
     "test_holdout": false
@@ -720,7 +730,9 @@
     "dataset_split": "train",
     "embedded": true,
     "image_id": "IMG[neg]",
-    "import_ids": [],
+    "import_ids": [
+     "<import>"
+    ],
     "import_source_stem": "neg",
     "label_source": null,
     "on_negative_frame": true,
@@ -740,7 +752,9 @@
     "dataset_split": "train",
     "embedded": true,
     "image_id": "IMG[unl]",
-    "import_ids": [],
+    "import_ids": [
+     "<import>"
+    ],
     "import_source_stem": "unl",
     "label_source": null,
     "test_holdout": false
@@ -764,6 +778,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[far]]",
     "rel_path": "images/train/far.jpg",
     "report": {
      "boxes_written": 0,
@@ -837,6 +852,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[match]]",
     "rel_path": "images/train/match.jpg",
     "report": {
      "boxes_written": 0,
@@ -896,6 +912,7 @@
      }
     ],
     "label_state": "negative",
+    "photo_key": "PHOTO[IMG[neg]]",
     "rel_path": "images/train/neg.jpg",
     "report": {
      "boxes_written": 0,
@@ -955,6 +972,7 @@
      }
     ],
     "label_state": "unlabeled",
+    "photo_key": "PHOTO[IMG[unl]]",
     "rel_path": "images/train/unl.jpg",
     "report": {
      "boxes_written": 0,
@@ -1174,6 +1192,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[a]]",
     "rel_path": "images/train/a.jpg",
     "report": {
      "boxes_written": 1,
@@ -1218,6 +1237,7 @@
      }
     ],
     "label_state": "negative",
+    "photo_key": "PHOTO[IMG[neg]]",
     "rel_path": "images/train/neg.jpg",
     "report": {
      "boxes_written": 0,
@@ -1473,6 +1493,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[a]]",
     "rel_path": "images/train/a.jpg",
     "report": {
      "boxes_written": 1,
@@ -1533,6 +1554,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[b]]",
     "rel_path": "images/train/b.jpg",
     "report": {
      "boxes_written": 0,
@@ -1577,6 +1599,7 @@
      }
     ],
     "label_state": "negative",
+    "photo_key": "PHOTO[IMG[neg]]",
     "rel_path": "images/train/neg.jpg",
     "report": {
      "boxes_written": 0,
@@ -1786,6 +1809,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[bare]]",
     "rel_path": "images/train/bare.jpg",
     "report": {
      "boxes_written": 0,
@@ -1842,6 +1866,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[inside]]",
     "rel_path": "images/train/inside.jpg",
     "report": {
      "boxes_written": 1,
@@ -1902,6 +1927,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[outside]]",
     "rel_path": "images/train/outside.jpg",
     "report": {
      "boxes_written": 0,
@@ -2058,6 +2084,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[a]]",
     "rel_path": "images/train/a.jpg",
     "report": {
      "boxes_written": 0,
@@ -2213,6 +2240,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[a]]",
     "rel_path": "images/train/a.jpg",
     "report": {
      "boxes_written": 0,
@@ -2257,6 +2285,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[b]]",
     "rel_path": "images/train/b.jpg",
     "report": {
      "boxes_written": 0,
@@ -2423,6 +2452,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[b]]",
     "rel_path": "images/train/b.jpg",
     "report": {
      "boxes_written": 0,
@@ -2538,6 +2568,7 @@
      }
     ],
     "label_state": "labeled",
+    "photo_key": "PHOTO[IMG[ok]]",
     "rel_path": "images/train/ok.jpg",
     "report": {
      "boxes_written": 0,
