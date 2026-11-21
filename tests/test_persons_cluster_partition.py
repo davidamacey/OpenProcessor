@@ -86,7 +86,7 @@ async def test_a_rerun_keeps_person_identities_and_replaces_the_serving_partitio
     first = await persons_cluster(
         cast('Any', _Ctx({'similarity_threshold': 0.7, 'min_faces_per_person': 2}))
     )
-    faces['assign']['f4'] = 'person_a'
+    faces['assign']['4'] = 'person_a'
     second = await persons_cluster(
         cast('Any', _Ctx({'similarity_threshold': 0.7, 'min_faces_per_person': 2}))
     )
