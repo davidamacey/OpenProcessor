@@ -1,5 +1,5 @@
 """P1: GET /projects and GET /projects/{project} (§4 rows 1 and 3, rev 2
-list-membership + capacity + prefix rules)."""
+list-membership + prefix rules)."""
 
 from __future__ import annotations
 
@@ -11,7 +11,6 @@ from typing import Any, Literal
 
 import pytest
 from fastapi import HTTPException
-from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 
 from src.config.curation_accessors import base_curation_config
 from src.config.projects import ProjectRecord, resources_for_new
@@ -44,25 +43,6 @@ def _record(
         origin=None,
         resources=resources,
     )
-
-
-def _unreachable() -> OpenSearchConnectionError:
-    return OpenSearchConnectionError('N/A', 'no fake cluster wired for this test', OSError('none'))
-
-
-class _FakeClient:
-    """An unreachable cluster: ``_count`` and capacity calls degrade gracefully
-    (unknown counts, capacity None) without needing a live cluster."""
-
-    class _Transport:
-        async def perform_request(self, method, url, params=None, **kwargs):
-            raise _unreachable()
-
-    def __init__(self) -> None:
-        self.transport = self._Transport()
-
-    async def count(self, **_: object) -> dict[str, int]:
-        raise _unreachable()
 
 
 def _seed(records: tuple[ProjectRecord, ...]) -> dict[str, uuid.UUID]:
@@ -134,11 +114,6 @@ def _patch_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
 
     monkeypatch.setattr(ProjectRegistry, 'ensure_fresh', _fake_registry_ensure_fresh)
 
-    async def _fake_make_curation_opensearch():
-        return _FakeClient()
-
-    monkeypatch.setattr(projects_router, 'make_curation_opensearch', _fake_make_curation_opensearch)
-
 
 def test_list_membership_active_always_listed(monkeypatch: pytest.MonkeyPatch) -> None:
     reg = _registry_with(_record('default'), _record('cars', status='archived'))
@@ -207,12 +182,12 @@ def test_prefix_matches_project_api_base(monkeypatch: pytest.MonkeyPatch) -> Non
     assert result.projects[0].prefix == '/curation/projects/cars'
 
 
-def test_capacity_null_when_cluster_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_list_answers_no_capacity_field(monkeypatch: pytest.MonkeyPatch) -> None:
     reg = _registry_with(_record('default'))
     monkeypatch.setattr(projects_router, 'get_project_registry', lambda: reg)
 
     result = _list(include_archived=False)
-    assert result.capacity is None
+    assert 'capacity' not in result.model_dump()
 
 
 def test_limits_shape(monkeypatch: pytest.MonkeyPatch) -> None:

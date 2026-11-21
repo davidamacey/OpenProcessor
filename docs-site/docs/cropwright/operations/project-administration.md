@@ -9,13 +9,6 @@ Operator notes for running several projects on one deployment. The
 step-by-step screens are in the [Projects](../user-guide/projects.md) user
 guide; this page is about what to check and when.
 
-## Capacity
-
-`/projects` shows a capacity banner when the backend reports search-shard
-usage against its recommended and hard limits. **New project** is disabled
-only when the backend says creation is blocked. Treat the warning level as
-the cue to archive or delete projects you no longer need.
-
 ## Pausing the pipeline
 
 Pause a project's pipeline before maintenance that must not race with

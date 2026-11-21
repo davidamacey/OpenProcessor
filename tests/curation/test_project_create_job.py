@@ -30,12 +30,10 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
 @pytest.fixture(autouse=True)
 def fake_os(tmp_path, monkeypatch):
     import src.config.curation_accessors as curation_mod
-    from src.services.projects import capacity as capacity_mod
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
     curation_mod._default_curation_config = None
-    capacity_mod._cache = None
     set_project_registry(ProjectRegistry())
     client = FakeLifecycleOpenSearch()
 
@@ -52,7 +50,6 @@ def fake_os(tmp_path, monkeypatch):
     ):
         yield client
     curation_mod._default_curation_config = None
-    capacity_mod._cache = None
     set_project_registry(None)
 
 

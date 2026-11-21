@@ -7684,17 +7684,6 @@
             ],
             "title": "Activate Via"
           },
-          "active_shards": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Active Shards"
-          },
           "axis": {
             "anyOf": [
               {
@@ -7719,16 +7708,6 @@
               }
             ],
             "title": "Box Ids"
-          },
-          "capacity": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProjectCapacityWire"
-              },
-              {
-                "type": "null"
-              }
-            ]
           },
           "class_conflicts": {
             "anyOf": [
@@ -7850,7 +7829,6 @@
               "slug_taken",
               "slug_retired",
               "last_active_project",
-              "shard_budget_exceeded",
               "project_protected",
               "target_not_empty",
               "preview_stale",
@@ -8000,28 +7978,6 @@
             ],
             "title": "Floor"
           },
-          "hard_limit": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Hard Limit"
-          },
-          "heap_max_bytes": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Heap Max Bytes"
-          },
           "import_id": {
             "anyOf": [
               {
@@ -8120,17 +8076,6 @@
               }
             ],
             "title": "Min Side"
-          },
-          "needed": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Needed"
           },
           "owner_project": {
             "anyOf": [
@@ -8269,17 +8214,6 @@
               }
             ],
             "title": "Scope Now"
-          },
-          "soft_limit": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Soft Limit"
           },
           "unbound_class_hotkeys": {
             "anyOf": [
@@ -26833,94 +26767,6 @@
         "title": "ProfilesResponse",
         "type": "object"
       },
-      "ProjectCapacityWire": {
-        "description": "The OpenSearch shard/heap capacity block (§2.3,\n``src.services.projects.capacity.ProjectCapacity.to_wire``): served on\n``GET /projects`` and on a 409 ``shard_budget_exceeded``.",
-        "properties": {
-          "active_shards": {
-            "title": "Active Shards",
-            "type": "integer"
-          },
-          "data_nodes": {
-            "title": "Data Nodes",
-            "type": "integer"
-          },
-          "hard_limit": {
-            "title": "Hard Limit",
-            "type": "integer"
-          },
-          "heap_max_bytes": {
-            "title": "Heap Max Bytes",
-            "type": "integer"
-          },
-          "labels": {
-            "additionalProperties": {
-              "type": "string"
-            },
-            "title": "Labels",
-            "type": "object"
-          },
-          "limit_source": {
-            "description": "Which limit soft_limit is: heap (heap GB x OP_SHARDS_PER_HEAP_GB) or the cluster hard limit when that is lower.",
-            "enum": [
-              "heap",
-              "cluster_max_shards_per_node"
-            ],
-            "title": "Limit Source",
-            "type": "string"
-          },
-          "max_shards_per_node": {
-            "title": "Max Shards Per Node",
-            "type": "integer"
-          },
-          "message": {
-            "title": "Message",
-            "type": "string"
-          },
-          "per_project_shards": {
-            "title": "Per Project Shards",
-            "type": "integer"
-          },
-          "projects_until_soft_limit": {
-            "title": "Projects Until Soft Limit",
-            "type": "integer"
-          },
-          "shards_after_create": {
-            "description": "active_shards plus per_project_shards: the total if one more project is created.",
-            "title": "Shards After Create",
-            "type": "integer"
-          },
-          "soft_limit": {
-            "title": "Soft Limit",
-            "type": "integer"
-          },
-          "status": {
-            "enum": [
-              "ok",
-              "warn",
-              "blocked"
-            ],
-            "title": "Status",
-            "type": "string"
-          }
-        },
-        "required": [
-          "status",
-          "active_shards",
-          "per_project_shards",
-          "soft_limit",
-          "hard_limit",
-          "heap_max_bytes",
-          "max_shards_per_node",
-          "data_nodes",
-          "projects_until_soft_limit",
-          "shards_after_create",
-          "limit_source",
-          "message",
-          "labels"
-        ],
-        "title": "ProjectCapacityWire",
-        "type": "object"
-      },
       "ProjectCounts": {
         "properties": {
           "images": {
@@ -27482,7 +27328,7 @@
         "type": "object"
       },
       "ProjectWarning": {
-        "description": "A non-blocking note on a lifecycle response (e.g.\n``shard_budget_high``).",
+        "description": "A non-blocking note on a lifecycle response (e.g. a clone axis that was skipped).",
         "properties": {
           "code": {
             "title": "Code",
@@ -27490,7 +27336,7 @@
           },
           "detail": {
             "additionalProperties": true,
-            "description": "Structured facts behind the note. For shard_budget_high: the same capacity block GET /curation/projects serves.",
+            "description": "Structured facts behind the note.",
             "title": "Detail",
             "type": "object"
           },
@@ -27701,16 +27547,6 @@
       },
       "ProjectsResponse": {
         "properties": {
-          "capacity": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/ProjectCapacityWire"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
           "default_limit": {
             "description": "Page size when `limit` is omitted.",
             "title": "Default Limit",
@@ -27796,7 +27632,6 @@
         "required": [
           "default_slug",
           "projects",
-          "capacity",
           "limits",
           "include_archived",
           "total",
@@ -42023,8 +41858,6 @@
               "slug_taken",
               "slug_retired",
               "slug_invalid",
-              "shard_budget_exceeded",
-              "shard_budget_high",
               "too_many_sources",
               "duplicate_source",
               "target_is_source",
@@ -45250,7 +45083,7 @@
         ]
       },
       "post": {
-        "description": "Claim the slug and queue the create: **202** with the ``building`` record and the\n``project_create`` job in ``job_id``. The directories, indexes and clone run in the job; the\nproject is ``active`` when it completes (``project.created`` on the global stream, or poll\n``GET /projects/{project}``) and ``failed`` with the job's error when it does not. A bad slug,\nan unknown clone source, a full shard budget and a taken slug are refused here, before any\nwrite. A repeat with the same ``Idempotency-Key`` answers 200 with the first job.",
+        "description": "Claim the slug and queue the create: **202** with the ``building`` record and the\n``project_create`` job in ``job_id``. The directories, indexes and clone run in the job; the\nproject is ``active`` when it completes (``project.created`` on the global stream, or poll\n``GET /projects/{project}``) and ``failed`` with the job's error when it does not. A bad slug,\nan unknown clone source and a taken slug are refused here, before any\nwrite. A repeat with the same ``Idempotency-Key`` answers 200 with the first job.",
         "operationId": "create_project_curation_projects_post",
         "parameters": [
           {

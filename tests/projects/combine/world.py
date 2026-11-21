@@ -36,7 +36,7 @@ from src.services.classes import registry as class_registry
 from src.services.curation.image_item_write import create_drawn_item
 from src.services.curation.location_policy_store import get_location_policy
 from src.services.embedding_spaces import resolve
-from src.services.projects import lifecycle, registry as registry_module
+from src.services.projects import registry as registry_module
 from src.services.projects.combine.models import CombineRequest
 from src.services.projects.combine.runs import holdout_column
 from src.services.projects.registry import ProjectRegistry
@@ -78,10 +78,6 @@ class StubRegistry(ProjectRegistry):
 
     def snapshot(self) -> dict[str, ProjectRecord]:
         return dict(self.records)
-
-
-async def _no_capacity(_client: Any) -> list[dict[str, str]]:
-    return []
 
 
 class BoxesEngine(Engine):
@@ -133,8 +129,6 @@ class RecordWorld:
         self.records: dict[str, ProjectRecord] = {}
         self.registry = StubRegistry(self.records)
         monkeypatch.setattr(registry_module, '_REGISTRY', self.registry)
-        # no search cluster: the shard-budget check of the target answers nothing
-        monkeypatch.setattr(lifecycle, '_capacity_error_or_warning', _no_capacity)
         self._harnesses: dict[str, Harness] = {}
         self._seed = 0
         self.settled: list[bool] = []

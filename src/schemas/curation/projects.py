@@ -17,7 +17,7 @@ from src.config.projects import (
     PROJECT_SLUG_RE,
     RESERVED_SLUGS,
 )
-from src.schemas.curation.config_common import JobRefWire, ProjectCapacityWire
+from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.views import SortOption
 
 
@@ -110,7 +110,6 @@ class ProjectLabels(BaseModel):
 class ProjectsResponse(BaseModel):
     default_slug: str
     projects: list[ProjectSummary]
-    capacity: ProjectCapacityWire | None
     limits: ProjectLimits
     labels: ProjectLabels = Field(default_factory=ProjectLabels)
     include_archived: bool
@@ -133,15 +132,13 @@ class ProjectsResponse(BaseModel):
 
 
 class ProjectWarning(BaseModel):
-    """A non-blocking note on a lifecycle response (e.g.
-    ``shard_budget_high``)."""
+    """A non-blocking note on a lifecycle response (e.g. a clone axis that was skipped)."""
 
     code: str
     message: str
     detail: dict[str, Any] = Field(
         default_factory=dict,
-        description='Structured facts behind the note. For shard_budget_high: the same '
-        'capacity block GET /curation/projects serves.',
+        description='Structured facts behind the note.',
     )
 
 

@@ -27,12 +27,12 @@ API_PREFIX = '/curation'
 class Projects:
     """The served project registry: GET reflects every write."""
 
-    def __init__(self, capacity_status: str = 'ok') -> None:
+    def __init__(self, create_warnings: list[dict[str, str]] | None = None) -> None:
         self.rows: dict[str, dict[str, Any]] = {
             'default': project(API_PREFIX, 'default', is_default=True, deletable=False),
             'alpha': project(API_PREFIX, 'alpha', display_name='Alpha', revision=4),
         }
-        self.capacity_status = capacity_status
+        self.create_warnings = create_warnings or []
         self.writes: list[tuple[str, str, Any]] = []
         self.conflict_next_patch = False
         self.dry_run_blocking: list[dict[str, str]] = []
@@ -62,7 +62,7 @@ class Projects:
     def get_list(self, request: Any, _m: Any) -> Any:
         qs = parse_qs(urlparse(request.url).query)
         include = qs.get('include_archived', ['false'])[0] == 'true'
-        res = projects_response(API_PREFIX, self.listed(include), self.capacity_status)
+        res = projects_response(API_PREFIX, self.listed(include))
         res['include_archived'] = include
         return (200, res)
 
@@ -91,19 +91,9 @@ class Projects:
             deletable=False,
         )
         self.rows[row['slug']] = row
-        warnings = (
-            [
-                {
-                    'code': 'shard_budget_high',
-                    'message': 'Served warning: near the recommended shard budget.',
-                }
-            ]
-            if self.capacity_status == 'warn'
-            else []
-        )
         job_id = f'job-create-{row["slug"]}'
         self.create_jobs[job_id] = row['slug']
-        return (202, {'project': row, 'warnings': warnings, 'job_id': job_id})
+        return (202, {'project': row, 'warnings': self.create_warnings, 'job_id': job_id})
 
     def create_job(self, _request: Any, m: Any) -> Any:
         job_id = m.group(1)
@@ -215,14 +205,13 @@ def open_projects(page: Any, app_url: str) -> None:
 
 
 def test_create_sends_the_form_and_toasts_served_warnings(stub, page, app_url):
-    reg = Projects(capacity_status='warn')
+    reg = Projects(
+        create_warnings=[{'code': 'label_conflicts', 'message': 'Served warning: labels differ.'}]
+    )
     reg.install(stub)
     open_projects(page, app_url)
 
-    # Served capacity renders as-is; default can never be deleted.
-    assert (
-        'Served capacity message (warn).' in page.get_by_test_id('projects-capacity').inner_text()
-    )
+    # The default project can never be deleted.
     assert row_action(page, 'delete', 'default').count() == 0
     assert row_action(page, 'delete', 'alpha').count() == 1
 
@@ -233,9 +222,7 @@ def test_create_sends_the_form_and_toasts_served_warnings(stub, page, app_url):
     with page.expect_request(lambda r: r.method == 'POST' and r.url.endswith('/curation/projects')):
         page.get_by_test_id('create-project-submit').click()
     page.get_by_test_id('project-row-gamma').wait_for(timeout=ACTION_TIMEOUT_MS)
-    page.get_by_text('Served warning: near the recommended shard budget.').first.wait_for(
-        timeout=ACTION_TIMEOUT_MS
-    )
+    page.get_by_text('Served warning: labels differ.').first.wait_for(timeout=ACTION_TIMEOUT_MS)
     # 202: the project is listed as building, with no actions, until its job finishes.
     assert page.get_by_test_id('project-status-gamma').inner_text() == 'Building'
     assert row_action(page, 'delete', 'gamma').count() == 0
@@ -264,13 +251,6 @@ def test_create_renders_a_served_refusal_verbatim(stub, page, app_url):
     err = page.get_by_test_id('create-project-error')
     err.wait_for(timeout=ACTION_TIMEOUT_MS)
     assert err.inner_text() == "a project named 'alpha' already exists"
-
-
-def test_blocked_capacity_disables_create(stub, page, app_url):
-    Projects(capacity_status='blocked').install(stub)
-    open_projects(page, app_url)
-    assert page.get_by_test_id('projects-create').is_disabled()
-    assert 'No room for another project' in page.get_by_test_id('projects-capacity').inner_text()
 
 
 def test_edit_revision_conflict_offers_a_reload_then_saves(stub, page, app_url):

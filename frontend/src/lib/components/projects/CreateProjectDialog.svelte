@@ -3,10 +3,8 @@
    * Create a project: slug, display name, description. The slug rules
    * shown are the served `limits` (pattern, length, reserved and retired
    * slugs) as hints only — the server decides, and its refusal
-   * (`slug_invalid`, `slug_taken`, `slug_retired`,
-   * `shard_budget_exceeded`, a pydantic 422) renders verbatim. A served
-   * `capacity.status === 'blocked'` disables Create; `warn` shows the
-   * served message and still allows it (the 201's `warnings` then toast).
+   * (`slug_invalid`, `slug_taken`, `slug_retired`, a pydantic 422) renders
+   * verbatim. The answer's served `warnings` toast.
    */
   import type { ProjectsAdmin } from '$lib/projects/projectsAdminController.svelte';
   import { toastStore } from '$stores/toast.svelte';
@@ -34,8 +32,6 @@
   });
 
   const limits = $derived(admin.limits);
-  const capacity = $derived(admin.capacity);
-  const blocked = $derived(capacity?.status === 'blocked');
 
   /** Served-rule hints for the typed slug; never blocks the submit. */
   const slugHint = $derived.by(() => {
@@ -126,20 +122,6 @@
         ></textarea>
       </label>
 
-      {#if capacity && capacity.status !== 'ok'}
-        <p
-          class="mb-3 rounded border px-2 py-1.5 text-meta {blocked
-            ? 'border-danger-line bg-danger-soft text-danger-text'
-            : 'border-warn-line bg-warn-soft text-warn-text'}"
-          data-testid="create-project-capacity"
-        >
-          <span class="font-semibold"
-            >{capacity.labels[capacity.status] ?? capacity.status}.</span
-          >
-          {capacity.message}
-        </p>
-      {/if}
-
       {#if errorText}
         <p class="mb-3 text-meta text-danger-text" data-testid="create-project-error">
           {errorText}
@@ -153,7 +135,7 @@
           type="submit"
           class="btn btn-primary"
           data-testid="create-project-submit"
-          disabled={busy || blocked || slug.trim() === '' || displayName.trim() === ''}
+          disabled={busy || slug.trim() === '' || displayName.trim() === ''}
         >
           {busy ? 'Creating…' : 'Create'}
         </button>

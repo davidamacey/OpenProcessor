@@ -115,29 +115,11 @@ PROJECT_STATUS_LABELS = {
 def projects_response(
     api_prefix: str,
     projects: list[dict[str, Any]] | None = None,
-    capacity_status: str = 'ok',
     default_slug: str = DEFAULT_PROJECT_SLUG,
 ) -> dict[str, Any]:
     return {
         'default_slug': default_slug,
         'projects': projects if projects is not None else [default_project(api_prefix)],
-        'capacity': {
-            'status': capacity_status,
-            'active_shards': 6,
-            'per_project_shards': 6,
-            'soft_limit': 40,
-            'hard_limit': 1000,
-            'heap_max_bytes': 2147483648,
-            'max_shards_per_node': 1000,
-            'data_nodes': 1,
-            'projects_until_soft_limit': 5,
-            'message': f'Served capacity message ({capacity_status}).',
-            'labels': {
-                'ok': 'Room for more projects',
-                'warn': 'Near the recommended shard budget',
-                'blocked': 'No room for another project',
-            },
-        },
         'limits': {
             'slug_pattern': '^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$',
             'slug_min': 2,

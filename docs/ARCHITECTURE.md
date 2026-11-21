@@ -781,8 +781,7 @@ mutable `dict`, `set` or `list`. Concurrency that must finish before the answer 
   several replicas need only `API_WORKERS=1` and `OP_API_REPLICAS`.
 - OpenSearch heap is sized from RAM by the installer (half of RAM, clamped to 2-30 GB, `scripts/lib/opensearch_heap.sh`). Each
   project adds two indexes, so watch the shard budget
-  ([INSTALLATION.md](../INSTALLATION.md#opensearch-heap-sizing)); creating a
-  project past the capacity limit answers 409 with the capacity figures.
+  ([INSTALLATION.md](../INSTALLATION.md#opensearch-heap-sizing)).
 - Job state, events and claims live in PostgreSQL and the broker is Valkey, so API
   and worker replicas need no shared job directory. Several hosts also need a shared
   POSIX volume for uploads and exports; the GPU-arbiter overlay is

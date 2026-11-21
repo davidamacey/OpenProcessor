@@ -27,7 +27,6 @@ import type {
   CreateProjectRequest,
   DeleteDryRunResponse,
   KeymapCloneConflict,
-  ProjectCapacity,
   ProjectErrorDetail,
   ProjectLabels,
   ProjectLifecycleResponse,
@@ -108,7 +107,6 @@ const TYPE_DELAY_MS = 250;
 
 export function createProjectsAdmin() {
   let list = $state<ProjectSummary[]>([]);
-  let capacity = $state<ProjectCapacity | null>(null);
   let limits = $state<ProjectLimits | null>(null);
   let labels = $state<ProjectLabels | null>(null);
   let defaultSlug = $state<string | null>(null);
@@ -167,7 +165,6 @@ export function createProjectsAdmin() {
       sortCap = res.sort_cap ?? null;
       maxLimit = res.max_limit ?? ADMIN_PAGE;
       sort = res.sort;
-      capacity = res.capacity;
       limits = res.limits;
       labels = res.labels ?? null;
       defaultSlug = res.default_slug;
@@ -201,7 +198,7 @@ export function createProjectsAdmin() {
   }
 
   /** After any successful write: re-read this page's list and the
-   *  switcher's, so both show the served state (capacity included). */
+   *  switcher's, so both show the served state. */
   async function afterWrite(res: ProjectLifecycleResponse): Promise<ProjectSummary> {
     toastWarnings(res.warnings);
     toastKeymapConflicts(res.keymap_clone_conflicts);
@@ -243,9 +240,6 @@ export function createProjectsAdmin() {
   return {
     get list() {
       return list;
-    },
-    get capacity() {
-      return capacity;
     },
     get limits() {
       return limits;

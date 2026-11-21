@@ -5,7 +5,6 @@
  */
 import { API_PREFIX } from '$lib/api';
 import type {
-  ProjectCapacity,
   ProjectLimits,
   ProjectsResponse,
   ProjectSummary,
@@ -58,28 +57,6 @@ export const TEST_LIMITS: ProjectLimits = {
   cloneable_axes: ['settings_defaults', 'classes'],
 };
 
-export function testCapacity(status: ProjectCapacity['status'] = 'ok'): ProjectCapacity {
-  return {
-    status,
-    active_shards: status === 'blocked' ? 1000 : 12,
-    per_project_shards: 6,
-    soft_limit: 40,
-    hard_limit: 1000,
-    heap_max_bytes: 2147483648,
-    max_shards_per_node: 1000,
-    data_nodes: 1,
-    projects_until_soft_limit: status === 'ok' ? 4 : 0,
-    shards_after_create: status === 'blocked' ? 1006 : 18,
-    limit_source: 'heap',
-    message: `capacity is ${status}: served message`,
-    labels: {
-      ok: 'Room for more projects',
-      warn: 'Near the recommended shard budget',
-      blocked: 'No room for another project',
-    },
-  };
-}
-
 export function testProjectsResponse(
   projects: ProjectSummary[],
   over: Partial<ProjectsResponse> = {},
@@ -87,7 +64,6 @@ export function testProjectsResponse(
   return {
     default_slug: 'default',
     projects,
-    capacity: testCapacity('ok'),
     limits: TEST_LIMITS,
     labels: {
       status: {

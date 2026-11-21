@@ -388,15 +388,10 @@ bypasses the project guard because it does not go through the API. Delete a
 single project with `DELETE /curation/projects/{project}` instead.
 
 Shard budget: every project adds two indexes (`images` and `items`), each with one primary shard
-and no replicas, so two shards. `active_shards` on `GET /curation/projects` counts every index in
-the cluster (the other projects, the `default` project's indexes and the legacy search
-indexes), not only the projects you made. The installer sets
-the OpenSearch heap from host RAM and a soft shard budget of 20 shards per heap
-GB (`OP_SHARDS_PER_HEAP_GB`); creating a project past the hard limit (`cluster.max_shards_per_node` times
-the data nodes) is refused with `shard_budget_exceeded`; past the soft budget it succeeds with a
-`shard_budget_high` warning. The `capacity` block (and that warning's `detail`) names the
-binding limit (`limit_source`: `heap` or `cluster_max_shards_per_node`) and the total after a
-create (`shards_after_create`). See
+and no replicas, so two shards. The installer sets the OpenSearch heap from host RAM and a soft
+shard budget of 20 shards per heap GB (`OP_SHARDS_PER_HEAP_GB`) for sizing. Creating a project is
+not checked against it: `GET /curation/projects` carries no `capacity` block and a create is never
+refused or warned for the cluster's shard count. See
 [INSTALLATION.md](../INSTALLATION.md#opensearch-heap-sizing).
 
 `index.knn` is a final setting: turning it on for an existing index needs a

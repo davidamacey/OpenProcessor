@@ -30,15 +30,12 @@ and maximum heap are equal (`-Xms` equals `-Xmx`), memory is locked
 
 A heap you set in `.env` is never overwritten. Every project adds six shards
 (six single-shard indexes). The budget is heap GB times `OP_SHARDS_PER_HEAP_GB`
-(default 20), so a 16 GiB host holds about 26 projects before the warning.
+(default 20), so a 16 GiB host holds about 26 projects within the budget.
 
-- Past the soft budget, creating a project succeeds and the response carries a
-  `shard_budget_high` warning with the capacity block.
-- Past `cluster.max_shards_per_node` (the hard limit), creation is refused with
-  `409 shard_budget_exceeded`.
-- `GET /curation/projects` always reports the current capacity.
+Creating a project is not checked against the budget: the figure sizes the heap, and
+the API neither warns nor refuses a create for the cluster's shard count.
 
-The installer summary prints both numbers, for example `OpenSearch  : heap 4g, soft shard budget 80 (20 shards per heap GB)`. To make room, raise `OPENSEARCH_HEAP` (about 1 GB per 20 shards) and run
+The installer summary prints the heap and the budget, for example `OpenSearch  : heap 4g, soft shard budget 80 (20 shards per heap GB)`. To make room, raise `OPENSEARCH_HEAP` (about 1 GB per 20 shards) and run
 `./openprocessor restart opensearch`.
 
 ### Host kernel setting

@@ -89,7 +89,6 @@ async def _create(body: CreateProjectRequest):
 
     client = await projects_router.make_curation_opensearch()
     await lifecycle.validate_create(
-        client,
         slug=body.slug,
         clone_settings_from=body.clone_settings_from,
         clone_axes=body.clone_axes,

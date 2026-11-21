@@ -10,7 +10,6 @@ module.
 
 from __future__ import annotations
 
-import contextlib
 import uuid
 from typing import TYPE_CHECKING, Annotated, Any
 
@@ -22,12 +21,7 @@ from src.core.exceptions import RequestRejectedError
 from src.routers.curation._api_error import api_error
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._project_deps import bind_path_project
-from src.routers.curation._project_views import (
-    capacity_wire,
-    encoder_mismatch,
-    resources_wire,
-    summarize,
-)
+from src.routers.curation._project_views import encoder_mismatch, resources_wire, summarize
 from src.schemas.curation.config_common import ApiErrorResponse
 from src.schemas.curation.projects import (
     ArchiveRequest,
@@ -155,19 +149,10 @@ async def list_projects(
         records = projects_listing.rank_by_items(records, counts, limit)
     summaries = [summarize(r, counts[r.slug], await encoder_mismatch(r.slug)) for r in records]
 
-    from opensearchpy.exceptions import OpenSearchException
-
-    from src.services.projects.capacity import capacity_status
-
-    capacity = None
-    with contextlib.suppress(OpenSearchException):
-        capacity = capacity_wire(await capacity_status(await make_curation_opensearch()))
-
     retired = sorted(registry.retired_slugs())
     return ProjectsResponse(
         default_slug=DEFAULT_SLUG,
         projects=summaries,
-        capacity=capacity,
         limits=ProjectLimits(retired_slugs=retired),
         include_archived=include_archived,
         total=total,
@@ -237,11 +222,9 @@ async def create_project(
     ``project_create`` job in ``job_id``. The directories, indexes and clone run in the job; the
     project is ``active`` when it completes (``project.created`` on the global stream, or poll
     ``GET /projects/{project}``) and ``failed`` with the job's error when it does not. A bad slug,
-    an unknown clone source, a full shard budget and a taken slug are refused here, before any
+    an unknown clone source and a taken slug are refused here, before any
     write. A repeat with the same ``Idempotency-Key`` answers 200 with the first job."""
-    client = await make_curation_opensearch()
-    warnings = await lifecycle.validate_create(
-        client,
+    await lifecycle.validate_create(
         slug=body.slug,
         clone_settings_from=body.clone_settings_from,
         clone_axes=body.clone_axes,
@@ -263,7 +246,6 @@ async def create_project(
             (await project_counts(session, [record]))[record.slug],
             await encoder_mismatch(record.slug),
         ),
-        warnings=warnings,
         job_id=str(started.job.id),
     )
 

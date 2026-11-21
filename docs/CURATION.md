@@ -69,8 +69,8 @@ config documents, jobs and embedding spaces. Create, rename, archive, delete, cl
 [Projects](../docs-site/docs/guides/projects.mdx). In Cropwright:
 [Projects](../docs-site/docs/cropwright/user-guide/projects.md).
 
-Creating a project is a background job. `POST /curation/projects` checks the slug, the
-clone source and the shard budget, claims the slug and answers **202** with the project
+Creating a project is a background job. `POST /curation/projects` checks the slug and the
+clone source, claims the slug and answers **202** with the project
 in status `building` and the `project_create` job in `job_id` (a repeat with the same
 `Idempotency-Key` answers 200 with the first job). The job makes the directories and
 indexes, copies the settings you asked to clone and ends the project `active`;

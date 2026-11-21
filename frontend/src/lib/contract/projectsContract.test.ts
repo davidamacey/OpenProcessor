@@ -74,7 +74,6 @@ const CASES: [string, string[]][] = [
     keys({
       default_slug: true,
       projects: true,
-      capacity: true,
       limits: true,
       labels: true,
       include_archived: true,
@@ -87,24 +86,6 @@ const CASES: [string, string[]][] = [
       sort_cap: true,
       status_options: true,
     } satisfies Record<keyof T.ProjectsResponse, true>),
-  ],
-  [
-    'ProjectCapacityWire',
-    keys({
-      status: true,
-      active_shards: true,
-      per_project_shards: true,
-      soft_limit: true,
-      hard_limit: true,
-      heap_max_bytes: true,
-      max_shards_per_node: true,
-      data_nodes: true,
-      projects_until_soft_limit: true,
-      shards_after_create: true,
-      limit_source: true,
-      message: true,
-      labels: true,
-    } satisfies Record<keyof T.ProjectCapacity, true>),
   ],
   [
     'DeleteDryRunResponse',
@@ -201,15 +182,8 @@ describe('types_projects.ts matches the vendored OpenAPI', () => {
     expect(ours).toEqual(Object.keys(schema!.properties ?? {}).sort());
   });
 
-  it('capacity limit_source values equal the served enum', () => {
-    const limitSource = (
-      schemas.ProjectCapacityWire!.properties as Record<string, { enum: string[] }>
-    ).limit_source!.enum;
-    const ours: T.ProjectCapacity['limit_source'][] = [
-      'heap',
-      'cluster_max_shards_per_node',
-    ];
-    expect([...ours].sort()).toEqual([...limitSource].sort());
+  it('the contract carries no capacity block', () => {
+    expect(Object.keys(schemas).filter((name) => name.includes('Capacity'))).toEqual([]);
   });
 
   it('every request field the server requires is required in our type', () => {

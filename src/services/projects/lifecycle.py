@@ -2,11 +2,10 @@
 clone_settings / delete (dry-run and guarded).
 
 See the project-isolation design §4, §7, the
-owner decisions in §13 (D4 capacity, D5 ``default`` is undeletable), and
+owner decision in §13 (D5 ``default`` is undeletable), and
 the Cropwright rev-3 deltas 2 (envelope + revision), 3 (list membership,
 implemented in P1's projects wire models), 10 (delete fits a proxy
-timeout), 11 (structured refusals) and 12 (full ``capacity`` on the
-409). There is no unscoped alias and no back-compat shim anywhere in
+timeout) and 11 (structured refusals). There is no unscoped alias and no back-compat shim anywhere in
 this module (owner decision, 2026-09-26): every route this backs lives
 only under the global router or a project's scoped prefix.
 """
@@ -28,7 +27,6 @@ from src.db.repos import projects as repo
 from src.db.repos.embedding_spaces import list_spaces
 from src.services.embedding_spaces.ddl import create_space_tables
 from src.services.jobs.service import StartResult, start_job
-from src.services.projects.capacity import capacity_status
 from src.services.projects.create_stages import CreateStages
 from src.services.projects.lifecycle_checks import (
     _last_active_check,
@@ -49,38 +47,6 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 logger = get_logger(__name__)
-
-
-async def _capacity_error_or_warning(
-    client: Any,
-) -> list[dict[str, Any]]:
-    """Runs the §2.3 capacity check for one more project's shards.
-    Raises 409 ``shard_budget_exceeded`` when blocked; otherwise returns
-    ``[{"code": "shard_budget_high", ...}]`` on warn, else ``[]``."""
-    capacity = await capacity_status(client)
-    if capacity is None:
-        return []
-    if capacity.status == 'blocked':
-        raise rejection(
-            409,
-            'shard_budget_exceeded',
-            capacity.message,
-            active_shards=capacity.active_shards,
-            needed=capacity.per_project_shards,
-            soft_limit=capacity.soft_limit,
-            hard_limit=capacity.hard_limit,
-            heap_max_bytes=capacity.heap_max_bytes,
-            capacity=capacity.to_wire(),
-        )
-    if capacity.status == 'warn':
-        return [
-            {
-                'code': 'shard_budget_high',
-                'message': capacity.message,
-                'detail': capacity.to_wire(),
-            }
-        ]
-    return []
 
 
 async def _resolve_existing(slug: str) -> ProjectRecord | None:
@@ -127,16 +93,15 @@ async def _cleanup_orphaned_by_concurrent_delete(
 
 
 async def validate_create(
-    client: Any,
     *,
     slug: str,
     clone_settings_from: str | None = None,
     clone_axes: list[str] | None = None,
     stages: CreateStages | None = None,
-) -> list[dict[str, Any]]:
-    """Every refusal a create can raise before its first write; returns the capacity warnings.
+) -> None:
+    """Every refusal a create can raise before its first write.
 
-    A refused create burns no slug, holds no shards and leaves no dirs."""
+    A refused create burns no slug and leaves no dirs."""
     stages = stages or CreateStages()
     with stages.stage('project_create_validate'):
         if not is_valid_slug(slug):
@@ -150,9 +115,6 @@ async def validate_create(
             await _validate_clone_source(
                 target_slug=slug, from_slug=clone_settings_from, axes=clone_axes
             )
-
-    with stages.stage('project_create_capacity'):
-        return await _capacity_error_or_warning(client)
 
 
 def building_row_for(
@@ -190,7 +152,7 @@ async def create_project(
     origin: dict | None = None,
     activate: bool = True,
 ) -> tuple[ProjectRecord, list[dict[str, Any]]]:
-    """Validate, capacity, row ``building`` (Postgres first), then :func:`build_project`.
+    """Validate, row ``building`` (Postgres first), then :func:`build_project`.
 
     The create route does not call this: it queues the ``project_create`` job, whose handler runs
     :func:`build_project`. A combine's target is created here, in its own job.
@@ -199,8 +161,7 @@ async def create_project(
     ``activate=False`` stops with the verified record still ``building`` for a caller that fills
     the project first and then calls :func:`finish_building`."""
     stages = CreateStages()
-    warnings = await validate_create(
-        client,
+    await validate_create(
         slug=slug,
         clone_settings_from=clone_settings_from,
         clone_axes=clone_axes,
@@ -214,7 +175,7 @@ async def create_project(
             ),
         )
     record = record_from_row(row)
-    warnings += await build_project(
+    warnings = await build_project(
         client,
         record,
         clone_settings_from=clone_settings_from,
@@ -415,10 +376,6 @@ async def finish_building(client: Any, record: ProjectRecord, *, ok: bool = True
         await _cleanup_orphaned_by_concurrent_delete(client, record, refetch_exc)
         raise
     await get_project_registry().ensure_fresh()
-
-    from src.services.projects.capacity import invalidate_capacity_cache
-
-    invalidate_capacity_cache()  # a create just changed this cluster's shard count
     return record_from_row(row)
 
 

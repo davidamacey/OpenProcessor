@@ -127,19 +127,16 @@ def _clone_target_is_empty(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.fixture
 def projects_state_env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
-    """A private state dir and projects data root, with the config, capacity and registry caches reset."""
+    """A private state dir and projects data root, with the config and registry caches reset."""
     import src.config.curation_accessors as curation_mod
-    from src.services.projects import capacity as capacity_mod
     from src.services.projects.registry import set_project_registry
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
     curation_mod._default_curation_config = None
-    capacity_mod._cache = None
     set_project_registry(None)
     yield
     curation_mod._default_curation_config = None
-    capacity_mod._cache = None
     set_project_registry(None)
 
 
@@ -191,28 +188,6 @@ class _FakeLifecycleIndices:
         return {'_shards': {'total': 0, 'successful': 0, 'failed': 0}}
 
 
-class _FakeTransport:
-    """Faked ``/_cluster/health`` etc. so :func:`capacity_status` always
-    reports ``ok`` (plenty of headroom) unless a test overrides it."""
-
-    async def perform_request(
-        self,
-        method: str,
-        url: str,
-        params: Any = None,
-        **kwargs: Any,
-    ) -> Any:
-        if url == '/_cluster/health':
-            return {'active_shards': 5, 'number_of_data_nodes': 1}
-        if url == '/_cluster/settings':
-            return {'persistent': {'cluster.max_shards_per_node': 1000}, 'transient': {}}
-        if url == '/_nodes/stats/jvm':
-            return {'nodes': {'n1': {'jvm': {'mem': {'heap_max_in_bytes': 8 * 1024**3}}}}}
-        if url.startswith('/_cat/indices'):
-            return []
-        raise NotImplementedError(url)
-
-
 class VersionConflictError(Exception):
     """Shaped enough like opensearchpy's ``ConflictError`` for
     ``write_record``'s OCC callers -- they never inspect the type, only
@@ -223,8 +198,7 @@ class FakeLifecycleOpenSearch(FakeRegistryOpenSearch):
     """A richer fake covering everything ``lifecycle.py`` and
     ``stats.py`` touch: OCC-guarded ``index``/``get`` (with
     ``_seq_no``/``_primary_term``), ``count``, ``update`` (partial-doc
-    merge, for the settings doc), ``indices.delete/create``, and a
-    capacity-friendly ``transport``."""
+    merge, for the settings doc) and ``indices.delete/create``."""
 
     def __init__(self) -> None:
         super().__init__()
@@ -232,7 +206,6 @@ class FakeLifecycleOpenSearch(FakeRegistryOpenSearch):
         self.indexes: dict[str, list[dict[str, Any]]] = {}
         self.deleted_indexes: list[str] = []
         self.indices: Any = _FakeLifecycleIndices(self)
-        self.transport = _FakeTransport()
 
     async def get(self, *, index: str, id: str, **_kw: Any) -> dict[str, Any]:
         # a real ``client.get()`` with no ``id`` raises

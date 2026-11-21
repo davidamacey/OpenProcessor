@@ -32,7 +32,6 @@ ErrorCode = Literal[
     'slug_taken',
     'slug_retired',
     'last_active_project',
-    'shard_budget_exceeded',
     'project_protected',
     'target_not_empty',
     'preview_stale',
@@ -280,8 +279,6 @@ ValidationCode = Literal[
     'slug_taken',
     'slug_retired',
     'slug_invalid',
-    'shard_budget_exceeded',
-    'shard_budget_high',
     'too_many_sources',
     'duplicate_source',
     'target_is_source',
@@ -322,31 +319,6 @@ ValidationCode = Literal[
     'vlm_json_mode_off',
     'vlm_open_images_clamped',
 ]
-
-
-class ProjectCapacityWire(BaseModel):
-    """The OpenSearch shard/heap capacity block (§2.3,
-    ``src.services.projects.capacity.ProjectCapacity.to_wire``): served on
-    ``GET /projects`` and on a 409 ``shard_budget_exceeded``."""
-
-    status: Literal['ok', 'warn', 'blocked']
-    active_shards: int
-    per_project_shards: int
-    soft_limit: int
-    hard_limit: int
-    heap_max_bytes: int
-    max_shards_per_node: int
-    data_nodes: int
-    projects_until_soft_limit: int
-    shards_after_create: int = Field(
-        description='active_shards plus per_project_shards: the total if one more project is created.'
-    )
-    limit_source: Literal['heap', 'cluster_max_shards_per_node'] = Field(
-        description='Which limit soft_limit is: heap (heap GB x OP_SHARDS_PER_HEAP_GB) or the '
-        'cluster hard limit when that is lower.'
-    )
-    message: str
-    labels: dict[str, str]
 
 
 class JobRefWire(BaseModel):
@@ -393,21 +365,12 @@ class ConfigErrorDetail(BaseModel):
     # delta 11: 409 project_busy carries typed JobRef objects, not raw ids.
     jobs: list[JobRefWire] | None = None
     projects: list[str] | None = None
-    active_shards: int | None = None
-    needed: int | None = None
-    soft_limit: int | None = None
-    hard_limit: int | None = None
-    heap_max_bytes: int | None = None
     current_revision: int | None = None
     # Activation OCC / validation reports
     report: ValidationReport | None = None
     current: ActiveRef | None = None
     axis: str | None = None
     valid_ids: list[str] | None = None
-    # Delta 12: the full capacity object on shard_budget_exceeded (and in
-    # the shard_budget_high warning), so a create form re-renders from
-    # one response instead of a second GET /projects.
-    capacity: ProjectCapacityWire | None = None
     # invalid_transition: the status the project is in, and the action refused.
     project_status: str | None = None
     action: str | None = None

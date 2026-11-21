@@ -73,7 +73,7 @@ async def preview(client: Any, request: CombineRequest) -> tuple[CombinePreview,
     """The dry run. Nothing is written; the analysis is returned too so
     ``start`` can persist exactly what was previewed."""
     records, errors = await resolve_sources(request)
-    target_errors, warnings = await check_target(client, request)
+    target_errors, warnings = await check_target(request)
     errors = [*errors, *target_errors]
     slug_available = not any(e.code in _SLUG_ERRORS for e in errors)
     if len(records) != len(request.sources):

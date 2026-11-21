@@ -49,7 +49,7 @@ Examples assume `API=http://localhost:4603`.
 
 | Call | Purpose |
 |---|---|
-| `GET`, `POST /curation/projects` | List (limits, shard capacity) / create |
+| `GET`, `POST /curation/projects` | List (limits, counts) / create |
 | `GET`, `PATCH`, `DELETE /curation/projects/{project}` | Record with resources / display name and description / dry run or guarded delete |
 | `POST .../{project}/archive`, `/unarchive` | Make read-only / writable again |
 | `POST .../{project}/clone_settings` | Copy settings from another project |
@@ -65,11 +65,10 @@ curl -s -X POST "$API/curation/projects" -H 'Content-Type: application/json' \
 ```
 
 The list has `projects` (each with `slug`, `status`, `revision`, `is_default`, `counts`,
-`writable`, `archivable`, `deletable`, `paused`, ...), `default_slug`, `limits` and
-`capacity` (the OpenSearch shard budget: `ok`, `warn`, `blocked`).
+`writable`, `archivable`, `deletable`, `paused`, ...), `default_slug` and `limits`. Each
+project's `counts` (images, items, validated) are exact totals read from the project's summaries.
 
-Create answers 201 with `project`, `warnings` and `keymap_clone_conflicts`; a
-`shard_budget_high` warning means the cluster is near its shard limit. It writes a
+Create answers 202 with `project`, `warnings` and `keymap_clone_conflicts`. It writes a
 `building` record, creates indexes and directories, optionally clones settings, then flips to
 `active`; a failure midway leaves the record `failed`, never partly active.
 
@@ -134,7 +133,6 @@ Body shape: `{"detail": {"error": "<code>", "message": "...", ...}}`.
 | 409 | `project_busy` | Running jobs (`jobs` lists them); a worker finishing its last batch clears within about 15 seconds |
 | 409 | `last_active_project`, `project_protected` | Would leave no active project; delete of `default` |
 | 409 | `in_use` | Delete while another project depends on a shared model |
-| 409 | `shard_budget_exceeded` | Create blocked (`capacity` returned) |
 | 409 | `clone_source_not_ready`, `target_not_empty` | Clone source not `active`/`archived`; clone into a project with data |
 | 422 | `slug_invalid`, `confirm_mismatch`, `combine_invalid` | Bad slug; `confirm` is not the slug; unknown clone axis or clone into itself |
 

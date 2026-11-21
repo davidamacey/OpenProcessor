@@ -95,8 +95,8 @@ must be created by a mapping row. The target registry is new, so `create` define
 
 Issue codes: `too_many_sources`, `duplicate_source`, `target_is_source`, `source_not_found`,
 `source_not_ready`, `source_busy`, `slug_invalid`, `slug_taken`, `slug_retired`,
-`shard_budget_exceeded`, `unmapped_class`, `mapping_target_invalid`, and warnings
-`shard_budget_high`, `label_conflicts`, `holdout_recompute_contamination`,
+`unmapped_class`, `mapping_target_invalid`, and warnings
+`label_conflicts`, `holdout_recompute_contamination`,
 `embedding_model_mismatch` (a source's vectors have another dimension than the target
 encoder; they are not copied and the items are deferred for re-embedding) and
 `region_profiles_differ`. Neither of the last two blocks the combine.
@@ -131,7 +131,6 @@ unit a resume redoes.
 | 409 | `preview_stale` | A source changed since the preview |
 | 404 | `combine_not_found`, `project_not_found` | Unknown job; a named project does not exist |
 | 409 | `combine_not_resumable` | Cancel of a job that is not running, or resume of one that is running, finished, or whose target or sources are unusable |
-| 409 | `shard_budget_exceeded` | The target would exceed the shard limit |
 
 ## Cropwright
 

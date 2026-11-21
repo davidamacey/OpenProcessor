@@ -103,7 +103,7 @@ def _revision(http: TestClient, slug: str) -> int:
     return r.json()['revision']
 
 
-# --- 2. typed DELETE response + typed ProjectsResponse.capacity -------------
+# --- 2. typed DELETE response ------------------------------------------------
 
 
 def _schema(app: FastAPI) -> dict[str, Any]:
@@ -121,43 +121,23 @@ def test_delete_route_declares_typed_responses() -> None:
     }
 
 
-def test_projects_response_capacity_is_a_typed_model() -> None:
+def test_the_capacity_block_is_gone_from_the_contract() -> None:
     schemas = _schema(_app())['components']['schemas']
-    capacity = schemas['ProjectsResponse']['properties']['capacity']
-    assert {'$ref': '#/components/schemas/ProjectCapacityWire'} in capacity['anyOf']
-    fields = set(schemas['ProjectCapacityWire']['properties'])
-    assert {'status', 'active_shards', 'per_project_shards', 'soft_limit', 'hard_limit'} <= fields
+    assert 'capacity' not in schemas['ProjectsResponse']['properties']
+    assert 'capacity' not in schemas['ConfigErrorDetail']['properties']
+    assert not [name for name in schemas if 'Capacity' in name]
+    error_codes = schemas['ConfigErrorDetail']['properties']['error']['enum']
+    assert not [code for code in error_codes if code.startswith('shard')]
 
 
-# --- 3. 409 shard_budget_exceeded carries capacity on the wire --------------
-
-
-def test_shard_budget_exceeded_409_carries_capacity(
-    http: TestClient, client: _CountingOpenSearch
+@pytest.mark.parametrize('slug', ['anywhere'])
+def test_a_create_is_never_refused_for_the_cluster_shard_count(
+    http: TestClient, client: _CountingOpenSearch, slug: str
 ) -> None:
-    async def _blocked(method, url, params=None, **kwargs):
-        if url == '/_cluster/health':
-            return {'active_shards': 999, 'number_of_data_nodes': 1}
-        if url == '/_cluster/settings':
-            return {'persistent': {'cluster.max_shards_per_node': 1000}, 'transient': {}}
-        if url == '/_nodes/stats/jvm':
-            return {'nodes': {'n1': {'jvm': {'mem': {'heap_max_in_bytes': 1024**3}}}}}
-        raise NotImplementedError(url)
-
-    client.transport.perform_request = _blocked  # type: ignore[method-assign]
-    r = http.post('/curation/projects', json={'slug': 'overbudget', 'display_name': 'x'})
-    assert r.status_code == 409, r.text
-    detail = r.json()['detail']
-    assert detail['error'] == 'shard_budget_exceeded'
-    assert detail['capacity']['status'] == 'blocked'
-    assert detail['capacity']['active_shards'] == 999
-    assert detail['capacity']['hard_limit'] == 1000
-
-
-def test_error_detail_documents_a_typed_capacity() -> None:
-    schemas = _schema(_app())['components']['schemas']
-    capacity = schemas['ConfigErrorDetail']['properties']['capacity']
-    assert {'$ref': '#/components/schemas/ProjectCapacityWire'} in capacity['anyOf']
+    assert not hasattr(client, 'transport')
+    r = http.post('/curation/projects', json={'slug': slug, 'display_name': 'x'})
+    assert r.status_code in (200, 202), r.text
+    assert r.json()['warnings'] == []
 
 
 # --- 4. archivable / unarchivable + server-side transitions -----------------
