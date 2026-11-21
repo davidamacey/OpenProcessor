@@ -77,7 +77,8 @@ async def insert_export(
     keys = iter(sorted(set(photo_keys)))
     while batch := list(islice(keys, MEMBER_BATCH)):
         result = await session.execute(
-            _INSERT_MEMBERS, {'export_id': export_id, 'project_id': project_id, 'keys': batch}
+            _INSERT_MEMBERS.execution_options(preserve_rowcount=True),
+            {'export_id': export_id, 'project_id': project_id, 'keys': batch},
         )
         stored += result.rowcount  # type: ignore[attr-defined]
     return stored
