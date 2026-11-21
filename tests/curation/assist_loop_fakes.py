@@ -198,6 +198,8 @@ class World:
     """The propagation write as this world's documents take it (set by :func:`make_world`)."""
     written_by_double: Any = None
     """The read of what a loop already propagated, over the same documents."""
+    assist_answers: dict[str, dict[str, Any]] = field(default_factory=dict)
+    """The assist answer rows the chunk wrote, by crop id (the last write wins)."""
 
     def add_item(self, crop_id: str, cluster: int, truth: str, **fields: Any) -> None:
         axis = CLASSES.index(truth)
@@ -410,10 +412,28 @@ def make_world(monkeypatch: pytest.MonkeyPatch) -> World:
                 )
         return len(rows)
 
+    async def write_answers(_meta: Any, rows: Mapping[str, dict[str, Any]], _crops: Any) -> int:
+        world.assist_answers.update(rows)
+        return len(rows)
+
+    async def split_by_class_lock(ids: Any) -> tuple[list[str], list[str]]:
+        # the columns of CLASS_LOCKED, over this world's documents
+        found = [i for i in dict.fromkeys(ids) if i in world.os.docs(ITEMS)]
+        locked = [
+            i
+            for i in found
+            if world.doc(i).get('class_validated')
+            or world.doc(i).get('test_holdout')
+            or str(world.doc(i).get('class_source') or '').startswith('human')
+        ]
+        return [i for i in found if i not in locked], locked
+
     from src.services.curation import vlm_class_batch
     from src.services.curation.assist import chunk
     from src.services.curation.assist_loop import audit
 
+    monkeypatch.setattr(chunk, 'write_assist_answers', write_answers)
+    monkeypatch.setattr(chunk, 'split_by_class_lock', split_by_class_lock)
     monkeypatch.setattr(
         vlm_class_batch,
         'derived_photo',

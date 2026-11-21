@@ -197,7 +197,6 @@ class VlmAsker:
                 return None
             with observe_usage() as seen:
                 out = await ask_sample(
-                    self._os,
                     self._ctx,
                     chunk,
                     actions=ASK_ACTIONS,

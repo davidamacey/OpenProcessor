@@ -169,7 +169,6 @@ async def run_assist(ctx: JobContext, opensearch: AsyncOpenSearch) -> tuple[dict
         await ctx.progress(done, len(ids), 'asking')
 
     total = await ask_sample(
-        opensearch,
         vlm_ctx,
         ids,
         actions=actions,

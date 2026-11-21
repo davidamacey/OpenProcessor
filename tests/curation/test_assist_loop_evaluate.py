@@ -6,6 +6,7 @@ Also the per-crop answers the assist chunk now reports.
 from __future__ import annotations
 
 import asyncio
+import uuid
 from typing import Any
 
 import pytest
@@ -156,9 +157,9 @@ def test_process_chunk_reports_which_crop_gave_which_answer(world: World) -> Non
     ids = sorted(world.truth)
     vlm = FakeVlm(world.truth, answers={ids[0]: None})
     ctx = asyncio.run(class_context(vlm, revision=None))
-    meta = RunMeta('run1', CREATED_AT, 'fake-vlm@1', 'fake-vlm', 'generic', None)
+    meta = RunMeta(str(uuid.UUID(int=1)), CREATED_AT, 'fake-vlm@1', 'fake-vlm', 'generic', None)
 
-    out = asyncio.run(process_chunk(world.os, ctx, ids, classify=True, attributes=False, meta=meta))
+    out = asyncio.run(process_chunk(ctx, ids, classify=True, attributes=False, meta=meta))
 
     by_crop = {a.crop_id: a.class_name for a in out.answers}
     assert by_crop == {cid: world.truth[cid] for cid in ids[1:]}
