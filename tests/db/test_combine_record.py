@@ -6,7 +6,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 import pytest
+from fixtures.job_rows import sql
 from projects.combine.record_world import RecordWorld
+
+from src.db.repos.photos import NewPhoto
+from src.db.session import async_session_factory, project_tx
+from src.services.curation.ingest_index import store_new_photos
 
 
 if TYPE_CHECKING:
@@ -18,6 +23,59 @@ pytestmark = pytest.mark.db
 @pytest.fixture
 def record_world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pg_registry: Any) -> RecordWorld:
     return RecordWorld(tmp_path, monkeypatch, pg_registry)
+
+
+def _photo(n: int, *, image: int | None = None, **extra: Any) -> NewPhoto:
+    return NewPhoto(
+        image_id=f'{image or n:032x}',
+        imohash=bytes([n]) * 16,
+        content_sha256=bytes([n]) * 32,
+        storage_key=f'source/{n}.jpg',
+        size_bytes=10,
+        width=4,
+        height=3,
+        frame=1,
+        decode_route='gpu',
+        source='test',
+        **extra,
+    )
+
+
+@pytest.mark.asyncio
+async def test_store_new_photos_decides_each_row_and_keeps_the_source_columns(
+    record_world: RecordWorld,
+) -> None:
+    record = await record_world.project('store-a', ['car'])
+    assert record.id is not None
+    assert record.lock_key is not None
+    first = _photo(1, client_metadata={'k': 1}, source_state='missing')
+    plain = _photo(2)
+    async with async_session_factory()() as session, project_tx(session, record.id):
+        answer = await store_new_photos(session, record.id, record.lock_key, [first, plain, plain])
+    assert set(answer.stored) == {first.image_id, plain.image_id}
+    assert (answer.duplicate, answer.taken, answer.raced) == ({}, set(), set())
+
+    same_bytes = _photo(1, image=9)  # the project holds these bytes under another id
+    other_bytes = _photo(3, image=2)  # an id the project holds for other bytes
+    async with async_session_factory()() as session, project_tx(session, record.id):
+        again = await store_new_photos(
+            session, record.id, record.lock_key, [same_bytes, other_bytes, _photo(4)]
+        )
+    assert again.duplicate == {same_bytes.image_id: first.image_id}
+    assert again.taken == {other_bytes.image_id}
+    assert set(again.stored) == {_photo(4).image_id}
+
+    rows = sql(
+        record_world.pg,
+        'SELECT source_state, client_metadata::text, client_metadata IS NULL FROM photos '
+        'WHERE project_id = %s ORDER BY photo_key',
+        record.id,
+    )
+    assert rows == [
+        ('missing', '{"k": 1}', False),
+        ('present', None, True),
+        ('present', None, True),
+    ]
 
 
 @pytest.mark.asyncio
