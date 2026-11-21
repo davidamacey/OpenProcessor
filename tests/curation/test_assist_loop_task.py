@@ -55,9 +55,6 @@ class Ctx:
     async def request_pause(self, reason: str) -> None:
         self.paused_for.append(reason)
 
-    async def client(self, _name: str) -> str:
-        return 'opensearch'
-
     def session(self) -> Any:
         @asynccontextmanager
         async def open_() -> Any:
@@ -98,7 +95,7 @@ def harness(world: World, loop_env: LoopEnv, monkeypatch: pytest.MonkeyPatch) ->
     async def blocked(_ctx: Any) -> str | None:
         return state.blocked
 
-    async def build(_os: Any, rec: Any, budget: Any) -> Any:
+    async def build(rec: Any, budget: Any) -> Any:
         lp = loop_params(node_concurrency=1, max_depth=0, on_budget='pause')
         deps = await build_deps(
             world,

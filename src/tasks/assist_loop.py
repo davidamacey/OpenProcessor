@@ -52,7 +52,6 @@ async def assist_loop(ctx: JobContext) -> dict[str, Any] | Paused | Yield:
     """One slice of the loop of the job's project."""
     project = await project_record(ctx)
     with bound_job_project(ctx, project):
-        opensearch = await ctx.client('opensearch')
         async with ctx.session() as session:
             run = await session.run_sync(lambda s: rows.run_by_job(s, ctx.job_id))
         if run is None:
@@ -70,7 +69,7 @@ async def assist_loop(ctx: JobContext) -> dict[str, Any] | Paused | Yield:
         forfeited = await budget.start_slice()
         if forfeited:
             logger.info('assist_loop_forfeited', loop=record.loop_id, reservations=forfeited)
-        built = await runtime.build(opensearch, record, budget)
+        built = await runtime.build(record, budget)
         control = RunControl(
             cancelled=ctx.cancelled,
             paused=ctx.paused,

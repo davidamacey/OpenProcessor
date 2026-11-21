@@ -1,7 +1,7 @@
 """The loop's blobs behind the storage seam: pinned roots, child member lists, written ids.
 
 A node row keeps only the key; the blob holds the sorted member ids (a root also each member's
-lock-rule state and class-state token at the snapshot). Keys are
+lock-rule state at the snapshot). Keys are
 ``projects/<slug>/assist_loop/<run_id>/<kind>/<path>.json``, built with ``make_key``. Blobs are
 written whole with ``write_atomic``, so a reader sees a blob or none, and a missing or
 unreadable one is an error, never an empty node.
@@ -58,7 +58,6 @@ class SnapshotStore:
                     'id': m.crop_id,
                     'state': m.state,
                     'class_name': m.class_name,
-                    'token': list(m.token),
                     'truth': m.truth,
                 }
                 for m in root.members
@@ -74,9 +73,7 @@ class SnapshotStore:
                 cluster_uid=str(raw['cluster_uid']),
                 version=raw['version'],
                 members=[
-                    MemberState(
-                        m['id'], m['state'], m['class_name'], tuple(m['token']), bool(m['truth'])
-                    )
+                    MemberState(m['id'], m['state'], m['class_name'], bool(m['truth']))
                     for m in raw['members']
                 ],
             )

@@ -40,8 +40,6 @@ if TYPE_CHECKING:
     import asyncio
     from collections.abc import Awaitable, Callable
 
-    from opensearchpy import AsyncOpenSearch
-
     from src.domain.vlm_usage import VlmUsage
     from src.services.curation.assist_loop.budget import LoopBudget, Reservation
     from src.services.curation.assist_loop.record import LoopRecord
@@ -79,13 +77,11 @@ class AuditJudge:
 
     def __init__(
         self,
-        opensearch: AsyncOpenSearch,
         ctx: VlmContext,
         *,
         images_per_call: int,
         semaphore: asyncio.Semaphore,
     ) -> None:
-        self._os = opensearch
         self._ctx = ctx
         self.images_per_call = max(1, images_per_call)
         self._semaphore = semaphore

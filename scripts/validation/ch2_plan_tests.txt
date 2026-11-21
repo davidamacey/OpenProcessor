@@ -27,3 +27,4 @@ tests/db/test_capture_record_plans.py
 tests/db/test_ingest_reads_plans.py
 tests/db/test_region_cluster_plans.py
 tests/db/test_region_text_plans.py
+tests/db/test_loop_partition_plans.py

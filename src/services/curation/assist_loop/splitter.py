@@ -5,7 +5,7 @@ Within :data:`MAX_AHC_MEMBERS` this is complete-linkage cosine AHC cut into exac
 fit, a seeded k-means on L2-normalized vectors. Neither writes to the datastore: the tree
 lives in the job record. Members are fitted in sorted id order, so the result depends on the
 ids, the vectors, ``seed`` and ``path`` only, never on input order. The vectors are read from
-the bound project's primary item space (``embedding_space``), the field the clustering ran on.
+the bound project's primary item space (``embedding_space``), the space the clustering ran on.
 """
 
 from __future__ import annotations
@@ -16,14 +16,17 @@ from typing import TYPE_CHECKING, Any, Literal
 
 import numpy as np
 
-from src.clients.curation_opensearch.crops import mget_crops
+from src.config.project_context import current_project_id
+from src.db.repos.items import item_keys_by_crop_id
+from src.db.repos.vector_stream import read_vectors_by_keys
+from src.db.session import async_session_factory, project_tx
 from src.domain.loop_tree import seed_int
 
 
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    from opensearchpy import AsyncOpenSearch
+    from src.domain.embedding_spaces import ResolvedSpace
 
 KMEANS_N_INIT = 4
 AHC_LINKAGE = 'complete'
@@ -43,17 +46,16 @@ class SplitResult:
     method: Literal['ahc', 'kmeans']
 
 
-async def fetch_embeddings(
-    opensearch: AsyncOpenSearch, ids: Sequence[str], *, field: str
-) -> dict[str, Any]:
-    """``{crop_id: embedding}`` read from the vector field ``field``, for the ids that have one."""
-    docs = await mget_crops(opensearch, list(ids), source_includes=[field])
-    out: dict[str, Any] = {}
-    for crop_id, doc in docs.items():
-        vector = (doc.get('_source') or {}).get(field)
-        if vector is not None:
-            out[crop_id] = vector
-    return out
+async def fetch_embeddings(ids: Sequence[str], *, space: ResolvedSpace) -> dict[str, Any]:
+    """``{crop_id: embedding}`` read from the vector table of ``space`` (the project's primary item
+    space), for the ids that have one: the ids become keys once, then the vectors are read by key."""
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        keys = await item_keys_by_crop_id(session, project, ids)
+        vectors = await read_vectors_by_keys(
+            session, project, table=space.vector_table, dim=space.dim, keys=list(keys.values())
+        )
+    return {crop_id: vectors[key] for crop_id, key in keys.items() if key in vectors}
 
 
 def _kmeans_labels(matrix: np.ndarray, *, k: int, random_state: int) -> np.ndarray:
