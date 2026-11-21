@@ -9,7 +9,8 @@ rows (15a 2.3, lane S5).
 * the card's groups are one statement for the whole page;
 * every statement reads the current run by ``uq_near_dup_runs_current`` and the members by
   ``pk_near_dup_members`` or ``ix_near_dup_members_group``, and holds no sequential scan of the
-  member table (the planner set as ``test_near_dup_keys.py`` sets it).
+  member table. The rows tests read a small project of their own; the plan tests read the current runs
+  of ``_vector_world``'s hundred thousand items (a pair group each), the planner left as it is.
 """
 
 from __future__ import annotations
@@ -22,7 +23,7 @@ import psycopg
 import pytest
 from _item_read_support import seed_items
 from _research_seed import make_profile
-from _vector_world import _no_scan_of, _plan_run, new_project
+from _vector_world import _no_scan_of, _plan_run, new_project, sync_spaces_catalog
 from sqlalchemy import text
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql, near_dups
@@ -35,9 +36,12 @@ if TYPE_CHECKING:
     from fixtures.postgres import PgDatabase
 
 pytest_plugins = ['_vector_world']
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'bound_async_engine')]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 OTHER_ITEMS = 40
+PROJECT_ITEMS = 100
+PAGE = 60
+RUN_HISTORY = 5000
 
 
 @dataclass
@@ -106,13 +110,15 @@ def _keys(conn: psycopg.Connection[Any], table: str, column: str, project: uuid.
 
 
 @pytest.fixture
-def seeded(pg: PgDatabase, search_world: World) -> Seeded:
-    """Project P: an image run (dedup group of photos 0-2, leak group of photos 3-4), an item run
-    (dedup group of items 10-12), a superseded image run (photos 20-21); project Q: its own item
-    run over its own items."""
-    project = search_world.project
+def seeded(pg: PgDatabase) -> Seeded:
+    """Project P (``PROJECT_ITEMS`` items, its own for each test): an image run (dedup group of photos
+    0-2, leak group of photos 3-4), an item run (dedup group of items 10-12), a superseded image run
+    (photos 20-21); project Q: its own item run over its own items."""
+    sync_spaces_catalog(pg)
+    project = new_project()
     other = new_project()
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        seed_items(conn, project, PROJECT_ITEMS)
         seed_items(conn, other, OTHER_ITEMS)
         photos = _keys(conn, 'photos', 'photo_key', project)
         items = _keys(conn, 'items', 'item_key', project)
@@ -157,12 +163,23 @@ def _item_keys(
     return [r.item_key for r in rows.all()], plans
 
 
-def _photo_keys(pg: PgDatabase, project: uuid.UUID, where: str, params: dict[str, Any]) -> Any:
+def _photo_keys(
+    pg: PgDatabase,
+    project: uuid.UUID,
+    where: str,
+    params: dict[str, Any],
+    *,
+    page: int | None = None,
+) -> Any:
+    """The photos that pass ``where``; ``page`` reads one page of that many, as the photo list does
+    (``LIMIT`` after the order), not the whole project."""
     statement = text(
         f'SELECT p.photo_key FROM photos p WHERE p.project_id = :project AND {where} '
-        'ORDER BY p.photo_key'
+        f'ORDER BY p.photo_key{" LIMIT :page" if page else ""}'
     )
-    rows, plans = _plan_run(pg, lambda s: s.execute(statement, {'project': project, **params}))
+    rows, plans = _plan_run(
+        pg, lambda s: s.execute(statement, {'project': project, 'page': page, **params})
+    )
     return [r.photo_key for r in rows.all()], plans
 
 
@@ -331,10 +348,6 @@ def test_the_items_groups_are_one_read_of_the_current_item_run_by_their_keys(
     assert found[seeded.items[12]] == repo.PhotoGroup(seeded.item_group, 3, False)
     other, _ = _plan_run(pg, lambda s: repo.item_groups(s, seeded.other_project, seeded.items))
     assert other == {}
-    _, plans = _plan_run(pg, lambda s: repo.item_groups(s, seeded.project, seeded.items[:60]))
-    assert any('uq_near_dup_runs_current' in p for p in plans), plans
-    assert any('pk_near_dup_members' in p for p in plans), plans
-    _no_scan_of(plans, 'public.near_dup_members')
 
 
 def test_the_cards_groups_of_another_project_are_never_read(pg: PgDatabase, seeded: Seeded) -> None:
@@ -342,22 +355,101 @@ def test_the_cards_groups_of_another_project_are_never_read(pg: PgDatabase, seed
     assert found == {}
 
 
-def test_the_hide_and_the_member_views_read_the_run_and_members_by_their_keys(
-    pg: PgDatabase, seeded: Seeded
+# ---- plans: the current runs of the hundred thousand items, a pair group each ------------------------
+
+
+@dataclass
+class Sized:
+    project: uuid.UUID
+    photos: list[int]
+    items: list[int]
+    image_group: uuid.UUID
+
+
+def _pair_groups(
+    conn: psycopg.Connection[Any], run: uuid.UUID, table: str, key: str, project: uuid.UUID
 ) -> None:
-    _, hide_plans = _hidden_items(pg, seeded.project)
+    """A dedup group of every two consecutive ``key``s of the project's ``table`` rows, in ``run``."""
+    conn.execute('DROP TABLE IF EXISTS bulk_pairs')
+    conn.execute(
+        'CREATE TEMP TABLE bulk_pairs AS SELECT key, min(key) OVER (PARTITION BY pair) AS rep, '
+        'count(*) OVER (PARTITION BY pair) AS n FROM (SELECT '
+        f'{key} AS key, (row_number() OVER (ORDER BY {key}) + 1) / 2 AS pair '  # nosec B608  fixed names
+        f'FROM {table} WHERE project_id = %s) k',
+        (project,),
+    )
+    conn.execute(
+        'INSERT INTO near_dup_groups (run_id, purpose, lineage_id, representative_id, member_count, '
+        "min_edge_cosine, min_cosine_to_rep) SELECT %s, 'dedup', gen_random_uuid(), rep, max(n), "
+        '0.99, 0.99 FROM bulk_pairs GROUP BY rep',
+        (run,),
+    )
+    conn.execute(
+        'INSERT INTO near_dup_members (run_id, purpose, member_id, group_id, is_representative, '
+        "cosine_to_rep) SELECT %s, 'dedup', b.key, g.id, b.key = b.rep, 0.99 FROM bulk_pairs b "
+        'JOIN near_dup_groups g ON g.run_id = %s AND g.representative_id = b.rep',
+        (run, run),
+    )
+    conn.execute('DROP TABLE bulk_pairs')
+
+
+@pytest.fixture(scope='module')
+def sized(pg: PgDatabase, search_world: World) -> Sized:
+    """The current image run and item run of the world's project, a pair group over every photo and
+    every item; no test changes them."""
+    project = search_world.project
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        image_run = _run(conn, project, 'image', 'current')
+        _pair_groups(conn, image_run, 'photos', 'photo_key', project)
+        _pair_groups(
+            conn, _run(conn, project, 'item', 'current'), 'item_state', 'item_key', project
+        )
+        # the history a library keeps: superseded runs far outnumber the current ones
+        conn.execute(
+            'INSERT INTO near_dup_runs (project_id, level, mode, status, params, space, '
+            "algorithm_version, finished_at) SELECT NULL, 'core', 'full', 'superseded', '{}'::jsonb, "
+            "'frame', 'v1', now() FROM generate_series(1, %s)",
+            (RUN_HISTORY,),
+        )
+        for table in ('near_dup_runs', 'near_dup_groups', 'near_dup_members'):
+            conn.execute(f'ANALYZE {table}')
+        group = conn.execute(
+            'SELECT lineage_id FROM near_dup_groups WHERE run_id = %s ORDER BY representative_id LIMIT 1',
+            (image_run,),
+        ).fetchone()
+        assert group is not None
+        photos = _keys(conn, 'photos', 'photo_key', project)[:PAGE]
+        items = _keys(conn, 'items', 'item_key', project)[:PAGE]
+    return Sized(project, photos, items, group[0])
+
+
+def _reads_the_run_and_members_by_key(plans: list[str]) -> None:
+    assert any('uq_near_dup_runs_current' in p for p in plans), plans
+    assert any('pk_near_dup_members' in p for p in plans), plans
+    _no_scan_of(plans, 'public.near_dup_members')
+
+
+def test_the_items_groups_read_the_run_and_members_by_their_keys(
+    pg: PgDatabase, sized: Sized
+) -> None:
+    _, plans = _plan_run(pg, lambda s: repo.item_groups(s, sized.project, sized.items))
+    _reads_the_run_and_members_by_key(plans)
+
+
+def test_the_hide_and_the_member_views_read_the_run_and_members_by_their_keys(
+    pg: PgDatabase, sized: Sized
+) -> None:
+    _, hide_plans = _hidden_items(pg, sized.project)
     view = near_dups.view_clause('collapsed', key='p.photo_key', project='p.project_id')
-    _, view_plans = _photo_keys(pg, seeded.project, view, {})
+    _, view_plans = _photo_keys(pg, sized.project, view, {}, page=PAGE)
     for plans in (hide_plans, view_plans):
-        assert any('uq_near_dup_runs_current' in p for p in plans), plans
-        assert any('pk_near_dup_members' in p for p in plans), plans
-        _no_scan_of(plans, 'public.near_dup_members')
+        _reads_the_run_and_members_by_key(plans)
 
 
 def test_a_group_filter_reads_the_group_by_its_lineage_and_its_members_by_the_group_index(
-    pg: PgDatabase, seeded: Seeded
+    pg: PgDatabase, sized: Sized
 ) -> None:
-    _, plans = _item_keys(pg, seeded.project, ItemFilter(near_dup_group=seeded.image_group))
+    _, plans = _item_keys(pg, sized.project, ItemFilter(near_dup_group=sized.image_group))
     assert any('ix_near_dup_groups_lineage' in p for p in plans), plans
     assert any('ix_near_dup_members_group' in p for p in plans), plans
     for table in ('near_dup_groups', 'near_dup_members'):
@@ -365,9 +457,7 @@ def test_a_group_filter_reads_the_group_by_its_lineage_and_its_members_by_the_gr
 
 
 def test_the_cards_groups_read_the_run_and_members_by_their_keys(
-    pg: PgDatabase, seeded: Seeded
+    pg: PgDatabase, sized: Sized
 ) -> None:
-    _, plans = _plan_run(pg, lambda s: repo.photo_groups(s, seeded.project, seeded.photos[:60]))
-    assert any('uq_near_dup_runs_current' in p for p in plans), plans
-    assert any('pk_near_dup_members' in p for p in plans), plans
-    _no_scan_of(plans, 'public.near_dup_members')
+    _, plans = _plan_run(pg, lambda s: repo.photo_groups(s, sized.project, sized.photos))
+    _reads_the_run_and_members_by_key(plans)
