@@ -9,8 +9,7 @@ sort whose coverage is not a confirmed zero.
 
 The probes of ``item_state``, the serving partition's scores, the item scores, the probe results, the item
 projection and the primary vector table are one statement. ``review_counts.has_probe_predictions`` asks
-the same of the probe results but as a plain ``EXISTS``, whose plan may scan the table until a row of
-the project turns up, so the probe here reads the entropy index in order instead.
+the probe-results question alone, with the same ordered read (:data:`PROBE_RESULTS_PROBE`).
 """
 
 from __future__ import annotations
@@ -61,7 +60,7 @@ _STATE_PROBES = {
     ),
 }
 # ix_probe_predictions_entropy (project_id, entropy, item_key): a row with an entropy to order by
-_PROBE_RESULTS_PROBE = _first_row(
+PROBE_RESULTS_PROBE = _first_row(
     'probe_predictions pp',
     'pp.project_id = :project AND pp.entropy IS NOT NULL',
     'pp.entropy',
@@ -104,7 +103,7 @@ def _statement_probes(
         elif field == CLUSTER_SCORE and partition_id is not None:
             probes[field] = _CLUSTER_SCORE_PROBE
         elif field == PROBE_ENTROPY:
-            probes[field] = _PROBE_RESULTS_PROBE
+            probes[field] = PROBE_RESULTS_PROBE
         elif field in SCORE_KINDS:
             probes[field] = _SCORE_PROBE.format(kind_name=_kind_name(field))
         elif field == PROJECTION:
