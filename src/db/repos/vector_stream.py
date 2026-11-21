@@ -160,20 +160,26 @@ def box_stream_sql(table: str, *, where: str) -> str:
     """The box stream over ``table``: the vectors of the project's boxes in the states of
     ``:stream_states`` whose vector stands at their item's present region revision (a box that moved
     since it was embedded is not a row), in box-key order. ``where`` is extra conjuncts over
-    ``item_state s`` and ``box_state bs`` (empty for none). The vector table is walked by its primary
-    key, which is the order; the planner joins the project's boxes to it by ``ix_box_state_box_key`` or,
-    when most boxes have a vector, by sorting their narrow key rows and merging."""
+    ``item_state s`` and ``box_state bs`` (empty for none).
+
+    The narrow rows (box key, box id, wire id, region revision; about 30 bytes) are selected and sorted
+    in a subquery, and the wide vector rows are then fetched by the table's primary key in that order, so
+    the planner never sorts a vector row (a join of the wide rows first is sorted whole under a Gather
+    Merge once another project's rows sit beside this one). The planner keeps a subquery that has an
+    ``ORDER BY`` apart from the outer join (the plan tests show it)."""
     vec = checked_table(table)
     scope = f'AND ({where}) ' if where else ''
     return (
-        'COPY (SELECT v.subject_key, i.crop_id, bs.box_id, v.embedding '  # nosec B608  validated name
-        f'FROM {vec} v '
-        'JOIN box_state bs ON bs.box_key = v.subject_key '
+        'COPY (SELECT n.box_key, n.crop_id, n.box_id, v.embedding '  # nosec B608  validated name
+        'FROM (SELECT bs.box_key, bs.box_id, i.crop_id, s.region_revision '
+        'FROM box_state bs '
         'JOIN item_state s ON s.item_key = bs.item_key '
         'JOIN items i ON i.item_key = s.item_key '
         'WHERE bs.project_id = :stream_project AND s.project_id = :stream_project '
-        'AND bs.state = ANY(:stream_states) AND v.input_rev = s.region_revision '
-        f'{scope}ORDER BY v.subject_key) '
+        f'AND bs.state = ANY(:stream_states) {scope}'
+        'ORDER BY bs.box_key) n '
+        f'JOIN {vec} v ON v.subject_key = n.box_key AND v.input_rev = n.region_revision '
+        'ORDER BY n.box_key) '
         'TO STDOUT (FORMAT BINARY)'
     )
 

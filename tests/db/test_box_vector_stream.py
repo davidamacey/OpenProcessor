@@ -11,6 +11,7 @@ and the rate at a million vectors belongs to the speed benchmark).
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 from typing import TYPE_CHECKING, Any
 
@@ -34,6 +35,8 @@ if TYPE_CHECKING:
     from fixtures.postgres import PgDatabase
 
 pytest_plugins = ['_vector_world']
+NARROW_ROW_BYTES = 200  # the sorted box rows are about 31 bytes wide, a vector row 2083
+
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 
@@ -137,16 +140,6 @@ def test_under_another_projects_scope_nothing_arrives(search_world: World) -> No
     assert _read(new_project(), search_world) == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "FX-IX: with another project beside it (150k items) the planner hash-joins the project's boxes, items "
-        'and item_state, probes the vector table by its primary key per joined row and then sorts the wide '
-        'vector rows (width 2083) by subject_key under a Gather Merge; the same statement on a table holding '
-        'only this project walks the primary key with no sort. No index is missing; the statement must make '
-        'the key order come from the vector primary key (or sort only the narrow box keys)'
-    ),
-)
 def test_the_statement_at_100k_boxes_reads_the_vectors_in_key_order_without_a_sort_or_a_scan(
     pg: PgDatabase, search_world: World
 ) -> None:
@@ -160,5 +153,10 @@ def test_the_statement_at_100k_boxes_reads_the_vectors_in_key_order_without_a_so
     table = search_world.box_space.vector_table.split('.', 1)[1]
     assert f'Seq Scan on {table}' not in plan, plan
     lines = plan.splitlines()
-    walk = next(i for i, line in enumerate(lines) if f'Index Scan using {table}_pkey' in line)
-    assert not any('Sort' in line for line in lines[:walk]), plan
+    assert any(f'Index Scan using {table}_pkey' in line for line in lines), plan
+    # the vector rows come in key order from their primary key; the only sort left is of the narrow
+    # box rows (a sort of the 2 KB vector rows is the fault this test guards)
+    sorts = [line for line in lines if re.match(r'\s*(->\s+)?Sort\s+\(cost', line)]
+    assert all(int(re.findall(r'width=(\d+)', line)[0]) < NARROW_ROW_BYTES for line in sorts), plan
+    sort_keys = [line.split('Sort Key:')[1].strip() for line in lines if 'Sort Key:' in line]
+    assert all(key.startswith('bs.') for key in sort_keys), plan
