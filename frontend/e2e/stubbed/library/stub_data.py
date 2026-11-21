@@ -206,3 +206,42 @@ def serve_writes(stub: Any, lib: Library) -> None:
         r'/library/operations/[^/]+/undo$',
         {'dry_run': False, 'n_media': 0, 'samples': [], 'op_id': None, 'job_id': None},
     )
+
+
+def camera_row(i: int = 0, **over: Any) -> dict[str, Any]:
+    """One `CameraRow`; `i = 0` is the wire example, the others are other cameras."""
+    makes = (('Fujifilm', 'X-T3'), ('Apple', 'iPhone 14 Pro'), ('Canon', 'Canon EOS R5'))
+    make, model = makes[i % len(makes)]
+    row = {
+        'make': make,
+        'model': model,
+        'serial_suffix': f'{4821 + i}' if i % 3 != 1 else None,
+        'photos': 1200 // (i + 1),
+        'videos': 14 + i,
+        'time_sources': {'exif_original': 1190 // (i + 1), 'gps_utc': 10},
+        'offsets': {'+01:00': 1100 // (i + 1), 'none': 100},
+        'first_taken': '2016-05-01T09:00:00',
+        'last_taken': '2019-08-31T21:10:00',
+    }
+    return {**row, **over}
+
+
+def metadata_report(cameras: int = 3, **over: Any) -> dict[str, Any]:
+    """A `MetadataReport` (the wire example, with more cameras when asked)."""
+    report = {
+        'cameras': [camera_row(i) for i in range(cameras)],
+        'undated': 12,
+        'unreadable': 1,
+        'with_location': 800,
+        'tracks': 4,
+        'parser': 'capture@2',
+    }
+    return {**report, **over}
+
+
+def serve_report(stub: Any, report: dict[str, Any] | None = None) -> dict[str, Any]:
+    """Serve a library project and its metadata report; returns the served report."""
+    served = report if report is not None else metadata_report()
+    serve_library(stub)
+    stub.on('GET', r'/library/metadata/report$', served)
+    return served

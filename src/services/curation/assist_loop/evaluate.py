@@ -13,8 +13,9 @@ one chunk per call, under the semaphore every node shares. Each chunk is reserve
 budget when it gets its turn on that semaphore, before anything is sent: the chunk's ids go
 on record as selections, the call is made, the answers become proposals and the reservation is
 settled at the usage the endpoint reported. The per-item writes are the assist run's own: the
-sampled item gets the VLM's class (never a locked one) and an ``assist`` slot whose run id is
-``<loop_id>/<path>``, which is how a resume finds an answer that never reached the tables.
+sampled item gets the VLM's class as an opinion (never a locked one) and an assist answer whose run
+id is derived from the loop and the path (:func:`slot_run_id`), which is how a resume finds an
+answer that never reached the tables.
 """
 
 from __future__ import annotations
@@ -25,9 +26,9 @@ import uuid
 from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.clients.curation_opensearch.crops import mget_crops
 from src.domain.loop_stats import homogeneity_lower_bound, required_sample
 from src.domain.loop_tree import child_sample
+from src.services.curation.assist.answer_reads import class_names_of_run
 from src.services.curation.assist.proposal import ClassAnswer, compute_proposal
 from src.services.curation.assist.sample_eval import ask_sample
 from src.services.curation.assist_loop.concurrent import gather_all
@@ -39,8 +40,6 @@ from src.utils.class_names import normalize_class_name
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable, Iterable, Sequence
-
-    from opensearchpy import AsyncOpenSearch
 
     from src.domain.vlm_usage import VlmUsage
     from src.services.curation.assist.slot_write import RunMeta
@@ -147,8 +146,9 @@ def judge(
 
 
 def slot_run_id(loop_id: str, path: str) -> str:
-    """The ``assist.run_id`` the loop writes on the items it asks about in ``path``."""
-    return f'{loop_id}/{path}'
+    """The ``assist_answers.run_id`` the loop writes on the items it asks about in ``path``: a UUID
+    derived from the loop and the node (the column is a uuid), the same on every slice."""
+    return str(uuid.uuid5(uuid.UUID(loop_id), path))
 
 
 @dataclass(frozen=True)
@@ -167,14 +167,12 @@ class VlmAsker:
 
     def __init__(
         self,
-        opensearch: AsyncOpenSearch,
         ctx: VlmContext,
         meta: RunMeta,
         *,
         images_per_call: int,
         semaphore: asyncio.Semaphore,
     ) -> None:
-        self._os = opensearch
         self._ctx = ctx
         self._meta = meta
         self.images_per_call = max(1, images_per_call)
@@ -197,7 +195,6 @@ class VlmAsker:
                 return None
             with observe_usage() as seen:
                 out = await ask_sample(
-                    self._os,
                     self._ctx,
                     chunk,
                     actions=ASK_ACTIONS,
@@ -227,14 +224,9 @@ class VlmAsker:
         Items with no trace of the ask are absent (they are asked again)."""
         if not ids:
             return {}
-        run_id = slot_run_id(self._meta.run_id, path)
-        docs = await mget_crops(self._os, list(ids), source_includes=['assist'])
+        run_id = uuid.UUID(slot_run_id(self._meta.run_id, path))
         out: dict[str, ClassAnswer | None] = {}
-        for crop_id, doc in docs.items():
-            slot = (doc.get('_source') or {}).get('assist') or {}
-            if slot.get('run_id') != run_id:
-                continue
-            name = slot.get('class_name')
+        for crop_id, name in (await class_names_of_run(ids, run_id)).items():
             if not name:
                 out[crop_id] = None
             elif name in self.registry:

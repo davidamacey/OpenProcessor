@@ -6,6 +6,7 @@
  */
 import { apiErrorText } from '$lib/api_errors';
 import { getProjects } from '$lib/api_projects';
+import { librariesFirst } from '$lib/projects/projectKind';
 import type { ProjectSummary } from '$lib/types_projects';
 
 const RECENT_KEY = 'op.recentProjects';
@@ -67,7 +68,7 @@ export class ProjectPickerController {
         cursor: this.#cursor,
       });
       if (abort.signal.aborted) return;
-      this.projects = [...this.projects, ...res.projects];
+      this.projects = librariesFirst([...this.projects, ...res.projects]);
       this.total = res.total;
       this.#cursor = res.next_cursor ?? null;
     } catch (e) {
@@ -127,7 +128,7 @@ export class ProjectPickerController {
         selectable: true,
       });
       if (abort.signal.aborted) return;
-      this.projects = res.projects;
+      this.projects = librariesFirst(res.projects);
       this.total = res.total;
       this.#cursor = res.next_cursor ?? null;
       this.active = 0;

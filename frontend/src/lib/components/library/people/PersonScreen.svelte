@@ -1,0 +1,194 @@
+<script lang="ts">
+  /**
+   * One person: their name, how many photos and faces they have, and their photos or faces
+   * (the tabs). The person is named, hidden or forgotten from here, and the suggestions
+   * waiting for a yes or a no open the "same person?" review. A change is written against the
+   * revision on screen.
+   */
+  import { onMount, tick } from 'svelte';
+  import { goto } from '$app/navigation';
+  import { resolve } from '$app/paths';
+  import { page } from '$app/state';
+  import Button from '$components/ui/Button.svelte';
+  import Chip from '$components/ui/Chip.svelte';
+  import ErrorState from '$components/ui/ErrorState.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
+  import Skeleton from '$components/ui/Skeleton.svelte';
+  import Tabs from '$components/ui/Tabs.svelte';
+  import FaceImage from '$lib/components/library/people/FaceImage.svelte';
+  import ForgetPersonDialog from '$lib/components/library/people/ForgetPersonDialog.svelte';
+  import PersonFaces from '$lib/components/library/people/PersonFaces.svelte';
+  import PersonMenu from '$lib/components/library/people/PersonMenu.svelte';
+  import PersonPhotos from '$lib/components/library/people/PersonPhotos.svelte';
+  import RenamePersonDialog from '$lib/components/library/people/RenamePersonDialog.svelte';
+  import { PersonStore } from '$lib/components/library/people/personStore.svelte';
+  import { plural } from '$lib/format/plural';
+  import { libraryHref } from '$lib/library/libraryUrl';
+  import { projectHref } from '$lib/projectPaths';
+  import { toastStore } from '$stores/toast.svelte';
+
+  interface Props {
+    personId: string;
+  }
+  let { personId }: Props = $props();
+
+  // the route keys this screen by the person
+
+  // svelte-ignore state_referenced_locally
+  const store = new PersonStore(personId);
+  onMount(() => {
+    void store.load();
+    return () => store.dispose();
+  });
+
+  const person = $derived(store.person);
+  const tab = $derived(page.url.searchParams.get('tab') === 'faces' ? 'faces' : 'photos');
+  const base = $derived<`/library/people/${string}`>(
+    `/library/people/${encodeURIComponent(personId)}`,
+  );
+  let renaming = $state(false);
+  let forgetting = $state(false);
+
+  const UNDO_TTL_MS = 8000;
+
+  /** A dialog opened from the menu closes onto the menu button: the menu item that opened it is
+   *  gone, so the dialog has nothing of its own to return the focus to. */
+  async function closeDialog(): Promise<void> {
+    renaming = false;
+    forgetting = false;
+    await tick();
+    document.querySelector<HTMLElement>('[data-testid="person-menu"]')?.focus();
+  }
+
+  async function rename(name: string): Promise<boolean> {
+    const ok = await store.change({ name });
+    if (ok) toastStore.success(`Named ${name}`);
+    return ok;
+  }
+
+  async function setHidden(hidden: boolean): Promise<void> {
+    if (!(await store.change({ hidden }))) return;
+    toastStore.push({
+      kind: 'success',
+      text: hidden ? 'Hidden from People' : 'Shown in People',
+      ttl_ms: UNDO_TTL_MS,
+      action: { label: 'Undo', run: () => void setHidden(!hidden) },
+    });
+  }
+
+  async function setCover(faceId: string): Promise<void> {
+    if (await store.change({ cover_face_id: faceId }))
+      toastStore.success('Cover changed');
+  }
+</script>
+
+<div class="flex h-full min-h-0 flex-col" data-testid="person-screen">
+  <div class="px-3 pt-4 md:px-4">
+    {#if store.status === 'loading'}
+      <PageHeader title="Person" />
+      <Skeleton lines={2} class="w-64" />
+    {:else if store.status === 'failed' || !person}
+      <PageHeader title="Person" />
+      <ErrorState
+        title="This person did not load"
+        error={store.error}
+        onretry={() => void store.load()}
+      />
+    {:else}
+      <PageHeader
+        title={person.name ?? 'Unnamed person'}
+        description="{plural(person.photo_count, 'photo')}, {plural(
+          person.face_count,
+          'face',
+        )}"
+      >
+        {#snippet meta()}
+          <FaceImage
+            url={person.cover_url}
+            size={112}
+            class="size-10 shrink-0 rounded-full"
+          />
+          {#if person.hidden}<Chip icon="eye-off">Hidden</Chip>{/if}
+        {/snippet}
+        {#snippet actions()}
+          <a
+            class="btn btn-ghost max-md:min-h-11"
+            href={resolve(libraryHref('/library/people') as '/')}
+            data-testid="person-back"
+          >
+            All people
+          </a>
+          {#if !person.name}
+            <Button
+              variant="primary"
+              icon="pencil"
+              class="max-md:min-h-11"
+              data-testid="person-name"
+              onclick={() => (renaming = true)}>Name this person</Button
+            >
+          {/if}
+          {#if person.suggested_count > 0}
+            <a
+              class="btn max-md:min-h-11 {person.name ? 'btn-primary' : ''}"
+              href={resolve(libraryHref(`${base}/review`) as '/')}
+              data-testid="person-review"
+            >
+              Review {plural(person.suggested_count, 'suggestion')}
+            </a>
+          {/if}
+          <PersonMenu
+            {person}
+            onrename={() => (renaming = true)}
+            onhide={() => void setHidden(!person.hidden)}
+            onforget={() => (forgetting = true)}
+          />
+        {/snippet}
+      </PageHeader>
+    {/if}
+  </div>
+
+  {#if person}
+    <div class="px-3 md:px-4">
+      <Tabs
+        label="Photos or faces"
+        value={tab}
+        items={[
+          { id: 'photos', label: 'Photos', href: projectHref(base) },
+          {
+            id: 'faces',
+            label: 'Faces',
+            href: projectHref(`${base}?tab=faces`),
+            count: person.face_count,
+          },
+        ]}
+      />
+    </div>
+    {#if tab === 'photos'}
+      <PersonPhotos {personId} name={person.name} />
+    {:else}
+      <div class="min-h-0 flex-1 overflow-y-auto pt-4">
+        <PersonFaces
+          {person}
+          onchanged={() => void store.load(true)}
+          oncover={setCover}
+        />
+      </div>
+    {/if}
+  {/if}
+</div>
+
+{#if renaming && person}
+  <RenamePersonDialog
+    name={person.name}
+    onsave={rename}
+    onclose={() => (renaming = false)}
+  />
+{/if}
+{#if forgetting && person}
+  <ForgetPersonDialog
+    {personId}
+    name={person.name}
+    onclose={() => void closeDialog()}
+    onforgotten={() => void goto(resolve(libraryHref('/library/people') as '/'))}
+  />
+{/if}

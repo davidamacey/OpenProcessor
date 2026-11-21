@@ -7,8 +7,8 @@
  * changing the limit / sample / seed, runs the same write with
  * `dry_run: true` and shows its `selected`. Confirm repeats it with
  * `dry_run: false` against the filter as it was when the dialog opened.
- * The recorded operation (or, for ignore / restore, the ids the write served)
- * goes to `undoStore` so Z reverts it. Label and move are queued jobs: confirm
+ * The recorded operation (label, move, ignore and restore alike) goes to `undoStore` so Z
+ * reverts it by id. Label and move are queued jobs: confirm
  * follows the job and reports the server's counts from its result. Refusals
  * (both/neither of crop ids and filter, an empty filter without a limit,
  * too many items) are the server's own message.
@@ -16,7 +16,7 @@
 import { getClusters } from '$lib/api_clusters';
 import { apiErrorText } from '$lib/api_errors';
 import { runLabelOp } from '$lib/labelOps/runLabelOp';
-import type { Cluster } from '$lib/types';
+import type { Cluster, UndoEntry } from '$lib/types';
 import type { JobView } from '$lib/types_jobs';
 import type { LabelOpAccepted } from '$lib/types_labelOps';
 import {
@@ -43,6 +43,7 @@ type ExcludeBody = {
   excluded?: number;
   unexcluded?: number;
   updated_ids: string[];
+  op_id: string | null;
 };
 
 function isDryRun(r: unknown): r is SelectionDryRun {
@@ -80,6 +81,8 @@ export function createSelectionActionController(
   let job = $state<JobView | null>(null);
   /** The dialog is closed while the job is still followed ("Run in background"). */
   let detached = $state(false);
+  /** The undo entry of the last ignore or restore this controller confirmed. */
+  let lastUndo: UndoEntry | null = null;
   let inflight: AbortController | null = null;
   /** Bumped by every `open` and `cancel`: a job followed in the background must not touch
    *  the state of a dialog opened after it. */
@@ -188,8 +191,8 @@ export function createSelectionActionController(
   }
 
   function finishExclusion(doing: SelectionActionId | null, body: ExcludeBody): string {
-    if (doing === 'exclude') undoStore.recordExclusion(body.updated_ids);
-    else undoStore.recordUnexclusion(body.updated_ids);
+    // A selection names no ids; the host reloads, as after a label or a move.
+    lastUndo = undoStore.recordLabelOp(body.op_id, []);
     const n = body.excluded ?? body.unexcluded ?? body.updated_ids.length;
     return `${doing === 'exclude' ? 'Ignored' : 'Restored'} ${n}`;
   }
@@ -295,6 +298,9 @@ export function createSelectionActionController(
     },
     get detached() {
       return detached;
+    },
+    get lastUndo() {
+      return lastUndo;
     },
     get classId() {
       return classId;

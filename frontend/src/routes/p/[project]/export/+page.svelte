@@ -19,6 +19,7 @@
   import ExportClassTable from '$components/export/ExportClassTable.svelte';
   import ExportControls from '$components/export/ExportControls.svelte';
   import ExportRunModal from '$components/export/ExportRunModal.svelte';
+  import TrainingSetSection from '$components/export/TrainingSetSection.svelte';
   import FreezeHoldoutModal from '$components/export/FreezeHoldoutModal.svelte';
   import Button from '$components/ui/Button.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -137,6 +138,8 @@
     sortOptions={stats?.sort_options ?? []}
     onSort={(sort) => void resortClasses(sort)}
   />
+
+  <TrainingSetSection exportState={run.exportState} onchanged={loadAll} />
 
   <ExportControls {run} {hasMulticlassExport} />
 </PageShell>

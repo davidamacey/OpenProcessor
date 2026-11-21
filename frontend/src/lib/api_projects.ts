@@ -4,6 +4,7 @@
  */
 import { apiFetch, globalApi, qs } from '$lib/api';
 import { structuredDetail } from '$lib/api_errors';
+import type { ProjectKind } from '$lib/types';
 import type {
   ArchiveRequest,
   CloneSettingsRequest,
@@ -66,8 +67,12 @@ export function getProject(
   );
 }
 
+/** The create request with the kind of project to make. `kind` is not in the pinned wire
+ *  contract until lane G0a serves it; it is folded into `CreateProjectRequest` then. */
+export type CreateProjectBody = CreateProjectRequest & { kind?: ProjectKind };
+
 export function createProject(
-  body: CreateProjectRequest,
+  body: CreateProjectBody,
 ): Promise<ProjectLifecycleResponse> {
   return apiFetch<ProjectLifecycleResponse>(
     `${globalApi()}/projects`,

@@ -753,49 +753,6 @@
         "title": "AppliedRuntime",
         "type": "object"
       },
-      "ApplyConflict": {
-        "properties": {
-          "crop_id": {
-            "title": "Crop Id",
-            "type": "string"
-          },
-          "current_source": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Current Source"
-          }
-        },
-        "required": [
-          "crop_id"
-        ],
-        "title": "ApplyConflict",
-        "type": "object"
-      },
-      "ApplyFailure": {
-        "description": "An item the write errored on (not a concurrent edit): ``reason`` is ``write_failed``.",
-        "properties": {
-          "crop_id": {
-            "title": "Crop Id",
-            "type": "string"
-          },
-          "reason": {
-            "title": "Reason",
-            "type": "string"
-          }
-        },
-        "required": [
-          "crop_id",
-          "reason"
-        ],
-        "title": "ApplyFailure",
-        "type": "object"
-      },
       "ArchiveRequest": {
         "properties": {
           "expected_revision": {
@@ -827,11 +784,8 @@
             "type": "boolean"
           },
           "label_source": {
+            "const": "human",
             "default": "human",
-            "enum": [
-              "human",
-              "propagated"
-            ],
             "title": "Label Source",
             "type": "string"
           }
@@ -848,23 +802,9 @@
             "title": "Class Name",
             "type": "string"
           },
-          "conflicts": {
-            "items": {
-              "$ref": "#/components/schemas/ApplyConflict"
-            },
-            "title": "Conflicts",
-            "type": "array"
-          },
           "dry_run": {
             "title": "Dry Run",
             "type": "boolean"
-          },
-          "failed": {
-            "items": {
-              "$ref": "#/components/schemas/ApplyFailure"
-            },
-            "title": "Failed",
-            "type": "array"
           },
           "scope_now": {
             "$ref": "#/components/schemas/ScopeNow"
@@ -3591,6 +3531,18 @@
             "title": "Excluded",
             "type": "integer"
           },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The operation; undo it with POST /label_ops/{op_id}/undo. Null when nothing was written.",
+            "title": "Op Id"
+          },
           "updated_ids": {
             "description": "The items actually excluded (the undo target).",
             "items": {
@@ -3603,7 +3555,8 @@
         "required": [
           "excluded",
           "updated_ids",
-          "errors"
+          "errors",
+          "op_id"
         ],
         "title": "BatchExcludeResponse",
         "type": "object"
@@ -3686,6 +3639,18 @@
             "title": "Errors",
             "type": "integer"
           },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The operation; undo it with POST /label_ops/{op_id}/undo. Null when nothing was written.",
+            "title": "Op Id"
+          },
           "unexcluded": {
             "title": "Unexcluded",
             "type": "integer"
@@ -3702,7 +3667,8 @@
         "required": [
           "unexcluded",
           "updated_ids",
-          "errors"
+          "errors",
+          "op_id"
         ],
         "title": "BatchUnexcludeResponse",
         "type": "object"
@@ -20302,7 +20268,9 @@
               "assist_loop_propagate",
               "assist_loop_review",
               "adopt_detector",
-              "accept_machine"
+              "accept_machine",
+              "exclude",
+              "unexclude"
             ],
             "title": "Kind",
             "type": "string"
@@ -20331,6 +20299,18 @@
           "op_id": {
             "title": "Op Id",
             "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why items were left out (an `exclude` operation): a served exclude reason id.",
+            "title": "Reason"
           },
           "selected": {
             "title": "Selected",
@@ -20384,6 +20364,7 @@
           "class_name",
           "target_cluster_uid",
           "label_source",
+          "reason",
           "target",
           "selected",
           "count",
@@ -21678,10 +21659,6 @@
       },
       "LoopRollbackResponse": {
         "properties": {
-          "conflicts": {
-            "title": "Conflicts",
-            "type": "integer"
-          },
           "dry_run": {
             "title": "Dry Run",
             "type": "boolean"
@@ -21706,8 +21683,7 @@
           "dry_run",
           "matched",
           "restored",
-          "kept_changed",
-          "conflicts"
+          "kept_changed"
         ],
         "title": "LoopRollbackResponse",
         "type": "object"

@@ -77,6 +77,12 @@ import ScanFace from '@lucide/svelte/icons/scan-face';
 import CalendarClock from '@lucide/svelte/icons/calendar-clock';
 import Route from '@lucide/svelte/icons/route';
 import Send from '@lucide/svelte/icons/send';
+import LayoutGrid from '@lucide/svelte/icons/layout-grid';
+import Image from '@lucide/svelte/icons/image';
+import Merge from '@lucide/svelte/icons/merge';
+import Split from '@lucide/svelte/icons/split';
+import UserRound from '@lucide/svelte/icons/user-round';
+import UserRoundX from '@lucide/svelte/icons/user-round-x';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -155,6 +161,14 @@ export const ICONS = {
   'capture-time': CalendarClock,
   track: Route,
   send: Send,
+  // A labelling workspace (the project kind that finds, labels and trains), beside `library`.
+  workspace: LayoutGrid,
+  // People: a person with no picture, the faces of a person, merge and split, forget, a cover.
+  person: UserRound,
+  merge: Merge,
+  split: Split,
+  'forget-person': UserRoundX,
+  cover: Image,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

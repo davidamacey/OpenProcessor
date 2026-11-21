@@ -7,7 +7,7 @@ Needs ``rapidfuzz`` (the run's venv; ``scripts/research/identity_text/requiremen
 from __future__ import annotations
 
 import json
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import cv2
 import httpx
@@ -28,6 +28,10 @@ from scripts.research.identity_text import (
     vote,
 )
 from scripts.research.identity_text.vote import Reading
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
 
 
 CAN = 'CANARYAAAA01'  # 12 characters
@@ -706,3 +710,17 @@ def test_no_tier_cut_is_fitted_for_a_vlm_reader():
     ]
     assert evaluate._dev_cut(rows, truth) == pytest.approx(0.8)
     assert evaluate._dev_cut([r | {'conf_kind': 'token_min'} for r in rows], truth) is None
+
+
+def test_the_run_output_root_is_the_main_checkouts_even_from_a_worktree_with_its_own_folder(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A worktree inside .claude/worktrees may hold a stray artifacts_local of its own; the root is the outermost one."""
+    main = tmp_path / 'repo'
+    worktree = main / '.claude' / 'worktrees' / 'wt'
+    script = worktree / 'scripts' / 'research' / 'identity_text' / 'score.py'
+    script.parent.mkdir(parents=True)
+    (main / 'artifacts_local').mkdir()
+    (worktree / 'artifacts_local').mkdir()
+    monkeypatch.setattr(score, '__file__', str(script))
+    assert score.run_output_root() == main / 'artifacts_local' / 'research' / 'R7'

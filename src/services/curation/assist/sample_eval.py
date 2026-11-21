@@ -21,8 +21,6 @@ from src.services.curation.assist.verify import verify_chunk
 if TYPE_CHECKING:
     from collections.abc import Callable, Collection
 
-    from opensearchpy import AsyncOpenSearch
-
     from src.services.curation.assist.slot_write import RunMeta
     from src.services.curation.vlm_class_batch import VlmContext
 
@@ -36,7 +34,6 @@ def _sum(outcomes: list[ChunkOutcome]) -> ChunkOutcome:
 
 
 async def _chunk(
-    opensearch: AsyncOpenSearch,
     ctx: VlmContext,
     chunk: list[str],
     *,
@@ -49,21 +46,14 @@ async def _chunk(
     parts: list[ChunkOutcome] = []
     if 'verify' in actions:
         parts.append(
-            await verify_chunk(
-                opensearch, ctx.labeler, chunk, box_ids=box_ids, pack_stamp=ctx.pack_stamp
-            )
+            await verify_chunk(ctx.labeler, chunk, box_ids=box_ids, pack_stamp=ctx.pack_stamp)
         )
     if box_ids is not None:
         if 'attributes' in actions:
-            parts.append(
-                await box_attributes_chunk(
-                    opensearch, ctx.labeler, chunk, box_ids=box_ids, meta=meta
-                )
-            )
+            parts.append(await box_attributes_chunk(ctx.labeler, chunk, box_ids=box_ids, meta=meta))
     elif 'classify' in actions or 'attributes' in actions:
         parts.append(
             await process_chunk(
-                opensearch,
                 ctx,
                 chunk,
                 classify='classify' in actions,
@@ -75,7 +65,6 @@ async def _chunk(
 
 
 async def ask_sample(
-    opensearch: AsyncOpenSearch,
     ctx: VlmContext,
     ids: list[str],
     *,
@@ -100,7 +89,7 @@ async def ask_sample(
         async with semaphore:
             if should_stop():
                 return None
-            out = await _chunk(opensearch, ctx, chunk, actions=actions, box_ids=box_ids, meta=meta)
+            out = await _chunk(ctx, chunk, actions=actions, box_ids=box_ids, meta=meta)
             if on_chunk is not None:
                 reported = on_chunk(len(chunk))
                 if inspect.isawaitable(reported):

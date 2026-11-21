@@ -35,7 +35,6 @@ from src.services.rejections import rejection
 if TYPE_CHECKING:
     from collections.abc import AsyncIterator, Sequence
 
-    from opensearchpy import AsyncOpenSearch
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.schemas.curation.assist_loop import AssistLoopRequest
@@ -90,9 +89,7 @@ async def clustering_is_live(session: AsyncSession) -> bool:
     return bool(page.items)
 
 
-async def prepare_loop(
-    opensearch: AsyncOpenSearch, session: AsyncSession, request: AssistLoopRequest
-) -> PreparedLoop:
+async def prepare_loop(session: AsyncSession, request: AssistLoopRequest) -> PreparedLoop:
     if not request.dry_run and request.budget is None:
         raise rejection(
             422,
@@ -111,7 +108,7 @@ async def prepare_loop(
         pack=pack,
         acknowledge_external=request.audit.acknowledge_external,
     )
-    reader = PartitionReader(opensearch, lambda: _scoped(session), project=current_project_id())
+    reader = PartitionReader(lambda: _scoped(session), project=current_project_id())
     try:
         await reader.pin()
     except NoServingPartitionError as exc:

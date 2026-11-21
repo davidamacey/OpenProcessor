@@ -100,3 +100,12 @@ def assist_queue(
     yield threads
     for thread in threads:
         thread.join(timeout=30)
+
+
+@pytest.fixture
+def doc_seams(stack: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
+    """The assist package's record seams over the stack's item documents (``stack.seed``)."""
+    from curation.assist_doc_seams import DocSeams
+    from curation.config_test_stack import ITEMS
+
+    return DocSeams(lambda: stack.items.store.setdefault(ITEMS, {})).install(monkeypatch)

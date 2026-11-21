@@ -28,6 +28,7 @@ from fixtures.job_rows import seed_default_spaces
 from sqlalchemy.ext.asyncio import AsyncSession, create_async_engine
 from sqlalchemy.pool import NullPool
 
+from curation.assist_doc_seams import DocSeams
 from curation.query_fakes import QueryFakeOpenSearch
 from src.clients.storage.roots import RootedStore
 from src.config.curation_accessors import base_curation_config
@@ -36,10 +37,11 @@ from src.config.projects import new_project_record, resources_for_new
 from src.db import session as db
 from src.db.engine import bind_async_engine
 from src.db.repos import assist_loop as budget_repo, assist_loop_record as rows
-from src.db.repos.photo_reads import CropSource, PhotoSource
+from src.db.repos.loop_partition_reads import MemberRow
+from src.domain.ingest_class_sources import LABEL_IMPORT_CLASS_SOURCE
 from src.domain.loop_tree import root_path
+from src.services.curation.assist.scope import membership_digest
 from src.services.curation.assist.slot_write import RunMeta
-from src.services.curation.assist_loop import propagate as propagate_module
 from src.services.curation.assist_loop.audit import AuditJudge, Auditor, AuditParams
 from src.services.curation.assist_loop.budget import BudgetLimits, LoopBudget
 from src.services.curation.assist_loop.driver import (
@@ -52,10 +54,17 @@ from src.services.curation.assist_loop.driver import (
 )
 from src.services.curation.assist_loop.evaluate import VlmAsker
 from src.services.curation.assist_loop.node_step import RunControl
-from src.services.curation.assist_loop.partition import PartitionReader, PartitionScope, RootReader
+from src.services.curation.assist_loop.partition import (
+    ASSIGNED,
+    MemberState,
+    PartitionScope,
+    RootReader,
+    RootRef,
+    RootSize,
+    member_state,
+)
 from src.services.curation.assist_loop.record import LoopRecord
 from src.services.curation.assist_loop.snapshots import SnapshotStore
-from src.services.curation.derived_files import DerivedPhoto
 from src.services.curation.vlm_class_batch import class_context
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmClassPrediction
@@ -194,10 +203,14 @@ class World:
     """Cluster uid of each display number, set when the world is served."""
     served: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
     """Partition id the world serves, per project."""
+    patches: list[tuple[Any, str, Any]] = field(default_factory=list)
+    """Every seam this world's documents answer, as ``(module, name, replacement)``."""
     write_double: Any = None
     """The propagation write as this world's documents take it (set by :func:`make_world`)."""
     written_by_double: Any = None
     """The read of what a loop already propagated, over the same documents."""
+    assist_answers: dict[str, dict[str, Any]] = field(default_factory=dict)
+    """The assist answer rows the chunk wrote, by crop id (the last write wins)."""
 
     def add_item(self, crop_id: str, cluster: int, truth: str, **fields: Any) -> None:
         axis = CLASSES.index(truth)
@@ -291,16 +304,12 @@ class World:
                 cluster_assigned_by='run',
             )
 
-    def reader(self, env: LoopEnv, record: LoopRecord) -> PartitionReader:
-        """The loop's real reader over this world, bound to the partition the run pinned (none
-        yet on a first slice, which pins the serving one)."""
+    def reader(self, env: LoopEnv, record: LoopRecord) -> WorldReader:
+        """The loop's reader over this world, bound to the partition the run pinned (none yet on a
+        first slice, which pins the serving one)."""
         self.serve(env)
-        return PartitionReader.for_run(
-            self.os,
-            record.sessions,
-            project=env.project,
-            pinned=record.run.pinned,
-        )
+        found = (record.run.pinned.get('partition') or {}).get('partition_id')
+        return WorldReader(self, env.project, None if found is None else uuid.UUID(str(found)))
 
     def snapshot(self) -> dict[str, dict[str, Any]]:
         return copy.deepcopy(self.os.docs(ITEMS))
@@ -308,6 +317,7 @@ class World:
     def restore(self, docs: dict[str, dict[str, Any]]) -> None:
         self.os.store[ITEMS] = copy.deepcopy(docs)
         self.os.seq.clear()
+        self.assist_answers.clear()
         # A snapshot taken before the world was served has no partition stamp; the partition rows
         # live in PostgreSQL and survive the restore, so the items get the stamp back.
         for partition in self.served.values():
@@ -318,6 +328,95 @@ class World:
 
     def class_id(self, name: str) -> int:
         return next(c.class_id for c in self.registry.load().classes if c.class_name == name)
+
+
+class WorldReader:
+    """The loop's :class:`RootReader` over a world's documents: the partition rows are real (``serve``
+    wrote them), the members and their class state are the documents', turned into the lock rule's
+    state by the real ``member_state``. The real reader's statements are proven against PostgreSQL in
+    ``tests/db/test_assist_member_reads.py``."""
+
+    def __init__(
+        self, world: World, project: uuid.UUID, partition_id: uuid.UUID | None = None
+    ) -> None:
+        self.world = world
+        self.project = project
+        self.partition_id = partition_id
+
+    async def pin(self) -> uuid.UUID:
+        self.partition_id = self.world.served[self.project]
+        return self.partition_id
+
+    def _display(self) -> dict[str, int]:
+        return {str(uid): number for number, uid in self.world.uids.items()}
+
+    def _served(self) -> dict[str, list[str]]:
+        """Crop ids of the assigned members of the pinned partition, by cluster uid."""
+        assert self.partition_id is not None, 'the reader has no pinned partition'
+        by_uid: dict[str, list[str]] = {}
+        for crop_id, doc in self.world.os.docs(ITEMS).items():
+            if (
+                doc.get('cluster_partition_id') == str(self.partition_id)
+                and doc.get('cluster_state') == ASSIGNED
+            ):
+                by_uid.setdefault(str(doc['cluster_uid']), []).append(crop_id)
+        return by_uid
+
+    def _state(self, crop_id: str) -> MemberState:
+        doc = self.world.doc(crop_id)
+        source = str(doc.get('class_source') or '')
+        return member_state(
+            MemberRow(
+                crop_id,
+                holdout=bool(doc.get('test_holdout')),
+                excluded=bool(doc.get('class_excluded')),
+                class_validated=bool(doc.get('class_validated')),
+                class_locked=source.startswith('human')
+                or (source == LABEL_IMPORT_CLASS_SOURCE and bool(doc.get('class_validated')))
+                or bool(doc.get('test_holdout')),
+                class_name=doc.get('class_name'),
+            )
+        )
+
+    async def survey(self, scope: PartitionScope) -> list[RootSize]:
+        display = self._display()
+        sizes = [
+            RootSize(
+                uid,
+                display[uid],
+                len(ids),
+                sum(1 for i in ids if self._state(i).state == 'eligible'),
+            )
+            for uid, ids in self._served().items()
+            if uid in display and (scope.cluster_uids is None or uid in scope.cluster_uids)
+        ]
+        return sorted(
+            (s for s in sizes if s.members >= scope.min_root_size), key=lambda s: s.display_no
+        )
+
+    async def snapshots(self, scope: PartitionScope) -> list[RootRef]:
+        served = self._served()
+        out = []
+        for size in await self.survey(scope):
+            members = sorted(
+                (self._state(i) for i in served[size.cluster_uid]), key=lambda m: m.crop_id
+            )
+            out.append(
+                RootRef(
+                    display_no=size.display_no,
+                    cluster_uid=size.cluster_uid,
+                    version=membership_digest([m.crop_id for m in members]),
+                    members=members,
+                )
+            )
+        return out
+
+    async def root_of(self, ids: Any) -> dict[str, str]:
+        display = self._display()
+        by_crop = {i: uid for uid, members in self._served().items() for i in members}
+        return {
+            i: root_path(display[by_crop[i]]) for i in ids if i in by_crop and by_crop[i] in display
+        }
 
 
 class WorldRoots:
@@ -384,48 +483,34 @@ def make_world(monkeypatch: pytest.MonkeyPatch) -> World:
             and world.doc(i).get('class_detector_version') == run_id
         }
 
-    async def read_crops(ids: Any) -> dict[str, CropSource]:
-        found: dict[str, CropSource] = {}
-        for n, crop_id in enumerate(sorted(set(ids))):
-            doc = world.os.docs(ITEMS).get(crop_id)
-            if doc is None:
-                continue
-            photo = PhotoSource(n, doc['image_id'], 'a/frame.jpg', 1, '00', None, 10, 10)
-            found[crop_id] = CropSource(
-                photo,
-                n,
-                tuple(doc['bbox_norm']),
-                doc.get('detector_class_name'),
-                doc.get('detector_confidence'),
-            )
-        return found
+    async def embeddings(ids: Any, *, space: Any) -> dict[str, Any]:
+        del space
+        return {
+            i: np.asarray(world.doc(i)['pe_embedding']) for i in ids if i in world.os.docs(ITEMS)
+        }
 
-    async def write_opinions(_ctx: Any, rows: Mapping[str, dict[str, Any]], _crops: Any) -> int:
-        # The record's rule is the fold's (tests/domain/test_vlm_opinion_locks.py): a matched
-        # answer is this world's class, any other outcome changes no class.
-        for crop_id, row in rows.items():
-            if row['outcome'] == 'matched':
-                world.doc(crop_id).update(
-                    class_id=row['class_id_hint'], class_name=row['class_name'], class_source='vlm'
-                )
-        return len(rows)
+    async def names_of_run(ids: Any, run_id: uuid.UUID) -> dict[str, str | None]:
+        return {
+            i: row['class_name']
+            for i in ids
+            if (row := world.assist_answers.get(i)) is not None and row['run_id'] == run_id
+        }
 
-    from src.services.curation import vlm_class_batch
-    from src.services.curation.assist import chunk
-    from src.services.curation.assist_loop import audit
+    from src.services.curation.assist_loop import evaluate, node_step
 
-    monkeypatch.setattr(
-        vlm_class_batch,
-        'derived_photo',
-        lambda p: DerivedPhoto(p.image_id, f'/data/{p.image_id}.jpg'),
-    )
-    monkeypatch.setattr(chunk, 'read_crops', read_crops)
-    monkeypatch.setattr(chunk, 'write_vlm_opinions', write_opinions)
-    monkeypatch.setattr(audit, 'read_crops', read_crops)
+    seams = DocSeams(lambda: world.os.docs(ITEMS))
+    world.assist_answers = seams.assist_answers
     world.write_double = written
     world.written_by_double = written_by
-    monkeypatch.setattr(propagate, '_write_recorded', written)
-    monkeypatch.setattr(propagate, '_written_by', written_by)
+    world.patches = [
+        *seams.patches(),
+        (node_step, 'fetch_embeddings', embeddings),
+        (evaluate, 'class_names_of_run', names_of_run),
+        (propagate, '_write_recorded', written),
+        (propagate, '_written_by', written_by),
+    ]
+    for module, name, value in world.patches:
+        monkeypatch.setattr(module, name, value)
     return world
 
 
@@ -575,11 +660,9 @@ async def build_deps(
         prompt_pack_revision=None,
     )
     deps = LoopDeps(
-        opensearch=world.os,
         reader=reader,
-        embedding_field='pe_embedding',
+        space=None,  # type: ignore[arg-type]  # the embeddings are the world's (see make_world)
         asker=VlmAsker(
-            world.os,
             ctx,
             meta,
             images_per_call=lp.images_per_call,
@@ -591,7 +674,6 @@ async def build_deps(
             record,
             budget,
             AuditJudge(
-                world.os,
                 await class_context(judge, revision=None),
                 images_per_call=lp.images_per_call,
                 semaphore=asyncio.Semaphore(vlm_concurrency),
@@ -624,7 +706,7 @@ async def drive(
     vlm_concurrency: int = 4,
     scope: PartitionScope | None = None,
     clock: Callable[[], float] | None = None,
-    wrap_reader: Callable[[PartitionReader], RootReader] | None = None,
+    wrap_reader: Callable[[WorldReader], RootReader] | None = None,
     audit: AuditParams | None = None,
     judge: FakeVlm | None = None,
     audit_max_crops: int = 500,
@@ -645,9 +727,9 @@ async def drive(
     engine = create_async_engine(env.pg.url('app'), poolclass=NullPool)
     binding = ExitStack()
     binding.enter_context(env.bound(engine))
-    # two worlds in one test: each slice writes into its own world's documents
-    binding.enter_context(patch.object(propagate_module, '_write_recorded', world.write_double))
-    binding.enter_context(patch.object(propagate_module, '_written_by', world.written_by_double))
+    # two worlds in one test: each slice reads and writes its own world's documents
+    for module, name, value in world.patches:
+        binding.enter_context(patch.object(module, name, value))
     try:
         sessions = await env.sessions_for(engine)
         async with sessions() as session:

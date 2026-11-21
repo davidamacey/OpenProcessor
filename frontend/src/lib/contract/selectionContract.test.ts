@@ -59,12 +59,13 @@ describe('selection responses', () => {
     expect(Object.keys(local).sort()).toEqual(props('LabelOpAccepted'));
   });
 
-  it('exclude / unexclude carry updated_ids and errors', () => {
+  it('exclude / unexclude carry updated_ids, errors and the operation', () => {
     const local = {
       excluded: true,
       unexcluded: true,
       updated_ids: true,
       errors: true,
+      op_id: true,
     } satisfies Record<keyof SelectionExcludeResult, true>;
     const served = new Set([
       ...props('BatchExcludeResponse'),

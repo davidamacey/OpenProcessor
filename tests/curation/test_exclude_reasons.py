@@ -62,9 +62,9 @@ class _Recorder:
     def __init__(self) -> None:
         self.calls: list[tuple[list[str], str]] = []
 
-    async def exclude(self, ids: Any, *, reason: str) -> ExclusionResult:
+    async def exclude(self, ids: Any, *, reason: str, target: str) -> ExclusionResult:
         self.calls.append((list(ids), reason))
-        return ExclusionResult(list(ids), [])
+        return ExclusionResult(list(ids), [], 'op-1')
 
 
 @pytest.fixture
@@ -90,5 +90,5 @@ def test_every_served_reason_is_accepted_and_recorded(reason: str, recorder: _Re
         f'{BASE}/crops/batch_exclude', json={'crop_ids': ['a'], 'reason': reason}
     )
     assert resp.status_code == 200, resp.text
-    assert resp.json() == {'excluded': 1, 'updated_ids': ['a'], 'errors': 0}
+    assert resp.json() == {'excluded': 1, 'updated_ids': ['a'], 'errors': 0, 'op_id': 'op-1'}
     assert recorder.calls == [(['a'], reason)]

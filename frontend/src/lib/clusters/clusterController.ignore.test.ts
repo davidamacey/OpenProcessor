@@ -46,6 +46,7 @@ describe('ignoreSelected / undoIgnore', () => {
       excluded: 1,
       updated_ids: [],
       errors: 0,
+      op_id: null,
     });
     const successSpy = vi.spyOn(toastStore, 'success').mockImplementation(() => 'x');
     const a = crop('a');
@@ -68,6 +69,7 @@ describe('ignoreSelected / undoIgnore', () => {
       excluded: 1,
       updated_ids: [],
       errors: 0,
+      op_id: null,
     });
     const successSpy = vi.spyOn(toastStore, 'success').mockImplementation(() => 'x');
     const a = crop('a');
@@ -85,11 +87,13 @@ describe('ignoreSelected / undoIgnore', () => {
       excluded: 1,
       updated_ids: [],
       errors: 0,
+      op_id: null,
     });
     vi.mocked(unexcludeCrops).mockResolvedValue({
       unexcluded: 1,
       updated_ids: [],
       errors: 0,
+      op_id: null,
     });
     vi.spyOn(toastStore, 'success').mockImplementation(() => 'x');
     const successSpy = vi.spyOn(toastStore, 'success').mockImplementation(() => 'x');
@@ -128,11 +132,13 @@ describe('ignoreSelected / undoIgnore', () => {
       excluded: 1,
       updated_ids: [],
       errors: 0,
+      op_id: null,
     });
     vi.mocked(unexcludeCrops).mockResolvedValue({
       unexcluded: 1,
       updated_ids: [],
       errors: 0,
+      op_id: null,
     });
     vi.spyOn(toastStore, 'success').mockImplementation(() => 'x');
     const a = crop('a');
@@ -178,6 +184,7 @@ describe('ignoreSelected / undoIgnore', () => {
       excluded: 1,
       updated_ids: [],
       errors: 0,
+      op_id: null,
     });
     vi.mocked(unexcludeCrops).mockRejectedValue(new Error('unexclude down'));
     vi.spyOn(toastStore, 'success').mockImplementation(() => 'x');

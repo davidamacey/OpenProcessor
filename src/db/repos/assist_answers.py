@@ -25,12 +25,14 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class StoredAnswer:
-    """The columns of a stored row a box write keeps or merges: the run and the box entries."""
+    """The columns of a stored row a box write keeps or merges (the run and the box entries) and the
+    class the answer named."""
 
     analyser_id: int
     run_id: uuid.UUID
     run_created_at: dt.datetime
     box_attributes: list[dict[str, Any]]
+    class_name: str | None = None
 
 
 async def stored_answers(
@@ -48,11 +50,12 @@ async def stored_answers(
             AssistAnswer.run_id,
             AssistAnswer.run_created_at,
             AssistAnswer.box_attributes,
+            AssistAnswer.class_name,
         ).where(any_of(AssistAnswer.item_key, wanted))
     )
     return {
         r.item_key: StoredAnswer(
-            r.analyser_id, r.run_id, r.run_created_at, list(r.box_attributes or [])
+            r.analyser_id, r.run_id, r.run_created_at, list(r.box_attributes or []), r.class_name
         )
         for r in rows
     }

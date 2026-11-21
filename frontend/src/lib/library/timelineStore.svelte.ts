@@ -7,6 +7,7 @@
 import type { LibraryFilter, PhotoTile, TimelineBucket } from '$contracts/ts/libraryWire';
 import {
   TIMELINE_PAGE_LIMIT,
+  type TimelineOrder,
   getTimelineBuckets,
   getTimelinePhotos,
 } from '$lib/api_library';
@@ -51,10 +52,14 @@ export class TimelineStore {
   sections = $state.raw<Record<string, TimelineSection>>({});
 
   #filter: LibraryFilter;
+  #order: TimelineOrder | undefined;
   #ctrl = new AbortController();
 
-  constructor(filter: LibraryFilter = NO_FILTER) {
+  /** `order` is the served order inside each month (`added` is Recently added); the server's
+   *  default (`taken`) when left out. */
+  constructor(filter: LibraryFilter = NO_FILTER, order?: TimelineOrder) {
     this.#filter = filter;
+    this.#order = order;
   }
 
   /** The filter the timeline shows. */
@@ -154,7 +159,13 @@ export class TimelineStore {
     try {
       do {
         const page = await getTimelinePhotos(
-          { ...this.#filter, bucket: key, cursor, limit: TIMELINE_PAGE_LIMIT },
+          {
+            ...this.#filter,
+            bucket: key,
+            cursor,
+            limit: TIMELINE_PAGE_LIMIT,
+            ...(this.#order ? { order: this.#order } : {}),
+          },
           this.#ctrl.signal,
         );
         photos.push(...page.photos);

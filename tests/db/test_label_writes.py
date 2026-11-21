@@ -314,6 +314,74 @@ def test_exclude_and_restore_flip_the_state_and_a_second_restore_writes_nothing(
     assert not seeded.excluded(0)
 
 
+def _excluded_reason(seeded: Seeded, n: int) -> str | None:
+    with psycopg.connect(seeded.pg.conninfo('super'), autocommit=True) as conn:
+        row = conn.execute(
+            'SELECT excluded, excluded_reason FROM item_state WHERE item_key = %s',
+            (seeded.items[n],),
+        ).fetchone()
+    assert row is not None
+    return row[1] if row[0] else None
+
+
+def test_undo_of_a_restore_brings_back_the_reason_it_had(seeded: Seeded) -> None:
+    left = asyncio.run(exclude_items(seeded.crops[:2], reason='left_out_of_training'))
+    assert left.op_id is not None
+    back = asyncio.run(restore_items(seeded.crops[:2]))
+    assert back.op_id is not None
+    assert [_excluded_reason(seeded, n) for n in range(2)] == [None, None]
+
+    asyncio.run(undo.restore_op(back.op_id))
+
+    assert [_excluded_reason(seeded, n) for n in range(3)] == [
+        'left_out_of_training',
+        'left_out_of_training',
+        None,
+    ]
+
+
+def test_undo_of_a_second_exclude_keeps_the_first_reason(seeded: Seeded) -> None:
+    asyncio.run(exclude_items(seeded.crops[:1], reason='blurry'))
+    second = asyncio.run(exclude_items(seeded.crops[:1], reason='left_out_of_training'))
+    assert second.op_id is not None
+    assert _excluded_reason(seeded, 0) == 'left_out_of_training'
+
+    asyncio.run(undo.restore_op(second.op_id))
+
+    assert _excluded_reason(seeded, 0) == 'blurry'
+
+
+def test_the_history_lists_an_exclude_and_a_restore_and_counts_what_they_wrote(
+    seeded: Seeded,
+) -> None:
+    from src.services.curation.label_ops.views import list_label_ops
+
+    left = asyncio.run(exclude_items(seeded.crops[:2], reason='left_out_of_training'))
+    back = asyncio.run(restore_items(seeded.crops[:1], target='selection'))
+
+    served = asyncio.run(list_label_ops(limit=10, undoable_only=True, after=None))['items']
+
+    by_id = {op['op_id']: op for op in served}
+    assert [op['op_id'] for op in served] == [back.op_id, left.op_id], 'newest first'
+    assert by_id[left.op_id]['kind'] == 'exclude'
+    assert by_id[left.op_id]['reason'] == 'left_out_of_training'
+    assert (by_id[left.op_id]['selected'], by_id[left.op_id]['count']) == (2, 2)
+    assert (by_id[left.op_id]['current'], by_id[left.op_id]['target']) == (2, 'crop_ids')
+    assert by_id[back.op_id]['kind'] == 'unexclude'
+    assert (by_id[back.op_id]['count'], by_id[back.op_id]['target']) == (1, 'selection')
+
+    assert back.op_id is not None
+    asyncio.run(undo.restore_op(back.op_id))
+    after = asyncio.run(list_label_ops(limit=10, undoable_only=True, after=None))['items']
+    assert [op['op_id'] for op in after] == [left.op_id], 'an undone operation is not undoable'
+
+
+def test_an_act_that_wrote_nothing_has_no_operation_to_undo(seeded: Seeded) -> None:
+    nothing = asyncio.run(restore_items(seeded.crops[:1]))
+    assert nothing.changed == []
+    assert nothing.op_id is None
+
+
 def test_a_dismissal_hides_the_item_from_review_and_an_undismissal_returns_it(
     seeded: Seeded,
 ) -> None:

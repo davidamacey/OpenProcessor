@@ -22,6 +22,10 @@ const NOT_ON_BAR = [
   'review_tab',
   'include_test',
   'include_excluded',
+  // the export page's training-set section owns these
+  'detector_id',
+  'excluded_reason',
+  'in_training_set',
   // route-only item scopes with their own controls
   'class_source',
   'classifier_conf_lt',

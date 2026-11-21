@@ -155,7 +155,16 @@ describe('class identity is by name on the list routes', () => {
       near_dup_group: 'g1',
       audit_outcome: ['both_wrong'],
     } satisfies Required<
-      Omit<ItemFilterQuery, 'open_vocab_set' | 'source_prompt' | 'region_text_match'>
+      Omit<
+        ItemFilterQuery,
+        | 'open_vocab_set'
+        | 'source_prompt'
+        | 'region_text_match'
+        // the export page's training-set section sends these to /crops itself
+        | 'detector_id'
+        | 'in_training_set'
+        | 'excluded_reason'
+      >
     >;
     const f = stub({ items: [], total: 0 });
     await getClusters(every);

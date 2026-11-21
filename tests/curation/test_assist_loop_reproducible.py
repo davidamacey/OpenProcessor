@@ -6,14 +6,15 @@ event log; a different seed draws a different sample.
 from __future__ import annotations
 
 import random
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
 
 from curation.assist_loop_fakes import FakeVlm, World, drive, make_world
-from curation.query_fakes import QueryFakeOpenSearch
 from src.config.curation_accessors import base_curation_config
+from src.services.curation.assist_loop import splitter
 from src.services.curation.assist_loop.splitter import SplitResult, fetch_embeddings, split_node
 
 
@@ -126,21 +127,38 @@ async def test_members_without_an_embedding_are_unplaced_not_guessed() -> None:
     assert sorted(i for child in result.children for i in child) == sorted(vectors)
 
 
-async def test_fetch_embeddings_reads_the_given_vector_field() -> None:
-    field = 'item_vec'
-    fake = QueryFakeOpenSearch(
-        {
-            ITEMS: {
-                'a': {'crop_id': 'a', field: [1.0, 0.0]},
-                'b': {'crop_id': 'b', field: [0.0, 1.0]},
-                'c': {'crop_id': 'c'},
-            }
-        }
-    )
+async def test_fetch_embeddings_reads_the_vectors_of_the_space_by_item_key(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    seen: dict[str, Any] = {}
 
-    got = await fetch_embeddings(fake, ['a', 'b', 'c', 'missing'], field=field)
+    class _Session:
+        async def __aenter__(self) -> _Session:
+            return self
 
-    assert got == {'a': [1.0, 0.0], 'b': [0.0, 1.0]}
+        async def __aexit__(self, *_exc: object) -> None:
+            return None
+
+    async def keys(_session: Any, _project: Any, ids: Any) -> dict[str, int]:
+        seen['ids'] = list(ids)
+        return {'a': 11, 'b': 12, 'c': 13}
+
+    async def vectors(_session: Any, _project: Any, **kw: Any) -> dict[int, Any]:
+        seen['read'] = kw
+        return {11: np.array([1.0, 0.0]), 12: np.array([0.0, 1.0])}  # 'c' has no vector
+
+    monkeypatch.setattr(splitter, 'current_project_id', lambda: 'p')
+    monkeypatch.setattr(splitter, 'async_session_factory', lambda: _Session)
+    monkeypatch.setattr(splitter, 'project_tx', lambda *_a: _Session())
+    monkeypatch.setattr(splitter, 'item_keys_by_crop_id', keys)
+    monkeypatch.setattr(splitter, 'read_vectors_by_keys', vectors)
+    space = SimpleNamespace(vector_table='vec.v1_item_x', dim=2)
+
+    got = await fetch_embeddings(['a', 'b', 'c', 'missing'], space=space)  # type: ignore[arg-type]
+
+    assert sorted(got) == ['a', 'b']
+    assert got['a'].tolist() == [1.0, 0.0]
+    assert seen['read'] == {'table': 'vec.v1_item_x', 'dim': 2, 'keys': [11, 12, 13]}
 
 
 # ---------------------------------------------------------------- the whole loop

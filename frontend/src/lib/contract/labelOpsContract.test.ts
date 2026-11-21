@@ -29,6 +29,7 @@ const CASES: [string, string[]][] = [
       class_name: true,
       target_cluster_uid: true,
       label_source: true,
+      reason: true,
       target: true,
       selected: true,
       count: true,

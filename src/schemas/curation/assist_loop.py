@@ -404,7 +404,6 @@ class LoopRollbackResponse(BaseModel):
     matched: int = Field(description='Items the loop wrote that no rollback restored yet.')
     restored: int = Field(description='Restored, or that a dry run would restore.')
     kept_changed: int = Field(description='Left as they are: changed by someone since.')
-    conflicts: int
 
 
 __all__ = [

@@ -37,7 +37,7 @@ VIEWS = [
     ('timeline', LIBRARY_URL, _full, '[data-testid=photo-tile]', None),
     ('timeline-empty', LIBRARY_URL, _empty, '[data-testid=empty-state]', None),
     ('timeline-selecting', LIBRARY_URL, _selecting, '[data-testid=photo-tile]', _select),
-    ('screen-to-come', f'{LIBRARY_URL}/albums', _full, '[data-testid=empty-state]', None),
+    ('no-such-page', f'{LIBRARY_URL}/no-such-page', _full, '[data-testid=empty-state]', None),
 ]
 
 

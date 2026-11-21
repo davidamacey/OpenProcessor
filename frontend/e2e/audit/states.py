@@ -205,8 +205,8 @@ def _library_views() -> list[View]:
             ),
         ),
         View(
-            'library-screen-to-come',
-            f'{data.LIBRARY_URL}/albums',
+            'library-no-such-page',
+            f'{data.LIBRARY_URL}/no-such-page',
             (State('full', full, '[data-testid=empty-state]'),),
         ),
         View(
@@ -511,9 +511,667 @@ def _viewer_views() -> list[View]:
     ]
 
 
+def _metadata_report_views() -> list[View]:
+    """The metadata report (lane L-F0), on `library/stub_data.py`."""
+    data = _load('library.stub_data')
+    ready = '[data-testid=report-stats]'
+
+    def full(stub: Any) -> None:
+        data.serve_report(stub)
+
+    def empty(stub: Any) -> None:
+        data.serve_report(
+            stub,
+            data.metadata_report(cameras=0, undated=0, unreadable=0, with_location=0, tracks=0),
+        )
+
+    def many(stub: Any) -> None:
+        cameras = [data.camera_row(i, serial_suffix=f'{i:04d}') for i in range(60)]
+        data.serve_report(stub, data.metadata_report(cameras=0) | {'cameras': cameras})
+
+    def held(*, fail: bool) -> Serve:
+        def run(stub: Any) -> None:
+            full(stub)
+
+            def handle(route: Any) -> None:
+                if fail:
+                    route.fulfill(
+                        status=500,
+                        content_type='application/json',
+                        body='{"detail": "The metadata report could not be read. Try again."}',
+                    )
+
+            stub.page.route('**/library/metadata/report', handle)
+
+        return run
+
+    return [
+        View(
+            'library-metadata',
+            f'{data.LIBRARY_URL}/metadata',
+            (
+                State('full', full, ready),
+                State('empty', empty, '[data-testid=empty-state]'),
+                State('many', many, ready),
+                State('loading', held(fail=False), '[data-testid=report-loading]'),
+                State('failed', held(fail=True), '[data-testid=error-state]'),
+            ),
+        ),
+    ]
+
+
+def _project_link_views() -> list[View]:
+    """The create dialog, the switcher and the workspace details link (lane L-F5)."""
+    links = _load('test_library_project_links')
+
+    by_id = {v[0]: v for v in links.VIEWS}
+    create = by_id['create-dialog']
+    details = by_id['workspace-details-held']
+    return [
+        View(
+            'create-dialog',
+            create[1],
+            (
+                State('full', create[2], create[3], create[4]),
+                State('failed', create[2], create[3], links.refuse_create),
+            ),
+        ),
+        View('switcher', by_id['switcher'][1], (State('full', *by_id['switcher'][2:]),)),
+        View(
+            'workspace-details-links',
+            details[1],
+            (
+                State('full', details[2], details[3], details[4]),
+                State('empty', links.serve_not_held, details[3], links.open_details),
+            ),
+        ),
+    ]
+
+
+def _people_views() -> list[View]:
+    """The people screens (lane L-PF), on `library/people_stub.py`: the People grid, a person's
+    page with its photos and faces, the "same person?" review, and their dialogs."""
+    data = _load('library.people_stub')
+    base = '/p/holiday/library/people'
+    ana = f'{base}/person-000'
+
+    def serve(**kw: Any) -> Serve:
+        return lambda stub: data.serve_people(stub, **kw)
+
+    def degraded(pattern: str, *, fail: bool, **kw: Any) -> Serve:
+        """Only the reads matching `pattern` wait forever or answer 500, so the shell mounts and
+        the screen's own skeleton or failure shows."""
+
+        def run(stub: Any) -> None:
+            data.serve_people(stub, **kw)
+
+            def handle(route: Any) -> None:
+                if not re.search(pattern, urlparse(route.request.url).path):
+                    route.fallback()
+                elif fail:
+                    route.fulfill(
+                        status=500,
+                        content_type='application/json',
+                        body='{"detail": "The people could not be read. Try again in a moment."}',
+                    )
+
+            stub.page.route(f'**{stub.api_prefix}/**', handle)
+
+        return run
+
+    def open_menu(page: Any, item: str | None = None) -> None:
+        page.get_by_test_id('person-menu').click()
+        if item:
+            page.get_by_test_id(f'person-menu-{item}').click()
+        else:
+            page.get_by_role('menu').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def choose_two(page: Any) -> None:
+        page.get_by_test_id('people-select').click()
+        for name in ('Ana', 'Bruno'):
+            page.get_by_role('button', name=f'Select {name}').first.click()
+        page.get_by_test_id('people-bulk').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def merge_dialog(page: Any) -> None:
+        choose_two(page)
+        page.get_by_test_id('people-bulk-merge').click()
+        page.get_by_role('dialog').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def rename(page: Any) -> None:
+        open_menu(page, 'rename')
+        page.get_by_role('dialog').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def forget(page: Any) -> None:
+        open_menu(page, 'forget')
+        page.get_by_test_id('forget-counts').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def review_all(page: Any) -> None:
+        page.get_by_role('radio', name='All at once').click()
+        page.get_by_test_id('faces-grid').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def choose_faces(page: Any) -> None:
+        for i in range(2):
+            page.get_by_test_id('face-tile').nth(i).get_by_role('button').first.click()
+        page.get_by_test_id('faces-bar').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    tile, photo, face = 'person-tile', 'photo-tile', 'face-tile'
+
+    def ready(testid: str) -> str:
+        return f'[data-testid={testid}]'
+
+    failed = '[data-testid=error-state]'
+    empty = '[data-testid=empty-state]'
+    return [
+        View(
+            'library-people',
+            base,
+            (
+                State('full', serve(), ready(tile)),
+                State('empty', serve(n_people=0), empty),
+                State('many', serve(n_people=400), ready(tile)),
+                State(
+                    'loading',
+                    degraded(r'/library/people$', fail=False),
+                    ready('people-loading'),
+                ),
+                State('failed', degraded(r'/library/people$', fail=True), failed),
+            ),
+        ),
+        View(
+            'library-people-choosing',
+            base,
+            (State('full', serve(), ready(tile), choose_two),),
+        ),
+        View(
+            'library-people-merge',
+            base,
+            (State('full', serve(), ready(tile), merge_dialog),),
+        ),
+        View(
+            'library-person',
+            ana,
+            (
+                State('full', serve(), ready(photo)),
+                State('empty', _no_photos(data), empty),
+                State('loading', degraded(r'/people/person-000$', fail=False)),
+                State('failed', degraded(r'/people/person-000$', fail=True), failed),
+            ),
+        ),
+        View('library-person-menu', ana, (State('full', serve(), ready(photo), open_menu),)),
+        View('library-person-rename', ana, (State('full', serve(), ready(photo), rename),)),
+        View(
+            'library-person-forget',
+            ana,
+            (State('full', serve(kept_photos=5), ready(photo), forget),),
+        ),
+        View(
+            'library-person-faces',
+            f'{ana}?tab=faces',
+            (
+                State('full', serve(), ready(face)),
+                State('empty', serve(faces_per=0), empty),
+                State('many', serve(faces_per=200), ready(face)),
+                State(
+                    'loading',
+                    degraded(r'/people/person-000/faces$', fail=False),
+                    ready('faces-loading'),
+                ),
+                State('failed', degraded(r'/people/person-000/faces$', fail=True), failed),
+            ),
+        ),
+        View(
+            'library-person-faces-choosing',
+            f'{ana}?tab=faces',
+            (State('full', serve(), ready(face), choose_faces),),
+        ),
+        View(
+            'library-person-review',
+            f'{ana}/review',
+            (
+                State('full', serve(), ready('review-yes')),
+                State('empty', serve(suggested=0), empty),
+                State(
+                    'loading',
+                    degraded(r'/people/person-000/suggestions$', fail=False),
+                    ready('review-loading'),
+                ),
+                State(
+                    'failed',
+                    degraded(r'/people/person-000/suggestions$', fail=True),
+                    failed,
+                ),
+            ),
+        ),
+        View(
+            'library-person-review-all',
+            f'{ana}/review',
+            (State('full', serve(), ready('review-yes'), review_all),),
+        ),
+    ]
+
+
+def _no_photos(data: Any) -> Serve:
+    def run(stub: Any) -> None:
+        data.serve_people(stub).person('Ana').photo_count = 0
+
+    return run
+
+
+def _collection_views() -> list[View]:
+    """Albums, smart albums and the rule builder, keywords, Recently added, Duplicates, Hidden,
+    Archived and Trash (lane L-F2), on `library/collections_stub.py`."""
+    library_dir = str(E2E_DIR / 'stubbed' / 'library')
+    if library_dir not in sys.path:
+        sys.path.insert(0, library_dir)
+    stub_mod = _load('collections_stub')
+    url = _load('library.stub_data').LIBRARY_URL
+    tile = '[data-testid=photo-tile]'
+    served = 'The list could not be read. Try again in a moment.'
+
+    def serve(**kw: Any) -> Serve:
+        return lambda stub: stub_mod.serve_collections(stub, **kw)
+
+    def held(reads: str, *, fail: bool, serve_with: Serve | None = None) -> Serve:
+        # Only the reads matching `reads` wait or fail, so the shell mounts and the screen's
+        # own skeleton or failure shows.
+        def run(stub: Any) -> None:
+            (serve_with or serve())(stub)
+
+            def handle(route: Any) -> None:
+                if fail:
+                    route.fulfill(
+                        status=500,
+                        content_type='application/json',
+                        body=f'{{"detail": "{served}"}}',
+                    )
+
+            stub.page.route(re.compile(reads), handle)
+
+        return run
+
+    def emptied(attr: str | None = None, **kw: Any) -> Serve:
+        def run(stub: Any) -> None:
+            c = stub_mod.serve_collections(stub, **kw)
+            if attr:
+                getattr(c, attr).clear()
+
+        return run
+
+    def many(attr: str, make: Callable[[int], dict[str, Any]], n: int) -> Serve:
+        def run(stub: Any) -> None:
+            c = stub_mod.serve_collections(stub)
+            setattr(c, attr, [make(i) for i in range(n)])
+
+        return run
+
+    def states(
+        ready: str,
+        empty_ready: str,
+        loading_ready: str,
+        reads: str,
+        *,
+        empty: Serve,
+        full: Serve | None = None,
+        many_state: State | None = None,
+    ) -> tuple[State, ...]:
+        base = full or serve()
+        return (
+            State('full', base, ready),
+            State('empty', empty, empty_ready),
+            State('loading', held(reads, fail=False, serve_with=base), loading_ready),
+            State('failed', held(reads, fail=True, serve_with=base), '[data-testid=error-state]'),
+            *([many_state] if many_state else []),
+        )
+
+    # Only the API's reads: the page's own address must still load.
+    API_READS = r'/curation/projects/[^/]+'
+    timeline = API_READS + r'/library/timeline/'
+    empty_state = '[data-testid=empty-state]'
+    photo_list = {'loading_ready': '[data-testid=timeline-loading]', 'reads': timeline}
+
+    def photo_states(**kw: Any) -> tuple[State, ...]:
+        return states(
+            tile,
+            empty_state,
+            empty=emptied(total=0),
+            many_state=State('many', serve(total=20_000, n_months=40), tile),
+            **photo_list,
+            **kw,
+        )
+
+    def key(i: int) -> dict[str, Any]:
+        return stub_mod.keyword(f'k-{i}', f'Keyword {i}', None, f'Keyword {i}', i * 7)
+
+    def album(i: int) -> dict[str, Any]:
+        return stub_mod.album(f'a-{i}', f'Album number {i}', i * 3)
+
+    def smart_new_failed(stub: Any) -> None:
+        stub_mod.serve_collections(stub)
+        stub.on('GET', r'/library/rules/schema$', (500, {'detail': 'The rules could not be read.'}))
+
+    def nested_rule(page: Any) -> None:
+        page.get_by_test_id('add-group').first.click()
+        page.get_by_test_id('add-test').first.click()
+
+    def selecting_trash(page: Any) -> None:
+        page.get_by_test_id('trash-photo').first.click()
+        page.get_by_test_id('restore').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    grid = '[data-testid=collections-grid]'
+    grid_loading = '[data-testid=collections-loading]'
+    trash_many = State(
+        'many',
+        many('trash', lambda i: stub_mod.trash_tile(i, 30 - i % 30), 300),
+        '[data-testid=trash-grid]',
+    )
+    dup = stub_mod.serve_duplicates
+
+    return [
+        View(
+            'library-albums',
+            f'{url}/albums',
+            states(
+                grid,
+                empty_state,
+                grid_loading,
+                API_READS + r'/library/albums(\?|$)',
+                empty=emptied('albums'),
+                many_state=State('many', many('albums', album, 80), grid),
+            ),
+        ),
+        View(
+            'library-album',
+            f'{url}/albums/a-portugal',
+            photo_states(),
+        ),
+        View('library-favourites', f'{url}/albums/favourites', photo_states()),
+        View(
+            'library-smart-albums',
+            f'{url}/smart-albums',
+            states(
+                grid,
+                empty_state,
+                grid_loading,
+                API_READS + r'/library/smart_albums(\?|$)',
+                empty=emptied('smart_albums'),
+            ),
+        ),
+        View('library-smart-album', f'{url}/smart-albums/s-summer', photo_states()),
+        View(
+            'library-smart-album-new',
+            f'{url}/smart-albums/new',
+            (
+                State('full', serve(), '[data-testid=rule-condition]'),
+                State(
+                    'loading',
+                    held(API_READS + r'/library/rules/schema', fail=False),
+                    '[data-testid=rule-loading]',
+                ),
+                State('failed', smart_new_failed, '[data-testid=error-state]'),
+            ),
+        ),
+        View(
+            'library-smart-album-nested',
+            f'{url}/smart-albums/new',
+            (State('full', serve(), '[data-testid=rule-condition]', nested_rule),),
+        ),
+        View(
+            'library-smart-album-edit',
+            f'{url}/smart-albums/s-summer?edit',
+            (State('full', serve(), '[data-testid=preview-count]'),),
+        ),
+        View(
+            'library-keywords',
+            f'{url}/keywords',
+            states(
+                '[data-testid=keyword-tree]',
+                empty_state,
+                '[data-testid=keywords-loading]',
+                API_READS + r'/library/keywords(\?|$)',
+                empty=emptied('keywords'),
+                many_state=State('many', many('keywords', key, 120), '[data-testid=keyword-tree]'),
+            ),
+        ),
+        View(
+            'library-keyword-photos',
+            f'{url}/keywords?keyword=Travel%2FPortugal',
+            photo_states(),
+        ),
+        View('library-recent', f'{url}/recent', photo_states()),
+        View('library-hidden', f'{url}/hidden', photo_states()),
+        View('library-archived', f'{url}/archived', photo_states()),
+        View(
+            'library-trash',
+            f'{url}/trash',
+            states(
+                '[data-testid=trash-grid]',
+                empty_state,
+                '[data-testid=trash-loading]',
+                API_READS + r'/library/trash(\?|$)',
+                empty=emptied('trash'),
+                many_state=trash_many,
+            ),
+        ),
+        View(
+            'library-trash-selecting',
+            f'{url}/trash',
+            (State('full', serve(), '[data-testid=trash-grid]', selecting_trash),),
+        ),
+        View(
+            'library-duplicates',
+            f'{url}/duplicates',
+            (
+                State('full', dup, '[data-testid=duplicate-groups]'),
+                State('empty', lambda stub: dup(stub, groups=[]), empty_state),
+                State(
+                    'loading',
+                    _degraded(dup, fail=False),
+                    '[data-testid=duplicates-loading]',
+                ),
+                State('failed', _degraded(dup, fail=True), '[data-testid=error-state]'),
+            ),
+        ),
+    ]
+
+
+def _places_search_views() -> list[View]:
+    """Places, the map, the tracks, one track and Search (lane L-F3), on
+    `library/stub_places_search.py`."""
+    data = _load('library.stub_data')
+    stubs = _load('library.stub_places_search')
+    places = f'{data.LIBRARY_URL}/places'
+    search = f'{data.LIBRARY_URL}/search'
+
+    def serving(*serves: Serve) -> Serve:
+        def run(stub: Any) -> None:
+            data.serve_library(stub)
+            for serve in serves:
+                serve(stub)
+
+        return run
+
+    def held(base: Serve, pattern: str, *, fail: bool) -> Serve:
+        # Only the screen's own reads wait or fail, so the shell mounts and the screen's own
+        # skeleton or failure shows.
+        def run(stub: Any) -> None:
+            base(stub)
+            stubs.hold(stub, pattern, fail=fail)
+
+        return run
+
+    def empty_page(key: str, **rest: Any) -> Serve:
+        body = {'next_cursor': None, 'total': 0, 'total_capped': False, 'total_unknown': False}
+        return lambda stub: stub.on('GET', rf'/library/{key}$', {**body, **rest})
+
+    def typing(page: Any) -> None:
+        page.get_by_test_id('search-input').fill('por')
+        suggestions = page.get_by_role('listbox', name='Suggestions')
+        suggestions.get_by_role('option').first.wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def filters_drawer(page: Any) -> None:
+        # The Filters button exists only at 430 px; at desktop width the facets sit beside the results.
+        button = page.get_by_test_id('open-facets')
+        if button.is_visible():
+            button.click()
+            page.get_by_test_id('drawer').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    # Every screen of the family answers in every state, so a press that moves to another one
+    # (the Places view switch, a card, the sidebar) finds its reads served.
+    family = (stubs.serve_places, stubs.serve_map, stubs.serve_tracks, stubs.serve_search)
+    everything = serving(*family)
+    places_list = '[data-testid=place-card]'
+    canvas = '[data-testid=places-map] canvas'
+
+    def many_places(stub: Any) -> None:
+        serving(*family, lambda s: stubs.serve_places(s, countries=40))(stub)
+
+    def many_results(stub: Any) -> None:
+        serving(*family, lambda s: stubs.serve_search(s, capped=True))(stub)
+
+    def unlocated_map(stub: Any) -> None:
+        serving(*family, lambda s: stubs.serve_map(s, located=0))(stub)
+
+    def bare_track(stub: Any) -> None:
+        serving(*family, lambda s: stubs.serve_tracks(s, photos=False, points=False))(stub)
+
+    no_places = serving(*family, empty_page('places', level='country', places=[]))
+    no_tracks = serving(*family, empty_page('tracks', tracks=[]))
+
+    return [
+        View(
+            'library-places',
+            places,
+            (
+                State('full', everything, places_list),
+                State(
+                    'empty',
+                    no_places,
+                    '[data-testid=empty-state]',
+                ),
+                State('many', many_places, places_list),
+                State(
+                    'loading',
+                    held(everything, r'/library/places$', fail=False),
+                    '[data-testid=places-loading]',
+                ),
+                State(
+                    'failed',
+                    held(everything, r'/library/places$', fail=True),
+                    '[data-testid=error-state]',
+                ),
+            ),
+        ),
+        View(
+            'library-places-inside',
+            f'{places}?in=country%3APT~Portugal',
+            (State('full', everything, places_list),),
+        ),
+        View(
+            'library-places-map',
+            f'{places}?view=map',
+            (
+                State('full', everything, canvas),
+                State('empty', unlocated_map, '[data-testid=empty-state]'),
+                State(
+                    'loading',
+                    held(everything, r'/map$', fail=False),
+                    '[data-testid=places-map-loading]',
+                ),
+                State('failed', held(everything, r'/map$', fail=True), '[data-testid=error-state]'),
+            ),
+        ),
+        View(
+            'library-places-tracks',
+            f'{places}?view=tracks',
+            (
+                State('full', everything, '[data-testid=track-card]'),
+                State('empty', no_tracks, '[data-testid=empty-state]'),
+                State(
+                    'loading',
+                    held(everything, r'/library/tracks$', fail=False),
+                    '[data-testid=tracks-loading]',
+                ),
+                State(
+                    'failed',
+                    held(everything, r'/library/tracks$', fail=True),
+                    '[data-testid=error-state]',
+                ),
+            ),
+        ),
+        View(
+            'library-track',
+            f'{data.LIBRARY_URL}/tracks/{stubs.TRACK_ID}',
+            (
+                State('full', everything, '[data-testid=track-pin]'),
+                State('empty', bare_track, '[data-testid=track-no-points]'),
+                State(
+                    'loading',
+                    held(everything, r'/library/tracks/[^/]+$', fail=False),
+                    '[data-testid=track-loading]',
+                ),
+                State(
+                    'failed',
+                    held(everything, r'/library/tracks/[^/]+$', fail=True),
+                    '[data-testid=error-state]',
+                ),
+            ),
+        ),
+        View(
+            'library-search',
+            search,
+            (State('empty', everything, '[data-testid=empty-state]'),),
+        ),
+        View(
+            'library-search-results',
+            f'{search}?q=beach',
+            (
+                State('full', everything, '[data-testid=photo-tile]'),
+                State('many', many_results, '[data-testid=photo-tile]'),
+                State(
+                    'loading',
+                    held(everything, r'/library/search$', fail=False),
+                    '[data-testid=search-loading]',
+                ),
+                State(
+                    'failed',
+                    held(everything, r'/library/search$', fail=True),
+                    '[data-testid=error-state]',
+                ),
+            ),
+        ),
+        View(
+            'library-search-filtered',
+            f'{search}?q=beach&camera=Canon+EOS+R5&class=car',
+            (State('full', everything, '[data-testid=photo-tile]'),),
+        ),
+        View(
+            'library-search-no-match',
+            f'{search}?q=nomatch',
+            (State('empty', everything, '[data-testid=empty-state]'),),
+        ),
+        View(
+            'library-search-suggesting',
+            search,
+            (State('full', everything, '[data-testid=empty-state]', typing),),
+        ),
+        View(
+            'library-search-filters',
+            f'{search}?q=beach',
+            (State('full', everything, '[data-testid=photo-tile]', filters_drawer),),
+        ),
+    ]
+
+
 # Frontend lanes append here: View(id, path, (State('full', serve, ready), ...)).
-EXTRA_VIEWS: list[View] = [*_library_views()]
-EXTRA_VIEWS.extend(_viewer_views())
+EXTRA_VIEWS: list[View] = [
+    *_library_views(),
+    *_viewer_views(),
+    *_metadata_report_views(),
+    *_project_link_views(),
+    *_people_views(),
+    *_collection_views(),
+    *_places_search_views(),
+]
 
 
 def all_views() -> list[View]:

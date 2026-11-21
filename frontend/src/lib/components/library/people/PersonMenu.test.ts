@@ -1,0 +1,64 @@
+import { flushSync } from 'svelte';
+import type { Person } from '$contracts/ts/libraryWire';
+import { afterEach, describe, expect, it } from 'vitest';
+import PersonMenu from '$lib/components/library/people/PersonMenu.svelte';
+import { SLOTS } from '$lib/library/slots';
+import { mountUi } from '$lib/test/mountUi';
+
+const person: Person = {
+  person_id: 'p1',
+  name: 'Ana',
+  hidden: false,
+  photo_count: 4,
+  cover_url: null,
+  face_count: 5,
+  suggested_count: 0,
+  state: 'named',
+  revision: 1,
+};
+const noop = () => {};
+
+afterEach(() => {
+  SLOTS['person.menu'].length = 0;
+  document.body.textContent = '';
+});
+
+function open(over: Partial<Person> = {}) {
+  const host = mountUi(PersonMenu, {
+    person: { ...person, ...over },
+    onrename: noop,
+    onhide: noop,
+    onforget: noop,
+  });
+  host.querySelector<HTMLButtonElement>('[data-testid=person-menu]')!.click();
+  flushSync();
+  return [...document.querySelectorAll('[role=menuitem]')].map((e) =>
+    e.textContent?.trim(),
+  );
+}
+
+describe('PersonMenu', () => {
+  it('offers rename, hide and forget, and nothing else while the person.menu slot is empty', () => {
+    expect(open()).toEqual(['Rename', 'Hide from People', 'Forget this person']);
+  });
+
+  it('says what each act does for an unnamed or a hidden person', () => {
+    expect(open({ name: null, hidden: true })).toEqual([
+      'Name this person',
+      'Show in People',
+      'Forget this person',
+    ]);
+  });
+
+  it('adds the items of the person.menu slot before forget, with the person', () => {
+    SLOTS['person.menu'].push((p) => [
+      { id: 'more', label: `More about ${p.name}`, onselect: noop },
+    ]);
+    expect(open()).toEqual([
+      'Rename',
+      'Hide from People',
+      'More about Ana',
+      'Forget this person',
+    ]);
+  });
+});

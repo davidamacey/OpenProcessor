@@ -7,7 +7,11 @@
   import { formatTimestamp } from '$lib/format/date';
   import { plural } from '$lib/format/plural';
   import { humanizeId } from '$lib/humanizeId';
-  import { labelOpSubtitle, labelOpTitle } from '$lib/labelOps/labelOpText';
+  import {
+    labelOpStillLabel,
+    labelOpSubtitle,
+    labelOpTitle,
+  } from '$lib/labelOps/labelOpText';
   import type { LabelOp } from '$lib/types_labelOps';
 
   interface Props {
@@ -35,7 +39,8 @@
         <span class="tabular-nums"
           >{op.count == null ? '—' : plural(op.count, 'item')}</span
         >,
-        <span class="tabular-nums">{formatCount(op.current)}</span> still labeled
+        <span class="tabular-nums">{formatCount(op.current)}</span>
+        {labelOpStillLabel(op)}
       </span>
       <span
         class="rounded border border-line-strong px-1.5 py-0.5 text-meta text-fg-2"

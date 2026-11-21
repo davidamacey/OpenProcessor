@@ -14,8 +14,6 @@ from _embedding_registry_fake import new_space
 from src.clients.occ_upsert import occ_upsert_bulk
 from src.domain.embedding_spaces import Target
 from src.domain.embedding_state import keep_stored_vector_state
-from src.services.curation.assist.slot_write import write_slots
-from src.services.curation.crop_bulk import occ_bulk_human_relabel
 from src.services.curation.item_delete import delete_items
 
 
@@ -66,22 +64,6 @@ def _assert_all_vectors_excluded(client: RecordingClient) -> None:
     assert client.excludes, 'the fetch carried no excludes'
     for excludes in client.excludes:
         assert {NEW_ITEM_FIELD, NEW_BOX_PATH, 'pe_embedding'} <= set(excludes), excludes
-
-
-@pytest.mark.asyncio
-@pytest.mark.usefixtures('flipped')
-async def test_the_human_bulk_relabel_excludes_the_flipped_vectors() -> None:
-    client = RecordingClient()
-    await occ_bulk_human_relabel(client, ['c1'], lambda _s: {'class_id': 2}, writer_id='t')
-    _assert_all_vectors_excluded(client)
-
-
-@pytest.mark.asyncio
-@pytest.mark.usefixtures('flipped')
-async def test_the_worker_bulk_write_excludes_the_flipped_vectors() -> None:
-    client = RecordingClient()
-    await write_slots(client, {'c1': {'run_created_at': '2026-01-01T00:00:00+00:00'}})  # type: ignore[arg-type]
-    _assert_all_vectors_excluded(client)
 
 
 @pytest.mark.asyncio

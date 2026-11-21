@@ -1,19 +1,22 @@
 """The ``segment`` action: re-queue the run's items for the region worker, wait for it.
 
-The worker is a separate process. The run stamps each item it re-queues with its id
-(``region_run_id``, kept as provenance) and how the worker verifies the new boxes
-(``region_run_verify``, cleared by the worker when it writes the item), then sits in
-``waiting_region`` until no item of the run is pending. A validated set is never
-re-queued (the lock rule), so it is not waited for.
+The worker is a separate process. The run stamps each item it re-queues with how the worker
+verifies the new boxes (``region_run_verify``, cleared by the worker when it writes the item), then
+sits in ``waiting_region`` until no item of the run is pending (the region status of its items, read
+from the record in one statement per poll). A validated set is never re-queued (the lock rule), so
+it is not waited for.
 """
 
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
-from src.config import RegionStatus, get_curation_config
-from src.config.region_fields import get_region_fields
+from src.config import RegionStatus
+from src.config.project_context import current_project_id
+from src.db.repos.items import item_keys_by_crop_id
+from src.db.repos.region_results import current_statuses
+from src.db.session import async_session_factory, project_tx
 from src.services.curation.assist.models import SegmentResult
 from src.services.curation.region_requeue import apply_requeue_ids
 
@@ -48,33 +51,33 @@ async def requeue_for_run(
     return queued
 
 
-async def _count(opensearch: AsyncOpenSearch, run_id: str, statuses: list[str]) -> int:
-    F = get_region_fields()
-    query: dict[str, Any] = {
-        'bool': {
-            'filter': [
-                {'term': {'region_run_id': run_id}},
-                {'terms': {F.status: statuses}},
-            ]
-        }
-    }
-    resp = await opensearch.count(index=get_curation_config().items_index, body={'query': query})
-    return int(resp.get('count', 0))
+async def _item_keys(ids: list[str]) -> list[int]:
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        return list((await item_keys_by_crop_id(session, project, ids)).values())
 
 
-async def wait_for_region(
-    ctx: JobContext, opensearch: AsyncOpenSearch, run_id: str, queued: int
-) -> SegmentResult:
-    """Wait until none of the run's ``queued`` items is pending, or the run is cancelled
-    or the wait limit passes (the remainder is reported as ``pending``)."""
-    pending_statuses = [
+async def _statuses(keys: list[int]) -> list[str | None]:
+    """The stored region status of each of the run's items (``None``: no region result yet), in one
+    statement."""
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        return list((await current_statuses(session, keys)).values())
+
+
+async def wait_for_region(ctx: JobContext, ids: list[str], queued: int) -> SegmentResult:
+    """Wait until none of the run's ``ids`` is pending, or the run is cancelled or the wait limit
+    passes (the remainder is reported as ``pending``). ``queued`` is how many the run re-queued."""
+    pending_statuses = {
         RegionStatus.PENDING_DETECTION.value,
         RegionStatus.PENDING_VERIFICATION.value,
-    ]
+    }
+    keys = await _item_keys(ids) if queued else []
     waited = 0.0
     while True:
-        pending = await _count(opensearch, run_id, pending_statuses) if queued else 0
-        failed = await _count(opensearch, run_id, [RegionStatus.DETECTION_FAILED.value])
+        statuses = await _statuses(keys) if queued else []
+        pending = sum(1 for status in statuses if status in pending_statuses)
+        failed = sum(1 for status in statuses if status == RegionStatus.DETECTION_FAILED.value)
         done = max(0, queued - pending)
         await ctx.progress(done, queued, 'waiting_region')
         if pending == 0 or ctx.cancelled() or waited >= WAIT_MAX_S:

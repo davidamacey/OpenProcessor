@@ -166,7 +166,6 @@ describe('AssistLoopController', () => {
       matched: 10,
       restored: b.dry_run ? 9 : 9,
       kept_changed: 1,
-      conflicts: 0,
     }));
     ctl = new AssistLoopController(loopDeps({ rollback }));
     await ctl.load();

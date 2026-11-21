@@ -1,0 +1,134 @@
+<script lang="ts">
+  /**
+   * Duplicates: the groups of photos that are the same picture, largest first, each opening
+   * the near-duplicate group dialog (members, and the "same" or "different" decisions). It
+   * reuses the near-duplicate controller and dialog of the curation screens; the visual
+   * stacks of similar photos are a later chapter's.
+   */
+  import { onMount } from 'svelte';
+  import Button from '$components/ui/Button.svelte';
+  import EmptyState from '$components/ui/EmptyState.svelte';
+  import ErrorState from '$components/ui/ErrorState.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
+  import Skeleton from '$components/ui/Skeleton.svelte';
+  import NearDupGroupModal from '$components/nearDup/NearDupGroupModal.svelte';
+  import { resolveApiUrl } from '$lib/api';
+  import { plural } from '$lib/format/plural';
+  import { createNearDupPageController } from '$lib/nearDup/nearDupPageController.svelte';
+  import type { NearDupGroupSummary } from '$lib/types_nearDup';
+
+  const ctl = createNearDupPageController();
+  let open = $state<NearDupGroupSummary | null>(null);
+
+  onMount(() => {
+    void ctl.showGroups('image', 'dedup');
+    return () => ctl.dispose();
+  });
+
+  async function findDuplicates(): Promise<void> {
+    await ctl.startRun('image', 'full', 'status');
+    await ctl.showGroups('image', 'dedup');
+  }
+</script>
+
+<div class="px-3 pt-4 pb-6 md:px-4" data-testid="duplicates-page">
+  <PageHeader
+    title="Duplicates"
+    description={ctl.groupsLoaded && ctl.groups.length > 0
+      ? `${plural(ctl.groups.length, 'group')}${ctl.hasMore ? ' or more' : ''} of photos that are the same picture.`
+      : undefined}
+  >
+    {#snippet actions()}
+      {#if ctl.groupsLoaded && ctl.groups.length > 0}
+        <Button
+          icon="refresh-cw"
+          loading={ctl.busyLevel !== null}
+          onclick={() => void findDuplicates()}
+          data-testid="find-duplicates">Find duplicates again</Button
+        >
+      {/if}
+    {/snippet}
+  </PageHeader>
+
+  {#if ctl.runMessage}
+    <p class="mb-3 text-body text-fg-2" role="status" data-testid="duplicates-run">
+      {ctl.runMessage}
+    </p>
+  {/if}
+  {#if ctl.runError}
+    <p class="mb-3 text-body text-danger-text" role="alert">{ctl.runError}</p>
+  {/if}
+
+  {#if ctl.groupsError}
+    <ErrorState
+      title="Your duplicates did not load"
+      message={ctl.groupsError}
+      onretry={() => void ctl.loadGroups()}
+    />
+  {:else if !ctl.groupsLoaded}
+    <div class="grid grid-cols-2 gap-4 md:grid-cols-5" data-testid="duplicates-loading">
+      {#each Array.from({ length: 10 }, (_, i) => i) as i (i)}
+        <Skeleton block class="aspect-square" />
+      {/each}
+    </div>
+  {:else if ctl.groups.length === 0}
+    <EmptyState
+      icon="duplicates"
+      title="No duplicates found"
+      description={ctl.emptyReason ??
+        'Photos that are the same picture are grouped here so you can keep one.'}
+    >
+      {#snippet action()}
+        <Button
+          variant="primary"
+          icon="refresh-cw"
+          loading={ctl.busyLevel !== null}
+          onclick={() => void findDuplicates()}>Find duplicates</Button
+        >
+      {/snippet}
+    </EmptyState>
+  {:else}
+    <ul class="grid grid-cols-2 gap-4 md:grid-cols-5" data-testid="duplicate-groups">
+      {#each ctl.groups as g (g.group_id)}
+        <li>
+          <button
+            type="button"
+            class="group flex w-full flex-col gap-2 text-left"
+            aria-label="Open a group of {plural(g.size, 'photo')}"
+            data-testid="duplicate-group"
+            onclick={() => (open = g)}
+          >
+            <img
+              src={resolveApiUrl(g.representative_thumbnail_url)}
+              alt=""
+              loading="lazy"
+              class="aspect-square w-full rounded-card bg-surface-2 object-cover transition duration-200 group-hover:opacity-90"
+            />
+            <span class="text-body text-fg-1 tabular-nums">{plural(g.size, 'photo')}</span
+            >
+          </button>
+        </li>
+      {/each}
+    </ul>
+    {#if ctl.hasMore}
+      <div class="mt-4 flex justify-center">
+        <Button
+          loading={ctl.groupsLoading}
+          onclick={() => void ctl.loadGroups(true)}
+          data-testid="load-more">Show more groups</Button
+        >
+      </div>
+    {/if}
+  {/if}
+</div>
+
+{#if open}
+  {#key open.group_id}
+    <NearDupGroupModal
+      level="image"
+      group={open}
+      onclose={() => (open = null)}
+      ondecided={() => void ctl.showGroups('image', 'dedup')}
+    />
+  {/key}
+{/if}

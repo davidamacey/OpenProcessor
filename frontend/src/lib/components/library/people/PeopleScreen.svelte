@@ -1,0 +1,249 @@
+<script lang="ts">
+  /**
+   * People: the faces of the library grouped into people, one round face each. The order, the
+   * named filter and the counts are the server's. Select people to merge them or hide them;
+   * a person's page is where they are named, reviewed and forgotten.
+   */
+  import { untrack } from 'svelte';
+  import { SvelteSet } from 'svelte/reactivity';
+  import Button from '$components/ui/Button.svelte';
+  import EmptyState from '$components/ui/EmptyState.svelte';
+  import ErrorState from '$components/ui/ErrorState.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
+  import PageShell from '$components/ui/PageShell.svelte';
+  import Skeleton from '$components/ui/Skeleton.svelte';
+  import type { PersonCard } from '$contracts/ts/libraryWire';
+  import { PEOPLE_PAGE_LIMIT, getPeople, startGrouping } from '$lib/api_libraryPeople';
+  import { apiErrorText } from '$lib/api_errors';
+  import { CursorList } from '$lib/components/library/people/cursorList.svelte';
+  import GroupingStatusLine from '$lib/components/library/people/GroupingStatusLine.svelte';
+  import MergePeopleDialog from '$lib/components/library/people/MergePeopleDialog.svelte';
+  import PeopleFilters from '$lib/components/library/people/PeopleFilters.svelte';
+  import SelectionBar, {
+    type BarAct,
+  } from '$lib/components/library/people/SelectionBar.svelte';
+  import PersonTile from '$lib/components/library/people/PersonTile.svelte';
+  import { setPeopleHidden } from '$lib/components/library/people/peopleActs';
+  import {
+    DEFAULT_PEOPLE_FILTER,
+    isNarrowed,
+    type PeopleFilter,
+  } from '$lib/components/library/people/peopleFilter';
+  import { formatTotal } from '$lib/format/count';
+  import { toastStore } from '$stores/toast.svelte';
+
+  let filter = $state<PeopleFilter>(DEFAULT_PEOPLE_FILTER);
+  const list = new CursorList<PersonCard>((cursor, signal) =>
+    getPeople(
+      {
+        include_hidden: filter.includeHidden,
+        named: filter.named,
+        sort: filter.sort,
+        cursor,
+        limit: PEOPLE_PAGE_LIMIT,
+      },
+      signal,
+    ).then((res) => ({ ...res, items: res.people })),
+  );
+  const key = $derived(`${filter.sort}|${filter.named}|${filter.includeHidden}`);
+  $effect(() => {
+    void key;
+    untrack(() => {
+      chosen.clear();
+      void list.load();
+    });
+  });
+  $effect(() => () => list.dispose());
+
+  let selecting = $state(false);
+  const chosen = new SvelteSet<string>();
+  let merging = $state(false);
+  let busy = $state(false);
+  let grouping = $state(false);
+
+  const chosenPeople = $derived(list.items.filter((p) => chosen.has(p.person_id)));
+  const total = $derived(formatTotal(list.total, list.totalCapped, list.totalUnknown));
+  const hideLabel = $derived(chosenPeople.every((p) => p.hidden) ? 'Show' : 'Hide');
+
+  const barActs = $derived<BarAct[]>([
+    {
+      id: 'merge',
+      label: 'Merge',
+      icon: 'merge',
+      disabledReason: chosen.size < 2 ? 'Choose at least two people to merge' : undefined,
+      title: 'Merge the chosen people',
+    },
+    {
+      id: 'hide',
+      label: hideLabel,
+      icon: hideLabel === 'Hide' ? 'eye-off' : 'eye',
+      disabledReason: chosen.size === 0 ? 'Choose people first' : undefined,
+      title:
+        hideLabel === 'Hide'
+          ? 'Hide the chosen people from People'
+          : 'Show the chosen people in People again',
+    },
+  ]);
+
+  function toggle(id: string): void {
+    if (chosen.has(id)) chosen.delete(id);
+    else chosen.add(id);
+  }
+
+  function finish(): void {
+    chosen.clear();
+    selecting = false;
+    void list.load(true);
+  }
+
+  async function hideOrShow(): Promise<void> {
+    busy = true;
+    const ok = await setPeopleHidden(
+      chosenPeople.map((p) => p.person_id),
+      hideLabel === 'Hide',
+      () => void list.load(true),
+    );
+    busy = false;
+    if (ok) {
+      chosen.clear();
+      selecting = false;
+    }
+  }
+
+  async function groupNow(): Promise<void> {
+    grouping = true;
+    try {
+      const job = await startGrouping();
+      toastStore.success(`${job.kind_label} started`);
+    } catch (e) {
+      toastStore.error(apiErrorText(e));
+    } finally {
+      grouping = false;
+    }
+  }
+</script>
+
+<PageShell width="wide" data-testid="people-screen">
+  <PageHeader
+    title="People"
+    description={list.status === 'ready' && list.total > 0
+      ? `${total} ${list.total === 1 && !list.totalCapped ? 'person' : 'people'}`
+      : undefined}
+  >
+    {#snippet actions()}
+      {#if list.status === 'ready' && list.items.length > 0}
+        <Button
+          icon={selecting ? 'check' : 'circle-check'}
+          aria-pressed={selecting}
+          title={selecting ? 'Stop choosing people' : 'Choose people to merge or hide'}
+          data-testid="people-select"
+          onclick={() => (selecting ? finish() : (selecting = true))}
+          >{selecting ? 'Done' : 'Select'}</Button
+        >
+      {/if}
+    {/snippet}
+  </PageHeader>
+
+  <GroupingStatusLine onstarted={() => void list.load(true)} />
+  {#if list.status !== 'ready' || list.items.length > 0 || isNarrowed(filter)}
+    <PeopleFilters {filter} onchange={(next) => (filter = next)} />
+  {/if}
+
+  {#if selecting}
+    <SelectionBar
+      summary="{chosen.size.toLocaleString()} chosen"
+      ariaLabel="Acts on the chosen people"
+      testid="people-bulk"
+      acts={barActs}
+      busy={busy ? 'hide' : null}
+      onact={(id) => (id === 'merge' ? (merging = true) : void hideOrShow())}
+    />
+  {/if}
+
+  {#if list.status === 'loading'}
+    <div
+      class="grid grid-cols-2 gap-4 md:grid-cols-4 lg:grid-cols-6"
+      data-testid="people-loading"
+    >
+      {#each Array.from({ length: 12 }, (_, i) => i) as i (i)}
+        <div class="flex flex-col items-center gap-2 p-2">
+          <Skeleton block class="aspect-square w-full max-w-40 [&>div]:rounded-full" />
+          <Skeleton lines={2} class="w-24" />
+        </div>
+      {/each}
+    </div>
+  {:else if list.status === 'failed'}
+    <ErrorState
+      title="Your people did not load"
+      error={list.error}
+      onretry={() => void list.load()}
+    />
+  {:else if list.items.length === 0 && isNarrowed(filter)}
+    <EmptyState
+      icon="funnel"
+      title="No people match these filters"
+      description="Show everyone to see all the people found in your photos."
+    >
+      {#snippet action()}
+        <Button variant="primary" onclick={() => (filter = DEFAULT_PEOPLE_FILTER)}
+          >Show everyone</Button
+        >
+      {/snippet}
+    </EmptyState>
+  {:else if list.items.length === 0}
+    <EmptyState
+      icon="people"
+      title="No people yet"
+      description="Faces in your photos are grouped into people. Group them now to see who is in your library."
+    >
+      {#snippet action()}
+        <Button variant="primary" loading={grouping} onclick={() => void groupNow()}
+          >Group faces now</Button
+        >
+      {/snippet}
+    </EmptyState>
+  {:else}
+    <ul
+      class="grid grid-cols-2 gap-x-4 gap-y-2 md:grid-cols-4 lg:grid-cols-6 {selecting
+        ? 'max-md:pb-20'
+        : ''}"
+      data-testid="people-grid"
+    >
+      {#each list.items as person (person.person_id)}
+        <li>
+          <PersonTile
+            {person}
+            selected={chosen.has(person.person_id)}
+            {selecting}
+            ontoggle={() => {
+              selecting = true;
+              toggle(person.person_id);
+            }}
+          />
+        </li>
+      {/each}
+    </ul>
+    {#if list.moreError}
+      <p class="mt-4 text-center text-body text-danger-text" role="alert">
+        More people could not be loaded.
+      </p>
+    {/if}
+    {#if list.nextCursor !== null}
+      <div class="mt-6 flex justify-center">
+        <Button
+          loading={list.moreBusy}
+          data-testid="people-more"
+          onclick={() => void list.more()}>Show more people</Button
+        >
+      </div>
+    {/if}
+  {/if}
+</PageShell>
+
+{#if merging}
+  <MergePeopleDialog
+    people={chosenPeople}
+    onclose={() => (merging = false)}
+    onmerged={finish}
+  />
+{/if}

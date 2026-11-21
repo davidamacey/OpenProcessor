@@ -20,6 +20,7 @@ import { setScopedPrefix } from '$lib/api';
 import { ApiError } from '$lib/api_errors';
 import { getProject, getProjects } from '$lib/api_projects';
 import { resetForProjectChange } from '$lib/projectChange';
+import { kindOf } from '$lib/projects/projectKind';
 import type { ProjectKind } from '$lib/types';
 import type {
   ProjectLabels,
@@ -76,8 +77,7 @@ class ProjectsStore {
   /** The active project's served `kind`. A summary that does not say `library` is a
    *  workspace, so library screens never open on a project the server did not mark. */
   get kind(): ProjectKind {
-    const served = (this.current as { kind?: unknown } | null)?.kind;
-    return served === 'library' ? 'library' : 'workspace';
+    return kindOf(this.current);
   }
 
   /** Served display copy for a status; the raw status when unlabelled. */

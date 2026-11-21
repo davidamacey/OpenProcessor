@@ -1,0 +1,177 @@
+/**
+ * What a facet value means as a library filter term. The server counts the values of a field
+ * among the photos the filter keeps (`Facets`); picking one narrows the filter by it, picking
+ * it again takes it out. The year is the one value that is two terms (the first and the last
+ * day of the year).
+ */
+import type { Facets, FacetValue, LibraryFilter } from '$contracts/ts/libraryWire';
+
+/** The facet fields the search screen asks for (`FacetField` without the people slot). */
+export const FACET_FIELDS = [
+  { field: 'year', title: 'Year' },
+  { field: 'class_name', title: 'Objects' },
+  { field: 'place_country', title: 'Country' },
+  { field: 'camera_model', title: 'Camera' },
+  { field: 'lens_model', title: 'Lens' },
+  { field: 'keyword', title: 'Keyword' },
+] as const;
+export type FacetFieldName = (typeof FACET_FIELDS)[number]['field'];
+
+/** The list a field's values live in; the year is not one. */
+type ListKey = 'class_name' | 'place' | 'camera_model' | 'lens_model' | 'keyword';
+const LIST_OF: Record<Exclude<FacetFieldName, 'year'>, ListKey> = {
+  class_name: 'class_name',
+  place_country: 'place',
+  camera_model: 'camera_model',
+  lens_model: 'lens_model',
+  keyword: 'keyword',
+};
+
+/** The served values of one field, most photos first as the server sends them. The generated
+ *  type leaves a field's value list untyped (`Record<string, unknown>`); the wire model is
+ *  `dict[str, list[FacetValue]]`. */
+export function valuesOf(facets: Facets, field: FacetFieldName): FacetValue[] {
+  return (facets.fields[field] as FacetValue[] | undefined) ?? [];
+}
+
+const yearStart = (year: string): string => `${year}-01-01`;
+const yearEnd = (year: string): string => `${year}-12-31`;
+
+/** The year a filter is narrowed to, when its dates are exactly one calendar year. */
+function yearOf(filter: LibraryFilter): string | null {
+  const from = filter.taken_from;
+  if (!from || !/^\d{4}-01-01$/.test(from)) return null;
+  const year = from.slice(0, 4);
+  return filter.taken_to === yearEnd(year) ? year : null;
+}
+
+export function isFacetOn(
+  filter: LibraryFilter,
+  field: FacetFieldName,
+  value: string,
+): boolean {
+  if (field === 'year') return yearOf(filter) === value;
+  return filter[LIST_OF[field]]?.includes(value) ?? false;
+}
+
+/** The filter with `value` of `field` turned on, or off when it was on. */
+export function toggleFacet(
+  filter: LibraryFilter,
+  field: FacetFieldName,
+  value: string,
+): LibraryFilter {
+  const on = isFacetOn(filter, field, value);
+  if (field === 'year') {
+    return {
+      ...filter,
+      taken_from: on ? null : yearStart(value),
+      taken_to: on ? null : yearEnd(value),
+    };
+  }
+  const key = LIST_OF[field];
+  const rest = (filter[key] ?? []).filter((v) => v !== value);
+  const next = on ? rest : [...rest, value];
+  return { ...filter, [key]: next.length > 0 ? next : null };
+}
+
+/** One applied term of the filter, as a chip: what to call it and the filter without it. */
+export interface FilterTerm {
+  id: string;
+  /** An object class shows as a `ClassChip`; any other term as a plain chip. */
+  kind: 'class' | 'other';
+  label: string;
+  without: LibraryFilter;
+}
+
+/** Names a served value ("country:PT" is "Portugal"), from what the server has said so far. */
+export type LabelOf = (field: string, value: string) => string | undefined;
+
+const LIST_LABELS: Record<ListKey | 'person', { field: string; fallback: string }> = {
+  class_name: { field: 'class_name', fallback: '' },
+  place: { field: 'place_country', fallback: 'Selected place' },
+  camera_model: { field: 'camera_model', fallback: '' },
+  lens_model: { field: 'lens_model', fallback: '' },
+  keyword: { field: 'keyword', fallback: '' },
+  person: { field: 'person', fallback: 'Selected person' },
+};
+
+/** The terms a filter applies, in the order the chips show them. */
+export function filterTerms(filter: LibraryFilter, labelOf: LabelOf): FilterTerm[] {
+  const out: FilterTerm[] = [];
+  const year = yearOf(filter);
+  if (year) {
+    out.push({
+      id: `year:${year}`,
+      kind: 'other',
+      label: year,
+      without: { ...filter, taken_from: null, taken_to: null },
+    });
+  }
+  for (const [key, { field, fallback }] of Object.entries(LIST_LABELS) as [
+    ListKey | 'person',
+    { field: string; fallback: string },
+  ][]) {
+    for (const value of filter[key] ?? []) {
+      const rest = (filter[key] ?? []).filter((v) => v !== value);
+      out.push({
+        id: `${key}:${value}`,
+        kind: key === 'class_name' ? 'class' : 'other',
+        label:
+          key === 'class_name' ? value : (labelOf(field, value) ?? (fallback || value)),
+        without: { ...filter, [key]: rest.length > 0 ? rest : null },
+      });
+    }
+  }
+  if (filter.album) {
+    out.push({
+      id: `album:${filter.album}`,
+      kind: 'other',
+      label: labelOf('album', filter.album) ?? 'Selected album',
+      without: { ...filter, album: null },
+    });
+  }
+  if (filter.text) {
+    out.push({
+      id: 'text',
+      kind: 'other',
+      label: `Text: ${filter.text}`,
+      without: { ...filter, text: null },
+    });
+  }
+  if (filter.geo_bbox) {
+    out.push({
+      id: 'bbox',
+      kind: 'other',
+      label: 'Map area',
+      without: { ...filter, geo_bbox: null },
+    });
+  }
+  return out;
+}
+
+const LIST_KEYS = [
+  'class_name',
+  'place',
+  'camera_model',
+  'lens_model',
+  'keyword',
+  'person',
+] as const;
+
+/**
+ * The filter with a picked suggestion's own filter added: its lists join the lists already
+ * there (no value twice), any other term it sets replaces the old one. The suggestion is the
+ * server's (`SuggestItem.filter`); the frontend only merges it.
+ */
+export function applySuggestion(base: LibraryFilter, add: LibraryFilter): LibraryFilter {
+  const out: LibraryFilter = { ...base };
+  for (const key of LIST_KEYS) {
+    const fresh = add[key] ?? [];
+    if (fresh.length === 0) continue;
+    const kept = base[key] ?? [];
+    out[key] = [...kept, ...fresh.filter((v) => !kept.includes(v))];
+  }
+  if (add.text !== null) out.text = add.text;
+  if (add.album !== null) out.album = add.album;
+  return out;
+}

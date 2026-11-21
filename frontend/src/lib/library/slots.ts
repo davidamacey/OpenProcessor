@@ -5,7 +5,12 @@
  */
 import type { Component } from 'svelte';
 import type { MenuItem } from '$components/ui/Menu.svelte';
-import type { LibraryFilter, PhotoDetail, PhotoTile } from '$contracts/ts/libraryWire';
+import type {
+  LibraryFilter,
+  Person,
+  PhotoDetail,
+  PhotoTile,
+} from '$contracts/ts/libraryWire';
 
 export interface LibrarySlots {
   /** Drawn beside the served badges of a tile (`PhotoTile`). */
@@ -22,6 +27,8 @@ export interface LibrarySlots {
   files: Component<{ photo: PhotoDetail }>[];
   /** Drawn in the info panel's row of links to what else the photo is in (`InfoPanel`). */
   actions: Component<{ photo: PhotoDetail }>[];
+  /** Items added to the menu of a person's page (`PersonMenu`). */
+  'person.menu': ((person: Person) => MenuItem[])[];
 }
 
 export const SLOTS: LibrarySlots = {
@@ -32,4 +39,5 @@ export const SLOTS: LibrarySlots = {
   'info.panel': [],
   files: [],
   actions: [],
+  'person.menu': [],
 };

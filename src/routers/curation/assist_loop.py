@@ -12,7 +12,7 @@ from typing import Annotated
 from fastapi import Header, Query
 
 from src.core.db_session import DbSessionDep
-from src.routers.curation._common import OpenSearchDep, router
+from src.routers.curation._common import router
 from src.schemas.curation.assist_loop import (
     AssistLoopBudgetEdit,
     AssistLoopList,
@@ -31,7 +31,6 @@ from src.services.curation.assist_loop.prepare import prepare_loop
 @router.post('/assist/loops', response_model=AssistLoopState)
 async def create_assist_loop(
     body: AssistLoopRequest,
-    opensearch: OpenSearchDep,
     session: DbSessionDep,
     idempotency_key: Annotated[str | None, Header()] = None,
 ) -> AssistLoopState:
@@ -46,7 +45,7 @@ async def create_assist_loop(
     the audit endpoint). A loop never overwrites a human,
     validated, imported-validated, excluded or holdout item; what it propagates is a machine
     label (``assist_propagated``) that rollback can undo."""
-    prepared = await prepare_loop(opensearch, session, body)
+    prepared = await prepare_loop(session, body)
     if body.dry_run:
         return service.dry_run_state(prepared)
     return await service.start_loop(session, prepared, idempotency_key=idempotency_key)

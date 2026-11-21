@@ -30,8 +30,6 @@ from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
-
     from src.db.repos.assist_loop_record import RunRow
     from src.services.curation.assist_loop.budget import LoopBudget
     from src.services.curation.assist_loop.record import LoopRecord
@@ -76,7 +74,6 @@ async def _resolve(pin: dict[str, Any], pack: dict[str, Any]) -> _Model:
 
 
 async def _auditor(
-    opensearch: AsyncOpenSearch,
     record: LoopRecord,
     budget: LoopBudget,
     request: AssistLoopRequest,
@@ -88,7 +85,6 @@ async def _auditor(
         record,
         budget,
         AuditJudge(
-            opensearch,
             await class_context(judge.labeler, revision=revision),
             images_per_call=judge.images_per_call,
             semaphore=asyncio.Semaphore(request.vlm_concurrency),
@@ -104,7 +100,6 @@ async def _auditor(
 
 
 async def _asker(
-    opensearch: AsyncOpenSearch,
     run: RunRow,
     request: AssistLoopRequest,
     primary: _Model,
@@ -121,7 +116,6 @@ async def _asker(
         prompt_pack_revision=revision,
     )
     return VlmAsker(
-        opensearch,
         await class_context(primary.labeler, revision=revision),
         meta,
         images_per_call=primary.images_per_call,
@@ -129,7 +123,7 @@ async def _asker(
     )
 
 
-async def build(opensearch: AsyncOpenSearch, record: LoopRecord, budget: LoopBudget) -> Built:
+async def build(record: LoopRecord, budget: LoopBudget) -> Built:
     """Everything the driver runs on, from the run's pins."""
     run = record.run
     request = AssistLoopRequest.model_validate(run.request)
@@ -141,14 +135,11 @@ async def build(opensearch: AsyncOpenSearch, record: LoopRecord, budget: LoopBud
     primary = await _resolve(pinned.get('vlm') or {}, pack)
     judge = await _resolve(pinned['audit_vlm'], pack) if pinned.get('audit_vlm') else None
     deps = LoopDeps(
-        opensearch=opensearch,
-        reader=PartitionReader.for_run(
-            opensearch, record.sessions, project=run.project_id, pinned=pinned
-        ),
-        asker=await _asker(opensearch, run, request, primary, pack),
-        embedding_field=(await embedding_space(Target.ITEM)).vector_field,
+        reader=PartitionReader.for_run(record.sessions, project=run.project_id, pinned=pinned),
+        asker=await _asker(run, request, primary, pack),
+        space=await embedding_space(Target.ITEM),
         auditor=(
-            await _auditor(opensearch, record, budget, request, judge, pack.get('revision'))
+            await _auditor(record, budget, request, judge, pack.get('revision'))
             if judge is not None
             else None
         ),

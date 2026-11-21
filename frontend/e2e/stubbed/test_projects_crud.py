@@ -235,7 +235,12 @@ def test_create_sends_the_form_and_toasts_served_warnings(stub, page, app_url):
         (
             'POST',
             '/projects',
-            {'slug': 'gamma', 'display_name': 'Gamma', 'description': 'third one'},
+            {
+                'kind': 'workspace',
+                'slug': 'gamma',
+                'display_name': 'Gamma',
+                'description': 'third one',
+            },
         )
     ]
 
