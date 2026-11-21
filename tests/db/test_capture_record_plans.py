@@ -4,8 +4,8 @@ The capture walk pages the ``capture_parser`` work list (``photos_needing``) and
 storage keys (``load_photos``); the location purge pages a project's photo keys
 (``photo_page_statement``) and locks the page's located capture rows
 (``located_captures_statement``). Each names its index and holds no sequential scan. Following
-``test_state_plans.py``: against ``OP_CH2_SEED_PROJECT`` when it names a project, else a small project
-of our own with ``enable_seqscan = off``.
+``test_state_plans.py``: against ``OP_CH2_SEED_PROJECT`` when it names a project, else a project
+of our own at the size a library holds (``_plan_seed``), no planner option set.
 """
 
 from __future__ import annotations
@@ -14,9 +14,16 @@ import os
 import uuid
 from typing import Any
 
-import _storage_seed as seed
 import psycopg
 import pytest
+from _plan_seed import (
+    NEIGHBOUR_PHOTOS,
+    captures,
+    detections_and_results,
+    ledger,
+    library,
+    neighbour,
+)
 from _research_seed import make_project
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
@@ -45,10 +52,15 @@ def planner(pg):
             yield conn, row[0]
             return
         project = make_project(conn, f'cap-{uuid.uuid4().hex[:8]}')
-        for n in range(3):
-            seed.photo(conn, project, f'p{n}')
-        conn.execute('ANALYZE')
-        conn.execute('SET enable_seqscan = off')
+        library(conn, project)
+        det = detections_and_results(conn, project)
+        captures(conn, project, det)
+        ledger(conn, project, det, 'capture_parser')
+        neighbour(conn, results=True, photos=NEIGHBOUR_PHOTOS)
+        # a library the autovacuum has visited: its visibility map is set, so a read of the key
+        # columns alone is an index-only scan (without it the heap fetches make the project index
+        # and the table's own key cost about the same and the planner may take either)
+        conn.execute('VACUUM (ANALYZE)')
         yield conn, project
 
 
@@ -58,9 +70,14 @@ def _explain(conn: Any, statement: Any) -> str:
     return '\n'.join(r[0] for r in plan.fetchall())
 
 
+LARGE = ('photos', 'photo_capture', 'analysis_ledger', 'items', 'item_state')
+"""The tables that hold a row per photo or item."""
+
+
 def _assert_indexed(plan: str, index: str) -> None:
     assert index in plan, plan
-    assert 'Seq Scan' not in plan, plan
+    for table in LARGE:
+        assert f'Seq Scan on {table}' not in plan, plan
 
 
 def test_the_capture_work_list_pages_photos_by_the_project_key_index(planner) -> None:

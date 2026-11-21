@@ -27,7 +27,7 @@ from src.db.repos.vectors import vector_literal
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Target, VectorIndexSpec
 from src.domain.item_filter import ItemFilter
-from src.services.vector_index import paths
+from src.services.vector_index import paths, statements
 from src.services.vector_index.build import build_index
 
 
@@ -36,7 +36,7 @@ if TYPE_CHECKING:
 
 
 pytest_plugins = ['_vector_world']
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'bound_async_engine')]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 LIMIT = 50
 EXACT_WHERE = 's.class_id = 1'
@@ -96,8 +96,18 @@ def test_the_exact_path_of_a_box_space_joins_box_state_and_reads_the_box_table_b
 
 
 def test_the_index_path_uses_the_spaces_hnsw_index(pg: PgDatabase, search_world: World) -> None:
+    """pgvector uses an HNSW index for ``ORDER BY embedding <=> q LIMIT n`` with the operator class of
+    the distance (``halfvec_cosine_ops`` for ``<=>``); a ``WHERE`` is applied to its candidates
+    (pgvector 0.8.7, the version the compose files pin: README, "Querying", "Filtering" and
+    "Troubleshooting: Why isn't a query using an index?", https://github.com/pgvector/pgvector#readme:
+    the query needs an ``ORDER BY`` on the distance operator and a ``LIMIT``; on a small table a table
+    scan may be faster, which is why the table holds a hundred thousand rows). The index is built with
+    the smallest ``m`` and ``ef_construction`` pgvector accepts (``ef_construction >= 2 * m``; the plan
+    does not depend on them, a build at the product's 128 over a hundred thousand 1024-dimension
+    vectors takes minutes) and dropped again, so the other tests of the module read the table without
+    it. No planner option is set."""
     table = search_world.item_space.vector_table
-    asyncio.run(build_index(table, VectorIndexSpec()))
+    asyncio.run(build_index(table, VectorIndexSpec(m=4, ef_construction=8)))
     settings = paths.scan_settings(paths.SearchPath.ITERATIVE, LIMIT)
 
     async def run(session: _Session) -> Any:
@@ -114,9 +124,13 @@ def test_the_index_path_uses_the_spaces_hnsw_index(pg: PgDatabase, search_world:
             limit=LIMIT,
         )
 
-    # sorting off: the order of the answer must come from the index, never from a sort of the join
-    hits, plans = _plan_run(pg, run, settings=('enable_seqscan = off', 'enable_sort = off'))
+    try:
+        hits, plans = _plan_run(pg, run)
+    finally:
+        with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+            conn.execute(statements.drop_index_statement(table))
     assert 'Index Scan using hv_' in plans[-1], plans[-1]
+    assert 'Sort' not in plans[-1], plans[-1]  # the order of the answer comes from the index
     assert 0 < len(hits) <= LIMIT
 
 
@@ -249,9 +263,7 @@ def test_the_writers_probe_and_delete_the_vector_table_by_its_primary_key(
     space = search_world.item_space
     lock_key = int(table.split('.', 1)[1].split('_')[0].removeprefix('v'))
 
-    _, plans = _plan_run(
-        pg, lambda s: vectors.has_current_vector(s, lock_key, space, 3, 0), settings=()
-    )
+    _, plans = _plan_run(pg, lambda s: vectors.has_current_vector(s, lock_key, space, 3, 0))
     assert f'Index Scan using {_bare(table)}_pkey' in plans[-1], plans[-1]
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         delete = '\n'.join(
@@ -288,7 +300,7 @@ def test_the_box_revision_read_probes_box_state_and_item_state_by_key(
             text(vectors.box_revisions_sql()), {'keys': [1, 2, 3], 'project': search_world.project}
         )
 
-    _, plans = _plan_run(pg, run, settings=('enable_seqscan = off',))
+    _, plans = _plan_run(pg, run)
     assert 'Seq Scan on box_state' not in plans[-1], plans[-1]
     assert 'Seq Scan on item_state' not in plans[-1], plans[-1]
     assert 'pk_item_state' in plans[-1], plans[-1]

@@ -7,7 +7,7 @@ and the object ingest read a photo by its client identifier (``ix_photos_source_
 ``GET /ingest/region_drain`` counts the pending region results (``ix_item_region_results_pending``).
 Each holds no sequential scan of ``photos``, ``items`` or ``item_region_results``. Following
 ``test_capture_record_plans.py``: against ``OP_CH2_SEED_PROJECT`` when it names a project, else a
-small project of our own with ``enable_seqscan = off``.
+project of our own at the size a library holds (``_plan_seed``), no planner option set.
 """
 
 from __future__ import annotations
@@ -16,9 +16,9 @@ import os
 import uuid
 from typing import Any
 
-import _storage_seed as seed
 import psycopg
 import pytest
+from _plan_seed import NEIGHBOUR_PHOTOS, detections_and_results, library, neighbour
 from _research_seed import make_project
 from sqlalchemy.dialects import postgresql
 
@@ -49,10 +49,14 @@ def planner(pg):
             yield conn, row[0]
             return
         project = make_project(conn, f'ing-{uuid.uuid4().hex[:8]}')
-        for n in range(3):
-            seed.photo(conn, project, f'p{n}')
+        library(conn, project)
+        detections_and_results(conn, project)
+        neighbour(conn, results=True, photos=NEIGHBOUR_PHOTOS)
+        conn.execute(
+            'INSERT INTO sum_photos (project_id, source, located, n) '
+            'SELECT project_id, source, false, count(*) FROM photos GROUP BY 1, 2'
+        )
         conn.execute('ANALYZE')
-        conn.execute('SET enable_seqscan = off')
         yield conn, project
 
 
@@ -64,9 +68,15 @@ def _explain(conn: Any, statement: Any) -> str:
     return '\n'.join(r[0] for r in plan.fetchall())
 
 
+LARGE = ('photos', 'items', 'item_state', 'item_region_results', 'detections')
+"""The tables that hold a row per photo or item. The summary tables and ``project_classes`` hold a
+handful of rows a project, so a sequential scan of one is the right plan."""
+
+
 def _assert_indexed(plan: str, *indexes: str) -> None:
     assert any(i in plan for i in indexes), plan
-    assert 'Seq Scan' not in plan, plan
+    for table in LARGE:
+        assert f'Seq Scan on {table}' not in plan, plan
 
 
 def test_the_status_total_reads_the_summary_not_the_photos(planner) -> None:
@@ -88,19 +98,6 @@ def test_a_runs_counts_read_the_run_tag_index(planner) -> None:
 
 def test_the_last_fourteen_days_read_the_time_index(planner) -> None:
     conn, project = planner
-    if not SEED_PROJECT:
-        # on three rows any index of the project is as cheap as the time index; seven months of
-        # photos added in time order (BRIN reads blocks by their minimum and maximum, so the table
-        # must be in time order, as an append-only table is) make the last 14 days a narrow range
-        conn.execute(
-            'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, '
-            'height, frame, decode_route, source, created_at) '
-            "SELECT %s, gen_random_uuid(), decode(md5(n::text), 'hex'), 'days/' || n, 10, 640, 480, "
-            "1, 'gpu', 'test', now() - (20000 - n) * interval '15 minutes' "
-            'FROM generate_series(1, 20000) AS n ORDER BY n',
-            (project,),
-        )
-        conn.execute('ANALYZE photos')
     plan = _explain(conn, ingest_summary_days_statement(project, None))
     _assert_indexed(plan, 'ix_photos_created_brin')
     assert 'ix_photos_storage_key' not in plan, plan

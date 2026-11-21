@@ -6,8 +6,8 @@ the item lock and leaves no operation row behind; a box the person deletes loses
 box that exists only through a claim has no vector subject. The plan tests (rule 9 of the lane
 rules) read the two statements this lane added and the statements of the edit's own path (the item
 lock, the revision read, the claim append) and hold no sequential scan of ``items``, ``item_state``,
-``box_state`` or ``claims``; the gate runs them at the chapter's size (``ANALYZE`` first, and with
-``OP_CH2_SEED_PROJECT`` against the harness project, as ``test_state_plans.py``).
+``box_state`` or ``claims``, on a project at the size a library holds (``_plan_seed``, ``ANALYZE``
+run, no planner option set).
 """
 
 from __future__ import annotations
@@ -19,7 +19,9 @@ from typing import Any
 import _storage_seed as seed
 import psycopg
 import pytest
+from _plan_seed import boxes, claims, detections_and_results, library, neighbour
 from _records_world import project_lock_key
+from _research_seed import make_project
 
 from src.core.exceptions import RequestRejectedError
 from src.db.repos.box_vector_sync import (
@@ -247,42 +249,66 @@ def _plan(conn: Any, sql: str, params: dict[str, Any]) -> str:
     return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + named, params).fetchall())
 
 
-@pytest.fixture
-def planner(edited: Edited):
-    with psycopg.connect(edited.pg.conninfo('super'), autocommit=True) as conn:
+PLAN_SCRATCH = 'public.zz_plan_box_vectors'
+
+
+@pytest.fixture(scope='module')
+def planner(pg: Any) -> Any:
+    """``(connection, project, item key, photo key)`` of a project at the size a library holds: a box
+    on every item with a vector row for four boxes in five, a claim on every photo, another project's
+    rows beside it; analysed, no planner option set."""
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        project = make_project(conn, f'edp-{uuid.uuid4().hex[:8]}')
+        library(conn, project)
+        det = detections_and_results(conn, project)
+        boxes(conn, project, det)
+        claims(conn, project)
+        other = neighbour(conn, results=True)
+        boxes(conn, other, det)
+        claims(conn, other)
+        conn.execute(
+            f'CREATE TABLE {PLAN_SCRATCH} (subject_key bigint PRIMARY KEY, '
+            'project_id uuid NOT NULL, input_rev integer NOT NULL, embedding real[])'
+        )
+        conn.execute(
+            f"INSERT INTO {PLAN_SCRATCH} SELECT box_key, project_id, 0, '{{1,2}}'::real[] "
+            'FROM box_state WHERE box_key % 5 <> 0'
+        )
         conn.execute('ANALYZE')
-        conn.execute('SET enable_seqscan = off')
-        yield conn, edited
+        found = conn.execute(
+            'SELECT item_key, photo_key, crop_id FROM items WHERE project_id = %s '
+            'ORDER BY item_key OFFSET 50000 LIMIT 1',
+            (project,),
+        ).fetchone()
+        assert found is not None
+        yield conn, project, *found
 
 
 def test_the_missing_vector_read_uses_the_item_and_primary_key_indexes(planner) -> None:
-    conn, edited = planner
+    conn, project, item_key, _photo, _crop = planner
     plan = _plan(
         conn,
-        boxes_without_current_vector_sql(SCRATCH),
-        {'project': edited.project, 'items': [edited.item], 'states': list(EMBEDDED_BOX_STATES)},
+        boxes_without_current_vector_sql(PLAN_SCRATCH),
+        {'project': project, 'items': [item_key], 'states': list(EMBEDDED_BOX_STATES)},
     )
     assert 'uq_box_state_item_box' in plan, plan
-    assert 'zz_box_vectors_pkey' in plan, plan
+    assert 'zz_plan_box_vectors_pkey' in plan, plan
     assert 'Seq Scan' not in plan, plan
 
 
 def test_the_drop_of_dropped_boxes_reaches_boxes_by_item_and_vectors_by_key(planner) -> None:
-    conn, edited = planner
+    conn, _project, item_key, _photo, _crop = planner
     plan = _plan(
         conn,
-        drop_vectors_of_dropped_boxes_sql(SCRATCH),
-        {'items': [edited.item], 'states': list(EMBEDDED_BOX_STATES)},
+        drop_vectors_of_dropped_boxes_sql(PLAN_SCRATCH),
+        {'items': [item_key], 'states': list(EMBEDDED_BOX_STATES)},
     )
     assert 'uq_region_boxes_item_box' in plan, plan
     assert 'Seq Scan' not in plan, plan
 
 
 def test_the_edit_s_own_reads_hold_no_scan_of_items_or_claims(planner) -> None:
-    conn, edited = planner
-    photo = conn.execute(
-        'SELECT photo_key FROM items WHERE item_key = %s', (edited.item,)
-    ).fetchone()[0]
+    conn, project, item_key, photo_key, crop = planner
     for sql in (
         'SELECT item_key FROM items WHERE project_id = %(p)s AND crop_id = ANY(%(k)s::uuid[])',
         'SELECT item_key FROM items WHERE item_key = ANY(%(i)s::bigint[]) ORDER BY item_key FOR UPDATE',
@@ -293,12 +319,7 @@ def test_the_edit_s_own_reads_hold_no_scan_of_items_or_claims(planner) -> None:
             r[0]
             for r in conn.execute(
                 'EXPLAIN ' + sql,
-                {
-                    'p': edited.project,
-                    'k': [uuid.UUID(edited.crop)],
-                    'i': [edited.item],
-                    'ph': [photo],
-                },
+                {'p': project, 'k': [crop], 'i': [item_key], 'ph': [photo_key]},
             ).fetchall()
         )
         assert 'Seq Scan' not in plan, f'{sql}\n{plan}'
