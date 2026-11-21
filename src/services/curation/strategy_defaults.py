@@ -120,7 +120,7 @@ SETTABLE_DEFAULT_AXES: frozenset[str] = frozenset(
 
 
 async def resolve_effective_default(
-    axis: str, opensearch: Any | None = None, *, settings_doc: dict[str, Any] | None = None
+    axis: str, *, settings_doc: dict[str, Any] | None = None
 ) -> str | None:
     """The effective default strategy id for ``axis`` right now.
 
@@ -135,17 +135,10 @@ async def resolve_effective_default(
     longer advertised), sees byte-identical behavior to before this
     function existed.
 
-    ``opensearch=None`` skips the settings lookup entirely and returns the
-    hardcoded default straight away -- this mirrors ``get_registry``'s own
-    "opensearch is optional" contract (docs, scripts, and tests that only
-    want the config/flag-driven shape keep working with no client), and it
-    is also what keeps this module dependency-light: a caller that only
-    wants "the hardcoded default id" never has to touch OpenSearch.
-
     ``settings_doc``, if given, is used instead of fetching -- lets a
     caller resolving several axes in one request (``get_registry``) read
     the settings document exactly once and reuse it, rather than issuing
-    one OpenSearch ``get`` per axis for what is, by construction, always
+    one lookup per axis for what is, by construction, always
     the same document.
 
     This is the ONE place both ``GET /methods``'s per-axis ``default``
@@ -158,9 +151,6 @@ async def resolve_effective_default(
         # Read-only axis, or one the config store owns: a stored override
         # (e.g. from before the axis moved) must not change what is active.
         return hardcoded
-    if opensearch is None and settings_doc is None:
-        return hardcoded
-
     if settings_doc is None:
         try:
             from src.services.curation.settings_store import get_curation_settings

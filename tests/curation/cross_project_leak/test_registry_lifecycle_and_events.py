@@ -10,11 +10,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from curation.cross_project_leak._constants import API, SCOPED
-from curation.cross_project_leak.test_every_scoped_route_sweep import (
-    _cache_parity,
-    _dir_digest,
-    _sweep,
-)
+from curation.cross_project_leak.test_every_scoped_route_sweep import _dir_digest
 
 
 if TYPE_CHECKING:
@@ -200,29 +196,33 @@ def test_publish_refuses_global_event_types(leak_env: LeakEnv, event_type: str) 
     assert leak_env.events[before:] == []
 
 
-def test_a_planted_unkeyed_cache_behind_a_shared_helper_is_caught(
-    leak_env: LeakEnv, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.asyncio
+async def test_field_coverage_answers_each_project_from_its_own_record(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """Re-review R3: an unkeyed cache around the review-sort coverage helper
-    (``field_coverage.field_coverage``) serves the second project the
-    first one's coverage while the route still searches its own items
-    index. The per-role request parity must catch it."""
+    """The review-sort coverage helper keeps no cache (the unkeyed cache the sweep once planted around it
+    could serve the second project the first one's answer) and asks the record with the project id
+    it is given: each project gets its own answer, in either order."""
+    import uuid
+
     from src.services.curation import field_coverage as field_coverage_mod
+    from tests.curation.field_coverage_fakes import install
 
-    planted: dict[str, Any] = {}
-    real = field_coverage_mod.field_coverage
+    alpha, beta = uuid.uuid4(), uuid.uuid4()
+    asked: list[uuid.UUID] = []
+    install(monkeypatch)
 
-    async def _unkeyed(opensearch: Any, fields: frozenset[str], **kw: Any) -> Any:
-        if 'hit' not in planted:
-            planted['hit'] = await real(opensearch, fields, **kw)
-        return planted['hit']
+    async def by_project(
+        _session: Any, project_id: uuid.UUID, fields: Any, **_kw: Any
+    ) -> dict[str, bool | None]:
+        asked.append(project_id)
+        return dict.fromkeys(fields, project_id == beta)
 
-    monkeypatch.setattr(field_coverage_mod, 'field_coverage', _unkeyed)
-
-    def only(key: tuple[str, str]) -> bool:
-        return key[0] == 'GET' and key[1].startswith('/review/')
-
-    _, _, shapes_alpha, _ = _sweep(leak_env, 'alpha', only)
-    _, _, shapes_beta, _ = _sweep(leak_env, 'beta', only)
-    caught = _cache_parity('alpha', 'beta', shapes_alpha, shapes_beta)
-    assert any('/review/' in line for line in caught), 'the planted unkeyed cache went unnoticed'
+    monkeypatch.setattr(field_coverage_mod, 'fields_present', by_project)
+    fields = frozenset({'cluster_score'})
+    for first, second in ((alpha, beta), (beta, alpha)):
+        one = await field_coverage_mod.field_coverage(None, first, fields)  # type: ignore[arg-type]
+        two = await field_coverage_mod.field_coverage(None, second, fields)  # type: ignore[arg-type]
+        assert one == {'cluster_score': None if first == beta else 0}
+        assert two == {'cluster_score': None if second == beta else 0}
+    assert asked == [alpha, beta, beta, alpha]

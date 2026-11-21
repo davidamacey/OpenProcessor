@@ -21,6 +21,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Sort coverage (`GET /methods`, `GET /review/{tab}`): `field_coverage` is `0` when no item of the project carries the sort's field and `null` otherwise, read from the record on every request; `field_coverage_total` is the exact item total. Screens behave as before (only a confirmed `0` hides a sort); the type comments say so.
 - Readiness types: `ReadinessCheck` carries the wire field `count_capped` (the contract test and the fixtures follow the generated contract); the check message the server writes says "at least N" for a capped count.
 - Ready-to-train checklist and Train preflight: the unlabeled-objects check carries `count_capped` and reads "At least N" when the count stopped at its cap; the class-balance check counts what an export writes (a dismissed or excluded item is not counted); the "Latest export" row is judged from the export's record, and the Train preflight no longer lists an `export_generation` row (the export is current when no item changed after it was written).
 - Import undo: the dialog no longer offers "Remove images this import added" and the report has no "Images deleted" row. An undo withdraws the import's claims and keeps every photo in the library (`remove_images` and `images_deleted` left the wire); it still lists "Images kept".

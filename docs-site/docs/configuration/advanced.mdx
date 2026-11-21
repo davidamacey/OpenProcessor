@@ -263,7 +263,7 @@ Stored per-project packs are managed through the API; see
 
 | Group | Variables (defaults) |
 |---|---|
-| Item scores | `OP_SCORES_KNN_K` (10), `OP_SCORES_NPROBE` (8), `OP_CROP_DUP_THRESHOLD` (0.98), `OP_FIELD_COVERAGE_TTL_S` (60) |
+| Item scores | `OP_SCORES_KNN_K` (10), `OP_SCORES_NPROBE` (8), `OP_CROP_DUP_THRESHOLD` (0.98) |
 | Active-learning probe | `OP_PROBE_ACTIONABLE_MIN_CONFIDENCE` (0.5: a disagreeing probe below this confidence is never offered as a one-click fix) |
 | Diverse selection | `OP_SELECT_JOB_MAX_N` (200000), `OP_SELECT_MAX_N` (20000), `OP_SELECT_SYNC_MAX_OPS` (3000000), `OP_SELECT_CACHE_TTL_S` (600) |
 | Cluster refresh | `OP_CLUSTER_REFRESH_INTERVAL_S` (120; `0` removes the beat tick). The growth threshold, deferral and retry backoff are the `refresh` rule of the active cluster profile. A project turns automatic clustering off with the ingest policy (`clustering.automatic`) |

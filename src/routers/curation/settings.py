@@ -27,12 +27,16 @@ from typing import TYPE_CHECKING, Any, NamedTuple, cast
 
 
 if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
     from src.services.config_store.documents import ConfigAxis
 
 from fastapi import HTTPException
 
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
 from src.core.logging import get_logger
-from src.routers.curation._common import OpenSearchDep, router
+from src.routers.curation._common import router
 from src.routers.curation._settings_models import (
     CurationSettingsResponse,
     CurationSettingsUpdateRequest,
@@ -43,7 +47,7 @@ from src.services.resource_links import read_reachability, resource_links_from_c
 logger = get_logger(__name__)
 
 
-async def _validate_defaults(defaults: dict[str, str | None], opensearch: Any) -> None:
+async def _validate_defaults(defaults: dict[str, str | None], session: AsyncSession) -> None:
     """422 with a clear, valid-ids-listing message for any axis/id pair a
     ``PUT`` can't actually honor.
 
@@ -66,14 +70,10 @@ async def _validate_defaults(defaults: dict[str, str | None], opensearch: Any) -
        (``review_sorts.build_sort``) still covers a pin whose coverage
        later drops to 0, or one stored before this check.
     """
-    from src.services.curation.field_coverage import invalidate_field_coverage
     from src.services.curation.strategy_defaults import SETTABLE_DEFAULT_AXES
     from src.services.curation.strategy_registry import get_registry
 
-    # A PUT is rare; judge coverage on live counts, not a TTL-cached one
-    # taken before a backfill finished.
-    invalidate_field_coverage()
-    registry = await get_registry(opensearch)
+    registry = await get_registry(session, current_project_id())
     ids_by_axis: dict[str, set[str]] = {}
     entries: dict[tuple[str, str], dict[str, Any]] = {}
     for entry in registry['strategies']:
@@ -179,7 +179,7 @@ async def get_curation_settings_route() -> CurationSettingsResponse:
 
 @router.put('/settings', response_model=CurationSettingsResponse)
 async def update_curation_settings_route(
-    body: CurationSettingsUpdateRequest, opensearch: OpenSearchDep
+    body: CurationSettingsUpdateRequest, session: DbSessionDep
 ) -> CurationSettingsResponse:
     """Partially update the shared curation-strategy defaults.
 
@@ -222,7 +222,7 @@ async def update_curation_settings_route(
         k: v for k, v in body.defaults.items() if k not in _CONFIG_STORE_AXES and k != 'vlm'
     }
 
-    await _validate_defaults(settings_doc_defaults, opensearch)
+    await _validate_defaults(settings_doc_defaults, session)
     # resolve + gate EVERY config-store axis
     # before writing ANY of them. The old loop activated axis 1, then
     # 422'd resolving axis 2, leaving axis 1's activation committed and

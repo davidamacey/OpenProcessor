@@ -1,8 +1,7 @@
 """Tests for GET /curation/methods.
 
-Mounts the real curation router with OpenSearch stubbed (the endpoint does
-no OpenSearch I/O, but the shared app fixture follows the project's
-established pattern — see test_review_disagreements.py). Verifies:
+Mounts the real curation router with the database session stubbed and the record's field coverage
+answered by a probe double (``field_coverage_fakes``); no search dependency is involved. Verifies:
 
 * There is no ``cluster`` axis: clustering takes its method per run.
 * Score-axis entries reflect OP_SCORES_ENABLED / OP_SCORES_SHADOW.
@@ -12,19 +11,20 @@ established pattern — see test_review_disagreements.py). Verifies:
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
+
+from tests.curation.field_coverage_fakes import Probe, bind_app
 
 
 class _Client(TestClient):
     """The test client with the fakes its fixture hangs on it."""
 
-    fake_os: Any
+    probe: Probe
 
 
 if TYPE_CHECKING:
@@ -33,11 +33,8 @@ if TYPE_CHECKING:
 
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
-    fake_os = AsyncMock()
-    fake_os.count = AsyncMock(return_value={'count': 0})
-    fake_os.search = AsyncMock(return_value={'hits': {'total': {'value': 0}}, 'aggregations': {}})
     monkeypatch.setattr(
         'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
     )
@@ -51,9 +48,9 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+
     client = _Client(app)
-    client.fake_os = fake_os
+    client.probe = bind_app(app, monkeypatch)
     return client
 
 
@@ -301,7 +298,7 @@ def test_detection_profile_registry_supports_more_than_one_profile() -> None:
 
         # No shared-settings override configured for this test -- pass the
         # registry's own hardcoded default straight through, same as
-        # resolve_effective_default('detection_profile', opensearch=None).
+        # resolve_effective_default('detection_profile').
         entries = {
             e['id']: e
             for e in detection_profile_strategies(profile_registry.get_default_profile_name())
@@ -411,36 +408,11 @@ def test_writes_never_include_cluster_fields(app_client: _Client) -> None:
         assert not (writes & forbidden)
 
 
-def _coverage_search_count(client: _Client) -> int:
-    """Coverage queries only: the config-store refreshes the route also does
-    (the VLM endpoint registry) search the configs indexes, not the pool."""
-    calls = client.fake_os.search.call_args_list
-    return sum(1 for c in calls if 'aggs' in (c.kwargs.get('body') or {}))
-
-
-def _fake_field_counts(*, total: int, per_field: dict[str, int] | None = None, default: int = 5):
-    """Build an ``AsyncMock`` side_effect for the one-``_search``-per-field
-    coverage query: ``size:0``/``track_total_hits:true`` for the
-    pool size, one ``filter: {exists}`` sub-agg per requested field."""
-    per_field = per_field or {}
-
-    async def _search(index: str, body: dict) -> dict:
-        fields = list(body['aggs'])
-        return {
-            'hits': {'total': {'value': total}},
-            'aggregations': {f: {'doc_count': per_field.get(f, default)} for f in fields},
-        }
-
-    return AsyncMock(side_effect=_search)
-
-
 def test_methods_emits_field_coverage_per_entry(app_client: _Client) -> None:
-    """Phase 6 (P1-2/P1-3): every entry — including ones with no
-    ``requires_field`` — now carries a ``field_coverage`` key.
-    Before this fix, ``/curation/methods`` never emitted the key at all."""
-    app_client.fake_os.search = _fake_field_counts(
-        total=347_837, per_field={'cluster_score': 124_921, 'crop_area_norm': 347_837}
-    )
+    """Every entry, including one with no ``requires_field``, carries a ``field_coverage`` key; the
+    total is the project's item total."""
+    app_client.probe.total = 347_837
+    app_client.probe.present = {'cluster_score': True}
 
     r = app_client.get('/curation/projects/default/methods')
     assert r.status_code == 200
@@ -451,86 +423,54 @@ def test_methods_emits_field_coverage_per_entry(app_client: _Client) -> None:
 
     by_id = {s['id']: s for s in body['strategies'] if s['axis'] == 'sort'}
     assert by_id['representativeness']['requires_field'] == 'cluster_score'
-    assert by_id['representativeness']['field_coverage'] == 124_921
+    # some items carry the field: coverage is not a confirmed zero, so it is not counted
+    assert by_id['representativeness']['field_coverage'] is None
     assert by_id['representativeness']['field_coverage_total'] == 347_837
-    assert by_id['atypicality']['field_coverage'] == 124_921
+    assert by_id['atypicality']['field_coverage'] is None
 
-    # requires_field is None for 'recent' (updated_at -- every crop always
-    # has it) -- coverage doesn't apply, so field_coverage stays None. Note
-    # 'default' is deliberately excluded from the sort registry entirely
-    # (review_sorts.py's per-tab sentinel, not an independent entry).
+    # requires_field is None for 'recent' (updated_at, which every crop has): coverage does not apply
     assert by_id['recent']['requires_field'] is None
     assert by_id['recent']['field_coverage'] is None
+    assert by_id['recent']['field_coverage_total'] is None
 
 
-def test_methods_reports_zero_coverage_for_a_genuinely_inert_sort(
+def test_methods_serves_zero_when_the_record_shows_no_item_with_the_field(
     app_client: _Client,
 ) -> None:
-    """mistakenness_score/probe_pred_entropy/uniqueness_score/dup_group_id
-    are 0% covered on the real pool today -- this must come through as a
-    real zero (hide the control), distinct from an unknown/None."""
-    app_client.fake_os.search = _fake_field_counts(
-        total=347_837,
-        per_field={
-            'probe_pred_entropy': 0,
-            'mistakenness_score': 0,
-            'uniqueness_score': 0,
-            'dup_group_id': 0,
-        },
-    )
-
-    r = app_client.get('/curation/projects/default/methods')
-    body = r.json()
-    by_id = {s['id']: s for s in body['strategies']}
-    assert by_id['uncertainty_entropy']['field_coverage'] == 0
-    assert by_id['mistakenness']['field_coverage'] == 0
-
-
-def test_methods_coverage_is_null_not_zero_on_opensearch_failure(
-    app_client: _Client,
-) -> None:
-    """The fail-open direction matters: a dead OpenSearch
-    must not silently hide every control by reporting 0 coverage
-    everywhere. Before the fix there was no field_coverage at all; a naive
-    fix that defaults failures to 0 (mirroring
-    crop_scores/job.py::compute_coverage's precedent) would also fail this
-    test."""
-    app_client.fake_os.search = AsyncMock(
-        side_effect=OpenSearchConnectionError('N/A', 'opensearch unreachable', OSError('refused'))
-    )
+    """The probe says ``False`` for ``cluster_score``: ``field_coverage`` is ``0`` (the control is
+    hidden), and a field the record does not count stays ``null`` (the control is offered). No search
+    dependency is overridden."""
+    app_client.probe.present = {
+        'cluster_score': False,
+        'probe_pred_entropy': False,
+        'mistakenness_score': False,
+        'uniqueness_score': False,
+    }
 
     r = app_client.get('/curation/projects/default/methods')
     assert r.status_code == 200
-    body = r.json()
-    for entry in body['strategies']:
-        if entry.get('requires_field'):
-            assert entry['field_coverage'] is None, entry
-            assert entry['field_coverage_total'] is None, entry
+    by_id = {s['id']: s for s in r.json()['strategies']}
+    assert by_id['representativeness']['field_coverage'] == 0
+    assert by_id['uncertainty_entropy']['field_coverage'] == 0
+    assert by_id['mistakenness']['field_coverage'] == 0
+    assert by_id['representativeness']['field_coverage_total'] == 1000
+    assert by_id['detector_confidence:desc']['field_coverage'] is None  # no answer: offered
 
 
-def test_methods_does_not_query_per_entry(app_client: _Client) -> None:
-    """O(1) request, not O(entries) or O(distinct fields): every
-    distinct ``requires_field`` (several sorts share one, e.g. both
-    uncertainty_entropy and disagreement_entropy_asc need
-    probe_pred_entropy) is covered by one ``_search`` with a filter agg
-    per field -- not one query per field. A second request inside the 60s
-    TTL must not issue any new OpenSearch queries at all."""
-    app_client.fake_os.search = _fake_field_counts(total=1000)
-
+def test_methods_asks_the_record_once_for_every_distinct_field(app_client: _Client) -> None:
+    """One probe statement covers every distinct ``requires_field`` (several sorts share one, e.g.
+    ``uncertainty_entropy`` and ``disagreement_entropy_asc`` need ``probe_pred_entropy``), and nothing
+    is cached between requests: each request asks again."""
     r1 = app_client.get('/curation/projects/default/methods')
     assert r1.status_code == 200
-    n_entries = len(r1.json()['strategies'])
-    first_call_count = _coverage_search_count(app_client)
-    assert first_call_count == 1, (
-        f'{first_call_count} queries for {n_entries} entries -- expected exactly one '
-        '_search covering every distinct field via filter aggs'
-    )
+    fields = {e['requires_field'] for e in r1.json()['strategies'] if e.get('requires_field')}
+    assert app_client.probe.asked == [frozenset(fields)]
 
+    app_client.probe.present = {'cluster_score': False}
     r2 = app_client.get('/curation/projects/default/methods')
-    assert r2.status_code == 200
-    assert _coverage_search_count(app_client) == first_call_count, (
-        'a second request inside the TTL window must be served from cache'
-    )
+    by_id = {s['id']: s for s in r2.json()['strategies']}
+    assert by_id['representativeness']['field_coverage'] == 0
+    assert len(app_client.probe.asked) == 2
 
 
 def test_methods_contract_declares_field_coverage() -> None:
@@ -553,13 +493,9 @@ def test_methods_contract_declares_field_coverage() -> None:
     assert 'field_coverage_total' in entry_props
 
 
-def test_every_sort_with_requires_field_has_integer_coverage(app_client: _Client) -> None:
-    """Regression guard (passes before this change too, per the plan): every
-    ``axis == 'sort'`` entry with a ``requires_field`` gets a real int
-    ``field_coverage`` / ``field_coverage_total``, never left null just
-    because a sort happens to declare one."""
-    app_client.fake_os.search = _fake_field_counts(total=1000)
-
+def test_every_sort_with_requires_field_has_an_integer_total(app_client: _Client) -> None:
+    """Every ``axis == 'sort'`` entry with a ``requires_field`` gets the integer item total, never
+    left null just because a sort happens to declare one."""
     r = app_client.get('/curation/projects/default/methods')
     assert r.status_code == 200
     body = r.json()
@@ -568,7 +504,7 @@ def test_every_sort_with_requires_field_has_integer_coverage(app_client: _Client
         for e in body['strategies']
         if e['axis'] == 'sort'
         and e.get('requires_field')
-        and not isinstance(e.get('field_coverage'), int)
+        and not isinstance(e.get('field_coverage_total'), int)
     ]
     assert bad == []
 

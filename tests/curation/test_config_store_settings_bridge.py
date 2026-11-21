@@ -4,6 +4,7 @@ the generic settings-doc ``defaults`` map."""
 
 from __future__ import annotations
 
+import uuid
 from typing import TYPE_CHECKING
 from unittest.mock import AsyncMock
 
@@ -12,30 +13,30 @@ from config_store.memory_settings import revision_aware
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.curation.field_coverage_fakes import install
+
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import AsyncIterator, Iterator
 
 
 @pytest.fixture(autouse=True)
 def _reset_caches() -> Iterator[None]:
     from src.services.config_store.store import reset_config_stores
-    from src.services.curation.field_coverage import _reset_field_coverage_cache
 
     reset_config_stores()
-    _reset_field_coverage_cache()
     yield
     reset_config_stores()
-    _reset_field_coverage_cache()
 
 
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.core.db_session import get_db
+    from src.routers.curation import router as curation_router, settings
 
-    # _validate_defaults -> get_registry counts field coverage with one size-0 search
-    fake_os = AsyncMock()
-    fake_os.search = AsyncMock(return_value={'hits': {'total': {'value': 0}}, 'aggregations': {}})
+    # _validate_defaults -> get_registry reads the field coverage from the record: a probe double
+    install(monkeypatch)
+    monkeypatch.setattr(settings, 'current_project_id', uuid.uuid4)
     monkeypatch.setattr(
         'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
     )
@@ -43,7 +44,11 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+
+    async def no_database() -> AsyncIterator[None]:
+        yield None
+
+    app.dependency_overrides[get_db] = no_database
     return revision_aware(TestClient(app))
 
 
