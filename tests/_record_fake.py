@@ -17,6 +17,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 from src.domain.embedding_spaces import Role, Target
+from src.domain.item_geometry import crop_revision
 from src.services.curation import ingest_dedup, ingest_index, object_ingest
 from src.services.record.attach import AttachOutcome
 
@@ -61,6 +62,8 @@ class Record:
     photo_keys: dict[str, int] = field(default_factory=dict)
     items: dict[str, tuple[int, int]] = field(default_factory=dict)
     """Item wire id to ``(item_key, photo_key)``."""
+    boxes: dict[int, Sequence[float]] = field(default_factory=dict)
+    """Item key to the box the fold gave it."""
     detections: list[dict[str, Any]] = field(default_factory=list)
     """Each found object's ``detections`` row, with ``photo_key`` and ``crop_id`` added."""
     results: list[tuple[str, dict[str, Any]]] = field(default_factory=list)
@@ -217,6 +220,7 @@ class Record:
             for obj in detections.get(photo, ()) if photo in known else ():
                 if obj.crop_id not in self.items:
                     self.items[obj.crop_id] = (self._key(), photo)
+                    self.boxes[self.items[obj.crop_id][0]] = obj.bbox
                     created.append(self.items[obj.crop_id][0])
                 keys[obj.crop_id] = self.items[obj.crop_id][0]
                 self.detections.append(
@@ -234,6 +238,13 @@ class Record:
             frame_mismatch=(),
             applied=cast('Any', None),
         )
+
+    async def current_revisions(
+        self, _s: Any, _p: Any, target: Target, keys: Sequence[int]
+    ) -> dict[int, int]:
+        """As the record answers it: the token of each existing item's box."""
+        assert target is Target.ITEM
+        return {k: crop_revision(self.boxes[k]) for k in keys if k in self.boxes}
 
     async def insert_vectors(
         self, _s: Any, _p: Any, _lock: int, target_space: Any, rows: Sequence[VectorRow]
@@ -298,6 +309,7 @@ class Record:
             'lock_original_hashes',
             'insert_photos',
             'attach',
+            'current_revisions',
             'insert_vectors',
             'record_gaps',
             'record_ledger',
