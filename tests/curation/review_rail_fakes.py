@@ -12,19 +12,19 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
-from src.core.db_session import get_db
 from src.domain.list_totals import Total
 from src.services.curation.review_listing import TabTotal
+from tests.curation.field_coverage_fakes import bind_app
 
 
 def serve_review_rail(
     app: Any, monkeypatch: Any, *, pending_audit: bool = False, count: int = 0
 ) -> None:
-    """Every queue holds ``count`` items, no audit sample is pending (unless ``pending_audit``)."""
-    from src.routers.curation import review as review_router
+    """Every queue holds ``count`` items, no audit sample is pending (unless ``pending_audit``).
 
-    async def no_session() -> Any:
-        yield None
+    The request has no session and a project id, and the sort options' field coverage reads the probe
+    double of :func:`field_coverage_fakes.bind_app` (every field "not counted")."""
+    from src.routers.curation import review as review_router
 
     async def empty_state(_session: Any, _project: Any) -> dict[str, Any]:
         return {
@@ -42,11 +42,10 @@ def serve_review_rail(
     ) -> dict[str, TabTotal]:
         return {tab: TabTotal(Total.exact(count), None) for tab in tabs}
 
-    monkeypatch.setattr(review_router, 'current_project_id', lambda: 'project-id')
     monkeypatch.setattr(review_router.review_empty_reason, 'review_tabs_empty_state', empty_state)
     monkeypatch.setattr(review_router, 'has_pending_audit', audit_pending)
     monkeypatch.setattr(review_router, 'review_tab_totals', totals)
-    app.dependency_overrides[get_db] = no_session
+    bind_app(app, monkeypatch)
 
 
 @dataclass

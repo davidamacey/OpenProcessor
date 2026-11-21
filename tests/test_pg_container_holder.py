@@ -30,6 +30,9 @@ class _FailingContainer:
         self.stopped = 0
         type(self).instances.append(self)
 
+    def with_command(self, _command: list[str]) -> _FailingContainer:
+        return self
+
     def start(self) -> None:
         raise RuntimeError('readiness wait timed out')
 

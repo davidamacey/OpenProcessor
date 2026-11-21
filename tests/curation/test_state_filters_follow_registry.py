@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 from src.domain.embedding_spaces import Target
 from src.routers.curation import _common
 from src.services.curation import index_bootstrap
+from tests.curation.field_coverage_fakes import bind_app
 
 
 VECTOR = 'vec_mobileclip2_s2_v1'
@@ -51,6 +52,7 @@ def client(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS, embedding_reg
     embedding_registry.add(new_space(Target.ITEM, 'mobileclip2_s2'), primary=True)
     app = mount_curation_routers(FastAPI(), curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+    bind_app(app, monkeypatch)
     with TestClient(app) as c:
         yield c
 

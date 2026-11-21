@@ -15,6 +15,7 @@ import src.services.labeling.vlm_url_policy as policy
 from curation.region_profile_app import scripted_impact
 from src.core.db_session import get_db
 from src.services.labeling.vlm_endpoint_body import VlmProbeRecord
+from tests.curation.field_coverage_fakes import bind_app
 
 
 API = '/curation'
@@ -158,6 +159,7 @@ def vlm_api(monkeypatch: pytest.MonkeyPatch, tmp_path: Any) -> VlmApi:
     # No database in these tests: a route that needs a session gets none and must not touch it.
     app.dependency_overrides[get_db] = lambda: None
     scripted_impact(app, monkeypatch)
+    bind_app(app, monkeypatch)
     api = VlmApi(
         client=revision_aware(TestClient(app)),
         lenient=revision_aware(TestClient(app, raise_server_exceptions=False)),
