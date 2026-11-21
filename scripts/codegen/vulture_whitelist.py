@@ -266,3 +266,4 @@ _.GroupingStatus  # src/schemas/curation/library_people.py wire model of a route
 _.SendToProjectRequest  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P3 (chapter 4); entry removed by that lane
 _.SendToProjectResponse  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P3 (chapter 4); entry removed by that lane
 _.SendToProjectJobResult  # src/schemas/curation/library_people.py wire model of a route: first caller lane L-P3 (chapter 4); entry removed by that lane
+_.enqueue_image_counts  # src/services/curation/image_counts_refresh.py: its last caller (item_delete.py) went with lane S8d; lane S9a deletes the module and image_counts_dirty.py; entry removed by that lane

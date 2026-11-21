@@ -902,8 +902,8 @@ profile's `text_reader`:
 - The VLM's reply keys `region_bbox_correct`, `region_confidence` and
   `region_text` are a fixed protocol of the prompt packs. They are stored as
   the box's `bbox_correct`, `confidence` and `text`.
-- `scripts/curation/rederive_region_text.py` re-applies the rules to stored
-  box text (dry run by default).
+- The chosen text of a box is derived from its stored readings when the item is
+  folded, so a change of the rules is applied by the `fold_rebuild` job.
 
 ### `region_detector_chain`
 

@@ -26,7 +26,6 @@ from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
 from src.config.vlm_class_attempt import VLM_CLASS_ATTEMPTED_AT_FIELD, VLM_CLASS_EMPTY_REASON_FIELD
-from src.domain.history import record_class_snapshot
 
 
 if TYPE_CHECKING:
@@ -94,19 +93,6 @@ def prediction_empty_reason(pred: VlmClassPrediction) -> EmptyClassReason | None
     return None
 
 
-def with_class_snapshot(
-    update: dict[str, Any], current: dict[str, Any], *, writer: str
-) -> dict[str, Any]:
-    """``update`` plus a restorable pre-write class snapshot when it
-    changes the class (any ``class_source`` write); unchanged otherwise."""
-    if 'class_source' not in update:
-        return update
-    return {
-        **update,
-        'class_id_history': record_class_snapshot(current, writer=writer, restorable=True),
-    }
-
-
 __all__ = [
     'EMPTY_ANSWER_RETRY_WINDOW',
     'NEW_CLASS_SENTINEL',
@@ -114,5 +100,4 @@ __all__ = [
     'class_attempt_fields',
     'empty_answer_reason_for_index',
     'prediction_empty_reason',
-    'with_class_snapshot',
 ]

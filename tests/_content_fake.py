@@ -51,13 +51,6 @@ class ContentRows:
             return Verdict(holder, content.imohash, sha)
         return Verdict(self.rows.get(sha), sha, sha)
 
-    async def release_bound(self, image_ids: object) -> int:
-        gone = set(image_ids)  # type: ignore[call-overload]
-        before = len(self.rows)
-        self.rows = {k: i for k, i in self.rows.items() if i not in gone}
-        self.files = {i: b for i, b in self.files.items() if i not in gone}
-        return before - len(self.rows)
-
     def _core_decide(self, content: ContentRef) -> Verdict:
         held = self.core_rows.get(content.imohash)
         if held is None:

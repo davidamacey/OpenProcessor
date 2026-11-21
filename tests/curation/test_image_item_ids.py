@@ -1,9 +1,7 @@
 """The list an images doc keeps of its items stays true for every writer that removes items.
 
-``item_ids`` names items that exist (``src/domain/image_completeness.py``). Every deletion goes
-through :func:`~src.services.curation.item_delete.delete_items`, which takes the ids off the list
-first, so an image whose items were removed on purpose never looks incomplete and a re-upload
-never "repairs" it.
+``item_ids`` names items that exist (``src/domain/image_completeness.py``): what the helpers read of
+the list, and when an image counts as repairable.
 """
 
 from __future__ import annotations
@@ -13,7 +11,6 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from _content_fake import offline_file
-from opensearchpy.exceptions import OpenSearchException
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from curation.query_fakes import QueryFakeOpenSearch
@@ -21,7 +18,6 @@ from src.config.curation_accessors import get_curation_config
 from src.domain.content_ref import imohash_hex
 from src.domain.image_completeness import listed_item_ids, repair_in_progress, repairable
 from src.services.curation.image_completeness import forget_items, missing_items
-from src.services.curation.item_delete import delete_items
 from src.services.near_duplicates.content_key import content_image_id
 
 
@@ -60,69 +56,6 @@ def _world() -> QueryFakeOpenSearch:
             },
         }
     )
-
-
-@pytest.mark.asyncio
-async def test_a_deleted_item_leaves_the_list_of_its_image() -> None:
-    fake = _world()
-
-    result = await delete_items(
-        fake, ['c1', 'c3', 'c4'], items_index=_items_index(), deletable=_always
-    )
-
-    assert result['deleted'] == 3
-    images = fake.docs(_images_index())
-    assert images['img-1']['item_ids'] == ['c2']
-    assert images['img-2']['item_ids'] == ['never-listed-by-others']
-    assert 'item_ids' not in images['img-3'], 'a legacy image gets no list from a delete'
-    assert set(fake.docs(_items_index())) == {'c2'}
-
-
-@pytest.mark.asyncio
-async def test_the_lists_of_many_images_are_updated_in_one_bulk_not_one_call_per_item() -> None:
-    fake = _world()
-    before = fake.bulk_calls
-
-    await delete_items(
-        fake,
-        ['c1', 'c2', 'c3'],
-        items_index=_items_index(),
-        deletable=_always,
-    )
-
-    assert fake.bulk_calls - before == 2, 'one bulk for the lists, one for the deletes'
-
-
-@pytest.mark.asyncio
-async def test_a_kept_item_stays_listed() -> None:
-    fake = _world()
-
-    async def not_c1(crop_id: str, _doc: dict[str, Any]) -> bool:
-        return crop_id != 'c1'
-
-    result = await delete_items(fake, ['c1', 'c2'], items_index=_items_index(), deletable=not_c1)
-
-    assert result['skipped'] == ['c1']
-    assert fake.docs(_images_index())['img-1']['item_ids'] == ['c1']
-
-
-@pytest.mark.asyncio
-async def test_when_the_list_cannot_be_updated_nothing_is_deleted() -> None:
-    fake = _world()
-    real = fake.bulk
-
-    async def refuse_lists(*, body: list[dict[str, Any]], **kw: Any) -> dict[str, Any]:
-        if body[0].get('update', {}).get('_index') == _images_index():
-            raise OpenSearchException('images bulk failed')
-        return await real(body=body, **kw)
-
-    fake.bulk = refuse_lists
-
-    result = await delete_items(fake, ['c1'], items_index=_items_index(), deletable=_always)
-
-    assert result['deleted'] == 0
-    assert [e['crop_id'] for e in result['errors']] == ['c1']
-    assert 'c1' in fake.docs(_items_index())
 
 
 @pytest.mark.asyncio
