@@ -170,7 +170,6 @@ async def _apply_clone(
 
 
 async def clone_settings(
-    client: Any,
     *,
     target_record: ProjectRecord,
     from_slug: str,
@@ -183,7 +182,7 @@ async def clone_settings(
     rather than threading them through its own return shape, which every
     other project-lifecycle test call site also unpacks."""
     source, resolved_axes, target_activations = await _validate_clone(
-        client, target_record=target_record, from_slug=from_slug, axes=axes
+        target_record=target_record, from_slug=from_slug, axes=axes
     )
     return await _apply_clone(
         target_record=target_record,
@@ -194,7 +193,6 @@ async def clone_settings(
 
 
 async def clone_settings_into(
-    client: Any,
     *,
     slug: str,
     from_slug: str,
@@ -217,7 +215,7 @@ async def clone_settings_into(
     _require_transition(record, 'clone settings into', frozenset({'active'}))
     _require_revision(record, expected_revision)
     source, resolved_axes, target_activations = await _validate_clone(
-        client, target_record=record, from_slug=from_slug, axes=axes
+        target_record=record, from_slug=from_slug, axes=axes
     )
     conflicts = await _apply_clone(
         target_record=record,

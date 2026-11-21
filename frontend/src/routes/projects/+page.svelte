@@ -251,7 +251,6 @@
             <th class="px-3 py-2 text-right font-normal">Images</th>
             <th class="px-3 py-2 text-right font-normal">Items</th>
             <th class="px-3 py-2 text-right font-normal">Validated</th>
-            <th class="px-3 py-2 text-right font-normal">Embedded</th>
             <th class="px-3 py-2 font-normal"><span class="sr-only">Actions</span></th>
           </tr>
         </thead>
@@ -313,12 +312,6 @@
               <td class="px-3 py-2 text-right tabular-nums max-md:w-1/2 max-md:text-left"
                 ><span class="mr-1 text-meta text-fg-3 md:hidden">Validated&#32;</span
                 >{formatCount(p.counts.validated)}</td
-              >
-              <td
-                class="px-3 py-2 text-right tabular-nums max-md:w-1/2 max-md:text-left"
-                data-testid="project-embedded-{p.slug}"
-                ><span class="mr-1 text-meta text-fg-3 md:hidden">Embedded&#32;</span
-                >{formatCount(p.counts.items_embedded)}</td
               >
               <td class="px-3 py-2 max-md:w-full">
                 <div

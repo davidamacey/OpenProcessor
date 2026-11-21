@@ -32,17 +32,13 @@ _STATUS_LABELS: dict[str, str] = {
 
 
 class ProjectCounts(BaseModel):
-    # ``null`` for images, items, validated and items_embedded when the count
-    # could not be read (an outage), never a made-up 0.
+    # Exact totals read from the project's summaries in the database the list already reads: a
+    # failed read fails the request, so there is no "could not be counted" state to serve. A
+    # project with no rows yet counts 0. Items with a vector are counted by ``GET .../stats`` only.
     images: int | None = 0
     items: int | None = 0
-    # Items with a human-validated class (the same count on every route,
-    # ``src.services.projects.stats.validated_count``); ``null`` when it
-    # could not be counted, never a made-up 0.
+    # Items with a human-validated class.
     validated: int | None = None
-    # Items that have a vector (clustering, search and the VLM work on these);
-    # the rest are stored but not embedded. ``null`` when uncountable.
-    items_embedded: int | None = None
 
 
 class EncoderMismatchSpace(BaseModel):
@@ -257,7 +253,9 @@ class DeleteDryRunResponse(BaseModel):
 
 
 class ProjectStatsCounts(BaseModel):
-    # Every OpenSearch count is ``null`` when it could not be read.
+    # Exact totals from the project's summaries, except ``items_embedded`` (``null`` when the
+    # project has no primary item space) and ``pending_detection``, which counts every item
+    # waiting for detection in the project, not only those of the active profile's parent classes.
     images: int | None
     items: int | None
     validated: int | None

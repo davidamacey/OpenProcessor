@@ -114,6 +114,17 @@ class FakeRegistryOpenSearch:
         return {'hits': {'hits': hits}}
 
 
+@pytest.fixture(autouse=True)
+def _clone_target_is_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The clone check counts the target's items from its summary in the database, which the
+    offline tests have none of: the target is empty unless a test says otherwise."""
+
+    async def empty(_record: Any) -> int:
+        return 0
+
+    monkeypatch.setattr('src.services.projects.clone_validate._target_item_count', empty)
+
+
 @pytest.fixture
 def projects_state_env(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     """A private state dir and projects data root, with the config, capacity and registry caches reset."""

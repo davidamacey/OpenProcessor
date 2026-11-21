@@ -19,3 +19,4 @@ tests/db/test_import_record.py
 tests/db/test_export_manifest.py
 tests/db/test_cluster_cards_plans.py
 tests/db/test_export_members.py
+tests/db/test_project_counts_plans.py

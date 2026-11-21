@@ -110,5 +110,5 @@ async def clone_into(client, source, target):
     from src.services.projects.clone import clone_settings_into
 
     return await clone_settings_into(
-        client, slug=target.slug, from_slug=source.slug, axes=None, expected_revision=1
+        slug=target.slug, from_slug=source.slug, axes=None, expected_revision=1
     )

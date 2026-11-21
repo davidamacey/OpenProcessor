@@ -67,7 +67,6 @@ const CASES: [string, string[]][] = [
       images: true,
       items: true,
       validated: true,
-      items_embedded: true,
     } satisfies Record<keyof T.ProjectCounts, true>),
   ],
   [

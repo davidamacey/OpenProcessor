@@ -59,7 +59,7 @@ def test_clone_settings_copies_defaults() -> None:
 
     asyncio.run(
         clone_mod.clone_settings(
-            client, target_record=target, from_slug='source', axes=['settings_defaults']
+            target_record=target, from_slug='source', axes=['settings_defaults']
         )
     )
 
@@ -70,7 +70,7 @@ def test_clone_settings_copies_defaults() -> None:
     assert cloned['defaults'].get('axis_x') == 'value_x'
 
 
-def test_clone_classes_refused_on_non_empty_target() -> None:
+def test_clone_classes_refused_on_non_empty_target(monkeypatch: pytest.MonkeyPatch) -> None:
     client = FakeLifecycleOpenSearch()
     registry = _registry_for(client)
     asyncio.run(lifecycle.create_project(client, slug='source', display_name='Source'))
@@ -79,17 +79,14 @@ def test_clone_classes_refused_on_non_empty_target() -> None:
     target = registry.get('target')
     assert target is not None
 
-    from src.config.curation_accessors import items_index
-    from src.config.project_context import bind_project
+    async def one_item(_record: object) -> int:
+        return 1  # a non-empty target
 
-    with bind_project(target):
-        client.indexes[items_index()] = [{'item_id': 'x'}]  # non-empty target
+    monkeypatch.setattr('src.services.projects.clone_validate._target_item_count', one_item)
 
     with pytest.raises(RequestRejectedError) as exc_info:
         asyncio.run(
-            clone_mod.clone_settings(
-                client, target_record=target, from_slug='source', axes=['classes']
-            )
+            clone_mod.clone_settings(target_record=target, from_slug='source', axes=['classes'])
         )
     assert exc_info.value.detail['error'] == 'target_not_empty'
 
@@ -109,7 +106,7 @@ def test_clone_source_stays_byte_identical() -> None:
 
     asyncio.run(
         clone_mod.clone_settings(
-            client, target_record=target, from_slug='source', axes=['settings_defaults']
+            target_record=target, from_slug='source', axes=['settings_defaults']
         )
     )
 
@@ -194,7 +191,7 @@ def test_clone_keymap_axis_all_or_nothing_reports_class_conflicts(
         reg.seed(['ice_cream_truck'], group='vehicle', hotkey_letter='i')  # type: ignore[attr-defined]
 
     conflicts = asyncio.run(
-        clone_mod.clone_settings(client, target_record=target, from_slug='source', axes=['keymap'])
+        clone_mod.clone_settings(target_record=target, from_slug='source', axes=['keymap'])
     )
 
     # B2: the conflict (combo 'i' is the target's ice_cream_truck hotkey)
@@ -256,7 +253,7 @@ def test_clone_keymap_axis_copies_overrides_when_no_conflicts(
     monkeypatch.setattr('src.services.curation.keymap.save_keymap_doc', _fake_save)
 
     conflicts = asyncio.run(
-        clone_mod.clone_settings(client, target_record=target, from_slug='source', axes=['keymap'])
+        clone_mod.clone_settings(target_record=target, from_slug='source', axes=['keymap'])
     )
 
     assert saved['target'] == {'cluster.ignore': ['i'], 'review.skip': ['j']}
@@ -307,7 +304,7 @@ def _clone_keymap(
         clone_mod.logger, 'warning', lambda event, **kw: warnings.append((event, kw))
     )
     conflicts = asyncio.run(
-        clone_mod.clone_settings(client, target_record=target, from_slug='source', axes=['keymap'])
+        clone_mod.clone_settings(target_record=target, from_slug='source', axes=['keymap'])
     )
     return saves, events, warnings, conflicts
 

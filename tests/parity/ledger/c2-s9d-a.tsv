@@ -1,0 +1,14 @@
+# Lane S9d-a (chapter 2): project-level counts, the capacity check and the queue gauges leave the search service.
+tests/projects/test_project_counts.py::test_counts_are_top_level_documents_per_project	python: tests/projects/test_project_counts_summaries.py::test_project_counts_maps_totals_to_the_wire_and_skips_a_record_without_an_id
+tests/projects/test_project_counts.py::test_embedded_count_is_none_when_uncountable	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_index_count_is_none_when_the_count_fails	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_term_count_is_none_when_the_count_fails	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_a_zero_count_stays_zero	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_project_list_counts_are_unknown_during_an_outage	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_the_wire_models_carry_null	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_the_project_list_shows_unknown_counts_when_opensearch_is_unreachable	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_one_project_shows_unknown_counts_when_opensearch_is_unreachable	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_the_project_list_shows_unknown_counts_when_the_client_cannot_connect	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_a_project_without_a_primary_space_lists_with_an_unknown_embedded_count	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_counts_are_unknown_while_the_indexes_are_being_deleted	gone: counts come from the summaries in the database the list already reads; no separate search outage
+tests/projects/test_project_counts_fail_closed.py::test_a_failed_ping_is_not_cached_so_the_next_call_pings_again	python: tests/opensearch/test_client_factory_ping.py::test_a_failed_ping_is_not_cached_so_the_next_call_pings_again

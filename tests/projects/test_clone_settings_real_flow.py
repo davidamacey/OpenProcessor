@@ -49,7 +49,7 @@ async def _clone(client, source, target, monkeypatch, axes=None):
 
     monkeypatch.setattr(lifecycle_mod, '_resolve_existing', AsyncMock(return_value=source))
     return await lifecycle_mod.clone_settings(
-        client, target_record=target, from_slug=source.slug, axes=axes
+        target_record=target, from_slug=source.slug, axes=axes
     )
 
 
@@ -292,7 +292,7 @@ async def test_validate_then_apply_succeeds_without_waiting_for_cache_ttl(monkey
     await _seed(client, source, edit_after_activate=False)
     monkeypatch.setattr(lifecycle_mod, '_resolve_existing', AsyncMock(return_value=source))
     src_rec, axes, target_activations = await _validate_clone(
-        client, target_record=target, from_slug='alpha', axes=['prompt_packs', 'activations']
+        target_record=target, from_slug='alpha', axes=['prompt_packs', 'activations']
     )
     await _apply_clone(
         target_record=target,
@@ -331,7 +331,7 @@ async def test_validate_then_apply_after_cache_ttl(monkeypatch):
     await _seed(client, source, edit_after_activate=False)
     monkeypatch.setattr(lifecycle_mod, '_resolve_existing', AsyncMock(return_value=source))
     src_rec, axes, target_activations = await _validate_clone(
-        client, target_record=target, from_slug='alpha', axes=['prompt_packs', 'activations']
+        target_record=target, from_slug='alpha', axes=['prompt_packs', 'activations']
     )
     await asyncio.sleep(1.1)
     await _apply_clone(

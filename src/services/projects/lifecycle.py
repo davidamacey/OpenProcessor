@@ -269,7 +269,6 @@ async def build_project(
         if clone_settings_from:
             with stages.stage('project_create_clone'):
                 clone_conflicts = await clone_settings(
-                    client,
                     target_record=record,
                     from_slug=clone_settings_from,
                     axes=clone_axes,

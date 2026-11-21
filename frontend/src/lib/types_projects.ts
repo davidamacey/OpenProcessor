@@ -13,13 +13,10 @@
 import type { ModelSharingUser } from '$lib/types_models';
 
 export interface ProjectCounts {
-  /** `null` when the count could not be read (an outage), never a faked 0. */
+  /** Exact totals the backend reads from the project's summaries. */
   images: number | null;
   items: number | null;
-  /** `null` when the backend hasn't computed it (served, not faked as 0). */
   validated: number | null;
-  /** v0.4.0: items with a vector; `null` when not computed. */
-  items_embedded: number | null;
 }
 
 export interface ProjectOrigin {

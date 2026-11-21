@@ -369,14 +369,6 @@ def test_delete_lists_referenced_by_and_renders_a_served_in_use_409(stub, page, 
     assert page.get_by_test_id('delete-project-retry').count() == 0
 
 
-def test_embedded_column_renders_the_served_count(stub, page, app_url):
-    reg = Projects()
-    reg.rows['alpha']['counts']['items_embedded'] = 7
-    reg.install(stub)
-    open_projects(page, app_url)
-    assert page.get_by_test_id('project-embedded-alpha').inner_text().strip() == '7'
-
-
 def test_delete_confirms_with_the_typed_slug(stub, page, app_url):
     reg = Projects()
     reg.install(stub)

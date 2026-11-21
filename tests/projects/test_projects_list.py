@@ -4,6 +4,8 @@ list-membership + capacity + prefix rules)."""
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import uuid
 from datetime import UTC, datetime
 from typing import Any, Literal
 
@@ -63,11 +65,12 @@ class _FakeClient:
         raise _unreachable()
 
 
-def _seed(records: tuple[ProjectRecord, ...]) -> None:
+def _seed(records: tuple[ProjectRecord, ...]) -> dict[str, uuid.UUID]:
     from src.db.repos import projects as repo
     from src.db.session import async_session_factory, deployment_tx
 
-    async def go() -> None:
+    async def go() -> dict[str, uuid.UUID]:
+        ids: dict[str, uuid.UUID] = {}
         for r in records:
             new = repo.NewProject(
                 slug=r.slug,
@@ -81,15 +84,16 @@ def _seed(records: tuple[ProjectRecord, ...]) -> None:
                 status='active' if r.status in ('deleted', 'deleting') else r.status,
             )
             async with async_session_factory()() as session, deployment_tx(session, 'seed'):
-                await repo.create_project(session, new)
+                ids[r.slug] = (await repo.create_project(session, new)).id
             if r.status in ('deleted', 'deleting'):
                 async with async_session_factory()() as session, deployment_tx(session, 'seed'):
                     await repo.mark_deleting(session, r.slug, from_states=('active',))
             if r.status == 'deleted':
                 async with async_session_factory()() as session, deployment_tx(session, 'seed'):
                     await repo.finish_delete(session, r.slug)
+        return ids
 
-    asyncio.run(go())
+    return asyncio.run(go())
 
 
 def _list(**kwargs: Any) -> Any:
@@ -102,10 +106,22 @@ def _list(**kwargs: Any) -> Any:
     return asyncio.run(go())
 
 
+def _get(project: str) -> Any:
+    from src.db.session import async_session_factory
+
+    async def go() -> Any:
+        async with async_session_factory()() as session:
+            return await projects_router.get_project(project=project, session=session)
+
+    return asyncio.run(go())
+
+
 def _registry_with(*records: ProjectRecord) -> ProjectRegistry:
-    _seed(records)
+    ids = _seed(records)
     reg = ProjectRegistry()
-    reg._by_slug = {r.slug: r for r in records if r.status != 'deleted'}
+    reg._by_slug = {
+        r.slug: dataclasses.replace(r, id=ids[r.slug]) for r in records if r.status != 'deleted'
+    }
     reg._retired = frozenset(r.slug for r in records if r.status == 'deleted')
     reg._revision = 1
     return reg
@@ -213,7 +229,7 @@ def test_get_project_returns_resources_and_null_error(monkeypatch: pytest.Monkey
     reg = _registry_with(_record('cars'))
     monkeypatch.setattr(projects_router, 'get_project_registry', lambda: reg)
 
-    result = asyncio.run(projects_router.get_project(project='cars'))
+    result = _get('cars')
     assert result.slug == 'cars'
     assert result.error is None
     assert 'items' in result.resources['indexes']
@@ -224,7 +240,7 @@ def test_get_project_missing_raises_404(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(projects_router, 'get_project_registry', lambda: reg)
 
     with pytest.raises(Exception) as excinfo:  # noqa: PT011 - HTTPException from api_error
-        asyncio.run(projects_router.get_project(project='missing'))
+        _get('missing')
     detail = excinfo.value.detail  # type: ignore[attr-defined]
     parsed = ConfigErrorDetail.model_validate(detail)
     assert parsed.error == 'project_not_found'
@@ -313,7 +329,7 @@ def test_get_project_exact_key_set(monkeypatch: pytest.MonkeyPatch) -> None:
     reg = _registry_with(_record('cars'))
     monkeypatch.setattr(projects_router, 'get_project_registry', lambda: reg)
 
-    result = asyncio.run(projects_router.get_project(project='cars'))
+    result = _get('cars')
     assert set(result.model_dump()) == SUMMARY_KEYS | {'resources', 'error'}
 
 

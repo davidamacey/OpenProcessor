@@ -31,10 +31,12 @@ async def _guard(slug: str) -> str:
 
 
 async def _get_route(slug: str) -> str:
+    from src.db.session import async_session_factory
     from src.routers.curation import projects as routes
 
     try:
-        resp = await routes.get_project(slug)
+        async with async_session_factory()() as session:
+            resp = await routes.get_project(slug, session=session)
     except HTTPException as exc:
         return exc.detail['error']  # type: ignore[index]
     return resp.status

@@ -75,7 +75,7 @@ def test_a_clone_refuses_an_acknowledged_external_endpoint(
     async def clone() -> None:
         with bind_project(target):
             await lifecycle_mod.clone_settings(
-                None, target_record=target, from_slug='alpha', axes=['vlm_activation']
+                target_record=target, from_slug='alpha', axes=['vlm_activation']
             )
 
     with pytest.raises(RequestRejectedError) as caught:

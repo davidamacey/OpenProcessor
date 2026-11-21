@@ -294,7 +294,6 @@ def _clone_pair(profile_activation: tuple[str | None, int | None] | None, plant_
                 try:
                     asyncio.run(
                         clone_settings_into(
-                            client,
                             slug=target.slug,
                             from_slug=source.slug,
                             axes=None,

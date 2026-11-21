@@ -29,7 +29,38 @@ def _noop_ensure_indexes():
         yield
 
 
-def test_project_stats_counts_and_disk() -> None:
+def _seed_summaries(pg, record, *, items: int, holdout: int = 0, pending: int = 0) -> None:
+    """The summary rows the write path leaves for ``items`` items (``holdout`` of them held out)."""
+    import psycopg
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        for held, n in ((False, items - holdout), (True, holdout)):
+            conn.execute(
+                'INSERT INTO sum_items (project_id, source, class_id, class_source, label_source, '
+                "class_validated, excluded, holdout, n) VALUES (%s, 'camera', 0, '', '', false, "
+                'false, %s, %s)',
+                (record.id, held, n),
+            )
+        conn.execute(
+            "INSERT INTO sum_photos (project_id, source, located, n) VALUES (%s, 'camera', false, %s)",
+            (record.id, items),
+        )
+        conn.execute(
+            'INSERT INTO sum_region (project_id, class_id, region_status, region_validated, '
+            "region_verifier, n) VALUES (%s, 0, 'pending_detection', false, '', %s)",
+            (record.id, pending),
+        )
+
+
+async def _stats(record) -> dict:
+    from src.db.session import async_session_factory
+
+    with bind_project(record):
+        async with async_session_factory()() as session:
+            return await project_stats(session)
+
+
+def test_project_stats_counts_and_disk(pg) -> None:
     client = FakeLifecycleOpenSearch()
     registry = ProjectRegistry()
     set_project_registry(registry)
@@ -40,33 +71,21 @@ def test_project_stats_counts_and_disk() -> None:
     record = registry.get('cars')
     assert record is not None
 
-    from src.config.curation_accessors import items_index
-
-    with bind_project(record):
-        client.indexes[items_index()] = [{'item_id': '1'}, {'item_id': '2'}]
-        stats = asyncio.run(project_stats(client))
+    _seed_summaries(pg, record, items=2, pending=1)
+    stats = asyncio.run(_stats(record))
 
     assert stats['counts']['items'] == 2
+    assert stats['counts']['images'] == 2
+    assert stats['counts']['pending_detection'] == 1
+    assert stats['counts']['items_embedded'] == 0  # a primary item space, no vectors yet
     assert 'disk' in stats
     assert stats['jobs']['running'] == []
     assert any(entry['name'] for entry in stats['indexes'])
 
 
-class _TermAwareClient(FakeLifecycleOpenSearch):
-    """count() honours a ``term`` query over the seeded item docs."""
-
-    async def count(self, *, index: str, body=None):
-        docs = self.indexes.get(index, [])
-        term = ((body or {}).get('query') or {}).get('term')
-        if term:
-            ((field, value),) = term.items()
-            docs = [d for d in docs if d.get(field) == value]
-        return {'count': len(docs)}
-
-
-def test_project_stats_reads_real_holdout_models_and_class_registry(tmp_path, monkeypatch) -> None:
-    from src.config.curation_accessors import items_index
-
+def test_project_stats_reads_real_holdout_models_and_class_registry(
+    pg, tmp_path, monkeypatch
+) -> None:
     models = tmp_path / 'models'
     for name, owner in (
         ('cars__det_v1', 'cars'),
@@ -79,7 +98,7 @@ def test_project_stats_reads_real_holdout_models_and_class_registry(tmp_path, mo
         'src.services.training.triton_repo.resolve_triton_models_dir', lambda: models
     )
 
-    client = _TermAwareClient()
+    client = FakeLifecycleOpenSearch()
     registry = ProjectRegistry()
     set_project_registry(registry)
     asyncio.run(lifecycle.create_project(client, slug='cars', display_name='Cars'))
@@ -90,13 +109,8 @@ def test_project_stats_reads_real_holdout_models_and_class_registry(tmp_path, mo
     assert record is not None
     registry_of(record).seed(['car', 'truck', 'van'])
 
-    with bind_project(record):
-        client.indexes[items_index()] = [
-            {'item_id': '1', 'test_holdout': True},
-            {'item_id': '2', 'test_holdout': True},
-            {'item_id': '3'},
-        ]
-        counts = asyncio.run(project_stats(client))['counts']
+    _seed_summaries(pg, record, items=3, holdout=2)
+    counts = asyncio.run(_stats(record))['counts']
 
     assert counts['holdout_items'] == 2
     assert counts['promoted_models'] == 2

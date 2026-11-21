@@ -26947,17 +26947,6 @@
             "default": 0,
             "title": "Items"
           },
-          "items_embedded": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Items Embedded"
-          },
           "validated": {
             "anyOf": [
               {

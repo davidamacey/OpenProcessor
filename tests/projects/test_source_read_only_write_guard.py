@@ -102,7 +102,7 @@ def test_settings_defaults_source_bind_blocks_planted_write(monkeypatch) -> None
     with pytest.raises(ProjectReadOnly):
         asyncio.run(
             clone_mod.clone_settings(
-                client, target_record=target, from_slug='source', axes=['settings_defaults']
+                target_record=target, from_slug='source', axes=['settings_defaults']
             )
         )
 
@@ -122,9 +122,7 @@ def test_keymap_source_bind_blocks_planted_write(monkeypatch) -> None:
     monkeypatch.setattr('src.services.curation.keymap.get_keymap_doc', _probing_get_keymap_doc)
     with pytest.raises(ProjectReadOnly):
         asyncio.run(
-            clone_mod.clone_settings(
-                client, target_record=target, from_slug='source', axes=['keymap']
-            )
+            clone_mod.clone_settings(target_record=target, from_slug='source', axes=['keymap'])
         )
 
 
@@ -148,7 +146,7 @@ def test_clone_prompt_packs_source_bind_blocks_planted_write(monkeypatch) -> Non
     with pytest.raises(ProjectReadOnly):
         asyncio.run(
             clone_mod.clone_settings(
-                client, target_record=target, from_slug='source', axes=['prompt_packs']
+                target_record=target, from_slug='source', axes=['prompt_packs']
             )
         )
 
@@ -187,9 +185,7 @@ def test_clone_activations_source_bind_blocks_planted_write(monkeypatch) -> None
     monkeypatch.setattr(ConfigStore, 'ensure_fresh', _probing_ensure_fresh)
     with pytest.raises(ProjectReadOnly):
         asyncio.run(
-            clone_mod.clone_settings(
-                client, target_record=target, from_slug='source', axes=['activations']
-            )
+            clone_mod.clone_settings(target_record=target, from_slug='source', axes=['activations'])
         )
 
 

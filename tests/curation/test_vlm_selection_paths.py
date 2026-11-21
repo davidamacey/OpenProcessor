@@ -260,7 +260,7 @@ def test_the_clone_of_a_project_refuses(rebound, monkeypatch: pytest.MonkeyPatch
     async def clone() -> None:
         with bind_project(target):
             await lifecycle_mod.clone_settings(
-                None, target_record=target, from_slug='alpha', axes=['vlm_activation']
+                target_record=target, from_slug='alpha', axes=['vlm_activation']
             )
 
     from src.core.exceptions import RequestRejectedError
