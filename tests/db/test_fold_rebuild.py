@@ -4,14 +4,15 @@ A dropped state comes back identical (``detector_analyser_id`` included); a rebu
 label loses no claim and leaves a state a second rebuild finds right; the chunk's statements read by the
 primary key range of ``items`` and by ``item_key = ANY(:keys)`` with no sequential scan (15b section 3,
 INTERFACE section 10.8). With ``OP_CH2_SEED_PROJECT`` the plan test captures a chunk of that project's
-own rebuild (rolled back, nothing written) so a real sequential scan shows; otherwise it builds a small
-project and sets ``enable_seqscan = off``.
+own rebuild (rolled back, nothing written) so a real sequential scan shows; otherwise it builds a
+project of 100,000 objects beside another's. The planner keeps its defaults either way.
 """
 
 from __future__ import annotations
 
 import asyncio
 import os
+import re
 import uuid
 from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
@@ -19,6 +20,7 @@ from typing import TYPE_CHECKING, Any
 import _storage_seed as seed
 import psycopg
 import pytest
+from _item_read_support import new_project, seed_plan_world
 from _research_seed import make_project
 from sqlalchemy import event, text
 
@@ -169,7 +171,8 @@ async def test_a_rebuild_during_labelling_loses_no_claim(world: World) -> None:
 
 @pytest.fixture(scope='module')
 def planner(pg: PgDatabase) -> Any:
-    """``(connection, project id)``: the harness project of the gate, or a small one of our own."""
+    """``(connection, project id)``: the harness project of the gate, or one of 100,000 objects
+    beside another's."""
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
@@ -180,13 +183,81 @@ def planner(pg: PgDatabase) -> Any:
             assert row, f'OP_CH2_SEED_PROJECT names no project: {SEED_PROJECT}'
             yield conn, row[0]
             return
-        project = make_project(conn, f'plan-{uuid.uuid4().hex[:8]}')
-        detector = seed.analyser(conn)
-        for n in range(3):
-            photo = seed.photo(conn, project, f'p{n}')
-            seed.detection(conn, project, photo, seed.item(conn, project, photo, f'i{n}'), detector)
+        project = seed_plan_world(conn)
+        # a chunk of 1,000 keys joins its photos by hash against a table of 200,000 rows (cost is
+        # level there); a library's photo table is far larger, which this filler stands for
+        conn.execute(
+            'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, '
+            "height, frame, decode_route, source) SELECT %s, gen_random_uuid(), decode(repeat('00', "
+            "16), 'hex'), 'f' || g, 1, 1, 1, 1, 'x', 'camera' FROM generate_series(1, 1000000) g",
+            (new_project(conn),),
+        )
+        conn.execute('VACUUM ANALYZE photos')
+        # a detector box for every object, as the families the rebuild folds back are read
+        conn.execute(
+            'INSERT INTO detections (project_id, photo_key, item_key, analyser_id, bbox, class_name, '
+            "confidence) SELECT project_id, photo_key, item_key, %s, '{0,0,1,1}'::real[], 'car', "
+            '0.9 FROM item_state ON CONFLICT DO NOTHING',
+            (seed.analyser(conn),),
+        )
+        det = seed.analyser(conn)
+        for sql in (
+            (
+                'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, '
+                "class_name, outcome) SELECT item_key, project_id, 'vlm', %s, 'car', 'matched' "
+                'FROM item_state'
+            ),
+            (
+                'INSERT INTO item_region_results (item_key, project_id, analyser_id, status) '
+                "SELECT item_key, project_id, %s, 'detected' FROM item_state"
+            ),
+            (
+                'INSERT INTO region_boxes (project_id, item_key, box_id, analyser_id, '
+                "region_seq, bbox, state) SELECT project_id, item_key, 'b1', %s, 1, "
+                "'{0,0,1,1}'::real[], 'proposed' FROM item_state"
+            ),
+        ):
+            conn.execute(sql + ' ON CONFLICT DO NOTHING', (det,))
+        conn.execute(
+            'INSERT INTO box_texts (box_key, project_id, reader, analyser_id, text) '
+            "SELECT box_key, project_id, 'ocr', %s, 'abc' FROM region_boxes ON CONFLICT DO NOTHING",
+            (det,),
+        )
+        # the library's other boxes and their texts (foreign keys off for this filler only): a chunk
+        # reads its texts through region_boxes, and at 200,000 texts a hash join is level in cost
+        conn.execute('SET session_replication_role = replica')
+        filler = new_project(conn)
+        conn.execute(
+            'INSERT INTO region_boxes (project_id, item_key, box_id, analyser_id, region_seq, bbox, '
+            "state) SELECT %s, 50000000 + g, 'b1', %s, 1, '{0,0,1,1}'::real[], 'proposed' "
+            'FROM generate_series(1, 1000000) g',
+            (filler, det),
+        )
+        conn.execute(
+            'INSERT INTO box_texts (box_key, project_id, reader, analyser_id, text) '
+            "SELECT box_key, project_id, 'ocr', %s, 'abc' FROM region_boxes WHERE project_id = %s",
+            (det, filler),
+        )
+        conn.execute('SET session_replication_role = DEFAULT')
+        # a registry of 1,000 classes for each of the two projects
+        conn.execute(
+            'INSERT INTO class_registries (project_id, next_class_id) '
+            'SELECT DISTINCT project_id, 1000 FROM item_state ON CONFLICT DO NOTHING'
+        )
+        conn.execute(
+            'INSERT INTO project_classes (project_id, class_id, name, name_key) '
+            "SELECT p, g, 'c' || g, 'c' || g FROM (SELECT DISTINCT project_id AS p FROM item_state) q, "
+            'generate_series(0, 999) g ON CONFLICT DO NOTHING'
+        )
+        # and 400 other deployments' registries of 50 classes (foreign keys off for the filler)
+        conn.execute('SET session_replication_role = replica')
+        conn.execute(
+            'INSERT INTO project_classes (project_id, class_id, name, name_key) '
+            "SELECT p, g, 'c' || g, 'c' || g FROM (SELECT gen_random_uuid() AS p FROM "
+            'generate_series(1, 400)) q, generate_series(0, 49) g'
+        )
+        conn.execute('SET session_replication_role = DEFAULT')
         conn.execute('ANALYZE')
-        conn.execute('SET enable_seqscan = off')
         yield conn, project
 
 
@@ -227,6 +298,10 @@ async def test_the_chunk_reads_items_by_key_range_and_the_families_by_item_key(
     assert any('FROM items' in s and 'item_key >' in s for s, _ in reads)
     for statement, parameters in reads:
         plan = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + statement, parameters).fetchall())
-        assert 'Seq Scan' not in plan, f'{statement}\n{plan}'
+        # a scan of a small control table (the analyser catalog, a project's cluster activation) is
+        # right; any table of more than 1,000 estimated rows is read through an index
+        scans = re.findall(r'Seq Scan on (\w+)\s+\(cost=[\d.]+\.\.[\d.]+ rows=(\d+)', plan)
+        large = [name for name, rows in scans if int(rows) > 1000]
+        assert not large, f'{statement}\n{plan}'
         if 'FROM items' in statement and 'item_key >' in statement:
             assert 'pk_items' in plan, plan

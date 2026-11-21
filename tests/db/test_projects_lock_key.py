@@ -43,10 +43,18 @@ async def test_the_row_of_a_known_key_and_none_for_an_unknown_key(pg_env) -> Non
 @pytest.mark.asyncio
 async def test_the_lookup_uses_the_unique_index_not_a_sequential_scan(pg_env) -> None:
     """The statement the repository really sends, captured and run under EXPLAIN."""
-    for _ in range(3):
-        make_project(pg_env)
     key = _lock_key_of(pg_env, make_project(pg_env))
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        # a deployment of 20,000 projects
+        conn.execute(
+            "INSERT INTO project_slugs (slug) SELECT 'bulk-' || g FROM generate_series(1, 20000) g"
+        )
+        conn.execute(
+            'INSERT INTO projects (id, slug, display_name, status, index_prefix, storage_prefix, '
+            "model_prefix, mlflow_experiment, created_by) SELECT gen_random_uuid(), 'bulk-' || g, "
+            "'bulk-' || g, 'active', 'bulk-' || g || '__', 'projects/bulk-' || g, "
+            "'bulk-' || g || '__', 'bulk-' || g, 'test' FROM generate_series(1, 20000) g"
+        )
         conn.execute('ANALYZE projects')
 
     sent: list[tuple[str, dict]] = []
@@ -66,7 +74,6 @@ async def test_the_lookup_uses_the_unique_index_not_a_sequential_scan(pg_env) ->
     assert len(sent) == 1, sent
     statement, parameters = sent[0]
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        conn.execute('SET enable_seqscan = off')
         plan = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + statement, parameters))
     assert 'uq_projects_lock_key' in plan, plan
     assert 'Seq Scan' not in plan, plan

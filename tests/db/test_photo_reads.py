@@ -1,8 +1,9 @@
 """The photo page, the card counts, the map grid and the analyser names read by their index and
 never scan the large photo tables (15b P6 and P15, indexes X9, X12, X13, X14, X24).
 
-The gate runs it on the 10-million seed; here the tables are small and the planner is not allowed a
-sequential scan, so the test names the index each statement needs.
+The gate runs it on the 10-million seed. Here one project of ROWS photos sits among a filler
+project FILLER_FACTOR times larger (100,000 photo rows), the planner keeps its defaults, and each
+statement must name its index and hold no sequential scan of a photo table.
 """
 
 from __future__ import annotations
@@ -13,6 +14,7 @@ from typing import Any
 
 import psycopg
 import pytest
+from _item_read_support import sorted_rows
 
 from src.db.repos import photo_reads
 from src.db.repos.photo_reads import PageFilter, PageSegment, map_grid_statement, page_statement
@@ -35,7 +37,7 @@ def _seed(conn: Any) -> uuid.UUID:
     times larger with interleaved photo keys, so a project filter is selective and the planner
     prefers the project indexes over the primary key."""
     project, filler_project = _new_project(conn), _new_project(conn)
-    projects = [project]
+    projects = [project, filler_project]
     conn.execute(
         'INSERT INTO analysers (kind, name, version, config_sha256) VALUES '
         "('capture_parser', 'plan-test', '1', %s) ON CONFLICT DO NOTHING",
@@ -70,7 +72,7 @@ def _seed(conn: Any) -> uuid.UUID:
     )
     for table in ('photos', 'photo_capture', 'photo_counts'):
         conn.execute(f'ANALYZE {table}')
-    return projects[0]
+    return project
 
 
 def _new_project(conn: Any) -> uuid.UUID:
@@ -143,86 +145,77 @@ SEGMENTS = {
 }
 
 
+@pytest.fixture(scope='module')
+def world(pg):
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        yield conn, _seed(conn)
+
+
+def _plan(conn, sql: str, params) -> str:
+    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + _pg(sql), params))
+
+
 @pytest.mark.parametrize('name', sorted(SEGMENTS))
-def test_a_photo_page_reads_its_sort_index(pg_env, name: str) -> None:
+def test_a_photo_page_reads_its_sort_index(world, name: str) -> None:
+    conn, project = world
     segment, index = SEGMENTS[name]
-    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        project = _seed(conn)
-        conn.execute('SET enable_seqscan = off')
-        sql, params = page_statement(
-            segment, PageFilter(), project_id=project, limit=61, include_test=False
-        )
-        plan = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + _pg(sql), params))
+    sql, params = page_statement(
+        segment, PageFilter(), project_id=project, limit=61, include_test=False
+    )
+    plan = _plan(conn, sql, params)
     indexes = (index,) if isinstance(index, str) else index
     assert any(i in plan for i in indexes), plan
     assert 'Seq Scan on photos' not in plan, plan
     assert 'Seq Scan on photo_capture' not in plan, plan
+    assert sorted_rows(plan) <= 61, plan
 
 
-def test_the_card_counts_and_the_boxes_read_by_photo_key(pg_env) -> None:
+def test_the_card_counts_and_the_boxes_read_by_photo_key(world) -> None:
+    conn, project = world
     segment, _ = SEGMENTS['indexed_at']
-    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        project = _seed(conn)
-        conn.execute('SET enable_seqscan = off')
-        sql, params = page_statement(
-            segment, PageFilter(), project_id=project, limit=61, include_test=False
-        )
-        plan = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + _pg(sql), params))
+    sql, params = page_statement(
+        segment, PageFilter(), project_id=project, limit=61, include_test=False
+    )
+    plan = _plan(conn, sql, params)
     assert 'Index Scan using' in plan, plan
     assert 'on photo_counts' in plan, plan
     assert 'Seq Scan on photo_counts' not in plan, plan
 
 
-def test_the_map_grid_uses_the_position_index(pg_env) -> None:
-    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        project = _seed(conn)
-        conn.execute('SET enable_seqscan = off')
-        box = 'point(c.lon, c.lat) <@ box(point(20, 10), point(22, 12))'
-        sql = map_grid_statement(box_sql=box, where=[], coarse=False, with_pin=False)
-        plan = '\n'.join(
-            r[0]
-            for r in conn.execute(
-                'EXPLAIN ' + _pg(sql), {'project': project, 'z': 8, 'cells': 5001}
-            )
-        )
+def test_the_map_grid_uses_the_position_index(world) -> None:
+    conn, project = world
+    box = 'point(c.lon, c.lat) <@ box(point(20, 10), point(22, 12))'
+    sql = map_grid_statement(box_sql=box, where=[], coarse=False, with_pin=False)
+    plan = _plan(conn, sql, {'project': project, 'z': 8, 'cells': 5001})
     assert 'ix_photo_capture_location' in plan, plan
     assert 'Seq Scan on photo_capture' not in plan, plan
 
 
-def test_the_analyser_names_read_the_primary_key(pg_env) -> None:
-    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        _seed(conn)
-        conn.execute('SET enable_seqscan = off')
-        plan = '\n'.join(
-            r[0]
-            for r in conn.execute(
-                'EXPLAIN SELECT analyser_id, name, version FROM analysers '
-                'WHERE analyser_id = ANY(%(ids)s)',
-                {'ids': [1, 2, 3]},
-            )
+def test_the_analyser_names_read_the_primary_key(world) -> None:
+    conn, _ = world
+    plan = '\n'.join(
+        r[0]
+        for r in conn.execute(
+            'EXPLAIN SELECT analyser_id, name, version FROM analysers '
+            'WHERE analyser_id = ANY(%(ids)s)',
+            {'ids': [1, 2, 3]},
         )
+    )
     assert 'Seq Scan' not in plan, plan
     assert 'analysers' in plan, plan
 
 
-def _plan(conn, sql: str, params) -> str:
-    conn.execute('SET enable_seqscan = off')
-    return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + _pg(sql), params))
-
-
-def test_a_filtered_total_counts_photos_by_the_project_walk(pg_env) -> None:
-    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        project = _seed(conn)
-        flt = PageFilter(photo=['p.source = :view_source'], params={'view_source': 'disk'})
-        inner = (
-            f'SELECT 1 FROM photos p WHERE {" AND ".join(photo_reads._conditions(flt))} '
-            'LIMIT :cap_plus'
-        )
-        plan = _plan(
-            conn,
-            f'SELECT count(*) FROM ({inner}) t',
-            {**flt.params, 'project': project, 'cap_plus': 10_001},
-        )
+def test_a_filtered_total_counts_photos_by_the_project_walk(world) -> None:
+    conn, project = world
+    flt = PageFilter(photo=['p.source = :view_source'], params={'view_source': 'disk'})
+    inner = (
+        f'SELECT 1 FROM photos p WHERE {" AND ".join(photo_reads._conditions(flt))} LIMIT :cap_plus'
+    )
+    plan = _plan(
+        conn,
+        f'SELECT count(*) FROM ({inner}) t',
+        {**flt.params, 'project': project, 'cap_plus': 10_001},
+    )
     assert 'Seq Scan on photos' not in plan, plan
 
 
@@ -243,8 +236,7 @@ def test_a_filtered_total_counts_photos_by_the_project_walk(pg_env) -> None:
         ),
     ],
 )
-def test_the_file_routes_look_up_by_a_unique_index(pg_env, sql: str, index: str) -> None:
-    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
-        project = _seed(conn)
-        plan = _plan(conn, sql, {'project': project, 'id': project, 'item': 1, 'box': 'b1'})
+def test_the_file_routes_look_up_by_a_unique_index(world, sql: str, index: str) -> None:
+    conn, project = world
+    plan = _plan(conn, sql, {'project': project, 'id': project, 'item': 1, 'box': 'b1'})
     assert index in plan, plan

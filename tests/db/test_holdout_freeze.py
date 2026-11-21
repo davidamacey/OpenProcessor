@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _item_read_support import new_project, seed_items
+from _item_read_support import fill_item_summary, new_project, seed_items
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from test_audit_reads import _machine_label
@@ -391,19 +391,50 @@ def _plan(conn: Any, sql: str) -> str:
     return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + sql))
 
 
-def test_the_cohort_page_walks_the_item_state_primary_key_in_order(cohort: Seeded) -> None:
-    # the planner's own choice, no setting touched, at a size where a scan of the table would show
-    with psycopg.connect(
-        cohort.pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
-    ) as conn:
+@pytest.fixture(scope='module')
+def big_project(pg: Any) -> uuid.UUID:
+    """A project of 200,000 objects beside another's of 20,000 (module-wide: one seed)."""
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        seed_items(conn, new_project(conn), 20_000)
         project = new_project(conn)
         seed_items(conn, project, 200_000)
         conn.execute(
             "UPDATE item_state SET class_source = 'human' WHERE project_id = %s AND class_validated",
             (project,),
         )
-        conn.execute('ANALYZE item_state')
-        sql = str(holdout_repo._COHORT_SQL).replace(':project', f"'{project}'")
+        # a deployment of 5,000 projects, each with a past freeze, for the two lock lookups
+        conn.execute(
+            "INSERT INTO project_slugs (slug) SELECT 'bulk-' || g FROM generate_series(1, 5000) g"
+        )
+        conn.execute(
+            'INSERT INTO projects (id, slug, display_name, status, index_prefix, storage_prefix, '
+            "model_prefix, mlflow_experiment, created_by) SELECT gen_random_uuid(), 'bulk-' || g, "
+            "'bulk-' || g, 'active', 'bulk-' || g || '__', 'projects/bulk-' || g, "
+            "'bulk-' || g || '__', 'bulk-' || g, 'test' FROM generate_series(1, 5000) g"
+        )
+        conn.execute(
+            'INSERT INTO holdout_freezes (project_id, is_current, source, item_count, frozen_by) '
+            "SELECT id, false, 'draw', 1, 'test' FROM projects WHERE slug LIKE 'bulk-%'"
+        )
+        # the item summary of the project, beside four rows for each of the 5,000 others
+        fill_item_summary(conn, project)
+        conn.execute(
+            'INSERT INTO sum_items (project_id, source, class_id, class_source, label_source, '
+            "class_validated, excluded, holdout, n) SELECT p.id, 'camera', c, '', '', false, "
+            "false, false, 10 FROM projects p, generate_series(0, 3) c WHERE p.slug LIKE 'bulk-%'"
+        )
+        conn.execute('VACUUM ANALYZE')
+    return project
+
+
+def test_the_cohort_page_walks_the_item_state_primary_key_in_order(
+    pg: Any, big_project: uuid.UUID
+) -> None:
+    # the planner's own choice, no setting touched, at a size where a scan of the table would show
+    with psycopg.connect(
+        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
+    ) as conn:
+        sql = str(holdout_repo._COHORT_SQL).replace(':project', f"'{big_project}'")
         sql = sql.replace(':after', '0').replace(':limit', str(holdout_repo.COHORT_PAGE))
         plan = _plan(conn, sql.replace(':no_class', '-1'))
     assert 'Seq Scan' not in plan, plan
@@ -411,14 +442,24 @@ def test_the_cohort_page_walks_the_item_state_primary_key_in_order(cohort: Seede
     assert 'Sort' not in plan, 'the page is in key order from the index, not sorted'
 
 
-def test_the_holdout_total_and_the_freeze_locks_use_their_keys(cohort: Seeded) -> None:
+def test_the_holdout_total_and_the_freeze_locks_use_their_keys(
+    cohort: Seeded, big_project: uuid.UUID
+) -> None:
     with psycopg.connect(
         cohort.pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        conn.execute('ANALYZE')
-        conn.execute('SET enable_seqscan = off')
+        # a pending backlog between compactions (15b section 6: the M2 cell measured 10,000), spread
+        # over the deployment's projects with this one a twentieth of it; n = 0 rows change no total,
+        # so the module's other tests read the same sums
+        conn.execute(
+            'INSERT INTO sum_deltas (project_id, kind, n) '
+            'SELECT CASE WHEN g %% 20 = 0 THEN %s::uuid ELSE %s::uuid END, 1, 0 '
+            'FROM generate_series(1, 20000) g',
+            (big_project, cohort.project),
+        )
+        conn.execute('ANALYZE sum_deltas')
         total = _plan(
-            conn, str(holdout_repo._HOLDOUT_TOTAL_SQL).replace(':project', f"'{cohort.project}'")
+            conn, str(holdout_repo._HOLDOUT_TOTAL_SQL).replace(':project', f"'{big_project}'")
         )
         freeze = _plan(
             conn,
@@ -427,6 +468,8 @@ def test_the_holdout_total_and_the_freeze_locks_use_their_keys(cohort: Seeded) -
         project = _plan(
             conn, f"SELECT id FROM projects WHERE id = '{cohort.project}' FOR KEY SHARE"
         )
+    assert 'pk_sum_items' in total, total
+    assert 'pk_sum_deltas' in total, total
     assert 'Seq Scan' not in total, total
     assert 'pk_holdout_freezes' in freeze, freeze
     assert 'pk_projects' in project, project

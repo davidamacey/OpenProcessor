@@ -2,24 +2,28 @@
 
 If ``OP_CH2_SEED_PROJECT`` names a project, the tests read that project's tables as they are (no
 set-up, no clean-up, planner settings untouched). Otherwise they build :data:`ROWS` items of their
-own and set ``enable_seqscan = off`` so a plan that could use an index must (the pattern of
-``test_events_cursor.py``).
+own, at a size where an index is the right plan (:data:`PLAN_ROWS` beside another project's rows
+of the same size), with the planner left at its defaults.
 """
 
 from __future__ import annotations
 
 import os
+import re
 import uuid
 from typing import TYPE_CHECKING, Any
+
+import psycopg
+import psycopg.errors
+from sqlalchemy.exc import DBAPIError
 
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    import psycopg
-
 
 ROWS = 3000
+PLAN_ROWS = 100_000
 CLASSES = 5
 
 
@@ -77,8 +81,32 @@ def seed_item_rows(conn: psycopg.Connection[Any], project: uuid.UUID) -> None:
         (CLASSES, project),
     )
     fill_item_summary(conn, project)
-    conn.execute('ANALYZE item_state')
-    conn.execute('ANALYZE items')
+    # vacuumed as a live table is, so an index-only scan sees the visibility map
+    conn.execute('VACUUM ANALYZE item_state')
+    conn.execute('VACUUM ANALYZE items')
+
+
+def sorted_rows(plan: str) -> int:
+    """The largest row estimate of a Sort node in ``plan`` (0 with none): a page's own top-N
+    re-sort is small, a sort of a large table is what a plan test must refuse."""
+    return max((int(n) for n in re.findall(r'Sort  \(cost=[\d.]+ rows=(\d+)', plan)), default=0)
+
+
+def seed_plan_world(conn: psycopg.Connection[Any]) -> uuid.UUID:
+    """A project of :data:`PLAN_ROWS` items among another project's rows of the same size, the
+    shape a plan test reads at: a project filter is selective, so an index is the right plan."""
+    seed_items(conn, new_project(conn), PLAN_ROWS)
+    project = new_project(conn)
+    seed_items(conn, project, PLAN_ROWS)
+    # a person labelled the validated half and a model the rest: the sources a filter names
+    conn.execute(
+        "UPDATE item_state SET label_source = CASE WHEN class_validated THEN 'human' ELSE 'vlm' END "
+        'WHERE project_id = %s',
+        (project,),
+    )
+    fill_item_summary(conn, project)
+    conn.execute('VACUUM ANALYZE item_state')
+    return project
 
 
 def fill_item_summary(conn: psycopg.Connection[Any], project: uuid.UUID) -> None:
@@ -132,7 +160,11 @@ class PlanSession:
         sql, values = str(compiled), {**compiled.params, **(params or {})}
         if not sql.startswith(('SET LOCAL', 'EXPLAIN')):
             self.plans.append('\n'.join(r[0] for r in self._conn.execute('EXPLAIN ' + sql, values)))
-        cursor = self._conn.execute(sql, values)
+        try:
+            cursor = self._conn.execute(sql, values)
+        except psycopg.errors.QueryCanceled as exc:
+            # as the engine reports it: a budgeted count answers "not counted" on this error
+            raise DBAPIError(sql, values, exc) from exc
         return _Rows(cursor)
 
 

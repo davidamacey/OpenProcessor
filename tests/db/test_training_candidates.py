@@ -3,9 +3,9 @@
 
 Each mode runs ``candidate_page`` as the application role over a small seeded project; the route's
 own work is ``tests/curation/test_regions_route.py``, the mode table is
-``tests/curation/test_training_candidates.py``. The plan tests (pattern of ``test_events_cursor.py``:
-``enable_seqscan = off`` so a plan that can use an index must) name X6, X26, X27 for the box modes
-and read the item-level modes without a sequential scan.
+``tests/curation/test_training_candidates.py``. The plan tests (the planner at its defaults, on a
+project of 100,000 items) name X6, X26, X27 for the box modes and read the item-level modes without
+a sequential scan.
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from typing import Any
 import psycopg
 import pytest
 from _candidate_world import PROFILE, build_world
-from _item_read_support import new_project, seed_items, seeded_project
+from _item_read_support import PLAN_ROWS, new_project, seed_items, seeded_project
 from _storage_seed import analyser
 
 from src.db.queries.item_filter import FilterScope
@@ -143,24 +143,25 @@ async def test_a_cursor_another_route_minted_is_refused(world: Any) -> None:
 # --- plans -----------------------------------------------------------------------------------
 
 
-@pytest.fixture
-def plans(pg_env: Any) -> Any:
-    """``(connection, project)``: the gate's harness project, or a project of ``ROWS`` items built
-    here, so the planner reads statistics of a table of a size it has to choose indexes for."""
-    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+@pytest.fixture(scope='module')
+def plans(pg: Any) -> Any:
+    """``(connection, project)``: the gate's harness project, or a project of ``PLAN_ROWS`` items
+    built here beside another's, so the planner reads statistics of a table of a size it has to
+    choose indexes for."""
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         project = seeded_project()
         if project is None:
+            _big_project(conn)
             project = _big_project(conn)
-            conn.execute('SET enable_seqscan = off')
         yield conn, project
 
 
 def _big_project(conn: Any) -> uuid.UUID:
-    """``ROWS`` items with a region result, three boxes of mixed state and detector, and a
+    """``PLAN_ROWS`` items with a region result, three boxes of mixed state and detector, and a
     human-labelled tenth: with a handful of rows every index costs the same and the planner may take
     any of them."""
     project = new_project(conn)
-    seed_items(conn, project)
+    seed_items(conn, project, PLAN_ROWS)
     det = analyser(conn)
     conn.execute(
         'INSERT INTO item_region_results (item_key, project_id, analyser_id, status, verified, '
@@ -228,10 +229,9 @@ def test_an_item_mode_page_reads_the_items_by_their_key_and_the_chain_by_item_ke
 
     plan = _explain(conn, sql, {**where.params, **binder.params}, project)
 
-    # over the 3000 items of the seeded project the planner joins the chain by hash from its project
-    # index; at a size where few items match it probes the primary key. Either reads an index.
-    assert re.search(
-        r'(Index Scan using|Index Only Scan using|Bitmap Index Scan on) \w*item_region_results',
-        plan,
-    ), plan
+    # the page is newest first by item_key: the items and their region results are read in key
+    # order through their primary keys and merged, so the first 51 matches end the read
+    assert 'Index Scan Backward using pk_item_state' in plan, plan
+    assert re.search(r'Index (Only )?Scan (Backward )?using pk_item_region_results', plan), plan
     assert 'Seq Scan' not in plan, plan
+    assert 'Sort' not in plan, plan

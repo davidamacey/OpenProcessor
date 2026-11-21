@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
+from _item_read_support import seed_plan_world
 from _storage_seed import analyser, detection, item, photo, wire
 
 from src.core.exceptions import RequestRejectedError
@@ -257,29 +258,46 @@ def _plan(conn: Any, sql: str) -> str:
     return '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + sql))
 
 
-def test_the_class_op_count_reads_the_class_op_index(seeded: Seeded) -> None:
-    op = uuid.uuid4()
-    sql = str(records_repo._CLASS_OP_COUNTS).replace(':ops', f"ARRAY['{op}']::uuid[]")
-    with psycopg.connect(seeded.pg.conninfo('super'), autocommit=True) as conn:
-        conn.execute('ANALYZE item_state')
-        conn.execute('SET enable_seqscan = off')
-        plan = _plan(conn, sql)
+OPS = [uuid.uuid4() for _ in range(10)]
+
+
+@pytest.fixture(scope='module')
+def plan_conn(pg: Any) -> Any:
+    """A project of 100,000 objects beside another's: a hundredth of them (and of their opinions)
+    written by one of ten class operations, the shape the undo's statements read."""
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        project = seed_plan_world(conn)
+        det = analyser(conn)
+        conn.execute(
+            'UPDATE item_state SET class_op_id = (%s::uuid[])[1 + item_key %% 10] '
+            'WHERE project_id = %s AND item_key %% 100 = 0',
+            (OPS, project),
+        )
+        conn.execute(
+            'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, outcome, '
+            'op_id) SELECT item_key, project_id, %s, %s, %s, class_op_id FROM item_state '
+            'WHERE project_id = %s',
+            ('classifier', det, 'matched', project),
+        )
+        conn.execute('ANALYZE')
+        yield conn
+
+
+def test_the_class_op_count_reads_the_class_op_index(plan_conn: Any) -> None:
+    sql = str(records_repo._CLASS_OP_COUNTS).replace(':ops', f"ARRAY['{OPS[0]}']::uuid[]")
+    plan = _plan(plan_conn, sql)
     assert 'ix_item_state_class_op' in plan, plan
     assert 'Seq Scan' not in plan, plan
 
 
-def test_the_opinion_walk_and_delete_use_the_op_index(seeded: Seeded) -> None:
-    op = uuid.uuid4()
-    with psycopg.connect(seeded.pg.conninfo('super'), autocommit=True) as conn:
-        conn.execute('ANALYZE class_opinions')
-        conn.execute('SET enable_seqscan = off')
-        walk = _plan(
-            conn,
-            str(records_repo._OPINION_KEYS)
-            .replace(':op', f"'{op}'")
-            .replace(':after', '0')
-            .replace(':n', '1000'),
-        )
+def test_the_opinion_walk_and_delete_use_the_op_index(plan_conn: Any) -> None:
+    walk = _plan(
+        plan_conn,
+        str(records_repo._OPINION_KEYS)
+        .replace(':op', f"'{OPS[0]}'")
+        .replace(':after', '0')
+        .replace(':n', '1000'),
+    )
     assert 'ix_class_opinions_op' in walk, walk
     assert 'Seq Scan' not in walk, walk
 
