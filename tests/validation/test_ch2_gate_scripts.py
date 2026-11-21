@@ -7,6 +7,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -206,3 +207,46 @@ def test_the_two_files_that_read_the_seed_are_listed_and_picked_up() -> None:
         assert name in listed
         assert name in readers
     assert 'tests/db/test_review_queue.py' not in readers  # builds its own data
+
+
+class _CatalogConn:
+    """Answers the identity-column query; records the other statements."""
+
+    def __init__(self, identity: list[str]) -> None:
+        self.identity = identity
+        self.statements: list[tuple[str, Any]] = []
+
+    def execute(self, statement: str, params: Any = None) -> _CatalogConn:
+        self.statements.append((statement, params))
+        return self
+
+    def fetchall(self) -> list[tuple[str]]:
+        return [(c,) for c in self.identity]
+
+
+def test_the_row_hash_leaves_out_timestamps_and_identity_columns() -> None:
+    conn = _CatalogConn(['box_row_key'])
+    assert rebuild._hash_exclusions(conn, 'box_state') == [
+        'created_at',
+        'updated_at',
+        'box_row_key',
+    ]
+    assert 'is_identity' in conn.statements[0][0]
+    assert conn.statements[0][1] == ('public', 'box_state')
+
+
+def test_the_drop_keeps_the_photo_summary_and_its_deltas() -> None:
+    import uuid
+
+    from src.domain.tallies import KIND_PHOTOS
+
+    conn = _CatalogConn([])
+    rebuild._drop_derived(conn, uuid.uuid4())
+    deleted = [s for s, _ in conn.statements]
+    assert 'DELETE FROM sum_photos WHERE project_id = %s' not in deleted
+    assert 'DELETE FROM sum_items WHERE project_id = %s' in deleted
+    assert 'DELETE FROM item_state WHERE project_id = %s' in deleted
+    delta = [(s, p) for s, p in conn.statements if 'sum_deltas' in s]
+    assert len(delta) == 1
+    assert 'kind <> %s' in delta[0][0]
+    assert delta[0][1][1] == KIND_PHOTOS

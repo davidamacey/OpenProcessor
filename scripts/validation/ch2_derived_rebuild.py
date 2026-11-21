@@ -2,7 +2,8 @@
 """Chapter 2 acceptance steps 2 and 3: the derived tables come back from the record (plan 15c section 4).
 
 ``--step states`` (step 2): snapshot ``item_state`` and ``box_state`` (a hash per row, without
-``created_at`` and ``updated_at``), delete them with the summary tables and ``sum_deltas`` of the project,
+``created_at``, ``updated_at`` and identity columns), delete them with the summary tables the fold feeds and
+their ``sum_deltas`` (not the photo summary: see ``_drop_derived``),
 rebuild with ``rebuild_states``, then ``rebuild_tallies`` must correct no key, and every state row must
 equal its earlier hash. The vector tables are hashed before and after: the rebuild must not touch them.
 (There is no ``VectorIndex.rebuild`` in the tree yet; the approximate index is gate B's.)
@@ -85,8 +86,19 @@ def classify(pairs: Sequence[tuple[str, str | None, str | None]], total: int | N
     return diff
 
 
+def _hash_exclusions(conn: Any, table: str) -> list[str]:
+    """The columns a row's hash leaves out: the timestamps, and every identity column (a surrogate key
+    such as ``box_state.box_row_key`` is new whenever the row is inserted again)."""
+    identity = conn.execute(
+        'SELECT column_name FROM information_schema.columns WHERE table_schema = %s '
+        "AND table_name = %s AND is_identity = 'YES' ORDER BY ordinal_position",
+        ('public', table),
+    ).fetchall()
+    return [*VOLATILE, *(row[0] for row in identity)]
+
+
 def _snapshot(conn: Any, project: uuid.UUID, table: str, key: str, tag: str) -> None:
-    drops = ', '.join(f"'{c}'" for c in VOLATILE)
+    drops = ', '.join(f"'{c}'" for c in _hash_exclusions(conn, table))
     conn.execute(
         f'CREATE TABLE {SCHEMA}.{table}_{tag} AS SELECT {key} AS k, '  # nosec B608  fixed names
         f'md5((to_jsonb(t) - ARRAY[{drops}])::text) AS h FROM {table} t WHERE project_id = %s',
@@ -123,12 +135,21 @@ def _vector_digest(conn: Any, project: uuid.UUID) -> dict[str, tuple[int, int]]:
 
 
 def _drop_derived(conn: Any, project: uuid.UUID) -> None:
-    """Empty the derived tables of the project: the state, the summaries and the delta log."""
-    from src.db.repos.sum_compact import SPECS
+    """Empty what ``rebuild_states`` regenerates: the state, the summaries it feeds and their deltas.
 
-    tables = [*STATE_TABLES, *(spec.table for spec in SPECS), 'sum_deltas']
+    The photo summary (``tallies.KIND_PHOTOS``) is kept with its deltas: ingest writes it from the photo
+    and capture rows, which the fold does not replay, so only ``rebuild_tallies`` can restore it and a
+    correction of that kind says nothing about the fold.
+    """
+    from src.db.repos.sum_compact import SPECS
+    from src.domain.tallies import KIND_PHOTOS
+
+    tables = [*STATE_TABLES, *(spec.table for spec in SPECS if spec.kind != KIND_PHOTOS)]
     for table in dict.fromkeys(tables):
         conn.execute(f'DELETE FROM {table} WHERE project_id = %s', (project,))  # nosec B608  names of the code
+    conn.execute(
+        'DELETE FROM sum_deltas WHERE project_id = %s AND kind <> %s', (project, KIND_PHOTOS)
+    )
 
 
 def _anchor(conn: Any, project: uuid.UUID) -> int:
