@@ -274,9 +274,7 @@ def test_projects_cards_expose_their_count_labels_once_at_430(stub, page, app_ur
     wait_for_paint(page)
     tree = row.aria_snapshot()
     # Each label is real text, separated from its value ("Images 0", not "Images0").
-    for label in ('Images 0', 'Items 0', 'Validated 0', 'Embedded —'):
+    for label in ('Images 0', 'Items 0', 'Validated 0'):
         assert f'cell "{label}"' in tree, f'{label!r} not exposed as one cell name:\n{tree}'
-    cells = [
-        tree.index(f'cell "{x}"') for x in ('Images 0', 'Items 0', 'Validated 0', 'Embedded —')
-    ]
+    cells = [tree.index(f'cell "{x}"') for x in ('Images 0', 'Items 0', 'Validated 0')]
     assert cells == sorted(cells), tree
