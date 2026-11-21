@@ -22,7 +22,6 @@ from src.config.curation_roles import IndexRole
 from src.config.nested_limit import NESTED_DOCS_LIMIT
 from src.config.project_context import ProjectHasNoKeyError, bind_project
 from src.domain.nested_limit import nested_doc_count
-from src.services.curation.dataset_import.mapping import norm_class_name
 from src.services.curation.dataset_import.project_source import item_class_name
 from src.services.near_duplicates import content_key
 from src.services.projects.combine.copy_docs import (
@@ -34,6 +33,7 @@ from src.services.projects.combine.copy_docs import (
     transform_item,
 )
 from src.services.projects.combine.dedup import Probe, decide_merges, trust_rank
+from src.services.projects.combine.item_copy import map_negative_for
 from src.services.projects.combine.plan import class_target
 from src.services.projects.combine.regions import attach_regions
 
@@ -103,24 +103,6 @@ def _target_location(
     )
     key = tpath if ctx.request.dedup == 'content_hash' else f'{source.slug}:{tpath}'
     return tpath, hashlib.sha256(f'{key}|{imohash}'.encode()).hexdigest()[:32], link_src
-
-
-def map_negative_for(names: list[str], ctx: CopyContext, project: str) -> list[str]:
-    """A reviewed negative's class names as target class names; a name the
-    mapping skipped or turned into a region class does not carry over."""
-    per_source = ctx.mapping.per_source.get(project, {})
-    by_norm = {norm_class_name(n): n for n in ctx.target_ids}
-    out: list[str] = []
-    for name in names:
-        target = per_source.get(name)
-        resolved = (
-            target.class_name
-            if target and target.kind == 'item'
-            else by_norm.get(norm_class_name(name))
-        )
-        if resolved and resolved not in out and (target is None or target.kind == 'item'):
-            out.append(resolved)
-    return out
 
 
 def _holdout_flag(ctx: CopyContext, image: SourceImage) -> bool:
@@ -313,7 +295,11 @@ async def _copy_image(
             _kept_sha256(ctx, source_index, link_src),
         )
     negative_for = (
-        map_negative_for(list(image.doc.get('negative_for') or []), ctx, project)
+        map_negative_for(
+            list(image.doc.get('negative_for') or []),
+            ctx.mapping.per_source.get(project, {}),
+            ctx.target_ids,
+        )
         if image.is_negative
         else None
     )
@@ -457,4 +443,4 @@ async def copy_page(ctx: CopyContext, source_index: int, images: list[SourceImag
     return ctx.counts - before
 
 
-__all__ = ['CopyContext', 'copy_page', 'map_negative_for']
+__all__ = ['CopyContext', 'copy_page']
