@@ -125,6 +125,7 @@ async def _write(project: uuid.UUID, path: Path) -> int:
             path,
             statuses=('detected', 'false_positive'),
             empty_statuses=('no_region_visible',),
+            excluded_detector_ids=(),
             empty_bg_ratio=0.0,
             sample_seed=1,
         )
@@ -281,6 +282,7 @@ async def test_background_frames_carry_their_item_cluster_from_the_serving_item_
             tmp_path / 'm.jsonl',
             statuses=('detected', 'false_positive'),
             empty_statuses=('no_region_visible',),
+            excluded_detector_ids=(),
             empty_bg_ratio=1.0,
             sample_seed=1,
         )

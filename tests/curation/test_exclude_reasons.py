@@ -12,9 +12,9 @@ from fastapi.testclient import TestClient
 
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config.curation_accessors import base_curation_config
+from src.domain.exclude_reasons import ExcludeReason
 from src.domain.item_geometry import NOT_AN_OBJECT
 from src.routers.curation import crops_exclude
-from src.schemas.curation.exclusion import ExcludeReason
 from src.services.curation.exclusion import ExclusionResult
 
 
@@ -45,6 +45,17 @@ def test_reasons_are_served() -> None:
     assert [r['id'] for r in reasons] == list(get_args(ExcludeReason))
     assert all(r['label'].strip() for r in reasons)
     assert NOT_AN_OBJECT in {r['id'] for r in reasons}
+
+
+def test_left_out_of_training_is_served_with_its_confirm_sentence() -> None:
+    resp = _client(QueryFakeOpenSearch()).get(f'{BASE}/exclude_reasons')
+    by_id = {r['id']: r for r in resp.json()['reasons']}
+    assert by_id['left_out_of_training']['label'] == 'Left out of the training set'
+    assert (
+        by_id['left_out_of_training']['confirm']
+        == 'It leaves the training set. You can put it back.'
+    )
+    assert {r['confirm'] for i, r in by_id.items() if i != 'left_out_of_training'} == {None}
 
 
 class _Recorder:

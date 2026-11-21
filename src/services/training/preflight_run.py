@@ -17,6 +17,7 @@ from src.db.repos.export_counts import pending_region_items, validated_counts_pe
 from src.db.session import project_tx
 from src.domain.gpu_claims import containers_to_stop, needs_service_stop, parse_cuda_visible_devices
 from src.services.classes.registry import get_class_registry
+from src.services.curation.export_choice import resolve_export_choice
 from src.services.curation.export_readiness import (
     export_class_split_check,
     export_size_check,
@@ -346,7 +347,10 @@ async def _multi_class_data_checks(
         ]
     project_id = current_project_id()
     async with project_tx(session, project_id):
-        counts, test_counts = await validated_counts_per_class(session, project_id, target_classes)
+        choice = await resolve_export_choice(session, project_id, None)
+        counts, test_counts = await validated_counts_per_class(
+            session, project_id, target_classes, excluded_detector_ids=choice.analyser_ids
+        )
     registry = await get_class_registry().snapshot()
     return [
         class_balance_check(target_classes, counts, registry),

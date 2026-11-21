@@ -25,7 +25,9 @@ from fastapi import Depends, HTTPException, Query
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
+from src.domain.training_choice import TrainingChoiceInvalidError
 from src.routers._errors import server_error
+from src.routers.curation._api_error import api_error
 from src.routers.curation._common import logger, router
 from src.routers.curation._export_models import (
     ExportSingleClassRequest,
@@ -40,6 +42,7 @@ from src.services.curation.export_single_class import (
     resolve_current_single_class_dir,
 )
 from src.services.curation.export_source import DbExportSource
+from src.services.curation.training_set import UnknownDetectorError
 from src.services.near_duplicates.collapse import NoCurrentRunError
 
 
@@ -54,6 +57,9 @@ def _profile_from_request(payload: ExportSingleClassRequest) -> SingleClassExpor
         box_source=payload.box_source,
         region_class_name=payload.region_class_name,
         split_mode=payload.split_mode,
+        excluded_detectors=(
+            None if payload.excluded_detectors is None else tuple(payload.excluded_detectors)
+        ),
     )
 
 
@@ -104,6 +110,12 @@ async def export_single_class(
     except NoCurrentRunError as exc:
         logger.warning('single_class_export_refused_no_near_dup_run', reason=str(exc))
         raise HTTPException(status_code=409, detail=f'near_dup_no_run: {exc}') from exc
+    except UnknownDetectorError as exc:
+        raise api_error(422, 'invalid_request', str(exc), valid_ids=exc.valid_ids) from exc
+    except TrainingChoiceInvalidError as exc:
+        # The stored choice is unreadable: a server state, not something the caller can fix.
+        logger.error('single_class_export_choice_invalid', error=str(exc))
+        raise server_error(500, 'the saved training-set choice is unreadable', exc) from exc
     except ValueError as exc:
         # Configuration the caller can fix (empty class_ids, an image_mode
         # that doesn't apply to the chosen box_source) — a 422, not a 500.

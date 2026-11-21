@@ -31,7 +31,7 @@ describe('workspace contract', () => {
 
   it('ExcludeReasonEntry has the declared keys', () => {
     expect(served('ExcludeReasonEntry')).toEqual(
-      keys<keyof ExcludeReasonEntry>({ id: true, label: true }),
+      keys<keyof ExcludeReasonEntry>({ id: true, label: true, confirm: true }),
     );
   });
 });

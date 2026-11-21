@@ -3,7 +3,12 @@
 The export status, the dataset checklist and the training preflight read the same selection as
 the export (:func:`~src.db.repos.export_reads.export_cohort`), so they cannot disagree with it
 about what is exportable: the count is the cohort's rows up to the guard's cap, a lower bound
-(``capped``) beyond it. The summary ``sum_items_now`` only answers "nothing validated" cheaply.
+(``capped``) beyond it. The summary ``sum_items_now`` only answers "nothing validated" cheaply: it
+holds no detector, so under any training-set choice it is an upper bound.
+
+Every count takes the analyser ids of the detectors switched off (``excluded_detector_ids``,
+resolved once by :func:`~src.services.curation.export_choice.resolve_export_choice`); the raw
+statements bind them as ``:excluded_detectors``. An empty list keeps every row.
 """
 
 from __future__ import annotations
@@ -14,7 +19,8 @@ from sqlalchemy import text
 
 from src.config.region_state import RegionStatus
 from src.db.queries.item_filter import set_fields
-from src.db.repos.export_reads import count_export_cohort, export_cohort, exportable_clause
+from src.db.queries.item_filter.training_set import detector_in_clause, exportable_clause
+from src.db.repos.export_reads import count_export_cohort, export_cohort
 from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
 from src.domain.list_totals import TOTAL_CAP, Total
 
@@ -33,18 +39,21 @@ EXPORTABLE_SUMMARY_SQL = text(
     'SELECT coalesce(sum(n), 0)::bigint FROM sum_items_now '
     'WHERE project_id = :project AND class_validated AND NOT excluded'
 )
+_EXCLUDED = 'CAST(:excluded_detectors AS integer[])'
+
 # The cohort's rows of each class, counted to ``:limit`` rows by a lateral probe of
-# ``ix_item_state_class_updated`` (project, class, validated). The held-out count probes only a class
-# the summary shows holding a held-out item (an upper bound: it cannot see dismissals), so a class
-# with none never reads its rows to find that out.
+# ``ix_item_state_class_updated`` (project, class, validated); the detector condition is a filter on
+# the rows that index finds. The held-out count probes only a class the summary shows holding a
+# held-out item (an upper bound: it cannot see dismissals or detectors), so a class with none never
+# reads its rows to find that out; the rows it then reads apply the choice.
 _PER_CLASS = (
     'SELECT k.class_id, t.n, h.n FROM unnest(CAST(:class_ids AS integer[])) AS k(class_id) '
     'CROSS JOIN LATERAL (SELECT count(*) AS n FROM (SELECT 1 FROM item_state s '
     'WHERE s.project_id = :project AND s.class_id = k.class_id AND {exportable} '
-    'LIMIT :limit) q) t '
+    'AND {in_choice} LIMIT :limit) q) t '
     'CROSS JOIN LATERAL (SELECT count(*) AS n FROM (SELECT 1 FROM item_state s '
     'WHERE s.project_id = :project AND s.class_id = k.class_id AND s.holdout AND {exportable} '
-    'AND EXISTS (SELECT 1 FROM sum_items_now m WHERE m.project_id = :project '
+    'AND {in_choice} AND EXISTS (SELECT 1 FROM sum_items_now m WHERE m.project_id = :project '
     'AND m.class_id = k.class_id AND m.class_validated AND NOT m.excluded AND m.holdout '
     'AND m.n > 0) LIMIT :limit) q) h'
 )
@@ -52,7 +61,9 @@ _PER_CLASS = (
 
 def per_class_sql() -> str:
     """The per-class cohort counts: total and held out, each to ``:limit`` rows."""
-    return _PER_CLASS.format(exportable=exportable_clause('s'))
+    return _PER_CLASS.format(
+        exportable=exportable_clause('s'), in_choice=detector_in_clause('s', _EXCLUDED)
+    )
 
 
 COVERAGE_SQL = text(
@@ -74,20 +85,26 @@ PENDING_STATUSES = [
 ]
 # The lateral probe fixes the plan: each unclassed item looks up its photo's items by
 # ``ix_item_state_photo_rank`` and the outer ``LIMIT`` stops the walk. A hash semi join would read
-# every validated item of the project before the first row.
+# every validated item of the project before the first row. An unclassed object of a switched-off
+# detector is ignored (it is not on the export), and a photo holds an exportable item only through
+# a detector that is on.
 _UNLABELED_ON_EXPORTABLE = (
     'SELECT count(*) FROM (SELECT 1 FROM item_state u CROSS JOIN LATERAL ('
     'SELECT 1 FROM item_state v WHERE v.photo_key = u.photo_key '
-    'AND v.project_id = :project AND {exportable} LIMIT 1) x '
+    'AND v.project_id = :project AND {exportable} AND {in_choice_v} LIMIT 1) x '
     'WHERE u.project_id = :project AND u.class_id IS NULL AND NOT u.class_validated '
     'AND NOT u.excluded AND NOT u.holdout AND u.review_dismissed_at IS NULL '
-    'LIMIT :limit) c'
+    'AND {in_choice_u} LIMIT :limit) c'
 )
 
 
 def unlabeled_on_exportable_sql() -> str:
     """Unclassed items on photos that hold an exportable item, counted to ``:limit`` rows."""
-    return _UNLABELED_ON_EXPORTABLE.format(exportable=exportable_clause('v'))
+    return _UNLABELED_ON_EXPORTABLE.format(
+        exportable=exportable_clause('v'),
+        in_choice_v=detector_in_clause('v', _EXCLUDED),
+        in_choice_u=detector_in_clause('u', _EXCLUDED),
+    )
 
 
 def _narrowed(item_filter: ItemFilter | None) -> bool:
@@ -99,34 +116,49 @@ async def count_exportable(
     project_id: uuid.UUID,
     item_filter: ItemFilter | None = None,
     cap: int = TOTAL_CAP,
+    *,
+    excluded_detector_ids: Sequence[int],
 ) -> Total:
     """What an export would write: the cohort's rows, counted to ``cap`` (``capped`` says at least
     ``cap``). With no narrowing a project the summary shows holds nothing exportable is exactly 0
-    without reading ``item_state``: the summary holds every validated item, the cohort fewer."""
+    without reading ``item_state``: the summary holds every validated item, the cohort fewer, so the
+    shortcut stays valid under any choice."""
     if not _narrowed(item_filter):
         upper = (
             await session.execute(EXPORTABLE_SUMMARY_SQL, {'project': project_id})
         ).scalar_one()
         if not upper:
             return Total.exact(0)
-    cohort = await export_cohort(session, project_id, item_filter)
+    cohort = await export_cohort(
+        session, project_id, item_filter, excluded_detector_ids=excluded_detector_ids
+    )
     n, capped = await count_export_cohort(session, cohort, cap)
     return Total(n, capped=capped)
 
 
 async def validated_counts_per_class(
-    session: AsyncSession, project_id: uuid.UUID, class_ids: Sequence[int], cap: int = TOTAL_CAP
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    class_ids: Sequence[int],
+    cap: int = TOTAL_CAP,
+    *,
+    excluded_detector_ids: Sequence[int],
 ) -> tuple[dict[int, int], dict[int, int]]:
     """``({class_id: exportable items}, {class_id: held-out exportable items})`` for ``class_ids``;
     a class with none counts 0. The items are the cohort's (validated, not excluded, not
-    dismissed): what an export writes of the class. A count stops at ``cap`` and is then a lower
+    dismissed, box not from a switched-off detector): what an export writes of the class. A count stops at ``cap`` and is then a lower
     bound ("at least"); the floors the callers compare it with are far below the cap, and a class
     shown with its count is always below a floor."""
     validated = dict.fromkeys(class_ids, 0)
     test = dict.fromkeys(class_ids, 0)
     if not class_ids:
         return validated, test
-    params = {'project': project_id, 'class_ids': list(class_ids), 'limit': cap + 1}
+    params = {
+        'project': project_id,
+        'class_ids': list(class_ids),
+        'excluded_detectors': list(excluded_detector_ids),
+        'limit': cap + 1,
+    }
     for class_id, total, held in await session.execute(text(per_class_sql()), params):
         validated[class_id] = min(int(total), cap)
         test[class_id] = min(int(held), cap)
@@ -164,11 +196,21 @@ async def pending_region_items(session: AsyncSession, project_id: uuid.UUID) -> 
 
 
 async def unlabeled_on_exportable(
-    session: AsyncSession, project_id: uuid.UUID, cap: int = TOTAL_CAP
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    cap: int = TOTAL_CAP,
+    *,
+    excluded_detector_ids: Sequence[int],
 ) -> Total:
-    """Unclassed objects on photos an export holds: the objects it leaves as background."""
+    """Unclassed objects on photos an export holds: the objects it leaves as background. An object
+    of a switched-off detector is not one of them (it is ignored, like an excluded one)."""
     sql = text(unlabeled_on_exportable_sql())
-    n = (await session.execute(sql, {'project': project_id, 'limit': cap + 1})).scalar_one()
+    params = {
+        'project': project_id,
+        'excluded_detectors': list(excluded_detector_ids),
+        'limit': cap + 1,
+    }
+    n = (await session.execute(sql, params)).scalar_one()
     return Total.of_count(int(n), cap)
 
 

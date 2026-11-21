@@ -10,6 +10,7 @@ are snapshots, and retraining on an older snapshot is a supported workflow
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.db.repos.export_counts import count_exportable
@@ -18,6 +19,7 @@ from src.services.curation.dataset_thresholds import (
     MIN_TRAIN_INSTANCES_PER_CLASS,
     MIN_VAL_INSTANCES_PER_CLASS,
 )
+from src.services.curation.export_choice import resolve_export_choice
 
 
 if TYPE_CHECKING:
@@ -26,6 +28,7 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.item_filter import ItemFilter
+    from src.domain.list_totals import Total
 
 Severity = Literal['ok', 'warn', 'block', 'unknown']
 CheckResult = tuple[Severity, str, dict[str, Any]]
@@ -37,16 +40,43 @@ NO_VALIDATED_ITEMS_REASON = (
 )
 
 
-async def export_blocking_reasons(
+DETECTORS_OFF_REASON = (
+    'Every labelled object belongs to a detector that is switched off for training.'
+)
+
+
+@dataclass(frozen=True)
+class ExportReadiness:
+    """What a new export would hold: ``objects`` (counted to the guard's cap) and the served
+    ``reasons`` it would be refused (empty when exportable)."""
+
+    objects: Total
+    reasons: list[str]
+
+
+async def export_readiness_now(
     session: AsyncSession, project_id: uuid.UUID, item_filter: ItemFilter | None = None
-) -> list[str]:
-    """Why an export would be refused right now (``[]`` = exportable), from the count of the
-    selection the export itself reads (:func:`~src.db.repos.export_counts.count_exportable`).
-    Covers the pre-scan refusal only; reasons that need the rows (no box, unregistered class,
-    fully-labeled filter) are still raised by the export itself."""
+) -> ExportReadiness:
+    """What an export started now would write, from the selection the export itself reads
+    (:func:`~src.db.repos.export_counts.count_exportable`) with the project's saved training-set
+    choice, in one transaction. When the choice empties a cohort that would not be empty without
+    it, the reason says so instead of "validate labels". Covers the pre-scan refusal only; reasons
+    that need the rows (no box, unregistered class, fully-labeled filter) are still raised by the
+    export itself. A saved choice that does not parse raises ``TrainingChoiceInvalidError``."""
     async with project_tx(session, project_id):
-        total = await count_exportable(session, project_id, item_filter)
-    return [] if total.n else [NO_VALIDATED_ITEMS_REASON]
+        choice = await resolve_export_choice(session, project_id, None)
+        total = await count_exportable(
+            session, project_id, item_filter, excluded_detector_ids=choice.analyser_ids
+        )
+        if total.n:
+            return ExportReadiness(total, [])
+        if choice.analyser_ids:
+            without = await count_exportable(
+                session, project_id, item_filter, cap=1, excluded_detector_ids=()
+            )
+            if without.n:
+                return ExportReadiness(total, [DETECTORS_OFF_REASON])
+    return ExportReadiness(total, [NO_VALIDATED_ITEMS_REASON])
 
 
 class NothingToExportError(Exception):
@@ -216,12 +246,14 @@ def export_unlabeled_objects_check(manifest: dict[str, Any]) -> CheckResult:
 
 
 __all__ = [
+    'DETECTORS_OFF_REASON',
     'NO_VALIDATED_ITEMS_REASON',
     'CheckResult',
+    'ExportReadiness',
     'NothingToExportError',
     'Severity',
-    'export_blocking_reasons',
     'export_class_split_check',
+    'export_readiness_now',
     'export_size_check',
     'export_splits_check',
     'export_unlabeled_objects_check',

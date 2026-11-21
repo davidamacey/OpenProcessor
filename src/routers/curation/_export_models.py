@@ -55,6 +55,10 @@ class ExportYoloRequest(BaseModel):
     # Write an imported reviewed-negative frame as an empty label file when
     # its negative_for covers every class this export has objects for.
     include_negative_frames: bool = True
+    # Served detector ids (`name@version`) whose objects this export leaves out, instead of the
+    # project's saved training-set choice. null = use the saved choice; [] = every detector in.
+    # 422 when an id is not a detector of the project. Recorded in manifest.json.
+    excluded_detectors: list[str] | None = None
 
 
 class ExportSingleClassRequest(BaseModel):
@@ -105,6 +109,9 @@ class ExportSingleClassRequest(BaseModel):
     # 'keep_imported' (default) keeps the split a dataset import filed each
     # frame under; 'recompute' ignores it and splits by the exporter's rule.
     split_mode: Literal['keep_imported', 'recompute'] = 'keep_imported'
+    # As on ExportYoloRequest: replaces the saved training-set choice for this export (region
+    # exports follow it too).
+    excluded_detectors: list[str] | None = None
 
 
 class SingleClassSplitCounts(BaseModel):

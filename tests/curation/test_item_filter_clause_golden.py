@@ -88,6 +88,12 @@ CASES: dict[str, dict[str, Any]] = {
     'near_dup_group': {'near_dup_group': '11111111-1111-1111-1111-111111111111'},
     'viz_box': {'viz_box': (0.0, -1.0, 2.5, 3.0)},
     'audit_outcome': {'audit_outcome': ['agree', 'both_wrong']},
+    # answered by src/db/queries/item_filter/training_set.py only: the legacy builder ignores them
+    'training_set': {
+        'detectors': ['yolo11n@1'],
+        'in_training_set': True,
+        'excluded_reason': ['left_out_of_training'],
+    },
     'everything': {
         'class_names': ['person'],
         'exclude_class_names': ['car'],

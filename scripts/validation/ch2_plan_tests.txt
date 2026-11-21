@@ -29,3 +29,4 @@ tests/db/test_region_cluster_plans.py
 tests/db/test_region_text_plans.py
 tests/db/test_training_set_plans.py
 tests/db/test_score_pages.py
+tests/db/test_training_set_export_plans.py

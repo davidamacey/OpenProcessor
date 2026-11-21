@@ -14,10 +14,12 @@ from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos.export_reads import negatives_path
+from src.services.curation.export_choice import ExportChoice
+from src.services.curation.training_set import UnknownDetectorError
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Iterable, Sequence
+    from collections.abc import AsyncIterator, Iterable, Mapping, Sequence
     from pathlib import Path
 
     import pytest
@@ -86,6 +88,11 @@ def rows_from_docs(docs: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
             item_key=i + 1,
             photo_key=1000 + list(per_image).index(str(d.get('image_id'))),
             **(
+                {'detector_analyser_id': d['detector_analyser_id']}
+                if 'detector_analyser_id' in d
+                else {}
+            ),
+            **(
                 {
                     'region_status': d['region_status'],
                     'cluster_uid': d.get('cluster_uid'),
@@ -140,14 +147,25 @@ def install_exportable_count(
     async def count(*_a: Any, **_k: Any) -> Total:
         return Total.exact(exportable)
 
+    async def no_choice(*_a: Any, **_k: Any) -> ExportChoice:
+        return ExportChoice((), ())
+
     monkeypatch.setattr(export_readiness, 'count_exportable', count)
+    monkeypatch.setattr(export_readiness, 'resolve_export_choice', no_choice)
     monkeypatch.setattr(export_readiness, 'project_tx', no_tx)
     monkeypatch.setattr('src.routers.curation.export.current_project_id', lambda: EXPORT_ID)
     app.dependency_overrides[get_db] = lambda: None
 
 
 class FakeExportSource:
-    """Satisfies ``ExportSource``: the manifest is the rows the test gave, whatever the filter."""
+    """Satisfies ``ExportSource``: the manifest is the rows the test gave, whatever the filter.
+
+    The training-set choice is modelled as the real source does it: ``analysers`` maps each served
+    detector id the project has to its analyser id, ``saved_excluded`` is the saved choice, and a
+    row that carries a ``detector_analyser_id`` in the resolved ids is left out of the manifest
+    (what ``detector_in_clause`` does in SQL). ``resolved`` and ``manifest_ids`` record what the
+    exporter asked.
+    """
 
     def __init__(
         self,
@@ -155,11 +173,33 @@ class FakeExportSource:
         negatives: Sequence[dict[str, Any]] = (),
         *,
         export_id: uuid.UUID = EXPORT_ID,
+        analysers: Mapping[str, int] | None = None,
+        saved_excluded: Sequence[str] = (),
     ) -> None:
         self.rows, self.negatives, self.export_id = list(rows), list(negatives), export_id
+        self.analysers = dict(analysers or {})
+        self.saved_excluded = tuple(saved_excluded)
         self.filters: list[ItemFilter | None] = []
         self.recorded: list[dict[str, Any]] = []
         self.region_calls: list[dict[str, Any]] = []
+        self.resolved: list[tuple[str, ...] | None] = []
+        self.manifest_ids: list[tuple[int, ...]] = []
+
+    async def resolve_choice(self, override: Sequence[str] | None) -> ExportChoice:
+        self.resolved.append(None if override is None else tuple(override))
+        ids = self.saved_excluded if override is None else tuple(override)
+        unknown = [i for i in ids if i not in self.analysers]
+        if override is not None and unknown:
+            raise UnknownDetectorError(unknown, sorted(self.analysers))
+        return ExportChoice(
+            tuple(sorted(ids)), tuple(sorted(self.analysers[i] for i in ids if i in self.analysers))
+        )
+
+    def _in_choice(
+        self, rows: Sequence[dict[str, Any]], ids: Sequence[int]
+    ) -> list[dict[str, Any]]:
+        self.manifest_ids.append(tuple(ids))
+        return [r for r in rows if r.get('detector_analyser_id') not in set(ids)]
 
     async def record_export(
         self,
@@ -191,10 +231,16 @@ class FakeExportSource:
         return self.export_id
 
     async def write_manifest(
-        self, path: Path, item_filter: ItemFilter | None, *, negatives: bool
+        self,
+        path: Path,
+        item_filter: ItemFilter | None,
+        *,
+        excluded_detector_ids: Sequence[int],
+        negatives: bool,
     ) -> int:
         self.filters.append(item_filter)
-        return self._write(path, self.rows, negatives=negatives)
+        rows = self._in_choice(self.rows, excluded_detector_ids)
+        return self._write(path, rows, negatives=negatives)
 
     def _write(self, path: Path, rows: Sequence[dict[str, Any]], *, negatives: bool) -> int:
         path.write_text(''.join(json.dumps(r) + '\n' for r in rows), encoding='utf-8')
@@ -211,6 +257,7 @@ class FakeExportSource:
         statuses: Sequence[str],
         empty_statuses: Sequence[str],
         class_ids: Sequence[int],
+        excluded_detector_ids: Sequence[int],
         empty_bg_ratio: float,
         sample_seed: int,
         negatives: bool,
@@ -221,11 +268,13 @@ class FakeExportSource:
             {
                 'statuses': list(statuses),
                 'class_ids': list(class_ids),
+                'excluded_detector_ids': list(excluded_detector_ids),
                 'empty_bg_ratio': empty_bg_ratio,
                 'sample_seed': sample_seed,
             }
         )
-        keep = [r for r in self.rows if not class_ids or r['class_id'] in class_ids]
+        in_choice = self._in_choice(self.rows, excluded_detector_ids)
+        keep = [r for r in in_choice if not class_ids or r['class_id'] in class_ids]
         main = [r for r in keep if r['region_status'] in statuses]
         boxed = sum(any(b['state'] == 'accepted' for b in r['boxes']) for r in main)
         wanted = round(boxed * max(0.0, empty_bg_ratio))

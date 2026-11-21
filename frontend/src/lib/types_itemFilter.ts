@@ -131,6 +131,13 @@ export interface ItemFilter {
   source_prompt?: string | null;
   taken_from?: string | null;
   taken_to?: string | null;
+  /** Items whose box came from one of these detectors (served ids, `name@version`; OR). */
+  detectors?: string[];
+  /** true: what an export writes; false: objects with a class left out by exclusion or by a
+   *  switched-off detector. */
+  in_training_set?: boolean | null;
+  /** Excluded objects given one of these reasons (OR). */
+  excluded_reason?: string[];
 }
 
 /** `ClassCount` in `SelectionSummary.by_class`. */
@@ -158,6 +165,7 @@ export interface SelectionSummary {
 export interface ExcludeReasonEntry {
   id: string;
   label: string;
+  confirm: string | null;
 }
 
 /** `ItemSelection` (request body schema). */

@@ -1,7 +1,8 @@
 """The one selection of an export, and the manifest it is written from.
 
 An export, its readiness count and the training preflight all select the same items: validated,
-not excluded, not review-dismissed (:func:`exportable_clause`), narrowed by the item filter
+not excluded, not review-dismissed (:func:`exportable_clause`), whose box is not from a detector
+the person switched off (:func:`detector_in_clause`), narrowed by the item filter
 (:func:`export_cohort`). The export reads that selection once, in ONE short ``REPEATABLE READ
 READ ONLY`` transaction, through a server-side cursor in ``item_key`` order into a JSON-lines file
 (:func:`write_export_manifest`), and closes the transaction. The slow per-file work then reads the
@@ -12,7 +13,8 @@ so there is no keyset page here.
 A manifest row is one item: ``photo_key``, ``item_key``, ``image_id`` and ``crop_id`` (wire ids),
 ``storage_key``, ``bbox``, ``class_id``, ``class_name``, ``holdout``, ``dataset_split``,
 ``source_stem`` and ``photo_items`` (the items of its photo an export may not ignore: not excluded,
-not dismissed; the rows an export keeps are subtracted from it to count the unlabeled objects).
+not dismissed, not from a switched-off detector; the rows an export keeps are subtracted from it to
+count the unlabeled objects).
 """
 
 from __future__ import annotations
@@ -28,7 +30,8 @@ from sqlalchemy.orm import aliased
 from src.db.models.classes import ProjectClass
 from src.db.models.item_state import ItemStateRow
 from src.db.models.photos import Photo, PhotoProvenance
-from src.db.queries.item_filter import item_filter_sql
+from src.db.queries.item_filter import Binder, item_filter_sql
+from src.db.queries.item_filter.training_set import STATE, detector_in_clause, exportable_clause
 from src.db.repos.item_reads import resolve_scope
 from src.db.repos.item_records import load_item_records
 from src.db.repos.region_cluster_reads import box_clusters, item_clusters, serving_partitions
@@ -52,9 +55,6 @@ EXPORT_ISOLATION: Final = 'REPEATABLE READ'
 MANIFEST_CHUNK: Final = 1000
 """Rows fetched from the cursor and written to the file at a time."""
 
-STATE: Final = 's'
-"""The alias of ``item_state`` in :func:`exportable_clause` and in the filter's clauses."""
-
 _NEGATIVE_FRAMES = text(
     'SELECT p.photo_key, p.image_id, p.storage_key, q.negative_for, q.dataset_split, '
     'q.source_stem, q.stratum, q.hard_negative '
@@ -64,18 +64,25 @@ _NEGATIVE_FRAMES = text(
 )
 
 
-def exportable_clause(state: str = STATE) -> str:
-    """The three conditions of an exportable item over the ``item_state`` alias ``state``."""
-    return (
-        f'{state}.class_validated AND NOT {state}.excluded AND {state}.review_dismissed_at IS NULL'
-    )
+def _detector_condition(state: str, ids: Sequence[int], prefix: str) -> Any:
+    """:func:`detector_in_clause` over ``state`` with the switched-off analyser ids bound as one
+    integer array (``prefix`` keeps the names of two conditions in one statement apart)."""
+    binder = Binder(prefix=prefix)
+    clause = detector_in_clause(state, binder.bind(list(ids), cast='integer[]'))
+    return text(clause).bindparams(**binder.params)
 
 
 async def export_cohort(
-    session: AsyncSession, project_id: uuid.UUID, item_filter: ItemFilter | None = None
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    item_filter: ItemFilter | None = None,
+    *,
+    excluded_detector_ids: Sequence[int],
 ) -> Select[Any]:
     """The items an export selects, as ``(item_key, photo_key, project_id, crop_id, bbox, class_id,
-    holdout)`` of ``item_state``, narrowed by ``item_filter``.
+    holdout)`` of ``item_state``, narrowed by ``item_filter`` and without the objects of the
+    switched-off detectors ``excluded_detector_ids`` (required: a caller cannot forget the choice;
+    an ``in_training_set`` filter inside ``item_filter`` uses the same ids).
 
     The caller's session is inside its ``project_tx`` (the class families of the filter are read
     here); the statement is reusable in a later transaction.
@@ -84,7 +91,9 @@ async def export_cohort(
         FilterNotMovedError: the filter sets a field of a family that has not moved.
     """
     f = item_filter or ItemFilter()
-    where = item_filter_sql(f, await resolve_scope(session, project_id, f))
+    ids = tuple(excluded_detector_ids)
+    scope = await resolve_scope(session, project_id, f, excluded_detector_ids=ids)
+    where = item_filter_sql(f, scope)
     s = aliased(ItemStateRow, name=STATE)
     columns: list[Any] = [
         s.item_key,
@@ -96,7 +105,11 @@ async def export_cohort(
         s.holdout,
     ]
     statement: Select[Any] = select(*columns)
-    statement = statement.where(s.project_id == project_id, text(exportable_clause()))
+    statement = statement.where(
+        s.project_id == project_id,
+        text(exportable_clause()),
+        _detector_condition(STATE, ids, 'exp'),
+    )
     if where.where:
         statement = statement.where(text(where.where).bindparams(**where.params))
     return statement
@@ -132,7 +145,11 @@ async def last_item_change(session: AsyncSession, project_id: uuid.UUID) -> dt.d
 
 
 def region_cohort(
-    project_id: uuid.UUID, *, statuses: Sequence[str], class_ids: Sequence[int] = ()
+    project_id: uuid.UUID,
+    *,
+    statuses: Sequence[str],
+    class_ids: Sequence[int] = (),
+    excluded_detector_ids: Sequence[int],
 ) -> Select[Any]:
     """The items the single-class export reads for the region statuses ``statuses``, as the columns
     of :func:`export_cohort` and ``region_status``.
@@ -140,7 +157,8 @@ def region_cohort(
     Not the validated selection: a region is the detector's box and a person's verdict on it, so
     an item is read by its region status (the Python baseline's selection, parity kept), narrowed
     to the parent classes ``class_ids`` when given. The holdout travels in the row; the export pins
-    a held-out item to its test split.
+    a held-out item to its test split. The training-set choice applies here as everywhere an export
+    is cut: an item whose box is from a switched-off detector is not read.
     """
     s = aliased(ItemStateRow, name=STATE)
     columns: list[Any] = [
@@ -154,7 +172,9 @@ def region_cohort(
         s.region_status,
     ]
     statement: Select[Any] = select(*columns).where(
-        s.project_id == project_id, s.region_status.in_(list(statuses))
+        s.project_id == project_id,
+        s.region_status.in_(list(statuses)),
+        _detector_condition(STATE, excluded_detector_ids, 'exp'),
     )
     if class_ids:
         statement = statement.where(s.class_id.in_(list(class_ids)))
@@ -162,7 +182,11 @@ def region_cohort(
 
 
 def _manifest_statement(
-    cohort: Select[Any], *, sample_seed: int | None = None, limit: int | None = None
+    cohort: Select[Any],
+    *,
+    excluded_detector_ids: Sequence[int],
+    sample_seed: int | None = None,
+    limit: int | None = None,
 ) -> Select[Any]:
     """The cohort with what a manifest row holds, in ``item_key`` order.
 
@@ -195,7 +219,12 @@ def _manifest_statement(
     o = aliased(ItemStateRow, name='o')
     photo_items = (
         select(func.count())
-        .where(o.photo_key == c.c.photo_key, o.excluded.is_(False), o.review_dismissed_at.is_(None))
+        .where(
+            o.photo_key == c.c.photo_key,
+            o.excluded.is_(False),
+            o.review_dismissed_at.is_(None),
+            _detector_condition('o', excluded_detector_ids, 'acc'),
+        )
         .correlate(c)
         .scalar_subquery()
     )
@@ -370,9 +399,12 @@ async def write_export_manifest(
     cohort: Select[Any],
     path: Path,
     *,
+    excluded_detector_ids: Sequence[int],
     negatives_project: uuid.UUID | None = None,
 ) -> int:
     """Write the cohort to ``path`` (JSON lines, ``item_key`` order); the number of rows written.
+    ``excluded_detector_ids`` are the ones the cohort was built with: the photo accounting of each
+    row ignores their objects too.
 
     ``session`` is inside its ``project_tx`` and has run no statement: the isolation level is
     chosen through ``Session.connection``, the one point where SQLAlchemy lets a transaction choose
@@ -384,7 +416,8 @@ async def write_export_manifest(
     """
 
     async def rows(out: TextIO) -> int:
-        return (await _write_rows(session, _manifest_statement(cohort), out, with_boxes=False))[0]
+        statement = _manifest_statement(cohort, excluded_detector_ids=excluded_detector_ids)
+        return (await _write_rows(session, statement, out, with_boxes=False))[0]
 
     return await _in_snapshot(session, path, negatives_project, rows)
 
@@ -403,6 +436,7 @@ async def write_region_manifest(
     statuses: Sequence[str],
     empty_statuses: Sequence[str],
     class_ids: Sequence[int] = (),
+    excluded_detector_ids: Sequence[int],
     empty_bg_ratio: float,
     sample_seed: int,
     negatives_project: uuid.UUID | None = None,
@@ -421,15 +455,30 @@ async def write_region_manifest(
         # The serving region-box partition is read once, inside the snapshot; each box's cluster
         # joins the manifest from it (a project that serves none has no cluster on any box).
         serving = await serving_partitions(session, project_id)
-        main = region_cohort(project_id, statuses=statuses, class_ids=class_ids)
+        main = region_cohort(
+            project_id,
+            statuses=statuses,
+            class_ids=class_ids,
+            excluded_detector_ids=excluded_detector_ids,
+        )
         written, boxed = await _write_rows(
-            session, _manifest_statement(main), out, with_boxes=True, serving=serving
+            session,
+            _manifest_statement(main, excluded_detector_ids=excluded_detector_ids),
+            out,
+            with_boxes=True,
+            serving=serving,
         )
         wanted = round(boxed * max(0.0, empty_bg_ratio))
         if wanted > 0:
-            pool = region_cohort(project_id, statuses=empty_statuses, class_ids=class_ids)
+            pool = region_cohort(
+                project_id,
+                statuses=empty_statuses,
+                class_ids=class_ids,
+                excluded_detector_ids=excluded_detector_ids,
+            )
             sample = _manifest_statement(
                 pool,
+                excluded_detector_ids=excluded_detector_ids,
                 sample_seed=sample_seed,
                 limit=max(wanted * EMPTY_POOL_FACTOR, EMPTY_POOL_FLOOR),
             )

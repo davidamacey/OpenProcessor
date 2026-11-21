@@ -111,7 +111,7 @@ from src.services.curation.holdout import compute_holdout_sha
 
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Sequence
 
     from src.domain.item_filter import ItemFilter
     from src.services.curation.export_images import _ExportImage
@@ -133,6 +133,8 @@ class _Selected:
     unlabeled: dict[str, int]
     selection: dict[str, Any]
     negatives: list[NegativeFrame]
+    excluded_detectors: tuple[str, ...]
+    """The served ids of the detectors switched off for this export (recorded in its manifest)."""
 
 
 def resolve_current_export_dir() -> Path:
@@ -195,6 +197,7 @@ class GenericYoloExportService:
         split_mode: SplitMode = 'keep_imported',
         include_negative_frames: bool = True,
         item_filter: ItemFilter | None = None,
+        excluded_detectors: Sequence[str] | None = None,
     ) -> ExportResult:
         """Export every validated, non-excluded, non-dismissed item as a
         multi-class YOLO detection dataset, one image + one label file per
@@ -229,6 +232,12 @@ class GenericYoloExportService:
         ``item_filter`` (the shared item filter) narrows the validated items that
         are exported; the manifest records it.
 
+        An object whose box came from a detector switched off for training is not exported and is
+        ignored by its photo's accounting (like an excluded one). ``excluded_detectors`` (served
+        ids) replaces the project's saved choice for this export; the manifest records the ids
+        used (``excluded_detectors``). An id no detector has is
+        :class:`~src.services.curation.training_set.UnknownDetectorError`.
+
         ``collapse_near_duplicates`` keeps one image per dedup group of the
         project's current near-duplicate run (a held-out image is preferred as the
         survivor), and the survivor keeps all its objects, via
@@ -257,6 +266,7 @@ class GenericYoloExportService:
         export_id = await self.source.new_export_id()
         selected = await self._select_images(
             item_filter=item_filter,
+            excluded_detectors=excluded_detectors,
             require_fully_labeled_images=require_fully_labeled_images,
             collapse_near_duplicates=collapse_near_duplicates,
             max_images=max_images,
@@ -378,6 +388,7 @@ class GenericYoloExportService:
             'dedup': selection['dedup'],
             'max_images': max_images,
             'item_filter': item_filter.model_dump(exclude_defaults=True) if item_filter else None,
+            'excluded_detectors': list(selected.excluded_detectors),
             'sampling_mode': selection['sampling_mode'],
             'image_copy': image_copy_stats,
             'resize_mode': resize_mode,
@@ -430,6 +441,7 @@ class GenericYoloExportService:
         self,
         *,
         item_filter: ItemFilter | None,
+        excluded_detectors: Sequence[str] | None,
         require_fully_labeled_images: bool,
         collapse_near_duplicates: bool,
         max_images: int | None,
@@ -437,13 +449,20 @@ class GenericYoloExportService:
         negatives: bool,
     ) -> _Selected:
         """The shared selection of an export and its preview, read from one manifest (the
-        reviewed-negative frames too when ``negatives``). Raises :class:`NothingToExportError`
-        when no image survives."""
+        reviewed-negative frames too when ``negatives``). The detector choice is resolved once,
+        here, and its ids go to the manifest. Raises :class:`NothingToExportError` when no image
+        survives."""
+        choice = await self.source.resolve_choice(excluded_detectors)
         # The manifest is read whole and the file goes with the directory: no transaction is open
         # from here on, and the copy never reads the database.
         with tempfile.TemporaryDirectory(prefix='op-export-manifest-') as tmp:
             path = Path(tmp) / 'manifest.jsonl'
-            await self.source.write_manifest(path, item_filter, negatives=negatives)
+            await self.source.write_manifest(
+                path,
+                item_filter,
+                excluded_detector_ids=choice.analyser_ids,
+                negatives=negatives,
+            )
             rows, skipped_items, photo_items = await asyncio.to_thread(self._load_rows, path)
             frames = negative_frames_from_rows(read_negative_rows(path)) if negatives else []
         registry_file = await self.registry.snapshot()
@@ -465,6 +484,7 @@ class GenericYoloExportService:
             unlabeled,
             selection,
             frames,
+            choice.ids,
         )
 
     async def preview_dataset(
@@ -475,6 +495,7 @@ class GenericYoloExportService:
         collapse_near_duplicates: bool = False,
         require_fully_labeled_images: bool = False,
         item_filter: ItemFilter | None = None,
+        excluded_detectors: Sequence[str] | None = None,
     ) -> ExportPreview:
         """Count what :meth:`export_dataset` would export with these options, writing nothing.
 
@@ -485,6 +506,7 @@ class GenericYoloExportService:
         try:
             selected = await self._select_images(
                 item_filter=item_filter,
+                excluded_detectors=excluded_detectors,
                 require_fully_labeled_images=require_fully_labeled_images,
                 collapse_near_duplicates=collapse_near_duplicates,
                 max_images=max_images,

@@ -154,6 +154,10 @@ class SingleClassExportProfile:
     # under (``dataset_split``); 'recompute' ignores it.
     split_mode: SplitMode = 'keep_imported'
 
+    # Served ids of the detectors switched off for this export, replacing the project's saved
+    # training-set choice; ``None`` uses the saved choice. The choice applies to region exports too.
+    excluded_detectors: tuple[str, ...] | None = None
+
 
 @dataclass
 class SingleClassExportResult:

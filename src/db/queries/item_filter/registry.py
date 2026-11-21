@@ -20,6 +20,7 @@ from src.db.queries.item_filter import (
     photos,
     projections,
     review,
+    training_set,
     vectors,
 )
 from src.db.queries.item_filter.scope import Binder, FilterScope
@@ -61,6 +62,7 @@ FAMILIES: dict[str, Family] = {
     'photos': Family(photos.FIELDS, photos.clauses),
     'projections': Family(projections.FIELDS, projections.clauses),
     'review': Family(review.FIELDS, review.clauses),
+    'training_set': Family(training_set.FIELDS, training_set.clauses),
     'vectors': Family(vectors.FIELDS, vectors.clauses),
     'near_dups': Family(near_dups.FIELDS, near_dups.clauses),
 }
