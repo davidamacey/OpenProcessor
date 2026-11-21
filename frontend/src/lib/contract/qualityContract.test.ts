@@ -34,6 +34,7 @@ const CASES: [string, Record<string, true>][] = [
       severity: true,
       message: true,
       count: true,
+      count_capped: true,
       link: true,
       classes: true,
     } satisfies Record<keyof ReadinessCheck, true>,
