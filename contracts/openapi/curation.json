@@ -7983,8 +7983,7 @@
               "audit_required",
               "audit_precision_low",
               "not_a_queue",
-              "project_predates_record",
-              "import_labels_not_moved"
+              "project_predates_record"
             ],
             "title": "Error",
             "type": "string"

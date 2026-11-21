@@ -57,16 +57,8 @@ import_dataset() {
     poll "$PHASE_TIMEOUT" _import_done || fail "import ${IMPORT_ID} did not complete in ${PHASE_TIMEOUT}s (status ${status})"
 }
 
-# A dataset import that carries labels is refused (409 import_labels_not_moved) until import labels
-# are written as claims on the record store; while the API still serves that code, both phases skip.
-import_labels_refused() {
-    api GET /openapi.json; expect 200
-    grep -q '"import_labels_not_moved"' "$BODY"
-}
-
 ph_dataset_import() {
     local export_dir before after fresh want got first_import
-    ! import_labels_refused || skip "import labels move in lane S7a (the API answers import_labels_not_moved)"
     api GET "${PROJECT_API}/export/datasets"; expect 200
     export_dir="$(jqb '(.datasets // []) | map(select(.kind == "yolo")) | .[0].export_dir // empty')"
     [[ -n "$export_dir" ]] || skip "no multi-class export to import (the export phase did not run)"

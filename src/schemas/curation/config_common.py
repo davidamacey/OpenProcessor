@@ -184,9 +184,8 @@ ErrorCode = Literal[
     'audit_precision_low',
     # A review path that names no queue.
     'not_a_queue',
-    # The record store: a project made before it, and import labels not moved to it yet (lane S7a).
+    # The record store: a project made before it.
     'project_predates_record',
-    'import_labels_not_moved',
 ]
 
 # Pack/profile, region and VLM validation codes, plus the keymap_* codes.
