@@ -52,7 +52,6 @@ STAGES: tuple[str, ...] = (
     'release',
     'publish',
     'project_create_validate',
-    'project_create_capacity',
     'project_create_row',
     'project_create_registry_refresh',
     'project_create_dirs',

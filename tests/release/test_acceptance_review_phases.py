@@ -282,10 +282,7 @@ def test_label_ops_requires_an_op_id(fake, tmp_path):
 
 
 def _metrics(decode: str) -> str:
-    base = (
-        'op_ingest_images_total{project="acc-test",outcome="ok"} 3\nop_queue_depth{queue="embed"} 0\n'
-        'op_embedding_state_items{project="acc-test",state="embedded"} 3\n'
-    )
+    base = 'op_ingest_images_total{project="acc-test",outcome="ok"} 3\nop_queue_depth{queue="segment"} 0\n'
     return base + decode
 
 

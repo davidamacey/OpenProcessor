@@ -494,9 +494,6 @@ def _clear_process_caches() -> None:
     policy = sys.modules.get('src.services.labeling.vlm_url_policy')
     if policy is not None:
         policy.reset_policy_caches()
-    capacity = sys.modules.get('src.services.projects.capacity')
-    if capacity is not None:
-        setattr(capacity, '_cache', None)  # noqa: B010 - module attr unknown to mypy
 
 
 @pytest.fixture(autouse=True)

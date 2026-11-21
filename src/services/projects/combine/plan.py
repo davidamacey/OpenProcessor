@@ -18,7 +18,6 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from src.config.projects import is_valid_slug
-from src.core.exceptions import RequestRejectedError
 from src.db.repos import combine_reads
 from src.db.repos.fold_load import load_registry
 from src.db.repos.photo_provenance import provenance_of_photos_statement
@@ -194,10 +193,9 @@ async def resolve_sources(
 
 
 async def check_target(
-    client: Any, request: CombineRequest
+    request: CombineRequest,
 ) -> tuple[list[CombineIssue], list[CombineIssue]]:
-    """Target-side errors and warnings: slug, and the shard budget."""
-    from src.services.projects import lifecycle
+    """Target-side errors and warnings: the slug."""
     from src.services.projects.registry import get_project_registry
 
     errors: list[CombineIssue] = []
@@ -212,27 +210,6 @@ async def check_target(
         code = 'slug_retired' if slug in registry.retired_slugs() else 'slug_taken'
         errors.append(CombineIssue(code=code, message=f"'{slug}' cannot be used"))
         return errors, warnings
-    try:
-        warnings.extend(
-            CombineIssue(
-                code='shard_budget_high',
-                severity='warning',
-                message=w.get('message', ''),
-                detail=w.get('detail') or {},
-            )
-            for w in await lifecycle._capacity_error_or_warning(client)
-        )
-    except RequestRejectedError as exc:
-        detail: dict[str, Any] = exc.detail if isinstance(exc.detail, dict) else {}
-        if detail.get('error') != 'shard_budget_exceeded':
-            raise
-        errors.append(
-            CombineIssue(
-                code='shard_budget_exceeded',
-                message=str(detail.get('message', '')),
-                detail={'capacity': detail.get('capacity')},
-            )
-        )
     return errors, warnings
 
 

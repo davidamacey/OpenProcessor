@@ -1,15 +1,16 @@
 """P1: GET /projects and GET /projects/{project} (§4 rows 1 and 3, rev 2
-list-membership + capacity + prefix rules)."""
+list-membership + prefix rules)."""
 
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+import uuid
 from datetime import UTC, datetime
 from typing import Any, Literal
 
 import pytest
 from fastapi import HTTPException
-from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 
 from src.config.curation_accessors import base_curation_config
 from src.config.projects import ProjectRecord, resources_for_new
@@ -44,30 +45,12 @@ def _record(
     )
 
 
-def _unreachable() -> OpenSearchConnectionError:
-    return OpenSearchConnectionError('N/A', 'no fake cluster wired for this test', OSError('none'))
-
-
-class _FakeClient:
-    """An unreachable cluster: ``_count`` and capacity calls degrade gracefully
-    (unknown counts, capacity None) without needing a live cluster."""
-
-    class _Transport:
-        async def perform_request(self, method, url, params=None, **kwargs):
-            raise _unreachable()
-
-    def __init__(self) -> None:
-        self.transport = self._Transport()
-
-    async def count(self, **_: object) -> dict[str, int]:
-        raise _unreachable()
-
-
-def _seed(records: tuple[ProjectRecord, ...]) -> None:
+def _seed(records: tuple[ProjectRecord, ...]) -> dict[str, uuid.UUID]:
     from src.db.repos import projects as repo
     from src.db.session import async_session_factory, deployment_tx
 
-    async def go() -> None:
+    async def go() -> dict[str, uuid.UUID]:
+        ids: dict[str, uuid.UUID] = {}
         for r in records:
             new = repo.NewProject(
                 slug=r.slug,
@@ -81,15 +64,16 @@ def _seed(records: tuple[ProjectRecord, ...]) -> None:
                 status='active' if r.status in ('deleted', 'deleting') else r.status,
             )
             async with async_session_factory()() as session, deployment_tx(session, 'seed'):
-                await repo.create_project(session, new)
+                ids[r.slug] = (await repo.create_project(session, new)).id
             if r.status in ('deleted', 'deleting'):
                 async with async_session_factory()() as session, deployment_tx(session, 'seed'):
                     await repo.mark_deleting(session, r.slug, from_states=('active',))
             if r.status == 'deleted':
                 async with async_session_factory()() as session, deployment_tx(session, 'seed'):
                     await repo.finish_delete(session, r.slug)
+        return ids
 
-    asyncio.run(go())
+    return asyncio.run(go())
 
 
 def _list(**kwargs: Any) -> Any:
@@ -102,10 +86,22 @@ def _list(**kwargs: Any) -> Any:
     return asyncio.run(go())
 
 
+def _get(project: str) -> Any:
+    from src.db.session import async_session_factory
+
+    async def go() -> Any:
+        async with async_session_factory()() as session:
+            return await projects_router.get_project(project=project, session=session)
+
+    return asyncio.run(go())
+
+
 def _registry_with(*records: ProjectRecord) -> ProjectRegistry:
-    _seed(records)
+    ids = _seed(records)
     reg = ProjectRegistry()
-    reg._by_slug = {r.slug: r for r in records if r.status != 'deleted'}
+    reg._by_slug = {
+        r.slug: dataclasses.replace(r, id=ids[r.slug]) for r in records if r.status != 'deleted'
+    }
     reg._retired = frozenset(r.slug for r in records if r.status == 'deleted')
     reg._revision = 1
     return reg
@@ -117,11 +113,6 @@ def _patch_dependencies(monkeypatch: pytest.MonkeyPatch) -> None:
         return None
 
     monkeypatch.setattr(ProjectRegistry, 'ensure_fresh', _fake_registry_ensure_fresh)
-
-    async def _fake_make_curation_opensearch():
-        return _FakeClient()
-
-    monkeypatch.setattr(projects_router, 'make_curation_opensearch', _fake_make_curation_opensearch)
 
 
 def test_list_membership_active_always_listed(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -191,12 +182,12 @@ def test_prefix_matches_project_api_base(monkeypatch: pytest.MonkeyPatch) -> Non
     assert result.projects[0].prefix == '/curation/projects/cars'
 
 
-def test_capacity_null_when_cluster_unreachable(monkeypatch: pytest.MonkeyPatch) -> None:
+def test_the_list_answers_no_capacity_field(monkeypatch: pytest.MonkeyPatch) -> None:
     reg = _registry_with(_record('default'))
     monkeypatch.setattr(projects_router, 'get_project_registry', lambda: reg)
 
     result = _list(include_archived=False)
-    assert result.capacity is None
+    assert 'capacity' not in result.model_dump()
 
 
 def test_limits_shape(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -213,7 +204,7 @@ def test_get_project_returns_resources_and_null_error(monkeypatch: pytest.Monkey
     reg = _registry_with(_record('cars'))
     monkeypatch.setattr(projects_router, 'get_project_registry', lambda: reg)
 
-    result = asyncio.run(projects_router.get_project(project='cars'))
+    result = _get('cars')
     assert result.slug == 'cars'
     assert result.error is None
     assert 'items' in result.resources['indexes']
@@ -224,7 +215,7 @@ def test_get_project_missing_raises_404(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(projects_router, 'get_project_registry', lambda: reg)
 
     with pytest.raises(Exception) as excinfo:  # noqa: PT011 - HTTPException from api_error
-        asyncio.run(projects_router.get_project(project='missing'))
+        _get('missing')
     detail = excinfo.value.detail  # type: ignore[attr-defined]
     parsed = ConfigErrorDetail.model_validate(detail)
     assert parsed.error == 'project_not_found'
@@ -313,7 +304,7 @@ def test_get_project_exact_key_set(monkeypatch: pytest.MonkeyPatch) -> None:
     reg = _registry_with(_record('cars'))
     monkeypatch.setattr(projects_router, 'get_project_registry', lambda: reg)
 
-    result = asyncio.run(projects_router.get_project(project='cars'))
+    result = _get('cars')
     assert set(result.model_dump()) == SUMMARY_KEYS | {'resources', 'error'}
 
 

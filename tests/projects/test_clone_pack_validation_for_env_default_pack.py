@@ -132,7 +132,6 @@ def test_clone_rejects_profile_paired_with_targets_own_stripped_pack(
             try:
                 asyncio.run(
                     clone_settings_into(
-                        client,
                         slug=target.slug,
                         from_slug=source.slug,
                         axes=None,

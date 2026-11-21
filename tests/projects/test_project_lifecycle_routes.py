@@ -12,6 +12,7 @@ from unittest.mock import AsyncMock, patch
 import pytest
 
 from src.core.exceptions import RequestRejectedError
+from src.db.session import async_session_factory
 from src.routers.curation import projects as projects_router
 from src.schemas.curation.projects import (
     ArchiveRequest,
@@ -28,6 +29,16 @@ from .conftest import FakeLifecycleOpenSearch, fake_ensure_indexes
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('projects_state_env', 'pg_registry')]
+
+
+def _routed(route: Any) -> Any:
+    """``route`` called as the request would: with a session of its own."""
+
+    async def call(*args: Any) -> Any:
+        async with async_session_factory()() as session:
+            return await route(*args, session=session)
+
+    return call
 
 
 @pytest.fixture(autouse=True)
@@ -78,7 +89,6 @@ async def _create(body: CreateProjectRequest):
 
     client = await projects_router.make_curation_opensearch()
     await lifecycle.validate_create(
-        client,
         slug=body.slug,
         clone_settings_from=body.clone_settings_from,
         clone_axes=body.clone_axes,
@@ -90,7 +100,8 @@ async def _create(body: CreateProjectRequest):
     )
     done = await b4_project.project_create(cast('Any', _CreateContext(body, client)))
     record = record_from_row(await get_row(body.slug))
-    return await projects_router._summary_response(record, done['warnings'])
+    async with async_session_factory()() as session:
+        return await projects_router._summary_response(session, record, done['warnings'])
 
 
 def test_create_envelope_once_the_job_has_built_the_project() -> None:
@@ -104,7 +115,7 @@ def test_create_envelope_once_the_job_has_built_the_project() -> None:
 def test_patch_route_envelope_and_revision_conflict() -> None:
     created = asyncio.run(_create(CreateProjectRequest(slug='cars', display_name='Cars')))
     patched = asyncio.run(
-        projects_router.patch_project(
+        _routed(projects_router.patch_project)(
             'cars',
             PatchProjectRequest(display_name='Cars 2', expected_revision=created.project.revision),
         )
@@ -114,7 +125,7 @@ def test_patch_route_envelope_and_revision_conflict() -> None:
 
     with pytest.raises(RequestRejectedError) as exc_info:
         asyncio.run(
-            projects_router.patch_project(
+            _routed(projects_router.patch_project)(
                 'cars',
                 PatchProjectRequest(
                     display_name='Cars 3', expected_revision=created.project.revision
@@ -128,13 +139,13 @@ def test_archive_unarchive_route_envelope() -> None:
     created = asyncio.run(_create(CreateProjectRequest(slug='cars', display_name='Cars')))
     asyncio.run(_create(CreateProjectRequest(slug='keep-active', display_name='x')))
     archived = asyncio.run(
-        projects_router.archive_project(
+        _routed(projects_router.archive_project)(
             'cars', ArchiveRequest(expected_revision=created.project.revision)
         )
     )
     assert archived.project.status == 'archived'
     unarchived = asyncio.run(
-        projects_router.unarchive_project(
+        _routed(projects_router.unarchive_project)(
             'cars', ArchiveRequest(expected_revision=archived.project.revision)
         )
     )
@@ -186,7 +197,7 @@ def test_clone_settings_route_serves_keymap_conflicts_structured(
         get_class_registry().seed(['ice_cream_truck'], group='vehicle', hotkey_letter='i')  # type: ignore[attr-defined]
 
     response = asyncio.run(
-        projects_router.clone_settings_route(
+        _routed(projects_router.clone_settings_route)(
             'target',
             CloneSettingsRequest(
                 **{'from': 'source'}, axes=['keymap'], expected_revision=target.project.revision
@@ -305,18 +316,18 @@ def test_patch_archive_unarchive_publish_their_events(events) -> None:
     created = asyncio.run(_create(CreateProjectRequest(slug='cars', display_name='Cars')))
     asyncio.run(_create(CreateProjectRequest(slug='keep-active', display_name='x')))
     patched = asyncio.run(
-        projects_router.patch_project(
+        _routed(projects_router.patch_project)(
             'cars',
             PatchProjectRequest(display_name='Cars 2', expected_revision=created.project.revision),
         )
     )
     archived = asyncio.run(
-        projects_router.archive_project(
+        _routed(projects_router.archive_project)(
             'cars', ArchiveRequest(expected_revision=patched.project.revision)
         )
     )
     asyncio.run(
-        projects_router.unarchive_project(
+        _routed(projects_router.unarchive_project)(
             'cars', ArchiveRequest(expected_revision=archived.project.revision)
         )
     )

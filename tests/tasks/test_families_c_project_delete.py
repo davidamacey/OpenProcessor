@@ -25,12 +25,10 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'fake_photo
 @pytest.fixture(autouse=True)
 def _env(tmp_path, monkeypatch):
     import src.config.curation_accessors as curation_mod
-    from src.services.projects import capacity as capacity_mod
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
     curation_mod._default_curation_config = None
-    capacity_mod._cache = None
     set_project_registry(ProjectRegistry())
     with patch(
         'src.services.curation.index_bootstrap.ensure_indexes',
@@ -38,7 +36,6 @@ def _env(tmp_path, monkeypatch):
     ):
         yield
     curation_mod._default_curation_config = None
-    capacity_mod._cache = None
     set_project_registry(None)
 
 

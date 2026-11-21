@@ -17,7 +17,7 @@ from src.config.projects import (
     PROJECT_SLUG_RE,
     RESERVED_SLUGS,
 )
-from src.schemas.curation.config_common import JobRefWire, ProjectCapacityWire
+from src.schemas.curation.config_common import JobRefWire
 from src.schemas.curation.views import SortOption
 
 
@@ -32,17 +32,13 @@ _STATUS_LABELS: dict[str, str] = {
 
 
 class ProjectCounts(BaseModel):
-    # ``null`` for images, items, validated and items_embedded when the count
-    # could not be read (an outage), never a made-up 0.
+    # Exact totals read from the project's summaries in the database the list already reads: a
+    # failed read fails the request, so there is no "could not be counted" state to serve. A
+    # project with no rows yet counts 0. Items with a vector are counted by ``GET .../stats`` only.
     images: int | None = 0
     items: int | None = 0
-    # Items with a human-validated class (the same count on every route,
-    # ``src.services.projects.stats.validated_count``); ``null`` when it
-    # could not be counted, never a made-up 0.
+    # Items with a human-validated class.
     validated: int | None = None
-    # Items that have a vector (clustering, search and the VLM work on these);
-    # the rest are stored but not embedded. ``null`` when uncountable.
-    items_embedded: int | None = None
 
 
 class EncoderMismatchSpace(BaseModel):
@@ -114,7 +110,6 @@ class ProjectLabels(BaseModel):
 class ProjectsResponse(BaseModel):
     default_slug: str
     projects: list[ProjectSummary]
-    capacity: ProjectCapacityWire | None
     limits: ProjectLimits
     labels: ProjectLabels = Field(default_factory=ProjectLabels)
     include_archived: bool
@@ -137,15 +132,13 @@ class ProjectsResponse(BaseModel):
 
 
 class ProjectWarning(BaseModel):
-    """A non-blocking note on a lifecycle response (e.g.
-    ``shard_budget_high``)."""
+    """A non-blocking note on a lifecycle response (e.g. a clone axis that was skipped)."""
 
     code: str
     message: str
     detail: dict[str, Any] = Field(
         default_factory=dict,
-        description='Structured facts behind the note. For shard_budget_high: the same '
-        'capacity block GET /curation/projects serves.',
+        description='Structured facts behind the note.',
     )
 
 
@@ -257,7 +250,9 @@ class DeleteDryRunResponse(BaseModel):
 
 
 class ProjectStatsCounts(BaseModel):
-    # Every OpenSearch count is ``null`` when it could not be read.
+    # Exact totals from the project's summaries, except ``items_embedded`` (``null`` when the
+    # project has no primary item space) and ``pending_detection``, which counts every item
+    # waiting for detection in the project, not only those of the active profile's parent classes.
     images: int | None
     items: int | None
     validated: int | None

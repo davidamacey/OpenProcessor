@@ -1,19 +1,17 @@
 """Combine preview on the record (projects plan section 6; needs PostgreSQL 18): mapping
-validation, suggestions, capacity, the pinned ``preview_sha``, the counts a copy will produce and
+validation, suggestions, the pinned ``preview_sha``, the counts a copy will produce and
 the guarantee that a preview writes nothing."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
 from pydantic import ValidationError
 
 from src.core.exceptions import RequestRejectedError
-from src.services.projects import lifecycle
 from src.services.projects.combine import service
 from src.services.projects.combine.models import CombineRequest, CombineStartRequest
-from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
@@ -125,28 +123,16 @@ async def test_suggestions_come_from_w10_name_matching(record_world: RecordWorld
 
 
 @pytest.mark.asyncio
-async def test_capacity_warn_and_blocked(
-    record_world: RecordWorld, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_the_preview_has_no_shard_issue(record_world: RecordWorld) -> None:
     world = record_world
     await _two_sources(world)
     request = world.request(['cars-a', 'cars-b'], FULL_MAPPING)
 
-    async def warn(_client: Any) -> list[dict[str, str]]:
-        return [{'code': 'shard_budget_high', 'message': 'near the shard limit'}]
-
-    monkeypatch.setattr(lifecycle, '_capacity_error_or_warning', warn)
     result = await _preview(world, request)
+
     assert result.ok
-    assert [w.code for w in result.warnings] == ['shard_budget_high']
-
-    async def blocked(_client: Any) -> list[dict[str, str]]:
-        raise rejection(409, 'shard_budget_exceeded', 'no room for another project')
-
-    monkeypatch.setattr(lifecycle, '_capacity_error_or_warning', blocked)
-    result = await _preview(world, request)
-    assert not result.ok
-    assert 'shard_budget_exceeded' in [e.code for e in result.errors]
+    codes = [i.code for i in (*result.errors, *result.warnings)]
+    assert not [c for c in codes if c.startswith('shard')]
 
 
 @pytest.mark.asyncio

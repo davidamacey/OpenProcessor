@@ -13,13 +13,10 @@
 import type { ModelSharingUser } from '$lib/types_models';
 
 export interface ProjectCounts {
-  /** `null` when the count could not be read (an outage), never a faked 0. */
+  /** Exact totals the backend reads from the project's summaries. */
   images: number | null;
   items: number | null;
-  /** `null` when the backend hasn't computed it (served, not faked as 0). */
   validated: number | null;
-  /** v0.4.0: items with a vector; `null` when not computed. */
-  items_embedded: number | null;
 }
 
 export interface ProjectOrigin {
@@ -88,26 +85,6 @@ export interface ProjectSummary {
   encoder_mismatch?: EncoderMismatch | null;
 }
 
-export interface ProjectCapacity {
-  status: 'ok' | 'warn' | 'blocked';
-  active_shards: number;
-  per_project_shards: number;
-  soft_limit: number;
-  hard_limit: number;
-  heap_max_bytes: number;
-  max_shards_per_node: number;
-  data_nodes: number;
-  projects_until_soft_limit: number;
-  /** `active_shards + per_project_shards`: the total if one more project
-   *  were created. */
-  shards_after_create: number;
-  /** Which limit `soft_limit` is: the heap-derived one, or the cluster's
-   *  own hard limit when that is lower. */
-  limit_source: 'heap' | 'cluster_max_shards_per_node';
-  message: string;
-  labels: Record<string, string>;
-}
-
 export interface ProjectLimits {
   slug_pattern: string;
   slug_min: number;
@@ -127,9 +104,6 @@ export interface ProjectLabels {
 export interface ProjectsResponse {
   default_slug: string;
   projects: ProjectSummary[];
-  /** `null` only when OpenSearch is unreachable — create stays enabled
-   *  and the server decides. */
-  capacity: ProjectCapacity | null;
   limits: ProjectLimits;
   labels?: ProjectLabels;
   include_archived: boolean;

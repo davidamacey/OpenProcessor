@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 from dataclasses import asdict
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from src.config.projects import ARCHIVABLE_STATUSES, UNARCHIVABLE_STATUSES
-from src.schemas.curation.config_common import ProjectCapacityWire
 from src.schemas.curation.projects import (
     EncoderMismatch as EncoderMismatchWire,
     ProjectCounts,
@@ -14,10 +13,6 @@ from src.schemas.curation.projects import (
 )
 from src.services.embedding_spaces.encoder_guard import EncoderMismatch, encoder_mismatch_of
 from src.services.projects.listing import SELECTABLE
-
-
-if TYPE_CHECKING:
-    from src.services.projects.capacity import ProjectCapacity
 
 
 async def encoder_mismatch(slug: str) -> EncoderMismatch | None:
@@ -59,10 +54,6 @@ def summarize(
         if mismatch is None
         else EncoderMismatchWire.model_validate(asdict(mismatch)),
     )
-
-
-def capacity_wire(capacity: ProjectCapacity | None) -> ProjectCapacityWire | None:
-    return ProjectCapacityWire(**capacity.to_wire()) if capacity is not None else None
 
 
 def resources_wire(resources: Any) -> dict[str, Any]:

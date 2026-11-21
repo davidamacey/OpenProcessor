@@ -663,10 +663,6 @@ async def delete_project_finish(
     await run_repo('finish a project delete', repo.finish_delete, slug)
     await get_project_registry().ensure_fresh()
 
-    from src.services.projects.capacity import invalidate_capacity_cache
-
-    invalidate_capacity_cache()  # the delete just freed this project's shards
-
     logger.info(
         'project_deleted',
         project=slug,

@@ -11,26 +11,17 @@ module.
 from __future__ import annotations
 
 import uuid
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, Query, Response
-from opensearchpy.exceptions import OpenSearchException
 
-from src.config import IndexRole
-from src.config.project_context import bind_project
 from src.config.projects import DEFAULT_SLUG
 from src.core.db_session import DbSessionDep
 from src.core.exceptions import RequestRejectedError
-from src.core.logging import get_logger
 from src.routers.curation._api_error import api_error
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._project_deps import bind_path_project
-from src.routers.curation._project_views import (
-    capacity_wire,
-    encoder_mismatch,
-    resources_wire,
-    summarize,
-)
+from src.routers.curation._project_views import encoder_mismatch, resources_wire, summarize
 from src.schemas.curation.config_common import ApiErrorResponse
 from src.schemas.curation.projects import (
     ArchiveRequest,
@@ -38,7 +29,6 @@ from src.schemas.curation.projects import (
     CreateProjectRequest,
     DeleteDryRunResponse,
     PatchProjectRequest,
-    ProjectCounts,
     ProjectLabels,
     ProjectLifecycleResponse,
     ProjectLimits,
@@ -57,9 +47,11 @@ from src.services.projects import (
 from src.services.projects.guard import make_curation_opensearch
 from src.services.projects.records import record_from_row
 from src.services.projects.registry import get_project_registry
+from src.services.projects.stats import project_counts, project_stats
 
 
-logger = get_logger(__name__)
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 # Every error here is api_error()'s typed body. A path slug is matched as
 # a plain string: a malformed slug names no project, so it is a 404
@@ -95,38 +87,6 @@ IdempotencyKey = Annotated[
         alias='Idempotency-Key', description='8-200 characters; a repeat answers the first job.'
     ),
 ]
-
-#: What a project shows when OpenSearch could not be asked at all: unknown, never a made-up 0.
-UNKNOWN_COUNTS = ProjectCounts(images=None, items=None)
-
-
-async def _fetch_counts(client: Any, snapshot: dict[str, Any]) -> dict[str, ProjectCounts]:
-    """Per project, under that project's own read-only binding: how many
-    images and items it holds (``_count``, which counts top-level documents --
-    ``_cat/indices`` ``docs.count`` also counts every nested region box and
-    box embedding, and skips what an idle shard has not refreshed yet) and
-    how many are validated (``null`` when it could not be counted, the same
-    rule ``/stats`` uses)."""
-    from src.services.projects.stats import embedded_count, index_count, validated_count
-
-    result: dict[str, ProjectCounts] = {}
-    for slug, record in snapshot.items():
-        indexes = record.resources.indexes
-        if IndexRole.IMAGES not in indexes or IndexRole.ITEMS not in indexes:
-            # A delete in flight has already dropped the index entries: unknown, not a 500.
-            result[slug] = UNKNOWN_COUNTS
-            continue
-        images_idx = indexes[IndexRole.IMAGES]
-        items_idx = indexes[IndexRole.ITEMS]
-        with bind_project(record, read_only=True):
-            images = await index_count(client, images_idx)
-            items = await index_count(client, items_idx)
-            validated = await validated_count(client, items_idx)
-            embedded = await embedded_count(client, items_idx)
-        result[slug] = ProjectCounts(
-            images=images, items=items, validated=validated, items_embedded=embedded
-        )
-    return result
 
 
 @global_router.get('/projects', response_model=ProjectsResponse)
@@ -184,31 +144,15 @@ async def list_projects(
     except CursorError as exc:
         raise cursor_refused(exc) from exc
 
-    client: Any = None
-    counts: dict[str, ProjectCounts] = {}
-    try:
-        client = await make_curation_opensearch()
-        counts = await _fetch_counts(client, {r.slug: r for r in records})
-    except OpenSearchException as exc:
-        logger.warning('project_counts_unavailable', error=str(exc))
+    counts = await project_counts(session, records)
     if order.id == projects_listing.ITEMS_SORT:
         records = projects_listing.rank_by_items(records, counts, limit)
-    summaries = [
-        summarize(r, counts.get(r.slug, UNKNOWN_COUNTS), await encoder_mismatch(r.slug))
-        for r in records
-    ]
-
-    capacity = None
-    from src.services.projects.capacity import capacity_status
-
-    if client is not None:
-        capacity = capacity_wire(await capacity_status(client))
+    summaries = [summarize(r, counts[r.slug], await encoder_mismatch(r.slug)) for r in records]
 
     retired = sorted(registry.retired_slugs())
     return ProjectsResponse(
         default_slug=DEFAULT_SLUG,
         projects=summaries,
-        capacity=capacity,
         limits=ProjectLimits(retired_slugs=retired),
         include_archived=include_archived,
         total=total,
@@ -230,17 +174,13 @@ async def list_projects(
 @global_router.get('/projects/{project}', response_model=ProjectRecordResponse)
 async def get_project(
     project: str,
+    session: DbSessionDep,
 ) -> ProjectRecordResponse:
     record = await get_project_registry().lookup(project)
     if record is None:
         raise api_error(404, 'project_not_found', f"no project named '{project}'", project=project)
 
-    counts = UNKNOWN_COUNTS
-    try:
-        client = await make_curation_opensearch()
-        counts = (await _fetch_counts(client, {project: record})).get(project, counts)
-    except OpenSearchException as exc:
-        logger.warning('project_counts_unavailable', project=project, error=str(exc))
+    counts = (await project_counts(session, [record]))[project]
     summary = summarize(record, counts, await encoder_mismatch(project))
     return ProjectRecordResponse(
         **summary.model_dump(),
@@ -250,12 +190,12 @@ async def get_project(
 
 
 async def _summary_response(
+    session: AsyncSession,
     record: Any,
     warnings: list[dict[str, Any]] | None = None,
     keymap_clone_conflicts: list[dict[str, Any]] | None = None,
 ) -> ProjectLifecycleResponse:
-    client = await make_curation_opensearch()
-    counts = (await _fetch_counts(client, {record.slug: record})).get(record.slug, ProjectCounts())
+    counts = (await project_counts(session, [record]))[record.slug]
     return ProjectLifecycleResponse(
         project=summarize(record, counts, await encoder_mismatch(record.slug)),
         warnings=warnings or [],
@@ -282,11 +222,9 @@ async def create_project(
     ``project_create`` job in ``job_id``. The directories, indexes and clone run in the job; the
     project is ``active`` when it completes (``project.created`` on the global stream, or poll
     ``GET /projects/{project}``) and ``failed`` with the job's error when it does not. A bad slug,
-    an unknown clone source, a full shard budget and a taken slug are refused here, before any
+    an unknown clone source and a taken slug are refused here, before any
     write. A repeat with the same ``Idempotency-Key`` answers 200 with the first job."""
-    client = await make_curation_opensearch()
-    warnings = await lifecycle.validate_create(
-        client,
+    await lifecycle.validate_create(
         slug=body.slug,
         clone_settings_from=body.clone_settings_from,
         clone_axes=body.clone_axes,
@@ -303,8 +241,11 @@ async def create_project(
     response.status_code = 202 if started.created else 200
     record = record_from_row(row)
     return ProjectLifecycleResponse(
-        project=summarize(record, UNKNOWN_COUNTS, await encoder_mismatch(record.slug)),
-        warnings=warnings,
+        project=summarize(
+            record,
+            (await project_counts(session, [record]))[record.slug],
+            await encoder_mismatch(record.slug),
+        ),
         job_id=str(started.job.id),
     )
 
@@ -323,6 +264,7 @@ async def get_deployment_job(session: DbSessionDep, job_id: uuid.UUID) -> JobVie
 async def patch_project(
     project: str,
     body: PatchProjectRequest,
+    session: DbSessionDep,
 ) -> ProjectLifecycleResponse:
     client = await make_curation_opensearch()
     record = await lifecycle.patch_project(
@@ -333,50 +275,51 @@ async def patch_project(
         expected_revision=body.expected_revision,
     )
     await _publish_lifecycle_event('project.updated', record)
-    return await _summary_response(record)
+    return await _summary_response(session, record)
 
 
 @global_router.post('/projects/{project}/archive', response_model=ProjectLifecycleResponse)
 async def archive_project(
     project: str,
     body: ArchiveRequest,
+    session: DbSessionDep,
 ) -> ProjectLifecycleResponse:
     client = await make_curation_opensearch()
     record = await lifecycle.archive_project(
         client, slug=project, expected_revision=body.expected_revision
     )
     await _publish_lifecycle_event('project.archived', record)
-    return await _summary_response(record)
+    return await _summary_response(session, record)
 
 
 @global_router.post('/projects/{project}/unarchive', response_model=ProjectLifecycleResponse)
 async def unarchive_project(
     project: str,
     body: ArchiveRequest,
+    session: DbSessionDep,
 ) -> ProjectLifecycleResponse:
     client = await make_curation_opensearch()
     record = await lifecycle.unarchive_project(
         client, slug=project, expected_revision=body.expected_revision
     )
     await _publish_lifecycle_event('project.unarchived', record)
-    return await _summary_response(record)
+    return await _summary_response(session, record)
 
 
 @global_router.post('/projects/{project}/clone_settings', response_model=ProjectLifecycleResponse)
 async def clone_settings_route(
     project: str,
     body: CloneSettingsRequest,
+    session: DbSessionDep,
 ) -> ProjectLifecycleResponse:
-    client = await make_curation_opensearch()
     record, keymap_clone_conflicts = await clone_mod.clone_settings_into(
-        client,
         slug=project,
         from_slug=body.from_,
         axes=body.axes,
         expected_revision=body.expected_revision,
     )
     await _publish_lifecycle_event('project.updated', record)
-    return await _summary_response(record, keymap_clone_conflicts=keymap_clone_conflicts)
+    return await _summary_response(session, record, keymap_clone_conflicts=keymap_clone_conflicts)
 
 
 @global_router.delete(
@@ -417,7 +360,7 @@ async def delete_project(
             raise
         job_id = exc.detail.get('active_job_id')
     response.status_code = 202
-    summary = await _summary_response(record)
+    summary = await _summary_response(session, record)
     summary.job_id = job_id
     return summary
 
@@ -425,9 +368,7 @@ async def delete_project(
 @global_router.get('/projects/{project}/stats', response_model=ProjectStatsResponse)
 async def get_project_stats(
     _project_record: Annotated[Any, Depends(bind_path_project)],
+    session: DbSessionDep,
 ) -> ProjectStatsResponse:
-    from src.services.projects.stats import project_stats
-
-    client = await make_curation_opensearch()
-    stats = await project_stats(client)
+    stats = await project_stats(session)
     return ProjectStatsResponse(**stats)

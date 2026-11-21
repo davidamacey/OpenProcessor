@@ -21,7 +21,6 @@ import { ApiError } from '$lib/api_errors';
 import { getProject, getProjects } from '$lib/api_projects';
 import { resetForProjectChange } from '$lib/projectChange';
 import type {
-  ProjectCapacity,
   ProjectLabels,
   ProjectLimits,
   ProjectSummary,
@@ -47,7 +46,6 @@ export type ProjectResolution =
 class ProjectsStore {
   list = $state<ProjectSummary[]>([]);
   defaultSlug = $state<string | null>(null);
-  capacity = $state<ProjectCapacity | null>(null);
   limits = $state<ProjectLimits | null>(null);
   labels = $state<ProjectLabels | null>(null);
   current = $state<ProjectSummary | null>(null);
@@ -82,7 +80,6 @@ class ProjectsStore {
   #apply(res: ProjectsResponse): void {
     this.list = res.projects;
     this.defaultSlug = res.default_slug;
-    this.capacity = res.capacity;
     this.limits = res.limits;
     this.labels = res.labels ?? null;
     const cur = this.current;
@@ -189,7 +186,6 @@ class ProjectsStore {
   reset(): void {
     this.list = [];
     this.defaultSlug = null;
-    this.capacity = null;
     this.limits = null;
     this.labels = null;
     this.current = null;

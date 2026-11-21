@@ -234,7 +234,6 @@ def _assert_clone_rejects_gate_failing_pair() -> None:
                 with contextlib.suppress(Exception):
                     asyncio.run(
                         clone_settings_into(
-                            client,
                             slug=target.slug,
                             from_slug=source.slug,
                             axes=None,

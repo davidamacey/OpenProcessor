@@ -66,10 +66,10 @@ describe('CombinePreviewSummary', () => {
         ],
         warnings: [
           {
-            code: 'shard_budget_high',
-            id: 'shard_budget_high',
+            code: 'label_conflicts',
+            id: 'label_conflicts',
             severity: 'warning',
-            message: 'near the budget',
+            message: 'labels differ',
           },
         ],
         target: { slug: 'merged', slug_available: false },
@@ -77,7 +77,7 @@ describe('CombinePreviewSummary', () => {
     );
     expect(t('combine-preview-verdict')).toContain('cannot start');
     expect(t('combine-errors')).toContain("'merged' cannot be used");
-    expect(t('combine-warnings')).toContain('near the budget');
+    expect(t('combine-warnings')).toContain('labels differ');
     expect(t('combine-slug-unavailable')).toContain('not available');
   });
 

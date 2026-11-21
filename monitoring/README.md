@@ -119,8 +119,7 @@ with a logged error. Replace the receivers (below).
 
 There is no rule for per-model readiness or OpenSearch cluster status: Triton does not
 export `nv_model_ready_state` and no OpenSearch exporter ships in this stack, so a rule on
-either could never fire. Use `GET /models/` for readiness and `GET /health` or the
-`op_opensearch_*` gauges for the datastore. A rule or dashboard panel may only read a series
+either could never fire. Use `GET /models/` for readiness and `GET /health` for the datastore. A rule or dashboard panel may only read a series
 listed as exported in `tests/test_monitoring_metrics.py`; that test also covers the Grafana
 rules, so a rule on a series nothing exports fails the offline suite.
 

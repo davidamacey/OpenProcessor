@@ -3,8 +3,8 @@
   /**
    * `/projects` — the global project management page (not
    * project-scoped). Lists the served projects (the server decides which
-   * statuses are listed; archived ones only with "Show archived"), the
-   * served shard `capacity`, and the P3 lifecycle actions: create, edit,
+   * statuses are listed; archived ones only with "Show archived") and the
+   * P3 lifecycle actions: create, edit,
    * archive / unarchive, copy settings, delete. Every action is offered
    * from served flags alone:
    *
@@ -15,7 +15,6 @@
    * - Pause / Resume pipeline: `writable`, once the row's served pause
    *   state (`GET {prefix}/pause`, read for every `selectable` row) has
    *   loaded; the button offered is the opposite of the served `paused`
-   * - Create: disabled only by a served `capacity.status === 'blocked'`
    * - Combine projects: always offered; the backend mounts the combine router
    *   unconditionally, so there is nothing to probe
    * - A project the server says came from a combine (`origin.kind ===
@@ -33,7 +32,6 @@
   import DeleteProjectDialog from '$components/projects/DeleteProjectDialog.svelte';
   import EditProjectDialog from '$components/projects/EditProjectDialog.svelte';
   import PauseProjectDialog from '$components/projects/PauseProjectDialog.svelte';
-  import { formatBytes } from '$lib/format/bytes';
   import { formatCount } from '$lib/format/count';
   import { projectHref } from '$lib/projectPaths';
   import {
@@ -77,8 +75,6 @@
   /** "Back to a project": the active one when there is one, else the
    *  served default. */
   const home = $derived(projectsStore.current ?? projectsStore.defaultProject);
-  const capacity = $derived(admin.capacity);
-  const createBlocked = $derived(capacity?.status === 'blocked');
 
   async function lifecycle(
     p: ProjectSummary,
@@ -178,18 +174,10 @@
           type="button"
           class="btn btn-primary"
           data-testid="projects-create"
-          disabled={createBlocked}
-          title={createBlocked ? capacity?.message : undefined}
           onclick={() => (createOpen = true)}>New project</button
         >
       {/snippet}
     </PageHeader>
-
-    {#if !capacity && !admin.loading && !admin.loadError}
-      <p class="mb-4 text-meta text-fg-3" data-testid="projects-capacity-unknown">
-        Capacity is unavailable right now; the server checks it when a project is created.
-      </p>
-    {/if}
 
     <div class="mb-3 flex flex-wrap items-center gap-3">
       <label class="flex items-center gap-2 text-body text-fg-2">
@@ -251,7 +239,6 @@
             <th class="px-3 py-2 text-right font-normal">Images</th>
             <th class="px-3 py-2 text-right font-normal">Items</th>
             <th class="px-3 py-2 text-right font-normal">Validated</th>
-            <th class="px-3 py-2 text-right font-normal">Embedded</th>
             <th class="px-3 py-2 font-normal"><span class="sr-only">Actions</span></th>
           </tr>
         </thead>
@@ -313,12 +300,6 @@
               <td class="px-3 py-2 text-right tabular-nums max-md:w-1/2 max-md:text-left"
                 ><span class="mr-1 text-meta text-fg-3 md:hidden">Validated&#32;</span
                 >{formatCount(p.counts.validated)}</td
-              >
-              <td
-                class="px-3 py-2 text-right tabular-nums max-md:w-1/2 max-md:text-left"
-                data-testid="project-embedded-{p.slug}"
-                ><span class="mr-1 text-meta text-fg-3 md:hidden">Embedded&#32;</span
-                >{formatCount(p.counts.items_embedded)}</td
               >
               <td class="px-3 py-2 max-md:w-full">
                 <div
@@ -384,35 +365,6 @@
         >
       {/if}
     </div>
-    {#if capacity}
-      <footer
-        class="mt-4 rounded border px-3 py-2 text-meta {capacity.status === 'blocked'
-          ? 'border-danger-line bg-danger-soft'
-          : capacity.status === 'warn'
-            ? 'border-warn-line bg-warn-soft'
-            : 'border-line bg-surface-1/40'}"
-        data-testid="projects-capacity"
-        data-status={capacity.status}
-      >
-        <p>
-          <span class="font-semibold text-fg-1"
-            >{capacity.labels[capacity.status] ?? capacity.status}.</span
-          >
-          <span class="text-fg-2">{capacity.message}</span>
-        </p>
-        <details class="mt-1 text-fg-3">
-          <summary class="cursor-pointer">Details</summary>
-          <p class="mt-1">
-            {capacity.active_shards} of {capacity.soft_limit} recommended shards in use (hard
-            limit
-            {capacity.hard_limit}) · {capacity.per_project_shards} per project ·
-            {capacity.projects_until_soft_limit} more project(s) before the recommended limit
-            ·
-            {formatBytes(capacity.heap_max_bytes)} heap
-          </p>
-        </details>
-      </footer>
-    {/if}
   </main>
 </div>
 

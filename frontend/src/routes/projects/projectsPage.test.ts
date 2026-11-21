@@ -1,7 +1,6 @@
 /**
  * `/projects` mounted against a stubbed `fetch`: every row action is
- * gated on served flags only, a served `blocked` capacity disables
- * Create, and each dialog renders the server's own refusal — including
+ * gated on served flags only, and each dialog renders the server's own refusal — including
  * `revision_conflict` → reload → resubmit with the fresh revision, and
  * the delete dry run's `blocking` reasons.
  */
@@ -14,7 +13,6 @@ import { projectsStore } from '$stores/projects.svelte';
 import { toastStore } from '$stores/toast.svelte';
 import {
   TEST_LIMITS,
-  testCapacity,
   testProject,
   testProjectsResponse,
 } from '$lib/test/fixtures/projects';
@@ -45,7 +43,6 @@ function json(body: unknown, status = 200): Response {
 
 type Handler = (url: string, init: RequestInit) => Response | undefined;
 let listed: ProjectSummary[];
-let capacity = testCapacity('ok');
 let handler: Handler = () => undefined;
 let writes: { method: string; url: string; body: unknown }[] = [];
 /** The served per-project pause flag, carried on the `GET /projects` rows. */
@@ -125,7 +122,6 @@ beforeEach(() => {
   FakeEventSource.all = [];
   vi.stubGlobal('EventSource', FakeEventSource);
   listed = [DEFAULT, ALPHA, OLD, WIP];
-  capacity = testCapacity('ok');
   handler = () => undefined;
   writes = [];
   paused = {};
@@ -143,7 +139,6 @@ beforeEach(() => {
           testProjectsResponse(
             listed.map((p) => ({ ...p, paused: paused[p.slug] ?? false })),
             {
-              capacity,
               ...(cloneAxes
                 ? { limits: { ...TEST_LIMITS, cloneable_axes: cloneAxes } }
                 : {}),
@@ -251,36 +246,6 @@ describe('row actions follow served flags only', () => {
     expect(q('project-unarchive-frozen')).toBeNull();
     expect(q('project-unarchive-odd')).not.toBeNull();
   });
-
-  it('a served blocked capacity disables Create and shows the served message', async () => {
-    capacity = testCapacity('blocked');
-    await render();
-    expect(q<HTMLButtonElement>('projects-create')!.disabled).toBe(true);
-    expect(q('projects-capacity')!.textContent).toContain(
-      'capacity is blocked: served message',
-    );
-    expect(q('projects-capacity')!.textContent).toContain('No room for another project');
-  });
-});
-
-describe('Embedded column (v0.4.0)', () => {
-  it('shows the served items_embedded per row, a dash when null', async () => {
-    listed = [
-      DEFAULT,
-      testProject({
-        slug: 'a1',
-        counts: { images: 1, items: 20, validated: 5, items_embedded: 7 },
-      }),
-      testProject({
-        slug: 'b1',
-        counts: { images: 1, items: 20, validated: null, items_embedded: null },
-      }),
-    ];
-    await render();
-    expect(document.querySelector('thead')!.textContent).toContain('Embedded');
-    expect(q('project-embedded-a1')!.textContent!.trim()).toBe('Embedded 7');
-    expect(q('project-embedded-b1')!.textContent!.trim()).toBe('Embedded —');
-  });
 });
 
 describe('create', () => {
@@ -318,26 +283,22 @@ describe('create', () => {
     expect(q('create-project-slug-hint')!.textContent).toContain('reserved');
   });
 
-  it('warn capacity: shows the served message, creates, and toasts the 201 warnings', async () => {
-    capacity = testCapacity('warn');
+  it('creates and toasts the served 201 warnings', async () => {
     handler = () =>
       json(
         {
           project: testProject({ slug: 'beta', display_name: 'Beta' }),
-          warnings: [{ code: 'shard_budget_high', message: 'served: near the budget' }],
+          warnings: [{ code: 'label_conflicts', message: 'served: labels differ' }],
         },
         201,
       );
     await render();
     click('projects-create');
-    expect(q('create-project-capacity')!.textContent).toContain(
-      'capacity is warn: served message',
-    );
     type('create-project-slug', 'beta');
     type('create-project-name', 'Beta');
     submit('create-project-submit');
     await vi.waitFor(() => expect(q('create-project-dialog')).toBeNull());
-    expect(toastStore.toasts.map((t) => t.text)).toContain('served: near the budget');
+    expect(toastStore.toasts.map((t) => t.text)).toContain('served: labels differ');
   });
 });
 

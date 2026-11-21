@@ -8,8 +8,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.config.project_context import bind_project
+from src.config.project_context import ProjectHasNoIdError, bind_project
 from src.config.projects import CLONEABLE_AXES
+from src.db.repos.reindex_reads import count_subjects
+from src.db.session import async_session_factory, project_tx
+from src.domain.embedding_spaces import Target
 from src.services.rejections import rejection
 
 
@@ -62,8 +65,17 @@ async def _validate_clone_source(
     return source, resolved_axes
 
 
+async def _target_item_count(target_record: ProjectRecord) -> int:
+    """The target's own items, counted from its summary."""
+    project_id = target_record.id
+    if project_id is None:
+        msg = f"project '{target_record.slug}' has no database id"
+        raise ProjectHasNoIdError(msg)
+    async with async_session_factory()() as session, project_tx(session, project_id):
+        return await count_subjects(session, project_id, Target.ITEM)
+
+
 async def _validate_clone(
-    client: Any,
     *,
     target_record: ProjectRecord,
     from_slug: str,
@@ -81,18 +93,13 @@ async def _validate_clone(
         target_slug=target_record.slug, from_slug=from_slug, axes=axes
     )
 
-    if 'classes' in resolved_axes:
-        with bind_project(target_record):
-            from src.config.curation_accessors import items_index
-
-            count_resp = await client.count(index=items_index())
-        if (count_resp.get('count') or 0) > 0:
-            raise rejection(
-                409,
-                'target_not_empty',
-                f"'{target_record.slug}' already has items; classes cannot be cloned",
-                project=target_record.slug,
-            )
+    if 'classes' in resolved_axes and await _target_item_count(target_record) > 0:
+        raise rejection(
+            409,
+            'target_not_empty',
+            f"'{target_record.slug}' already has items; classes cannot be cloned",
+            project=target_record.slug,
+        )
 
     if 'prompt_packs' in resolved_axes:
         # every STORED pack (not just the active one -- 'activations'

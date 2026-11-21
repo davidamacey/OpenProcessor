@@ -37,10 +37,7 @@ read-only banner under the top bar for as long as it's active.
 ## The `/projects` page
 
 This one page is **not** scoped to any project — it manages the list
-itself. It shows every project (with a "show archived" toggle) and, when
-the deployment tracks it, a capacity banner naming how many search shards
-are in use against the deployment's recommended and hard limits, so you
-can see a capacity warning before it turns into a blocked create.
+itself. It shows every project (with a "show archived" toggle).
 
 At phone width the table becomes stacked rows: the counts sit under the
 project name and the Open, Edit and Archive buttons below them.
@@ -104,7 +101,7 @@ projects then see it on their [Models](./models.md) page, with classes
 matched to the project's own by name. Sharing, un-sharing and the
 force-unshare confirmation are described on that page.
 
-<Screenshot name="cropwright/projects-1600.png" alt="Cropwright projects page" caption="Projects — list, capacity banner, and lifecycle actions" />
+<Screenshot name="cropwright/projects-1600.png" alt="Cropwright projects page" caption="Projects — list and lifecycle actions" />
 
 <Screenshot name="cropwright/projects-delete-dry-run-1600.png" alt="Guarded project delete showing the dry-run report and a blocking reason" caption="Guarded delete — the dry-run report and any blocking reason come before the confirmation field" />
 

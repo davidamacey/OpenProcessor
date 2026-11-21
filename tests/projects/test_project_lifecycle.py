@@ -26,16 +26,13 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'fake_photo
 @pytest.fixture(autouse=True)
 def _reset_registry(tmp_path, monkeypatch):
     import src.config.curation_accessors as curation_mod
-    from src.services.projects import capacity as capacity_mod
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
     curation_mod._default_curation_config = None
-    capacity_mod._cache = None
     set_project_registry(None)
     yield
     curation_mod._default_curation_config = None
-    capacity_mod._cache = None
     set_project_registry(None)
 
 
@@ -122,52 +119,17 @@ def test_create_project_slug_retired_after_delete() -> None:
     assert exc_info.value.detail['error'] == 'slug_retired'
 
 
-def test_create_project_capacity_blocked() -> None:
+def test_create_project_never_asks_the_search_cluster_for_capacity() -> None:
     client = FakeLifecycleOpenSearch()
     _registry_for(client)
+    assert not hasattr(client, 'transport')  # a capacity probe would have to read the cluster
 
-    async def _blocked(method, url, params=None, **kwargs):
-        if url == '/_cluster/health':
-            return {'active_shards': 999, 'number_of_data_nodes': 1}
-        if url == '/_cluster/settings':
-            return {'persistent': {'cluster.max_shards_per_node': 1000}, 'transient': {}}
-        if url == '/_nodes/stats/jvm':
-            return {'nodes': {'n1': {'jvm': {'mem': {'heap_max_in_bytes': 1024**3}}}}}
-        raise NotImplementedError(url)
-
-    client.transport.perform_request = _blocked  # type: ignore[method-assign]
-    with pytest.raises(RequestRejectedError) as exc_info:
-        asyncio.run(lifecycle.create_project(client, slug='overbudget', display_name='x'))
-    detail = exc_info.value.detail
-    assert detail['error'] == 'shard_budget_exceeded'
-    assert detail['capacity'] is not None
-    assert 'project:overbudget' not in client.docs  # no project record was written
-
-
-def test_create_project_capacity_warn_returns_warning() -> None:
-    client = FakeLifecycleOpenSearch()
-    _registry_for(client)
-
-    async def _warn(method, url, params=None, **kwargs):
-        if url == '/_cluster/health':
-            return {'active_shards': 39, 'number_of_data_nodes': 1}
-        if url == '/_cluster/settings':
-            return {'persistent': {'cluster.max_shards_per_node': 1000}, 'transient': {}}
-        if url == '/_nodes/stats/jvm':
-            return {'nodes': {'n1': {'jvm': {'mem': {'heap_max_in_bytes': 2 * 1024**3}}}}}
-        raise NotImplementedError(url)
-
-    client.transport.perform_request = _warn  # type: ignore[method-assign]
     record, warnings = asyncio.run(
-        lifecycle.create_project(client, slug='nearlimit', display_name='x')
+        lifecycle.create_project(client, slug='anywhere', display_name='x')
     )
+
     assert record.status == 'active'
-    assert warnings
-    assert warnings[0]['code'] == 'shard_budget_high'
-    detail = warnings[0]['detail']
-    assert detail['soft_limit'] == 40
-    assert detail['limit_source'] == 'heap'
-    assert detail['shards_after_create'] == detail['active_shards'] + detail['per_project_shards']
+    assert warnings == []
 
 
 def test_create_20_projects_on_roomy_cluster() -> None:

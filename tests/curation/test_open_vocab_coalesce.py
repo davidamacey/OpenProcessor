@@ -28,12 +28,11 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry')]
 def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     """A real project row, bound the way a request binds it."""
     import src.config.curation_accessors as curation_mod
-    from src.services.projects import capacity as capacity_mod, lifecycle
+    from src.services.projects import lifecycle
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
     curation_mod._default_curation_config = None
-    capacity_mod._cache = None
     set_project_registry(ProjectRegistry())
     with patch(
         'src.services.curation.index_bootstrap.ensure_indexes',
@@ -45,7 +44,6 @@ def project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
     with bind_project(record):
         yield record
     curation_mod._default_curation_config = None
-    capacity_mod._cache = None
     set_project_registry(None)
 
 

@@ -55,7 +55,7 @@ a manual capture or a small extension that drives the clicks read-only.
 
 | File (`-1600.png`) | Page | Kind | What it must show |
 | --- | --- | --- | --- |
-| `projects` | `/projects` | route | List, capacity banner, row actions, a paused chip |
+| `projects` | `/projects` | route | List, row actions, a paused chip |
 | `projects-delete-dry-run` | `/projects` | state | Delete dialog showing the dry-run report and a blocking reason |
 | `projects-copy-settings` | `/projects` | state | Copy settings dialog with the cloneable groups |
 | `combine-wizard` | `/projects/combine` | route | Ordered sources, class mapping, preview |

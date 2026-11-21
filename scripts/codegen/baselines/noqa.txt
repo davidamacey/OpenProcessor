@@ -63,7 +63,6 @@ src/services/labeling/vlm_models.py	1	suppressions recorded when the ratchet lan
 src/services/labeling/vlm_pinning.py	3	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/services/labeling/vlm_prompts.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/services/labeling/vlm_url_policy.py	3	suppressions recorded when the ratchet landed; fix or justify, then lower
-src/services/projects/capacity.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/services/projects/guard_errors.py	3	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/services/projects/guard_policy.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 src/services/projects/lifecycle.py	4	suppressions recorded when the ratchet landed; fix or justify, then lower
@@ -77,7 +76,7 @@ tests/_fake_model_registry.py	1	suppressions recorded when the ratchet landed; f
 tests/bakeoff/test_bakeoff_start_job.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/bench/test_parity_capture.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/bench/test_run_baseline.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
-tests/conftest.py	2	suppressions recorded when the ratchet landed; fix or justify, then lower
+tests/conftest.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/curation/assist_queue.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/curation/cross_project_leak/_transport.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower
 tests/curation/dataset_import/test_op_export.py	1	suppressions recorded when the ratchet landed; fix or justify, then lower

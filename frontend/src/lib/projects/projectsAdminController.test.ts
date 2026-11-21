@@ -70,12 +70,11 @@ describe('load', () => {
     expect(admin.sortCap).toBeNull();
   });
 
-  it('reads the served list, capacity and limits; include_archived only when toggled', async () => {
+  it('reads the served list and limits; include_archived only when toggled', async () => {
     serve(() => undefined);
     const admin = createProjectsAdmin();
     await admin.load();
     expect(admin.list.map((p) => p.slug)).toEqual(['default', 'alpha']);
-    expect(admin.capacity?.status).toBe('ok');
     expect(admin.limits?.cloneable_axes).toEqual(['settings_defaults', 'classes']);
     expect(calls[0]!.url).toBe(`${API_PREFIX}/projects?limit=50`);
     await admin.setIncludeArchived(true);
@@ -93,9 +92,7 @@ describe('create', () => {
         ? json(
             {
               project: created,
-              warnings: [
-                { code: 'shard_budget_high', message: 'served: near the shard budget' },
-              ],
+              warnings: [{ code: 'label_conflicts', message: 'served: labels differ' }],
             },
             202,
           )
@@ -117,7 +114,7 @@ describe('create', () => {
     ]);
     expect(toastStore.toasts.map((t) => [t.kind, t.text])).toContainEqual([
       'warn',
-      'served: near the shard budget',
+      'served: labels differ',
     ]);
     // Both this page's list and the switcher's are re-read from the server.
     expect(calls.filter((c) => c.method === 'GET').map((c) => c.url)).toEqual([
@@ -190,7 +187,6 @@ describe('create', () => {
   it.each([
     ['slug_taken', 409, "a project named 'alpha' already exists"],
     ['slug_retired', 409, "'gone' was used by a deleted project"],
-    ['shard_budget_exceeded', 409, 'OpenSearch has a 2 GB heap: no room'],
     ['slug_invalid', 422, "'Bad Slug' is not a valid project slug"],
   ])('returns a served %s refusal verbatim', async (code, status, message) => {
     serve((url, init) =>

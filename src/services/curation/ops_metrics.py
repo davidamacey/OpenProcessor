@@ -1,7 +1,7 @@
 """Operator-facing ``op_*`` metrics behind the Grafana dashboards (issue #94).
 
 Definitions plus the few helpers the call sites share. Nothing here talks to
-OpenSearch; the scrape-time snapshot gauges are filled by
+the database; the scrape-time snapshot gauges are filled by
 :mod:`src.services.curation.ops_metrics_refresh`.
 
 Label cardinality: no per-item, per-crop or per-image label exists. The only
@@ -110,20 +110,8 @@ OP_INGEST_ITEMS_TOTAL = Counter(
 
 OP_QUEUE_DEPTH = Gauge(
     'op_queue_depth',
-    'Items waiting in a pipeline queue (embed, label, segment), by project. Snapshot.',
+    'Items waiting in a pipeline queue (label, segment), by project. Snapshot.',
     labelnames=('queue', 'project'),
-    multiprocess_mode='livemostrecent',
-)
-OP_QUEUE_OLDEST_ITEM_AGE_SECONDS = Gauge(
-    'op_queue_oldest_item_age_seconds',
-    'Age of the longest-waiting item in a queue, worst project. Snapshot.',
-    labelnames=('queue',),
-    multiprocess_mode='livemostrecent',
-)
-OP_EMBEDDING_STATE_ITEMS = Gauge(
-    'op_embedding_state_items',
-    'Items by embedding state (pending = deferred, embedded, failed), by project. Snapshot.',
-    labelnames=('project', 'state'),
     multiprocess_mode='livemostrecent',
 )
 
@@ -168,19 +156,6 @@ OP_VLM_REQUEST_SECONDS = Histogram(
     'VLM chat-completion request duration, by model and outcome (ok / error).',
     labelnames=('model', 'outcome'),
     buckets=(0.25, 0.5, 1.0, 2.5, 5.0, 10.0, 30.0, 60.0, 120.0),
-)
-
-OP_OPENSEARCH_SHARDS = Gauge(
-    'op_opensearch_shards',
-    'OpenSearch shards (primaries x (1 + replicas)) per project and index role. Snapshot.',
-    labelnames=('project', 'index_role'),
-    multiprocess_mode='livemostrecent',
-)
-OP_OPENSEARCH_STORE_BYTES = Gauge(
-    'op_opensearch_store_bytes',
-    'OpenSearch on-disk store bytes (primaries + replicas) per project and index role. Snapshot.',
-    labelnames=('project', 'index_role'),
-    multiprocess_mode='livemostrecent',
 )
 
 

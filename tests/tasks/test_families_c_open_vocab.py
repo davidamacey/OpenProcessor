@@ -38,12 +38,10 @@ def test_the_registered_task_drains_every_pending_image_once(
     pg, job_env, producer, wakes, kinds, worker_app, queue_env, tmp_path, monkeypatch
 ) -> None:
     import src.config.curation_accessors as curation_mod
-    from src.services.projects import capacity as capacity_mod
 
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setenv('OP_PROJECTS_DATA_ROOT', str(tmp_path / 'projects_data'))
     curation_mod._default_curation_config = None
-    capacity_mod._cache = None
     set_project_registry(ProjectRegistry())
     registry = StatefulRegistry()
     monkeypatch.setattr('src.services.curation.open_vocab_run.get_class_registry', lambda: registry)
@@ -97,5 +95,4 @@ def test_the_registered_task_drains_every_pending_image_once(
     # the ingested images carry no detection, so the three items are the hits of the run, on the record
     assert sql(pg, 'SELECT count(*) FROM items') == [(3,)]
     curation_mod._default_curation_config = None
-    capacity_mod._cache = None
     set_project_registry(None)

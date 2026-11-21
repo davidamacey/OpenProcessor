@@ -11,7 +11,6 @@ from unittest.mock import AsyncMock, patch
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 
 from src.routers.curation import projects as projects_router
 from src.routers.curation._project_deps import install_project_exception_handlers
@@ -103,7 +102,7 @@ def _revision(http: TestClient, slug: str) -> int:
     return r.json()['revision']
 
 
-# --- 2. typed DELETE response + typed ProjectsResponse.capacity -------------
+# --- 2. typed DELETE response ------------------------------------------------
 
 
 def _schema(app: FastAPI) -> dict[str, Any]:
@@ -121,43 +120,13 @@ def test_delete_route_declares_typed_responses() -> None:
     }
 
 
-def test_projects_response_capacity_is_a_typed_model() -> None:
+def test_the_capacity_block_is_gone_from_the_contract() -> None:
     schemas = _schema(_app())['components']['schemas']
-    capacity = schemas['ProjectsResponse']['properties']['capacity']
-    assert {'$ref': '#/components/schemas/ProjectCapacityWire'} in capacity['anyOf']
-    fields = set(schemas['ProjectCapacityWire']['properties'])
-    assert {'status', 'active_shards', 'per_project_shards', 'soft_limit', 'hard_limit'} <= fields
-
-
-# --- 3. 409 shard_budget_exceeded carries capacity on the wire --------------
-
-
-def test_shard_budget_exceeded_409_carries_capacity(
-    http: TestClient, client: _CountingOpenSearch
-) -> None:
-    async def _blocked(method, url, params=None, **kwargs):
-        if url == '/_cluster/health':
-            return {'active_shards': 999, 'number_of_data_nodes': 1}
-        if url == '/_cluster/settings':
-            return {'persistent': {'cluster.max_shards_per_node': 1000}, 'transient': {}}
-        if url == '/_nodes/stats/jvm':
-            return {'nodes': {'n1': {'jvm': {'mem': {'heap_max_in_bytes': 1024**3}}}}}
-        raise NotImplementedError(url)
-
-    client.transport.perform_request = _blocked  # type: ignore[method-assign]
-    r = http.post('/curation/projects', json={'slug': 'overbudget', 'display_name': 'x'})
-    assert r.status_code == 409, r.text
-    detail = r.json()['detail']
-    assert detail['error'] == 'shard_budget_exceeded'
-    assert detail['capacity']['status'] == 'blocked'
-    assert detail['capacity']['active_shards'] == 999
-    assert detail['capacity']['hard_limit'] == 1000
-
-
-def test_error_detail_documents_a_typed_capacity() -> None:
-    schemas = _schema(_app())['components']['schemas']
-    capacity = schemas['ConfigErrorDetail']['properties']['capacity']
-    assert {'$ref': '#/components/schemas/ProjectCapacityWire'} in capacity['anyOf']
+    assert 'capacity' not in schemas['ProjectsResponse']['properties']
+    assert 'capacity' not in schemas['ConfigErrorDetail']['properties']
+    assert not [name for name in schemas if 'Capacity' in name]
+    error_codes = schemas['ConfigErrorDetail']['properties']['error']['enum']
+    assert not [code for code in error_codes if code.startswith('shard')]
 
 
 # --- 4. archivable / unarchivable + server-side transitions -----------------
@@ -230,13 +199,20 @@ def test_building_and_failed_are_neither_archivable_nor_unarchivable(
     ],
 )
 def test_refused_clone_settings_keeps_the_revision(
-    body: dict[str, Any], status: int, code: str, http: TestClient, client: _CountingOpenSearch
+    body: dict[str, Any],
+    status: int,
+    code: str,
+    http: TestClient,
+    client: _CountingOpenSearch,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _create('alpha', client)
-    beta = _create('beta', client)
-    from src.config.curation_roles import IndexRole
+    _create('beta', client)
 
-    client.indexes[beta.resources.indexes[IndexRole.ITEMS]] = [{'crop_id': 'b-1'}]
+    async def one_item(_record: Any) -> int:
+        return 1  # the target holds an item, so the classes axis is refused
+
+    monkeypatch.setattr('src.services.projects.clone_validate._target_item_count', one_item)
     before = _revision(http, 'beta')
     r = http.post(
         '/curation/projects/beta/clone_settings', json={**body, 'expected_revision': before}
@@ -280,17 +256,20 @@ def test_clone_settings_revision_conflict_changes_nothing(
 
 
 def test_counts_validated_is_the_same_number_on_every_route(
-    http: TestClient, client: _CountingOpenSearch
+    http: TestClient, client: _CountingOpenSearch, pg: Any
 ) -> None:
+    import psycopg
+
     alpha = _create('alpha', client)
     _create('beta', client)
-    from src.config.curation_roles import IndexRole
-
-    client.indexes[alpha.resources.indexes[IndexRole.ITEMS]] = [
-        {'crop_id': 'a1', 'class_validated': True},
-        {'crop_id': 'a2', 'class_validated': True},
-        {'crop_id': 'a3', 'class_validated': False},
-    ]
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        for validated, n in ((True, 2), (False, 1)):
+            conn.execute(
+                'INSERT INTO sum_items (project_id, source, class_id, class_source, label_source, '
+                "class_validated, excluded, holdout, n) VALUES (%s, 'camera', 0, '', '', %s, false, "
+                'false, %s)',
+                (alpha.id, validated, n),
+            )
     listed = http.get('/curation/projects').json()
     (row,) = [p for p in listed['projects'] if p['slug'] == 'alpha']
     got = http.get('/curation/projects/alpha').json()
@@ -302,24 +281,7 @@ def test_counts_validated_is_the_same_number_on_every_route(
     assert got['counts']['validated'] == 2
     assert patched['project']['counts']['validated'] == 2
     assert stats['counts']['validated'] == 2
-
-
-def test_counts_validated_is_null_on_every_route_when_uncountable(
-    http: TestClient, client: _CountingOpenSearch, monkeypatch
-) -> None:
-    _create('alpha', client)
-    _create('beta', client)
-
-    async def _down(*_a: Any, **_kw: Any) -> Any:
-        raise OpenSearchConnectionError('N/A', 'opensearch down', OSError('down'))
-
-    monkeypatch.setattr(client, 'count', _down)
-    listed = http.get('/curation/projects').json()
-    (row,) = [p for p in listed['projects'] if p['slug'] == 'alpha']
-    stats = http.get('/curation/projects/alpha/stats').json()
-    assert row['counts']['validated'] is None
-    assert http.get('/curation/projects/alpha').json()['counts']['validated'] is None
-    assert stats['counts']['validated'] is None
+    assert row['counts']['items'] == 3
 
 
 # --- 7. default is archive-only ---------------------------------------------

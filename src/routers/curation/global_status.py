@@ -17,12 +17,11 @@ from fastapi.sse import EventSourceResponse
 from pydantic import BaseModel, Field
 
 from src.config import get_settings
-from src.core.dependencies import AsyncTritonDep
+from src.core.dependencies import AsyncTritonDep, get_opensearch
 from src.routers.curation._event_streams import GlobalSubscriptionDep, to_sse
 from src.routers.curation.health import triton_status, vlm_status
 from src.routers.curation.projects import global_router
 from src.services.events.sse import event_stream
-from src.services.projects.guard import make_curation_opensearch
 from src.services.resource_links import service_url
 
 
@@ -43,8 +42,7 @@ class GlobalHealthResponse(BaseModel):
 async def _opensearch_reachable() -> dict[str, Any]:
     status: dict[str, Any] = {'reachable': False}
     try:
-        client = await make_curation_opensearch()
-        status['reachable'] = bool(await client.ping())
+        status['reachable'] = bool(await (await get_opensearch()).ping())
     except Exception as exc:
         status['detail'] = str(exc)
     return status
