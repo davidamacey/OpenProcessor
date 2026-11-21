@@ -37,7 +37,14 @@ ROWS = 100_000
 PAGE = 200
 FROZEN_EVERY = 20
 
-pytestmark = pytest.mark.db
+TIMEOUT_S = 1200
+pytestmark = [
+    pytest.mark.db,
+    # the module-scoped ``big`` world seeds 2 x ROWS photos and items inside the first plan test's
+    # setup: about 130 s alone, past the default 400 s under -n 2 load; this is a bound on that
+    # setup (about 9x headroom over the alone run), not on any measured statement
+    pytest.mark.timeout(TIMEOUT_S),
+]
 
 
 @pytest.fixture
@@ -220,10 +227,9 @@ def big(pg: Any) -> Iterator[Any]:
         frozen = {}
         for project in projects:
             frozen[project] = _seed(conn, project, det)
-        # the seed rewrote every photo row (its sha256): vacuum so the planner's page and
-        # visibility numbers are the settled ones, not whatever autovacuum has reached
-        conn.execute('VACUUM (ANALYZE) photos')
-        conn.execute('ANALYZE')
+        # vacuum once so the planner's page and visibility numbers are the settled ones, not
+        # whatever autovacuum has reached; the same pass analyses every table the plans read
+        conn.execute('VACUUM (ANALYZE)')
         target = projects[1]
         floors = conn.execute(
             'SELECT (SELECT min(photo_key) FROM photos WHERE project_id = %s), '
@@ -242,6 +248,8 @@ def big(pg: Any) -> Iterator[Any]:
 
 def _seed(conn: Any, project: uuid.UUID, det: int) -> uuid.UUID:
     seed_item_rows(conn, project)
+    # the rewrite is part of the world the R1 plan is asserted on (it leaves the photos heap
+    # larger than its live rows, so the planner takes the project index over a primary-key walk)
     conn.execute(
         "UPDATE photos SET content_sha256 = decode(md5(photo_key::text) || md5(photo_key::text || 'x'), 'hex') "
         'WHERE project_id = %s',
@@ -486,16 +494,16 @@ def test_p3_each_read_of_the_source_pin_is_an_index_read(
     _indexed(plan, indexes, 'item_state', 'photos', 'claims')
 
 
-def test_r4_a_vector_rows_read_uses_the_vector_tables_primary_key(
-    pg: Any, pg_env: Any, bound_async_engine: Any
-) -> None:
-    from _vector_world import _space, new_project as new_vector_project
+def test_r4_a_vector_rows_read_uses_the_vector_tables_primary_key(pg: Any) -> None:
+    from _vector_world import _space, new_project as new_vector_project, service_env
 
     from src.domain.embedding_spaces import Target
 
-    project = new_vector_project()
-    table = _space(project, Target.ITEM).vector_table
-    dim = _space(project, Target.ITEM).dim
+    # service_env syncs the encoder catalog, so the project's spaces resolve on any worker, first or alone
+    with service_env(pg):
+        project = new_vector_project()
+        space = _space(project, Target.ITEM)
+    table, dim = space.vector_table, space.dim
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
