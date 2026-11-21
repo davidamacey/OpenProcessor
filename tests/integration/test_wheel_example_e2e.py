@@ -41,7 +41,9 @@ from integration.wheel_worker import run_region_worker
 from scripts.datasets import build_import_fixture as fx
 from src.config.region_fields import get_region_fields
 from src.db.repos.analysers import config_sha256
+from src.schemas.curation.exports import ExportRef
 from src.services.curation.dataset_import.mapping import ClassMappingEntry
+from src.services.curation.export_support import resolve_export
 from src.services.detection.cascade_detect.candidate import RegionCandidate
 from src.utils.class_names import normalize_class_name
 
@@ -521,8 +523,14 @@ def test_wheel_example_end_to_end(
         },
     )
     assert exp.status_code == 200, exp.text
-    out = Path(exp.json()['export_dir'])
-    # an export lives in the store, under the project's own folder (lane FS-b)
+    ref = {'profile_name': exp.json()['profile_name'], 'export_name': exp.json()['export_name']}
+    assert ref['profile_name'] == 'wheels'
+    assert not {'export_dir', 'manifest_path', 'data_yaml_path', 'current_symlink'} & set(
+        exp.json()
+    )
+    # an export lives in the store, under the project's own folder (lane FS-b); the server
+    # resolves the name to it
+    out = resolve_export(ExportRef(**ref), project_key=record.lock_key)
     assert out.is_relative_to(record.resources.export_root)
     assert exp.json()['positive_images'] == len(cars)
     assert '  0: wheel\n' in (out / 'data.yaml').read_text()
@@ -566,7 +574,7 @@ def test_wheel_example_end_to_end(
     for split in ('train', 'val'):
         assert by_split[split] == sum(1 for d in cars.values() if d['dataset_split'] == split)
 
-    pre = client.post(f'{API}/train/preflight', json={'dataset_export_dir': str(out)})
+    pre = client.post(f'{API}/train/preflight', json={'dataset_export': ref})
     assert pre.status_code == 200, pre.text
     checks = {c['name']: c['severity'] for c in pre.json()['checks']}
     # The export itself is sound for a single-class run: pairing, emptiness and

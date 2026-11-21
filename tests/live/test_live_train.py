@@ -25,9 +25,6 @@ from .conftest import docker_ps_snapshot, wait_for_state
 
 pytestmark = pytest.mark.live
 
-# Container-side path of the dataset the API hands the trainer.
-CONTAINER_EXPORT_CURRENT = '/verify-data/projects/default/exports/current'
-
 
 @pytest.fixture(scope='module')
 def run_state() -> dict[str, Any]:
@@ -37,7 +34,7 @@ def run_state() -> dict[str, Any]:
 
 def _spec(**overrides: Any) -> dict[str, Any]:
     spec: dict[str, Any] = {
-        'dataset_export_dir': CONTAINER_EXPORT_CURRENT,
+        # no dataset_export: the run trains on the project's current export
         'model_size': 'n',
         'profile': 'probe',
         'cuda_visible_devices': '0',
@@ -155,7 +152,6 @@ def test_unknown_job_id_is_a_404(api_client: Any) -> None:
 
 def test_campaign_submit_then_cancel_campaign(api_client: Any) -> None:
     campaign_spec = {
-        'dataset_export_dir': CONTAINER_EXPORT_CURRENT,
         'cuda_visible_devices': '0',
         'runs': [
             {'profile': 'probe', 'model_size': 'n'},

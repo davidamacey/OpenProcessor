@@ -105,7 +105,7 @@ curl -s -X POST "$API/assist/runs" -H 'Content-Type: application/json' \
 - Items proposed as `car` carry up to four wheel boxes in `region_boxes`, each with its own
   `state`, `score` and `detector`. With a VLM a verified box is `accepted`, a wrong one
   `rejected` ([Multi-box regions](./multi-box-regions.mdx)). Wheel boxes have no text fields.
-- The export answers with `export_dir`, `positive_images`, `split_counts` and the integrity
+- The export answers with `profile_name`, `export_name`, `positive_images`, `split_counts` and the integrity
   envelope. Positives are accepted wheel boxes cropped to their car (`item_crop`); rejected
   boxes are not exported; boxes a person marked as false positives become hard negatives.
 - The boxes are for review: confirm, move, add or reject them, then export again.
