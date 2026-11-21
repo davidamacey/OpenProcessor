@@ -57,7 +57,7 @@ def test_first_opensearch_read_on_a_fresh_app_is_guarded(
     monkeypatch.setattr(dependencies, 'OpenSearchClient', _FreshClient)
     monkeypatch.setattr(dependencies.app_state, '_opensearch_client', None)
 
-    TestClient(app, raise_server_exceptions=False).get('/curation/projects/default/methods')
+    TestClient(app, raise_server_exceptions=False).get('/curation/projects/default/health')
 
     (fresh,) = _FreshClient.instances
     assert isinstance(fresh.client.transport, ProjectGuardedTransport)

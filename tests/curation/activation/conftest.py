@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.region_profile_app import scripted_impact
+from tests.curation.field_coverage_fakes import bind_app
 
 
 @pytest.fixture(autouse=True)
@@ -45,6 +46,7 @@ def app_client(monkeypatch):
 
     app.dependency_overrides[get_db] = lambda: None
     scripted_impact(app, monkeypatch)
+    bind_app(app, monkeypatch)
     return revision_aware(TestClient(app))
 
 

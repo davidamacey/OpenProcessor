@@ -18,6 +18,8 @@ from _curation_app import mount_curation_routers
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.curation.field_coverage_fakes import bind_app
+
 
 # \bplate\b (not bare 'plate'): 'template'/'templates' are core, generic
 # prompt-pack vocabulary here (str.format templates) and would otherwise
@@ -56,6 +58,7 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     app = FastAPI()
     mount_curation_routers(app, curation_router)
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+    bind_app(app, monkeypatch)
     return TestClient(app)
 
 
