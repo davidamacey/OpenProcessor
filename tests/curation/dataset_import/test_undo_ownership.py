@@ -18,7 +18,6 @@ from src.config.region_fields import get_region_fields
 from src.config.region_rejection import REJECT_REASON_HUMAN
 from src.domain.region_boxes import read_boxes
 from src.services.curation.dataset_import.mapping import ClassMappingEntry
-from src.services.curation.dataset_import.undo import undo_import
 
 
 if TYPE_CHECKING:
@@ -55,7 +54,7 @@ async def test_a_human_verdict_on_an_untouched_import_box_keeps_the_box(
     # version and geometry still say "this import wrote it".
     imported.update({'state': 'rejected', 'rejection_reason': REJECT_REASON_HUMAN})
 
-    report = await undo_import(h.undo_context(store.import_id), store, dry_run=False)
+    report = await h.undo(store.import_id)
     assert (report.boxes_removed, report.boxes_kept_human_edited) == (0, 1)
     assert [b.box_id for b in read_boxes(h.items[cid], F)] == [imported['box_id']]
 
@@ -83,7 +82,7 @@ async def test_undo_clears_the_holdout_it_set_and_keeps_one_a_curator_set(
         h.items[cid].update(HUMAN)
     h.items[by_split['train']]['test_holdout'] = True
 
-    report = await undo_import(h.undo_context(store.import_id), store, dry_run=False)
+    report = await h.undo(store.import_id)
     assert report.holdout_flags_cleared == 1
     assert h.items[by_split['test']]['test_holdout'] is False
     assert h.items[by_split['train']]['test_holdout'] is True
@@ -105,7 +104,7 @@ async def test_undo_of_a_relabel_keeps_a_holdout_a_curator_set_afterwards(
     assert h.items[cid]['test_holdout'] is False
     h.items[cid]['test_holdout'] = True
 
-    await undo_import(h.undo_context(store.import_id), store, dry_run=False)
+    await h.undo(store.import_id)
     assert h.items[cid]['test_holdout'] is True
 
 
@@ -128,7 +127,7 @@ async def test_a_human_accept_of_an_imports_region_set_survives_undo(
     # item-level verdict is the only trace.
     h.items[cid].update({F.verifier: 'human', F.validated: True})
 
-    report = await undo_import(h.undo_context(store.import_id), store, dry_run=False)
+    report = await h.undo(store.import_id)
     assert cid in h.items
     assert (report.items_deleted, report.items_kept_human_edited) == (0, 1)
 
@@ -146,7 +145,7 @@ async def test_a_curator_holdout_freeze_survives_undo_of_an_import_that_did_not_
     assert h.items[cid]['test_holdout'] is False
     h.items[cid]['test_holdout'] = True  # the class is still the import's
 
-    report = await undo_import(h.undo_context(store.import_id), store, dry_run=False)
+    report = await h.undo(store.import_id)
     assert cid in h.items
     assert h.items[cid]['test_holdout'] is True
     assert (report.items_deleted, report.items_kept_human_edited) == (0, 1)
@@ -169,6 +168,6 @@ async def test_an_item_the_import_froze_into_the_holdout_is_still_deleted_by_und
     store, _ = await h.run(h.request(root, map_all(h.registry, 'car'), freeze_test_split=True))
     assert sorted(d['test_holdout'] for d in h.items.values()) == [False, True]
 
-    report = await undo_import(h.undo_context(store.import_id), store, dry_run=False)
+    report = await h.undo(store.import_id)
     assert h.items == {}
     assert report.items_deleted == 2

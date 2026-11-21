@@ -47,7 +47,7 @@ from src.services.curation.dataset_import.prepare import (
 )
 from src.services.curation.dataset_import.scan import FormatUndetectedError
 from src.services.curation.dataset_import.status import COMPLETED_STATUSES, RESUMABLE_STATUSES
-from src.services.curation.dataset_import.undo import UndoContext, undo_import
+from src.services.curation.dataset_import.undo import undo_record
 from src.services.curation.dataset_import.upload import UploadTooLargeError
 
 
@@ -357,7 +357,6 @@ async def undo_dataset_import(
     import_id: str,
     body: DatasetUndoRequest,
     response: Response,
-    opensearch: OpenSearchDep,
     registry: RegistryDep,
 ) -> DatasetUndoReportWire | DatasetImportJob:
     view = await _open(import_id)
@@ -376,22 +375,10 @@ async def undo_dataset_import(
             409, 'import_busy', str(exc), import_id=exc.import_id, project=_slug()
         ) from None
     if body.dry_run:
-        from src.config.region_fields import get_region_fields
-
-        cfg = get_curation_config()
-        ctx = UndoContext(
-            import_id=import_id,
-            opensearch=getattr(opensearch, 'client', opensearch),
-            images_index=cfg.images_index,
-            items_index=cfg.items_index,
-            region_fields=get_region_fields(),
-            registry=registry,
-        )
-        report = await undo_import(
-            ctx,
-            control.ledger_of(view),
+        report = await undo_record(
+            import_id,
             dry_run=True,
-            remove_images=body.remove_images,
+            registry=registry,
             deprecate_created_classes=body.deprecate_created_classes,
             created_classes=view.record.mapping.get('created_classes') or {},
         )

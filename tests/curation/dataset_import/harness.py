@@ -286,10 +286,7 @@ class Harness:
             source_sha=prepared.source_sha,
             source_format=prepared.scan.format,
             source_root=prepared.scan.root,
-            opensearch=self.os,
             service=self.service,
-            images_index=self.cfg.images_index,
-            items_index=self.cfg.items_index,
             upload_root=self.tmp / 'uploads',
             export_root=None,
             freeze_test=runner.freeze_default(prepared, request),
@@ -370,10 +367,7 @@ class Harness:
             source_sha=record.scan['source_sha'],
             source_format=record.scan['source_format'],
             source_root=Path(record.scan['source_root']),
-            opensearch=self.os,
             service=self.service,
-            images_index=self.cfg.images_index,
-            items_index=self.cfg.items_index,
             upload_root=self.tmp / 'uploads',
             export_root=None,
             freeze_test=bool(record.scan.get('freeze_test')),
@@ -383,18 +377,11 @@ class Harness:
         await self._execute(store, ctx, entries)
         return ctx
 
-    def undo_context(self, import_id: str):
-        from src.config.region_fields import get_region_fields
-        from src.services.curation.dataset_import.undo import UndoContext
+    async def undo(self, import_id: str, **kwargs: Any):
+        """Undo the import as the job does, with the harness's class registry."""
+        from src.services.curation.dataset_import.undo import undo_record
 
-        return UndoContext(
-            import_id=import_id,
-            opensearch=self.os,
-            images_index=self.cfg.images_index,
-            items_index=self.cfg.items_index,
-            region_fields=get_region_fields(),
-            registry=self.registry,
-        )
+        return await undo_record(import_id, registry=self.registry, **kwargs)
 
 
 def map_all(registry: InMemoryRegistry, *names: str) -> list[ClassMappingEntry]:

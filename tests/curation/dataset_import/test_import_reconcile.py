@@ -1,6 +1,6 @@
 """A newer dataset version over an earlier import: items it no
 longer has go, unless a human or a holdout freeze touched them, and undoing
-the newer import puts them back."""
+the record keeps what a person claimed."""
 
 from __future__ import annotations
 
@@ -13,7 +13,6 @@ from src.config.region_fields import get_region_fields
 from src.services.curation.dataset_import import reconcile
 from src.services.curation.dataset_import.mapping import ClassMappingEntry
 from src.services.curation.dataset_import.scan import ScanEntry
-from src.services.curation.dataset_import.undo import undo_import
 
 
 if TYPE_CHECKING:
@@ -110,65 +109,6 @@ async def test_a_frame_without_a_label_file_removes_nothing(tmp_path, monkeypatc
     h, root = await _v1(tmp_path, monkeypatch)
     await h.run(h.request(_v2(root, None), []))
     assert _names(h) == ['car', 'truck']
-
-
-@pytest.mark.asyncio
-async def test_a_human_edit_between_the_decision_and_the_delete_wins(tmp_path, monkeypatch) -> None:
-    h, root = await _v1(tmp_path, monkeypatch)
-    victim = _truck(h)
-    real = reconcile.delete_items
-
-    async def edit_then_delete(opensearch: Any, ids: list[str], **kw: Any) -> dict[str, Any]:
-        h.items[victim].update({'class_source': 'human', 'label_source': 'human'})
-        return await real(opensearch, ids, **kw)
-
-    monkeypatch.setattr(reconcile, 'delete_items', edit_then_delete)
-    await h.run(h.request(_v2(root, [CAR]), map_all(h.registry, 'car')))
-    assert victim in h.items
-
-
-@pytest.mark.asyncio
-async def test_undoing_the_newer_import_puts_the_removed_item_back(tmp_path, monkeypatch) -> None:
-    h, root = await _v1(tmp_path, monkeypatch)
-    victim = _truck(h)
-    original = dict(h.items[victim])
-    store, _ = await h.run(h.request(_v2(root, [CAR]), map_all(h.registry, 'car')))
-    assert victim not in h.items
-
-    dry = await undo_import(h.undo_context(store.import_id), store, dry_run=True)
-    assert dry.items_reinstated == 1
-    assert victim not in h.items
-    applied = await undo_import(h.undo_context(store.import_id), store, dry_run=False)
-    assert applied.items_reinstated == 1
-    # The fake index holds numpy floats, which the JSON ledger writes as text.
-    vector = 'pe_embedding'
-    back = h.items[victim]
-    assert [float(x) for x in back.pop(vector)] == [float(x) for x in original.pop(vector)]
-    assert back == original
-    again = await undo_import(h.undo_context(store.import_id), store, dry_run=True)
-    assert again.items_reinstated == 0
-
-
-@pytest.mark.asyncio
-async def test_reinstate_never_overwrites_a_doc_recreated_after_the_check(
-    tmp_path, monkeypatch
-) -> None:
-    from src.services.curation.dataset_import import undo
-
-    h, root = await _v1(tmp_path, monkeypatch)
-    victim = _truck(h)
-    store, _ = await h.run(h.request(_v2(root, [CAR]), map_all(h.registry, 'car')))
-    assert victim not in h.items
-    recreated = {'crop_id': victim, 'edited_by': 'human'}
-    real = undo._reinstate
-
-    async def recreated_first(ctx, crop_id, doc) -> None:
-        h.items[crop_id] = dict(recreated)  # lands between the mget and the write
-        await real(ctx, crop_id, doc)
-
-    monkeypatch.setattr(undo, '_reinstate', recreated_first)
-    await undo_import(h.undo_context(store.import_id), store, dry_run=False)
-    assert h.items[victim] == recreated
 
 
 @pytest.mark.asyncio

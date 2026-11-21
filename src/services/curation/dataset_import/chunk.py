@@ -422,9 +422,7 @@ async def import_chunk(
     ``rel_path`` to the write-ahead row an earlier attempt left on it."""
     total = ImportReport()
     if ctx.source_format == 'openprocessor_export':
-        ctx.stem_resolutions = await resolve_stems(
-            ctx.opensearch, entries, images_index=ctx.images_index, items_index=ctx.items_index
-        )
+        ctx.stem_resolutions = await resolve_stems(entries)
     ctx.added_to_existing.clear()
     for entry in entries:
         total.add(await _import_one(ctx, entry, priors.get(entry.rel_path)))

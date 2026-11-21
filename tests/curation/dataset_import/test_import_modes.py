@@ -11,7 +11,6 @@ from curation.dataset_import.harness import Harness, activate_region_profile, ma
 from src.config.region_fields import get_region_fields
 from src.domain.region_boxes import read_boxes
 from src.services.curation.dataset_import.mapping import ClassMappingEntry
-from src.services.curation.dataset_import.undo import undo_import
 
 
 if TYPE_CHECKING:
@@ -55,7 +54,7 @@ async def test_import_relabels_a_machine_item_with_a_restorable_snapshot(
     ledger = [i for r in store.ledger_rows() for i in r['items']]
     assert [(i['action'], i['snapshot_index']) for i in ledger] == [('updated', 0)]
 
-    report = await undo_import(h.undo_context(store.import_id), store, dry_run=False)
+    report = await h.undo(store.import_id)
     assert (report.items_restored, report.items_deleted) == (1, 0)
     restored = h.items[cid]
     for field in ('class_source', 'class_validated', 'label_source'):
@@ -77,7 +76,7 @@ async def test_undo_keeps_a_relabel_a_human_made_after_the_import(
     h.items[cid].update(
         {'class_id': 5, 'class_name': 'bus', 'class_source': 'human', 'label_source': 'human'}
     )
-    report = await undo_import(h.undo_context(store.import_id), store, dry_run=False)
+    report = await h.undo(store.import_id)
     assert report.items_restored == 0
     assert (h.items[cid]['class_name'], h.items[cid]['class_source']) == ('bus', 'human')
 
@@ -170,7 +169,7 @@ async def test_region_undo_removes_import_boxes_but_keeps_a_human_box(
     }
     doc[F.boxes] = [*doc[F.boxes], human]
 
-    report = await undo_import(h.undo_context(store.import_id), store, dry_run=False)
+    report = await h.undo(store.import_id)
     assert report.boxes_removed == 1
     assert report.items_kept_human_edited == 1
     boxes = read_boxes(h.items[cid], F)

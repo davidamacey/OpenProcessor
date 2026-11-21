@@ -14,16 +14,14 @@ from typing import TYPE_CHECKING
 import pytest
 
 from curation.dataset_import.op_export_fixtures import (
-    IMAGES,
-    ITEMS,
     export_multi_class,
     export_region_whole_frame,
     item,
     multi_registry,
     region_item,
 )
-from curation.query_fakes import QueryFakeOpenSearch
 from src.config.region_state import RegionStatus
+from src.services.curation.dataset_import import op_export_stems
 from src.services.curation.dataset_import.op_export import read_op_export
 from src.services.curation.dataset_import.op_export_stems import (
     StemResolution,
@@ -205,7 +203,9 @@ async def test_region_export_backgrounds_strata_and_names(tmp_path: Path) -> Non
     assert 'dataset_sha_mismatch' not in _codes(scan)
 
 
-async def test_item_crop_export_is_flagged_and_stems_are_crop_ids(tmp_path: Path) -> None:
+async def test_item_crop_export_is_flagged_and_stems_are_crop_ids(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     docs = {
         'r0': region_item('r0', 'frameA', RegionStatus.DETECTED, box=[0.2, 0.2, 0.4, 0.4]),
         'r1': region_item('r1', 'frameB', RegionStatus.DETECTED, box=[0.3, 0.3, 0.6, 0.6]),
@@ -216,11 +216,9 @@ async def test_item_crop_export_is_flagged_and_stems_are_crop_ids(tmp_path: Path
     assert {e.source_stem for e in scan.entries} == {'r0', 'r1', 'r2'}
     assert all(e.stem_kind == 'item_crop' for e in scan.entries)
     # Nothing in the project resolves them: crop-sized frames, warned.
-    fake = QueryFakeOpenSearch({ITEMS: {}, IMAGES: {}})
+    stored_stems(monkeypatch, photos={}, crops={})
     issues = scan.issues
-    resolved = await resolve_stems(
-        fake, scan.entries, images_index=IMAGES, items_index=ITEMS, issues=issues
-    )
+    resolved = await resolve_stems(scan.entries, issues=issues)
     assert resolved == {}
     assert _codes(scan)['item_crop_export_imported_as_frames'] == 3
 
@@ -228,18 +226,23 @@ async def test_item_crop_export_is_flagged_and_stems_are_crop_ids(tmp_path: Path
 # --------------------------------------------------------------- resolve_stems
 
 
-async def test_resolve_stems_frames_and_crops_and_projection(tmp_path: Path) -> None:
+def stored_stems(monkeypatch: pytest.MonkeyPatch, *, photos: dict, crops: dict) -> None:
+    """The record's answer to the stems' two set reads; a storage key is its own path here."""
+
+    async def read(_frames, _crops):
+        return photos, crops
+
+    monkeypatch.setattr(op_export_stems, 'read_stems', read)
+    monkeypatch.setattr(op_export_stems, '_path_of', lambda key: key)
+
+
+async def test_resolve_stems_frames_and_crops_and_projection(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     export_dir = await _multi_export(tmp_path)
     scan = read_op_export(export_dir)
-    fake = QueryFakeOpenSearch(
-        {
-            IMAGES: {'img0': {'image_id': 'img0', 'image_path': '/data/img0.jpg'}},
-            ITEMS: {},
-        }
-    )
-    resolved = await resolve_stems(
-        fake, scan.entries, images_index=IMAGES, items_index=ITEMS, issues=scan.issues
-    )
+    stored_stems(monkeypatch, photos={'img0': '/data/img0.jpg'}, crops={})
+    resolved = await resolve_stems(scan.entries, issues=scan.issues)
     assert resolved == {'img0': StemResolution('frame', 'img0', '/data/img0.jpg')}
     assert _codes(scan)['images_reused_by_stem'] == 1
 
@@ -253,21 +256,16 @@ async def test_resolve_stems_frames_and_crops_and_projection(tmp_path: Path) -> 
     assert project_item_crop_boxes(same, frame) == same
 
 
-async def test_resolve_stems_item_crop_found(tmp_path: Path) -> None:
+async def test_resolve_stems_item_crop_found(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.db.repos.photo_reads import CropOfPhoto
     from src.services.curation.dataset_import.scan import ScanEntry
 
-    fake = QueryFakeOpenSearch(
-        {
-            ITEMS: {
-                'cropX': {
-                    'crop_id': 'cropX',
-                    'image_id': 'frameX',
-                    'image_path': '/data/x.jpg',
-                    'bbox_norm': [0.1, 0.1, 0.5, 0.5],
-                }
-            },
-            IMAGES: {},
-        }
+    stored_stems(
+        monkeypatch,
+        photos={},
+        crops={'cropX': CropOfPhoto('frameX', '/data/x.jpg', (0.1, 0.1, 0.5, 0.5))},
     )
     entry = ScanEntry(
         rel_path='images/train/cropX.jpg',
@@ -277,7 +275,7 @@ async def test_resolve_stems_item_crop_found(tmp_path: Path) -> None:
         label_state='labeled',
         stem_kind='item_crop',
     )
-    resolved = await resolve_stems(fake, [entry], images_index=IMAGES, items_index=ITEMS)
+    resolved = await resolve_stems([entry])
     assert resolved['cropX'] == StemResolution(
         'item_crop', 'frameX', '/data/x.jpg', 'cropX', (0.1, 0.1, 0.5, 0.5)
     )

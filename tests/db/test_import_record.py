@@ -295,7 +295,7 @@ def test_undo_keeps_the_items_a_person_claimed(imported: _Imported) -> None:
     _person_labels([imported.crops[0]])
     _import_labels(imported, 0, 1)
 
-    asyncio.run(undo.undo_record(imported.ctx.import_id))  # type: ignore[attr-defined]  # step 3 (S7a-1b) adds it
+    asyncio.run(undo.undo_record(imported.ctx.import_id))
 
     assert imported.state(0)[:3] == (1, 'human', True)
     assert imported.state(1)[0] is None

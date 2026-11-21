@@ -198,20 +198,18 @@ async def test_redetect_does_not_recreate_a_human_deleted_item(
 
 
 def test_open_vocab_and_import_reconcile_respect_the_lock() -> None:
-    from src.config.region_fields import get_region_fields
     from src.services.curation import open_vocab_run, reprocess_detect
     from src.services.curation.dataset_import.proposals import existing_items
     from src.services.curation.dataset_import.reconcile import reconcilable
 
-    fields = get_region_fields()
     imported = {
         'class_source': 'external_label',
-        'class_validated': True,
+        'label_source': 'import',
         'import_ids': ['old'],
     }
-    assert reconcilable(imported, 'new', fields)  # control: an untouched import goes
-    assert not reconcilable({**imported, 'geometry_source': 'human'}, 'new', fields)
-    assert not reconcilable({**imported, **DELETED}, 'new', fields)
+    assert reconcilable(imported, 'new')  # control: an untouched import goes
+    assert not reconcilable({**imported, 'label_source': 'human'}, 'new')
+    assert not reconcilable({**imported, 'test_holdout': True}, 'new')
 
     wanted = set(lock_includes())
     assert wanted <= set(open_vocab_run._existing_includes())

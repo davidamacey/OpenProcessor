@@ -1,5 +1,5 @@
 """What one import run carries: pinned, serializable inputs plus the
-process-local handles (OpenSearch, the ingest service) a worker rebuilds."""
+process-local ingest service a worker rebuilds."""
 
 from __future__ import annotations
 
@@ -13,8 +13,6 @@ if TYPE_CHECKING:
     import uuid
     from collections.abc import Awaitable, Callable
     from pathlib import Path
-
-    from opensearchpy import AsyncOpenSearch
 
     from src.services.curation.dataset_import.mapping import ResolvedMapping
     from src.services.curation.dataset_import.options import DatasetImportOptions
@@ -33,10 +31,7 @@ class ImportContext:
     source_sha: str
     source_format: str
     source_root: Path
-    opensearch: AsyncOpenSearch | Any
     service: CurationIngestService
-    images_index: str
-    items_index: str
     upload_root: Path
     export_root: Path | None
     freeze_test: bool

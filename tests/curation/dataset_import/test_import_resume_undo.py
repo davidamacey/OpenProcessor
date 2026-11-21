@@ -8,7 +8,6 @@ import pytest
 
 from curation.dataset_import.harness import Harness, map_all, write_yolo
 from src.services.curation.dataset_import import rows, runner
-from src.services.curation.dataset_import.undo import undo_import
 
 
 if TYPE_CHECKING:
@@ -170,14 +169,13 @@ async def test_undo_removes_only_import_labels_and_keeps_human_edits(
     h.items[kept].update(
         {'class_id': 99, 'class_name': 'bus', 'class_source': 'human', 'label_source': 'human'}
     )
-    ctx = h.undo_context(store.import_id)
-    dry = await undo_import(ctx, store, dry_run=True, created_classes={'truck': created_truck})
+    dry = await h.undo(store.import_id, dry_run=True, created_classes={'truck': created_truck})
     assert (dry.items_deleted, dry.items_kept_human_edited) == (2, 1)
     assert dry.classes_deprecated == ['truck']
     assert len(h.items) == 3  # a dry run changes nothing
     assert h.registry.get(created_truck).deprecated is False
 
-    report = await undo_import(ctx, store, dry_run=False, created_classes={'truck': created_truck})
+    report = await h.undo(store.import_id, created_classes={'truck': created_truck})
     assert (report.items_deleted, report.items_kept_human_edited) == (2, 1)
     assert list(h.items) == [kept]
     survivor = h.items[kept]
@@ -186,7 +184,7 @@ async def test_undo_removes_only_import_labels_and_keeps_human_edits(
     assert report.classes_deprecated == ['truck']
     assert h.registry.get(created_truck).deprecated is True
     assert report.images_deleted == 2  # b and c hold nothing now; a still holds the kept car
-    again = await undo_import(ctx, store, dry_run=False, created_classes={})
+    again = await h.undo(store.import_id, created_classes={})
     assert (again.items_deleted, again.items_restored, again.images_deleted) == (0, 0, 0)
 
 
@@ -230,7 +228,6 @@ async def test_a_crash_inside_a_chunk_keeps_created_truthful_for_undo(
     actions = [i['action'] for r in store.ledger_rows() for i in r['items']]
     assert actions == ['created'] * 3
 
-    ctx = h.undo_context(store.import_id)
-    report = await undo_import(ctx, store, dry_run=False)
+    report = await h.undo(store.import_id)
     assert report.items_deleted == 3
     assert h.items == {}

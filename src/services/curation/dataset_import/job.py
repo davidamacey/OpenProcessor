@@ -34,7 +34,7 @@ from src.services.curation.dataset_import.runner import (
     rescan,
     run_import_job,
 )
-from src.services.curation.dataset_import.undo import UndoContext, undo_import
+from src.services.curation.dataset_import.undo import undo_record
 from src.services.curation.next_steps import cluster_regions
 from src.tasks.runtime.context import JobResult
 
@@ -79,7 +79,7 @@ async def open_ingest_runtime() -> IngestRuntime:
     return IngestRuntime(pool, engine, PEEncoder(triton_pool=pool))
 
 
-async def _import_service(opensearch: Any, runtime: IngestRuntime, *, need_detector: bool) -> Any:
+async def _import_service(runtime: IngestRuntime, *, need_detector: bool) -> Any:
     from src.services.curation.detector_class_map import ensure_detector_classes
     from src.services.curation.ingest import CurationIngestService
     from src.services.curation.ingest_detector import refreshed_ingest_profiles
@@ -90,7 +90,6 @@ async def _import_service(opensearch: Any, runtime: IngestRuntime, *, need_detec
     if need_detector and not profile.detector_model:
         raise ImportRunError('this import runs the detector; none is configured')
     return CurationIngestService(
-        opensearch=opensearch,
         triton_pool=runtime.pool,
         frame_engine=runtime.engine,
         registry=await get_class_registry().snapshot(),
@@ -123,7 +122,7 @@ async def _load(ctx: JobContext) -> rows.ImportRecord:
     return record
 
 
-async def run_import(ctx: JobContext, opensearch: Any, runtime: IngestRuntime) -> Any:
+async def run_import(ctx: JobContext, runtime: IngestRuntime) -> Any:
     record = await _load(ctx)
     cfg = get_curation_config()
     request = DatasetImportRequest(**record.request)
@@ -139,7 +138,6 @@ async def run_import(ctx: JobContext, opensearch: Any, runtime: IngestRuntime) -
         await rows.set_mapping(session, record.id, {**record.mapping, **mapping_to_dict(resolved)})
     has_region = any(t.kind == 'region' for t in resolved.targets.values())
     service = await _import_service(
-        opensearch,
         runtime,
         need_detector=request.options.processing == 'propose'
         or (has_region and parents == 'detect'),
@@ -153,10 +151,7 @@ async def run_import(ctx: JobContext, opensearch: Any, runtime: IngestRuntime) -
         source_sha=str(record.scan['source_sha']),
         source_format=str(record.scan.get('source_format', '')),
         source_root=Path(str(record.scan.get('source_root', ''))),
-        opensearch=service.opensearch,
         service=service,
-        images_index=cfg.images_index,
-        items_index=cfg.items_index,
         upload_root=Path(cfg.upload_root),
         export_root=Path(cfg.export_root) if cfg.export_root else None,
         freeze_test=bool(record.scan.get('freeze_test')),
@@ -198,25 +193,11 @@ async def finish(
     )
 
 
-async def run_undo(ctx: JobContext, opensearch: Any) -> Any:
+async def run_undo(ctx: JobContext) -> Any:
     record = await _load(ctx)
-    cfg = get_curation_config()
-    from src.config.region_fields import get_region_fields
-
-    undo_ctx = UndoContext(
-        import_id=str(record.id),
-        opensearch=getattr(opensearch, 'client', opensearch),
-        images_index=cfg.images_index,
-        items_index=cfg.items_index,
-        region_fields=get_region_fields(),
-        registry=get_class_registry(),
-    )
     ledger = rows.Ledger(ctx.session, record.id)
-    report = await undo_import(
-        undo_ctx,
-        ledger,
-        dry_run=False,
-        remove_images=bool(ctx.params.get('remove_images', True)),
+    report = await undo_record(
+        str(record.id),
         deprecate_created_classes=bool(ctx.params.get('deprecate_created_classes', True)),
         created_classes=record.mapping.get('created_classes') or {},
     )

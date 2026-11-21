@@ -76,21 +76,3 @@ def test_the_served_actions_match_the_gates() -> None:
     assert 'another import' in (busy.can_undo.reason or '')
     undoing = import_actions(_view('undoing', mode='undo').state, other_live_id=None)
     assert undoing.can_cancel.allowed is False
-
-
-def test_undo_keeps_a_box_whose_ledger_row_has_no_bbox() -> None:
-    """Ledgers written before standalone items recorded their box have rows
-    without ``bbox_norm``: undo must keep that box, not crash."""
-    from src.domain.region_boxes import RegionBox
-    from src.services.curation.dataset_import.undo import CANDIDATE_IMPORT, _import_boxes
-
-    box = RegionBox(
-        box_id='b1',
-        bbox_norm=(0.1, 0.1, 0.5, 0.5),
-        state='accepted',
-        source=CANDIDATE_IMPORT,
-        detector_version='imp1',
-    )
-    mine, edited = _import_boxes([box], 'imp1', [{'crop_id': 'c', 'box_id': 'b1'}])
-    assert mine == []
-    assert edited == [box]
