@@ -40,7 +40,9 @@ def _env(tmp_path, monkeypatch):
 
 def _write_promote_json(tmp_path, model_name: str, *, project: str, shared: bool) -> None:
     (tmp_path / 'triton_models' / model_name).mkdir(parents=True, exist_ok=True)
-    promoted_seed.stage(model_name, project=project, shared=shared)
+    promoted_seed.stage(
+        model_name, project=project, shared=shared, origin='uploaded' if shared else 'trained'
+    )
 
 
 def test_dry_run_reports_owned_promoted_model(tmp_path) -> None:

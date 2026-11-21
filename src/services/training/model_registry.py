@@ -65,6 +65,22 @@ async def owned_names(slug: str) -> list[str]:
     return [m.promotion.triton_model_name for m in await owned_live(slug)]
 
 
+async def owned_shares(slug: str) -> list[tuple[repo.LiveModel, list[str]]]:
+    """The live promotions ``slug`` owns that are shared, each with the slugs it is shared with
+    (one read, by Triton name)."""
+
+    async def work(session: AsyncSession) -> list[tuple[repo.LiveModel, list[str]]]:
+        owner = await projects_repo.get_by_slug(session, slug)
+        if owner is None:
+            return []
+        grouped: dict[str, tuple[repo.LiveModel, list[str]]] = {}
+        for live, consumer in await repo.list_live_shares(session, owner.id):
+            grouped.setdefault(live.promotion.triton_model_name, (live, []))[1].append(consumer)
+        return list(grouped.values())
+
+    return await _read('models a project shares', work)
+
+
 async def all_live() -> list[repo.LiveModel]:
     return await _read('every live promotion', repo.list_live)
 

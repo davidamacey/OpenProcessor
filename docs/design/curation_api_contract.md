@@ -249,7 +249,8 @@ overwrite.
 
 `DELETE ...?dry_run=true` writes nothing and reports `indexes[]`, `dirs[]`,
 `promoted_models[]`, `mlflow_experiment`, `running_jobs[]`, `referenced_by[]`
-and `blocking[]` with `blocking_detail[]`. A real delete needs
+and `blocking[]` with `blocking_detail[]` (a shared model trained in the project
+is an `in_use` entry). A real delete needs
 `confirm=<slug>` and answers `202` with the `deleting` record. Index and
 directory removal, promoted-model unload and the tombstone run in the
 background. Follow the `project.deleted` event on `/curation/events`, or poll
@@ -259,7 +260,8 @@ A delete is refused while the project has running jobs (`project_busy`; the body
 names each job, and the caller cancels or waits for them, then repeats the `DELETE`, which does
 not wait for a job to finish), is
 the last active project, or has promoted models shared with other projects
-(`in_use`; `force=true` bypasses only this check). The `in_use` body names the
+(`in_use`; `force=true` bypasses only this check, and not for a model trained in
+the project: it is refused with `force` too until the share is removed). The `in_use` body names the
 shared models in `message`, the projects whose active detection profile uses them
 in `projects[]` and `used_by[]` (`{project, profile}`); the dry run lists the
 same rows in `referenced_by[]`. A project that cannot be read makes the real

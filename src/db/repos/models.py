@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import delete, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import aliased
 
 from src.db.models.jobs import Job
 from src.db.models.projects import Project
@@ -298,6 +299,23 @@ async def list_live_shared_with(
         .order_by(Promotion.triton_model_name)
     )
     return [_live(found) for found in (await session.execute(stmt)).all()]
+
+
+async def list_live_shares(
+    session: AsyncSession, owner_project_id: uuid.UUID
+) -> list[tuple[LiveModel, str]]:
+    """One row per share of a live promotion the owner holds: the model and the consumer's slug,
+    by Triton name then slug. Models that are not shared are absent."""
+    consumer = aliased(Project)
+    stmt = (
+        _live_select()
+        .join(ModelShare, ModelShare.model_id == Model.id)
+        .join(consumer, consumer.id == ModelShare.consumer_project_id)
+        .add_columns(consumer.slug)
+        .where(Promotion.project_id == owner_project_id)
+        .order_by(Promotion.triton_model_name, consumer.slug)
+    )
+    return [(_live(found), found[4]) for found in (await session.execute(stmt)).all()]
 
 
 # --- sharing ---------------------------------------------------------------------------------

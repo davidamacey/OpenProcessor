@@ -11,16 +11,16 @@ from src.db.session import async_session_factory, deployment_tx, project_tx
 from src.services.training import model_registry
 
 
-_STAGED: list[tuple[str, str, bool]] = []
+_STAGED: list[tuple[str, str, bool, str]] = []
 
 
-def stage(name: str, *, project: str, shared: bool = False) -> None:
-    _STAGED.append((name, project, shared))
+def stage(name: str, *, project: str, shared: bool = False, origin: str = 'trained') -> None:
+    _STAGED.append((name, project, shared, origin))
 
 
 async def seed() -> None:
     staged, _STAGED[:] = list(_STAGED), []
-    for name, slug, shared in staged:
+    for name, slug, shared, origin in staged:
         async with async_session_factory()() as session, deployment_tx(session, 'test seed'):
             owner = await projects_repo.get_by_slug(session, slug)
             consumer = await projects_repo.get_by_slug(session, 'default') if shared else None
@@ -31,7 +31,7 @@ async def seed() -> None:
                 model=repo.NewModel(
                     project_id=owner.id,
                     name=name,
-                    origin='trained',
+                    origin=origin,
                     family='yolo26',
                     task='detect',
                     labels=['car'],
