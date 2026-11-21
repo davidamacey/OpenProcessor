@@ -31,6 +31,7 @@ from src.db.models.photos import Photo, PhotoProvenance
 from src.db.queries.item_filter import item_filter_sql
 from src.db.repos.item_reads import resolve_scope
 from src.db.repos.item_records import load_item_records
+from src.db.repos.region_cluster_reads import box_clusters, serving_partitions
 from src.domain.item_filter import ItemFilter
 from src.domain.wire_ids import to_wire
 
@@ -38,7 +39,7 @@ from src.domain.wire_ids import to_wire
 if TYPE_CHECKING:
     import datetime as dt
     import uuid
-    from collections.abc import Awaitable, Callable, Iterator, Sequence
+    from collections.abc import Awaitable, Callable, Iterator, Mapping, Sequence
     from pathlib import Path
     from typing import TextIO
 
@@ -257,7 +258,7 @@ def _manifest_statement(
     )
 
 
-def _box_json(box: BoxRecord) -> dict[str, Any]:
+def _box_json(box: BoxRecord, cluster: uuid.UUID | None) -> dict[str, Any]:
     return {
         'box_id': box.box_id,
         'bbox': [float(v) for v in box.bbox],
@@ -266,11 +267,16 @@ def _box_json(box: BoxRecord) -> dict[str, Any]:
         'detector': box.detector,
         'text': box.text,
         'rejection_reason': box.rejection_reason,
+        'cluster_uid': None if cluster is None else str(cluster),
     }
 
 
-def _line(row: Any, region: ItemRecord | None = None) -> str:
-    """One manifest line; ``region`` adds the item's region status and boxes (with their text)."""
+def _line(
+    row: Any, region: ItemRecord | None = None, clusters: Mapping[int, uuid.UUID] | None = None
+) -> str:
+    """One manifest line; ``region`` adds the item's region status and boxes (with their text and
+    the cluster each box holds in the serving partition, ``None`` for a box with none)."""
+    placed = clusters or {}
     line: dict[str, Any] = {
         'photo_key': row.photo_key,
         'item_key': row.item_key,
@@ -289,7 +295,9 @@ def _line(row: Any, region: ItemRecord | None = None) -> str:
     }
     if region is not None:
         line['region_status'] = row.region_status
-        line['boxes'] = [_box_json(b) for b in region.boxes]
+        line['boxes'] = [
+            _box_json(b, placed.get(b.box_key) if b.box_key else None) for b in region.boxes
+        ]
     return json.dumps(line, separators=(',', ':'))
 
 
@@ -299,11 +307,17 @@ def negatives_path(path: Path) -> Path:
 
 
 async def _write_rows(
-    session: AsyncSession, statement: Select[Any], out: TextIO, *, with_boxes: bool
+    session: AsyncSession,
+    statement: Select[Any],
+    out: TextIO,
+    *,
+    with_boxes: bool,
+    serving: Sequence[uuid.UUID] = (),
 ) -> tuple[int, int]:
     """Stream ``statement`` into ``out`` a chunk at a time: ``(rows written, rows with an accepted
     box)``. With ``with_boxes`` each chunk of items reads its records (boxes and their text) in
-    the same transaction through :func:`load_item_records`."""
+    the same transaction through :func:`load_item_records`, and the clusters of the chunk's boxes
+    in the ``serving`` partitions in one more statement (a set read, never one per box)."""
     written = boxed = 0
     stream = await session.stream(statement)
     async for chunk in stream.partitions(MANIFEST_CHUNK):
@@ -312,7 +326,12 @@ async def _write_rows(
                 r.item_key: r
                 for r in await load_item_records(session, [row.item_key for row in chunk])
             }
-            lines = ''.join(_line(row, records[row.item_key]) + '\n' for row in chunk)
+            clusters = await box_clusters(
+                session,
+                serving,
+                [b.box_key for r in records.values() for b in r.boxes if b.box_key is not None],
+            )
+            lines = ''.join(_line(row, records[row.item_key], clusters) + '\n' for row in chunk)
             boxed += sum(any(b.state == 'accepted' for b in r.boxes) for r in records.values())
         else:
             lines = ''.join(_line(row) + '\n' for row in chunk)
@@ -374,8 +393,13 @@ async def write_region_manifest(
     """
 
     async def rows(out: TextIO) -> int:
+        # The serving region-box partition is read once, inside the snapshot; each box's cluster
+        # joins the manifest from it (a project that serves none has no cluster on any box).
+        serving = await serving_partitions(session, project_id)
         main = region_cohort(project_id, statuses=statuses, class_ids=class_ids)
-        written, boxed = await _write_rows(session, _manifest_statement(main), out, with_boxes=True)
+        written, boxed = await _write_rows(
+            session, _manifest_statement(main), out, with_boxes=True, serving=serving
+        )
         wanted = round(boxed * max(0.0, empty_bg_ratio))
         if wanted > 0:
             pool = region_cohort(project_id, statuses=empty_statuses, class_ids=class_ids)
@@ -384,7 +408,9 @@ async def write_region_manifest(
                 sample_seed=sample_seed,
                 limit=max(wanted * EMPTY_POOL_FACTOR, EMPTY_POOL_FLOOR),
             )
-            written += (await _write_rows(session, sample, out, with_boxes=True))[0]
+            written += (await _write_rows(session, sample, out, with_boxes=True, serving=serving))[
+                0
+            ]
         return written
 
     return await _in_snapshot(session, path, negatives_project, rows)

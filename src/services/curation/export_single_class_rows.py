@@ -48,8 +48,8 @@ HARD_NEGATIVE_REGION_STATUSES: frozenset[str] = frozenset({RegionStatus.FALSE_PO
 # into the negatives teaches the next detector the current one's mistakes.
 EMPTY_REGION_STATUSES: frozenset[str] = frozenset({RegionStatus.NO_REGION_VISIBLE.value})
 
-# The cluster of an item is not on the record yet (the cluster family has not moved), so every
-# stratum's cluster part is this one value until it does.
+# The cluster part of a stratum for a box the serving partition does not place (no serving
+# partition, not a member, unassigned) and for a frame that holds no box.
 UNCLUSTERED = 'none'
 
 
@@ -147,6 +147,14 @@ def _frame_row_for(per_frame: dict[str, _FrameRow], item: dict[str, Any]) -> _Fr
 def _accepted_boxes(item: dict[str, Any]) -> list[list[float]]:
     """The boxes of the item a person or the verifier accepted, as ``[x1, y1, x2, y2]``."""
     return [b['bbox'] for b in item.get('boxes') or () if b['state'] == 'accepted']
+
+
+def _cluster_key(item: dict[str, Any], state: str) -> str:
+    """The serving region cluster of the item's first ``state`` box (accepted for a positive,
+    false_positive for a hard negative), for stratification. The boxes come in their stored order,
+    so the key is deterministic; a box with no cluster is :data:`UNCLUSTERED`."""
+    box = next((b for b in item.get('boxes') or () if b['state'] == state), None)
+    return (box or {}).get('cluster_uid') or UNCLUSTERED
 
 
 class RowCollector:
@@ -305,10 +313,12 @@ class RowCollector:
                         row.boxes.append((0, *box))
                         any_box = True
                 if any_box:
-                    cluster_keys[frame_key].append(f'pos:{UNCLUSTERED}')
+                    cluster_keys[frame_key].append(f'pos:{_cluster_key(item, "accepted")}')
             elif status in HARD_NEGATIVE_REGION_STATUSES:
                 row.is_hard_negative = True
-                cluster_keys[frame_key].append(f'neg:{UNCLUSTERED}')
+                cluster_keys[frame_key].append(
+                    f'neg:{_cluster_key(item, RegionStatus.FALSE_POSITIVE.value)}'
+                )
             else:
                 cluster_keys[frame_key].append(f'bg:{UNCLUSTERED}')
 
@@ -356,10 +366,10 @@ class RowCollector:
                         row.boxes.append((0, *box))
                 if not row.boxes:
                     continue  # no accepted box landed inside its own parent crop
-                row.stratum = f'pos:{UNCLUSTERED}'
+                row.stratum = f'pos:{_cluster_key(item, "accepted")}'
             elif status in HARD_NEGATIVE_REGION_STATUSES:
                 row.is_hard_negative = True
-                row.stratum = f'neg:{UNCLUSTERED}'
+                row.stratum = f'neg:{_cluster_key(item, RegionStatus.FALSE_POSITIVE.value)}'
             else:
                 row.stratum = f'bg:{UNCLUSTERED}'
             row.stratum = row.import_stratum or row.stratum

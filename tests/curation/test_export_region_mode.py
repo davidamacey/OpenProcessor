@@ -5,14 +5,17 @@ from __future__ import annotations
 import io
 import json
 from pathlib import Path
+from typing import Any
 
 import pytest
+from _export_source_fake import FakeExportSource, rows_from_docs
 from PIL import Image
 
 from curation.export_fakes import make_region_item, single_class_service
 from curation.open_vocab_fixtures import install_cutting_engine
 from src.config.region_state import RegionStatus
 from src.services.curation.export_models import SingleClassExportProfile
+from src.services.curation.export_single_class_rows import ImageMode, RowCollector
 
 
 # ---------------------------------------------------------------------------
@@ -148,6 +151,94 @@ async def test_item_crop_mode_crops_the_written_image(tmp_path, monkeypatch, pho
     written = next((Path(result.export_dir) / 'images').rglob('crop-0.jpg'))
     # Cropped to the parent region, and not upscaled past the source size.
     assert Image.open(written).size == (200, 100)
+
+
+CLUSTER_A = '00000000-0000-4000-8000-00000000000a'
+CLUSTER_B = '00000000-0000-4000-8000-00000000000b'
+CLUSTER_C = '00000000-0000-4000-8000-00000000000c'
+
+
+def _box(box_id: str, state: str, cluster: str | None) -> dict[str, Any]:
+    return {
+        'box_id': box_id,
+        'bbox_norm': [0.1, 0.1, 0.4, 0.4],
+        'state': state,
+        'cluster_uid': cluster,
+    }
+
+
+def _item(idx: int, status: RegionStatus, boxes: list[dict[str, Any]], frame: int | None = None):
+    doc = make_region_item(idx, status)
+    doc['region_boxes'] = boxes
+    doc['image_id'] = f'img-{idx if frame is None else frame}'
+    return doc
+
+
+async def _strata(docs: list[dict[str, Any]], *, image_mode: ImageMode) -> dict[str, str]:
+    source = FakeExportSource(rows_from_docs(docs))
+    collector = RowCollector(source, profile=SingleClassExportProfile(box_source='region'))
+    rows = await collector.collect(image_mode=image_mode, empty_bg_ratio=1.0, seed=1)
+    return {r.item_id: r.stratum for r in rows}
+
+
+@pytest.mark.asyncio
+async def test_region_strata_are_the_serving_cluster_of_the_first_box_in_the_role_state():
+    """The baseline's ``pos:{cluster}`` / ``neg:{cluster}``: the cluster of the item's first accepted
+    box (first false-positive box for a hard negative), not of a box in another state; a box with
+    no cluster (no serving partition, or not a member) is ``none``; an empty frame is a background."""
+    docs = [
+        _item(
+            0,
+            RegionStatus.DETECTED,
+            [_box('b0', 'rejected', CLUSTER_C), _box('b1', 'accepted', CLUSTER_A)],
+        ),
+        _item(
+            1,
+            RegionStatus.DETECTED,
+            [_box('b0', 'accepted', CLUSTER_B), _box('b1', 'accepted', CLUSTER_A)],
+        ),
+        _item(2, RegionStatus.DETECTED, [_box('b0', 'accepted', None)]),
+        _item(3, RegionStatus.FALSE_POSITIVE, [_box('b0', 'false_positive', CLUSTER_C)]),
+        _item(4, RegionStatus.FALSE_POSITIVE, [_box('b0', 'false_positive', None)]),
+        _item(5, RegionStatus.NO_REGION_VISIBLE, []),
+    ]
+    strata = await _strata(docs, image_mode='whole_frame')
+    assert strata == {
+        'img-0': f'pos:{CLUSTER_A}',
+        'img-1': f'pos:{CLUSTER_B}',
+        'img-2': 'pos:none',
+        'img-3': f'neg:{CLUSTER_C}',
+        'img-4': 'neg:none',
+        'img-5': 'bg:none',
+    }
+
+
+@pytest.mark.asyncio
+async def test_a_frame_with_several_items_takes_its_dominant_cluster_stratum():
+    docs = [
+        _item(0, RegionStatus.DETECTED, [_box('b0', 'accepted', CLUSTER_B)], frame=9),
+        _item(1, RegionStatus.DETECTED, [_box('b0', 'accepted', CLUSTER_B)], frame=9),
+        _item(2, RegionStatus.DETECTED, [_box('b0', 'accepted', CLUSTER_A)], frame=9),
+    ]
+    assert await _strata(docs, image_mode='whole_frame') == {'img-9': f'pos:{CLUSTER_B}'}
+
+
+@pytest.mark.asyncio
+async def test_item_crop_strata_are_the_cluster_of_the_items_box():
+    docs = [
+        {
+            **_item(0, RegionStatus.DETECTED, [_box('b0', 'accepted', CLUSTER_A)]),
+            'bbox_norm': [0, 0, 1, 1],
+        },
+        {
+            **_item(1, RegionStatus.FALSE_POSITIVE, [_box('b0', 'false_positive', CLUSTER_C)]),
+            'bbox_norm': [0, 0, 1, 1],
+        },
+    ]
+    assert await _strata(docs, image_mode='item_crop') == {
+        'crop-0': f'pos:{CLUSTER_A}',
+        'crop-1': f'neg:{CLUSTER_C}',
+    }
 
 
 pytestmark = pytest.mark.usefixtures('export_store')

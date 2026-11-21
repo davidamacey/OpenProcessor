@@ -6,7 +6,8 @@ cluster; a card's ``size`` is the items with at least one such box, ``box_count`
 holdout items never count. The representatives are the best-scored boxes of each cluster (a ``LATERAL``
 per cluster on ``ix_cluster_memberships_cluster``).
 
-Every function takes a session already inside ``project_tx``. Statements are constants; every value is
+:func:`box_clusters` is the same serving partition read the other way round: the cluster of each box of a
+set (the export's strata). Every function takes a session already inside ``project_tx``. Statements are constants; every value is
 bound.
 """
 
@@ -51,6 +52,11 @@ _TOPS = text(
     f'{_FROM} LEFT JOIN project_classes pc ON pc.project_id = s.project_id AND pc.class_id = s.class_id '
     f'{_WHERE} AND m.cluster_uid = ANY(CAST(:uids AS uuid[])) GROUP BY m.cluster_uid, pc.name, 3'
 )  # nosec B608  constants
+_BOX_CLUSTERS = text(
+    'SELECT m.subject_key, m.cluster_uid FROM cluster_memberships m '
+    'WHERE m.partition_id = ANY(CAST(:parts AS uuid[])) AND m.subject_key = ANY(CAST(:keys AS bigint[])) '
+    'AND m.cluster_uid IS NOT NULL'
+)
 _REPRESENTATIVES = text(
     """SELECT u.cluster_uid, r.crop_id, r.box_id
 FROM unnest(CAST(:uids AS uuid[])) WITH ORDINALITY AS u(cluster_uid, ord)
@@ -88,6 +94,17 @@ def _top(counts: dict[str, int]) -> str | None:
 async def serving_partitions(session: AsyncSession, project_id: uuid.UUID) -> list[uuid.UUID]:
     """The region-box partitions the project serves (none: no region clustering run is served)."""
     return [row[0] for row in await session.execute(_SERVING, {'p': project_id})]
+
+
+async def box_clusters(
+    session: AsyncSession, parts: Sequence[uuid.UUID], box_keys: Sequence[int]
+) -> dict[int, uuid.UUID]:
+    """The serving cluster of each box in ``box_keys`` (one statement, by ``pk_cluster_memberships``);
+    a box with no placement in ``parts`` or an unassigned one is absent."""
+    if not parts or not box_keys:
+        return {}
+    rows = await session.execute(_BOX_CLUSTERS, {'parts': list(parts), 'keys': list(box_keys)})
+    return {int(key): uid for key, uid in rows}
 
 
 async def region_cards(
