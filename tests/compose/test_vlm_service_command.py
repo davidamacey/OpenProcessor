@@ -194,7 +194,9 @@ def test_the_api_and_workers_get_the_local_endpoint_and_the_read_only_secrets_mo
         'curation-auto-label-worker',
         'curation-assist-loop-worker',
     ):
-        assert './secrets/vlm:/run/secrets/op_vlm:ro' in services[name]['volumes'], name
+        assert (
+            '${OP_SECRETS_DIR:-./secrets}/vlm:/run/secrets/op_vlm:ro' in services[name]['volumes']
+        ), name
 
 
 @pytest.mark.skipif(shutil.which('docker') is None, reason='no docker CLI')
