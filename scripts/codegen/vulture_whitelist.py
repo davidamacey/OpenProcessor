@@ -171,4 +171,3 @@ _.disagreement_reason  # review_reasons.py, why an item sits in the disagreement
 _.mismatch_reason  # review_reasons.py, the reason of a VLM-unmatched item: first caller lane S8b (chapter 2); entry removed by that lane
 _.new_export_id  # src/db/repos/dataset_exports.py, an export's id before its row exists: first caller lane S7b-ii (chapter 2); entry removed by that lane
 _.insert_export  # src/db/repos/dataset_exports.py, the export row and its photo list: first caller lane S7b-ii (chapter 2); entry removed by that lane
-_.delete_export  # src/db/repos/dataset_exports.py, the export row of a pruned folder: first caller lane S7b-i step 3 (chapter 2); entry removed by that step

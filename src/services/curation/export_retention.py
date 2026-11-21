@@ -24,17 +24,22 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from sqlalchemy.exc import SQLAlchemyError
+
 from src.clients.storage.roots import build_rooted_store
 from src.config.project_context import current_project_id
 from src.config.storage import storage_root_paths
 from src.core.logging import get_logger
-from src.db.repos import training_runs as runs_repo
+from src.db.repos import dataset_exports as exports_repo, training_runs as runs_repo
 from src.db.session import sync_project_tx, sync_session_factory
 from src.services.curation.export_support import export_path, exports_key
 from src.services.training.bakeoff_pins import active_bakeoff_specs
+from src.services.training.lineage import read_export_id
 
 
 if TYPE_CHECKING:
+    import uuid
+
     from src.config import CurationConfig
 
 
@@ -126,12 +131,23 @@ def plan_export_prune(
     return [d for d in prunable if d.resolve() not in resolved_pins]
 
 
+def _forget_export(export_id: uuid.UUID) -> None:
+    """Delete the ``dataset_exports`` row of a pruned folder; its member rows cascade."""
+    with (
+        sync_session_factory()() as session,
+        sync_project_tx(session, current_project_id()),
+    ):
+        exports_repo.delete_export(session, export_id)
+
+
 def apply_export_prune(paths: list[Path]) -> dict[str, int]:
-    """Delete each planned dir from the store; log name + size. Never raises --
-    a per-dir failure is logged and the loop continues."""
+    """Delete each planned dir from the store and the export row its manifest names (its photo
+    list goes with it); log name + size. Never raises -- a per-dir failure is logged and the loop
+    continues. A folder with no id in its manifest has no row."""
     removed = 0
     removed_bytes = 0
     for path in paths:
+        export_id = read_export_id(path)
         try:
             size = sum(f.stat().st_size for f in path.rglob('*') if f.is_file())
         except OSError:
@@ -141,6 +157,13 @@ def apply_export_prune(paths: list[Path]) -> dict[str, int]:
         except OSError as exc:
             logger.warning('export_prune_failed', path=str(path), error=str(exc))
             continue
+        if export_id is not None:
+            try:
+                _forget_export(export_id)
+            except SQLAlchemyError as exc:
+                logger.warning(
+                    'export_prune_row_not_deleted', export_id=str(export_id), error=str(exc)
+                )
         removed += 1
         removed_bytes += size
         logger.info('export_pruned', path=str(path), bytes=size)

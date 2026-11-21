@@ -20,6 +20,7 @@ raising.
 from __future__ import annotations
 
 import json
+import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -39,6 +40,8 @@ class ExportIdentity:
     frozen_test_sha: str | None
     test_label_sha: str | None
     version_tag: str | None
+    export_id: uuid.UUID | None = None
+    """The ``dataset_exports`` row of the export; ``None`` when the manifest holds no id."""
 
 
 def _load_manifest(export_dir: Path) -> dict[str, Any]:
@@ -50,6 +53,22 @@ def _load_manifest(export_dir: Path) -> dict[str, Any]:
     except FileNotFoundError as exc:  # no manifest: every field falls back to None
         logger.warning('lineage_manifest_read_failed', export_dir=str(export_dir), error=str(exc))
         return {}
+
+
+def _manifest_export_id(manifest: dict[str, Any]) -> uuid.UUID | None:
+    raw = manifest.get('dataset_export_id')
+    if not raw:
+        return None
+    try:
+        return uuid.UUID(str(raw))
+    except ValueError:
+        logger.warning('lineage_manifest_export_id_invalid', value=str(raw))
+        return None
+
+
+def read_export_id(export_dir: str | Path) -> uuid.UUID | None:
+    """The export row id the folder's ``manifest.json`` names; ``None`` when it names none."""
+    return _manifest_export_id(_load_manifest(Path(export_dir)))
 
 
 def read_export_identity(export_dir: str | Path) -> ExportIdentity:
@@ -76,6 +95,7 @@ def read_export_identity(export_dir: str | Path) -> ExportIdentity:
         frozen_test_sha=frozen_test_sha,
         test_label_sha=test_label_sha,
         version_tag=manifest.get('version_tag') or None,
+        export_id=_manifest_export_id(manifest),
     )
 
 
@@ -90,4 +110,4 @@ def api_sha() -> str | None:
     return None if sha == 'unknown' else sha
 
 
-__all__ = ['ExportIdentity', 'api_sha', 'read_export_identity']
+__all__ = ['ExportIdentity', 'api_sha', 'read_export_id', 'read_export_identity']
