@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from src.services.curation.assist.models import AssistRunRequest, ClusterTarget, CropsTarget
 from src.services.curation.assist.proposal_models import ScopeNow
@@ -26,10 +26,9 @@ def _label(request: AssistRunRequest) -> str:
 
 async def current_members(
     opensearch: AsyncOpenSearch, request: AssistRunRequest
-) -> list[tuple[str, dict[str, Any]]] | None:
-    """The visible members of the run's cluster scope now, with the fields the lock
-    rule reads; ``None`` when the run has no cluster scope (a bare selection or a
-    filter). A scope with no members now is an empty list."""
+) -> list[str] | None:
+    """The visible member ids of the run's cluster scope now; ``None`` when the run has no
+    cluster scope (a bare selection or a filter). A scope with no members now is an empty list."""
     flt = proposal_scope(request.target)
     if flt is None:
         return None
@@ -41,7 +40,7 @@ async def current_members(
         if exc.status_code == 404:
             return []
         raise
-    return members
+    return [cid for cid, _ in members]
 
 
 async def scope_now(
@@ -49,7 +48,7 @@ async def scope_now(
     request: AssistRunRequest,
     *,
     before: list[str] | None,
-    members: list[tuple[str, dict[str, Any]]] | None = None,
+    members: list[str] | None = None,
 ) -> ScopeNow | None:
     """How the scope changed since the run resolved it (``before``: the member ids the run
     kept, from :func:`~src.services.curation.assist.job.read_members`), or ``None`` when the
@@ -58,7 +57,7 @@ async def scope_now(
     now = members if members is not None else await current_members(opensearch, request)
     if now is None or before is None:
         return None
-    return ScopeNow(**membership_overlap(before, [cid for cid, _ in now]))
+    return ScopeNow(**membership_overlap(before, now))
 
 
 __all__ = ['current_members', 'scope_now']

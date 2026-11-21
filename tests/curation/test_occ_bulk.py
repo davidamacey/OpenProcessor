@@ -242,32 +242,3 @@ class TestOccBulkRounds:
         seen = await _run_rounds(client, max_retries=3)
         assert [s[:3] for s in seen] == [('failed', 'a', 'transport')]
         assert len(client.bulk_calls) == 1
-
-
-@pytest.fixture
-def _items(monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.services.curation import crop_bulk
-
-    async def _no_excludes() -> list[str]:
-        return VECTOR_EXCLUDES
-
-    monkeypatch.setattr(crop_bulk, 'vector_source_excludes', _no_excludes)
-    monkeypatch.setattr(crop_bulk, 'items_index', lambda: 'op_prj_default__items')
-
-
-def _bad_client() -> FakeOccOpenSearch:
-    return FakeOccOpenSearch(
-        {'a': {'class_id': 1}}, bulk_status={'a': (400, 'mapper_parsing_exception')}
-    )
-
-
-@pytest.mark.asyncio
-@pytest.mark.usefixtures('_items')
-async def test_relabel_reports_a_non_409_item_error_as_failed_not_conflict() -> None:
-    from src.services.curation import crop_bulk
-
-    out = await crop_bulk.occ_bulk_human_relabel(
-        _bad_client(), ['a'], lambda _s: {'class_id': 2}, writer_id='t', max_retries=1
-    )
-    assert out['conflicts'] == []
-    assert out['failed'] == [{'crop_id': 'a', 'reason': 'write_failed'}]

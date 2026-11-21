@@ -53,7 +53,7 @@ async def _with_scope(
     state: AssistRunState,
     before: list[str] | None,
     *,
-    members: list[tuple[str, dict[str, Any]]] | None = None,
+    members: list[str] | None = None,
 ) -> AssistRunState:
     """``state`` as read: its scope against the members it resolved, and the proposal's
     class checked against the registry as it is now (the registry can change)."""

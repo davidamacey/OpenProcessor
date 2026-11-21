@@ -55,8 +55,7 @@ async def _scope_members(opensearch: AsyncOpenSearch, prepared: PreparedRun) -> 
     for a selection made in one, ``None`` for a bare selection or a filter."""
     if prepared.request.target.kind == 'cluster':
         return prepared.scope.members
-    current = await current_members(opensearch, prepared.request)
-    return None if current is None else [cid for cid, _ in current]
+    return await current_members(opensearch, prepared.request)
 
 
 def _meta(ctx: JobContext, created_at: str, labeler: object, prepared: PreparedRun) -> RunMeta:
