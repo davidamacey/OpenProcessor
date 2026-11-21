@@ -73,6 +73,11 @@ def live_claims_of(claims: Sequence[Claim], op_id: str) -> list[Claim]:
     return [c for c in _live(claims) if c.op_id == op_id]
 
 
+def live_claims_beside(claims: Sequence[Claim], op_id: str) -> list[Claim]:
+    """The live claims on the item that belong to another operation (or to none)."""
+    return [c for c in _live(claims) if c.op_id != op_id]
+
+
 def undo_outcome(claims: Sequence[Claim], op_id: str, *, unresolved_without: bool) -> UndoOutcome:
     """What an undo of ``op_id`` does for the item whose every claim (withdraws included) is
     ``claims``. ``unresolved_without`` says the item's fold without the operation's claims gives a
@@ -106,6 +111,7 @@ __all__ = [
     'LabelOpKind',
     'UndoOutcome',
     'competing_kinds',
+    'live_claims_beside',
     'live_claims_of',
     'undo_outcome',
 ]

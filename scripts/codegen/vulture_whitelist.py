@@ -175,3 +175,5 @@ _.items_restored  # serialised to the wire or the job file by asdict/model_dump
 _.items_deleted  # serialised to the wire or the job file by asdict/model_dump
 _.class_labels_removed  # serialised to the wire or the job file by asdict/model_dump
 _.boxes_removed  # serialised to the wire or the job file by asdict/model_dump
+_.boxes_kept_human_edited  # serialised to the wire or the job file by asdict/model_dump
+_.holdout_flags_cleared  # serialised to the wire or the job file by asdict/model_dump

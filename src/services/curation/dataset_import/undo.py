@@ -31,7 +31,7 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders import LiveOperation, withdraw_operation
 from src.domain.claim_builders_import import IMPORT_DROPPED_REASON
 from src.domain.claim_kinds import ClaimKind
-from src.domain.label_ops import UndoOutcome, live_claims_of, undo_outcome
+from src.domain.label_ops import UndoOutcome, live_claims_beside, live_claims_of, undo_outcome
 from src.services.classes.registry import get_class_registry
 from src.services.config_store.bound_project import bound_project_id
 from src.services.record.attach import attach
@@ -82,6 +82,20 @@ class _DryRunDoneError(Exception):
     """Ends the dry run's transaction: nothing is committed."""
 
 
+def _count_boxes(report: UndoReport, live: list[Any], beside: list[Any]) -> None:
+    """The boxes the import's claims made: gone with the withdrawal, or kept because a person (any
+    other operation) also holds a claim on the box."""
+    held = {c.subject.box_id for c in beside if c.subject.box_id is not None}
+    for claim in live:
+        if claim.kind is not ClaimKind.BOX_CREATED:
+            continue
+        if claim.subject.box_id in held:
+            report.boxes_kept_human_edited += 1
+            report.sample('boxes_kept_human_edited', claim.subject.box_id)
+        else:
+            report.boxes_removed += 1
+
+
 def _withdrawer(import_id: str, report: UndoReport) -> Any:
     def build(seen: Seen) -> Act:
         claims = seen.inputs.claims
@@ -101,6 +115,8 @@ def _withdrawer(import_id: str, report: UndoReport) -> Any:
             report.sample('kept_human_edited', seen.view.crop_id)
         if not live:
             return Act()
+        report.holdout_flags_cleared += sum(1 for c in live if c.kind is ClaimKind.HOLDOUT_FROZEN)
+        _count_boxes(report, live, live_claims_beside(claims, import_id))
         operation = LiveOperation(import_id, '', tuple(c.claim_id for c in live))
         return Act(claims=withdraw_operation(seen.view, operation, op_id=import_id))
 

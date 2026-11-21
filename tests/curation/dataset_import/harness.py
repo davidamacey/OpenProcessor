@@ -27,8 +27,9 @@ from src.config import CurationConfig, DetectionProfile, get_curation_config
 from src.config.project_context import current_project_id
 from src.config.region_fields import get_region_fields
 from src.db.models.datasets import DatasetImport
-from src.domain import claim_builders
+from src.domain import claim_builders, claim_builders_region
 from src.domain.content_ref import ContentRef, PhotoFile
+from src.domain.region_edit_rules import BoxEdit
 from src.services.curation import region_box_edits
 from src.services.curation.dataset_import import rows as import_rows, runner
 from src.services.curation.dataset_import.context import ImportContext
@@ -295,7 +296,10 @@ class Harness:
             's.region_status, s.region_validated, s.region_verifier, s.item_key, '
             'v.dataset_split, '
             '(s.class_id IS NULL AND EXISTS (SELECT 1 FROM detections d '
-            'WHERE d.item_key = s.item_key AND d.import_id IS NOT NULL)) '
+            'WHERE d.item_key = s.item_key AND d.import_id IS NOT NULL)), '
+            "v.source_stem, COALESCE(v.label_state = 'negative', false), "
+            'EXISTS (SELECT 1 FROM detections d '
+            'WHERE d.item_key = s.item_key AND d.import_id IS NOT NULL) '
             'FROM item_state s JOIN items i ON i.item_key = s.item_key '
             'JOIN photos p ON p.photo_key = s.photo_key '
             'LEFT JOIN project_classes c ON c.project_id = s.project_id AND c.class_id = s.class_id '
@@ -305,6 +309,7 @@ class Harness:
             current_project_id(),
         )
         boxes = self._boxes_of([r[13] for r in rows])
+        chains = self._proposal_chains([r[13] for r in rows])
         docs: dict[str, dict[str, Any]] = {}
         for r in rows:
             crop = r[0].replace('-', '')
@@ -325,17 +330,37 @@ class Harness:
                 fields.boxes: boxes.get(r[13], []),
                 'dataset_split': r[14],
                 'import_standalone_region': r[15],
+                'import_source_stem': r[16],
+                'on_negative_frame': r[17],
+                'has_import_detection': r[18],
+                'proposal_chain': chains.get(r[13], []),
             }
         return docs
+
+    @staticmethod
+    def _proposal_chains(item_keys: list[int]) -> dict[int, list[str]]:
+        """The ``proposal`` notes of each item, oldest first (the wire ``proposal_chain``)."""
+        if not item_keys:
+            return {}
+        out: dict[int, list[str]] = {}
+        for key, note in sql(
+            PG,
+            "SELECT item_key, body->>'note' FROM item_notes "
+            "WHERE item_key = ANY(%s) AND kind = 'proposal' ORDER BY note_key",
+            item_keys,
+        ):
+            out.setdefault(key, []).append(note)
+        return out
 
     @staticmethod
     def _boxes_of(item_keys: list[int]) -> dict[int, list[dict[str, Any]]]:
         if not item_keys:
             return {}
         out: dict[int, list[dict[str, Any]]] = {}
-        for key, box_id, bbox, state, score, detector, source in sql(
+        for key, box_id, bbox, state, score, detector, source, reason in sql(
             PG,
-            'SELECT item_key, box_id, bbox, state, score, detector, source FROM box_state '
+            'SELECT item_key, box_id, bbox, state, score, detector, source, rejection_reason '
+            'FROM box_state '
             'WHERE item_key = ANY(%s) ORDER BY item_key, ordinal',
             item_keys,
         ):
@@ -347,6 +372,7 @@ class Harness:
                     'score': score,
                     'detector': detector,
                     'source': source,
+                    'rejection_reason': reason,
                 }
             )
         return out
@@ -467,16 +493,27 @@ class Harness:
     async def person_region_box(
         self, crop_ids: list[str], bbox_norm: list[float], state: str = 'accepted'
     ) -> None:
-        """A person draws a region box on the items (a ``PUT /crops/{id}/regions`` of one box)."""
+        """A person adds a region box to the items' sets (a ``PUT /crops/{id}/regions`` of the
+        boxes shown plus one more)."""
 
         async def build_for(_session: Any, op_id: str) -> Any:
-            return region_box_edits.put_builder(
-                [{'bbox_norm': bbox_norm, 'state': state}],
-                frame='source',
-                whole_set_status=None,
-                expected_revision=None,
-                op_id=op_id,
-            )
+            def build(seen: Any) -> Act:
+                shown = region_box_edits.shown_boxes(seen)
+                edits = [
+                    *(BoxEdit(b.box_id) for b in shown),
+                    BoxEdit(None, tuple(bbox_norm), state),  # type: ignore[arg-type]
+                ]
+                write = claim_builders_region.put_regions(
+                    seen.view,
+                    shown,
+                    edits,
+                    box_seq=region_box_edits.box_seq_of(seen),
+                    region_seq=seen.state.region_seen_seq,
+                    op_id=op_id,
+                )
+                return Act(claims=write.drafts)
+
+            return build
 
         await self.person('region_edit', crop_ids, build_for)
 
