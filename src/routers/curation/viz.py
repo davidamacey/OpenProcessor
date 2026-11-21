@@ -38,12 +38,9 @@ from pydantic import BaseModel
 from src.config.env import env_bool, env_int
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
-from src.routers.curation._common import OpenSearchDep, router
+from src.routers.curation._common import router
 from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.routers.curation._latest_job_models import VizProjectionCancelResponse, VizProjectionState
-from src.services.curation.image_join import resolve_filter_join
-from src.services.curation.item_filter import item_filter_clauses
-from src.services.embedding_spaces.readers import item_write_fields
 
 
 DEFAULT_MAX_N = 20_000
@@ -157,7 +154,7 @@ class ProjectionError(BaseModel):
     responses={404: {'model': ProjectionError}, 503: {'model': ProjectionError}},
 )
 async def viz_projection(
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     item_filter: ItemFilterQuery,
     max_points: int = Query(50_000, ge=1, le=200_000),
 ) -> Any:
@@ -180,17 +177,11 @@ async def viz_projection(
     from src.services.curation import embedding_viz_read
 
     try:
-        clauses = item_filter_clauses(
-            item_filter,
-            embedding=await item_write_fields(),
-            image_join=await resolve_filter_join(opensearch, item_filter),
+        return await embedding_viz_read.get_cached_projection(
+            session, current_project_id(), item_filter, max_points=max_points
         )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
-    try:
-        return await embedding_viz_read.get_cached_projection(
-            opensearch, filter_clauses=clauses, max_points=max_points
-        )
     except embedding_viz_read.ProjectionNotBuiltError:
         return JSONResponse(
             status_code=404,

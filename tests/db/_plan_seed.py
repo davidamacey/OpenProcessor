@@ -241,3 +241,50 @@ def training_exports(
         'photo_provenance',
     )
     return export, imported
+
+
+PROBE_EVERY = 3
+"""A probe run answers every item but one in this many of a project that was not probed in full."""
+
+
+def probe_rows(conn: Any, project: uuid.UUID, *, every: int = 1) -> int:
+    """A ``probe_predictions`` row for every ``every``-th item of ``project`` (a probe's answers: three
+    classes, random entropy, confidence and margin), under one probe analyser. Returns the analyser."""
+    probe = analyser(conn, 'probe', 'probe', 'run-1')
+    conn.execute(
+        'INSERT INTO probe_predictions (item_key, project_id, analyser_id, class_name, '
+        'class_id_hint, entropy, confidence, margin) SELECT item_key, project_id, %s, '
+        "(ARRAY['car', 'truck', 'bus'])[1 + item_key %% 3], 1, random(), random(), random() "
+        'FROM items WHERE project_id = %s AND item_key %% %s = 0 ORDER BY item_key',
+        (probe, project, every),
+    )
+    return probe
+
+
+def score_rows(conn: Any, project: uuid.UUID) -> int:
+    """An ``item_scores`` row of each kind for every item of ``project``, under one analyser per kind.
+    Returns the mistakenness analyser."""
+    out = 0
+    for kind in ('uniqueness', 'mistakenness'):
+        scorer = analyser(conn, 'score', kind, 'v1')
+        conn.execute(
+            'INSERT INTO item_scores (item_key, project_id, kind, analyser_id, score) '
+            'SELECT item_key, project_id, %s, %s, random() FROM items WHERE project_id = %s '
+            'ORDER BY item_key',
+            (kind, scorer, project),
+        )
+        out = scorer
+    return out
+
+
+def projection_rows(conn: Any, project: uuid.UUID) -> int:
+    """An ``item_projections`` row for every item of ``project``, under one projection analyser.
+    Returns the analyser."""
+    umap = analyser(conn, 'projection', 'umap', 'umap_viz_v1')
+    conn.execute(
+        'INSERT INTO item_projections (item_key, project_id, analyser_id, x, y) '
+        'SELECT item_key, project_id, %s, random() * 20 - 10, random() * 20 - 10 FROM items '
+        'WHERE project_id = %s ORDER BY item_key',
+        (umap, project),
+    )
+    return umap

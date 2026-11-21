@@ -35,10 +35,6 @@ _SQL_TYPE: dict[str, str] = {
 }
 
 
-class SortNotMovedError(ValueError):
-    """The sort reads a family that has not moved to the record yet (the route answers 400)."""
-
-
 @dataclass(frozen=True)
 class SortKey:
     """One key of a sort: a SQL expression over the page's aliases, the type its cursor value is
@@ -210,7 +206,6 @@ __all__ = [
     'Keyset',
     'Segment',
     'SortKey',
-    'SortNotMovedError',
     'SortSpec',
     'ValueKind',
     'before_clause',

@@ -158,7 +158,7 @@ class MemorySettings:
             },
         )
 
-    async def load_run_metadata(self):
+    async def load_run_metadata(self, _session=None, _project_id=None):
         from src.services.curation.embedding_viz_read import ProjectionNotBuiltError
 
         if self._row.projection is None:

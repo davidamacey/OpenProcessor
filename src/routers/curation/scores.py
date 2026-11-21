@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from src.config.env import env_bool
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
-from src.routers.curation._common import OpenSearchDep, router
+from src.routers.curation._common import router
 from src.routers.curation._latest_job_models import (
     ScoresCancelResponse,
     ScoresCoverageResponse,
@@ -87,8 +87,11 @@ async def scores_cancel(session: DbSessionDep) -> dict[str, Any]:
 
 
 @router.get('/scores/coverage', response_model=ScoresCoverageResponse)
-async def scores_coverage(opensearch: OpenSearchDep) -> dict[str, Any]:
+async def scores_coverage(session: DbSessionDep) -> dict[str, Any]:
+    from src.db.session import project_tx
     from src.services.curation.item_scores import job as scores_job
 
-    coverage = await scores_job.compute_coverage(opensearch)
+    project = current_project_id()
+    async with project_tx(session, project):
+        coverage = await scores_job.compute_coverage(session, project)
     return {'coverage': coverage}

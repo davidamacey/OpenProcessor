@@ -19,7 +19,6 @@ src/services/config_store/store.py (module lock)	1	per-process config-store hand
 src/services/config_store/store_poll.py (create_task)	1	per-process poll loop that refreshes this process cache from the stored revision
 src/services/curation/assist_loop/driver.py (create_task)	2	the assist-loop worker container drives its own runs; the tasks are kept in a dict and awaited, not spawned for a request
 src/services/curation/bulk_ingest/object_store.py (module container)	1	per-process object-store client handles keyed by event loop; connection pools are process-local
-src/services/curation/clustering/pit_pages.py (create_task)	1	a page prefetcher scoped to one async generator, cancelled in its finally
 src/services/curation/config_test_limits.py (module container)	1	per-process counter of concurrent config-test calls; a local throttle, not a shared quota
 src/services/curation/eval_datasets.py (module container)	1	per-process cache keyed by the dataset revision tuple
 src/services/curation/field_coverage.py (module container)	1	per-process cache with a TTL; coverage is advisory

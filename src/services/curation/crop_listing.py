@@ -91,8 +91,7 @@ async def crop_page(
     transaction (statements of 15b P1, P2, P3, P4).
 
     Raises :class:`~src.services.curation.list_cursor.CursorError` for a foreign cursor,
-    :class:`~src.db.queries.item_filter.FilterNotMovedError` and
-    :class:`~src.db.repos.item_reads.SortNotMovedError` for a family that has not moved, and
+    :class:`~src.db.queries.item_filter.FilterNotMovedError` for a family that has not moved, and
     ``ValueError`` for a malformed filter or sort."""
     refuse_pending(f)
     sort = object_sort(sort_id)

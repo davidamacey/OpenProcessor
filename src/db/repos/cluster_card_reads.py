@@ -421,11 +421,7 @@ async def facet_rows(
     from src.db.queries.item_filter.scope import Binder
 
     binder = Binder()
-    tab_sql = {
-        tab: review.tab_sql(tab, binder)
-        for tab in CLUSTER_REVIEW_TABS
-        if review.tab_family_not_moved(tab) is None
-    }
+    tab_sql = {tab: review.tab_sql(tab, binder) for tab in CLUSTER_REVIEW_TABS}
     params: dict[str, Any] = {
         **binder.params,
         'part': part,

@@ -19,6 +19,7 @@ import contextvars
 import logging
 import sys
 import uuid
+from collections.abc import AsyncIterator, Callable
 from contextlib import (
     AbstractAsyncContextManager,
     AbstractContextManager,
@@ -206,13 +207,34 @@ def sync_session_factory() -> sessionmaker[Session]:
     return sessionmaker(get_sync_engine(), expire_on_commit=False)
 
 
+type OpenSession = Callable[[], AbstractAsyncContextManager[AsyncSession]]
+"""Opens one session inside a scope the caller already chose (``JobContext.session``, a script's
+``project_tx``): a service that must not hold a session across inference or a long computation takes
+this and opens one per read or write."""
+
+
+def project_sessions(project: uuid.UUID | str) -> OpenSession:
+    """An :data:`OpenSession` of ``project``'s scope on the engine bound to this context: each call
+    opens a session and a ``project_tx`` that commits when the block ends (a script's seam to the
+    services that take an ``OpenSession``)."""
+
+    @asynccontextmanager
+    async def open_session() -> AsyncIterator[AsyncSession]:
+        async with async_session_factory()() as session, project_tx(session, project):
+            yield session
+
+    return open_session
+
+
 __all__ = [
+    'OpenSession',
     'Scope',
     'ScopeError',
     'ScopeNotAllowedError',
     'async_session_factory',
     'core_tx',
     'deployment_tx',
+    'project_sessions',
     'project_tx',
     'sync_core_tx',
     'sync_deployment_tx',

@@ -15,7 +15,7 @@ import pytest
 from sqlalchemy.dialects import postgresql
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql, visibility_clauses
-from src.db.queries.keyset import CursorState, SortNotMovedError
+from src.db.queries.keyset import CursorState
 from src.db.repos.item_reads import (
     MAX_CLASS_BRANCHES,
     chosen_path,
@@ -141,9 +141,27 @@ def test_the_cluster_fit_sort_reads_the_membership_score_of_the_serving_partitio
     assert session.params[0]['flt_project'] == PROJECT
 
 
-def test_a_sort_that_reads_the_probe_results_is_refused_as_not_moved() -> None:
-    with pytest.raises(SortNotMovedError, match='probe'):
-        object_sort('probe_entropy:asc')
+def test_the_probe_entropy_sort_joins_the_probe_row_and_puts_unscored_items_last() -> None:
+    session = _Session([])
+    _page(session, ItemFilter(), 'probe_entropy:desc')
+    sql = session.sql[0]
+    assert 'LEFT JOIN probe_predictions pp ON pp.item_key = s.item_key' in sql
+    assert 'ORDER BY pp.entropy DESC' in sql
+    assert 'pp.entropy IS NOT NULL' in sql
+
+
+def test_the_vlm_confidence_rank_sort_is_a_state_sort_low_first_then_detector_confidence() -> None:
+    sort = object_sort('vlm_confidence_rank:asc')
+    assert not sort.walkable
+    assert [k.direction for k in sort.spec.keys] == ['asc', 'desc', 'desc']
+    assert "WHEN 'low' THEN 1" in sort.spec.keys[0].expr
+    assert sort.spec.keys[1].expr == 'coalesce(s.detector_confidence, -1.0)'
+    assert not any(k.nullable for k in sort.spec.keys)  # no row is set apart by a missing value
+    assert [k.direction for k in object_sort('vlm_confidence_rank:desc').spec.keys] == [
+        'desc',
+        'asc',
+        'asc',
+    ]
 
 
 def test_an_unknown_sort_is_refused() -> None:

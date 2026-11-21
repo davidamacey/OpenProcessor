@@ -11,26 +11,22 @@ and this module builds each *needed* pool exactly ONCE per job — never
 unconditionally, and never once per scorer — then hands each scorer the
 pool it asked for:
 
-* ``'residual'`` — :func:`clustering.residual_fetch.fetch_residual_embeddings`,
-  unchanged from the original single-pool design. The OpenSearch read (with
-  embeddings) is the dominant cost here (350k crops x 1024-d f32 = 1.43 GB),
+* ``'residual'`` — :func:`clustering.residual_fetch.fetch_residual_embeddings`.
+  The vector read is the dominant cost here (350k crops x 1024-d f32 = 1.43 GB),
   not the math, so scorers sharing this pool (``uniqueness``, ``near_dup``)
-  share one fetch. ``test_holdout=true`` crops are excluded via an explicit
-  ``must_not`` (belt and suspenders — they're also implicitly excluded
-  because ``fetch_residual_embeddings`` already drops
-  ``class_validated: true`` crops, and a crop can only be
-  ``test_holdout=true`` if it was ``class_validated=true`` at freeze time;
-  see the reference review module's ``freeze_test_holdout``).
+  share one fetch. The frozen test holdout is excluded.
 * ``'probe_scored'`` — ids only (no embeddings — a ``(n, 0)`` array is
-  handed to the scorer), every item with ``probe_pred_class`` set, minus
-  ``test_holdout`` / ``class_excluded`` / ``class_validated``. This is the
-  pool ``mistakenness`` needs: it audits machine-confident labels via
-  ``probe_pred_*`` scalar fields, never embeddings, so the residual pool
+  handed to the scorer): every item the probe names a class for, minus the
+  holdout, the excluded and the human-validated items
+  (:func:`~src.db.repos.score_reads.probe_scored_crop_ids`). This is the
+  pool ``mistakenness`` needs: it audits machine-confident labels via the
+  probe's confidence and margin, never embeddings, so the residual pool
   (which excludes exactly the confidently-labeled items mistakenness
-  exists to check) was the wrong pool for it (fixed 2026-09-25 — see
-  ``git log`` for the incident: 1,351 residual items yielded
-  ``n_scored=1``, ``n_skipped_outside_probe_classes=1350``, while 7,936
-  items were actually probe-scored).
+  exists to check) was the wrong pool for it.
+
+Each scorer's result is written to ``item_scores`` by :func:`write_scores` under the analyser
+(``kind='score'``, the scorer's name and version): one upsert per chunk, the wire ids turned into
+item keys once per chunk.
 
 ``progress.total`` / ``progress.done`` are the SUM of each requested
 scorer's own pool size (a scorer sharing a pool with another requested
@@ -43,11 +39,10 @@ not a breaking change to ``/curation/scores/status``.
 
 from __future__ import annotations
 
-import contextlib
+from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
-from opensearchpy.exceptions import OpenSearchException
 
 from src.core.logging import get_logger
 from src.services.curation.latest_job import common_state
@@ -57,10 +52,10 @@ from src.services.jobs.service import start_job
 if TYPE_CHECKING:
     import uuid
 
-    from opensearchpy import AsyncOpenSearch
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.jobs import JobRow
+    from src.db.session import OpenSession
     from src.schemas.jobs import JobView
     from src.services.curation.item_scores.base import ScoreResult
     from src.tasks.runtime.context import JobContext
@@ -69,6 +64,8 @@ if TYPE_CHECKING:
 logger = get_logger(__name__)
 
 KIND = 'item_scores'
+KEY_CHUNK = 1_000
+"""Wire ids turned into item keys per read, and rows written per upsert."""
 
 
 async def start(session: AsyncSession, project: uuid.UUID, scorer_names: list[str]) -> JobRow:
@@ -91,125 +88,78 @@ def state_dict(view: JobView | None) -> dict[str, Any]:
     }
 
 
-async def bulk_write_result(
-    opensearch: AsyncOpenSearch,
-    result: ScoreResult,
-    *,
-    chunk_size: int = 500,
+async def write_scores(
+    open_session: OpenSession, project_id: uuid.UUID, result: ScoreResult
 ) -> int:
-    """Write ``result`` back by bulk update; returns the number of items OpenSearch
-    refused (a bulk answers 200 with per-item errors, which a discarded response hides)."""
-    from src.clients.opensearch.bulk import failed_bulk_items
-    from src.config.curation_accessors import get_curation_config
-    from src.config.curation_roles import IndexRole, index_name
+    """Write ``result`` to ``item_scores``; returns how many items were not written (a wire id no
+    item holds any more). One analyser row, then one key read and one upsert per chunk."""
+    from src.db.repos.analysers import get_or_create_analyser
+    from src.db.repos.items import item_keys_by_crop_id
+    from src.db.repos.results import ResultWrite, upsert_results
 
-    index = index_name(get_curation_config(), IndexRole.ITEMS)
-    items = list(result.fields.items())
-    failed = 0
-    for start in range(0, len(items), chunk_size):
-        chunk = items[start : start + chunk_size]
-        bulk: list[dict[str, Any]] = []
-        for crop_id, doc in chunk:
-            bulk.append({'update': {'_index': index, '_id': crop_id}})
-            bulk.append({'doc': doc})
-        if bulk:
-            resp = await opensearch.bulk(body=bulk, refresh=False)
-            if isinstance(resp, dict):
-                failed += len(failed_bulk_items(resp))
-    if failed:
-        logger.warning('curation_scores_bulk_item_errors', failed=failed, total=len(items))
-    return failed
-
-
-_PROBE_SCORED_PAGE_SIZE = 2000
-_PROBE_SCORED_SCROLL_TTL = '2m'
-
-
-async def _fetch_probe_scored_ids(client: AsyncOpenSearch) -> list[str]:
-    """The ``'probe_scored'`` pool: ids only, no embeddings.
-
-    Every item the probe has an opinion on (``exists probe_pred_class``),
-    minus ``test_holdout`` (frozen eval set), ``class_excluded`` (human
-    said "not usable"), and ``class_validated`` (human-validated labels are
-    human-owned — not audited by an automated mistakenness pass). Full
-    scroll, no cap — a silent partial pool here would silently under-audit
-    machine labels, the exact failure mode this pool exists to fix.
-    """
-    from src.config.curation_accessors import get_curation_config
-    from src.config.curation_roles import IndexRole, index_name
-
-    index = index_name(get_curation_config(), IndexRole.ITEMS)
-    query = {
-        'bool': {
-            'filter': [{'exists': {'field': 'probe_pred_class'}}],
-            'must_not': [
-                {'term': {'test_holdout': True}},
-                {'term': {'class_excluded': True}},
-                {'term': {'class_validated': True}},
-            ],
-        },
-    }
-    ids: list[str] = []
-    body: dict[str, Any] = {
-        'size': _PROBE_SCORED_PAGE_SIZE,
-        'query': query,
-        '_source': False,
-    }
-    resp = await client.search(index=index, body=body, scroll=_PROBE_SCORED_SCROLL_TTL)
-    scroll_id = resp.get('_scroll_id')
-    try:
-        while True:
-            hits = resp['hits']['hits']
-            if not hits:
-                break
-            ids.extend(h['_id'] for h in hits)
-            if not scroll_id:
-                break
-            resp = await client.scroll(scroll_id=scroll_id, scroll=_PROBE_SCORED_SCROLL_TTL)
-            scroll_id = resp.get('_scroll_id')
-    finally:
-        if scroll_id:
-            with contextlib.suppress(Exception):
-                await client.clear_scroll(scroll_id=scroll_id)
-    return ids
+    scored_at = datetime.fromisoformat(result.scored_at)
+    async with open_session() as session:
+        analyser = await get_or_create_analyser(
+            session, kind='score', name=result.scorer, version=result.version, params={}
+        )
+    pending = list(result.scores.items())
+    missing = 0
+    for start in range(0, len(pending), KEY_CHUNK):
+        chunk = pending[start : start + KEY_CHUNK]
+        async with open_session() as session:
+            keys = await item_keys_by_crop_id(session, project_id, [c for c, _ in chunk])
+            rows = [
+                {
+                    'item_key': keys[crop_id],
+                    'kind': result.scorer,
+                    'analyser_id': analyser,
+                    'score': score,
+                    'scored_at': scored_at,
+                }
+                for crop_id, score in chunk
+                if crop_id in keys
+            ]
+            await upsert_results(session, project_id, [ResultWrite('item_scores', rows)])
+        missing += len(chunk) - len(rows)
+    if missing:
+        logger.warning('curation_scores_items_gone', missing=missing, total=len(pending))
+    return missing
 
 
 async def _build_pools(
-    ctx: JobContext,
-    opensearch: AsyncOpenSearch,
-    needed: set[str],
+    ctx: JobContext, needed: set[str]
 ) -> dict[str, tuple[list[str], np.ndarray]]:
     """Fetch each needed pool exactly once. ``needed`` is the set of
     ``pool`` values actually declared by the requested scorers — a pool
     nothing asked for is never fetched."""
+    from src.db.repos.score_reads import probe_scored_crop_ids
     from src.services.curation.clustering.residual_fetch import fetch_residual_embeddings
 
+    if ctx.project_id is None:
+        raise RuntimeError('the scoring job needs a project')
     pools: dict[str, tuple[list[str], np.ndarray]] = {}
     if 'residual' in needed:
-        if ctx.project_id is None:
-            raise RuntimeError('the scoring job needs a project')
-        # Belt-and-suspenders test_holdout exclusion — see module docstring for why this is
-        # already implied.
         async with ctx.session() as session:
             pools['residual'] = await fetch_residual_embeddings(
                 session, ctx.project_id, exclude_holdout=True
             )
     if 'probe_scored' in needed:
-        probe_ids = await _fetch_probe_scored_ids(opensearch)
+        async with ctx.session() as session:
+            probe_ids = await probe_scored_crop_ids(session, ctx.project_id)
         pools['probe_scored'] = (probe_ids, np.zeros((len(probe_ids), 0), dtype=np.float32))
     return pools
 
 
-async def run_scoring_job(
-    ctx: JobContext, opensearch: AsyncOpenSearch, scorer_names: list[str]
-) -> dict[str, Any]:
+async def run_scoring_job(ctx: JobContext, scorer_names: list[str]) -> dict[str, Any]:
     """Actual compute body: fetch each pool the requested scorers need (once each), then one
-    scorer at a time, writing results back by bulk update and reporting progress between
+    scorer at a time, writing its scores to the record and reporting progress between
     scorers. A cancel is seen between scorers."""
     from src.services.curation.item_scores import get_scorer
 
+    if ctx.project_id is None:
+        raise RuntimeError('the scoring job needs a project')
     scorers = {name: get_scorer(name) for name in scorer_names}
-    pools = await _build_pools(ctx, opensearch, {scorer.pool for scorer in scorers.values()})
+    pools = await _build_pools(ctx, {scorer.pool for scorer in scorers.values()})
     total = sum(len(pools[scorer.pool][0]) for scorer in scorers.values())
     await ctx.progress(0, total, 'scoring')
     results: dict[str, Any] = {}
@@ -219,10 +169,10 @@ async def run_scoring_job(
             break
         scorer = scorers[name]
         ids, embeddings = pools[scorer.pool]
-        result = await scorer.score(ids, embeddings, opensearch=opensearch)
-        n_failed = await bulk_write_result(opensearch, result)
-        if n_failed and n_failed >= len(result.fields):
-            msg = f'{name}: no score was written ({n_failed} bulk item errors)'
+        result = await scorer.score(ids, embeddings, open_session=ctx.session)
+        n_failed = await write_scores(ctx.session, ctx.project_id, result)
+        if n_failed and n_failed >= len(result.scores):
+            msg = f'{name}: no score was written ({n_failed} items are gone)'
             raise RuntimeError(msg)
         results[name] = {
             'n_scored': result.n_scored,
@@ -236,31 +186,22 @@ async def run_scoring_job(
     return {'results': results, 'cancelled': ctx.cancelled()}
 
 
-async def compute_coverage(opensearch: AsyncOpenSearch) -> dict[str, Any]:
-    """Per-scorer ``{n_scored, total, pct}`` for ``GET /curation/scores/coverage``."""
-    from src.config.curation_accessors import get_curation_config
-    from src.config.curation_roles import IndexRole, index_name
+async def compute_coverage(session: AsyncSession, project_id: uuid.UUID) -> dict[str, Any]:
+    """Per-scorer ``{n_scored, total, pct}`` for ``GET /curation/scores/coverage``: ``total`` is
+    the project's items, ``n_scored`` the ``item_scores`` of the
+    scorer's kind."""
+    from src.db.repos.project_counts import project_totals
+    from src.db.repos.score_reads import scored_counts
     from src.services.curation.item_scores import SCORER_METADATA
 
-    index = index_name(get_curation_config(), IndexRole.ITEMS)
-    total_resp = await opensearch.count(index=index, body={'query': {'match_all': {}}})
-    total = int(total_resp.get('count', 0))
-
+    totals = (await project_totals(session, [project_id]))[project_id]
+    total = totals.items
+    counts = await scored_counts(session, project_id)
     coverage: dict[str, Any] = {}
     for scorer_id, meta in SCORER_METADATA.items():
-        field_name = meta['requires_field']
-        try:
-            resp = await opensearch.count(
-                index=index, body={'query': {'exists': {'field': field_name}}}
-            )
-            n = int(resp.get('count', 0))
-        except OpenSearchException as exc:
-            logger.warning(
-                'curation_scores_coverage_count_failed', scorer=scorer_id, error=str(exc)
-            )
-            n = 0
+        n = counts.get(scorer_id, 0)
         coverage[scorer_id] = {
-            'field': field_name,
+            'field': meta['requires_field'],
             'n_scored': n,
             'total': total,
             'pct': round(100.0 * n / total, 2) if total else 0.0,
@@ -270,9 +211,9 @@ async def compute_coverage(opensearch: AsyncOpenSearch) -> dict[str, Any]:
 
 __all__ = [
     'KIND',
-    'bulk_write_result',
     'compute_coverage',
     'run_scoring_job',
     'start',
     'state_dict',
+    'write_scores',
 ]

@@ -163,9 +163,6 @@ tests/live/test_live_assist_loop.py::test_a_loop_propagates_within_budget_leaves
 tests/live/test_live_assist_loop.py::test_a_cluster_that_fails_the_gate_is_split_then_left_for_review S8a-iii
 tests/live/test_live_assist_loop.py::test_the_budget_is_a_hard_cap S8a-iii
 tests/live/test_live_assist_loop.py::test_a_reached_budget_pauses_the_loop_by_default S8a-iii
-frontend/e2e/live/test_route_sweep.py::test_route_mounts_cleanly[/review?tab=all] S8b
-frontend/e2e/live/test_route_sweep.py::test_route_mounts_cleanly[/review?tab=uncertainty] S8b
-frontend/e2e/live/test_route_sweep.py::test_route_mounts_cleanly[/review?tab=model_disagreements] S8b
 frontend/e2e/live/test_route_sweep.py::test_route_mounts_cleanly[/review?tab=classifier_blind_spots] S8b
 tests/live/test_live_open_vocab.py::test_schema_and_template S8d
 tests/live/test_live_open_vocab.py::test_lifecycle_and_activation_gate S8d

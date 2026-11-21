@@ -13,7 +13,6 @@ from typing import Any
 import pytest
 
 from src.db.models.item_state import ItemStateRow
-from src.db.queries.item_filter import FilterNotMovedError
 from src.db.queries.item_filter.review import tab_sql
 from src.db.queries.item_filter.scope import Binder
 from src.domain import review_tabs
@@ -78,11 +77,83 @@ def test_a_tab_the_state_row_answers_is_the_domains_own_sql(tab: str) -> None:
     assert review_tabs.sql_predicate(tab) in sql
 
 
-@pytest.mark.parametrize(('tab', 'family'), [('all', 'probe'), ('uncertainty', 'probe')])
-def test_a_tab_of_a_family_not_moved_names_the_family(tab: str, family: str) -> None:
-    with pytest.raises(FilterNotMovedError) as err:
-        tab_sql(tab, Binder())
-    assert err.value.family == family
+PROBE_TABS = [t for t in review_tabs.TABS if 'result' in review_tabs.reads_of(t)]
+# ``all`` also reads the membership score, which the SQLite world has no table for; its probe leaf
+# is the one ``uncertainty`` reads
+SQLITE_TABS = [t for t in PROBE_TABS if 'membership' not in review_tabs.reads_of(t)]
+PROBE_CLASSES = ['car', 'truck', 'bus', None]
+# ``project_classes`` of the registry: class id -> name_key (the item's class is read through it)
+REGISTRY = {1: 'car', 2: 'truck'}
+
+
+def test_the_four_probe_tabs_are_the_tabs_that_read_a_result_table() -> None:
+    assert sorted(PROBE_TABS) == ['all', 'disagreements', 'model_disagreements', 'uncertainty']
+
+
+@pytest.mark.parametrize('tab', SQLITE_TABS)
+def test_the_sql_and_the_python_reading_of_a_probe_tab_select_the_same_rows(tab: str) -> None:
+    rng = random.Random(11)
+    rows = [random_row(rng) for _ in range(600)]
+    db = sqlite3.connect(':memory:')
+    db.execute(f'CREATE TABLE s ({", ".join(COLUMNS)})')
+    db.execute('CREATE TABLE probe_predictions (item_key INTEGER PRIMARY KEY, entropy, class_name)')
+    db.execute('CREATE TABLE project_classes (project_id, class_id, name_key)')
+    db.executemany('INSERT INTO project_classes VALUES ("p", ?, ?)', REGISTRY.items())
+    expected: set[int] = set()
+    for n, row in enumerate(rows, start=1):
+        row['item_key'] = n
+        row['project_id'] = 'p'
+        row['detector_class_name'] = rng.choice(['car', 'truck', 'bus', None])
+        row['probe_dismissed_class'] = rng.choice([None, 'car', 'truck'])
+        probe = rng.choice(PROBE_CLASSES)
+        entropy = rng.choice([None, 0.4])
+        has_row = rng.random() < 0.8
+        db.execute(
+            f'INSERT INTO s VALUES ({", ".join("?" * len(COLUMNS))})', [row[c] for c in COLUMNS]
+        )
+        if has_row:
+            db.execute('INSERT INTO probe_predictions VALUES (?, ?, ?)', (n, entropy, probe))
+        python_row = {
+            **row,
+            'probe_pred_entropy': entropy if has_row else None,
+            'probe_class': probe if has_row else None,
+            'class_name': REGISTRY.get(row['class_id']),
+        }
+        if review_tabs.reads_of(tab) <= {'item', 'result', 'registry'} and _eval_tab(
+            tab, python_row
+        ):
+            expected.add(n)
+    sql = tab_sql(tab, Binder()).replace('strpos(', 'instr(')
+    sql = sql.replace(
+        "regexp_replace(lower(s.detector_class_name), '[ -]', '_', 'g')",
+        'lower(s.detector_class_name)',
+    )
+    sql = sql.replace(
+        "regexp_replace(lower((SELECT pp.class_name FROM probe_predictions pp WHERE pp.item_key = s.item_key)), '[ -]', '_', 'g')",
+        '(SELECT pp.class_name FROM probe_predictions pp WHERE pp.item_key = s.item_key)',
+    )
+    sql = sql.replace('IS DISTINCT FROM', 'IS NOT').replace(' IS NOT DISTINCT FROM ', ' IS ')
+    chosen = {r[0] for r in db.execute(f'SELECT item_key FROM s WHERE {sql}')}
+    assert chosen == expected
+    assert expected, 'the sample holds at least one row of the tab'
+
+
+def _eval_tab(tab: str, row: dict[str, Any]) -> bool:
+    return review_tabs._eval(review_tabs.TABS[tab], row)
+
+
+def test_a_dismissal_of_the_probes_old_class_reopens_the_item_and_one_of_its_class_keeps_it_out() -> (
+    None
+):
+    base = {
+        'class_validated': True,
+        'excluded': False,
+        'class_name': 'car',
+        'probe_class': 'truck',
+    }
+    assert _eval_tab('model_disagreements', {**base, 'probe_dismissed_class': None})
+    assert _eval_tab('model_disagreements', {**base, 'probe_dismissed_class': 'bus'})
+    assert not _eval_tab('model_disagreements', {**base, 'probe_dismissed_class': 'truck'})
 
 
 def test_an_open_tab_leads_with_the_literal_the_partial_index_proves() -> None:

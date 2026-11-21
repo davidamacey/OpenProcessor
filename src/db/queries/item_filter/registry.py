@@ -18,6 +18,7 @@ from src.db.queries.item_filter import (
     item_text,
     near_dups,
     photos,
+    projections,
     review,
     vectors,
 )
@@ -58,6 +59,7 @@ FAMILIES: dict[str, Family] = {
     'core': Family(core.FIELDS, core.clauses),
     'item_text': Family(item_text.FIELDS, item_text.clauses),
     'photos': Family(photos.FIELDS, photos.clauses),
+    'projections': Family(projections.FIELDS, projections.clauses),
     'review': Family(review.FIELDS, review.clauses),
     'vectors': Family(vectors.FIELDS, vectors.clauses),
     'near_dups': Family(near_dups.FIELDS, near_dups.clauses),
@@ -65,8 +67,6 @@ FAMILIES: dict[str, Family] = {
 
 # family -> fields it will answer; the lane named beside each moves it.
 PENDING: dict[str, tuple[str, ...]] = {
-    # embedding scatter (lane S8b)
-    'projections': ('viz_box',),
     # open-vocabulary runs (lane S8d)
     'open_vocab': ('open_vocab_set', 'source_prompt'),
 }

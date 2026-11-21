@@ -46,8 +46,7 @@ class ReviewSort:
     order: str
     """The record's sort id (``<field>:<asc|desc>``, :func:`src.db.repos.item_reads.object_sort`)
     the queue is read in. Empty for the ``'default'`` sentinel entry, which ``build_sort``
-    resolves to a tab's own order first. A sort whose family has not moved names a field
-    ``object_sort`` refuses with ``SortNotMovedError``."""
+    resolves to a tab's own order first."""
     requires_field: str | None
     """Field whose presence this sort actually depends on for a meaningful
     order (``None`` for fields like ``updated_at`` every crop always has).

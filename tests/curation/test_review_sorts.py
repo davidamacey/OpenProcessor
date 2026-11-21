@@ -162,23 +162,15 @@ async def test_mistakenness_experimental_when_enabled_not_shadow(
     await review_sorts.build_sort('mistakenness', tab='all')  # must not raise
 
 
-def test_every_order_is_a_record_sort_or_names_its_unmoved_family() -> None:
-    """Each review sort reads a sort ``object_sort`` knows, or is refused as not moved."""
-    from src.db.queries.keyset import SortNotMovedError
+def test_every_review_sort_is_a_sort_of_the_record() -> None:
+    """Each review sort reads a sort ``object_sort`` knows."""
     from src.db.repos.item_reads import object_sort
 
     for rs in review_sorts.get_review_sorts().values():
         if not rs.order:
             assert rs.id == 'default'
             continue
-        try:
-            object_sort(rs.order)
-        except SortNotMovedError:
-            assert rs.order.split(':')[0] in {
-                'cluster_score',
-                'probe_entropy',
-                'vlm_confidence_rank',
-            }
+        object_sort(rs.order)
 
 
 def test_every_review_sort_id_matches_dataclass_id_key() -> None:

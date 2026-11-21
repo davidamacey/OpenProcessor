@@ -28,7 +28,10 @@ if TYPE_CHECKING:
 Reads = Literal[
     'item', 'membership', 'result', 'registry', 'classifier_sources', 'proposal_sources'
 ]
-Op = Literal['eq', 'ne', 'in', 'is_null', 'not_null', 'contains', 'gte', 'lte', 'lt', 'ne_column']
+Op = Literal[
+    'eq', 'ne', 'in', 'is_null', 'not_null', 'contains', 'gte', 'lte', 'lt', 'ne_column',
+    'not_equal_or_null',
+]  # fmt: skip
 
 OUTLIER_SCORE_MAX = 0.65
 """A served ``cluster_score`` at or below this makes an item an outlier of its cluster."""
@@ -85,7 +88,7 @@ _MODEL_DISAGREES = (
     _eq('excluded', False),
     Cond('probe_class', 'not_null', reads='result'),
     Cond('probe_class', 'ne_column', 'class_name', reads='registry'),
-    Cond('probe_dismissed_at', 'is_null', reads='result'),
+    Cond('probe_dismissed_class', 'not_equal_or_null', 'probe_class', reads='result'),
 )
 _UNLABELED_PROPOSAL = Cond('class_source', 'in', None, reads='proposal_sources')
 _INSIDE_VLM = Cond('class_source', 'in', VLM_CLASS_SOURCES)
@@ -239,6 +242,8 @@ def _test(test: Cond, row: Mapping[str, Any]) -> bool:
     if test.op == 'ne_column':
         other = row.get(test.value)
         return value is not None and other is not None and bool(value != other)
+    if test.op == 'not_equal_or_null':
+        return value is None or bool(value != row.get(test.value))
     return _PYTHON[test.op](value, test.value)
 
 

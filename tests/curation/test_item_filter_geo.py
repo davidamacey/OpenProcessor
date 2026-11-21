@@ -204,6 +204,9 @@ CLUSTER_ROUTES = {'/clusters'}
 # The auto-label start queues a job and runs no search; ``test_geo_bbox_reaches_the_auto_label_job``
 # proves the filter is handed to the job, whose selection is the record's SQL.
 JOB_ROUTES = {'/pipeline/auto_label/start'}
+# The scatter reads ``item_projections`` with the filter as SQL; ``test_geo_bbox_reaches_the_scatter``
+# proves the route hands it on.
+VIZ_ROUTES = {'/viz/projection'}
 
 
 def _sent(fake: QueryFakeOpenSearch) -> str:
@@ -240,13 +243,12 @@ def _recording_world() -> _Recording:
         | REVIEW_ROUTES
         | CLUSTER_ROUTES
         | JOB_ROUTES
+        | VIZ_ROUTES
     ],
 )
 def test_geo_bbox_narrows_every_filter_route(
     monkeypatch: pytest.MonkeyPatch, method: str, path: str
 ) -> None:
-    if path == '/viz/projection':
-        monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
     fake = _recording_world()
     url = BASE + path.format(**PATH_VALUES)
     got = _client(fake, monkeypatch).request(
@@ -260,6 +262,31 @@ def test_geo_bbox_narrows_every_filter_route(
     joined = '"image_id": ["img-a", "img-b"]' in sent
     assert asked_images or joined, (method, path)
     assert '"img-c"' not in sent.replace('"img-c": ', ''), (method, path)
+
+
+def test_geo_bbox_reaches_the_scatter(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.services.curation import embedding_viz_read
+
+    monkeypatch.setenv('OP_VIZ_PROJECTION_ENABLED', '1')
+    monkeypatch.setattr('src.routers.curation.viz.current_project_id', lambda: uuid.UUID(int=77))
+    asked: list[ItemFilter] = []
+
+    async def projection(_session: Any, _project: Any, f: ItemFilter, **_: Any) -> dict[str, Any]:
+        asked.append(f)
+        return {
+            'points': [],
+            'legend': [],
+            'projection_version': 'umap_viz_v1',
+            'fitted_at': 't',
+            'stale': False,
+        }
+
+    monkeypatch.setattr(embedding_viz_read, 'get_cached_projection', projection)
+
+    got = _client(_world(), monkeypatch).get(BASE + '/viz/projection', params={'geo_bbox': BOX})
+
+    assert got.status_code == 200, got.text[:300]
+    assert [f.geo_bbox for f in asked] == [GeoBox(west=7, south=46, east=9, north=48)]
 
 
 def test_every_filter_route_is_known() -> None:

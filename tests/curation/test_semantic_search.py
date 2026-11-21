@@ -96,12 +96,12 @@ def test_prepare_filter_a_tab_names_its_own_cohort() -> None:
 
 @pytest.mark.parametrize(
     ('tab', 'needle'),
-    [('no_such_tab', 'unknown review tab'), ('uncertainty', 'probe')],
+    [('no_such_tab', 'unknown review tab')],
 )
 def test_prepare_filter_refuses_a_tab_it_cannot_answer_before_any_query(
     tab: str, needle: str
 ) -> None:
-    """An unknown tab, or one whose family has not moved, is a 400 here, never a 500 later."""
+    """An unknown tab is a 400 here, never a 500 later."""
     with pytest.raises(RequestRejectedError) as raised:
         prepare_filter(None, tab=tab)
     assert raised.value.status_code == 400
@@ -120,7 +120,7 @@ def test_prepare_filter_hide_near_duplicates_hides_the_non_representative_dedup_
 
 def test_prepare_filter_refuses_a_family_that_has_not_moved() -> None:
     with pytest.raises(RequestRejectedError) as raised:
-        prepare_filter(ItemFilter(viz_box=[0.0, 0.0, 1.0, 1.0]))
+        prepare_filter(ItemFilter(open_vocab_set='run'))
     assert raised.value.status_code == 400
 
 
@@ -271,7 +271,7 @@ async def test_a_refused_filter_never_reaches_the_encoder(monkeypatch: pytest.Mo
     search_fakes.install(monkeypatch)
     encoder = _fake_encoder()
     with pytest.raises(RequestRejectedError):
-        await _text(pe_encoder=encoder, tab='uncertainty')
+        await _text(pe_encoder=encoder, tab='no_such_tab')
     encoder.encode_text.assert_not_called()
 
 
