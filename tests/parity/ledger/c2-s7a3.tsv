@@ -23,7 +23,7 @@ tests/projects/combine/test_combine_item_edge_cases.py::test_a_box_embedding_of_
 tests/projects/combine/test_combine_item_edge_cases.py::test_an_embedding_of_the_wrong_size_is_dropped_and_counted	gone: a vector is a halfvec row of its space's table, whose dimension is fixed; a wrong-size vector cannot exist on the record
 tests/projects/combine/test_combine_item_edge_cases.py::test_an_item_with_no_class_is_copied_unclassed	python: tests/projects/combine/test_combine_record_copy.py::test_a_combined_item_folds_in_the_target_as_it_did_in_the_source
 tests/projects/combine/test_combine_item_ids.py::test_a_combined_image_carries_no_item_list_no_mark_and_no_source_write_id	gone: a photo row holds no item list, repair mark or write id on the record (15a)
-tests/projects/combine/test_combine_item_wire.py::test_combined_items_serve_their_origin_and_conflict	gone: the origin and conflict wire of a combined item is ported with the wire in slice 3d
+tests/projects/combine/test_combine_item_wire.py::test_combined_items_serve_their_origin_and_conflict	python: tests/projects/combine/test_combine_item_wire.py::test_a_combined_item_serves_its_origin_and_conflict_from_the_record
 tests/projects/combine/test_combine_kept_sha256.py::test_a_kept_original_gives_its_sha256_when_copies_are_deduplicated	gone: the target photo row copies the source's content hash (D3)
 tests/projects/combine/test_combine_kept_sha256.py::test_nothing_is_recorded_without_dedup_or_for_a_plain_file	gone: the target photo row copies the source's content hash (D3)
 tests/projects/combine/test_combine_nested_limit.py::test_an_item_just_below_the_limit_is_copied_whole	gone: no nested documents on the record, so no nested-document limit (15a)

@@ -143,7 +143,12 @@ def item_wire_provenance_statement(photo_keys: Sequence[int]) -> Select[*tuple[A
     (``photo_key`` leads). Inside ``project_tx``, so row-level security adds the project."""
     return (
         select(
-            PhotoProvenance.photo_key, PhotoProvenance.dataset_split, PhotoProvenance.label_state
+            PhotoProvenance.photo_key,
+            PhotoProvenance.kind,
+            PhotoProvenance.origin_project_slug,
+            PhotoProvenance.origin_image_id,
+            PhotoProvenance.dataset_split,
+            PhotoProvenance.label_state,
         )
         .where(any_of(PhotoProvenance.photo_key, sorted(set(photo_keys))))
         .order_by(PhotoProvenance.photo_key, PhotoProvenance.provenance_key)

@@ -18,7 +18,7 @@ from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import DBAPIError
 
 from src.db.repos import combine_reads as reads
-from src.db.repos.claims import _OF_PHOTOS
+from src.db.repos.claims import _OF_PHOTOS, combine_origin_claims_statement
 from src.db.repos.near_dup_holdout import _ANY_VALIDATED_COHORT_SQL, _COHORT_SQL, NO_CLASS_STRATUM
 from src.db.repos.photo_provenance import provenance_of_photos_statement
 from src.db.repos.photos import NewPhoto, PhotoIdentity, photos_by_sha256_statement
@@ -450,6 +450,13 @@ def test_r9_the_recompute_cohort_walks_the_item_state_key(big: Any, human_only: 
 def test_r10_the_frozen_crop_ids_of_a_job_use_the_operation_key(big: Any) -> None:
     plan = _plan(big.conn, reads.frozen_crop_ids_statement([big.frozen_op[big.a]]))
     _indexed(plan, ['uq_claims_op_subject'], 'claims')
+
+
+def test_r12_the_item_wires_combine_claims_use_the_photo_and_withdraw_indexes(big: Any) -> None:
+    photos, _items = _page(big, big.a)
+    plan = _plan(big.conn, combine_origin_claims_statement(photos))
+    _indexed(plan, ['ix_claims_photo'], 'claims')
+    assert 'uq_claims_withdraws' in plan, plan
 
 
 def test_r11_the_targets_revisions_are_read_by_the_item_state_key(big: Any) -> None:

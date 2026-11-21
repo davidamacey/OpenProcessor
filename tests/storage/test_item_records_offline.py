@@ -115,20 +115,21 @@ def test_no_keys_means_no_statement() -> None:
 def test_every_family_is_one_statement_by_set_never_one_per_item() -> None:
     session = _Session([_state_row(1), _state_row(2), _state_row(3)])
     _run(session, [1, 2, 3])
-    assert len(session.statements) == 14
+    assert len(session.statements) == 15
     for statement in session.statements:
         assert '= ANY' in statement
     assert sum('FROM photo_provenance' in s for s in session.statements) == 1
+    assert sum('FROM claims' in s for s in session.statements) == 1
     assert 'FROM item_state AS s JOIN photos AS p' in session.statements[0]
     assert 'LEFT OUTER JOIN project_classes AS c' in session.statements[0]
 
 
 def test_an_items_split_and_negative_frame_come_from_its_photos_provenance_rows() -> None:
-    provenance: list[dict[str, Any]] = [
-        {'photo_key': 100, 'dataset_split': None, 'label_state': 'labeled'},
-        {'photo_key': 100, 'dataset_split': 'val', 'label_state': 'negative'},
-        {'photo_key': 100, 'dataset_split': 'train', 'label_state': None},
-        {'photo_key': 101, 'dataset_split': 'test', 'label_state': 'labeled'},
+    provenance = [
+        _prov(100, None, 'labeled'),
+        _prov(100, 'val', 'negative'),
+        _prov(100, 'train', None),
+        _prov(101, 'test', 'labeled'),
     ]
     empty: list[dict[str, Any]] = []
     session = _Session(
@@ -140,6 +141,71 @@ def test_an_items_split_and_negative_frame_come_from_its_photos_provenance_rows(
     assert (by_key[1].dataset_split, by_key[1].on_negative_frame) == ('val', True)
     assert (by_key[2].dataset_split, by_key[2].on_negative_frame) == ('test', False)
     assert (by_key[3].dataset_split, by_key[3].on_negative_frame) == (None, False)
+    assert all(r.origin is None for r in by_key.values())
+
+
+def _prov(
+    photo_key: int,
+    split: str | None,
+    label_state: str | None,
+    *,
+    kind: str = 'import',
+    origin: tuple[str, uuid.UUID] | None = None,
+) -> dict[str, Any]:
+    return {
+        'photo_key': photo_key,
+        'kind': kind,
+        'origin_project_slug': origin[0] if origin else None,
+        'origin_image_id': origin[1] if origin else None,
+        'dataset_split': split,
+        'label_state': label_state,
+    }
+
+
+def test_an_items_origin_comes_from_its_photos_combine_rows_and_its_combine_claims() -> None:
+    other = uuid.UUID(int=900)
+    provenance = [
+        _prov(100, 'train', None, kind='combine', origin=('cars-a', uuid.UUID(int=800))),
+        _prov(100, 'val', None, kind='combine', origin=('cars-b', other)),
+    ]
+    payload = {'origins': ['cars-a:1', 'cars-b:2'], 'merged_origins': []}
+    claims = [
+        {
+            'photo_key': 100,
+            'subject_crop_id': uuid.UUID(int=1),
+            'kind': 'class_set',
+            'actor': 'combine:job:cars-b',
+            'payload': None,
+            'withdrawn': False,
+        },
+        {
+            'photo_key': 100,
+            'subject_crop_id': uuid.UUID(int=1),
+            'kind': 'combine_conflict',
+            'actor': 'combine:job',
+            'payload': payload,
+            'withdrawn': False,
+        },
+        {
+            'photo_key': 100,
+            'subject_crop_id': uuid.UUID(int=9),
+            'kind': 'combine_conflict',
+            'actor': 'combine:job',
+            'payload': {'origins': ['not:this-item'], 'merged_origins': []},
+            'withdrawn': False,
+        },
+    ]
+    empty: list[dict[str, Any]] = []
+    session = _Session([_state_row(1, 100), _state_row(2, 100)], *[empty] * 12, provenance, claims)
+    by_key = {r.item_key: r for r in _run(session, [1, 2])}
+    first, second = by_key[1].origin, by_key[2].origin
+    assert first is not None
+    assert (first.project, first.image_id, first.split) == ('cars-b', other, 'val')
+    assert first.conflict_origins == ('cars-a:1', 'cars-b:2')
+    # item 2 has no combine claim of its own: the photo's first combine source, and none of item 1's
+    assert second is not None
+    assert (second.project, second.split) == ('cars-a', 'train')
+    assert second.conflict_origins == ()
 
 
 def test_the_near_dup_group_of_a_page_is_one_read_and_mapped_to_its_item() -> None:

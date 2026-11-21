@@ -23,6 +23,7 @@ from src.db.repos.item_records import (
     TextLineRecord,
 )
 from src.db.repos.near_dup import PhotoGroup
+from src.domain.item_origin import ItemOrigin
 from src.routers.curation._item_models import ItemDoc
 from src.services.curation.wire import (
     ITEM_WIRE_KEYS,
@@ -245,3 +246,19 @@ def test_the_item_serves_its_near_dup_group_from_the_record() -> None:
     assert alone['near_dup_group_id'] is None
     assert alone['near_dup_group_size'] is None
     assert alone['near_dup_is_representative'] is None
+
+
+def test_a_combined_item_serves_its_origin_and_conflicts_and_another_serves_none() -> None:
+    origin = ItemOrigin('cars-b', uuid.UUID(int=77), 'val', ('a:1', 'b:2'), ('c:3',))
+    wired = serialize_record(_record(origin=origin), api_prefix='/p')
+    assert wired['origin_project'] == 'cars-b'
+    assert wired['origin_item_id'] == uuid.UUID(int=7).hex
+    assert wired['origin_image_id'] == uuid.UUID(int=77).hex
+    assert wired['origin_split'] == 'val'
+    assert wired['combine_conflict_origins'] == ['a:1', 'b:2']
+    assert wired['combine_merged_origins'] == ['c:3']
+    plain = serialize_record(_record(), api_prefix='/p')
+    assert (plain['origin_project'], plain['origin_item_id']) == (None, None)
+    assert (plain['origin_image_id'], plain['origin_split']) == (None, None)
+    assert plain['combine_conflict_origins'] == []
+    assert plain['combine_merged_origins'] == []

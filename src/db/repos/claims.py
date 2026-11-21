@@ -14,19 +14,22 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import ARRAY, BigInteger, bindparam, text
+from sqlalchemy import ARRAY, BigInteger, bindparam, case, exists, null, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
+from sqlalchemy.orm import aliased
 
 from src.db.models.claims import Claim as ClaimRow
 from src.db.repos.claim_rows import CLAIM_COLUMNS, claim_from_row, draft_row
+from src.db.repos.upserts import any_of
 from src.domain.wire_ids import to_wire
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
+    from sqlalchemy import Select
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.claims import Claim, ClaimDraft
@@ -87,6 +90,31 @@ _LIVE_OF_OPERATION = text(
     LIMIT :n
     """
 )
+
+
+def combine_origin_claims_statement(photo_keys: Sequence[int]) -> Select[*tuple[Any, ...]]:
+    """What the item wire says of a combined item's origin, by set: the combine claims of the
+    photos (``ix_claims_photo``), each with whether a withdraw names it (``uq_claims_withdraws``).
+    Only a conflict claim reads its payload. Inside ``project_tx``: row security adds the project."""
+    withdraw = aliased(ClaimRow)
+    return (
+        select(
+            ClaimRow.photo_key,
+            ClaimRow.subject_crop_id,
+            ClaimRow.kind,
+            ClaimRow.actor,
+            case((ClaimRow.kind == 'combine_conflict', ClaimRow.payload), else_=null()).label(
+                'payload'
+            ),
+            exists().where(withdraw.withdraws_claim_id == ClaimRow.claim_id).label('withdrawn'),
+        )
+        .where(
+            any_of(ClaimRow.photo_key, sorted(set(photo_keys))),
+            ClaimRow.actor_kind == 'combine',
+            ClaimRow.subject_crop_id.is_not(None),
+        )
+        .order_by(ClaimRow.photo_key, ClaimRow.claim_id)
+    )
 
 
 @dataclass(frozen=True)
