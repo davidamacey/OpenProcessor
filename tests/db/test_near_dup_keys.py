@@ -325,15 +325,6 @@ def test_the_member_facts_read_items_and_photos_by_their_keys(
         _no_scan_of(plans, scanned)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        'FX-IX: count_without_vector is a NOT EXISTS over the vector table, which the planner runs as '
-        'a Parallel Hash Anti Join that reads the whole vector table when the project holds most of '
-        'its vectors; it must probe the primary key per row (a correlated scalar subquery IS NULL, as '
-        'the embedding_state filter does since 78b997d91); no index is missing (pk of the vector table)'
-    ),
-)
 def test_the_count_without_vector_probes_the_vector_table_by_its_primary_key(
     pg: PgDatabase, search_world: World
 ) -> None:
