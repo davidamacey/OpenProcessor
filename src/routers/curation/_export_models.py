@@ -18,7 +18,8 @@ class ExportYoloRequest(BaseModel):
     # 422 on typos/misplaced fields instead of quietly exporting everything.
     model_config = ConfigDict(extra='forbid')
 
-    export_dir: ExportName | None = None
+    # The folder the export is written to; null names it by the UTC timestamp.
+    export_name: ExportName | None = None
     # Narrow the exported items with the shared item filter (class names,
     # confidence band, box size, origin, ...); recorded in manifest.json.
     item_filter: ItemFilter | None = None
@@ -62,7 +63,9 @@ class ExportSingleClassRequest(BaseModel):
     positives so the detector still sees some no-target images.
     """
 
-    export_dir: ExportName | None = None
+    model_config = ConfigDict(extra='forbid')
+
+    export_name: ExportName | None = None
     version_tag: str = ''
     # Registry class ids forming this export's vocabulary, IN ORDER — the
     # dense label id written into the .txt files is the index into this
@@ -76,7 +79,7 @@ class ExportSingleClassRequest(BaseModel):
     # Directory name under the export root; also the manifest's default
     # dataset identity. Keeps this export's artifacts and its own
     # `current` symlink separate from the multi-class export root.
-    profile_name: str = 'single_class'
+    profile_name: ExportName = 'single_class'
     # RNG seed for the cap sample + the split. Recorded in the manifest,
     # which is what makes an export re-derivable.
     seed: int = 42
@@ -114,10 +117,9 @@ class ExportSingleClassResponse(BaseModel):
     """``POST /export/single_class``: the finished export's integrity envelope."""
 
     status: Literal['success']
-    export_dir: str
+    profile_name: str
+    export_name: str
     version_tag: str
-    manifest_path: str
-    data_yaml_path: str
     dataset_sha: str
     frozen_test_sha: str
     split_counts: SingleClassSplitCounts
@@ -128,7 +130,6 @@ class ExportSingleClassResponse(BaseModel):
     positives_zero_warning: bool = Field(
         description='True when the dataset has no positives and cannot train a detector.'
     )
-    current_symlink: str
     started_at: str | None
     finished_at: str | None
 
@@ -137,14 +138,14 @@ class ExportSingleClassStatus(BaseModel):
     """``GET /export/single_class/status``.
 
     ``idle`` carries only ``status``, ``last_run`` and ``profile_name``; ``unknown`` adds
-    ``export_dir``; ``success`` adds the manifest fields (``null`` when the manifest lacks
+    ``export_name``; ``success`` adds the manifest fields (``null`` when the manifest lacks
     one). Served with ``response_model_exclude_unset`` so a branch never gains keys.
     """
 
     status: Literal['idle', 'unknown', 'success']
     last_run: str | None = None
     profile_name: str
-    export_dir: str | None = None
+    export_name: str | None = None
     dataset_kind: str | None = None
     dataset_sha: str | None = None
     frozen_test_sha: str | None = None

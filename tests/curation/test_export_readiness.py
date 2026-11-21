@@ -68,7 +68,7 @@ async def test_export_with_only_unregistered_classes_refuses(tmp_path: Path) -> 
 async def test_export_manifest_records_the_dataset_export_id(tmp_path: Path) -> None:
     service = _service(tmp_path, [manifest_row('a', 0)])
     result = await service.export_dataset(copy_images=False)
-    manifest = json.loads(Path(result.manifest_path).read_text(encoding='utf-8'))
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text(encoding='utf-8'))
     assert manifest['dataset_export_id'] == str(EXPORT_ID)
     assert 'items_index' not in manifest
 

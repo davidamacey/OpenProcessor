@@ -40,7 +40,7 @@ async def _no_prune() -> None:
 
 async def _export(service: GenericYoloExportService, **kw: Any) -> dict[str, Any]:
     result = await service.export_dataset(copy_images=False, export_name='e', **kw)
-    return json.loads(Path(result.manifest_path).read_text(encoding='utf-8'))
+    return json.loads((Path(result.export_dir) / 'manifest.json').read_text(encoding='utf-8'))
 
 
 @pytest.mark.asyncio
@@ -114,7 +114,7 @@ async def test_the_export_records_the_photos_it_holds_and_the_sha_of_its_manifes
     assert 99 in members
     assert 98 not in members
     assert len(set(members) & {10, 11, 12, 13, 14, 15}) == 3  # a sampled-out photo is no member
-    manifest_file = Path(result.manifest_path)
+    manifest_file = Path(result.export_dir) / 'manifest.json'
     manifest = json.loads(manifest_file.read_text(encoding='utf-8'))
     assert recorded['export_id'] == EXPORT_ID == uuid.UUID(manifest['dataset_export_id'])
     assert recorded['manifest_sha256'] == hashlib.sha256(manifest_file.read_bytes()).hexdigest()

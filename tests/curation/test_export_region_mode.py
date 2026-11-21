@@ -43,7 +43,7 @@ async def test_region_mode_splits_positives_hard_negatives_and_empties(tmp_path)
     # Every human false-positive is kept in full; the empty pool is sampled
     # to empty_bg_ratio * positives on top of that.
     assert result.background_images == 3 + 2
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     assert manifest['false_positive_background_images'] == 3
     assert manifest['class_name'] == 'region'
     assert '  0: region\n' in (Path(result.export_dir) / 'data.yaml').read_text()
@@ -147,7 +147,7 @@ async def test_item_crop_mode_crops_the_written_image(tmp_path, monkeypatch, pho
         image_mode='item_crop', empty_bg_ratio=0.0, img_max_side=640, copy_images=True
     )
 
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     assert manifest['image_copy'] == {'attempted': 1, 'copied': 1, 'failed': 0, 'errors': []}
     written = next((Path(result.export_dir) / 'images').rglob('crop-0.jpg'))
     # Cropped to the parent region, and not upscaled past the source size.

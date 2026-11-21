@@ -127,7 +127,7 @@ async def test_class_sized_clusters_with_a_holdout_still_yield_train_and_val(
         assert per_class[class_id]['train'] > 0, (class_id, dict(per_class[class_id]))
         assert per_class[class_id]['val'] > 0, (class_id, dict(per_class[class_id]))
 
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     assert manifest['group_key'] == 'image_id'
     assert manifest['split_counts'] == result.split_counts.to_dict()
 
@@ -137,7 +137,7 @@ async def test_manifest_records_per_class_split_counts(tmp_path: Path) -> None:
     docs = _class_sized_cluster_docs()
     result = await _service(tmp_path, docs).export_dataset(seed=42, copy_images=False)
 
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     rows = manifest['class_split_counts']
     assert [r['class_name'] for r in rows] == CLASS_NAMES
     assert [r['export_id'] for r in rows] == [0, 1, 2, 3, 4]
@@ -302,15 +302,15 @@ async def test_export_status_serves_the_completed_run(
     body = status_client.get('/curation/projects/default/export/status').json()
 
     assert body['status'] == 'success'
-    assert body['path'] == str(Path(result.export_dir).resolve())
-    assert body['export_dir'] == body['path']
+    assert body['export_name'] == Path(result.export_dir).name
+    assert not {'path', 'export_dir'} & set(body)
     assert body['version_tag'] == 'v-test'
     assert body['dataset_sha'] == result.dataset_sha
     assert body['image_count'] == result.image_count
     assert body['group_key'] == 'image_id'
     assert body['seed'] == 42
     assert body['split_counts'] == result.split_counts.to_dict()
-    manifest = json.loads(Path(result.manifest_path).read_text())
+    manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     assert body['class_split_counts'] == manifest['class_split_counts']
     assert body['last_run'] == manifest['finished_at']
     assert body['skipped_items'] == manifest['skipped_items']
@@ -345,7 +345,7 @@ def test_export_status_is_idle_without_an_export(
     monkeypatch.setattr('src.routers.curation.export._resolve_current_export_dir', _missing)
     body = status_client.get('/curation/projects/default/export/status').json()
     assert body['status'] == 'idle'
-    assert body['path'] is None
+    assert body['export_name'] is None
     assert body['split_counts'] is None
     assert body['class_split_counts'] is None
 
@@ -355,7 +355,7 @@ def test_export_status_is_in_the_openapi_contract(status_client: TestClient) -> 
     op = spec['paths']['/curation/projects/{project}/export/status']['get']
     ref = op['responses']['200']['content']['application/json']['schema']['$ref']
     schema = spec['components']['schemas'][ref.rsplit('/', 1)[-1]]
-    for key in ('path', 'version_tag', 'dataset_sha', 'split_counts', 'class_split_counts'):
+    for key in ('export_name', 'version_tag', 'dataset_sha', 'split_counts', 'class_split_counts'):
         assert key in schema['properties']
 
 

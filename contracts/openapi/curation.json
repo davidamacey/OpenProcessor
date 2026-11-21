@@ -12848,8 +12848,9 @@
             ],
             "title": "Dataset Sha"
           },
-          "export_dir": {
-            "title": "Export Dir",
+          "export_name": {
+            "description": "The version folder's name; with ``profile_name`` it names the export.",
+            "title": "Export Name",
             "type": "string"
           },
           "exported_at": {
@@ -12924,7 +12925,7 @@
         "required": [
           "kind",
           "profile_name",
-          "export_dir",
+          "export_name",
           "version_tag",
           "image_count",
           "object_count",
@@ -12939,6 +12940,7 @@
         "type": "object"
       },
       "ExportSingleClassRequest": {
+        "additionalProperties": false,
         "description": "Body for the narrowed single-class / class-subset dataset export.\n\nPositives come from either the items' own class-labeled boxes\n(``box_source='item'``) or their region-of-interest sub-annotation\n(``box_source='region'``). All ``detected`` positives and all human\n``false_positive`` hard negatives are kept in full; ``empty_bg_ratio``\nadds a small sample of genuinely empty frames as a fraction of\npositives so the detector still sees some no-target images.",
         "properties": {
           "box_source": {
@@ -12986,7 +12988,7 @@
             ],
             "title": "Excluded Detectors"
           },
-          "export_dir": {
+          "export_name": {
             "anyOf": [
               {
                 "type": "string"
@@ -12995,7 +12997,7 @@
                 "type": "null"
               }
             ],
-            "title": "Export Dir"
+            "title": "Export Name"
           },
           "image_mode": {
             "default": "whole_frame",
@@ -13071,20 +13073,12 @@
             "title": "Class Count",
             "type": "integer"
           },
-          "current_symlink": {
-            "title": "Current Symlink",
-            "type": "string"
-          },
-          "data_yaml_path": {
-            "title": "Data Yaml Path",
-            "type": "string"
-          },
           "dataset_sha": {
             "title": "Dataset Sha",
             "type": "string"
           },
-          "export_dir": {
-            "title": "Export Dir",
+          "export_name": {
+            "title": "Export Name",
             "type": "string"
           },
           "finished_at": {
@@ -13106,10 +13100,6 @@
             "title": "Image Count",
             "type": "integer"
           },
-          "manifest_path": {
-            "title": "Manifest Path",
-            "type": "string"
-          },
           "positive_images": {
             "title": "Positive Images",
             "type": "integer"
@@ -13118,6 +13108,10 @@
             "description": "True when the dataset has no positives and cannot train a detector.",
             "title": "Positives Zero Warning",
             "type": "boolean"
+          },
+          "profile_name": {
+            "title": "Profile Name",
+            "type": "string"
           },
           "split_counts": {
             "$ref": "#/components/schemas/SingleClassSplitCounts"
@@ -13145,10 +13139,9 @@
         },
         "required": [
           "status",
-          "export_dir",
+          "profile_name",
+          "export_name",
           "version_tag",
-          "manifest_path",
-          "data_yaml_path",
           "dataset_sha",
           "frozen_test_sha",
           "split_counts",
@@ -13157,7 +13150,6 @@
           "positive_images",
           "background_images",
           "positives_zero_warning",
-          "current_symlink",
           "started_at",
           "finished_at"
         ],
@@ -13165,7 +13157,7 @@
         "type": "object"
       },
       "ExportSingleClassStatus": {
-        "description": "``GET /export/single_class/status``.\n\n``idle`` carries only ``status``, ``last_run`` and ``profile_name``; ``unknown`` adds\n``export_dir``; ``success`` adds the manifest fields (``null`` when the manifest lacks\none). Served with ``response_model_exclude_unset`` so a branch never gains keys.",
+        "description": "``GET /export/single_class/status``.\n\n``idle`` carries only ``status``, ``last_run`` and ``profile_name``; ``unknown`` adds\n``export_name``; ``success`` adds the manifest fields (``null`` when the manifest lacks\none). Served with ``response_model_exclude_unset`` so a branch never gains keys.",
         "properties": {
           "background_images": {
             "anyOf": [
@@ -13225,7 +13217,7 @@
             ],
             "title": "Dataset Sha"
           },
-          "export_dir": {
+          "export_name": {
             "anyOf": [
               {
                 "type": "string"
@@ -13234,7 +13226,7 @@
                 "type": "null"
               }
             ],
-            "title": "Export Dir"
+            "title": "Export Name"
           },
           "false_positive_background_images": {
             "anyOf": [
@@ -13377,7 +13369,7 @@
         "type": "object"
       },
       "ExportStatusResponse": {
-        "description": "``GET /export/status``: the last completed multi-class export.\n\n``idle`` = no export yet (every other field ``null``); ``unknown`` =\nthe ``current`` export exists but its manifest is missing or\nunreadable (only ``path``/``export_dir`` set); ``success`` = every\nfield below read from that export's ``manifest.json``.\nA field the manifest doesn't record (an export written before it\nexisted) is ``null``.\n\nThe export has one image file + one label file per source image:\n``image_count`` / ``split_counts`` count images, ``object_count`` /\n``split_object_counts`` count objects (label lines), and\n``class_split_counts`` counts objects per class per split.",
+        "description": "``GET /export/status``: the last completed multi-class export.\n\n``idle`` = no export yet (every other field ``null``); ``unknown`` =\nthe ``current`` export exists but its manifest is missing or\nunreadable (only ``export_name`` set); ``success`` = every\nfield below read from that export's ``manifest.json``.\nA field the manifest doesn't record (an export written before it\nexisted) is ``null``.\n\nThe export has one image file + one label file per source image:\n``image_count`` / ``split_counts`` count images, ``object_count`` /\n``split_object_counts`` count objects (label lines), and\n``class_split_counts`` counts objects per class per split.",
         "properties": {
           "blocking_reasons": {
             "description": "Why not, in the words the export route's 422 uses; empty when exportable.",
@@ -13448,7 +13440,7 @@
             ],
             "title": "Dataset Sha"
           },
-          "export_dir": {
+          "export_name": {
             "anyOf": [
               {
                 "type": "string"
@@ -13457,8 +13449,8 @@
                 "type": "null"
               }
             ],
-            "description": "Same as ``path``.",
-            "title": "Export Dir"
+            "description": "The current export's version folder name; ``null`` when there is none.",
+            "title": "Export Name"
           },
           "group_key": {
             "anyOf": [
@@ -13555,18 +13547,6 @@
             ],
             "description": "Exported objects (label lines) across all images.",
             "title": "Object Count"
-          },
-          "path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Resolved export directory.",
-            "title": "Path"
           },
           "require_fully_labeled_images": {
             "anyOf": [
@@ -13735,7 +13715,7 @@
             ],
             "title": "Excluded Detectors"
           },
-          "export_dir": {
+          "export_name": {
             "anyOf": [
               {
                 "type": "string"
@@ -13744,7 +13724,7 @@
                 "type": "null"
               }
             ],
-            "title": "Export Dir"
+            "title": "Export Name"
           },
           "include_negative_frames": {
             "default": true,
@@ -13819,8 +13799,9 @@
             "title": "Dataset Sha",
             "type": "string"
           },
-          "export_dir": {
-            "title": "Export Dir",
+          "export_name": {
+            "description": "The version folder's name; the export is named by it.",
+            "title": "Export Name",
             "type": "string"
           },
           "finished_at": {
@@ -13845,10 +13826,6 @@
           "images_with_unlabeled_items": {
             "title": "Images With Unlabeled Items",
             "type": "integer"
-          },
-          "manifest_path": {
-            "title": "Manifest Path",
-            "type": "string"
           },
           "object_count": {
             "title": "Object Count",
@@ -13894,9 +13871,8 @@
         },
         "required": [
           "status",
-          "export_dir",
+          "export_name",
           "version_tag",
-          "manifest_path",
           "dataset_sha",
           "image_count",
           "object_count",
@@ -57111,7 +57087,7 @@
     },
     "/curation/projects/{project}/export/yolo/preview": {
       "post": {
-        "description": "Count what ``POST /export/yolo`` would export with the same body, without writing.\n\nSame selection as the export: the partial-frame policy (``require_fully_labeled_images``),\nnear-duplicate collapse, the image cap and the item filter. An empty result is a ``200``\nwith zeros and a ``warning``; ``export_dir`` and ``version_tag`` are ignored.",
+        "description": "Count what ``POST /export/yolo`` would export with the same body, without writing.\n\nSame selection as the export: the partial-frame policy (``require_fully_labeled_images``),\nnear-duplicate collapse, the image cap and the item filter. An empty result is a ``200``\nwith zeros and a ``warning``; ``export_name`` and ``version_tag`` are ignored.",
         "operationId": "preview_export_yolo_curation_projects__project__export_yolo_preview_post",
         "parameters": [
           {
