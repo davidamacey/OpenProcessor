@@ -15,6 +15,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from _class_registry_fake import InMemoryRegistry
 from _content_fake import PhotoFront
 from fixtures.job_rows import sql
@@ -28,6 +29,7 @@ from src.config.region_fields import get_region_fields
 from src.db.models.datasets import DatasetImport
 from src.domain import claim_builders
 from src.domain.content_ref import ContentRef, PhotoFile
+from src.services.curation import region_box_edits
 from src.services.curation.dataset_import import rows as import_rows, runner
 from src.services.curation.dataset_import.context import ImportContext
 from src.services.curation.dataset_import.job import ImportRunError, finish
@@ -173,6 +175,27 @@ def write_yolo_splits(
                 (root / f'labels/{split}/{stem}.txt').write_text(''.join(r + '\n' for r in rows))
 
 
+class WidePEEncoder(FakePEEncoder):
+    """The ingest fake at the vector tables' width (they hold ``encoder_embedding_dim`` values,
+    the shared fake answers 2)."""
+
+    def __init__(self, dim: int) -> None:
+        super().__init__()
+        self.dim = dim
+
+    async def embed_crops(self, crops: list[Any], max_batch: int = 32) -> Any:
+        return np.tile(self._unit(0), (len(crops), 1))
+
+    async def embed_whole_frame_image(self, img: Any) -> Any:
+        self.whole_frame_sizes.append(img.size)
+        return self._unit(1)
+
+    def _unit(self, axis: int) -> Any:
+        vec = np.zeros(self.dim, dtype=np.float32)
+        vec[axis] = 1.0
+        return vec
+
+
 class Harness:
     def __init__(
         self, tmp_path: Path, monkeypatch: Any, *, detections: Any = None, root: Path | None = None
@@ -194,8 +217,8 @@ class Harness:
         self.triton = FakeTritonPool()
         if detections is not None:
             self.triton = detections
-        self.pe = FakePEEncoder()
         cfg = get_curation_config()
+        self.pe = WidePEEncoder(cfg.encoder_embedding_dim)
         self.cfg = dataclasses.replace(
             cfg if isinstance(cfg, CurationConfig) else CurationConfig(),
         )
@@ -215,6 +238,7 @@ class Harness:
         monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: front)
         self.front = front
         self.engine = planted_box_engine()
+        self.engine.embed_dim = self.pe.dim
         self.service.frame_engine = self.engine
         self.guard = dataset_path_guard()
         self.last_store: ImportHandle | None = None
@@ -270,8 +294,8 @@ class Harness:
             's.label_source, s.class_validated, s.holdout, s.bbox, s.import_ids, '
             's.region_status, s.region_validated, s.region_verifier, s.item_key, '
             'v.dataset_split, '
-            'EXISTS (SELECT 1 FROM detections d WHERE d.item_key = s.item_key '
-            'AND d.import_id IS NOT NULL AND d.class_id IS NULL) '
+            '(s.class_id IS NULL AND EXISTS (SELECT 1 FROM detections d '
+            'WHERE d.item_key = s.item_key AND d.import_id IS NOT NULL)) '
             'FROM item_state s JOIN items i ON i.item_key = s.item_key '
             'JOIN photos p ON p.photo_key = s.photo_key '
             'LEFT JOIN project_classes c ON c.project_id = s.project_id AND c.class_id = s.class_id '
@@ -326,6 +350,43 @@ class Harness:
                 }
             )
         return out
+
+    def embedded_items(self) -> set[str]:
+        """The wire crop ids that have a vector in an item vector table of the project."""
+        tables = [
+            r[0]
+            for r in sql(
+                PG,
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'vec' "
+                "AND table_name LIKE 'v%%\\_i\\_%%'",
+            )
+        ]
+        found: set[str] = set()
+        for table in tables:
+            for (crop,) in sql(
+                PG,
+                f'SELECT i.crop_id::text FROM vec."{table}" v '  # catalogue names
+                'JOIN items i ON i.item_key = v.subject_key WHERE i.project_id = %s',
+                current_project_id(),
+            ):
+                found.add(crop.replace('-', ''))
+        return found
+
+    def claim_kinds(self, import_id: str) -> list[str]:
+        """The kinds of the claims (withdrawals excluded) the import's operation wrote, sorted."""
+        return sorted(
+            r[0]
+            for r in sql(
+                PG,
+                "SELECT kind FROM claims WHERE op_id = %s AND kind <> 'withdraw'",
+                uuid.UUID(import_id),
+            )
+        )
+
+    def claim_count(self, import_id: str) -> int:
+        """How many claims the import's operation wrote; a resume that wrote an act twice would
+        raise it."""
+        return len(self.claim_kinds(import_id))
 
     @property
     def images(self) -> dict[str, dict[str, Any]]:
@@ -402,6 +463,42 @@ class Harness:
             return build
 
         await self.person('holdout_freeze', crop_ids, build_for)
+
+    async def person_region_box(
+        self, crop_ids: list[str], bbox_norm: list[float], state: str = 'accepted'
+    ) -> None:
+        """A person draws a region box on the items (a ``PUT /crops/{id}/regions`` of one box)."""
+
+        async def build_for(_session: Any, op_id: str) -> Any:
+            return region_box_edits.put_builder(
+                [{'bbox_norm': bbox_norm, 'state': state}],
+                frame='source',
+                whole_set_status=None,
+                expected_revision=None,
+                op_id=op_id,
+            )
+
+        await self.person('region_edit', crop_ids, build_for)
+
+    async def person_box_state(self, crop_ids: list[str], box_id: str, state: str) -> None:
+        """A person's verdict on one box (a ``PATCH /crops/{id}/regions/{box_id}``)."""
+
+        async def build_for(_session: Any, op_id: str) -> Any:
+            return region_box_edits.patch_builder(
+                box_id, state=state, text=None, expected_revision=None, op_id=op_id
+            )
+
+        await self.person('region_edit', crop_ids, build_for)
+
+    async def person_region_status(self, crop_ids: list[str], status: str) -> None:
+        """A person's whole-set verdict on the items' regions (a ``PATCH .../region_meta``)."""
+
+        async def build_for(_session: Any, op_id: str) -> Any:
+            return region_box_edits.status_builder(
+                status, rejection_reason=None, expected_revision=None, op_id=op_id
+            )
+
+        await self.person('region_verdict', crop_ids, build_for)
 
     def request(
         self,

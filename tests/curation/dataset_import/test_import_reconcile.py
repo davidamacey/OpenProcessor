@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from curation.dataset_import.harness import Harness, map_all, write_yolo
-from src.config.region_fields import get_region_fields
 from src.domain.claim_builders import label
 from src.domain.claim_builders_import import IMPORT_DROPPED_REASON, import_label
 from src.domain.claim_kinds import ActorKind, ClaimKind
@@ -198,10 +197,9 @@ async def test_an_item_the_new_version_no_longer_has_is_removed(tmp_path, monkey
 
 @pytest.mark.asyncio
 @pytest.mark.db
-@pytest.mark.parametrize('field', ['class_source', 'label_source'])
-async def test_a_human_edited_item_is_kept(tmp_path, monkeypatch, field: str) -> None:
+async def test_a_human_edited_item_is_kept(tmp_path, monkeypatch) -> None:
     h, root = await _v1(tmp_path, monkeypatch)
-    h.items[_truck(h)][field] = 'human'
+    await h.person_label([_truck(h)], 'truck')
     await h.run(h.request(_v2(root, [CAR]), map_all(h.registry, 'car')))
     assert _names(h) == ['car', 'truck']
 
@@ -210,8 +208,7 @@ async def test_a_human_edited_item_is_kept(tmp_path, monkeypatch, field: str) ->
 @pytest.mark.db
 async def test_an_item_with_a_human_region_box_is_kept(tmp_path, monkeypatch) -> None:
     h, root = await _v1(tmp_path, monkeypatch)
-    human_box = {'box_id': 'b1', 'bbox_norm': [0.7, 0.7, 0.8, 0.8], 'state': 'accepted'}
-    h.items[_truck(h)][get_region_fields().boxes] = [{**human_box, 'source': 'human'}]
+    await h.person_region_box([_truck(h)], [0.7, 0.7, 0.8, 0.8])
     await h.run(h.request(_v2(root, [CAR]), map_all(h.registry, 'car')))
     assert _names(h) == ['car', 'truck']
 
@@ -220,7 +217,7 @@ async def test_an_item_with_a_human_region_box_is_kept(tmp_path, monkeypatch) ->
 @pytest.mark.db
 async def test_a_holdout_item_is_kept(tmp_path, monkeypatch) -> None:
     h, root = await _v1(tmp_path, monkeypatch)
-    h.items[_truck(h)]['test_holdout'] = True
+    await h.person_holdout([_truck(h)])
     await h.run(h.request(_v2(root, [CAR]), map_all(h.registry, 'car')))
     assert _names(h) == ['car', 'truck']
 
@@ -229,8 +226,7 @@ async def test_a_holdout_item_is_kept(tmp_path, monkeypatch) -> None:
 @pytest.mark.db
 async def test_an_item_whose_regions_a_human_validated_is_kept(tmp_path, monkeypatch) -> None:
     h, root = await _v1(tmp_path, monkeypatch)
-    F = get_region_fields()
-    h.items[_truck(h)].update({F.validated: True, F.verifier: 'human'})
+    await h.person_region_status([_truck(h)], 'no_region_visible')
     await h.run(h.request(_v2(root, [CAR]), map_all(h.registry, 'car')))
     assert _names(h) == ['car', 'truck']
 

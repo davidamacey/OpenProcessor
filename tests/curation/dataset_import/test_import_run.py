@@ -50,8 +50,8 @@ async def test_import_maps_classes_by_name_not_index(tmp_path: Path, monkeypatch
         assert doc['class_validated'] is True
         assert doc['label_source'] == 'import'
         assert doc['import_ids'] == [store.import_id]
-        assert doc['pe_embedding']  # embedded by the shared index path
-        assert doc['embedding_state'] == 'embedded'
+    # embedded by the shared ingest path: every item has its vector row
+    assert h.embedded_items() == set(h.items)
 
 
 @pytest.mark.asyncio
@@ -75,6 +75,7 @@ async def test_reimport_never_overwrites_a_locked_human_label(tmp_path: Path, mo
     h = Harness(tmp_path, monkeypatch)
     h.registry.add('car')
     h.registry.add('truck')
+    bus = h.registry.add('bus')
     root = tmp_path / 'ds'
     write_yolo(
         root, names=['car', 'truck'], images={'a': ['0 0.3 0.3 0.2 0.2', '1 0.7 0.7 0.2 0.2']}
@@ -84,9 +85,7 @@ async def test_reimport_never_overwrites_a_locked_human_label(tmp_path: Path, mo
     car = _items_of(h, 'car')[0]
     cid = car['crop_id']
     # A human relabels the car as a bus.
-    h.items[cid].update(
-        {'class_id': 99, 'class_name': 'bus', 'class_source': 'human', 'label_source': 'human'}
-    )
+    await h.person_label([cid], 'bus')
     # A different dataset version over the same image (a new import key).
     root2 = tmp_path / 'ds2'
     write_yolo(
@@ -98,7 +97,7 @@ async def test_reimport_never_overwrites_a_locked_human_label(tmp_path: Path, mo
     # same bytes: the image dedups onto the first import's image doc
     store2, _ = await h.run(h.request(root2, mapping, name='v2'))
     after = h.items[cid]
-    assert (after['class_id'], after['class_name'], after['class_source']) == (99, 'bus', 'human')
+    assert (after['class_id'], after['class_name'], after['class_source']) == (bus, 'bus', 'human')
     assert store2.job.read()['report']['label_conflicts_locked'] == 1
 
 
@@ -128,10 +127,10 @@ async def test_first_validated_import_writes_region_boxes(tmp_path: Path, monkey
     assert parent[F.status] == 'detected'
     assert parent[F.validated] is True
     boxes = read_boxes(parent, F)
-    assert [(b.source, b.state, b.detector_version) for b in boxes] == [
-        ('import', 'accepted', store.import_id)
-    ]
-    assert parent[F.profile] == 'wheel_profile'
+    assert [(b.source, b.state) for b in boxes] == [('import', 'accepted')]
+    # the import's operation owns the box claim (the record names it there, not in a detector
+    # version); the region profile is the project's activation, not a column of the item
+    assert 'box_created' in h.claim_kinds(store.import_id)
 
 
 @pytest.mark.asyncio
