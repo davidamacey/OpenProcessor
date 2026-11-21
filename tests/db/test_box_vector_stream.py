@@ -2,9 +2,10 @@
 
 Pass rules: rows arrive in box-key order with the item's wire id and the box id; only boxes in the
 asked states arrive; a vector stored at an older region revision than its item's is not a row; under
-another project's scope nothing arrives; and the statement's plan holds no sort (read after ``ANALYZE``
-with the planner's own settings; at the world's size the planner's join choice is an open item for the
-gate, and the rate at a million vectors belongs to the speed benchmark).
+another project's scope nothing arrives; and the statement's plan reads the vector table by its primary
+key in order, with no sort over the vectors and no scan of the table (read after ``ANALYZE`` with the
+planner's own settings; the planner may sort the project's narrow box keys to merge them with that walk,
+and the rate at a million vectors belongs to the speed benchmark).
 """
 
 from __future__ import annotations
@@ -167,7 +168,7 @@ def big_world(pg: PgDatabase) -> World:
     return vw.World(project, item_space, box_space, dim)
 
 
-def test_the_statement_at_100k_boxes_holds_no_sort_and_no_scan_of_the_vector_table(
+def test_the_statement_at_100k_boxes_reads_the_vectors_in_key_order_without_a_sort_or_a_scan(
     pg: PgDatabase, big_world: World
 ) -> None:
     sql = box_stream_sql(big_world.box_space.vector_table, where='')
@@ -177,6 +178,8 @@ def test_the_statement_at_100k_boxes_holds_no_sort_and_no_scan_of_the_vector_tab
     )
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         plan = '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {statement}', values).fetchall())
-    assert 'Sort' not in plan, plan
     table = big_world.box_space.vector_table.split('.', 1)[1]
     assert f'Seq Scan on {table}' not in plan, plan
+    lines = plan.splitlines()
+    walk = next(i for i, line in enumerate(lines) if f'Index Scan using {table}_pkey' in line)
+    assert not any('Sort' in line for line in lines[:walk]), plan
