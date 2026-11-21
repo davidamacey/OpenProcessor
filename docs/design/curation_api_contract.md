@@ -1720,12 +1720,12 @@ scope and never as a silently different proposal.
 `POST /assist/runs/{run_id}/apply` (`AssistApplyRequest`: `class_name`,
 `label_source: "human"`, `allow_changed_scope` default `false`, `dry_run` default
 `true`) is the only path from a proposal to labels. It labels the scope's **current**
-members as a human would (validated, trainable), through the writer behind
-`PUT /crops/batch_label`, and leaves alone every member whose class is locked or
-validated and the holdout and ignored ones. The response has `selected` (members the
-class may be applied to), `skipped_locked`, `updated`, `updated_ids`, `conflicts` and
-`scope_now`. Refusals: `409 scope_changed` (under 90% of the scope is what the run saw;
-`allow_changed_scope` overrides), `409 class_not_in_registry` (`class_name` is matched by
+members as a person would (validated, trainable): one recorded label operation of
+`class_set` claims, the writer behind `PUT /crops/batch_label`, so the label wins over every
+opinion and the operation can be undone by id. It leaves alone every member whose class a person or
+a validated import set and the holdout ones. The response has `selected` (members the
+class may be applied to), `skipped_locked`, `updated`, `updated_ids` and `scope_now`. Refusals:
+`409 scope_changed` (under 90% of the scope is what the run saw; `allow_changed_scope` overrides), `409 class_not_in_registry` (`class_name` is matched by
 name; create the class first), `409 run_has_no_scope` (a bare selection or a filter run).
 
 - The frozen test holdout and human-ignored items are never sent. A scope
@@ -1771,7 +1771,7 @@ writes a cluster field.
 | PATCH | `/assist/loops/{loop_id}/budget` | `AssistLoopBudgetEdit` (`limits[]`) | `AssistLoopState`; raises or lowers live budget limits |
 | POST | `/assist/loops/{loop_id}/cancel` | | `AssistLoopState`; the loop stops after the requests in flight, what it wrote stays |
 | POST | `/assist/loops/{loop_id}/resume` | | `AssistLoopState` (`queued`); for an `interrupted`, `paused` or `cancelled` loop, or a `failed` one with `stop_reason` `vlm_failed` |
-| POST | `/assist/loops/{loop_id}/rollback` | `{node_paths: string[] \| null, dry_run: true}` | `{dry_run, matched, restored, kept_changed, conflicts}` |
+| POST | `/assist/loops/{loop_id}/rollback` | `{node_paths: string[] \| null, dry_run: true}` | `{dry_run, matched, restored, kept_changed}` |
 
 `AssistLoopRequest` (unknown keys are `422`; the defaults are the ones shown):
 

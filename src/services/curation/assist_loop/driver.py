@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 import httpx
-from opensearchpy.exceptions import OpenSearchException
+from sqlalchemy.exc import SQLAlchemyError
 
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
@@ -48,8 +48,7 @@ from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
-
+    from src.domain.embedding_spaces import ResolvedSpace
     from src.services.curation.assist_loop.audit import Auditor
     from src.services.curation.assist_loop.budget import LoopBudget
     from src.services.curation.assist_loop.evaluate import VlmAsker
@@ -64,7 +63,7 @@ RUN_ERRORS = (
     RuntimeError,
     ValueError,
     OSError,
-    OpenSearchException,
+    SQLAlchemyError,
     httpx.HTTPError,
     RequestRejectedError,
     VlmEndpointUnavailableError,
@@ -95,11 +94,10 @@ class LoopParams:
 
 @dataclass
 class LoopDeps:
-    opensearch: AsyncOpenSearch
     reader: RootReader
     asker: VlmAsker
-    embedding_field: str
-    """The vector field a split reads (the project's primary item space)."""
+    space: ResolvedSpace
+    """The space a split reads vectors from (the project's primary item space)."""
     auditor: Auditor | None = None
     """``None``: the audit is off (no audit endpoint), which the record states."""
 

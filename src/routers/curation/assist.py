@@ -19,7 +19,7 @@ from fastapi import Query, Response
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.routers.curation._api_error import api_error
-from src.routers.curation._common import OpenSearchDep, router
+from src.routers.curation._common import router
 from src.services.curation.assist.apply import apply_proposal
 from src.services.curation.assist.job import (
     cancel_run,
@@ -49,15 +49,14 @@ async def _state(session: Any, run_id: str) -> tuple[AssistRunState, list[str] |
 
 
 async def _with_scope(
-    opensearch: Any,
     state: AssistRunState,
     before: list[str] | None,
     *,
-    members: list[tuple[str, dict[str, Any]]] | None = None,
+    members: list[str] | None = None,
 ) -> AssistRunState:
     """``state`` as read: its scope against the members it resolved, and the proposal's
     class checked against the registry as it is now (the registry can change)."""
-    state.scope_now = await scope_now(opensearch, state.request, before=before, members=members)
+    state.scope_now = await scope_now(state.request, before=before, members=members)
     result = state.result
     if result is not None and result.proposal is not None and result.proposal.class_name:
         from src.services.classes.registry import get_class_registry
@@ -78,7 +77,6 @@ async def _with_scope(
 )
 async def create_assist_run(
     body: AssistRunRequest,
-    opensearch: OpenSearchDep,
     session: DbSessionDep,
     response: Response,
 ) -> AssistRunState:
@@ -93,7 +91,7 @@ async def create_assist_run(
     fails it if the endpoint or the pack changed in between. Class suggestions never
     overwrite a locked, validated or holdout item; attributes are stored apart from the
     labels."""
-    prepared = await prepare_run(opensearch, body)
+    prepared = await prepare_run(body)
     if body.dry_run:
         response.status_code = 200
         return AssistRunState(
@@ -104,12 +102,11 @@ async def create_assist_run(
         )
     if not prepared.scope.sampled_ids:
         raise api_error(422, 'invalid_request', 'the target selects no items the VLM may see')
-    return await start_run(session, current_project_id(), opensearch, prepared)
+    return await start_run(session, current_project_id(), prepared)
 
 
 @router.get('/assist/runs', response_model=AssistRunList)
 async def list_assist_runs(
-    opensearch: OpenSearchDep,
     session: DbSessionDep,
     cluster_uid: Annotated[uuid.UUID | None, Query()] = None,
     limit: Annotated[int, Query(ge=1, le=100)] = 20,
@@ -124,35 +121,31 @@ async def list_assist_runs(
         flt = getattr(run.request.target, 'context', None) or run.request.target
         key = getattr(flt, 'cluster_uid', None)
         if key not in shared:
-            shared[key] = await current_members(opensearch, run.request)
-        out.append(await _with_scope(opensearch, run, before, members=shared[key]))
+            shared[key] = await current_members(run.request)
+        out.append(await _with_scope(run, before, members=shared[key]))
     return AssistRunList(runs=out)
 
 
 @router.get('/assist/runs/{run_id}', response_model=AssistRunState)
-async def get_assist_run(
-    run_id: str, opensearch: OpenSearchDep, session: DbSessionDep
-) -> AssistRunState:
+async def get_assist_run(run_id: str, session: DbSessionDep) -> AssistRunState:
     """The state of one run: progress while it runs, ``result`` (with the cluster
     proposal) when it ends, and ``scope_now`` for a run with a cluster scope."""
     state, before = await _state(session, run_id)
-    return await _with_scope(opensearch, state, before)
+    return await _with_scope(state, before)
 
 
 @router.post('/assist/runs/{run_id}/cancel', response_model=AssistRunState)
-async def cancel_assist_run(
-    run_id: str, opensearch: OpenSearchDep, session: DbSessionDep
-) -> AssistRunState:
+async def cancel_assist_run(run_id: str, session: DbSessionDep) -> AssistRunState:
     """Ask a live run to stop after its current chunk; what it wrote stays."""
     await _state(session, run_id)
     await cancel_run(session, run_id)
     state, before = await _state(session, run_id)
-    return await _with_scope(opensearch, state, before)
+    return await _with_scope(state, before)
 
 
 @router.post('/assist/runs/{run_id}/apply', response_model=AssistApplyResponse)
 async def apply_assist_run(
-    run_id: str, body: AssistApplyRequest, opensearch: OpenSearchDep, session: DbSessionDep
+    run_id: str, body: AssistApplyRequest, session: DbSessionDep
 ) -> AssistApplyResponse:
     """Label the scope's current members with ``class_name`` as a human would
     (validated, trainable), through the same writer as ``PUT /crops/batch_label``.
@@ -163,4 +156,4 @@ async def apply_assist_run(
     ``class_not_in_registry`` (matched by name) and ``run_has_no_scope`` (a bare
     selection or a filter run)."""
     state, before = await _state(session, run_id)
-    return await apply_proposal(opensearch, run_id, state, body, before=before)
+    return await apply_proposal(run_id, state, body, before=before)

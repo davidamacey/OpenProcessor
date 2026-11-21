@@ -221,7 +221,6 @@ def register(stub, *, apply_refusal=None, listed=None):
             'skipped_locked': 32,
             'updated': 0 if dry else 380,
             'updated_ids': [],
-            'conflicts': [],
             'scope_now': {'count': 412, 'overlap': 412, 'jaccard': 1.0, 'changed': False},
         }
 

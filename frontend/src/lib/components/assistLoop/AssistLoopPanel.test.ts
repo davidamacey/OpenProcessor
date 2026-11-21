@@ -285,7 +285,6 @@ describe('AssistLoopPanel', () => {
       matched: 267,
       restored: 260,
       kept_changed: 7,
-      conflicts: 0,
     }));
     await render(loopDeps({ rollback }));
     await settle();

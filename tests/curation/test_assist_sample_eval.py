@@ -38,7 +38,7 @@ class _Recorder:
         self.peak = 0
         self.delay = delay
 
-    async def process_chunk(self, _os: Any, _ctx: Any, ids: list[str], **kw: Any) -> ChunkOutcome:
+    async def process_chunk(self, _ctx: Any, ids: list[str], **kw: Any) -> ChunkOutcome:
         assert kw['classify'] is True
         assert kw['attributes'] is False
         self.calls.append(list(ids))
@@ -64,7 +64,7 @@ def _ask(ids: list[str], **kw: Any) -> Any:
         'meta': META,
         'semaphore': asyncio.Semaphore(4),
     }
-    return ask_sample(None, None, ids, **{**options, **kw})  # type: ignore[arg-type]
+    return ask_sample(None, ids, **{**options, **kw})  # type: ignore[arg-type]
 
 
 async def test_chunks_by_images_per_call_and_sums_the_outcomes(recorder: _Recorder) -> None:

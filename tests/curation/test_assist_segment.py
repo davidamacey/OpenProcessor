@@ -33,7 +33,9 @@ def world(
     readable_crops: None,
     monkeypatch: pytest.MonkeyPatch,
     tmp_path: Any,
+    doc_seams: Any,
 ) -> Any:
+    stack.seams = doc_seams
     monkeypatch.setenv('OP_STATE_DIR', str(tmp_path / 'state'))
     monkeypatch.setattr('src.services.curation.assist.segment.POLL_S', 0.05)
     return stack
@@ -51,11 +53,13 @@ def _activate(stack: Any, **profile: Any) -> None:
 def _seed(stack: Any, crop_id: str, **doc: Any) -> None:
     stack.seed(
         crop_id,
-        cluster_uid=CLUSTER,
-        class_source='item_model',
-        updated_at='2026-10-01T00:00:00+00:00',
-        **{F.status: 'detection_failed'},
-        **doc,
+        **{
+            'cluster_uid': CLUSTER,
+            'class_source': 'item_model',
+            'updated_at': '2026-10-01T00:00:00+00:00',
+            F.status: 'detection_failed',
+            **doc,
+        },
     )
 
 
@@ -186,7 +190,7 @@ def test_segment_requeues_with_the_choice_waits_and_completes(world: Any) -> Non
     _seed(
         world,
         'locked',
-        **{F.validated: True, F.verifier: 'human'},
+        **{F.validated: True, F.verifier: 'human', F.status: 'detected'},
     )
     stop = threading.Event()
     with world.client:

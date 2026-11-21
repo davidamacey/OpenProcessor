@@ -8,12 +8,16 @@ overlap (:func:`membership_overlap`), never by trusting the cluster across a new
 from __future__ import annotations
 
 import hashlib
+import uuid
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-from src.config.curation_accessors import items_index
 from src.domain.assist_sampling import MAX_ASSIST_ITEMS, representative_size, stratified_sample
 from src.domain.item_filter import ItemFilter
+from src.domain.wire_ids import to_wire
+from src.services.curation.assist import member_reads
+from src.services.curation.assist.box_rows import read_item_boxes
+from src.services.curation.assist.class_locks import split_by_class_lock
 from src.services.curation.assist.models import (
     AssistRunRequest,
     AssistTarget,
@@ -23,22 +27,9 @@ from src.services.curation.assist.models import (
     FilterTarget,
     SkippedCounts,
 )
-from src.services.curation.class_write_guard import class_write_locked
-from src.services.curation.image_join import resolve_filter_join
-from src.services.curation.item_filter import item_filter_clauses, visibility_clauses
 from src.services.curation.item_selection import MAX_SELECTION_SCAN
-from src.services.curation.reprocess_targets import items_by_terms, scan_items
-from src.services.embedding_spaces.readers import item_write_fields
+from src.services.curation.region_verify import box_is_owned
 from src.services.rejections import rejection
-
-
-if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
-
-    from src.services.curation.image_join import ImageJoin
-    from src.services.embedding_spaces.readers import WriteFields
-
-_INCLUDES = ['test_holdout', 'class_excluded', 'class_source', 'class_validated']
 
 
 @dataclass
@@ -90,132 +81,68 @@ def proposal_scope(target: AssistTarget) -> ItemFilter | None:
     return None
 
 
-def _base_query(
-    flt: ItemFilter, embedding: WriteFields, join: ImageJoin | None, *extra: dict[str, Any]
-) -> dict[str, Any]:
+async def filter_members(flt: ItemFilter, *, label: str) -> tuple[list[str], SkippedCounts]:
+    """The visible members of ``flt`` and what the run leaves out. Refuses 404 ``not_found`` (the
+    filter selects nothing), 422 ``assist_too_large`` or ``invalid_request``."""
     try:
-        clauses = [*item_filter_clauses(flt, embedding=embedding, image_join=join), *extra]
-    except ValueError as exc:
-        raise rejection(422, 'invalid_request', str(exc)) from exc
-    return {'bool': {'filter': clauses}} if clauses else {'match_all': {}}
-
-
-async def _count(opensearch: AsyncOpenSearch, query: dict[str, Any]) -> int:
-    resp = await opensearch.count(index=items_index(), body={'query': query})
-    return int(resp.get('count', 0))
-
-
-async def filter_members(
-    opensearch: AsyncOpenSearch, flt: ItemFilter, *, label: str
-) -> tuple[list[tuple[str, dict[str, Any]]], SkippedCounts]:
-    embedding = await item_write_fields()
-    join = await resolve_filter_join(opensearch, flt)
-    if join is not None and join.truncated:
-        raise rejection(
-            422,
-            'assist_too_large',
-            f'{label} names more images than one run can join; narrow the area or group',
-        )
-    total = await _count(opensearch, _base_query(flt, embedding, join))
-    if total == 0:
-        raise rejection(404, 'not_found', f'{label} selects no items')
-    holdout = await _count(
-        opensearch, _base_query(flt, embedding, join, {'term': {'test_holdout': True}})
-    )
-    excluded = await _count(
-        opensearch,
-        _base_query(
-            flt,
-            embedding,
-            join,
-            {'term': {'class_excluded': True}},
-            {'bool': {'must_not': {'term': {'test_holdout': True}}}},
-        ),
-    )
-    visible = _base_query(
-        flt, embedding, join, *visibility_clauses(include_test=False, include_excluded=False)
-    )
-    found = await scan_items(
-        opensearch,
-        visible,
-        index=items_index(),
-        includes=_INCLUDES,
-        max_docs=MAX_SELECTION_SCAN + 1,
-    )
-    if len(found) > MAX_SELECTION_SCAN:
+        found = await member_reads.filter_members(flt)
+    except member_reads.TooManyMembersError:
         raise rejection(
             422, 'assist_too_large', f'{label} matches more than {MAX_SELECTION_SCAN} items'
-        )
-    return found, SkippedCounts(holdout=holdout, excluded=excluded)
+        ) from None
+    except member_reads.CountTimedOutError as exc:
+        raise rejection(422, 'assist_too_large', f'{label}: {exc}') from exc
+    except ValueError as exc:
+        raise rejection(422, 'invalid_request', str(exc)) from exc
+    if found.named == 0:
+        raise rejection(404, 'not_found', f'{label} selects no items')
+    return found.ids, SkippedCounts(holdout=found.holdout, excluded=found.excluded)
 
 
-async def _crop_members(
-    opensearch: AsyncOpenSearch, target: CropsTarget
-) -> tuple[list[tuple[str, dict[str, Any]]], SkippedCounts]:
-    wanted = list(dict.fromkeys(target.crop_ids))
-    found = await items_by_terms(
-        opensearch, 'crop_id', wanted, index=items_index(), includes=_INCLUDES
-    )
-    by_id = dict(found)
-    ordered = [(cid, by_id[cid]) for cid in wanted if cid in by_id]
-    holdout = sum(1 for _, s in ordered if s.get('test_holdout'))
-    excluded = sum(1 for _, s in ordered if s.get('class_excluded') and not s.get('test_holdout'))
-    visible = [
-        (cid, s) for cid, s in ordered if not s.get('test_holdout') and not s.get('class_excluded')
-    ]
-    return visible, SkippedCounts(
-        holdout=holdout, excluded=excluded, not_found=len(wanted) - len(ordered)
+async def _crop_members(target: CropsTarget) -> tuple[list[str], SkippedCounts]:
+    found = await member_reads.crop_members(list(dict.fromkeys(target.crop_ids)))
+    return found.ids, SkippedCounts(
+        holdout=found.holdout, excluded=found.excluded, not_found=found.not_found
     )
 
 
 async def _box_members(
-    opensearch: AsyncOpenSearch, target: BoxesTarget
-) -> tuple[list[tuple[str, dict[str, Any]]], SkippedCounts, dict[str, list[str]]]:
-    from src.clients.occ_locks import is_locked_box
-    from src.config.region_fields import get_region_fields
-    from src.domain.region_boxes import read_boxes
-
-    F = get_region_fields()
+    target: BoxesTarget,
+) -> tuple[list[str], SkippedCounts, dict[str, list[str]]]:
     wanted: dict[str, list[str]] = {}
     for ref in target.boxes:
-        ids = wanted.setdefault(ref.crop_id, [])
+        ids = wanted.setdefault(_wire(ref.crop_id), [])
         if ref.box_id not in ids:
             ids.append(ref.box_id)
-    found = await items_by_terms(
-        opensearch, 'crop_id', list(wanted), index=items_index(), includes=[*_INCLUDES, F.boxes]
-    )
-    by_id = dict(found)
-    holdout = excluded = box_not_found = box_locked = 0
-    members: list[tuple[str, dict[str, Any]]] = []
+    found = await member_reads.crop_members(list(wanted))
+    boxes = await read_item_boxes(list(found.keys.values()))
     valid: dict[str, list[str]] = {}
-    for cid, named in wanted.items():
-        source = by_id.get(cid)
-        if source is None:
-            continue
-        if source.get('test_holdout'):
-            holdout += 1
-            continue
-        if source.get('class_excluded'):
-            excluded += 1
-            continue
-        stored = {b.box_id: b for b in read_boxes(source, F)}
-        valid[cid] = [b for b in named if b in stored]
-        box_not_found += len(named) - len(valid[cid])
-        box_locked += sum(1 for b in valid[cid] if is_locked_box(stored[b]))
-        members.append((cid, source))
+    box_not_found = box_locked = 0
+    for crop_id in found.ids:
+        stored = {b.box_id: b for b in boxes.get(found.keys[crop_id], [])}
+        valid[crop_id] = [b for b in wanted[crop_id] if b in stored]
+        box_not_found += len(wanted[crop_id]) - len(valid[crop_id])
+        box_locked += sum(1 for b in valid[crop_id] if box_is_owned(stored[b]))
     skipped = SkippedCounts(
-        not_found=len(wanted) - len(by_id),
-        holdout=holdout,
-        excluded=excluded,
+        not_found=found.not_found,
+        holdout=found.holdout,
+        excluded=found.excluded,
         box_not_found=box_not_found,
         box_locked=box_locked,
     )
-    return members, skipped, valid
+    return found.ids, skipped, valid
 
 
-def _sample(request: AssistRunRequest, members: list[tuple[str, dict[str, Any]]]) -> list[str]:
+def _wire(raw: str) -> str:
+    """The wire id of ``raw`` when it is a UUID in either form; anything else names no item."""
+    try:
+        return to_wire(uuid.UUID(raw))
+    except ValueError:
+        return raw
+
+
+def _sample(request: AssistRunRequest, ids: list[str]) -> list[str]:
     sample = request.sample
-    ids = [cid for cid, _ in members]
     if sample.mode == 'all':
         if len(ids) > MAX_ASSIST_ITEMS:
             raise rejection(
@@ -230,34 +157,32 @@ def _sample(request: AssistRunRequest, members: list[tuple[str, dict[str, Any]]]
     return stratified_sample({'': ids}, k, seed=sample.seed)
 
 
-async def resolve_scope(opensearch: AsyncOpenSearch, request: AssistRunRequest) -> ScopeResolution:
+async def resolve_scope(request: AssistRunRequest) -> ScopeResolution:
     """The members, skipped counts, digest and sample of ``request``'s target.
     Raises a structured refusal: 404 ``not_found`` (an empty cluster), 422
     ``assist_too_large`` or ``invalid_request``."""
     target = request.target
     box_ids: dict[str, list[str]] | None = None
     if isinstance(target, BoxesTarget):
-        members, skipped, box_ids = await _box_members(opensearch, target)
+        members, skipped, box_ids = await _box_members(target)
     elif isinstance(target, CropsTarget):
-        members, skipped = await _crop_members(opensearch, target)
+        members, skipped = await _crop_members(target)
     else:
         label = (
             f'cluster {target.cluster_uid}' if isinstance(target, ClusterTarget) else 'the filter'
         )
-        members, skipped = await filter_members(opensearch, scope_filter(target), label=label)
+        members, skipped = await filter_members(scope_filter(target), label=label)
     sampled = _sample(request, members)
-    sampled_set = set(sampled)
-    locked = {cid for cid, s in members if cid in sampled_set and class_write_locked(s)}
+    _open, locked = await split_by_class_lock(sampled)
     skipped.class_locked = len(locked)
-    ids = [cid for cid, _ in members]
     return ScopeResolution(
-        members=ids,
-        digest=membership_digest(ids),
+        members=members,
+        digest=membership_digest(members),
         skipped=skipped,
         sampled_ids=sampled,
         seed=request.sample.seed,
         box_ids=box_ids,
-        class_locked_ids=locked,
+        class_locked_ids=set(locked),
     )
 
 

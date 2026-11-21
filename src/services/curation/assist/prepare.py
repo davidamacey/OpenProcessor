@@ -23,8 +23,6 @@ from src.services.rejections import rejection
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
-
     from src.services.labeling.vlm_prompts import PromptPack
 
 
@@ -159,9 +157,9 @@ async def _resolve_inputs(
     return pack_name, pack_revision, pack, vlm
 
 
-async def prepare_run(opensearch: AsyncOpenSearch, request: AssistRunRequest) -> PreparedRun:
+async def prepare_run(request: AssistRunRequest) -> PreparedRun:
     pack_name, pack_revision, pack, vlm = await _resolve_inputs(request)
-    scope = await resolve_scope(opensearch, request)
+    scope = await resolve_scope(request)
     return PreparedRun(
         request=request,
         scope=scope,

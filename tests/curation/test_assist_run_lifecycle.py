@@ -16,7 +16,7 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('readable_crops')]
 
 
 @pytest.fixture(autouse=True)
-def _queue(assist_queue: Any) -> None:
+def _queue(assist_queue: Any, doc_seams: Any) -> None:
     """Every test starts its runs through the queue, with a stand-in worker."""
 
 

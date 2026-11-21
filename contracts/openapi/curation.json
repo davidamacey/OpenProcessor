@@ -753,49 +753,6 @@
         "title": "AppliedRuntime",
         "type": "object"
       },
-      "ApplyConflict": {
-        "properties": {
-          "crop_id": {
-            "title": "Crop Id",
-            "type": "string"
-          },
-          "current_source": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Current Source"
-          }
-        },
-        "required": [
-          "crop_id"
-        ],
-        "title": "ApplyConflict",
-        "type": "object"
-      },
-      "ApplyFailure": {
-        "description": "An item the write errored on (not a concurrent edit): ``reason`` is ``write_failed``.",
-        "properties": {
-          "crop_id": {
-            "title": "Crop Id",
-            "type": "string"
-          },
-          "reason": {
-            "title": "Reason",
-            "type": "string"
-          }
-        },
-        "required": [
-          "crop_id",
-          "reason"
-        ],
-        "title": "ApplyFailure",
-        "type": "object"
-      },
       "ArchiveRequest": {
         "properties": {
           "expected_revision": {
@@ -827,11 +784,8 @@
             "type": "boolean"
           },
           "label_source": {
+            "const": "human",
             "default": "human",
-            "enum": [
-              "human",
-              "propagated"
-            ],
             "title": "Label Source",
             "type": "string"
           }
@@ -848,23 +802,9 @@
             "title": "Class Name",
             "type": "string"
           },
-          "conflicts": {
-            "items": {
-              "$ref": "#/components/schemas/ApplyConflict"
-            },
-            "title": "Conflicts",
-            "type": "array"
-          },
           "dry_run": {
             "title": "Dry Run",
             "type": "boolean"
-          },
-          "failed": {
-            "items": {
-              "$ref": "#/components/schemas/ApplyFailure"
-            },
-            "title": "Failed",
-            "type": "array"
           },
           "scope_now": {
             "$ref": "#/components/schemas/ScopeNow"
@@ -21678,10 +21618,6 @@
       },
       "LoopRollbackResponse": {
         "properties": {
-          "conflicts": {
-            "title": "Conflicts",
-            "type": "integer"
-          },
           "dry_run": {
             "title": "Dry Run",
             "type": "boolean"
@@ -21706,8 +21642,7 @@
           "dry_run",
           "matched",
           "restored",
-          "kept_changed",
-          "conflicts"
+          "kept_changed"
         ],
         "title": "LoopRollbackResponse",
         "type": "object"

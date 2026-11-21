@@ -57,8 +57,7 @@
       </p>
       <p class="mt-1 text-fg-2">
         {formatCount(ctl.rollbackPlan.kept_changed)} were changed since the loop wrote them
-        and stay as they are ({formatCount(ctl.rollbackPlan.conflicts)} conflicts). Answers
-        the VLM gave directly are kept.
+        and stay as they are. Answers the VLM gave directly are kept.
       </p>
       <div class="mt-2 flex gap-2">
         <button
@@ -85,8 +84,7 @@
   {#if ctl.rollbackResult}
     <p class="text-fg-2" role="status" data-testid="loop-rollback-result">
       Rolled back: {formatCount(ctl.rollbackResult.restored)} restored,
-      {formatCount(ctl.rollbackResult.kept_changed)} kept because they changed since,
-      {formatCount(ctl.rollbackResult.conflicts)} conflicts.
+      {formatCount(ctl.rollbackResult.kept_changed)} kept because they changed since.
     </p>
   {/if}
 </section>
