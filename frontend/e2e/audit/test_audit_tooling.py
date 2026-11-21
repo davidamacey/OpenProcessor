@@ -109,6 +109,16 @@ def test_a_full_width_scroller_is_not_a_page_that_scrolls_sideways(page):
     assert collect_controls.inspect_page(page)['wide_containers']
 
 
+def test_a_checkbox_inside_a_wide_label_has_the_labels_target(page):
+    # Pressing the words toggles the box, so the target is the label, not the 13 px square.
+    labelled = (
+        '<label style="display:flex;width:200px;height:32px"><input type="checkbox"> Show</label>'
+    )
+    assert not any('under 24' in f for f in failures_of(page, labelled))
+    bare = '<input type="checkbox" aria-label="Show" style="width:13px;height:13px">'
+    assert any('under 24' in f for f in failures_of(page, bare))
+
+
 def test_a_clean_page_reports_nothing(page):
     assert failures_of(page, CLEAN) == []
     assert failures_of(page, CLEAN, 430) == []

@@ -96,7 +96,11 @@ INSPECT_JS = """
   };
   const controls = [...document.querySelectorAll(SELECTOR)].filter(visible).map((el, index) => {
     el.setAttribute('data-audit-id', String(index));
-    const r = el.getBoundingClientRect();
+    const own = el.getBoundingClientRect();
+    // Pressing a field's label presses the field, so the target is the larger of the two boxes.
+    const wrap = el.labels && el.labels[0] && visible(el.labels[0])
+      ? el.labels[0].getBoundingClientRect() : own;
+    const r = wrap.width * wrap.height > own.width * own.height ? wrap : own;
     const cs = getComputedStyle(el);
     const label = labelOf(el);
     return {
