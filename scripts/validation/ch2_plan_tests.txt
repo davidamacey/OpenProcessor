@@ -35,3 +35,4 @@ tests/db/test_field_presence_plans.py
 tests/db/test_refresh_reads_plans.py
 tests/db/test_rerun_plans.py
 tests/db/test_label_op_reads_plans.py
+tests/db/test_policy_preview_plans.py

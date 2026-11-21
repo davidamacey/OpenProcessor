@@ -1,4 +1,4 @@
-"""What the readers ask the registry for: the item vector field, the write fields, the excludes."""
+"""What the readers ask the registry for: the item vector field, the excludes."""
 
 from __future__ import annotations
 
@@ -13,19 +13,12 @@ from src.services.embedding_spaces import readers
 @pytest.mark.asyncio
 async def test_the_default_project_reads_the_zero_six_fields() -> None:
     assert await readers.item_vector_field() == 'pe_embedding'
-    fields = await readers.item_write_fields()
-    assert (fields.vector_field, fields.state_field) == ('pe_embedding', 'embedding_state')
 
 
 @pytest.mark.asyncio
 async def test_a_flipped_primary_moves_every_reader_to_the_new_field(embedding_registry) -> None:
     embedding_registry.add(new_space(Target.ITEM, 'mobileclip2_s2'), primary=True)
     assert await readers.item_vector_field() == 'vec_mobileclip2_s2_v1'
-    fields = await readers.item_write_fields()
-    assert (fields.vector_field, fields.state_field) == (
-        'vec_mobileclip2_s2_v1',
-        'vec_mobileclip2_s2_v1_state',
-    )
 
 
 @pytest.mark.asyncio
