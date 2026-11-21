@@ -2,7 +2,7 @@
 
 Items: every embedded item that is not confidently labelled, validated or shelved (a run
 re-clusters the whole pool and identities are carried over by member overlap). Region boxes: the
-accepted, vectored boxes (``region_box_rows.scroll_box_rows``), keyed ``crop_id:box_id``.
+proposed or accepted, vectored boxes (``vector_stream.stream_box_vectors``), keyed ``crop_id:box_id``.
 The vector field is the one the embedding registry resolved for the project, never an env value.
 """
 

@@ -222,16 +222,15 @@ def test_an_unknown_status_is_400(client: TestClient) -> None:
     assert client.get(f'{BASE}/regions', params={'status': 'bogus'}).status_code == 400
 
 
-def test_a_box_cluster_filter_is_refused_until_the_clusters_family_moves(
+def test_a_box_cluster_filter_reaches_the_page_as_a_box_filter(
     client: TestClient, script: _Script
 ) -> None:
-    resp = client.get(
-        f'{BASE}/regions', params={'cluster_uid': '00000000-0000-0000-0000-000000000007'}
-    )
+    uid = '00000000-0000-0000-0000-000000000007'
 
-    assert resp.status_code == 400, resp.text
-    assert 'not available yet' in resp.json()['detail']
-    assert script.calls == []
+    resp = client.get(f'{BASE}/regions', params={'cluster_uid': uid})
+
+    assert resp.status_code == 200, resp.text
+    assert script.calls[-1]['box'].cluster_uid == uid
 
 
 @pytest.mark.parametrize('query', ['ab', 'a-b', ' x '])
