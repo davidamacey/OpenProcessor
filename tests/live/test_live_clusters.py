@@ -12,7 +12,7 @@ from typing import Any
 
 import pytest
 
-from .conftest import INDEXES, cohort_cluster_uid, refresh, search, wait_for_state, wait_job
+from .conftest import INDEXES, cohort_cluster_uid, refresh, wait_for_state, wait_job
 
 
 pytestmark = pytest.mark.live
@@ -21,40 +21,30 @@ pytestmark = pytest.mark.live
 LIVE_STATES = ('queued', 'running', 'cancelling')
 
 
-def _region_box_clusters(
-    opensearch: Any, box_filter: dict[str, Any] | None = None
-) -> dict[str, int]:
-    """Boxes per ``cluster_uid`` of the serving region-box partition: a nested terms aggregation,
-    so each BOX counts once (an item with two boxes in one cluster contributes two)."""
-    inner: dict[str, Any] = {'terms': {'field': 'region_boxes.cluster_uid', 'size': 50}}
-    agg: dict[str, Any] = {'boxes': {'nested': {'path': 'region_boxes'}, 'aggs': {'uid': inner}}}
-    if box_filter is not None:
-        agg = {
-            'boxes': {
-                'nested': {'path': 'region_boxes'},
-                'aggs': {'scoped': {'filter': box_filter, 'aggs': {'uid': inner}}},
-            }
-        }
-    resp = search(opensearch, INDEXES['items'], {'size': 0, 'aggs': agg})['aggregations']['boxes']
-    buckets = (resp['scoped'] if box_filter is not None else resp)['uid']['buckets']
-    return {b['key']: b['doc_count'] for b in buckets}
+GOOD_BOX_STATES = ('proposed', 'accepted')
 
 
-def _boxes_in_state(opensearch: Any, state: str) -> int:
-    resp = search(
-        opensearch,
-        INDEXES['items'],
-        {
-            'size': 0,
-            'aggs': {
-                'boxes': {
-                    'nested': {'path': 'region_boxes'},
-                    'aggs': {'s': {'filter': {'term': {'region_boxes.state': state}}}},
-                }
-            },
-        },
+def _region_cards(api_client: Any) -> list[dict[str, Any]]:
+    resp = api_client.get('/regions/clusters', params={'max_clusters': 2000, 'per_cluster': 2})
+    assert resp.status_code == 200, resp.text
+    return resp.json()['clusters']
+
+
+def _boxes_in(api_client: Any, uid: str, state: str) -> int:
+    """Rows (boxes) of one state in one cluster of the serving region-box partition, asked of the
+    row list the same record serves (an item with two boxes in a cluster contributes two)."""
+    resp = api_client.get(
+        '/regions',
+        params={'cluster_uid': uid, 'box_state': state, 'limit': 1, 'include_test': True},
     )
-    return int(resp['aggregations']['boxes']['s']['doc_count'])
+    assert resp.status_code == 200, resp.text
+    return int(resp.json()['total_rows'])
+
+
+def _boxes_in_state(api_client: Any, state: str) -> int:
+    resp = api_client.get('/regions', params={'box_state': state, 'limit': 1, 'include_test': True})
+    assert resp.status_code == 200, resp.text
+    return int(resp.json()['total_rows'])
 
 
 def test_cluster_cards_report_agreement_and_unlabeled(api_client: Any, opensearch: Any) -> None:
@@ -81,7 +71,7 @@ def test_cluster_cards_report_agreement_and_unlabeled(api_client: Any, opensearc
 # ---------------------------------------------------------------------------
 
 
-def test_region_clustering_partitions_the_region_pool(api_client: Any, opensearch: Any) -> None:
+def test_region_clustering_partitions_the_region_pool(api_client: Any) -> None:
     started = api_client.post('/clusters/runs', json={'target': 'region_box'})
     assert started.status_code == 202, started.text
     run = wait_job(api_client, started.json()['job_id'], timeout=300.0)
@@ -107,25 +97,27 @@ def test_region_clustering_partitions_the_region_pool(api_client: Any, opensearc
     projected = wait_job(api_client, activation.json()['job_id'], timeout=300.0)
     assert projected['status'] == 'completed', projected
 
-    refresh(opensearch, INDEXES['items'])
-    assigned = _region_box_clusters(opensearch)
-    assert len(assigned) == result['n_clusters'], assigned
-    assert sum(assigned.values()) == result['n_items'], assigned
+    cards = _region_cards(api_client)
+    assert len(cards) == result['n_clusters'], cards
+    assert sum(c['box_count'] for c in cards) == result['n_items'], cards
     # Only proposed and accepted boxes are clustered: a false-positive box is never placed.
-    false_positive = {'term': {'region_boxes.state': 'false_positive'}}
-    assert _boxes_in_state(opensearch, 'false_positive') >= 1, 'the seed holds false-positive boxes'
-    assert _region_box_clusters(opensearch, false_positive) == {}
+    assert _boxes_in_state(api_client, 'false_positive') >= 1, 'the seed holds false-positive boxes'
+    assert all(_boxes_in(api_client, c['cluster_uid'], 'false_positive') == 0 for c in cards)
 
 
-def test_region_cluster_cards_list_the_serving_clusters(api_client: Any, opensearch: Any) -> None:
+def test_region_cluster_cards_list_the_serving_clusters(api_client: Any) -> None:
     resp = api_client.get('/regions/clusters', params={'max_clusters': 50, 'per_cluster': 2})
     assert resp.status_code == 200, resp.text
     clusters = resp.json()['clusters']
     assert clusters, resp.text
-    # Cards are the clusters of the serving partition, largest first, identified by cluster_uid.
-    assert {c['cluster_uid'] for c in clusters} == set(_region_box_clusters(opensearch))
-    sizes = [c['box_count'] for c in clusters]
+    # Cards are the clusters of the serving partition, largest first (items, then the cluster id),
+    # and each card's boxes are the proposed and accepted boxes the row list places in the cluster.
+    sizes = [c['size'] for c in clusters]
     assert sizes == sorted(sizes, reverse=True), sizes
+    for card in clusters:
+        in_cluster = sum(_boxes_in(api_client, card['cluster_uid'], s) for s in GOOD_BOX_STATES)
+        assert card['box_count'] == in_cluster, card
+        assert card['size'] <= card['box_count'], card
     assert all(c['representative_crop_ids'] for c in clusters)
 
 
