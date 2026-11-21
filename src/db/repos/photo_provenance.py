@@ -21,7 +21,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.photos import PhotoProvenance
 from src.db.repos.upserts import any_of
-from src.domain.wire_ids import to_uuid
+from src.domain.wire_ids import to_uuid, to_wire
 
 
 if TYPE_CHECKING:
@@ -111,21 +111,28 @@ def import_provenance_statement(
 
 
 def provenance_of_photos_statement(
-    project_id: uuid.UUID, photo_keys: Sequence[int], kind: str
+    project_id: uuid.UUID, photo_keys: Sequence[int], *, kinds: tuple[str, ...]
 ) -> Select[*tuple[Any, ...]]:
-    """The ``kind`` rows of the photos, by set: ``uq_photo_provenance_source`` (``photo_key``
-    leads)."""
+    """The rows of the given ``kinds`` of the photos, by set: ``uq_photo_provenance_source``
+    (``photo_key`` leads). ``kinds`` is keyword-only and a tuple: a bare string would be read as a
+    list of characters."""
+    if isinstance(kinds, str) or not kinds:
+        raise TypeError(f'kinds is a non-empty tuple of kind names, got {kinds!r}')
     return (
         select(
             PhotoProvenance.photo_key,
+            PhotoProvenance.kind,
             PhotoProvenance.import_id,
             PhotoProvenance.origin_project_slug,
             PhotoProvenance.origin_image_id,
+            PhotoProvenance.dataset_split,
+            PhotoProvenance.label_state,
+            PhotoProvenance.negative_for,
         )
         .where(
             PhotoProvenance.project_id == project_id,
             any_of(PhotoProvenance.photo_key, sorted(set(photo_keys))),
-            PhotoProvenance.kind == kind,
+            PhotoProvenance.kind.in_(kinds),
         )
         .order_by(PhotoProvenance.photo_key, PhotoProvenance.provenance_key)
     )
@@ -143,14 +150,21 @@ def item_wire_provenance_statement(photo_keys: Sequence[int]) -> Select[*tuple[A
     )
 
 
-async def combined_photo_keys(
+async def combined_origins(
     session: AsyncSession, project_id: uuid.UUID, photo_keys: Sequence[int]
-) -> set[int]:
-    """Which of the photos a combine has already copied here (the copy's duplicate check)."""
+) -> set[tuple[int, str, str]]:
+    """The ``(photo_key, origin slug, origin image id)`` of every combine row of the photos: what
+    tells a replayed source's photo from a duplicate of another source's (the copy's check)."""
     if not photo_keys:
         return set()
-    rows = await session.execute(provenance_of_photos_statement(project_id, photo_keys, 'combine'))
-    return {r.photo_key for r in rows}
+    rows = await session.execute(
+        provenance_of_photos_statement(project_id, photo_keys, kinds=('combine',))
+    )
+    return {
+        (r.photo_key, r.origin_project_slug, to_wire(r.origin_image_id))
+        for r in rows
+        if r.origin_project_slug is not None and r.origin_image_id is not None
+    }
 
 
 async def delete_import_provenance(

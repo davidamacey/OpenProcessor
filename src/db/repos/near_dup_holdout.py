@@ -87,6 +87,13 @@ _COHORT_SQL = text(
     'ORDER BY item_key LIMIT :limit'
 )
 
+# A combine's recompute freezes every validated item of the target, whoever validated it
+_ANY_VALIDATED_COHORT_SQL = text(
+    'SELECT item_key, coalesce(class_id, :no_class) AS class_id, crop_id FROM item_state '
+    'WHERE project_id = :project AND item_key > :after AND class_validated '
+    'ORDER BY item_key LIMIT :limit'
+)
+
 _HOLDOUT_TOTAL_SQL = text(
     'SELECT coalesce(sum(n) FILTER (WHERE holdout), 0)::bigint '
     'FROM sum_items_now WHERE project_id = :project'
@@ -101,12 +108,18 @@ class CohortRow:
 
 
 async def cohort_page(
-    session: AsyncSession, project_id: uuid.UUID, *, after: int, limit: int = COHORT_PAGE
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    *,
+    after: int,
+    limit: int = COHORT_PAGE,
+    human_only: bool = True,
 ) -> list[CohortRow]:
     """The freeze cohort (human-validated items; no class is the :data:`NO_CLASS_STRATUM`) after item key ``after``, by
-    ``pk_item_state`` in key order: the freeze reads it in pages, never all at once."""
+    ``pk_item_state`` in key order: the freeze reads it in pages, never all at once.
+    ``human_only=False`` also takes items an import or a combine validated."""
     rows = await session.execute(
-        _COHORT_SQL,
+        _COHORT_SQL if human_only else _ANY_VALIDATED_COHORT_SQL,
         {'project': project_id, 'after': after, 'limit': limit, 'no_class': NO_CLASS_STRATUM},
     )
     return [CohortRow(r.item_key, r.class_id, to_wire(r.crop_id)) for r in rows]
