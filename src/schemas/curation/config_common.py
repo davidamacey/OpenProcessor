@@ -37,6 +37,8 @@ ErrorCode = Literal[
     'target_not_empty',
     'preview_stale',
     'in_use',
+    # A trained model of the project was trained on these photos: delete the model first.
+    'protected_by_model',
     'detector_in_use',
     'slug_invalid',
     'confirm_mismatch',
