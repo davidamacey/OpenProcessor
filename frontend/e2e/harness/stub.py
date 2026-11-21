@@ -199,8 +199,13 @@ class Stub:
             fill(
                 'ExcludeReasonList',
                 reasons=[
-                    {'id': 'ignore', 'label': 'Ignore (generic)'},
-                    {'id': 'blurry', 'label': 'Blurry'},
+                    {'id': 'ignore', 'label': 'Ignore (generic)', 'confirm': None},
+                    {'id': 'blurry', 'label': 'Blurry', 'confirm': None},
+                    {
+                        'id': 'left_out_of_training',
+                        'label': 'Left out of the training set',
+                        'confirm': 'It leaves the training set. You can put it back.',
+                    },
                 ],
             ),
         )

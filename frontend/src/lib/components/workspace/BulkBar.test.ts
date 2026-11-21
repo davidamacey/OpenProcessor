@@ -44,8 +44,8 @@ function render(ws: ReturnType<typeof fakeWs>): void {
 beforeEach(() => {
   excludeReasonsStore.reset();
   vi.mocked(getExcludeReasons).mockResolvedValue([
-    { id: 'ignore', label: 'Ignore (generic)' },
-    { id: 'blurry', label: 'Blurry' },
+    { id: 'ignore', label: 'Ignore (generic)', confirm: null },
+    { id: 'blurry', label: 'Blurry', confirm: null },
   ]);
   target = document.createElement('div');
   document.body.appendChild(target);

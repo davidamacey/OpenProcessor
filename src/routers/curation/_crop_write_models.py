@@ -9,8 +9,8 @@ from pydantic import BaseModel, Field
 from src.config.region_state import HUMAN_WRITABLE_STATUSES
 
 # Runtime import: pydantic resolves the Literal annotation from module globals.
+from src.domain.exclude_reasons import ExcludeReason
 from src.routers.curation._selection import SelectionTargets
-from src.schemas.curation.exclusion import ExcludeReason
 from src.services.curation.class_sources import HumanLabelSource
 
 

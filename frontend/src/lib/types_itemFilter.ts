@@ -158,6 +158,7 @@ export interface SelectionSummary {
 export interface ExcludeReasonEntry {
   id: string;
   label: string;
+  confirm: string | null;
 }
 
 /** `ItemSelection` (request body schema). */

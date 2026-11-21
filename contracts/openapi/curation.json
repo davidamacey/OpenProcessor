@@ -8635,7 +8635,8 @@
               "unidentifiable",
               "not_the_subject",
               "partial_crop",
-              "not_an_object"
+              "not_an_object",
+              "left_out_of_training"
             ],
             "title": "Reason",
             "type": "string"
@@ -12729,6 +12730,18 @@
       },
       "ExcludeReasonEntry": {
         "properties": {
+          "confirm": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A sentence to show before the reason is applied; null when none is needed.",
+            "title": "Confirm"
+          },
           "id": {
             "enum": [
               "ignore",
@@ -12736,7 +12749,8 @@
               "unidentifiable",
               "not_the_subject",
               "partial_crop",
-              "not_an_object"
+              "not_an_object",
+              "left_out_of_training"
             ],
             "title": "Id",
             "type": "string"

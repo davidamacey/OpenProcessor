@@ -225,8 +225,8 @@ and warns. A live combine marks its sources and target `project_busy`.
 | POST | `/crops/{crop_id}/label/undo` | Undo the last human class write |
 | POST | `/crops/label/undo_batch` | Batch undo |
 | POST | `/crops/move` | Move items to another cluster |
-| POST | `/crops/batch_exclude` | Exclude from datasets (with a `reason`) |
-| POST | `/crops/batch_unexclude` | Restore excluded items |
+| POST | `/crops/batch_exclude` | Exclude from datasets (with a `reason`; the served list is `GET /exclude_reasons`, and `left_out_of_training` takes an object out of the training set without deleting it) |
+| POST | `/crops/batch_unexclude` | Restore excluded items, including ones left out of the training set |
 | POST | `/crops/{crop_id}/discard` | Discard an item |
 | POST | `/crops/discard_batch` | Discard many as one operation; ids that do not exist are in `not_found` |
 | POST | `/crops/flag_new_class` | Flag items as a class the registry lacks |
