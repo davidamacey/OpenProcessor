@@ -3,30 +3,16 @@ or both_wrong, on the shared item filter and as a query parameter of ``GET /crop
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
-
 import pytest
 from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 from pydantic import ValidationError
 
-from curation._cluster_cards_helpers import curation_client
 from curation.crops_route_fakes import Scripted, scripted_client
-from curation.query_fakes import QueryFakeOpenSearch
-from src.config.curation_accessors import base_curation_config
 from src.domain.item_filter import ItemFilter
 from src.services.curation.item_filter import item_filter_clauses
 
 
-if TYPE_CHECKING:
-    from fastapi.testclient import TestClient
-
-ITEMS = base_curation_config().items_index
 URL = '/curation/projects/default'
-
-
-@pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    return curation_client(QueryFakeOpenSearch({ITEMS: {}}), monkeypatch)
 
 
 def test_the_clause_is_the_reports_own_verdict_set_narrowed_to_the_outcomes() -> None:
@@ -57,6 +43,7 @@ def test_the_outcomes_reach_the_list_service_as_one_filter_field(
         assert script.page_calls[-1]['filter'].audit_outcome == outcomes
 
 
-def test_the_query_parameter_rejects_an_unknown_outcome(client: TestClient) -> None:
+def test_the_query_parameter_rejects_an_unknown_outcome(monkeypatch: pytest.MonkeyPatch) -> None:
+    client = scripted_client(monkeypatch, Scripted())
     resp = client.get(f'{URL}/crops', params={'audit_outcome': 'sort_of_right'})
     assert resp.status_code == 422
