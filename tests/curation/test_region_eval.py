@@ -412,6 +412,27 @@ def test_evaluate_all_backgrounds_has_no_recall() -> None:
 # =============================================================================
 
 
+@pytest.fixture
+def database_default_project(pg_registry: Any, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A ``default`` project row the CLI binds through the real registry (the suite-wide stub
+    holds an env-derived record with no database id, which the record reader needs). The tests
+    that use it are ``unbound``: the CLI binds the project itself."""
+    import asyncio
+
+    from src.services.projects import script_binding
+    from src.services.projects.bootstrap import bootstrap_default_project
+    from src.services.projects.registry import ProjectRegistry
+
+    asyncio.run(bootstrap_default_project())
+
+    async def load() -> ProjectRegistry:
+        registry = ProjectRegistry()
+        await registry.refresh_strict()
+        return registry
+
+    monkeypatch.setattr(script_binding, 'load_registry', load)
+
+
 def _cli():
     from scripts.curation import eval_regions_vs_gt
 
@@ -489,7 +510,8 @@ def test_build_cohort_deduplicates_when_a_yaml_lists_the_same_dir_twice(
 
 
 @pytest.mark.db
-@pytest.mark.usefixtures('pg_registry')
+@pytest.mark.unbound
+@pytest.mark.usefixtures('database_default_project')
 def test_cli_dataset_cohort_with_path_map(monkeypatch, tmp_path: Path, capsys) -> None:
     data = _dataset(tmp_path / 'ds')
     out = tmp_path / 'out'
@@ -515,7 +537,8 @@ def test_cli_dataset_cohort_with_path_map(monkeypatch, tmp_path: Path, capsys) -
 
 
 @pytest.mark.db
-@pytest.mark.usefixtures('pg_registry')
+@pytest.mark.unbound
+@pytest.mark.usefixtures('database_default_project')
 def test_cli_state_dir_cohort_uses_recorded_ids(monkeypatch, tmp_path: Path) -> None:
     data = _dataset(tmp_path / 'ds')
     state = tmp_path / 'state'
@@ -562,7 +585,8 @@ def _entries() -> list[dict[str, Any]]:
 
 
 @pytest.mark.db
-@pytest.mark.usefixtures('pg_registry')
+@pytest.mark.unbound
+@pytest.mark.usefixtures('database_default_project')
 def test_import_cohort_scores_exactly_the_imported_frames(
     monkeypatch, tmp_path: Path, capsys
 ) -> None:
@@ -605,7 +629,8 @@ def test_an_import_entry_outside_the_dataset_root_is_refused(tmp_path: Path, rel
 
 
 @pytest.mark.db
-@pytest.mark.usefixtures('pg_registry')
+@pytest.mark.unbound
+@pytest.mark.usefixtures('database_default_project')
 def test_import_cohort_with_nothing_written_is_a_clear_error(monkeypatch, tmp_path: Path) -> None:
     mod = _cli()
     data = _dataset(tmp_path / 'ds')
