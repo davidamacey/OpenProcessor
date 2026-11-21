@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -19,7 +20,7 @@ from _class_registry_fake import InMemoryRegistry
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.query_fakes import QueryFakeOpenSearch, proposal_ids_stand_in
+from curation.query_fakes import QueryFakeOpenSearch, in_proposal_queue, proposal_ids_stand_in
 from src.config.curation_accessors import base_curation_config
 from src.services.curation.new_class_terms import ProposalTermRules, classify_term
 
@@ -54,7 +55,57 @@ def _client(fake: Any, registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPat
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
     app.dependency_overrides[get_db] = lambda: None  # no job is queued below 500 ids
     monkeypatch.setattr(review_resolve, '_pending_crop_ids', proposal_ids_stand_in(fake, ITEMS))
+    _serve_summary_from(fake, registry, monkeypatch)
     return TestClient(app)
+
+
+def _serve_summary_from(
+    fake: QueryFakeOpenSearch, registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The summary's record reads (their statements: ``tests/db/test_raw_labels.py``) answered from the
+    fake's documents: the queue members, their proposed names and the queue's summary total."""
+    from contextlib import asynccontextmanager
+
+    from src.db.repos.raw_labels import ProposedName
+    from src.routers.curation import review_proposals
+    from src.services.curation import new_class_terms
+
+    queue = [d for d in fake.store[ITEMS].values() if in_proposal_queue(d)]
+
+    async def groups(_s: Any, _p: Any, _where: Any, *, size: int, samples: int) -> list[Any]:
+        by_label: dict[str, list[str]] = {}
+        for doc in queue:
+            if doc.get('vlm_proposed_class'):
+                by_label.setdefault(doc['vlm_proposed_class'], []).append(doc['crop_id'])
+        ranked = sorted(by_label.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:size]
+        return [ProposedName(label, len(ids), ids[:samples]) for label, ids in ranked]
+
+    async def named(_s: Any, _p: Any, _where: Any) -> int:
+        return sum(1 for doc in queue if doc.get('vlm_proposed_class'))
+
+    async def totals(*_a: Any, **_k: Any) -> dict[str, int]:
+        return {'new_class_proposals': len(queue)}
+
+    async def scope(*_a: Any, **_k: Any) -> Any:
+        from src.db.queries.item_filter import FilterScope
+
+        return FilterScope()
+
+    @asynccontextmanager
+    async def tx(*_a: Any, **_k: Any) -> Any:
+        yield
+
+    monkeypatch.setattr(new_class_terms.raw_labels, 'proposal_groups', groups)
+    monkeypatch.setattr(new_class_terms.raw_labels, 'proposal_named_count', named)
+    monkeypatch.setattr(new_class_terms, 'tab_totals', totals)
+    monkeypatch.setattr(new_class_terms, 'resolve_scope', scope)
+    monkeypatch.setattr(new_class_terms, 'project_tx', tx)
+    monkeypatch.setattr(new_class_terms, 'current_registry', lambda: _snapshot(registry))
+    monkeypatch.setattr(review_proposals, 'current_project_id', lambda: uuid.UUID(int=77))
+
+
+async def _snapshot(registry: InMemoryRegistry) -> Any:
+    return await registry.snapshot()
 
 
 def _pending(crop_id: str, label: str, **extra: Any) -> dict[str, Any]:
@@ -108,8 +159,8 @@ def test_summary_counts_the_queue_selection(
     registry: InMemoryRegistry, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The queue's own members (and that no_answer and already-classed items stay out of it) are
-    proved on PostgreSQL by ``tests/db/test_review_new_class_queue.py``; the summary still reads
-    OpenSearch and counts the same nine."""
+    proved on PostgreSQL by ``tests/db/test_review_new_class_queue.py``; the summary reads
+    the record's summary total and counts the same nine."""
     client = _client(QueryFakeOpenSearch({ITEMS: _docs()}), registry, monkeypatch)
     summary = client.get('/curation/projects/default/review/new_class_proposals/summary').json()
     assert summary['total_pending'] == 9

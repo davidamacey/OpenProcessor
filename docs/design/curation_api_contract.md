@@ -1351,7 +1351,7 @@ until the vector state is on the record (lane S3): unknown, never false.
 | GET | `/review/{queue}/locate` | `ReviewLocateResponse`: where one item sits in a queue. `crop_id` required. Same filters and `sort` as the queue |
 | GET | `/review/new_class_proposals/summary` | `size`, `samples`. Counts and terms behind the `new_class_proposals` tab |
 | POST | `/review/new_class_proposals/resolve` | bulk-resolve every item proposing one name. `dry_run` query |
-| GET | `/review/raw_label_clusters` | `size`, `samples_per_cluster`. Groups of unmatched raw VLM answers |
+| GET | `/review/raw_label_clusters` | `size`, `samples_per_cluster`. Groups of raw VLM answers, one `raw_label_clusters` row per label |
 | GET | `/review/unmatched_terms` | `size`. Most common unmatched answers |
 
 Tabs:
@@ -1648,8 +1648,8 @@ open-vocabulary profiles add `clone`, `revisions`, `revisions/{revision}` and `a
   `stage_durations`, `eta_seconds`, `elapsed_seconds`. The newest 50 jobs are
   kept. A start while a job runs is `409`.
 - `?cluster_uid=` on `/pipeline/auto_label[/start]` scopes the whole job to one
-  cluster: it runs only the VLM stage over every unvalidated, non-holdout,
-  non-excluded member, does no re-clustering or auto-promote and applies no
+  cluster: it runs only the VLM stage over every member whose class is not locked
+  (not validated, not held out, not excluded), does no re-clustering or auto-promote and applies no
   cap. A sampled or per-selection run is an assist run.
 
 ## Assist runs

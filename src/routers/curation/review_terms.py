@@ -11,23 +11,18 @@ from typing import Any
 
 from fastapi import Query
 
-from src.config.curation_accessors import items_index
-from src.routers._errors import server_error
-from src.routers.curation._common import OpenSearchDep, router
-from src.services.curation.review_terms import (
-    raw_label_clusters_body,
-    raw_label_clusters_response,
-    unmatched_terms_body,
-    unmatched_terms_response,
-)
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
+from src.routers.curation._common import router
+from src.services.curation import review_terms
 
 
 @router.get('/review/unmatched_terms')
 async def review_unmatched_terms(
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     size: int = Query(100, ge=1, le=1000),
 ) -> dict[str, Any]:
-    """Aggregate the VLM's raw labels across every ``vlm_unmatched`` crop.
+    """Aggregate the VLM's raw labels across every unresolved answer.
 
     Returns the top-N most common raw labels the VLM produced for crops the
     registry could not resolve. This is the main input to growing the
@@ -49,18 +44,12 @@ async def review_unmatched_terms(
     Returns:
         ``{"total_unmatched": <int>, "top_terms": [{"label": str, "count": int}, ...]}``
     """
-    body = unmatched_terms_body(size)
-    try:
-        resp = await opensearch.search(index=items_index(), body=body)
-    except Exception as exc:
-        raise server_error(503, 'opensearch unavailable', exc) from exc
-
-    return unmatched_terms_response(resp)
+    return await review_terms.unmatched_terms(session, current_project_id(), size)
 
 
 @router.get('/review/raw_label_clusters')
 async def review_raw_label_clusters(
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     size: int = Query(50, ge=1, le=500),
     samples_per_cluster: int = Query(5, ge=1, le=20),
 ) -> dict[str, Any]:
@@ -75,12 +64,11 @@ async def review_raw_label_clusters(
        ``ford_pickup`` → suggested registry parent ``pickup``).
     2. Surface candidate registry promotions ranked by crop volume.
     3. Let curators bulk-relabel a whole cluster at once instead of
-       clicking through individual ``vlm_unmatched`` crops.
+       clicking through individual unresolved answers.
 
-    The endpoint runs purely against the configured items index — no clustering
-    happens here, only aggregation. Cluster ids / names are written by
-    the offline script; if no crops have ``vlm_label_cluster_id`` yet
-    the endpoint returns an empty list with a populated ``hint``.
+    The endpoint only reads the project's record: no clustering happens here. Cluster ids and
+    names are written by the offline script into ``raw_label_clusters`` (one row per raw label);
+    until it has run the endpoint returns an empty list with a populated ``hint``.
 
     NOTE on route ordering: this endpoint MUST be declared before the
     parameterised ``/review/{tab}`` below — FastAPI dispatches the first
@@ -96,10 +84,6 @@ async def review_raw_label_clusters(
         ``{"status": "ok|empty", "clusters": [{label_cluster_id, cluster_name,
         n_crops, n_unmatched, sample_terms, parent_class_suggestion}, ...]}``
     """
-    body = raw_label_clusters_body(size, samples_per_cluster)
-    try:
-        resp = await opensearch.search(index=items_index(), body=body)
-    except Exception as exc:
-        raise server_error(503, 'opensearch unavailable', exc) from exc
-
-    return raw_label_clusters_response(resp)
+    return await review_terms.raw_label_clusters(
+        session, current_project_id(), size, samples_per_cluster
+    )

@@ -3,9 +3,9 @@
 ``GET /review/new_class_proposals`` (the queue),
 ``GET /review/new_class_proposals/summary`` (the proposed names) and
 ``POST /review/new_class_proposals/resolve`` (bulk-resolve a name) all
-select through :func:`proposal_query`, so the summary's total equals the
-queue's total and a term's count equals what a resolve for it matches
-(the summary used to count only ``vlm_new_class_pending`` rows).
+select the queue by the same filter (``ItemFilter(review_tab=PROPOSAL_TAB)`` with the browse
+visibility), so the summary's total equals the queue's total and a term's count equals what a
+resolve for it matches.
 
 A proposed name is not always a class worth creating. :func:`classify_term`
 flags three kinds, from rules that are served back to the client
@@ -30,29 +30,30 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.config.env import env_str
-from src.services.curation.review_queries import build_tab_query
+from src.db.queries.item_filter import item_filter_sql, visibility_clauses
+from src.db.repos import raw_labels
+from src.db.repos.item_reads import resolve_scope
+from src.db.repos.review_counts import tab_totals
+from src.db.session import project_tx
+from src.domain.item_filter import ItemFilter
+from src.services.curation.registry_access import current_registry
 
 
 if TYPE_CHECKING:
-    from src.clients.curation_opensearch import ClassRegistryFile
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.services.classes.registry import RegistryDoc
 
 
 PROPOSAL_TAB = 'new_class_proposals'
-PROPOSED_NAME_FIELD = 'vlm_proposed_class'
 GENERIC_TERMS_ENV = 'OP_NEW_CLASS_GENERIC_TERMS'
 NON_OBJECT_TERMS_ENV = 'OP_NEW_CLASS_NON_OBJECT_TERMS'
 
 FLAG_EXISTING_CLASS = 'existing_class'
 FLAG_GENERIC_PARENT = 'generic_parent'
 FLAG_NON_OBJECT = 'non_object'
-
-
-def proposal_query(*, include_test: bool = False) -> dict[str, Any]:
-    """Every item the new-class queue serves (same must / must_not)."""
-    must, must_not, _reason = build_tab_query(
-        PROPOSAL_TAB, include_test=include_test, text=None, max_rank=None
-    )
-    return {'bool': {'must': must, 'must_not': must_not}}
 
 
 def normalize_term(term: str) -> str:
@@ -84,7 +85,7 @@ class ProposalTermRules:
         }
 
 
-def load_term_rules(registry: ClassRegistryFile) -> ProposalTermRules:
+def load_term_rules(registry: RegistryDoc) -> ProposalTermRules:
     """Rules from the env (read per call) and the live class registry."""
     groups: set[str] = set()
     existing: dict[str, int] = {}
@@ -145,16 +146,56 @@ def classify_term(label: str, rules: ProposalTermRules) -> tuple[str | None, int
     return None, None
 
 
+async def proposal_summary(
+    session: AsyncSession, project_id: uuid.UUID, *, size: int, samples: int
+) -> dict[str, Any]:
+    """The proposed names over the new-class queue, each classified by the term rules: the wire body
+    of ``GET /review/new_class_proposals/summary`` (``total_pending``, ``without_term``,
+    ``top_terms``, ``flagged_terms``, ``term_rules``). The total is the tab's summary count; three statements in one transaction."""
+    rules = load_term_rules(await current_registry())
+    f = ItemFilter(review_tab=PROPOSAL_TAB)
+    async with project_tx(session, project_id):
+        scope = await resolve_scope(session, project_id, f)
+        where = item_filter_sql(
+            f, scope, extra=visibility_clauses(include_test=False, include_excluded=False)
+        )
+        total = (await tab_totals(session, project_id, [PROPOSAL_TAB], include_test=False))[
+            PROPOSAL_TAB
+        ]
+        named = await raw_labels.proposal_named_count(session, project_id, where)
+        groups = await raw_labels.proposal_groups(
+            session, project_id, where, size=size, samples=samples
+        )
+    top_terms: list[dict[str, Any]] = []
+    flagged_terms: list[dict[str, Any]] = []
+    for group in groups:
+        flag, class_id = classify_term(group.label, rules)
+        entry = {
+            'label': group.label,
+            'count': group.n,
+            'sample_crop_ids': group.sample_crop_ids,
+            'flag': flag,
+            'class_id': class_id,
+        }
+        (flagged_terms if flag else top_terms).append(entry)
+    return {
+        'total_pending': total,
+        'without_term': total - named,
+        'top_terms': top_terms,
+        'flagged_terms': flagged_terms,
+        'term_rules': rules.to_wire(),
+    }
+
+
 __all__ = [
     'FLAG_EXISTING_CLASS',
     'FLAG_GENERIC_PARENT',
     'FLAG_NON_OBJECT',
     'GENERIC_TERMS_ENV',
     'NON_OBJECT_TERMS_ENV',
-    'PROPOSED_NAME_FIELD',
     'ProposalTermRules',
     'classify_term',
     'load_term_rules',
     'normalize_term',
-    'proposal_query',
+    'proposal_summary',
 ]
