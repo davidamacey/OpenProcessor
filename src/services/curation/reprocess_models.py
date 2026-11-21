@@ -127,7 +127,14 @@ class BreakdownRow(BaseModel):
 class ReprocessScopeResult(BaseModel):
     scope: ReprocessScope
     selected: int = 0
-    locked_skipped: int = 0
+    locked_skipped: int = Field(
+        default=0,
+        description=(
+            'Items whose class, box or region set a person (or a validated import) decided, and '
+            'holdout items: a run leaves them as they are. A re-detect does not skip their photo; '
+            'the claims keep the item.'
+        ),
+    )
     queued: int = 0
     not_found: int = 0
     failed: int = 0
