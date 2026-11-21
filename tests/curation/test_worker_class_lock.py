@@ -16,6 +16,7 @@ from curation.record_stand_in import RecordStandIn
 from scripts.curation.worker import bulk_writer
 from src.config import RegionStatus, get_region_fields
 from src.domain import claim_builders as cb
+from src.services.curation.vlm_rows import opinion_row
 from tests.domain.fold_support import VIEW, Log, folded, inputs, opinion
 
 from .test_region_writer_record import CROP, _accepted, _nothing, _task
@@ -35,10 +36,11 @@ def _record(monkeypatch: pytest.MonkeyPatch, **seed: Any) -> RecordStandIn:
 async def _write_vlm_answer(
     monkeypatch: pytest.MonkeyPatch, answer: dict[str, Any], **seed: Any
 ) -> RecordStandIn:
-    """A combined VLM call over an item: its region verdict and its class answer in one update."""
+    """A combined VLM call over an item: its region verdict and its class opinion in one pass."""
     record = _record(monkeypatch, **seed)
     task = _task(pending_boxes=[_accepted()], pending_empty_status=RegionStatus.NO_REGION_BOX)
-    task.update_doc = {'region_status': 'detected', **answer}
+    task.update_doc = {'region_status': 'detected'}
+    task.opinion_row = answer
     written, _ = await bulk_writer._bulk_update_one_project([task])
     assert written == 1
     return record
@@ -53,7 +55,7 @@ async def test_a_vlm_class_answer_over_a_human_class_is_one_opinion_row_and_the_
 ) -> None:
     record = await _write_vlm_answer(
         monkeypatch,
-        {'class_id': 9, 'class_name': 'camaro', 'class_source': 'vlm', 'label_source': 'vlm'},
+        opinion_row(outcome='matched', class_name='camaro', class_id_hint=9, via='combined'),
         **HUMAN,
     )
 
@@ -72,7 +74,7 @@ async def test_an_unmatched_vlm_answer_is_an_opinion_without_a_class_and_touches
 ) -> None:
     record = await _write_vlm_answer(
         monkeypatch,
-        {'class_source': 'vlm_unmatched', 'vlm_raw_class': 'zzz'},
+        opinion_row(outcome='unmatched', raw_class='zzz', via='combined'),
         class_name='foo',
         class_source='coco_yolo11_model',
     )

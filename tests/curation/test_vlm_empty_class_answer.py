@@ -68,49 +68,47 @@ class TestCombinedClassUpdate:
         ('class_id', 'reason'),
         [(None, 'no_answer'), (-1, 'no_match'), (2, 'invalid_index'), (99, 'invalid_index')],
     )
-    def test_empty_answer_leaves_class_fields_and_records_attempt(
+    def test_empty_answer_is_an_empty_opinion_with_its_reason(
         self, class_id: int | None, reason: str
     ) -> None:
         reply = VlmCombinedReply(img_id='c', class_id=class_id, class_confidence='low')
-        update = _combined_class_update(
-            reply, self.NAMES, now='2026-09-24T12:00:00+00:00', vlm_model='vlm-model'
+        parts = _combined_class_update(reply, self.NAMES, now='2026-09-24T12:00:00+00:00')
+        opinion = parts.opinion
+        assert opinion is not None
+        assert (opinion['outcome'], opinion['empty_reason']) == ('empty', reason)
+        assert (opinion['class_name'], opinion['raw_class'], opinion['raw_label']) == (
+            None,
+            None,
+            None,
         )
-        assert not CLASS_KEYS & update.keys()
-        assert update[ATTEMPTED] == '2026-09-24T12:00:00+00:00'
-        assert update[REASON] == reason
-        # The region-side markers are unaffected.
-        assert update['vlm_verify_completed_at'] == '2026-09-24T12:00:00+00:00'
+        assert not CLASS_KEYS & parts.update.keys()
+        # The region-side fields are unaffected.
+        assert parts.update['updated_at'] == '2026-09-24T12:00:00+00:00'
 
     def test_named_label_outside_registry_is_unmatched_with_raw_label(self) -> None:
         reply = VlmCombinedReply(
             img_id='c', class_id=None, class_raw='zeppelin', class_confidence='medium'
         )
-        update = _combined_class_update(reply, self.NAMES, now='t', vlm_model='vlm-model')
-        assert update['class_source'] == 'vlm_unmatched'
-        assert update['vlm_raw_class'] == 'zeppelin'
-        assert update['vlm_raw_label'] == 'zeppelin'
-        assert update['vlm_confidence'] == 'medium'
-        assert update[REASON] is None
-        assert update[ATTEMPTED] == 't'
+        opinion = _combined_class_update(reply, self.NAMES, now='t').opinion
+        assert opinion is not None
+        assert opinion['outcome'] == 'unmatched'
+        assert opinion['raw_class'] == 'zeppelin'
+        assert opinion['raw_label'] == 'zeppelin'
+        assert opinion['confidence_cat'] == 'medium'
+        assert opinion['empty_reason'] is None
 
-    def test_resolved_class_clears_empty_reason(self) -> None:
+    def test_resolved_class_is_a_matched_opinion_without_an_empty_reason(self) -> None:
         reply = VlmCombinedReply(img_id='c', class_id=1, class_confidence='high')
-        update = _combined_class_update(
-            reply,
-            self.NAMES,
-            now='t',
-            name_to_id={'widget': 10, 'gadget': 11},
-            vlm_model='vlm-model',
-        )
-        assert (update['class_id'], update['class_source']) == (11, 'vlm')
-        assert update[REASON] is None
-        assert update[ATTEMPTED] == 't'
+        opinion = _combined_class_update(
+            reply, self.NAMES, now='t', name_to_id={'widget': 10, 'gadget': 11}
+        ).opinion
+        assert opinion is not None
+        assert (opinion['class_id_hint'], opinion['outcome']) == (11, 'matched')
+        assert opinion['empty_reason'] is None
 
-    def test_classification_not_requested_records_no_attempt(self) -> None:
+    def test_classification_not_requested_has_no_opinion(self) -> None:
         reply = VlmCombinedReply(img_id='c', class_id=None)
-        update = _combined_class_update(reply, None, now='t', vlm_model='vlm-model')
-        assert ATTEMPTED not in update
-        assert REASON not in update
+        assert _combined_class_update(reply, None, now='t').opinion is None
 
 
 @pytest.mark.asyncio
@@ -124,6 +122,7 @@ async def test_worker_combined_class_write_appends_an_opinion_and_keeps_the_prop
     from scripts.curation.worker.bulk_writer import _bulk_update
     from scripts.curation.worker.state import _ItemTask
     from src.config import get_region_fields
+    from src.services.curation.vlm_rows import combined_opinion
 
     F = get_region_fields()
     record = RecordStandIn(
@@ -139,14 +138,12 @@ async def test_worker_combined_class_write_appends_an_opinion_and_keeps_the_prop
         class_name='',
         group='',
     )
-    t.update_doc = {
-        'class_id': 9,
-        'class_name': 'camaro',
-        'class_source': 'vlm',
-        'label_source': 'vlm',
-        'class_validated': False,
-        F.status: 'detected',
-    }
+    t.update_doc = {F.status: 'detected'}
+    t.opinion_row = combined_opinion(
+        VlmCombinedReply(img_id='crop-1', class_id=0, class_confidence='high'),
+        ['camaro'],
+        {'camaro': 9},
+    )
     await _bulk_update([t])
     write = record.writes_of('crop-1')[0]
     (opinion,) = write.table('class_opinions')
@@ -155,6 +152,7 @@ async def test_worker_combined_class_write_appends_an_opinion_and_keeps_the_prop
         'matched',
         'camaro',
     )
+    assert opinion['via'] == 'combined'
     assert set(write.rows) == {'item_region_results', 'class_opinions'}
 
 

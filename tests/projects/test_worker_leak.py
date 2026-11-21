@@ -349,13 +349,9 @@ async def test_detection_worker_keeps_every_read_and_write_in_its_project(
         )
         assert status is not None
         F = get_region_fields()
-        task.update_doc = {
-            F.status: status,
-            **boxes_write_fields(boxes),
-            **_combined_class_update(
-                reply, class_names, name_to_id=name_to_id, vlm_model='vlm-model'
-            ),
-        }
+        parts = _combined_class_update(reply, class_names, name_to_id=name_to_id)
+        task.update_doc = {F.status: status, **boxes_write_fields(boxes), **parts.update}
+        task.opinion_row = parts.opinion
 
     # Interleave the two projects' items across concurrent consumers.
     await asyncio.gather(*(_consume(t) for t in sorted(tasks, key=lambda t: t.crop_id[-1])))

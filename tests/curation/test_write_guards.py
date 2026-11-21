@@ -127,54 +127,51 @@ class TestShouldClassifyHoldoutGuard:
 # =============================================================================
 
 
-class TestCombinedClassUpdateResetsProvenance:
-    def test_resolved_class_resets_label_source_and_validated(self) -> None:
+class TestCombinedClassUpdateIsAnOpinion:
+    def test_resolved_class_is_a_matched_opinion_not_a_class_write(self) -> None:
         reply = VlmCombinedReply(img_id='crop-1', class_id=0, class_confidence='high')
-        update = _combined_class_update(
-            reply, ['adventurebike'], name_to_id={'adventurebike': 1}, vlm_model='vlm-model'
+        parts = _combined_class_update(reply, ['adventurebike'], name_to_id={'adventurebike': 1})
+        assert parts.opinion is not None
+        assert (parts.opinion['outcome'], parts.opinion['class_name']) == (
+            'matched',
+            'adventurebike',
         )
-        assert update['class_source'] == 'vlm'
-        assert update['label_source'] == 'vlm'
-        assert update['class_validated'] is False
+        assert (parts.opinion['source'], parts.opinion['via']) == ('vlm', 'combined')
+        for key in ('class_source', 'label_source', 'class_validated', 'class_id'):
+            assert key not in parts.update
 
-    def test_vlm_unmatched_also_resets_provenance(self) -> None:
-        # A named label outside the catalog (an empty / -1 answer leaves the
-        # class untouched instead -- tests/curation/test_vlm_empty_class_answer.py).
+    def test_vlm_unmatched_is_an_opinion_without_a_class(self) -> None:
+        # A named label outside the catalog (an empty / -1 answer is an empty opinion
+        # instead -- tests/curation/test_vlm_empty_class_answer.py).
         reply = VlmCombinedReply(
             img_id='crop-1', class_id=None, class_raw='hoverbike', class_confidence='low'
         )
-        update = _combined_class_update(reply, ['adventurebike'], vlm_model='vlm-model')
-        assert update['class_source'] == 'vlm_unmatched'
-        assert update['label_source'] == 'vlm'
-        assert update['class_validated'] is False
+        parts = _combined_class_update(reply, ['adventurebike'])
+        assert parts.opinion is not None
+        assert (parts.opinion['outcome'], parts.opinion['class_name']) == ('unmatched', None)
+        assert parts.opinion['raw_class'] == 'hoverbike'
 
-    def test_classify_skipped_leaves_class_fields_untouched(self) -> None:
-        # class_names=None/[] means the caller (via _should_classify)
-        # decided NOT to ask the VLM to classify — e.g. a human-sourced
-        # or test_holdout crop. No class_source/label_source/
-        # class_validated key should appear at all, so the existing doc
-        # is untouched.
+    def test_classify_skipped_has_no_opinion(self) -> None:
+        # class_names=None/[] means the caller (via _should_classify) decided NOT to ask the
+        # VLM to classify, e.g. a human-sourced or test_holdout crop: no opinion at all.
         reply = VlmCombinedReply(img_id='crop-1', class_id=0, class_confidence='high')
-        update = _combined_class_update(reply, None, vlm_model='vlm-model')
-        assert 'class_source' not in update
-        assert 'label_source' not in update
-        assert 'class_validated' not in update
+        assert _combined_class_update(reply, None).opinion is None
 
     def test_plate_fields_stay_unconditional_when_class_write_suppressed(self) -> None:
         """Region-write non-regression guard: proves the human/holdout
         guards did not leak into region data. region_visible
-        must still be written even when class fields are suppressed."""
+        must still be written even when the class is not asked."""
         reply = VlmCombinedReply(
             img_id='crop-1',
             class_id=0,
             class_confidence='high',
             region_visible=True,
         )
-        update = _combined_class_update(reply, None, vlm_model='vlm-model')
-        assert update[get_region_fields().visible] is True
-        assert 'vlm_item_make' not in update
-        assert 'vlm_item_model' not in update
-        assert 'class_source' not in update
+        parts = _combined_class_update(reply, None)
+        assert parts.update[get_region_fields().visible] is True
+        assert 'vlm_item_make' not in parts.update
+        assert 'vlm_item_model' not in parts.update
+        assert 'class_source' not in parts.update
 
 
 class TestAutomatedClassWritersExcludeTestHoldout:

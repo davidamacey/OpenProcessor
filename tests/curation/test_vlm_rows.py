@@ -17,6 +17,7 @@ from src.services.curation.vlm_rows import (
     combined_opinion,
     opinion_row,
     prediction_opinion,
+    preview_class_fields,
     vlm_analyser_key,
 )
 from src.services.labeling.vlm_models import AttributeValue, VlmClassPrediction, VlmCombinedReply
@@ -212,3 +213,35 @@ def test_the_assist_analyser_carries_the_fields_that_have_no_column() -> None:
         ('assist', 'qwen', '1'),
         {'vlm_endpoint': 'ep1', 'prompt_pack': 'pack', 'prompt_pack_revision': 4},
     )
+
+
+@pytest.mark.parametrize(
+    ('row', 'source'),
+    [
+        (opinion_row(outcome='matched', class_name='car', class_id_hint=7), 'vlm'),
+        (opinion_row(outcome='unmatched', raw_class='x'), 'vlm_unmatched'),
+        (opinion_row(outcome='new_class_pending', proposed_class='van'), 'vlm_new_class_pending'),
+    ],
+)
+def test_a_preview_serves_the_class_source_the_fold_serves(
+    row: dict[str, Any], source: str
+) -> None:
+    fields = preview_class_fields(row, model='qwen', now='t')
+    assert fields['class_source'] == source
+    assert fields['vlm_class_attempted_at'] == 't'
+    assert fields['vlm_class_empty_reason'] is None
+
+
+def test_a_matched_preview_names_the_class_and_its_provenance() -> None:
+    row = opinion_row(outcome='matched', class_name='car', class_id_hint=7, confidence_cat='high')
+    fields = preview_class_fields(row, model='qwen', now='t')
+    assert (fields['class_id'], fields['class_name'], fields['class_labeler']) == (7, 'car', 'qwen')
+    assert fields['vlm_confidence'] == 'high'
+
+
+def test_an_empty_preview_changes_no_class_field_and_records_the_attempt() -> None:
+    row = opinion_row(outcome='empty', empty_reason='no_match')
+    assert preview_class_fields(row, model='qwen', now='t') == {
+        'vlm_class_attempted_at': 't',
+        'vlm_class_empty_reason': 'no_match',
+    }

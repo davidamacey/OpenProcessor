@@ -16,11 +16,15 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import func
 
+from src.domain.fold_class import _VLM_WIRE_SOURCE
 from src.services.curation.vlm_class_attempt import (
     NEW_CLASS_SENTINEL,
+    EmptyClassReason,
+    class_attempt_fields,
     empty_answer_reason_for_index,
     prediction_empty_reason,
 )
+from src.services.detection.cascade_detect.sanity import class_provenance
 
 
 if TYPE_CHECKING:
@@ -156,6 +160,36 @@ def combined_opinion(
     return opinion_row(outcome='empty', empty_reason=reason.value, via=COMBINED_VIA)
 
 
+def preview_class_fields(row: Mapping[str, Any], *, model: str, now: str) -> dict[str, Any]:
+    """The item-document fields a test-on-crop preview lays over the stored item for ``row``.
+
+    A preview shows what the answer would serve: the class source is the one the fold serves for
+    the opinion's outcome. An empty answer changes no class field, it only records the attempt.
+    Nothing is written; the real write is the opinion row.
+    """
+    outcome = row['outcome']
+    if outcome == 'empty':
+        return class_attempt_fields(now, EmptyClassReason(row['empty_reason']))
+    fields: dict[str, Any] = {
+        'label_source': 'vlm',
+        'class_source': _VLM_WIRE_SOURCE[outcome],
+        'vlm_confidence': row['confidence_cat'],
+        'vlm_raw_label': row['raw_label'],
+        **class_attempt_fields(now),
+    }
+    if row['raw_class']:
+        fields['vlm_raw_class'] = row['raw_class']
+    if outcome == 'matched':
+        fields.update(
+            class_id=row['class_id_hint'],
+            class_name=row['class_name'],
+            **class_provenance(model, '1', labeler=model, labeled_at=now),
+        )
+    elif outcome == 'new_class_pending':
+        fields.update(vlm_proposed_class=row['proposed_class'], needs_new_class=True)
+    return fields
+
+
 def vlm_analyser_key(model: str, pack_stamp: str | None) -> tuple[AnalyserKey, dict[str, Any]]:
     """The analyser identity both VLM class writers use: the answering model, the prompt pack."""
     return ('vlm', model, VLM_ANALYSER_VERSION), {'prompt_pack': pack_stamp}
@@ -216,5 +250,6 @@ __all__ = [
     'combined_opinion',
     'opinion_row',
     'prediction_opinion',
+    'preview_class_fields',
     'vlm_analyser_key',
 ]

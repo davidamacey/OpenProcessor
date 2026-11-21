@@ -30,6 +30,7 @@ from src.services.curation.region_box_pass import (
 from src.services.curation.region_preview import preview_item
 from src.services.curation.region_verify import BoxVerdict, verifiable_boxes, verify_regions_update
 from src.services.curation.vlm_batch import CropRequest, crop_jpegs, vlm_crop_jpegs
+from src.services.curation.vlm_rows import preview_class_fields
 from src.services.embedding_spaces.readers import item_state_fields
 from src.services.labeling.vlm_class_names import resolve_class_name
 from src.services.labeling.vlm_probe import ProbeCrop, probe
@@ -191,7 +192,15 @@ async def _combined(
         cands = candidates[crop.crop_id]
         if not cands:
             # No box offered: the call only classifies and answers visibility.
-            update = _combined_class_update(reply, names, vlm_model=model, name_to_id=name_to_id)
+            parts = _combined_class_update(reply, names, name_to_id=name_to_id)
+            update = {
+                **parts.update,
+                **(
+                    preview_class_fields(parts.opinion, model=model, now=now_iso())
+                    if parts.opinion
+                    else {}
+                ),
+            }
             trace: list[str] = []
         else:
             resolution = await resolve_combined_reply(
@@ -221,7 +230,15 @@ async def _combined(
                 status=None,
                 empty_status=resolution.status,
             )
-            update = {**resolution.extra, **box_pass.update}
+            update = {
+                **resolution.extra,
+                **(
+                    preview_class_fields(resolution.opinion, model=model, now=now_iso())
+                    if resolution.opinion
+                    else {}
+                ),
+                **box_pass.update,
+            }
             trace = [f'{cands[0].detector}:hit', *resolution.trace]
         write = finalize_region_write(
             update,
