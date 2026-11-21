@@ -483,6 +483,30 @@ is saved per project and survives a restart. It shares one revision with the pro
 settings: a save of any other setting makes a stale `expected_revision` answer `409
 revision_conflict`, so reload and send again.
 
+The choice applies to every export. An export (`POST /export/yolo`, its preview and
+`POST /export/single_class`, in item and in region mode) leaves out an object whose box came from
+a detector that is switched off, and its photo's accounting ignores that object as it ignores an
+excluded one, so it never counts as an unlabelled object and `require_fully_labeled_images` never
+drops a photo for it. A re-detected object follows its current box. Only human-verified objects
+are exported, whatever the choice. A request may send `excluded_detectors` (served ids,
+`name@version`) to replace the saved choice for that one export (`[]` is every detector in; an id
+the project does not have is `422 invalid_request` with the valid ids); the export's
+`manifest.json` records the ids it used. Nothing is deleted and the choice writes no claim: an
+object of a switched-off detector that sits in the frozen test holdout only leaves that export's
+test split. A person can also take objects out one by one, or by a filtered selection, with the
+exclude act and the reason `left_out_of_training`, and put them back with the restore act; the
+lists filter by `detector_id`, `in_training_set` and `excluded_reason`.
+
+The readiness counts say what the export would write: `GET .../export/status` serves `can_export`,
+`blocking_reasons` and `n_objects` / `n_objects_capped` (objects a new unfiltered export would
+write with the saved choice, counted to the cap; not `object_count`, the label lines of the last
+export), the dataset checklist counts the exportable and unlabelled objects with the choice, and
+the training preflight's class balance counts the same objects the export writes. When the choice
+leaves nothing to export but something would be exported without it, the reason says that every
+labelled object belongs to a switched-off detector instead of asking for more labels. A saved
+choice that cannot be read refuses the export, the status and the counts; it never falls back to
+"every detector".
+
 ## Models you must supply
 
 Nothing here ships a pretrained region detector, VLM or trainer weights.

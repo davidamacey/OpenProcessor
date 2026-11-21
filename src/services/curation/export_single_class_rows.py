@@ -178,12 +178,19 @@ class RowCollector:
         # The dataset's class names: an imported negative frame is a
         # background for this export when its ``negative_for`` names one.
         self.class_names = frozenset(class_names)
+        self.excluded_detectors: tuple[str, ...] = ()
+        """The served ids of the detectors switched off for the last :meth:`collect` (its manifest
+        records them)."""
 
     async def collect(
         self, *, image_mode: ImageMode, empty_bg_ratio: float, seed: int
     ) -> list[_FrameRow]:
         """The export's rows. The manifest is written in one transaction and read whole from the
-        file, so no transaction is open from here on; ``seed`` picks the empty-frame sample."""
+        file, so no transaction is open from here on; ``seed`` picks the empty-frame sample. The
+        training-set choice (the profile's ``excluded_detectors``, else the saved one) is resolved
+        once here and applies to both box sources."""
+        choice = await self.source.resolve_choice(self.profile.excluded_detectors)
+        self.excluded_detectors = choice.ids
         negatives = image_mode != 'item_crop'  # a frame-sized background has no place in a crop set
         with tempfile.TemporaryDirectory(prefix='op-export-manifest-') as tmp:
             path = Path(tmp) / 'manifest.jsonl'
@@ -193,12 +200,15 @@ class RowCollector:
                     statuses=sorted(POSITIVE_REGION_STATUSES | HARD_NEGATIVE_REGION_STATUSES),
                     empty_statuses=sorted(EMPTY_REGION_STATUSES),
                     class_ids=self.profile.class_ids,
+                    excluded_detector_ids=choice.analyser_ids,
                     empty_bg_ratio=empty_bg_ratio,
                     sample_seed=seed,
                     negatives=negatives,
                 )
             else:
-                await self.source.write_manifest(path, None, negatives=negatives)
+                await self.source.write_manifest(
+                    path, None, excluded_detector_ids=choice.analyser_ids, negatives=negatives
+                )
             items = await asyncio.to_thread(lambda: list(read_manifest_rows(path)))
             frames = negative_frames_from_rows(read_negative_rows(path)) if negatives else []
         if self.profile.box_source == 'region':

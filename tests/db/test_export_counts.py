@@ -89,8 +89,8 @@ async def test_the_unfiltered_count_is_the_validated_items_not_set_aside(world: 
         project,
     )
     async with async_session_factory()() as session, project_tx(session, project):
-        total = await repo.count_exportable(session, project, cap=PHOTOS)
-        capped = await repo.count_exportable(session, project)
+        total = await repo.count_exportable(session, project, cap=PHOTOS, excluded_detector_ids=())
+        capped = await repo.count_exportable(session, project, excluded_detector_ids=())
     assert (total.n, total.capped) == (truth, False)
     assert truth > 0
     assert (capped.n, capped.capped) == (TOTAL_CAP, True)
@@ -119,10 +119,12 @@ async def test_the_count_equals_the_manifest_rows_with_a_dismissed_and_an_exclud
         fill_item_summary(conn, project)
     async with async_session_factory()() as session:
         async with project_tx(session, project):
-            total = await repo.count_exportable(session, project)
-            cohort = await export_cohort(session, project, None)
+            total = await repo.count_exportable(session, project, excluded_detector_ids=())
+            cohort = await export_cohort(session, project, None, excluded_detector_ids=())
         async with project_tx(session, project):
-            written = await write_export_manifest(session, cohort, tmp_path / 'm.jsonl')
+            written = await write_export_manifest(
+                session, cohort, tmp_path / 'm.jsonl', excluded_detector_ids=()
+            )
     assert (total.n, total.capped) == (written, False)
     validated = _scalar(
         pg, 'SELECT count(*) FROM item_state WHERE project_id = %s AND class_validated', project
@@ -159,11 +161,13 @@ async def test_the_per_class_counts_equal_the_manifests_rows_per_class(
     async with async_session_factory()() as session:
         async with project_tx(session, project):
             validated, test = await repo.validated_counts_per_class(
-                session, project, [0, 1, 2, 3, 4, 99]
+                session, project, [0, 1, 2, 3, 4, 99], excluded_detector_ids=()
             )
-            cohort = await export_cohort(session, project, None)
+            cohort = await export_cohort(session, project, None, excluded_detector_ids=())
         async with project_tx(session, project):
-            await write_export_manifest(session, cohort, tmp_path / 'm.jsonl')
+            await write_export_manifest(
+                session, cohort, tmp_path / 'm.jsonl', excluded_detector_ids=()
+            )
     rows = list(read_manifest_rows(tmp_path / 'm.jsonl'))
     for class_id in range(5):
         in_class = [r for r in rows if r['class_id'] == class_id]
@@ -177,7 +181,9 @@ async def test_the_per_class_counts_equal_the_manifests_rows_per_class(
 async def test_a_per_class_count_stops_at_its_cap(world: Any) -> None:
     _pg, project = world
     async with async_session_factory()() as session, project_tx(session, project):
-        validated, _test = await repo.validated_counts_per_class(session, project, [0], cap=50)
+        validated, _test = await repo.validated_counts_per_class(
+            session, project, [0], cap=50, excluded_detector_ids=()
+        )
     assert validated == {0: 50}
 
 
@@ -226,7 +232,7 @@ async def test_validated_counts_per_class_match_the_items(world: Any) -> None:
     pg, project = world
     async with async_session_factory()() as session, project_tx(session, project):
         validated, test = await repo.validated_counts_per_class(
-            session, project, [0, 1, 99], cap=PHOTOS
+            session, project, [0, 1, 99], cap=PHOTOS, excluded_detector_ids=()
         )
     for class_id in (0, 1):
         truth = _scalar(
@@ -254,7 +260,9 @@ async def test_unlabeled_objects_are_counted_on_photos_that_hold_an_exportable_i
         project,
     )
     async with async_session_factory()() as session, project_tx(session, project):
-        total = await repo.unlabeled_on_exportable(session, project, cap=PHOTOS)
+        total = await repo.unlabeled_on_exportable(
+            session, project, cap=PHOTOS, excluded_detector_ids=()
+        )
     assert (total.n, total.capped) == (truth, False)
     assert 0 < truth < UNLABELED_PHOTOS  # photos without a validated item do not count
 
@@ -263,7 +271,9 @@ async def test_unlabeled_objects_are_counted_on_photos_that_hold_an_exportable_i
 async def test_the_unlabeled_count_stops_at_its_cap(world: Any) -> None:
     _pg, project = world
     async with async_session_factory()() as session, project_tx(session, project):
-        total = await repo.unlabeled_on_exportable(session, project, cap=10)
+        total = await repo.unlabeled_on_exportable(
+            session, project, cap=10, excluded_detector_ids=()
+        )
     assert (total.n, total.capped) == (10, True)
 
 
@@ -278,7 +288,7 @@ def test_the_unfiltered_count_reads_the_summary_and_never_item_state(world: Any)
 async def test_the_cohort_count_is_a_limited_read_of_the_projects_items(world: Any) -> None:
     pg, project = world
     async with async_session_factory()() as session, project_tx(session, project):
-        cohort = await export_cohort(session, project, None)
+        cohort = await export_cohort(session, project, None, excluded_detector_ids=())
     plan = _plan(pg, cohort.limit(TOTAL_CAP + 1), analyze=True)
     assert plan.startswith('Limit'), plan
     # the planner's own plan walks the project's items only until the cap: a few times the cap,
@@ -296,7 +306,9 @@ def test_the_coverage_count_reads_the_summary_and_never_item_state(world: Any) -
 def test_the_unlabeled_count_probes_the_photo_index_and_stops_at_the_cap(world: Any) -> None:
     pg, project = world
     statement = text(repo.unlabeled_on_exportable_sql()).bindparams(
-        project=project, limit=TOTAL_CAP + 1
+        bindparam('excluded_detectors', [], type_=postgresql.ARRAY(Integer)),
+        project=project,
+        limit=TOTAL_CAP + 1,
     )
     plan = _plan(pg, statement, analyze=True)
     assert 'ix_item_state_photo_rank' in plan, plan
@@ -307,7 +319,10 @@ def test_the_unlabeled_count_probes_the_photo_index_and_stops_at_the_cap(world: 
 def test_the_per_class_count_probes_the_class_index_and_stops_at_the_cap(world: Any) -> None:
     pg, project = world
     classes = bindparam('class_ids', [0, 1, 2, 3, 4], type_=postgresql.ARRAY(Integer))
-    statement = text(repo.per_class_sql()).bindparams(classes, project=project, limit=TOTAL_CAP + 1)
+    off = bindparam('excluded_detectors', [], type_=postgresql.ARRAY(Integer))
+    statement = text(repo.per_class_sql()).bindparams(
+        classes, off, project=project, limit=TOTAL_CAP + 1
+    )
     plan = _plan(pg, statement, analyze=True)
     assert 'ix_item_state_class_updated' in plan, plan
     assert _rows_read(plan) <= 3 * TOTAL_CAP, plan

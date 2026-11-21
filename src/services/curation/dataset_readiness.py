@@ -38,6 +38,7 @@ from src.schemas.curation.quality import (
 )
 from src.services.curation import review_tabs
 from src.services.curation.audit import load_report
+from src.services.curation.export_choice import resolve_export_choice
 from src.services.curation.region_class import item_classes
 from src.services.training.preflight_checks import (
     PreflightCheck,
@@ -48,6 +49,8 @@ from src.services.training.preflight_checks import (
 
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.list_totals import Total
@@ -304,11 +307,16 @@ def coverage_rows(
     return rows, ids
 
 
-async def _unlabeled_on_exportable(session: AsyncSession, project_id: uuid.UUID) -> Total:
+async def _unlabeled_on_exportable(
+    session: AsyncSession, project_id: uuid.UUID, excluded_detector_ids: Sequence[int]
+) -> Total:
     """Unclassed items on photos that carry an exportable item: the objects an export leaves as
-    background, counted to the guard's cap (a lower bound beyond it)."""
+    background, counted to the guard's cap (a lower bound beyond it). An object of a switched-off
+    detector is not one of them."""
     async with project_tx(session, project_id):
-        return await unlabeled_on_exportable(session, project_id)
+        return await unlabeled_on_exportable(
+            session, project_id, excluded_detector_ids=excluded_detector_ids
+        )
 
 
 async def _export_state(session: AsyncSession, project_id: uuid.UUID) -> tuple[str, str] | None:
@@ -347,12 +355,16 @@ async def gather_facts(
             counts = await coverage_per_class(session, project_id)
             held = await holdout_total(session, project_id)
             coverage, ids = coverage_rows(counts, classes)
+            choice = await resolve_export_choice(session, project_id, None)
             exportable, _held_out = await validated_counts_per_class(
-                session, project_id, list(ids.values())
+                session,
+                project_id,
+                list(ids.values()),
+                excluded_detector_ids=choice.analyser_ids,
             )
         audit = await load_report(session)
         export = await _export_state(session, project_id)
-        unlabeled = await _unlabeled_on_exportable(session, project_id)
+        unlabeled = await _unlabeled_on_exportable(session, project_id, choice.analyser_ids)
     return ReadinessFacts(
         coverage=coverage,
         class_ids=ids,

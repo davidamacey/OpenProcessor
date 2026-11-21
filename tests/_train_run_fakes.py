@@ -22,6 +22,7 @@ if TYPE_CHECKING:
 
 def install_run_fakes(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """Replace the run service seams; the returned namespace holds what they answer and record."""
+    from src.services.curation.export_choice import ExportChoice
     from src.services.training import (
         job_campaigns,
         job_manifest,
@@ -115,9 +116,12 @@ def install_run_fakes(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     # The preflight counts the project's items in the database: here no class has a validated item
     # and no ingest is pending.
     async def no_items(
-        _session: Any, _project: Any, class_ids: list[int]
+        _session: Any, _project: Any, class_ids: list[int], **_kwargs: Any
     ) -> tuple[dict[int, int], dict[int, int]]:
         return dict.fromkeys(class_ids, 0), dict.fromkeys(class_ids, 0)
+
+    async def no_choice(_session: Any, _project: Any, _override: Any) -> ExportChoice:
+        return ExportChoice((), ())
 
     @asynccontextmanager
     async def no_tx(_session: Any, _project: Any) -> AsyncIterator[None]:
@@ -129,6 +133,7 @@ def install_run_fakes(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     monkeypatch.setattr(preflight_run, 'current_project_id', uuid.uuid4)
     monkeypatch.setattr(preflight_run, 'project_tx', no_tx)
     monkeypatch.setattr(preflight_run, 'validated_counts_per_class', no_items)
+    monkeypatch.setattr(preflight_run, 'resolve_export_choice', no_choice)
     monkeypatch.setattr(preflight_run, 'pending_region_items', no_pending)
     monkeypatch.setattr(preflight_run, 'probe_trainer_reachable', probe)
     monkeypatch.setattr(preflight_run, 'read_trainer_gpu_order', gpu_order)

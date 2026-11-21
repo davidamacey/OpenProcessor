@@ -13005,6 +13005,20 @@
             "title": "Empty Bg Ratio",
             "type": "number"
           },
+          "excluded_detectors": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excluded Detectors"
+          },
           "export_dir": {
             "anyOf": [
               {
@@ -13539,6 +13553,30 @@
             "description": "Finish (else start) time, ISO 8601.",
             "title": "Last Run"
           },
+          "n_objects": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Objects a new unfiltered export would write with the saved training-set choice, counted to the cap; not `object_count`, which is the label lines of the last export.",
+            "title": "N Objects"
+          },
+          "n_objects_capped": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "True when `n_objects` stopped at the cap (it is at least that).",
+            "title": "N Objects Capped"
+          },
           "object_count": {
             "anyOf": [
               {
@@ -13715,6 +13753,20 @@
             "default": false,
             "title": "Collapse Near Duplicates",
             "type": "boolean"
+          },
+          "excluded_detectors": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Excluded Detectors"
           },
           "export_dir": {
             "anyOf": [

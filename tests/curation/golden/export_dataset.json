@@ -64,6 +64,7 @@
         "dropped_unregistered_class_ids": {
           "2": 2
         },
+        "excluded_detectors": [],
         "exported_at": "<time>",
         "finished_at": "<time>",
         "frozen_holdout_sha": null,
@@ -223,6 +224,7 @@
         "dropped_unregistered_class_ids": {
           "2": 2
         },
+        "excluded_detectors": [],
         "exported_at": "<time>",
         "finished_at": "<time>",
         "frozen_holdout_sha": "49fda4a821d84436e76f96df2e7cf14a27da2010dd9c78b9f26729b99a326905",

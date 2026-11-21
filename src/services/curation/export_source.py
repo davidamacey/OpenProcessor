@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Protocol
 from src.db.repos.dataset_exports import insert_export, new_export_id
 from src.db.repos.export_reads import export_cohort, write_export_manifest, write_region_manifest
 from src.db.session import project_tx
+from src.services.curation.export_choice import ExportChoice, resolve_export_choice
 
 
 if TYPE_CHECKING:
@@ -26,15 +27,27 @@ if TYPE_CHECKING:
 
 
 class ExportSource(Protocol):
+    async def resolve_choice(self, override: Sequence[str] | None) -> ExportChoice:
+        """The training-set detector choice this export is cut with: the request's ``override``
+        (served detector ids) or the project's saved choice. Resolved once per export; the same
+        ``analyser_ids`` go to every manifest the export writes."""
+        ...
+
     async def new_export_id(self) -> uuid.UUID:
         """The id the export carries in its ``manifest.json`` (taken before it writes a file)."""
         ...
 
     async def write_manifest(
-        self, path: Path, item_filter: ItemFilter | None, *, negatives: bool
+        self,
+        path: Path,
+        item_filter: ItemFilter | None,
+        *,
+        excluded_detector_ids: Sequence[int],
+        negatives: bool,
     ) -> int:
-        """Write the selection to ``path`` (see :func:`write_export_manifest`); with ``negatives``
-        the reviewed-negative frames of the project too. Returns the rows written."""
+        """Write the selection to ``path`` (see :func:`write_export_manifest`) without the objects
+        of the switched-off detectors; with ``negatives`` the reviewed-negative frames of the
+        project too. Returns the rows written."""
         ...
 
     async def write_region_manifest(
@@ -44,6 +57,7 @@ class ExportSource(Protocol):
         statuses: Sequence[str],
         empty_statuses: Sequence[str],
         class_ids: Sequence[int],
+        excluded_detector_ids: Sequence[int],
         empty_bg_ratio: float,
         sample_seed: int,
         negatives: bool,
@@ -75,22 +89,37 @@ class DbExportSource:
         self._session = session
         self._project = project_id
 
+    async def resolve_choice(self, override: Sequence[str] | None) -> ExportChoice:
+        async with project_tx(self._session, self._project):
+            return await resolve_export_choice(self._session, self._project, override)
+
     async def new_export_id(self) -> uuid.UUID:
         async with project_tx(self._session, self._project):
             return await new_export_id(self._session)
 
     async def write_manifest(
-        self, path: Path, item_filter: ItemFilter | None, *, negatives: bool
+        self,
+        path: Path,
+        item_filter: ItemFilter | None,
+        *,
+        excluded_detector_ids: Sequence[int],
+        negatives: bool,
     ) -> int:
         # The class families of the filter resolve in a short transaction of their own; the items
         # themselves are read only inside the manifest's snapshot.
         async with project_tx(self._session, self._project):
-            cohort = await export_cohort(self._session, self._project, item_filter)
+            cohort = await export_cohort(
+                self._session,
+                self._project,
+                item_filter,
+                excluded_detector_ids=excluded_detector_ids,
+            )
         async with project_tx(self._session, self._project):
             return await write_export_manifest(
                 self._session,
                 cohort,
                 path,
+                excluded_detector_ids=excluded_detector_ids,
                 negatives_project=self._project if negatives else None,
             )
 
@@ -101,6 +130,7 @@ class DbExportSource:
         statuses: Sequence[str],
         empty_statuses: Sequence[str],
         class_ids: Sequence[int],
+        excluded_detector_ids: Sequence[int],
         empty_bg_ratio: float,
         sample_seed: int,
         negatives: bool,
@@ -113,6 +143,7 @@ class DbExportSource:
                 statuses=statuses,
                 empty_statuses=empty_statuses,
                 class_ids=class_ids,
+                excluded_detector_ids=excluded_detector_ids,
                 empty_bg_ratio=empty_bg_ratio,
                 sample_seed=sample_seed,
                 negatives_project=self._project if negatives else None,

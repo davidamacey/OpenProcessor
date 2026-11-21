@@ -485,9 +485,9 @@ negative verdict, so the item can be retried.
 
 | Method | Path | Purpose |
 |---|---|---|
-| POST | `/export/yolo` | Multi-class YOLO export (always every class); `require_fully_labeled_images`, `seed`, `max_images`, `collapse_near_duplicates` |
-| POST | `/export/single_class` | Single-class or class-subset export with background and hard-negative frames and `frozen_test_sha` |
-| GET | `/export/status` | Last export |
+| POST | `/export/yolo` | Multi-class YOLO export (always every class); `require_fully_labeled_images`, `seed`, `max_images`, `collapse_near_duplicates`; `excluded_detectors` replaces the saved training-set choice for this export |
+| POST | `/export/single_class` | Single-class or class-subset export with background and hard-negative frames and `frozen_test_sha`; follows the training-set choice (or `excluded_detectors`) in item and region mode |
+| GET | `/export/status` | Last export, and whether a new one can be made: `can_export`, `blocking_reasons`, `n_objects` / `n_objects_capped` (what a new unfiltered export would write with the saved training-set choice) |
 | GET | `/export/single_class/status` | Last narrowed export for a profile |
 | GET | `/export/datasets` | Every export (`kind`, `dataset_sha`, split counts, `is_current`) |
 | GET | `/export/registry/{artifact}` | Download a frozen artifact of the current export (whitelisted names only) |

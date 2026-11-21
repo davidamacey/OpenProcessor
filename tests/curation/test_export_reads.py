@@ -106,20 +106,29 @@ def _sql(statement: Any) -> str:
 
 def test_the_region_cohort_reads_region_statuses_not_the_validated_selection() -> None:
     sql = _sql(
-        repo.region_cohort(PROJECT, statuses=['detected', 'false_positive'], class_ids=(1, 3))
+        repo.region_cohort(
+            PROJECT,
+            statuses=['detected', 'false_positive'],
+            class_ids=(1, 3),
+            excluded_detector_ids=(),
+        )
     )
     assert 'region_status IN' in sql
     assert 'class_id IN' in sql
     assert 'class_validated' not in sql
-    assert 'class_id IN' not in _sql(repo.region_cohort(PROJECT, statuses=['detected']))
+    assert 'class_id IN' not in _sql(
+        repo.region_cohort(PROJECT, statuses=['detected'], excluded_detector_ids=())
+    )
 
 
 def test_the_empty_sample_is_cut_by_the_seeded_hash_of_the_item_key() -> None:
-    cohort = repo.region_cohort(PROJECT, statuses=['no_region_visible'])
-    sampled = _sql(repo._manifest_statement(cohort, sample_seed=7, limit=3000))
+    cohort = repo.region_cohort(PROJECT, statuses=['no_region_visible'], excluded_detector_ids=())
+    sampled = _sql(
+        repo._manifest_statement(cohort, excluded_detector_ids=(), sample_seed=7, limit=3000)
+    )
     assert sampled.count('hashint8extended(') == 2  # the cut, and the order of the rows written
     assert 'LIMIT' in sampled
-    plain = _sql(repo._manifest_statement(cohort))
+    plain = _sql(repo._manifest_statement(cohort, excluded_detector_ids=()))
     assert 'hashint8extended' not in plain
     assert plain.rstrip().endswith('ORDER BY c.item_key')
 
@@ -131,17 +140,59 @@ def _small_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @pytest.mark.asyncio
 async def test_the_cohort_is_the_three_conditions_in_the_bound_project() -> None:
-    cohort = await repo.export_cohort(None, PROJECT, None)  # type: ignore[arg-type]
+    cohort = await repo.export_cohort(None, PROJECT, None, excluded_detector_ids=())  # type: ignore[arg-type]
     sql = _sql(cohort)
     assert 's.class_validated AND NOT s.excluded AND s.review_dismissed_at IS NULL' in sql
     assert 's.project_id =' in sql
 
 
+def _compiled(statement: Any) -> tuple[str, dict[str, Any]]:
+    compiled = statement.compile(dialect=postgresql.dialect())
+    return str(compiled), dict(compiled.params)
+
+
+@pytest.mark.asyncio
+async def test_the_cohort_leaves_out_the_objects_of_the_switched_off_detectors() -> None:
+    cohort = await repo.export_cohort(None, PROJECT, None, excluded_detector_ids=(4, 9))  # type: ignore[arg-type]
+    sql, params = _compiled(cohort)
+    assert 's.detector_analyser_id IS NULL OR s.detector_analyser_id <> ALL(' in sql
+    assert [4, 9] in params.values()
+
+
+@pytest.mark.asyncio
+async def test_an_in_training_set_filter_in_an_export_uses_the_exports_ids() -> None:
+    f = ItemFilter(in_training_set=True)
+    cohort = await repo.export_cohort(None, PROJECT, f, excluded_detector_ids=(4,))  # type: ignore[arg-type]
+    sql, params = _compiled(cohort)
+    assert sql.count('detector_analyser_id <> ALL(') == 2  # the export's own and the filter's
+    assert list(params.values()).count([4]) == 2
+
+
+def test_the_region_cohort_applies_the_choice_too() -> None:
+    sql, params = _compiled(
+        repo.region_cohort(PROJECT, statuses=['detected'], excluded_detector_ids=(7,))
+    )
+    assert 's.detector_analyser_id <> ALL(' in sql
+    assert [7] in params.values()
+
+
+def test_the_photos_accounting_ignores_the_objects_of_the_switched_off_detectors() -> None:
+    cohort = repo.region_cohort(PROJECT, statuses=['detected'], excluded_detector_ids=(7,))
+    sql, params = _compiled(repo._manifest_statement(cohort, excluded_detector_ids=(7,)))
+    assert 'o.detector_analyser_id IS NULL OR o.detector_analyser_id <> ALL(' in sql
+    assert list(params.values()).count([7]) == 2  # the cohort's and the photo_items subquery's
+
+
 @pytest.mark.asyncio
 async def test_the_filter_narrows_the_cohort() -> None:
-    plain = _sql(await repo.export_cohort(None, PROJECT, None))  # type: ignore[arg-type]
+    plain = _sql(await repo.export_cohort(None, PROJECT, None, excluded_detector_ids=()))  # type: ignore[arg-type]
     narrowed = _sql(
-        await repo.export_cohort(None, PROJECT, ItemFilter(dataset_split='val'))  # type: ignore[arg-type]
+        await repo.export_cohort(
+            None,  # type: ignore[arg-type]
+            PROJECT,
+            ItemFilter(dataset_split='val'),
+            excluded_detector_ids=(),
+        )
     )
     assert narrowed != plain
     assert narrowed.startswith(plain.split(' WHERE ')[0])
@@ -156,8 +207,13 @@ def test_the_exportable_clause_follows_the_alias() -> None:
 @pytest.mark.asyncio
 async def test_the_manifest_is_one_read_only_repeatable_read_transaction(tmp_path: Path) -> None:
     session = _Session([_row(1, 10), _row(2, 11), _row(3, 12)])
-    cohort = await repo.export_cohort(None, PROJECT, None)  # type: ignore[arg-type]
-    written = await repo.write_export_manifest(session, cohort, tmp_path / 'm.jsonl')  # type: ignore[arg-type]
+    cohort = await repo.export_cohort(None, PROJECT, None, excluded_detector_ids=())  # type: ignore[arg-type]
+    written = await repo.write_export_manifest(
+        session,  # type: ignore[arg-type]
+        cohort,
+        tmp_path / 'm.jsonl',
+        excluded_detector_ids=(),
+    )
     assert written == 3
     assert session.calls == ['connection', 'stream', 'commit']
     assert session.options == {'isolation_level': 'REPEATABLE READ', 'postgresql_readonly': True}
@@ -169,9 +225,9 @@ async def test_the_manifest_is_one_read_only_repeatable_read_transaction(tmp_pat
 @pytest.mark.asyncio
 async def test_the_manifest_holds_the_row_tuple_in_item_key_order(tmp_path: Path) -> None:
     session = _Session([_row(1, 10), _row(2, 11), _row(3, 12)])
-    cohort = await repo.export_cohort(None, PROJECT, None)  # type: ignore[arg-type]
+    cohort = await repo.export_cohort(None, PROJECT, None, excluded_detector_ids=())  # type: ignore[arg-type]
     path = tmp_path / 'm.jsonl'
-    await repo.write_export_manifest(session, cohort, path)  # type: ignore[arg-type]
+    await repo.write_export_manifest(session, cohort, path, excluded_detector_ids=())  # type: ignore[arg-type]
     rows = list(repo.read_manifest_rows(path))
     assert [r['item_key'] for r in rows] == [1, 2, 3]
     assert set(rows[0]) == {
@@ -199,10 +255,10 @@ async def test_the_manifest_holds_the_row_tuple_in_item_key_order(tmp_path: Path
 @pytest.mark.asyncio
 async def test_a_failed_read_leaves_no_file_and_no_open_transaction(tmp_path: Path) -> None:
     session = _Session([_row(i, i) for i in range(1, 6)], fail_after=2)
-    cohort = await repo.export_cohort(None, PROJECT, None)  # type: ignore[arg-type]
+    cohort = await repo.export_cohort(None, PROJECT, None, excluded_detector_ids=())  # type: ignore[arg-type]
     path = tmp_path / 'm.jsonl'
     with pytest.raises(RuntimeError, match='connection lost'):
-        await repo.write_export_manifest(session, cohort, path)  # type: ignore[arg-type]
+        await repo.write_export_manifest(session, cohort, path, excluded_detector_ids=())  # type: ignore[arg-type]
     assert session.calls[-1] == 'rollback'
     assert not path.exists()
     assert not list(tmp_path.iterdir())
@@ -211,9 +267,15 @@ async def test_a_failed_read_leaves_no_file_and_no_open_transaction(tmp_path: Pa
 @pytest.mark.asyncio
 async def test_the_negative_frames_are_read_inside_the_manifest_snapshot(tmp_path: Path) -> None:
     session = _Session([_row(1, 10), _row(2, 11), _row(3, 12)])
-    cohort = await repo.export_cohort(None, PROJECT, None)  # type: ignore[arg-type]
+    cohort = await repo.export_cohort(None, PROJECT, None, excluded_detector_ids=())  # type: ignore[arg-type]
     path = tmp_path / 'm.jsonl'
-    await repo.write_export_manifest(session, cohort, path, negatives_project=PROJECT)  # type: ignore[arg-type]
+    await repo.write_export_manifest(
+        session,  # type: ignore[arg-type]
+        cohort,
+        path,
+        negatives_project=PROJECT,
+        excluded_detector_ids=(),
+    )
     assert session.calls == ['connection', 'stream', 'execute', 'commit']
     frames = repo.read_negative_rows(path)
     assert frames == [{'photo_key': 7, 'image_id': uuid.UUID(int=7).hex}]
@@ -222,12 +284,13 @@ async def test_the_negative_frames_are_read_inside_the_manifest_snapshot(tmp_pat
 @pytest.mark.asyncio
 async def test_a_failed_read_leaves_no_negatives_file(tmp_path: Path) -> None:
     session = _Session([_row(i, i) for i in range(1, 6)], fail_after=2)
-    cohort = await repo.export_cohort(None, PROJECT, None)  # type: ignore[arg-type]
+    cohort = await repo.export_cohort(None, PROJECT, None, excluded_detector_ids=())  # type: ignore[arg-type]
     with pytest.raises(RuntimeError, match='connection lost'):
         await repo.write_export_manifest(
             session,  # type: ignore[arg-type]
             cohort,
             tmp_path / 'm.jsonl',
+            excluded_detector_ids=(),
             negatives_project=PROJECT,
         )
     assert not list(tmp_path.iterdir())
@@ -243,7 +306,7 @@ async def test_a_count_over_the_cap_says_so() -> None:
             self.sql = _sql(statement)
             return SimpleNamespace(scalar_one=lambda: self.n)
 
-    cohort = await repo.export_cohort(None, PROJECT, None)  # type: ignore[arg-type]
+    cohort = await repo.export_cohort(None, PROJECT, None, excluded_detector_ids=())  # type: ignore[arg-type]
     capped = _Counting(11)
     assert await repo.count_export_cohort(capped, cohort, 10) == (10, True)  # type: ignore[arg-type]
     assert 'LIMIT' in capped.sql

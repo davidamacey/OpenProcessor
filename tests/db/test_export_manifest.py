@@ -57,9 +57,9 @@ def _scalar(pg: Any, sql: str, *params: Any) -> Any:
 async def _write(project: uuid.UUID, path: Path) -> int:
     async with async_session_factory()() as session:
         async with project_tx(session, project):
-            cohort = await repo.export_cohort(session, project, None)
+            cohort = await repo.export_cohort(session, project, None, excluded_detector_ids=())
         async with project_tx(session, project):
-            return await repo.write_export_manifest(session, cohort, path)
+            return await repo.write_export_manifest(session, cohort, path, excluded_detector_ids=())
 
 
 @pytest.mark.asyncio
@@ -146,7 +146,7 @@ async def test_a_change_between_the_scope_and_the_manifest_does_not_split_the_ex
     project = _own_project(pg)
     async with async_session_factory()() as session:
         async with project_tx(session, project):
-            cohort = await repo.export_cohort(session, project, None)
+            cohort = await repo.export_cohort(session, project, None, excluded_detector_ids=())
         # A labeller commits between the scope and the manifest: the whole export sees it.
         with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
             conn.execute(
@@ -162,7 +162,11 @@ async def test_a_change_between_the_scope_and_the_manifest_does_not_split_the_ex
             }
         async with project_tx(session, project):
             written = await repo.write_export_manifest(
-                session, cohort, tmp_path / 'm.jsonl', negatives_project=project
+                session,
+                cohort,
+                tmp_path / 'm.jsonl',
+                excluded_detector_ids=(),
+                negatives_project=project,
             )
     rows = list(repo.read_manifest_rows(tmp_path / 'm.jsonl'))
     assert written == len(rows) == len(keys) > 0
@@ -189,10 +193,14 @@ async def test_the_negative_frames_are_read_in_the_same_snapshot_as_the_items(
 
     monkeypatch.setattr(repo, '_line', _line_then_add)
     async with async_session_factory()() as session, project_tx(session, project):
-        cohort = await repo.export_cohort(session, project, None)
+        cohort = await repo.export_cohort(session, project, None, excluded_detector_ids=())
     async with async_session_factory()() as session, project_tx(session, project):
         await repo.write_export_manifest(
-            session, cohort, tmp_path / 'm.jsonl', negatives_project=project
+            session,
+            cohort,
+            tmp_path / 'm.jsonl',
+            excluded_detector_ids=(),
+            negatives_project=project,
         )
     assert added['done']
     assert [f['photo_key'] for f in repo.read_negative_rows(tmp_path / 'm.jsonl')] == [first]
@@ -208,7 +216,9 @@ async def test_an_export_records_its_photos_from_the_manifest_through_the_source
     async with async_session_factory()() as session:
         source = DbExportSource(session, project)
         export_id = await source.new_export_id()
-        await source.write_manifest(tmp_path / 'm.jsonl', None, negatives=False)
+        await source.write_manifest(
+            tmp_path / 'm.jsonl', None, excluded_detector_ids=(), negatives=False
+        )
         keys = {r['photo_key'] for r in repo.read_manifest_rows(tmp_path / 'm.jsonl')}
         kept = sorted(keys)[: len(keys) // 2]  # the export sampled the rest out
         stored = await source.record_export(
@@ -279,8 +289,8 @@ def _explain(pg: Any, statement: Any) -> str:
 async def test_the_manifest_cursor_reads_item_state_by_its_key_without_a_sort(world: Any) -> None:
     pg, project = world
     async with async_session_factory()() as session, project_tx(session, project):
-        cohort = await repo.export_cohort(session, project, None)
-    plan = _explain(pg, repo._manifest_statement(cohort))
+        cohort = await repo.export_cohort(session, project, None, excluded_detector_ids=())
+    plan = _explain(pg, repo._manifest_statement(cohort, excluded_detector_ids=()))
     for node in _sorted_lines(plan):  # a sort, if any, holds the cohort alone
         assert not re.search(r'Join|Nested Loop', node), plan
     assert 'pk_photos' in plan, plan
@@ -292,7 +302,7 @@ async def test_the_manifest_cursor_reads_item_state_by_its_key_without_a_sort(wo
 async def test_the_capped_count_stops_at_the_cap(world: Any) -> None:
     pg, project = world
     async with async_session_factory()() as session, project_tx(session, project):
-        cohort = await repo.export_cohort(session, project, None)
+        cohort = await repo.export_cohort(session, project, None, excluded_detector_ids=())
         assert await repo.count_export_cohort(session, cohort, 100) == (100, True)
         exportable = _scalar(
             pg,

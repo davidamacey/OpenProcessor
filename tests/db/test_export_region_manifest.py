@@ -89,6 +89,7 @@ async def _write(
             statuses=(*POSITIVE, *HARD),
             empty_statuses=EMPTY,
             class_ids=class_ids,
+            excluded_detector_ids=(),
             empty_bg_ratio=ratio,
             sample_seed=seed,
             negatives_project=project if negatives else None,

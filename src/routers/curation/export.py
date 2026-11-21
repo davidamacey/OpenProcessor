@@ -20,6 +20,7 @@ from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter import FilterNotMovedError
 from src.routers._errors import server_error
+from src.routers.curation._api_error import api_error
 from src.routers.curation._common import RegistryDep, logger, router
 from src.routers.curation._export_models import ExportYoloRequest
 from src.routers.curation.near_dup_gate import require_near_dup_fresh
@@ -31,9 +32,10 @@ from src.services.curation.export_datasets import (
     scan_export_datasets,
 )
 from src.services.curation.export_models import REGISTRY_ARTIFACT_CONTENT_TYPES
-from src.services.curation.export_readiness import NothingToExportError, export_blocking_reasons
+from src.services.curation.export_readiness import NothingToExportError, export_readiness_now
 from src.services.curation.export_source import DbExportSource
 from src.services.curation.location_policy_store import get_location_policy
+from src.services.curation.training_set import UnknownDetectorError
 from src.services.near_duplicates.collapse import NoCurrentRunError
 
 
@@ -122,9 +124,12 @@ async def preview_export_yolo(
             collapse_near_duplicates=payload.collapse_near_duplicates,
             require_fully_labeled_images=payload.require_fully_labeled_images,
             item_filter=payload.item_filter,
+            excluded_detectors=payload.excluded_detectors,
         )
     except FilterNotMovedError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except UnknownDetectorError as exc:
+        raise api_error(422, 'invalid_request', str(exc), valid_ids=exc.valid_ids) from exc
     except NoCurrentRunError as exc:
         raise HTTPException(status_code=409, detail=f'near_dup_no_run: {exc}') from exc
     except Exception as exc:
@@ -167,9 +172,12 @@ async def export_yolo(
             split_mode=payload.split_mode,
             include_negative_frames=payload.include_negative_frames,
             item_filter=payload.item_filter,
+            excluded_detectors=payload.excluded_detectors,
         )
     except FilterNotMovedError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except UnknownDetectorError as exc:
+        raise api_error(422, 'invalid_request', str(exc), valid_ids=exc.valid_ids) from exc
     except NothingToExportError as exc:
         # Nothing exportable is the caller's data state, not a server
         # fault; nothing was written and `current` still points at the
@@ -301,6 +309,16 @@ class ExportStatusResponse(BaseModel):
         default_factory=list,
         description="Why not, in the words the export route's 422 uses; empty when exportable.",
     )
+    n_objects: int | None = Field(
+        default=None,
+        description=(
+            'Objects a new unfiltered export would write with the saved training-set choice, '
+            'counted to the cap; not `object_count`, which is the label lines of the last export.'
+        ),
+    )
+    n_objects_capped: bool | None = Field(
+        default=None, description='True when `n_objects` stopped at the cap (it is at least that).'
+    )
     path: str | None = Field(default=None, description='Resolved export directory.')
     export_dir: str | None = Field(default=None, description='Same as ``path``.')
     last_run: str | None = Field(default=None, description='Finish (else start) time, ISO 8601.')
@@ -393,8 +411,13 @@ async def export_status(session: DbSessionDep) -> ExportStatusResponse:
     """Last completed export — the ``current`` symlink's manifest, if any —
     plus whether a new export is possible (``can_export`` /
     ``blocking_reasons``, from the same selection the export reads)."""
-    reasons = await export_blocking_reasons(session, current_project_id())
-    readiness = {'can_export': not reasons, 'blocking_reasons': reasons}
+    now = await export_readiness_now(session, current_project_id())
+    readiness = {
+        'can_export': not now.reasons,
+        'blocking_reasons': now.reasons,
+        'n_objects': now.objects.n,
+        'n_objects_capped': now.objects.capped,
+    }
     status = _last_export_status()
     return status.model_copy(update=readiness)
 

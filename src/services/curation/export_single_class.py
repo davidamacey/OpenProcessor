@@ -263,6 +263,7 @@ class SingleClassExportService:
             'class_name': names[0] if len(names) == 1 else '',
             'class_names': names,
             'class_ids': list(self.profile.class_ids),
+            'excluded_detectors': list(self.collector.excluded_detectors),
             'box_source': self.profile.box_source,
             'image_mode': image_mode,
             'img_max_side': img_max_side,
