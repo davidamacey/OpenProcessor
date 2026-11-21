@@ -17,6 +17,9 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
 from src.config.curation_accessors import items_index
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
+from src.db.queries.item_filter import FilterNotMovedError
 from src.routers._errors import server_error
 from src.routers.curation._common import OpenSearchDep, RegistryDep, logger, router
 from src.routers.curation._export_models import ExportYoloRequest
@@ -30,6 +33,7 @@ from src.services.curation.export_datasets import (
 )
 from src.services.curation.export_models import REGISTRY_ARTIFACT_CONTENT_TYPES
 from src.services.curation.export_readiness import NothingToExportError, export_blocking_reasons
+from src.services.curation.export_source import DbExportSource
 from src.services.curation.location_policy_store import get_location_policy
 from src.services.near_duplicates.collapse import NoCurrentRunError
 
@@ -101,7 +105,7 @@ class ExportYoloPreviewResponse(BaseModel):
     dependencies=[Depends(require_near_dup_fresh)],
 )
 async def preview_export_yolo(
-    payload: ExportYoloRequest, opensearch: OpenSearchDep
+    payload: ExportYoloRequest, session: DbSessionDep
 ) -> ExportYoloPreviewResponse:
     """Count what ``POST /export/yolo`` would export with the same body, without writing.
 
@@ -109,7 +113,9 @@ async def preview_export_yolo(
     near-duplicate collapse, the image cap and the item filter. An empty result is a ``200``
     with zeros and a ``warning``; ``export_dir`` and ``version_tag`` are ignored.
     """
-    service = GenericYoloExportService(opensearch, location_policy=get_location_policy)
+    service = GenericYoloExportService(
+        DbExportSource(session, current_project_id()), location_policy=get_location_policy
+    )
     try:
         preview = await service.preview_dataset(
             seed=payload.seed,
@@ -118,6 +124,8 @@ async def preview_export_yolo(
             require_fully_labeled_images=payload.require_fully_labeled_images,
             item_filter=payload.item_filter,
         )
+    except FilterNotMovedError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except NoCurrentRunError as exc:
         raise HTTPException(status_code=409, detail=f'near_dup_no_run: {exc}') from exc
     except Exception as exc:
@@ -133,7 +141,7 @@ async def preview_export_yolo(
 )
 async def export_yolo(
     payload: ExportYoloRequest,
-    opensearch: OpenSearchDep,
+    session: DbSessionDep,
     registry: RegistryDep,  # noqa: ARG001 - kept for call-site parity with the reference handler
 ) -> dict[str, Any]:
     """Kick off a YOLO export job.
@@ -146,7 +154,9 @@ async def export_yolo(
     ``split_object_counts`` are label lines). ``422`` (``nothing to export:
     <reason>``) when no image is exportable; nothing is written then.
     """
-    service = GenericYoloExportService(opensearch, location_policy=get_location_policy)
+    service = GenericYoloExportService(
+        DbExportSource(session, current_project_id()), location_policy=get_location_policy
+    )
     try:
         result = await service.export_dataset(
             export_name=payload.export_dir,
@@ -159,6 +169,8 @@ async def export_yolo(
             include_negative_frames=payload.include_negative_frames,
             item_filter=payload.item_filter,
         )
+    except FilterNotMovedError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
     except NothingToExportError as exc:
         # Nothing exportable is the caller's data state, not a server
         # fault; nothing was written and `current` still points at the

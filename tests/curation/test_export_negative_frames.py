@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from _export_source_fake import FakeExportSource
 
 from curation.dataset_import.op_export_fixtures import (
     IMAGES,
@@ -120,6 +121,7 @@ async def _item_mode(tmp_path: Path, images: dict, **export_kwargs: Any):
     fake = QueryFakeOpenSearch({ITEMS: _docs(), IMAGES: images})
     service = SingleClassExportService(
         fake,
+        source=FakeExportSource(),
         profile=SingleClassExportProfile(name='cars', class_ids=(0,), box_source='item'),
         config=config(tmp_path),
         registry=reg,

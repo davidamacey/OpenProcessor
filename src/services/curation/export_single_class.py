@@ -65,11 +65,7 @@ from src.services.curation.export_models import (
     SingleClassExportResult,
     SplitCounts,
 )
-from src.services.curation.export_readiness import (
-    MANIFEST_GENERATION_KEY,
-    NothingToExportError,
-    items_index_generation,
-)
+from src.services.curation.export_readiness import NothingToExportError
 from src.services.curation.export_single_class_rows import ImageMode, RowCollector, _FrameRow
 from src.services.curation.export_split import (
     SplitStats,
@@ -104,6 +100,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from src.clients.curation_opensearch import ClassRegistryFile
+    from src.services.curation.export_source import ExportSource
 
 
 logger = get_logger(__name__)
@@ -116,6 +113,7 @@ class SingleClassExportService:
         self,
         opensearch: Any,
         *,
+        source: ExportSource,
         profile: SingleClassExportProfile,
         config: CurationConfig | None = None,
         registry: ClassRegistry | None = None,
@@ -123,6 +121,7 @@ class SingleClassExportService:
         max_image_workers: int = 4,
     ) -> None:
         self.opensearch = opensearch
+        self.source = source
         self.profile = profile
         self.config = config or get_curation_config()
         self.registry = registry or get_class_registry()
@@ -187,7 +186,7 @@ class SingleClassExportService:
         self._validate(image_mode)
         started = datetime.now(UTC)
 
-        generation = await items_index_generation(self.opensearch, self.config.items_index)
+        export_id = await self.source.new_export_id()
         registry_doc = await self.registry.snapshot()
         names = self._resolve_class_names(registry_doc)
         self.collector.class_names = frozenset(names)
@@ -293,7 +292,7 @@ class SingleClassExportService:
             'image_copy': image_copy_stats,
             **split_stats.to_manifest(self.profile.split_mode),
             **self._source_frozen_manifest(rows, splits),
-            MANIFEST_GENERATION_KEY: generation,
+            'dataset_export_id': str(export_id),
         }
         manifest_path = resolved_dir / MANIFEST_FILENAME
         atomic_write_text(manifest_path, json.dumps(manifest, indent=2, sort_keys=True))

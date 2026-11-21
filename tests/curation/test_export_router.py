@@ -7,6 +7,7 @@ plus the registry-artifact-serving endpoints (pure filesystem serving).
 
 from __future__ import annotations
 
+import uuid
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -23,6 +24,15 @@ from src.routers.curation.export import (
 )
 from src.routers.curation.near_dup_gate import require_near_dup_fresh
 from src.services.curation.export_models import ExportPreview, ExportResult, SplitCounts
+
+
+@pytest.fixture(autouse=True)
+def _bound_project(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The handlers read the bound project's id for the export source; the services are fakes."""
+    for module in ('export', 'export_single_class'):
+        monkeypatch.setattr(
+            f'src.routers.curation.{module}.current_project_id', lambda: uuid.UUID(int=5)
+        )
 
 
 if TYPE_CHECKING:
@@ -160,6 +170,7 @@ async def test_export_yolo_response_surfaces_skipped_items(
 
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
+    from src.core.db_session import get_db
     from src.routers.curation import _raw_opensearch_dep, router as curation_router
 
     fake_os = AsyncMock()
@@ -174,6 +185,7 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
     # a fresh near-duplicate state (the refusal itself is covered in tests/near_duplicates)
     app.dependency_overrides[require_near_dup_fresh] = lambda: None
+    app.dependency_overrides[get_db] = lambda: None  # the services are fakes; none reads it
     return TestClient(app)
 
 
@@ -425,7 +437,7 @@ async def test_single_class_handler_builds_the_profile_from_the_request(
         max_positive_images=250,
         img_max_side=640,
     )
-    response = await export_single_class_handler(payload, MagicMock())
+    response = await export_single_class_handler(payload, MagicMock(), MagicMock())
 
     profile = captured['profile']
     assert profile.class_ids == (7, 3)
@@ -460,7 +472,7 @@ async def test_single_class_handler_maps_bad_config_to_422_not_500(
     monkeypatch.setattr(SingleClassExportService, 'export', _raise)
 
     with pytest.raises(HTTPException) as excinfo:
-        await export_single_class_handler(ExportSingleClassRequest(), MagicMock())
+        await export_single_class_handler(ExportSingleClassRequest(), MagicMock(), MagicMock())
 
     assert excinfo.value.status_code == 422
     assert 'class_ids' in str(excinfo.value.detail)

@@ -9,16 +9,18 @@ follow by ``ON DELETE CASCADE``). Every function takes the caller's session and 
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from itertools import islice
 from typing import TYPE_CHECKING
 
-from sqlalchemy import delete, text
+from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.training import DatasetExport
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     import uuid
     from collections.abc import Iterable, Sequence
 
@@ -39,6 +41,26 @@ async def new_export_id(session: AsyncSession) -> uuid.UUID:
     """A time-ordered id, taken before the row exists because the manifest carries it."""
     new_id: uuid.UUID = (await session.execute(text('SELECT uuidv7()'))).scalar_one()
     return new_id
+
+
+@dataclass(frozen=True)
+class ExportRecord:
+    kind: str
+    created_at: dt.datetime
+
+
+async def get_export(
+    session: AsyncSession, project_id: uuid.UUID, export_id: uuid.UUID
+) -> ExportRecord | None:
+    """The record of one export by its primary key; ``None`` when retention removed it."""
+    row = (
+        await session.execute(
+            select(DatasetExport.kind, DatasetExport.created_at).where(
+                DatasetExport.id == export_id, DatasetExport.project_id == project_id
+            )
+        )
+    ).one_or_none()
+    return None if row is None else ExportRecord(kind=row.kind, created_at=row.created_at)
 
 
 async def insert_export(

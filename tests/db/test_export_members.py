@@ -175,3 +175,28 @@ def test_the_member_cascade_reaches_the_rows_by_the_primary_key(world: Any) -> N
     plan = _plan(pg, 'DELETE FROM dataset_export_photos WHERE export_id = %s', exports[0])
     assert 'pk_dataset_export_photos' in plan, plan
     assert 'Seq Scan on dataset_export_photos' not in plan, plan
+
+
+@pytest.mark.asyncio
+async def test_get_export_reads_the_kind_and_time_of_one_row(world: Any) -> None:
+    _pg, project, keys, _ = world
+    export_id = await _new_export(project, keys[:5])
+    async with async_session_factory()() as session, project_tx(session, project):
+        record = await repo.get_export(session, project, export_id)
+        gone = await repo.get_export(session, project, uuid.uuid4())
+    assert record is not None
+    assert record.kind == 'single_class'
+    assert record.created_at is not None
+    assert gone is None
+
+
+def test_get_export_reaches_its_row_by_the_primary_key(world: Any) -> None:
+    pg, project, _keys, exports = world
+    plan = _plan(
+        pg,
+        'SELECT kind, created_at FROM dataset_exports WHERE id = %s AND project_id = %s',
+        exports[0],
+        project,
+    )
+    assert 'pk_dataset_exports' in plan, plan
+    assert 'Seq Scan on dataset_exports' not in plan, plan

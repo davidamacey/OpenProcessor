@@ -47,7 +47,6 @@ CHECK_LABELS: dict[str, str] = {
     'dataset_export_dir': 'Dataset export',
     'empty_labels': 'Empty labels',
     'export_class_split_coverage': 'Class coverage in the splits',
-    'export_generation': 'Export is current',
     'export_manifest': 'Export manifest',
     'export_not_empty': 'Export has images',
     'export_splits_nonempty': 'Train, validation and test splits',

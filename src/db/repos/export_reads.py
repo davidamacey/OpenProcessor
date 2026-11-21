@@ -35,6 +35,7 @@ from src.domain.wire_ids import to_wire
 
 
 if TYPE_CHECKING:
+    import datetime as dt
     import uuid
     from collections.abc import Iterator
     from pathlib import Path
@@ -104,6 +105,25 @@ async def count_export_cohort(
         await session.execute(select(func.count()).select_from(cohort.limit(cap + 1).subquery()))
     ).scalar_one()
     return min(int(counted), cap), counted > cap
+
+
+def last_item_change_statement(project_id: uuid.UUID) -> Select[Any]:
+    """The newest item write of the project, read from the head of ``ix_item_state_updated``."""
+    return (
+        select(ItemStateRow.updated_at)
+        .where(ItemStateRow.project_id == project_id)
+        .order_by(ItemStateRow.updated_at.desc())
+        .limit(1)
+    )
+
+
+async def last_item_change(session: AsyncSession, project_id: uuid.UUID) -> dt.datetime | None:
+    """When an item of the project last changed (a label, a box, a detection); ``None`` for none.
+    An export made before this time does not hold the project's current record."""
+    changed: dt.datetime | None = (
+        await session.execute(last_item_change_statement(project_id))
+    ).scalar_one_or_none()
+    return changed
 
 
 def _manifest_statement(cohort: Select[Any]) -> Select[Any]:

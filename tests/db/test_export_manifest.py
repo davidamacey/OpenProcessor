@@ -234,3 +234,24 @@ async def test_the_capped_count_stops_at_the_cap(world: Any) -> None:
         assert await repo.count_export_cohort(session, cohort, PHOTOS) == (PHOTOS // 2, False)
     plan = _explain(pg, cohort.limit(101))
     assert 'Limit' in plan
+
+
+@pytest.mark.asyncio
+async def test_the_last_item_change_is_the_newest_item_write(world: Any) -> None:
+    pg, project = world
+    newest = _scalar(pg, 'SELECT max(updated_at) FROM item_state WHERE project_id = %s', project)
+    async with async_session_factory()() as session, project_tx(session, project):
+        assert await repo.last_item_change(session, project) == newest
+        assert await repo.last_item_change(session, uuid.uuid4()) is None
+
+
+def test_the_last_item_change_reads_the_head_of_the_updated_index(world: Any) -> None:
+    pg, project = world
+    statement = repo.last_item_change_statement(project).compile(
+        dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True}
+    )
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        plan = '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {statement}'))
+    assert 'ix_item_state_updated' in plan, plan
+    assert 'Seq Scan on item_state' not in plan, plan
+    assert 'Sort' not in plan, plan

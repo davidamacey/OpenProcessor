@@ -94,6 +94,24 @@ async def scroll_negative_frames(opensearch: Any, *, images_index: str) -> list[
     return [frames[k] for k in sorted(frames)]
 
 
+def negative_frames_from_rows(rows: Iterable[dict[str, Any]]) -> list[NegativeFrame]:
+    """The reviewed-negative frames of an export manifest (``read_negative_rows``), in
+    ``image_id`` order: the one reading of a negative frame the multi-class exporter uses."""
+    frames = {
+        r['image_id']: NegativeFrame(
+            image_id=r['image_id'],
+            image_path=r['storage_key'],
+            negative_for=frozenset(r['negative_for']),
+            dataset_split=r['dataset_split'] or None,
+            import_source_stem=r['source_stem'] or None,
+            import_stratum=r['stratum'] or None,
+            import_hard_negative=bool(r['hard_negative']),
+        )
+        for r in rows
+    }
+    return [frames[k] for k in sorted(frames)]
+
+
 def plan_multi_class_negatives(
     frames: Iterable[NegativeFrame],
     *,
@@ -163,6 +181,7 @@ def write_negative_frames(
 __all__ = [
     'NEGATIVE_STATE',
     'NegativeFrame',
+    'negative_frames_from_rows',
     'plan_multi_class_negatives',
     'scroll_negative_frames',
     'write_negative_frames',

@@ -11,17 +11,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from src.config import get_curation_config
-from src.config.curation_accessors import items_index
 from src.core.exceptions import RequestRejectedError
 from src.domain.gpu_claims import containers_to_stop, needs_service_stop, parse_cuda_visible_devices
 from src.services.classes.registry import get_class_registry
 from src.services.curation.export_readiness import (
     export_class_split_check,
-    export_generation_check,
     export_size_check,
     export_splits_check,
     export_unlabeled_objects_check,
-    items_index_generation,
 )
 from src.services.rejections import rejection
 from src.services.training import jobs as train_jobs
@@ -363,7 +360,7 @@ async def _multi_class_data_checks(
 def _export_readiness_inputs(
     manifest: dict[str, Any], spec: TrainJobSpec, *, is_single_class: bool
 ) -> list[tuple[str, tuple[str, str, dict[str, Any]]]]:
-    """Export readiness: not empty, trainable splits, built from the current index.
+    """Export readiness: not empty, trainable splits, class coverage, unlabeled objects.
 
     Per-class coverage and the unlabeled-object counts are multi-class only: a
     single-class export has one target class, which the overall train/val check
@@ -394,18 +391,10 @@ def _export_readiness_inputs(
     ]
 
 
-async def _export_readiness_checks(
-    manifest: dict[str, Any], spec: TrainJobSpec, opensearch: Any, *, is_single_class: bool
+def _export_readiness_checks(
+    manifest: dict[str, Any], spec: TrainJobSpec, *, is_single_class: bool
 ) -> list[PreflightCheck]:
     results = _export_readiness_inputs(manifest, spec, is_single_class=is_single_class)
-    results.append(
-        (
-            'export_generation',
-            export_generation_check(
-                manifest, await items_index_generation(opensearch, items_index())
-            ),
-        )
-    )
     return [
         PreflightCheck(name=name, severity=severity, message=message, detail=detail or None)
         for name, (severity, message, detail) in results
@@ -482,9 +471,7 @@ async def run_preflight(spec: TrainJobSpec, opensearch: Any) -> PreflightReport:
     manifest = _read_manifest(spec, checks)
     is_single_class = manifest.get('dataset_kind') in SINGLE_CLASS_DATASET_KINDS
     await _data_checks(spec, opensearch, manifest, checks, is_single_class=is_single_class)
-    checks.extend(
-        await _export_readiness_checks(manifest, spec, opensearch, is_single_class=is_single_class)
-    )
+    checks.extend(_export_readiness_checks(manifest, spec, is_single_class=is_single_class))
     if (unregistered := _unregistered_class_ids_check(manifest)) is not None:
         checks.append(unregistered)
     # Claiming the GPUs stops GPU-scoped ingest containers: warn when ingest is active.

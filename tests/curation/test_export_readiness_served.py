@@ -82,20 +82,17 @@ def test_status_readiness_is_null_not_false_when_count_fails(client_factory) -> 
 async def test_export_service_refuses_with_the_same_reason_and_query(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    from _export_source_fake import FakeExportSource
+
     from src.services.curation.export import GenericYoloExportService
     from src.services.curation.export_readiness import NothingToExportError
 
-    scroll = AsyncMock(return_value=[])
-    monkeypatch.setattr(GenericYoloExportService, '_scroll_items', scroll)
-    monkeypatch.setattr(
-        'src.services.curation.export.items_index_generation', AsyncMock(return_value=None)
-    )
+    source = FakeExportSource()
     service = GenericYoloExportService.__new__(GenericYoloExportService)
-    service.opensearch = AsyncMock()
+    service.source = source
     service.config = type('C', (), {'items_index': 'idx'})()
     with pytest.raises(NothingToExportError) as exc:
         await service.export_dataset(copy_images=False)
     assert str(exc.value) == NO_VALIDATED_ITEMS_REASON
-    assert scroll.await_args is not None
-    assert scroll.await_args.args[0] == validated_export_query(embedding=DEFAULT_WRITE_FIELDS)
+    assert source.filters == [None]
     assert await export_blocking_reasons(_os_with_count(0), 'idx') == [NO_VALIDATED_ITEMS_REASON]

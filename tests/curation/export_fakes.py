@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from _class_registry_fake import make_registry
+from _export_source_fake import FakeExportSource, rows_from_docs
 
 from curation.index_fakes import FakeIndicesApi
 from src.config import CurationConfig
@@ -88,7 +89,9 @@ def generic_service(
     # no keep-last prune: it reads the pins (training runs, bake-offs) from PostgreSQL
     cfg = CurationConfig(export_root=tmp_path / 'exports', export_keep_last=0)
     registry = make_registry(tmp_path / 'registry', names)
-    return GenericYoloExportService(FakeOpenSearch(docs), config=cfg, registry=registry)
+    return GenericYoloExportService(
+        FakeExportSource(rows_from_docs(docs)), config=cfg, registry=registry
+    )
 
 
 def single_class_service(
@@ -106,6 +109,7 @@ def single_class_service(
     )
     return SingleClassExportService(
         opensearch,
+        source=FakeExportSource(),
         profile=profile,
         config=cfg,
         registry=make_registry(tmp_path / 'registry', names or ['car', 'truck', 'bus']),

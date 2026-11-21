@@ -1,0 +1,124 @@
+"""An export source for offline tests: it writes the manifest of a fixed list of rows.
+
+The multi-class exporter reads its rows from the manifest file of ``write_export_manifest``; this
+source writes the same file (JSON lines, same keys) from rows a test states, so a test of the
+exporter runs without a database. ``manifest_row`` fills the keys a test does not care about.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from typing import TYPE_CHECKING, Any
+
+from src.db.repos.export_reads import negatives_path
+
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+    from pathlib import Path
+
+    from src.domain.item_filter import ItemFilter
+
+EXPORT_ID = uuid.UUID('01930000-0000-7000-8000-000000000001')
+
+
+def manifest_row(crop_id: str, class_id: int | None, **fields: Any) -> dict[str, Any]:
+    """One manifest row: an item of the photo ``img-<crop_id>`` with one box."""
+    row: dict[str, Any] = {
+        'photo_key': 1,
+        'item_key': 1,
+        'image_id': f'img-{crop_id}',
+        'crop_id': crop_id,
+        'storage_key': f'/data/{crop_id}.jpg',
+        'bbox': [0.1, 0.1, 0.5, 0.5],
+        'class_id': class_id,
+        'class_name': 'x',
+        'holdout': False,
+        'dataset_split': None,
+        'source_stem': None,
+        'photo_items': 1,
+    }
+    return {**row, **fields}
+
+
+def negative_row(image_id: str, negative_for: Sequence[str], **fields: Any) -> dict[str, Any]:
+    """One reviewed-negative frame of the manifest's negatives file."""
+    row: dict[str, Any] = {
+        'photo_key': 1,
+        'image_id': image_id,
+        'storage_key': f'/data/{image_id}.jpg',
+        'negative_for': list(negative_for),
+        'dataset_split': None,
+        'source_stem': None,
+        'stratum': None,
+        'hard_negative': False,
+    }
+    return {**row, **fields}
+
+
+def rows_from_docs(docs: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Manifest rows for items-index style documents (the shape the older exporter tests state)."""
+    per_image: dict[str, int] = {}
+    for d in docs:
+        per_image[str(d.get('image_id'))] = per_image.get(str(d.get('image_id')), 0) + 1
+    return [
+        manifest_row(
+            str(d['crop_id']),
+            d.get('class_id'),
+            image_id=str(d.get('image_id')),
+            storage_key=str(d.get('image_path') or ''),
+            bbox=d.get('bbox_norm'),
+            class_name=d.get('class_name') or str(d.get('class_id')),
+            holdout=bool(d.get('test_holdout')),
+            dataset_split=d.get('dataset_split'),
+            source_stem=d.get('import_source_stem'),
+            photo_items=per_image[str(d.get('image_id'))],
+        )
+        for d in docs
+        if d.get('image_id')
+    ]
+
+
+def negative_rows_from_docs(docs: Sequence[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Negative-frame rows for images-index style documents an import marked as negative."""
+    return [
+        negative_row(
+            str(d['image_id']),
+            d.get('negative_for') or [],
+            storage_key=str(d.get('image_path') or ''),
+            dataset_split=d.get('dataset_split'),
+            source_stem=d.get('import_source_stem'),
+            stratum=d.get('import_stratum'),
+            hard_negative=bool(d.get('import_hard_negative')),
+        )
+        for d in docs
+    ]
+
+
+class FakeExportSource:
+    """Satisfies ``ExportSource``: the manifest is the rows the test gave, whatever the filter."""
+
+    def __init__(
+        self,
+        rows: Sequence[dict[str, Any]] = (),
+        negatives: Sequence[dict[str, Any]] = (),
+        *,
+        export_id: uuid.UUID = EXPORT_ID,
+    ) -> None:
+        self.rows, self.negatives, self.export_id = list(rows), list(negatives), export_id
+        self.filters: list[ItemFilter | None] = []
+
+    async def new_export_id(self) -> uuid.UUID:
+        return self.export_id
+
+    async def write_manifest(
+        self, path: Path, item_filter: ItemFilter | None, *, negatives: bool
+    ) -> int:
+        self.filters.append(item_filter)
+        path.write_text(''.join(json.dumps(r) + '\n' for r in self.rows), encoding='utf-8')
+        if negatives:
+            negatives_path(path).write_text(
+                ''.join(json.dumps(r) + '\n' for r in self.negatives), encoding='utf-8'
+            )
+        return len(self.rows)

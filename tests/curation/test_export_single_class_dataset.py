@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 
 import pytest
+from _export_source_fake import FakeExportSource
 
 from curation.export_fakes import (
     FIELDS,
@@ -95,6 +96,7 @@ async def test_single_class_dataset_sha_differs_for_a_class_rename_with_byte_ide
 
     service_a = SingleClassExportService(
         FakeOpenSearch(docs),
+        source=FakeExportSource(),
         profile=profile,
         config=CurationConfig(export_root=tmp_path / 'a', source_root=tmp_path / 'images'),
         registry=registry,
@@ -106,6 +108,7 @@ async def test_single_class_dataset_sha_differs_for_a_class_rename_with_byte_ide
 
     service_b = SingleClassExportService(
         FakeOpenSearch(docs),
+        source=FakeExportSource(),
         profile=profile,
         config=CurationConfig(export_root=tmp_path / 'b', source_root=tmp_path / 'images'),
         registry=registry,

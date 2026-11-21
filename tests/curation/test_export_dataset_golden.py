@@ -18,9 +18,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from _export_source_fake import FakeExportSource, negative_rows_from_docs, rows_from_docs
 
 from curation.export_fakes import make_registry
-from curation.index_fakes import FakeIndicesApi
 from src.config import CurationConfig
 from src.services.curation.export import GenericYoloExportService
 from src.services.curation.export_support import export_path, exports_key
@@ -49,7 +49,6 @@ def _items() -> list[dict[str, Any]]:
         _item(2, 'img-1', 2),  # unregistered class on an exported frame -> unlabeled
         _item(3, 'img-2', 1, dataset_split='val'),
         _item(4, 'img-3', 2),  # only an unregistered class -> dropped
-        {**_item(5, 'img-4', 0), 'image_id': ''},  # skipped: no image id
         {**_item(6, 'img-5', 0), 'bbox_norm': None},  # skipped: no usable box
     ]
     items.extend(
@@ -85,25 +84,6 @@ def _negatives() -> list[dict[str, Any]]:
     ]
 
 
-class _IndexFake:
-    """Serves one page per search, picked by index; no scroll continuation."""
-
-    def __init__(self, by_index: dict[str, list[dict[str, Any]]]) -> None:
-        self.indices = FakeIndicesApi()
-        self.by_index = by_index
-
-    async def search(self, index: str, body: dict[str, Any], scroll: str | None = None) -> dict:
-        docs = self.by_index.get(index, [])
-        hits = [{'_id': d.get('crop_id') or d.get('image_id', ''), '_source': d} for d in docs]
-        return {'_scroll_id': 's', 'hits': {'hits': hits}}
-
-    async def scroll(self, scroll_id: str, scroll: str) -> dict:
-        return {'_scroll_id': scroll_id, 'hits': {'hits': []}}
-
-    async def clear_scroll(self, scroll_id: str) -> None:
-        return None
-
-
 CASES: dict[str, dict[str, Any]] = {
     'defaults': {'version_tag': 'golden', 'seed': 11},
     'capped_fully_labeled_recompute': {
@@ -137,9 +117,9 @@ def _normalize(value: Any, export_dir: str, dataset_dir: str = '') -> Any:
 async def _run(tmp_path: Path, name: str, kwargs: dict[str, Any]) -> dict[str, Any]:
     # no keep-last prune: it reads the pins (training runs, bake-offs) from PostgreSQL
     cfg = CurationConfig(export_root=tmp_path / name / 'exports', export_keep_last=0)
-    fake = _IndexFake({cfg.items_index: _items(), cfg.images_index: _negatives()})
+    source = FakeExportSource(rows_from_docs(_items()), negative_rows_from_docs(_negatives()))
     service = GenericYoloExportService(
-        fake, config=cfg, registry=make_registry(tmp_path / name / 'registry', ['car', 'truck'])
+        source, config=cfg, registry=make_registry(tmp_path / name / 'registry', ['car', 'truck'])
     )
     out_dir = export_path(exports_key(name))
     result = await service.export_dataset(export_name=name, copy_images=False, **kwargs)
@@ -180,7 +160,7 @@ async def test_the_golden_corpus_reaches_the_interesting_export_paths(
     monkeypatch.setenv('OP_BUILD_SHA', 'golden-sha')
     default = (await _run(tmp_path, 'a', CASES['defaults']))['files']['manifest.json']
     assert default['dropped_unregistered_class_ids'] == {'2': 2}
-    assert default['skipped_items'] == {'no_image_id': 1, 'no_usable_box_or_class': 1}
+    assert default['skipped_items'] == {'no_image_id': 0, 'no_usable_box_or_class': 1}
     assert default['unlabeled_items_on_exported_images'] == 1
     assert default['negative_images'] == 2
     assert default['negative_frames_skipped_partial'] == 1

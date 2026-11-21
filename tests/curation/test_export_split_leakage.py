@@ -22,10 +22,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
+from _export_source_fake import FakeExportSource, rows_from_docs
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.export_fakes import FakeOpenSearch
 from src.config import CurationConfig
 from src.services.curation.export import GenericYoloExportService, resolve_current_export_dir
 from src.services.curation.export_split import stratified_split
@@ -41,7 +41,9 @@ def _service(tmp_path: Path, docs: list[dict[str, Any]]) -> GenericYoloExportSer
     registry = InMemoryRegistry()
     for name in CLASS_NAMES:
         registry.add(name)
-    return GenericYoloExportService(FakeOpenSearch(docs), config=cfg, registry=registry)
+    return GenericYoloExportService(
+        FakeExportSource(rows_from_docs(docs)), config=cfg, registry=registry
+    )
 
 
 def _doc(

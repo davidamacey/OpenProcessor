@@ -23,6 +23,8 @@ from typing import TYPE_CHECKING, Any
 
 from fastapi import Depends, HTTPException, Query
 
+from src.config.project_context import current_project_id
+from src.core.db_session import DbSessionDep
 from src.routers._errors import server_error
 from src.routers.curation._common import OpenSearchDep, logger, router
 from src.routers.curation._export_models import (
@@ -37,6 +39,7 @@ from src.services.curation.export_single_class import (
     SingleClassExportService,
     resolve_current_single_class_dir,
 )
+from src.services.curation.export_source import DbExportSource
 from src.services.near_duplicates.collapse import NoCurrentRunError
 
 
@@ -68,6 +71,7 @@ def _resolve_current_dir(profile_name: str) -> Path:
 async def export_single_class(
     payload: ExportSingleClassRequest,
     opensearch: OpenSearchDep,
+    session: DbSessionDep,
 ) -> dict[str, Any]:
     """Build a narrowed YOLO dataset for one class or a class subset.
 
@@ -77,7 +81,11 @@ async def export_single_class(
     caller can record exactly which dataset a training run consumed
     without re-reading the directory.
     """
-    service = SingleClassExportService(opensearch, profile=_profile_from_request(payload))
+    service = SingleClassExportService(
+        opensearch,
+        source=DbExportSource(session, current_project_id()),
+        profile=_profile_from_request(payload),
+    )
     try:
         result = await service.export(
             export_name=payload.export_dir,

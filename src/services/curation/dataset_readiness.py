@@ -11,12 +11,16 @@ export is current. Each check links to the items that need work.
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from src.config.curation_accessors import items_index
-from src.db.session import async_session_factory
+from src.config.project_context import current_project_id
+from src.db.repos.dataset_exports import get_export
+from src.db.repos.export_reads import last_item_change
+from src.db.session import async_session_factory, project_tx
 from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
 from src.schemas.curation.quality import (
     ClassCoverage,
@@ -29,11 +33,7 @@ from src.schemas.curation.quality import (
 )
 from src.services.curation import review_tabs
 from src.services.curation.audit import load_report
-from src.services.curation.export_readiness import (
-    export_generation_check,
-    items_index_generation,
-    validated_export_query,
-)
+from src.services.curation.export_readiness import validated_export_query
 from src.services.curation.image_join import item_image_ids
 from src.services.curation.region_class import item_classes
 from src.services.embedding_spaces.readers import item_write_fields
@@ -47,6 +47,7 @@ from src.services.training.preflight_checks import (
 
 if TYPE_CHECKING:
     from opensearchpy import AsyncOpenSearch
+    from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.clients.curation_opensearch import RegistryClassEntry
 
@@ -238,7 +239,7 @@ def _unlabeled(f: ReadinessFacts) -> ReadinessCheck:
 
 
 def _export(f: ReadinessFacts) -> ReadinessCheck:
-    label = PreflightCheck(name='export_generation', severity='ok', message='').label
+    label = 'Latest export'
     if f.export is None:
         severity, message = 'warn', 'Nothing has been exported yet.'
     else:
@@ -365,7 +366,10 @@ async def _unlabeled_on_exportable(opensearch: AsyncOpenSearch) -> int | None:
     return int((await opensearch.count(index=items_index(), body={'query': query}))['count'])
 
 
-async def _export_state(opensearch: AsyncOpenSearch) -> tuple[str, str] | None:
+async def _export_state(session: AsyncSession, project_id: uuid.UUID) -> tuple[str, str] | None:
+    """The latest export as the checklist shows it, judged from its ``dataset_exports`` row:
+    ``ok`` when no item changed since the row was written, ``warn`` when one did, ``unknown`` for
+    an export without a record (made before exports recorded themselves, or removed by retention)."""
     from src.services.curation.export import resolve_current_export_dir
 
     try:
@@ -374,10 +378,18 @@ async def _export_state(opensearch: AsyncOpenSearch) -> tuple[str, str] | None:
         return None
     if not manifest:
         return None
-    severity, message, _detail = export_generation_check(
-        manifest, await items_index_generation(opensearch, items_index())
-    )
-    return severity, message
+    recorded = manifest.get('dataset_export_id')
+    async with project_tx(session, project_id):
+        record = (
+            await get_export(session, project_id, uuid.UUID(str(recorded))) if recorded else None
+        )
+        changed = await last_item_change(session, project_id) if record else None
+    if record is None:
+        return 'unknown', 'The latest export has no export record; export again.'
+    made = record.created_at.astimezone(UTC).isoformat(timespec='seconds')
+    if changed is not None and changed > record.created_at:
+        return 'warn', f'Items changed after the latest export ({made}); export again.'
+    return 'ok', f'The latest {record.kind} export was made at {made}; no item changed since.'
 
 
 async def gather_facts(
@@ -392,6 +404,7 @@ async def gather_facts(
     )
     async with async_session_factory()() as session:
         audit = await load_report(session)
+        export = await _export_state(session, current_project_id())
     return ReadinessFacts(
         coverage=coverage,
         class_ids=ids,
@@ -399,7 +412,7 @@ async def gather_facts(
         audit=audit,
         near_dup_stale=near_dup_stale,
         unlabeled_on_exportable=await _unlabeled_on_exportable(opensearch),
-        export=await _export_state(opensearch),
+        export=export,
     )
 
 

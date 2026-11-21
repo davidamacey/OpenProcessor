@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from _class_registry_fake import InMemoryRegistry
+from _export_source_fake import FakeExportSource, negative_rows_from_docs, rows_from_docs
 from PIL import Image
 
 from curation.query_fakes import QueryFakeOpenSearch
@@ -82,7 +83,11 @@ async def export_multi_class(
     **kwargs: Any,
 ) -> tuple[Path, QueryFakeOpenSearch]:
     fake = QueryFakeOpenSearch({ITEMS: docs, IMAGES: images or {}})
-    service = GenericYoloExportService(fake, config=config(tmp_path), registry=registry)
+    negatives = [d for d in (images or {}).values() if d.get('import_label_state') == 'negative']
+    source = FakeExportSource(
+        rows_from_docs(list(docs.values())), negative_rows_from_docs(negatives)
+    )
+    service = GenericYoloExportService(source, config=config(tmp_path), registry=registry)
     result = await service.export_dataset(version_tag='fx', copy_images=False, **kwargs)
     export_dir = Path(result.export_dir)
     write_images(export_dir)
@@ -119,6 +124,7 @@ async def export_region_whole_frame(
     fake = QueryFakeOpenSearch({ITEMS: docs, IMAGES: images or {}})
     service = SingleClassExportService(
         fake,
+        source=FakeExportSource(),
         profile=SingleClassExportProfile(
             name='plates',
             class_ids=(0,),

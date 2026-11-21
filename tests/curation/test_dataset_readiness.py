@@ -3,9 +3,13 @@ evaluates the queries, the links, and that Train's preflight and the checklist s
 
 from __future__ import annotations
 
+import uuid
+from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
+from unittest.mock import AsyncMock, MagicMock
 from urllib.parse import parse_qs
 
 import pytest
@@ -14,6 +18,7 @@ from fastapi.testclient import TestClient
 
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config.curation_accessors import items_index
+from src.db.repos.dataset_exports import ExportRecord
 from src.schemas.curation.quality import ClassCoverage
 from src.services.curation import dataset_readiness as dr
 from src.services.curation.dataset_readiness import ReadinessFacts, build_readiness
@@ -23,6 +28,10 @@ from src.services.curation.dataset_thresholds import (
     WARN_MIN_CROPS_PER_CLASS,
 )
 from src.services.curation.review_tabs import QUEUES
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 
 GOOD_AUDIT = {
@@ -200,7 +209,73 @@ def test_the_export_check_says_none_stale_or_current() -> None:
         build_readiness(_facts(export=('unknown', 'could not read'))), 'export_current'
     )
     assert unknown.severity == 'warn'
-    assert _check(build_readiness(_facts()), 'export_current').label == 'Export is current'
+    assert _check(build_readiness(_facts()), 'export_current').label == 'Latest export'
+
+
+EXPORT_RECORD_ID = '01930000-0000-7000-8000-000000000001'
+EXPORTED_AT = datetime(2026, 11, 20, 12, 0, tzinfo=UTC)
+
+
+@asynccontextmanager
+async def _no_tx(_session: Any, _project: Any) -> AsyncIterator[None]:
+    yield
+
+
+def _judge_export(
+    monkeypatch: pytest.MonkeyPatch,
+    *,
+    manifest: dict[str, Any] | None,
+    record: ExportRecord | None,
+    changed: datetime | None,
+) -> Any:
+    monkeypatch.setattr(dr, 'project_tx', _no_tx)
+    monkeypatch.setattr(dr, 'read_export_manifest', lambda _dir: manifest)
+    monkeypatch.setattr(
+        'src.services.curation.export.resolve_current_export_dir', lambda: 'exports/current'
+    )
+    monkeypatch.setattr(dr, 'get_export', AsyncMock(return_value=record))
+    monkeypatch.setattr(dr, 'last_item_change', AsyncMock(return_value=changed))
+    return dr._export_state(MagicMock(), uuid.uuid4())
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ('manifest', 'record', 'changed', 'severity', 'text'),
+    [
+        ({}, None, None, None, None),
+        ({'image_count': 1}, None, None, 'unknown', 'no export record'),
+        ({'dataset_export_id': EXPORT_RECORD_ID}, None, None, 'unknown', 'no export record'),
+        (
+            {'dataset_export_id': EXPORT_RECORD_ID},
+            ExportRecord(kind='yolo', created_at=EXPORTED_AT),
+            EXPORTED_AT - timedelta(minutes=1),
+            'ok',
+            'yolo export was made at 2026-11-20T12:00:00+00:00',
+        ),
+        (
+            {'dataset_export_id': EXPORT_RECORD_ID},
+            ExportRecord(kind='yolo', created_at=EXPORTED_AT),
+            EXPORTED_AT + timedelta(minutes=1),
+            'warn',
+            'Items changed after the latest export',
+        ),
+    ],
+)
+async def test_the_latest_export_is_judged_from_its_dataset_exports_row(
+    monkeypatch: pytest.MonkeyPatch,
+    manifest: dict[str, Any],
+    record: ExportRecord | None,
+    changed: datetime | None,
+    severity: str | None,
+    text: str | None,
+) -> None:
+    state = await _judge_export(monkeypatch, manifest=manifest, record=record, changed=changed)
+    if severity is None:
+        assert state is None
+        return
+    assert state is not None
+    assert state[0] == severity
+    assert text in state[1]
 
 
 def test_every_link_is_a_page_and_a_query_the_workspace_reads() -> None:
