@@ -238,7 +238,7 @@ async def crop_thumbnail(
     ] = None,
     v: Annotated[
         int | None,
-        Query(description='The item `geometry_revision`: a cache key only, the server ignores it.'),
+        Query(description='A digest of the item box: a cache key only, the server ignores it.'),
     ] = None,
 ) -> Response:
     """The item's crop with its longest edge at most `size`, written by the engine once and kept; a

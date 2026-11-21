@@ -22,6 +22,7 @@ from src.db.repos.photo_reads import (
 )
 from src.domain.geo_box import GeoBox
 from src.domain.item_filter import ItemFilter
+from src.domain.item_geometry import crop_revision
 
 
 PROJECT = uuid.uuid4()
@@ -214,15 +215,11 @@ async def test_a_photo_is_read_by_its_unique_wire_id_and_its_hashes_become_hex()
 
 @pytest.mark.asyncio
 async def test_an_item_is_read_by_its_crop_id_with_its_photo_and_box() -> None:
-    row = {**_PHOTO_ROW, 'item_key': 3, 'bbox': [0.1, 0.2, 0.3, 0.4], 'geometry_revision': 2}
+    row = {**_PHOTO_ROW, 'item_key': 3, 'bbox': [0.1, 0.2, 0.3, 0.4]}
     session = _Rows(row)
     got = await crop_source(session, PROJECT, uuid.UUID(int=4))  # type: ignore[arg-type]
     assert got is not None
-    assert (got.item_key, got.bbox, got.geometry_revision, got.photo.photo_key) == (
-        3,
-        (0.1, 0.2, 0.3, 0.4),
-        2,
-        5,
-    )
+    assert (got.item_key, got.bbox, got.photo.photo_key) == (3, (0.1, 0.2, 0.3, 0.4), 5)
+    assert got.crop_revision == crop_revision((0.1, 0.2, 0.3, 0.4))
     assert 'i.project_id = :project AND i.crop_id = :id' in session.sql[0]
     assert (await crop_source(_Rows(None), PROJECT, uuid.UUID(int=4))) is None  # type: ignore[arg-type]

@@ -28,6 +28,7 @@ from sqlalchemy import text
 from src.config.region_state import RegionStatus
 from src.db.vector_names import checked_table
 from src.domain.embedding_spaces import Target
+from src.domain.item_geometry import crop_revision
 from src.domain.storage_keys import make_key
 
 
@@ -45,7 +46,7 @@ _PHOTO_COLUMNS = (
     "encode(p.imohash, 'hex') AS imohash, encode(p.content_sha256, 'hex') AS content_sha256"
 )
 _ITEM_SELECT = (
-    'SELECT s.item_key AS key, s.bbox AS bbox, s.geometry_revision AS input_rev, '  # nosec B608  fixed fragments
+    'SELECT s.item_key AS key, s.bbox AS bbox, '  # nosec B608  fixed fragments
     f'{_PHOTO_COLUMNS} FROM item_state s JOIN photos p ON p.photo_key = s.photo_key'
 )
 _BOX_SELECT = (
@@ -71,13 +72,14 @@ class ReadDoc:
     content_sha256: str | None
 
 
-def _doc(row: object) -> ReadDoc:
+def _doc(row: object, target: Target) -> ReadDoc:
     r = row._mapping  # type: ignore[attr-defined]  # a Row
     box = r['bbox']
+    bbox = None if box is None else tuple(float(v) for v in box)
     return ReadDoc(
         key=int(r['key']),
-        bbox=None if box is None else tuple(float(v) for v in box),
-        input_rev=int(r['input_rev']),
+        bbox=bbox,
+        input_rev=(crop_revision(bbox) if target is Target.ITEM and bbox else int(r['input_rev'])),
         storage_key=make_key(*r['storage_key'].split('/')),
         size_bytes=int(r['size_bytes']),
         imohash=r['imohash'],
@@ -141,7 +143,7 @@ async def page_docs(
         text(page_sql(target, table, missing_only=missing_only)),
         {**_params(project_id, target), 'after': after, 'limit': limit},
     )
-    return [_doc(r) for r in rows]
+    return [_doc(r, target) for r in rows]
 
 
 async def docs_by_keys(
@@ -153,7 +155,7 @@ async def docs_by_keys(
     rows = await session.execute(
         text(by_keys_sql(target)), {**_params(project_id, target), 'keys': sorted(set(keys))}
     )
-    return [_doc(r) for r in rows]
+    return [_doc(r, target) for r in rows]
 
 
 def total_sql(target: Target) -> str:
@@ -211,10 +213,11 @@ async def stored_texts(session: AsyncSession, table: str, keys: Sequence[int]) -
 
 def revisions_sql(target: Target) -> str:
     """The revision each of ``:keys`` stands at now (a key not returned is gone): the guard a write
-    checks so a vector computed from a box that moved since is not stored."""
+    checks so a vector computed from a box that moved since is not stored. An item has no stored
+    revision: its row gives the box and :func:`current_revisions` takes the token of it."""
     if target is Target.ITEM:
         return (
-            'SELECT s.item_key AS key, s.geometry_revision AS input_rev FROM item_state s '
+            'SELECT s.item_key AS key, s.bbox AS bbox FROM item_state s '
             'WHERE s.project_id = :project AND s.item_key = ANY(CAST(:keys AS bigint[]))'
         )
     if target is Target.BOX:
@@ -241,6 +244,8 @@ async def current_revisions(
     rows = await session.execute(
         text(revisions_sql(target)), {**_params(project_id, target), 'keys': sorted(set(keys))}
     )
+    if target is Target.ITEM:
+        return {int(r.key): crop_revision(r.bbox) for r in rows}
     return {int(r.key): int(r.input_rev) for r in rows}
 
 

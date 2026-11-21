@@ -14,7 +14,7 @@ from src.domain.ingest_class_sources import (
     OPEN_VOCAB_TARGET_CLASS_SOURCE,
     is_classifier_class_source,
 )
-from src.domain.item_geometry import NOT_AN_OBJECT
+from src.domain.item_geometry import NOT_AN_OBJECT, crop_revision
 from src.domain.item_labels import clarity_label, rank_label
 from src.domain.item_text import item_text_lines_to_wire
 from src.domain.region_boxes import RegionBox
@@ -413,7 +413,7 @@ def serialize_record(
         'geometry_source': s.geometry_source,
         'geometry_locked': editor_locked,
         'lock_label': _lock_label(record, import_geometry=import_geometry),
-        'thumbnail_url': f'{prefix}/crops/{crop_id}/thumbnail?v={s.geometry_revision}',
+        'thumbnail_url': f'{prefix}/crops/{crop_id}/thumbnail?v={crop_revision(s.bbox)}',
         'item_text_lines': _record_lines(record),
         'audit_sample': True if s.audit_sample else None,
         'audit_batch_id': None,

@@ -24,6 +24,7 @@ from src.db.queries.item_filter.near_dups import (
 from src.db.queries.item_filter.photos import PhotoBinder, in_box, photo_clauses, split_photo_fields
 from src.db.queries.keyset import before_clause, column_label, order_terms
 from src.db.queries.totals import scalar_in_budget
+from src.domain.item_geometry import crop_revision
 from src.domain.list_totals import COUNT_BUDGET_MS, Total
 from src.domain.storage_keys import make_key
 from src.domain.wire_ids import to_uuid, to_wire
@@ -595,7 +596,11 @@ class CropSource:
     photo: PhotoSource
     item_key: int
     bbox: tuple[float, float, float, float]
-    geometry_revision: int
+
+    @property
+    def crop_revision(self) -> int:
+        """What a vector of this box is stored against (:func:`src.domain.item_geometry.crop_revision`)."""
+        return crop_revision(self.bbox)
 
 
 _PHOTO_COLUMNS = (
@@ -638,7 +643,7 @@ async def crop_source(
 ) -> CropSource | None:
     """The item of the wire id with its photo, by its unique crop id (``items``) and keys."""
     sql = (
-        f'SELECT {_PHOTO_COLUMNS}, s.item_key, s.bbox, s.geometry_revision '  # nosec B608
+        f'SELECT {_PHOTO_COLUMNS}, s.item_key, s.bbox '  # nosec B608
         'FROM items i JOIN item_state s ON s.item_key = i.item_key '
         'JOIN photos p ON p.photo_key = s.photo_key '
         'WHERE i.project_id = :project AND i.crop_id = :id'
@@ -651,9 +656,7 @@ async def crop_source(
     if row is None:
         return None
     x1, y1, x2, y2 = row['bbox']
-    return CropSource(
-        _photo_source(row), row['item_key'], (x1, y1, x2, y2), row['geometry_revision']
-    )
+    return CropSource(_photo_source(row), row['item_key'], (x1, y1, x2, y2))
 
 
 async def photo_storage_keys(

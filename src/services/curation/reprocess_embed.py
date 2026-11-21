@@ -202,7 +202,7 @@ async def _write_crops(
     """Replace each item's vector, unless its box is no longer the one embedded. A person who moves
     a box while the encoder runs has already cleared the vector of the old box; the check lets that
     stand instead of putting the old box's vector on the new one (the item stays without a vector
-    for the next embed pass). The vector is stored against the item's revision read under its lock."""
+    for the next embed pass). The vector is stored against the token of the box read under its lock."""
     space = await _space_of(session, project, Target.ITEM)
     docs = {
         d.key: d for d in await docs_by_keys(session, project, Target.ITEM, sorted(keys.values()))

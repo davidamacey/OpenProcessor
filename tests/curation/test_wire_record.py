@@ -23,6 +23,7 @@ from src.db.repos.item_records import (
     TextLineRecord,
 )
 from src.db.repos.near_dup import PhotoGroup
+from src.domain.item_geometry import crop_revision
 from src.domain.item_origin import ItemOrigin
 from src.routers.curation._item_models import ItemDoc
 from src.services.curation.wire import (
@@ -76,7 +77,8 @@ def test_the_wire_serves_public_ids_and_no_server_path_or_key() -> None:
     assert 'photo_key' not in wired
     text = json.dumps(wired)
     assert 'storage_key' not in text
-    assert wired['thumbnail_url'] == f'/p/crops/{wired["crop_id"]}/thumbnail?v=2'
+    token = crop_revision([0.1, 0.2, 0.3, 0.4])
+    assert wired['thumbnail_url'] == f'/p/crops/{wired["crop_id"]}/thumbnail?v={token}'
 
 
 def test_the_class_comes_from_the_registry_name_and_the_state() -> None:

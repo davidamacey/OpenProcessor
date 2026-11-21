@@ -33,6 +33,7 @@ from src.db.repos.results import ResultWrite
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders_combine import carry_item_claims, combine_holdout_freeze
 from src.domain.fold_class import freeze_machine_class
+from src.domain.item_geometry import crop_revision
 from src.services.curation.ingest_index import store_new_photos
 from src.services.events.publish import apublish_crops_created
 from src.services.near_duplicates.pending import enqueue_pending
@@ -610,7 +611,7 @@ class _Writer:
             vector_copy.ItemSubject(
                 c.item.keys.item_key,
                 self.keys[c.item.keys.crop_id],
-                c.item.state.geometry_revision,
+                crop_revision(c.item.state.bbox),
                 c.item.state.region_revision,
             )
             for c in self.copies

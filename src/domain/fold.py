@@ -16,7 +16,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from src.domain.audit_math import audit_outcome
-from src.domain.claim_kinds import KINDS, PINNING_KINDS, ActorKind, ClaimKind
+from src.domain.claim_kinds import GEOMETRY_KINDS, KINDS, ActorKind, ClaimKind
 from src.domain.claim_layers import (
     claim_geometry,
     deciding,
@@ -140,9 +140,13 @@ def _combine_conflict(live: Sequence[Claim]) -> bool:
 
 
 def _revisions(inp: ItemInputs, split: Split) -> tuple[int, int]:
-    """Counters that only grow: claims of the layer, their withdraws, and the machine sequence."""
+    """Counters that only grow: claims of the layer, their withdraws, and the machine sequence.
+
+    ``geometry`` counts only what changes the item's box (a draw, a move, their withdraws, a machine
+    box write): the editor's token. A label, a freeze or a region edit pins the box where it is and
+    does not count; the crop's identity for vectors and thumbnails is ``crop_revision`` of the box."""
     all_body = [*split.live, *split.withdrawn]
-    geometry_claims = {c.claim_id for c in all_body if c.kind in PINNING_KINDS}
+    geometry_claims = {c.claim_id for c in all_body if c.kind in GEOMETRY_KINDS}
     box_claims = {
         c.claim_id
         for c in all_body

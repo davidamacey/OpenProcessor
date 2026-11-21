@@ -11,6 +11,7 @@ import pytest
 from curation.query_fakes import matches
 from src.clients.occ_locks import is_locked_geometry
 from src.domain.item_filter import ItemFilter
+from src.domain.item_geometry import crop_revision
 from src.services.curation.image_boxes import item_box_views
 from src.services.curation.item_filter import item_filter_clauses
 from src.services.curation.wire import serialize_item
@@ -61,8 +62,14 @@ def test_the_wire_serves_the_geometry_facts(
     assert wire['geometry_revision'] == src.get('geometry_revision', 0)
 
 
-def test_thumbnail_url_carries_the_revision() -> None:
-    assert _wire({'geometry_revision': 2})['thumbnail_url'] == '/p/crops/c1/thumbnail?v=2'
+def test_thumbnail_url_carries_the_token_of_the_box_not_the_edit_counter() -> None:
+    box = [0.1, 0.1, 0.5, 0.5]
+    token = crop_revision(box)
+    assert _wire({'bbox_norm': box})['thumbnail_url'] == f'/p/crops/c1/thumbnail?v={token}'
+    again = _wire({'bbox_norm': box, 'geometry_revision': 9})
+    assert again['thumbnail_url'] == f'/p/crops/c1/thumbnail?v={token}'
+    moved = _wire({'bbox_norm': [0.12, 0.1, 0.52, 0.5]})
+    assert moved['thumbnail_url'] != again['thumbnail_url']
     assert _wire({})['thumbnail_url'] == '/p/crops/c1/thumbnail?v=0'
 
 

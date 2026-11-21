@@ -352,6 +352,21 @@ def test_a_move_with_a_stale_revision_is_refused_and_leaves_no_operation_behind(
     assert seeded.box(0)[:4] == [0.2, 0.2, 0.6, 0.6]
 
 
+def test_the_editor_sequence_move_set_class_undo_undo_is_never_a_conflict(seeded: Seeded) -> None:
+    """One person, one editor: it holds the revision of its own move; a label (and its undo) is not
+    a change of the box, so the editor's second undo still carries the current revision."""
+    moved = asyncio.run(
+        edit_geometry(
+            seeded.crops[0], bbox=[0.2, 0.2, 0.6, 0.6], expected_revision=0, drop_region_box_ids=[]
+        )
+    )
+    held = moved.item['geometry_revision']
+    out = _label(CARS, seeded.crops[:1])
+    assert asyncio.run(undo.restore_op(out['op_id'])) is not None
+    undone = asyncio.run(undo_geometry(seeded.crops[0], expected_revision=held))
+    assert undone.item['geometry_revision'] == held + 1
+
+
 def test_a_geometry_undo_puts_the_machine_box_back_and_a_second_has_nothing_to_undo(
     seeded: Seeded,
 ) -> None:

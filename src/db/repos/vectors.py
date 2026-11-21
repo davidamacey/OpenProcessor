@@ -53,7 +53,8 @@ class VectorRow:
     subject_key: int
     embedding: Sequence[float]
     input_rev: int = 0
-    """The subject's geometry or region revision the vector was computed from (15a section 6.1)."""
+    """What the vector was computed from (15a section 6.1): ``crop_revision`` of the item's box for an
+    item, the item's region revision for a box, 0 for a frame."""
 
 
 def vector_literal(values: Sequence[float]) -> str:

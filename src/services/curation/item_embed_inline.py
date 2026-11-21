@@ -33,6 +33,7 @@ from src.db.session import async_session_factory, project_tx
 from src.domain.content_ref import ContentRef, PhotoFile
 from src.domain.embedding_spaces import EmbeddingSpaceError, Target
 from src.domain.embedding_state import DEFERRED, EmbeddingState
+from src.domain.item_geometry import crop_revision
 from src.domain.wire_ids import to_uuid
 from src.services.curation.reprocess_gpu_embed import GpuEmbedRoute, app_embed_route, embed_on_gpu
 from src.services.embedding_spaces.encoder_guard import require_encoder_for
@@ -94,9 +95,7 @@ async def _has_vector(crop: CropSource) -> bool:
         lock_key = current_project_key()
         if space is None or await missing_vector_tables(session, lock_key, [space]):
             return False
-        return await has_current_vector(
-            session, lock_key, space, crop.item_key, crop.geometry_revision
-        )
+        return await has_current_vector(session, lock_key, space, crop.item_key, crop.crop_revision)
 
 
 async def _store(
@@ -108,7 +107,7 @@ async def _store(
     if not await lock_items(session, [crop.item_key]):
         return _deferred(EMBED_FAILED_MESSAGE)
     [record] = await load_item_records(session, [crop.item_key])
-    if record.state.geometry_revision != crop.geometry_revision:
+    if crop_revision(record.state.bbox) != crop.crop_revision:
         return _deferred(MOVED_AGAIN_MESSAGE)
     space = await get_primary_space(session, project, Target.ITEM)
     lock_key = current_project_key()
@@ -119,7 +118,7 @@ async def _store(
         project,
         lock_key,
         space,
-        [VectorRow(crop.item_key, vector, crop.geometry_revision)],
+        [VectorRow(crop.item_key, vector, crop.crop_revision)],
     )
     await enqueue_pending(session, project, 'item', [crop_id], 'vector_changed')
     return EmbedOutcome('embedded', None)

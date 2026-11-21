@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any, Final
 from src.clients.occ_locks import is_locked_box, is_locked_item
 from src.config.region_fields import RegionFields, get_region_fields
 from src.domain.audit_math import AUDIT_FIELDS
+from src.domain.item_geometry import crop_revision
 from src.domain.item_labels import clarity_label, rank_label
 from src.domain.item_text import ITEM_TEXT_LINES_FIELD, item_text_lines_to_wire
 from src.domain.region_boxes import RegionBox, read_boxes, region_box_display_name
@@ -136,6 +137,12 @@ def parse_xyxy(value: Any) -> tuple[float, float, float, float] | None:
     if x2 <= x1 or y2 <= y1:
         return None
     return x1, y1, x2, y2
+
+
+def _crop_token(src: dict[str, Any]) -> int:
+    """The thumbnail cache key: the token of the item's box (0 for a document without one)."""
+    box = parse_xyxy(src.get('bbox_norm'))
+    return 0 if box is None else crop_revision(box)
 
 
 def _source_to_parent(src: dict[str, Any], region: tuple[float, float, float, float]) -> Any:
@@ -468,7 +475,7 @@ def serialize_item(
         'near_dup_is_representative': src.get('near_dup_is_representative'),
         'updated_at': src.get('updated_at') or '',
         **geometry_wire(src),
-        'thumbnail_url': f'{prefix}/crops/{crop_id}/thumbnail?v={int(src.get("geometry_revision") or 0)}',
+        'thumbnail_url': f'{prefix}/crops/{crop_id}/thumbnail?v={_crop_token(src)}',
         # Every OCR line on the item crop; [] when none / not yet read.
         'item_text_lines': item_text_lines_to_wire(src.get(ITEM_TEXT_LINES_FIELD)),
     }

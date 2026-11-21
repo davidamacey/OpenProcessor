@@ -54,6 +54,7 @@ from src.db.repos.photos import (
     photos_by_sha256,
 )
 from src.db.repos.placements import NewMembership, insert_memberships
+from src.db.repos.reindex_reads import current_revisions
 from src.db.repos.results import ResultWrite
 from src.db.repos.state import tally_placements
 from src.db.repos.vectors import VectorRow, insert_vectors, missing_vector_tables, record_gaps
@@ -666,7 +667,7 @@ async def _write_vectors(
 ) -> None:
     """The vectors of the items created now and of the new photos; a gap for each that has none."""
     created = set(attached.created)
-    vectors: list[VectorRow] = []
+    embedded: list[tuple[int, list[float]]] = []
     gaps: list[tuple[int, str]] = []
     for i in sorted(group.photo_keys):
         p = group.prepared[i]
@@ -675,9 +676,12 @@ async def _write_vectors(
             if key not in created:
                 continue
             if item.pe_embedding is not None:
-                vectors.append(VectorRow(key, [float(v) for v in item.pe_embedding]))
+                embedded.append((key, [float(v) for v in item.pe_embedding]))
             else:
                 gaps.append((key, 'failed' if item.embedding_state == FAILED else 'not_selected'))
+    # stored against the token of the box the fold gave each item, so a later move makes it stale
+    now = await current_revisions(session, project, Target.ITEM, [k for k, _ in embedded])
+    vectors = [VectorRow(key, vector, now[key]) for key, vector in embedded]
     await insert_vectors(session, project, lock_key, spaces.item, vectors)
     await record_gaps(session, project, spaces.item.id, gaps)
     if spaces.frame is None:

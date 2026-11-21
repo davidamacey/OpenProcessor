@@ -24,14 +24,17 @@ from _storage_seed import analyser, detection, item, photo, wire
 from src.config.project_context import current_project
 from src.core.exceptions import RequestRejectedError
 from src.db import vector_ddl
-from src.db.repos import claims as claims_repo
+from src.db.repos import claims as claims_repo, reindex_reads
 from src.db.session import async_session_factory, project_tx
 from src.domain import claim_builders
 from src.domain.claim_builders import ItemView
+from src.domain.embedding_spaces import Target
+from src.domain.item_geometry import crop_revision
 from src.services.classes import registry as registry_module
 from src.services.curation import item_embed_inline
 from src.services.curation.image_item_write import create_drawn_item
 from src.services.curation.item_geometry import edit_geometry
+from src.services.curation.label_undo import item_by_id
 from src.services.curation.reprocess_gpu_embed import StoredBoxVectors
 from src.services.projects.lifecycle import create_vector_tables
 from src.services.record.apply import apply
@@ -336,7 +339,7 @@ def _item_key(seeded: Seeded, crop_id: str) -> int:
     return int(key)
 
 
-def test_a_drawn_item_is_embedded_in_the_request_against_its_geometry_revision(
+def test_a_drawn_item_is_embedded_in_the_request_against_the_token_of_its_box(
     vector_world: VectorWorld,
 ) -> None:
     seeded = vector_world.seeded
@@ -344,7 +347,7 @@ def test_a_drawn_item_is_embedded_in_the_request_against_its_geometry_revision(
 
     assert (drawn.embed.state, drawn.embed.message) == ('embedded', None)
     assert vector_world.vectors() == [
-        (_item_key(seeded, str(drawn.item['crop_id'])), drawn.item['geometry_revision'])
+        (_item_key(seeded, str(drawn.item['crop_id'])), crop_revision(BOX))
     ]
     assert [round(v, 6) for v in vector_world.engine.boxes[0]] == BOX
 
@@ -367,7 +370,9 @@ def test_a_moved_box_replaces_its_vector_with_one_of_the_new_revision(
     )
 
     assert moved.embed.state == 'embedded'
-    assert vector_world.vectors() == [(_item_key(seeded, crop_id), drawn_revision + 1)]
+    assert vector_world.vectors() == [
+        (_item_key(seeded, crop_id), crop_revision([0.1, 0.1, 0.5, 0.5]))
+    ]
 
 
 def test_a_box_moved_again_while_the_engine_ran_keeps_only_the_newer_vector(
@@ -400,7 +405,127 @@ def test_a_box_moved_again_while_the_engine_ran_keeps_only_the_newer_vector(
 
     assert moved.embed.state == 'deferred'
     assert moved.embed.message == item_embed_inline.MOVED_AGAIN_MESSAGE
-    assert vector_world.vectors() == [(_item_key(seeded, crop_id), drawn_revision + 2)]
+    assert vector_world.vectors() == [
+        (_item_key(seeded, crop_id), crop_revision([0.3, 0.3, 0.7, 0.7]))
+    ]
+
+
+def _fold_claims(seeded: Seeded, item_key: int, drafts: Any) -> None:
+    async def write() -> None:
+        async with async_session_factory()() as session, project_tx(session, seeded.project):
+            await apply(
+                session,
+                seeded.project,
+                claims=drafts,
+                item_keys=[item_key],
+                context=await fold_context(session, seeded.project),
+            )
+
+    asyncio.run(write())
+
+
+def _view(seeded: Seeded, crop_id: str) -> ItemView:
+    x1, y1, x2, y2 = seeded.state_of(crop_id)['bbox']
+    return ItemView(crop_id=crop_id, photo_key=seeded.photo_key, frame=1, bbox=(x1, y1, x2, y2))
+
+
+def _revision_now(seeded: Seeded, item_key: int) -> int:
+    """What the reindex guard and the combine copy compare a stored item vector's ``input_rev`` with."""
+
+    async def read() -> int:
+        async with async_session_factory()() as session, project_tx(session, seeded.project):
+            now = await reindex_reads.current_revisions(
+                session, seeded.project, Target.ITEM, [item_key]
+            )
+        return now[item_key]
+
+    return asyncio.run(read())
+
+
+def test_a_label_or_a_freeze_leaves_the_vector_current(vector_world: VectorWorld) -> None:
+    seeded = vector_world.seeded
+    drawn = _draw(seeded, uuid.uuid4())
+    crop_id = str(drawn.item['crop_id'])
+    key = _item_key(seeded, crop_id)
+    [(_, stored)] = vector_world.vectors()
+    assert _revision_now(seeded, key) == stored
+
+    view = _view(seeded, crop_id)
+    _fold_claims(
+        seeded,
+        key,
+        claim_builders.label(view, class_name='car', class_id_hint=0, op_id=str(uuid.uuid4())),
+    )
+    _fold_claims(
+        seeded,
+        key,
+        claim_builders.holdout_freeze(
+            view, freeze_id='f-1', machine_class=None, op_id=str(uuid.uuid4())
+        ),
+    )
+
+    assert _revision_now(seeded, key) == stored, 'the crop is the same pixels'
+
+
+def test_a_moved_box_makes_the_stored_vector_stale_until_it_is_replaced(
+    vector_world: VectorWorld,
+) -> None:
+    seeded = vector_world.seeded
+    drawn = _draw(seeded, uuid.uuid4())
+    crop_id = str(drawn.item['crop_id'])
+    key = _item_key(seeded, crop_id)
+    [(_, stored)] = vector_world.vectors()
+    seen: list[int] = []
+
+    async def read_now() -> None:
+        async with async_session_factory()() as session, project_tx(session, seeded.project):
+            now = await reindex_reads.current_revisions(session, seeded.project, Target.ITEM, [key])
+        seen.append(now[key])
+
+    vector_world.engine.during = read_now
+    asyncio.run(
+        edit_geometry(
+            crop_id,
+            bbox=[0.1, 0.1, 0.5, 0.5],
+            expected_revision=drawn.item['geometry_revision'],
+            drop_region_box_ids=[],
+        )
+    )
+
+    assert len(seen) == 1
+    assert seen[0] != stored, 'the box moved while the old vector was still stored'
+    assert vector_world.vectors() == [(key, seen[0])]
+
+
+def test_a_redetect_that_moves_the_box_makes_the_vector_stale_and_changes_the_thumbnail_key(
+    vector_world: VectorWorld,
+) -> None:
+    """A label pins the box; a re-detect then finds another one; clearing the class unpins the item,
+    so the box becomes the re-detected one with no claim of the pinning kinds to count."""
+    seeded = vector_world.seeded
+    crop_id, key = seeded.detected_crop, seeded.item_key
+    view = _view(seeded, crop_id)
+    _fold_claims(
+        seeded,
+        key,
+        claim_builders.label(view, class_name='car', class_id_hint=0, op_id=str(uuid.uuid4())),
+    )
+    with psycopg.connect(seeded.pg.conninfo('super'), autocommit=True) as conn:
+        newer = analyser(conn, name='primary', version='2')
+        detection(conn, seeded.project, seeded.photo_key, key, newer, box='{0.12,0.1,0.52,0.5}')
+    _fold_claims(seeded, key, [])
+    assert [round(v, 2) for v in seeded.state_of(crop_id)['bbox']] == [0.1, 0.1, 0.5, 0.5]
+
+    assert asyncio.run(item_embed_inline.embed_item_inline(crop_id)).state == 'embedded'
+    [(_, stored)] = vector_world.vectors()
+    before = asyncio.run(item_by_id(crop_id))['thumbnail_url']
+    assert _revision_now(seeded, key) == stored
+
+    _fold_claims(seeded, key, claim_builders.clear_class(view, hidden=(), op_id=str(uuid.uuid4())))
+
+    assert [round(v, 2) for v in seeded.state_of(crop_id)['bbox']] == [0.12, 0.1, 0.52, 0.5]
+    assert _revision_now(seeded, key) != stored, 'the crop moved: its vector is not its vector'
+    assert asyncio.run(item_by_id(crop_id))['thumbnail_url'] != before
 
 
 def test_a_retried_draw_finds_the_current_vector_and_does_not_call_the_engine_again(
@@ -418,6 +543,6 @@ def test_a_retried_draw_finds_the_current_vector_and_does_not_call_the_engine_ag
     assert vector_world.vectors() == [
         (
             _item_key(vector_world.seeded, str(first.item['crop_id'])),
-            first.item['geometry_revision'],
+            crop_revision(BOX),
         )
     ]

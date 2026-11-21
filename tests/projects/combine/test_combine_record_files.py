@@ -94,10 +94,15 @@ async def test_the_targets_location_policy_decides_the_copied_position(
 async def test_item_vectors_are_present_in_the_targets_space(record_world: RecordWorld) -> None:
     world = record_world
     await world.project('vec-a', ['car'])
-    # a person's label pins the box and moves the item's geometry revision past its vector's, so a
-    # combine counts that vector stale (D10) and leaves it to the re-index: the items here are
-    # the machine's
-    _, crops = await world.add_image('vec-a', items=[{'bbox': BOX}, {'bbox': [0.5, 0.5, 0.9, 0.9]}])
+    # a person's label or freeze pins the box where it is: the crop is the same pixels, so its vector
+    # stays the item's own (D10) and is copied
+    _, crops = await world.add_image(
+        'vec-a',
+        items=[
+            {'bbox': BOX, 'cls': 'car'},
+            {'bbox': [0.5, 0.5, 0.9, 0.9], 'cls': 'car', 'holdout': True},
+        ],
+    )
     assert world.embedded('vec-a') == set(crops)
 
     job = Job(world, ['vec-a'], 'vec-t', ['car'], vectors=True)

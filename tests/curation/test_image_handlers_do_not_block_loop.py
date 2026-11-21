@@ -56,7 +56,7 @@ def handlers(
     photo = SimpleNamespace(image_id=IMAGE_ID, image_path=image_path, width=400, height=300)
 
     async def find_crop(*_a: Any) -> Any:
-        return SimpleNamespace(photo=photo, item_key=1, bbox=tuple(BOX), geometry_revision=0)
+        return SimpleNamespace(photo=photo, item_key=1, bbox=tuple(BOX))
 
     async def find_photo(*_a: Any) -> Any:
         return photo

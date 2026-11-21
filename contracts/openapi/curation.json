@@ -54209,7 +54209,7 @@
             }
           },
           {
-            "description": "The item `geometry_revision`: a cache key only, the server ignores it.",
+            "description": "A digest of the item box: a cache key only, the server ignores it.",
             "in": "query",
             "name": "v",
             "required": false,
@@ -54222,7 +54222,7 @@
                   "type": "null"
                 }
               ],
-              "description": "The item `geometry_revision`: a cache key only, the server ignores it.",
+              "description": "A digest of the item box: a cache key only, the server ignores it.",
               "title": "V"
             }
           }
