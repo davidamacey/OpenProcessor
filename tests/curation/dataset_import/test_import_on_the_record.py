@@ -11,13 +11,16 @@ import pytest
 
 from src.domain.claim_builders import ItemView
 from src.domain.claim_kinds import ActorKind, ClaimKind
-from src.domain.claim_payloads import ClassSet
+from src.domain.claim_payloads import ClassSet, HoldoutFrozen
 from src.services.curation.dataset_import import chunk
+from src.services.curation.dataset_import.holdout_record import freeze_act
 from src.services.curation.dataset_import.item_labels import label_act
 from src.services.curation.dataset_import.mapping import MapTarget
 from src.services.curation.dataset_import.proposals import existing_items
+from src.services.curation.dataset_import.record_write import Freezing, ImageRecordWrite, _builder
 from src.services.curation.dataset_import.region_labels import region_write
 from src.services.curation.dataset_import.scan import LabelBox
+from tests.domain import fold_support
 
 
 IMPORT = '0191d5a0-0000-7000-8000-000000000001'
@@ -215,3 +218,84 @@ def test_an_item_with_a_locked_class_or_a_locked_box_is_locked_for_the_merge(
     assert doc['locked'] is locked
     assert doc['test_holdout'] is True
     assert doc['class_name'] == 'car'  # the name, never an index
+
+
+def _frozen_ctx(freeze_test: bool) -> Any:
+    return SimpleNamespace(import_id=IMPORT, freeze_test=freeze_test)
+
+
+def _plan(crop_id: str, action: str) -> Any:
+    return SimpleNamespace(crop_id=crop_id, action=action)
+
+
+@pytest.mark.parametrize(
+    ('freeze_test', 'split', 'held'),
+    [(True, 'test', True), (True, 'val', False), (False, 'test', False)],
+)
+def test_only_the_test_frames_of_a_frozen_split_are_held_out(
+    freeze_test: bool, split: str, held: bool
+) -> None:
+    plans = [_plan('made', 'created'), _plan('changed', 'updated'), _plan('same', 'noop')]
+    plans.append(_plan('person', 'locked_conflict'))
+    frozen = chunk._frozen_ids(
+        _frozen_ctx(freeze_test),
+        SimpleNamespace(split=split),  # type: ignore[arg-type]
+        plans,
+        ['region', 'parent', 'proposal'],
+    )
+    expected = {'made', 'changed', 'region', 'parent', 'proposal'}
+    assert frozen == (expected if held else frozenset())  # noop and locked items stay as they are
+
+
+def _machine_inputs() -> Any:
+    shown = fold_support.opinion('classifier', 'car', outcome='model', confidence=0.9)
+    return fold_support.inputs(detections=[], opinions=[shown])
+
+
+def _freezing_seen(holdout: bool) -> Any:
+    return SimpleNamespace(
+        key=7,
+        view=fold_support.VIEW,
+        state=SimpleNamespace(holdout=holdout),
+        inputs=_machine_inputs(),
+    )
+
+
+def test_the_import_freeze_records_the_machine_class_the_item_shows() -> None:
+    act = freeze_act(
+        _frozen_ctx(True),
+        _freezing_seen(False),
+        op_id='op',
+        registry=fold_support.REGISTRY,
+        settings=fold_support.SETTINGS,
+    )
+    [claim] = act.claims
+    assert (claim.kind, claim.actor_kind, claim.actor) == (
+        ClaimKind.HOLDOUT_FROZEN,
+        ActorKind.IMPORT,
+        f'import:{IMPORT}',
+    )
+    assert isinstance(claim.payload, HoldoutFrozen)
+    assert claim.payload.machine_class is not None
+    assert claim.payload.machine_class.class_name == 'car'  # by name, never an index
+
+
+def test_an_item_already_held_out_is_not_frozen_again() -> None:
+    act = freeze_act(
+        _frozen_ctx(True),
+        _freezing_seen(True),
+        op_id='op',
+        registry=fold_support.REGISTRY,
+        settings=fold_support.SETTINGS,
+    )
+    assert act.empty
+
+
+def test_the_freeze_comes_after_the_label_in_one_act() -> None:
+    ctx = _frozen_ctx(True)
+    ctx.options = SimpleNamespace(label_trust='validated')
+    freezing = Freezing(frozenset({'c1'}), fold_support.REGISTRY, fold_support.SETTINGS)
+    seen = _freezing_seen(False)
+    build = _builder(ctx, 'op', 3, {'c1': CAR}, {}, ImageRecordWrite(), freezing)
+    kinds = [c.kind for c in build(seen).claims]
+    assert kinds == [ClaimKind.CLASS_SET, ClaimKind.HOLDOUT_FROZEN]  # the fold orders by claim id

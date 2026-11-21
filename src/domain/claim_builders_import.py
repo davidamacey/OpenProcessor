@@ -19,6 +19,7 @@ from src.domain.claim_payloads import (
     ClassSet,
     CombineConflict,
     Excluded,
+    HoldoutFrozen,
     ItemDrawn,
     Origin,
     RegionStatusSet,
@@ -29,7 +30,7 @@ from src.domain.claims import ClaimDraft, Subject
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from src.domain.claim_payloads import Box4
+    from src.domain.claim_payloads import Box4, MachineClass
 
 IMPORT_DROPPED_REASON = 'import_dropped'
 """The reason of an ``excluded`` claim by an import: a newer dataset version no longer has the
@@ -116,6 +117,27 @@ def import_dropped(view: ItemView, *, import_id: str, op_id: str) -> list[ClaimD
             ClaimKind.EXCLUDED,
             view,
             Excluded(reason=IMPORT_DROPPED_REASON),
+            op_id=op_id,
+            actor_kind=ActorKind.IMPORT,
+            actor=f'import:{import_id}',
+        )
+    ]
+
+
+def import_holdout_freeze(
+    view: ItemView, *, import_id: str, machine_class: MachineClass | None, op_id: str
+) -> list[ClaimDraft]:
+    """An item the import puts on a ``test`` frame holds out: one ``holdout_frozen`` claim of the
+    import actor under the import's operation (``freeze_id`` is the import's id), made after the
+    import's own claims on the item. It follows the lock rule of any freeze; the undo of the import
+    withdraws it with the rest. ``machine_class`` is the machine class the item shows when frozen,
+    or ``None`` for an item frozen with no class."""
+    payload = HoldoutFrozen(freeze_id=import_id, machine_class=machine_class)
+    return [
+        human_draft(
+            ClaimKind.HOLDOUT_FROZEN,
+            view,
+            payload,
             op_id=op_id,
             actor_kind=ActorKind.IMPORT,
             actor=f'import:{import_id}',

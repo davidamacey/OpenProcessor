@@ -21,7 +21,6 @@ from src.services.curation.dataset_import import reconcile, record_write
 from src.services.curation.dataset_import.image_load import ImageLoadError, load_photo
 from src.services.curation.dataset_import.image_plan import (
     ImagePlan,
-    NewItems,
     new_items,
     plan_image,
     split_boxes,
@@ -180,12 +179,9 @@ def _tally_proposals(
 
 def _tally_image(
     report: ImportReport,
-    ctx: ImportContext,
-    entry: ScanEntry,
     state: str,
     created_image: Any,
-    plan: ImagePlan,
-    new: NewItems,
+    frozen: frozenset[str],
 ) -> None:
     """The per-image report counters that do not depend on the apply results."""
     if state == 'negative':
@@ -194,13 +190,22 @@ def _tally_image(
         report.unlabeled += 1
     report.images_created += 1 if created_image else 0
     report.images_reused += 0 if created_image else 1
-    if ctx.freeze_test and entry.split == 'test':
-        report.holdout_frozen += (
-            len(new.labeled)
-            + len(new.standalone)
-            + len(new.parents)
-            + sum(1 for p in plan.plans if p.action == 'updated')
-        )
+    report.holdout_frozen += len(frozen)
+
+
+def _frozen_ids(
+    ctx: ImportContext,
+    entry: ScanEntry,
+    plans: list[ItemPlan],
+    object_ids: list[str],
+) -> frozenset[str]:
+    """The items the import holds out: the frame of a ``test`` split under a frozen split. The
+    items it labels (created or updated; an item already held out is never written) and the
+    objects it adds (standalone regions, region parents, machine proposals) are all held out."""
+    if not (ctx.freeze_test and entry.split == 'test'):
+        return frozenset()
+    labelled = {p.crop_id for p in plans if p.action in ('created', 'updated')}
+    return frozenset(labelled | set(object_ids))
 
 
 async def _import_one(
@@ -283,6 +288,7 @@ async def _import_one(
     ledger_items.extend({'crop_id': cid, 'action': 'parent'} for cid in parent_ids)
     ledger_items.extend({'crop_id': cid, 'action': 'proposal'} for cid in machine_ids)
 
+    frozen = _frozen_ids(ctx, entry, plans, [*standalone_ids, *parent_ids, *machine_ids])
     written = await record_write.write_image(
         ctx,
         entry,
@@ -291,6 +297,7 @@ async def _import_one(
         classes={p.crop_id: p.target for p in plans if p.action in ('created', 'updated')},
         regions=_region_targets(ctx, plan, state, parent_keys, standalone_ids),
         merge_plan=plan.merge_plan,
+        frozen=frozen,
     )
     if plan.merge_plan is not None:
         _tally_proposals(report, entry, plan.merge_plan, len(machine_ids))
@@ -305,7 +312,7 @@ async def _import_one(
     _count_plans(report, plans, updates, n_labeled)
     report.parents_detected += n_parent
     report.standalone_regions += n_standalone
-    _tally_image(report, ctx, entry, state, created_image, plan, new)
+    _tally_image(report, state, created_image, frozen)
 
     final = {
         **row,

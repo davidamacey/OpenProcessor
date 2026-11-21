@@ -302,6 +302,44 @@ def test_undo_keeps_the_items_a_person_claimed(imported: _Imported) -> None:
 
 
 @pytest.mark.usefixtures('bound_async_engine')
+def test_an_import_holds_a_test_frame_item_out_by_a_claim_its_undo_withdraws(
+    imported: _Imported,
+) -> None:
+    """The import's freeze is a ``holdout_frozen`` claim under its operation: the item is held
+    out and keeps the class the import gave it; undo withdraws it with the import's other claims."""
+    from src.services.curation.dataset_import import undo
+
+    asyncio.run(
+        write_image(
+            imported.ctx,
+            imported.entry,
+            'labeled',
+            imported.images[1],
+            classes={imported.crops[1]: CAR},
+            regions={},
+            merge_plan=None,
+            frozen=frozenset({imported.crops[1]}),
+        )
+    )
+    row = imported.scalar(
+        'SELECT holdout, class_id FROM item_state WHERE item_key = %s', imported.items[1]
+    )
+    assert tuple(row) == (True, 0)
+    claim = imported.scalar(
+        'SELECT c.actor_kind, c.actor, c.op_id::text FROM claims c '
+        "WHERE c.subject_crop_id = %s::uuid AND c.kind = 'holdout_frozen' "
+        'AND NOT EXISTS (SELECT 1 FROM claims w WHERE w.withdraws_claim_id = c.claim_id)',
+        imported.crops[1],
+    )
+    assert tuple(claim) == ('import', f'import:{imported.ctx.import_id}', imported.ctx.import_id)
+
+    asyncio.run(undo.undo_record(imported.ctx.import_id))
+
+    after = imported.scalar('SELECT holdout FROM item_state WHERE item_key = %s', imported.items[1])
+    assert after is None or after[0] is False  # the item the import created is gone, or released
+
+
+@pytest.mark.usefixtures('bound_async_engine')
 def test_an_imported_proposed_box_stays_out_of_the_region_queue(imported: _Imported) -> None:
     """Under ``label_trust: suggestion`` the dataset's region box is a ``proposed`` row with the
     import's id; the region worker's poll of the item shows none of it and the item's own region

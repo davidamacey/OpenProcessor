@@ -22,6 +22,7 @@ from itertools import batched
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos.analysers import get_or_create_analyser
+from src.db.repos.fold_load import load_registry
 from src.db.repos.item_notes import NewNote, add_import_notes
 from src.db.repos.items import item_keys_by_crop_id, item_keys_of_photos
 from src.db.repos.photo_provenance import NewProvenance, insert_provenance
@@ -29,6 +30,7 @@ from src.db.repos.photos import photo_keys_by_image_id
 from src.db.repos.records import get_label_operation, save_label_operation
 from src.db.session import async_session_factory, project_tx
 from src.services.config_store.bound_project import bound_project_id
+from src.services.curation.dataset_import.holdout_record import freeze_act
 from src.services.curation.dataset_import.item_labels import label_act
 from src.services.curation.dataset_import.region_labels import person_owns, region_write
 from src.services.curation.ingest_index import IMPORT_ANALYSER_NAME
@@ -40,6 +42,8 @@ from src.utils.timeutil import now_iso
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.domain.fold_state import FoldSettings
+    from src.domain.results import RegistrySnapshot
     from src.services.curation.dataset_import.context import ImportContext
     from src.services.curation.dataset_import.mapping import MapTarget
     from src.services.curation.dataset_import.scan import LabelBox, ScanEntry
@@ -142,6 +146,16 @@ def _joined(acts: list[Act]) -> Act:
     )
 
 
+@dataclasses.dataclass(frozen=True)
+class Freezing:
+    """The items an import holds out (a ``test`` frame of a frozen split) and what the freeze
+    reads of the project: the registry and the fold settings."""
+
+    crop_ids: frozenset[str]
+    registry: RegistrySnapshot
+    settings: FoldSettings
+
+
 def _builder(
     ctx: ImportContext,
     op_id: str,
@@ -149,6 +163,7 @@ def _builder(
     classes: dict[str, MapTarget],
     regions: dict[str, RegionTarget],
     out: ImageRecordWrite,
+    freezing: Freezing | None = None,
 ) -> Any:
     def build(seen: Seen) -> Act:
         cid = seen.view.crop_id
@@ -171,6 +186,12 @@ def _builder(
             if written.boxes:
                 out.boxes[cid] = written.boxes
             acts.append(written.act)
+        if freezing is not None and cid in freezing.crop_ids:
+            acts.append(
+                freeze_act(
+                    ctx, seen, op_id=op_id, registry=freezing.registry, settings=freezing.settings
+                )
+            )
         return _joined(acts)
 
     return build
@@ -236,17 +257,20 @@ async def write_image(
     classes: dict[str, MapTarget],
     regions: dict[str, RegionTarget],
     merge_plan: MergePlan | None,
+    frozen: frozenset[str] = frozenset(),
 ) -> ImageRecordWrite:
     """Write one image's labels, regions, provenance row and proposal notes.
 
-    ``classes`` and ``regions`` are keyed by the wire id of the item they write on. The first
+    ``classes`` and ``regions`` are keyed by the wire id of the item they write on; ``frozen`` is
+    the wire ids of the items the import holds out (each gets a ``holdout_frozen`` claim after its
+    other claims, see :func:`~src.services.curation.dataset_import.holdout_record.freeze_act`). The first
     transaction also carries the provenance row and the notes; an image of more than
     :data:`~src.services.record.human.CHUNK` items goes on in further transactions. A replay
     appends nothing twice (the claims' unique key is the operation, kind and subject)."""
     op_id = await ensure_operation(ctx)
     project = await bound_project_id()
     out = ImageRecordWrite()
-    targets = sorted({*classes, *regions})
+    targets = sorted({*classes, *regions, *frozen})
     batches = list(batched(targets, CHUNK)) or [()]
     for number, batch in enumerate(batches):
         async with async_session_factory()() as session, project_tx(session, project):
@@ -265,7 +289,12 @@ async def write_image(
             if not keys:
                 continue
             context = await fold_context(session, project)
-            build = _builder(ctx, str(op_id), analyser_id, classes, regions, out)
+            freezing = (
+                Freezing(frozen, await load_registry(session, project), context.settings)
+                if frozen
+                else None
+            )
+            build = _builder(ctx, str(op_id), analyser_id, classes, regions, out, freezing)
             outcome = await write_chunk(
                 session, project, list(keys.values()), build, context=context, ranked=True
             )
