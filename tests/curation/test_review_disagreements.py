@@ -1,10 +1,8 @@
 """A tab id that is not a queue answers 404 ``not_a_queue``.
 
-The ``disagreements`` queue reads the probe family, which has not moved to the record: until lane
-S8b its queue and locate refuse with a 400 naming the family, proved on PostgreSQL by
-``tests/db/test_review_routes.py::test_a_queue_of_a_family_that_has_not_moved_is_refused_naming_it``
-(the refusal is raised inside the project's transaction). The standard queues' own rules are in
-that module too.
+The ``disagreements`` queue reads the probe's result table on the record; its rules are proved on
+PostgreSQL by ``tests/db/test_review_disagreements.py``. The standard queues' own rules are in
+``tests/db/test_review_routes.py``.
 """
 
 from __future__ import annotations

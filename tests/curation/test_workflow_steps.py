@@ -153,7 +153,7 @@ def test_disagreements_step_carries_the_queue_count_and_is_done_when_empty() -> 
 
 
 def test_an_unavailable_disagreements_queue_is_served_with_its_reason_and_never_as_empty() -> None:
-    reason = 'Filtering by review_tab is not available yet: the probe filter has not moved.'
+    reason = 'Filtering by open_vocab is not available yet: the open_vocab filter has not moved.'
     step = _step(
         dataclasses.replace(DONE, disagreements_unavailable=reason), 'review_disagreements'
     )

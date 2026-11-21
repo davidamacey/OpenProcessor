@@ -28,7 +28,6 @@ from src.db.queries.keyset import (
     Keyset,
     Segment,
     SortKey,
-    SortNotMovedError,
     SortSpec,
     ValueKind,
     before_clause,
@@ -62,6 +61,15 @@ _DETECTION_JOIN = (
     'LEFT JOIN detections d ON d.item_key = s.item_key AND d.analyser_id = s.detector_analyser_id'
 )
 _SCORE_JOIN = 'LEFT JOIN item_scores sc ON sc.item_key = s.item_key AND sc.kind = :flt_score_kind'
+# ``vlm_confidence`` is a text column, so ordering it would order its words (high, low, medium):
+# hard cases come first, an unrecorded or unknown value as the hardest.
+_VLM_CONFIDENCE_RANK = (
+    "CASE s.vlm_confidence WHEN 'low' THEN 1 WHEN 'medium' THEN 2 WHEN 'high' THEN 3 ELSE 0 END"
+)
+# a missing detector confidence ranks below every real one (they lie in [0, 1]); a nullable key would
+# put every row without one after all rows with one, whatever their VLM rank
+_DETECTOR_CONFIDENCE_LAST = 'coalesce(s.detector_confidence, -1.0)'
+_PROBE_JOIN = 'LEFT JOIN probe_predictions pp ON pp.item_key = s.item_key'
 # P8: an item with a score in the serving partition. The planner may start from the membership
 # index X23 (``partition_id, score, subject_key``), or X22 when a cluster filter names clusters.
 _MEMBER_SCORE_JOIN = (
@@ -110,18 +118,7 @@ _JOINED_SORTS: dict[str, tuple[str, str, dict[str, Any]]] = {
     'blur_lap_ratio': ('d.blur_lap_ratio', _DETECTION_JOIN, {}),
     'mistakenness_score': ('sc.score', _SCORE_JOIN, {'flt_score_kind': 'mistakenness'}),
     'uniqueness_score': ('sc.score', _SCORE_JOIN, {'flt_score_kind': 'uniqueness'}),
-}
-
-
-_NOT_MOVED_SORTS = {
-    'probe_entropy': (
-        'Sorting by probe entropy is not available yet: the probe filter has not moved '
-        'to the new store.'
-    ),
-    'vlm_confidence_rank': (
-        'Sorting by the VLM confidence order is not available yet: the probe filter has not '
-        'moved to the new store.'
-    ),
+    'probe_entropy': ('pp.entropy', _PROBE_JOIN, {}),
 }
 
 
@@ -130,7 +127,6 @@ def object_sort(sort_id: str) -> ObjectSort:
     :func:`~src.services.curation.crop_browse.parse_crop_sort`).
 
     Raises:
-        SortNotMovedError: the sort reads the probe results, which have not moved.
         ValueError: an unknown sort field or direction.
     """
     field, _, direction = sort_id.partition(':')
@@ -142,8 +138,16 @@ def object_sort(sort_id: str) -> ObjectSort:
         return ObjectSort(
             sort_spec(sort_id, [], tiebreak='s.crop_id', tiebreak_kind='uuid', direction=way)
         )
-    if field in _NOT_MOVED_SORTS:
-        raise SortNotMovedError(_NOT_MOVED_SORTS[field])
+    if field == 'vlm_confidence_rank':
+        # the VLM's confidence from low to high, then the detector's from high to low: the two
+        # keys run in opposite directions, and no index holds the order (the sort path only)
+        against: Direction = 'desc' if way == 'asc' else 'asc'
+        keys = [
+            SortKey(_VLM_CONFIDENCE_RANK, 'bigint', way),
+            SortKey(_DETECTOR_CONFIDENCE_LAST, 'real', against),
+        ]
+        spec = sort_spec(sort_id, keys, tiebreak=_BY_ITEM_KEY[0], tiebreak_kind='bigint')
+        return ObjectSort(spec, walkable=False)
     if field == 'cluster_score':
         key = SortKey('m.score', 'real', way)
         spec = sort_spec(sort_id, [key], tiebreak=_BY_ITEM_KEY[0], tiebreak_kind='bigint')

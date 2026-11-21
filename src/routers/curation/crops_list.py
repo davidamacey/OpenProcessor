@@ -11,7 +11,6 @@ from fastapi.responses import JSONResponse
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter import FilterNotMovedError
-from src.db.queries.keyset import SortNotMovedError
 from src.domain.wire_ids import WireIdError, to_uuid
 from src.routers.curation._common import router
 from src.routers.curation._crop_params import CropBrowseQuery, crop_filter
@@ -40,7 +39,7 @@ def _crop_uuid(wire_id: str) -> uuid.UUID:
         raise HTTPException(status_code=400, detail=f'{wire_id!r} is not a crop id') from exc
 
 
-def _not_moved(exc: FilterNotMovedError | SortNotMovedError) -> HTTPException:
+def _not_moved(exc: FilterNotMovedError) -> HTTPException:
     """The served sentence naming the family that has not moved."""
     return HTTPException(status_code=400, detail=str(exc))
 
@@ -128,7 +127,7 @@ async def list_crops(
         )
     except CursorError as exc:
         raise cursor_refused(exc) from exc
-    except (FilterNotMovedError, SortNotMovedError) as exc:
+    except FilterNotMovedError as exc:
         raise _not_moved(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -237,7 +236,7 @@ async def locate_crop(
             include_excluded=browse.include_excluded or 'excluded' in item_filter.review_status,
             crop_id=wanted,
         )
-    except (FilterNotMovedError, SortNotMovedError) as exc:
+    except FilterNotMovedError as exc:
         raise _not_moved(exc) from exc
     except HTTPException:
         raise

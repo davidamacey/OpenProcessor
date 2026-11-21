@@ -10,7 +10,6 @@ import pytest
 
 from curation.crops_route_fakes import BASE, Scripted, counts, record, scripted_client
 from src.db.queries.item_filter import FilterNotMovedError
-from src.db.queries.keyset import SortNotMovedError
 from src.domain.list_totals import Total
 from src.services.curation.crop_browse import CROP_SORT_FIELDS, CROP_SORT_LABELS
 from src.services.curation.crop_listing import CropPage
@@ -116,9 +115,6 @@ def test_cursor_of_another_sort_is_refused(monkeypatch: pytest.MonkeyPatch) -> N
     'refusal',
     [
         FilterNotMovedError('photos', ('source',)),
-        SortNotMovedError(
-            'Sorting by cluster fit is not available yet: the cluster filter has not moved.'
-        ),
     ],
 )
 def test_a_family_that_has_not_moved_is_a_400_with_its_sentence(

@@ -181,16 +181,6 @@ def test_locate_finds_a_member_and_names_why_a_non_member_is_out(client) -> None
     assert (missing['in_queue'], missing['reason']) == (False, 'not_found')
 
 
-def test_a_queue_of_a_family_that_has_not_moved_is_refused_naming_it(client) -> None:
-    disagreements = client.get(f'{SCOPED}/review/disagreements')
-    assert disagreements.status_code == 400
-    assert 'probe' in disagreements.json()['detail']
-    locate = client.get(
-        f'{SCOPED}/review/disagreements/locate', params={'crop_id': client.crops['l1'].hex}
-    )
-    assert locate.status_code == 400, locate.text
-
-
 def test_an_old_tab_path_is_not_a_queue(client) -> None:
     assert client.get(f'{SCOPED}/review/not_a_tab').status_code == 404
 
@@ -235,17 +225,10 @@ def test_a_rail_count_over_the_cap_is_served_capped(client, monkeypatch) -> None
     assert all(t['count'] == 3 for t in capped)
 
 
-def test_a_queue_of_an_unmoved_family_is_listed_unavailable_with_its_reason_never_zero(
-    client,
-) -> None:
+def test_every_queue_is_available_now_that_the_probe_tabs_read_the_record(client) -> None:
     tabs = _rail(client)
-    held = [t for t in tabs.values() if not t['available']]
-    assert held, 'the disagreements queue has not moved'
-    for tab in held:
-        assert tab['unavailable_reason']
-        assert tab['count'] == 0
-        assert tab['count_unknown'] is False
-    assert 'probe' in tabs['disagreements']['unavailable_reason']
+    assert all(t['available'] and t['unavailable_reason'] is None for t in tabs.values())
+    assert not any(t['count_unknown'] for t in tabs.values())
 
 
 def test_the_imported_value_is_no_queue_but_filters_the_object_list(client) -> None:

@@ -3,7 +3,7 @@
 A queue is the item filter with ``review_tab`` set (the SQL of :mod:`src.db.queries.item_filter.review`)
 plus the review-only conjuncts of :func:`review_filter`, paged by the same keyset statements as
 ``GET /crops`` (:mod:`src.services.curation.crop_listing`). A queue of a family that has not moved
-raises ``FilterNotMovedError`` or ``SortNotMovedError``.
+raises ``FilterNotMovedError``.
 """
 
 from __future__ import annotations
@@ -118,8 +118,8 @@ async def review_page(
 ) -> ReviewPage:
     """A page of the queue in ``order`` (a record sort id), read in one transaction.
 
-    Raises :class:`~src.services.curation.list_cursor.CursorError`, ``FilterNotMovedError``,
-    ``SortNotMovedError`` or ``ValueError`` as :func:`crop_page` does."""
+    Raises :class:`~src.services.curation.list_cursor.CursorError`, ``FilterNotMovedError``
+    or ``ValueError`` as :func:`crop_page` does."""
     f, extra_filter = review_filter(tab, filters)
     refuse_pending(f)
     sort = object_sort(order)

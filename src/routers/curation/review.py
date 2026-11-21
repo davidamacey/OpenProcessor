@@ -15,7 +15,6 @@ from fastapi import Depends, HTTPException, Path as PathParam, Query
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter import FilterNotMovedError
-from src.db.queries.keyset import SortNotMovedError
 from src.domain.wire_ids import WireIdError, to_uuid
 from src.routers.curation._api_error import api_error
 from src.routers.curation._common import OpenSearchDep, router
@@ -113,7 +112,7 @@ async def _order(tab: str, sort: str | None, opensearch: Any) -> tuple[str, str,
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
-def _not_moved(exc: FilterNotMovedError | SortNotMovedError) -> HTTPException:
+def _not_moved(exc: FilterNotMovedError) -> HTTPException:
     """The served sentence naming the family that has not moved."""
     return HTTPException(status_code=400, detail=str(exc))
 
@@ -209,7 +208,7 @@ async def review_queue(
         )
     except CursorError as exc:
         raise cursor_refused(exc) from exc
-    except (FilterNotMovedError, SortNotMovedError) as exc:
+    except FilterNotMovedError as exc:
         raise _not_moved(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -287,7 +286,7 @@ async def review_locate(
         found = await review_locate_item(
             session, current_project_id(), tab, filters, order=order, crop_id=wanted
         )
-    except (FilterNotMovedError, SortNotMovedError) as exc:
+    except FilterNotMovedError as exc:
         raise _not_moved(exc) from exc
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc

@@ -5,7 +5,8 @@ the Python reading. A tab that reads only state columns is the domain's own SQL 
 cannot differ (``tests/domain/test_review_tabs_sql_python.py``). The tabs that also read the class
 registry or the deployment's class-source names are written here, and the cluster-fit tabs read the
 membership score of the serving partition (:mod:`~src.db.queries.item_filter.cluster`); the tabs that
-read the probe's result table (lane S8b) raise :class:`FilterNotMovedError` with the family named.
+read the probe's result table read ``probe_predictions`` by its primary key, one scalar subquery per
+column (the probe's row of an item, never a join that would change the page's index order).
 
 A tab that opens with the review default (not validated, not excluded, not dismissed) leads with
 :data:`~src.db.queries.item_filter.core.PENDING_REVIEW` as a literal: a partial index is used only
@@ -56,14 +57,6 @@ _REGISTRY_KEY = (
 )
 
 
-def tab_family_not_moved(tab: str) -> str | None:
-    """The family a tab reads that has not moved (``None`` when the tab can be answered)."""
-    reads = review_tabs.reads_of(tab)
-    if 'result' in reads:
-        return 'probe'
-    return None
-
-
 _SOURCE_NAMES = {
     'classifier_sources': classifier_class_sources,
     'proposal_sources': unlabeled_proposal_class_sources,
@@ -74,7 +67,33 @@ def _sources(values: frozenset[str], b: Binder) -> str:
     return b.bind(sorted(values), cast='text[]')
 
 
+_PROBE_OF_ITEM = '(SELECT pp.{} FROM probe_predictions pp WHERE pp.item_key = s.item_key)'
+_PROBE_ENTROPY = _PROBE_OF_ITEM.format('entropy')
+_PROBE_CLASS = _PROBE_OF_ITEM.format('class_name')
+_PROBE_COLUMNS = {'probe_pred_entropy': _PROBE_ENTROPY, 'probe_class': _PROBE_CLASS}
+# the probe's class and the registry's ``name_key`` differ in spelling like the detector's do
+_PROBE_DISAGREES = (
+    f"coalesce(regexp_replace(lower({_PROBE_CLASS}), '[ -]', '_', 'g') <> {_REGISTRY_KEY}, false)"
+)
+_PROBE_DISMISSAL_LAPSED = (
+    f'(s.probe_dismissed_class IS NULL OR s.probe_dismissed_class IS DISTINCT FROM {_PROBE_CLASS})'
+)
+
+
+def _result_leaf(cond: Cond) -> str:
+    """One condition on the item's probe row (``probe_predictions``), never NULL."""
+    if cond.op == 'not_null' and cond.column in _PROBE_COLUMNS:
+        return f'{_PROBE_COLUMNS[cond.column]} IS NOT NULL'
+    if cond.op == 'ne_column' and cond.column == 'probe_class':
+        return _PROBE_DISAGREES
+    if cond.op == 'not_equal_or_null' and cond.column == 'probe_dismissed_class':
+        return _PROBE_DISMISSAL_LAPSED
+    raise ValueError(f'no SQL reading of the result condition {cond}')
+
+
 def _leaf(cond: Cond, b: Binder) -> str:
+    if cond.reads == 'result' or cond.column == 'probe_class':
+        return _result_leaf(cond)
     if cond.reads == 'membership':
         return cluster.member_score_at_most(float(cond.value), b)
     if cond.reads == 'registry':
@@ -98,20 +117,14 @@ def _opens_with_the_default(expr: Expr) -> bool:
 
 
 def check_tab(tab: str) -> None:
-    """Refuse a tab the record cannot answer, before any query or engine call.
+    """Refuse a name that is not a review tab, before any query or engine call.
 
     Raises:
         ValueError: ``tab`` is not a review tab.
-        FilterNotMovedError: the tab reads the probe's result table.
     """
     if tab not in review_tabs.TABS:
         msg = f'unknown review tab: {tab}. Must be one of: {", ".join(sorted(review_tabs.TABS))}'
         raise ValueError(msg)
-    family = tab_family_not_moved(tab)
-    if family is not None:
-        from src.db.queries.item_filter.registry import FilterNotMovedError
-
-        raise FilterNotMovedError(family, ('review_tab',))
 
 
 def tab_sql(tab: str, b: Binder) -> str:
@@ -159,6 +172,5 @@ __all__ = [
     'check_tab',
     'clauses',
     'region_status_sql',
-    'tab_family_not_moved',
     'tab_sql',
 ]
