@@ -13,6 +13,7 @@ function op(id: string, over: Partial<LabelOp> = {}): LabelOp {
     class_name: 'widget_a',
     target_cluster_uid: null,
     label_source: 'human',
+    reason: null,
     target: 'selection',
     selected: 10,
     count: 10,

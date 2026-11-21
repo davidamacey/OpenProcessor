@@ -27,9 +27,16 @@ LabelOpKind = Literal[
     'assist_loop_review',
     'adopt_detector',
     'accept_machine',
+    'exclude',
+    'unexclude',
 ]
-"""The kinds the label-history list serves: bulk class acts. The other kinds of
-``label_operations.kind`` group the claims of a single act and are never listed."""
+"""The kinds the label-history list serves: a person's bulk labelling acts (class decisions, and
+leaving items out or putting them back). The other kinds of ``label_operations.kind`` group the
+claims of a single act and are never listed."""
+
+FLAG_ACT_KINDS: frozenset[str] = frozenset({'exclude', 'unexclude'})
+"""The kinds that decide no class: no item's class is decided by them, so the history counts the
+items they wrote that were not undone instead."""
 
 LABEL_OP_ID_RE = re.compile(r'[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}')
 """A label operation id is the lowercase uuid of its ``label_operations`` row; matched with
@@ -107,6 +114,7 @@ def undo_outcome(claims: Sequence[Claim], op_id: str, *, unresolved_without: boo
 
 
 __all__ = [
+    'FLAG_ACT_KINDS',
     'LABEL_OP_ID_RE',
     'LabelOpKind',
     'UndoOutcome',

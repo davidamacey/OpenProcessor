@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { labelOpSubtitle, labelOpTitle } from './labelOpText';
+import {
+  labelOpHeading,
+  labelOpStillLabel,
+  labelOpSubtitle,
+  labelOpTitle,
+} from './labelOpText';
 import type { LabelOp } from '$lib/types_labelOps';
 
 const op = (over: Partial<LabelOp>): LabelOp => ({
@@ -10,6 +15,7 @@ const op = (over: Partial<LabelOp>): LabelOp => ({
   class_name: 'bottle',
   target_cluster_uid: 'cl-3',
   label_source: 'human',
+  reason: null,
   target: 'selection',
   selected: 24,
   count: 24,
@@ -43,6 +49,35 @@ describe('labelOpTitle', () => {
   it('names a bulk accept of confident machine labels', () => {
     expect(labelOpTitle(op({ kind: 'accept_machine', class_name: null }))).toBe(
       'Accepted the confident machine labels of 24 items',
+    );
+  });
+});
+
+describe('the acts of leaving items out and putting them back', () => {
+  it('uses the words of the Ignore and Restore acts', () => {
+    expect(labelOpTitle(op({ kind: 'exclude', class_name: null, count: 2 }))).toBe(
+      'Ignored 2 items',
+    );
+    expect(labelOpTitle(op({ kind: 'unexclude', class_name: null, count: 1 }))).toBe(
+      'Restored 1 item',
+    );
+    expect(labelOpHeading(op({ kind: 'exclude' }))).toBe('Ignore');
+    expect(labelOpHeading(op({ kind: 'unexclude' }))).toBe('Restore');
+    expect(labelOpHeading(op({ kind: 'move' }))).toBe('Move');
+  });
+  it('counts items still in effect, not still labeled', () => {
+    expect(labelOpStillLabel(op({ kind: 'exclude' }))).toBe('still in effect');
+    expect(labelOpStillLabel(op({}))).toBe('still labeled');
+  });
+  it('names the served reason unless it is the plain Ignore', () => {
+    const left = op({
+      kind: 'exclude',
+      reason: 'left_out_of_training',
+      label_source: null,
+    });
+    expect(labelOpSubtitle(left)).toContain('reason: Left out of training');
+    expect(labelOpSubtitle(op({ kind: 'exclude', reason: 'ignore' }))).not.toContain(
+      'reason',
     );
   });
 });

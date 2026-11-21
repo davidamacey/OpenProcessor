@@ -24,13 +24,41 @@ export function labelOpTitle(op: LabelOp): string {
       return `Assist loop review of ${items}`;
     case 'accept_machine':
       return `Accepted the confident machine labels of ${items}`;
+    case 'exclude':
+      return `Ignored ${items}`;
+    case 'unexclude':
+      return `Restored ${items}`;
   }
+}
+
+/** The heading of an operation's detail: the act in one or two words. */
+export function labelOpHeading(op: LabelOp): string {
+  switch (op.kind) {
+    case 'label':
+      return 'Label';
+    case 'exclude':
+      return 'Ignore';
+    case 'unexclude':
+      return 'Restore';
+    default:
+      return 'Move';
+  }
+}
+
+/** An act that decides no class: ignoring or restoring items. */
+export const isFlagAct = (op: LabelOp): boolean =>
+  op.kind === 'exclude' || op.kind === 'unexclude';
+
+/** What the "still ..." column counts: items still holding the label, or still ignored or restored. */
+export function labelOpStillLabel(op: LabelOp): string {
+  return isFlagAct(op) ? 'still in effect' : 'still labeled';
 }
 
 /** "from cluster cl-3 · by a person · 2026-11-12 23:06:00 UTC"; what was not served is left out. */
 export function labelOpSubtitle(op: LabelOp): string {
   return [
     op.target_cluster_uid ? `from cluster ${op.target_cluster_uid}` : null,
+    op.reason && op.reason !== 'ignore' ? `reason: ${humanizeId(op.reason)}` : null,
     op.label_source
       ? `by ${op.label_source === 'human' ? 'a person' : humanizeId(op.label_source)}`
       : null,

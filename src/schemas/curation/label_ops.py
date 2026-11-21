@@ -30,6 +30,9 @@ class LabelOp(BaseModel):
     class_name: str | None
     target_cluster_uid: str | None
     label_source: str | None
+    reason: str | None = Field(
+        description='Why items were left out (an `exclude` operation): a served exclude reason id.'
+    )
     target: Literal['crop_ids', 'selection']
     selected: int
     count: int | None

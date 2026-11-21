@@ -2,14 +2,14 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import HTTPException
 
 from src.core.db_session import DbSessionDep
 from src.routers.curation._common import router
 from src.routers.curation._crop_write_models import CropExcludeRequest, CropUnexcludeRequest
-from src.routers.curation._selection import selected_crop_ids
+from src.routers.curation._selection import SelectionTargets, selected_crop_ids
 from src.routers.curation._selection_write_models import (
     BatchExcludeResponse,
     BatchUnexcludeResponse,
@@ -18,6 +18,10 @@ from src.routers.curation._selection_write_models import (
 from src.schemas.curation.exclusion import ExcludeReasonList, exclude_reason_list
 from src.services.curation.exclusion import exclude_items, restore_items
 from src.services.curation.label_undo import CropNotFoundError, review_dismiss
+
+
+def _target(payload: SelectionTargets) -> Literal['crop_ids', 'selection']:
+    return 'crop_ids' if payload.crop_ids is not None else 'selection'
 
 
 @router.get('/exclude_reasons', response_model=ExcludeReasonList, tags=['Crops'])
@@ -52,12 +56,13 @@ async def batch_exclude_crops(
     if payload.dry_run:
         return {'dry_run': True, 'selected': len(ids)}
     if not ids:
-        return {'excluded': 0, 'updated_ids': [], 'errors': 0}
-    result = await exclude_items(ids, reason=payload.reason or 'ignore')
+        return {'excluded': 0, 'updated_ids': [], 'errors': 0, 'op_id': None}
+    result = await exclude_items(ids, reason=payload.reason or 'ignore', target=_target(payload))
     return {
         'excluded': len(result.changed),
         'updated_ids': result.changed,
         'errors': len(result.missing),
+        'op_id': result.op_id,
     }
 
 
@@ -80,12 +85,13 @@ async def batch_unexclude_crops(
     if payload.dry_run:
         return {'dry_run': True, 'selected': len(ids)}
     if not ids:
-        return {'unexcluded': 0, 'updated_ids': [], 'errors': 0}
-    result = await restore_items(ids)
+        return {'unexcluded': 0, 'updated_ids': [], 'errors': 0, 'op_id': None}
+    result = await restore_items(ids, target=_target(payload))
     return {
         'unexcluded': len(result.changed),
         'updated_ids': result.changed,
         'errors': len(result.missing),
+        'op_id': result.op_id,
     }
 
 
