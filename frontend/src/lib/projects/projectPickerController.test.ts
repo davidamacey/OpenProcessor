@@ -66,4 +66,28 @@ describe('ProjectPickerController', () => {
       'bb',
     ]);
   });
+
+  it('lists libraries first, in served order within each kind, across pages', async () => {
+    const lib = (slug: string) => ({ ...testProject({ slug }), kind: 'library' });
+    pages.next = [
+      testProjectsResponse(
+        [testProject({ slug: 'aa' }), lib('l1'), testProject({ slug: 'bb' })],
+        {
+          total: 5,
+          next_cursor: 'c1',
+        },
+      ),
+      testProjectsResponse([lib('l2'), testProject({ slug: 'cc' })], {
+        total: 5,
+        next_cursor: null,
+      }),
+    ];
+    const c = new ProjectPickerController();
+    c.open();
+    await vi.waitFor(() => expect(c.loading).toBe(false));
+    expect(names(c)).toEqual(['l1', 'aa', 'bb']);
+    await c.more();
+    expect(names(c)).toEqual(['l1', 'l2', 'aa', 'bb', 'cc']);
+    expect(c.highlighted?.slug).toBe('l1');
+  });
 });
