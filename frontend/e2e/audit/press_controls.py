@@ -21,7 +21,7 @@ import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import urljoin, urlparse
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -31,21 +31,29 @@ WIDTH = 1440
 CHANGE_WAIT_MS = 1000
 ESCAPE_WAIT_MS = 1000
 DESTINATION_WAIT_MS = 5000
+READ_WAIT_MS = 1000
 MAX_CONTROLS = 80
 NOT_PRESSED = frozenset({'textbox', 'combobox', 'option'})
 
 WATCH_JS = """
 () => {
   if (window.__audit) return;
-  const audit = { mutations: 0, requests: 0 };
+  const audit = { mutations: 0, requests: 0, pending: 0 };
   window.__audit = audit;
   new MutationObserver((m) => { audit.mutations += m.length; })
     .observe(document.documentElement, { subtree: true, childList: true, attributes: true,
                                          characterData: true });
   const fetch0 = window.fetch;
-  window.fetch = function (...a) { audit.requests += 1; return fetch0.apply(this, a); };
+  window.fetch = function (...a) {
+    audit.requests += 1; audit.pending += 1;
+    return fetch0.apply(this, a).finally(() => { audit.pending -= 1; });
+  };
   const send0 = XMLHttpRequest.prototype.send;
-  XMLHttpRequest.prototype.send = function (...a) { audit.requests += 1; return send0.apply(this, a); };
+  XMLHttpRequest.prototype.send = function (...a) {
+    audit.requests += 1; audit.pending += 1;
+    this.addEventListener('loadend', () => { audit.pending -= 1; });
+    return send0.apply(this, a);
+  };
 }
 """
 
@@ -102,6 +110,10 @@ CHANGED_JS = """
 
 def _same_address(a: str, b: str) -> bool:
     return urlparse(a)[:5] == urlparse(b)[:5]
+
+
+def _opens_another_screen(current: str, href: str) -> bool:
+    return bool(href) and _path(urljoin(current, href)) != _path(current)
 
 
 def _path(url: str) -> str:
@@ -168,11 +180,21 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
         record['skipped'] = 'covered by another element (an open dialog or overlay)'
         return record
     before = page.evaluate(SNAPSHOT_JS)
-    own_before = target.evaluate(OWN_STATE_JS)
+    own_before = own_state(target)
     log_before = len(log.failures())
     target.click(timeout=CHANGE_WAIT_MS * 3)
+    if control['role'] == 'link' and _opens_another_screen(page.url, href):
+        # A client-side router moves the address after it has loaded the next screen.
+        with contextlib.suppress(collect_controls.PlaywrightError):
+            page.wait_for_function(
+                '(from) => location.href !== from', arg=before['href'], timeout=DESTINATION_WAIT_MS
+            )
     with contextlib.suppress(collect_controls.PlaywrightError):  # a timeout is the finding
         page.wait_for_function(CHANGED_JS, arg=before, timeout=CHANGE_WAIT_MS)
+    with contextlib.suppress(collect_controls.PlaywrightError):  # the log must hold the answers
+        page.wait_for_function(
+            '() => !window.__audit || window.__audit.pending <= 0', timeout=CHANGE_WAIT_MS
+        )
     after = page.evaluate(SNAPSHOT_JS)
     record['address_changed'] = not _same_address(before['href'], after['href'])
     record['left_screen'] = _path(before['href']) != _path(after['href'])
@@ -181,9 +203,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     record['dialog_opened'] = after['dialogs'] > before['dialogs']
     record['message'] = after['messages'] if after['messages'] != before['messages'] else ''
     record['requests'] = after['requests'] - before['requests']
-    record['own_state_changed'] = (
-        target.count() == 1 and target.evaluate(OWN_STATE_JS) != own_before
-    )
+    record['own_state_changed'] = own_state(target) != own_before
     record['changed'] = any(
         (
             after['mutations'] > before['mutations'],
@@ -198,6 +218,25 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     if record['dialog_opened']:
         _close_with_escape(page, target, record)
     return record
+
+
+def own_state(target: Any) -> str | None:
+    """The control's own attributes and text; None once it has left the page.
+
+    A client-side router changes the address first and replaces the page a moment later, so a
+    control can vanish between two reads of it; that must not wait out the page's timeout.
+    """
+    try:
+        return target.evaluate(OWN_STATE_JS, timeout=READ_WAIT_MS)
+    except collect_controls.PlaywrightError:
+        return None
+
+
+def focus_is_back(target: Any) -> bool:
+    try:
+        return bool(target.evaluate(FOCUS_BACK_JS, timeout=READ_WAIT_MS))
+    except collect_controls.PlaywrightError:
+        return False
 
 
 def _destination_loaded(page: Any) -> bool:
@@ -220,7 +259,7 @@ def _close_with_escape(page: Any, target: Any, record: dict[str, Any]) -> None:
     except collect_controls.PlaywrightError:
         record['closed_on_escape'] = False
         return
-    record['focus_returned'] = target.count() == 1 and target.evaluate(FOCUS_BACK_JS)
+    record['focus_returned'] = focus_is_back(target)
 
 
 def press_all(
@@ -232,12 +271,17 @@ def press_all(
     """Press each control of `page` once. `reopen` gives back a fresh `(page, log)` of the same
     state; it is used after a press that left the page or left a dialog open."""
     page.evaluate(WATCH_JS)
+    start_url = page.url
     controls = collect_controls.inspect_page(page)['controls'][:max_controls]
     records = []
     for control in controls:
         record = _press_one(page, control, log)
         records.append(record)
-        left_page = record['address_changed'] or record['closed_on_escape'] is False
+        left_page = (
+            record['address_changed']
+            or record['closed_on_escape'] is False
+            or page.url != start_url
+        )
         if left_page and reopen is not None:
             page, log = reopen()
             page.evaluate(WATCH_JS)

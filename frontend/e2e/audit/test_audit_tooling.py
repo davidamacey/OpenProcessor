@@ -12,6 +12,7 @@ import importlib
 import json
 import sys
 import threading
+import time
 from pathlib import Path
 
 import pytest
@@ -237,6 +238,47 @@ def test_a_link_that_opens_a_screen_is_judged_by_that_screen_loading(page):
     assert record['destination_loaded'] is True
     assert any('/missing' in f for f in record['new_log_failures'])
     assert press_controls.press_failures(record) == []
+
+
+def test_a_control_that_leaves_the_page_during_a_press_is_a_change_not_a_timeout(page):
+    # A client-side router moves the address first and replaces the page a moment later, so the
+    # control can vanish between two reads of it. Reading it again must not wait for it.
+    page.set_content('<main><button data-audit-id="0">Go</button></main>')
+    gone = page.locator('[data-audit-id="7"]')
+    started = time.monotonic()
+    assert press_controls.own_state(gone) is None
+    assert time.monotonic() - started < 3
+    here = press_controls.own_state(page.locator('[data-audit-id="0"]'))
+    assert here is not None
+    assert press_controls.focus_is_back(gone) is False
+
+
+SLOW_ROUTER = {
+    '/a': f"""<main>
+      <a href="/b" {NAV_BUTTON} onclick="event.preventDefault();
+        setTimeout(() => {{ history.pushState({{}}, '', '/b');
+          document.body.innerHTML = '<main><h1>Next</h1></main>'; }}, 400)">Go</a>
+      <button {NAV_BUTTON} onclick="document.title = 'other'">Other</button></main>""",
+}
+
+
+def test_a_link_that_moves_the_address_late_is_followed_and_the_rest_are_still_pressed(page):
+    # Without waiting for the address, the page is replaced under the next presses and every one of
+    # them is skipped as "gone from the page".
+    serve_site(page, SLOW_ROUTER)
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.goto(f'{SITE}/a')
+    log = collect_controls.PageLog(page)
+
+    def reopen():
+        page.goto(f'{SITE}/a')
+        return page, log
+
+    records = {r['name']: r for r in press_controls.press_all(page, log, reopen)}
+    assert records['Go']['left_screen'] is True
+    assert records['Go']['destination_loaded'] is True
+    assert records['Other']['skipped'] == ''
+    assert records['Other']['changed'] is True
 
 
 def test_a_link_whose_screen_shows_nothing_is_reported(page):
