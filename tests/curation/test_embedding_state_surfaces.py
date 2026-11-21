@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any
+import uuid
+from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import numpy as np
@@ -75,6 +76,10 @@ async def test_ordered_page_reports_how_many_it_could_not_rank(
 
     page = await ordered_crops_page(
         os_fake,
+        cast('Any', None),
+        project_id=uuid.uuid4(),
+        include_test=False,
+        include_excluded=False,
         index='items',
         order='diverse',
         query_clause={'match_all': {}},

@@ -2,9 +2,10 @@
 
 Pass rules: rows arrive in box-key order with the item's wire id and the box id; only boxes in the
 asked states arrive; a vector stored at an older region revision than its item's is not a row; under
-another project's scope nothing arrives; and the statement's plan holds no sort (read after ``ANALYZE``
-with the planner's own settings; at the world's size the planner's join choice is an open item for the
-gate, and the rate at a million vectors belongs to the speed benchmark).
+another project's scope nothing arrives; and the statement's plan reads the vector table by its primary
+key in order, with no sort over the vectors and no scan of the table (read after ``ANALYZE`` with the
+planner's own settings; the planner may sort the project's narrow box keys to merge them with that walk,
+and the rate at a million vectors belongs to the speed benchmark).
 """
 
 from __future__ import annotations
@@ -87,7 +88,7 @@ def test_only_the_asked_states_arrive(pg: PgDatabase, search_world: World) -> No
     assert _read(search_world.project, search_world, states=('false_positive',)) == []
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute(
-            "UPDATE box_state SET state = 'false_positive' WHERE project_id = %s AND box_key % 2 = 0",
+            "UPDATE box_state SET state = 'false_positive' WHERE project_id = %s AND box_key %% 2 = 0",
             (search_world.project,),
         )
     both = _read(search_world.project, search_world, states=('accepted', 'false_positive'))
@@ -115,7 +116,7 @@ def test_a_vector_of_an_older_region_revision_is_not_a_row(
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         conn.execute(
             'UPDATE item_state SET region_revision = region_revision + 1 '
-            'WHERE project_id = %s AND item_key % 2 = 0',
+            'WHERE project_id = %s AND item_key %% 2 = 0',
             (search_world.project,),
         )
     after = sum(len(b.keys) for b in _read(search_world.project, search_world))
@@ -126,7 +127,7 @@ def test_a_where_over_the_item_keeps_the_rows_it_keeps(pg: PgDatabase, search_wo
     where = 's.item_key % 3 = 0'
     blocks = _read(search_world.project, search_world, where=where)
     assert [k for b in blocks for k in b.keys] == [
-        r[0] for r in _stored(pg, search_world, 'AND s.item_key % 3 = 0')
+        r[0] for r in _stored(pg, search_world, 'AND s.item_key %% 3 = 0')
     ]
 
 
@@ -136,14 +137,49 @@ def test_under_another_projects_scope_nothing_arrives(search_world: World) -> No
     assert _read(new_project(), search_world) == []
 
 
-def test_the_statement_holds_no_sort_and_probes_box_state_by_index(
-    pg: PgDatabase, search_world: World
+PLAN_BOXES = 100_000
+
+
+@pytest.fixture
+def big_world(pg: PgDatabase) -> World:
+    """About 100,000 boxes, a vector for four in five, analysed; the planner's settings untouched.
+    Every vector is the same constant: the plan depends on the row counts, not the values."""
+    import _vector_world as vw
+    from _item_read_support import seed_items
+
+    from src.domain.embedding_spaces import Target
+
+    project = vw.new_project()
+    item_space, box_space = vw._space(project, Target.ITEM), vw._space(project, Target.BOX)
+    dim = int(box_space.dim)
+    constant = (
+        f'CAST(CAST(array(SELECT 0.5::real FROM generate_series(1, {dim})) AS vector({dim})) '
+        f'AS halfvec({dim}))'
+    )
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        seed_items(conn, project, PLAN_BOXES)
+        vw._seed_boxes(conn, project)
+        conn.execute(
+            f'INSERT INTO {box_space.vector_table} (subject_key, project_id, input_rev, embedding) '
+            f'SELECT box_key, project_id, 0, {constant} FROM box_state WHERE box_key % 5 <> 0'
+        )
+        for table in (box_space.vector_table, 'item_state', 'items', 'box_state'):
+            conn.execute(f'ANALYZE {table}')
+    return vw.World(project, item_space, box_space, dim)
+
+
+def test_the_statement_at_100k_boxes_reads_the_vectors_in_key_order_without_a_sort_or_a_scan(
+    pg: PgDatabase, big_world: World
 ) -> None:
-    sql = box_stream_sql(search_world.box_space.vector_table, where='')
+    sql = box_stream_sql(big_world.box_space.vector_table, where='')
     inner = sql[len('COPY (') : sql.rindex(') TO STDOUT')]
     statement, values = client_side(
-        inner, {'stream_project': search_world.project, 'stream_states': ['accepted']}
+        inner, {'stream_project': big_world.project, 'stream_states': ['accepted']}
     )
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         plan = '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {statement}', values).fetchall())
-    assert 'Sort' not in plan, plan
+    table = big_world.box_space.vector_table.split('.', 1)[1]
+    assert f'Seq Scan on {table}' not in plan, plan
+    lines = plan.splitlines()
+    walk = next(i for i, line in enumerate(lines) if f'Index Scan using {table}_pkey' in line)
+    assert not any('Sort' in line for line in lines[:walk]), plan

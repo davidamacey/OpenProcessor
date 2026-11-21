@@ -111,16 +111,15 @@ async def start_fill(
     )
 
 
-async def _snapshot(ctx: JobContext, target: str, vector_field: str) -> tuple[list[str], Any]:
+async def _snapshot(ctx: JobContext, target: str) -> tuple[list[str], Any]:
     from src.services.curation.clustering import pool_snapshot
 
-    if target == 'region_box':
-        if ctx.project_id is None:
-            raise RunRefused('cluster_run needs a project')
-        async with ctx.session() as session:
+    if ctx.project_id is None:
+        raise RunRefused('cluster_run needs a project')
+    async with ctx.session() as session:
+        if target == 'region_box':
             return await pool_snapshot.snapshot_boxes(session, ctx.project_id)
-    client = await ctx.client('opensearch')
-    return await pool_snapshot.snapshot_items(client, vector_field)
+        return await pool_snapshot.snapshot_items(session, ctx.project_id)
 
 
 async def cluster_run(ctx: JobContext) -> dict[str, Any]:
@@ -154,7 +153,7 @@ async def _cluster_run(ctx: JobContext) -> dict[str, Any]:
                 embedding_field=space.vector_field,
             )
         await ctx.progress(0, None, 'snapshot')
-        keys, vectors = await _snapshot(ctx, target, space.vector_field)
+        keys, vectors = await _snapshot(ctx, target)
         if ctx.cancelled():
             return {'status': 'cancelled'}
         await ctx.progress(len(keys), len(keys), 'fit')

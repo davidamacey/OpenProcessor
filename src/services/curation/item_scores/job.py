@@ -175,25 +175,25 @@ async def _fetch_probe_scored_ids(client: AsyncOpenSearch) -> list[str]:
 
 
 async def _build_pools(
+    ctx: JobContext,
     opensearch: AsyncOpenSearch,
     needed: set[str],
 ) -> dict[str, tuple[list[str], np.ndarray]]:
     """Fetch each needed pool exactly once. ``needed`` is the set of
     ``pool`` values actually declared by the requested scorers — a pool
     nothing asked for is never fetched."""
-    from src.domain.embedding_spaces import Target
     from src.services.curation.clustering.residual_fetch import fetch_residual_embeddings
-    from src.services.embedding_spaces.resolve import embedding_space
 
     pools: dict[str, tuple[list[str], np.ndarray]] = {}
     if 'residual' in needed:
-        pools['residual'] = await fetch_residual_embeddings(
-            opensearch,
-            field=(await embedding_space(Target.ITEM)).vector_field,
-            # Belt-and-suspenders test_holdout exclusion — see module
-            # docstring for why this is already implied.
-            extra_must=[{'bool': {'must_not': [{'term': {'test_holdout': True}}]}}],
-        )
+        if ctx.project_id is None:
+            raise RuntimeError('the scoring job needs a project')
+        # Belt-and-suspenders test_holdout exclusion — see module docstring for why this is
+        # already implied.
+        async with ctx.session() as session:
+            pools['residual'] = await fetch_residual_embeddings(
+                session, ctx.project_id, exclude_holdout=True
+            )
     if 'probe_scored' in needed:
         probe_ids = await _fetch_probe_scored_ids(opensearch)
         pools['probe_scored'] = (probe_ids, np.zeros((len(probe_ids), 0), dtype=np.float32))
@@ -209,7 +209,7 @@ async def run_scoring_job(
     from src.services.curation.item_scores import get_scorer
 
     scorers = {name: get_scorer(name) for name in scorer_names}
-    pools = await _build_pools(opensearch, {scorer.pool for scorer in scorers.values()})
+    pools = await _build_pools(ctx, opensearch, {scorer.pool for scorer in scorers.values()})
     total = sum(len(pools[scorer.pool][0]) for scorer in scorers.values())
     await ctx.progress(0, total, 'scoring')
     results: dict[str, Any] = {}
