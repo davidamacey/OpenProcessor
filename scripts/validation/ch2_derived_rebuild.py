@@ -13,8 +13,11 @@ tables in ``REPLAY_TABLES``, empty them, write them back, drop and rebuild the s
 claim must still attach to an item and every state row must equal its earlier hash. The analysers
 themselves are not run: this checks the record and the fold, the analysers' output is the saved copy.
 
-The snapshots live in the schema ``ch2_gate``, which a run drops at its start and its end. The script
-takes no lock and prints counts and differences, never a time. Exit 0 green, 1 a difference, 2 a usage error.
+The snapshots live in the schema ``ch2_gate``, which a run drops at its end. A schema found at the start is a
+killed run's (the timeout of ``ch2_gate.sh`` kills mid-rebuild, so no ``finally`` ran): the derived rows may be
+half built, so the run empties and rebuilds them from the record before it snapshots anything. The script takes
+no lock and prints progress lines, counts and differences, and no bar on a time. Exit 0 green, 1 a difference,
+2 a usage error.
 
 Usage: python scripts/validation/ch2_derived_rebuild.py --project <slug> [--step states|results|all]
 """
@@ -174,6 +177,38 @@ def _run_rebuild(project: uuid.UUID) -> tuple[Any, dict[int, int]]:
     return asyncio.run(run_with_engine(both(), 'op-ch2-rebuild'))
 
 
+def _say(message: str) -> None:
+    sys.stdout.write(f'.. {message}\n')
+    sys.stdout.flush()
+
+
+def _killed_run_left_state(conn: Any) -> bool:
+    return (
+        conn.execute(
+            'SELECT 1 FROM information_schema.schemata WHERE schema_name = %s', (SCHEMA,)
+        ).fetchone()
+        is not None
+    )
+
+
+def recover_killed_run(conn: Any, project: uuid.UUID) -> bool:
+    """Start clean: a ``ch2_gate`` schema is a killed run's, whose derived rows may be half built.
+
+    Drops the schema, empties the derived tables and rebuilds them from the record, so the next snapshot is
+    of a complete state. Returns whether a killed run was found.
+    """
+    if not _killed_run_left_state(conn):
+        return False
+    _say(f'schema {SCHEMA} exists: a killed run; emptying and rebuilding the derived rows first')
+    conn.rollback()
+    conn.execute(f'DROP SCHEMA {SCHEMA} CASCADE')
+    _drop_derived(conn, project)
+    conn.commit()
+    _run_rebuild(project)
+    conn.commit()
+    return True
+
+
 def _report(name: str, ok: bool, detail: str) -> bool:
     sys.stdout.write(f'{"PASS" if ok else "FAIL"} {name}: {detail}\n')
     return ok
@@ -182,6 +217,7 @@ def _report(name: str, ok: bool, detail: str) -> bool:
 def _states_round(
     conn: Any, project: uuid.UUID, disturb: Callable[[], None] | None = None
 ) -> list[bool]:
+    _say('snapshot of item_state and box_state, digest of the vector tables')
     for table, key in STATE_TABLES.items():
         _snapshot(conn, project, table, key, 'before')
     vectors_before = _vector_digest(conn, project)
@@ -189,8 +225,10 @@ def _states_round(
                      for t in STATE_TABLES}  # fmt: skip
     if disturb is not None:
         disturb()
+    _say('emptying the derived tables of the project')
     _drop_derived(conn, project)
     conn.commit()
+    _say('rebuilding from the record, then the tallies')
     outcome, corrected = _run_rebuild(project)
     conn.commit()
     results = [
@@ -275,6 +313,7 @@ def main(argv: list[str] | None = None) -> int:
         with seed.connect_super() as sa:
             conn = seed.raw_of(sa)
             project = seed.project_id_of(conn, slug)
+            recover_killed_run(conn, project)
             conn.execute(f'DROP SCHEMA IF EXISTS {SCHEMA} CASCADE')
             conn.execute(f'CREATE SCHEMA {SCHEMA}')
             results: list[bool] = []

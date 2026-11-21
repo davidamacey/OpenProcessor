@@ -113,8 +113,10 @@ def test_every_script_prints_usage_and_refuses_a_missing_project(script: str) ->
     assert bad.returncode == 2
 
 
-def _gate(*args: str, drop_env: tuple[str, ...] = ()) -> subprocess.CompletedProcess[str]:
-    env = {k: v for k, v in os.environ.items() if k not in drop_env}
+def _gate(
+    *args: str, drop_env: tuple[str, ...] = (), **env_add: str
+) -> subprocess.CompletedProcess[str]:
+    env = {k: v for k, v in os.environ.items() if k not in drop_env} | env_add
     return subprocess.run(
         ['bash', str(SCRIPTS / 'ch2_gate.sh'), *args],
         capture_output=True,
@@ -207,6 +209,98 @@ def test_the_two_files_that_read_the_seed_are_listed_and_picked_up() -> None:
         assert name in listed
         assert name in readers
     assert 'tests/db/test_review_queue.py' not in readers  # builds its own data
+
+
+def test_a_part_that_exceeds_its_bound_stops_the_run_and_names_the_variable(tmp_path: Path) -> None:
+    slow = tmp_path / 'slow'
+    slow.write_text('#!/bin/bash\nsleep 30\n')
+    slow.chmod(0o755)
+    result = _gate('--project', 'p', '--only', 'rebuild', PYTHON=str(slow), CH2_TIMEOUT_REBUILD='1')
+    assert result.returncode == 1
+    assert "part 'rebuild' exceeded its bound of 1 s (CH2_TIMEOUT_REBUILD)" in result.stderr
+    assert 'ch2 gate: green' not in result.stdout
+
+
+def test_a_part_that_fails_keeps_its_exit_code_and_a_bad_bound_is_a_usage_error(
+    tmp_path: Path,
+) -> None:
+    failing = tmp_path / 'failing'
+    failing.write_text('#!/bin/bash\nexit 3\n')
+    failing.chmod(0o755)
+    assert _gate('--project', 'p', '--only', 'load', PYTHON=str(failing)).returncode == 3
+    bad = _gate('--project', 'p', '--only', 'load', PYTHON=str(failing), CH2_TIMEOUT_LOAD='soon')
+    assert bad.returncode == 2
+    assert 'CH2_TIMEOUT_LOAD' in bad.stderr
+
+
+class _KilledRunConn:
+    """Records statements; the schema ``ch2_gate`` exists or not."""
+
+    def __init__(self, schema_exists: bool) -> None:
+        self.schema_exists = schema_exists
+        self.statements: list[str] = []
+
+    def execute(self, statement: str, _params: object = None) -> _KilledRunConn:
+        self.statements.append(statement)
+        return self
+
+    def fetchone(self) -> tuple[int] | None:
+        return (1,) if self.schema_exists else None
+
+    def rollback(self) -> None:
+        self.statements.append('ROLLBACK')
+
+    def commit(self) -> None:
+        self.statements.append('COMMIT')
+
+
+def test_a_killed_run_is_cleaned_before_anything_is_snapshotted(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import uuid
+
+    rebuilt: list[uuid.UUID] = []
+    monkeypatch.setattr(rebuild, '_run_rebuild', lambda project: rebuilt.append(project))
+    monkeypatch.setattr(rebuild, '_drop_derived', lambda conn, _project: conn.execute('EMPTY'))
+    project = uuid.uuid4()
+
+    clean = _KilledRunConn(schema_exists=False)
+    assert rebuild.recover_killed_run(clean, project) is False
+    assert rebuilt == []
+    assert not any('DROP' in s or s == 'EMPTY' for s in clean.statements)
+
+    killed = _KilledRunConn(schema_exists=True)
+    assert rebuild.recover_killed_run(killed, project) is True
+    assert rebuilt == [project]
+    drops = [i for i, s in enumerate(killed.statements) if s.startswith('DROP SCHEMA ch2_gate')]
+    empties = [i for i, s in enumerate(killed.statements) if s == 'EMPTY']
+    assert drops
+    assert empties
+    assert drops[0] < empties[0]  # the schema goes first, then the half-built derived rows
+
+
+def test_the_rebuild_reports_progress_every_n_chunks() -> None:
+    import asyncio
+    from datetime import UTC, datetime
+    from types import SimpleNamespace
+
+    lines: list[str] = []
+
+    def clock() -> datetime:
+        return datetime(2026, 11, 21, 12, 0, 0, tzinfo=UTC)
+
+    progress = seed.Progress(2500, every=2, write=lines.append, clock=clock)
+
+    async def run() -> None:
+        for chunk in range(1, 4):
+            done = chunk == 3
+            outcome = SimpleNamespace(
+                items_seen=chunk * 1000 if not done else 2500, rows_written=chunk, finished=done
+            )
+            await progress(outcome)
+
+    asyncio.run(run())
+    assert lines == ['rebuild_states 2000/2500 items, 2 state rows written (12:00:00)\n']
 
 
 class _CatalogConn:

@@ -530,14 +530,56 @@ async def activate_region_profile(project: uuid.UUID) -> None:
         )  # fmt: skip
 
 
+PROGRESS_EVERY_CHUNKS: Final = 50
+"""One progress line per this many chunks of ``rebuild_states`` (``CHUNK_ITEMS`` items each)."""
+
+
+def progress_line(seen: int, total: int, written: int, now: datetime) -> str:
+    return f'rebuild_states {seen}/{total} items, {written} state rows written ({now:%H:%M:%S})\n'
+
+
+class Progress:
+    """``on_chunk`` of ``rebuild_states``: a line every ``every`` chunks, on stderr."""
+
+    def __init__(
+        self,
+        total: int,
+        every: int = PROGRESS_EVERY_CHUNKS,
+        write: Callable[[str], object] = sys.stderr.write,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+    ) -> None:
+        self.total, self.every, self.write, self.clock = total, every, write, clock
+        self.chunks = 0
+
+    async def __call__(self, outcome: Any) -> None:
+        self.chunks += 1
+        if self.chunks % self.every == 0:
+            self.write(
+                progress_line(outcome.items_seen, self.total, outcome.rows_written, self.clock())
+            )
+
+
 async def refold(project: uuid.UUID) -> Any:
-    """``rebuild_states`` over the whole project; the outcome (rows written, items seen)."""
+    """``rebuild_states`` over the whole project, with progress lines; the outcome (rows written, items seen)."""
+    from sqlalchemy import text
+
     from src.services.record.context import fold_context
     from src.services.record.rebuild import rebuild_states
 
     async with project_session(project) as session:
         context = await fold_context(session, project)
-    return await rebuild_states(lambda: project_session(project), project, context)
+        total = (
+            await session.execute(
+                text('SELECT count(*) FROM items WHERE project_id = :project'), {'project': project}
+            )
+        ).scalar_one()
+    outcome = await rebuild_states(
+        lambda: project_session(project), project, context, on_chunk=Progress(total)
+    )
+    sys.stderr.write(
+        progress_line(outcome.items_seen, total, outcome.rows_written, datetime.now(UTC))
+    )
+    return outcome
 
 
 async def settle(project: uuid.UUID) -> dict[int, int]:
