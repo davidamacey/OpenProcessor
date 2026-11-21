@@ -31,7 +31,7 @@ MEMBER_BATCH = 10_000
 _INSERT_MEMBERS = text(
     'INSERT INTO dataset_export_photos (export_id, project_id, photo_key) '
     'SELECT :export_id, :project_id, k FROM unnest(CAST(:keys AS bigint[])) AS k '
-    'ON CONFLICT DO NOTHING'
+    'ON CONFLICT (export_id, photo_key) DO NOTHING'
 )
 
 
