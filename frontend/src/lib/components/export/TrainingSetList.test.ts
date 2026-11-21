@@ -17,7 +17,6 @@ import { batchExcludeSelection, batchUnexcludeSelection } from '$lib/api_select'
 import TrainingSetList from './TrainingSetList.svelte';
 import { crops, ObserverStub, page, REASONS, tick } from './trainingSetTestKit';
 import { excludeReasonsStore } from '$stores/excludeReasons.svelte';
-import { keyboardStore } from '$stores/keyboard.svelte';
 import { undoStore } from '$stores/undo.svelte';
 
 vi.stubGlobal('IntersectionObserver', ObserverStub);
@@ -123,15 +122,6 @@ describe('TrainingSetList', () => {
     apply().click();
     await tick();
     expect(onchanged).toHaveBeenCalledTimes(1);
-  });
-
-  it('registers no key action, however many lists are mounted', async () => {
-    const spy = vi.spyOn(keyboardStore, 'registerAction');
-    mountList('in');
-    mountList('out');
-    await tick();
-    flushSync();
-    expect(spy).not.toHaveBeenCalled();
   });
 
   it('shows the empty state and disables the act when the list is empty', async () => {

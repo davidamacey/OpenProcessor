@@ -43,7 +43,7 @@
           icon: 'eye-off' as const,
           empty: 'Nothing is in the training set',
           emptyWhy: 'No object of this choice would be written by an export.',
-          kind: 'exclude' as const,
+          action: 'exclude' as const,
         }
       : {
           title: 'Left out by you',
@@ -52,7 +52,7 @@
           icon: 'undo-2' as const,
           empty: 'You have not left anything out',
           emptyWhy: 'Objects you ignore from the list above appear here.',
-          kind: 'unexclude' as const,
+          action: 'unexclude' as const,
         },
   );
 
@@ -98,7 +98,7 @@
       title={pager.items.length === 0 && !pager.loading
         ? 'There is nothing in this list to act on.'
         : undefined}
-      onclick={() => void actions.open(spec.kind)}>{spec.act}</Button
+      onclick={() => void actions.open(spec.action)}>{spec.act}</Button
     >
   </div>
 
