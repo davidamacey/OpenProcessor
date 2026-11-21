@@ -112,7 +112,9 @@ def test_fixed_writer_values_and_roles(clean_env: pytest.MonkeyPatch) -> None:
     assert by_id['vlm_unmatched'] == 'vlm_unmatched'
     assert by_id['vlm_new_class_pending'] == 'vlm_new_class_pending'
     assert by_id['vlm_reclassified'] == 'vlm_reclassified'
-    assert by_id['cluster_majority_agreement'] == 'cluster'
+    # nothing writes a cluster-agreement source any more: the vocabulary does not list one
+    assert not [i for i in by_id if i.startswith('cluster_')]
+    assert 'cluster' not in by_id.values()
     assert by_id['human'] == 'human'
     assert by_id['human_move'] == 'human'
     assert by_id['class_merge'] == 'merge'
@@ -166,7 +168,11 @@ _QUERY_KEYS = frozenset({'term', 'terms', 'match', 'match_phrase', 'prefix', 'wi
 # None -> a pass-through/default that re-writes an existing value (or a
 # caller-chosen one) rather than originating a new vocabulary entry.
 _DYNAMIC_WRITES: dict[str, str | None] = {
-    'CLUSTER_MAJORITY_CLASS_SOURCE': 'cluster_majority_agreement',
+    # The pack test preview lays the class source the fold serves for an opinion over the stored
+    # item (fold_class._VLM_WIRE_SOURCE: vlm, vlm_unmatched, vlm_new_class_pending); nothing is written.
+    '_VLM_WIRE_SOURCE[outcome]': None,
+    # A read of the stored item's source, handed to the lock predicate.
+    "crop.source.get('class_source')": None,
     # Registry reclassification; the only unmatched source written is
     # 'vlm_unmatched' (default prefix 'vlm').
     'source.reclassified_source': 'vlm_reclassified',
@@ -296,7 +302,8 @@ def test_scan_finds_the_known_writers() -> None:
         for _, _, w in _class_source_writes()
         if isinstance(w, ast.Constant) and isinstance(w.value, str)
     }
-    assert {'vlm', 'vlm_unmatched', 'vlm_new_class_pending'} <= literals
+    # (the fold serves vlm_new_class_pending for a new-class opinion: fold_class.opinion_source)
+    assert {'vlm', 'vlm_unmatched'} <= literals
 
 
 def test_every_written_class_source_is_in_the_catalog(clean_env: pytest.MonkeyPatch) -> None:
@@ -355,7 +362,7 @@ def test_new_class_proposal_has_name_but_no_id() -> None:
         _doc(class_source='vlm', class_validated=True),
         _doc(class_source='human', class_validated=True),
         _doc(class_source='vlm_unmatched', vlm_raw_class='mystery'),
-        _doc(class_source='cluster_majority_agreement'),
+        _doc(class_source='sec_model_low_conf'),
         _doc(class_source='sec_model'),
         _doc(class_source='vlm', class_id=None),
         # Stale proposal field left over from an earlier pass.

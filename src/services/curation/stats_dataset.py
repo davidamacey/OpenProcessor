@@ -18,8 +18,6 @@ from src.db.repos.item_reads import resolve_scope
 from src.db.session import project_tx
 from src.domain.embedding_spaces import Target
 from src.domain.ingest_class_sources import (
-    CLASSIFIER_VLM_AGREEMENT_CLASS_SOURCE,
-    CLUSTER_MAJORITY_CLASS_SOURCE,
     DEFAULT_PROPOSAL_CLASS_SOURCE,
     DETECTOR_CLASS_SOURCE,
     LABEL_IMPORT_CLASS_SOURCE,
@@ -74,10 +72,7 @@ def rollup_class_sources(by_source: dict[str, int]) -> dict[str, int]:
     also sets ``class_validated`` but that is not a human label. Class-less items never come here
     (a detector proposal is counted under ``unlabeled.by_proposal``).
     """
-    classifier_sources = classifier_class_sources() | {
-        CLUSTER_MAJORITY_CLASS_SOURCE,
-        CLASSIFIER_VLM_AGREEMENT_CLASS_SOURCE,
-    }
+    classifier_sources = classifier_class_sources()
     out = {
         'by_human': 0,
         'by_vlm': 0,

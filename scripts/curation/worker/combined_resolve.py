@@ -34,7 +34,7 @@ from scripts.curation.worker.verify import (
 )
 from src.config.region_rejection import REJECT_REASON_VERIFIER
 from src.config.region_state import RegionStatus
-from src.domain.ingest_class_sources import CLUSTER_MAJORITY_CLASS_SOURCE, classifier_class_sources
+from src.domain.ingest_class_sources import classifier_class_sources
 from src.domain.region_boxes import derive_status, has_human_text, new_box_placeholder
 from src.services.labeling.region_overlay import VlmBoxVerdict
 
@@ -80,7 +80,7 @@ def should_classify(
     if test_holdout:
         return False
     return not (
-        stored_class_source in (classifier_class_sources() | {CLUSTER_MAJORITY_CLASS_SOURCE})
+        stored_class_source in classifier_class_sources()
         and class_confidence >= CLASSIFIER_HIGH_CONF_THRESHOLD
     )
 
