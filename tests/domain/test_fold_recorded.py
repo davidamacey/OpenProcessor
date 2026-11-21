@@ -14,6 +14,8 @@ from typing import Any
 
 import pytest
 
+from src.domain.claim_kinds import GEOMETRY_KINDS, PINNING_KINDS
+from src.domain.claim_layers import split_claims
 from src.domain.fold import fold_item
 from src.domain.fold_state import FoldSettings
 from src.domain.results import RegistryClass, RegistrySnapshot
@@ -77,9 +79,27 @@ def _differences(recorded: Any, got: Any, path: str) -> list[str]:
     return [] if recorded == got else [f'{path}: recorded {recorded!r}, got {got!r}']
 
 
+def _label_style_surplus(inputs: Any) -> int:
+    """What the recorded ``geometry_revision`` counts that the rule of chapter 2 (GEOREV) does not: each
+    pinning claim that is not a draw or a move, and each of those a withdraw names. The files are frozen
+    (README), so the one field whose definition changed is corrected here, from the recorded inputs, not
+    re-recorded: every other field is still compared as recorded."""
+    split = split_claims(inputs.claims)
+    surplus = [
+        c
+        for c in (*split.live, *split.withdrawn)
+        if c.kind in PINNING_KINDS and c.kind not in GEOMETRY_KINDS
+    ]
+    return len(surplus) + sum(1 for c in surplus if c.claim_id in split.withdraw_of)
+
+
 def _refold_differences(header: dict[str, Any], step: dict[str, Any]) -> list[str]:
     inputs, folded = _fold(header, step)
-    out = _differences(step['state'], enc(folded.state), 'state')
+    recorded = {
+        **step['state'],
+        'geometry_revision': step['state']['geometry_revision'] - _label_style_surplus(inputs),
+    }
+    out = _differences(recorded, enc(folded.state), 'state')
     out += _differences(step['boxes'], enc(folded.boxes), 'boxes')
     if step['conflicts'] != enc(folded.conflicts):
         out.append(f'conflicts: recorded {step["conflicts"]!r}, got {enc(folded.conflicts)!r}')
