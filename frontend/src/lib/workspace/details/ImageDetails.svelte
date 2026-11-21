@@ -10,6 +10,7 @@
   import { formatTimestamp } from '$lib/format/date';
   import { activeMap } from '$lib/map/activeMap.svelte';
   import { editorHref } from '$lib/editor/editorUrl';
+  import ShowInLibraryLink from '$lib/workspace/details/ShowInLibraryLink.svelte';
   import NearDupGroupModal from '$components/nearDup/NearDupGroupModal.svelte';
   import type { ImageDetailResponse } from '$lib/types_images';
   import { keymapStore } from '$stores/keymap.svelte';
@@ -119,6 +120,7 @@
           <Icon name="maximize" size={16} />
           View full size
         </button>
+        <ShowInLibraryLink imageId={image.image_id} />
         {#if ws.url.scope?.kind === 'image' && ws.url.scope.id === image.image_id}
           <button
             type="button"
