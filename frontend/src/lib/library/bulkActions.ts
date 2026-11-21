@@ -4,7 +4,8 @@
  * else); the bar renders the list in order.
  */
 import type { IconName } from '$components/ui/iconRegistry';
-import type { AnnotationSet } from '$contracts/ts/libraryWire';
+import { openSendToProject } from '$components/library/send/openSend';
+import type { AnnotationSet, LibrarySelection } from '$contracts/ts/libraryWire';
 import { postAnnotations, postTrash } from '$lib/api_library';
 import type { Act } from '$lib/library/libraryActs';
 
@@ -14,7 +15,8 @@ export interface BulkAction {
   icon?: IconName;
   /** The act on the selection, or `open` for an act that first asks in a dialog. */
   act?: Act;
-  open?: () => void;
+  /** Opens that dialog on the selection, as the parts the server takes (`parts()` of it). */
+  open?: (parts: LibrarySelection[]) => void;
 }
 
 const NO_CHANGE: AnnotationSet = {
@@ -63,4 +65,5 @@ export const BULK_ACTIONS: BulkAction[] = [
     icon: 'eye-off',
     act: annotate({ hidden: true }, (n) => `${n} hidden`),
   },
+  { id: 'send', label: 'Send to project', icon: 'send', open: openSendToProject },
 ];

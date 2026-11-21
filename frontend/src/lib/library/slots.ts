@@ -5,7 +5,12 @@
  */
 import type { Component } from 'svelte';
 import type { MenuItem } from '$components/ui/Menu.svelte';
-import type { LibraryFilter, PhotoTile, Person } from '$contracts/ts/libraryWire';
+import type {
+  LibraryFilter,
+  Person,
+  PhotoDetail,
+  PhotoTile,
+} from '$contracts/ts/libraryWire';
 
 export interface LibrarySlots {
   /** Drawn beside the served badges of a tile (`PhotoTile`). */
@@ -14,6 +19,14 @@ export interface LibrarySlots {
   'list.filterbar': Component<{ filter: LibraryFilter }>[];
   /** Items added to the menu of an object class chip (`ClassChip`). */
   'class.chip.menu': ((className: string) => MenuItem[])[];
+  /** Drawn in a bar above the picture in the photo viewer (`PhotoViewer`). */
+  'viewer.banner': Component<{ photo: PhotoDetail }>[];
+  /** Drawn as the last section of the photo info panel (`InfoPanel`). */
+  'info.panel': Component<{ photo: PhotoDetail }>[];
+  /** Drawn in the info panel's Files section, after the photo's own file (`InfoPanel`). */
+  files: Component<{ photo: PhotoDetail }>[];
+  /** Drawn in the info panel's row of links to what else the photo is in (`InfoPanel`). */
+  actions: Component<{ photo: PhotoDetail }>[];
   /** Items added to the menu of a person's page (`PersonMenu`). */
   'person.menu': ((person: Person) => MenuItem[])[];
 }
@@ -22,5 +35,9 @@ export const SLOTS: LibrarySlots = {
   'tile.badge': [],
   'list.filterbar': [],
   'class.chip.menu': [],
+  'viewer.banner': [],
+  'info.panel': [],
+  files: [],
+  actions: [],
   'person.menu': [],
 };

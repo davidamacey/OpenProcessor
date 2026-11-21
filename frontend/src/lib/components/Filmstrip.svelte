@@ -75,6 +75,7 @@
           aria-current={current ? 'true' : undefined}
           data-active={current ? 'true' : undefined}
           aria-label={tile.label}
+          title={tile.label}
           data-testid="filmstrip-item"
           data-image-id={tile.id}
         >
@@ -87,6 +88,7 @@
           aria-current={current ? 'true' : undefined}
           data-active={current ? 'true' : undefined}
           aria-label={tile.label}
+          title={tile.label}
           data-testid="filmstrip-item"
           onclick={() => onSelect?.(tile.id)}
         >

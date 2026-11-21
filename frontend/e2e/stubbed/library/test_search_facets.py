@@ -222,6 +222,8 @@ def test_selecting_a_result_brings_up_the_bulk_bar(stub, page, app_url):
 
 def test_pressing_a_photo_opens_it_in_the_viewer(stub, page, app_url):
     _open(stub, page, app_url, '?q=beach')
+    # Only the link is followed here; the viewer's own reads fail (its tests serve a library).
+    stub.on('GET', r'/library/photos/[^/]+(?:/neighbours)?$', (404, SERVER_FAILURE))
     expect(_results(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     _results(page).first.click()
     expect(page).to_have_url(re.compile(rf'{LIBRARY_URL}/photo/'))

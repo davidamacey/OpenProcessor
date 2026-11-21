@@ -287,11 +287,18 @@ def test_the_slider_moves_with_the_arrow_keys_too(stub, page, app_url):
     expect(_marker(page)).to_have_attribute('data-t', '2019-06-14T08:00:00Z')
 
 
+def _viewer_reads_fail(stub):
+    """The viewer's reads for a photo of the track answer with a failure: these tests only follow
+    the link, and the stub library has no such photo."""
+    stub.on('GET', r'/library/photos/along-\d+(?:/neighbours)?$', (404, SERVER_FAILURE))
+
+
 def test_a_photo_pin_opens_the_photo_in_the_viewer(stub, page, app_url):
     _track(stub, page, app_url)
     pins = page.get_by_test_id('track-pin')
     expect(pins).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
     expect(pins.first).to_have_attribute('aria-label', re.compile(r'Open the photo taken at'))
+    _viewer_reads_fail(stub)
     pins.first.click()
     expect(page).to_have_url(re.compile(rf'{LIBRARY_URL}/photo/along-1$'))
 
@@ -300,6 +307,7 @@ def test_the_photos_along_the_track_are_also_listed_as_links(stub, page, app_url
     _track(stub, page, app_url)
     links = page.get_by_test_id('photo-along')
     expect(links).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
+    _viewer_reads_fail(stub)
     links.nth(2).click()
     expect(page).to_have_url(re.compile(r'/photo/along-4$'))
 

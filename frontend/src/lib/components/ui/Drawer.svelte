@@ -34,7 +34,14 @@
     class="flex shrink-0 items-center justify-between gap-2 border-b border-line px-4 py-2"
   >
     <span class="text-title font-semibold text-fg-1">{label}</span>
-    <Button variant="ghost" size="sm" icon="x" aria-label="Close" onclick={onclose} />
+    <Button
+      variant="ghost"
+      size="sm"
+      icon="x"
+      aria-label="Close"
+      title="Close"
+      onclick={onclose}
+    />
   </div>
   <div class="min-h-0 flex-1 overflow-y-auto">
     {@render children()}

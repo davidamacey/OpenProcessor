@@ -217,6 +217,300 @@ def _library_views() -> list[View]:
     ]
 
 
+def _viewer_views() -> list[View]:
+    """The photo viewer (lane L-F1b), on `library/viewer_stub.py`."""
+    data = _load('library.stub_data')
+    viewer = _load('library.viewer_stub')
+    photo = f'{data.LIBRARY_URL}/photo/{data.photo_id("2024-12", 3)}'
+    image = '[data-testid=viewer-image]'
+
+    def full(stub: Any) -> None:
+        viewer.serve_viewer(stub)
+
+    def faces(stub: Any) -> None:
+        v = viewer.serve_viewer(stub)
+        v.faces[data.photo_id('2024-12', 3)] = [
+            {'face_id': 'f1', 'box': [0.1, 0.2, 0.3, 0.5], 'person_id': 'per-1', 'name': 'Ana'},
+            {'face_id': 'f2', 'box': [0.6, 0.2, 0.8, 0.5], 'person_id': None, 'name': None},
+        ]
+
+    def held(*, fail: bool) -> Serve:
+        # Only the photo's own read waits or fails, so the viewer's frame shows its skeleton or
+        # its failure.
+        def run(stub: Any) -> None:
+            full(stub)
+
+            def handle(route: Any) -> None:
+                if fail:
+                    route.fulfill(
+                        status=500,
+                        content_type='application/json',
+                        body='{"detail": "This photo could not be read. Try again in a moment."}',
+                    )
+
+            stub.page.route(re.compile(r'/library/photos/[^/?]+(\?.*)?$'), handle)
+
+        return run
+
+    def show_faces(page: Any) -> None:
+        page.get_by_test_id('viewer-faces').click()
+        page.get_by_test_id('face-box').first.wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def info_open(page: Any) -> None:
+        # The panel is a column beside the picture at desktop width and closed at 430 px.
+        if page.viewport_size['width'] < 768:
+            page.get_by_test_id('viewer-info-toggle').click()
+        page.get_by_test_id('info-panel').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def dialog(button: str, wait: str, then: Reveal | None = None) -> Reveal:
+        """Opens the edit dialog behind `button` of the info panel and waits for `wait`."""
+
+        def run(page: Any) -> None:
+            if page.viewport_size['width'] < 768:
+                page.get_by_test_id('viewer-info-toggle').click()
+            page.get_by_test_id(button).click()
+            page.get_by_test_id('edit-dialog').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+            if then is not None:
+                then(page)
+            page.locator(wait).first.wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+        return run
+
+    def refuse(route_re: str, sentence: str) -> Serve:
+        def run(stub: Any) -> None:
+            full(stub)
+            stub.on('POST', route_re, (422, {'detail': sentence}))
+
+        return run
+
+    def refuse_read(route_re: str, sentence: str) -> Serve:
+        def run(stub: Any) -> None:
+            full(stub)
+            stub.on('GET', route_re, (500, {'detail': sentence}))
+
+        return run
+
+    def hold(route_re: str) -> Serve:
+        def run(stub: Any) -> None:
+            full(stub)
+            stub.page.route(re.compile(route_re), lambda _route: None)
+
+        return run
+
+    def no_change(page: Any) -> None:
+        page.get_by_label('Hours').fill('0')
+
+    def bad_position(page: Any) -> None:
+        page.get_by_test_id('location-input').fill('95, 10')
+
+    def add_keyword(page: Any) -> None:
+        field = page.get_by_test_id('keyword-input')
+        field.fill('Family/Birthdays')
+        field.press('Enter')
+
+    time_dialog = dialog('edit-time', '[data-testid=edit-sample]')
+    place_dialog = dialog('edit-place', '[data-testid=edit-sample]')
+    keyword_dialog = dialog('edit-keywords', '[data-testid=keywords-current]')
+
+    def uploaded(page: Any) -> None:
+        page.get_by_test_id('gpx-track').first.check()
+
+    def gpx_empty(stub: Any) -> None:
+        full(stub)
+        stub.on(
+            'GET',
+            r'/library/tracks(\?|$)',
+            {
+                'next_cursor': None,
+                'total': 0,
+                'total_capped': False,
+                'total_unknown': False,
+                'tracks': [],
+            },
+        )
+
+    def text_form(page: Any) -> None:
+        if page.viewport_size['width'] < 768:
+            page.get_by_test_id('viewer-info-toggle').click()
+        page.get_by_test_id('text-edit').click()
+        page.get_by_test_id('text-form').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def send_open(page: Any) -> None:
+        page.get_by_test_id('select-month').first.click()
+        page.get_by_test_id('library-bulk-bar').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+        page.get_by_test_id('bulk-more').click()
+        page.get_by_test_id('bulk-send').click()
+        page.get_by_test_id('send-dialog').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def send_ready(page: Any) -> None:
+        send_open(page)
+        page.get_by_test_id('send-counts').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def send_sent(page: Any) -> None:
+        send_ready(page)
+        page.get_by_test_id('send-apply').click()
+        page.get_by_test_id('send-done').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def send_new(page: Any) -> None:
+        send_open(page)
+        page.get_by_role('radio', name='A new project').click()
+        page.get_by_test_id('send-new-name').fill('Street signs')
+        page.get_by_test_id('send-counts').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def sends(stub: Any) -> None:
+        viewer.serve_sends(stub)
+
+    def sends_none(stub: Any) -> None:
+        viewer.serve_sends(stub)
+        # A deployment with only the library: nothing to send to yet.
+        stub.on(
+            'GET',
+            rf'^{data.API_PREFIX}/projects$',
+            _load('fixtures.wire').projects_response(
+                data.API_PREFIX, [data.library_project()], default_slug=data.LIBRARY_SLUG
+            ),
+        )
+
+    def sends_refused(stub: Any) -> None:
+        viewer.serve_sends(stub)
+        stub.on(
+            'POST', r'/library/send_to_project$', (409, {'detail': 'That project is archived.'})
+        )
+
+    def sends_held(stub: Any) -> None:
+        viewer.serve_sends(stub)
+        stub.page.route(re.compile(r'/library/send_to_project$'), lambda _route: None)
+
+    def sends_left_out(stub: Any) -> None:
+        viewer.serve_sends(stub).left_out = 5
+
+    return [
+        View(
+            'library-photo',
+            photo,
+            (
+                State('full', full, image),
+                State('loading', held(fail=False), '[data-testid=viewer-loading]'),
+                State('failed', held(fail=True), '[data-testid=error-state]'),
+            ),
+        ),
+        View('library-photo-faces', photo, (State('full', faces, image, show_faces),)),
+        View('library-photo-info', photo, (State('full', full, image, info_open),)),
+        View(
+            'library-photo-capture-time',
+            photo,
+            (
+                State('full', full, image, time_dialog),
+                State(
+                    'empty',
+                    full,
+                    image,
+                    dialog('edit-time', '[data-testid=edit-preview-idle]', no_change),
+                ),
+                State(
+                    'loading',
+                    hold(r'/library/media/capture_time$'),
+                    image,
+                    dialog('edit-time', '[data-testid=edit-preview-loading]'),
+                ),
+                State(
+                    'failed',
+                    refuse(
+                        r'/library/media/capture_time$', 'Some of these photos are in the Trash.'
+                    ),
+                    image,
+                    dialog('edit-time', '[data-testid=edit-error]'),
+                ),
+            ),
+        ),
+        View(
+            'library-photo-location',
+            photo,
+            (
+                State('full', full, image, place_dialog),
+                State(
+                    'empty',
+                    full,
+                    image,
+                    dialog('edit-place', '[data-testid=location-help]', bad_position),
+                ),
+                State(
+                    'failed',
+                    refuse(r'/library/media/location$', 'This library does not keep positions.'),
+                    image,
+                    dialog('edit-place', '[data-testid=edit-error]'),
+                ),
+            ),
+        ),
+        View(
+            'library-photo-keywords',
+            photo,
+            (
+                State(
+                    'full',
+                    full,
+                    image,
+                    dialog('edit-keywords', '[data-testid=edit-sample]', add_keyword),
+                ),
+                State('empty', full, image, keyword_dialog),
+            ),
+        ),
+        View(
+            'library-photo-gpx',
+            photo,
+            (
+                State(
+                    'full', full, image, dialog('edit-gpx', '[data-testid=edit-sample]', uploaded)
+                ),
+                State('empty', gpx_empty, image, dialog('edit-gpx', '[data-testid=gpx-empty]')),
+                State(
+                    'loading',
+                    hold(r'/library/tracks(\?|$)'),
+                    image,
+                    dialog('edit-gpx', '[data-testid=gpx-loading]'),
+                ),
+                State(
+                    'failed',
+                    refuse_read(r'/library/tracks(\?|$)', 'The tracks could not be read.'),
+                    image,
+                    dialog('edit-gpx', '[data-testid=error-state]'),
+                ),
+            ),
+        ),
+        View('library-photo-text', photo, (State('full', full, image, text_form),)),
+        View(
+            'library-send-to-project',
+            data.LIBRARY_URL,
+            (
+                State('full', sends, '[data-testid=photo-tile]', send_ready),
+                State('empty', sends_none, '[data-testid=photo-tile]', send_open),
+                State(
+                    'loading',
+                    sends_held,
+                    '[data-testid=photo-tile]',
+                    send_open,
+                ),
+                State('failed', sends_refused, '[data-testid=photo-tile]', send_open),
+            ),
+        ),
+        View(
+            'library-send-to-project-new',
+            data.LIBRARY_URL,
+            (State('full', sends, '[data-testid=photo-tile]', send_new),),
+        ),
+        View(
+            'library-send-to-project-sent',
+            data.LIBRARY_URL,
+            (State('full', sends, '[data-testid=photo-tile]', send_sent),),
+        ),
+        View(
+            'library-send-to-project-left-out',
+            data.LIBRARY_URL,
+            (State('full', sends_left_out, '[data-testid=photo-tile]', send_ready),),
+        ),
+    ]
+
+
 def _metadata_report_views() -> list[View]:
     """The metadata report (lane L-F0), on `library/stub_data.py`."""
     data = _load('library.stub_data')
@@ -871,6 +1165,7 @@ def _places_search_views() -> list[View]:
 # Frontend lanes append here: View(id, path, (State('full', serve, ready), ...)).
 EXTRA_VIEWS: list[View] = [
     *_library_views(),
+    *_viewer_views(),
     *_metadata_report_views(),
     *_project_link_views(),
     *_people_views(),

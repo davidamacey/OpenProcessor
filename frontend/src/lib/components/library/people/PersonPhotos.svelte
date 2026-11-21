@@ -74,7 +74,12 @@
 </script>
 
 <div class="flex min-h-0 flex-1 flex-col" data-testid="person-photos">
-  <LibraryBulkBar {selection} {busy} onact={(id, chosen) => void act(id, chosen)} />
+  <LibraryBulkBar
+    {selection}
+    {busy}
+    onact={(id, chosen) => void act(id, chosen)}
+    parts={() => selection.parts(filter)}
+  />
   {#if store.status === 'loading'}
     <div
       class="grid grid-cols-2 gap-1 px-3 md:grid-cols-5 md:px-4"

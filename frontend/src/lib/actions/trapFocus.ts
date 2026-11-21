@@ -47,6 +47,8 @@ interface OpenTrap {
 const openTraps: OpenTrap[] = [];
 
 function onDocumentKeydown(e: KeyboardEvent): void {
+  // A dialog already took this key (and may have removed itself doing so): it is not a stray.
+  if (e.defaultPrevented) return;
   const top = openTraps[openTraps.length - 1];
   if (!top) return;
   const target = e.target instanceof Node ? e.target : null;
@@ -63,6 +65,8 @@ export function trapFocus(node: HTMLElement, opts: TrapFocusOptions = {}) {
     if (e.key === 'Escape') {
       if (options.onEscape) {
         e.preventDefault();
+        // A dialog consumes its Escape: a page behind it (a selection to clear) never sees it.
+        e.stopPropagation();
         options.onEscape();
       }
       return;

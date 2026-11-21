@@ -70,13 +70,16 @@ import Images from '@lucide/svelte/icons/images';
 import MapIcon from '@lucide/svelte/icons/map';
 import MapPin from '@lucide/svelte/icons/map-pin';
 import SquareStack from '@lucide/svelte/icons/square-stack';
-import Route from '@lucide/svelte/icons/route';
 import Tag from '@lucide/svelte/icons/tag';
 import Users from '@lucide/svelte/icons/users';
+import Flag from '@lucide/svelte/icons/flag';
+import ScanFace from '@lucide/svelte/icons/scan-face';
+import CalendarClock from '@lucide/svelte/icons/calendar-clock';
+import Route from '@lucide/svelte/icons/route';
+import Send from '@lucide/svelte/icons/send';
 import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 import Image from '@lucide/svelte/icons/image';
 import Merge from '@lucide/svelte/icons/merge';
-import ScanFace from '@lucide/svelte/icons/scan-face';
 import Split from '@lucide/svelte/icons/split';
 import UserRound from '@lucide/svelte/icons/user-round';
 import UserRoundX from '@lucide/svelte/icons/user-round-x';
@@ -151,16 +154,21 @@ export const ICONS = {
   duplicates: SquareStack,
   archived: Archive,
   metadata: FileText,
+  // The viewer: the pick mark, and the faces drawn over a photo.
+  pick: Flag,
+  faces: ScanFace,
+  // Editing a photo's metadata, and sending a selection to a training project.
+  'capture-time': CalendarClock,
+  track: Route,
+  send: Send,
   // A labelling workspace (the project kind that finds, labels and trains), beside `library`.
   workspace: LayoutGrid,
   // People: a person with no picture, the faces of a person, merge and split, forget, a cover.
   person: UserRound,
-  faces: ScanFace,
   merge: Merge,
   split: Split,
   'forget-person': UserRoundX,
   cover: Image,
-  track: Route,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

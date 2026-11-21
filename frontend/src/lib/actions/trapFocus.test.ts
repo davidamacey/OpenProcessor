@@ -183,6 +183,44 @@ describe('trapFocus when focus has fallen out of the dialog', () => {
     action.destroy();
   });
 
+  it('an Escape that closes the top dialog does not also close the dialog under it', () => {
+    const lower = buildDialog();
+    const lowerEscape = vi.fn();
+    const lowerAction = trapFocus(lower.outer, { onEscape: lowerEscape });
+    const upperOuter = document.createElement('div');
+    const upperButton = document.createElement('button');
+    upperOuter.append(upperButton);
+    document.body.appendChild(upperOuter);
+    // The top dialog closes in its own handler: its node is gone before the key reaches the
+    // document, where a key from outside every dialog would go to the next one down.
+    const upperAction = trapFocus(upperOuter, {
+      onEscape: () => {
+        upperAction.destroy();
+        upperOuter.remove();
+      },
+    });
+    upperButton.focus();
+    upperButton.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    expect(lowerEscape).not.toHaveBeenCalled();
+    lowerAction.destroy();
+  });
+
+  it('an Escape a dialog handles does not reach the page behind it', () => {
+    const { outer, cancel } = buildDialog();
+    const action = trapFocus(outer, { onEscape: vi.fn() });
+    const page = vi.fn();
+    window.addEventListener('keydown', page);
+    cancel.focus();
+    cancel.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    window.removeEventListener('keydown', page);
+    expect(page).not.toHaveBeenCalled();
+    action.destroy();
+  });
+
   it('stops listening on the document once destroyed', () => {
     const { outer } = buildDialog();
     const onEscape = vi.fn();
