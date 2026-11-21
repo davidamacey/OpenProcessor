@@ -82,6 +82,13 @@ export interface ItemFilterQuery {
   viz_box?: string;
   near_dup_group?: string;
   region_text_match?: TextMatch;
+  /** Items whose box came from one of these detectors (served ids; OR). */
+  detector_id?: string[];
+  /** true: what an export writes; false: objects with a class left out by exclusion or by a
+   *  switched-off detector. */
+  in_training_set?: boolean;
+  /** Excluded objects given one of these reasons (OR); read with `include_excluded`. */
+  excluded_reason?: string[];
 }
 
 /** `ItemFilter` (request body schema). */

@@ -75,6 +75,11 @@ export interface ExportStatus {
   /** Objects per class per split. `null` for an export written before
    *  this was recorded. */
   class_split_counts?: ExportClassSplitCounts[] | null;
+  /** Objects a new unfiltered export would write with the saved training-set choice, counted to a
+   *  cap; `null` when the count failed. */
+  n_objects?: number | null;
+  /** True when `n_objects` stopped at the cap (it is at least that). */
+  n_objects_capped?: boolean | null;
   /** Whether `POST /export/yolo` would run now (an unfiltered export);
    *  `null` when the cohort count failed. Only `false` blocks. */
   can_export?: boolean | null;
@@ -258,4 +263,45 @@ export interface TestHoldoutStats {
    *  — the frontend's "below 5 test crops" copy reads this, never a
    *  hardcoded 5. */
   min_test_per_class: number;
+}
+
+/** `TrainingSetDetector` of `GET {P}/training_set`: one detector, two versions of a model are two. */
+export interface TrainingSetDetector {
+  /** Sent back unchanged; never built or split by the screen. */
+  id: string;
+  name: string;
+  version: string;
+  /** What to show. */
+  label: string;
+  in_training_set: boolean;
+  n_objects: number;
+  n_labelled: number;
+  /** Both counts stopped at the cap: more exist. */
+  counts_capped: boolean;
+}
+
+/** `GET {P}/training_set` (`TrainingSetResponse`). */
+export interface TrainingSet {
+  /** The settings revision; sent back as `expected_revision`. */
+  revision: number;
+  detectors: TrainingSetDetector[];
+}
+
+/** `PUT {P}/training_set/detectors` body (`TrainingSetDetectorsUpdate`): the detectors switched
+ *  OFF; every other one is in. */
+export interface TrainingDetectorsUpdate {
+  excluded_detectors: string[];
+  expected_revision: number;
+}
+
+/** `PUT {P}/training_set/detectors` answer (`TrainingSetSaved`). */
+export interface TrainingSetSaved {
+  revision: number;
+  excluded_detectors: string[];
+}
+
+/** The request field both export requests (`ExportYoloRequest`, `ExportSingleClassRequest`)
+ *  carry: detector ids to leave out of that one export instead of the saved choice. */
+export interface ExportDetectorOverride {
+  excluded_detectors?: string[] | null;
 }
