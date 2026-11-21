@@ -1,4 +1,4 @@
-"""The region-box clustering pool comes from the box stream: keys ``crop_id:box_id`` sorted, vectors follow."""
+"""The region-box clustering pool comes from the box stream: box keys sorted, vectors follow."""
 
 from __future__ import annotations
 
@@ -45,19 +45,20 @@ def _patch(
 
 
 @pytest.mark.asyncio
-async def test_boxes_are_keyed_by_crop_and_box_id_and_sorted_with_their_vectors(
+async def test_boxes_are_keyed_by_their_box_key_and_sorted_with_their_vectors(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    """The partition's memberships are written by subject key, so the pool hands the fit box keys."""
     block = BoxVectorBlock(
-        [1, 2, 3],
+        [3, 1, 2],
         [B, A, A],
         ['b1', 'b2', 'b1'],
         np.array([[2, 0], [1, 1], [0, 3]], dtype=np.float32),
     )
     seen = _patch(monkeypatch, [block])
     keys, matrix = await pool_snapshot.snapshot_boxes(cast('Any', None), PROJECT)
-    assert keys == [f'{A}:b1', f'{A}:b2', f'{B}:b1']
-    np.testing.assert_array_equal(matrix, np.array([[0, 3], [1, 1], [2, 0]], dtype=np.float32))
+    assert keys == [1, 2, 3]
+    np.testing.assert_array_equal(matrix, np.array([[1, 1], [0, 3], [2, 0]], dtype=np.float32))
     assert tuple(seen['states']) == pool_snapshot.GOOD_BOX_STATES
     assert seen['table'] == 'vec.box'
 

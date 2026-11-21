@@ -113,3 +113,16 @@ async def test_the_residual_fetch_of_nothing_is_empty(monkeypatch: pytest.Monkey
     ids, matrix = await residual_fetch.fetch_residual_embeddings(cast('Any', None), PROJECT)
     assert ids == []
     assert matrix.shape == (0, 0)
+
+
+@pytest.mark.asyncio
+async def test_the_run_pool_is_keyed_by_item_key_with_the_same_vectors(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A cluster run writes memberships by subject key: the same pool, keyed by item key."""
+    _patch(monkeypatch, _blocks([3, 1, 2]))
+    keys, matrix = await pool_snapshot.snapshot_item_keys(cast('Any', None), PROJECT)
+    assert keys == [1, 2, 3]
+    np.testing.assert_array_equal(
+        matrix, np.array([[1, 1, 0], [2, 1, 0], [3, 1, 0]], dtype=np.float32)
+    )

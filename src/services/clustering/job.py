@@ -10,7 +10,7 @@ activates its own partition does the same inline.
 from __future__ import annotations
 
 import uuid
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 from src.config.cluster_profile import TARGET_AXES, default_profile_body
 from src.config.project_context import bind_project
@@ -111,7 +111,7 @@ async def start_fill(
     )
 
 
-async def _snapshot(ctx: JobContext, target: str) -> tuple[list[str], Any]:
+async def _snapshot(ctx: JobContext, target: str) -> tuple[list[int], Any]:
     from src.services.curation.clustering import pool_snapshot
 
     if ctx.project_id is None:
@@ -119,7 +119,7 @@ async def _snapshot(ctx: JobContext, target: str) -> tuple[list[str], Any]:
     async with ctx.session() as session:
         if target == 'region_box':
             return await pool_snapshot.snapshot_boxes(session, ctx.project_id)
-        return await pool_snapshot.snapshot_items(session, ctx.project_id)
+        return await pool_snapshot.snapshot_item_keys(session, ctx.project_id)
 
 
 async def cluster_run(ctx: JobContext) -> dict[str, Any]:
@@ -166,9 +166,7 @@ async def _cluster_run(ctx: JobContext) -> dict[str, Any]:
                 space=PartitionSpace.of(space),
                 method=profile.method,
                 params=profile.params,
-                keys=cast(
-                    'list[int]', keys
-                ),  # lane S6b's snapshot returns subject keys (joined at merge)
+                keys=keys,
                 vectors=vectors,
                 parent_partition_id=current.serving_partition_id if current else None,
                 profile=pin,
