@@ -53,6 +53,7 @@ class LabelOpRecord(BaseModel):
     class_id: int | None = None
     target_cluster_uid: str | None = None
     label_source: str | None = None
+    reason: str | None = None
     target: Literal['crop_ids', 'selection']
     selected: int
     count: int | None = None

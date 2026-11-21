@@ -44,6 +44,7 @@ from test_review_crop_viewport import review_item
 from test_similar_crops import serve_similar
 from test_source_missing import serve_cluster_grid, serve_review_pane
 from test_table_view import serve as serve_table_view
+from test_training_set_screen import serve as serve_training_set
 
 
 AXE_JS = Path(__file__).resolve().parents[2] / 'node_modules' / 'axe-core' / 'axe.min.js'
@@ -380,6 +381,12 @@ PAGES = [
         '/p/default/settings/embedding-spaces',
         serve_spaces,
         '[data-testid="model-table"]',
+    ),
+    (
+        'export-training-set',
+        '/p/default/export',
+        serve_training_set,
+        '[data-testid="training-set-panel"] input[type=checkbox]',
     ),
 ]
 

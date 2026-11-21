@@ -8,7 +8,7 @@ from typing import TYPE_CHECKING, Any
 from src.config.project_context import current_project_id
 from src.db.repos.records import class_op_counts
 from src.db.session import async_session_factory, project_tx
-from src.domain.label_ops import LABEL_OP_ID_RE
+from src.domain.label_ops import FLAG_ACT_KINDS, LABEL_OP_ID_RE
 from src.services.curation.label_ops.store import (
     LABEL_OPS_KEEP,
     SINGLE_LABEL_OPS_KEEP,
@@ -29,9 +29,13 @@ _COUNT_CHUNK = 50
 
 async def current_counts(records: Iterable[LabelOpRecord]) -> dict[str, int]:
     """Items whose class an operation still decides: one grouped count per chunk, on the folded
-    state (``ix_item_state_class_op``)."""
+    state (``ix_item_state_class_op``). An exclude or restore decides no class: it counts the items
+    it wrote, until an undo pass has run."""
     recs = list(records)
-    counts: dict[str, int] = {}
+    counts: dict[str, int] = {
+        r.op_id: 0 if r.undo_passes else (r.count or 0) for r in recs if r.kind in FLAG_ACT_KINDS
+    }
+    recs = [r for r in recs if r.kind not in FLAG_ACT_KINDS]
     project = current_project_id()
     async with async_session_factory()() as session, project_tx(session, project):
         for start in range(0, len(recs), _COUNT_CHUNK):
@@ -52,6 +56,7 @@ def label_op_wire(record: LabelOpRecord, current: int, status: ServedStatus) -> 
         'class_name': record.class_name,
         'target_cluster_uid': record.target_cluster_uid,
         'label_source': record.label_source,
+        'reason': record.reason,
         'target': record.target,
         'selected': record.selected,
         'count': record.count,

@@ -33,12 +33,16 @@ export interface LabelOp {
     | 'assist_loop_propagate'
     | 'assist_loop_review'
     | 'adopt_detector'
-    | 'accept_machine';
+    | 'accept_machine'
+    | 'exclude'
+    | 'unexclude';
   at: string;
   finished_at: string | null;
   class_name: string | null;
   target_cluster_uid: string | null;
   label_source: string | null;
+  /** The served exclude reason id of an `exclude` operation; null for every other kind. */
+  reason: string | null;
   target: 'crop_ids' | 'selection';
   selected: number;
   count: number | null;

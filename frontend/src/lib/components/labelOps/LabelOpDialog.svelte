@@ -7,6 +7,7 @@
   import { formatCount } from '$lib/format/count';
   import { formatTimestamp } from '$lib/format/date';
   import { humanizeId } from '$lib/humanizeId';
+  import { isFlagAct, labelOpHeading } from '$lib/labelOps/labelOpText';
   import type { LabelOpsController } from '$lib/labelOps/labelOpsController.svelte';
   import type { LabelOp, LabelOpUndoResponse } from '$lib/types_labelOps';
 
@@ -32,11 +33,15 @@
     ['Finished', formatTimestamp(op.finished_at)],
     ['Status', humanizeId(op.status)],
     ['Class', op.class_name ?? '—'],
+    ['Reason', op.reason ? humanizeId(op.reason) : '—'],
     ['Label source', op.label_source ? humanizeId(op.label_source) : '—'],
     ['Target', humanizeId(op.target)],
     ['Selected', formatCount(op.selected)],
     ['Items written', formatCount(op.count)],
-    ['Still carrying the label', formatCount(op.current)],
+    [
+      isFlagAct(op) ? 'Still in effect' : 'Still carrying the label',
+      formatCount(op.current),
+    ],
   ]);
 </script>
 
@@ -47,7 +52,7 @@
   data-testid="label-op-dialog"
 >
   <h2 class="text-title font-semibold">
-    {op.kind === 'label' ? 'Label' : 'Move'} operation
+    {labelOpHeading(op)} operation
   </h2>
   <p class="break-all text-meta text-fg-3"><code>{op.op_id}</code></p>
 

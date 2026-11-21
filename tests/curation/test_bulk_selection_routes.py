@@ -74,20 +74,28 @@ class _Exclusions:
     def __init__(self, fake: QueryFakeOpenSearch) -> None:
         self.fake = fake
         self.reasons: list[str] = []
+        self.targets: list[str] = []
 
     def _flag(self, ids: Any, value: bool) -> None:
         docs = self.fake.docs(get_curation_config().items_index)
         for crop_id in ids:
             docs[crop_id]['class_excluded'] = value
 
-    async def exclude(self, ids: Any, *, reason: str) -> ExclusionResult:
+    async def exclude(self, ids: Any, *, reason: str, target: str) -> ExclusionResult:
         self.reasons.append(reason)
+        self.targets.append(target)
         self._flag(ids, True)
-        return ExclusionResult(list(ids), [])
+        return ExclusionResult(list(ids), [], 'op-exclude' if ids else None)
 
-    async def restore(self, ids: Any) -> ExclusionResult:
+    async def restore(self, ids: Any, *, target: str) -> ExclusionResult:
+        self.targets.append(target)
+        wrote = [
+            i
+            for i in ids
+            if self.fake.docs(get_curation_config().items_index)[i].get('class_excluded')
+        ]
         self._flag(ids, False)
-        return ExclusionResult(list(ids), [])
+        return ExclusionResult(wrote, [], 'op-restore' if wrote else None)
 
 
 @pytest.fixture
@@ -144,5 +152,42 @@ def test_exactly_one_target_form_and_no_unbounded_selection(
 
 def test_explicit_ids_still_work_unchanged(client: TestClient, fake: QueryFakeOpenSearch) -> None:
     r = client.post(f'{P}/crops/batch_exclude', json={'crop_ids': ['p0', 'c0']})
-    assert r.json() == {'excluded': 2, 'updated_ids': ['p0', 'c0'], 'errors': 0}
+    assert r.json() == {
+        'excluded': 2,
+        'updated_ids': ['p0', 'c0'],
+        'errors': 0,
+        'op_id': 'op-exclude',
+    }
     assert _excluded(fake) == {'p0', 'c0'}
+
+
+def test_an_exclude_and_a_restore_serve_the_operation_to_undo(
+    client: TestClient, fake: QueryFakeOpenSearch
+) -> None:
+    client.post(f'{P}/crops/batch_exclude', json={'crop_ids': ['p0', 'p1']})
+    r = client.post(f'{P}/crops/batch_unexclude', json={'crop_ids': ['p0', 'p1', 'p2']})
+    assert r.json() == {
+        'unexcluded': 2,
+        'updated_ids': ['p0', 'p1'],
+        'errors': 0,
+        'op_id': 'op-restore',
+    }
+
+
+def test_an_act_that_wrote_nothing_serves_a_null_operation(client: TestClient) -> None:
+    again = client.post(f'{P}/crops/batch_unexclude', json={'crop_ids': ['p0']})
+    assert again.json() == {'unexcluded': 0, 'updated_ids': [], 'errors': 0, 'op_id': None}
+    nothing = client.post(f'{P}/crops/batch_exclude', json={'crop_ids': []})
+    assert nothing.json()['op_id'] is None
+
+
+def test_the_operation_records_whether_ids_or_a_selection_named_the_items(
+    client: TestClient, exclusions: _Exclusions, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def resolved(_session: Any, _targets: Any) -> list[str]:
+        return ['p0']  # resolving a selection reads the record (tests/db)
+
+    monkeypatch.setattr(crops_exclude, 'selected_crop_ids', resolved)
+    client.post(f'{P}/crops/batch_exclude', json={'crop_ids': ['p0']})
+    client.post(f'{P}/crops/batch_exclude', json={'selection': PEOPLE})
+    assert exclusions.targets == ['crop_ids', 'selection']

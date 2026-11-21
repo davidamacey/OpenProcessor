@@ -5,6 +5,7 @@ import { apiBase, apiFetch, qs, scoped } from '$lib/api';
 import type { ItemFilter } from '$lib/types_itemFilter';
 import type {
   ExportDatasetList,
+  ExportDetectorOverride,
   ExportPreview,
   ExportResult,
   ExportStatus,
@@ -12,10 +13,13 @@ import type {
   SingleClassExportStatus,
   TestHoldoutFreezeResult,
   TestHoldoutStats,
+  TrainingDetectorsUpdate,
+  TrainingSet,
+  TrainingSetSaved,
 } from '$lib/types_export';
 import type { DatasetExportSpec } from '$lib/annotations/datasetExport';
 
-type ExportYoloOptions = {
+type ExportYoloOptions = ExportDetectorOverride & {
   version_tag?: string;
   require_fully_labeled_images?: boolean;
   /** Keep one item per near-duplicate group; needs a current near-duplicate run. */
@@ -36,6 +40,7 @@ function exportYoloBody(opts: ExportYoloOptions): string {
     body.require_fully_labeled_images = true;
   }
   if (opts.collapse_near_duplicates) body.collapse_near_duplicates = true;
+  if (opts.excluded_detectors != null) body.excluded_detectors = opts.excluded_detectors;
   return JSON.stringify(body);
 }
 
@@ -74,8 +79,27 @@ export function exportStatus(signal?: AbortSignal): Promise<ExportStatus> {
   return apiFetch<ExportStatus>(`${scoped()}/export/status`, {}, signal);
 }
 
+/** `GET {P}/training_set`: the detectors of the project, whether each one's objects are in the
+ *  training set, and how many objects and labelled objects each holds. */
+export function getTrainingSet(signal?: AbortSignal): Promise<TrainingSet> {
+  return apiFetch<TrainingSet>(`${scoped()}/training_set`, {}, signal);
+}
+
+/** `PUT {P}/training_set/detectors`: switch the listed detectors off and every other on, at once.
+ *  A stale `expected_revision` is a 409. */
+export function saveTrainingDetectors(
+  body: TrainingDetectorsUpdate,
+  signal?: AbortSignal,
+): Promise<TrainingSetSaved> {
+  return apiFetch<TrainingSetSaved>(
+    `${scoped()}/training_set/detectors`,
+    { method: 'PUT', body: JSON.stringify(body) },
+    signal,
+  );
+}
+
 /** Options an operator picks per single-class export build. */
-export interface SingleClassExportOptions {
+export interface SingleClassExportOptions extends ExportDetectorOverride {
   version_tag?: string;
   empty_bg_ratio?: number;
   max_positive_images?: number;

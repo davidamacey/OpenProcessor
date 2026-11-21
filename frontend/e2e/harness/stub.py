@@ -402,6 +402,9 @@ class Stub:
         # The dashboard's Data quality card reads the readiness checklist; its error state shows.
         self.on('GET', r'/quality/readiness(\?|$)', (404, {'detail': 'Not Found'}))
         self.on('GET', r'/near_duplicates/status(\?|$)', (404, {'detail': 'Not Found'}))
+        # The export page's training-set section reads the detector choice; a failed read shows its
+        # error state. test_training_set_screen.py overrides it.
+        self.on('GET', r'/training_set(\?|$)', (404, {'detail': 'Not Found'}))
         # The project layout reads `GET {prefix}/map` on every page to show the
         # Map link; a failed read hides it. test_map_page.py overrides it.
         self.on('GET', r'/map(\?|$)', (404, {'detail': 'Not Found'}))

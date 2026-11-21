@@ -30,6 +30,9 @@ class BatchExcludeResponse(BaseModel):
     excluded: int
     updated_ids: list[str] = Field(description='The items actually excluded (the undo target).')
     errors: int
+    op_id: str | None = Field(
+        description='The operation; undo it with POST /label_ops/{op_id}/undo. Null when nothing was written.'
+    )
 
 
 class BatchUnexcludeResponse(BaseModel):
@@ -38,6 +41,9 @@ class BatchUnexcludeResponse(BaseModel):
     unexcluded: int
     updated_ids: list[str] = Field(description='The items actually restored.')
     errors: int
+    op_id: str | None = Field(
+        description='The operation; undo it with POST /label_ops/{op_id}/undo. Null when nothing was written.'
+    )
 
 
 __all__ = [

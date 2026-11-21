@@ -3531,6 +3531,18 @@
             "title": "Excluded",
             "type": "integer"
           },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The operation; undo it with POST /label_ops/{op_id}/undo. Null when nothing was written.",
+            "title": "Op Id"
+          },
           "updated_ids": {
             "description": "The items actually excluded (the undo target).",
             "items": {
@@ -3543,7 +3555,8 @@
         "required": [
           "excluded",
           "updated_ids",
-          "errors"
+          "errors",
+          "op_id"
         ],
         "title": "BatchExcludeResponse",
         "type": "object"
@@ -3626,6 +3639,18 @@
             "title": "Errors",
             "type": "integer"
           },
+          "op_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The operation; undo it with POST /label_ops/{op_id}/undo. Null when nothing was written.",
+            "title": "Op Id"
+          },
           "unexcluded": {
             "title": "Unexcluded",
             "type": "integer"
@@ -3642,7 +3667,8 @@
         "required": [
           "unexcluded",
           "updated_ids",
-          "errors"
+          "errors",
+          "op_id"
         ],
         "title": "BatchUnexcludeResponse",
         "type": "object"
@@ -20242,7 +20268,9 @@
               "assist_loop_propagate",
               "assist_loop_review",
               "adopt_detector",
-              "accept_machine"
+              "accept_machine",
+              "exclude",
+              "unexclude"
             ],
             "title": "Kind",
             "type": "string"
@@ -20271,6 +20299,18 @@
           "op_id": {
             "title": "Op Id",
             "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Why items were left out (an `exclude` operation): a served exclude reason id.",
+            "title": "Reason"
           },
           "selected": {
             "title": "Selected",
@@ -20324,6 +20364,7 @@
           "class_name",
           "target_cluster_uid",
           "label_source",
+          "reason",
           "target",
           "selected",
           "count",
