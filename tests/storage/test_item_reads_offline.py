@@ -35,6 +35,7 @@ from src.domain.list_totals import (
     Total,
 )
 from src.services.curation.crop_browse import CROP_SORT_FIELDS
+from src.services.curation.list_cursor import CursorError, decode_cursor_state, encode_cursor
 
 
 if TYPE_CHECKING:
@@ -121,7 +122,12 @@ def _row(i: int, **keys: Any) -> dict[str, Any]:
 def test_every_crop_sort_has_a_keyset_form(field: str, direction: str) -> None:
     sort = object_sort(f'{field}:{direction}')
     assert sort.spec.sort_id == f'{field}:{direction}'
-    assert sort.spec.keys[-1].direction == direction
+    assert sort.spec.keys[0].direction == direction
+    # the tiebreak follows the last key, except where an index runs its last column the other way
+    against = field == 'detector_confidence'
+    assert sort.spec.keys[-1].direction == (
+        {'asc': 'desc', 'desc': 'asc'}[direction] if against else direction
+    )
 
 
 def test_the_cluster_fit_sort_reads_the_membership_score_of_the_serving_partition() -> None:
@@ -219,6 +225,70 @@ def test_a_cursor_in_the_missing_segment_resumes_there() -> None:
     assert 's.class_confidence IS NULL AND s.crop_id < CAST(%(ks1)s AS uuid)' in session.sql[0]
 
 
+@pytest.mark.parametrize(
+    ('sort_id', 'items_column', 'index_note'),
+    [
+        ('created_at:desc', 'i.created_at', 'X28'),
+        ('crop_area_norm:asc', 'i.sort_area', 'X29'),
+        ('crop_rank_in_image:desc', 'i.sort_rank', 'X30'),
+    ],
+)
+def test_the_walk_of_an_items_sort_drives_from_items_and_orders_by_its_columns(
+    sort_id: str, items_column: str, index_note: str
+) -> None:
+    direction = sort_id.partition(':')[2].upper()
+    session = _Session([])
+    _page(session, ItemFilter(), sort_id, total=Total.exact(T_SORT + 1))
+    sql = session.sql[0]
+    assert 'FROM items i JOIN item_state s ON s.item_key = i.item_key' in sql, index_note
+    assert 'i.project_id = %(flt_project)s' in sql
+    assert 's.project_id = %(flt_project)s' in sql
+    assert f'ORDER BY {items_column} {direction}, i.crop_id {direction}' in sql
+    assert f'{items_column} AS k0, i.crop_id AS k1' in sql
+
+
+def test_the_sort_path_of_an_items_sort_reads_the_item_state_copies() -> None:
+    session = _Session([])
+    _page(session, ItemFilter(), 'crop_area_norm:asc', total=Total.exact(500))
+    sql = session.sql[0]
+    assert 'FROM item_state s' in sql
+    assert 'JOIN items' not in sql
+    assert 'ORDER BY s.area ASC, s.crop_id ASC' in sql
+
+
+def test_the_guard_that_trips_rereads_the_page_on_the_items_walk() -> None:
+    rows = [{**_row(i), 'k0': 0.5, 'm_n': T_SORT + 1} for i in range(1, 4)]
+    session = _Session(rows, [_row(1)])
+    _page(session, ItemFilter(), 'crop_area_norm:asc', total=Total.not_counted())
+    assert 'count(*) OVER () AS m_n' in session.sql[0]
+    assert 'FROM items i JOIN item_state s' in session.sql[1]
+
+
+@pytest.mark.parametrize(
+    ('way', 'present', 'missing'),
+    [
+        ('desc', 'ORDER BY s.detector_confidence DESC, s.item_key ASC', 'ORDER BY s.item_key ASC'),
+        ('asc', 'ORDER BY s.detector_confidence ASC, s.item_key DESC', 'ORDER BY s.item_key DESC'),
+    ],
+)
+def test_the_detector_confidence_sort_follows_the_index_and_breaks_ties_on_the_item_key(
+    way: str, present: str, missing: str
+) -> None:
+    session = _Session([])
+    _page(session, ItemFilter(), f'detector_confidence:{way}', limit=1, total=Total.exact(5))
+    assert 's.detector_confidence IS NOT NULL' in session.sql[0]
+    assert present in session.sql[0]
+    assert missing in session.sql[1]
+    assert 'crop_id' not in session.sql[1].partition('ORDER BY')[2]
+
+
+def test_a_detector_confidence_cursor_minted_with_a_crop_id_tiebreak_is_refused() -> None:
+    sort = object_sort('detector_confidence:desc').spec
+    old = encode_cursor('detector_confidence:desc', [0.5, str(uuid.UUID(int=7))], seg='v')
+    with pytest.raises(CursorError):
+        decode_cursor_state(old, sort)
+
+
 def test_a_count_sort_joins_what_it_reads_and_a_class_name_sort_binds_the_order() -> None:
     session = _Session([])
     _page(session, ItemFilter(), 'mistakenness_score:desc')
@@ -231,6 +301,10 @@ def test_a_count_sort_joins_what_it_reads_and_a_class_name_sort_binds_the_order(
     ('total', 'sort_id', 'expected'),
     [
         (Total.exact(500), 'updated_at:desc', 'sort'),
+        (Total.exact(T_SORT), 'updated_at:desc', 'sort'),
+        (Total.exact(T_SORT + 1), 'updated_at:desc', 'walk'),
+        (Total.exact(T_SORT + 1), 'created_at:desc', 'walk'),
+        (Total.exact(T_SORT + 1), 'validated:desc', 'sort'),
         (Total(TOTAL_CAP, capped=True), 'updated_at:desc', 'guard'),
         (Total(TOTAL_CAP, capped=True), 'validated:desc', 'sort'),
         (Total.not_counted(), 'updated_at:desc', 'guard'),
@@ -375,9 +449,20 @@ def test_locate_reads_the_item_then_the_rows_before_it_then_the_row_before() -> 
     queries = list(session.sql)
     assert 'FROM items' in queries[0]
     assert '(s.updated_at, s.crop_id) > (' in queries[2]
-    assert 'LIMIT %(param_1)s' in queries[2]
+    assert 'ORDER BY s.updated_at ASC, s.crop_id ASC LIMIT %(param_1)s' in queries[2]
     assert 'ORDER BY s.updated_at ASC, s.crop_id ASC' in queries[3]
     assert 'OFFSET' not in ' '.join(session.sql)
+
+
+def test_locate_counts_the_rows_before_a_sort_without_an_item_state_index_unordered() -> None:
+    session = _Session([{'one': 1}], [{**_row(5), 'k0': 0.5}], [{'count': 3}], [_row(4)])
+    _run(
+        locate_rows(
+            cast('AsyncSession', session), PROJECT, ItemFilter(), FilterScope(),
+            object_sort('crop_area_norm:asc'), uuid.UUID(int=5), extra=EXTRA,
+        )
+    )  # fmt: skip
+    assert 'ORDER BY' not in session.sql[2]
 
 
 def test_locate_of_an_absent_or_filtered_item_says_which() -> None:

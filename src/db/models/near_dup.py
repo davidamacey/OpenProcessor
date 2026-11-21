@@ -155,7 +155,9 @@ class NearDupGroup(Base):
         ),
         check('purpose', in_list('purpose', vocab.PURPOSES)),
         check('size', 'member_count >= 2'),
-        Index('ix_near_dup_groups_run', 'run_id', 'purpose', text('member_count DESC')),
+        Index(
+            'ix_near_dup_groups_run', 'run_id', 'purpose', text('member_count DESC'), 'lineage_id'
+        ),
         Index('ix_near_dup_groups_lineage', 'lineage_id'),
     )
 

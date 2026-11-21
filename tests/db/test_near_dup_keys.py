@@ -151,15 +151,6 @@ def _seed_verdicts(pg: PgDatabase, project: uuid.UUID) -> tuple[uuid.UUID, str, 
     return verdict_id, *pair
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        'FX-IX: page_groups orders by (member_count DESC, lineage_id) but ix_near_dup_groups_run ends '
-        'at member_count, so a run whose groups share a size is read whole and sorted for every page '
-        '(Limit over Sort over 10k groups); plan 15b names the index, it needs lineage_id as its '
-        'last column (run_id, purpose, member_count DESC, lineage_id), a migration'
-    ),
-)
 def test_the_group_page_reads_the_run_index_with_no_sort(
     pg: PgDatabase, search_world: World
 ) -> None:
@@ -175,6 +166,34 @@ def test_the_group_page_reads_the_run_index_with_no_sort(
     assert any('ix_near_dup_groups_run' in p for p in plans), plans
     assert not any('Sort' in p for p in plans), plans
     _no_scan_of(plans, 'public.near_dup_groups')
+
+
+def test_a_deep_group_page_starts_its_index_range_at_the_cursor(
+    pg: PgDatabase, search_world: World
+) -> None:
+    """``after`` is the ``(size, lineage)`` of the page's last row: the index condition holds
+    ``member_count <= size`` (the OR of the keyset is not one), so the range starts at the cursor."""
+    run_id, _ = _seed_run(pg, search_world.project)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        lineage = conn.execute(
+            'SELECT lineage_id FROM near_dup_groups WHERE run_id = %s ORDER BY member_count DESC, '
+            'lineage_id OFFSET 49 LIMIT 1',
+            (run_id,),
+        ).fetchone()
+    assert lineage is not None
+
+    async def call(session: Any) -> Any:
+        return await repo.page_groups(
+            session, run_id, purpose='dedup', min_size=2, has_holdout=None,
+            after=(2, lineage[0]), limit=50,
+        )  # fmt: skip
+
+    page, plans = _plan_run(pg, call)
+    assert len(page) == 50
+    assert all(g.lineage_id > lineage[0] for g in page)
+    assert any('ix_near_dup_groups_run' in p for p in plans), plans
+    assert any('member_count <= 2' in p for p in plans), plans
+    assert not any('Sort' in p for p in plans), plans
 
 
 def test_a_groups_members_use_their_indexes(pg: PgDatabase, search_world: World) -> None:
@@ -325,15 +344,6 @@ def test_the_member_facts_read_items_and_photos_by_their_keys(
         _no_scan_of(plans, scanned)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        'FX-IX: count_without_vector is a NOT EXISTS over the vector table, which the planner runs as '
-        'a Parallel Hash Anti Join that reads the whole vector table when the project holds most of '
-        'its vectors; it must probe the primary key per row (a correlated scalar subquery IS NULL, as '
-        'the embedding_state filter does since 78b997d91); no index is missing (pk of the vector table)'
-    ),
-)
 def test_the_count_without_vector_probes_the_vector_table_by_its_primary_key(
     pg: PgDatabase, search_world: World
 ) -> None:

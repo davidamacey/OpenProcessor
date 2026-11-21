@@ -497,6 +497,12 @@ services:
       - shared_buffers=${OP_PG_SHARED_BUFFERS:-512MB}
       - -c
       - password_encryption=scram-sha-256
+      # The default 4.0 assumes most random reads miss the cache; a lower value relative to
+      # seq_page_cost makes the planner prefer index scans, which the keyset pages of a large library
+      # need (PostgreSQL 18, runtime-config-query, "Planner Cost Constants": random_page_cost). The
+      # docs name no SSD figure: 1.1 is a choice, set back to 4 on spinning disks.
+      - -c
+      - random_page_cost=1.1
     environment:
       - POSTGRES_USER=op_super
       - POSTGRES_DB=openprocessor

@@ -2,7 +2,8 @@
 a row, and the ORDER BY of a segment.
 
 A row comparison has one operator (https://www.postgresql.org/docs/18/functions-comparisons.html#ROW-WISE-COMPARISON),
-so the tiebreak takes the direction of the last sort key, and a sort of mixed directions uses the
+so the tiebreak takes the direction of the last sort key unless the sort asks for the opposite
+(an index whose last column runs the other way), and a sort of mixed directions uses the
 expanded form, one row comparison per run of equal directions. A key that can be missing sorts its
 missing rows last in both directions, and a backward index scan puts NULLs first, so such a sort
 pages in two segments: ``v`` (key present) then ``n`` (key missing).
@@ -64,9 +65,6 @@ class SortSpec:
         if len(nullable) > 1 or (nullable and nullable[0] == len(self.keys) - 1):
             msg = f'sort {self.sort_id!r}: one nullable key, and never the tiebreak'
             raise ValueError(msg)
-        if len(self.keys) > 1 and self.keys[-1].direction != self.keys[-2].direction:
-            msg = f'sort {self.sort_id!r}: the tiebreak follows the direction of the last key'
-            raise ValueError(msg)
 
     @property
     def nullable_index(self) -> int | None:
@@ -84,14 +82,18 @@ def sort_spec(
     tiebreak: str,
     tiebreak_kind: ValueKind,
     direction: Direction | None = None,
+    opposite: bool = False,
 ) -> SortSpec:
     """``keys`` then the unique ``tiebreak`` in the direction of the last key (``direction`` when
-    the sort has no other key)."""
+    the sort has no other key), or against it when ``opposite``: the order of an index whose last
+    column runs the other way (``ix_item_state_detector_confidence``), read by the expanded form."""
     if direction is None:
         if not keys:
             msg = f'sort {sort_id!r}: a sort with only the tiebreak names its direction'
             raise ValueError(msg)
         direction = keys[-1].direction
+    if opposite:
+        direction = 'asc' if direction == 'desc' else 'desc'
     return SortSpec(sort_id, (*keys, SortKey(tiebreak, tiebreak_kind, direction)))
 
 

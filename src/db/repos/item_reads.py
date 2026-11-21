@@ -38,6 +38,7 @@ from src.db.queries.keyset import (
 )
 from src.db.queries.totals import count_items, estimate_matches, exact_total
 from src.db.repos import embedding_spaces, settings as settings_repo
+from src.db.repos.item_walks import WalkSource, items_walk
 from src.db.repos.text_search import word_item_keys
 from src.domain.embedding_spaces import Target
 from src.domain.item_text import item_text_words
@@ -78,6 +79,11 @@ class ObjectSort:
     joins: str = ''
     walkable: bool = True
     params: Mapping[str, Any] | None = None
+    # the rows before an item can be counted in reverse sort order on the sort's own ``item_state``
+    # index (P5 b); a sort without such an index counts them unordered
+    rank_in_order: bool = False
+    # the index of another table the walk path reads instead of ``item_state`` (``item_walks``)
+    walk: WalkSource | None = None
 
 
 # Sorts on ``item_state`` columns: id -> (column, value kind, nullable, walkable).
@@ -145,8 +151,24 @@ def object_sort(sort_id: str) -> ObjectSort:
     if field in _STATE_SORTS:
         column, kind, nullable, walkable = _STATE_SORTS[field]
         key = SortKey(column, kind, way, nullable)
-        spec = sort_spec(sort_id, [key], tiebreak='s.crop_id', tiebreak_kind='uuid')
-        return ObjectSort(spec, walkable=walkable)
+        if field == 'detector_confidence':
+            # the order of ix_item_state_detector_confidence (project_id, detector_confidence DESC,
+            # item_key): the key and the item key run in opposite directions
+            spec = sort_spec(
+                sort_id,
+                [key],
+                tiebreak=_BY_ITEM_KEY[0],
+                tiebreak_kind='bigint',
+                opposite=True,
+            )
+        else:
+            spec = sort_spec(sort_id, [key], tiebreak='s.crop_id', tiebreak_kind='uuid')
+        return ObjectSort(
+            spec,
+            walkable=walkable,
+            rank_in_order=field == 'updated_at',
+            walk=items_walk(field, sort_id, way),
+        )
     if field in _JOINED_SORTS:
         column, join, params = _JOINED_SORTS[field]
         key = SortKey(column, 'real', way, nullable=True)
@@ -261,18 +283,24 @@ def _inner(
     limit: int,
     *,
     ordered: bool,
+    walk: bool = False,
 ) -> tuple[Select[Any], dict[str, Any]]:
-    """``SELECT s.item_key, s.crop_id, <keys> FROM item_state s <joins> WHERE ... LIMIT limit``."""
-    keyset = _keyset(sort.spec, state, seg)
-    conditions = ['s.project_id = :flt_project', where.where, keyset.sql]
+    """``SELECT s.item_key, s.crop_id, <keys> FROM item_state s <joins> WHERE ... LIMIT limit``; on
+    the walk path of a sort with a walk source, the keys are read from that source's index."""
+    source = sort.walk if walk else None
+    spec = sort.spec if source is None else source.spec
+    keyset = _keyset(spec, state, seg)
+    from_sql = 'item_state s ' + sort.joins if source is None else source.from_sql
+    bound = () if source is None else source.conditions
+    conditions = ['s.project_id = :flt_project', *bound, where.where, keyset.sql]
     statement: Select[Any] = (
-        select(text('s.item_key, s.crop_id, ' + sort.spec.select_list()))
-        .select_from(text('item_state s ' + sort.joins))
+        select(text('s.item_key, s.crop_id, ' + spec.select_list()))
+        .select_from(text(from_sql))
         .where(text(' AND '.join(c for c in conditions if c)))
         .limit(limit)
     )
     if ordered:
-        statement = statement.order_by(text(order_terms(sort.spec, seg)))
+        statement = statement.order_by(text(order_terms(spec, seg)))
     return statement, {**where.params, **keyset.params, **(sort.params or {})}
 
 
@@ -340,11 +368,12 @@ async def _read_segment(
     limit: int,
     *,
     guarded: bool,
+    walk: bool = False,
 ) -> tuple[list[Mapping[str, Any]], bool]:
     """Rows of one segment and whether the guard tripped (the sort path matched more than
     ``T_SORT`` rows, so the walk path must read the page)."""
     if not guarded:
-        statement, params = _inner(sort, where, state, seg, limit, ordered=True)
+        statement, params = _inner(sort, where, state, seg, limit, ordered=True, walk=walk)
         rows = await session.execute(statement, {**params, 'flt_project': project_id})
         plain: list[Mapping[str, Any]] = [dict(r._mapping) for r in rows]
         return plain, False
@@ -369,15 +398,16 @@ def chosen_path(
     sort: ObjectSort, total: Total | None, state: CursorState | None, estimate: int | None = None
 ) -> str:
     """The path a page reads: the cursor's, else the first page's choice (15b section 7): an exact
-    or uncapped total takes the sort path; a capped one takes the path the planner's row
-    ``estimate`` settles when it is far from ``T_SORT``; anything else is read by the sort path
-    inside its guard."""
+    total (a summary sum or a count under its cap) takes the sort path up to ``T_SORT`` rows and the
+    walk path above; a capped one takes the path the planner's row ``estimate`` settles when it is
+    far from ``T_SORT``; anything else is read by the sort path inside its guard. A sort that
+    cannot be walked reads the sort path whatever its total."""
     if state is not None and state.path:
         return state.path
     if not sort.walkable:
         return 'sort'
     if total is not None and not total.capped and not total.unknown:
-        return 'sort'
+        return 'sort' if total.n <= T_SORT else 'walk'
     if total is not None and total.capped:
         return path_for_estimate(estimate) or 'guard'
     return 'guard'
@@ -425,11 +455,20 @@ async def read_item_page(
             seg,
             wanted - len(rows),
             guarded=path == 'guard',
+            walk=path == 'walk',
         )
         if tripped:
             path = 'walk'
             got, _ = await _read_segment(
-                session, project_id, sort, where, seg_state, seg, wanted - len(rows), guarded=False
+                session,
+                project_id,
+                sort,
+                where,
+                seg_state,
+                seg,
+                wanted - len(rows),
+                guarded=False,
+                walk=True,
             )
         elif path == 'guard':
             path = 'sort'
@@ -492,7 +531,14 @@ async def locate_rows(
     ahead = FilterSql(
         ' AND '.join(c for c in [where.where, before.sql] if c), {**where.params, **before.params}
     )
-    rank = await count_items(session, project_id, ahead, cap=TOTAL_CAP, joins=sort.joins)
+    rank = await count_items(
+        session,
+        project_id,
+        ahead,
+        cap=TOTAL_CAP,
+        joins=sort.joins,
+        order=order_terms(sort.spec, 'v', reverse=True) if sort.rank_in_order else None,
+    )
     previous = None
     if rank.n or rank.unknown:
         conditions = ['s.project_id = :flt_project', where.where, before.sql]

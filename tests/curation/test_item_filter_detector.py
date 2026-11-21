@@ -108,10 +108,13 @@ def test_the_route_passes_the_detector_filters_and_sort_on(monkeypatch: pytest.M
 def test_the_detector_confidence_sort_puts_missing_values_last_and_ties_on_the_key(
     direction: str,
 ) -> None:
+    """Ties break on the item key against the key's direction: the order of
+    ``ix_item_state_detector_confidence`` (``detector_confidence DESC, item_key``)."""
     spec = object_sort(f'detector_confidence:{direction}').spec
+    against = 'asc' if direction == 'desc' else 'desc'
     assert [(k.expr, k.direction, k.nullable) for k in spec.keys] == [
         ('s.detector_confidence', direction, True),
-        ('s.crop_id', direction, False),
+        ('s.item_key', against, False),
     ]
 
 

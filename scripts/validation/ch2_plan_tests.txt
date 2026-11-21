@@ -23,3 +23,7 @@ tests/db/test_training_protection_plans.py
 tests/db/test_project_counts_plans.py
 tests/db/test_vlm_work_list_plans.py
 tests/db/test_raw_labels.py
+tests/db/test_capture_record_plans.py
+tests/db/test_ingest_reads_plans.py
+tests/db/test_region_cluster_plans.py
+tests/db/test_region_text_plans.py
