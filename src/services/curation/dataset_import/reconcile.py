@@ -45,6 +45,7 @@ def reconcilable(item: dict[str, Any], import_id: str) -> bool:
         and 'human' not in str(item.get('label_source') or '')
         and not item.get('test_holdout')
         and not item.get('excluded')
+        and not item.get('person_owns')
     )
 
 

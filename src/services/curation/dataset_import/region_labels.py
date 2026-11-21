@@ -63,7 +63,8 @@ def standalone_item(ctx: ImportContext, box: LabelBox, *, width: int, height: in
     return import_detected_item(ctx, box.bbox_norm, width, height)
 
 
-def _person_owns(seen: Seen) -> bool:
+def person_owns(seen: Seen) -> bool:
+    """A person's class, holdout freeze, region verdict or region box is on the item."""
     state = seen.state
     return (
         state.holdout
@@ -88,7 +89,7 @@ def region_write(
 
     A box the item already holds (same place within the tolerance) is not written again, so a
     replayed chunk and a second import of the same boxes add nothing."""
-    if _person_owns(seen):
+    if person_owns(seen):
         return RegionWrite(locked=True)
     view = seen.view
     held = list(seen.fold.boxes)

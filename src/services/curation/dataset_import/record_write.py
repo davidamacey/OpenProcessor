@@ -30,7 +30,7 @@ from src.db.repos.records import get_label_operation, save_label_operation
 from src.db.session import async_session_factory, project_tx
 from src.services.config_store.bound_project import bound_project_id
 from src.services.curation.dataset_import.item_labels import label_act
-from src.services.curation.dataset_import.region_labels import region_write
+from src.services.curation.dataset_import.region_labels import person_owns, region_write
 from src.services.curation.ingest_index import IMPORT_ANALYSER_NAME
 from src.services.record.context import fold_context
 from src.services.record.human import CHUNK, Act, open_operation, see_items, write_chunk
@@ -91,6 +91,7 @@ def plain(seen: Seen) -> dict[str, Any]:
         'label_source': state.label_source,
         'test_holdout': state.holdout,
         'excluded': state.excluded,
+        'person_owns': person_owns(seen),
         'import_ids': list(state.import_ids),
         'locked': state.label_locked or state.geometry_locked,
         'detector_bbox_norm': seen.view.machine_bbox,

@@ -7,6 +7,7 @@ the rest runs a whole import (``db``)."""
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -70,6 +71,41 @@ def test_a_second_pass_over_a_removed_item_writes_nothing_and_still_counts_it() 
     removed: set[str] = set()
     assert _reconcile(log, removed) == []
     assert removed == {CROP}
+
+
+@pytest.mark.parametrize(
+    'state',
+    [
+        {'region_validated': True, 'region_verifier': 'human'},
+        {'region_validated': False, 'region_verifier': None},
+    ],
+)
+def test_an_item_whose_region_a_person_validated_or_boxed_is_never_reconciled(
+    state: dict[str, Any],
+) -> None:
+    """The class is still the import's; a person's region box or validated region keeps the item."""
+    fields = {
+        'crop_id': 'c1',
+        'bbox': (0.1, 0.1, 0.5, 0.5),
+        'class_id': 1,
+        'class_name': 'truck',
+        'class_source': 'external_label',
+        'label_source': 'external_label',
+        'holdout': False,
+        'excluded': False,
+        'import_ids': (V1,),
+        'label_locked': False,
+        'geometry_locked': False,
+        **state,
+    }
+    human_box = SimpleNamespace(source='human')
+    boxes = (human_box,) if not state['region_validated'] else ()
+    seen = SimpleNamespace(
+        state=SimpleNamespace(**fields),
+        view=SimpleNamespace(machine_bbox=None),
+        fold=SimpleNamespace(boxes=boxes),
+    )
+    assert not reconcile.reconcilable(reconcile.plain(seen), V2)  # type: ignore[arg-type]
 
 
 def test_a_person_who_labelled_the_item_is_never_reconciled() -> None:
