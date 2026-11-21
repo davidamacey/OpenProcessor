@@ -17,8 +17,7 @@ Usage:
     python scripts/validation/ch2_seed_rows.py 1000000 --project ch2-seed-1m [--vector-dim 1024]
     python scripts/validation/ch2_seed_rows.py --list-plan-tests      # the validated plan-test list
 
-It prints the project slug as its last line. It takes no lock; run it under the host lock. Lane S8c adds
-``seed_training_protection`` to ``SEED_FUNCTIONS``.
+It prints the project slug as its last line. It takes no lock; run it under the host lock.
 """
 
 from __future__ import annotations
@@ -391,7 +390,7 @@ def seed_vectors(ctx: SeedContext) -> None:
 
 
 SEED_FUNCTIONS: Final[tuple[Callable[[SeedContext], None], ...]] = (seed_vectors,)
-"""Run after :func:`seed_core`, in this order. Lane S8c adds ``seed_training_protection`` here."""
+"""Run after :func:`seed_core`, in this order."""
 
 
 # ---------------------------------------------------------------- derived tables (shared with the rebuild script)

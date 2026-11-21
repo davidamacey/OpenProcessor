@@ -34,6 +34,7 @@ from src.domain.claim_kinds import ClaimKind
 from src.domain.label_ops import UndoOutcome, live_claims_beside, live_claims_of, undo_outcome
 from src.services.classes.registry import get_class_registry
 from src.services.config_store.bound_project import bound_project_id
+from src.services.curation.training_protection import refuse_protected_undo
 from src.services.record.attach import attach
 from src.services.record.context import fold_context
 from src.services.record.human import Act, chunks, write_chunk
@@ -200,7 +201,9 @@ async def undo_record(
     created_classes: dict[str, int] | None = None,
     registry: ClassRegistry | None = None,
 ) -> UndoReport:
-    """Undo (or, with ``dry_run``, count) one import of the bound project."""
+    """Undo (or, with ``dry_run``, count) one import of the bound project. Refused as a whole (409
+    ``protected_by_model``) while a trained model of the project saw any of its photos."""
+    await refuse_protected_undo(import_id)
     project = await bound_project_id()
     op = uuid.UUID(import_id)
     report = UndoReport(import_id=import_id, dry_run=dry_run)

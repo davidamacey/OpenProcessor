@@ -37,7 +37,12 @@ from src.db.session import async_session_factory, project_tx
 from src.schemas.curation.config_common import ModelSharingUser
 from src.services.config_store.project_usage import model_dependents
 from src.services.jobs.service import cancel_job, start_job
-from src.services.projects.delete_models import _shared_model_users, _unload_owned_models
+from src.services.projects.delete_models import (
+    SharedModel,
+    _shared_model_users,
+    _unload_owned_models,
+    trained_share_message,
+)
 from src.services.projects.delete_paths import (
     _delete_dirs,
     _project_scoped_dirs,
@@ -155,8 +160,10 @@ async def dry_run_delete(client: Any, *, slug: str) -> dict[str, Any]:
     # project, even though those models were never unloaded either.
     promoted_models = await owned_model_names(record.slug)
     referenced_by: list[dict[str, str]] = []
+    shared: list[SharedModel] = []
     try:
-        referenced_by = await model_dependents(record.slug, await _shared_model_users(record))
+        shared = await _shared_model_users(record)
+        referenced_by = await model_dependents(record.slug, [m.name for m in shared])
     except Exception:
         blocking.append(
             {
@@ -164,6 +171,9 @@ async def dry_run_delete(client: Any, *, slug: str) -> dict[str, Any]:
                 'message': "could not read every project to see who uses this project's models",
             }
         )
+    blocking.extend(
+        {'code': 'in_use', 'message': trained_share_message(m)} for m in shared if m.trained
+    )
 
     return {
         'indexes': indexes,
@@ -298,22 +308,29 @@ async def delete_project(
     await _last_active_check(record)
 
     shared_models = await _shared_model_users(record)
-    if shared_models and not force:
+    trained_shared = [m for m in shared_models if m.trained]
+    if shared_models and (not force or trained_shared):
+        names = [m.name for m in shared_models]
         try:
-            dependents = await model_dependents(record.slug, shared_models)
+            dependents = await model_dependents(record.slug, names)
         except Exception as exc:
             raise rejection(
                 503,
                 'config_store_unavailable',
                 "could not read every project to see who uses this project's shared models; "
-                'retry, or pass force',
+                + ('retry' if trained_shared else 'retry, or pass force'),
             ) from exc
+        message = (
+            trained_share_message(trained_shared[0])
+            if trained_shared
+            else f"'{slug}' has {len(names)} model(s) opted into cross-project "
+            f'sharing ({", ".join(names)}); deleting could break another project '
+            'that depends on them'
+        )
         raise rejection(
             409,
             'in_use',
-            f"'{slug}' has {len(shared_models)} model(s) opted into cross-project "
-            f'sharing ({", ".join(shared_models)}); deleting could break another project '
-            'that depends on them',
+            message,
             project=slug,
             projects=sorted({d['project'] for d in dependents}),
             used_by=[
@@ -324,7 +341,7 @@ async def delete_project(
         logger.warning(
             'project_delete_forced_past_shared_models',
             project=slug,
-            shared_models=shared_models,
+            shared_models=[m.name for m in shared_models],
         )
 
     # pre_delete_status is what the rollback on a drain timeout restores. A delete that started

@@ -4,7 +4,8 @@ unless ``force=True``, in which case the bypass is logged distinctly.
 
 Sharing on for one of the project's own models blocks the delete; the 409
 names the models and the projects whose ACTIVE detection profile uses them;
-``force`` still proceeds.
+``force`` still proceeds past an uploaded model, never past a model trained in the project
+(its media is what the model was trained on): the share is removed first.
 """
 
 from __future__ import annotations
@@ -41,9 +42,11 @@ def _env(tmp_path, monkeypatch):
     set_project_registry(None)
 
 
-def _write_promote_json(tmp_path, model_name: str, *, project: str, shared: bool) -> None:
+def _write_promote_json(
+    tmp_path, model_name: str, *, project: str, shared: bool, origin: str = 'trained'
+) -> None:
     (tmp_path / 'triton_models' / model_name).mkdir(parents=True, exist_ok=True)
-    promoted_seed.stage(model_name, project=project, shared=shared)
+    promoted_seed.stage(model_name, project=project, shared=shared, origin=origin)
 
 
 def test_delete_refuses_when_project_owns_a_shared_model(tmp_path) -> None:
@@ -71,7 +74,9 @@ def test_delete_refuses_when_project_owns_a_shared_model(tmp_path) -> None:
 
 
 def test_delete_force_bypasses_shared_model_block_and_logs(tmp_path, monkeypatch) -> None:
-    _write_promote_json(tmp_path, 'cars__detector_v1', project='cars', shared=True)
+    _write_promote_json(
+        tmp_path, 'cars__detector_v1', project='cars', shared=True, origin='uploaded'
+    )
 
     warnings: list[tuple[str, dict]] = []
     monkeypatch.setattr(
@@ -172,5 +177,109 @@ def test_delete_fails_closed_when_another_project_cannot_be_read(tmp_path, monke
             await delete_mod.delete_project(slug='cars', confirm='cars')
         assert exc_info.value.status_code == 503
         assert exc_info.value.detail['error'] == 'config_store_unavailable'
+
+    asyncio.run(_run())
+
+
+async def _two_projects(tmp_path, *, origin: str, shared: bool = True) -> FakeLifecycleOpenSearch:
+    _write_promote_json(tmp_path, 'cars__detector_v1', project='cars', shared=shared, origin=origin)
+    client = FakeLifecycleOpenSearch()
+    set_project_registry(ProjectRegistry())
+    await seed_default_project(client)
+    await lifecycle.create_project(client, slug='cars', display_name='Cars')
+    await promoted_seed.seed()
+    await lifecycle.create_project(client, slug='dogs', display_name='Dogs')
+    return client
+
+
+async def _status(slug: str) -> str:
+    record = await lifecycle._resolve_existing(slug)
+    assert record is not None
+    return record.status
+
+
+def test_a_shared_trained_model_stops_the_delete_even_with_force(tmp_path) -> None:
+    async def _run() -> None:
+        await _two_projects(tmp_path, origin='trained')
+        for force in (False, True):
+            with pytest.raises(RequestRejectedError) as exc_info:
+                await delete_mod.delete_project(slug='cars', confirm='cars', force=force)
+            assert exc_info.value.status_code == 409
+            detail = exc_info.value.detail
+            assert detail['error'] == 'in_use'
+            assert detail['message'] == (
+                'The model "cars__detector_v1" was trained in this project and is shared with '
+                'default. Stop sharing it first.'
+            )
+            assert await _status('cars') != 'deleting'
+
+    asyncio.run(_run())
+
+
+def test_a_shared_uploaded_model_stops_the_delete_without_force_only(tmp_path) -> None:
+    async def _run() -> None:
+        await _two_projects(tmp_path, origin='uploaded')
+        with pytest.raises(RequestRejectedError) as exc_info:
+            await delete_mod.delete_project(slug='cars', confirm='cars')
+        assert 'opted into cross-project sharing' in exc_info.value.detail['message']
+        record = await delete_mod.delete_project(slug='cars', confirm='cars', force=True)
+        assert record.status == 'deleting'
+
+    asyncio.run(_run())
+
+
+def test_the_delete_is_allowed_once_the_share_is_removed(tmp_path) -> None:
+    from src.db.repos import projects as projects_repo
+    from src.db.session import async_session_factory, deployment_tx
+    from src.services.training import model_registry
+
+    async def _run() -> None:
+        await _two_projects(tmp_path, origin='trained')
+        async with async_session_factory()() as session, deployment_tx(session, 'test'):
+            owner = await projects_repo.get_by_slug(session, 'cars')
+        assert owner is not None
+        await model_registry.set_sharing(
+            owner.id,
+            'cars__detector_v1',
+            shared=False,
+            expected_revision=2,
+            consumers=[],
+            requested_by='test',
+        )
+        record = await delete_mod.delete_project(slug='cars', confirm='cars')
+        assert record.status == 'deleting'
+
+    asyncio.run(_run())
+
+
+def test_the_dry_run_names_a_shared_trained_model_as_blocking(tmp_path) -> None:
+    async def _run() -> None:
+        client = await _two_projects(tmp_path, origin='trained')
+        report = await delete_mod.dry_run_delete(client, slug='cars')
+        assert 'in_use' in report['blocking']
+        found = [b for b in report['blocking_detail'] if b['code'] == 'in_use']
+        assert 'cars__detector_v1' in found[0]['message']
+        assert 'default' in found[0]['message']
+
+    asyncio.run(_run())
+
+
+def test_the_dry_run_of_a_shared_uploaded_model_does_not_block(tmp_path) -> None:
+    async def _run() -> None:
+        client = await _two_projects(tmp_path, origin='uploaded')
+        report = await delete_mod.dry_run_delete(client, slug='cars')
+        assert 'in_use' not in report['blocking']
+
+    asyncio.run(_run())
+
+
+def test_a_retry_of_a_deleting_project_passes_the_guard(tmp_path) -> None:
+    async def _run() -> None:
+        await _two_projects(tmp_path, origin='trained', shared=False)
+        assert (await delete_mod.delete_project(slug='cars', confirm='cars')).status == 'deleting'
+        promoted_seed.stage('cars__other_v1', project='cars', shared=True, origin='trained')
+        await promoted_seed.seed()
+        record = await delete_mod.delete_project(slug='cars', confirm='cars')
+        assert record.status == 'deleting'
 
     asyncio.run(_run())

@@ -105,6 +105,24 @@ class TestCollectExportPins:
         assert run_export.resolve() in pins
         assert bakeoff_export.resolve() in pins
 
+    def test_a_runs_export_survives_a_prune_that_removes_the_unreferenced_ones(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A run's export row and its photo list are what protects a trained model's photos, so
+        the directory a run references is kept however old it is."""
+        export_root = export_path(exports_key())
+        export_root.mkdir(parents=True)
+        used_by_run, unreferenced, newest = (
+            _make_export_dir(export_root, name) for name in _timestamped_names(3)
+        )
+        monkeypatch.setattr(export_retention, '_run_export_dirs', lambda: {str(used_by_run)})
+        monkeypatch.setattr(export_retention, 'active_bakeoff_specs', list)
+
+        plan = plan_export_prune(export_root, 1, collect_export_pins())
+
+        assert plan == [unreferenced]
+        assert newest not in plan
+
     def test_no_runs_and_no_bakeoffs_pin_nothing(
         self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
     ) -> None:
