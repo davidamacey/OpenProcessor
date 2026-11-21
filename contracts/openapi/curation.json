@@ -10713,6 +10713,7 @@
       },
       "DatasetSource": {
         "additionalProperties": false,
+        "description": "Where the dataset is: a server ``path``, or an ``export`` of a project of this deployment\nnamed by ``{project, profile_name, export_name}`` (the server resolves its folder).",
         "properties": {
           "coco_annotations": {
             "items": {
@@ -10720,6 +10721,16 @@
             },
             "title": "Coco Annotations",
             "type": "array"
+          },
+          "export": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportSourceRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "format": {
             "default": "auto",
@@ -10740,13 +10751,17 @@
             "type": "string"
           },
           "path": {
-            "title": "Path",
-            "type": "string"
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Path"
           }
         },
-        "required": [
-          "path"
-        ],
         "title": "DatasetSource",
         "type": "object"
       },
@@ -13369,6 +13384,37 @@
           }
         },
         "title": "ExportSkippedItems",
+        "type": "object"
+      },
+      "ExportSourceRef": {
+        "additionalProperties": false,
+        "description": "An export of any project the caller may read: ``project`` is the slug of its owner.",
+        "properties": {
+          "export_name": {
+            "title": "Export Name",
+            "type": "string"
+          },
+          "profile_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Name"
+          },
+          "project": {
+            "title": "Project",
+            "type": "string"
+          }
+        },
+        "required": [
+          "export_name",
+          "project"
+        ],
+        "title": "ExportSourceRef",
         "type": "object"
       },
       "ExportSplitCounts": {

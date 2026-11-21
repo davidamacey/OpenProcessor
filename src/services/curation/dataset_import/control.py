@@ -18,6 +18,7 @@ from src.db.repos import jobs as job_repo
 from src.db.session import async_session_factory, project_tx
 from src.services.curation.dataset_import import rows
 from src.services.curation.dataset_import.actions import resume_blocker, undo_blocker
+from src.services.curation.dataset_import.paths import source_label
 from src.services.curation.dataset_import.runner import (
     ImportBusyError,
     ImportNotResumableError,
@@ -146,7 +147,7 @@ async def start(
             import_id=import_id,
             project_id=project,
             job_id=job.id,
-            source=request.source.path,
+            source=source_label(request.source),
             source_format=prepared.scan.format,
             mapping=mapping,
             request=request.model_dump(mode='json'),

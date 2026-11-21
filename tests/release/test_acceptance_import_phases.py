@@ -46,7 +46,7 @@ def _import_routes(own: dict, *, fresh_classes: list[str]) -> dict:
     state = {'fresh_undone': False}
     routes[('GET', f'{P}/export/datasets')] = (
         200,
-        {'datasets': [{'kind': 'yolo', 'export_dir': '/exports/v1'}], 'count': 1},
+        {'datasets': [{'kind': 'yolo', 'export_name': 'v1'}], 'count': 1},
     )
     routes[('GET', f'{P}/classes')] = (200, own)
     for slug in (SLUG, f'{SLUG}-imp'):
@@ -118,6 +118,24 @@ def test_dataset_import_chooses_create_for_suggested_new_classes(fake, tmp_path)
         {'dataset_class': n, 'action': 'create', 'new_class_name': n} for n in ('car', 'person')
     ]
     assert '2 classes chosen as create' in json.dumps(by_name(data)['dataset_import']['evidence'])
+
+
+def test_dataset_import_names_the_export_never_a_server_path(fake, tmp_path):
+    routes, seen = _create_suggestion_routes()
+    own: list[dict] = []
+
+    def own_preview(payload: str):
+        own.append(json.loads(payload))
+        return 200, {'blocking': False, 'import_key': 'k1', 'classes': []}
+
+    routes[('POST', f'/curation/projects/{SLUG}/datasets/preview')] = (200, own_preview)
+    proc, data = run(fake(routes), tmp_path, '--only', 'dataset_import')
+    assert by_name(data)['dataset_import']['status'] == 'pass', proc.stdout + proc.stderr
+    named = {'export': {'project': SLUG, 'profile_name': None, 'export_name': 'v1'}}
+    # the run's own project and the fresh one both name the run's export, by the run's slug
+    for body in (*own, *seen):
+        assert body['source'] == {**named, 'format': 'auto'}
+        assert 'path' not in body['source']
 
 
 def test_dataset_import_sends_no_mapping_without_create_suggestions(fake, tmp_path):
