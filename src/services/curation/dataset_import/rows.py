@@ -24,7 +24,9 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import Integer, cast, func, select, text, update
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
+from src.config.project_context import current_project_id
 from src.db.models.datasets import DatasetImport, DatasetImportImage
+from src.db.repos.photos import photo_keys_by_image_id
 from src.services.curation.dataset_import.report import ImportReport
 
 
@@ -236,6 +238,17 @@ def legacy_row(
     return out
 
 
+async def _photo_key_of(session: AsyncSession, row: dict[str, Any]) -> int | None:
+    """The photo a ledger row is about: the key it names, else the one its wire ``image_id`` finds
+    among the project's photos (none while the photo is not stored yet)."""
+    if row.get('photo_key') is not None:
+        return int(row['photo_key'])
+    if not row.get('image_id'):
+        return None
+    found = await photo_keys_by_image_id(session, current_project_id(), [row['image_id']])
+    return found.get(row['image_id'])
+
+
 @dataclass(frozen=True)
 class Claimed:
     key: str
@@ -314,17 +327,20 @@ class Ledger:
         detail = {k: v for k, v in row.items() if k not in ('status', 'rel_path', 'photo_key')}
         error = (row.get('error') or None) if status == 'failed' else None
         async with self.sessions() as session:
+            values: dict[str, Any] = {
+                'status': status,
+                'error': error,
+                'detail': DatasetImportImage.detail.op('||')(detail),
+            }
+            photo_key = await _photo_key_of(session, row)
+            if photo_key is not None:  # the write-ahead row names a photo not stored yet
+                values['photo_key'] = photo_key
             written = await session.execute(
                 update(DatasetImportImage)
                 .where(
                     DatasetImportImage.import_id == self._id, DatasetImportImage.image_key == key
                 )
-                .values(
-                    status=status,
-                    photo_key=row.get('photo_key'),
-                    error=error,
-                    detail=DatasetImportImage.detail.op('||')(detail),
-                )
+                .values(**values)
             )
         if written.rowcount != 1:  # type: ignore[attr-defined]
             raise LookupError(f'import {self.import_id} has no ledger row for {key!r}')
