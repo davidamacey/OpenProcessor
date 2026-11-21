@@ -43,11 +43,13 @@ def new_project(conn: psycopg.Connection[Any]) -> uuid.UUID:
     return project
 
 
-def seed_items(conn: psycopg.Connection[Any], project: uuid.UUID, rows: int = ROWS) -> None:
+def seed_items(
+    conn: psycopg.Connection[Any], project: uuid.UUID, rows: int = ROWS, *, ranks: int = 1
+) -> None:
     """``rows`` photos with one item each: five classes, half validated, a seventh without a
-    confidence, distinct update times."""
+    confidence, distinct update times; ``ranks`` distinct crop ranks (1 for all by default)."""
     seed_photos(conn, [project], rows)
-    seed_item_rows(conn, project)
+    seed_item_rows(conn, project, ranks=ranks)
 
 
 def seed_photos(conn: psycopg.Connection[Any], projects: Sequence[uuid.UUID], rows: int) -> None:
@@ -62,21 +64,25 @@ def seed_photos(conn: psycopg.Connection[Any], projects: Sequence[uuid.UUID], ro
     )
 
 
-def seed_item_rows(conn: psycopg.Connection[Any], project: uuid.UUID) -> None:
-    """One item, with its state and the summary, for each photo the project already has."""
+def seed_item_rows(conn: psycopg.Connection[Any], project: uuid.UUID, *, ranks: int = 1) -> None:
+    """One item, with its state and the summary, for each photo the project already has. The three
+    values ``items`` copies (``created_at``, ``sort_area``, ``sort_rank``) are written first and
+    ``item_state`` takes them from the item, as ``store_states`` keeps them equal (15a 2.3)."""
     conn.execute(
-        'INSERT INTO items (project_id, photo_key, crop_id) '
-        'SELECT project_id, photo_key, gen_random_uuid() FROM photos WHERE project_id = %s',
-        (project,),
+        'INSERT INTO items (project_id, photo_key, crop_id, created_at, sort_area, sort_rank) '
+        'SELECT project_id, photo_key, gen_random_uuid(), '
+        "now() - (photo_key || ' seconds')::interval, random(), 1 + photo_key %% %s "
+        'FROM photos WHERE project_id = %s',
+        (ranks, project),
     )
     conn.execute(
         'INSERT INTO item_state (item_key, project_id, photo_key, crop_id, bbox, area, rank, '
         'geometry_source, geometry_revision, class_id, class_validated, class_confidence, '
         'region_revision, created_at, updated_at) '
-        "SELECT i.item_key, i.project_id, i.photo_key, i.crop_id, '{0,0,1,1}', random(), 1, "
+        "SELECT i.item_key, i.project_id, i.photo_key, i.crop_id, '{0,0,1,1}', i.sort_area, i.sort_rank, "
         "'detector', 0, (i.item_key %% %s)::int, i.item_key %% 2 = 0, "
         'CASE WHEN i.item_key %% 7 = 0 THEN NULL ELSE random() END, 0, '
-        "now() - (i.item_key || ' seconds')::interval, now() - (i.item_key || ' seconds')::interval "
+        "i.created_at, now() - (i.item_key || ' seconds')::interval "
         'FROM items i WHERE i.project_id = %s',
         (CLASSES, project),
     )

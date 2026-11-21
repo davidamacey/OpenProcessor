@@ -219,6 +219,45 @@ def test_a_cursor_in_the_missing_segment_resumes_there() -> None:
     assert 's.class_confidence IS NULL AND s.crop_id < CAST(%(ks1)s AS uuid)' in session.sql[0]
 
 
+@pytest.mark.parametrize(
+    ('sort_id', 'items_column', 'index_note'),
+    [
+        ('created_at:desc', 'i.created_at', 'X28'),
+        ('crop_area_norm:asc', 'i.sort_area', 'X29'),
+        ('crop_rank_in_image:desc', 'i.sort_rank', 'X30'),
+    ],
+)
+def test_the_walk_of_an_items_sort_drives_from_items_and_orders_by_its_columns(
+    sort_id: str, items_column: str, index_note: str
+) -> None:
+    direction = sort_id.partition(':')[2].upper()
+    session = _Session([])
+    _page(session, ItemFilter(), sort_id, total=Total.exact(T_SORT + 1))
+    sql = session.sql[0]
+    assert 'FROM items i JOIN item_state s ON s.item_key = i.item_key' in sql, index_note
+    assert 'i.project_id = %(flt_project)s' in sql
+    assert 's.project_id = %(flt_project)s' in sql
+    assert f'ORDER BY {items_column} {direction}, i.crop_id {direction}' in sql
+    assert f'{items_column} AS k0, i.crop_id AS k1' in sql
+
+
+def test_the_sort_path_of_an_items_sort_reads_the_item_state_copies() -> None:
+    session = _Session([])
+    _page(session, ItemFilter(), 'crop_area_norm:asc', total=Total.exact(500))
+    sql = session.sql[0]
+    assert 'FROM item_state s' in sql
+    assert 'JOIN items' not in sql
+    assert 'ORDER BY s.area ASC, s.crop_id ASC' in sql
+
+
+def test_the_guard_that_trips_rereads_the_page_on_the_items_walk() -> None:
+    rows = [{**_row(i), 'k0': 0.5, 'm_n': T_SORT + 1} for i in range(1, 4)]
+    session = _Session(rows, [_row(1)])
+    _page(session, ItemFilter(), 'crop_area_norm:asc', total=Total.not_counted())
+    assert 'count(*) OVER () AS m_n' in session.sql[0]
+    assert 'FROM items i JOIN item_state s' in session.sql[1]
+
+
 def test_a_count_sort_joins_what_it_reads_and_a_class_name_sort_binds_the_order() -> None:
     session = _Session([])
     _page(session, ItemFilter(), 'mistakenness_score:desc')
@@ -231,6 +270,10 @@ def test_a_count_sort_joins_what_it_reads_and_a_class_name_sort_binds_the_order(
     ('total', 'sort_id', 'expected'),
     [
         (Total.exact(500), 'updated_at:desc', 'sort'),
+        (Total.exact(T_SORT), 'updated_at:desc', 'sort'),
+        (Total.exact(T_SORT + 1), 'updated_at:desc', 'walk'),
+        (Total.exact(T_SORT + 1), 'created_at:desc', 'walk'),
+        (Total.exact(T_SORT + 1), 'validated:desc', 'sort'),
         (Total(TOTAL_CAP, capped=True), 'updated_at:desc', 'guard'),
         (Total(TOTAL_CAP, capped=True), 'validated:desc', 'sort'),
         (Total.not_counted(), 'updated_at:desc', 'guard'),

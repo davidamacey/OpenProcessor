@@ -24,11 +24,12 @@ from _item_read_support import (
 )
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql, visibility_clauses
+from src.db.queries.keyset import CursorState
 from src.db.queries.totals import count_items, estimate_matches
 from src.db.repos.item_reads import locate_rows, object_sort, read_item_page
-from src.db.session import async_session_factory
+from src.db.session import async_session_factory, project_tx
 from src.domain.item_filter import ItemFilter
-from src.domain.list_totals import TOTAL_CAP, Total
+from src.domain.list_totals import T_SORT, TOTAL_CAP, Total
 from src.services.curation.crop_listing import crop_locate, crop_page
 from src.services.curation.list_locate import ListLocation
 
@@ -72,6 +73,15 @@ def plan_db(plan_world, pg_env):
     return plan_world
 
 
+def _visible_rows(conn, project) -> int:
+    """The project's rows the list shows: its exact total, which is what a first page chooses its
+    path by (above ``T_SORT`` it walks)."""
+    return conn.execute(
+        'SELECT count(*) FROM item_state WHERE project_id = %s AND NOT holdout AND NOT excluded',
+        (project,),
+    ).fetchone()[0]
+
+
 def _no_scan_of_the_item_table(plans: list[str]) -> None:
     for plan in plans:
         assert 'Seq Scan on item_state' not in plan, plan
@@ -81,9 +91,14 @@ def _no_scan_of_the_item_table(plans: list[str]) -> None:
 
 
 NO_ITEM_STATE_INDEX = {
-    'created_at:desc', 'crop_area_norm:asc', 'crop_rank_in_image:desc', 'confidence:asc',
-    'confidence:desc', 'detector_class_name:asc', 'detector_confidence:desc',
+    'confidence:asc', 'confidence:desc', 'detector_class_name:asc', 'detector_confidence:desc',
 }  # fmt: skip
+# the index each walk reads (15b section 7): X28, X29, X30 on ``items``
+WALK_INDEX = {
+    'created_at:desc': 'ix_items_created',
+    'crop_area_norm:asc': 'ix_items_sort_area',
+    'crop_rank_in_image:desc': 'ix_items_sort_rank',
+}
 
 
 @pytest.mark.parametrize(
@@ -109,10 +124,12 @@ def test_a_page_on_every_state_sort_uses_an_index(plan_db, sort_id: str) -> None
     asyncio.run(
         read_item_page(
             session, project, ItemFilter(), FilterScope(), object_sort(sort_id),
-            state=None, limit=60, total=Total.exact(500), extra=EXTRA,
+            state=None, limit=60, total=Total.exact(_visible_rows(conn, project)), extra=EXTRA,
         )
     )  # fmt: skip
     _no_scan_of_the_item_table(session.plans)
+    if sort_id in WALK_INDEX:
+        assert f'using {WALK_INDEX[sort_id]} ' in session.plans[0], session.plans[0]
 
 
 def test_a_class_filter_reads_each_branch_on_the_class_index(plan_db) -> None:
@@ -233,7 +250,7 @@ async def _walk(project, sort_id: str, *, limit: int = 97, **kw) -> list[str]:
 def small_project(pg_env):
     with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
         project = new_project(conn)
-        seed_items(conn, project)
+        seed_items(conn, project, ranks=5)
         yield conn, project
 
 
@@ -339,3 +356,49 @@ def test_hidden_counts_follow_the_filter_and_leave_out_what_the_page_shows(small
     assert (hidden.test_holdout, hidden.excluded) == (300, 300)
     shown = asyncio.run(first(include_test=True, include_excluded=False)).counts.hidden
     assert (shown.test_holdout, shown.excluded) == (0, 300)
+
+
+# --- the walk path serves the pages the sort path serves (15b section 7: "both paths return the same rows")
+
+
+async def _pages(project, sort_id: str, f: ItemFilter, path: str, *, limit: int = 97) -> list[int]:
+    """The item keys of every page of ``sort_id`` over ``f`` read on ``path``, in page order: the
+    first page takes the path from its total (a small one sorts, one above ``T_SORT`` walks) and
+    the next ones carry it as the cursor does."""
+    total = Total.exact(T_SORT + 1 if path == 'walk' else 1)
+    sort = object_sort(sort_id)
+    state: CursorState | None = None
+    keys: list[int] = []
+    async with async_session_factory()() as session, project_tx(session, project):
+        while True:
+            page = await read_item_page(
+                session, project, f, FilterScope(), sort, state=state, limit=limit, total=total,
+                extra=EXTRA,
+            )  # fmt: skip
+            assert page.path == path
+            rows = page.rows[:limit]
+            keys += [r['item_key'] for r in rows]
+            if len(page.rows) <= limit:
+                return keys
+            last = rows[-1]
+            state = CursorState([last['k0'], last['k1']], 'v', path)
+
+
+@pytest.mark.parametrize(
+    'sort_id',
+    [
+        'created_at:desc', 'created_at:asc', 'crop_area_norm:asc', 'crop_area_norm:desc',
+        'crop_rank_in_image:desc', 'crop_rank_in_image:asc',
+    ],
+)  # fmt: skip
+@pytest.mark.parametrize(
+    'f', [ItemFilter(), ItemFilter(label_validated=True)], ids=['all', 'validated']
+)
+def test_the_walk_pages_equal_the_sort_pages(small_project, sort_id: str, f: ItemFilter) -> None:
+    """Same ids in the same order over every page, both directions, with the rank sort's ties
+    broken by the crop id on both paths."""
+    _conn, project = small_project
+    walked = asyncio.run(_pages(project, sort_id, f, 'walk'))
+    sorted_ = asyncio.run(_pages(project, sort_id, f, 'sort'))
+    assert walked == sorted_
+    assert len(walked) == len(set(walked)) > 1000
