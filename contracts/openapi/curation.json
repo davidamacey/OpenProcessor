@@ -11039,11 +11039,6 @@
             "title": "Holdout Flags Cleared",
             "type": "integer"
           },
-          "images_deleted": {
-            "default": 0,
-            "title": "Images Deleted",
-            "type": "integer"
-          },
           "images_kept": {
             "default": 0,
             "title": "Images Kept",
@@ -11110,11 +11105,6 @@
           "dry_run": {
             "default": true,
             "title": "Dry Run",
-            "type": "boolean"
-          },
-          "remove_images": {
-            "default": true,
-            "title": "Remove Images",
             "type": "boolean"
           }
         },

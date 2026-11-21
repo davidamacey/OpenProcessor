@@ -385,9 +385,7 @@ async def undo_dataset_import(
         return DatasetUndoReportWire(**report.to_dict())
     try:
         started = await control.start_undo(
-            view,
-            remove_images=body.remove_images,
-            deprecate_created_classes=body.deprecate_created_classes,
+            view, deprecate_created_classes=body.deprecate_created_classes
         )
     except runner.ImportBusyError as exc:
         raise api_error(

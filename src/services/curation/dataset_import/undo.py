@@ -63,7 +63,6 @@ class UndoReport:
     boxes_kept_human_edited: int = 0
     proposals_deleted: int = 0
     holdout_flags_cleared: int = 0
-    images_deleted: int = 0
     images_kept: int = 0
     classes_deprecated: list[str] = field(default_factory=list)
     samples: dict[str, list[Any]] = field(

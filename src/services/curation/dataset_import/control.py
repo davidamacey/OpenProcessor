@@ -220,9 +220,7 @@ async def resume(view: ImportView) -> ImportView:
     return refreshed
 
 
-async def start_undo(
-    view: ImportView, *, remove_images: bool, deprecate_created_classes: bool
-) -> ImportView:
+async def start_undo(view: ImportView, *, deprecate_created_classes: bool) -> ImportView:
     check_undoable(view)
     project = current_project_id()
 
@@ -237,7 +235,6 @@ async def start_undo(
                 project,
                 params={
                     'import_id': view.import_id,
-                    'remove_images': remove_images,
                     'deprecate_created_classes': deprecate_created_classes,
                 },
                 with_rows=point_at,
