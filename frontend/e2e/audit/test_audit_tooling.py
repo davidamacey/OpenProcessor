@@ -344,6 +344,60 @@ def test_a_control_behind_an_open_dialog_is_skipped_not_failed(page):
     assert page.title() == 'inside'
 
 
+NESTED_PAGE = """
+<main>
+  <div role="dialog" aria-label="Viewer" style="padding:8px">
+    <button id="open" style="width:110px;height:32px" onclick="openInner()">Open inner</button>
+    <div id="inner" role="dialog" hidden style="padding:8px">
+      <button style="width:60px;height:32px">Inside</button>
+    </div>
+  </div>
+</main>
+<script>
+  let opener = null;
+  function openInner() {
+    opener = document.activeElement;
+    document.getElementById('inner').hidden = false;
+  }
+  document.addEventListener('keydown', (e) => {
+    if (e.key !== 'Escape' || document.getElementById('inner').hidden) return;
+    document.getElementById('inner').hidden = true;
+    opener.focus();
+  });
+</script>
+"""
+
+
+def test_a_dialog_opened_inside_another_closes_on_escape_when_only_it_closes(page):
+    # The photo viewer is itself a dialog; Escape closing the one opened above it is correct.
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(NESTED_PAGE)
+    records = {r['name']: r for r in press_controls.press_all(page, collect_controls.PageLog(page))}
+    assert records['Open inner']['dialog_opened'] is True
+    assert press_controls.press_failures(records['Open inner']) == []
+
+
+CHOICES_PAGE = """
+<main>
+  <div role="radiogroup" aria-label="Where">
+    <button role="radio" aria-checked="true" style="width:100px;height:32px">Here</button>
+    <button role="radio" aria-checked="false" style="width:100px;height:32px"
+      onclick="this.setAttribute('aria-checked', 'true')">There</button>
+  </div>
+</main>
+"""
+
+
+def test_an_already_chosen_radio_is_skipped_not_reported_as_doing_nothing(page):
+    page.set_viewport_size({'width': 1440, 'height': 800})
+    page.set_content(CHOICES_PAGE)
+    records = {r['name']: r for r in press_controls.press_all(page, collect_controls.PageLog(page))}
+    assert 'already chosen' in records['Here']['skipped']
+    assert press_controls.press_failures(records['Here']) == []
+    assert records['There']['skipped'] == ''
+    assert records['There']['changed'] is True
+
+
 WORDS_PAGE = """
 <title>Fixture screen</title>
 <main>

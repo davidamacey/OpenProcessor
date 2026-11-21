@@ -94,6 +94,12 @@ DESTINATION_JS = """
 }
 """
 
+CHOSEN_ROLES = frozenset({'radio', 'tab', 'menuitemradio'})
+# Pressing the option that is already chosen changes nothing, by design.
+CHOSEN_JS = """
+(el) => el.checked === true || ['aria-checked', 'aria-selected'].some((a) => el.getAttribute(a) === 'true')
+"""
+
 FOCUS_BACK_JS = '(el) => document.activeElement === el || el.contains(document.activeElement)'
 
 CHANGED_JS = """
@@ -176,6 +182,9 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     ):
         record['skipped'] = 'leaves the app'
         return record
+    if control['role'] in CHOSEN_ROLES and target.evaluate(CHOSEN_JS):
+        record['skipped'] = 'already chosen'
+        return record
     if target.evaluate(COVERED_JS):
         record['skipped'] = 'covered by another element (an open dialog or overlay)'
         return record
@@ -216,7 +225,7 @@ def _press_one(page: Any, control: dict[str, Any], log: Any) -> dict[str, Any]:
     )
     record['new_log_failures'] = log.failures()[log_before:]
     if record['dialog_opened']:
-        _close_with_escape(page, target, record)
+        _close_with_escape(page, target, record, before['dialogs'])
     return record
 
 
@@ -247,12 +256,14 @@ def _destination_loaded(page: Any) -> bool:
     return True
 
 
-def _close_with_escape(page: Any, target: Any, record: dict[str, Any]) -> None:
+def _close_with_escape(page: Any, target: Any, record: dict[str, Any], dialogs_before: int) -> None:
     page.keyboard.press('Escape')
     try:
+        # Back to the dialogs that were open before the press (the photo viewer is one itself).
         page.wait_for_function(
-            "() => ![...document.querySelectorAll('[role=dialog],[role=alertdialog],dialog[open]')]"
-            '.some((d) => d.checkVisibility())',
+            "(n) => [...document.querySelectorAll('[role=dialog],[role=alertdialog],dialog[open]')]"
+            '.filter((d) => d.checkVisibility()).length <= n',
+            arg=dialogs_before,
             timeout=ESCAPE_WAIT_MS,
         )
         record['closed_on_escape'] = True
