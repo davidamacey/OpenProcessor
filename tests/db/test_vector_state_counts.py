@@ -135,6 +135,8 @@ def test_the_statement_probes_both_tables_by_their_primary_keys(
     pg: PgDatabase, search_world: World
 ) -> None:
     _gaps(pg, search_world)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute('ANALYZE vector_gaps')  # not left to autovacuum, which flips the plan
     _, plans = _count(pg, search_world)
     plan = plans[-1]
     table = search_world.item_space.vector_table.split('.', 1)[1]
