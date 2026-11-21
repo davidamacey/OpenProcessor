@@ -9,7 +9,8 @@ person, and an automated writer never changes a box a person set.
 from __future__ import annotations
 
 import math
-from hashlib import sha256
+import struct
+from hashlib import blake2b, sha256
 from typing import TYPE_CHECKING, Any
 
 
@@ -70,6 +71,18 @@ def validate_item_box(box: Sequence[float]) -> tuple[float, float, float, float]
 def box_area_norm(box: Sequence[float]) -> float:
     """The stored ``crop_area_norm`` of a box."""
     return round((box[2] - box[0]) * (box[3] - box[1]), 6)
+
+
+def crop_revision(box: Sequence[float]) -> int:
+    """The token of the crop a box cuts: a signed 32-bit blake2b digest of the box as four float32
+    (what the ``real[]`` column stores, so a box in memory and read back give the same token).
+
+    An item's vector is stored against it and the thumbnail URL carries it, so both follow the pixels:
+    a label or a freeze keeps the token, any move of the box (a person's, a re-detect's, an unpin that
+    lets the machine box back in) changes it, and a move back makes the earlier vector current again.
+    Not ``geometry_revision``, which counts the editor's edits only."""
+    digest = blake2b(struct.pack('<4f', *box), digest_size=4).digest()
+    return int.from_bytes(digest, 'little', signed=True)
 
 
 def drawn_crop_id(image_id: str, request_id: uuid.UUID) -> str:
