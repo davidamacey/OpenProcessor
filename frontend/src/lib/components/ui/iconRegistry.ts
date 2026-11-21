@@ -70,6 +70,7 @@ import Images from '@lucide/svelte/icons/images';
 import MapIcon from '@lucide/svelte/icons/map';
 import MapPin from '@lucide/svelte/icons/map-pin';
 import SquareStack from '@lucide/svelte/icons/square-stack';
+import Route from '@lucide/svelte/icons/route';
 import Tag from '@lucide/svelte/icons/tag';
 import Users from '@lucide/svelte/icons/users';
 
@@ -143,6 +144,7 @@ export const ICONS = {
   duplicates: SquareStack,
   archived: Archive,
   metadata: FileText,
+  track: Route,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

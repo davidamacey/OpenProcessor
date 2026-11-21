@@ -1,0 +1,404 @@
+"""Places, the map and the GPS tracks: the place drill-down in the address, the map of located
+photos, the track list, and one track with a time slider that moves a marker along the served
+points and photo pins that open the viewer. Axe runs on every view at both widths. Everything is
+answered by the stub (`stub_places_search.py`); the basemap tiles are answered by the browser's
+own routing, never by a public server."""
+
+from __future__ import annotations
+
+import json
+import re
+from pathlib import Path
+
+import pytest
+from harness.constants import ACTION_TIMEOUT_MS
+from harness.waits import wait_for_paint
+from playwright.sync_api import expect
+from stub_data import LIBRARY_URL, serve_library
+from stub_places_search import (
+    SERVER_FAILURE,
+    TRACK_ID,
+    hold,
+    serve_map,
+    serve_places,
+    serve_search,
+    serve_tracks,
+)
+
+
+DESKTOP = {'width': 1440, 'height': 900}
+NARROW = {'width': 430, 'height': 900}
+PLACES = f'{LIBRARY_URL}/places'
+TRACK = f'{LIBRARY_URL}/tracks/{TRACK_ID}'
+CANVAS = '[data-testid="places-map"] canvas.maplibregl-canvas'
+AXE_JS = Path(__file__).resolve().parents[3] / 'node_modules' / 'axe-core' / 'axe.min.js'
+
+
+def _go(stub, page, app_url, path, viewport=DESKTOP):
+    serve_library(stub)
+    page.set_viewport_size(viewport)
+    page.goto(f'{app_url}{path}')
+
+
+def _places(stub, page, app_url, query='', viewport=DESKTOP, **serve):
+    seen = serve_places(stub, **serve)
+    serve_search(stub)
+    _go(stub, page, app_url, f'{PLACES}{query}', viewport)
+    expect(page.get_by_test_id('places-grid')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    return seen
+
+
+def _track(stub, page, app_url, viewport=DESKTOP, **serve):
+    cursors = serve_tracks(stub, **serve)
+    serve_map(stub)
+    _go(stub, page, app_url, TRACK, viewport)
+    return cursors
+
+
+def _marker(page):
+    return page.get_by_test_id('track-marker')
+
+
+def _cards(page):
+    return page.get_by_test_id('place-card')
+
+
+# ----------------------------------------------------------------- places
+
+
+def test_places_open_on_countries_with_the_served_counts(stub, page, app_url):
+    seen = _places(stub, page, app_url)
+    expect(page.get_by_role('heading', level=1)).to_have_text('Places')
+    expect(_cards(page)).to_have_count(3)
+    portugal = _cards(page).filter(has_text='Portugal')
+    expect(portugal).to_contain_text('1,200 photos')
+    expect(page.get_by_text('3 countries')).to_be_visible()
+    assert seen[0]['level'] == ['country'] and 'parent' not in seen[0]
+
+
+def test_a_country_opens_its_regions_and_the_trail_is_in_the_address(stub, page, app_url):
+    seen = _places(stub, page, app_url)
+    _cards(page).filter(has_text='Portugal').get_by_test_id('place-open').click()
+    expect(page).to_have_url(re.compile(r'places\?in=country%3APT~Portugal$'))
+    expect(_cards(page)).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
+    expect(_cards(page).filter(has_text='Porto')).to_be_visible()
+    trail = page.get_by_test_id('places-trail')
+    expect(trail.get_by_text('Portugal')).to_have_attribute('aria-current', 'page')
+    assert seen[-1]['level'] == ['admin1'] and seen[-1]['parent'] == ['country:PT']
+    trail.get_by_role('link', name='All places').click()
+    expect(_cards(page)).to_have_count(3)
+    expect(page.get_by_test_id('places-trail')).to_have_count(0)
+
+
+def test_a_trail_in_the_address_opens_straight_at_that_place(stub, page, app_url):
+    seen = _places(stub, page, app_url, '?in=country%3APT~Portugal&in=admin1%3APT.14~Lisbon')
+    expect(_cards(page)).to_have_count(3)
+    assert seen[-1]['level'] == ['locality'] and seen[-1]['parent'] == ['admin1:PT.14']
+    expect(page.get_by_test_id('places-trail')).to_contain_text('Lisbon')
+
+
+def test_a_town_opens_its_photos_and_has_no_places_inside(stub, page, app_url):
+    _places(stub, page, app_url, '?in=country%3APT~Portugal&in=admin1%3APT.14~Lisbon')
+    assert page.get_by_test_id('place-photos').count() == 0
+    cascais = _cards(page).filter(has_text='Cascais')
+    expect(cascais.get_by_test_id('place-open').locator('img')).to_have_count(0)
+    cascais.get_by_test_id('place-open').click()
+    expect(page).to_have_url(re.compile(rf'{LIBRARY_URL}/search\?place=locality%3A2267094$'))
+
+
+def test_show_photos_goes_to_the_search_of_that_place(stub, page, app_url):
+    _places(stub, page, app_url)
+    _cards(page).filter(has_text='Spain').get_by_test_id('place-photos').click()
+    expect(page).to_have_url(re.compile(r'search\?place=country%3AES$'))
+
+
+def test_more_places_load_on_request(stub, page, app_url):
+    seen = _places(stub, page, app_url, page_size=2, countries=5)
+    expect(_cards(page)).to_have_count(2)
+    page.get_by_test_id('places-more').click()
+    expect(_cards(page)).to_have_count(4, timeout=ACTION_TIMEOUT_MS)
+    assert seen[-1]['cursor'] == ['2']
+
+
+def test_no_places_says_why_and_offers_the_photos(stub, page, app_url):
+    stub.on(
+        'GET',
+        r'/library/places$',
+        {
+            'next_cursor': None,
+            'total': 0,
+            'total_capped': False,
+            'total_unknown': False,
+            'level': 'country',
+            'places': [],
+        },
+    )
+    _go(stub, page, app_url, PLACES)
+    empty = page.get_by_test_id('empty-state')
+    expect(empty).to_contain_text('No places yet', timeout=ACTION_TIMEOUT_MS)
+    expect(empty.get_by_role('link', name='Go to Photos')).to_be_visible()
+
+
+def test_a_failed_places_read_shows_the_served_sentence(stub, page, app_url):
+    serve_places(stub)
+    hold(stub, r'/library/places$', fail=True)
+    _go(stub, page, app_url, PLACES)
+    expect(page.get_by_test_id('error-state')).to_contain_text(
+        SERVER_FAILURE['detail'], timeout=ACTION_TIMEOUT_MS
+    )
+
+
+def test_a_slow_places_read_shows_placeholders(stub, page, app_url):
+    serve_places(stub)
+    hold(stub, r'/library/places$', fail=False)
+    _go(stub, page, app_url, PLACES)
+    expect(page.get_by_test_id('places-loading')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+# ------------------------------------------------------------------- map
+
+
+def _open_map(stub, page, app_url, viewport=DESKTOP, **serve):
+    seen = serve_map(stub, **serve)
+    _go(stub, page, app_url, f'{PLACES}?view=map', viewport)
+    return seen
+
+
+def test_the_map_draws_the_served_cells_and_a_cell_opens_its_area(stub, page, app_url):
+    serve_search(stub)
+    with page.expect_request(lambda r: '/map/cells' in r.url) as asked:
+        _open_map(stub, page, app_url)
+    expect(page.get_by_test_id('places-map-counts')).to_have_text(
+        '1,920 photos with a location, 88 without', timeout=ACTION_TIMEOUT_MS
+    )
+    page.locator(CANVAS).wait_for(timeout=ACTION_TIMEOUT_MS)
+    wait_for_paint(page)
+    assert 'bbox=' in asked.value.url and 'zoom=' in asked.value.url
+    box = page.locator(CANVAS).bounding_box()
+    page.mouse.click(box['x'] + box['width'] / 2, box['y'] + box['height'] / 2)
+    expect(page).to_have_url(
+        re.compile(r'search\?bbox=-9\.2%2C38\.6%2C-9%2C38\.8$'), timeout=ACTION_TIMEOUT_MS
+    )
+
+
+def test_a_library_with_no_located_photo_says_so_instead_of_an_empty_map(stub, page, app_url):
+    _open_map(stub, page, app_url, located=0)
+    expect(page.get_by_test_id('empty-state')).to_contain_text(
+        'No map yet', timeout=ACTION_TIMEOUT_MS
+    )
+
+
+def test_a_library_that_keeps_no_locations_says_so(stub, page, app_url):
+    _open_map(stub, page, app_url, available=False, policy='drop')
+    expect(page.get_by_test_id('empty-state')).to_contain_text(
+        'does not keep', timeout=ACTION_TIMEOUT_MS
+    )
+
+
+def test_a_failed_map_read_shows_the_served_sentence(stub, page, app_url):
+    serve_map(stub)
+    hold(stub, r'/map$', fail=True)
+    _go(stub, page, app_url, f'{PLACES}?view=map')
+    expect(page.get_by_test_id('error-state')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+# ---------------------------------------------------------------- tracks
+
+
+def test_the_tracks_view_lists_every_track_and_a_card_opens_it(stub, page, app_url):
+    serve_tracks(stub)
+    serve_map(stub)
+    _go(stub, page, app_url, f'{PLACES}?view=tracks')
+    cards = page.get_by_test_id('track-card')
+    expect(cards).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
+    expect(cards.nth(1)).to_contain_text('2,400 points')
+    expect(cards.first).to_contain_text('Garmin')
+    expect(page.get_by_text('3 tracks')).to_be_visible()
+    cards.first.click()
+    expect(page).to_have_url(re.compile(rf'{TRACK}$'))
+
+
+def test_the_view_switch_moves_between_places_map_and_tracks(stub, page, app_url):
+    serve_tracks(stub)
+    serve_map(stub)
+    _places(stub, page, app_url)
+    switch = page.get_by_role('radiogroup', name='Show')
+    switch.get_by_role('radio', name='Tracks').click()
+    expect(page).to_have_url(re.compile(r'view=tracks$'))
+    expect(page.get_by_test_id('track-card').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    switch.get_by_role('radio', name='Places').click()
+    expect(page).to_have_url(re.compile(r'places$'))
+    expect(_cards(page).first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+def test_no_tracks_says_what_appears_here(stub, page, app_url):
+    stub.on(
+        'GET',
+        r'/library/tracks$',
+        {
+            'next_cursor': None,
+            'total': 0,
+            'total_capped': False,
+            'total_unknown': False,
+            'tracks': [],
+        },
+    )
+    _go(stub, page, app_url, f'{PLACES}?view=tracks')
+    expect(page.get_by_test_id('empty-state')).to_contain_text(
+        'No tracks yet', timeout=ACTION_TIMEOUT_MS
+    )
+
+
+# ----------------------------------------------------------- one track
+
+
+def test_the_marker_follows_the_slider_on_the_served_points(stub, page, app_url):
+    cursors = _track(stub, page, app_url)
+    expect(page.get_by_role('heading', level=1)).to_have_text(
+        'lisbon.gpx', timeout=ACTION_TIMEOUT_MS
+    )
+    expect(page.get_by_text('GPX file')).to_be_visible()
+    expect(page.get_by_text('Garmin')).to_be_visible()
+    expect(_marker(page)).to_have_attribute(
+        'data-t', '2019-06-14T08:00:00Z', timeout=ACTION_TIMEOUT_MS
+    )
+    slider = page.get_by_label('Time on the track')
+    slider.fill('500')
+    expect(_marker(page)).to_have_attribute('data-t', '2019-06-14T08:48:00Z')
+    expect(_marker(page)).to_have_attribute('data-lat', '38.72')
+    expect(_marker(page)).to_have_attribute('data-lon', '-9.12')
+    expect(page.get_by_test_id('track-position')).to_contain_text('3.4 m/s')
+    # The second page of points is read behind the first, so the slider reaches the end.
+    expect(page.get_by_test_id('track-more-points')).to_have_count(0, timeout=ACTION_TIMEOUT_MS)
+    assert cursors == [None, '3']
+    slider.fill('1000')
+    expect(_marker(page)).to_have_attribute('data-t', '2019-06-14T10:00:00Z')
+    expect(_marker(page)).to_have_attribute('data-lat', '38.75')
+
+
+def test_the_slider_moves_with_the_arrow_keys_too(stub, page, app_url):
+    _track(stub, page, app_url)
+    slider = page.get_by_label('Time on the track')
+    expect(_marker(page)).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    slider.focus()
+    slider.press('End')
+    expect(_marker(page)).to_have_attribute('data-t', '2019-06-14T10:00:00Z')
+    slider.press('Home')
+    expect(_marker(page)).to_have_attribute('data-t', '2019-06-14T08:00:00Z')
+
+
+def test_a_photo_pin_opens_the_photo_in_the_viewer(stub, page, app_url):
+    _track(stub, page, app_url)
+    pins = page.get_by_test_id('track-pin')
+    expect(pins).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
+    expect(pins.first).to_have_attribute('aria-label', re.compile(r'Open the photo taken at'))
+    pins.first.click()
+    expect(page).to_have_url(re.compile(rf'{LIBRARY_URL}/photo/along-1$'))
+
+
+def test_the_photos_along_the_track_are_also_listed_as_links(stub, page, app_url):
+    _track(stub, page, app_url)
+    links = page.get_by_test_id('photo-along')
+    expect(links).to_have_count(3, timeout=ACTION_TIMEOUT_MS)
+    links.nth(2).click()
+    expect(page).to_have_url(re.compile(r'/photo/along-4$'))
+
+
+def test_a_track_with_no_photos_or_points_says_so(stub, page, app_url):
+    _track(stub, page, app_url, photos=False, points=False)
+    expect(page.get_by_test_id('track-no-points')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_test_id('track-no-photos')).to_be_visible()
+
+
+def test_a_failed_track_read_shows_the_served_sentence(stub, page, app_url):
+    serve_tracks(stub)
+    hold(stub, r'/library/tracks/[^/]+$', fail=True)
+    _go(stub, page, app_url, TRACK)
+    expect(page.get_by_test_id('error-state')).to_contain_text(
+        SERVER_FAILURE['detail'], timeout=ACTION_TIMEOUT_MS
+    )
+
+
+def test_a_slow_track_read_shows_the_layout_as_placeholders(stub, page, app_url):
+    serve_tracks(stub)
+    hold(stub, r'/library/tracks/[^/]+$', fail=False)
+    _go(stub, page, app_url, TRACK)
+    expect(page.get_by_test_id('track-loading')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+@pytest.mark.parametrize('path', ['', '?view=map', '?view=tracks'])
+def test_nothing_scrolls_sideways_at_430(stub, page, app_url, path):
+    serve_places(stub)
+    serve_tracks(stub)
+    serve_map(stub)
+    _go(stub, page, app_url, f'{PLACES}{path}', NARROW)
+    expect(page.get_by_role('heading', level=1)).to_have_text('Places')
+    page.wait_for_load_state('networkidle')
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+
+
+def test_the_track_page_fits_430_with_a_usable_slider(stub, page, app_url):
+    _track(stub, page, app_url, NARROW)
+    slider = page.get_by_label('Time on the track')
+    expect(slider).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    assert slider.bounding_box()['height'] >= 44
+    assert page.evaluate('document.documentElement.scrollWidth <= window.innerWidth')
+
+
+# ------------------------------------------------------------------ axe
+
+
+def _places_full(stub, page, app_url, viewport):
+    _places(stub, page, app_url, '?in=country%3APT~Portugal', viewport)
+
+
+def _places_empty(stub, page, app_url, viewport):
+    stub.on(
+        'GET',
+        r'/library/places$',
+        {
+            'next_cursor': None,
+            'total': 0,
+            'total_capped': False,
+            'total_unknown': False,
+            'level': 'country',
+            'places': [],
+        },
+    )
+    _go(stub, page, app_url, PLACES, viewport)
+    expect(page.get_by_test_id('empty-state')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+def _map_view(stub, page, app_url, viewport):
+    serve_map(stub)
+    _go(stub, page, app_url, f'{PLACES}?view=map', viewport)
+    page.locator(CANVAS).wait_for(timeout=ACTION_TIMEOUT_MS)
+    wait_for_paint(page)
+
+
+def _tracks_view(stub, page, app_url, viewport):
+    serve_tracks(stub)
+    _go(stub, page, app_url, f'{PLACES}?view=tracks', viewport)
+    expect(page.get_by_test_id('track-card').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+def _track_view(stub, page, app_url, viewport):
+    _track(stub, page, app_url, viewport)
+    expect(page.get_by_test_id('track-pin').first).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    wait_for_paint(page)
+
+
+@pytest.mark.parametrize('width', [DESKTOP, NARROW], ids=['1440', '430'])
+@pytest.mark.parametrize(
+    'setup', [_places_full, _places_empty, _map_view, _tracks_view, _track_view]
+)
+def test_places_and_tracks_have_no_axe_violations(stub, page, app_url, width, setup):
+    setup(stub, page, app_url, width)
+    page.wait_for_load_state('networkidle')
+    page.add_script_tag(path=str(AXE_JS))
+    result = page.evaluate("axe.run(document, { resultTypes: ['violations'] })")
+    found = [
+        {'rule': v['id'], 'impact': v['impact'], 'nodes': [n['target'] for n in v['nodes'][:5]]}
+        for v in result['violations']
+    ]
+    assert found == [], json.dumps(found, indent=2)
