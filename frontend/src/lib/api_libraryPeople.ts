@@ -1,0 +1,148 @@
+/**
+ * The library's people routes (`{prefix}/library/people/...`): the people list, one person, the
+ * person's faces and the suggestions waiting for a yes or a no, the writes (name, hide, cover,
+ * confirm, reject, merge, split, forget) and the grouping run. Wire models are the generated
+ * `contracts/ts/libraryWire.ts`.
+ */
+import { apiFetch, qs, resolveApiUrl, scoped } from '$lib/api';
+import type {
+  Faces,
+  ForgetRequest,
+  ForgetResponse,
+  GroupingStatus,
+  JobRefWire,
+  MergeRequest,
+  People,
+  PeopleQuery,
+  PeopleWriteResponse,
+  Person,
+  PersonPatch,
+  SplitRequest,
+  SplitResponse,
+} from '$contracts/ts/libraryWire';
+
+/** One page of people is at most this many cards. */
+export const PEOPLE_PAGE_LIMIT = 60;
+/** One page of faces is at most this many. */
+export const FACES_PAGE_LIMIT = 60;
+
+/** The JSON body of a write. */
+function json(body: unknown): Pick<RequestInit, 'headers' | 'body'> {
+  return { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+}
+
+/** `GET {L}/people`: one page of the people list, in the served order. */
+export function getPeople(
+  query: Pick<PeopleQuery, 'include_hidden' | 'named' | 'sort' | 'cursor' | 'limit'>,
+  signal?: AbortSignal,
+): Promise<People> {
+  return apiFetch<People>(`${scoped()}/library/people${qs({ ...query })}`, {}, signal);
+}
+
+/** `GET {L}/people/{person_id}`: the person with the counts and the revision to edit against. */
+export function getPerson(id: string, signal?: AbortSignal): Promise<Person> {
+  return apiFetch<Person>(
+    `${scoped()}/library/people/${encodeURIComponent(id)}`,
+    {},
+    signal,
+  );
+}
+
+/** `PATCH {L}/people/{person_id}`: a name, hidden or not, the cover face. */
+export function patchPerson(id: string, body: PersonPatch): Promise<Person> {
+  return apiFetch<Person>(`${scoped()}/library/people/${encodeURIComponent(id)}`, {
+    method: 'PATCH',
+    ...json(body),
+  });
+}
+
+/** `GET {L}/people/{person_id}/faces`: the person's faces, all or in one state. */
+export function getPersonFaces(
+  id: string,
+  query: { state: string | null; cursor: string | null; limit: number },
+  signal?: AbortSignal,
+): Promise<Faces> {
+  return apiFetch<Faces>(
+    `${scoped()}/library/people/${encodeURIComponent(id)}/faces${qs({ ...query })}`,
+    {},
+    signal,
+  );
+}
+
+/** `GET {L}/people/{person_id}/suggestions`: the faces in the review band, closest first. */
+export function getPersonSuggestions(
+  id: string,
+  query: { cursor: string | null; limit: number },
+  signal?: AbortSignal,
+): Promise<Faces> {
+  return apiFetch<Faces>(
+    `${scoped()}/library/people/${encodeURIComponent(id)}/suggestions${qs({ ...query })}`,
+    {},
+    signal,
+  );
+}
+
+/** `POST {L}/people/{person_id}/faces/confirm`: these faces are this person. */
+export function confirmFaces(
+  id: string,
+  faceIds: string[],
+): Promise<PeopleWriteResponse> {
+  return apiFetch<PeopleWriteResponse>(
+    `${scoped()}/library/people/${encodeURIComponent(id)}/faces/confirm`,
+    { method: 'POST', ...json({ face_ids: faceIds }) },
+  );
+}
+
+/** `POST {L}/people/{person_id}/faces/reject`: these faces are not this person. */
+export function rejectFaces(id: string, faceIds: string[]): Promise<PeopleWriteResponse> {
+  return apiFetch<PeopleWriteResponse>(
+    `${scoped()}/library/people/${encodeURIComponent(id)}/faces/reject`,
+    { method: 'POST', ...json({ face_ids: faceIds }) },
+  );
+}
+
+/** `POST {L}/people/merge`: the other people become one person. */
+export function mergePeople(body: MergeRequest): Promise<Person> {
+  return apiFetch<Person>(`${scoped()}/library/people/merge`, {
+    method: 'POST',
+    ...json(body),
+  });
+}
+
+/** `POST {L}/people/{person_id}/split`: these faces leave for a new person. */
+export function splitPerson(id: string, body: SplitRequest): Promise<SplitResponse> {
+  return apiFetch<SplitResponse>(
+    `${scoped()}/library/people/${encodeURIComponent(id)}/split`,
+    { method: 'POST', ...json(body) },
+  );
+}
+
+/** `POST {L}/people/{person_id}/forget`: the counts of a dry run, or the erasure job. */
+export function forgetPerson(id: string, body: ForgetRequest): Promise<ForgetResponse> {
+  return apiFetch<ForgetResponse>(
+    `${scoped()}/library/people/${encodeURIComponent(id)}/forget`,
+    { method: 'POST', ...json(body) },
+  );
+}
+
+/** `GET {L}/people/grouping/status`: when faces were last grouped and how many wait. */
+export function getGroupingStatus(signal?: AbortSignal): Promise<GroupingStatus> {
+  return apiFetch<GroupingStatus>(
+    `${scoped()}/library/people/grouping/status`,
+    {},
+    signal,
+  );
+}
+
+/** `POST {L}/people/grouping/runs`: groups the faces not yet in a group. */
+export function startGrouping(): Promise<JobRefWire> {
+  return apiFetch<JobRefWire>(`${scoped()}/library/people/grouping/runs`, {
+    method: 'POST',
+    ...json({ mode: 'incremental' }),
+  });
+}
+
+/** The picture of a face at `size` px: the served thumbnail route takes the edge as `size`. */
+export function faceSrc(url: string, size: number): string {
+  return resolveApiUrl(`${url}${qs({ size })}`);
+}
