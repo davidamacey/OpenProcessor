@@ -166,4 +166,8 @@ def test_a_dry_run_counts_and_writes_nothing(seeded: Seeded) -> None:
         [],
         None,
     )
-    assert seeded.rows('SELECT count(*) FROM claims WHERE kind = %s', 'class_set') == [(1,)]
+    assert seeded.rows(
+        'SELECT count(*) FROM claims WHERE kind = %s AND project_id = %s',
+        'class_set',
+        seeded.project,
+    ) == [(1,)]
