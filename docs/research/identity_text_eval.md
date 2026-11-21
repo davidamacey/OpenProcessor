@@ -66,6 +66,98 @@ the protocol's table.
 
 **Seed.** `20261104` for the split and `20261104` for the bootstrap.
 
+### Set P amendment, 21 November
+
+Registered on 21 November 2026, after the public half was scored and before any set P reading is
+scored. It replaces the set P wording above (the stack's stored boxes, "settled by the coordinator");
+every bar of the public half stands unchanged.
+
+**What changed and why.** No project holds plate boxes for set P and no person transcribed its plates, so
+set P gets plate boxes from a plate detector and its truth from a two-model reference. Nothing about set
+P's plate text is settled by hand.
+
+**Data (set P parts).**
+
+- Part **reader**: the 1,000 registered set P photos (about 20 MP, JPEG).
+- Part **vote**: 120 bursts drawn from the registered list of photo bursts, only bursts that contain a
+  set P photo. Burst window rule: the burst's photos in listed (time) order; the window is 6 consecutive
+  photos starting at the set P photo, shifted back so it stays inside the burst; a burst of 3 to 5 photos
+  is taken whole. Bursts are sampled with a seeded shuffle (`20261104`) of the sorted eligible bursts.
+  A window can hold more than one vehicle; grouping by reference text handles that.
+- Public check: 200 evenly spaced OpenALPR plates with their human text, mixed blind into the same
+  transcription sheets as the set P crops.
+
+**Plate boxes.** The owner's plate detector: YOLO26-nano, one class, trained in May 2026 at 640 on a
+curated whole-frame plate export (frozen test split 5,837 frames; operating point on it at confidence
+0.25 and match IoU 0.45: precision 0.934, recall 0.941, mean IoU 0.906). Weights sha256
+`74926fa78bcee15849ed234b01098128fba4d75530d574737d13c20a80cda66c`. The detector is not re-measured here
+(no plate-box truth exists for set P). Run at 640, confidence 0.25; every box at 0.25 or above is read;
+the crop is the box as detected, no padding. Leakage note: the detector's training photos came from the
+same photo store as set P, so its boxes on set P may be better than on new photos; every reader reads the
+same boxes, so the reader comparison is not biased by it. Crops below 8 px high are read but not sent
+for transcription and are counted as "too small".
+
+**Two-model reference (the only truth on set P).** Two independent transcription passes by hosted models
+over the same shuffled contact sheets (12 tiles per sheet, shuffled with seed `20261104`; hosted model
+on set P pictures allowed by the owner, 17 November). A box enters the reference only when both passes
+say legible and give the same `text_norm`. A disagreement, an "illegible" from either pass, or a missing
+line drops the box from every truth-based number and is counted. Not measurable by this design:
+accuracy on the dropped boxes (probably the hard ones, so every truth-based rate is optimistic for every
+reader) and errors both passes make the same way (the public check bounds this on clean plates only).
+Agreement of readers is not accuracy and is reported only as agreement.
+
+**Readers added (evidence rows).** `paddleocr-vl-1.5` (PaddleOCR-VL-1.5, 0.9B, Apache-2.0, prompt `OCR:`)
+and `gemma-4-e4b` (Gemma 4 E4B instruct, Apache-2.0), both served by vLLM. Rules: temperature 0, 32 new
+tokens at most, one image per request, token log-probabilities on (the lowest token probability is kept
+as `token_min`; it is not comparable with the other readers' confidences and no tier is fitted on it).
+Gemma prompt: read the vehicle registration plate in the image, answer with only its characters, A to Z
+and 0 to 9, top line first, no spaces, `NONE` if no plate text can be read; thinking off.
+PaddleOCR-VL: the output is split into lines, each normalised with the product's `text_norm`, lines
+outside length 2 to 10 dropped, the longest remaining line wins (first on a tie). `NONE` or nothing left
+is an empty reading. These two are evidence rows: scored like every reader, never eligible for the pick
+(the product serves an ONNX model with a probability per character; a VLM has neither). Their reference
+numbers are flagged as possibly favoured, since a hosted VLM is closer in kind to the reference than the
+ONNX readers are.
+
+**Registered measurements without truth (always reported, per part).** Detector counts (boxes per photo,
+box confidence bands, crop height bands under 16, 16 to 31, 32 px and up); per reader the reading rate
+and the share of readings in each confidence band; pairwise exact agreement of every pair of readers on
+`text_norm` (Wilson 95%) and "today's reader, `cct-s-v2` and `cct-xs-v2` all agree"; burst consistency per
+reader on part vote (over windows with exactly one box in at least 3 photos: the mean share of frames
+equal to the window's most common reading, and the share of windows where all frames agree); tier
+coverage per reader at the OpenALPR dev-half cut.
+
+**Bars (set P half).**
+
+1. **Reference check (precondition).** On the 200 public-check crops the reference keeps at least 160
+   (80%) and its exact match against the human text is at least 0.97. If not, the set P reference is not
+   used: set P is reported without truth, every set P half of a bar is "not shown on set P", the reader
+   bar is missed by its own words and lane T1 is not run.
+2. **Reader bar, set P half.** On part reader, on the reference's agreed boxes, a dedicated reader's exact
+   match beats today's reader by at least 2 points, paired bootstrap 95% interval above 0 (10,000
+   resamples by box, seed `20261104`), McNemar shown; together with the public half (cleared) and rule 5.
+3. **Confident tier.** The cut fitted on the OpenALPR dev half, applied unchanged; part reader only (part
+   vote holds repeated plates, so its boxes are not independent). Bar: Clopper-Pearson lower bound at
+   least 0.99 and coverage at least 30%. The bound reaches 0.99 only with at least 368 confident readings
+   and no error, so at 30% coverage the part needs at least 1,227 agreed boxes; with fewer, the tier is
+   "not shown" whatever the reader does.
+4. **Vote.** Part vote: groups are boxes with equal reference text, at least 3 per group; measured only
+   with at least 30 groups, else "not measured". Gain of the confidence-weighted vote over the best single
+   frame at least 2 points, paired interval above 0, by group, for the picked reader (today's reader if
+   none is picked).
+5. **Throughput.** Only if a dedicated reader clears rules 1 and 2: plates per second at batch 32 on the
+   GPU (ONNX Runtime CUDA provider, 3 repetitions, quiet card) at least today's path's rate (the
+   `/ocr/predict` route, same 200 public crops, same harness, 3 repetitions).
+6. **Detector confidence** 0.25; a sensitivity row at 0.5 is reported and never used for a decision.
+7. The evidence rows of the two added readers are never eligible for the pick.
+
+**Decision rule for the reader.** Eligible: `cct-s-v2-global-model` and `cct-xs-v2-global-model`. An
+eligible reader is adopted when it clears the public half (done for both), rules 1 and 2 and rule 5. If
+both clear, the higher set P exact match is picked; if their paired interval includes 0, the higher
+batch-32 rate. If neither clears, or rule 1 fails, today's reader stays and lane T1 is not run. Licence
+rule: the code is MIT and the weights' training data are not stated, so an adopted reader is an opt-in
+`text_recognizer` choice and today's reader stays the default until the owner clears the weights' terms.
+
 ## Results
 
 Measured 20 November 2026 on the OpenALPR end-to-end set (444 plates), run once; today's reader through the

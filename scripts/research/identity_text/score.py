@@ -9,6 +9,7 @@ Pure functions (offline unit tests in ``tests/research_scripts/test_identity_tex
 from __future__ import annotations
 
 import json
+import math
 import random
 import re
 from dataclasses import dataclass
@@ -32,6 +33,14 @@ TIER_NONE = 'none'
 CONFUSABLES: Mapping[str, str] = {'O': '0', 'I': '1', 'B': '8', 'S': '5', 'Z': '2'}
 MIN_GROUP = 3
 MIN_GROUPS_MEASURED = 30
+# Set P reference check (registered): the share of the public crops the reference keeps and its exact match.
+REFERENCE_MIN_KEPT_SHARE = 0.80
+REFERENCE_MIN_EXACT = 0.97
+# The 0.99 lower bound needs 368 clean confident readings; at 30% coverage that is 1,227 agreed boxes.
+TIER_MIN_CLEAN_CONFIDENT = 368
+TIER_MIN_COVERAGE = 0.30
+TIER_MIN_BOXES = math.ceil(TIER_MIN_CLEAN_CONFIDENT / TIER_MIN_COVERAGE)
+BURST_MIN_FRAMES = 3
 # A string that may sit in a score file: an identifier (reader, set, tier names). A plate is upper case.
 _SAFE_STRING = re.compile(r'^[a-z][a-z0-9_.\-/ ]*$')
 
@@ -173,6 +182,62 @@ def same_plate_groups(
 
 def vote_measurable(n_groups: int, threshold: int = MIN_GROUPS_MEASURED) -> bool:
     return n_groups >= threshold
+
+
+def reference_check(n_public: int, n_kept: int, n_exact: int) -> dict[str, Any]:
+    """Rule 1 of the set P amendment: the reference keeps at least 80% of the public crops and its
+    agreed texts match the human texts at least 0.97. ``used`` is false when either fails."""
+    kept_share = n_kept / n_public if n_public else 0.0
+    exact = n_exact / n_kept if n_kept else 0.0
+    return {
+        'n_public': n_public,
+        'n_kept': n_kept,
+        'n_exact': n_exact,
+        'kept_share': kept_share,
+        'exact': exact,
+        'used': n_kept > 0
+        and kept_share >= REFERENCE_MIN_KEPT_SHARE
+        and exact >= REFERENCE_MIN_EXACT,
+    }
+
+
+def tier_status(n_boxes: int, bar_met: bool) -> str:
+    """``not_shown`` when the part has fewer agreed boxes than the registered arithmetic needs."""
+    if n_boxes < TIER_MIN_BOXES:
+        return 'not_shown'
+    return 'met' if bar_met else 'missed'
+
+
+def agreement_count(a: Sequence[str], b: Sequence[str]) -> int:
+    """Boxes where two readers give the same non-empty text (an empty pair does not agree)."""
+    return sum(1 for x, y in zip(a, b, strict=True) if x and x == y)
+
+
+def all_agree_count(readings: Sequence[Sequence[str]]) -> int:
+    """Boxes where every reader gives the same non-empty text."""
+    return sum(1 for texts in zip(*readings, strict=True) if texts[0] and len(set(texts)) == 1)
+
+
+def burst_consistency(windows: Sequence[Sequence[str]]) -> dict[str, Any]:
+    """Per window (one reading per frame; at least 3 frames are used): the share of frames equal to the
+    most common non-empty reading (an empty frame counts against), and whether all frames agree."""
+    shares: list[float] = []
+    agree = 0
+    for frames in windows:
+        if len(frames) < BURST_MIN_FRAMES:
+            continue
+        counts: dict[str, int] = {}
+        for text in frames:
+            if text:
+                counts[text] = counts.get(text, 0) + 1
+        top = max(counts.values(), default=0)
+        shares.append(top / len(frames))
+        agree += int(top == len(frames))
+    return {
+        'n_windows': len(shares),
+        'mean_share': sum(shares) / len(shares) if shares else float('nan'),
+        'all_agree_share': agree / len(shares) if shares else float('nan'),
+    }
 
 
 def assert_no_plate_strings(obj: Any, _path: str = '$') -> None:

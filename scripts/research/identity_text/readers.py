@@ -1,4 +1,6 @@
-"""The two readers of run R7: today's text reader (through the running stack) and the dedicated plate reader.
+"""The readers of run R7: today's text reader (through the running stack), the dedicated plate reader and
+two VLM evidence readers (vLLM's OpenAI-compatible ``/v1/chat/completions``,
+https://docs.vllm.ai/en/latest/serving/openai_compatible_server.html).
 
 Today's reader is the product's path: ``POST /ocr/predict`` (``src/routers/ocr.py``) returns every text line
 of the crop, and the product's dominant-text selection (``scripts/research/identity_text/product.py`` loads
@@ -10,6 +12,8 @@ a line score only (``conf_kind`` = ``line_score``). The dedicated reader is ``fa
 
 from __future__ import annotations
 
+import base64
+import math
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -29,6 +33,19 @@ CONF_LINE_SCORE = 'line_score'
 MIN_CROP_HEIGHT = 56  # the plate profile's text_crop_min_height
 REQUEST_TIMEOUT_S = 30.0
 DEDICATED_MODELS = ('cct-s-v2-global-model', 'cct-xs-v2-global-model')
+CONF_KIND_VLM = 'token_min'
+VLM_MAX_TOKENS = 32
+# reader id -> how its answer is parsed ("whole": the answer is one plate string; "lines": the longest
+# plate-length line wins) and its request extras
+VLM_STYLES = {'gemma-4-e4b': 'whole', 'paddleocr-vl-1.5': 'lines'}
+VLM_PROMPTS = {
+    'gemma-4-e4b': (
+        'Read the vehicle registration plate in this image. Answer with only its characters, '
+        'A to Z and 0 to 9, top line first, no spaces. If no plate text can be read, answer NONE.'
+    ),
+    'paddleocr-vl-1.5': 'OCR:',
+}
+VLM_NO_THINKING = {'gemma-4-e4b': {'enable_thinking': False}}
 
 
 @dataclass(frozen=True)
@@ -87,6 +104,80 @@ class StackReader:
         return ReaderOutput(
             text, reading.confidence, reading.confidence_mean, None, CONF_LINE_SCORE
         )
+
+    def read_batch(self, crops: Sequence[np.ndarray]) -> list[ReaderOutput]:
+        """One request per crop: the route takes one image, so a batch is a sequential loop (throughput row)."""
+        return [self.read(c) for c in crops]
+
+
+def parse_vlm_text(raw: str, style: str, len_min: int, len_max: int) -> str:
+    """A VLM answer as a ``text_norm`` reading, ``''`` for none.
+
+    ``whole``: ``NONE`` is no reading, else the normalised answer when its length is inside the plate
+    profile's range. ``lines``: each line is normalised, lines outside the range are dropped and the
+    longest remaining line wins (the first on a tie)."""
+    if style == 'whole':
+        if raw.strip().upper() == 'NONE':
+            return ''
+        candidates = [product.normalize(raw)]
+    elif style == 'lines':
+        candidates = [product.normalize(line) for line in raw.splitlines()]
+    else:
+        raise ValueError(f'unknown parse style {style}')
+    kept = [c for c in candidates if len_min <= len(c) <= len_max]
+    return max(kept, key=len, default='')
+
+
+class VlmReader:
+    """A VLM served by vLLM reads one crop per request (temperature 0, ``VLM_MAX_TOKENS`` tokens, logprobs
+    on). The confidence is the lowest token probability (``token_min``): not comparable with the other
+    readers' confidences, so no tier is fitted on it."""
+
+    def __init__(self, base_url: str, model: str, client: httpx.Client | None = None) -> None:
+        if model not in VLM_STYLES:
+            raise ValueError(f'unknown VLM reader {model}')
+        self.name = model
+        self._url = base_url.rstrip('/') + '/v1/chat/completions'
+        self._client = client or httpx.Client(timeout=REQUEST_TIMEOUT_S)
+        cfg = product.dominant_config()
+        self._len = (cfg.len_min, cfg.len_max)
+
+    def read(self, crop: np.ndarray) -> ReaderOutput:
+        ok, buf = cv2.imencode('.jpg', _upscale(crop), [cv2.IMWRITE_JPEG_QUALITY, 95])
+        if not ok:
+            raise ValueError('crop could not be encoded')
+        image = 'data:image/jpeg;base64,' + base64.b64encode(buf.tobytes()).decode()
+        body: dict[str, Any] = {
+            'model': self.name,
+            'messages': [
+                {
+                    'role': 'user',
+                    'content': [
+                        {'type': 'image_url', 'image_url': {'url': image}},
+                        {'type': 'text', 'text': VLM_PROMPTS[self.name]},
+                    ],
+                }
+            ],
+            'temperature': 0,
+            'max_tokens': VLM_MAX_TOKENS,
+            'logprobs': True,
+        }
+        if self.name in VLM_NO_THINKING:
+            body['chat_template_kwargs'] = VLM_NO_THINKING[self.name]
+        resp = self._client.post(self._url, json=body)
+        resp.raise_for_status()
+        choice = resp.json()['choices'][0]
+        text = parse_vlm_text(
+            choice['message'].get('content') or '', VLM_STYLES[self.name], *self._len
+        )
+        probs = [
+            math.exp(t['logprob']) for t in (choice.get('logprobs') or {}).get('content') or []
+        ]
+        if not text:
+            return ReaderOutput('', None, None, None, CONF_KIND_VLM)
+        if not probs:
+            raise ValueError('the server returned no token log-probabilities: refused')
+        return ReaderOutput(text, min(probs), sum(probs) / len(probs), None, CONF_KIND_VLM)
 
 
 class DedicatedReader:

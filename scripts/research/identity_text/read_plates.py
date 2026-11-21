@@ -2,12 +2,13 @@
 
     python -I read_plates.py openalpr <dataset_root> <out_dir> --readers todays,cct-s-v2-global-model \\
         --stack http://localhost:4603 [--limit N] [--device cpu|cuda]
-    python -I read_plates.py setp <crops_dir> <out_dir> --truth settled.jsonl --readers ...
+    python -I read_plates.py setp <crops_dir> <out_dir> --readers ... [--vlm-url http://localhost:4622]
     python -I read_plates.py bench <dataset_root> <out_dir> --readers cct-s-v2-global-model --device cuda
 
 ``openalpr``: ``<dataset_root>/endtoend/{us,eu,br}/<photo>.txt`` holds one tab-separated row
 ``<photo>  x  y  w  h  text`` (pixels); the plate box is cut from the photo. ``setp``: ``<crops_dir>`` holds
-``manifest.jsonl`` (rows ``{"ref", "file", "taken_utc"}``) written by ``cut_setp_plates.py`` and the crops.
+``manifest.jsonl`` (rows ``{"ref", "file", "taken_utc"}``) written by ``detect_setp_plates.py`` and the crops;
+the set P readings carry no truth (the reference is applied by ``evaluate.py``). A VLM reader needs ``--vlm-url``.
 Predictions and truths (they hold plate strings) go only under ``artifacts_local/research/R7/``; nothing
 here prints a plate string.
 """
@@ -103,30 +104,27 @@ def load_openalpr(root: Path, limit: int | None = None) -> list[Item]:
     return items
 
 
-def load_setp(crops_dir: Path, truth_file: Path | None) -> list[Item]:
-    truth: dict[str, str] = {}
-    if truth_file is not None:
-        for line in truth_file.read_text().splitlines():
-            row = json.loads(line)
-            if row.get('legible', True) and row['text']:
-                truth[row['ref']] = product.normalize(row['text'])
+def load_setp(crops_dir: Path) -> list[Item]:
+    """Every crop of the manifest, without truth (the two-model reference is applied by ``evaluate.py``)."""
     items = []
     for line in (crops_dir / 'manifest.jsonl').read_text().splitlines():
         row = json.loads(line)
-        if truth_file is not None and row['ref'] not in truth:
-            continue
         crop = cv2.imread(str(crops_dir / row['file']))
         if crop is None:
             raise ValueError('unreadable crop')
-        items.append(Item(row['ref'], None, crop, truth.get(row['ref'])))
+        items.append(Item(row['ref'], None, crop, None))
     return items
 
 
-def make_reader(name: str, stack: str | None, device: str) -> Any:
+def make_reader(name: str, stack: str | None, device: str, vlm_url: str | None = None) -> Any:
     if name == TODAYS:
         if not stack:
             raise ValueError("today's reader needs --stack (the running API's base URL)")
         return readers.StackReader(stack)
+    if name in readers.VLM_STYLES:
+        if not vlm_url:
+            raise ValueError(f'{name} needs --vlm-url (the running vLLM server)')
+        return readers.VlmReader(vlm_url, name)
     return readers.DedicatedReader(name, device)
 
 
@@ -172,17 +170,16 @@ def bench(reader: Any, items: Sequence[Item], batch: int) -> dict[str, float | i
 
 def run_predictions(args: argparse.Namespace) -> None:
     out = Path(args.out)
-    items = (
-        load_openalpr(Path(args.root), args.limit)
-        if args.mode == 'openalpr'
-        else load_setp(Path(args.root), Path(args.truth) if args.truth else None)
-    )
-    truths = [{'id': it.id, 'region': it.region, 'truth': it.truth} for it in items]
-    print(
-        f'items {len(items)} truth sha256 {write_jsonl(out / f"truth_{args.mode}.jsonl", truths)[:16]}'
-    )
+    if args.mode == 'openalpr':
+        items = load_openalpr(Path(args.root), args.limit)
+        truths = [{'id': it.id, 'region': it.region, 'truth': it.truth} for it in items]
+        digest = write_jsonl(out / 'truth_openalpr.jsonl', truths)
+        print(f'items {len(items)} truth sha256 {digest[:16]}')
+    else:
+        items = _evenly(load_setp(Path(args.root)), args.limit)
+        print(f'items {len(items)}')
     for name in args.readers.split(','):
-        reader = make_reader(name, args.stack, args.device)
+        reader = make_reader(name, args.stack, args.device, args.vlm_url)
         rows = [
             {
                 'id': it.id,
@@ -205,7 +202,7 @@ def run_bench(args: argparse.Namespace) -> None:
     items = load_openalpr(Path(args.root), 200)
     rows: list[dict[str, Any]] = []
     for name in args.readers.split(','):
-        reader = make_reader(name, None, args.device)
+        reader = make_reader(name, args.stack, args.device)
         rows.extend(
             {'reader': name, 'device': args.device, 'rep': rep, **bench(reader, items, batch)}
             for batch in BENCH_BATCHES
@@ -227,9 +224,13 @@ def main(argv: Sequence[str] | None = None) -> None:
     )
     ap.add_argument('--device', choices=['cpu', 'cuda'], default='cpu')
     ap.add_argument(
+        '--vlm-url',
+        default=None,
+        help='vLLM base URL for the VLM readers, e.g. http://localhost:4622',
+    )
+    ap.add_argument(
         '--limit', type=int, default=None, help='evenly spaced subset (dry run: at most 50)'
     )
-    ap.add_argument('--truth', default=None, help='setp: the settled transcription file')
     args = ap.parse_args(argv)
     (run_bench if args.mode == 'bench' else run_predictions)(args)
 
