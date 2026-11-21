@@ -222,7 +222,7 @@
             {/if}
             <Icon name="keyword" size={16} class="shrink-0 text-fg-3" />
             <a
-              class="min-w-0 flex-1 truncate text-body text-fg-1 hover:underline"
+              class="inline-flex min-h-6 min-w-0 flex-1 items-center truncate text-body text-fg-1 hover:underline max-md:min-h-11"
               href={resolve(photosHref(k) as '/')}
               title={k.path}
               data-testid="keyword-link">{k.name}</a
@@ -232,7 +232,7 @@
               data-testid="keyword-count">{plural(k.count, 'photo')}</span
             >
             <Menu
-              label="Actions for {k.name}"
+              label="Edit"
               items={menuOf(k)}
               align="end"
               triggerTestid="keyword-menu"

@@ -127,7 +127,8 @@ def test_saving_a_new_smart_album_sends_the_rule_and_opens_it(stub, page, app_ur
     editor = _editor(page, app_url)
     editor.get_by_test_id('smart-album-title').fill('Favourites of 2019')
     editor.get_by_text('Saved search').click()
-    editor.get_by_test_id('smart-album-pinned').check()
+    editor.get_by_test_id('smart-album-pinned').click()
+    expect(editor.get_by_test_id('smart-album-pinned')).to_have_attribute('aria-pressed', 'true')
     editor.get_by_test_id('save-smart-album').click()
     expect(page.get_by_role('heading', level=1)).to_have_text(
         'Favourites of 2019', timeout=ACTION_TIMEOUT_MS

@@ -24,6 +24,7 @@
     saveSmartAlbum,
   } from '$lib/api_libraryCollections';
   import { plural } from '$lib/format/plural';
+  import { placeholderUrl } from '$lib/library/placeholder';
   import RuleGroupView from './RuleGroupView.svelte';
   import { emptyRule, isComplete } from './ruleModel';
 
@@ -150,10 +151,13 @@
         { value: 'saved_search', label: 'Saved search' },
       ]}
     />
-    <label class="flex items-center gap-2 text-body text-fg-1">
-      <input type="checkbox" bind:checked={pinned} data-testid="smart-album-pinned" />
-      Pin this album
-    </label>
+    <Button
+      icon={pinned ? 'circle-check' : 'circle'}
+      aria-pressed={pinned}
+      title="A pinned album comes first in the list"
+      onclick={() => (pinned = !pinned)}
+      data-testid="smart-album-pinned">Pin this album</Button
+    >
   </div>
 
   <section aria-labelledby="rule-heading" class="flex flex-col gap-2">
@@ -203,7 +207,10 @@
                 src={resolveApiUrl(p.thumbnail_url)}
                 alt={p.alt}
                 loading="lazy"
-                class="size-16 rounded-control bg-surface-2 object-cover"
+                class="size-16 rounded-control bg-surface-2 bg-cover bg-center object-cover"
+                style:background-image={placeholderUrl(p.thumbhash)
+                  ? `url(${placeholderUrl(p.thumbhash)})`
+                  : undefined}
               />
             </li>
           {/each}
