@@ -172,3 +172,37 @@ def test_the_vector_digest_reads_the_table_name_the_catalog_stores() -> None:
     assert 's.vector_table' in names_query
     assert "'vec.v'" not in names_query
     assert 'FROM vec.v1_i_pe_core_v1 t' in conn.statements[1]
+
+
+def test_the_seed_adds_region_boxes_in_every_state_and_a_second_box_on_one_item_in_four() -> None:
+    boxes = [seed.plan_boxes(n) for n in range(400)]
+    assert all(b[0][0] == 'b0' for b in boxes)
+    assert sum(len(b) == 2 for b in boxes) == 100
+    states = {state for item in boxes for _id, state, _det in item}
+    assert states == {'proposed', 'accepted', 'rejected', 'false_positive'}
+    assert {det for item in boxes for _id, _state, det in item} == set(seed.BOX_DETECTORS)
+    assert seed.seed_region_boxes in seed.SEED_FUNCTIONS
+
+
+def test_the_seed_reads_one_box_in_five_and_one_line_in_three() -> None:
+    assert sum(seed.plan_box_text(n) is not None for n in range(300)) == 60
+    assert sum(seed.plan_line_text(n) is not None for n in range(300)) == 100
+    assert seed.plan_line_text(3) == seed.plan_line_text(3).upper()  # a search token is upper case
+    assert ' ' not in seed.plan_line_text(3)
+
+
+def test_the_gate_runs_only_the_listed_files_that_read_the_seeded_project(tmp_path: Path) -> None:
+    (tmp_path / 'reads.py').write_text("SEED = os.environ.get('OP_CH2_SEED_PROJECT')\n")
+    (tmp_path / 'via_support.py').write_text('project = seeded_project(conn)\n')
+    (tmp_path / 'own_data.py').write_text('project = new_project(conn)\n')
+    files = ['reads.py', 'via_support.py', 'own_data.py']
+    assert seed.seed_readers(files, tmp_path) == ['reads.py', 'via_support.py']
+
+
+def test_the_two_files_that_read_the_seed_are_listed_and_picked_up() -> None:
+    listed = seed.read_plan_tests()
+    readers = seed.seed_readers(listed)
+    for name in ('tests/db/test_item_text_words.py', 'tests/db/test_region_row_pages.py'):
+        assert name in listed
+        assert name in readers
+    assert 'tests/db/test_review_queue.py' not in readers  # builds its own data

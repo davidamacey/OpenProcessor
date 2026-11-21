@@ -59,9 +59,10 @@ if wanted load; then
 fi
 
 if wanted plans; then
-    echo "== plan tests at the seeded size"
+    echo "== plan tests at the seeded size (the files of ch2_plan_tests.txt that read the seeded project)"
     [[ -n "${OP_TEST_DATABASE_URL:-}" ]] || die "the plans part needs OP_TEST_DATABASE_URL (the seeded server)"
-    mapfile -t FILES < <("$PYTHON" "$HERE/ch2_seed_rows.py" --list-plan-tests)
+    mapfile -t FILES < <("$PYTHON" "$HERE/ch2_seed_rows.py" --list-seed-tests)
+    [[ "${#FILES[@]}" -gt 0 ]] || die "no listed plan-test file reads the seeded project"
     for f in "${FILES[@]}"; do
         [[ -f "$ROOT/$f" ]] || { echo "error: $f is listed in ch2_plan_tests.txt but missing" >&2; exit 1; }
     done

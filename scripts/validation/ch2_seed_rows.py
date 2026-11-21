@@ -8,9 +8,11 @@ are then filled by the product's own code: ``rebuild_states`` (``src/services/re
 
 Per item ``i`` (see :func:`plan_item`): the detector is one of two analysers (half each); one item in two has a
 ``vlm`` class opinion; one in ten a human ``class_set`` claim; one in a hundred a human ``excluded`` claim with
-the reason ``left_out_of_training``; a third of the photos have a capture row with a position. The vector
+the reason ``left_out_of_training``; every photo has a capture row, a third of them with a position. The vector
 table of one space holds a vector for every item (the pool of 4096 distinct vectors is reused: the gate's
-plan tests look at plans and counts, not at nearest neighbours).
+plan tests look at plans and counts, not at nearest neighbours). :func:`seed_region_boxes` adds the region
+stage's rows: one box per item and a second on one item in four (all four box states), an OCR reading on
+one box in five, and an OCR line (with its word copy) on one item in three.
 
 Usage:
 
@@ -60,7 +62,8 @@ EPOCH: Final = datetime(2020, 1, 1, tzinfo=UTC).replace(
 )  # the capture columns are naive
 COUNT_TABLES: Final = (
     'photos', 'items', 'detections', 'class_opinions', 'claims', 'photo_capture',
-    'item_state', 'box_state', 'sum_items', 'sum_review', 'photo_counts',
+    'item_state', 'region_boxes', 'box_texts', 'box_state', 'text_lines', 'sum_items', 'sum_review',
+    'photo_counts',
 )  # fmt: skip
 
 
@@ -121,6 +124,18 @@ def read_plan_tests(path: Path = PLAN_TESTS_FILE) -> list[str]:
             raise GateScriptError(f'{where}: {name!r} is listed twice')
         seen.add(name)
     return lines
+
+
+SEED_MARKERS: Final = ('OP_CH2_SEED_PROJECT', 'seeded_project')
+"""What a test file names when it reads the seeded project (directly, or through ``_item_read_support``)."""
+
+
+def seed_readers(files: Sequence[str], root: Path = REPO_ROOT) -> list[str]:
+    """The files of ``files`` that read the seeded project. The others build their own data at their own
+    size, so running them in the gate repeats the wave sweep and proves nothing the sweep does not."""
+    return [
+        f for f in files if any(m in (root / f).read_text(encoding='utf-8') for m in SEED_MARKERS)
+    ]
 
 
 def require_project(value: str | None) -> str:
@@ -389,7 +404,88 @@ def seed_vectors(ctx: SeedContext) -> None:
     conn.commit()
 
 
-SEED_FUNCTIONS: Final[tuple[Callable[[SeedContext], None], ...]] = (seed_vectors,)
+BOX_STATE_CYCLE: Final = (
+    'proposed', 'accepted', 'accepted', 'accepted', 'accepted', 'accepted',
+    'rejected', 'rejected', 'rejected', 'false_positive',
+)  # fmt: skip
+BOX_DETECTORS: Final = ('det_a', 'det_b', 'det_c')
+
+
+def plan_boxes(n: int) -> list[tuple[str, str, str]]:
+    """``(box id, state, detector)`` of each region box of item ``n`` (0-based): ``b0`` always, ``b1`` on
+    one item in four; states and detectors cycle so every page of every state exists at size."""
+    count = 2 if n % 4 == 0 else 1
+    return [
+        (f'b{o}', BOX_STATE_CYCLE[(n + o) % len(BOX_STATE_CYCLE)], BOX_DETECTORS[(n + o) % 3])
+        for o in range(count)
+    ]
+
+
+def plan_box_text(n: int) -> str | None:
+    """The OCR reading of box ``b0`` of item ``n``: one box in five has one."""
+    return f'CH{n:07d}' if n % 5 == 0 else None
+
+
+def plan_line_text(n: int) -> str | None:
+    """The OCR line of item ``n`` (one word, upper case, as its search token is): one item in three."""
+    return f'ST{n:07d}' if n % 3 == 0 else None
+
+
+def seed_region_boxes(ctx: SeedContext) -> None:
+    """Region boxes, box readings and OCR lines of the items, in batches (``seed_core`` wrote none).
+
+    ``rebuild_states`` folds the boxes and readings into ``box_state`` and ``txt.item_box_text``. The word
+    copy ``txt.item_line_text`` is written here beside the ``text_lines`` it summarises: the product fills
+    it through ``txt.put_line_text`` under a project scope, which a bulk load at this size does not need.
+    """
+    conn = ctx.conn
+    analyser = _analyser(conn, 'ch2-second')
+    for start in range(0, len(ctx.item_keys), BATCH):
+        keys = ctx.item_keys[start : start + BATCH]
+        copy_rows(
+            conn, 'region_boxes',
+            ('project_id', 'item_key', 'box_id', 'analyser_id', 'region_seq', 'bbox', 'state', 'score',
+             'detector', 'detector_version', 'source'),
+            (
+                (ctx.project, key, box_id, analyser, 0, BOX, state, 0.5 + (start + n) % 50 / 100,
+                 detector, '1', 'ch2-seed')
+                for n, key in enumerate(keys, start)
+                for box_id, state, detector in plan_boxes(n)
+            ),
+        )  # fmt: skip
+        b0 = dict(conn.execute(
+            "SELECT item_key, box_key FROM region_boxes WHERE project_id = %s AND box_id = 'b0' "
+            'AND item_key = ANY(%s)', (ctx.project, keys),
+        ).fetchall())  # fmt: skip
+        copy_rows(
+            conn, 'box_texts', ('box_key', 'project_id', 'reader', 'analyser_id', 'text', 'text_raw'),
+            (
+                (b0[key], ctx.project, 'ocr', analyser, text, text)
+                for n, key in enumerate(keys, start)
+                if (text := plan_box_text(n))
+            ),
+        )  # fmt: skip
+        photos = dict(conn.execute(
+            'SELECT item_key, photo_key FROM items WHERE project_id = %s AND item_key = ANY(%s)',
+            (ctx.project, keys),
+        ).fetchall())  # fmt: skip
+        lines = [(key, plan_line_text(n)) for n, key in enumerate(keys, start) if plan_line_text(n)]
+        copy_rows(
+            conn, 'text_lines',
+            ('project_id', 'photo_key', 'item_key', 'analyser_id', 'seq', 'text', 'text_raw', 'box_norm'),
+            ((ctx.project, photos[key], key, analyser, 0, text, text, BOX) for key, text in lines),
+        )  # fmt: skip
+        copy_rows(
+            conn, 'txt.item_line_text', ('item_key', 'project_id', 'words'),
+            ((key, ctx.project, text) for key, text in lines),
+        )  # fmt: skip
+        conn.commit()
+        sys.stderr.write(
+            f'region boxes {min(start + BATCH, len(ctx.item_keys))}/{len(ctx.item_keys)}\n'
+        )
+
+
+SEED_FUNCTIONS: Final[tuple[Callable[[SeedContext], None], ...]] = (seed_vectors, seed_region_boxes)
 """Run after :func:`seed_core`, in this order."""
 
 
@@ -403,6 +499,35 @@ async def project_session(project: uuid.UUID) -> AsyncIterator[Any]:
 
     async with async_session_factory()() as session, project_tx(session, project):
         yield session
+
+
+REGION_PROFILE_NAME: Final = 'ch2_text_regions'
+REGION_PROFILE_BODY: Final = {
+    'region_class_name': 'ch2_region',
+    'text_reader': 'ocr',
+    'text_charset': '[A-Z0-9]',
+    'text_uppercase': True,
+    'text_len_min': 2,
+    'text_len_max': 10,
+}
+"""A region profile that reads text: the other fields keep ``DetectionProfile``'s defaults."""
+
+
+async def activate_region_profile(project: uuid.UUID) -> None:
+    """Store and activate a region profile: the fold reads the stored box readings through the active
+    profile's text rules and refuses readings without one."""
+    from src.db.repos import config as config_repo
+    from src.db.session import async_session_factory, project_tx
+
+    async with async_session_factory()() as session, project_tx(session, project):
+        doc = await config_repo.save_config(
+            session, project_id=project, kind='region_profile', name=REGION_PROFILE_NAME,
+            body=dict(REGION_PROFILE_BODY), expected_revision=None,
+        )  # fmt: skip
+        await config_repo.activate(
+            session, project_id=project, axis='detection_profile', config_id=doc.id,
+            revision=doc.revision, expected_active=None,
+        )  # fmt: skip
 
 
 async def refold(project: uuid.UUID) -> Any:
@@ -446,6 +571,7 @@ async def seed(rows: int, slug: str, vector_dim: int) -> None:
             function(ctx)
 
     async def derive() -> tuple[Any, dict[int, int]]:
+        await activate_region_profile(project)
         return await refold(project), await settle(project)
 
     outcome, corrected = await run_with_engine(derive(), 'op-ch2-seed')
@@ -469,10 +595,18 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         '--list-plan-tests', action='store_true', help='print the validated plan-test list and exit'
     )
+    parser.add_argument(
+        '--list-seed-tests',
+        action='store_true',
+        help='print the files of that list which read the seeded project (what the gate runs) and exit',
+    )
     args = parser.parse_args(argv)
     try:
         if args.list_plan_tests:
             sys.stdout.write('\n'.join(read_plan_tests()) + '\n')
+            return 0
+        if args.list_seed_tests:
+            sys.stdout.write('\n'.join(seed_readers(read_plan_tests())) + '\n')
             return 0
         slug = require_project(args.project)
         if args.rows is None or args.rows < 1:
