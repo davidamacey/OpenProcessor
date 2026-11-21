@@ -21,7 +21,6 @@ src/services/curation/assist_loop/driver.py (create_task)	2	the assist-loop work
 src/services/curation/bulk_ingest/object_store.py (module container)	1	per-process object-store client handles keyed by event loop; connection pools are process-local
 src/services/curation/config_test_limits.py (module container)	1	per-process counter of concurrent config-test calls; a local throttle, not a shared quota
 src/services/curation/eval_datasets.py (module container)	1	per-process cache keyed by the dataset revision tuple
-src/services/curation/field_coverage.py (module container)	1	per-process cache with a TTL; coverage is advisory
 src/services/curation/index_bootstrap.py (module container)	1	per-process memo that an index exists; ensure-index is idempotent so a second process repeats it harmlessly
 src/services/curation/ingest_gpu_decode.py (module container)	1	per-process memo of a capability probe for this process GPU context
 src/services/curation/reprocess_images.py (create_task)	2	tasks owned by one running reprocess job and awaited before it returns (read-ahead and in-flight set)

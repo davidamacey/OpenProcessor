@@ -5,16 +5,20 @@ payload ever carries ``"axis": "region_profile"``."""
 
 from __future__ import annotations
 
+import uuid
 from typing import get_args
 
 import pytest
 
+from tests.curation.field_coverage_fakes import install
+
 
 @pytest.mark.asyncio
-async def test_methods_axes_ids_are_the_config_axis_ids() -> None:
+async def test_methods_axes_ids_are_the_config_axis_ids(monkeypatch: pytest.MonkeyPatch) -> None:
     from src.services.curation.strategy_registry import get_registry
 
-    registry = await get_registry(None)
+    install(monkeypatch)
+    registry = await get_registry(None, uuid.uuid4())  # type: ignore[arg-type]
     served_axis_ids = {a['axis'] for a in registry['axes']}
     assert 'region_profile' not in served_axis_ids
     assert {'prompt_pack', 'detection_profile', 'vlm'} <= served_axis_ids

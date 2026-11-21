@@ -17,24 +17,17 @@ from config_store.memory_settings import install, revision_aware
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from tests.curation.field_coverage_fakes import bind_app
+
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
 
-class _EmptyCoverageOpenSearch:
-    """Answers the field-coverage ``_search`` with no aggregations: every coverage is unknown,
-    which the PUT validation lets through."""
-
-    async def search(self, **_kw: object) -> dict[str, object]:
-        return {}
-
-
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch, memory_settings) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
-    fake_os = _EmptyCoverageOpenSearch()
     monkeypatch.setattr(
         'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
     )
@@ -42,10 +35,10 @@ def app_client(monkeypatch: pytest.MonkeyPatch, memory_settings) -> TestClient:
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
-    client = revision_aware(TestClient(app))
-    client.fake_os = fake_os
-    return client
+    bind_app(
+        app, monkeypatch
+    )  # no field is counted: every coverage is unknown, which the PUT lets through
+    return revision_aware(TestClient(app))
 
 
 def test_get_with_no_doc_yet_returns_empty_defaults(app_client: TestClient) -> None:
@@ -163,9 +156,7 @@ def app_client_config_store(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     ``get``/``index``/``search`` calls, needed now that
     ``detection_profile``/``prompt_pack`` PUTs delegate to
     ``store.activate_axis``."""
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
-
-    fake_os = _EmptyCoverageOpenSearch()
+    from src.routers.curation import router as curation_router
 
     # `PUT /settings` now runs the same
     # `for_activation` validation `POST /{name}/activate` runs, so a
@@ -193,11 +184,9 @@ def app_client_config_store(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
+    bind_app(app, monkeypatch)
     install(monkeypatch)
-    client = revision_aware(TestClient(app))
-    client.fake_os = fake_os
-    return client
+    return revision_aware(TestClient(app))
 
 
 @pytest.fixture(autouse=True)

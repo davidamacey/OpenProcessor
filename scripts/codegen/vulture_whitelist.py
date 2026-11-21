@@ -77,7 +77,6 @@ _.ocr_error  # serialised to the wire or the job file by asdict/model_dump
 
 # Test seams and oracles: production code whose only caller is the named test. Each has a
 # non-test reason to exist (state reset, a contract table the plan requires), so it stays.
-_._reset_field_coverage_cache  # src/services/curation/field_coverage.py; called by tests/curation/test_config_store_settings_bridge.py to clear the module cache
 _._reset_registry_for_tests  # src/services/detection/profile_registry.py; called by tests/conftest.py and the profile-registry tests to clear the registry
 _.set_project_registry  # src/services/projects/registry.py; called by tests/conftest.py and the project tests to install the registry they need
 _.reset_reachability_cache  # src/services/resource_links.py; called by tests/curation/test_resource_links.py to clear the cache

@@ -40007,6 +40007,7 @@
                 "type": "null"
               }
             ],
+            "description": "0 when no item of the project carries `requires_field`; null when some item does or the record does not count the field (a client hides an entry only on 0).",
             "title": "Field Coverage"
           },
           "field_coverage_total": {
@@ -40018,6 +40019,7 @@
                 "type": "null"
               }
             ],
+            "description": "The project's exact item total; null for an entry with no `requires_field`.",
             "title": "Field Coverage Total"
           },
           "id": {
@@ -62679,7 +62681,7 @@
     },
     "/curation/projects/{project}/methods": {
       "get": {
-        "description": "Every strategy across every axis (score / sort / overlay),\nplus the feature flags that gated each entry's status and a real\n``field_coverage`` (exists-count) / ``field_coverage_total`` (pool\nsize) per entry that declares a ``requires_field``. Frontend renders\nonly ``stable``/``experimental`` entries; ``shadow``/``disabled`` are\ncomputed+logged (or not computed at all) but never offered as a\n``?sort=`` value. Frontend also hides an entry whose ``field_coverage``\nis exactly ``0`` (genuinely inert — no data has ever been backfilled)\nwhile still showing one whose coverage is ``None`` (unknown, e.g. a\ntransient OpenSearch failure) — see ``StrategyBar.svelte``'s\n``hasFieldCoverage``.",
+        "description": "Every strategy across every axis (score / sort / overlay),\nplus the feature flags that gated each entry's status and, per entry\nthat declares a ``requires_field``, a ``field_coverage`` (``0`` when no\nitem of the project carries the field, else ``null``) and the\n``field_coverage_total`` (the project's item total). Frontend renders\nonly ``stable``/``experimental`` entries; ``shadow``/``disabled`` are\ncomputed+logged (or not computed at all) but never offered as a\n``?sort=`` value. Frontend also hides an entry whose ``field_coverage``\nis exactly ``0`` (genuinely inert — no data has ever been backfilled)\nwhile still showing one whose coverage is ``null`` — see\n``StrategyBar.svelte``'s ``hasFieldCoverage``.",
         "operationId": "get_methods_curation_projects__project__methods_get",
         "parameters": [
           {

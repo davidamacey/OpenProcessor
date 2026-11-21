@@ -14,32 +14,21 @@ real endpoints' omitted-param resolution from the settings document.
 
 from __future__ import annotations
 
-from typing import Any
+import uuid
 from unittest.mock import AsyncMock
 
 import pytest
 from config_store.memory_settings import revision_aware
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from opensearchpy.exceptions import OpenSearchException
 
-
-class _Client(TestClient):
-    """The test client with the fakes its fixture hangs on it."""
-
-    fake_os: Any
-
-
-class _UnreachableOpenSearch:
-    async def search(self, **_: object) -> dict:
-        raise OpenSearchException('down')
+from tests.curation.field_coverage_fakes import bind_app
 
 
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch, memory_settings) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
-    fake_os = _UnreachableOpenSearch()
     monkeypatch.setattr(
         'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
     )
@@ -47,15 +36,13 @@ def app_client(monkeypatch: pytest.MonkeyPatch, memory_settings) -> TestClient:
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
-    client = revision_aware(_Client(app))
-    client.fake_os = fake_os
-    return client
+    bind_app(app, monkeypatch)
+    return revision_aware(TestClient(app))
 
 
 @pytest.mark.asyncio
 async def test_put_new_sort_default_flips_methods_but_never_overrides_a_tab_default(
-    app_client: _Client,
+    app_client: TestClient,
 ) -> None:
     """Setting a shared 'sort' default (a) flips GET /methods's default flag
     and (b) is what a tab *without* its own default sorts by — but a tab's
@@ -74,11 +61,17 @@ async def test_put_new_sort_default_flips_methods_but_never_overrides_a_tab_defa
     assert sort_entries['atypicality']['default'] is False
 
     _clause, applied, _ = await review_sorts.build_sort(
-        None, tab='to_label', opensearch=app_client.fake_os
+        None,
+        tab='to_label',
+        session=None,  # type: ignore[arg-type]
+        project_id=uuid.uuid4(),
     )
     assert applied == 'detector_confidence:desc'
     _clause, applied, _ = await review_sorts.build_sort(
-        None, tab='new_class_proposals', opensearch=app_client.fake_os
+        None,
+        tab='new_class_proposals',
+        session=None,  # type: ignore[arg-type]
+        project_id=uuid.uuid4(),
     )
     assert applied == 'uncertainty_entropy'
 

@@ -461,7 +461,6 @@ def _bind_real_keymap_functions() -> None:
 # project, but every unit test binds the same ``default`` record, so a cache
 # one test fills would answer the next test's first request.
 _PROCESS_CACHES = (
-    ('src.services.curation.field_coverage', '_COVERAGE_CACHE'),
     ('src.services.curation.diverse_order', '_ORDER_CACHE'),
     ('src.services.curation.clustering.outliers', '_CACHE'),
     ('src.services.curation.settings_store', '_cache'),

@@ -3,29 +3,29 @@ documented fallback, any other error is a bug and propagates."""
 
 from __future__ import annotations
 
+import uuid
 from typing import Any, cast
 
 import pytest
 
 from src.services.curation import field_coverage
-
-
-class _FailingOpenSearch:
-    def __init__(self, exc: Exception) -> None:
-        self._exc = exc
-
-    async def count(self, **_: Any) -> dict[str, Any]:
-        raise self._exc
-
-    async def search(self, **_: Any) -> dict[str, Any]:
-        raise self._exc
+from tests.curation.field_coverage_fakes import install
 
 
 @pytest.mark.asyncio
-async def test_field_coverage_propagates_a_programming_error() -> None:
-    field_coverage.invalidate_field_coverage()
+async def test_field_coverage_propagates_a_programming_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    install(monkeypatch)
+
+    async def bug(*_: Any, **__: Any) -> None:
+        raise TypeError('bug')
+
+    monkeypatch.setattr(field_coverage, 'fields_present', bug)
     with pytest.raises(TypeError):
-        await field_coverage.field_coverage(_FailingOpenSearch(TypeError('bug')), frozenset({'a'}))
+        await field_coverage.field_coverage(
+            cast('Any', None), uuid.uuid4(), frozenset({'cluster_score'})
+        )
 
 
 def test_pack_synonyms_fails_closed(monkeypatch: pytest.MonkeyPatch) -> None:

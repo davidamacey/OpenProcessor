@@ -8,7 +8,7 @@ in ``review_proposals.py`` and the raw-label aggregations in
 
 from __future__ import annotations
 
-from typing import Annotated, Any
+from typing import TYPE_CHECKING, Annotated, Any
 
 from fastapi import Depends, HTTPException, Path as PathParam, Query
 
@@ -17,7 +17,7 @@ from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter import FilterNotMovedError
 from src.domain.wire_ids import WireIdError, to_uuid
 from src.routers.curation._api_error import api_error
-from src.routers.curation._common import OpenSearchDep, router
+from src.routers.curation._common import router
 from src.routers.curation._cursor_params import CursorQ, cursor_refused
 from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.routers.curation._page_models import ReviewLocateResponse, ReviewQueuePage
@@ -49,6 +49,9 @@ from src.services.curation.review_tab_status import absent_queues, has_pending_a
 from src.services.curation.review_tabs import QUEUES, default_tab, review_tab_catalog
 from src.services.curation.wire import serialize_records
 
+
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
 
 _TAB_DESCRIPTION = 'One of: ' + ' | '.join(QUEUES)
 _NOT_A_QUEUE: dict[int | str, dict[str, Any]] = {404: {'model': ApiErrorResponse}}
@@ -104,10 +107,12 @@ def _queue(
 QueueDep = Annotated[str, Depends(_queue)]
 
 
-async def _order(tab: str, sort: str | None, opensearch: Any) -> tuple[str, str, str | None]:
+async def _order(tab: str, sort: str | None, session: AsyncSession) -> tuple[str, str, str | None]:
     """``(record sort id, applied id, fallback reason)`` of the sort asked for."""
     try:
-        return await review_sorts.build_sort(sort, tab=tab, opensearch=opensearch)
+        return await review_sorts.build_sort(
+            sort, tab=tab, session=session, project_id=current_project_id()
+        )
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
@@ -170,7 +175,6 @@ async def review_tabs(session: DbSessionDep, filters: ReviewFiltersDep) -> dict[
 )
 async def review_queue(
     tab: QueueDep,
-    opensearch: OpenSearchDep,
     session: DbSessionDep,
     filters: ReviewFiltersDep,
     cursor: CursorQ = None,
@@ -199,9 +203,9 @@ async def review_queue(
             # The off profile serves no queue, so nothing is hidden from it.
             'hidden': {'test_holdout': 0, 'excluded': 0, 'capped': False},
         }
-    order, applied, fallback = await _order(tab, sort, opensearch)
-    sort_options = await review_sorts.sort_options(tab, opensearch)
     project_id = current_project_id()
+    order, applied, fallback = await _order(tab, sort, session)
+    sort_options = await review_sorts.sort_options(tab, session, project_id)
     try:
         page = await review_page(
             session, project_id, tab, filters, order=order, cursor=cursor, limit=limit
@@ -247,7 +251,6 @@ async def review_queue(
 async def review_locate(
     tab: QueueDep,
     crop_id: Annotated[str, Query(description='The item to find.')],
-    opensearch: OpenSearchDep,
     session: DbSessionDep,
     filters: ReviewFiltersDep,
     sort: SortQ = None,
@@ -261,7 +264,7 @@ async def review_locate(
     right after it. Out of the queue: ``index`` and the cursors null and ``reason`` ``not_found``
     (no such item) or ``filtered_out``.
     """
-    order, applied, fallback = await _order(tab, sort, opensearch)
+    order, applied, fallback = await _order(tab, sort, session)
     out: dict[str, Any] = {
         'crop_id': crop_id,
         'in_queue': False,

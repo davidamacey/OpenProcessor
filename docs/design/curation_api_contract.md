@@ -386,6 +386,16 @@ so a combined request cannot leave a half-applied pairing. Errors:
 the endpoints use when a request omits the axis parameter. Setting a default
 changes server behavior, not only the display.
 
+Each `/methods` entry that names a `requires_field` carries `field_coverage` and
+`field_coverage_total`, read from the Postgres record on every request (no cache,
+so every worker agrees). `field_coverage` is `0` when no item of the project
+carries the field and `null` otherwise ("some items carry it, or the record does
+not count it": no index serves "has a value" for the region score or the VLM
+confidence); a client hides an entry only on `0`. `field_coverage_total` is the
+exact item total. `GET /review/{tab}`, `GET /review/{tab}/locate` and
+`PUT /settings` judge a sort the same way: a default whose field is confirmed
+empty falls back (with `sort_fallback_reason`) or is refused with `422`.
+
 ### Config vocabulary
 
 `GET /config/vocabulary` (`include_other_projects` optional) is the one place

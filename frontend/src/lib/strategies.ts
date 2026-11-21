@@ -69,32 +69,25 @@ export interface MethodInfoBase {
 
 export interface ReviewSortInfo extends MethodInfoBase {
   default?: boolean;
-  /** OpenSearch field this sort reads; used to grey out the option when
-   *  `field_coverage` is 0 (nothing has been backfilled yet). */
+  /** Item field this sort reads; used to grey out the option when
+   *  `field_coverage` is 0 (no item carries it yet). */
   requires_field?: string | null;
   /**
-   * Real count of pool docs that have `requires_field` populated
-   * (`strategy_registry.py`'s `_compute_field_coverage`, audit-remediation
-   * plan Phase 6 — CONFIRMED against the real backend, 2026-09-11: this is
-   * a raw exists-count, e.g. `124921`, NOT a `[0,1]` fraction as an earlier
-   * draft of this comment assumed before the real contract shipped).
-   * `null`/`undefined` means "unknown" (coverage wasn't computed — e.g. a
-   * transient OpenSearch failure, or `requires_field` is itself `null`
-   * because this sort doesn't depend on a backfilled field at all) and
-   * must NOT be treated the same as `0` ("genuinely empty, never
-   * backfilled") — see `hasFieldCoverage` below, the single place that
-   * distinction is encoded.
+   * `0` when the record shows no item of the project carries `requires_field`; `null`/`undefined`
+   * otherwise ("some items carry it, or the record does not count it", or `requires_field` is
+   * itself `null` because this sort does not depend on a backfilled field at all). The server
+   * does not count per field, so this is never a positive number; `null` must NOT be treated the
+   * same as `0` — see `hasFieldCoverage` below, the single place that distinction is encoded.
    */
   field_coverage?: number | null;
-  /** Pool size the `field_coverage` count above is out of (same denominator
-   *  for every entry in a given `{API_PREFIX}/methods` response). `null` whenever
-   *  `field_coverage` itself is `null`. */
+  /** The project's item total (the same for every entry in a given `{API_PREFIX}/methods`
+   *  response). `null` for an entry with no `requires_field`. */
   field_coverage_total?: number | null;
 }
 
 export interface OverlayInfo extends MethodInfoBase {
   requires_field?: string | null;
-  /** See `ReviewSortInfo.field_coverage` — same raw-count semantics. */
+  /** See `ReviewSortInfo.field_coverage` — same semantics. */
   field_coverage?: number | null;
   /** See `ReviewSortInfo.field_coverage_total`. */
   field_coverage_total?: number | null;
@@ -125,7 +118,7 @@ export interface OverlayInfo extends MethodInfoBase {
 
 export interface ScoreInfo extends MethodInfoBase {
   requires_field?: string | null;
-  /** See `ReviewSortInfo.field_coverage` — same raw-count semantics. */
+  /** See `ReviewSortInfo.field_coverage` — same semantics. */
   field_coverage?: number | null;
   /** See `ReviewSortInfo.field_coverage_total`. */
   field_coverage_total?: number | null;

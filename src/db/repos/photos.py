@@ -21,7 +21,9 @@ from sqlalchemy import (
     DateTime,
     Select,
     column,
+    exists,
     func,
+    literal,
     literal_column,
     null,
     select,
@@ -62,6 +64,8 @@ __all__ = [
     'lock_imohashes',
     'lock_original_hashes',
     'lock_photos',
+    'photo_added_since',
+    'photo_added_since_statement',
     'photo_keys_by_image_id',
     'photo_names',
     'photo_page',
@@ -427,6 +431,19 @@ async def ingest_summary(
             for r in days
         ],
     }
+
+
+def photo_added_since_statement(project_id: uuid.UUID, seconds: int) -> Select[*tuple[Any, ...]]:
+    """Whether any photo of the project was stored within the last ``seconds`` (one ``EXISTS``;
+    ``ix_photos_created_brin`` narrows it to the blocks of that window, then ``project_id`` filters).
+    Both sides of the comparison are the database clock."""
+    since = func.now() - literal(float(seconds)) * literal_column("interval '1 second'")
+    return select(exists().where(Photo.project_id == project_id, Photo.created_at >= since))
+
+
+async def photo_added_since(session: AsyncSession, project_id: uuid.UUID, seconds: int) -> bool:
+    """Whether the project stored a photo within the last ``seconds`` (the ingest-settle test)."""
+    return bool((await session.execute(photo_added_since_statement(project_id, seconds))).scalar())
 
 
 def known_source_identifiers_statement(

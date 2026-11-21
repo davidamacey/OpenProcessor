@@ -26,13 +26,17 @@ nothing, so :func:`build_sort` walks the tab's fallback chain
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 from src.config.region_fields import get_region_fields
 from src.services.curation.crop_browse import CROP_SORT_LABELS
 
 
 if TYPE_CHECKING:
+    import uuid
+
+    from sqlalchemy.ext.asyncio import AsyncSession
+
     from src.schemas.curation.views import SortOption
     from src.services.curation.strategy_flags import StrategyStatus
 
@@ -275,12 +279,15 @@ _FIELD_NEEDS: dict[str, str] = {
 
 
 async def _first_covered(
-    primary: str, tab: str, registry: dict[str, ReviewSort], opensearch: Any
+    primary: str,
+    tab: str,
+    registry: dict[str, ReviewSort],
+    session: AsyncSession,
+    project_id: uuid.UUID,
 ) -> tuple[str, str | None]:
     """``(sort_id, fallback_reason)``: ``primary`` unless its field has
     zero coverage, else the first covered sort in the tab's chain. Unknown
-    coverage (count failed) counts as covered -- a transient error must
-    never reorder a queue."""
+    coverage (a field the record does not count) counts as covered."""
     chain = [primary]
     for sid in (*_TAB_FALLBACKS.get(tab, ()), 'recent'):
         rs = registry.get(sid)
@@ -291,7 +298,7 @@ async def _first_covered(
         return primary, None
     from src.services.curation.field_coverage import field_coverage
 
-    coverage = await field_coverage(opensearch, fields, live=True)
+    coverage = await field_coverage(session, project_id, fields)
     chosen = next(
         (
             sid
@@ -321,7 +328,7 @@ _ONLY_IN: dict[str, frozenset[str]] = {
 """Sorts that only make sense in one queue."""
 
 
-async def sort_options(tab: str, opensearch: Any) -> list[SortOption]:
+async def sort_options(tab: str, session: AsyncSession, project_id: uuid.UUID) -> list[SortOption]:
     """The sorts ``GET /review/{tab}`` can be read in, as ``{id, label}`` in registry order.
 
     Selectable entries only (``shadow``/``disabled`` ones would be a 400), minus the sentinel and
@@ -339,7 +346,7 @@ async def sort_options(tab: str, opensearch: Any) -> list[SortOption]:
         and tab in _ONLY_IN.get(rs.id, frozenset({tab}))
     ]
     fields = frozenset(rs.requires_field for rs in offered if rs.requires_field)
-    coverage = await field_coverage(opensearch, fields, live=True) if fields else {}
+    coverage = await field_coverage(session, project_id, fields)
     return [
         {'id': rs.id, 'label': rs.label}
         for rs in offered
@@ -359,7 +366,7 @@ def default_sort_for_tab(tab: str) -> str:
 
 
 async def build_sort(
-    sort_id: str | None, *, tab: str, opensearch: Any | None = None
+    sort_id: str | None, *, tab: str, session: AsyncSession, project_id: uuid.UUID
 ) -> tuple[str, str, str | None]:
     """Resolve a ``?sort=`` query value for ``tab`` into a record sort id.
 
@@ -383,13 +390,13 @@ async def build_sort(
       substituting the tab default.
 
     ``fallback_reason`` is non-``None`` only when a resolved default (the
-    first bullet) orders by a field with 0% coverage in the items index:
+    first bullet) orders by a field no item of the project carries:
     the returned order/id are then the first covered sort in the tab's
-    fallback chain (see :func:`_first_covered`). Needs ``opensearch``.
+    fallback chain (see :func:`_first_covered`).
 
-    ``opensearch``, when given, is threaded into
-    :func:`~src.services.curation.strategy_registry.resolve_effective_default`
-    for a tab without its own default. ``None`` skips the lookup.
+    ``session`` and ``project_id`` read the field coverage from the record; a tab without its own
+    default takes the shared-settings default through
+    :func:`~src.services.curation.strategy_defaults.resolve_effective_default`.
     """
     registry = get_review_sorts()
 
@@ -399,15 +406,13 @@ async def build_sort(
         # the tab's items may not carry would scramble it). A deployment
         # default applies only to a tab without one.
         applied_id = _TAB_DEFAULTS.get(tab)
-        if applied_id is None and opensearch is not None:
+        if applied_id is None:
             from src.services.curation.strategy_registry import resolve_effective_default
 
-            applied_id = await resolve_effective_default('sort', opensearch)
+            applied_id = await resolve_effective_default('sort')
         if applied_id is None:
             applied_id = 'recent'
-        reason = None
-        if opensearch is not None:
-            applied_id, reason = await _first_covered(applied_id, tab, registry, opensearch)
+        applied_id, reason = await _first_covered(applied_id, tab, registry, session, project_id)
         return registry[applied_id].order, applied_id, reason
 
     rs = registry.get(sort_id)

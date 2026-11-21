@@ -1,63 +1,73 @@
 """The review sorts a queue offers follow the data at once, on every worker.
 
-``sort_options`` and the fallback of ``build_sort`` used to read a per-process 60 s cache of the
-field coverage, so two API workers disagreed for up to a minute after items gained a field. They
-now count against the index on each call; ``GET /methods`` keeps its cache.
+``sort_options`` and the fallback of ``build_sort`` read the record on each call, with no per-process
+cache, so two API workers never disagree after items gain a field. ``GET /methods`` reads the same way.
 """
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
 import pytest
 
 from src.services.curation import review_sorts
 from src.services.curation.field_coverage import field_coverage
+from tests.curation.field_coverage_fakes import Probe, install
 
 
-class _Index:
-    """An items index whose ``cluster_score`` coverage can change between two calls."""
+PROJECT = uuid.uuid4()
 
-    def __init__(self) -> None:
-        self.carrying = 0
-        self.searches = 0
 
-    async def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:
-        self.searches += 1
-        aggs = {f: {'doc_count': self.carrying} for f in body.get('aggs', {})}
-        return {'hits': {'total': {'value': 10}}, 'aggregations': aggs}
+@pytest.fixture
+def probe(monkeypatch: pytest.MonkeyPatch) -> Probe:
+    return install(monkeypatch)
 
 
 def _ids(options: list[Any]) -> set[str]:
     return {o['id'] for o in options}
 
 
-@pytest.mark.asyncio
-async def test_a_sort_appears_as_soon_as_items_carry_its_field() -> None:
-    index = _Index()
-    assert 'atypicality' not in _ids(await review_sorts.sort_options('to_label', index))
-    index.carrying = 4  # a clustering run wrote cluster_score; another worker sees it at once
-    assert 'atypicality' in _ids(await review_sorts.sort_options('to_label', index))
-    index.carrying = 0
-    assert 'atypicality' not in _ids(await review_sorts.sort_options('to_label', index))
+async def _options(tab: str) -> set[str]:
+    return _ids(await review_sorts.sort_options(tab, None, PROJECT))  # type: ignore[arg-type]
 
 
 @pytest.mark.asyncio
-async def test_the_sort_fallback_follows_the_data_at_once() -> None:
-    index = _Index()
-    _, applied, reason = await review_sorts.build_sort(None, tab='disagreements', opensearch=index)
+async def test_a_sort_appears_as_soon_as_items_carry_its_field(probe: Probe) -> None:
+    probe.present = {'cluster_score': False}
+    assert 'atypicality' not in await _options('to_label')
+    probe.present = {'cluster_score': True}  # a clustering run wrote cluster_score
+    assert 'atypicality' in await _options('to_label')
+    probe.present = {'cluster_score': False}
+    assert 'atypicality' not in await _options('to_label')
+
+
+@pytest.mark.asyncio
+async def test_the_sort_fallback_follows_the_data_at_once(probe: Probe) -> None:
+    probe.present = {'probe_pred_entropy': False}
+    _, applied, reason = await review_sorts.build_sort(
+        None,
+        tab='disagreements',
+        session=None,  # type: ignore[arg-type]
+        project_id=PROJECT,
+    )
     assert applied != 'disagreement_entropy_asc'
     assert reason
-    index.carrying = 4
-    _, applied, reason = await review_sorts.build_sort(None, tab='disagreements', opensearch=index)
+    probe.present = {'probe_pred_entropy': True}
+    _, applied, reason = await review_sorts.build_sort(
+        None,
+        tab='disagreements',
+        session=None,  # type: ignore[arg-type]
+        project_id=PROJECT,
+    )
     assert (applied, reason) == ('disagreement_entropy_asc', None)
 
 
 @pytest.mark.asyncio
-async def test_the_methods_lookup_still_serves_its_cache() -> None:
-    index = _Index()
-    index.carrying = 4
-    assert (await field_coverage(index, frozenset({'cluster_score'})))['cluster_score'] == 4
-    index.carrying = 0
-    assert (await field_coverage(index, frozenset({'cluster_score'})))['cluster_score'] == 4
-    assert index.searches == 1
+async def test_the_coverage_is_asked_again_on_every_call(probe: Probe) -> None:
+    fields = frozenset({'cluster_score'})
+    probe.present = {'cluster_score': True}
+    assert (await field_coverage(None, PROJECT, fields))['cluster_score'] is None  # type: ignore[arg-type]
+    probe.present = {'cluster_score': False}
+    assert (await field_coverage(None, PROJECT, fields))['cluster_score'] == 0  # type: ignore[arg-type]
+    assert len(probe.asked) == 2
