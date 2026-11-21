@@ -18,7 +18,7 @@ import os
 import re
 import sys
 import uuid
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING, Any
 
 import greenlet
@@ -35,7 +35,7 @@ from src.config.database import DatabaseSettings
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Iterator, Mapping
     from pathlib import Path
     from types import FrameType
 
@@ -210,10 +210,12 @@ class PgDatabase:
 
     server: PgServer
     settings: DatabaseSettings
+    passwords: Mapping[str, str] = field(default_factory=lambda: dict(_PASSWORDS))
+    """Per role; the throwaway databases use the test passwords, the gate's seeded one its own."""
 
     def url(self, role: str) -> URL:
         user = self.server.super_user if role == 'super' else self.settings.user(role)
-        password = self.server.super_password if role == 'super' else _PASSWORDS[role]
+        password = self.server.super_password if role == 'super' else self.passwords[role]
         return URL.create(
             'postgresql+psycopg',
             username=user,
@@ -421,6 +423,31 @@ _counter = itertools.count()
 
 
 SEED_DATABASE_ENV = 'OP_CH2_SEED_DATABASE'
+SEED_FIXTURES = frozenset({'planner', 'planned', 'plan_world', 'plan_project', 'plans'})
+"""The module fixtures of the gate's files that read the seeded project (they hold the project's id)."""
+WIPES_PROJECTS = frozenset({'pg_registry'})
+"""Fixtures that empty the project registry at the start of each test: on the seeded database they delete the seed."""
+
+
+def _reads_seed_safely(fixtures: set[str]) -> bool:
+    return bool(SEED_FIXTURES & fixtures) and not WIPES_PROJECTS & fixtures
+
+
+def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
+    """With ``OP_CH2_SEED_DATABASE`` set, run only the tests that read the seeded project.
+
+    The other tests of those files build their own data and some delete rows (``DELETE FROM
+    item_state``, a project's deletion), which on the gate's one database would destroy the seed, and a
+    module that uses ``pg_registry`` (``tests/db/test_ingest_record.py``) empties the registry before each
+    test. They run in the wave sweep, on a copy of the template.
+    """
+    if not os.environ.get(SEED_DATABASE_ENV):
+        return
+    keep = [i for i in items if _reads_seed_safely(set(getattr(i, 'fixturenames', ())))]
+    dropped = [i for i in items if i not in keep]
+    if dropped:
+        config.hook.pytest_deselected(items=dropped)
+        items[:] = keep
 
 
 def _database_exists(server: PgServer, name: str) -> bool:
@@ -431,14 +458,13 @@ def _database_exists(server: PgServer, name: str) -> bool:
         )
 
 
-def _seeded_database(
-    server: PgServer, name: str, tmp_path_factory: pytest.TempPathFactory
-) -> PgDatabase:
+def _seeded_database(server: PgServer, name: str) -> PgDatabase:
     """The chapter 2 gate's existing database, on the ``OP_TEST_DATABASE_URL`` server.
 
     The seed (``scripts/validation/ch2_seed_rows.py``) wrote its project into that database; a copy
-    of the migrated template would not hold it. Only the superuser's password is known here, so a
-    test of the gate reads it as ``super``; the application and owner passwords are the stack's own.
+    of the migrated template would not hold it. The stack's own role passwords are read from the
+    ``OP_DB_*_PASSWORD_FILE`` files the gate already runs with, so a test that connects as the
+    application role works; the superuser's password is the server URL's.
     """
     if not os.environ.get(URL_ENV):
         msg = f'{SEED_DATABASE_ENV} needs {URL_ENV}: the server that holds the seeded database'
@@ -446,16 +472,20 @@ def _seeded_database(
     if not _database_exists(server, name):
         msg = f'{SEED_DATABASE_ENV} names no database on {server.host}:{server.port}: {name}'
         raise DatabaseUnavailable(msg)
-    secrets = tmp_path_factory.mktemp('pg-seed-secrets')
-    return PgDatabase(server, _settings_for(server, name, secrets))
+    settings = replace(
+        DatabaseSettings.from_env(),
+        host=server.host,
+        direct_host=server.host,
+        port=server.port,
+        name=name,
+        sslmode='prefer',
+    )
+    passwords = {role: settings.password(role) for role in ('app', 'owner', 'vector')}
+    return PgDatabase(server, settings, passwords)
 
 
 @pytest.fixture(scope='module')
-def pg(
-    request: pytest.FixtureRequest,
-    pg_server: PgServer,
-    tmp_path_factory: pytest.TempPathFactory,
-) -> Iterator[PgDatabase]:
+def pg(request: pytest.FixtureRequest, pg_server: PgServer) -> Iterator[PgDatabase]:
     """A fresh copy of the migrated template for one test module.
 
     With ``OP_CH2_SEED_DATABASE`` set, the existing database of that name instead: no copy, and
@@ -463,7 +493,7 @@ def pg(
     """
     seeded = os.environ.get(SEED_DATABASE_ENV)
     if seeded:
-        database = _seeded_database(pg_server, seeded, tmp_path_factory)
+        database = _seeded_database(pg_server, seeded)
         _PROTECTED[seeded] = _read_protected(database.conninfo('super'))
         install_scope_guard()
         try:

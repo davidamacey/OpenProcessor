@@ -6,6 +6,7 @@ the seeded path must neither copy a template nor drop anything; the default path
 
 from __future__ import annotations
 
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -64,10 +65,17 @@ def test_a_seeded_database_is_yielded_as_it_is(
     monkeypatch.setenv(SEED_DATABASE_ENV, 'openprocessor')
     monkeypatch.setenv(URL_ENV, 'postgresql://op_super:pw@127.0.0.1:5999/postgres')
     monkeypatch.setattr(postgres, '_database_exists', lambda _server, name: name == 'openprocessor')
+    for role in ('APP', 'OWNER', 'SUPER', 'VECTOR'):
+        path = tmp_path / role
+        path.write_text(f'stack-{role.lower()}-password\n')
+        monkeypatch.setenv(f'OP_DB_{role}_PASSWORD_FILE', str(path))
 
-    database = _first(postgres.pg.__wrapped__(_request(tmp_path), SERVER, tmp_path_factory))
+    database = _first(postgres.pg.__wrapped__(_request(tmp_path), SERVER))
 
     assert database.settings.name == 'openprocessor'
+    # the stack's own passwords (the gate's environment), not the throwaway test ones
+    assert database.url('app').password == 'stack-app-password'
+    assert database.url('super').password == SERVER.super_password
     assert database.url('super').database == 'openprocessor'
     assert statements.run == []  # no CREATE DATABASE, no DROP DATABASE
     assert 'openprocessor' not in postgres._PROTECTED  # removed again at the end
@@ -84,7 +92,7 @@ def test_a_seeded_database_that_does_not_exist_is_unavailable(
     monkeypatch.setattr(postgres, '_database_exists', lambda _server, _name: False)
 
     with pytest.raises(DatabaseUnavailable, match='names no database'):
-        next(postgres.pg.__wrapped__(_request(tmp_path), SERVER, tmp_path_factory))
+        next(postgres.pg.__wrapped__(_request(tmp_path), SERVER))
     assert statements.run == []
 
 
@@ -98,7 +106,7 @@ def test_a_seeded_database_needs_the_server_url(
     monkeypatch.delenv(URL_ENV, raising=False)
 
     with pytest.raises(DatabaseUnavailable, match=URL_ENV):
-        next(postgres.pg.__wrapped__(_request(tmp_path), SERVER, tmp_path_factory))
+        next(postgres.pg.__wrapped__(_request(tmp_path), SERVER))
 
 
 def test_without_the_variable_a_copy_of_the_template_is_made_and_dropped(
@@ -109,7 +117,7 @@ def test_without_the_variable_a_copy_of_the_template_is_made_and_dropped(
 ) -> None:
     monkeypatch.delenv(SEED_DATABASE_ENV, raising=False)
 
-    database = _first(postgres.pg.__wrapped__(_request(tmp_path), SERVER, tmp_path_factory))
+    database = _first(postgres.pg.__wrapped__(_request(tmp_path), SERVER))
 
     created, dropped = statements.run
     assert 'CREATE DATABASE' in created
@@ -117,3 +125,35 @@ def test_without_the_variable_a_copy_of_the_template_is_made_and_dropped(
     assert 'DROP DATABASE IF EXISTS' in dropped
     assert database.settings.name in created
     assert database.settings.name in dropped
+
+
+class _Item:
+    def __init__(self, *fixtures: str) -> None:
+        self.fixturenames = fixtures
+
+
+class _Hook:
+    def __init__(self) -> None:
+        self.deselected: list[Any] = []
+
+    def pytest_deselected(self, items: list[Any]) -> None:
+        self.deselected += items
+
+
+def test_a_seeded_run_keeps_only_the_tests_that_read_the_seed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    plan, behaviour, equality = _Item('pg', 'planner'), _Item('pg_env'), _Item('plan_world', 'pg')
+    wiping = _Item('planner', 'pg_registry')  # empties the project registry before each test
+    items = [plan, behaviour, equality, wiping]
+    hook = _Hook()
+    config = SimpleNamespace(hook=hook)
+
+    monkeypatch.delenv(SEED_DATABASE_ENV, raising=False)
+    postgres.pytest_collection_modifyitems(config, items)
+    assert items == [plan, behaviour, equality, wiping]  # no seeded database: every test runs
+
+    monkeypatch.setenv(SEED_DATABASE_ENV, 'openprocessor')
+    postgres.pytest_collection_modifyitems(config, items)
+    assert items == [plan, equality]
+    assert hook.deselected == [behaviour, wiping]
