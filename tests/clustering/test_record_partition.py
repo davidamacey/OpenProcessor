@@ -30,10 +30,8 @@ def project(pg) -> uuid.UUID:
 
 
 def _members(uids: list[uuid.UUID], n: int) -> list[PartitionMember]:
-    out = [
-        PartitionMember(f'crop{i:06d}', uids[i % len(uids)], 'assigned', 0.9, 0.1) for i in range(n)
-    ]
-    out.append(PartitionMember('lonely', None, 'unassigned'))
+    out = [PartitionMember(i + 1, uids[i % len(uids)], 'assigned', 0.9, 0.1) for i in range(n)]
+    out.append(PartitionMember(n + 1, None, 'unassigned'))
     return out
 
 
@@ -113,7 +111,7 @@ async def test_a_ready_partition_is_immutable_afterwards(pg_env, pg, project) ->
 async def test_a_bad_member_writes_nothing(pg_env, pg, project) -> None:
     async with async_session_factory()() as session, project_tx(session, project):
         uids = await mint_uids(session, 1)
-        bad = [PartitionMember('a', uids[0], 'unassigned')]
+        bad = [PartitionMember(1, uids[0], 'unassigned')]
         with pytest.raises(PartitionError, match='unassigned iff'):
             await record_partition(
                 session,

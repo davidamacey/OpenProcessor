@@ -47,12 +47,12 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
     ),
     'cluster_activation_events': (
         '4F activation transaction',
-        'the cluster serving routes, cluster_projection_sync, the assist loop',
+        'the cluster serving routes, cluster_fill, the assist loop',
         'W2.3a',
     ),
     'cluster_activations': (
         '4F activation transaction',
-        'the cluster serving routes, cluster_projection_sync, the assist loop',
+        'the cluster serving routes, cluster_fill, the assist loop',
         'W2.3a',
     ),
     'cluster_backend_validations': (
@@ -72,12 +72,12 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
     ),
     'cluster_memberships': (
         'cluster_run and persons_cluster (record_partition, 4F)',
-        'the cluster routes, the activation transaction, cluster_projection_sync, the assist loop (pinned.partition)',
+        'the cluster routes, the activation transaction, cluster_fill, the assist loop (pinned.partition)',
         'W2.3a',
     ),
     'cluster_partitions': (
         'cluster_run and persons_cluster (record_partition, 4F)',
-        'the cluster routes, the activation transaction, cluster_projection_sync, the assist loop (pinned.partition)',
+        'the cluster routes, the activation transaction, cluster_fill, the assist loop (pinned.partition)',
         'W2.3a',
     ),
     'embedding_evaluation_runs': (
@@ -102,7 +102,7 @@ TABLE_USE: dict[str, tuple[str, str, str]] = {
     ),
     'partition_clusters': (
         'cluster_run and persons_cluster (record_partition, 4F)',
-        'the cluster routes, the activation transaction, cluster_projection_sync, the assist loop (pinned.partition)',
+        'the cluster routes, the activation transaction, cluster_fill, the assist loop (pinned.partition)',
         'W2.3a',
     ),
     'serving_reports': (

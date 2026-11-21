@@ -125,8 +125,8 @@ def insert_job(
     """The insert half of a start, inside the caller's transaction (no commit, no dispatch).
 
     Raises a 409 ``job_busy`` refusal naming the active job, or a 422 ``idempotency_key_reused``
-    when the key was used before with other parameters. Reaper rules e and i call this inside
-    their own deployment transaction; everything else calls :func:`start_job`.
+    when the key was used before with other parameters. A caller that already holds a transaction
+    calls this; everything else calls :func:`start_job`.
     """
     spec = _kind(kind)
     given = dict(params or {})

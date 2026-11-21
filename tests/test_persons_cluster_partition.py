@@ -39,7 +39,7 @@ class _Ctx:
 @pytest.fixture
 def faces(monkeypatch):
     service = get_face_identity_service()
-    state = {'assign': {'f1': 'person_a', 'f2': 'person_a', 'f3': 'person_b'}}
+    state = {'assign': {'1': 'person_a', '2': 'person_a', '3': 'person_b'}}
 
     async def auto_cluster_faces(**kwargs):
         return {'status': 'success', 'total_faces': 3, **kwargs}

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import text
 
-from src.services.clustering.activation import activate, complete_projection, get_activation
+from src.services.clustering.activation import activate, flip_serving, get_activation
 from src.services.clustering.partitions import (
     PartitionMember,
     PartitionRecord,
@@ -44,12 +44,12 @@ def person_uid(person_id: str) -> uuid.UUID:
 
 async def record_person_partition(
     session: AsyncSession,
-    assignments: Mapping[str, str],
+    assignments: Mapping[int, str],
     params: Mapping[str, Any],
     *,
     job_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
-    """Write the face partition of ``assignments`` (face id to person id) and make it serve."""
+    """Write the face partition of ``assignments`` (face key to person id) and make it serve."""
     members = [
         PartitionMember(face_id, person_uid(person_id))
         for face_id, person_id in sorted(assignments.items())
@@ -81,8 +81,8 @@ async def record_person_partition(
         by=ACTOR,
         reason='auto',
     )
-    # Faces keep person_id in the faces index (no projection job), so the flip is immediate.
-    await complete_projection(session, project=None, partition_id=partition_id)
+    # Face partitions have no summaries to fill, so the flip is immediate.
+    await flip_serving(session, project=None, partition_id=partition_id)
     return partition_id
 
 
@@ -126,7 +126,11 @@ async def persons_cluster(ctx: JobContext) -> dict[str, Any]:
     if result.get('status') == 'error':
         raise RuntimeError(str(result.get('error') or 'person grouping failed'))
     await ctx.progress(0, None, 'record')
-    assignments = await service.person_assignments()
+    # The faces index still names a face by a text id; a membership is an integer face key, so a
+    # text id the record has no key for refuses the job (fail closed) until the faces move to the record.
+    assignments = {
+        int(face_id): person for face_id, person in (await service.person_assignments()).items()
+    }
     async with ctx.session() as session:
         partition_id = await record_person_partition(
             session, assignments, params, job_id=ctx.job_id

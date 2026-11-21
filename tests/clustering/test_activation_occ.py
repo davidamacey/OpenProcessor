@@ -13,7 +13,7 @@ from src.db.session import async_session_factory, project_tx
 from src.services.clustering.activation import (
     PartitionConflictError,
     activate,
-    complete_projection,
+    flip_serving,
     get_activation,
 )
 from src.services.clustering.partitions import (
@@ -44,7 +44,7 @@ async def _partition(project) -> uuid.UUID:
             space=SPACE,
             method='ivf',
             params={},
-            members=[PartitionMember('a', uid), PartitionMember('b', uid)],
+            members=[PartitionMember(1, uid), PartitionMember(2, uid)],
         )
 
 
@@ -71,7 +71,7 @@ async def test_a_stale_expected_partition_is_409(pg_env, project) -> None:
     first, second, third = [await _partition(project) for _ in range(3)]
     await _activate(project, first, None, None)
     async with async_session_factory()() as session, project_tx(session, project):
-        assert await complete_projection(session, project=project, partition_id=first)
+        assert await flip_serving(session, project=project, partition_id=first)
     state = await _state(project)
     assert state is not None
     assert state.serving_partition_id == first
@@ -95,21 +95,17 @@ async def test_two_racing_activations_have_one_winner(pg_env, project) -> None:
     assert sorted(type(r).__name__ for r in results) == ['Activation', 'PartitionConflictError']
 
 
-async def test_one_activation_writes_one_projection_task_and_one_event(pg_env, project) -> None:
+async def test_one_activation_writes_one_event_and_no_projection_task(pg_env, project) -> None:
     partition = await _partition(project)
     await _activate(project, partition, None, None)
     async with async_session_factory()() as session, project_tx(session, project):
         tasks = (
-            await session.execute(
-                text(
-                    "SELECT count(*) FROM search_projection_tasks WHERE kind = 'cluster_partition'"
-                )
-            )
+            await session.execute(text('SELECT count(*) FROM search_projection_tasks'))
         ).scalar_one()
         events = (
             await session.execute(text('SELECT count(*) FROM cluster_activation_events'))
         ).scalar_one()
-    assert (tasks, events) == (1, 1)
+    assert (tasks, events) == (0, 1)
 
 
 async def test_a_not_ready_or_foreign_partition_is_refused(pg_env, pg, project) -> None:

@@ -255,16 +255,16 @@ class World:
                 )
             with conn.cursor() as cur:
                 cur.executemany(
-                    'INSERT INTO cluster_memberships (partition_id, item_key, cluster_uid, state) '
+                    'INSERT INTO cluster_memberships (partition_id, subject_key, cluster_uid, state) '
                     'VALUES (%s, %s, %s, %s)',
                     [
                         (
                             partition,
-                            key,
+                            subject_key,  # a stand-in: the fake world has no item keys
                             self.uids[n],
                             self.doc(key).get('cluster_state', 'assigned'),
                         )
-                        for key, n in self.number_of.items()
+                        for subject_key, (key, n) in enumerate(self.number_of.items(), start=1)
                     ],
                 )
             conn.execute(
