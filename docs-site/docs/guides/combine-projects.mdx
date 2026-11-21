@@ -28,7 +28,19 @@ class-name conflicts are resolved by a mapping you review first. Examples assume
   `recompute` draws a new split and warns that models trained on a source may have seen the
   new test images; `none` freezes none.
 - **Clusters** are not copied; recluster afterwards (`next_steps` says so).
-- **Provenance.** Items record `origin_project`, `origin_item_id`, `origin_image_id`.
+- **What is copied.** Photos (a photo another source already brought is the same photo, kept
+  once), objects, labels, boxes of a region profile, machine results, scores, dismissals, audit
+  flags, splits and the test holdout. A label a person made in a source stays a person's label in
+  the target (it is locked like any person's label); the combine's own record says it was copied.
+  Original files are copied into the target's own storage, so deleting a source never breaks the
+  target; a file a source holds under its dataset-import folder is copied (or hard-linked on the
+  same disk) under `uploads/combined/<target>/`. Vectors are carried only between embedding spaces
+  with the same key; for any other the object is left for re-embedding.
+- **Provenance.** Each item serves `origin_project` (the source whose decision it carries; for an
+  object nobody labelled, the first source that brought the photo), `origin_item_id`,
+  `origin_image_id` and `origin_split` (the split that source gave the photo).
+  `combine_conflict_origins` lists the `<source>:<item id>` of every disagreeing copy and
+  `combine_merged_origins` those merged into the item.
 - **Per source:** `include.label_states` is `all` or `validated_only`. `settings_from` names a
   source whose settings defaults, activations and prompt packs are copied.
 - **Preview hash.** `preview_sha` covers the request and every source's state; starting
@@ -53,7 +65,7 @@ curl -s -X POST "$API/curation/projects/combine/preview" \
        "sources": [{"project": "cars", "include": {"label_states": "all"}},
                    {"project": "trucks", "include": {"label_states": "validated_only"}}],
        "class_mapping": {}, "target_classes": null,
-       "dedup": "content_hash", "dedup_iou": 0.9,
+       "dedup_iou": 0.9,
        "holdout": "preserve_union", "settings_from": "cars"}'
 ```
 

@@ -314,15 +314,25 @@ not copied and the items are deferred for re-embedding) and
 `CombineJobResponse`: `job_id`, `status` (`queued`, `running`, `completed`,
 `failed`, `cancelled`, `interrupted`), `phase`, `done`, `total`, `report`,
 `next_steps[]`, `error`, `target`, `sources`, `started_at`, `finished_at`.
-Jobs are file-backed, chunked, marked `interrupted` after a restart and
-resumable from the persisted plan.
+A job copies one page of photos per transaction and keeps a checkpoint after
+every page; it is marked `interrupted` after a restart and resumes from its
+last page. It copies photos, objects, labels, boxes, machine results, scores,
+dismissals, audit flags, splits and the test holdout; a person's decision in a
+source stays a person's decision in the target. Original files go into the
+target's own storage (a source's dataset-import files under
+`uploads/combined/<target>/`), so deleting a source never breaks the target.
 
-Combined items carry `origin_project`, `origin_item_id`, `origin_image_id`,
-`origin_split`, `import_ids` (the job), `combine_conflict`,
-`combine_conflict_origins` and `combine_merged_origins`. A box that disagrees
-on class keeps the priority label and is flagged `combine_conflict`; review
-those with the `combine_conflict` filter. Nothing numbered in a source (class
-ids, cluster ids, class history) crosses into the target.
+Combined items carry `origin_project` (the source of the item's oldest copied
+decision; for an object nobody labelled, the first source that brought its
+photo), `origin_item_id` (the item's own id: a copy keeps its source id),
+`origin_image_id` and `origin_split` (the photo's row of that source),
+`import_ids` (the job), `combine_conflict`, `combine_conflict_origins` and
+`combine_merged_origins` (`<source>:<item id>`; the union of the item's live
+conflict and merge records). An item no combine touched serves null and empty
+lists. A box that disagrees on class keeps the priority label and is flagged
+`combine_conflict`; review those with the `combine_conflict` filter. Nothing
+numbered in a source (class ids, cluster ids, class history) crosses into the
+target.
 
 ### Health
 
