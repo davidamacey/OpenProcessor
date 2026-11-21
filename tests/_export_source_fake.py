@@ -16,7 +16,7 @@ from src.db.repos.export_reads import negatives_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Sequence
+    from collections.abc import AsyncIterator, Iterable, Sequence
     from pathlib import Path
 
     import pytest
@@ -134,6 +134,33 @@ class FakeExportSource:
     ) -> None:
         self.rows, self.negatives, self.export_id = list(rows), list(negatives), export_id
         self.filters: list[ItemFilter | None] = []
+        self.recorded: list[dict[str, Any]] = []
+
+    async def record_export(
+        self,
+        export_id: uuid.UUID,
+        *,
+        kind: str,
+        class_names: Sequence[str],
+        manifest_sha256: str,
+        artifact_prefix: str,
+        split_seed: int,
+        photo_keys: Iterable[int],
+    ) -> int:
+        """The export row as an exporter wrote it (the sorted photo keys, as the real repo does)."""
+        keys = sorted(set(photo_keys))
+        self.recorded.append(
+            {
+                'export_id': export_id,
+                'kind': kind,
+                'class_names': list(class_names),
+                'manifest_sha256': manifest_sha256,
+                'artifact_prefix': artifact_prefix,
+                'split_seed': split_seed,
+                'photo_keys': keys,
+            }
+        )
+        return len(keys)
 
     async def new_export_id(self) -> uuid.UUID:
         return self.export_id

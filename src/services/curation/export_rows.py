@@ -55,6 +55,7 @@ def manifest_to_rows(
                 has_test_crop=bool(row['holdout']),
                 dataset_split=row['dataset_split'] or None,
                 import_source_stem=row['source_stem'] or None,
+                photo_key=row['photo_key'],
             )
         )
     return rows, skipped, photo_items

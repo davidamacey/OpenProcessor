@@ -10,13 +10,14 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Protocol
 
-from src.db.repos.dataset_exports import new_export_id
+from src.db.repos.dataset_exports import insert_export, new_export_id
 from src.db.repos.export_reads import export_cohort, write_export_manifest
 from src.db.session import project_tx
 
 
 if TYPE_CHECKING:
     import uuid
+    from collections.abc import Iterable, Sequence
     from pathlib import Path
 
     from sqlalchemy.ext.asyncio import AsyncSession
@@ -34,6 +35,21 @@ class ExportSource(Protocol):
     ) -> int:
         """Write the selection to ``path`` (see :func:`write_export_manifest`); with ``negatives``
         the reviewed-negative frames of the project too. Returns the rows written."""
+        ...
+
+    async def record_export(
+        self,
+        export_id: uuid.UUID,
+        *,
+        kind: str,
+        class_names: Sequence[str],
+        manifest_sha256: str,
+        artifact_prefix: str,
+        split_seed: int,
+        photo_keys: Iterable[int],
+    ) -> int:
+        """Record the export and the photos it holds (see :func:`insert_export`); returns the
+        members stored."""
         ...
 
 
@@ -61,4 +77,29 @@ class DbExportSource:
                 cohort,
                 path,
                 negatives_project=self._project if negatives else None,
+            )
+
+    async def record_export(
+        self,
+        export_id: uuid.UUID,
+        *,
+        kind: str,
+        class_names: Sequence[str],
+        manifest_sha256: str,
+        artifact_prefix: str,
+        split_seed: int,
+        photo_keys: Iterable[int],
+    ) -> int:
+        async with project_tx(self._session, self._project):
+            return await insert_export(
+                self._session,
+                self._project,
+                export_id,
+                kind=kind,
+                class_names=class_names,
+                manifest_sha256=manifest_sha256,
+                artifact_prefix=artifact_prefix,
+                split_seed=split_seed,
+                job_id=None,
+                photo_keys=photo_keys,
             )

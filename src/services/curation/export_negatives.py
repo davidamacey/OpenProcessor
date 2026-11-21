@@ -50,6 +50,8 @@ class NegativeFrame:
     import_source_stem: str | None = None
     import_stratum: str | None = None
     import_hard_negative: bool = False
+    # The integer key of the photo: an export records the photos it holds by it.
+    photo_key: int | None = None
 
 
 async def scroll_negative_frames(opensearch: Any, *, images_index: str) -> list[NegativeFrame]:
@@ -106,6 +108,7 @@ def negative_frames_from_rows(rows: Iterable[dict[str, Any]]) -> list[NegativeFr
             import_source_stem=r['source_stem'] or None,
             import_stratum=r['stratum'] or None,
             import_hard_negative=bool(r['hard_negative']),
+            photo_key=r['photo_key'],
         )
         for r in rows
     }

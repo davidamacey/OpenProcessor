@@ -21,6 +21,7 @@ from sqlalchemy.dialects import postgresql
 
 from src.db.repos import export_reads as repo
 from src.db.session import async_session_factory, project_tx
+from src.services.curation.export_source import DbExportSource
 
 
 if TYPE_CHECKING:
@@ -196,6 +197,39 @@ async def test_the_negative_frames_are_read_in_the_same_snapshot_as_the_items(
     assert added['done']
     assert [f['photo_key'] for f in repo.read_negative_rows(tmp_path / 'm.jsonl')] == [first]
     assert _scalar(pg, 'SELECT count(*) FROM photo_provenance WHERE project_id = %s', project) == 2
+
+
+@pytest.mark.asyncio
+async def test_an_export_records_its_photos_from_the_manifest_through_the_source(
+    world: Any, tmp_path: Path
+) -> None:
+    pg, _ = world
+    project = _own_project(pg)
+    async with async_session_factory()() as session:
+        source = DbExportSource(session, project)
+        export_id = await source.new_export_id()
+        await source.write_manifest(tmp_path / 'm.jsonl', None, negatives=False)
+        keys = {r['photo_key'] for r in repo.read_manifest_rows(tmp_path / 'm.jsonl')}
+        kept = sorted(keys)[: len(keys) // 2]  # the export sampled the rest out
+        stored = await source.record_export(
+            export_id,
+            kind='yolo',
+            class_names=['class 0'],
+            manifest_sha256='0' * 64,
+            artifact_prefix=f'projects/p/exports/{export_id}',
+            split_seed=7,
+            photo_keys=kept,
+        )
+    assert stored == len(kept) > 0
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        members = {
+            r[0]
+            for r in conn.execute(
+                'SELECT photo_key FROM dataset_export_photos WHERE export_id = %s', (export_id,)
+            )
+        }
+    assert members == set(kept)
+    assert _scalar(pg, 'SELECT split_seed FROM dataset_exports WHERE id = %s', export_id) == 7
 
 
 @pytest.mark.asyncio

@@ -53,6 +53,7 @@ the dense ids that actually appear in the written label files — see
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
 import tempfile
 from dataclasses import dataclass
@@ -301,8 +302,11 @@ class GenericYoloExportService:
         )
         negatives_written = 0
         negatives_skipped_partial = 0
+        kept_photo_keys = {
+            o.photo_key for image in images for o in image.objects if o.photo_key is not None
+        }
         if include_negative_frames:
-            negatives_written, negatives_skipped_partial = self._write_negatives(
+            negatives_written, negatives_skipped_partial, negative_keys = self._write_negatives(
                 selected.negatives,
                 images,
                 names,
@@ -313,6 +317,7 @@ class GenericYoloExportService:
                 seed=seed,
                 copy_images=copy_images,
             )
+            kept_photo_keys |= negative_keys
 
         image_copy_stats = await copy_export_images(
             written.image_jobs,
@@ -383,7 +388,19 @@ class GenericYoloExportService:
             'dataset_export_id': str(export_id),
         }
         manifest_path = resolved_export_dir / ARTIFACT_FILENAMES['manifest']
-        atomic_write_text(manifest_path, json.dumps(manifest, indent=2))
+        manifest_text = json.dumps(manifest, indent=2)
+        atomic_write_text(manifest_path, manifest_text)
+        # The photos the export holds (a sampled-out photo is not one; a negative frame is): the
+        # record that says which runs a later change to a photo touches.
+        await self.source.record_export(
+            export_id,
+            kind='yolo',
+            class_names=names,
+            manifest_sha256=hashlib.sha256(manifest_text.encode()).hexdigest(),
+            artifact_prefix=export_key,
+            split_seed=seed,
+            photo_keys=kept_photo_keys,
+        )
 
         current_symlink = export_path(exports_key('current'), write=True)
         atomic_symlink_flip(current_symlink, resolved_export_dir)
@@ -524,8 +541,9 @@ class GenericYoloExportService:
         split_mode: SplitMode,
         seed: int,
         copy_images: bool,
-    ) -> tuple[int, int]:
-        """Reviewed-negative frames as empty labels; returns ``(written, skipped_partial)``."""
+    ) -> tuple[int, int, set[int]]:
+        """Reviewed-negative frames as empty labels; returns ``(written, skipped_partial,
+        photo keys of the frames written)``."""
         planned, skipped_partial = plan_multi_class_negatives(
             frames,
             exported_class_names={names[o.export_class_id] for im in images for o in im.objects},
@@ -545,7 +563,8 @@ class GenericYoloExportService:
             image_jobs=written.image_jobs,
             copy_images=copy_images,
         )
-        return negatives_written, skipped_partial
+        keys = {frame.photo_key for frame, _ in planned if frame.photo_key is not None}
+        return negatives_written, skipped_partial, keys
 
     async def _prune_old_exports(self) -> None:
         # ST-4: best-effort keep-last prune of auto-named export dirs.

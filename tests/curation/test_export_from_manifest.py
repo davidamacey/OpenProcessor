@@ -5,7 +5,9 @@ A fake source writes the manifest file; nothing here reads a database or a searc
 
 from __future__ import annotations
 
+import hashlib
 import json
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -89,6 +91,36 @@ async def test_the_filter_reaches_the_source_and_the_preview_asks_for_no_negativ
     assert preview.image_count == 1
     assert source.filters == [flt]
     assert not list(tmp_path.glob('**/*.negatives'))
+
+
+@pytest.mark.asyncio
+async def test_the_export_records_the_photos_it_holds_and_the_sha_of_its_manifest(
+    tmp_path: Path,
+) -> None:
+    rows = [manifest_row(f'c{i}', i % 2, photo_key=10 + i) for i in range(6)]
+    # n1 is negative for one exported class only (left out); n2 covers both (a member)
+    negatives = [
+        negative_row('n1', ['sedan'], photo_key=98),
+        negative_row('n2', ['sedan', 'truck'], photo_key=99),
+    ]
+    source = FakeExportSource(rows, negatives)
+    result = await _service(tmp_path, source).export_dataset(
+        copy_images=False, export_name='e', max_images=3
+    )
+    (recorded,) = source.recorded
+    members = recorded['photo_keys']
+    assert result.image_count == 4
+    assert len(members) == 4
+    assert 99 in members
+    assert 98 not in members
+    assert len(set(members) & {10, 11, 12, 13, 14, 15}) == 3  # a sampled-out photo is no member
+    manifest_file = Path(result.manifest_path)
+    manifest = json.loads(manifest_file.read_text(encoding='utf-8'))
+    assert recorded['export_id'] == EXPORT_ID == uuid.UUID(manifest['dataset_export_id'])
+    assert recorded['manifest_sha256'] == hashlib.sha256(manifest_file.read_bytes()).hexdigest()
+    assert (recorded['kind'], recorded['split_seed']) == ('yolo', manifest['seed'])
+    assert recorded['class_names'] == ['sedan', 'truck']
+    assert recorded['artifact_prefix'].endswith('/exports/e')
 
 
 @pytest.mark.asyncio

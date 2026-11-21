@@ -76,6 +76,8 @@ class _ExportRow:
     # and the stem its label file had in the export it was imported from.
     dataset_split: str | None = None
     import_source_stem: str | None = None
+    # The integer key of the photo: an export records the photos it holds by it.
+    photo_key: int | None = None
 
 
 def hash_split(key: str, seed: int, train_ratio: float, val_ratio: float) -> str:
