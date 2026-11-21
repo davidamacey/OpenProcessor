@@ -190,10 +190,13 @@ def test_memory_limits_come_from_env(name: str, var: str | None) -> None:
 
 def test_secrets_are_mounted_read_only_as_directories() -> None:
     for name, mount in (
-        ('postgres', './secrets/postgres/super_password:/run/secrets/op_pg/super_password:ro'),
-        ('valkey', './secrets/valkey:/run/secrets/op_valkey:ro'),
-        ('flower', './secrets/flower:/run/secrets/op_flower:ro'),
-        ('db-migrate', './secrets/postgres:/run/secrets/op_pg:ro'),
+        (
+            'postgres',
+            '${OP_SECRETS_DIR:-./secrets}/postgres/super_password:/run/secrets/op_pg/super_password:ro',
+        ),
+        ('valkey', '${OP_SECRETS_DIR:-./secrets}/valkey:/run/secrets/op_valkey:ro'),
+        ('flower', '${OP_SECRETS_DIR:-./secrets}/flower:/run/secrets/op_flower:ro'),
+        ('db-migrate', '${OP_SECRETS_DIR:-./secrets}/postgres:/run/secrets/op_pg:ro'),
     ):
         assert mount in _svc(name)['volumes'], name
 
@@ -218,7 +221,7 @@ def test_valkey_runs_as_the_installing_user_and_reads_its_conf_in_place() -> Non
     assert vk['user'] == '${OP_UID:-1000}:${OP_GID:-1000}'
     assert 'entrypoint' not in vk
     assert vk['command'][1] == '/run/secrets/op_valkey/valkey.conf'
-    assert './secrets/valkey:/run/secrets/op_valkey:ro' in vk['volumes']
+    assert '${OP_SECRETS_DIR:-./secrets}/valkey:/run/secrets/op_valkey:ro' in vk['volumes']
 
 
 def _overlay(path: str) -> dict[str, Any]:

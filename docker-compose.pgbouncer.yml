@@ -60,7 +60,7 @@ services:
       # PgBouncer).
       - MAX_PREPARED_STATEMENTS=${OP_PGBOUNCER_MAX_PREPARED:-200}
     volumes:
-      - ./secrets/postgres/app_password:/run/secrets/op_pg/app_password:ro
+      - ${OP_SECRETS_DIR:-./secrets}/postgres/app_password:/run/secrets/op_pg/app_password:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -p 5432"]
       interval: 10s
