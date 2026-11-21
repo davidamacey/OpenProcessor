@@ -27,7 +27,7 @@
     icon={screen.known ? (entry?.icon ?? 'library') : 'circle-help'}
     title={screen.known ? 'Coming in a later update' : 'There is no library page here'}
     description={screen.known
-      ? `${screen.title} is not built yet. All your photos are in Photos.`
+      ? 'This screen is not built yet. All your photos are in Photos.'
       : 'Check the address, or go back to your photos.'}
   >
     {#snippet action()}

@@ -27,7 +27,7 @@
   <Menu
     label={className}
     {items}
-    triggerClass="chip chip-accent gap-1"
+    triggerClass="chip chip-accent min-h-6 gap-1"
     triggerTestid="class-chip"
   />
 {:else}

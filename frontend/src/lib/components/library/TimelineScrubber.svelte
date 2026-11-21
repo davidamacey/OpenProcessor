@@ -115,9 +115,10 @@
     >
   {/each}
   <span
-    class="absolute right-0 left-1 h-0.5 rounded-full bg-accent md:left-2"
-    style:top="{thumb}px"
+    class="absolute left-0.5 h-6 w-1 -translate-y-1/2 rounded-full bg-accent"
+    style:top="{Math.min(Math.max(thumb, 12), Math.max(12, height - 12))}px"
     aria-hidden="true"
+    data-testid="scrubber-thumb"
   ></span>
   {#if bubble?.label}
     <span

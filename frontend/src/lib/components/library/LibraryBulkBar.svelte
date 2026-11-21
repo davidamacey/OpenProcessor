@@ -2,7 +2,8 @@
   /**
    * The bar of acts on the library selection, shown only while something is selected: how many
    * photos, Favourite and Trash, the More menu from `bulkActions.ts` (other lanes append theirs
-   * there) and Clear. At 430 px it sits at the bottom of the screen with full-height buttons.
+   * there) and Clear. At 430 px it sits at the bottom of the screen in one row: 44 px buttons
+   * that show their icon, their words in the accessible name and the tooltip.
    * The `workspace/BulkBar.svelte` pattern; every act applies at once and offers Undo.
    */
   import Button from '$components/ui/Button.svelte';
@@ -57,21 +58,25 @@
     <span class="grow"></span>
     <Button
       icon="favourite"
+      aria-label="Favourite"
       loading={busy === 'favourite'}
       disabled={busy !== null}
       title="Add to Favourites ({keymapStore.glyph('library.favourite')})"
       class="max-md:min-h-11"
       data-testid="bulk-favourite"
-      onclick={() => onact('favourite', ACTS.favourite)}>Favourite</Button
+      onclick={() => onact('favourite', ACTS.favourite)}
+      ><span class="hidden md:inline">Favourite</span></Button
     >
     <Button
       icon="trash"
+      aria-label="Move to Trash"
       loading={busy === 'trash'}
       disabled={busy !== null}
       title="Move to Trash ({keymapStore.glyph('library.trash')})"
       class="max-md:min-h-11"
       data-testid="bulk-trash"
-      onclick={() => onact('trash', ACTS.trash)}>Move to Trash</Button
+      onclick={() => onact('trash', ACTS.trash)}
+      ><span class="hidden md:inline">Move to Trash</span></Button
     >
     <Menu
       label="More"

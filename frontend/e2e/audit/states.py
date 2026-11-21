@@ -154,6 +154,28 @@ def _library_views() -> list[View]:
     def many(stub: Any) -> None:
         data.serve_library(stub, total=20_000, n_months=40)
 
+    def held(*, fail: bool) -> Serve:
+        # Only the timeline's reads wait or fail, so the shell mounts and the screen's own
+        # skeleton or failure shows.
+        def run(stub: Any) -> None:
+            full(stub)
+
+            def handle(route: Any) -> None:
+                if fail:
+                    route.fulfill(
+                        status=500,
+                        content_type='application/json',
+                        body='{"detail": "The timeline could not be read. Try again in a moment."}',
+                    )
+
+            stub.page.route('**/library/timeline/**', handle)
+
+        return run
+
+    def selecting(page: Any) -> None:
+        page.get_by_test_id('select-month').first.click()
+        page.get_by_test_id('library-bulk-bar').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
     def not_a_library(stub: Any) -> None:
         stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': []})
 
@@ -165,8 +187,21 @@ def _library_views() -> list[View]:
                 State('full', full, tile),
                 State('empty', empty, '[data-testid=empty-state]'),
                 State('many', many, tile),
-                State('loading', _degraded(full, fail=False)),
-                State('failed', _degraded(full, fail=True), '[data-testid=error-state]'),
+                State('loading', held(fail=False), '[data-testid=timeline-loading]'),
+                State('failed', held(fail=True), '[data-testid=error-state]'),
+            ),
+        ),
+        View(
+            'library-timeline-selecting',
+            data.LIBRARY_URL,
+            (State('full', full, tile, selecting),),
+        ),
+        View(
+            'library-timeline-filtered',
+            f'{data.LIBRARY_URL}?class=widget',
+            (
+                State('full', full, tile),
+                State('empty', empty, '[data-testid=empty-state]'),
             ),
         ),
         View(

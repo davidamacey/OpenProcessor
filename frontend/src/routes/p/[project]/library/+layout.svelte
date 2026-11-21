@@ -8,6 +8,7 @@
   import { resolve } from '$app/paths';
   import LibrarySidebar from '$components/library/LibrarySidebar.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
+  import PageHeader from '$components/ui/PageHeader.svelte';
   import PageShell from '$components/ui/PageShell.svelte';
   import type { LibrarySummary } from '$contracts/ts/libraryWire';
   import { getLibrarySummary } from '$lib/api_library';
@@ -45,6 +46,7 @@
   </div>
 {:else}
   <PageShell>
+    <PageHeader title="Library" />
     <EmptyState
       icon="library"
       title="This project is not a photo library"
