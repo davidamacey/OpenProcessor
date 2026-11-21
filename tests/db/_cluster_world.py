@@ -50,8 +50,8 @@ def seed_cluster_world(conn: Any, project: uuid.UUID) -> ClusterWorld:
     """Items with their state rows; an old serving partition (one cluster of everything assigned)
     and a ready partition ``pending`` with the two clusters of :data:`ITEMS`."""
     detector = seed.analyser(conn)
-    photos = [seed.photo(conn, project, f'p{n}') for n in range(3)]
-    items = [seed.item(conn, project, photos[n % 3], f'i{n}') for n in range(len(ITEMS))]
+    photos = [seed.photo(conn, project, f'cw-p{n}') for n in range(3)]
+    items = [seed.item(conn, project, photos[n % 3], f'cw-i{n}') for n in range(len(ITEMS))]
     for n, (key, spec) in enumerate(zip(items, ITEMS, strict=True)):
         _, class_id, validated, excluded, holdout, det_class, confidence = spec
         seed.detection(conn, project, photos[n % 3], key, detector)
@@ -60,7 +60,7 @@ def seed_cluster_world(conn: Any, project: uuid.UUID) -> ClusterWorld:
             'detector_class_name, detector_confidence) '
             "VALUES (%s, %s, %s, %s, '{0.1,0.1,0.5,0.5}', 0.16, 1, 'detector', 0, 0, now(), now(), "
             '%s, %s, %s, %s, %s, %s)',
-            (key, project, photos[n % 3], seed.wire(project, f'i{n}'), class_id, validated, excluded,
+            (key, project, photos[n % 3], seed.wire(project, f'cw-i{n}'), class_id, validated, excluded,
              holdout, det_class or None, confidence),
         )  # fmt: skip
     clusters = [make_identity(conn, project), make_identity(conn, project)]
@@ -70,21 +70,26 @@ def seed_cluster_world(conn: Any, project: uuid.UUID) -> ClusterWorld:
     pending = make_partition(conn, project)
     for number, uid in enumerate(clusters, start=1):
         add_cluster(conn, pending, uid, number)
-    conn.executemany(
+    conn.cursor().executemany(
         'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, state, score) '
         'VALUES (%s, %s, %s, %s, %s, %s)',
         [(pending, project, *row) for row in _membership_rows(items, clusters)],
     )
-    conn.executemany(
+    conn.cursor().executemany(
         'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, state, score) '
         "VALUES (%s, %s, %s, %s, 'assigned', 0.9)",
         [(serving, project, key, old_cluster) for key in items],
     )
-    for partition in (serving, pending):
-        conn.execute(
-            "UPDATE cluster_partitions SET status = 'ready', finished_at = now() WHERE id = %s",
-            (partition,),
-        )
+    # A ready partition only changes its status (trigger), so the run's counts go in with the flip.
+    conn.execute(
+        "UPDATE cluster_partitions SET status = 'ready', finished_at = now() WHERE id = %s",
+        (serving,),
+    )
+    conn.execute(
+        "UPDATE cluster_partitions SET status = 'ready', finished_at = now(), n_items = 6, "
+        'n_clusters = 2, n_review = 3, n_unassigned = 1 WHERE id = %s',
+        (pending,),
+    )
     conn.execute(
         'INSERT INTO cluster_activations (project_id, target, level, embedding_field, '
         'serving_partition_id, pending_partition_id, updated_by) '
