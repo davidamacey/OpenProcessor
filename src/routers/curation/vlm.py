@@ -16,7 +16,7 @@ from typing import Annotated, Any
 from fastapi import HTTPException, Query
 
 from src.core.db_session import DbSessionDep
-from src.routers.curation._common import OpenSearchDep, RegionProfileDep, router
+from src.routers.curation._common import RegionProfileDep, router
 from src.routers.curation._error_models import REGION_PROFILE_RESPONSES
 from src.routers.curation._vlm_route_models import (
     VlmBatchAccepted,
@@ -30,13 +30,14 @@ from src.services.curation import vlm_batch, vlm_batch_jobs
 from src.services.labeling.run_labeler import get_vlm_labeler, resolve_pack
 
 
-async def _resolve_request(
-    opensearch: Any, vlm: Any, acknowledge_external: Any
-) -> tuple[str | None, Any]:
-    """``(pack_name, RunVlm)`` for one VLM route call, through the shared gate."""
+async def _resolve_request(vlm: Any, acknowledge_external: Any) -> tuple[str | None, Any]:
+    """``(pack_name, RunVlm)`` for one VLM route call, through the shared gate. The pack is the
+    ``prompt_pack`` axis's effective default: the config store's active pack, else the process
+    default pack."""
     from src.services.curation.autolabel.run_vlm import resolve_run_vlm
+    from src.services.curation.strategy_defaults import resolve_effective_default
 
-    pack_name = await _default_pack_name(opensearch)
+    pack_name = await resolve_effective_default('prompt_pack')
     run = await resolve_run_vlm(
         vlm,
         pack=resolve_pack(pack_name),
@@ -45,9 +46,7 @@ async def _resolve_request(
     return pack_name, run
 
 
-async def request_labeler(
-    opensearch: Any, vlm: Any, acknowledge_external: Any, *, usage_source: str
-) -> Any:
+async def request_labeler(vlm: Any, acknowledge_external: Any, *, usage_source: str) -> Any:
     """The labeler for one synchronous VLM route call: the settings-default pack, and the
     endpoint the request selected (``?vlm=``) or the project default, both through the shared
     gate. 409 ``vlm_not_configured`` when the project's VLM is off."""
@@ -55,7 +54,7 @@ async def request_labeler(
     from src.services.labeling.vlm_endpoints import VlmEndpointUnavailableError
     from src.services.labeling.vlm_factory import assert_may_connect
 
-    pack_name, run = await _resolve_request(opensearch, vlm, acknowledge_external)
+    pack_name, run = await _resolve_request(vlm, acknowledge_external)
     try:
         if run.endpoint is not None:
             await assert_may_connect(run.endpoint)
@@ -64,14 +63,14 @@ async def request_labeler(
         raise labeler_unavailable(exc) from exc
 
 
-async def request_pins(opensearch: Any, vlm: Any, acknowledge_external: Any) -> dict[str, Any]:
+async def request_pins(vlm: Any, acknowledge_external: Any) -> dict[str, Any]:
     """Resolve and gate the request's pack and endpoint now (a 422 or 409 before queueing) and
     return what the job runs against, as pinned ``params``."""
     from src.services.curation.autolabel.run_vlm import labeler_unavailable, require_run_vlm
     from src.services.labeling.vlm_endpoints import VlmEndpointUnavailableError
     from src.services.labeling.vlm_factory import assert_may_connect
 
-    pack_name, run = await _resolve_request(opensearch, vlm, acknowledge_external)
+    pack_name, run = await _resolve_request(vlm, acknowledge_external)
     require_run_vlm(run)
     try:
         await assert_may_connect(run.endpoint)
@@ -84,19 +83,10 @@ async def request_pins(opensearch: Any, vlm: Any, acknowledge_external: Any) -> 
     }
 
 
-async def _default_pack_name(opensearch: Any) -> str | None:
-    """The ``prompt_pack`` axis's effective default: the config store's
-    active pack, else the process default pack."""
-    from src.services.curation.strategy_defaults import resolve_effective_default
-
-    return await resolve_effective_default('prompt_pack', opensearch)
-
-
 @router.post('/vlm/label_batch', status_code=202, response_model=VlmBatchAccepted)
 async def vlm_label_batch(
     payload: VlmLabelBatchRequest,
     session: DbSessionDep,
-    opensearch: OpenSearchDep,
     vlm: Annotated[str | None, Query(description=VLM_DESC)] = None,
     acknowledge_external: Annotated[bool, Query(description=ACKNOWLEDGE_EXTERNAL_DESC)] = False,
 ) -> dict[str, Any]:
@@ -109,7 +99,7 @@ async def vlm_label_batch(
         raise HTTPException(status_code=400, detail='maximum 64 crop_ids per call')
     # Resolved (and gated) before queueing: an unknown or unacknowledged endpoint is a
     # 422 up front, never a failed job.
-    pins = await request_pins(opensearch, vlm, acknowledge_external)
+    pins = await request_pins(vlm, acknowledge_external)
     return await vlm_batch_jobs.start(
         session, 'vlm_label_batch', {**pins, 'crop_ids': list(payload.crop_ids)}
     )
@@ -124,7 +114,6 @@ async def vlm_label_batch(
 async def vlm_verify_region_batch(
     payload: VlmVerifyRegionBatchRequest,
     session: DbSessionDep,
-    opensearch: OpenSearchDep,
     _profile: RegionProfileDep,
     vlm: Annotated[str | None, Query(description=VLM_DESC)] = None,
     acknowledge_external: Annotated[bool, Query(description=ACKNOWLEDGE_EXTERNAL_DESC)] = False,
@@ -154,7 +143,7 @@ async def vlm_verify_region_batch(
                 status_code=400, detail=f'empty region_image_b64 for crop_id={item.crop_id}'
             )
         decoded.append(jpeg_bytes)
-    pins = await request_pins(opensearch, vlm, acknowledge_external)
+    pins = await request_pins(vlm, acknowledge_external)
     batch_id = vlm_batch.new_batch_id()
     keys = vlm_batch.stage_images(batch_id, decoded)
     staged = [
@@ -177,7 +166,6 @@ async def vlm_verify_region_batch(
 )
 async def vlm_region_visible_batch(
     payload: VlmRegionVisibleBatchRequest,
-    opensearch: OpenSearchDep,
     _profile: RegionProfileDep,
     vlm: Annotated[str | None, Query(description=VLM_DESC)] = None,
     acknowledge_external: Annotated[bool, Query(description=ACKNOWLEDGE_EXTERNAL_DESC)] = False,
@@ -230,9 +218,7 @@ async def vlm_region_visible_batch(
             )
         crops.append(RegionCrop(crop_id=item.crop_id, jpeg_bytes=jpeg_bytes))
 
-    labeler = await request_labeler(
-        opensearch, vlm, acknowledge_external, usage_source='region_verify'
-    )
+    labeler = await request_labeler(vlm, acknowledge_external, usage_source='region_verify')
     visible = await labeler.region_visible_batch(crops)
     return VlmRegionVisibleBatchResponse(visible=visible)
 

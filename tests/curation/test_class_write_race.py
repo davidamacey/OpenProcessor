@@ -16,7 +16,6 @@ query-evaluating OpenSearch fake.
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
-from unittest.mock import AsyncMock
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
@@ -25,8 +24,6 @@ from curation.query_fakes import QueryFakeOpenSearch
 from src.config import CurationConfig, get_region_fields
 from src.config.curation_accessors import base_curation_config
 from src.services.curation.class_write_guard import ClassWriteGuard, class_state_token
-from src.services.labeling.vlm_client import VlmIdentity
-from src.services.labeling.vlm_models import VlmClassPrediction
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
 
@@ -112,105 +109,9 @@ def test_guard_refuses_unread_and_locked_items() -> None:
     assert not guard.allows('a', {**doc, 'class_source': 'human'})
 
 
-# ---------------------------------------------------------------- VLM label_batch
-
-
-@pytest.mark.asyncio
-async def test_label_batch_skips_item_restored_during_vlm_call(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    import src.services.curation.vlm_batch as vlm_mod
-    from curation.conftest import fake_photo_jpegs
-    from src.services.curation.vlm_batch import run_label_batch
-
-    monkeypatch.setattr(vlm_mod, '_photo_jpegs', fake_photo_jpegs())
-    reg = InMemoryRegistry()
-    reg.add('sportscar')
-    monkeypatch.setattr(vlm_mod, 'get_class_registry', lambda: reg)
-
-    fake = QueryFakeOpenSearch({ITEMS: {'undone': _discarded('undone'), 'plain': _plain('plain')}})
-
-    class _Labeler:
-        identity = VlmIdentity('env@None', 'test-vlm')
-        _pack = GENERIC_ITEM_PACK
-
-        async def label_or_propose_batch(
-            self, crops: list[Any], _names: list[str], **_k: Any
-        ) -> list[Any]:
-            _restored_by_undo(fake.docs(ITEMS)['undone'])
-            return [
-                VlmClassPrediction(img_id=c.img_id, class_name='sportscar', confidence='high')
-                for c in crops
-            ]
-
-    labeler = _Labeler()
-
-    await run_label_batch(fake, labeler, ['undone', 'plain'])
-
-    docs = fake.docs(ITEMS)
-    assert (docs['undone']['class_id'], docs['undone']['class_source']) == (12, 'det_model')
-    assert docs['undone']['cluster_id'] == 12
-    assert docs['plain']['class_name'] == 'sportscar'
-    assert docs['plain']['class_source'] == 'vlm'
-
-
-# ---------------------------------------------------------------- auto-label VLM stage
-
-
-@pytest.mark.asyncio
-async def test_pipeline_vlm_stage_skips_item_restored_during_vlm_call(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from curation.conftest import fake_photo_jpegs
-    from src.routers.curation.pipeline_public import pipeline_auto_label
-    from src.services.curation import auto_label_run, vlm_batch
-    from src.services.curation.autolabel import selection, vlm_stage
-
-    fake = QueryFakeOpenSearch({ITEMS: {'undone': _discarded('undone'), 'plain': _plain('plain')}})
-
-    class _Labeler:
-        identity = VlmIdentity('env@None', 'test-vlm')
-        model = 'fake-vlm'
-        _pack = GENERIC_ITEM_PACK
-
-        async def label_or_propose_batch(self, crops: list[Any], *_a: Any, **_k: Any) -> list[Any]:
-            _restored_by_undo(fake.docs(ITEMS)['undone'])
-            return [
-                VlmClassPrediction(img_id=c.img_id, class_name='sportscar', confidence='high')
-                for c in crops
-            ]
-
-    monkeypatch.setattr(selection, 'classifier_class_sources', lambda: frozenset({'det_model'}))
-    monkeypatch.setattr(vlm_stage, 'get_vlm_labeler', lambda *_a, **_k: _Labeler())
-    monkeypatch.setattr(
-        auto_label_run, 'resolve_run_prompt_pack', AsyncMock(return_value=(None, None))
-    )
-    monkeypatch.setattr(auto_label_run, 'pipeline_health_snapshot', AsyncMock(return_value={}))
-    registry = InMemoryRegistry()
-    registry.seed_rows([{'class_id': 7, 'class_name': 'sportscar'}])
-    monkeypatch.setattr(
-        'src.services.curation.registry_access.get_class_registry', lambda: registry
-    )
-    monkeypatch.setattr(
-        'src.services.labeling.vlm_class_names.format_class_catalog', lambda *_a, **_k: ''
-    )
-    monkeypatch.setattr(vlm_batch, '_photo_jpegs', fake_photo_jpegs())
-
-    await pipeline_auto_label(opensearch=fake, run_vlm=True)
-
-    docs = fake.docs(ITEMS)
-    assert (docs['undone']['class_id'], docs['undone']['class_source']) == (12, 'det_model')
-    assert docs['plain']['class_id'] == 7
-    assert docs['plain']['class_source'] == 'vlm'
-
-
-# ---------------------------------------------------------------- registry reclassify
-
-
 @pytest.mark.asyncio
 async def test_registry_reclassify_skips_item_touched_after_read(tmp_path: Path) -> None:
     from src.services.curation.registry_reclassify import UnmatchedLabelSource, reclassify_unmatched
-    from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
     index = 'test_items'
     reg = InMemoryRegistry()

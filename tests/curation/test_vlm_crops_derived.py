@@ -83,24 +83,28 @@ async def test_a_busy_engine_is_raised_not_turned_into_missing_crops(
 
 
 @pytest.mark.asyncio
-async def test_chunk_crops_sends_the_derived_file_and_drops_an_item_without_an_image_id(
-    derived_engine: FakeDerivedEngine, photo: DerivedPhoto
+async def test_chunk_crops_sends_the_derived_file_and_drops_an_item_whose_root_is_unreachable(
+    derived_engine: FakeDerivedEngine, photo: DerivedPhoto, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    from src.core.exceptions import RequestRejectedError
+    from src.db.repos.photo_reads import CropSource, PhotoSource
+    from src.services.curation import vlm_class_batch
     from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
+    def source(image_id: str, box: tuple[float, float, float, float], key: int) -> CropSource:
+        return CropSource(
+            PhotoSource(key, image_id, 'a/b.jpg', 1, '00', None, 10, 10), key, box, 'car', 0.9
+        )
+
+    def reachable(p: PhotoSource) -> DerivedPhoto:
+        if p.image_id != photo.image_id:
+            raise RequestRejectedError(status_code=404, detail='not reachable')
+        return photo
+
+    monkeypatch.setattr(vlm_class_batch, 'derived_photo', reachable)
     ctx = SimpleNamespace(labeler=SimpleNamespace(_pack=GENERIC_ITEM_PACK))
+    crops_by_id = {'a': source(photo.image_id, BOX_A, 1), 'b': source('ff' * 16, BOX_B, 2)}
 
-    docs = {
-        'a': {
-            '_source': {
-                'image_id': photo.image_id,
-                'image_path': photo.image_path,
-                'bbox_norm': list(BOX_A),
-            }
-        },
-        'b': {'_source': {'image_path': photo.image_path, 'bbox_norm': list(BOX_B)}},
-    }
-
-    crops = await chunk_crops(docs, ctx)  # type: ignore[arg-type]
+    crops = await chunk_crops(crops_by_id, ctx)  # type: ignore[arg-type]
 
     assert [(c.img_id, c.jpeg_bytes) for c in crops] == [('a', JPEG)]

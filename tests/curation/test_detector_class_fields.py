@@ -142,33 +142,38 @@ def _stored_item() -> dict[str, Any]:
 
 
 @pytest.mark.asyncio
-async def test_a_vlm_relabel_leaves_the_detector_fields_alone(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_a_vlm_answer_leaves_the_detector_fields_alone(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import curation.test_vlm_empty_class_answer as vlm_test
+    """The VLM stores an opinion row of its own; the detector's label and score are another analyser's
+    result and no column of an opinion names them."""
+    from curation.vlm_record_world import VlmWorld, item
+    from src.db.models.items import ClassOpinion
+    from src.services.curation.vlm_batch import run_label_batch
+    from src.services.labeling.vlm_client import VlmIdentity
+    from src.services.labeling.vlm_models import VlmClassPrediction
+    from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
-    original = vlm_test._item
-    monkeypatch.setattr(
-        vlm_test,
-        '_item',
-        lambda cid, **extra: original(
-            cid,
-            detector_class_name='gadget',
-            detector_class_id=5,
-            detector_confidence=0.42,
-            **extra,
-        ),
-    )
-    docs = await vlm_test._run_label_batch(
-        tmp_path, monkeypatch, {'c_label': vlm_test._pred('c_label', 'gadget', conf='high')}
-    )
-    doc = docs['c_label']
-    assert (doc['class_name'], doc['class_source']) == ('gadget', 'vlm')  # the VLM did write
-    assert (doc['detector_class_name'], doc['detector_class_id'], doc['detector_confidence']) == (
-        'gadget',
-        5,
-        0.42,
-    )
+    world = VlmWorld({'c1': item(detector_class_name='gadget', detector_confidence=0.42)})
+    world.registry.add('gadget')
+    world.install(monkeypatch)
+
+    class _Labeler:
+        identity = VlmIdentity('env@None', 'test-vlm')
+        _pack = GENERIC_ITEM_PACK
+
+        async def label_or_propose_batch(self, crops: list[Any], *_a: Any, **_k: Any) -> list[Any]:
+            return [
+                VlmClassPrediction(img_id=c.img_id, class_name='gadget', confidence='high')
+                for c in crops
+            ]
+
+    await run_label_batch(_Labeler(), ['c1'])
+
+    row = world.written['c1']
+    assert (row['class_name'], row['outcome']) == ('gadget', 'matched')  # the VLM did write
+    assert set(row) <= {c.name for c in ClassOpinion.__table__.columns}
+    assert not any(key.startswith('detector') for key in row)
 
 
 def test_a_human_label_write_does_not_carry_detector_fields() -> None:

@@ -128,6 +128,14 @@ def _run_kwargs(**overrides: Any) -> dict[str, Any]:
     return kwargs
 
 
+@pytest.fixture(autouse=True)
+def _no_crops_to_read(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The items these runs select are plain readable crops."""
+    from curation.vlm_record_world import VlmWorld
+
+    VlmWorld({}, anything=True).install(monkeypatch, with_registry=False, empty_answers=True)
+
+
 @pytest.mark.usefixtures('packs')
 @pytest.mark.asyncio
 async def test_job_uses_the_overridden_pack(labeler_spy: list[Any]) -> None:

@@ -25,12 +25,11 @@ two restored tests assert against instead.
 from __future__ import annotations
 
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock
+from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import HTTPException
 
-from curation._vlm_test_support import empty_registry_reads
 from scripts.curation.worker.pipeline import _should_classify
 from scripts.curation.worker.state import _ItemTask
 from scripts.curation.worker.verify import _combined_class_update
@@ -218,18 +217,29 @@ class TestAutomatedClassWritersExcludeTestHoldout:
         must_not = body['query']['bool']['must_not']
         assert {'term': {'test_holdout': True}} in must_not
 
-    def test_vlm_label_batch_guard_predicate_skips_holdout_doc(self) -> None:
-        """``vlm_label_batch`` fetches crops by explicit id (no query to
-        filter), so its test_holdout guard is a per-doc predicate
-        consulted inside the OCC merger before any class field is
-        written — this is that predicate."""
-        from src.services.curation.vlm_batch import (
-            is_frozen_test_holdout as _is_frozen_test_holdout,
-        )
+    def test_vlm_label_batch_selection_skips_holdout_locked_and_excluded_items(self) -> None:
+        """``vlm_label_batch`` names crops by explicit id (no query to filter), so the holdout guard
+        is the selection's own predicate: the class half of the item lock (a person's or a validated
+        import's class, or the holdout) and the excluded flag, over the folded state."""
+        from src.db.repos.selection_reads import CLASS_LOCKED
+        from src.db.repos.vlm_work import sendable_where
+        from src.domain.ingest_class_sources import LABEL_IMPORT_CLASS_SOURCE
 
-        assert _is_frozen_test_holdout({'test_holdout': True}) is True
-        assert _is_frozen_test_holdout({'test_holdout': False}) is False
-        assert _is_frozen_test_holdout({}) is False
+        where = sendable_where([2, 1])
+        assert (
+            where.where == f's.item_key = ANY(:sel_keys) AND NOT s.excluded AND NOT {CLASS_LOCKED}'
+        )
+        assert 's.holdout' in CLASS_LOCKED
+        assert "s.class_source LIKE '%human%'" in CLASS_LOCKED
+        assert where.params == {'sel_keys': [1, 2], 'sel_import': LABEL_IMPORT_CLASS_SOURCE}
+
+    def test_a_persons_box_does_not_lock_the_class_for_the_selection(self) -> None:
+        from src.db.repos.selection_reads import CLASS_LOCKED, LOCKED
+
+        assert 'geometry_source' not in CLASS_LOCKED
+        assert 'region_validated' not in CLASS_LOCKED
+        assert CLASS_LOCKED in LOCKED
+        assert 'geometry_source' in LOCKED
 
 
 class TestMergeClassRefusesFrozenCrops:
@@ -304,53 +314,26 @@ class TestStripClassWriteFields:
 
 class TestVlmLabelBatchHumanGuard:
     @pytest.mark.asyncio
-    async def test_human_owned_crop_never_reaches_vlm(self, tmp_path, monkeypatch) -> None:
-        """The gap this guards against: ``vlm_label_batch`` fetches by
-        caller-supplied crop_id with no upstream filter. Without the
-        per-crop ``is_locked_class`` check, a human-owned crop's
-        class_source/label_source could get silently overwritten by
-        whatever the VLM returned.
-        """
-        crop_id = 'human-crop-1'
-
-        import src.services.curation.vlm_batch as vlm_mod
+    async def test_human_owned_crop_never_reaches_vlm(self, monkeypatch) -> None:
+        """The gap this guards against: ``vlm_label_batch`` takes caller-supplied crop ids with no
+        upstream filter. The selection keeps a human-owned crop from the VLM, so no call is spent."""
+        from curation.vlm_record_world import VlmWorld, item
         from src.services.curation.vlm_batch import run_label_batch
 
+        crop_id = 'human-crop-1'
+        world = VlmWorld({crop_id: item(class_source='human', class_validated=True)})
+        world.registry.add('widget')
+        world.install(monkeypatch)
         fake_labeler = AsyncMock()
         fake_labeler.identity = VlmIdentity('env@None', 'test-vlm')
         fake_labeler._pack = GENERIC_ITEM_PACK
         fake_labeler.label_or_propose_batch = AsyncMock(return_value=[])
-        labeler = fake_labeler
 
-        fake_reg = MagicMock()
-        # One class, so the route gets past its no-classes refusal and the
-        # human-owned guard is what keeps the crop from the VLM.
-        fake_reg.snapshot = AsyncMock(
-            return_value=MagicMock(classes=[MagicMock(class_name='widget', deprecated=False)])
-        )
-        monkeypatch.setattr(vlm_mod, 'get_class_registry', lambda: fake_reg)
+        result = await run_label_batch(fake_labeler, [crop_id])
 
-        fake_os = empty_registry_reads(AsyncMock())
-        fake_os.mget = AsyncMock(
-            return_value={
-                'docs': [
-                    {
-                        '_id': crop_id,
-                        'found': True,
-                        '_source': {
-                            'class_source': 'human',
-                            'class_validated': True,
-                            'image_path': '/dev/null/never-read.jpg',
-                            'bbox_norm': [0.0, 0.0, 1.0, 1.0],
-                        },
-                    }
-                ]
-            }
-        )
-
-        result = await run_label_batch(fake_os, labeler, [crop_id])
         fake_labeler.label_or_propose_batch.assert_not_called()
         assert result == {'predicted': 0, 'updated': 0}
+        assert world.written == {}
 
 
 class TestPipelineVlmMergerHumanGuard:

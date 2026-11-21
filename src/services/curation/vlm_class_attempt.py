@@ -27,13 +27,9 @@ from typing import TYPE_CHECKING, Any
 
 from src.config.vlm_class_attempt import VLM_CLASS_ATTEMPTED_AT_FIELD, VLM_CLASS_EMPTY_REASON_FIELD
 from src.domain.history import record_class_snapshot
-from src.domain.ingest_class_sources import OPEN_VOCAB_TARGET_CLASS_SOURCE
-from src.utils.class_names import normalize_class_name
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
-
     from src.services.labeling.vlm_models import VlmClassPrediction
 
 
@@ -113,116 +109,11 @@ def prediction_empty_reason(pred: VlmClassPrediction) -> EmptyClassReason | None
     return None
 
 
-def prediction_class_update(
-    pred: VlmClassPrediction,
-    *,
-    name_to_id: dict[str, int],
-    resolve: Callable[..., str | None],
-    now: str,
-    provenance: dict[str, Any],
-    extras: dict[str, Any] | None = None,
-) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
-    """The item update for one open-vocabulary class prediction.
-
-    Returns ``(update, new_class_proposal)``; ``update`` is ``None`` when
-    nothing may be written (the call never completed). ``resolve(raw,
-    confidence=...)`` maps an answer onto a registry name. ``extras``
-    (region-visible hints) ride on every written update. An
-    empty answer records no raw label: a reply excerpt such as ``"]"`` is
-    not a label and would pollute the raw-label aggregation.
-    """
-    if pred.failure == 'request_failed':
-        return None, None
-    extra = dict(extras or {})
-    empty = prediction_empty_reason(pred)
-    if empty is not None:
-        return {**extra, **class_attempt_fields(now, empty), 'updated_at': now}, None
-    attempt = class_attempt_fields(now)
-    is_new = pred.class_name == NEW_CLASS_SENTINEL
-    raw_label = pred.proposed_class if is_new else pred.class_name
-    base = {
-        'label_source': 'vlm',
-        'vlm_confidence': pred.confidence,
-        'vlm_raw_label': raw_label,
-        **extra,
-        **attempt,
-        'updated_at': now,
-    }
-    answer = pred.proposed_class if is_new else pred.class_name
-    resolved = resolve(answer, confidence=pred.confidence)
-    if resolved is None and is_new:
-        return (
-            {
-                **base,
-                'class_source': 'vlm_new_class_pending',
-                'vlm_proposed_class': pred.proposed_class,
-                'needs_new_class': True,
-            },
-            {'crop_id': pred.img_id, 'proposed_class': pred.proposed_class},
-        )
-    if resolved is None:
-        return {**base, 'class_source': 'vlm_unmatched', 'vlm_raw_class': pred.class_name}, None
-    cid = name_to_id[resolved]
-    update = {
-        **base,
-        'class_id': cid,
-        'class_name': resolved,
-        'class_source': 'vlm',
-        **provenance,
-    }
-    if is_new:
-        update['vlm_raw_class'] = pred.proposed_class
-    return update, None
-
-
-# What a VLM class answer writes about the item's class; none of it may land on
-# an item whose class the user named (see :func:`keep_target_class`).
-_CLASS_STATE_FIELDS = frozenset(
-    {
-        'class_id',
-        'class_name',
-        'class_source',
-        'class_detector',
-        'class_detector_version',
-        'class_labeler',
-        'class_labeled_at',
-        'label_source',
-        'needs_new_class',
-        'vlm_raw_class',
-        'vlm_proposed_class',
-    }
-)
-
-
-def keep_target_class(update: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
-    """``update`` made safe for ``current``: an open-vocabulary hit whose class
-    the user's target named keeps its class, source and cluster. The VLM's
-    answer is recorded as ``vlm_proposed_class`` (the wire's name-only VLM
-    suggestion) unless it is the same class (then any older suggestion is
-    cleared); the attempt marker and the VLM stamps still land. Any other
-    item gets ``update`` back unchanged."""
-    if (
-        current.get('class_source') != OPEN_VOCAB_TARGET_CLASS_SOURCE
-        or 'class_source' not in update
-    ):
-        return update
-    answer = (
-        update.get('class_name') or update.get('vlm_proposed_class') or update.get('vlm_raw_class')
-    )
-    kept = {k: v for k, v in update.items() if k not in _CLASS_STATE_FIELDS}
-    same = bool(answer) and normalize_class_name(str(answer)) == normalize_class_name(
-        str(current.get('class_name') or '')
-    )
-    kept['vlm_proposed_class'] = None if same else answer
-    return kept
-
-
 def with_class_snapshot(
     update: dict[str, Any], current: dict[str, Any], *, writer: str
 ) -> dict[str, Any]:
     """``update`` plus a restorable pre-write class snapshot when it
     changes the class (any ``class_source`` write); unchanged otherwise."""
-    update = keep_target_class(update, current)
     if 'class_source' not in update:
         return update
     return {
@@ -237,8 +128,6 @@ __all__ = [
     'EmptyClassReason',
     'class_attempt_fields',
     'empty_answer_reason_for_index',
-    'keep_target_class',
-    'prediction_class_update',
     'prediction_empty_reason',
     'recent_empty_answer_clause',
     'with_class_snapshot',

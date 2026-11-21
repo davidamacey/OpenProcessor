@@ -1,73 +1,32 @@
-"""DQ-m3: a VLM label from ``POST /vlm/label_batch`` places the item in its
-class cluster, the same as the worker's combined VLM call and the
-pipeline's ``cluster_id == class_id`` normalize.
-
-Before, the batch path wrote the class but left ``cluster_id`` alone, so a
-labelled item stayed in its candidate cluster (inflating that cluster's
-labels) or in another class's cluster until the next clustering run.
-"""
+"""A VLM answer from ``POST /vlm/label_batch`` is stored as a class opinion row, one per answer;
+it places nothing (the serving partition places an item, not its label)."""
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 import pytest
-from _class_registry_fake import InMemoryRegistry
 
-from curation.query_fakes import QueryFakeOpenSearch
-from src.config.curation_accessors import base_curation_config
+from curation.vlm_record_world import VlmWorld, item
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmClassPrediction
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
 
-if TYPE_CHECKING:
-    from pathlib import Path
-
-
-ITEMS = base_curation_config().items_index
-
-
 pytestmark = pytest.mark.usefixtures('vlm_env_active')
 
 
-def _item(crop_id: str, **extra: Any) -> dict[str, Any]:
-    return {
-        'crop_id': crop_id,
-        'image_id': f'img-{crop_id}',
-        'image_path': f'/data/{crop_id}.jpg',
-        'bbox_norm': [0.1, 0.1, 0.5, 0.5],
-        'class_source': 'item_proposal',
-        'class_validated': False,
-        **extra,
-    }
-
-
 @pytest.mark.asyncio
-async def test_label_batch_sets_the_class_and_leaves_clustering_alone(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_label_batch_stores_one_class_opinion_per_answer(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    import src.services.curation.vlm_batch as vlm_mod
     from src.services.curation.vlm_batch import run_label_batch
 
     answers = {'cand': 'widget', 'other_class': 'widget', 'unmatched': 'zeppelin'}
-    from curation.conftest import fake_photo_jpegs
-
-    monkeypatch.setattr(vlm_mod, '_photo_jpegs', fake_photo_jpegs())
-    reg = InMemoryRegistry()
-    reg.add('gadget')
-    widget_id = reg.add('widget')
-    monkeypatch.setattr(vlm_mod, 'get_class_registry', lambda: reg)
-
-    fake = QueryFakeOpenSearch(
-        {
-            ITEMS: {
-                'cand': _item('cand', cluster_id=10004, cluster_subid='10004a'),
-                'other_class': _item('other_class', cluster_id=0, class_id=0),
-                'unmatched': _item('unmatched', cluster_id=10004),
-            }
-        }
-    )
+    world = VlmWorld({cid: item() for cid in answers})
+    world.registry.add('gadget')
+    widget_id = world.registry.add('widget')
+    world.install(monkeypatch)
 
     class _Labeler:
         identity = VlmIdentity('env@None', 'test-vlm')
@@ -81,42 +40,42 @@ async def test_label_batch_sets_the_class_and_leaves_clustering_alone(
                 for c in crops
             ]
 
-    labeler = _Labeler()
-    await run_label_batch(fake, labeler, list(answers))
+    result = await run_label_batch(_Labeler(), list(answers))
 
-    docs = fake.docs(ITEMS)
+    # An answer is an opinion row; it writes no cluster placement (the serving partition places).
     for cid in ('cand', 'other_class'):
-        assert docs[cid]['class_id'] == widget_id
-    # A class write does not move the item: the serving partition places it, not the label.
-    assert docs['cand']['cluster_id'] == 10004
-    assert docs['cand']['cluster_subid'] == '10004a'
-    assert docs['other_class']['cluster_id'] == 0
-    assert docs['unmatched']['class_source'] == 'vlm_unmatched'
-    assert docs['unmatched']['cluster_id'] == 10004
+        row = world.written[cid]
+        assert (row['outcome'], row['class_name'], row['class_id_hint']) == (
+            'matched',
+            'widget',
+            widget_id,
+        )
+    assert (world.written['unmatched']['outcome'], world.written['unmatched']['raw_class']) == (
+        'unmatched',
+        'zeppelin',
+    )
+    assert (result['predicted'], result['updated']) == (3, 3)
 
 
 @pytest.mark.asyncio
 async def test_label_batch_with_no_classes_is_a_409_not_a_500(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A fresh project has an empty class registry; the VLM worker still
     finds unlabelled items and calls this route. That must be a clean,
     machine-readable refusal the worker can back off on, not an unhandled
     ValueError (500) retried forever."""
-    import src.services.curation.vlm_batch as vlm_mod
     from src.services.curation.vlm_batch import run_label_batch
 
-    reg = InMemoryRegistry()
-    monkeypatch.setattr(vlm_mod, 'get_class_registry', lambda: reg)
+    world = VlmWorld({'a': item()})
+    world.install(monkeypatch)
 
     class _NeverCalled:
         identity = VlmIdentity('env@None', 'test-vlm')
+        _pack = GENERIC_ITEM_PACK
 
         async def label_or_propose_batch(self, *_a: Any, **_k: Any) -> Any:
             raise AssertionError('the VLM must not be called with no classes')
 
-    labeler = _NeverCalled()
-    fake = QueryFakeOpenSearch({ITEMS: {'a': _item('a')}})
-
-    assert await run_label_batch(fake, labeler, ['a']) == {'no_classes': True}
-    assert fake.docs(ITEMS)['a'] == _item('a')
+    assert await run_label_batch(_NeverCalled(), ['a']) == {'no_classes': True}
+    assert world.written == {}

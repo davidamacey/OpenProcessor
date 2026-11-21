@@ -136,8 +136,8 @@ def test_settings_bridge_runs_activation_gate(app_client, monkeypatch):
 def test_legacy_settings_doc_prompt_pack_does_not_override_activation(app_client):
     """A settings doc still carrying defaults.prompt_pack (no startup
     migration strips it) vs. a pack activated through the store."""
-    from src.routers.curation.vlm import _default_pack_name
     from src.services.curation.settings_store import update_curation_settings
+    from src.services.curation.strategy_defaults import resolve_effective_default
     from src.services.labeling.run_labeler import get_vlm_labeler
 
     c = app_client
@@ -151,7 +151,7 @@ def test_legacy_settings_doc_prompt_pack_does_not_override_activation(app_client
         )
     )
     shown = c.get(SETTINGS).json()['defaults'].get('prompt_pack')
-    name = asyncio.run(_default_pack_name(object()))
+    name = asyncio.run(resolve_effective_default('prompt_pack'))
     served = get_vlm_labeler(name, usage_source=None)._pack.class_system
     print('GET /settings shows', shown, '| VLM routes default name', name, '| serves', served)
     assert served == 'GOOD'

@@ -14,22 +14,16 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from opensearchpy.exceptions import OpenSearchException
-
-from src.clients.occ import occ_skip_on_conflict_bulk
 from src.clients.storage.roots import RootedStore
 from src.config import get_curation_config
-from src.config.curation_accessors import base_curation_config, items_index
+from src.config.curation_accessors import base_curation_config
+from src.config.project_context import current_project_id
 from src.config.storage import staging_dir
 from src.core.logging import get_logger
+from src.db.repos.vlm_work import sendable_crop_ids
+from src.db.session import async_session_factory, project_tx
 from src.domain.job_failure import JobFailedError
 from src.domain.storage_keys import make_key
-from src.services.classes.registry import get_class_registry
-from src.services.curation.class_write_guard import (
-    CLASS_GUARD_SOURCE_FIELDS,
-    ClassWriteGuard,
-    class_write_locked,
-)
 from src.services.curation.derived_files import (
     CropCut,
     DerivedPhoto,
@@ -37,13 +31,14 @@ from src.services.curation.derived_files import (
     crop_store_keys,
     derived_bytes,
 )
-from src.services.curation.label_batch_write import label_batch_merge, label_batch_update
-from src.services.embedding_spaces.readers import vector_source_excludes
-from src.services.labeling.detector_hint import DETECTOR_HINT_FIELDS, hinted_crop
-from src.services.labeling.run_labeler import vlm_stamp
+from src.services.curation.vlm_class_batch import (
+    chunk_crops,
+    class_context,
+    opinions_from_predictions,
+)
+from src.services.curation.vlm_record_write import read_crops, write_vlm_opinions
 from src.services.labeling.vlm_models import VlmRequestRejectedError
 from src.utils.task_group import run_settled
-from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
@@ -116,12 +111,6 @@ async def vlm_crop_jpegs(requests: Sequence[CropRequest]) -> dict[str, bytes]:
     return await crop_jpegs(requests, max_side=vlm_crop_size())
 
 
-def is_frozen_test_holdout(current_source: dict[str, Any]) -> bool:
-    """A frozen test-holdout crop is never relabelled: this writer touches class fields only,
-    so the per-document skip is unconditional."""
-    return bool(current_source.get('test_holdout'))
-
-
 def unanswered(predictions: Sequence[Any]) -> bool:
     """No crop got an answer: the endpoint is down. Nothing is written, so every crop stays
     pending and the caller backs off instead of retrying hot."""
@@ -174,170 +163,50 @@ def new_batch_id() -> str:
     return uuid.uuid4().hex
 
 
-async def _load_crops(
-    opensearch: Any, labeler: Any, crop_ids: list[str], guard: ClassWriteGuard
-) -> list[Any]:
-    """The sendable crops of ``crop_ids``: not locked, with an image and a box, JPEG read.
-
-    One ``mget_crops`` call instead of N gets. The guard's fields are fetched too: its read
-    token must be built from the same class state the write-time re-check compares."""
-    from src.clients.curation_opensearch.crops import mget_crops
-
-    docs_by_id = await mget_crops(
-        opensearch,
-        crop_ids,
-        index=items_index(),
-        source_includes=sorted(
-            {
-                'class_source',
-                'class_validated',
-                'image_id',
-                'image_path',
-                'bbox_norm',
-                *DETECTOR_HINT_FIELDS,
-            }
-            | set(CLASS_GUARD_SOURCE_FIELDS)
-        ),
-    )
-    wanted: list[tuple[str, dict[str, Any]]] = []
-    requests: list[CropRequest] = []
-    for crop_id in crop_ids:
-        doc = docs_by_id.get(crop_id)
-        if doc is None:
-            logger.warning('curation_vlm_crop_missing', crop_id=crop_id)
-            continue
-        src = doc.get('_source') or {}
-        # Never send a human-owned or class-validated crop to the VLM for reclassification:
-        # the caller supplies the ids, so there is no upstream query filter.
-        if class_write_locked(src):
-            continue
-        guard.remember(crop_id, src)
-        image_id, image_path = src.get('image_id', ''), src.get('image_path', '')
-        bbox = src.get('bbox_norm')
-        if not image_id or not image_path or not bbox or len(bbox) != 4:
-            continue
-        wanted.append((crop_id, src))
-        requests.append(CropRequest(crop_id, DerivedPhoto(image_id, image_path), bbox))
-    jpegs = await vlm_crop_jpegs(requests)
-    return [
-        hinted_crop(crop_id, jpegs[crop_id], src, labeler._pack)
-        for crop_id, src in wanted
-        if crop_id in jpegs
-    ]
+async def _sendable(crop_ids: Sequence[str]) -> list[str]:
+    """The wire ids among ``crop_ids`` a class answer may be asked for: no spend on an item whose
+    class is locked, or on a holdout, excluded or deleted one (a person's box does not lock the class)."""
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        return await sendable_crop_ids(session, project, crop_ids)
 
 
-def _build_updates(
-    predictions: Sequence[Any], labelable: Sequence[Any], labeler: Any
-) -> dict[str, Any]:
-    """The per-document updates for ``predictions`` and the counters the result reports."""
-    from src.services.labeling.vlm_class_names import resolve_class_name
-    from src.services.labeling.vlm_prompts import prompt_pack_stamp
-
-    pack_stamp = prompt_pack_stamp(labeler._pack)
-    name_to_id = {c.class_name: c.class_id for c in labelable}
-    # Low-confidence replies skip the synonym/fuzzy match and route to the unmatched cohort.
-    bypass = {'low_conf_skipped': 0, 'attempted': 0}
-
-    def resolve(raw: str, *, confidence: str | None = None) -> str | None:
-        bypass['low_conf_skipped' if confidence == 'low' else 'attempted'] += 1
-        return resolve_class_name(raw, name_to_id, confidence=confidence)  # type: ignore[arg-type]
-
-    updates: dict[str, dict[str, Any]] = {}
-    proposals: list[dict[str, Any]] = []
-    empty_answers = 0
-    now = now_iso()
-    stamp = vlm_stamp(labeler)
-    for p in predictions:
-        update, proposal = label_batch_update(
-            p,
-            name_to_id=name_to_id,
-            resolve=resolve,
-            now=now,
-            pack_stamp=pack_stamp,
-            vlm_endpoint=stamp['vlm_endpoint'],
-            vlm_model=stamp['vlm_model'],
-        )
-        if update is None:
-            continue
-        if 'class_source' not in update:
-            empty_answers += 1
-        if proposal is not None:
-            proposals.append(proposal)
-        updates[p.img_id] = update
-    return {
-        'updates': updates,
-        'proposals': proposals,
-        'empty_answers': empty_answers,
-        'bypass': bypass,
-    }
-
-
-async def _write_updates(
-    opensearch: Any, updates: dict[str, dict[str, Any]], guard: ClassWriteGuard
-) -> None:
-    """Write through the OCC skip-on-conflict bulk so a concurrent human edit always wins."""
-
-    def merge(doc_id: str, current: dict[str, Any]) -> dict[str, Any]:
-        # Returning {} is a documented no-op. A frozen test-holdout crop is never relabelled,
-        # and the write lands only on the exact class state this batch read (the VLM call
-        # takes seconds): a human relabel in between wins, and so does a human-owned class.
-        if is_frozen_test_holdout(current) or not guard.allows(doc_id, current):
-            return {}
-        return label_batch_merge(updates[doc_id], current)
-
-    try:
-        await occ_skip_on_conflict_bulk(
-            opensearch,
-            vector_excludes=await vector_source_excludes(),
-            doc_ids=list(updates),
-            merger=merge,
-            index=items_index(),
-            refresh=False,
-            writer_id='vlm_label_batch',
-        )
-    except OpenSearchException as exc:
-        logger.warning('curation_vlm_bulk_failed', error=str(exc))
-
-
-async def run_label_batch(opensearch: Any, labeler: Any, crop_ids: Sequence[str]) -> dict[str, Any]:
-    """Label ``crop_ids`` (at most 64) and write the answers; the route's former body."""
-    from src.services.curation.region_class import item_classes
-
-    reg = await get_class_registry().snapshot()
-    labelable = item_classes(reg.classes)
-    class_names = [c.class_name for c in labelable]
-    if not class_names:
+async def run_label_batch(labeler: Any, crop_ids: Sequence[str]) -> dict[str, Any]:
+    """Label ``crop_ids`` (at most 64) and store the answers as class opinions; the route's former
+    body. No session is held across the VLM call: the ids are filtered and the crops read, the
+    sessions close, the model answers, and the writer opens its own."""
+    ctx = await class_context(labeler, revision=None)
+    if not ctx.class_names:
         # A fresh project: the VLM worker already has unlabelled items to send, but there is
         # nothing to label them as yet.
         return {'no_classes': True}
-    guard = ClassWriteGuard('vlm_label_batch')
-    crops = await _load_crops(opensearch, labeler, list(crop_ids), guard)
+    crops_by_id = await read_crops(await _sendable(crop_ids))
+    crops = await chunk_crops(crops_by_id, ctx)
     if not crops:
         return {'predicted': 0, 'updated': 0}
     # The open-vocabulary path lets the VLM flag genuinely-unknown items instead of
     # silently snapping them to the wrong class.
     async with fail_on_rejection(labeler):
-        predictions = await labeler.label_or_propose_batch(crops, class_names)
+        predictions = await labeler.label_or_propose_batch(crops, ctx.class_names)
     if unanswered(predictions):
         return {
             'vlm_unreachable': True,
             'message': f'the VLM endpoint {labeler.identity.endpoint_ref} did not answer',
         }
-    built = _build_updates(predictions, labelable, labeler)
-    if built['updates']:
-        await _write_updates(opensearch, built['updates'], guard)
+    rows, proposals = opinions_from_predictions(predictions, ctx)
+    written = await write_vlm_opinions(ctx, rows, crops_by_id) if rows else 0
     logger.info(
         'curation_vlm_force_fit_bypass',
-        attempted=built['bypass']['attempted'],
-        low_conf_skipped=built['bypass']['low_conf_skipped'],
+        attempted=ctx.force_fit_bypass['attempted'],
+        low_conf_skipped=ctx.force_fit_bypass['low_conf_skipped'],
     )
     return {
         'predicted': len(predictions),
-        'updated': len(built['updates']),
-        # Replies with no class: class fields left as they were, attempt recorded.
-        'empty_answers': built['empty_answers'],
-        'new_class_proposals': built['proposals'],
-        'force_fit_bypass': dict(built['bypass']),
+        'updated': written,
+        # Replies with no class: the attempt is recorded, no class opinion.
+        'empty_answers': sum(1 for r in rows.values() if r['outcome'] == 'empty'),
+        'new_class_proposals': proposals,
+        'force_fit_bypass': dict(ctx.force_fit_bypass),
     }
 
 

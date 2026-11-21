@@ -17,18 +17,15 @@ from src.services.curation.assist.proposal import ClassAnswer
 from src.services.curation.assist.slot_write import RunMeta, build_slot, write_slots
 from src.services.curation.class_write_guard import CLASS_GUARD_SOURCE_FIELDS, class_write_locked
 from src.services.curation.vlm_class_attempt import NEW_CLASS_SENTINEL, prediction_empty_reason
-from src.services.curation.vlm_class_batch import (
-    VlmContext,
-    chunk_crops,
-    updates_from_predictions,
-    write_updates,
-)
+from src.services.curation.vlm_class_batch import VlmContext, chunk_crops, opinions_from_predictions
+from src.services.curation.vlm_record_write import read_crops, write_vlm_opinions
 from src.services.labeling.detector_hint import DETECTOR_HINT_FIELDS
 
 
 if TYPE_CHECKING:
     from opensearchpy import AsyncOpenSearch
 
+    from src.db.repos.photo_reads import CropSource
     from src.services.labeling.vlm_models import AttributeValue
 
 WRITER = 'assist_run'
@@ -52,19 +49,19 @@ class ChunkOutcome:
     verify_locked: int = 0
 
 
-def suggested_name(update: dict[str, Any] | None, pred: Any) -> str | None:
+def suggested_name(row: dict[str, Any] | None, pred: Any) -> str | None:
     """The class the VLM named: the registry name when it resolved, else its own
     words (an unmatched label, or the slug it proposed)."""
-    if update is not None and update.get('class_source') == 'vlm':
-        return str(update['class_name'])
+    if row is not None and row['outcome'] == 'matched':
+        return str(row['class_name'])
     raw = pred.proposed_class if pred.class_name == NEW_CLASS_SENTINEL else pred.class_name
     return raw.strip().lower()[:64] or None
 
 
-def _answer(update: dict[str, Any] | None, pred: Any) -> ClassAnswer:
+def _answer(row: dict[str, Any] | None, pred: Any) -> ClassAnswer:
     """The vote one prediction casts: the registry class it resolved to, else the
     class it named, else (a `__new__` answer) the slug it proposed."""
-    resolved = str(update['class_name']) if update and update.get('class_source') == 'vlm' else ''
+    resolved = str(row['class_name']) if row and row['outcome'] == 'matched' else ''
     is_new = pred.class_name == NEW_CLASS_SENTINEL
     named = '' if is_new else pred.class_name.strip().lower()[:64]
     return ClassAnswer(
@@ -76,9 +73,9 @@ def _answer(update: dict[str, Any] | None, pred: Any) -> ClassAnswer:
 
 
 async def _classify(
-    opensearch: AsyncOpenSearch,
     ctx: VlmContext,
     crops: list[Any],
+    crops_by_id: dict[str, CropSource],
     sources: dict[str, dict[str, Any]],
     *,
     with_attributes: bool,
@@ -97,11 +94,10 @@ async def _classify(
     out.predicted += len(preds)
     out.failed += sum(1 for p in preds if p.failure == 'request_failed')
     out.request_failed_ids += [p.img_id for p in preds if p.failure == 'request_failed']
-    updates, _proposals = updates_from_predictions(preds, ctx)
+    updates, _proposals = opinions_from_predictions(preds, ctx)
     locked = {cid for cid in updates if class_write_locked(sources.get(cid, {}))}
     writable = {cid: u for cid, u in updates.items() if cid not in locked}
-    await write_updates(opensearch, ctx, writable, writer_id=WRITER)
-    out.updated += len(writable)
+    out.updated += await write_vlm_opinions(ctx, writable, crops_by_id)
     classes: dict[str, tuple[str | None, str | None]] = {}
     attributes: dict[str, dict[str, AttributeValue]] = {}
     for p in preds:
@@ -146,9 +142,8 @@ async def process_chunk(
     # Defense in depth: scope resolution already drops the frozen holdout.
     docs = {cid: d for cid, d in docs.items() if not (d.get('_source') or {}).get('test_holdout')}
     sources = {cid: d.get('_source') or {} for cid, d in docs.items()}
-    for cid, source in sources.items():
-        ctx.guard.remember(cid, source)
-    crops = await chunk_crops(docs, ctx)
+    crops_by_id = await read_crops(list(docs))
+    crops = await chunk_crops(crops_by_id, ctx)
     out.unreadable = len(docs) - len(crops)
     if not crops:
         return out
@@ -156,7 +151,7 @@ async def process_chunk(
     found: dict[str, dict[str, AttributeValue]] = {}
     if classify:
         classes, found = await _classify(
-            opensearch, ctx, crops, sources, with_attributes=attributes, out=out
+            ctx, crops, crops_by_id, sources, with_attributes=attributes, out=out
         )
     else:
         preds = await ctx.labeler.attributes_batch(crops)

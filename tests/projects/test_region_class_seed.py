@@ -6,14 +6,13 @@ nothing ever resolved."""
 from __future__ import annotations
 
 from typing import Any
-from unittest.mock import AsyncMock
 
 import pytest
-from curation._vlm_test_support import empty_registry_reads
 
 from src.config import DetectionProfile
 from src.services.classes.registry import get_class_registry
 from src.services.labeling.vlm_client import VlmIdentity
+from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
 
 def _seed(monkeypatch: pytest.MonkeyPatch, profile: DetectionProfile | None) -> Any:
@@ -103,6 +102,7 @@ async def test_label_batch_with_only_the_region_class_is_no_classes(
 
     class _NeverCalled:
         identity = VlmIdentity('env@None', 'test-vlm')
+        _pack = GENERIC_ITEM_PACK
 
         async def label_or_propose_batch(self, *_a: object, **_k: object) -> None:
             raise AssertionError('the VLM must not be called with only the region class')
@@ -110,9 +110,7 @@ async def test_label_batch_with_only_the_region_class_is_no_classes(
     labeler = _NeverCalled()
     monkeypatch.setenv('OP_VLM_URL', 'http://vlm.invalid:8000/v1')
 
-    assert await vlm_mod.run_label_batch(empty_registry_reads(AsyncMock()), labeler, ['a']) == {
-        'no_classes': True
-    }
+    assert await vlm_mod.run_label_batch(labeler, ['a']) == {'no_classes': True}
 
 
 @pytest.mark.asyncio

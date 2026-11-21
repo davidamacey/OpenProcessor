@@ -150,42 +150,14 @@ def test_missing_value_defaults_off(app_client: TestClient) -> None:
 
 
 def _wire_label_batch(
-    tmp_path: Any,
-    monkeypatch: pytest.MonkeyPatch,
-    pack: PromptPack,
-    seen: list[Any],
-    doc_extra: dict[str, Any] | None = None,
-) -> tuple[Any, Any]:
+    monkeypatch: pytest.MonkeyPatch, state_extra: dict[str, Any] | None = None
+) -> Any:
+    from curation.vlm_record_world import VlmWorld, item
 
-    from _class_registry_fake import InMemoryRegistry
-
-    import src.services.curation.vlm_batch as vlm_mod
-    from curation.query_fakes import QueryFakeOpenSearch
-    from src.config.curation_accessors import base_curation_config
-
-    items = base_curation_config().items_index
-    from curation.conftest import fake_photo_jpegs
-
-    monkeypatch.setattr(vlm_mod, '_photo_jpegs', fake_photo_jpegs())
-    reg = InMemoryRegistry()
-    reg.add('widget')
-    monkeypatch.setattr(vlm_mod, 'get_class_registry', lambda: reg)
-
-    return QueryFakeOpenSearch(
-        {
-            items: {
-                'c1': {
-                    'crop_id': 'c1',
-                    'image_id': 'img-c1',
-                    'image_path': '/data/c1.jpg',
-                    'bbox_norm': [0.1, 0.1, 0.5, 0.5],
-                    'class_source': 'item_proposal',
-                    'class_validated': False,
-                    **(doc_extra or {}),
-                }
-            }
-        }
-    )
+    world = VlmWorld({'c1': item(**(state_extra or {}))})
+    world.registry.add('widget')
+    world.install(monkeypatch)
+    return world
 
 
 class _RecordingLabeler:
@@ -207,20 +179,14 @@ class _RecordingLabeler:
 @pytest.mark.asyncio
 @pytest.mark.parametrize(('pct', 'hinted'), [(0, False), (50, True), (95, False)])
 async def test_label_batch_attaches_the_stored_detector_name_only_when_enabled(
-    tmp_path: Any, monkeypatch: pytest.MonkeyPatch, pct: int, hinted: bool
+    monkeypatch: pytest.MonkeyPatch, pct: int, hinted: bool
 ) -> None:
     from src.services.curation.vlm_batch import run_label_batch
 
     pack = dataclasses.replace(GENERIC_ITEM_PACK, detector_hint_min_confidence_pct=pct)
-    fake = _wire_label_batch(
-        tmp_path,
-        monkeypatch,
-        pack,
-        [],
-        doc_extra={'detector_class_name': 'car', 'detector_confidence': 0.9},
-    )
+    _wire_label_batch(monkeypatch, {'detector_class_name': 'car', 'detector_confidence': 0.9})
     crops: list[Any] = []
     labeler = _RecordingLabeler(pack, crops)
-    await run_label_batch(fake, labeler, ['c1'])
+    await run_label_batch(labeler, ['c1'])
     assert len(crops) == 1
     assert crops[0].detector_class == ('car' if hinted else '')

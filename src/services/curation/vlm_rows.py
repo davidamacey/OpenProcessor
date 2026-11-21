@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING, Any
 from sqlalchemy import func
 
 from src.domain.fold_class import _VLM_WIRE_SOURCE
+from src.domain.ingest_class_sources import OPEN_VOCAB_TARGET_CLASS_SOURCE
+from src.services.curation.class_sources import unmatched_class_clear
 from src.services.curation.vlm_class_attempt import (
     NEW_CLASS_SENTINEL,
     EmptyClassReason,
@@ -25,6 +27,7 @@ from src.services.curation.vlm_class_attempt import (
     prediction_empty_reason,
 )
 from src.services.detection.cascade_detect.sanity import class_provenance
+from src.utils.class_names import normalize_class_name
 
 
 if TYPE_CHECKING:
@@ -160,12 +163,39 @@ def combined_opinion(
     return opinion_row(outcome='empty', empty_reason=reason.value, via=COMBINED_VIA)
 
 
-def preview_class_fields(row: Mapping[str, Any], *, model: str, now: str) -> dict[str, Any]:
+# What a served class answer sets on the item document; none of it lands on an open-vocabulary target
+# (the class the user's target named), whose class the fold keeps.
+_CLASS_STATE_FIELDS = frozenset(
+    {
+        'class_id',
+        'class_name',
+        'class_source',
+        'class_detector',
+        'class_detector_version',
+        'class_labeler',
+        'class_labeled_at',
+        'label_source',
+        'needs_new_class',
+        'vlm_raw_class',
+        'vlm_proposed_class',
+    }
+)
+
+
+def preview_class_fields(
+    row: Mapping[str, Any],
+    *,
+    model: str,
+    now: str,
+    current: Mapping[str, Any] | None = None,
+) -> dict[str, Any]:
     """The item-document fields a test-on-crop preview lays over the stored item for ``row``.
 
     A preview shows what the answer would serve: the class source is the one the fold serves for
     the opinion's outcome. An empty answer changes no class field, it only records the attempt.
-    Nothing is written; the real write is the opinion row.
+    With ``current`` (the stored item) an unmatched answer also clears the machine class it
+    contradicts, and an open-vocabulary target keeps its class and shows the answer as the
+    suggestion (the fold's rule). Nothing is written; the real write is the opinion row.
     """
     outcome = row['outcome']
     if outcome == 'empty':
@@ -187,6 +217,17 @@ def preview_class_fields(row: Mapping[str, Any], *, model: str, now: str) -> dic
         )
     elif outcome == 'new_class_pending':
         fields.update(vlm_proposed_class=row['proposed_class'], needs_new_class=True)
+    if current is None:
+        return fields
+    if current.get('class_source') == OPEN_VOCAB_TARGET_CLASS_SOURCE:
+        answer = row['class_name'] or row['proposed_class'] or row['raw_class']
+        same = bool(answer) and normalize_class_name(str(answer)) == normalize_class_name(
+            str(current.get('class_name') or '')
+        )
+        kept = {k: v for k, v in fields.items() if k not in _CLASS_STATE_FIELDS}
+        return {**kept, 'vlm_proposed_class': None if same else answer}
+    if outcome == 'unmatched':
+        return {**unmatched_class_clear(dict(current)), **fields}
     return fields
 
 

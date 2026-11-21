@@ -6,11 +6,10 @@ from __future__ import annotations
 import asyncio
 import uuid
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
 from opensearchpy.exceptions import OpenSearchException
 
-from src.clients.curation_opensearch.crops import mget_crops
 from src.config.curation_accessors import items_index
 from src.core.logging import get_logger
 from src.services.curation.assist.chunk import suggested_name
@@ -25,24 +24,19 @@ from src.services.curation.vlm_class_batch import (
     VlmContext,
     chunk_crops,
     class_context,
-    updates_from_predictions,
-    write_updates,
+    opinions_from_predictions,
 )
+from src.services.curation.vlm_record_write import read_crops, write_vlm_opinions
 from src.services.embedding_spaces.readers import item_write_fields
 from src.services.labeling.run_labeler import get_vlm_labeler, resolve_pack
 from src.services.labeling.vlm_factory import assert_may_connect
 from src.utils.timeutil import now_iso
 
 
-if TYPE_CHECKING:
-    from src.services.curation.class_write_guard import ClassWriteGuard
-
-
 logger = get_logger(__name__)
 
 
 async def _build_vlm_context(
-    guard: ClassWriteGuard,
     *,
     prompt_pack: str | None,
     prompt_pack_revision: int | None,
@@ -76,7 +70,7 @@ async def _build_vlm_context(
     labeler = get_vlm_labeler(
         labeler_pack, labeler_revision, endpoint=endpoint, usage_source='autolabel'
     )
-    ctx = await class_context(labeler, guard, revision=labeler_revision)
+    ctx = await class_context(labeler, revision=labeler_revision)
     if not attributes:
         return ctx, None
     identity = labeler.identity
@@ -94,16 +88,9 @@ async def _build_vlm_context(
 async def _label_chunk(
     run: Run, ctx: VlmContext, ids: list[str], meta: RunMeta | None
 ) -> ChunkResult:
-    from src.services.labeling.detector_hint import DETECTOR_HINT_FIELDS
-
-    # A single mget_crops call per chunk instead of per-crop opensearch.get.
-    docs = await mget_crops(
-        run.opensearch,
-        ids,
-        source_includes=['image_id', 'image_path', 'bbox_norm', *DETECTOR_HINT_FIELDS],
-    )
-    crops = await chunk_crops(docs, ctx)
-    unreadable = len(docs) - len(crops)
+    crops_by_id = await read_crops(ids)
+    crops = await chunk_crops(crops_by_id, ctx)
+    unreadable = len(ids) - len(crops)
     # No item classes yet (a fresh project, or only the region class): nothing to label as.
     if not crops or not ctx.class_names:
         return ChunkResult(0, 0, [], unreadable=unreadable)
@@ -115,9 +102,9 @@ async def _label_chunk(
         preds = await ctx.labeler.assist_batch(
             crops, ctx.class_names, class_catalog=ctx.class_catalog
         )
-    updates_by_id, proposals = updates_from_predictions(preds, ctx)
+    updates_by_id, proposals = opinions_from_predictions(preds, ctx)
     if updates_by_id:
-        await write_updates(run.opensearch, ctx, updates_by_id, writer_id='vlm_pipeline')
+        await write_vlm_opinions(ctx, updates_by_id, crops_by_id)
     if meta is not None:
         await write_slots(
             run.opensearch,
@@ -212,14 +199,13 @@ class VlmStageResult:
 async def run_vlm_stage(
     run: Run,
     *,
-    guard: ClassWriteGuard,
     unvalidated_ids: list[str],
     batch_size: int,
     concurrency: int,
     context_args: dict[str, Any],
     attributes: bool = False,
 ) -> VlmStageResult:
-    ctx, meta = await _build_vlm_context(guard, attributes=attributes, **context_args)
+    ctx, meta = await _build_vlm_context(attributes=attributes, **context_args)
     labeled = await _label_all(
         run, ctx, unvalidated_ids, batch_size=batch_size, concurrency=concurrency, meta=meta
     )

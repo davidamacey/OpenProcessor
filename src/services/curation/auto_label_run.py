@@ -238,7 +238,6 @@ async def run_auto_label(
 
     result = await run_vlm_stage(
         run,
-        guard=guard,
         unvalidated_ids=unvalidated_ids,
         batch_size=vlm_batch_size,
         concurrency=vlm_concurrency,

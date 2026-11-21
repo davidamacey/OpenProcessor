@@ -28,7 +28,6 @@ from src.services.curation.assist.sample_eval import ask_sample
 from src.services.curation.assist.scope_now import current_members
 from src.services.curation.assist.segment import requeue_for_run, wait_for_region
 from src.services.curation.assist.slot_write import RunMeta
-from src.services.curation.class_write_guard import ClassWriteGuard
 from src.services.curation.vlm_class_batch import class_context
 from src.services.labeling.run_labeler import get_vlm_labeler
 from src.services.labeling.vlm_factory import assert_may_connect
@@ -158,9 +157,7 @@ async def run_assist(ctx: JobContext, opensearch: AsyncOpenSearch) -> tuple[dict
     labeler = get_vlm_labeler(
         prepared.pack_name, prepared.pack_revision, endpoint=endpoint, usage_source='assist_run'
     )
-    vlm_ctx = await class_context(
-        labeler, ClassWriteGuard('assist_run'), revision=prepared.pack_revision
-    )
+    vlm_ctx = await class_context(labeler, revision=prepared.pack_revision)
     meta = _meta(ctx, now_iso(), labeler, prepared)
     actions = request.actions
     ids = prepared.scope.sampled_ids

@@ -18,11 +18,10 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
-from _class_registry_fake import InMemoryRegistry
 from _embedding_registry_fake import DEFAULT_STATE_FIELDS, DEFAULT_WRITE_FIELDS
 
 from curation.query_fakes import QueryFakeOpenSearch
@@ -36,10 +35,6 @@ from src.config.vlm_class_attempt import (
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmClassPrediction, VlmCombinedReply
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
-
-
-if TYPE_CHECKING:
-    from pathlib import Path
 
 
 ITEMS = base_curation_config().items_index
@@ -190,19 +185,16 @@ def _proposal(crop_id: str) -> dict[str, Any]:
 
 
 async def _run_label_batch(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, preds: dict[str, VlmClassPrediction]
+    monkeypatch: pytest.MonkeyPatch, preds: dict[str, VlmClassPrediction]
 ) -> dict[str, dict[str, Any]]:
-    import src.services.curation.vlm_batch as vlm_mod
-    from curation.conftest import fake_photo_jpegs
+    """The opinion row stored for each answered crop."""
+    from curation.vlm_record_world import VlmWorld, item
     from src.services.curation.vlm_batch import run_label_batch
 
-    monkeypatch.setattr(vlm_mod, '_photo_jpegs', fake_photo_jpegs())
-    reg = InMemoryRegistry()
-    reg.add('widget')
-    reg.add('gadget')
-    monkeypatch.setattr(vlm_mod, 'get_class_registry', lambda: reg)
-    docs = {cid: (_proposal(cid) if cid.startswith('p') else _item(cid)) for cid in preds}
-    fake = QueryFakeOpenSearch({ITEMS: docs})
+    world = VlmWorld({cid: item() for cid in preds})
+    world.registry.add('widget')
+    world.registry.add('gadget')
+    world.install(monkeypatch)
 
     class _Labeler:
         identity = VlmIdentity('env@None', 'test-vlm')
@@ -213,9 +205,8 @@ async def _run_label_batch(
         ) -> list[Any]:
             return [preds[c.img_id] for c in crops]
 
-    labeler = _Labeler()
-    await run_label_batch(fake, labeler, list(preds))
-    return fake.docs(ITEMS)
+    await run_label_batch(_Labeler(), list(preds))
+    return world.written
 
 
 def _pred(cid: str, name: str, **kw: Any) -> VlmClassPrediction:
@@ -223,8 +214,8 @@ def _pred(cid: str, name: str, **kw: Any) -> VlmClassPrediction:
 
 
 @pytest.mark.asyncio
-async def test_label_batch_empty_answers_keep_class_and_record_attempt(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_label_batch_empty_answers_record_the_attempt_without_a_class(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     preds = {
         'p_empty': _pred('p_empty', ''),
@@ -233,78 +224,55 @@ async def test_label_batch_empty_answers_keep_class_and_record_attempt(
         'c_new_no_name': _pred('c_new_no_name', '__new__'),
         'c_down': _pred('c_down', '', failure='request_failed'),
     }
-    docs = await _run_label_batch(tmp_path, monkeypatch, preds)
+    rows = await _run_label_batch(monkeypatch, preds)
 
-    assert (docs['p_empty']['class_source'], docs['p_empty']['label_source']) == (
-        'det_proposal',
-        'det_proposal',
-    )
-    assert docs['p_empty'].get('class_id') is None
-    for cid in ('c_empty', 'c_garbled', 'c_new_no_name'):
-        doc = docs[cid]
-        assert (doc['class_id'], doc['class_source'], doc['label_source']) == (
-            3,
-            'item_model',
-            'item_model',
-        )
-        assert doc.get('vlm_raw_class') is None
-        assert doc.get('vlm_confidence') is None
-        assert doc.get(ATTEMPTED)
-        assert not doc.get('class_id_history')
-    assert docs['p_empty'][REASON] == 'no_answer'
-    assert docs['c_empty'][REASON] == 'no_answer'
-    assert docs['c_garbled'][REASON] == 'unparseable'
-    assert docs['c_new_no_name'][REASON] == 'no_match'
+    for cid, reason in (
+        ('p_empty', 'no_answer'),
+        ('c_empty', 'no_answer'),
+        ('c_garbled', 'unparseable'),
+        ('c_new_no_name', 'no_match'),
+    ):
+        row = rows[cid]
+        assert (row['outcome'], row['empty_reason']) == ('empty', reason)
+        # An empty answer names no class and no raw label: a reply excerpt is not a label.
+        assert (row['class_name'], row['raw_class'], row['raw_label']) == (None, None, None)
+        assert row['confidence_cat'] is None
     # A call that never completed is not an answer: nothing is written.
-    assert docs['c_down'].get(ATTEMPTED) is None
-    assert docs['c_down']['class_source'] == 'item_model'
+    assert 'c_down' not in rows
 
 
 @pytest.mark.asyncio
-async def test_label_batch_real_answers_snapshot_history_and_clear_reason(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+async def test_label_batch_real_answers_are_matched_or_unmatched_opinions(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     preds = {
         'c_label': _pred('c_label', 'gadget', conf='high'),
         'p_unmatched': _pred('p_unmatched', 'zeppelin', conf='medium'),
     }
-    docs = await _run_label_batch(tmp_path, monkeypatch, preds)
+    rows = await _run_label_batch(monkeypatch, preds)
 
-    labeled = docs['c_label']
-    assert (labeled['class_name'], labeled['class_source']) == ('gadget', 'vlm')
-    assert labeled[REASON] is None
-    assert labeled[ATTEMPTED]
-    entry = labeled['class_id_history'][-1]
-    assert entry['restorable'] is True
-    assert entry['writer'] == 'vlm_label_batch'
-    assert (entry['class_id'], entry['class_source'], entry['class_detector']) == (
-        3,
-        'item_model',
-        'item',
-    )
-
-    unmatched = docs['p_unmatched']
-    assert unmatched['class_source'] == 'vlm_unmatched'
-    assert unmatched['vlm_raw_class'] == 'zeppelin'
-    assert unmatched[REASON] is None
-    # Even a class-source-only write (no class_id) is snapshotted.
-    snap = unmatched['class_id_history'][-1]
-    assert (snap['class_source'], snap['restorable']) == ('det_proposal', True)
+    labeled = rows['c_label']
+    assert (labeled['class_name'], labeled['outcome']) == ('gadget', 'matched')
+    assert labeled['empty_reason'] is None
+    unmatched = rows['p_unmatched']
+    assert (unmatched['outcome'], unmatched['raw_class']) == ('unmatched', 'zeppelin')
+    assert unmatched['empty_reason'] is None
 
 
 # ---------------------------------------------------------------- auto-label VLM stage
 
 
 @pytest.mark.asyncio
-async def test_pipeline_vlm_stage_empty_answer_keeps_class(
+async def test_pipeline_vlm_stage_empty_answer_is_an_empty_opinion(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from curation.conftest import fake_photo_jpegs
+    from curation.vlm_record_world import VlmWorld, item
     from src.routers.curation.pipeline_public import pipeline_auto_label
-    from src.services.curation import auto_label_run, vlm_batch
+    from src.services.curation import auto_label_run
     from src.services.curation.autolabel import selection, vlm_stage
 
     fake = QueryFakeOpenSearch({ITEMS: {'e': _item('e'), 'g': _item('g'), 'x': _item('x')}})
+    world = VlmWorld({cid: item() for cid in 'egx'})
     answers = {
         'e': VlmClassPrediction(
             img_id='e', class_name='', confidence='low', raw_response=']', failure='unparseable'
@@ -327,26 +295,22 @@ async def test_pipeline_vlm_stage_empty_answer_keeps_class(
         auto_label_run, 'resolve_run_prompt_pack', AsyncMock(return_value=(None, None))
     )
     monkeypatch.setattr(auto_label_run, 'pipeline_health_snapshot', AsyncMock(return_value={}))
-    registry = InMemoryRegistry()
-    registry.seed_rows([{'class_id': 7, 'class_name': 'sportscar'}])
-    monkeypatch.setattr(
-        'src.services.curation.registry_access.get_class_registry', lambda: registry
-    )
+    world.registry.seed_rows([{'class_id': 7, 'class_name': 'sportscar'}])
+    world.install(monkeypatch)
     monkeypatch.setattr(
         'src.services.labeling.vlm_class_names.format_class_catalog', lambda *_a, **_k: ''
     )
-    monkeypatch.setattr(vlm_batch, '_photo_jpegs', fake_photo_jpegs())
 
     await pipeline_auto_label(opensearch=fake, run_vlm=True)
 
-    docs = fake.docs(ITEMS)
     for cid, reason in (('e', 'unparseable'), ('x', 'no_answer')):
-        assert (docs[cid]['class_id'], docs[cid]['class_source']) == (3, 'item_model')
-        assert docs[cid][REASON] == reason
-        assert docs[cid].get('vlm_raw_class') is None
-    assert (docs['g']['class_id'], docs['g']['class_source']) == (7, 'vlm')
-    assert docs['g'][REASON] is None
-    assert docs['g']['class_id_history'][-1]['restorable'] is True
+        assert (world.written[cid]['outcome'], world.written[cid]['empty_reason']) == (
+            'empty',
+            reason,
+        )
+        assert world.written[cid]['raw_class'] is None
+    assert (world.written['g']['outcome'], world.written['g']['class_id_hint']) == ('matched', 7)
+    assert world.written['g']['empty_reason'] is None
 
 
 # ---------------------------------------------------------------- selectors

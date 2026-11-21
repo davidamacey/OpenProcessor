@@ -22,7 +22,6 @@ from src.services.curation.assist_loop.driver import LoopDeps, LoopParams
 from src.services.curation.assist_loop.evaluate import VlmAsker
 from src.services.curation.assist_loop.partition import PartitionReader, PartitionScope
 from src.services.curation.autolabel.run_vlm import job_endpoint
-from src.services.curation.class_write_guard import ClassWriteGuard
 from src.services.curation.vlm_class_batch import class_context
 from src.services.embedding_spaces.resolve import embedding_space
 from src.services.labeling.run_labeler import get_vlm_labeler
@@ -90,9 +89,7 @@ async def _auditor(
         budget,
         AuditJudge(
             opensearch,
-            await class_context(
-                judge.labeler, ClassWriteGuard('assist_loop_audit'), revision=revision
-            ),
+            await class_context(judge.labeler, revision=revision),
             images_per_call=judge.images_per_call,
             semaphore=asyncio.Semaphore(request.vlm_concurrency),
         ),
@@ -125,7 +122,7 @@ async def _asker(
     )
     return VlmAsker(
         opensearch,
-        await class_context(primary.labeler, ClassWriteGuard('assist_loop'), revision=revision),
+        await class_context(primary.labeler, revision=revision),
         meta,
         images_per_call=primary.images_per_call,
         semaphore=asyncio.Semaphore(request.vlm_concurrency),

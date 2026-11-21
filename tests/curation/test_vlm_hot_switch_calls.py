@@ -1,7 +1,7 @@
 """Switching a project's VLM takes effect on the next call, with no restart,
-and what an item records is the endpoint that answered it. Two fake
+and an answer is stored against the endpoint and model that gave it. Two fake
 upstreams stand behind real ``httpx`` transports; the label route is the
-real one, over an in-memory item store."""
+real one, over the record seams of ``curation.vlm_record_world``."""
 
 from __future__ import annotations
 
@@ -12,14 +12,10 @@ from typing import Any
 
 import httpx
 import pytest
-from _class_registry_fake import InMemoryRegistry
 
 from curation.conftest import ACTIVE, SCOPED, good_probe
-from curation.query_fakes import QueryFakeOpenSearch
-from src.config.curation_accessors import base_curation_config
 
 
-ITEMS = base_curation_config().items_index
 LABEL = f'{SCOPED}/vlm/label_batch'
 
 
@@ -65,32 +61,13 @@ def stack(vlm_api, tmp_path, monkeypatch: pytest.MonkeyPatch, reference_region_p
 
     vlm_api.dns['a.vlm.test'] = ['10.0.0.1']
     vlm_api.dns['b.vlm.test'] = ['10.0.0.2']
-    docs = {}
-    for cid in ('c1', 'c2', 'c3', 'c4'):
-        docs[cid] = {
-            'crop_id': cid,
-            'image_id': f'img-{cid}',
-            'image_path': f'/data/{cid}.jpg',
-            'bbox_norm': [0.1, 0.1, 0.5, 0.5],
-            'class_source': 'item_proposal',
-            'class_validated': False,
-        }
-    items = QueryFakeOpenSearch({ITEMS: docs})
     import src.config.curation_accessors as curation_config_mod
-    import src.services.curation.vlm_batch as vlm_mod
+    from curation.vlm_record_world import VlmWorld, item
 
     monkeypatch.setattr(curation_config_mod, '_default_curation_config', None)
-    from curation.conftest import fake_photo_jpegs
-
-    monkeypatch.setattr(vlm_mod, '_photo_jpegs', fake_photo_jpegs())
-    registry = InMemoryRegistry()
-    registry.add('widget')
-    monkeypatch.setattr(vlm_mod, 'get_class_registry', lambda: registry)
-
-    from src.routers.curation import _raw_opensearch_dep
-
-    hybrid = items
-    vlm_api.client.app.dependency_overrides[_raw_opensearch_dep] = lambda: hybrid
+    world = VlmWorld({cid: item() for cid in ('c1', 'c2', 'c3', 'c4')})
+    world.registry.add('widget')
+    world.install(monkeypatch)
 
     for name, host, root in (
         ('ua', 'a.vlm.test', 'org/a-root'),
@@ -106,7 +83,7 @@ def stack(vlm_api, tmp_path, monkeypatch: pytest.MonkeyPatch, reference_region_p
         return {'job_id': 'j1', 'status': 'queued'}
 
     monkeypatch.setattr('src.services.curation.vlm_batch_jobs.start', start)
-    return SimpleNamespace(api=vlm_api, upstream=upstream, items=items, queued=queued)
+    return SimpleNamespace(api=vlm_api, upstream=upstream, world=world, queued=queued)
 
 
 def _label(stack, crop: str, **params: Any) -> Any:
@@ -119,15 +96,14 @@ def _label(stack, crop: str, **params: Any) -> Any:
     job = stack.queued[-1]
 
     async def run() -> Any:
-        return await run_label_batch(
-            stack.items, await _labeler(job, 'label_batch'), job['crop_ids']
-        )
+        return await run_label_batch(await _labeler(job, 'label_batch'), job['crop_ids'])
 
     return asyncio.run(run())
 
 
-def _doc(stack, crop: str) -> dict[str, Any]:
-    return stack.items.docs(ITEMS)[crop]
+def _answered_by(stack, crop: str) -> tuple[str, str]:
+    """``(endpoint, model)`` the answer of ``crop`` was stored against."""
+    return stack.world.answered_by[crop]
 
 
 def test_the_next_call_goes_to_the_newly_activated_endpoint_and_is_stamped_by_it(stack) -> None:
@@ -135,7 +111,7 @@ def test_the_next_call_goes_to_the_newly_activated_endpoint_and_is_stamped_by_it
     assert api.activate('ua', expected_active=None).status_code == 200
     _label(stack, 'c1')
     assert stack.upstream.calls == [('a.vlm.test', 'alias-a')]  # the alias is what is SENT
-    assert (_doc(stack, 'c1')['vlm_endpoint'], _doc(stack, 'c1')['vlm_model']) == (
+    assert _answered_by(stack, 'c1') == (
         'ua@1',
         'org/a-root',  # what is RECORDED is the served model's root
     )
@@ -143,12 +119,9 @@ def test_the_next_call_goes_to_the_newly_activated_endpoint_and_is_stamped_by_it
     assert api.activate('ub', expected_active={'name': 'ua', 'revision': 1}).status_code == 200
     _label(stack, 'c2')  # no restart, no reload: the very next call
     assert stack.upstream.calls[-1] == ('b.vlm.test', 'alias-b')
-    assert (_doc(stack, 'c2')['vlm_endpoint'], _doc(stack, 'c2')['vlm_model']) == (
-        'ub@1',
-        'org/b-root',
-    )
+    assert _answered_by(stack, 'c2') == ('ub@1', 'org/b-root')
     # the earlier item keeps the endpoint that answered it
-    assert _doc(stack, 'c1')['vlm_endpoint'] == 'ua@1'
+    assert _answered_by(stack, 'c1')[0] == 'ua@1'
 
 
 def test_a_per_run_selection_uses_that_endpoint_for_that_call_only(stack) -> None:
@@ -156,7 +129,7 @@ def test_a_per_run_selection_uses_that_endpoint_for_that_call_only(stack) -> Non
     assert api.activate('ua', expected_active=None).status_code == 200
     _label(stack, 'c1', vlm='ub')
     assert stack.upstream.calls == [('b.vlm.test', 'alias-b')]
-    assert _doc(stack, 'c1')['vlm_endpoint'] == 'ub@1'
+    assert _answered_by(stack, 'c1')[0] == 'ub@1'
     assert api.active()['active'] == {'name': 'ua', 'revision': 1}  # settings untouched
     _label(stack, 'c2')
     assert stack.upstream.calls[-1] == ('a.vlm.test', 'alias-a')
@@ -174,7 +147,7 @@ def test_a_pinned_revision_is_used_even_after_the_endpoint_is_edited(stack) -> N
     assert saved.status_code == 200, saved.text
     _label(stack, 'c1', vlm='ua@1')
     assert stack.upstream.calls == [('a.vlm.test', 'alias-a')]  # revision 1's URL, not 2's
-    assert _doc(stack, 'c1')['vlm_endpoint'] == 'ua@1'
+    assert _answered_by(stack, 'c1')[0] == 'ua@1'
 
 
 def test_with_the_vlm_off_the_route_refuses_and_writes_nothing(stack) -> None:
@@ -188,7 +161,7 @@ def test_with_the_vlm_off_the_route_refuses_and_writes_nothing(stack) -> None:
     assert response.status_code == 409
     assert response.json()['detail']['error'] == 'vlm_not_configured'
     assert stack.upstream.calls == []
-    assert 'vlm_endpoint' not in _doc(stack, 'c1')
+    assert stack.world.written == {}
 
 
 @pytest.mark.asyncio

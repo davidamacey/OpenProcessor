@@ -25,6 +25,14 @@ if str(SCRIPTS_DIR) not in sys.path:
 pytestmark = pytest.mark.usefixtures('vlm_env_active')
 
 
+@pytest.fixture(autouse=True)
+def _readable_crops(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The items these runs select are plain readable crops."""
+    from curation.vlm_record_world import VlmWorld
+
+    VlmWorld({}, anything=True).install(monkeypatch, with_registry=False, empty_answers=True)
+
+
 # =============================================================================
 # with prompt_pack omitted and a legacy settings-doc default, the job
 # must run the SAME pack it echoes in summary/args.

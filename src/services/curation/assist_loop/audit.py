@@ -24,7 +24,6 @@ import random
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
-from src.clients.curation_opensearch.crops import mget_crops
 from src.domain.loop_stats import wilson_lower_bound
 from src.services.curation.assist_loop.concurrent import gather_all
 from src.services.curation.assist_loop.tree import AUDIT
@@ -32,7 +31,7 @@ from src.services.curation.assist_loop.vlm_failure import VlmFailedError
 from src.services.curation.autolabel.run_vlm import resolve_run_vlm
 from src.services.curation.vlm_class_attempt import NEW_CLASS_SENTINEL
 from src.services.curation.vlm_class_batch import chunk_crops
-from src.services.labeling.detector_hint import DETECTOR_HINT_FIELDS
+from src.services.curation.vlm_record_write import read_crops
 from src.services.labeling.vlm_usage import observe_usage, total_usage
 from src.utils.class_names import normalize_class_name
 
@@ -111,18 +110,7 @@ class AuditJudge:
             reservation = await reserve()
             if reservation is None:
                 return None
-            docs = await mget_crops(
-                self._os,
-                chunk,
-                source_includes=[
-                    'image_id',
-                    'image_path',
-                    'bbox_norm',
-                    'test_holdout',
-                    *DETECTOR_HINT_FIELDS,
-                ],
-            )
-            crops = await chunk_crops(docs, self._ctx)
+            crops = await chunk_crops(await read_crops(chunk), self._ctx)
             with observe_usage() as seen:
                 preds = (
                     await self._ctx.labeler.label_or_propose_batch(

@@ -5,8 +5,8 @@ The VLM call is the production one, observed
 (:func:`~src.services.labeling.vlm_probe.probe`); each parsed answer is turned
 into the item write by the same functions the production writer calls
 (``resolve_combined_reply`` -> ``box_pass_update`` -> ``finalize_region_write``
-for the combined call, ``label_batch_update`` / ``label_batch_merge`` for the
-class calls, ``verify_regions_update`` for region verify), then laid over the
+for the combined call, ``prediction_opinion`` for the class calls,
+``verify_regions_update`` for region verify), then laid over the
 stored item. Nothing is written.
 """
 
@@ -19,9 +19,9 @@ from typing import TYPE_CHECKING, Any
 from pydantic import BaseModel
 
 from src.config import get_curation_config, get_region_fields
+from src.domain.fold_locks import is_locked_class
 from src.domain.region_boxes import read_boxes
-from src.services.curation.class_write_guard import class_state_token, class_write_locked
-from src.services.curation.label_batch_write import label_batch_merge, label_batch_update
+from src.services.curation.class_write_guard import class_state_token
 from src.services.curation.region_box_pass import (
     box_pass_update,
     finalize_region_write,
@@ -30,7 +30,7 @@ from src.services.curation.region_box_pass import (
 from src.services.curation.region_preview import preview_item
 from src.services.curation.region_verify import BoxVerdict, verifiable_boxes, verify_regions_update
 from src.services.curation.vlm_batch import CropRequest, crop_jpegs, vlm_crop_jpegs
-from src.services.curation.vlm_rows import preview_class_fields
+from src.services.curation.vlm_rows import prediction_opinion, preview_class_fields
 from src.services.embedding_spaces.readers import item_state_fields
 from src.services.labeling.vlm_class_names import resolve_class_name
 from src.services.labeling.vlm_probe import ProbeCrop, probe
@@ -276,24 +276,24 @@ async def _classify(
     for crop, entry in zip(crops, result.parsed, strict=True):
         item = CropResult(crop.crop_id, parsed=jsonable(entry.value))
         run.results.append(item)
-        if class_write_locked(crop.source):
+        if is_locked_class(
+            class_source=crop.source.get('class_source'),
+            class_validated=bool(crop.source.get('class_validated')),
+            holdout=bool(crop.source.get('test_holdout')),
+        ):
             item.skipped = 'class_locked'
             continue
-        update, _proposal = label_batch_update(
-            entry.value,
-            name_to_id=name_to_id,
-            resolve=resolve,
-            now=now,
-            pack_stamp=pack_stamp,
-            vlm_endpoint=labeler.identity.endpoint_ref,
-            vlm_model=labeler.identity.model,
-        )
-        if update is None:
+        row, _proposal = prediction_opinion(entry.value, name_to_id=name_to_id, resolve=resolve)
+        if row is None:
             item.skipped = 'request_failed'
             continue
-        item.preview = preview_item(
-            crop.source, label_batch_merge(update, crop.source), crop.crop_id, state_fields
-        )
+        update = {
+            **preview_class_fields(row, model=labeler.identity.model, now=now, current=crop.source),
+            'vlm_prompt_pack': pack_stamp,
+            'vlm_endpoint': labeler.identity.endpoint_ref,
+            'vlm_model': labeler.identity.model,
+        }
+        item.preview = preview_item(crop.source, update, crop.crop_id, state_fields)
     return run
 
 

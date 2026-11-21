@@ -19,6 +19,7 @@ import pytest
 
 from curation.query_fakes import QueryFakeOpenSearch
 from curation.test_pipeline import install_registry
+from curation.vlm_record_world import VlmWorld
 from src.config.curation_accessors import base_curation_config
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
@@ -86,6 +87,7 @@ def pipeline_env(monkeypatch: pytest.MonkeyPatch) -> _Labeler:
     )
     monkeypatch.setattr(auto_label_run, 'pipeline_health_snapshot', AsyncMock(return_value={}))
     install_registry((3, 'thing'))
+    VlmWorld({}, anything=True).install(monkeypatch, with_registry=False)
     monkeypatch.setattr(
         'src.services.labeling.vlm_class_names.format_class_catalog', lambda *_a, **_k: ''
     )
