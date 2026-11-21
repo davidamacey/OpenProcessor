@@ -68,9 +68,11 @@ def photos_only(conn: Any, project: uuid.UUID, rows: int) -> None:
     )
 
 
-def detections_and_results(conn: Any, project: uuid.UUID) -> int:
+def detections_and_results(
+    conn: Any, project: uuid.UUID, gate_skip_every: int = GATE_SKIP_EVERY
+) -> int:
     """A detection (a proposal name) and a region result for every item of ``project``; one item in
-    ``PENDING_EVERY`` is pending, one in ``GATE_SKIP_EVERY`` was skipped by the gate. Returns the analyser."""
+    ``PENDING_EVERY`` is pending, one in ``gate_skip_every`` was skipped by the gate. Returns the analyser."""
     det = analyser(conn)
     conn.execute(
         'INSERT INTO detections (project_id, photo_key, item_key, analyser_id, bbox, class_name, '
@@ -84,7 +86,7 @@ def detections_and_results(conn: Any, project: uuid.UUID) -> int:
         "SELECT item_key, project_id, %s, CASE WHEN item_key %% %s = 0 THEN 'pending_detection' "
         "ELSE 'detected' END, CASE WHEN item_key %% %s = 1 THEN 'tier3_hit_rate' END "
         'FROM items WHERE project_id = %s ORDER BY item_key',
-        (det, PENDING_EVERY, GATE_SKIP_EVERY, project),
+        (det, PENDING_EVERY, gate_skip_every, project),
     )
     return det
 

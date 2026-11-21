@@ -14,6 +14,8 @@ from typing import Any
 import psycopg
 import pytest
 from _item_read_support import new_project, seed_items
+from _plan_seed import NEIGHBOUR_PHOTOS, detections_and_results, library, neighbour
+from _research_seed import make_project
 from _storage_seed import analyser
 from sqlalchemy import text
 
@@ -109,21 +111,35 @@ async def test_the_gate_skipped_count_is_the_results_with_a_gate_skip(
         assert await gate_skipped_items(session, project) == 2
 
 
+GATE_SKIPPED_EVERY = 500
+
+
+@pytest.fixture(scope='module')
+def plan_project(pg: Any) -> uuid.UUID:
+    """A project at the size a library holds, one item in ``GATE_SKIPPED_EVERY`` skipped by the gate,
+    another project's rows beside it; analysed, no planner option set. At a fortieth skipped (2.5k
+    of 100k) the default cost model prefers a hash join that reads all of ``item_state`` over 2.5k
+    random key probes; the gate skips a small share of a library, so the seed holds a share where
+    probing by key is the cheaper plan."""
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        project = make_project(conn, f'imp-{uuid.uuid4().hex[:8]}')
+        library(conn, project)
+        detections_and_results(conn, project, gate_skip_every=GATE_SKIPPED_EVERY)
+        neighbour(conn, results=True, photos=NEIGHBOUR_PHOTOS)
+        conn.execute('ANALYZE')
+    return project
+
+
 @pytest.mark.asyncio
-async def test_the_gate_skipped_count_reads_the_partial_index(
-    world: tuple[uuid.UUID, int],
-) -> None:
+async def test_the_gate_skipped_count_reads_the_partial_index(plan_project: uuid.UUID) -> None:
     """The count's predicate is the one ``ix_item_region_results_gate_skip`` holds (revision
-    ``0016_gate_skip``): ``enable_seqscan = off`` on the small seeded project, so a plan that can
-    use the index must; ``OP_CH2_SEED_PROJECT`` plans of the big project are
-    ``tests/db/test_ingest_reads_plans.py``'s pattern."""
-    project, _n = world
+    ``0016_gate_skip``); the plan is the one the project's size gets."""
+    project = plan_project
     f = ItemFilter(region_gate_skipped=True)
 
     async with async_session_factory()() as session:
         where = item_filter_sql(f, await resolve_scope(session, project, f))
         async with project_tx(session, project):
-            await session.execute(text('SET LOCAL enable_seqscan = off'))
             plan = '\n'.join(
                 r[0]
                 for r in await session.execute(
@@ -137,3 +153,4 @@ async def test_the_gate_skipped_count_reads_the_partial_index(
 
     assert 'ix_item_region_results_gate_skip' in plan, plan
     assert 'Seq Scan on item_region_results' not in plan, plan
+    assert 'Seq Scan on item_state' not in plan, plan
