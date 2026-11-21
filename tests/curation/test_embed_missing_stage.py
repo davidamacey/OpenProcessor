@@ -28,6 +28,8 @@ from src.services.curation.autolabel.selection import unvalidated_count_query, v
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from fastapi.testclient import TestClient
+
 BOX = (0.1, 0.1, 0.5, 0.5)
 
 
@@ -221,11 +223,8 @@ def test_the_stage_request_scopes_to_the_cluster_uid() -> None:
 
 
 @pytest.mark.usefixtures('packs', 'job_dir')
-def test_start_carries_the_scope_and_embed_flag_in_the_job_trigger(
-    request: pytest.FixtureRequest,
-) -> None:
-    http = request.getfixturevalue('client')
-    r = http.post(
+def test_start_carries_the_scope_and_embed_flag_in_the_job_trigger(client: TestClient) -> None:
+    r = client.post(
         '/curation/projects/default/pipeline/auto_label/start',
         params={'embed_missing': 'true', 'class_name': 'car', 'min_area': '0.1', 'class_id': 3},
     )

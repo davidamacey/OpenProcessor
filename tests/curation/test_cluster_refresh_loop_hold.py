@@ -30,11 +30,6 @@ POLICY = Policy(threshold=200, max_deferral_s=600.0, retry_backoff_s=300.0)
 START = '/curation/projects/default/pipeline/auto_label/start'
 
 
-@pytest.fixture
-def http(request: pytest.FixtureRequest) -> TestClient:
-    return request.getfixturevalue('client')
-
-
 LOOP_ID = '01a1b198-3400-7fd7-a7c3-1acc88024d4a'
 
 
@@ -89,7 +84,7 @@ def test_a_live_loop_holds_the_retrain_and_keeps_the_request() -> None:
 
 @pytest.mark.usefixtures('packs', 'job_dir')
 @pytest.mark.usefixtures('live_loop')
-def test_a_start_is_not_held_by_a_live_loop(http: TestClient) -> None:
-    allowed = http.post(START)
+def test_a_start_is_not_held_by_a_live_loop(client: TestClient) -> None:
+    allowed = client.post(START)
 
     assert allowed.status_code == 202, allowed.text
