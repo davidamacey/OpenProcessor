@@ -18,6 +18,8 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import text
 
+from src.db.queries.item_filter.cluster import SERVING_PARTITION
+
 
 if TYPE_CHECKING:
     import uuid
@@ -56,6 +58,11 @@ _BOX_CLUSTERS = text(
     'SELECT m.subject_key, m.cluster_uid FROM cluster_memberships m '
     'WHERE m.partition_id = ANY(CAST(:parts AS uuid[])) AND m.subject_key = ANY(CAST(:keys AS bigint[])) '
     'AND m.cluster_uid IS NOT NULL'
+)
+_ITEM_CLUSTERS = text(
+    'SELECT m.subject_key, m.cluster_uid FROM cluster_memberships m '
+    f'WHERE m.partition_id = {SERVING_PARTITION} '  # nosec B608  constants
+    'AND m.subject_key = ANY(CAST(:keys AS bigint[])) AND m.cluster_uid IS NOT NULL'
 )
 _REPRESENTATIVES = text(
     """SELECT u.cluster_uid, r.crop_id, r.box_id
@@ -104,6 +111,20 @@ async def box_clusters(
     if not parts or not box_keys:
         return {}
     rows = await session.execute(_BOX_CLUSTERS, {'parts': list(parts), 'keys': list(box_keys)})
+    return {int(key): uid for key, uid in rows}
+
+
+async def item_clusters(
+    session: AsyncSession, project_id: uuid.UUID, item_keys: Sequence[int]
+) -> dict[int, uuid.UUID]:
+    """The serving item-partition cluster of each item in ``item_keys`` (one statement, by
+    ``pk_cluster_memberships``); an item with no placement, an unassigned one, or a project that
+    serves no item partition is absent."""
+    if not item_keys:
+        return {}
+    rows = await session.execute(
+        _ITEM_CLUSTERS, {'flt_project': project_id, 'keys': list(item_keys)}
+    )
     return {int(key): uid for key, uid in rows}
 
 

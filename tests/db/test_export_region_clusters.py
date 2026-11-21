@@ -217,3 +217,100 @@ def test_the_box_cluster_read_walks_the_membership_key_without_a_scan(world: Any
         )
     assert 'Seq Scan on cluster_memberships' not in plan, plan
     assert 'pk_cluster_memberships' in plan, plan
+
+
+ITEM_CLUSTERS = 3
+
+
+@pytest.fixture(scope='module')
+def item_world(world: Any) -> tuple[uuid.UUID, list[uuid.UUID], uuid.UUID]:
+    """The ``world`` project with a served ITEM partition beside its box partition: three clusters,
+    every fifth item unassigned and every thirteenth with no membership; older runs stay stored."""
+    pg, project, *_ = world
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        uids = [make_identity(conn, project, 'item') for _ in range(ITEM_CLUSTERS)]
+        stale = make_identity(conn, project, 'item')
+        for _ in range(HISTORY):
+            older = make_partition(conn, project)
+            add_cluster(conn, older, stale)
+            conn.execute(
+                'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, '
+                "cluster_uid, state, score) SELECT %s, %s, item_key, %s, 'assigned', 0.5 "
+                'FROM item_state WHERE project_id = %s',
+                (older, project, stale, project),
+            )
+            conn.execute(
+                "UPDATE cluster_partitions SET status = 'ready', finished_at = now() WHERE id = %s",
+                (older,),
+            )
+        serving = make_partition(conn, project)
+        for number, uid in enumerate(uids, start=1):
+            add_cluster(conn, serving, uid, number)
+        conn.execute(
+            'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
+            'state, score) SELECT %s, %s, item_key, CASE WHEN item_key %% 5 = 0 THEN NULL '
+            'ELSE (%s::uuid[])[item_key %% %s + 1] END, '
+            "CASE WHEN item_key %% 5 = 0 THEN 'unassigned' ELSE 'assigned' END, 0.5 "
+            'FROM item_state WHERE project_id = %s AND item_key %% 13 <> 0',
+            (serving, project, uids, ITEM_CLUSTERS, project),
+        )
+        conn.execute(
+            "UPDATE cluster_partitions SET status = 'ready', finished_at = now() WHERE id = %s",
+            (serving,),
+        )
+        conn.execute(
+            'INSERT INTO cluster_activations (project_id, target, level, embedding_field, '
+            "serving_partition_id, updated_by) VALUES (%s, 'item', 'class', %s, %s, 'test')",
+            (project, primary_field(conn, project, 'item'), serving),
+        )
+        conn.execute('ANALYZE cluster_memberships')
+    return project, uids, stale
+
+
+@pytest.mark.asyncio
+async def test_background_frames_carry_their_item_cluster_from_the_serving_item_partition(
+    item_world: Any, tmp_path: Path
+) -> None:
+    project, uids, stale = item_world
+    async with async_session_factory()() as session, project_tx(session, project):
+        await repo.write_region_manifest(
+            session,
+            project,
+            tmp_path / 'm.jsonl',
+            statuses=('detected', 'false_positive'),
+            empty_statuses=('no_region_visible',),
+            empty_bg_ratio=1.0,
+            sample_seed=1,
+        )
+    rows = list(repo.read_manifest_rows(tmp_path / 'm.jsonl'))
+    empties = [r for r in rows if r['region_status'] == 'no_region_visible']
+    assert empties
+    seen = set()
+    for row in empties:
+        key = row['item_key']
+        want = None if key % 13 == 0 or key % 5 == 0 else str(uids[key % ITEM_CLUSTERS])
+        assert row['cluster_uid'] == want, row
+        seen.add(want)
+    assert seen == {*map(str, uids), None}
+    assert str(stale) not in seen
+    assert all('cluster_uid' not in r for r in rows if r['region_status'] != 'no_region_visible')
+
+
+def test_the_item_cluster_read_walks_the_membership_key_without_a_scan(
+    world: Any, item_world: Any
+) -> None:
+    pg, project, *_ = world
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        keys = [
+            r[0]
+            for r in conn.execute(
+                'SELECT item_key FROM item_state WHERE project_id = %s ORDER BY item_key LIMIT %s',
+                (project, repo.MANIFEST_CHUNK),
+            )
+        ]
+        sql = (
+            str(reads._ITEM_CLUSTERS).replace(':flt_project', '%(p)s').replace(':keys', '%(keys)s')
+        )
+        plan = '\n'.join(r[0] for r in conn.execute('EXPLAIN ' + sql, {'p': project, 'keys': keys}))
+    assert 'Seq Scan on cluster_memberships' not in plan, plan
+    assert 'pk_cluster_memberships' in plan, plan

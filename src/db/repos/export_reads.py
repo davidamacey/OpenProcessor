@@ -31,7 +31,7 @@ from src.db.models.photos import Photo, PhotoProvenance
 from src.db.queries.item_filter import item_filter_sql
 from src.db.repos.item_reads import resolve_scope
 from src.db.repos.item_records import load_item_records
-from src.db.repos.region_cluster_reads import box_clusters, serving_partitions
+from src.db.repos.region_cluster_reads import box_clusters, item_clusters, serving_partitions
 from src.domain.item_filter import ItemFilter
 from src.domain.wire_ids import to_wire
 
@@ -272,7 +272,11 @@ def _box_json(box: BoxRecord, cluster: uuid.UUID | None) -> dict[str, Any]:
 
 
 def _line(
-    row: Any, region: ItemRecord | None = None, clusters: Mapping[int, uuid.UUID] | None = None
+    row: Any,
+    region: ItemRecord | None = None,
+    clusters: Mapping[int, uuid.UUID] | None = None,
+    item_cluster: uuid.UUID | None = None,
+    with_item_cluster: bool = False,
 ) -> str:
     """One manifest line; ``region`` adds the item's region status and boxes (with their text and
     the cluster each box holds in the serving partition, ``None`` for a box with none)."""
@@ -295,6 +299,8 @@ def _line(
     }
     if region is not None:
         line['region_status'] = row.region_status
+        if with_item_cluster:
+            line['cluster_uid'] = None if item_cluster is None else str(item_cluster)
         line['boxes'] = [
             _box_json(b, placed.get(b.box_key) if b.box_key else None) for b in region.boxes
         ]
@@ -313,11 +319,14 @@ async def _write_rows(
     *,
     with_boxes: bool,
     serving: Sequence[uuid.UUID] = (),
+    item_cluster_project: uuid.UUID | None = None,
 ) -> tuple[int, int]:
     """Stream ``statement`` into ``out`` a chunk at a time: ``(rows written, rows with an accepted
     box)``. With ``with_boxes`` each chunk of items reads its records (boxes and their text) in
     the same transaction through :func:`load_item_records`, and the clusters of the chunk's boxes
-    in the ``serving`` partitions in one more statement (a set read, never one per box)."""
+    in the ``serving`` partitions in one more statement (a set read, never one per box). With
+    ``item_cluster_project`` each line also carries the item's own cluster in the serving item
+    partition (``cluster_uid``, one more set read per chunk): the background frames' stratum."""
     written = boxed = 0
     stream = await session.stream(statement)
     async for chunk in stream.partitions(MANIFEST_CHUNK):
@@ -331,7 +340,23 @@ async def _write_rows(
                 serving,
                 [b.box_key for r in records.values() for b in r.boxes if b.box_key is not None],
             )
-            lines = ''.join(_line(row, records[row.item_key], clusters) + '\n' for row in chunk)
+            with_item = item_cluster_project is not None
+            placed = (
+                await item_clusters(session, item_cluster_project, [row.item_key for row in chunk])
+                if item_cluster_project is not None
+                else {}
+            )
+            lines = ''.join(
+                _line(
+                    row,
+                    records[row.item_key],
+                    clusters,
+                    placed.get(row.item_key),
+                    with_item_cluster=with_item,
+                )
+                + '\n'
+                for row in chunk
+            )
             boxed += sum(any(b.state == 'accepted' for b in r.boxes) for r in records.values())
         else:
             lines = ''.join(_line(row) + '\n' for row in chunk)
@@ -408,9 +433,16 @@ async def write_region_manifest(
                 sample_seed=sample_seed,
                 limit=max(wanted * EMPTY_POOL_FACTOR, EMPTY_POOL_FLOOR),
             )
-            written += (await _write_rows(session, sample, out, with_boxes=True, serving=serving))[
-                0
-            ]
+            written += (
+                await _write_rows(
+                    session,
+                    sample,
+                    out,
+                    with_boxes=True,
+                    serving=serving,
+                    item_cluster_project=project_id,
+                )
+            )[0]
         return written
 
     return await _in_snapshot(session, path, negatives_project, rows)

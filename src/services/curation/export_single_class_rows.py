@@ -157,6 +157,12 @@ def _cluster_key(item: dict[str, Any], state: str) -> str:
     return (box or {}).get('cluster_uid') or UNCLUSTERED
 
 
+def _item_cluster_key(item: dict[str, Any]) -> str:
+    """The item's own cluster in the serving item partition (a background frame's stratum);
+    an item with none is :data:`UNCLUSTERED`."""
+    return item.get('cluster_uid') or UNCLUSTERED
+
+
 class RowCollector:
     """Turns the manifest of one snapshot into per-output-image export rows."""
 
@@ -320,7 +326,7 @@ class RowCollector:
                     f'neg:{_cluster_key(item, RegionStatus.FALSE_POSITIVE.value)}'
                 )
             else:
-                cluster_keys[frame_key].append(f'bg:{UNCLUSTERED}')
+                cluster_keys[frame_key].append(f'bg:{_item_cluster_key(item)}')
 
         for key, row in per_frame.items():
             row.stratum = (
@@ -371,7 +377,7 @@ class RowCollector:
                 row.is_hard_negative = True
                 row.stratum = f'neg:{_cluster_key(item, RegionStatus.FALSE_POSITIVE.value)}'
             else:
-                row.stratum = f'bg:{UNCLUSTERED}'
+                row.stratum = f'bg:{_item_cluster_key(item)}'
             row.stratum = row.import_stratum or row.stratum
             rows.append(row)
         return rows
