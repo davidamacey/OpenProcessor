@@ -16,6 +16,7 @@ from sqlalchemy import text
 
 from src.db.queries.item_filter import FilterSql
 from src.domain.ingest_class_sources import LABEL_IMPORT_CLASS_SOURCE
+from src.domain.wire_ids import to_wire
 
 
 if TYPE_CHECKING:
@@ -87,7 +88,7 @@ async def selection_crop_ids(
         statement,
         {**where.params, 'flt_project': project_id, 'sel_limit': limit, 'sel_seed': seed},
     )
-    found = [str(r.crop_id) for r in rows]
+    found = [to_wire(r.crop_id) for r in rows]
     return sorted(found) if sample == 'random' else found
 
 
@@ -105,7 +106,7 @@ async def proposal_crop_ids(
         ),
         {**where.params, 'flt_project': project_id, 'sel_label': label, 'sel_limit': limit},
     )
-    return [str(r.crop_id) for r in rows]
+    return [to_wire(r.crop_id) for r in rows]
 
 
 @dataclass(frozen=True)

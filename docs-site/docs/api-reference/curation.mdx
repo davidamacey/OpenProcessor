@@ -492,6 +492,8 @@ negative verdict, so the item can be retried.
 | GET | `/export/datasets` | Every export (`kind`, `dataset_sha`, split counts, `is_current`) |
 | GET | `/export/registry/{artifact}` | Download a frozen artifact of the current export (whitelisted names only) |
 | GET | `/training_cohorts` | Per-class training cohorts (`?class_id=`) |
+| GET | `/training_set` | The project's detectors (name and version) with their switch and counts of objects and labelled objects, and the settings `revision` |
+| PUT | `/training_set/detectors` | Save the detectors left out of the training set (`excluded_detectors`, `expected_revision`); the revision is shared with the other settings, so another setting's save makes it `409 revision_conflict` |
 
 ## Training and model comparison
 
