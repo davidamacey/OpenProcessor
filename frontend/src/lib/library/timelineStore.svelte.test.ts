@@ -108,4 +108,20 @@ describe('TimelineStore', () => {
     await done;
     expect(store.photosOf('2024-05')).toEqual(['b']);
   });
+
+  it('shows another filter from its own month counts', async () => {
+    const store = await loaded();
+    vi.mocked(getTimelinePhotos).mockResolvedValueOnce(page(['a'], null));
+    store.ensure('2024-05');
+    await vi.waitFor(() => expect(store.sections['2024-05']?.status).toBe('ready'));
+    await store.show({ ...store.filter, class_name: ['widget'] });
+    expect(vi.mocked(getTimelineBuckets).mock.lastCall![0]).toMatchObject({
+      class_name: ['widget'],
+    });
+    expect(store.sections).toEqual({});
+    store.ensure('2024-05');
+    expect(vi.mocked(getTimelinePhotos).mock.lastCall![0]).toMatchObject({
+      class_name: ['widget'],
+    });
+  });
 });

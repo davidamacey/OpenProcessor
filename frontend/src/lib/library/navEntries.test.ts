@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ICONS } from '$components/ui/iconRegistry';
-import { libraryPathOf } from '$lib/library/libraryUrl';
+import { filterOf, libraryPathOf, withoutClass } from '$lib/library/libraryUrl';
 import { LIBRARY_NAV_GROUPS, NAV_ENTRIES, entryOf } from '$lib/library/navEntries';
 
 describe('the library sidebar entries', () => {
@@ -43,5 +43,16 @@ describe('the library sidebar entries', () => {
     expect(libraryPathOf('/p/holiday/library')).toBe('/library');
     expect(libraryPathOf('/p/holiday/library/albums/a1')).toBe('/library/albums/a1');
     expect(libraryPathOf('/p/holiday/workspace')).toBeNull();
+  });
+
+  it('reads the classes a list is narrowed to from the URL, and takes one out', () => {
+    const url = new URL('http://x/p/h/library?class=widget&class=gadget&q=1');
+    expect(filterOf(url).class_name).toEqual(['widget', 'gadget']);
+    expect(filterOf(new URL('http://x/p/h/library')).class_name).toBeNull();
+    expect(filterOf(url).visibility).toBe('default');
+    expect(withoutClass(url, 'widget')).toBe('/p/h/library?q=1&class=gadget');
+    expect(withoutClass(new URL('http://x/p/h/library?class=widget'), 'widget')).toBe(
+      '/p/h/library',
+    );
   });
 });

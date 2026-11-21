@@ -4,10 +4,14 @@
    * grid lays every month out from them; a month's photos load as it nears the screen. The
    * scrubber beside the grid jumps to any date. Selecting (the check on a tile, Ctrl or Cmd,
    * Shift for a range, a month's Select, Space and Shift with the arrows) brings up the bulk bar
-   * over the title; the keys act on the selection, or on the focused photo when none.
+   * over the title; the keys act on the selection, or on the focused photo when none. The URL
+   * may narrow the timeline to object classes (`?class=`), shown as chips in the filter bar.
    */
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
+  import { page } from '$app/state';
+  import ClassChip from '$components/library/ClassChip.svelte';
+  import FilterBar from '$components/library/FilterBar.svelte';
   import LibraryBulkBar from '$components/library/LibraryBulkBar.svelte';
   import PhotoGrid from '$components/library/PhotoGrid.svelte';
   import PhotoTile from '$components/library/PhotoTile.svelte';
@@ -24,18 +28,20 @@
   import { plural } from '$lib/format/plural';
   import { ACTS } from '$lib/library/bulkActions';
   import { runAct, type Act } from '$lib/library/libraryActs';
-  import { libraryHref } from '$lib/library/libraryUrl';
+  import { filterOf, libraryHref, withoutClass } from '$lib/library/libraryUrl';
   import { LibrarySelection, type PhotoRef } from '$lib/library/librarySelection.svelte';
-  import { NO_FILTER, TimelineStore } from '$lib/library/timelineStore.svelte';
+  import { TimelineStore } from '$lib/library/timelineStore.svelte';
   import { projectHref } from '$lib/projectPaths';
   import { keyboardStore } from '$stores/keyboard.svelte';
 
-  const store = new TimelineStore(NO_FILTER);
+  const filter = $derived(filterOf(page.url));
+  const store = new TimelineStore();
   const selection = new LibrarySelection(store);
   $effect(() => {
-    void store.load();
-    return () => store.dispose();
+    selection.clear();
+    void store.show(filter);
   });
+  $effect(() => () => store.dispose());
 
   let scroller = $state<HTMLDivElement | null>(null);
   let offsets = $state<number[]>([]);
@@ -84,7 +90,7 @@
     if (busy) return;
     const focused = focusedPhoto();
     const parts: WireSelection[] = !selection.empty
-      ? selection.parts(NO_FILTER)
+      ? selection.parts(filter)
       : focused
         ? [{ image_ids: [focused.id], filter: null, buckets: null }]
         : [];
@@ -145,6 +151,17 @@
     </div>
   </div>
 
+  <FilterBar {filter}>
+    {#if filter.class_name}
+      {#each filter.class_name as name (name)}
+        <ClassChip
+          className={name}
+          onremove={() => void goto(resolve(withoutClass(page.url, name) as '/'))}
+        />
+      {/each}
+    {/if}
+  </FilterBar>
+
   {#if store.status === 'loading'}
     <div
       class="grid grid-cols-2 gap-1 px-3 md:grid-cols-5 md:px-4"
@@ -161,6 +178,20 @@
         error={store.error}
         onretry={() => void store.load()}
       />
+    </div>
+  {:else if store.buckets.length === 0 && filter.class_name}
+    <div class="px-3 md:px-4">
+      <EmptyState
+        icon="funnel"
+        title="No photos match these filters"
+        description="Take a filter out to see more photos."
+      >
+        {#snippet action()}
+          <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}
+            >Clear filters</a
+          >
+        {/snippet}
+      </EmptyState>
     </div>
   {:else if store.buckets.length === 0}
     <div class="px-3 md:px-4">

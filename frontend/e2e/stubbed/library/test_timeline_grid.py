@@ -115,3 +115,24 @@ def test_a_tile_shows_its_placeholder_and_served_badges(stub, page, app_url):
     expect(first_box.locator('[data-badge=location]')).to_have_count(1)
     second = page.locator(f'[data-image-id="{photo_id(lib.months[0].key, 1)}"]')
     expect(box.filter(has=second).get_by_test_id('tile-badges')).to_have_count(0)
+
+
+def test_a_class_filter_shows_as_a_chip_and_comes_off(stub, page, app_url):
+    serve_library(stub)
+    asked = []
+    page.on(
+        'request',
+        lambda r: asked.append(r.url) if '/timeline/buckets' in r.url else None,
+    )
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{LIBRARY_URL}?class=widget')
+    page.get_by_test_id('photo-tile').first.wait_for(timeout=ACTION_TIMEOUT_MS)
+    assert 'class_name=widget' in asked[-1], asked
+    chip = page.get_by_test_id('class-chip')
+    expect(chip).to_have_text('widget')
+    chip.click()
+    with page.expect_request(lambda r: '/timeline/buckets' in r.url) as again:
+        page.get_by_role('menuitem', name='Remove filter').click()
+    assert 'class_name' not in again.value.url, again.value.url
+    expect(page).to_have_url(f'{app_url}{LIBRARY_URL}')
+    expect(page.get_by_test_id('class-chip')).to_have_count(0)

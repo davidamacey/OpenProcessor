@@ -50,11 +50,26 @@ export class TimelineStore {
   /** Month key to its photos; a month not here has not been asked for. */
   sections = $state.raw<Record<string, TimelineSection>>({});
 
-  readonly #filter: LibraryFilter;
+  #filter: LibraryFilter;
   #ctrl = new AbortController();
 
   constructor(filter: LibraryFilter = NO_FILTER) {
     this.#filter = filter;
+  }
+
+  /** The filter the timeline shows. */
+  get filter(): LibraryFilter {
+    return this.#filter;
+  }
+
+  /** Shows the timeline of another filter: drops what was read for the old one, reads the new
+   *  month counts. */
+  show(filter: LibraryFilter): Promise<void> {
+    this.#ctrl.abort();
+    this.#ctrl = new AbortController();
+    this.#filter = filter;
+    this.sections = {};
+    return this.load();
   }
 
   /** Reads the month counts; every month's photos are read later, on demand. */

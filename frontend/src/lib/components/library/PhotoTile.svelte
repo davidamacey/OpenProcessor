@@ -3,7 +3,7 @@
    * One photo of the grid at its laid-out box: a button named by the served alt text. The
    * ThumbHash placeholder shows at once, the served 360 px thumbnail fades in over it. One badge
    * per served `badges` value that has an icon in the registry (a value without one shows
-   * nothing), and the heart of a favourite. The round check at the top left selects the photo;
+   * nothing), what fills the `tile.badge` mount point beside them, and the heart of a favourite. The round check at the top left selects the photo;
    * it shows on hover and focus, and on every tile while something is selected.
    */
   import Icon from '$components/ui/Icon.svelte';
@@ -11,6 +11,7 @@
   import type { PhotoTile as Tile } from '$contracts/ts/libraryWire';
   import { resolveApiUrl } from '$lib/api';
   import { placeholderUrl } from '$lib/library/placeholder';
+  import { SLOTS } from '$lib/library/slots';
   import type { Box } from '$lib/library/timelineLayout';
 
   interface Props {
@@ -30,6 +31,7 @@
   let loaded = $state(false);
   const placeholder = $derived(placeholderUrl(photo.thumbhash));
   const badges = $derived(photo.badges.filter((b): b is IconName => b in ICONS));
+  const fillers = SLOTS['tile.badge'];
 </script>
 
 <div
@@ -89,7 +91,7 @@
       class={selected ? 'rounded-full bg-accent' : ''}
     />
   </button>
-  {#if badges.length > 0}
+  {#if badges.length > 0 || fillers.length > 0}
     <span
       class="pointer-events-none absolute top-1 right-1 flex gap-1"
       data-testid="tile-badges"
@@ -98,6 +100,9 @@
         <span class="rounded-full bg-black/50 p-1 text-white" data-badge={badge}>
           <Icon name={badge} size={12} />
         </span>
+      {/each}
+      {#each fillers as Filler, i (i)}
+        <Filler {photo} />
       {/each}
     </span>
   {/if}
