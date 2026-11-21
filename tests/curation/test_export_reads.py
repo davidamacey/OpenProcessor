@@ -1,0 +1,193 @@
+"""The export selection and its manifest: what is selected, what is written, and the one transaction.
+
+Offline: a fake session stands in for the database. The rows and the plans are checked by
+``tests/db/test_export_manifest.py``.
+"""
+
+from __future__ import annotations
+
+import json
+import uuid
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any
+
+import pytest
+from sqlalchemy.dialects import postgresql
+
+from src.db.repos import export_reads as repo
+from src.domain.item_filter import ItemFilter
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+    from pathlib import Path
+
+PROJECT = uuid.uuid4()
+
+
+def _row(item_key: int, photo_key: int) -> SimpleNamespace:
+    return SimpleNamespace(
+        photo_key=photo_key,
+        item_key=item_key,
+        image_id=uuid.UUID(int=photo_key),
+        crop_id=uuid.UUID(int=1000 + item_key),
+        storage_key=f'photos/{photo_key}.jpg',
+        bbox=[0.1, 0.2, 0.5, 0.6],
+        class_id=3,
+        class_name='car',
+        holdout=item_key == 2,
+        dataset_split=None,
+        source_stem=None,
+        photo_items=2,
+    )
+
+
+class _Stream:
+    def __init__(self, rows: list[SimpleNamespace], *, fail_after: int | None) -> None:
+        self._rows, self._fail_after = rows, fail_after
+
+    async def partitions(self, size: int) -> AsyncIterator[list[SimpleNamespace]]:
+        for start in range(0, len(self._rows), size):
+            if self._fail_after is not None and start >= self._fail_after:
+                raise RuntimeError('connection lost')
+            yield self._rows[start : start + size]
+
+
+class _Session:
+    """Records the order of the transaction's calls."""
+
+    def __init__(self, rows: list[SimpleNamespace], *, fail_after: int | None = None) -> None:
+        self.calls: list[str] = []
+        self.options: dict[str, Any] = {}
+        self.statements: list[Any] = []
+        self._rows, self._fail_after = rows, fail_after
+        self._open = False
+
+    async def connection(self, execution_options: dict[str, Any]) -> None:
+        self.calls.append('connection')
+        self.options = execution_options
+        self._open = True
+
+    async def stream(self, statement: Any) -> _Stream:
+        self.calls.append('stream')
+        self.statements.append(statement)
+        return _Stream(self._rows, fail_after=self._fail_after)
+
+    def in_transaction(self) -> bool:
+        return self._open
+
+    async def commit(self) -> None:
+        self.calls.append('commit')
+        self._open = False
+
+    async def rollback(self) -> None:
+        self.calls.append('rollback')
+        self._open = False
+
+
+def _sql(statement: Any) -> str:
+    return str(statement.compile(dialect=postgresql.dialect()))
+
+
+@pytest.fixture(autouse=True)
+def _small_chunks(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(repo, 'MANIFEST_CHUNK', 2)
+
+
+@pytest.mark.asyncio
+async def test_the_cohort_is_the_three_conditions_in_the_bound_project() -> None:
+    cohort = await repo.export_cohort(None, PROJECT, None)  # type: ignore[arg-type]
+    sql = _sql(cohort)
+    assert 's.class_validated AND NOT s.excluded AND s.review_dismissed_at IS NULL' in sql
+    assert 's.project_id =' in sql
+
+
+@pytest.mark.asyncio
+async def test_the_filter_narrows_the_cohort() -> None:
+    plain = _sql(await repo.export_cohort(None, PROJECT, None))  # type: ignore[arg-type]
+    narrowed = _sql(
+        await repo.export_cohort(None, PROJECT, ItemFilter(dataset_split='val'))  # type: ignore[arg-type]
+    )
+    assert narrowed != plain
+    assert narrowed.startswith(plain.split(' WHERE ')[0])
+
+
+def test_the_exportable_clause_follows_the_alias() -> None:
+    assert repo.exportable_clause('x') == (
+        'x.class_validated AND NOT x.excluded AND x.review_dismissed_at IS NULL'
+    )
+
+
+@pytest.mark.asyncio
+async def test_the_manifest_is_one_read_only_repeatable_read_transaction(tmp_path: Path) -> None:
+    session = _Session([_row(1, 10), _row(2, 11), _row(3, 12)])
+    cohort = await repo.export_cohort(None, PROJECT, None)  # type: ignore[arg-type]
+    written = await repo.write_export_manifest(session, cohort, tmp_path / 'm.jsonl')  # type: ignore[arg-type]
+    assert written == 3
+    assert session.calls == ['connection', 'stream', 'commit']
+    assert session.options == {'isolation_level': 'REPEATABLE READ', 'postgresql_readonly': True}
+    sql = _sql(session.statements[0])
+    assert sql.rstrip().endswith('ORDER BY c.item_key')
+    assert 'LATERAL' in sql
+
+
+@pytest.mark.asyncio
+async def test_the_manifest_holds_the_row_tuple_in_item_key_order(tmp_path: Path) -> None:
+    session = _Session([_row(1, 10), _row(2, 11), _row(3, 12)])
+    cohort = await repo.export_cohort(None, PROJECT, None)  # type: ignore[arg-type]
+    path = tmp_path / 'm.jsonl'
+    await repo.write_export_manifest(session, cohort, path)  # type: ignore[arg-type]
+    rows = list(repo.read_export_manifest(path))
+    assert [r['item_key'] for r in rows] == [1, 2, 3]
+    assert set(rows[0]) == {
+        'photo_key',
+        'item_key',
+        'image_id',
+        'crop_id',
+        'storage_key',
+        'bbox',
+        'class_id',
+        'class_name',
+        'holdout',
+        'dataset_split',
+        'source_stem',
+        'photo_items',
+    }
+    assert rows[1]['holdout'] is True
+    assert rows[0]['image_id'] == uuid.UUID(int=10).hex
+    assert rows[0]['class_name'] == 'car'
+    assert not list(tmp_path.glob('*.part'))
+
+
+@pytest.mark.asyncio
+async def test_a_failed_read_leaves_no_file_and_no_open_transaction(tmp_path: Path) -> None:
+    session = _Session([_row(i, i) for i in range(1, 6)], fail_after=2)
+    cohort = await repo.export_cohort(None, PROJECT, None)  # type: ignore[arg-type]
+    path = tmp_path / 'm.jsonl'
+    with pytest.raises(RuntimeError, match='connection lost'):
+        await repo.write_export_manifest(session, cohort, path)  # type: ignore[arg-type]
+    assert session.calls[-1] == 'rollback'
+    assert not path.exists()
+    assert not list(tmp_path.iterdir())
+
+
+@pytest.mark.asyncio
+async def test_a_count_over_the_cap_says_so() -> None:
+    class _Counting:
+        def __init__(self, n: int) -> None:
+            self.n, self.sql = n, ''
+
+        async def execute(self, statement: Any) -> Any:
+            self.sql = _sql(statement)
+            return SimpleNamespace(scalar_one=lambda: self.n)
+
+    cohort = await repo.export_cohort(None, PROJECT, None)  # type: ignore[arg-type]
+    capped = _Counting(11)
+    assert await repo.count_export_cohort(capped, cohort, 10) == (10, True)  # type: ignore[arg-type]
+    assert 'LIMIT' in capped.sql
+    assert await repo.count_export_cohort(_Counting(4), cohort, 10) == (4, False)  # type: ignore[arg-type]
+
+
+def test_a_manifest_line_is_plain_json(tmp_path: Path) -> None:
+    line = repo._line(_row(1, 10))
+    assert json.loads(line)['crop_id'] == uuid.UUID(int=1001).hex

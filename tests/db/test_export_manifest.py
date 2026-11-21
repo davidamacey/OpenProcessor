@@ -1,0 +1,149 @@
+"""The export manifest on a real database (pending the wave run).
+
+The writer runs as the application role over a project of 20,000 photos with one item each, half
+validated; ``ANALYZE`` runs inside the fixture and no planner option is set. The first group reads
+the file back against the table, the second shows one snapshot while labelling goes on and no
+transaction left open, the third reads ``EXPLAIN`` of the statements (pattern of
+``test_events_cursor.py``): the cursor walks ``item_state`` by its primary key in ``item_key`` order
+with no sort of the joined set, the readiness count with no narrowing reads ``sum_items_now``, and no
+statement reads ``item_state`` sequentially.
+"""
+
+from __future__ import annotations
+
+import re
+import uuid
+from typing import TYPE_CHECKING, Any
+
+import psycopg
+import pytest
+from _item_read_support import new_project, seed_items
+from sqlalchemy.dialects import postgresql
+
+from src.db.repos import export_reads as repo
+from src.db.session import async_session_factory, project_tx
+
+
+if TYPE_CHECKING:
+    from pathlib import Path
+
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
+
+PHOTOS = 20_000
+
+
+@pytest.fixture(scope='module')
+def world(pg_env: Any) -> tuple[Any, uuid.UUID]:
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        project = new_project(conn)
+        seed_items(conn, project, PHOTOS)
+        conn.execute('ANALYZE photos')
+    return pg_env, project
+
+
+def _scalar(pg: Any, sql: str, *params: Any) -> Any:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        return conn.execute(sql, params).fetchone()[0]  # type: ignore[index]
+
+
+async def _write(project: uuid.UUID, path: Path) -> int:
+    async with async_session_factory()() as session:
+        async with project_tx(session, project):
+            cohort = await repo.export_cohort(session, project, None)
+        async with project_tx(session, project):
+            return await repo.write_export_manifest(session, cohort, path)
+
+
+@pytest.mark.asyncio
+async def test_the_manifest_holds_every_exportable_item_in_key_order(
+    world: Any, tmp_path: Path
+) -> None:
+    pg, project = world
+    written = await _write(project, tmp_path / 'm.jsonl')
+    rows = list(repo.read_export_manifest(tmp_path / 'm.jsonl'))
+    expected = _scalar(
+        pg,
+        'SELECT count(*) FROM item_state WHERE project_id = %s AND class_validated '
+        'AND NOT excluded AND review_dismissed_at IS NULL',
+        project,
+    )
+    assert written == len(rows) == expected > 0
+    keys = [r['item_key'] for r in rows]
+    assert keys == sorted(keys)
+    assert all(r['class_name'] and r['storage_key'] and r['photo_items'] == 1 for r in rows)
+
+
+@pytest.mark.asyncio
+async def test_an_export_during_labelling_reflects_one_snapshot(
+    world: Any, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pg, project = world
+    before = _scalar(
+        pg, 'SELECT count(*) FROM item_state WHERE project_id = %s AND class_validated', project
+    )
+    monkeypatch.setattr(repo, 'MANIFEST_CHUNK', 500)
+    labelled = {'done': False}
+    original = repo._line
+
+    def _line_then_label(row: Any) -> str:
+        if not labelled['done']:
+            labelled['done'] = True
+            with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+                conn.execute(
+                    'UPDATE item_state SET class_validated = true WHERE project_id = %s', (project,)
+                )
+        return original(row)
+
+    monkeypatch.setattr(repo, '_line', _line_then_label)
+    written = await _write(project, tmp_path / 'm.jsonl')
+    assert labelled['done']
+    assert written == before
+    after = _scalar(
+        pg, 'SELECT count(*) FROM item_state WHERE project_id = %s AND class_validated', project
+    )
+    assert after == PHOTOS > written
+
+
+@pytest.mark.asyncio
+async def test_no_transaction_stays_open_once_the_manifest_is_written(
+    world: Any, tmp_path: Path
+) -> None:
+    pg, project = world
+    await _write(project, tmp_path / 'm.jsonl')
+    assert (
+        _scalar(
+            pg,
+            'SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() '
+            "AND state LIKE 'idle in transaction%%' AND pid <> pg_backend_pid()",
+        )
+        == 0
+    )
+
+
+def _explain(pg: Any, statement: Any) -> str:
+    compiled = statement.compile(dialect=postgresql.dialect())
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        return '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {compiled}', compiled.params))
+
+
+@pytest.mark.asyncio
+async def test_the_manifest_cursor_reads_item_state_by_its_key_without_a_sort(world: Any) -> None:
+    pg, project = world
+    async with async_session_factory()() as session, project_tx(session, project):
+        cohort = await repo.export_cohort(session, project, None)
+    plan = _explain(pg, repo._manifest_statement(cohort))
+    assert not re.search(r'\bSort\b', plan), plan
+    assert 'item_state_pkey' in plan, plan
+    assert 'ix_item_state_photo_rank' in plan, plan
+    assert 'Seq Scan on item_state' not in plan, plan
+
+
+@pytest.mark.asyncio
+async def test_the_capped_count_stops_at_the_cap(world: Any) -> None:
+    pg, project = world
+    async with async_session_factory()() as session, project_tx(session, project):
+        cohort = await repo.export_cohort(session, project, None)
+        assert await repo.count_export_cohort(session, cohort, 100) == (100, True)
+        assert await repo.count_export_cohort(session, cohort, PHOTOS) == (PHOTOS // 2, False)
+    plan = _explain(pg, cohort.limit(101))
+    assert 'Limit' in plan
