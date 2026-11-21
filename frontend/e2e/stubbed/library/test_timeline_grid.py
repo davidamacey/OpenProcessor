@@ -110,6 +110,8 @@ def test_a_tile_shows_its_placeholder_and_served_badges(stub, page, app_url):
     expect(first).to_have_attribute('aria-label', re.compile(r'^Photo of '))
     assert 'data:image/png' in first.evaluate('el => el.style.backgroundImage')
     # Photo 0 is a favourite with the `location` badge; photo 1 has neither.
-    expect(first.locator('[data-badge=location]')).to_have_count(1)
+    box = page.locator('[data-testid=photo-tile-box]')
+    first_box = box.filter(has=first)
+    expect(first_box.locator('[data-badge=location]')).to_have_count(1)
     second = page.locator(f'[data-image-id="{photo_id(lib.months[0].key, 1)}"]')
-    expect(second.get_by_test_id('tile-badges')).to_have_count(0)
+    expect(box.filter(has=second).get_by_test_id('tile-badges')).to_have_count(0)

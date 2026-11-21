@@ -175,3 +175,34 @@ def serve_library(stub: Any, total: int = 1204, n_months: int = 24) -> Library:
 
     stub.on('GET', r'/library/timeline/photos$', photos)
     return lib
+
+
+def selected_photos(lib: Library, selection: dict[str, Any]) -> int:
+    """How many photos a `LibrarySelection` names, as the server would count them."""
+    if selection.get('image_ids'):
+        return len(selection['image_ids'])
+    keys = selection.get('buckets') or [m.key for m in lib.months]
+    return sum(lib.month(k).count for k in keys)
+
+
+def serve_writes(stub: Any, lib: Library) -> None:
+    """Answer the selection writes (annotations, trash) and the undo of an operation."""
+    ops = iter(range(1, 10_000))
+
+    def write(request: Any, _match: Any) -> Any:
+        body = request.post_data_json
+        n = selected_photos(lib, body['selection'])
+        return {
+            'dry_run': body.get('dry_run', False),
+            'n_photos': n,
+            'changes': {},
+            'op_id': f'op-{next(ops)}',
+            'job_id': None,
+        }
+
+    stub.on('POST', r'/library/photos/(annotations|trash)$', write)
+    stub.on(
+        'POST',
+        r'/library/operations/[^/]+/undo$',
+        {'dry_run': False, 'n_media': 0, 'samples': [], 'op_id': None, 'job_id': None},
+    )

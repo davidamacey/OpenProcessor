@@ -7,10 +7,12 @@
    * placeholder tiles. When a month above the screen changes height, the scroll moves by the
    * same amount, so what is on screen never jumps (`overflow-anchor: none` keeps the browser's
    * own anchoring from adding a second move). The arrow keys (`library.move_*`) move the focus
-   * from photo to photo and keep it on screen.
+   * from photo to photo and keep it on screen; with Shift (`library.extend_*`) they also extend
+   * the selection (`onextend`).
    */
   import type { Snippet } from 'svelte';
   import { nearestInRow, neighbourId, type TileRect } from '$lib/library/gridKeys';
+  import type { PhotoRef } from '$lib/library/librarySelection.svelte';
   import { keyboardStore } from '$stores/keyboard.svelte';
   import type { PhotoTile as Tile, TimelineBucket } from '$contracts/ts/libraryWire';
   import type { TimelineSection } from '$lib/library/timelineStore.svelte';
@@ -28,7 +30,7 @@
     sectionHeight,
     type Box,
   } from '$lib/library/timelineLayout';
-  import JustifiedSection from './JustifiedSection.svelte';
+  import JustifiedSection from '$components/library/JustifiedSection.svelte';
 
   /** One month as the grid draws it. */
   export interface SectionView {
@@ -43,8 +45,14 @@
 
   interface Props {
     store: TimelineStore;
-    /** Draws one photo's tile in its box. */
-    tile: Snippet<[Tile, Box]>;
+    /** Draws one photo's tile in its box; the third value is its month's key. */
+    tile: Snippet<[Tile, Box, string]>;
+    /** Acts on a whole month, beside its heading. */
+    monthActions?: Snippet<[TimelineBucket]>;
+    /** Shift and an arrow moved the focus from one photo to the next. */
+    onextend?: (from: PhotoRef, to: PhotoRef) => void;
+    /** Room under the last month (for a bar over the bottom of the screen). */
+    endSpace?: number;
     /** The scroller, for the scrubber. */
     scroller?: HTMLDivElement | null;
     /** The months laid out, the scroll position and the scroller's height, for the scrubber. */
@@ -55,6 +63,9 @@
   let {
     store,
     tile,
+    monthActions,
+    onextend,
+    endSpace = 0,
     scroller = $bindable(null),
     offsets = $bindable([]),
     scrollTop = $bindable(0),
@@ -145,6 +156,11 @@
     }
   });
 
+  function refOf(el: Element | null): PhotoRef | null {
+    const tile = el?.closest<HTMLElement>('[data-image-id]');
+    return tile ? { id: tile.dataset.imageId!, month: tile.dataset.month! } : null;
+  }
+
   function tileEl(id: string): HTMLElement | null {
     return (
       scroller?.querySelector<HTMLElement>(`[data-image-id="${CSS.escape(id)}"]`) ?? null
@@ -191,10 +207,19 @@
     return true;
   }
 
+  function extend(dir: 'left' | 'right' | 'up' | 'down'): boolean {
+    const from = refOf(document.activeElement);
+    if (!move(dir)) return false;
+    const to = refOf(document.activeElement);
+    if (from && to && to.id !== from.id) onextend?.(from, to);
+    return true;
+  }
+
   $effect(() => {
-    const offs = (['left', 'right', 'up', 'down'] as const).map((dir) =>
+    const offs = (['left', 'right', 'up', 'down'] as const).flatMap((dir) => [
       keyboardStore.registerAction(`library.move_${dir}`, () => move(dir), 'library'),
-    );
+      keyboardStore.registerAction(`library.extend_${dir}`, () => extend(dir), 'library'),
+    ]);
     return () => offs.forEach((off) => off());
   });
 </script>
@@ -206,13 +231,14 @@
   onscroll={() => (scrollTop = scroller?.scrollTop ?? 0)}
   data-testid="timeline-grid"
 >
-  <div bind:clientWidth={width} class="relative" style:height="{total}px">
+  <div bind:clientWidth={width} class="relative" style:height="{total + endSpace}px">
     {#each views as view (view.bucket.key)}
       <JustifiedSection
         {view}
         left={sidePad}
         onretry={() => store.retry(view.bucket.key)}
         {tile}
+        {monthActions}
       />
     {/each}
   </div>

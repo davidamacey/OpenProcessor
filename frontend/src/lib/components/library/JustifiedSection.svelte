@@ -5,21 +5,21 @@
    * failure with a retry.
    */
   import type { Snippet } from 'svelte';
-  import type { PhotoTile as Tile } from '$contracts/ts/libraryWire';
+  import type { PhotoTile as Tile, TimelineBucket } from '$contracts/ts/libraryWire';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import { plural } from '$lib/format/plural';
   import { SECTION_HEADER, type Box } from '$lib/library/timelineLayout';
-  import type { SectionView } from './PhotoGrid.svelte';
+  import type { SectionView } from '$components/library/PhotoGrid.svelte';
 
   interface Props {
     view: SectionView;
     left: number;
     onretry: () => void;
-    tile: Snippet<[Tile, Box]>;
+    tile: Snippet<[Tile, Box, string]>;
     /** Acts on the whole month, beside its heading. */
-    headerActions?: Snippet;
+    monthActions?: Snippet<[TimelineBucket]>;
   }
-  let { view, left, onretry, tile, headerActions }: Props = $props();
+  let { view, left, onretry, tile, monthActions }: Props = $props();
 
   const photos = $derived(view.section?.status === 'ready' ? view.section.photos : null);
 </script>
@@ -44,7 +44,7 @@
         >{plural(view.bucket.count, 'photo')}</span
       >
     </h2>
-    {@render headerActions?.()}
+    {@render monthActions?.(view.bucket)}
   </header>
   <div class="absolute inset-x-0" style:top="{SECTION_HEADER}px" style:left="{left}px">
     {#if view.section?.status === 'failed'}
@@ -58,7 +58,7 @@
     {:else}
       {#each view.boxes as { box, index } (index)}
         {#if photos}
-          {@render tile(photos[index]!, box)}
+          {@render tile(photos[index]!, box, view.bucket.key)}
         {:else}
           <div
             class="absolute animate-pulse rounded-chip bg-surface-2"

@@ -521,6 +521,9 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'GET /library',
   'GET /library/timeline/buckets',
   'GET /library/timeline/photos',
+  'POST /library/photos/annotations',
+  'POST /library/photos/trash',
+  'POST /library/operations/*/undo',
 ]);
 
 function describeCalls(

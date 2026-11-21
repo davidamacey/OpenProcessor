@@ -1,14 +1,18 @@
 /**
- * The library's organise routes (`{prefix}/library/...`): the summary and the timeline (month
- * counts first, then one month's photos). Wire models are the generated
- * `contracts/ts/libraryWire.ts`.
+ * The library's organise routes (`{prefix}/library/...`): the summary, the timeline (month
+ * counts first, then one month's photos), and the selection writes with their undo. Wire models
+ * are the generated `contracts/ts/libraryWire.ts`.
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
+  AnnotationsRequest,
   LibraryFilter,
+  LibraryOpResponse,
   LibrarySummary,
+  MetadataOpResponse,
   TimelineBuckets,
   TimelinePhotos,
+  TrashRequest,
 } from '$contracts/ts/libraryWire';
 
 /** One page of a month is at most this many photos (`TimelinePhotosQuery.limit`). */
@@ -40,5 +44,31 @@ export function getTimelinePhotos(
     `${scoped()}/library/timeline/photos${qs({ ...query })}`,
     {},
     signal,
+  );
+}
+
+/** `POST {L}/photos/annotations`: favourite, pick, archived or hidden for a selection. */
+export function postAnnotations(body: AnnotationsRequest): Promise<LibraryOpResponse> {
+  return apiFetch<LibraryOpResponse>(`${scoped()}/library/photos/annotations`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+/** `POST {L}/photos/trash`: move a selection to the trash. */
+export function postTrash(body: TrashRequest): Promise<LibraryOpResponse> {
+  return apiFetch<LibraryOpResponse>(`${scoped()}/library/photos/trash`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+}
+
+/** `POST {L}/operations/{op_id}/undo`: undo one recorded operation, keeping later edits. */
+export function undoLibraryOperation(opId: string): Promise<MetadataOpResponse> {
+  return apiFetch<MetadataOpResponse>(
+    `${scoped()}/library/operations/${encodeURIComponent(opId)}/undo`,
+    { method: 'POST' },
   );
 }

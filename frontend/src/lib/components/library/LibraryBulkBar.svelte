@@ -1,0 +1,84 @@
+<script lang="ts">
+  /**
+   * The bar of acts on the library selection, shown only while something is selected: how many
+   * photos, Favourite and Trash, the More menu from `bulkActions.ts` (other lanes append theirs
+   * there) and Clear. At 430 px it sits at the bottom of the screen with full-height buttons.
+   * The `workspace/BulkBar.svelte` pattern; every act applies at once and offers Undo.
+   */
+  import Button from '$components/ui/Button.svelte';
+  import Menu, { type MenuItem } from '$components/ui/Menu.svelte';
+  import { ACTS, BULK_ACTIONS } from '$lib/library/bulkActions';
+  import type { Act } from '$lib/library/libraryActs';
+  import type { LibrarySelection } from '$lib/library/librarySelection.svelte';
+  import { plural } from '$lib/format/plural';
+  import { keymapStore } from '$stores/keymap.svelte';
+
+  interface Props {
+    selection: LibrarySelection;
+    /** The act running now (its button is busy, the others wait); null when none. */
+    busy: string | null;
+    /** Runs an act on the selection. */
+    onact: (id: string, act: Act) => void;
+  }
+  let { selection, busy, onact }: Props = $props();
+
+  const more = $derived<MenuItem[]>(
+    BULK_ACTIONS.map((a) => ({
+      id: a.id,
+      label: a.label,
+      icon: a.icon,
+      disabled: busy !== null,
+      testid: `bulk-${a.id}`,
+      onselect: () => (a.act ? onact(a.id, a.act) : a.open?.()),
+    })),
+  );
+</script>
+
+{#if !selection.empty}
+  <div
+    class="flex flex-wrap items-center gap-2 md:pointer-events-auto md:h-full border-b border-line bg-surface-1 px-3 py-2 md:px-4 max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:z-40 max-md:border-t max-md:border-b-0 max-md:shadow-e3"
+    role="toolbar"
+    aria-label="Acts on the selected photos"
+    data-testid="library-bulk-bar"
+  >
+    <Button
+      variant="ghost"
+      icon="x"
+      aria-label="Clear the selection"
+      title="Clear the selection ({keymapStore.glyph('library.escape')})"
+      class="max-md:min-h-11"
+      onclick={() => selection.clear()}
+    />
+    <span
+      class="text-body text-fg-1 tabular-nums"
+      aria-live="polite"
+      data-testid="bulk-count">{plural(selection.count, 'photo')} selected</span
+    >
+    <span class="grow"></span>
+    <Button
+      icon="favourite"
+      loading={busy === 'favourite'}
+      disabled={busy !== null}
+      title="Add to Favourites ({keymapStore.glyph('library.favourite')})"
+      class="max-md:min-h-11"
+      data-testid="bulk-favourite"
+      onclick={() => onact('favourite', ACTS.favourite)}>Favourite</Button
+    >
+    <Button
+      icon="trash"
+      loading={busy === 'trash'}
+      disabled={busy !== null}
+      title="Move to Trash ({keymapStore.glyph('library.trash')})"
+      class="max-md:min-h-11"
+      data-testid="bulk-trash"
+      onclick={() => onact('trash', ACTS.trash)}>Move to Trash</Button
+    >
+    <Menu
+      label="More"
+      items={more}
+      align="end"
+      triggerClass="btn max-md:min-h-11"
+      triggerTestid="bulk-more"
+    />
+  </div>
+{/if}

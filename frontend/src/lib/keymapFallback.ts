@@ -405,6 +405,43 @@ const SEEDS: ActionSeed[] = [
     ['arrowdown'],
     { modifiable: false },
   ],
+  [
+    'library.extend_left',
+    'library',
+    null,
+    'Extend selection to the previous photo',
+    ['shift+arrowleft'],
+  ],
+  [
+    'library.extend_right',
+    'library',
+    null,
+    'Extend selection to the next photo',
+    ['shift+arrowright'],
+  ],
+  ['library.extend_up', 'library', null, 'Extend selection up', ['shift+arrowup']],
+  ['library.extend_down', 'library', null, 'Extend selection down', ['shift+arrowdown']],
+  [
+    'library.toggle_select',
+    'library',
+    null,
+    'Select or deselect the focused photo',
+    ['space'],
+  ],
+  ['library.select_all', 'library', null, 'Select all photos', ['ctrl+a', 'meta+a']],
+  [
+    'library.escape',
+    'library',
+    'cancel',
+    'Clear the selection',
+    ['escape'],
+    { modifiable: false },
+  ],
+  ['library.favourite', 'library', null, 'Add to Favourites', ['f']],
+  ['library.trash', 'library', null, 'Move to Trash', ['delete', 'backspace']],
+  ['library.pick', 'library', null, 'Mark as pick', ['p']],
+  ['library.reject', 'library', null, 'Mark as reject', ['x']],
+  ['library.unflag', 'library', null, 'Clear pick or reject', ['u']],
 ];
 
 function seedToAction([

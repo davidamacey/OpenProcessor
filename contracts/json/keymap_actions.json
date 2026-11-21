@@ -1163,6 +1163,140 @@
       "id": "library.move_down",
       "label": "Photo below",
       "modifiable": false
+    },
+    {
+      "context": "library",
+      "default": [
+        "shift+arrowleft"
+      ],
+      "description": "Move focus to the photo before and add it to the selection.",
+      "group": null,
+      "id": "library.extend_left",
+      "label": "Extend selection to the previous photo",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "shift+arrowright"
+      ],
+      "description": "Move focus to the photo after and add it to the selection.",
+      "group": null,
+      "id": "library.extend_right",
+      "label": "Extend selection to the next photo",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "shift+arrowup"
+      ],
+      "description": "Move focus to the row above and add the photos between to the selection.",
+      "group": null,
+      "id": "library.extend_up",
+      "label": "Extend selection up",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "shift+arrowdown"
+      ],
+      "description": "Move focus to the row below and add the photos between to the selection.",
+      "group": null,
+      "id": "library.extend_down",
+      "label": "Extend selection down",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "space"
+      ],
+      "description": "Toggle the focused photo in the selection.",
+      "group": null,
+      "id": "library.toggle_select",
+      "label": "Select or deselect the focused photo",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "ctrl+a",
+        "meta+a"
+      ],
+      "description": "Select every photo of the timeline.",
+      "group": null,
+      "id": "library.select_all",
+      "label": "Select all photos",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "escape"
+      ],
+      "description": "Clear the selection.",
+      "group": "cancel",
+      "id": "library.escape",
+      "label": "Clear the selection",
+      "modifiable": false
+    },
+    {
+      "context": "library",
+      "default": [
+        "f"
+      ],
+      "description": "Add the selected or focused photos to Favourites.",
+      "group": null,
+      "id": "library.favourite",
+      "label": "Add to Favourites",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "delete",
+        "backspace"
+      ],
+      "description": "Move the selected or focused photos to the Trash.",
+      "group": null,
+      "id": "library.trash",
+      "label": "Move to Trash",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "p"
+      ],
+      "description": "Mark the selected or focused photos as picks.",
+      "group": null,
+      "id": "library.pick",
+      "label": "Mark as pick",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "x"
+      ],
+      "description": "Mark the selected or focused photos as rejects.",
+      "group": null,
+      "id": "library.reject",
+      "label": "Mark as reject",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "u"
+      ],
+      "description": "Clear the pick or reject mark of the selected or focused photos.",
+      "group": null,
+      "id": "library.unflag",
+      "label": "Clear pick or reject",
+      "modifiable": true
     }
   ],
   "contexts": [

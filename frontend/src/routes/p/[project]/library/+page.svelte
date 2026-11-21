@@ -2,25 +2,36 @@
   /**
    * Photos: the library's timeline, newest month first. The month counts load first and the
    * grid lays every month out from them; a month's photos load as it nears the screen. The
-   * scrubber beside the grid jumps to any date.
+   * scrubber beside the grid jumps to any date. Selecting (the check on a tile, Ctrl or Cmd,
+   * Shift for a range, a month's Select, Space and Shift with the arrows) brings up the bulk bar
+   * over the title; the keys act on the selection, or on the focused photo when none.
    */
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
+  import LibraryBulkBar from '$components/library/LibraryBulkBar.svelte';
   import PhotoGrid from '$components/library/PhotoGrid.svelte';
   import PhotoTile from '$components/library/PhotoTile.svelte';
   import TimelineScrubber from '$components/library/TimelineScrubber.svelte';
+  import Button from '$components/ui/Button.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
-  import type { PhotoTile as Tile } from '$contracts/ts/libraryWire';
+  import type {
+    PhotoTile as Tile,
+    LibrarySelection as WireSelection,
+  } from '$contracts/ts/libraryWire';
   import { plural } from '$lib/format/plural';
+  import { ACTS } from '$lib/library/bulkActions';
+  import { runAct, type Act } from '$lib/library/libraryActs';
   import { libraryHref } from '$lib/library/libraryUrl';
-  import { TimelineStore } from '$lib/library/timelineStore.svelte';
+  import { LibrarySelection, type PhotoRef } from '$lib/library/librarySelection.svelte';
+  import { NO_FILTER, TimelineStore } from '$lib/library/timelineStore.svelte';
   import { projectHref } from '$lib/projectPaths';
   import { keyboardStore } from '$stores/keyboard.svelte';
 
-  const store = new TimelineStore();
+  const store = new TimelineStore(NO_FILTER);
+  const selection = new LibrarySelection(store);
   $effect(() => {
     void store.load();
     return () => store.dispose();
@@ -30,10 +41,7 @@
   let offsets = $state<number[]>([]);
   let scrollTop = $state(0);
   let viewport = $state(0);
-
-  $effect(() => {
-    keyboardStore.setScope('library');
-  });
+  let busy = $state<string | null>(null);
 
   // The position is read back at once, so a second key press steps on from the first one's
   // target instead of from where the scroll event has not yet reported.
@@ -48,16 +56,93 @@
       resolve(libraryHref(`/library/photo/${encodeURIComponent(photo.image_id)}`) as '/'),
     );
   }
+
+  function press(photo: Tile, month: string, e: MouseEvent): void {
+    const ref = { id: photo.image_id, month };
+    if (e.shiftKey) selection.extendTo(ref);
+    else if (e.ctrlKey || e.metaKey || !selection.empty) selection.toggle(ref);
+    else open(photo);
+  }
+
+  function check(photo: Tile, month: string, e: MouseEvent): void {
+    const ref = { id: photo.image_id, month };
+    if (e.shiftKey) selection.extendTo(ref);
+    else selection.toggle(ref);
+  }
+
+  function extend(from: PhotoRef, to: PhotoRef): void {
+    if (selection.empty) selection.toggle(from);
+    selection.extendTo(to);
+  }
+
+  function focusedPhoto(): PhotoRef | null {
+    const el = document.activeElement?.closest<HTMLElement>('[data-image-id]');
+    return el ? { id: el.dataset.imageId!, month: el.dataset.month! } : null;
+  }
+
+  async function act(id: string, chosen: Act): Promise<void> {
+    if (busy) return;
+    const focused = focusedPhoto();
+    const parts: WireSelection[] = !selection.empty
+      ? selection.parts(NO_FILTER)
+      : focused
+        ? [{ image_ids: [focused.id], filter: null, buckets: null }]
+        : [];
+    if (parts.length === 0) return;
+    busy = id;
+    const ok = await runAct(chosen, parts, () => void store.refresh());
+    busy = null;
+    if (ok) selection.clear();
+  }
+
+  $effect(() => {
+    keyboardStore.setScope('library');
+    const offs = [
+      keyboardStore.registerAction(
+        'library.toggle_select',
+        () => {
+          const focused = focusedPhoto();
+          if (!focused) return false;
+          selection.toggle(focused);
+        },
+        'library',
+      ),
+      keyboardStore.registerAction(
+        'library.select_all',
+        () => selection.selectAll(),
+        'library',
+      ),
+      keyboardStore.registerAction(
+        'library.escape',
+        () => {
+          if (selection.empty) return false;
+          selection.clear();
+        },
+        'library',
+      ),
+      ...(['favourite', 'trash', 'pick', 'reject', 'unflag'] as const).map((id) =>
+        keyboardStore.registerAction(
+          `library.${id}`,
+          () => void act(id, ACTS[id]),
+          'library',
+        ),
+      ),
+    ];
+    return () => offs.forEach((off) => off());
+  });
 </script>
 
 <div class="flex h-full min-h-0 flex-col" data-testid="timeline">
-  <div class="px-3 pt-4 md:px-4">
+  <div class="relative px-3 pt-4 md:px-4">
     <PageHeader
       title="Photos"
       description={store.status === 'ready' && store.total > 0
         ? plural(store.total, 'photo')
         : undefined}
     />
+    <div class="md:pointer-events-none md:absolute md:inset-0">
+      <LibraryBulkBar {selection} {busy} onact={(id, chosen) => void act(id, chosen)} />
+    </div>
   </div>
 
   {#if store.status === 'loading'}
@@ -91,9 +176,38 @@
     </div>
   {:else}
     <div class="flex min-h-0 flex-1">
-      <PhotoGrid {store} bind:scroller bind:offsets bind:scrollTop bind:viewport>
-        {#snippet tile(photo, box)}
-          <PhotoTile {photo} {box} onopen={open} />
+      <PhotoGrid
+        {store}
+        bind:scroller
+        bind:offsets
+        bind:scrollTop
+        bind:viewport
+        onextend={extend}
+        endSpace={selection.empty ? 0 : 72}
+      >
+        {#snippet tile(photo, box, month)}
+          <PhotoTile
+            {photo}
+            {box}
+            {month}
+            selected={selection.has({ id: photo.image_id, month })}
+            selecting={!selection.empty}
+            onpress={(e) => press(photo, month, e)}
+            oncheck={(e) => check(photo, month, e)}
+          />
+        {/snippet}
+        {#snippet monthActions(bucket)}
+          {@const on = selection.months.has(bucket.key)}
+          <Button
+            size="sm"
+            variant="ghost"
+            icon={on ? 'circle-check' : 'circle'}
+            aria-pressed={on}
+            aria-label="{on ? 'Deselect' : 'Select'} all of {bucket.label}"
+            data-testid="select-month"
+            onclick={() => selection.toggleMonth(bucket.key)}
+            >{on ? 'Deselect' : 'Select'}</Button
+          >
         {/snippet}
       </PhotoGrid>
       <TimelineScrubber

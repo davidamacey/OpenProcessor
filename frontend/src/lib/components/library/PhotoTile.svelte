@@ -3,7 +3,8 @@
    * One photo of the grid at its laid-out box: a button named by the served alt text. The
    * ThumbHash placeholder shows at once, the served 360 px thumbnail fades in over it. One badge
    * per served `badges` value that has an icon in the registry (a value without one shows
-   * nothing), and the heart of a favourite.
+   * nothing), and the heart of a favourite. The round check at the top left selects the photo;
+   * it shows on hover and focus, and on every tile while something is selected.
    */
   import Icon from '$components/ui/Icon.svelte';
   import { ICONS, type IconName } from '$components/ui/iconRegistry';
@@ -15,40 +16,79 @@
   interface Props {
     photo: Tile;
     box: Box;
-    onopen: (photo: Tile) => void;
+    month: string;
+    selected: boolean;
+    /** Something is selected: the checks show on every tile. */
+    selecting: boolean;
+    /** The tile itself was pressed (open it, or select with a modifier or while selecting). */
+    onpress: (e: MouseEvent) => void;
+    /** The check was pressed. */
+    oncheck: (e: MouseEvent) => void;
   }
-  let { photo, box, onopen }: Props = $props();
+  let { photo, box, month, selected, selecting, onpress, oncheck }: Props = $props();
 
   let loaded = $state(false);
   const placeholder = $derived(placeholderUrl(photo.thumbhash));
   const badges = $derived(photo.badges.filter((b): b is IconName => b in ICONS));
 </script>
 
-<button
-  type="button"
-  class="group absolute overflow-hidden rounded-chip bg-surface-2 bg-cover bg-center focus-visible:z-10"
+<div
+  class="group absolute focus-within:z-10"
   style:top="{box.top}px"
   style:left="{box.left}px"
   style:width="{box.width}px"
   style:height="{box.height}px"
-  style:background-image={placeholder ? `url(${placeholder})` : undefined}
-  aria-label={photo.alt}
-  title={photo.alt}
-  data-testid="photo-tile"
-  data-image-id={photo.image_id}
-  onclick={() => onopen(photo)}
+  data-testid="photo-tile-box"
 >
-  <img
-    src={resolveApiUrl(photo.thumbnail_url)}
-    alt=""
-    loading="lazy"
-    decoding="async"
-    draggable="false"
-    class="size-full object-cover transition-opacity duration-200 ease-out {loaded
+  <button
+    type="button"
+    class="size-full overflow-hidden rounded-chip bg-surface-2 bg-cover bg-center"
+    style:background-image={placeholder ? `url(${placeholder})` : undefined}
+    aria-label={photo.alt}
+    title={photo.alt}
+    data-testid="photo-tile"
+    data-image-id={photo.image_id}
+    data-month={month}
+    data-selected={selected || undefined}
+    onclick={onpress}
+  >
+    <img
+      src={resolveApiUrl(photo.thumbnail_url)}
+      alt=""
+      loading="lazy"
+      decoding="async"
+      draggable="false"
+      class="size-full object-cover transition duration-200 ease-out {loaded
+        ? 'opacity-100'
+        : 'opacity-0'} {selected ? 'scale-90 rounded-control' : ''}"
+      onload={() => (loaded = true)}
+    />
+  </button>
+  {#if selected}
+    <span
+      class="pointer-events-none absolute inset-0 rounded-chip ring-2 ring-accent ring-inset"
+      aria-hidden="true"
+    ></span>
+  {/if}
+  <button
+    type="button"
+    class="absolute top-0 left-0 flex size-8 items-center justify-center text-white drop-shadow transition-opacity {selected ||
+    selecting
       ? 'opacity-100'
-      : 'opacity-0'}"
-    onload={() => (loaded = true)}
-  />
+      : 'opacity-0 group-hover:opacity-100'}"
+    aria-label="Select {photo.alt}"
+    aria-pressed={selected}
+    tabindex={-1}
+    title={selected ? 'Deselect' : 'Select'}
+    data-testid="photo-check"
+    onclick={oncheck}
+  >
+    <Icon
+      name={selected ? 'circle-check' : 'circle'}
+      size={20}
+      class={selected ? 'rounded-full bg-accent' : ''}
+    />
+  </button>
   {#if badges.length > 0}
     <span
       class="pointer-events-none absolute top-1 right-1 flex gap-1"
@@ -66,4 +106,4 @@
       <Icon name="favourite" size={16} class="fill-current" />
     </span>
   {/if}
-</button>
+</div>

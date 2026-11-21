@@ -92,4 +92,20 @@ describe('TimelineStore', () => {
     expect(store.status).toBe('failed');
     expect(store.error).toBeInstanceOf(Error);
   });
+
+  it('re-reads the counts and the loaded months after a write, keeping them on screen', async () => {
+    const store = await loaded();
+    vi.mocked(getTimelinePhotos).mockResolvedValueOnce(page(['a', 'b'], null));
+    store.ensure('2024-05');
+    await vi.waitFor(() => expect(store.sections['2024-05']?.status).toBe('ready'));
+    let answer: (v: ReturnType<typeof page>) => void = () => {};
+    vi.mocked(getTimelinePhotos).mockReturnValueOnce(new Promise((r) => (answer = r)));
+    const done = store.refresh();
+    await vi.waitFor(() => expect(getTimelinePhotos).toHaveBeenCalledTimes(2));
+    expect(store.photosOf('2024-05')).toEqual(['a', 'b']);
+    expect(store.photosOf('2024-04')).toBeNull();
+    answer(page(['b'], null));
+    await done;
+    expect(store.photosOf('2024-05')).toEqual(['b']);
+  });
 });

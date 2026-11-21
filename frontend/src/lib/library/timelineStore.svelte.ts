@@ -89,6 +89,32 @@ export class TimelineStore {
     void this.#read(key);
   }
 
+  /** A month's photo ids in the served order; null while it is not loaded. */
+  photosOf(key: string): string[] | null {
+    const s = this.sections[key];
+    return s?.status === 'ready' ? s.photos.map((p) => p.image_id) : null;
+  }
+
+  /** Reads the counts and every loaded month again after a write, keeping what is on screen
+   *  until the fresh pages arrive. */
+  async refresh(): Promise<void> {
+    try {
+      const res = await getTimelineBuckets(
+        { ...this.#filter, granularity: 'month' },
+        this.#ctrl.signal,
+      );
+      this.buckets = res.buckets;
+      this.total = res.total;
+    } catch {
+      // The counts on screen stay; the next write or visit reads them again.
+    }
+    const loaded = this.buckets
+      .map((b) => b.key)
+      .filter((k) => this.sections[k]?.status === 'ready');
+    this.sections = Object.fromEntries(loaded.map((k) => [k, this.sections[k]!]));
+    await Promise.all(loaded.map((k) => this.#read(k, true)));
+  }
+
   /** The loaded photos' ids in the order the timeline shows them. */
   loadedIds(): string[] {
     return this.buckets.flatMap((b) =>
@@ -106,8 +132,8 @@ export class TimelineStore {
     this.sections = { ...this.sections, [key]: section };
   }
 
-  async #read(key: string): Promise<void> {
-    this.#set(key, { status: 'loading', photos: [], error: null });
+  async #read(key: string, keepShown = false): Promise<void> {
+    if (!keepShown) this.#set(key, { status: 'loading', photos: [], error: null });
     const photos: PhotoTile[] = [];
     let cursor: string | null = null;
     try {
