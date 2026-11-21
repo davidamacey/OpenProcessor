@@ -170,22 +170,25 @@ def ensure_model_version(conn: Any) -> uuid.UUID:
 def primary_field(conn: Any, project: uuid.UUID, target: str = 'item') -> str:
     """The ``vector_field`` of the project's primary space for ``target`` (``item`` or ``box``): the
     ``embedding_field`` a ``cluster_run`` writes and the serving probes match. A project made by
-    :func:`make_project` has no space yet, so one is created with the field ``f``."""
+    :func:`make_project` has no space yet, so one is created: field ``f`` for items, ``f_box`` for boxes
+    (``uq_embedding_spaces_vector_field`` holds one field per project and index role, so a project
+    with both primaries needs two names)."""
     row = conn.execute(
         "SELECT vector_field FROM embedding_spaces WHERE project_id = %s AND target = %s AND role = 'primary'",
         (project, target),
     ).fetchone()
     if row:
         return str(row[0])
+    field = 'f' if target == 'item' else f'f_{target}'
     make_space(
         conn,
         project,
         ensure_model_version(conn),
         f'primary_{target}',
         target=target,
-        vector_field='f',
+        vector_field=field,
     )
-    return 'f'
+    return field
 
 
 def make_loop_run(conn: Any, project: uuid.UUID, job: uuid.UUID | None = None) -> uuid.UUID:

@@ -249,7 +249,9 @@ def item_world(world: Any) -> tuple[uuid.UUID, list[uuid.UUID], uuid.UUID]:
         conn.execute(
             'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
             'state, score) SELECT %s, %s, item_key, CASE WHEN item_key %% 5 = 0 THEN NULL '
-            'ELSE (%s::uuid[])[item_key %% %s + 1] END, '
+            # by item_key / 3: the empty frames are every third item, so a plain modulus would put
+            # them all in one cluster
+            'ELSE (%s::uuid[])[(item_key / 3) %% %s + 1] END, '
             "CASE WHEN item_key %% 5 = 0 THEN 'unassigned' ELSE 'assigned' END, 0.5 "
             'FROM item_state WHERE project_id = %s AND item_key %% 13 <> 0',
             (serving, project, uids, ITEM_CLUSTERS, project),
@@ -288,7 +290,7 @@ async def test_background_frames_carry_their_item_cluster_from_the_serving_item_
     seen = set()
     for row in empties:
         key = row['item_key']
-        want = None if key % 13 == 0 or key % 5 == 0 else str(uids[key % ITEM_CLUSTERS])
+        want = None if key % 13 == 0 or key % 5 == 0 else str(uids[(key // 3) % ITEM_CLUSTERS])
         assert row['cluster_uid'] == want, row
         seen.add(want)
     assert seen == {*map(str, uids), None}
