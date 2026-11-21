@@ -22,6 +22,9 @@
    * `paused_by` and `reason` in the tooltip), falling back to the served
    * summary's own `paused` until that read lands.
    *
+   * Libraries are listed first and carry the photo-library icon (`kindOf`, the served `kind`);
+   * the rest are workspaces, with the workspace icon.
+   *
    * The "custom keys" badge is the ACTIVE project's served keymap
    * `is_default === false` (already loaded, so it costs nothing); other
    * projects' keymaps aren't loaded, so they carry no badge.
@@ -29,6 +32,7 @@
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import { kindOf } from '$lib/projects/projectKind';
   import { switchProjectHref } from '$lib/projectPaths';
   import { keymapStore } from '$stores/keymap.svelte';
   import { projectPauseStore } from '$stores/projectPause.svelte';
@@ -121,6 +125,11 @@
     onclick={toggle}
     onkeydown={onKeydown}
   >
+    {#if kindOf(current) === 'library'}
+      <span class="shrink-0" data-testid="project-switcher-current-icon">
+        <Icon name="library" size={14} class="text-fg-3" label="Photo library" />
+      </span>
+    {/if}
     <span class="truncate" data-testid="project-switcher-current"
       >{current?.display_name ?? '—'}</span
     >
@@ -207,6 +216,28 @@
             onclick={() => choose(p.slug)}
             onkeydown={() => {}}
           >
+            {#if kindOf(p) === 'library'}
+              <span
+                class="shrink-0"
+                title="Photo library"
+                data-testid="project-kind-library-{p.slug}"
+              >
+                <Icon name="library" size={16} class="text-fg-3" label="Photo library" />
+              </span>
+            {:else}
+              <span
+                class="shrink-0"
+                title="Labelling workspace"
+                data-testid="project-kind-workspace-{p.slug}"
+              >
+                <Icon
+                  name="workspace"
+                  size={16}
+                  class="text-fg-3"
+                  label="Labelling workspace"
+                />
+              </span>
+            {/if}
             <span class="min-w-0 flex-1">
               <span class="block truncate">{p.display_name}</span>
               <code class="block truncate text-caption text-fg-3">{p.slug}</code>

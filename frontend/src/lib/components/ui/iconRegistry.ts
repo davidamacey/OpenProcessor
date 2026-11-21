@@ -72,6 +72,7 @@ import MapPin from '@lucide/svelte/icons/map-pin';
 import SquareStack from '@lucide/svelte/icons/square-stack';
 import Tag from '@lucide/svelte/icons/tag';
 import Users from '@lucide/svelte/icons/users';
+import LayoutGrid from '@lucide/svelte/icons/layout-grid';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -143,6 +144,8 @@ export const ICONS = {
   duplicates: SquareStack,
   archived: Archive,
   metadata: FileText,
+  // A labelling workspace (the project kind that finds, labels and trains), beside `library`.
+  workspace: LayoutGrid,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

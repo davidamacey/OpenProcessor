@@ -6,6 +6,7 @@
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
   AnnotationsRequest,
+  ByContentResponse,
   LibraryFilter,
   LibraryOpResponse,
   LibrarySummary,
@@ -70,5 +71,20 @@ export function undoLibraryOperation(opId: string): Promise<MetadataOpResponse> 
   return apiFetch<MetadataOpResponse>(
     `${scoped()}/library/operations/${encodeURIComponent(opId)}/undo`,
     { method: 'POST' },
+  );
+}
+
+/** `GET {L}/photos/by_content/{image_id}` on the library project at `prefix` (not the active
+ *  project): does this library hold the photo of a workspace project's image. */
+export function getByContent(
+  prefix: string,
+  imageId: string,
+  signal?: AbortSignal,
+): Promise<ByContentResponse> {
+  return apiFetch<ByContentResponse>(
+    `${prefix}/library/photos/by_content/${encodeURIComponent(imageId)}`,
+    {},
+    signal,
+    { global: true },
   );
 }

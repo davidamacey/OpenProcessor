@@ -184,3 +184,13 @@ export function clusterScopeSearch(uid: string): string {
   writeWorkspaceUrl(params, { view: 'clusters', scope: { kind: 'cluster', id: uid } });
   return `?${params.toString()}`;
 }
+
+/** The query string that lists one photo's detections in the Detections view. */
+export function imageScopeSearch(imageId: string): string {
+  const params = new URLSearchParams();
+  writeWorkspaceUrl(params, {
+    view: 'detections',
+    scope: { kind: 'image', id: imageId },
+  });
+  return `?${params.toString()}`;
+}

@@ -1,6 +1,8 @@
 <script lang="ts">
   /**
-   * Create a project: slug, display name, description. The slug rules
+   * Create a project: its kind (a photo library or a labelling workspace), slug, display name,
+   * description. The kind's one-line help is the dialog's own copy: a library reads photos
+   * in place, and training happens in a workspace. The slug rules
    * shown are the served `limits` (pattern, length, reserved and retired
    * slugs) as hints only — the server decides, and its refusal
    * (`slug_invalid`, `slug_taken`, `slug_retired`, a pydantic 422) renders
@@ -9,6 +11,19 @@
   import type { ProjectsAdmin } from '$lib/projects/projectsAdminController.svelte';
   import { toastStore } from '$stores/toast.svelte';
   import Modal from '$components/Modal.svelte';
+  import Segmented from '$components/ui/Segmented.svelte';
+  import type { ProjectKind } from '$lib/types';
+
+  const KINDS: Record<ProjectKind, { label: string; help: string }> = {
+    library: {
+      label: 'Photo library',
+      help: 'Browse and organise your photos. They are read where they are and never copied or changed. To train a model, send photos to a labelling workspace.',
+    },
+    workspace: {
+      label: 'Labelling workspace',
+      help: 'Find objects in photos, label them by cluster, review them and train a model.',
+    },
+  };
 
   interface Props {
     open: boolean;
@@ -17,6 +32,7 @@
   }
   let { open, admin, onclose }: Props = $props();
 
+  let kind = $state<ProjectKind>('workspace');
   let slug = $state('');
   let displayName = $state('');
   let description = $state('');
@@ -25,6 +41,7 @@
 
   $effect(() => {
     if (!open) return;
+    kind = 'workspace';
     slug = '';
     displayName = '';
     description = '';
@@ -56,13 +73,16 @@
     busy = true;
     errorText = null;
     const res = await admin.create({
+      kind,
       slug: slug.trim(),
       display_name: displayName.trim(),
       description: description.trim(),
     });
     busy = false;
     if (res.ok) {
-      toastStore.success(`Creating project "${res.project.display_name}"...`);
+      toastStore.success(
+        `Creating ${kind === 'library' ? 'library' : 'project'} "${res.project.display_name}"...`,
+      );
       onclose();
     } else {
       errorText = res.message;
@@ -72,13 +92,29 @@
 
 {#if open}
   <Modal label="Create project" {onclose} data-testid="create-project-dialog">
-    <h3 class="mb-3 text-title font-semibold">Create project</h3>
+    <h2 class="mb-3 text-title font-semibold">Create project</h2>
     <form
       onsubmit={async (e) => {
         e.preventDefault();
         await submit();
       }}
     >
+      <div class="mb-3 text-body" data-testid="create-project-kind">
+        <span class="mb-1 block text-meta text-fg-2">What do you want to create</span>
+        <Segmented
+          label="What do you want to create"
+          value={kind}
+          options={[
+            { value: 'library', label: KINDS.library.label, icon: 'library' },
+            { value: 'workspace', label: KINDS.workspace.label, icon: 'workspace' },
+          ]}
+          onchange={(v) => (kind = v as ProjectKind)}
+        />
+        <span
+          class="mt-1 block text-caption text-fg-3"
+          data-testid="create-project-kind-help">{KINDS[kind].help}</span
+        >
+      </div>
       <label class="mb-3 block text-body">
         <span class="mb-1 block text-meta text-fg-2"
           >Slug (used in the URL, can't change)</span

@@ -266,8 +266,36 @@ def _metadata_report_views() -> list[View]:
     ]
 
 
+def _project_link_views() -> list[View]:
+    """The create dialog, the switcher and the workspace details link (lane L-F5)."""
+    links = _load('test_library_project_links')
+
+    by_id = {v[0]: v for v in links.VIEWS}
+    create = by_id['create-dialog']
+    details = by_id['workspace-details-held']
+    return [
+        View(
+            'create-dialog',
+            create[1],
+            (
+                State('full', create[2], create[3], create[4]),
+                State('failed', create[2], create[3], links.refuse_create),
+            ),
+        ),
+        View('switcher', by_id['switcher'][1], (State('full', *by_id['switcher'][2:]),)),
+        View(
+            'workspace-details-links',
+            details[1],
+            (
+                State('full', details[2], details[3], details[4]),
+                State('empty', links.serve_not_held, details[3], links.open_details),
+            ),
+        ),
+    ]
+
+
 # Frontend lanes append here: View(id, path, (State('full', serve, ready), ...)).
-EXTRA_VIEWS: list[View] = [*_library_views(), *_metadata_report_views()]
+EXTRA_VIEWS: list[View] = [*_library_views(), *_metadata_report_views(), *_project_link_views()]
 
 
 def all_views() -> list[View]:
