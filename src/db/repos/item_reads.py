@@ -78,6 +78,9 @@ class ObjectSort:
     joins: str = ''
     walkable: bool = True
     params: Mapping[str, Any] | None = None
+    # the rows before an item can be counted in reverse sort order on the sort's own ``item_state``
+    # index (P5 b); a sort without such an index counts them unordered
+    rank_in_order: bool = False
 
 
 # Sorts on ``item_state`` columns: id -> (column, value kind, nullable, walkable).
@@ -146,7 +149,7 @@ def object_sort(sort_id: str) -> ObjectSort:
         column, kind, nullable, walkable = _STATE_SORTS[field]
         key = SortKey(column, kind, way, nullable)
         spec = sort_spec(sort_id, [key], tiebreak='s.crop_id', tiebreak_kind='uuid')
-        return ObjectSort(spec, walkable=walkable)
+        return ObjectSort(spec, walkable=walkable, rank_in_order=field == 'updated_at')
     if field in _JOINED_SORTS:
         column, join, params = _JOINED_SORTS[field]
         key = SortKey(column, 'real', way, nullable=True)
@@ -492,7 +495,14 @@ async def locate_rows(
     ahead = FilterSql(
         ' AND '.join(c for c in [where.where, before.sql] if c), {**where.params, **before.params}
     )
-    rank = await count_items(session, project_id, ahead, cap=TOTAL_CAP, joins=sort.joins)
+    rank = await count_items(
+        session,
+        project_id,
+        ahead,
+        cap=TOTAL_CAP,
+        joins=sort.joins,
+        order=order_terms(sort.spec, 'v', reverse=True) if sort.rank_in_order else None,
+    )
     previous = None
     if rank.n or rank.unknown:
         conditions = ['s.project_id = :flt_project', where.where, before.sql]

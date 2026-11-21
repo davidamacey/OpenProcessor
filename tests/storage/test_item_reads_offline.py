@@ -375,9 +375,20 @@ def test_locate_reads_the_item_then_the_rows_before_it_then_the_row_before() -> 
     queries = list(session.sql)
     assert 'FROM items' in queries[0]
     assert '(s.updated_at, s.crop_id) > (' in queries[2]
-    assert 'LIMIT %(param_1)s' in queries[2]
+    assert 'ORDER BY s.updated_at ASC, s.crop_id ASC LIMIT %(param_1)s' in queries[2]
     assert 'ORDER BY s.updated_at ASC, s.crop_id ASC' in queries[3]
     assert 'OFFSET' not in ' '.join(session.sql)
+
+
+def test_locate_counts_the_rows_before_a_sort_without_an_item_state_index_unordered() -> None:
+    session = _Session([{'one': 1}], [{**_row(5), 'k0': 0.5}], [{'count': 3}], [_row(4)])
+    _run(
+        locate_rows(
+            cast('AsyncSession', session), PROJECT, ItemFilter(), FilterScope(),
+            object_sort('crop_area_norm:asc'), uuid.UUID(int=5), extra=EXTRA,
+        )
+    )  # fmt: skip
+    assert 'ORDER BY' not in session.sql[2]
 
 
 def test_locate_of_an_absent_or_filtered_item_says_which() -> None:

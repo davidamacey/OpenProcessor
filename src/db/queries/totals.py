@@ -146,14 +146,16 @@ async def scalar_in_budget(
     return value
 
 
-def _matched(where: FilterSql, joins: str) -> Select[Any]:
-    """``SELECT 1 FROM item_state s <joins> WHERE project AND <filter>``: the rows a filter matches."""
+def _matched(where: FilterSql, joins: str, order: str | None = None) -> Select[Any]:
+    """``SELECT 1 FROM item_state s <joins> WHERE project AND <filter> [ORDER BY order]``: the rows
+    a filter matches, in ``order`` when the caller needs the count to walk an index."""
     conditions = ['s.project_id = :flt_project', *([where.where] if where.where else [])]
-    return (
+    matched: Select[Any] = (
         select(literal_column('1'))
         .select_from(text('item_state s ' + joins))
         .where(text(' AND '.join(conditions)))
     )
+    return matched if order is None else matched.order_by(text(order))
 
 
 async def count_items(
@@ -164,11 +166,16 @@ async def count_items(
     cap: int,
     budget_ms: int = COUNT_BUDGET_MS,
     joins: str = '',
+    order: str | None = None,
 ) -> Total:
     """P4: how many items match ``where`` (over ``item_state s``, plus ``joins``), counted up to
     ``cap + 1`` inside ``budget_ms``. A count over budget answers ``Total.not_counted()`` and
-    leaves the page's transaction usable (a savepoint), so the page still serves its rows."""
-    matched = _matched(where, joins).limit(cap + 1).subquery('t')
+    leaves the page's transaction usable (a savepoint), so the page still serves its rows.
+
+    ``order`` is an ``ORDER BY`` (without the keyword) that an index serves: the count then reads
+    that index from where the filter starts and stops at ``cap + 1`` entries, where the planner's
+    estimate of a range condition on correlated columns would otherwise pick a scan of the table."""
+    matched = _matched(where, joins, order).limit(cap + 1).subquery('t')
     statement: Select[Any] = select(func.count()).select_from(matched)
     n = await scalar_in_budget(
         session, statement, {**where.params, 'flt_project': project_id}, budget_ms

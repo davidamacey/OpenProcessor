@@ -148,30 +148,36 @@ def test_a_guarded_page_and_a_capped_count_use_an_index(plan_db) -> None:
     _no_scan_of_the_item_table(session.plans)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason='FX-IX: the rank count of locate (updated_at, crop_id) > (...) plans a Seq Scan on '
-    'item_state instead of ix_item_state_updated, the row comparison being estimated at half the table',
+@pytest.mark.parametrize(
+    ('offset', 'before'),
+    [(0, Total(0)), (50_000, Total(TOTAL_CAP, capped=True))],
+    ids=['head', 'deep'],
 )
-def test_locate_reads_the_item_by_its_unique_key_and_the_rank_on_the_sort_index(plan_db) -> None:
+def test_locate_reads_the_item_by_its_unique_key_and_the_rank_on_the_sort_index(
+    plan_db, offset: int, before: Total
+) -> None:
+    """The rank count walks ``ix_item_state_updated`` from the item toward the head and stops at the
+    cap: for the head item it reads nothing, for one deep in the list it reads ``TOTAL_CAP + 1``
+    entries (an unordered count planned a Seq Scan, the row comparison being estimated at half the
+    table)."""
     conn, project = plan_db
     crop = conn.execute(
-        'SELECT crop_id FROM items WHERE project_id = %s ORDER BY item_key LIMIT 1', (project,)
+        'SELECT crop_id FROM item_state WHERE project_id = %s ORDER BY updated_at DESC, crop_id DESC '
+        'OFFSET %s LIMIT 1',
+        (project, offset),
     ).fetchone()[0]
     session = PlanSession(conn)
     found = asyncio.run(
         locate_rows(
-            session,
-            project,
-            ItemFilter(),
-            FilterScope(),
-            object_sort('updated_at:desc'),
-            crop,
+            session, project, ItemFilter(), FilterScope(), object_sort('updated_at:desc'), crop,
             extra=EXTRA,
         )
-    )
+    )  # fmt: skip
     assert found.own is not None
+    assert found.before == before
     _no_scan_of_the_item_table(session.plans[1:])
+    rank_plan = session.plans[2]
+    assert 'Index Scan Backward using ix_item_state_updated' in rank_plan, rank_plan
 
 
 def test_the_planner_estimate_of_a_filter_is_near_its_actual_count(plan_db) -> None:
