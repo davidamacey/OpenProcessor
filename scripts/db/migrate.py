@@ -4,9 +4,9 @@
 ``upgrade`` is what the one-shot ``db-migrate`` service runs. As the bootstrap superuser it
 creates the owner, application and vector roles and what only a superuser may create (the
 extensions and the ``vec`` schema, ``src/db/roles.py``); then, as the owner on the direct host (never through
-a pooler: the lock below is a session lock), it takes ``pg_advisory_lock(2, 0)`` for the whole
-run, upgrades to head on that same connection, re-applies the application role's grants and
-unlocks. Two runners started together serialize and the second finds the schema at head.
+a pooler: the lock below is a session lock), it takes the advisory lock ``(2, 0)`` for the whole
+run (polling ``pg_try_advisory_lock``, see ``_take_migrate_lock``), upgrades to head on that same
+connection, re-applies the application role's grants and unlocks. Two runners started together serialize and the second finds the schema at head.
 
 After the schema is at head the same step syncs the embedding model catalog, seeds the shipped
 models' engine rows, creates the
@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import sys
+import time
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -48,6 +49,8 @@ MIGRATE_LOCK = (MIGRATE, 0)
 # Roles are cluster-wide, so two runners must not write them at the same moment.
 ROLES_LOCK = (MIGRATE, 1)
 MAINTENANCE_DATABASE = 'postgres'
+LOCK_POLL_S = 0.5
+LOCK_WAIT_S = 3600
 
 
 def alembic_config() -> Config:
@@ -84,6 +87,32 @@ def _owner_connection(settings: DatabaseSettings) -> Connection:
     ).connect()
 
 
+def _take_migrate_lock(conn: Connection) -> None:
+    """Take the migrate lock by polling ``pg_try_advisory_lock``, one short transaction per try.
+
+    A blocking ``pg_advisory_lock`` keeps its waiter's snapshot open for the whole wait, and the
+    holder's ``CREATE INDEX CONCURRENTLY`` (a revision with an autocommit block) waits for every
+    older snapshot to end: the two wait for each other and PostgreSQL aborts one with a deadlock
+    (CREATE INDEX, "Building Indexes Concurrently"). Polling holds no snapshot between tries.
+
+    Raises:
+        TimeoutError: another runner held the lock for ``LOCK_WAIT_S``.
+    """
+    deadline = time.monotonic() + LOCK_WAIT_S
+    while True:
+        got = conn.execute(
+            text('SELECT pg_try_advisory_lock(:a, :b)'),
+            {'a': MIGRATE_LOCK[0], 'b': MIGRATE_LOCK[1]},
+        ).scalar_one()
+        conn.commit()
+        if got:
+            return
+        if time.monotonic() >= deadline:
+            msg = f'another migration runner held the migrate lock for {LOCK_WAIT_S} s'
+            raise TimeoutError(msg)
+        time.sleep(LOCK_POLL_S)
+
+
 def upgrade(settings: DatabaseSettings, *, super_user: str = SUPER_USER) -> None:
     super_password = settings.password('super')
     # Roles belong to the cluster, and an advisory lock belongs to one database, so they are
@@ -104,10 +133,7 @@ def upgrade(settings: DatabaseSettings, *, super_user: str = SUPER_USER) -> None
             bootstrap.execute('SELECT pg_advisory_unlock(%s, %s)', ROLES_LOCK)
 
     with _owner_connection(settings) as conn:
-        conn.execute(
-            text('SELECT pg_advisory_lock(:a, :b)'), {'a': MIGRATE_LOCK[0], 'b': MIGRATE_LOCK[1]}
-        )
-        conn.commit()
+        _take_migrate_lock(conn)
         try:
             cfg = alembic_config()
             cfg.attributes['connection'] = conn
