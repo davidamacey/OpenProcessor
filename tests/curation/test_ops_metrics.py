@@ -8,7 +8,6 @@ from __future__ import annotations
 
 import asyncio
 import dataclasses
-import json
 import os
 import re
 import socket
@@ -16,6 +15,7 @@ import subprocess
 import sys
 import time
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Any
 
@@ -23,13 +23,13 @@ import httpx
 import pytest
 from _content_fake import offline_file, offline_files
 from _fake_project_registry import StaticProjectRegistry, default_project_record
+from _summary_session import SummarySession
 from prometheus_client import REGISTRY
 from prometheus_client.metrics import MetricWrapperBase
 
 from curation.ingest_fakes import _jpeg_bytes, _make_service
 from curation.region_cascade_helpers import class_group_answer
 from curation.test_vlm_labeler import _fake_client, _make_chat_response
-from src.config.curation_roles import IndexRole
 from src.config.project_context import bind_project
 from src.services.curation import ops_metrics as om, ops_metrics_refresh as refresh
 from src.services.curation.worker_liveness import write_heartbeat
@@ -52,17 +52,13 @@ SPEC: dict[str, tuple[str, tuple[str, ...], str | None]] = {
     'op_ingest_batch_fallback_total': ('counter', ('stage', 'reason'), None),
     'op_ingest_whole_total': ('counter', ('event',), None),
     'op_queue_depth': ('gauge', ('queue', 'project'), 'livemostrecent'),
-    'op_queue_oldest_item_age_seconds': ('gauge', ('queue',), 'livemostrecent'),
     'op_worker_last_heartbeat_timestamp_seconds': ('gauge', ('worker',), 'livemostrecent'),
     'op_worker_up': ('gauge', ('worker',), 'livemostrecent'),
-    'op_embedding_state_items': ('gauge', ('project', 'state'), 'livemostrecent'),
     'op_region_segmenter_request_seconds': ('histogram', ('outcome',), None),
     'op_region_segmenter_requests_total': ('counter', ('outcome',), None),
     'op_detection_worker_items_total': ('counter', ('outcome',), None),
     'op_vlm_tokens_total': ('counter', ('direction', 'model'), None),
     'op_vlm_request_seconds': ('histogram', ('model', 'outcome'), None),
-    'op_opensearch_shards': ('gauge', ('project', 'index_role'), 'livemostrecent'),
-    'op_opensearch_store_bytes': ('gauge', ('project', 'index_role'), 'livemostrecent'),
 }
 
 
@@ -263,79 +259,45 @@ async def test_segmenter_probe_sets_worker_up(monkeypatch: pytest.MonkeyPatch) -
 # ---- snapshot gauges --------------------------------------------------------
 
 
-class _FakeSnapshotClient:
-    """Answers the refresher's one search per project and one cat.indices call."""
-
-    def __init__(self, items_index: str, store_rows: list[dict[str, str]]) -> None:
-        self.items_index = items_index
-        self.searches: list[dict[str, Any]] = []
-        self._rows = store_rows
-        self.cat = self
-
-    async def search(self, index: str, body: dict[str, Any]) -> dict[str, Any]:
-        assert index == self.items_index
-        self.searches.append(body)
-        return {
-            'aggregations': {
-                'segment': {'doc_count': 7, 'oldest': {'value': 1_000_000.0}},
-                'label': {'doc_count': 2, 'oldest': {'value': 1_900_000.0}},
-                'embed': {'doc_count': 5, 'oldest': {'value': None}},
-                'embedded': {'doc_count': 90},
-                'failed': {'doc_count': 1},
-            }
-        }
-
-    async def indices(self, **_kw: Any) -> list[dict[str, str]]:
-        return self._rows
+def _keyed_record(slug: str) -> Any:
+    return dataclasses.replace(default_project_record(), slug=slug, id=uuid.uuid4())
 
 
 @pytest.mark.asyncio
-async def test_refresh_sets_queue_embedding_and_storage_gauges() -> None:
-    record = default_project_record()
-    items = record.resources.indexes[IndexRole.ITEMS]
-    images = record.resources.indexes[IndexRole.IMAGES]
-    client = _FakeSnapshotClient(
-        items,
-        [
-            {'index': items, 'pri': '2', 'rep': '1', 'store.size': '4096'},
-            {'index': images, 'pri': '1', 'rep': '0', 'store.size': '100'},
-            {'index': 'op_prj_someone_else__items', 'pri': '9', 'rep': '9', 'store.size': '9'},
-        ],
+async def test_refresh_sets_the_queue_depth_from_the_summaries() -> None:
+    record = _keyed_record('depth-alpha')
+    session = SummarySession(
+        items={record.id: (100, 0, 0)},
+        photos={record.id: 100},
+        region=[(record.id, 'pending_detection', 7), (record.id, 'pending_verification', 2)],
     )
-    await refresh.refresh_queues(client, [record], now=2000.0)
-    await refresh.refresh_storage(client, [record])
+    await refresh.refresh_queues(session.session, [record])
 
-    slug = record.slug
-    assert _sample('op_queue_depth', queue='segment', project=slug) == 7
-    assert _sample('op_queue_depth', queue='label', project=slug) == 2
-    assert _sample('op_queue_depth', queue='embed', project=slug) == 5
-    assert _sample('op_queue_oldest_item_age_seconds', queue='segment') == 1000.0
-    assert _sample('op_queue_oldest_item_age_seconds', queue='label') == 100.0
-    assert _sample('op_queue_oldest_item_age_seconds', queue='embed') == 0.0
-    assert REGISTRY.get_sample_value('op_queue_depth', {'queue': 'ingest', 'project': slug}) is None
-    assert _sample('op_embedding_state_items', project=slug, state='pending') == 5
-    assert _sample('op_embedding_state_items', project=slug, state='embedded') == 90
-    assert _sample('op_embedding_state_items', project=slug, state='failed') == 1
-    assert _sample('op_opensearch_shards', project=slug, index_role='items') == 4
-    assert _sample('op_opensearch_store_bytes', project=slug, index_role='items') == 4096
-    assert _sample('op_opensearch_shards', project=slug, index_role='images') == 1
+    assert _sample('op_queue_depth', queue='segment', project=record.slug) == 7
+    assert _sample('op_queue_depth', queue='label', project=record.slug) == 2
+    assert (
+        REGISTRY.get_sample_value('op_queue_depth', {'queue': 'ingest', 'project': record.slug})
+        is None
+    )
+    assert (
+        REGISTRY.get_sample_value('op_queue_depth', {'queue': 'embed', 'project': record.slug})
+        is None
+    )
+    assert len(session.statements) == 3
 
-    body = json.dumps(client.searches[0])
-    assert 'pending_detection' in body
-    assert 'pending_verification' in body
-    assert 'embedding_state' in body
+
+def test_no_storage_or_embedding_gauge_is_registered() -> None:
+    families = {m.name for m in REGISTRY.collect()}
+    assert not {n for n in families if n.startswith(('op_opensearch_', 'op_embedding_'))}
+    assert not {n for n in families if n.startswith('op_queue_oldest')}
 
 
 @pytest.mark.asyncio
 async def test_failed_read_keeps_the_previous_value_not_zero() -> None:
-    record = default_project_record()
-
-    class _Down:
-        async def search(self, **_kw: Any) -> dict[str, Any]:
-            raise ConnectionError('opensearch down')
-
+    record = _keyed_record('depth-keep')
     om.OP_QUEUE_DEPTH.labels(queue='segment', project=record.slug).set(42)
-    await refresh.refresh_queues(_Down(), [record], now=1.0)
+    session = SummarySession(fail=ConnectionError('database down'))
+    await refresh.refresh_queues(session.session, [record])
     assert _sample('op_queue_depth', queue='segment', project=record.slug) == 42
 
 

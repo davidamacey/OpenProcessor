@@ -514,11 +514,11 @@ ph_metrics() {
         ev "note: ${total} projects exceed the ${METRICS_MAX_PROJECT_LABELS} metric labels; accepting project=\"other\" for ${SLUG}"
     fi
     api GET /metrics; expect 200
-    for m in op_ingest_images_total op_queue_depth op_embedding_state_items; do
+    for m in op_ingest_images_total op_queue_depth; do
         grep -q "^${m}" "$BODY" || missing+=("$m")
     done
     grep -Eq "^op_[a-z_]+\{[^}]*project=\"${label}\"" "$BODY" || missing+=("any op_* series labelled project=\"${label}\"")
-    for m in op_queue_oldest_item_age_seconds op_worker_up op_worker_last_heartbeat_timestamp_seconds op_opensearch_shards; do
+    for m in op_worker_up op_worker_last_heartbeat_timestamp_seconds; do
         grep -q "^${m}" "$BODY" || warn+=("$m")
     done
     ((${#warn[@]})) && ev "note: series absent (not required): ${warn[*]}"

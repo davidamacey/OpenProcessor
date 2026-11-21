@@ -1102,7 +1102,7 @@
     },
     {
       "type": "row",
-      "title": "Per-project ingest and embedding",
+      "title": "Per-project ingest",
       "id": 27,
       "collapsed": false,
       "gridPos": {
@@ -1371,66 +1371,6 @@
     },
     {
       "type": "timeseries",
-      "title": "Embedding state by project",
-      "description": "Items per project: pending = vector deferred, embedded, failed (encoder error).",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "${ds}"
-      },
-      "targets": [
-        {
-          "datasource": {
-            "type": "prometheus",
-            "uid": "${ds}"
-          },
-          "expr": "sum by (project, state) (op_embedding_state_items)",
-          "legendFormat": "{{project}} {{state}}",
-          "refId": "A"
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "custom": {
-            "lineWidth": 1,
-            "fillOpacity": 12,
-            "showPoints": "never",
-            "spanNulls": false,
-            "stacking": {
-              "mode": "none"
-            },
-            "thresholdsStyle": {
-              "mode": "off"
-            }
-          }
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "table",
-          "placement": "bottom",
-          "calcs": [
-            "mean",
-            "max",
-            "lastNotNull"
-          ]
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      },
-      "id": 33,
-      "gridPos": {
-        "h": 8,
-        "w": 12,
-        "x": 0,
-        "y": 91
-      }
-    },
-    {
-      "type": "timeseries",
       "title": "Queue depth by project",
       "description": "Embed / label / segment backlog per project.",
       "datasource": {
@@ -1484,8 +1424,8 @@
       "id": 34,
       "gridPos": {
         "h": 8,
-        "w": 12,
-        "x": 12,
+        "w": 24,
+        "x": 0,
         "y": 91
       }
     }

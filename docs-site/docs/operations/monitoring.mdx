@@ -100,8 +100,8 @@ the `openprocessor` tag. Every dashboard has a data-source variable, a
 
 | Dashboard | Use it to | Metrics |
 |---|---|---|
-| **Overview** (`overview.json`) | See service health at a glance: scrape targets, API rate/5xx/p95, Triton failures, firing alerts, queue backlog and oldest item, worker liveness, OpenSearch shards and storage per project, GPU and host load | `up`, `http_request_duration_seconds_*`, `nv_inference_*`, `ALERTS`, `DCGM_FI_DEV_*`, `node_*`, `op_queue_*`, `op_worker_*`, `op_opensearch_*` |
-| **Ingest pipeline** (`ingest-pipeline.json`) | Find the slow ingest stage; watch decode, prefetch, write conflicts; per-project images, items, failures and embedding backlog | `op_pipeline_stage_seconds_*`, `op_pipeline_stage_bytes_total`, `op_source_image_*`, `op_open_vocab_items_written_total`, `op_ingest_occ_final_conflict_total`, `op_ingest_*`, `op_embedding_state_items` |
+| **Overview** (`overview.json`) | See service health at a glance: scrape targets, API rate/5xx/p95, Triton failures, firing alerts, queue backlog, worker liveness, GPU and host load | `up`, `http_request_duration_seconds_*`, `nv_inference_*`, `ALERTS`, `DCGM_FI_DEV_*`, `node_*`, `op_queue_depth`, `op_worker_*` |
+| **Ingest pipeline** (`ingest-pipeline.json`) | Find the slow ingest stage; watch decode, prefetch, write conflicts; per-project images, items, failures and queue depth | `op_pipeline_stage_seconds_*`, `op_pipeline_stage_bytes_total`, `op_source_image_*`, `op_open_vocab_items_written_total`, `op_ingest_occ_final_conflict_total`, `op_ingest_*`, `op_queue_depth` |
 | **API and labeling** (`api-curation.json`) | Per-route traffic, errors, latency; VLM call mix, parse failures, tokens and latency; segmenter hit ratio and latency; detection worker items | `http_request_duration_seconds_*`, `op_vlm_*`, `op_region_segmenter_request*`, `op_detection_worker_items_total` |
 | **OpenProcessor Triton Dashboard** (`triton-unified-dashboard.json`) | Per-model throughput, latency, batching, queue time | `nv_inference_*`, `nv_gpu_*`, `node_*` |
 | **GPUs** (`gpu-metrics-dashboard.json`) | Per-card utilization, VRAM, power, temperature, clocks, codecs, XID errors (`gpu` variable) | `DCGM_FI_DEV_*`, `nv_gpu_*` |
@@ -182,9 +182,7 @@ previous value in place.
 | `op_engine_probe_total` | counter | `outcome` (`ready`, `recovered`, `not_ready`, `undelivered`) | The API's readiness probes of the frame engine before an ingest request. `recovered`: ready on a later attempt after the transport refused an earlier one. `not_ready`: the engine answered "not ready" (503). `undelivered`: no attempt got an answer, the engine could not be asked (503; the log line `ingest_engine_probe_undelivered` names the gRPC code). |
 | `op_engine_call_failures_total` | counter | `code` (the gRPC code: `UNAVAILABLE`, `INTERNAL`, `RESOURCE_EXHAUSTED`, ...; `NOT_GRPC` for a socket or timeout error), `outcome` (`retried`, `exhausted`) | Failed attempts of the API's frame-engine calls. `retried`: the call was sent again ([the frame engine](./frame-engine.mdx#a-photo-whose-engine-call-was-lost)). `exhausted`: it was not, and the photo failed `engine_unavailable`. `exhausted` rising with `INTERNAL` means the engine raised for the photo (its log has the traceback); with `UNAVAILABLE`, the engine was down or restarting. |
 | `op_ingest_whole_total` | counter | `event` (`repaired`, `held_back`, `marked`, `mark_failed`) | Photos found stored incomplete (their images doc lists an item that is missing). `repaired`: a later ingest of the same bytes completed it. `held_back`: answered `incomplete_write` because a writer may still be writing it (send it again later). `marked` / `mark_failed`: a writer that saw its own write fail noted its photo as repairable (and a repair gave its lease back), or could not write that note (the repair age covers it). A count of `held_back` that does not fall means a writer died; `repaired` is the self-healing. |
-| `op_queue_depth` | gauge | `queue` (`segment`, `label`, `embed`), `project` | Items waiting: `segment` = `pending_detection`, `label` = `pending_verification`, `embed` = vector deferred. |
-| `op_queue_oldest_item_age_seconds` | gauge | `queue` | Age of the longest-waiting item in that queue, worst project. |
-| `op_embedding_state_items` | gauge | `project`, `state` (`pending`, `embedded`, `failed`) | Items by embedding state; `pending` is `embedding_state=deferred`. |
+| `op_queue_depth` | gauge | `queue` (`segment`, `label`), `project` | Items waiting, read from the project summaries: `segment` = `pending_detection`, `label` = `pending_verification`. |
 | `op_worker_last_heartbeat_timestamp_seconds` | gauge | `worker` (`detection`, `vlm`, `curation`, `segmenter`) | Unix time of the worker's last liveness heartbeat (segmenter: last successful `/health` probe). |
 | `op_worker_up` | gauge | `worker` (same values) | 1 when every sub-task reported alive on the last heartbeat, else 0. |
 | `op_region_segmenter_requests_total` | counter | `outcome` (`hit`, `miss`, `error`) | Crop-stage segmenter requests made by the detection worker. |
@@ -192,8 +190,6 @@ previous value in place.
 | `op_detection_worker_items_total` | counter | `outcome` (`ok`, `skipped`, `failed`) | Items the detection worker finished: written, skipped on an OCC conflict, or lost to a bulk-write error. |
 | `op_vlm_tokens_total` | counter | `direction` (`prompt`, `completion`), `model` | Tokens from the VLM endpoint's `usage` block; endpoints that omit it add nothing. |
 | `op_vlm_request_seconds` | histogram | `model`, `outcome` (`ok`, `error`) | Duration of VLM chat-completion requests (retries included). |
-| `op_opensearch_shards` | gauge | `project`, `index_role` | Primaries x (1 + replicas) per project index role. |
-| `op_opensearch_store_bytes` | gauge | `project`, `index_role` | On-disk bytes (primaries + replicas) per project index role. |
 
 **Label cardinality.** No label is per item, crop or image. `project` is the one
 label that scales with usage, so it is capped: at most
@@ -203,7 +199,10 @@ the same set); the rest are folded into `project="other"`. `model` is the
 configured VLM model id.
 
 **Not emitted.** There is no `ingest` value for `op_queue_depth` because ingest is
-a synchronous request with no persisted backlog. `op_plan_cost_units_total`
+a synchronous request with no persisted backlog. The summaries hold no embedding
+state and no waiting time, so there is no `embed` queue, no embedding-state gauge and
+no oldest-waiting-item gauge, and the per-project OpenSearch shard and store gauges are
+gone with the per-project indexes. `op_plan_cost_units_total`
 (proposed in the tracking issue) is not defined: OpenProcessor has no plan or
 cost-unit accounting for requests to count, and an always-zero series would
 mislead.

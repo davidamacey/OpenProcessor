@@ -601,10 +601,7 @@ def test_list_prints_every_phase():
 
 
 def _metrics_text(project: str) -> str:
-    return (
-        f'op_ingest_images_total{{project="{project}",outcome="ok"}} 3\nop_queue_depth{{queue="embed"}} 0\n'
-        f'op_embedding_state_items{{project="{project}",state="embedded"}} 3\n'
-    )
+    return f'op_ingest_images_total{{project="{project}",outcome="ok"}} 3\nop_queue_depth{{queue="segment"}} 0\n'
 
 
 def test_train_promote_infer_delete_chain_forces_after_gate_failure(fake, tmp_path):
