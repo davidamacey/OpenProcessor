@@ -20,6 +20,7 @@ from fastapi.exceptions import RequestValidationError
 
 from src.domain.audit_math import AuditOutcome
 from src.domain.embedding_state import EmbeddingState
+from src.domain.exclude_reasons import ExcludeReason
 from src.domain.geo_box import BOX_MESSAGE, POLYGON_MESSAGE, parse_geo_box, parse_geo_polygon
 from src.domain.item_filter import QUERY_IDS_MAX, ItemFilter, Origin, ReviewStatus
 from src.domain.viz_box import VIZ_BOX_MESSAGE, parse_viz_box
@@ -192,6 +193,30 @@ def item_filter_query(
             'the list on the images of one cell this way.',
         ),
     ] = None,
+    detector_id: Annotated[
+        list[str] | None,
+        Query(
+            max_length=QUERY_IDS_MAX,
+            description='Items whose box came from one of these detectors (served ids, '
+            '`name@version`), repeatable (OR; at most 200).',
+        ),
+    ] = None,
+    in_training_set: Annotated[
+        bool | None,
+        Query(
+            description='true = the objects an export writes (validated, not excluded, not '
+            'dismissed, box not from a detector switched off for training); false = objects with '
+            'a class that are out by exclusion or by a switched-off detector (excluded ones '
+            'list only with `include_excluded`). Objects with no class are in neither.'
+        ),
+    ] = None,
+    excluded_reason: Annotated[
+        list[ExcludeReason] | None,
+        Query(
+            description='Excluded objects given one of these reasons, repeatable (OR); lists '
+            'only with `include_excluded`.'
+        ),
+    ] = None,
 ) -> ItemFilter:
     return ItemFilter(
         class_names=class_name or [],
@@ -219,6 +244,9 @@ def item_filter_query(
         has_location=has_location,
         near_dup_group=near_dup_group,
         viz_box=_parsed('viz_box', viz_box, parse_viz_box, VIZ_BOX_MESSAGE),
+        detectors=detector_id or [],
+        in_training_set=in_training_set,
+        excluded_reason=excluded_reason or [],
     )
 
 

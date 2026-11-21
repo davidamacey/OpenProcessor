@@ -14,7 +14,8 @@ from sqlalchemy import text
 
 from src.config.region_state import RegionStatus
 from src.db.queries.item_filter import set_fields
-from src.db.repos.export_reads import count_export_cohort, export_cohort, exportable_clause
+from src.db.queries.item_filter.training_set import exportable_clause
+from src.db.repos.export_reads import count_export_cohort, export_cohort
 from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
 from src.domain.list_totals import TOTAL_CAP, Total
 

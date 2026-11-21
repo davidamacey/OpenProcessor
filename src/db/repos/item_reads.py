@@ -38,12 +38,15 @@ from src.db.queries.keyset import (
 )
 from src.db.queries.totals import count_items, estimate_matches, exact_total
 from src.db.repos import embedding_spaces, settings as settings_repo
+from src.db.repos.analysers import detector_analyser_ids
 from src.db.repos.item_walks import WalkSource, items_walk
 from src.db.repos.text_search import word_item_keys
+from src.db.repos.training_set import read_choice
 from src.domain.embedding_spaces import Target
 from src.domain.item_text import item_text_words
 from src.domain.list_totals import T_SORT, TOTAL_CAP, Total, path_for_estimate
 from src.domain.location_policy import DEFAULT_LOCATION_POLICY
+from src.domain.training_choice import detector_ref
 from src.utils.class_names import normalize_class_name
 
 
@@ -216,15 +219,46 @@ async def _item_words(session: AsyncSession, f: ItemFilter) -> dict[str, Any]:
     return {'item_words': words, 'item_words_keys': await word_item_keys(session, words)}
 
 
-async def resolve_scope(session: AsyncSession, project_id: uuid.UUID, f: ItemFilter) -> FilterScope:
+async def _training_scope(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    f: ItemFilter,
+    excluded_detector_ids: tuple[int, ...] | None,
+) -> dict[str, Any]:
+    """The analyser ids of the ``detectors`` filter and, for ``in_training_set``, of the detectors
+    switched off: the caller's ``excluded_detector_ids`` (an export resolves its own once) or the
+    saved choice's. A detector with no analyser adds nothing (no object can carry it). Nothing is
+    read when neither field is set."""
+    out: dict[str, Any] = {}
+    if f.detectors:
+        named = await detector_analyser_ids(session, [detector_ref(i) for i in f.detectors])
+        out['detector_family'] = tuple(sorted({a for ids in named.values() for a in ids}))
+    if f.in_training_set is not None:
+        if excluded_detector_ids is None:
+            off = (await read_choice(session, project_id)).excluded
+            found = await detector_analyser_ids(session, off)
+            excluded_detector_ids = tuple(sorted({a for ids in found.values() for a in ids}))
+        out['excluded_detector_ids'] = tuple(excluded_detector_ids)
+    return out
+
+
+async def resolve_scope(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    f: ItemFilter,
+    *,
+    excluded_detector_ids: tuple[int, ...] | None = None,
+) -> FilterScope:
     """The class ids a filter's names and ``class_id`` mean: each class and every class merged
     into it (15a section 7). A name the registry lacks is a detector proposal. The location policy
     is read when the filter has a location field, and the words of an ``item_text`` are probed
-    (so the caller's session is inside its ``project_tx``)."""
+    (so the caller's session is inside its ``project_tx``). The detectors of a ``detectors`` or
+    ``in_training_set`` filter become analyser ids (see :func:`_training_scope`)."""
     fields = set_fields(f)
     policy = await _location_policy(session, project_id) if fields & _LOCATION_FIELDS else None
     space = await _item_space(session, project_id) if 'embedding_state' in fields else {}
     space |= await _item_words(session, f)
+    space |= await _training_scope(session, project_id, f, excluded_detector_ids)
     wanted = {'class_names', 'exclude_class_names', 'class_id'} & fields
     if not wanted:
         return FilterScope(location_policy=policy, project_id=project_id, **space)

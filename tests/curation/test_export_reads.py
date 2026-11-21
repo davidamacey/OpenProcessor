@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from sqlalchemy.dialects import postgresql
 
+from src.db.queries.item_filter.training_set import exportable_clause
 from src.db.repos import export_reads as repo
 from src.domain.item_filter import ItemFilter
 
@@ -147,7 +148,7 @@ async def test_the_filter_narrows_the_cohort() -> None:
 
 
 def test_the_exportable_clause_follows_the_alias() -> None:
-    assert repo.exportable_clause('x') == (
+    assert exportable_clause('x') == (
         'x.class_validated AND NOT x.excluded AND x.review_dismissed_at IS NULL'
     )
 

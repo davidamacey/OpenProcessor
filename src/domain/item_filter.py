@@ -15,6 +15,7 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from src.domain.audit_math import AuditOutcome
 from src.domain.embedding_state import EmbeddingState
+from src.domain.exclude_reasons import ExcludeReason
 from src.domain.geo_box import GeoBox, check_polygon
 from src.domain.region_text import TextMatch
 from src.domain.viz_box import VizBox, check_viz_box
@@ -105,6 +106,30 @@ class ItemFilter(BaseModel):
     near_dup_group: uuid.UUID | None = None
     # A box drawn on the embedding scatter: the items whose cached projection point is inside it.
     viz_box: VizBox | None = None
+    detectors: list[str] = Field(
+        default_factory=list,
+        max_length=QUERY_IDS_MAX,
+        description=(
+            'Items whose box came from one of these detectors (served ids, `name@version`, OR; '
+            'every configuration of the name and version).'
+        ),
+    )
+    in_training_set: bool | None = Field(
+        default=None,
+        description=(
+            'true: the objects an export writes (validated, not excluded, not dismissed, box not '
+            'from a detector switched off for training). false: objects with a class that are out '
+            'by exclusion or by a switched-off detector; excluded ones list only with '
+            '`include_excluded`. An object with no class is in neither list.'
+        ),
+    )
+    excluded_reason: list[ExcludeReason] = Field(
+        default_factory=list,
+        description=(
+            'Excluded objects whose exclusion reason is one of these (OR); lists only with '
+            '`include_excluded`.'
+        ),
+    )
 
     @field_validator('viz_box')
     @classmethod

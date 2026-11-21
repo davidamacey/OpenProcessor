@@ -18714,6 +18714,15 @@
             ],
             "title": "Detector Conf Min"
           },
+          "detectors": {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`, OR; every configuration of the name and version).",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Detectors",
+            "type": "array"
+          },
           "embedding_state": {
             "items": {
               "enum": [
@@ -18732,6 +18741,23 @@
               "type": "string"
             },
             "title": "Exclude Class Names",
+            "type": "array"
+          },
+          "excluded_reason": {
+            "description": "Excluded objects whose exclusion reason is one of these (OR); lists only with `include_excluded`.",
+            "items": {
+              "enum": [
+                "ignore",
+                "blurry",
+                "unidentifiable",
+                "not_the_subject",
+                "partial_crop",
+                "not_an_object",
+                "left_out_of_training"
+              ],
+              "type": "string"
+            },
+            "title": "Excluded Reason",
             "type": "array"
           },
           "geo_bbox": {
@@ -18797,6 +18823,18 @@
               }
             ],
             "title": "Import Id"
+          },
+          "in_training_set": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "true: the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training). false: objects with a class that are out by exclusion or by a switched-off detector; excluded ones list only with `include_excluded`. An object with no class is in neither list.",
+            "title": "In Training Set"
           },
           "item_text": {
             "anyOf": [
@@ -33732,6 +33770,15 @@
             ],
             "title": "Detector Conf Min"
           },
+          "detectors": {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`, OR; every configuration of the name and version).",
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 200,
+            "title": "Detectors",
+            "type": "array"
+          },
           "embedding_state": {
             "items": {
               "enum": [
@@ -33750,6 +33797,23 @@
               "type": "string"
             },
             "title": "Exclude Class Names",
+            "type": "array"
+          },
+          "excluded_reason": {
+            "description": "Excluded objects whose exclusion reason is one of these (OR); lists only with `include_excluded`.",
+            "items": {
+              "enum": [
+                "ignore",
+                "blurry",
+                "unidentifiable",
+                "not_the_subject",
+                "partial_crop",
+                "not_an_object",
+                "left_out_of_training"
+              ],
+              "type": "string"
+            },
+            "title": "Excluded Reason",
             "type": "array"
           },
           "geo_bbox": {
@@ -33815,6 +33879,18 @@
               }
             ],
             "title": "Import Id"
+          },
+          "in_training_set": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "true: the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training). false: objects with a class that are out by exclusion or by a switched-off detector; excluded ones list only with `include_excluded`. An object with no class is in neither list.",
+            "title": "In Training Set"
           },
           "include_detected": {
             "default": false,
@@ -49782,6 +49858,76 @@
               "description": "Only items on these images, repeatable (at most 200); the map opens the list on the images of one cell this way.",
               "title": "Image Id"
             }
+          },
+          {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+            "in": "query",
+            "name": "in_training_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+              "title": "In Training Set"
+            }
+          },
+          {
+            "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+            "in": "query",
+            "name": "excluded_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "ignore",
+                      "blurry",
+                      "unidentifiable",
+                      "not_the_subject",
+                      "partial_crop",
+                      "not_an_object",
+                      "left_out_of_training"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+              "title": "Excluded Reason"
+            }
           }
         ],
         "responses": {
@@ -50895,6 +51041,76 @@
               ],
               "description": "Only items on these images, repeatable (at most 200); the map opens the list on the images of one cell this way.",
               "title": "Image Id"
+            }
+          },
+          {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+            "in": "query",
+            "name": "in_training_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+              "title": "In Training Set"
+            }
+          },
+          {
+            "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+            "in": "query",
+            "name": "excluded_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "ignore",
+                      "blurry",
+                      "unidentifiable",
+                      "not_the_subject",
+                      "partial_crop",
+                      "not_an_object",
+                      "left_out_of_training"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+              "title": "Excluded Reason"
             }
           },
           {
@@ -52249,6 +52465,76 @@
               ],
               "description": "Only items on these images, repeatable (at most 200); the map opens the list on the images of one cell this way.",
               "title": "Image Id"
+            }
+          },
+          {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+            "in": "query",
+            "name": "in_training_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+              "title": "In Training Set"
+            }
+          },
+          {
+            "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+            "in": "query",
+            "name": "excluded_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "ignore",
+                      "blurry",
+                      "unidentifiable",
+                      "not_the_subject",
+                      "partial_crop",
+                      "not_an_object",
+                      "left_out_of_training"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+              "title": "Excluded Reason"
             }
           },
           {
@@ -55567,6 +55853,76 @@
               "description": "Only items on these images, repeatable (at most 200); the map opens the list on the images of one cell this way.",
               "title": "Image Id"
             }
+          },
+          {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+            "in": "query",
+            "name": "in_training_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+              "title": "In Training Set"
+            }
+          },
+          {
+            "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+            "in": "query",
+            "name": "excluded_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "ignore",
+                      "blurry",
+                      "unidentifiable",
+                      "not_the_subject",
+                      "partial_crop",
+                      "not_an_object",
+                      "left_out_of_training"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+              "title": "Excluded Reason"
+            }
           }
         ],
         "responses": {
@@ -57384,6 +57740,76 @@
             }
           },
           {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+            "in": "query",
+            "name": "in_training_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+              "title": "In Training Set"
+            }
+          },
+          {
+            "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+            "in": "query",
+            "name": "excluded_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "ignore",
+                      "blurry",
+                      "unidentifiable",
+                      "not_the_subject",
+                      "partial_crop",
+                      "not_an_object",
+                      "left_out_of_training"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+              "title": "Excluded Reason"
+            }
+          },
+          {
             "description": "Ingest source tag.",
             "in": "query",
             "name": "source",
@@ -58070,6 +58496,76 @@
               ],
               "description": "Only items on these images, repeatable (at most 200); the map opens the list on the images of one cell this way.",
               "title": "Image Id"
+            }
+          },
+          {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+            "in": "query",
+            "name": "in_training_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+              "title": "In Training Set"
+            }
+          },
+          {
+            "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+            "in": "query",
+            "name": "excluded_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "ignore",
+                      "blurry",
+                      "unidentifiable",
+                      "not_the_subject",
+                      "partial_crop",
+                      "not_an_object",
+                      "left_out_of_training"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+              "title": "Excluded Reason"
             }
           },
           {
@@ -62051,6 +62547,76 @@
               "description": "Only items on these images, repeatable (at most 200); the map opens the list on the images of one cell this way.",
               "title": "Image Id"
             }
+          },
+          {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+            "in": "query",
+            "name": "in_training_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+              "title": "In Training Set"
+            }
+          },
+          {
+            "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+            "in": "query",
+            "name": "excluded_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "ignore",
+                      "blurry",
+                      "unidentifiable",
+                      "not_the_subject",
+                      "partial_crop",
+                      "not_an_object",
+                      "left_out_of_training"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+              "title": "Excluded Reason"
+            }
           }
         ],
         "responses": {
@@ -65396,6 +65962,76 @@
               "description": "Only items on these images, repeatable (at most 200); the map opens the list on the images of one cell this way.",
               "title": "Image Id"
             }
+          },
+          {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+            "in": "query",
+            "name": "in_training_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+              "title": "In Training Set"
+            }
+          },
+          {
+            "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+            "in": "query",
+            "name": "excluded_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "ignore",
+                      "blurry",
+                      "unidentifiable",
+                      "not_the_subject",
+                      "partial_crop",
+                      "not_an_object",
+                      "left_out_of_training"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+              "title": "Excluded Reason"
+            }
           }
         ],
         "responses": {
@@ -68281,6 +68917,76 @@
               "description": "Only items on these images, repeatable (at most 200); the map opens the list on the images of one cell this way.",
               "title": "Image Id"
             }
+          },
+          {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+            "in": "query",
+            "name": "in_training_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+              "title": "In Training Set"
+            }
+          },
+          {
+            "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+            "in": "query",
+            "name": "excluded_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "ignore",
+                      "blurry",
+                      "unidentifiable",
+                      "not_the_subject",
+                      "partial_crop",
+                      "not_an_object",
+                      "left_out_of_training"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+              "title": "Excluded Reason"
+            }
           }
         ],
         "responses": {
@@ -70014,6 +70720,76 @@
               "description": "Only items on these images, repeatable (at most 200); the map opens the list on the images of one cell this way.",
               "title": "Image Id"
             }
+          },
+          {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+            "in": "query",
+            "name": "in_training_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+              "title": "In Training Set"
+            }
+          },
+          {
+            "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+            "in": "query",
+            "name": "excluded_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "ignore",
+                      "blurry",
+                      "unidentifiable",
+                      "not_the_subject",
+                      "partial_crop",
+                      "not_an_object",
+                      "left_out_of_training"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+              "title": "Excluded Reason"
+            }
           }
         ],
         "responses": {
@@ -70862,6 +71638,76 @@
               "description": "Only items on these images, repeatable (at most 200); the map opens the list on the images of one cell this way.",
               "title": "Image Id"
             }
+          },
+          {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+            "in": "query",
+            "name": "in_training_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+              "title": "In Training Set"
+            }
+          },
+          {
+            "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+            "in": "query",
+            "name": "excluded_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "ignore",
+                      "blurry",
+                      "unidentifiable",
+                      "not_the_subject",
+                      "partial_crop",
+                      "not_an_object",
+                      "left_out_of_training"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+              "title": "Excluded Reason"
+            }
           }
         ],
         "responses": {
@@ -71644,6 +72490,76 @@
               "description": "Only items on these images, repeatable (at most 200); the map opens the list on the images of one cell this way.",
               "title": "Image Id"
             }
+          },
+          {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+            "in": "query",
+            "name": "in_training_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+              "title": "In Training Set"
+            }
+          },
+          {
+            "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+            "in": "query",
+            "name": "excluded_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "ignore",
+                      "blurry",
+                      "unidentifiable",
+                      "not_the_subject",
+                      "partial_crop",
+                      "not_an_object",
+                      "left_out_of_training"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+              "title": "Excluded Reason"
+            }
           }
         ],
         "responses": {
@@ -72425,6 +73341,76 @@
               ],
               "description": "Only items on these images, repeatable (at most 200); the map opens the list on the images of one cell this way.",
               "title": "Image Id"
+            }
+          },
+          {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+            "in": "query",
+            "name": "in_training_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+              "title": "In Training Set"
+            }
+          },
+          {
+            "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+            "in": "query",
+            "name": "excluded_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "ignore",
+                      "blurry",
+                      "unidentifiable",
+                      "not_the_subject",
+                      "partial_crop",
+                      "not_an_object",
+                      "left_out_of_training"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+              "title": "Excluded Reason"
             }
           },
           {
@@ -73266,6 +74252,76 @@
             }
           },
           {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+            "in": "query",
+            "name": "in_training_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+              "title": "In Training Set"
+            }
+          },
+          {
+            "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+            "in": "query",
+            "name": "excluded_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "ignore",
+                      "blurry",
+                      "unidentifiable",
+                      "not_the_subject",
+                      "partial_crop",
+                      "not_an_object",
+                      "left_out_of_training"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+              "title": "Excluded Reason"
+            }
+          },
+          {
             "in": "query",
             "name": "page",
             "required": false,
@@ -74043,6 +75099,76 @@
               ],
               "description": "Only items on these images, repeatable (at most 200); the map opens the list on the images of one cell this way.",
               "title": "Image Id"
+            }
+          },
+          {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+            "in": "query",
+            "name": "in_training_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+              "title": "In Training Set"
+            }
+          },
+          {
+            "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+            "in": "query",
+            "name": "excluded_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "ignore",
+                      "blurry",
+                      "unidentifiable",
+                      "not_the_subject",
+                      "partial_crop",
+                      "not_an_object",
+                      "left_out_of_training"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+              "title": "Excluded Reason"
             }
           },
           {
@@ -75277,6 +76403,76 @@
               "description": "Only items on these images, repeatable (at most 200); the map opens the list on the images of one cell this way.",
               "title": "Image Id"
             }
+          },
+          {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+            "in": "query",
+            "name": "in_training_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+              "title": "In Training Set"
+            }
+          },
+          {
+            "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+            "in": "query",
+            "name": "excluded_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "ignore",
+                      "blurry",
+                      "unidentifiable",
+                      "not_the_subject",
+                      "partial_crop",
+                      "not_an_object",
+                      "left_out_of_training"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+              "title": "Excluded Reason"
+            }
           }
         ],
         "responses": {
@@ -75840,6 +77036,76 @@
               ],
               "description": "Only items on these images, repeatable (at most 200); the map opens the list on the images of one cell this way.",
               "title": "Image Id"
+            }
+          },
+          {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+            "in": "query",
+            "name": "in_training_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+              "title": "In Training Set"
+            }
+          },
+          {
+            "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+            "in": "query",
+            "name": "excluded_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "ignore",
+                      "blurry",
+                      "unidentifiable",
+                      "not_the_subject",
+                      "partial_crop",
+                      "not_an_object",
+                      "left_out_of_training"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+              "title": "Excluded Reason"
             }
           }
         ],
@@ -76468,6 +77734,76 @@
               ],
               "description": "Only items on these images, repeatable (at most 200); the map opens the list on the images of one cell this way.",
               "title": "Image Id"
+            }
+          },
+          {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+            "in": "query",
+            "name": "in_training_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+              "title": "In Training Set"
+            }
+          },
+          {
+            "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+            "in": "query",
+            "name": "excluded_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "ignore",
+                      "blurry",
+                      "unidentifiable",
+                      "not_the_subject",
+                      "partial_crop",
+                      "not_an_object",
+                      "left_out_of_training"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+              "title": "Excluded Reason"
             }
           },
           {
@@ -78600,6 +79936,76 @@
               ],
               "description": "Only items on these images, repeatable (at most 200); the map opens the list on the images of one cell this way.",
               "title": "Image Id"
+            }
+          },
+          {
+            "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+            "in": "query",
+            "name": "detector_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "type": "string"
+                  },
+                  "maxItems": 200,
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Items whose box came from one of these detectors (served ids, `name@version`), repeatable (OR; at most 200).",
+              "title": "Detector Id"
+            }
+          },
+          {
+            "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+            "in": "query",
+            "name": "in_training_set",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "boolean"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "true = the objects an export writes (validated, not excluded, not dismissed, box not from a detector switched off for training); false = objects with a class that are out by exclusion or by a switched-off detector (excluded ones list only with `include_excluded`). Objects with no class are in neither.",
+              "title": "In Training Set"
+            }
+          },
+          {
+            "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+            "in": "query",
+            "name": "excluded_reason",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "enum": [
+                      "ignore",
+                      "blurry",
+                      "unidentifiable",
+                      "not_the_subject",
+                      "partial_crop",
+                      "not_an_object",
+                      "left_out_of_training"
+                    ],
+                    "type": "string"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Excluded objects given one of these reasons, repeatable (OR); lists only with `include_excluded`.",
+              "title": "Excluded Reason"
             }
           }
         ],

@@ -28,6 +28,8 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.domain.training_choice import DetectorRef
+
 
 def config_sha256(params: Mapping[str, Any]) -> str:
     """The hash of an analyser's parameters: canonical JSON (sorted keys, no spaces), so the same
@@ -81,6 +83,32 @@ async def get_or_create_analyser(
             )
         ).scalar_one()
     )
+
+
+_DETECTOR_IDS = text(
+    'SELECT a.analyser_id, a.name, a.version FROM analysers a '
+    "WHERE a.kind = 'detector' AND (a.name, a.version) IN "
+    '(SELECT n, v FROM unnest(CAST(:names AS text[]), CAST(:versions AS text[])) AS t(n, v))'
+)
+
+
+async def detector_analyser_ids(
+    session: AsyncSession, refs: Sequence[DetectorRef]
+) -> dict[str, tuple[int, ...]]:
+    """The analyser ids of each detector in ``refs``, keyed by ``ref.id``, in one statement.
+
+    A detector is a name and a version; every configuration row (``config_sha256``) of it answers,
+    because an object of any of them carries that detector. A ref with no analyser is absent from
+    the map. The probe reads ``uq_analysers_identity``."""
+    if not refs:
+        return {}
+    wanted = {(ref.name, ref.version): ref.id for ref in refs}
+    names, versions = zip(*wanted, strict=True)
+    rows = await session.execute(_DETECTOR_IDS, {'names': list(names), 'versions': list(versions)})
+    found: dict[str, list[int]] = {}
+    for analyser_id, name, version in rows:
+        found.setdefault(wanted[(name, version)], []).append(int(analyser_id))
+    return {ref_id: tuple(sorted(ids)) for ref_id, ids in found.items()}
 
 
 RENDITIONS_ANALYSER = 'frame_engine_renditions'

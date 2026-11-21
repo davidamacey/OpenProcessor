@@ -29,6 +29,7 @@ from src.db.models.classes import ProjectClass
 from src.db.models.item_state import ItemStateRow
 from src.db.models.photos import Photo, PhotoProvenance
 from src.db.queries.item_filter import item_filter_sql
+from src.db.queries.item_filter.training_set import STATE, exportable_clause
 from src.db.repos.item_reads import resolve_scope
 from src.db.repos.item_records import load_item_records
 from src.db.repos.region_cluster_reads import box_clusters, item_clusters, serving_partitions
@@ -52,9 +53,6 @@ EXPORT_ISOLATION: Final = 'REPEATABLE READ'
 MANIFEST_CHUNK: Final = 1000
 """Rows fetched from the cursor and written to the file at a time."""
 
-STATE: Final = 's'
-"""The alias of ``item_state`` in :func:`exportable_clause` and in the filter's clauses."""
-
 _NEGATIVE_FRAMES = text(
     'SELECT p.photo_key, p.image_id, p.storage_key, q.negative_for, q.dataset_split, '
     'q.source_stem, q.stratum, q.hard_negative '
@@ -62,13 +60,6 @@ _NEGATIVE_FRAMES = text(
     "WHERE q.project_id = :project AND q.kind = 'import' AND q.label_state = 'negative' "
     'ORDER BY p.image_id'
 )
-
-
-def exportable_clause(state: str = STATE) -> str:
-    """The three conditions of an exportable item over the ``item_state`` alias ``state``."""
-    return (
-        f'{state}.class_validated AND NOT {state}.excluded AND {state}.review_dismissed_at IS NULL'
-    )
 
 
 async def export_cohort(

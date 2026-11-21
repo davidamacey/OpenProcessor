@@ -15,8 +15,8 @@ import pytest
 
 from src.clients.occ import is_locked_class
 from src.db.queries.cluster_pool import residual_pool_where
+from src.db.queries.item_filter.training_set import exportable_clause
 from src.db.repos import vlm_work
-from src.db.repos.export_reads import exportable_clause
 from src.domain.history import find_undo_snapshot, restore_class_state
 from src.domain.ingest_class_sources import PROPAGATED_CLASS_SOURCE, confident_class_sources
 from src.services.curation.class_label import ItemLabel, class_label_fields, class_label_update

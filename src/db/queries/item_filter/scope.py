@@ -51,6 +51,12 @@ class FilterScope:
     words as the word copy stores them, and the item keys ``txt.word_items`` named (``None``: the
     longest word is short or the probe named more than the list cap, so the per-item test is the
     predicate)."""
+    detector_family: tuple[int, ...] = ()
+    """The analyser ids of the detectors a ``detectors`` filter names (every configuration of each
+    name and version); empty matches no item, as an empty class family does."""
+    excluded_detector_ids: tuple[int, ...] | None = None
+    """The analyser ids of the detectors switched off for training, read when the filter sets
+    ``in_training_set``; ``None`` means not resolved (the form refuses, never "every detector in")."""
 
 
 @dataclass
