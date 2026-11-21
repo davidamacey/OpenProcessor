@@ -132,6 +132,10 @@ def test_every_route_of_the_app_has_a_view_or_is_reported():
     assert '/p/[project]/classes' in states.uncovered_routes(fake)
 
 
+def test_no_route_of_the_app_is_left_without_a_view():
+    assert states.uncovered_routes(states.all_views()) == []
+
+
 def run_outside_the_event_loop(call):
     """The sync Playwright API refuses to start inside pytest-playwright's running loop."""
     with concurrent.futures.ThreadPoolExecutor(max_workers=1) as pool:

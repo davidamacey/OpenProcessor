@@ -22,6 +22,7 @@ from typing import Any
 from urllib.parse import urlparse
 
 import baseline
+import project_views
 
 
 E2E_DIR = Path(__file__).resolve().parents[1]
@@ -50,7 +51,7 @@ _BOOTSTRAP = re.compile(
     r'/projects$|/health$|/map(\?|$)|(thumbnail|region_thumbnail|preview|/source)(/|$|\?)'
 )
 # Routes that only redirect; they show no screen of their own.
-_REDIRECT_ONLY = frozenset({'/', '/[...legacy]'})
+_REDIRECT_ONLY = frozenset({'/', '/[...legacy]', '/p/[project]'})
 
 Serve = Callable[[Any], None]
 Reveal = Callable[[Any], None]
@@ -1262,7 +1263,7 @@ def all_views() -> list[View]:
         'workspace-clusters': _cluster_states(),
     }
     merged = [View(v.id, v.path, v.states + extra_states.get(v.id, ())) for v in views]
-    return merged + EXTRA_VIEWS
+    return merged + EXTRA_VIEWS + project_views.build()
 
 
 def select(views: list[View], route_filter: str | None) -> list[View]:
