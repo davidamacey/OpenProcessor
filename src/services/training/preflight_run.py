@@ -11,17 +11,17 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from src.config import get_curation_config
-from src.config.curation_accessors import items_index
+from src.config.project_context import current_project_id
 from src.core.exceptions import RequestRejectedError
+from src.db.repos.export_counts import pending_region_items, validated_counts_per_class
+from src.db.session import project_tx
 from src.domain.gpu_claims import containers_to_stop, needs_service_stop, parse_cuda_visible_devices
 from src.services.classes.registry import get_class_registry
 from src.services.curation.export_readiness import (
     export_class_split_check,
-    export_generation_check,
     export_size_check,
     export_splits_check,
     export_unlabeled_objects_check,
-    items_index_generation,
 )
 from src.services.rejections import rejection
 from src.services.training import jobs as train_jobs
@@ -36,8 +36,6 @@ from src.services.training.preflight_checks import (
     append_single_class_data_checks,
     augmentation_preset_error,
     class_balance_check,
-    count_pending_ingest,
-    count_validated_and_test_per_class,
     free_gb,
     ingest_idle_check,
     read_export_manifest,
@@ -56,6 +54,8 @@ from src.services.training.trainer_reachability import (
 
 
 if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
     from src.services.training.job_models import AugmentationSpec, TrainJobSpec
 
 
@@ -327,9 +327,9 @@ def _include_classes_check(spec: TrainJobSpec, include_classes: list[int]) -> Pr
 
 
 async def _multi_class_data_checks(
-    opensearch: Any, target_classes: list[int]
+    session: AsyncSession, target_classes: list[int]
 ) -> list[PreflightCheck]:
-    """Per-class validated counts and test-holdout coverage (one search covers both)."""
+    """Per-class validated counts and test-holdout coverage of the export cohort (one statement covers both)."""
     if not target_classes:
         # Test-holdout is still emitted so the UI can render the row.
         return [
@@ -344,15 +344,9 @@ async def _multi_class_data_checks(
                 message='Cannot evaluate test holdout — no target classes resolved',
             ),
         ]
-    counted = await count_validated_and_test_per_class(opensearch, target_classes)
-    if counted is None:
-        # Blocked, as zero counts were, but saying why: the crops were never counted.
-        message = 'Could not count validated crops per class: OpenSearch is unreachable'
-        return [
-            PreflightCheck(name='class_balance', severity='block', message=message),
-            PreflightCheck(name='test_holdout', severity='block', message=message),
-        ]
-    counts, test_counts = counted
+    project_id = current_project_id()
+    async with project_tx(session, project_id):
+        counts, test_counts = await validated_counts_per_class(session, project_id, target_classes)
     registry = await get_class_registry().snapshot()
     return [
         class_balance_check(target_classes, counts, registry),
@@ -363,7 +357,7 @@ async def _multi_class_data_checks(
 def _export_readiness_inputs(
     manifest: dict[str, Any], spec: TrainJobSpec, *, is_single_class: bool
 ) -> list[tuple[str, tuple[str, str, dict[str, Any]]]]:
-    """Export readiness: not empty, trainable splits, built from the current index.
+    """Export readiness: not empty, trainable splits, class coverage, unlabeled objects.
 
     Per-class coverage and the unlabeled-object counts are multi-class only: a
     single-class export has one target class, which the overall train/val check
@@ -394,18 +388,10 @@ def _export_readiness_inputs(
     ]
 
 
-async def _export_readiness_checks(
-    manifest: dict[str, Any], spec: TrainJobSpec, opensearch: Any, *, is_single_class: bool
+def _export_readiness_checks(
+    manifest: dict[str, Any], spec: TrainJobSpec, *, is_single_class: bool
 ) -> list[PreflightCheck]:
     results = _export_readiness_inputs(manifest, spec, is_single_class=is_single_class)
-    results.append(
-        (
-            'export_generation',
-            export_generation_check(
-                manifest, await items_index_generation(opensearch, items_index())
-            ),
-        )
-    )
     return [
         PreflightCheck(name=name, severity=severity, message=message, detail=detail or None)
         for name, (severity, message, detail) in results
@@ -445,7 +431,7 @@ def _read_manifest(spec: TrainJobSpec, checks: list[PreflightCheck]) -> dict[str
 
 async def _data_checks(
     spec: TrainJobSpec,
-    opensearch: Any,
+    session: AsyncSession,
     manifest: dict[str, Any],
     checks: list[PreflightCheck],
     *,
@@ -458,11 +444,11 @@ async def _data_checks(
     if is_single_class:
         append_single_class_data_checks(checks, manifest)
     else:
-        checks.extend(await _multi_class_data_checks(opensearch, target_classes))
+        checks.extend(await _multi_class_data_checks(session, target_classes))
     append_label_scan_checks(checks, spec, manifest, is_single_class)
 
 
-async def run_preflight(spec: TrainJobSpec, opensearch: Any) -> PreflightReport:
+async def run_preflight(spec: TrainJobSpec, session: AsyncSession) -> PreflightReport:
     """Run every preflight check and return the bundled report."""
     checks: list[PreflightCheck] = []
     if (default_dir := _default_export_dir_check(spec)) is not None:
@@ -481,16 +467,17 @@ async def run_preflight(spec: TrainJobSpec, opensearch: Any) -> PreflightReport:
 
     manifest = _read_manifest(spec, checks)
     is_single_class = manifest.get('dataset_kind') in SINGLE_CLASS_DATASET_KINDS
-    await _data_checks(spec, opensearch, manifest, checks, is_single_class=is_single_class)
-    checks.extend(
-        await _export_readiness_checks(manifest, spec, opensearch, is_single_class=is_single_class)
-    )
+    await _data_checks(spec, session, manifest, checks, is_single_class=is_single_class)
+    checks.extend(_export_readiness_checks(manifest, spec, is_single_class=is_single_class))
     if (unregistered := _unregistered_class_ids_check(manifest)) is not None:
         checks.append(unregistered)
     # Claiming the GPUs stops GPU-scoped ingest containers: warn when ingest is active.
     if needs_service_stop(spec.cuda_visible_devices):
         stopped = containers_to_stop(spec.cuda_visible_devices)
-        checks.append(ingest_idle_check(await count_pending_ingest(opensearch), stopped))
+        project_id = current_project_id()
+        async with project_tx(session, project_id):
+            pending = await pending_region_items(session, project_id)
+        checks.append(ingest_idle_check(pending, stopped))
 
     blocked = any(c.severity == 'block' for c in checks)
     summary = (

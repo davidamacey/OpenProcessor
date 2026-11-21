@@ -2193,7 +2193,8 @@ and retry path.
 
 Both exports refuse with `422 nothing to export: <reason>` when nothing is
 exportable, write nothing and leave `current` on the previous export. Every
-manifest records `items_index: {index, uuid, created_at}`.
+manifest records `dataset_export_id`, the id of the export's `dataset_exports`
+row (the export, its kind and the photos it holds).
 
 ### Multi-class layout
 
@@ -2271,7 +2272,6 @@ Training preflight adds export checks (`export_readiness.py`):
 | `export_splits_nonempty` | train or val has 0 images |
 | `export_class_split_coverage` | a trained class has fewer than `min_train_per_class` train or `min_val_per_class` val objects. Not applicable to a single-class export |
 | `export_unlabeled_objects` | never; `warn` when unlabeled objects remain on exported images |
-| `export_generation` | the items index was rebuilt since the export (its `items_index.uuid` differs) |
 
 Each is `unknown` when the manifest lacks the data.
 

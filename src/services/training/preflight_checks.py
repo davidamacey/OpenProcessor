@@ -7,14 +7,10 @@ import shutil
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
-from opensearchpy.exceptions import OpenSearchException
 from pydantic import BaseModel, Field, computed_field
 
-from src.config import get_curation_config, get_region_fields
-from src.config.curation_accessors import items_index
+from src.config import get_curation_config
 from src.config.env import env_str
-from src.config.region_state import RegionStatus
-from src.core.logging import get_logger
 from src.services.classes.registry import get_class_registry
 from src.services.curation.dataset_thresholds import (
     HARD_MIN_CROPS_PER_CLASS,
@@ -31,10 +27,7 @@ if TYPE_CHECKING:
     from src.services.training.job_models import AugmentationSpec, TrainJobSpec
 
 
-logger = get_logger(__name__)
-
 config = get_curation_config()
-F = get_region_fields()
 
 
 PreflightSeverity = Literal['ok', 'warn', 'block', 'unknown']
@@ -47,7 +40,6 @@ CHECK_LABELS: dict[str, str] = {
     'dataset_export_dir': 'Dataset export',
     'empty_labels': 'Empty labels',
     'export_class_split_coverage': 'Class coverage in the splits',
-    'export_generation': 'Export is current',
     'export_manifest': 'Export manifest',
     'export_not_empty': 'Export has images',
     'export_splits_nonempty': 'Train, validation and test splits',
@@ -96,110 +88,10 @@ class PreflightReport(BaseModel):
 MIN_FREE_DISK_GB = 50
 
 
-async def count_validated_and_test_per_class(
-    opensearch: Any,
-    class_ids: list[int],
-) -> tuple[dict[int, int], dict[int, int]] | None:
-    """Return ``({class_id: validated_crop_count}, {class_id: test_holdout_count})``, or ``None``
-    when OpenSearch could not be asked (an outage is not a class with zero crops).
-
-    Preflight used to issue these as two separate ``_search`` round trips
-    (identical ``class_id`` scope, one with an extra ``test_holdout``
-    filter) -- merged into one ``_search`` with two sibling ``filter``
-    aggs, each with its own ``by_class`` terms sub-agg, since both share
-    the same base document set.
-
-    The items-index schema uses a boolean ``label_validated`` field (set
-    true by both human-confirmation and auto-promotion) as the source of
-    truth; both human and auto-promoted labels count as eligible training
-    data. Test-holdout coverage (≥5 per class) is a subset of validated
-    crops.
-    """
-    if not class_ids:
-        return {}, {}
-    size = max(len(class_ids), 1)
-    body = {
-        'size': 0,
-        'query': {'bool': {'filter': [{'terms': {'class_id': class_ids}}]}},
-        'aggs': {
-            'validated_by_class': {
-                'filter': {'term': {'class_validated': True}},
-                'aggs': {'by_class': {'terms': {'field': 'class_id', 'size': size}}},
-            },
-            'test_by_class': {
-                'filter': {
-                    'bool': {
-                        'filter': [
-                            {'term': {'class_validated': True}},
-                            {'term': {'test_holdout': True}},
-                        ]
-                    }
-                },
-                'aggs': {'by_class': {'terms': {'field': 'class_id', 'size': size}}},
-            },
-        },
-    }
-    empty = dict.fromkeys(class_ids, 0)
-    try:
-        resp = await opensearch.search(index=items_index(), body=body)
-    except OpenSearchException as exc:
-        logger.warning('train_class_count_failed', error=str(exc))
-        return None
-    aggs = resp.get('aggregations') or {}
-
-    def _by_class(agg_name: str) -> dict[int, int]:
-        counts = dict(empty)
-        for bucket in (aggs.get(agg_name) or {}).get('by_class', {}).get('buckets', []):
-            cid = bucket.get('key')
-            if isinstance(cid, int):
-                counts[cid] = int(bucket.get('doc_count', 0))
-        return counts
-
-    return _by_class('validated_by_class'), _by_class('test_by_class')
-
-
-async def count_pending_ingest(opensearch: Any) -> int | None:
-    """Count crops still awaiting region detection/verification, or ``None``
-    when they could not be counted (an outage is not an idle backlog).
-
-    A training claim that stops GPU-resident ingest containers
-    (``gpu_claims.containers_to_stop``) pauses that detection/verification
-    until the run ends. This lets preflight warn the operator how much
-    in-flight ingest that will stall.
-    """
-    body = {
-        'query': {
-            'terms': {
-                F.status: [
-                    RegionStatus.PENDING_DETECTION,
-                    RegionStatus.PENDING_VERIFICATION,
-                ]
-            }
-        }
-    }
-    try:
-        resp = await opensearch.count(index=items_index(), body=body)
-    except OpenSearchException as exc:
-        logger.warning('train_pending_count_failed', error=str(exc))
-        return None
-    return int(resp.get('count', 0))
-
-
-def ingest_idle_check(pending: int | None, stopped: Sequence[str]) -> PreflightCheck:
+def ingest_idle_check(pending: int, stopped: Sequence[str]) -> PreflightCheck:
     """The ``ingest_idle`` check for a claim that stops ``stopped`` containers.
-    An uncountable backlog warns: it must not read as "no ingest backlog"."""
+    ``pending`` is exact (the region summary); a database failure raises before this runs."""
     stopped_names = ', '.join(stopped)
-    if pending is None:
-        return PreflightCheck(
-            name='ingest_idle',
-            severity='warn',
-            message=(
-                'pending ingest could not be counted. This run stops '
-                f'{stopped_names}, which pauses any region detection/verification still '
-                'in flight until the run finishes (it auto-resumes afterward).'
-            ),
-            detail={'stops_containers': list(stopped)},
-        )
     if pending > 0:
         return PreflightCheck(
             name='ingest_idle',

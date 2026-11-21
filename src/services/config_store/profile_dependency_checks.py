@@ -87,7 +87,7 @@ async def _check_detector(
                     from src.services.curation.registry_access import current_registry
 
                     mapping = await model_class_mapping(
-                        name, await current_registry(), project=project_slug
+                        name, (await current_registry()).classes, project=project_slug
                     )
                     if mapping.unmapped:
                         issues.append(

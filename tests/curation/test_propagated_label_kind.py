@@ -17,13 +17,13 @@ from curation.query_fakes import matches
 from scripts.curation.vlm_pending import _build_pending_query
 from src.clients.occ import is_locked_class
 from src.db.queries.cluster_pool import residual_pool_where
+from src.db.repos.export_reads import exportable_clause
 from src.domain.history import find_undo_snapshot, restore_class_state
 from src.domain.ingest_class_sources import PROPAGATED_CLASS_SOURCE, confident_class_sources
 from src.services.curation.autolabel.selection import vlm_selection_query
 from src.services.curation.class_label import ItemLabel, class_label_fields, class_label_update
 from src.services.curation.class_sources import CLASS_SOURCE_ROLES, class_source_catalog
 from src.services.curation.class_write_guard import class_write_locked
-from src.services.curation.export_readiness import validated_export_query
 
 
 RUN = 'alp_20261028T000000Z_abc123'
@@ -104,10 +104,10 @@ def test_it_counts_as_confident_so_the_normalizer_and_residual_pool_leave_it() -
 
 def test_it_is_not_exportable_until_a_human_validates_it() -> None:
     item = {**_vlm_item(), **class_label_update(_vlm_item(), _label())}
-    assert not matches(item, validated_export_query(embedding=DEFAULT_WRITE_FIELDS))
-    assert matches(
-        {**item, 'class_validated': True}, validated_export_query(embedding=DEFAULT_WRITE_FIELDS)
-    )
+    # The export selects ``class_validated`` items only (the SQL clause is tested on the database),
+    # and the propagated write does not set it.
+    assert 'class_validated' in exportable_clause()
+    assert not item.get('class_validated')
 
 
 def test_the_automatic_vlm_paths_do_not_relabel_it() -> None:

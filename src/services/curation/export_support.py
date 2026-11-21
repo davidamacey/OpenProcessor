@@ -20,8 +20,6 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
-from opensearchpy.exceptions import OpenSearchException
-
 from src.clients.exiftool_client import ExifToolError, get_exiftool_client
 from src.clients.storage.roots import build_rooted_store
 from src.config.env import env_optional_str
@@ -43,8 +41,8 @@ if TYPE_CHECKING:
     import random
     from collections.abc import Callable, Iterable, Sequence
 
-    from src.clients.curation_opensearch import RegistryClassEntry
     from src.config import CurationConfig
+    from src.services.classes.registry import RegistryClassEntry
 
 
 logger = get_logger(__name__)
@@ -76,6 +74,8 @@ class _ExportRow:
     # and the stem its label file had in the export it was imported from.
     dataset_split: str | None = None
     import_source_stem: str | None = None
+    # The integer key of the photo: an export records the photos it holds by it.
+    photo_key: int | None = None
 
 
 def hash_split(key: str, seed: int, train_ratio: float, val_ratio: float) -> str:
@@ -142,53 +142,6 @@ def even_stratified_sample[T](
         if not progressed:  # pragma: no cover - unreachable: n < len(rows)
             break
     return picked
-
-
-async def scroll_hits(
-    opensearch: Any,
-    *,
-    index: str,
-    query: dict[str, Any],
-    source: list[str],
-    # export _source is ~8 small fields (no bbox docvalues switch —
-    # multi-valued numeric docvalues come back sorted+deduplicated, which
-    # would corrupt bbox_norm arrays), so a bigger scroll page is safe
-    # and cuts round trips on large exports.
-    page_size: int = 2000,
-    scroll_ttl: str = '5m',
-    cap: int | None = None,
-) -> list[dict[str, Any]]:
-    """Scroll ``index`` and return every raw hit.
-
-    Shared by both exporters so there is exactly one place that gets the
-    scroll-context lifecycle right (``clear_scroll`` in a ``finally``, a
-    failed clear logged but never fatal).
-
-    ``cap`` stops early once that many hits are collected — used to
-    bounded-sample a pool that is far larger than the export needs
-    (e.g. every region-free frame in the index), instead of paying for a
-    full scroll and discarding almost all of it.
-    """
-    body: dict[str, Any] = {'size': page_size, 'query': query, '_source': source}
-    resp = await opensearch.search(index=index, body=body, scroll=scroll_ttl)
-    scroll_id = resp.get('_scroll_id')
-    hits = list((resp.get('hits') or {}).get('hits') or [])
-    out: list[dict[str, Any]] = []
-    try:
-        while hits:
-            out.extend(hits)
-            if cap is not None and len(out) >= cap:
-                break
-            resp = await opensearch.scroll(scroll_id=scroll_id, scroll=scroll_ttl)
-            scroll_id = resp.get('_scroll_id')
-            hits = list((resp.get('hits') or {}).get('hits') or [])
-    finally:
-        if scroll_id:
-            try:
-                await opensearch.clear_scroll(scroll_id=scroll_id)
-            except OpenSearchException as exc:
-                logger.warning('export_clear_scroll_failed', err=str(exc))
-    return out
 
 
 def label_content_sha(
@@ -574,5 +527,4 @@ __all__ = [
     'frozen_test_sha_of',
     'hash_split',
     'label_content_sha',
-    'scroll_hits',
 ]

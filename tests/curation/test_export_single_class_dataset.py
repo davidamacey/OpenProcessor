@@ -2,19 +2,14 @@
 
 from __future__ import annotations
 
+import hashlib
 import json
 from pathlib import Path
 
 import pytest
+from _export_source_fake import FakeExportSource, rows_from_docs
 
-from curation.export_fakes import (
-    FIELDS,
-    FakeOpenSearch,
-    make_item,
-    make_region_item,
-    make_registry,
-    single_class_service,
-)
+from curation.export_fakes import make_item, make_region_item, make_registry, single_class_service
 from src.config import CurationConfig
 from src.config.region_state import RegionStatus
 from src.services.curation.export_models import SingleClassExportProfile
@@ -94,22 +89,20 @@ async def test_single_class_dataset_sha_differs_for_a_class_rename_with_byte_ide
     profile = SingleClassExportProfile(class_ids=(0,))
 
     service_a = SingleClassExportService(
-        FakeOpenSearch(docs),
+        source=FakeExportSource(rows_from_docs(docs)),
         profile=profile,
         config=CurationConfig(export_root=tmp_path / 'a', source_root=tmp_path / 'images'),
         registry=registry,
-        region_fields=FIELDS,
     )
     result_a = await service_a.export(seed=1, copy_images=False)
 
     registry.rename_class(0, 'automobile')
 
     service_b = SingleClassExportService(
-        FakeOpenSearch(docs),
+        source=FakeExportSource(rows_from_docs(docs)),
         profile=profile,
         config=CurationConfig(export_root=tmp_path / 'b', source_root=tmp_path / 'images'),
         registry=registry,
-        region_fields=FIELDS,
     )
     result_b = await service_b.export(seed=1, copy_images=False)
 
@@ -146,7 +139,7 @@ def test_frozen_test_sha_empty_without_a_test_split(tmp_path):
 
 @pytest.mark.asyncio
 async def test_item_mode_requires_class_ids(tmp_path):
-    service = single_class_service(tmp_path, FakeOpenSearch([]), SingleClassExportProfile())
+    service = single_class_service(tmp_path, [], SingleClassExportProfile())
     with pytest.raises(ValueError, match='class_ids'):
         await service.export()
 
@@ -154,7 +147,7 @@ async def test_item_mode_requires_class_ids(tmp_path):
 @pytest.mark.asyncio
 async def test_item_crop_mode_rejected_for_item_box_source(tmp_path):
     profile = SingleClassExportProfile(class_ids=(0,))
-    service = single_class_service(tmp_path, FakeOpenSearch([]), profile)
+    service = single_class_service(tmp_path, [], profile)
     with pytest.raises(ValueError, match='item_crop'):
         await service.export(image_mode='item_crop')
 
@@ -162,7 +155,7 @@ async def test_item_crop_mode_rejected_for_item_box_source(tmp_path):
 @pytest.mark.asyncio
 async def test_unknown_image_mode_rejected(tmp_path):
     profile = SingleClassExportProfile(class_ids=(0,))
-    service = single_class_service(tmp_path, FakeOpenSearch([]), profile)
+    service = single_class_service(tmp_path, [], profile)
     with pytest.raises(ValueError, match='image_mode'):
         await service.export(image_mode='sideways')
 
@@ -176,7 +169,7 @@ async def test_unknown_image_mode_rejected(tmp_path):
 async def test_single_class_export_writes_labels_yaml_and_symlink(tmp_path):
     docs = [make_item(i, 0) for i in range(6)] + [make_item(100 + i, 1) for i in range(4)]
     profile = SingleClassExportProfile(class_ids=(0,), name='regions')
-    service = single_class_service(tmp_path, FakeOpenSearch(docs), profile)
+    service = single_class_service(tmp_path, docs, profile)
 
     result = await service.export(version_tag='v1', seed=11, copy_images=False)
 
@@ -210,7 +203,7 @@ async def test_class_subset_export_uses_dense_ids_in_profile_order(tmp_path):
     docs = [make_item(0, 2), make_item(1, 0), make_item(2, 1)]
     # Deliberately non-ascending: the profile's order IS the dataset order.
     profile = SingleClassExportProfile(class_ids=(2, 0))
-    service = single_class_service(tmp_path, FakeOpenSearch(docs), profile)
+    service = single_class_service(tmp_path, docs, profile)
 
     result = await service.export(copy_images=False)
     export_dir = Path(result.export_dir)
@@ -241,7 +234,7 @@ async def test_non_target_frames_become_background_images(tmp_path):
     so frames holding only non-target items are emitted as empty labels."""
     docs = [make_item(i, 0) for i in range(10)] + [make_item(100 + i, 1) for i in range(10)]
     profile = SingleClassExportProfile(class_ids=(0,))
-    service = single_class_service(tmp_path, FakeOpenSearch(docs), profile)
+    service = single_class_service(tmp_path, docs, profile)
 
     result = await service.export(empty_bg_ratio=0.5, seed=3, copy_images=False)
 
@@ -258,7 +251,7 @@ async def test_max_positive_images_caps_evenly_across_strata(tmp_path):
     rare class survives instead of being crowded out by the dominant one."""
     docs = [make_item(i, 0) for i in range(50)] + [make_item(100 + i, 1) for i in range(2)]
     profile = SingleClassExportProfile(class_ids=(0, 1))
-    service = single_class_service(tmp_path, FakeOpenSearch(docs), profile)
+    service = single_class_service(tmp_path, docs, profile)
 
     result = await service.export(max_positive_images=6, seed=5, copy_images=False)
 
@@ -274,7 +267,7 @@ async def test_test_holdout_frames_are_pinned_to_the_test_split(tmp_path):
     docs = [make_item(i, 0) for i in range(9)]
     docs.append(make_item(99, 0, test_holdout=True))
     profile = SingleClassExportProfile(class_ids=(0,))
-    service = single_class_service(tmp_path, FakeOpenSearch(docs), profile)
+    service = single_class_service(tmp_path, docs, profile)
 
     result = await service.export(seed=1, copy_images=False)
 
@@ -286,7 +279,7 @@ async def test_skip_test_split_emits_only_train_and_val(tmp_path):
     docs = [make_item(i, 0) for i in range(20)]
     docs.append(make_item(99, 0, test_holdout=True))
     profile = SingleClassExportProfile(class_ids=(0,))
-    service = single_class_service(tmp_path, FakeOpenSearch(docs), profile)
+    service = single_class_service(tmp_path, docs, profile)
 
     result = await service.export(seed=1, skip_test_split=True, copy_images=False)
 
@@ -302,7 +295,7 @@ async def test_export_is_reproducible_for_the_same_seed(tmp_path):
 
     shas = []
     for run in range(2):
-        service = single_class_service(tmp_path / f'run{run}', FakeOpenSearch(docs), profile)
+        service = single_class_service(tmp_path / f'run{run}', docs, profile)
         result = await service.export(seed=42, empty_bg_ratio=0.5, copy_images=False)
         shas.append((result.dataset_sha, result.frozen_test_sha))
 
@@ -311,12 +304,33 @@ async def test_export_is_reproducible_for_the_same_seed(tmp_path):
 
 
 @pytest.mark.asyncio
+async def test_the_single_class_export_records_the_photos_it_holds(tmp_path):
+    """A sampled-out photo is not a member of the export; every frame it wrote is."""
+    docs = [make_item(i, 0) for i in range(10)] + [make_item(100 + i, 1) for i in range(20)]
+    profile = SingleClassExportProfile(class_ids=(0,))
+    service = single_class_service(tmp_path, docs, profile)
+    wanted = {r['image_id']: r['photo_key'] for r in rows_from_docs(docs)}
+
+    result = await service.export(seed=3, empty_bg_ratio=0.5, copy_images=False)
+
+    (recorded,) = service.source.recorded
+    labels = {p.stem for p in (Path(result.export_dir) / 'labels').rglob('*.txt')}
+    assert recorded['kind'] == 'single_class'
+    assert recorded['split_seed'] == 3
+    assert recorded['photo_keys'] == sorted(wanted[i] for i in labels)
+    assert len(recorded['photo_keys']) == result.image_count == 15 < len(docs)
+    manifest_bytes = (Path(result.export_dir) / 'manifest.json').read_bytes()
+    assert recorded['manifest_sha256'] == hashlib.sha256(manifest_bytes).hexdigest()
+    assert json.loads(manifest_bytes)['dataset_export_id'] == str(recorded['export_id'])
+
+
+@pytest.mark.asyncio
 async def test_zero_positive_export_is_flagged_not_silent(tmp_path):
     """A background-only dataset can't train a detector; the manifest has to
     say so rather than looking like an ordinary small export."""
     docs = [make_item(i, 1) for i in range(4)]
     profile = SingleClassExportProfile(class_ids=(0,))
-    service = single_class_service(tmp_path, FakeOpenSearch(docs), profile)
+    service = single_class_service(tmp_path, docs, profile)
 
     result = await service.export(copy_images=False)
 
@@ -329,7 +343,7 @@ async def test_zero_positive_export_is_flagged_not_silent(tmp_path):
 async def test_symlink_flip_retargets_a_previous_export(tmp_path):
     docs = [make_item(i, 0) for i in range(4)]
     profile = SingleClassExportProfile(class_ids=(0,))
-    service = single_class_service(tmp_path, FakeOpenSearch(docs), profile)
+    service = single_class_service(tmp_path, docs, profile)
 
     first = await service.export(export_name='e1', copy_images=False)
     second = await service.export(export_name='e2', copy_images=False)
@@ -400,12 +414,7 @@ async def test_manifest_shape_matches_reference_single_class_export(tmp_path):
     """
     docs = [
         *[
-            make_region_item(
-                i,
-                RegionStatus.DETECTED,
-                region_bbox=[0.4, 0.4, 0.5, 0.45],
-                region_cluster_uid=f'u{i % 3}',
-            )
+            make_region_item(i, RegionStatus.DETECTED, region_bbox=[0.4, 0.4, 0.5, 0.45])
             for i in range(30)
         ],
         *[make_region_item(100 + i, RegionStatus.FALSE_POSITIVE) for i in range(4)],
@@ -417,7 +426,7 @@ async def test_manifest_shape_matches_reference_single_class_export(tmp_path):
         region_class_name='region',
         dataset_kind='region_single_class',
     )
-    service = single_class_service(tmp_path, FakeOpenSearch(docs, by_status=True), profile)
+    service = single_class_service(tmp_path, docs, profile)
 
     result = await service.export(
         version_tag='region-v1',

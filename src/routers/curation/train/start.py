@@ -8,7 +8,6 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
 
 from src.core.db_session import DbSessionDep
-from src.routers.curation._common import OpenSearchDep
 from src.services.training import job_campaigns, jobs as train_jobs
 from src.services.training.job_models import TrainCampaignSpec, TrainJobSpec
 from src.services.training.preflight_checks import PreflightReport
@@ -35,7 +34,6 @@ class StartTrainResponse(BaseModel):
 )
 async def start_train(
     spec: TrainJobSpec,
-    opensearch: OpenSearchDep,
     session: DbSessionDep,
     force: Annotated[bool, Query(description='Bypass blocking preflight checks')] = False,
 ) -> StartTrainResponse:
@@ -47,7 +45,7 @@ async def start_train(
     ``gpu_train`` queue.
     """
     refuse_unknown_augmentation_preset(spec.augmentation)
-    report = await run_preflight(spec, opensearch)
+    report = await run_preflight(spec, session)
     refuse_empty_val_split(report)
     # Active run gets 409 specifically (precedes the generic 422). Without
     # ``force``, active-run is non-overridable: the trainer only handles
@@ -85,7 +83,6 @@ class StartCampaignResponse(BaseModel):
 )
 async def start_campaign(
     campaign: TrainCampaignSpec,
-    opensearch: OpenSearchDep,
     session: DbSessionDep,
     force: Annotated[bool, Query(description='Bypass blocking preflight checks')] = False,
 ) -> StartCampaignResponse:
@@ -110,7 +107,7 @@ async def start_campaign(
         hyperparameters=first.hyperparameters,
         augmentation=campaign.augmentation,
     )
-    report = await run_preflight(probe_spec, opensearch)
+    report = await run_preflight(probe_spec, session)
     refuse_empty_val_split(report)
     if report.blocked and not force:
         raise HTTPException(

@@ -57,7 +57,7 @@ async def _insert(session: _RecordingSession, keys: list[int], export_id: uuid.U
         kind='yolo',
         class_names=['car', 'bus'],
         manifest_sha256='ab' * 32,
-        artifact_prefix='exports/20260101T000000Z',
+        artifact_prefix='projects/p/exports/20260101T000000Z',
         split_seed=7,
         job_id=None,
         photo_keys=keys,
@@ -74,7 +74,7 @@ async def test_an_export_stores_its_class_names_and_one_member_per_key() -> None
     assert (row['split_seed'], row['job_id'], row['artifact_prefix']) == (
         7,
         None,
-        'exports/20260101T000000Z',
+        'projects/p/exports/20260101T000000Z',
     )
     assert stored == 3
     [params] = session.statements

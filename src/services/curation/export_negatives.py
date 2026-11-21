@@ -1,7 +1,7 @@
 """Imported reviewed-negative frames, for both exporters.
 
 A dataset import records a frame whose label file existed and was empty as
-``import_label_state: negative`` on its images doc, with ``negative_for``
+``label_state = 'negative'`` on its photo's provenance, with ``negative_for``
 naming the classes the dataset's author looked for and did not find. A
 negative says "none of THESE", nothing more, so each exporter decides for
 itself whether the frame is a valid background for the classes it exports:
@@ -12,8 +12,8 @@ itself whether the frame is a valid background for the classes it exports:
 * the single-class exporter needs the exported class (or any of the
   subset's classes) in ``negative_for``.
 
-The scroll is one function so the two can never disagree about what a
-negative frame is.
+The manifest reads them in one statement (``write_export_manifest``), so the two can never
+disagree about what a negative frame is.
 """
 
 from __future__ import annotations
@@ -23,12 +23,7 @@ from typing import TYPE_CHECKING, Any
 
 from src.services.curation.export_images import image_file_stem
 from src.services.curation.export_split import SPLITS
-from src.services.curation.export_support import (
-    ImageJob,
-    _resolve_source_path,
-    hash_split,
-    scroll_hits,
-)
+from src.services.curation.export_support import ImageJob, _resolve_source_path, hash_split
 
 
 if TYPE_CHECKING:
@@ -37,8 +32,6 @@ if TYPE_CHECKING:
 
     from src.config import CurationConfig
     from src.services.curation.export_split import SplitMode
-
-NEGATIVE_STATE = 'negative'
 
 
 @dataclass(frozen=True)
@@ -50,47 +43,26 @@ class NegativeFrame:
     import_source_stem: str | None = None
     import_stratum: str | None = None
     import_hard_negative: bool = False
+    # The integer key of the photo: an export records the photos it holds by it.
+    photo_key: int | None = None
 
 
-async def scroll_negative_frames(opensearch: Any, *, images_index: str) -> list[NegativeFrame]:
-    """Every images-index doc an import marked as a reviewed negative, in
-    ``image_id`` order (deterministic whatever the scroll order was)."""
-    hits = await scroll_hits(
-        opensearch,
-        index=images_index,
-        query={'term': {'import_label_state': NEGATIVE_STATE}},
-        source=[
-            'import_label_state',
-            'image_id',
-            'image_path',
-            'negative_for',
-            'dataset_split',
-            'import_source_stem',
-            'import_stratum',
-            'import_hard_negative',
-        ],
-    )
-    frames: dict[str, NegativeFrame] = {}
-    for hit in hits:
-        src = hit.get('_source') or {}
-        if src.get('import_label_state') != NEGATIVE_STATE:
-            continue
-        image_id = str(src.get('image_id') or hit.get('_id') or '')
-        image_path = str(src.get('image_path') or '')
-        if not image_id or not image_path:
-            continue
-        negative_for = src.get('negative_for') or []
-        if not isinstance(negative_for, list):
-            negative_for = [negative_for]
-        frames[image_id] = NegativeFrame(
-            image_id=image_id,
-            image_path=image_path,
-            negative_for=frozenset(str(n) for n in negative_for),
-            dataset_split=src.get('dataset_split') or None,
-            import_source_stem=src.get('import_source_stem') or None,
-            import_stratum=src.get('import_stratum') or None,
-            import_hard_negative=bool(src.get('import_hard_negative')),
+def negative_frames_from_rows(rows: Iterable[dict[str, Any]]) -> list[NegativeFrame]:
+    """The reviewed-negative frames of an export manifest (``read_negative_rows``), in
+    ``image_id`` order: the one reading of a negative frame the multi-class exporter uses."""
+    frames = {
+        r['image_id']: NegativeFrame(
+            image_id=r['image_id'],
+            image_path=r['storage_key'],
+            negative_for=frozenset(r['negative_for']),
+            dataset_split=r['dataset_split'] or None,
+            import_source_stem=r['source_stem'] or None,
+            import_stratum=r['stratum'] or None,
+            import_hard_negative=bool(r['hard_negative']),
+            photo_key=r['photo_key'],
         )
+        for r in rows
+    }
     return [frames[k] for k in sorted(frames)]
 
 
@@ -161,9 +133,8 @@ def write_negative_frames(
 
 
 __all__ = [
-    'NEGATIVE_STATE',
     'NegativeFrame',
+    'negative_frames_from_rows',
     'plan_multi_class_negatives',
-    'scroll_negative_frames',
     'write_negative_frames',
 ]

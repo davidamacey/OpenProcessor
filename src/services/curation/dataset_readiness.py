@@ -11,13 +11,22 @@ export is current. Each check links to the items that need work.
 
 from __future__ import annotations
 
+import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from src.config.curation_accessors import items_index
-from src.db.session import async_session_factory
-from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
+from src.config.project_context import current_project_id
+from src.db.repos.dataset_exports import get_export
+from src.db.repos.export_counts import (
+    ClassCoverageCounts,
+    coverage_per_class,
+    unlabeled_on_exportable,
+    validated_counts_per_class,
+)
+from src.db.repos.export_reads import last_item_change
+from src.db.repos.near_dup_holdout import holdout_total
+from src.db.session import async_session_factory, project_tx
 from src.schemas.curation.quality import (
     ClassCoverage,
     DatasetReadiness,
@@ -29,14 +38,7 @@ from src.schemas.curation.quality import (
 )
 from src.services.curation import review_tabs
 from src.services.curation.audit import load_report
-from src.services.curation.export_readiness import (
-    export_generation_check,
-    items_index_generation,
-    validated_export_query,
-)
-from src.services.curation.image_join import item_image_ids
 from src.services.curation.region_class import item_classes
-from src.services.embedding_spaces.readers import item_write_fields
 from src.services.training.preflight_checks import (
     PreflightCheck,
     class_balance_check,
@@ -46,17 +48,13 @@ from src.services.training.preflight_checks import (
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
+    from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.clients.curation_opensearch import RegistryClassEntry
+    from src.domain.list_totals import Total
+    from src.services.classes.registry import RegistryClassEntry
 
-MAX_CLASSES = 5000
-"""Distinct classes one coverage count reads."""
 TOP_CLASSES = 10
 """Classes a check names."""
-
-_NOT_EXCLUDED = {'bool': {'must_not': [{'term': {'class_excluded': True}}]}}
-_VALIDATED = {'term': {'class_validated': True}}
 
 
 @dataclass(frozen=True)
@@ -64,14 +62,19 @@ class ReadinessFacts:
     coverage: list[ClassCoverage]
     class_ids: dict[str, int]
     """The registry id of each covered class name, for the preflight's own check functions."""
+    exportable: dict[int, int]
+    """Items per registry class id that an export writes (:func:`validated_counts_per_class`);
+    a count at the guard's cap is a lower bound."""
     holdout_items: int
     """Items in the frozen test holdout."""
     audit: dict[str, Any]
     """``GET /audit/report``: audited, pending, detector precision per class."""
     near_dup_stale: list[str]
     """``level:reason`` per stale level of the near-duplicate groups; empty when current."""
-    unlabeled_on_exportable: int | None
-    """Unclassed items on photos that have a validated item; ``None`` when it could not be counted."""
+    unlabeled_on_exportable: int
+    """Unclassed items on photos that have a validated item; at least this many when capped."""
+    unlabeled_capped: bool
+    """The count stopped at the guard's cap: ``unlabeled_on_exportable`` is a lower bound."""
     export: tuple[str, str] | None
     """``(severity, message)`` of the newest export's currency; ``None`` when there is no export."""
 
@@ -116,8 +119,7 @@ def _from_preflight(check: PreflightCheck, check_id: str, link: ReadinessLink) -
 
 def _class_balance(f: ReadinessFacts, names: _Names) -> ReadinessCheck:
     ids = [f.class_ids[c.class_name] for c in f.coverage]
-    counts = {f.class_ids[c.class_name]: c.validated for c in f.coverage}
-    check = class_balance_check(ids, counts, names)
+    check = class_balance_check(ids, f.exportable, names)
     return _from_preflight(check, 'class_balance', _link('workspace', 'view=clusters'))
 
 
@@ -217,12 +219,11 @@ def _near_duplicates(f: ReadinessFacts) -> ReadinessCheck:
 
 def _unlabeled(f: ReadinessFacts) -> ReadinessCheck:
     n = f.unlabeled_on_exportable
-    if n is None:
-        message = 'Unlabelled objects on exportable photos could not be counted.'
-    elif n:
+    if n:
+        at_least = 'At least ' if f.unlabeled_capped else ''
         message = (
-            f'{n:,} detected objects on photos that will be exported have no class: the model '
-            'would learn them as background.'
+            f'{at_least}{n:,} detected objects on photos that will be exported have no class: '
+            'the model would learn them as background.'
         )
     else:
         message = 'Every detected object on an exportable photo has a class.'
@@ -232,13 +233,14 @@ def _unlabeled(f: ReadinessFacts) -> ReadinessCheck:
         severity='ok' if n == 0 else 'warn',
         message=message,
         count=n,
+        count_capped=f.unlabeled_capped,
         link=None if n == 0 else _link('workspace', 'view=detections&queue=to_label'),
         classes=[],
     )
 
 
 def _export(f: ReadinessFacts) -> ReadinessCheck:
-    label = PreflightCheck(name='export_generation', severity='ok', message='').label
+    label = 'Latest export'
     if f.export is None:
         severity, message = 'warn', 'Nothing has been exported yet.'
     else:
@@ -280,92 +282,39 @@ def build_readiness(f: ReadinessFacts, *, now: datetime | None = None) -> Datase
     )
 
 
-def coverage_body() -> dict[str, Any]:
-    """One search: per class name, how many items are validated, detector-only, machine-set and
-    held out (items a person excluded are not counted)."""
-    unchecked = {'bool': {'must_not': [_VALIDATED]}}
-    return {
-        'size': 0,
-        'query': {
-            'bool': {
-                'filter': [{'exists': {'field': 'class_id'}}],
-                'must_not': [{'term': {'class_excluded': True}}],
-            }
-        },
-        'aggs': {
-            'by_class': {
-                'terms': {'field': 'class_name', 'size': MAX_CLASSES},
-                'aggs': {
-                    'validated': {'filter': _VALIDATED},
-                    'unchecked': {'filter': unchecked},
-                    'detector': {
-                        'filter': {
-                            'bool': {
-                                'filter': [{'term': {'class_source': DETECTOR_CLASS_SOURCE}}],
-                                'must_not': [_VALIDATED],
-                            }
-                        }
-                    },
-                    'test': {'filter': {'term': {'test_holdout': True}}},
-                },
-            }
-        },
-    }
-
-
 def coverage_rows(
-    response: dict[str, Any], classes: list[RegistryClassEntry]
+    counts: dict[int, ClassCoverageCounts], classes: list[RegistryClassEntry]
 ) -> tuple[list[ClassCoverage], dict[str, int]]:
     """A row per active whole-item class, zeros for a class with no items, and the registry id of
-    each."""
-    buckets = {
-        str(b['key']): b
-        for b in ((response.get('aggregations') or {}).get('by_class') or {}).get('buckets') or []
-    }
+    each. ``counts`` is by registry class id, as the record holds it."""
     rows: list[ClassCoverage] = []
     ids: dict[str, int] = {}
     for entry in item_classes(classes):
-        found = buckets.get(entry.class_name, {})
-        detector = int((found.get('detector') or {}).get('doc_count', 0))
-        unchecked = int((found.get('unchecked') or {}).get('doc_count', 0))
+        found = counts.get(entry.class_id, ClassCoverageCounts(0, 0, 0, 0))
         rows.append(
             ClassCoverage(
                 class_name=entry.class_name,
-                validated=int((found.get('validated') or {}).get('doc_count', 0)),
-                machine_only=max(0, unchecked - detector),
-                detector_only=detector,
-                test=int((found.get('test') or {}).get('doc_count', 0)),
+                validated=found.validated,
+                machine_only=max(0, found.unchecked - found.detector_only),
+                detector_only=found.detector_only,
+                test=found.test,
             )
         )
         ids[entry.class_name] = entry.class_id
     return rows, ids
 
 
-async def _unlabeled_on_exportable(opensearch: AsyncOpenSearch) -> int | None:
-    """Unclassed items on photos that carry a validated item: the objects an export leaves as
-    background. ``None`` when there are more photos than one join can hold."""
-    image_ids, truncated = await item_image_ids(
-        opensearch, validated_export_query(await item_write_fields())
-    )
-    if truncated:
-        return None
-    if not image_ids:
-        return 0
-    query = {
-        'bool': {
-            'filter': [{'terms': {'image_id': image_ids}}],
-            'must_not': [
-                {'exists': {'field': 'class_id'}},
-                {'term': {'class_excluded': True}},
-                {'term': {'test_holdout': True}},
-                {'exists': {'field': 'review_dismissed_at'}},
-            ],
-        }
-    }
-    return int((await opensearch.count(index=items_index(), body={'query': query}))['count'])
+async def _unlabeled_on_exportable(session: AsyncSession, project_id: uuid.UUID) -> Total:
+    """Unclassed items on photos that carry an exportable item: the objects an export leaves as
+    background, counted to the guard's cap (a lower bound beyond it)."""
+    async with project_tx(session, project_id):
+        return await unlabeled_on_exportable(session, project_id)
 
 
-async def _export_state(opensearch: AsyncOpenSearch) -> tuple[str, str] | None:
+async def _export_state(session: AsyncSession, project_id: uuid.UUID) -> tuple[str, str] | None:
+    """The latest export as the checklist shows it, judged from its ``dataset_exports`` row:
+    ``ok`` when no item changed since the row was written, ``warn`` when one did, ``unknown`` for
+    an export without a record (made before exports recorded themselves, or removed by retention)."""
     from src.services.curation.export import resolve_current_export_dir
 
     try:
@@ -374,40 +323,52 @@ async def _export_state(opensearch: AsyncOpenSearch) -> tuple[str, str] | None:
         return None
     if not manifest:
         return None
-    severity, message, _detail = export_generation_check(
-        manifest, await items_index_generation(opensearch, items_index())
-    )
-    return severity, message
+    recorded = manifest.get('dataset_export_id')
+    async with project_tx(session, project_id):
+        record = (
+            await get_export(session, project_id, uuid.UUID(str(recorded))) if recorded else None
+        )
+        changed = await last_item_change(session, project_id) if record else None
+    if record is None:
+        return 'unknown', 'The latest export has no export record; export again.'
+    made = record.created_at.astimezone(UTC).isoformat(timespec='seconds')
+    if changed is not None and changed > record.created_at:
+        return 'warn', f'Items changed after the latest export ({made}); export again.'
+    return 'ok', f'The latest {record.kind} export was made at {made}; no item changed since.'
 
 
 async def gather_facts(
-    opensearch: AsyncOpenSearch, classes: list[RegistryClassEntry], near_dup_stale: list[str]
+    classes: list[RegistryClassEntry], near_dup_stale: list[str]
 ) -> ReadinessFacts:
     """Read every fact. ``near_dup_stale`` comes from PostgreSQL, so the route reads it."""
-    response = await opensearch.search(index=items_index(), body=coverage_body())
-    coverage, ids = coverage_rows(response, classes)
-    held = await opensearch.count(
-        index=items_index(),
-        body={'query': {'bool': {'filter': [{'term': {'test_holdout': True}}]}}},
-    )
+    project_id = current_project_id()
     async with async_session_factory()() as session:
+        async with project_tx(session, project_id):
+            counts = await coverage_per_class(session, project_id)
+            held = await holdout_total(session, project_id)
+            coverage, ids = coverage_rows(counts, classes)
+            exportable, _held_out = await validated_counts_per_class(
+                session, project_id, list(ids.values())
+            )
         audit = await load_report(session)
+        export = await _export_state(session, project_id)
+        unlabeled = await _unlabeled_on_exportable(session, project_id)
     return ReadinessFacts(
         coverage=coverage,
         class_ids=ids,
-        holdout_items=int(held['count']),
+        exportable=exportable,
+        holdout_items=held,
         audit=audit,
         near_dup_stale=near_dup_stale,
-        unlabeled_on_exportable=await _unlabeled_on_exportable(opensearch),
-        export=await _export_state(opensearch),
+        unlabeled_on_exportable=unlabeled.n,
+        unlabeled_capped=unlabeled.capped,
+        export=export,
     )
 
 
 __all__ = [
-    'MAX_CLASSES',
     'ReadinessFacts',
     'build_readiness',
-    'coverage_body',
     'coverage_rows',
     'gather_facts',
 ]

@@ -22,10 +22,10 @@ from unittest.mock import AsyncMock
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
+from _export_source_fake import FakeExportSource, install_exportable_count, rows_from_docs
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.export_fakes import FakeOpenSearch
 from src.config import CurationConfig
 from src.services.curation.export import GenericYoloExportService, resolve_current_export_dir
 from src.services.curation.export_split import stratified_split
@@ -41,7 +41,9 @@ def _service(tmp_path: Path, docs: list[dict[str, Any]]) -> GenericYoloExportSer
     registry = InMemoryRegistry()
     for name in CLASS_NAMES:
         registry.add(name)
-    return GenericYoloExportService(FakeOpenSearch(docs), config=cfg, registry=registry)
+    return GenericYoloExportService(
+        FakeExportSource(rows_from_docs(docs)), config=cfg, registry=registry
+    )
 
 
 def _doc(
@@ -273,7 +275,7 @@ def test_zero_ratio_split_is_never_forced() -> None:
 
 @pytest.fixture
 def status_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     monkeypatch.setattr(
         'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
@@ -282,12 +284,7 @@ def status_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    # The status route counts the validated cohort: a bare AsyncMock would answer with a coroutine.
-    opensearch = AsyncMock()
-    opensearch.count.return_value = {'count': 1}
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: (
-        opensearch
-    )  # FastAPI parses a class here as a dependency with parameters
+    install_exportable_count(monkeypatch, app)
     return TestClient(app)
 
 

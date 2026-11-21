@@ -22,7 +22,7 @@ from pathlib import Path
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
-from curation.export_fakes import FakeOpenSearch
+from _export_source_fake import FakeExportSource, rows_from_docs
 
 from src.config import CurationConfig
 from src.services.curation.export import GenericYoloExportService
@@ -65,7 +65,9 @@ async def test_include_classes_filter_actually_applies_to_a_real_export(
     ]
 
     cfg = CurationConfig(export_root=tmp_path / 'exports')
-    service = GenericYoloExportService(FakeOpenSearch(docs), config=cfg, registry=reg)
+    service = GenericYoloExportService(
+        FakeExportSource(rows_from_docs(docs)), config=cfg, registry=reg
+    )
     result = await service.export_dataset(seed=42)
     export_dir = Path(result.export_dir)
 

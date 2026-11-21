@@ -41,6 +41,10 @@ class ReadinessCheck(BaseModel):
     severity: ReadinessSeverity
     message: str
     count: int | None = Field(description='The number the message is about; null when none.')
+    count_capped: bool = Field(
+        default=False,
+        description='`count` stopped at the counting cap: there are at least that many.',
+    )
     link: ReadinessLink | None
     classes: list[ReadinessClassRow] = Field(
         description='The classes the message names (worst first); empty when none.'

@@ -207,7 +207,6 @@ tests/projects/combine/test_combine_routes.py::test_the_task_runs_in_the_target_
 
 # S7b-ii: the export selects through validated_export_query (the search form) and item_write_fields, which a record project has no state field for.
 # Card: 2_lanes/S7b-ii_export_cohort.md (table row "What an export selects today (search form)").
-tests/curation/test_export_readiness.py::test_export_manifest_records_the_items_index_generation S7b-ii
 tests/integration/test_export_preflight_roundtrip.py::test_include_classes_filter_actually_applies_to_a_real_export S7b-ii
 
 # S8d: the reprocess job locks (reprocess_locks.py) still read item documents from the search index, which ingest no longer writes.

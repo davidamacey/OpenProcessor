@@ -97,7 +97,7 @@ async def listing_fields(model_name: str, registry: ClassRegistryFile) -> dict[s
     summary: dict[str, Any] | None = None
     if await model_classes(model_name):
         mapping = await model_class_mapping(
-            model_name, registry, project=get_curation_config().project_slug
+            model_name, registry.classes, project=get_curation_config().project_slug
         )
         summary = ModelClassMappingSummary(
             mapped_count=sum(1 for e in mapping.entries if e.match != 'none'),
@@ -170,7 +170,7 @@ async def get_model_class_mapping(model_name: str) -> ModelClassMappingResponse:
             project=get_curation_config().project_slug,
         )
     mapping = await model_class_mapping(
-        model_name, await bound_registry(), project=get_curation_config().project_slug
+        model_name, (await bound_registry()).classes, project=get_curation_config().project_slug
     )
     return ModelClassMappingResponse(
         model=mapping.model,

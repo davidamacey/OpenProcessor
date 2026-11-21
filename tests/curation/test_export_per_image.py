@@ -23,6 +23,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
+from _export_source_fake import FakeExportSource, install_exportable_count, rows_from_docs
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -104,8 +105,21 @@ def _service(tmp_path: Path, docs: list[dict[str, Any]]) -> GenericYoloExportSer
         export_root=tmp_path / 'exports', export_keep_last=0, source_root=tmp_path / 'src'
     )
     return GenericYoloExportService(
-        _FilteringOpenSearch(docs), config=cfg, registry=_registry(tmp_path / 'reg')
+        FakeExportSource(_manifest_rows(docs)), config=cfg, registry=_registry(tmp_path / 'reg')
     )
+
+
+def _manifest_rows(docs: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """What the manifest holds for these items: the validated, not excluded, not dismissed ones,
+    each with its photo's count of items that are neither excluded nor dismissed."""
+    live = [d for d in docs if not d.get('class_excluded') and d.get('review_dismissed_at') is None]
+    per_photo: dict[str, int] = {}
+    for d in live:
+        per_photo[d['image_id']] = per_photo.get(d['image_id'], 0) + 1
+    rows = rows_from_docs([d for d in live if d.get('class_validated')])
+    for row in rows:
+        row['photo_items'] = per_photo[row['image_id']]
+    return rows
 
 
 def _doc(
@@ -446,20 +460,17 @@ async def test_max_images_caps_images_and_keeps_every_object_on_them(tmp_path: P
 
 @pytest.fixture
 def status_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
     from src.routers.curation.near_dup_gate import require_near_dup_fresh
 
     monkeypatch.setattr(
         'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
     )
-    opensearch = AsyncMock()
-    opensearch.count = AsyncMock(return_value={'count': 1})
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: opensearch
-
+    install_exportable_count(monkeypatch, app)
     app.dependency_overrides[require_near_dup_fresh] = lambda: None  # the gate reads PostgreSQL
     return TestClient(app)
 

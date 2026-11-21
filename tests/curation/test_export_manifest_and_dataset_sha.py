@@ -7,8 +7,9 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from _export_source_fake import FakeExportSource, rows_from_docs
 
-from curation.export_fakes import FakeOpenSearch, generic_service, make_registry
+from curation.export_fakes import generic_service, make_registry
 from src.config import CurationConfig
 from src.services.curation.export import GenericYoloExportService, resolve_current_export_dir
 from src.services.curation.export_support import (
@@ -218,13 +219,17 @@ async def test_export_is_rederivable_from_recorded_seed(tmp_path):
 
     cfg1 = CurationConfig(export_root=tmp_path / 'run1', export_keep_last=0)
     registry1 = make_registry(tmp_path / 'reg1', ['car', 'truck'])
-    service1 = GenericYoloExportService(FakeOpenSearch(docs), config=cfg1, registry=registry1)
+    service1 = GenericYoloExportService(
+        FakeExportSource(rows_from_docs(docs)), config=cfg1, registry=registry1
+    )
     result1 = await service1.export_dataset(seed=123, copy_images=False)
     manifest1 = json.loads(Path(result1.manifest_path).read_text())
 
     cfg2 = CurationConfig(export_root=tmp_path / 'run2', export_keep_last=0)
     registry2 = make_registry(tmp_path / 'reg2', ['car', 'truck'])
-    service2 = GenericYoloExportService(FakeOpenSearch(docs), config=cfg2, registry=registry2)
+    service2 = GenericYoloExportService(
+        FakeExportSource(rows_from_docs(docs)), config=cfg2, registry=registry2
+    )
     result2 = await service2.export_dataset(seed=manifest1['seed'], copy_images=False)
 
     assert _label_bytes(Path(result1.export_dir)) == _label_bytes(Path(result2.export_dir))
@@ -353,13 +358,17 @@ async def test_dataset_sha_differs_for_a_class_rename_with_byte_identical_labels
     registry = make_registry(tmp_path / 'registry', ['car'])
 
     cfg_a = CurationConfig(export_root=tmp_path / 'a', export_keep_last=0)
-    service_a = GenericYoloExportService(FakeOpenSearch(docs), config=cfg_a, registry=registry)
+    service_a = GenericYoloExportService(
+        FakeExportSource(rows_from_docs(docs)), config=cfg_a, registry=registry
+    )
     result_a = await service_a.export_dataset(seed=1, copy_images=False)
 
     registry.rename_class(0, 'automobile')
 
     cfg_b = CurationConfig(export_root=tmp_path / 'b', export_keep_last=0)
-    service_b = GenericYoloExportService(FakeOpenSearch(docs), config=cfg_b, registry=registry)
+    service_b = GenericYoloExportService(
+        FakeExportSource(rows_from_docs(docs)), config=cfg_b, registry=registry
+    )
     result_b = await service_b.export_dataset(seed=1, copy_images=False)
 
     label_a = (Path(result_a.export_dir) / 'labels' / 'train' / 'img-1.txt').read_bytes()
@@ -409,36 +418,20 @@ async def test_manifest_dataset_sha_equals_shared_label_content_sha(tmp_path):
 
 
 @pytest.mark.asyncio
-async def test_export_item_filter_narrows_the_cohort_query_and_is_recorded(tmp_path):
+async def test_export_item_filter_reaches_the_cohort_source_and_is_recorded(tmp_path):
     from src.domain.item_filter import ItemFilter
 
-    docs = [
-        {
-            'crop_id': 'crop-1',
-            'image_id': 'img-1',
-            'image_path': 'a.jpg',
-            'bbox_norm': [0.1, 0.1, 0.5, 0.5],
-            'class_id': 0,
-            'class_name': 'car',
-        },
-    ]
-    service = generic_service(tmp_path, docs, ['car'])
-    queries: list[dict[str, Any]] = []
-    scroll = service._scroll_items
-
-    async def spy(query: dict[str, Any]) -> list[dict[str, Any]]:
-        queries.append(query)
-        return await scroll(query)
-
-    service._scroll_items = spy
+    docs = _one_doc()
+    cfg = CurationConfig(export_root=tmp_path / 'filtered', export_keep_last=0)
+    source = FakeExportSource(rows_from_docs(docs))
+    service = GenericYoloExportService(
+        source, config=cfg, registry=make_registry(tmp_path / 'reg', ['car'])
+    )
     flt = ItemFilter(class_names=['car'], conf_min=0.5, min_area=0.01)
 
     result = await service.export_dataset(version_tag='f1', copy_images=False, item_filter=flt)
 
-    clauses = queries[0]['bool']['filter']
-    assert {'term': {'class_validated': True}} in clauses
-    assert any('case_insensitive' in str(c) for c in clauses)  # the class-name clause
-    assert any('crop_area_norm' in str(c) for c in clauses)
+    assert source.filters == [flt]  # the filter is the source's, never applied in the exporter
     manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())
     assert manifest['item_filter'] == {'class_names': ['car'], 'conf_min': 0.5, 'min_area': 0.01}
 
@@ -459,50 +452,6 @@ def _one_doc() -> list[dict[str, Any]]:
             'class_name': 'car',
         },
     ]
-
-
-@pytest.mark.asyncio
-async def test_export_resolves_the_image_join_of_an_image_predicate(tmp_path, monkeypatch):
-    from src.domain.item_filter import ItemFilter
-    from src.services.curation.image_join import ImageJoin
-
-    async def join(_opensearch: Any, _flt: Any) -> ImageJoin:
-        return ImageJoin(image_ids=('img-1',), truncated=False)
-
-    monkeypatch.setattr('src.services.curation.export_readiness.resolve_filter_join', join)
-    service = generic_service(tmp_path, _one_doc(), ['car'])
-    queries: list[dict[str, Any]] = []
-    scroll = service._scroll_items
-
-    async def spy(query: dict[str, Any]) -> list[dict[str, Any]]:
-        queries.append(query)
-        return await scroll(query)
-
-    service._scroll_items = spy
-
-    await service.export_dataset(
-        version_tag='g1', copy_images=False, item_filter=ItemFilter(has_location=True)
-    )
-
-    assert {'terms': {'image_id': ['img-1']}} in queries[0]['bool']['filter']
-
-
-@pytest.mark.asyncio
-async def test_export_refuses_a_truncated_image_join(tmp_path, monkeypatch):
-    from src.domain.item_filter import ItemFilter
-    from src.services.curation.export_readiness import NothingToExportError
-    from src.services.curation.image_join import ImageJoin
-
-    async def join(_opensearch: Any, _flt: Any) -> ImageJoin:
-        return ImageJoin(image_ids=('img-1',), truncated=True)
-
-    monkeypatch.setattr('src.services.curation.export_readiness.resolve_filter_join', join)
-    service = generic_service(tmp_path, _one_doc(), ['car'])
-
-    with pytest.raises(NothingToExportError, match='narrow'):
-        await service.export_dataset(
-            version_tag='g2', copy_images=False, item_filter=ItemFilter(has_location=True)
-        )
 
 
 pytestmark = pytest.mark.usefixtures('export_store')

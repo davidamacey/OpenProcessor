@@ -1,8 +1,8 @@
 """Per-image grouping for the multi-class YOLO export.
 
 The standard YOLO layout is one image file and one label file per source
-image, with one line per object on it. The exporter scrolls validated
-*items* (one object each) off the items index; this module turns those
+image, with one line per object on it. The exporter reads validated
+*items* (one object each) from the export manifest; this module turns those
 into *images*: it groups objects by ``image_id``, renders their label
 lines, counts the objects on each exported image that are not labeled,
 and picks the stratum an image counts toward when a ``max_images`` cap
@@ -31,27 +31,17 @@ from typing import TYPE_CHECKING, Any, Literal
 
 from src.core.logging import get_logger
 from src.services.curation.export_readiness import NothingToExportError
-from src.services.curation.export_support import (
-    ImageJob,
-    copy_image_jobs,
-    even_stratified_sample,
-    scroll_hits,
-)
+from src.services.curation.export_support import ImageJob, copy_image_jobs, even_stratified_sample
 from src.services.near_duplicates.collapse import collapse_near_duplicates as collapse_rows
 
 
 if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
-    from src.config import CurationConfig
     from src.services.curation.export_support import _ExportRow
 
 
 logger = get_logger(__name__)
-
-# Keeps an unlabeled-items query's ``terms`` clause well under OpenSearch's
-# ``index.max_terms_count`` default (65,536).
-UNLABELED_QUERY_CHUNK = 1000
 
 _SAFE_STEM = re.compile(r'[^A-Za-z0-9._-]')
 
@@ -143,51 +133,19 @@ def rarest_class_key(image: _ExportImage, class_frequency: dict[int, int]) -> st
     return str(rarest)
 
 
-async def unlabeled_items_by_image(
-    opensearch: Any,
-    *,
-    index: str,
-    image_ids: list[str],
-    labeled_item_ids: set[str],
+def unlabeled_items_by_image(
+    rows: Iterable[_ExportRow], photo_items: dict[str, int]
 ) -> dict[str, int]:
     """``{image_id: n}`` for the images with at least one unlabeled object.
 
-    Reads every non-excluded, non-dismissed item on ``image_ids`` and
-    counts those the export does not write (not in ``labeled_item_ids``).
-    The excluded / dismissed filter is re-applied to each hit so a
-    partial result can never count one.
+    ``photo_items`` is each image's count of non-excluded, non-dismissed items, read in the
+    manifest's snapshot; the objects the export writes (``rows``) are subtracted from it.
     """
-    counts: dict[str, int] = {}
-    wanted = set(image_ids)
-    for start in range(0, len(image_ids), UNLABELED_QUERY_CHUNK):
-        chunk = image_ids[start : start + UNLABELED_QUERY_CHUNK]
-        hits = await scroll_hits(
-            opensearch,
-            index=index,
-            query={
-                'bool': {
-                    'filter': [{'terms': {'image_id': chunk}}],
-                    'must_not': [
-                        {'exists': {'field': 'review_dismissed_at'}},
-                        {'term': {'class_excluded': True}},
-                    ],
-                }
-            },
-            source=['crop_id', 'image_id', 'class_excluded', 'review_dismissed_at'],
-        )
-        for hit in hits:
-            src = hit.get('_source') or {}
-            item_id = str(src.get('crop_id') or hit.get('_id') or '')
-            image_id = str(src.get('image_id') or '')
-            if (
-                image_id not in wanted
-                or item_id in labeled_item_ids
-                or src.get('class_excluded')
-                or src.get('review_dismissed_at') is not None
-            ):
-                continue
-            counts[image_id] = counts.get(image_id, 0) + 1
-    return counts
+    written: dict[str, int] = {}
+    for row in rows:
+        written[row.image_id] = written.get(row.image_id, 0) + 1
+    counts = {image_id: n - written.get(image_id, 0) for image_id, n in photo_items.items()}
+    return {image_id: n for image_id, n in counts.items() if n > 0 and image_id in written}
 
 
 async def copy_export_images(
@@ -210,9 +168,8 @@ async def copy_export_images(
 
 
 async def select_export_images(
-    opensearch: Any,
-    config: CurationConfig,
     rows: list[_ExportRow],
+    photo_items: dict[str, int],
     *,
     require_fully_labeled_images: bool,
     collapse_near_duplicates: bool,
@@ -228,12 +185,7 @@ async def select_export_images(
     Returns ``(images, unlabeled_by_image, info)``.
     """
     images = group_rows_by_image(rows)
-    unlabeled = await unlabeled_items_by_image(
-        opensearch,
-        index=config.items_index,
-        image_ids=[im.image_id for im in images],
-        labeled_item_ids={r.item_id for r in rows},
-    )
+    unlabeled = unlabeled_items_by_image(rows, photo_items)
     dropped_partial = 0
     if require_fully_labeled_images:
         full = [im for im in images if not unlabeled.get(im.image_id)]
@@ -270,7 +222,6 @@ async def select_export_images(
 
 
 __all__ = [
-    'UNLABELED_QUERY_CHUNK',
     'copy_export_images',
     'group_rows_by_image',
     'image_file_stem',

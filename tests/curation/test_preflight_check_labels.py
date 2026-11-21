@@ -37,7 +37,8 @@ def _names_in_source() -> set[str]:
 
 def test_every_check_the_code_emits_has_a_served_label() -> None:
     names = _names_in_source()
-    assert {'class_balance', 'test_holdout', 'trainer_gpus', 'export_generation'} <= names
+    assert {'class_balance', 'test_holdout', 'trainer_gpus'} <= names
+    assert 'export_generation' not in names
     assert names <= set(CHECK_LABELS), sorted(names - set(CHECK_LABELS))
 
 

@@ -13,8 +13,8 @@ from pathlib import Path
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
+from _export_source_fake import FakeExportSource, rows_from_docs
 
-from curation.export_fakes import FakeOpenSearch
 from src.config import CurationConfig
 from src.services.curation.export import GenericYoloExportService
 from src.services.curation.export_support import (
@@ -97,7 +97,9 @@ async def test_label_files_on_disk_use_dense_ids_not_registry_ids(tmp_path):
         }
     ]
     cfg = CurationConfig(export_root=tmp_path / 'exports', export_keep_last=0)
-    service = GenericYoloExportService(FakeOpenSearch(docs), config=cfg, registry=reg)
+    service = GenericYoloExportService(
+        FakeExportSource(rows_from_docs(docs)), config=cfg, registry=reg
+    )
     result = await service.export_dataset()
 
     # One label file per source image, named by image_id.
@@ -130,7 +132,9 @@ async def test_manifest_export_id_map_is_invertible(tmp_path):
         for i, name in enumerate(['car', 'truck', 'bus'])
     ]
     cfg = CurationConfig(export_root=tmp_path / 'exports', export_keep_last=0)
-    service = GenericYoloExportService(FakeOpenSearch(docs), config=cfg, registry=reg)
+    service = GenericYoloExportService(
+        FakeExportSource(rows_from_docs(docs)), config=cfg, registry=reg
+    )
     result = await service.export_dataset()
 
     payload = json.loads((Path(result.export_dir) / 'class_registry.json').read_text())
@@ -162,7 +166,9 @@ async def test_manifest_counts_rows_dropped_for_unregistered_class_ids(tmp_path)
         for cid, class_id, name in [('ok', 0, 'car'), ('ghost1', 10000, ''), ('ghost2', 10000, '')]
     ]
     cfg = CurationConfig(export_root=tmp_path / 'exports', export_keep_last=0)
-    service = GenericYoloExportService(FakeOpenSearch(docs), config=cfg, registry=reg)
+    service = GenericYoloExportService(
+        FakeExportSource(rows_from_docs(docs)), config=cfg, registry=reg
+    )
     result = await service.export_dataset()
 
     manifest = json.loads((Path(result.export_dir) / 'manifest.json').read_text())

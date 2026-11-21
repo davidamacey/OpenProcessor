@@ -17,7 +17,9 @@ from src.services.training import model_registry
 
 
 if TYPE_CHECKING:
-    from src.clients.curation_opensearch import ClassRegistryFile
+    from collections.abc import Sequence
+
+    from src.services.classes.registry import RegistryClassEntry
 
 
 @dataclass(frozen=True)
@@ -117,17 +119,17 @@ def _match_name(model_name: str, registry_by_name: dict[str, tuple[int, str]]) -
 
 async def model_class_mapping(
     triton_name: str,
-    registry: ClassRegistryFile,
+    classes: Sequence[RegistryClassEntry],
     *,
     project: str,
     model_project: str | None = None,
 ) -> ModelClassMapping:
-    """This model's classes matched by name against ``registry`` (the
+    """This model's classes matched by name against ``classes`` (the
     *consuming* project's registry -- runs for every model, own-project
     included, per §5.5 #4: a class renamed since training shows up as
     unmapped in its own project too)."""
     registry_by_name = {
-        c.class_name: (c.class_id, c.class_name) for c in registry.classes if not c.deprecated
+        c.class_name: (c.class_id, c.class_name) for c in classes if not c.deprecated
     }
     entries: list[MappingEntry] = []
     for mc in await model_classes(triton_name):
@@ -138,9 +140,7 @@ async def model_class_mapping(
     unmapped = tuple(e.model_name for e in entries if e.match == 'none')
     mapped_class_names = {e.class_name for e in entries if e.class_name}
     not_covered = tuple(
-        c.class_name
-        for c in registry.classes
-        if not c.deprecated and c.class_name not in mapped_class_names
+        c.class_name for c in classes if not c.deprecated and c.class_name not in mapped_class_names
     )
     return ModelClassMapping(
         model=triton_name,

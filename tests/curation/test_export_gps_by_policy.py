@@ -11,9 +11,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
+from _export_source_fake import FakeExportSource
 from PIL import Image
 
-from curation.test_export_per_image import _FilteringOpenSearch, _registry
+from curation.test_export_per_image import _manifest_rows, _registry
 from src.config import CurationConfig
 from src.services.curation import export as export_module
 from src.services.curation.export import GenericYoloExportService
@@ -73,7 +74,7 @@ async def _export(tmp_path: Path, policy: str | None) -> Path:
         return policy
 
     service = GenericYoloExportService(
-        _FilteringOpenSearch([_doc('gps'), _doc('plain')]),
+        FakeExportSource(_manifest_rows([_doc('gps'), _doc('plain')])),
         config=cfg,
         registry=_registry(tmp_path / 'reg'),
         location_policy=None if policy is None else source,

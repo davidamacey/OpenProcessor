@@ -53,12 +53,17 @@ the dense ids that actually appear in the written label files — see
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import tempfile
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
 from src.config import CurationConfig, get_curation_config
 from src.core.logging import get_logger
+from src.db.repos.export_reads import read_manifest_rows, read_negative_rows
 from src.services.classes.registry import ClassRegistry, get_class_registry
 from src.services.curation.export_images import copy_export_images, select_export_images
 from src.services.curation.export_models import (
@@ -68,20 +73,14 @@ from src.services.curation.export_models import (
     ExportResult,
 )
 from src.services.curation.export_negatives import (
+    NegativeFrame,
+    negative_frames_from_rows,
     plan_multi_class_negatives,
-    scroll_negative_frames,
     write_negative_frames,
 )
-from src.services.curation.export_readiness import (
-    MANIFEST_GENERATION_KEY,
-    NO_VALIDATED_ITEMS_REASON,
-    NothingToExportError,
-    export_image_join,
-    items_index_generation,
-    validated_export_query,
-)
+from src.services.curation.export_readiness import NO_VALIDATED_ITEMS_REASON, NothingToExportError
 from src.services.curation.export_retention import prune_exports_after_write
-from src.services.curation.export_rows import dense_class_names, hits_to_rows, to_dense_ids
+from src.services.curation.export_rows import dense_class_names, manifest_to_rows, to_dense_ids
 from src.services.curation.export_split import (
     DEFAULT_SPLIT_GROUP_KEY,
     SplitMode,
@@ -98,7 +97,6 @@ from src.services.curation.export_support import (
     exports_key,
     frozen_test_sha_of,
     label_content_sha,
-    scroll_hits,
 )
 from src.services.curation.export_writers import (
     WrittenLabels,
@@ -110,18 +108,31 @@ from src.services.curation.export_writers import (
     write_registry_snapshot,
 )
 from src.services.curation.holdout import compute_holdout_sha
-from src.services.embedding_spaces.readers import item_write_fields
 
 
 if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
-    from pathlib import Path
 
     from src.domain.item_filter import ItemFilter
     from src.services.curation.export_images import _ExportImage
+    from src.services.curation.export_source import ExportSource
 
 
 logger = get_logger(__name__)
+
+
+@dataclass
+class _Selected:
+    """What the shared selection of an export and its preview yields."""
+
+    registry_file: Any
+    id_map: dict[int, int]
+    dropped_unregistered: dict[str, int]
+    skipped_items: dict[str, int]
+    images: list[_ExportImage]
+    unlabeled: dict[str, int]
+    selection: dict[str, Any]
+    negatives: list[NegativeFrame]
 
 
 def resolve_current_export_dir() -> Path:
@@ -154,37 +165,19 @@ class GenericYoloExportService:
 
     def __init__(
         self,
-        opensearch: Any,
+        source: ExportSource,
         *,
         config: CurationConfig | None = None,
         profile: ExportProfile | None = None,
         registry: ClassRegistry | None = None,
         location_policy: Callable[[], Awaitable[str]] | None = None,
     ) -> None:
-        self.opensearch = opensearch
+        self.source = source
         # Without a policy source the GPS is stripped from byte copies (fail closed).
         self._location_policy = location_policy
         self.config = config or get_curation_config()
         self.profile = profile or ExportProfile()
         self.registry = registry or get_class_registry()
-
-    async def _scroll_items(self, query: dict[str, Any]) -> list[dict[str, Any]]:
-        return await scroll_hits(
-            self.opensearch,
-            index=self.config.items_index,
-            query=query,
-            source=[
-                'crop_id',
-                'image_id',
-                'image_path',
-                'bbox_norm',
-                'class_id',
-                'class_name',
-                'test_holdout',
-                'dataset_split',
-                'import_source_stem',
-            ],
-        )
 
     async def export_dataset(
         self,
@@ -261,22 +254,18 @@ class GenericYoloExportService:
             )
             raise ValueError(msg)
         started_at = datetime.now(UTC).isoformat()
-        generation = await items_index_generation(self.opensearch, self.config.items_index)
-        (
-            registry_file,
-            id_map,
-            dropped_unregistered,
-            skipped_items,
-            images,
-            unlabeled,
-            selection,
-        ) = await self._select_images(
+        export_id = await self.source.new_export_id()
+        selected = await self._select_images(
             item_filter=item_filter,
             require_fully_labeled_images=require_fully_labeled_images,
             collapse_near_duplicates=collapse_near_duplicates,
             max_images=max_images,
             seed=seed,
+            negatives=include_negative_frames,
         )
+        registry_file, id_map = selected.registry_file, selected.id_map
+        images, unlabeled, selection = selected.images, selected.unlabeled, selected.selection
+        dropped_unregistered, skipped_items = selected.dropped_unregistered, selected.skipped_items
         names = dense_class_names(registry_file, id_map)
 
         export_key = (
@@ -313,8 +302,12 @@ class GenericYoloExportService:
         )
         negatives_written = 0
         negatives_skipped_partial = 0
+        kept_photo_keys = {
+            o.photo_key for image in images for o in image.objects if o.photo_key is not None
+        }
         if include_negative_frames:
-            negatives_written, negatives_skipped_partial = await self._write_negatives(
+            negatives_written, negatives_skipped_partial, negative_keys = self._write_negatives(
+                selected.negatives,
                 images,
                 names,
                 written,
@@ -324,6 +317,7 @@ class GenericYoloExportService:
                 seed=seed,
                 copy_images=copy_images,
             )
+            kept_photo_keys |= negative_keys
 
         image_copy_stats = await copy_export_images(
             written.image_jobs,
@@ -390,12 +384,23 @@ class GenericYoloExportService:
             'resize_mode': resize_mode,
             'dropped_unregistered_class_ids': dropped_unregistered,
             'skipped_items': skipped_items,
-            # The items index this dataset was read from (staleness check
-            # at training preflight — see export_readiness).
-            MANIFEST_GENERATION_KEY: generation,
+            # The ``dataset_exports`` row of this export (its photos, and the runs trained on it).
+            'dataset_export_id': str(export_id),
         }
         manifest_path = resolved_export_dir / ARTIFACT_FILENAMES['manifest']
-        atomic_write_text(manifest_path, json.dumps(manifest, indent=2))
+        manifest_text = json.dumps(manifest, indent=2)
+        atomic_write_text(manifest_path, manifest_text)
+        # The photos the export holds (a sampled-out photo is not one; a negative frame is): the
+        # record that says which runs a later change to a photo touches.
+        await self.source.record_export(
+            export_id,
+            kind='yolo',
+            class_names=names,
+            manifest_sha256=hashlib.sha256(manifest_text.encode()).hexdigest(),
+            artifact_prefix=export_key,
+            split_seed=seed,
+            photo_keys=kept_photo_keys,
+        )
 
         current_symlink = export_path(exports_key('current'), write=True)
         atomic_symlink_flip(current_symlink, resolved_export_dir)
@@ -430,26 +435,29 @@ class GenericYoloExportService:
         collapse_near_duplicates: bool,
         max_images: int | None,
         seed: int,
-    ) -> tuple[Any, Any, Any, dict[str, int], list[_ExportImage], dict[str, int], Any]:
-        """The shared selection of an export and its preview: ``(registry, id_map,
-        dropped_unregistered, skipped_items, images, unlabeled, selection)``. Raises
-        :class:`NothingToExportError` when no image survives."""
-        join = await export_image_join(self.opensearch, item_filter)
-        rows, skipped_items = await self._load_rows(
-            validated_export_query(await item_write_fields(), item_filter, join)
-        )
+        negatives: bool,
+    ) -> _Selected:
+        """The shared selection of an export and its preview, read from one manifest (the
+        reviewed-negative frames too when ``negatives``). Raises :class:`NothingToExportError`
+        when no image survives."""
+        # The manifest is read whole and the file goes with the directory: no transaction is open
+        # from here on, and the copy never reads the database.
+        with tempfile.TemporaryDirectory(prefix='op-export-manifest-') as tmp:
+            path = Path(tmp) / 'manifest.jsonl'
+            await self.source.write_manifest(path, item_filter, negatives=negatives)
+            rows, skipped_items, photo_items = await asyncio.to_thread(self._load_rows, path)
+            frames = negative_frames_from_rows(read_negative_rows(path)) if negatives else []
         registry_file = await self.registry.snapshot()
         rows, id_map, dropped_unregistered = to_dense_ids(rows, registry_file)
         images, unlabeled, selection = await select_export_images(
-            self.opensearch,
-            self.config,
             rows,
+            photo_items,
             require_fully_labeled_images=require_fully_labeled_images,
             collapse_near_duplicates=collapse_near_duplicates,
             max_images=max_images,
             seed=seed,
         )
-        return (
+        return _Selected(
             registry_file,
             id_map,
             dropped_unregistered,
@@ -457,6 +465,7 @@ class GenericYoloExportService:
             images,
             unlabeled,
             selection,
+            frames,
         )
 
     async def preview_dataset(
@@ -475,15 +484,17 @@ class GenericYoloExportService:
         is not an error here: it is the preview, with a ``warning`` naming the reason.
         """
         try:
-            *_, images, unlabeled, selection = await self._select_images(
+            selected = await self._select_images(
                 item_filter=item_filter,
                 require_fully_labeled_images=require_fully_labeled_images,
                 collapse_near_duplicates=collapse_near_duplicates,
                 max_images=max_images,
                 seed=seed,
+                negatives=False,
             )
         except NothingToExportError as exc:
             return ExportPreview(0, 0, 0, 0, 0, f'Nothing would be exported: {exc}.')
+        images, unlabeled, selection = selected.images, selected.unlabeled, selected.selection
         exported_unlabeled = [unlabeled.get(im.image_id, 0) for im in images]
         dropped = selection['images_dropped_not_fully_labeled']
         warning = None
@@ -502,25 +513,25 @@ class GenericYoloExportService:
             warning=warning,
         )
 
-    async def _load_rows(self, query: dict[str, Any]) -> tuple[list[_ExportRow], dict[str, int]]:
-        """Scroll the cohort and turn it into object rows; refuses an empty export."""
-        # Scroll the FULL cohort — never cap here. Truncating the raw hit
-        # list would hand the budget to whatever the scroll returned first
-        # and let a rare class vanish; the cap is a class-balanced sample
-        # of images applied once the pool has settled.
-        hits = await self._scroll_items(query)
-        if not hits:
+    @staticmethod
+    def _load_rows(path: Path) -> tuple[list[_ExportRow], dict[str, int], dict[str, int]]:
+        """The manifest as object rows, never capped here: truncating the list would hand the
+        budget to whichever rows came first and let a rare class vanish; the cap is a
+        class-balanced sample of images applied once the pool has settled. Refuses an empty
+        export."""
+        manifest = list(read_manifest_rows(path))
+        if not manifest:
             raise NothingToExportError(NO_VALIDATED_ITEMS_REASON)
-
-        rows, skipped_items = hits_to_rows(hits)
+        rows, skipped_items, photo_items = manifest_to_rows(manifest)
         if not rows:
             raise NothingToExportError(
-                f'{len(hits)} validated items, but none has an image id, a box and a class id'
+                f'{len(manifest)} validated items, but none has a box and a class id'
             )
-        return rows, skipped_items
+        return rows, skipped_items, photo_items
 
-    async def _write_negatives(
+    def _write_negatives(
         self,
+        frames: list[NegativeFrame],
         images: list[_ExportImage],
         names: list[str],
         written: WrittenLabels,
@@ -530,10 +541,11 @@ class GenericYoloExportService:
         split_mode: SplitMode,
         seed: int,
         copy_images: bool,
-    ) -> tuple[int, int]:
-        """Reviewed-negative frames as empty labels; returns ``(written, skipped_partial)``."""
+    ) -> tuple[int, int, set[int]]:
+        """Reviewed-negative frames as empty labels; returns ``(written, skipped_partial,
+        photo keys of the frames written)``."""
         planned, skipped_partial = plan_multi_class_negatives(
-            await scroll_negative_frames(self.opensearch, images_index=self.config.images_index),
+            frames,
             exported_class_names={names[o.export_class_id] for im in images for o in im.objects},
             already_exported={im.image_id for im in images},
             split_mode=split_mode,
@@ -551,7 +563,8 @@ class GenericYoloExportService:
             image_jobs=written.image_jobs,
             copy_images=copy_images,
         )
-        return negatives_written, skipped_partial
+        keys = {frame.photo_key for frame, _ in planned if frame.photo_key is not None}
+        return negatives_written, skipped_partial, keys
 
     async def _prune_old_exports(self) -> None:
         # ST-4: best-effort keep-last prune of auto-named export dirs.

@@ -5,7 +5,7 @@ Point it at a YOLO dataset of whole frames labeled with the *region* class
 (e.g. ``nc: 1, names: {0: defect}``, background frames included) whose
 images were ingested — typically with ``import_labeled_dataset.py
 --images-only`` so the region labels never enter the item class registry.
-It reads every item on those frames from the items index, takes the region
+It reads every item on those frames from the project's record, takes the region
 boxes in an accepted status (``--accept-status``, default ``detected``) and
 scores them against the ground truth:
 
@@ -39,11 +39,9 @@ Cohort, in order of precedence:
 * ``--image-list`` — a file of local image paths, one per line;
 * otherwise every image of ``--splits`` in the dataset.
 
-Paths are joined to the index by ``image_id`` when known, else by the
+Paths are joined to the stored photos by ``image_id`` when known, else by the
 server-side path (``--path-map LOCAL=SERVER`` if the dataset is mounted
-elsewhere on the server; unnecessary when both see the same path). Field and
-index names follow ``RegionFields`` (``OP_REGION_FIELD_*``) and
-``CurationConfig`` (``OP_*``).
+elsewhere on the server; unnecessary when both see the same path).
 
     # Or, for a dataset imported through the API:
     python3 scripts/curation/eval_regions_vs_gt.py --dataset DS/data.yaml \\
@@ -79,16 +77,15 @@ if str(_REPO_ROOT) not in sys.path:
 from scripts.curation._project_worker_utils import curation_api_prefix, scoped_url
 from scripts.curation.ingest_upload import map_identifier, parse_path_map
 from scripts.curation.yolo_dataset import DatasetError, discover, label_path_for
-from src.config import RegionStatus, get_curation_config, get_region_fields
+from src.config import RegionStatus
+from src.config.project_context import current_project_id
 from src.db.engine import run_with_engine
+from src.db.session import async_session_factory
 from src.services.curation.region_eval import DEFAULT_ACCEPTED_STATUSES, EvalResult, run_eval
-from src.services.curation.region_eval_data import CohortImage
+from src.services.curation.region_eval_data import CohortImage, DbRegionSource
 from src.services.curation.region_eval_geometry import parse_yolo_labels
-from src.services.projects.guard import make_script_opensearch
 from src.services.projects.script_binding import add_project_argument, bind_script_project
 
-
-DEFAULT_OPENSEARCH = os.environ.get('OPENSEARCH_URL', 'http://opensearch:9200')
 
 logger = logging.getLogger('eval_regions_vs_gt')
 
@@ -409,7 +406,6 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument('--poll-interval', type=float, default=30.0, metavar='SECONDS')
     p.add_argument('--out-dir', type=Path, default=Path('region_eval'))
     p.add_argument('--worst', type=int, default=20, help='Misses to print (all go to JSONL)')
-    p.add_argument('--opensearch-url', default=DEFAULT_OPENSEARCH)
     add_project_argument(p)
     return p
 
@@ -425,13 +421,10 @@ async def _async_main(args: argparse.Namespace, cohort: list[CohortImage]) -> in
             max(0.0, remaining),
         )
 
-    client = make_script_opensearch([args.opensearch_url], use_ssl=False, timeout=300)
-    try:
+    async with async_session_factory()() as session:
         result = await run_eval(
-            client,
+            DbRegionSource(session, current_project_id()),
             cohort,
-            config=get_curation_config(),
-            fields=get_region_fields(),
             accepted=args.accept_status or DEFAULT_ACCEPTED_STATUSES,
             iou_threshold=args.iou,
             dedup_iou=args.dedup_iou,
@@ -439,8 +432,6 @@ async def _async_main(args: argparse.Namespace, cohort: list[CohortImage]) -> in
             poll_interval_s=args.poll_interval,
             on_poll=_progress if args.wait_pending > 0 else None,
         )
-    finally:
-        await client.close()
     write_outputs(result, args.out_dir)
     print(render(result, worst=args.worst))
     print(f'\nwritten: {args.out_dir}/summary.json, misses.jsonl, false_positives.jsonl')
