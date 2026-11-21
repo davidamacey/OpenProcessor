@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Cluster list: a run whose counts are still being written answers `filling` with a served message and no cards (the grid shows the message instead of a wrong count); the list no longer carries the image-join note.
 - Cluster cards: a review count the server has not counted for a cluster is unknown, not 0. The card shows "— to review" (the count is `null` on the wire, and the other counts of the cluster keep their own values) instead of a missing chip or a false "0".
 - Region gallery: the item and box counts read as served, "10,000+" when the server stopped counting at its cap and "many" when it could not count in time. The note "some boxes not listed" is gone (the backend returns every matching box of a page item and no longer sends `rows_truncated`).
 - Dashboard statistics: the counts come from the record's summaries (exact with no filter). The embedding card is hidden while the vector counts are not on the record (`embedding` is `null`, never a zero), the region counts are of region boxes, and `GET /stats/classes` serves only the typed per-class rows and thresholds (the raw `by_class` aggregation and `join_truncated` are gone).

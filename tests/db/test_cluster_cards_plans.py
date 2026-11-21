@@ -10,6 +10,7 @@ scan shows when an index is not used.
 from __future__ import annotations
 
 import asyncio
+import re
 import secrets
 import uuid
 from typing import TYPE_CHECKING, Any, cast
@@ -20,6 +21,7 @@ from _research_seed import make_partition, make_project
 from sqlalchemy.dialects import postgresql
 
 from src.db.queries.item_filter import FilterScope, visibility_clauses
+from src.db.repos import cluster_card_reads as reads
 from src.db.repos.item_reads import object_sort, read_item_page
 from src.domain.item_filter import ItemFilter
 from src.domain.list_totals import Total
@@ -67,6 +69,15 @@ def seeded(pg):
             "serving_partition_id, updated_by) VALUES (%s, 'item', 'class', 'f', %s, 'test')",
             (project, partition),
         )
+        conn.execute(
+            'INSERT INTO sum_cluster_card (partition_id, project_id, cluster_uid, n_all, n_live, '
+            'labelled_live, validated_live, conf_sum_live, conf_n_live, needs_review, review_n, '
+            'top_class_ids, top_class_n, top_det, dup_groups) SELECT %s, %s, cluster_uid, count(*), '
+            "count(*), 0, 0, 0, 0, 0, '{}', '{}', '{}', '', 0 FROM cluster_memberships "
+            'WHERE partition_id = %s GROUP BY cluster_uid',
+            (partition, project, partition),
+        )
+        conn.execute('ANALYZE sum_cluster_card')
         conn.execute('ANALYZE item_state')
         conn.execute('ANALYZE cluster_memberships')
         row = conn.execute(
@@ -171,3 +182,38 @@ def test_core_first_reads_a_clusters_members_without_a_sequential_scan(seeded) -
     plan = _page_plan(conn, project, ItemFilter(cluster_uids=[uid]), 'cluster_score:desc')
     assert 'ix_cluster_memberships_cluster' in plan, plan
     assert 'Seq Scan' not in plan, plan
+
+
+def _psycopg_style(statement: Any) -> str:
+    """A SQLAlchemy ``text`` statement with ``:name`` placeholders as ``%(name)s``."""
+    return re.sub(r'(?<![:\w]):([a-z_]+)', r'%(\1)s', str(statement))
+
+
+def _card_params(partition: uuid.UUID, project: uuid.UUID, uid: uuid.UUID | None) -> dict[str, Any]:
+    return {'p': project, 'part': partition, 'cap': 1000, 'only': uid}
+
+
+def test_the_card_page_reads_the_card_rows_of_the_partition_by_its_primary_key(seeded) -> None:
+    """P7: the card page reads the partition's card rows (one per cluster) and the pending deltas,
+    never the 60,000 member rows; one cluster is asked by the card's primary key. The card and delta
+    tables are small here, so only the member tables are asserted free of a sequential scan."""
+    conn, partition, uid, project = seeded
+    for only in (uid, None):
+        plan = explain(
+            conn, _psycopg_style(reads._CARD_ROWS), _card_params(partition, project, only)
+        )
+        assert 'sum_cluster_card' in plan, plan
+        assert 'cluster_memberships' not in plan, plan
+        assert 'item_state' not in plan, plan
+
+
+def test_the_representatives_read_each_clusters_members_on_the_member_index(seeded) -> None:
+    """Row 12: a ``LATERAL`` per cluster of the page, each a short walk of X22 in score order."""
+    conn, partition, uid, project = seeded
+    plan = explain(
+        conn,
+        _psycopg_style(reads._REPRESENTATIVES),
+        {'p': project, 'part': partition, 'uids': [str(uid)], 'per': 4},
+    )
+    assert 'ix_cluster_memberships_cluster' in plan, plan
+    assert 'Seq Scan on cluster_memberships' not in plan, plan

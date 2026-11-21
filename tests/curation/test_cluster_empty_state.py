@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock
 
-from curation._cluster_cards_helpers import bucket, curation_client, os_returning
+from curation._cluster_cards_helpers import Record, card_row, curation_client
 from src.services.curation import cluster_empty_state as ces
 
 
@@ -57,13 +57,21 @@ def test_filtered_empty_wins_when_filters_are_set() -> None:
     assert ces.empty_reason(state, total=0, filtered=True)[0] == 'filtered_empty'
 
 
+def test_a_filling_run_is_named_before_any_other_reason() -> None:
+    reason, message = ces.empty_reason(
+        ces.partition_state([_row(serving=True)]), total=0, filtered=True, filling=True
+    )
+    assert reason == 'filling'
+    assert message
+
+
 def test_nothing_to_explain_when_cards_are_served() -> None:
     assert ces.empty_reason(ces.partition_state([]), total=3, filtered=False) == (None, None)
 
 
 def test_route_serves_the_reason_and_the_pending_partition(monkeypatch: pytest.MonkeyPatch) -> None:
     state = ces.partition_state([_row(serving=False, clusters=9, items=120)])
-    client = curation_client(os_returning(), monkeypatch)
+    client = curation_client(monkeypatch, Record([]))
     monkeypatch.setattr(
         'src.routers.curation.clusters.read_partition_state', AsyncMock(return_value=state)
     )
@@ -75,7 +83,7 @@ def test_route_serves_the_reason_and_the_pending_partition(monkeypatch: pytest.M
 
 def test_route_has_no_reason_when_cards_exist(monkeypatch: pytest.MonkeyPatch) -> None:
     state = ces.partition_state([_row(serving=True)])
-    client = curation_client(os_returning(bucket(1, 5)), monkeypatch)
+    client = curation_client(monkeypatch, Record([card_row(1, 5)]))
     monkeypatch.setattr(
         'src.routers.curation.clusters.read_partition_state', AsyncMock(return_value=state)
     )

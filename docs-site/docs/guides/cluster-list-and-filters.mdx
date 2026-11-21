@@ -39,7 +39,7 @@ Query parameters, combined with AND.
 | `flag` (repeatable) | Cards carrying any of these flags |
 | `needs_review` | `true`: cards with members in the review queue; `false`: those without |
 | `cluster_uid` | Exactly one card |
-| `max_clusters` | Buckets the aggregation returns (default 1000, up to 10000) |
+| `max_clusters` | Clusters the read returns, largest first (default 1000, up to 10000) |
 
 The shared item filter (`class_source`, `min_blur_ratio`, `class_name`, `conf_min`, ...)
 narrows the members every card counts. `detector_class` keeps cards by their top class;
@@ -47,7 +47,8 @@ narrows the members every card counts. `detector_class` keeps cards by their top
 
 `offset` and `limit` page the representative crops only: every card up to `max_clusters` is
 returned, and cards outside the window have an empty `representatives` list. `truncated: true`
-means the aggregation hit `max_clusters`.
+means the read hit `max_clusters`. While a run's counts are still being written the answer is
+`filling: true` with no cards and a served message.
 
 ```bash
 curl -s "$API/curation/projects/cars/clusters?sort=label_agreement_asc&flag=label_disagreement&min_size=20&limit=24"

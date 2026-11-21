@@ -59,7 +59,8 @@ type RawCluster = {
   flags?: string[];
 };
 
-export type ClusterEmptyReason = 'no_partition' | 'pending_activation' | 'filtered_empty';
+export type ClusterEmptyReason =
+  'no_partition' | 'pending_activation' | 'filling' | 'filtered_empty';
 
 /** The newest built partition that is not serving yet. */
 export interface PendingPartition {

@@ -119,16 +119,16 @@ class ClusterListResponse(TypedDict):
         bool,
         Field(
             description=(
-                'The aggregation returned max_clusters buckets, so the list may be '
+                'The read returned max_clusters clusters, so the list may be '
                 'incomplete: raise max_clusters or narrow the filters.'
             )
         ),
     ]
-    join_truncated: Annotated[
+    filling: Annotated[
         bool,
         Field(
-            description='The area, location or group predicates matched more images than the '
-            'join could use, so the list may be incomplete.'
+            description="The serving partition's summaries are still being written: no card is "
+            'served yet and every count is unknown, never a partial number.'
         ),
     ]
     hidden: Annotated[
@@ -136,7 +136,7 @@ class ClusterListResponse(TypedDict):
         Field(description='Items matching the filter that the cards leave out (holdout, ignored).'),
     ]
     empty_reason: Annotated[
-        Literal['no_partition', 'pending_activation', 'filtered_empty'] | None,
+        Literal['no_partition', 'pending_activation', 'filling', 'filtered_empty'] | None,
         Field(description='Why `items` is empty; null when cards are served.'),
     ]
     empty_message: Annotated[str | None, Field(description='The text to show for `empty_reason`.')]
