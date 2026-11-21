@@ -20,7 +20,8 @@ CLUSTER = '6f1c1d3e-0a7e-4c55-9d5e-2f0f8f2a9b11'
 
 
 @pytest.fixture
-def world(assist_queue: Any, stack: Any, readable_crops: None) -> Any:
+def world(assist_queue: Any, stack: Any, readable_crops: None, doc_seams: Any) -> Any:
+    stack.seams = doc_seams
     return stack
 
 
@@ -44,7 +45,8 @@ def _run(stack: Any) -> dict[str, Any]:
 
 
 def _doc(stack: Any, crop_id: str) -> dict[str, Any]:
-    return dict(stack.items.docs(ITEMS)[crop_id])
+    """The item document with the assist answer the run wrote for it."""
+    return {**stack.items.docs(ITEMS)[crop_id], 'assist': stack.seams.assist_of(crop_id)}
 
 
 def test_a_rerun_after_a_refine_keeps_human_labels_and_updates_the_suggestions(world: Any) -> None:

@@ -91,7 +91,8 @@ OTHER = '0c9a9f5e-3b7d-4a6f-8f0e-5d1b2c3d4e5f'
 
 
 @pytest.fixture
-def world(assist_queue: Any, stack: Any, readable_crops: None) -> Any:
+def world(assist_queue: Any, stack: Any, readable_crops: None, doc_seams: Any) -> Any:
+    stack.seams = doc_seams
     return stack
 
 

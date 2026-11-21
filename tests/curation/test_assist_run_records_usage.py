@@ -21,7 +21,7 @@ CROPS = 10
 
 
 @pytest.fixture(autouse=True)
-def _queue(assist_queue: Any) -> None:
+def _queue(assist_queue: Any, doc_seams: Any) -> None:
     """Runs go through the queue, with a stand-in worker (built before ``readable_crops``)."""
 
 

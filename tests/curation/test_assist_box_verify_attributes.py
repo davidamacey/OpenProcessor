@@ -19,7 +19,8 @@ RUNS = '/assist/runs'
 
 
 @pytest.fixture
-def world(assist_queue: Any, stack: Any, readable_crops: None) -> Any:
+def world(assist_queue: Any, stack: Any, readable_crops: None, doc_seams: Any) -> Any:
+    stack.seams = doc_seams
     return stack
 
 

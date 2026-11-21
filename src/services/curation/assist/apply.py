@@ -25,8 +25,6 @@ from src.services.rejections import rejection
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from opensearchpy import AsyncOpenSearch
-
     from src.services.curation.assist.models import AssistRunState
 
 SAME_SCOPE_JACCARD = 0.9
@@ -89,14 +87,13 @@ async def apply_class(
 
 
 async def apply_proposal(
-    opensearch: AsyncOpenSearch,
     run_id: str,
     state: AssistRunState,
     body: AssistApplyRequest,
     *,
     before: list[str] | None,
 ) -> AssistApplyResponse:
-    members = await current_members(opensearch, state.request)
+    members = await current_members(state.request)
     if members is None:
         raise rejection(
             409,
@@ -105,7 +102,7 @@ async def apply_proposal(
             run_id=run_id,
         )
     class_id, class_name = await _registry_class(body.class_name)
-    now = await scope_now(opensearch, state.request, before=before, members=members)
+    now = await scope_now(state.request, before=before, members=members)
     if now is None:
         raise rejection(409, 'run_has_no_scope', 'this run kept no scope members', run_id=run_id)
     if now.jaccard < SAME_SCOPE_JACCARD and not body.allow_changed_scope:

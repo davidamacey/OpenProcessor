@@ -49,13 +49,13 @@ if TYPE_CHECKING:
 CONCURRENCY = 4
 
 
-async def _scope_members(opensearch: AsyncOpenSearch, prepared: PreparedRun) -> list[str] | None:
+async def _scope_members(prepared: PreparedRun) -> list[str] | None:
     """The members of the (sub-)cluster the run's proposal is about, kept for the
     staleness check: the resolved scope of a cluster target, the context's members
     for a selection made in one, ``None`` for a bare selection or a filter."""
     if prepared.request.target.kind == 'cluster':
         return prepared.scope.members
-    return await current_members(opensearch, prepared.request)
+    return await current_members(prepared.request)
 
 
 def _meta(ctx: JobContext, created_at: str, labeler: object, prepared: PreparedRun) -> RunMeta:
@@ -120,18 +120,16 @@ async def _segment_stage(
     run_id = str(ctx.job_id)
     queued = await requeue_for_run(opensearch, ids, run_id=run_id, verify=spec.verify)
     await ctx.progress(0, queued, assist_job.WAITING_STAGE, force=True)
-    result = await wait_for_region(ctx, opensearch, run_id, queued)
+    result = await wait_for_region(ctx, ids, queued)
     await ctx.progress(0, len(ids), 'asking', force=True)
     return result
 
 
 async def start_run(
-    session: AsyncSession, project: uuid.UUID, opensearch: AsyncOpenSearch, prepared: PreparedRun
+    session: AsyncSession, project: uuid.UUID, prepared: PreparedRun
 ) -> AssistRunState:
     """Queue the run (409 ``job_busy`` while another one of the project is active)."""
-    job = await assist_job.start(
-        session, project, prepared, members=await _scope_members(opensearch, prepared)
-    )
+    job = await assist_job.start(session, project, prepared, members=await _scope_members(prepared))
     return assist_job.queued_state(job, prepared)
 
 

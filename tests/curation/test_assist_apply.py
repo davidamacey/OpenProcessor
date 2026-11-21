@@ -31,10 +31,10 @@ class _Record:
     def __init__(self, monkeypatch: pytest.MonkeyPatch, *, jaccard: float = 1.0) -> None:
         self.written: list[dict[str, Any]] = []
 
-        async def current_members(_os: Any, _request: Any) -> list[str]:
+        async def current_members(_request: Any) -> list[str]:
             return MEMBERS
 
-        async def scope_now(_os: Any, _request: Any, *, before: Any, members: Any) -> ScopeNow:
+        async def scope_now(_request: Any, *, before: Any, members: Any) -> ScopeNow:
             return ScopeNow(count=4, overlap=4, jaccard=jaccard, changed=jaccard < 1)
 
         async def registry_item_class(name: str) -> tuple[int, str] | None:
@@ -59,7 +59,6 @@ class _Record:
 async def _apply(**body: Any) -> AssistApplyResponse:
     state = SimpleNamespace(request=object())
     return await apply_mod.apply_proposal(
-        None,  # type: ignore[arg-type]
         'run-1',
         state,  # type: ignore[arg-type]
         AssistApplyRequest(class_name='widget', **body),
@@ -121,7 +120,6 @@ async def test_a_class_that_is_not_in_the_registry_is_refused(
 
     with pytest.raises(RequestRejectedError) as refused:
         await apply_mod.apply_proposal(
-            None,  # type: ignore[arg-type]
             'run-1',
             SimpleNamespace(request=object()),  # type: ignore[arg-type]
             AssistApplyRequest(class_name='nope', dry_run=False),
@@ -137,7 +135,7 @@ async def test_a_run_without_a_cluster_scope_cannot_be_applied(
 ) -> None:
     record = _Record(monkeypatch)
 
-    async def no_scope(_os: Any, _request: Any) -> None:
+    async def no_scope(_request: Any) -> None:
         return None
 
     monkeypatch.setattr(apply_mod, 'current_members', no_scope)

@@ -1,6 +1,7 @@
-"""Assist runs end to end (route, scope, VLM call, writes): the class goes through
-the shared class write path and never lands on a locked item, answers are kept as
-suggestions in the item's ``assist`` slot, and attributes never touch the labels."""
+"""Assist runs end to end (route, job, scope, VLM call, writes): the class goes through the shared
+class write path and never lands on a locked item, answers are kept as assist answers, and
+attributes never touch the labels. The record seams are plain Python over the stack's item
+documents (``assist_doc_seams``); what the statements behind them do is tested against PostgreSQL."""
 
 from __future__ import annotations
 
@@ -26,8 +27,9 @@ MAKE = {'key': 'make', 'description': 'car manufacturer', 'values': []}
 
 
 @pytest.fixture(autouse=True)
-def _queue(assist_queue: Any) -> None:
-    """Every test starts its runs through the queue, with a stand-in worker."""
+def _queue(assist_queue: Any, doc_seams: Any, stack: Any) -> None:
+    """Every test starts its runs through the queue, with a stand-in worker, over the seams."""
+    stack.seams = doc_seams
 
 
 def _seed(stack: Any, crop_id: str, **doc: Any) -> None:
@@ -71,7 +73,10 @@ def _run(stack: Any, **body: Any) -> dict[str, Any]:
 
 
 def _doc(stack: Any, crop_id: str) -> dict[str, Any]:
-    return dict(stack.items.docs(ITEMS)[crop_id])
+    """The item document with the assist answer the run wrote for it (``assist``, absent if none)."""
+    doc = dict(stack.items.docs(ITEMS)[crop_id])
+    assist = stack.seams.assist_of(crop_id)
+    return {**doc, 'assist': assist} if assist is not None else doc
 
 
 @pytest.fixture
@@ -123,7 +128,7 @@ def test_unlocked_items_get_a_class_suggestion_and_an_assist_slot(stack: Any) ->
     assert one['assist']['run_id'] == state['run_id']
     assert one['assist']['class_confidence'] == 'high'
     assert one['cluster_uid'] == CLUSTER, 'a suggestion does not move the item out of its cluster'
-    assert one['vlm_prompt_pack'].startswith(GENERIC_ITEM_PACK.name)
+    assert stack.seams.opinion_stamps[0].startswith(GENERIC_ITEM_PACK.name)
 
 
 def test_a_human_label_and_a_validated_import_keep_their_class(stack: Any) -> None:
