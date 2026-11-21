@@ -217,8 +217,178 @@ def _library_views() -> list[View]:
     ]
 
 
+def _people_views() -> list[View]:
+    """The people screens (lane L-PF), on `library/people_stub.py`: the People grid, a person's
+    page with its photos and faces, the "same person?" review, and their dialogs."""
+    data = _load('library.people_stub')
+    base = '/p/holiday/library/people'
+    ana = f'{base}/person-000'
+
+    def serve(**kw: Any) -> Serve:
+        return lambda stub: data.serve_people(stub, **kw)
+
+    def degraded(pattern: str, *, fail: bool, **kw: Any) -> Serve:
+        """Only the reads matching `pattern` wait forever or answer 500, so the shell mounts and
+        the screen's own skeleton or failure shows."""
+
+        def run(stub: Any) -> None:
+            data.serve_people(stub, **kw)
+
+            def handle(route: Any) -> None:
+                if not re.search(pattern, urlparse(route.request.url).path):
+                    route.fallback()
+                elif fail:
+                    route.fulfill(
+                        status=500,
+                        content_type='application/json',
+                        body='{"detail": "The people could not be read. Try again in a moment."}',
+                    )
+
+            stub.page.route(f'**{stub.api_prefix}/**', handle)
+
+        return run
+
+    def open_menu(page: Any, item: str | None = None) -> None:
+        page.get_by_test_id('person-menu').click()
+        if item:
+            page.get_by_test_id(f'person-menu-{item}').click()
+        else:
+            page.get_by_role('menu').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def choose_two(page: Any) -> None:
+        page.get_by_test_id('people-select').click()
+        for name in ('Ana', 'Bruno'):
+            page.get_by_role('button', name=f'Select {name}').first.click()
+        page.get_by_test_id('people-bulk').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def merge_dialog(page: Any) -> None:
+        choose_two(page)
+        page.get_by_test_id('people-bulk-merge').click()
+        page.get_by_role('dialog').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def rename(page: Any) -> None:
+        open_menu(page, 'rename')
+        page.get_by_role('dialog').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def forget(page: Any) -> None:
+        open_menu(page, 'forget')
+        page.get_by_test_id('forget-counts').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def review_all(page: Any) -> None:
+        page.get_by_role('radio', name='All at once').click()
+        page.get_by_test_id('faces-grid').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def choose_faces(page: Any) -> None:
+        for i in range(2):
+            page.get_by_test_id('face-tile').nth(i).get_by_role('button').first.click()
+        page.get_by_test_id('faces-bar').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    tile, photo, face = 'person-tile', 'photo-tile', 'face-tile'
+
+    def ready(testid: str) -> str:
+        return f'[data-testid={testid}]'
+
+    failed = '[data-testid=error-state]'
+    empty = '[data-testid=empty-state]'
+    return [
+        View(
+            'library-people',
+            base,
+            (
+                State('full', serve(), ready(tile)),
+                State('empty', serve(n_people=0), empty),
+                State('many', serve(n_people=400), ready(tile)),
+                State(
+                    'loading',
+                    degraded(r'/library/people$', fail=False),
+                    ready('people-loading'),
+                ),
+                State('failed', degraded(r'/library/people$', fail=True), failed),
+            ),
+        ),
+        View(
+            'library-people-choosing',
+            base,
+            (State('full', serve(), ready(tile), choose_two),),
+        ),
+        View(
+            'library-people-merge',
+            base,
+            (State('full', serve(), ready(tile), merge_dialog),),
+        ),
+        View(
+            'library-person',
+            ana,
+            (
+                State('full', serve(), ready(photo)),
+                State('empty', _no_photos(data), empty),
+                State('loading', degraded(r'/people/person-000$', fail=False)),
+                State('failed', degraded(r'/people/person-000$', fail=True), failed),
+            ),
+        ),
+        View('library-person-menu', ana, (State('full', serve(), ready(photo), open_menu),)),
+        View('library-person-rename', ana, (State('full', serve(), ready(photo), rename),)),
+        View(
+            'library-person-forget',
+            ana,
+            (State('full', serve(kept_photos=5), ready(photo), forget),),
+        ),
+        View(
+            'library-person-faces',
+            f'{ana}?tab=faces',
+            (
+                State('full', serve(), ready(face)),
+                State('empty', serve(faces_per=0), empty),
+                State('many', serve(faces_per=200), ready(face)),
+                State(
+                    'loading',
+                    degraded(r'/people/person-000/faces$', fail=False),
+                    ready('faces-loading'),
+                ),
+                State('failed', degraded(r'/people/person-000/faces$', fail=True), failed),
+            ),
+        ),
+        View(
+            'library-person-faces-choosing',
+            f'{ana}?tab=faces',
+            (State('full', serve(), ready(face), choose_faces),),
+        ),
+        View(
+            'library-person-review',
+            f'{ana}/review',
+            (
+                State('full', serve(), ready('review-yes')),
+                State('empty', serve(suggested=0), empty),
+                State(
+                    'loading',
+                    degraded(r'/people/person-000/suggestions$', fail=False),
+                    ready('review-loading'),
+                ),
+                State(
+                    'failed',
+                    degraded(r'/people/person-000/suggestions$', fail=True),
+                    failed,
+                ),
+            ),
+        ),
+        View(
+            'library-person-review-all',
+            f'{ana}/review',
+            (State('full', serve(), ready('review-yes'), review_all),),
+        ),
+    ]
+
+
+def _no_photos(data: Any) -> Serve:
+    def run(stub: Any) -> None:
+        data.serve_people(stub).person('Ana').photo_count = 0
+
+    return run
+
+
 # Frontend lanes append here: View(id, path, (State('full', serve, ready), ...)).
 EXTRA_VIEWS: list[View] = [*_library_views()]
+EXTRA_VIEWS.extend(_people_views())
 
 
 def all_views() -> list[View]:
