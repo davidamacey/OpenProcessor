@@ -151,7 +151,18 @@ def object_sort(sort_id: str) -> ObjectSort:
     if field in _STATE_SORTS:
         column, kind, nullable, walkable = _STATE_SORTS[field]
         key = SortKey(column, kind, way, nullable)
-        spec = sort_spec(sort_id, [key], tiebreak='s.crop_id', tiebreak_kind='uuid')
+        if field == 'detector_confidence':
+            # the order of ix_item_state_detector_confidence (project_id, detector_confidence DESC,
+            # item_key): the key and the item key run in opposite directions
+            spec = sort_spec(
+                sort_id,
+                [key],
+                tiebreak=_BY_ITEM_KEY[0],
+                tiebreak_kind='bigint',
+                opposite=True,
+            )
+        else:
+            spec = sort_spec(sort_id, [key], tiebreak='s.crop_id', tiebreak_kind='uuid')
         return ObjectSort(
             spec,
             walkable=walkable,
