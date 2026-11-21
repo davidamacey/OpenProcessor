@@ -77,6 +77,7 @@ const SCANNED_FILES = [
   'lib/api_nearDup.ts',
   'lib/api_workflow.ts',
   'lib/api_presets.ts',
+  'lib/api_library.ts',
 ] as const;
 
 /** The HTTP core (`apiFetch`, `scoped()`): composes no backend URL itself. */
@@ -513,6 +514,15 @@ const FRONT_ROUTES = new Set<string>(
     .map((route) => `${route.method} ${route.path.slice(SCOPE_PREFIX.length)}`),
 );
 
+/** Library routes the gallery screens are coded against, on stub data, before their routers land
+ *  (their models are already in `contracts/ts/libraryWire.ts`). Each must still be missing from
+ *  the OpenAPI contract: when its router lands this fails, and its line is removed here. */
+const PENDING_LIBRARY_ROUTES = new Set<string>([
+  'GET /library',
+  'GET /library/timeline/buckets',
+  'GET /library/timeline/photos',
+]);
+
 function describeCalls(
   file: string,
   calls: ResolvedCall[],
@@ -525,6 +535,15 @@ function describeCalls(
 
     for (const call of calls) {
       const label = `${call.method} ${call.path}`;
+      if (scope === 'scoped' && PENDING_LIBRARY_ROUTES.has(label)) {
+        it(`${label} is a library route whose router has not landed yet`, () => {
+          expect(
+            findOperation(call.path, call.method, scope),
+            `${label} is in the OpenAPI contract now: remove it from PENDING_LIBRARY_ROUTES`,
+          ).toBeNull();
+        });
+        continue;
+      }
       if (scope === 'scoped' && FRONT_ROUTES.has(label)) {
         it(`${label} is served by the Rust front and is not in the OpenAPI contract`, () => {
           expect(

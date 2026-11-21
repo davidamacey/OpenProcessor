@@ -18,12 +18,13 @@
   import Icon from '$components/ui/Icon.svelte';
   import Menu from '$components/ui/Menu.svelte';
   import {
-    NAV_GROUPS,
     breadcrumbOf,
     navGroupOf,
+    navGroupsFor,
     projectHref,
     sectionOf,
   } from '$lib/projectPaths';
+  import { projectsStore } from '$stores/projects.svelte';
   import { crumbName } from '$stores/crumbName.svelte';
   import { HEALTH_CHIP_TEXT, healthChip, healthStore } from '$stores/health.svelte';
 
@@ -43,6 +44,7 @@
     if (desktop?.current) drawerOpen = false;
   });
 
+  const navGroups = $derived(navGroupsFor(projectsStore.kind));
   const section = $derived(sectionOf(page.url.pathname));
   const activeGroup = $derived(section ? navGroupOf(section) : null);
   const crumbs = $derived(
@@ -137,7 +139,7 @@
   <span class="grow"></span>
 
   <nav aria-label="Primary" class="hidden items-center md:flex" data-testid="primary-nav">
-    {#each NAV_GROUPS as group (group.id)}
+    {#each navGroups as group (group.id)}
       {#if group.sections.length === 1}
         {@const only = group.sections[0]!}
         <a
@@ -179,7 +181,7 @@
 {#if drawerOpen}
   <Drawer label="Navigation" onclose={() => (drawerOpen = false)}>
     <nav aria-label="Primary (menu)" class="flex flex-col py-2" data-testid="drawer-nav">
-      {#each NAV_GROUPS as group (group.id)}
+      {#each navGroups as group (group.id)}
         {#if group.sections.length > 1}
           <p class="px-4 pt-3 pb-1 text-meta font-medium text-fg-2">
             {group.label}

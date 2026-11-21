@@ -20,6 +20,7 @@ import { setScopedPrefix } from '$lib/api';
 import { ApiError } from '$lib/api_errors';
 import { getProject, getProjects } from '$lib/api_projects';
 import { resetForProjectChange } from '$lib/projectChange';
+import type { ProjectKind } from '$lib/types';
 import type {
   ProjectLabels,
   ProjectLimits,
@@ -70,6 +71,13 @@ class ProjectsStore {
   get defaultProject(): ProjectSummary | null {
     const sel = this.list.filter((p) => p.selectable);
     return sel.find((p) => p.slug === this.defaultSlug) ?? sel[0] ?? null;
+  }
+
+  /** The active project's served `kind`. A summary that does not say `library` is a
+   *  workspace, so library screens never open on a project the server did not mark. */
+  get kind(): ProjectKind {
+    const served = (this.current as { kind?: unknown } | null)?.kind;
+    return served === 'library' ? 'library' : 'workspace';
   }
 
   /** Served display copy for a status; the raw status when unlabelled. */

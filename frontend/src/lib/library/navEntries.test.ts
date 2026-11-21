@@ -1,0 +1,47 @@
+import { describe, expect, it } from 'vitest';
+import { ICONS } from '$components/ui/iconRegistry';
+import { libraryPathOf } from '$lib/library/libraryUrl';
+import { LIBRARY_NAV_GROUPS, NAV_ENTRIES, entryOf } from '$lib/library/navEntries';
+
+describe('the library sidebar entries', () => {
+  it('lists every gallery screen once, with a registered icon and a known group', () => {
+    const ids = NAV_ENTRIES.map((e) => e.id);
+    expect(ids).toEqual([
+      'photos',
+      'favourites',
+      'places',
+      'search',
+      'albums',
+      'smart-albums',
+      'keywords',
+      'recent',
+      'people',
+      'duplicates',
+      'hidden',
+      'archived',
+      'trash',
+      'metadata',
+    ]);
+    expect(new Set(NAV_ENTRIES.map((e) => e.path)).size).toBe(ids.length);
+    const groups: string[] = LIBRARY_NAV_GROUPS.map((g) => g.id);
+    for (const e of NAV_ENTRIES) {
+      expect(e.icon in ICONS, e.id).toBe(true);
+      expect(groups, e.id).toContain(e.group);
+    }
+  });
+
+  it('marks the entry whose path is the longest prefix of the page', () => {
+    expect(entryOf('/library')?.id).toBe('photos');
+    expect(entryOf('/library/albums')?.id).toBe('albums');
+    expect(entryOf('/library/albums/a1')?.id).toBe('albums');
+    expect(entryOf('/library/albums/favourites')?.id).toBe('favourites');
+    expect(entryOf('/library/photo/p1')?.id).toBe('photos');
+    expect(entryOf('/library/trashcan')?.id).toBe('photos');
+  });
+
+  it('reads the library part of a project pathname', () => {
+    expect(libraryPathOf('/p/holiday/library')).toBe('/library');
+    expect(libraryPathOf('/p/holiday/library/albums/a1')).toBe('/library/albums/a1');
+    expect(libraryPathOf('/p/holiday/workspace')).toBeNull();
+  });
+});

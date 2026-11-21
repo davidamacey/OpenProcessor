@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { API_PREFIX, ProjectNotSelectedError } from '$lib/api';
 import {
   legacyRedirectTarget,
-  NAV_GROUPS,
+  navGroupsFor,
   PRIMARY_NAV,
   breadcrumbOf,
   navGroupOf,
@@ -141,6 +141,7 @@ describe('the primary navigation', () => {
   });
 
   it('groups the links in the order of the loop, hidden sections in no menu', () => {
+    const NAV_GROUPS = navGroupsFor('workspace');
     expect(NAV_GROUPS.map((g) => [g.id, g.sections.map((s) => s.section)])).toEqual([
       ['home', ['dashboard']],
       ['data', ['ingest', 'classes']],
@@ -153,6 +154,25 @@ describe('the primary navigation', () => {
     expect(NAV_GROUPS.flatMap((g) => g.sections).map((s) => s.section)).toEqual(
       PRIMARY_NAV.map((n) => n.section),
     );
+  });
+});
+
+describe('the nav of a library', () => {
+  it('puts the Library group first, and only on a project the server marks a library', () => {
+    expect(navGroupsFor('library').map((g) => g.id)).toEqual([
+      'library',
+      'home',
+      'data',
+      'work',
+      'quality',
+      'model',
+      'settings',
+    ]);
+    expect(navGroupsFor('library')[0]!.sections).toEqual([
+      { section: 'library', label: 'Library' },
+    ]);
+    expect(navGroupsFor('workspace').some((g) => g.id === 'library')).toBe(false);
+    expect(sectionOf('/p/alpha/library/albums')).toBe('library');
   });
 });
 

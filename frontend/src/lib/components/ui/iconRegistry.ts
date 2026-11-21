@@ -60,6 +60,18 @@ import Upload from '@lucide/svelte/icons/upload';
 import X from '@lucide/svelte/icons/x';
 import ZoomIn from '@lucide/svelte/icons/zoom-in';
 import ZoomOut from '@lucide/svelte/icons/zoom-out';
+import Archive from '@lucide/svelte/icons/archive';
+import BookImage from '@lucide/svelte/icons/book-image';
+import Clock from '@lucide/svelte/icons/clock';
+import FileText from '@lucide/svelte/icons/file-text';
+import FolderCog from '@lucide/svelte/icons/folder-cog';
+import Heart from '@lucide/svelte/icons/heart';
+import Images from '@lucide/svelte/icons/images';
+import MapIcon from '@lucide/svelte/icons/map';
+import MapPin from '@lucide/svelte/icons/map-pin';
+import SquareStack from '@lucide/svelte/icons/square-stack';
+import Tag from '@lucide/svelte/icons/tag';
+import Users from '@lucide/svelte/icons/users';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -117,6 +129,20 @@ export const ICONS = {
   x: X,
   'zoom-in': ZoomIn,
   'zoom-out': ZoomOut,
+  // The library: keyed by what they mean. A tile looks its served `badges` values up here, so
+  // `archived` and `location` are badge names too.
+  library: Images,
+  favourite: Heart,
+  map: MapIcon,
+  location: MapPin,
+  album: BookImage,
+  'smart-album': FolderCog,
+  keyword: Tag,
+  recent: Clock,
+  people: Users,
+  duplicates: SquareStack,
+  archived: Archive,
+  metadata: FileText,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

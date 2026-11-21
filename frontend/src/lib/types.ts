@@ -480,3 +480,7 @@ export interface UndoEntry {
    *  (`POST /label_ops/{op_id}/undo`, queued as a job). */
   op_id?: string;
 }
+
+/** What a project is for: labelling and training (`workspace`) or a photo library
+ *  (`library`). Served on the project summary. */
+export type ProjectKind = 'workspace' | 'library';

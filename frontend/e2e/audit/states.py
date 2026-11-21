@@ -140,8 +140,50 @@ def _cluster_states() -> tuple[State, ...]:
     return (State('empty', empty),)
 
 
+def _library_views() -> list[View]:
+    """The library shell and the Photos timeline (lane L-F1a), on `library/stub_data.py`."""
+    data = _load('library.stub_data')
+    tile = '[data-testid=photo-tile]'
+
+    def full(stub: Any) -> None:
+        data.serve_library(stub)
+
+    def empty(stub: Any) -> None:
+        data.serve_library(stub, total=0)
+
+    def many(stub: Any) -> None:
+        data.serve_library(stub, total=20_000, n_months=40)
+
+    def not_a_library(stub: Any) -> None:
+        stub.on('GET', r'(?<!/stats)/classes(\?|$)', {'classes': []})
+
+    return [
+        View(
+            'library-timeline',
+            data.LIBRARY_URL,
+            (
+                State('full', full, tile),
+                State('empty', empty, '[data-testid=empty-state]'),
+                State('many', many, tile),
+                State('loading', _degraded(full, fail=False)),
+                State('failed', _degraded(full, fail=True), '[data-testid=error-state]'),
+            ),
+        ),
+        View(
+            'library-screen-to-come',
+            f'{data.LIBRARY_URL}/albums',
+            (State('full', full, '[data-testid=empty-state]'),),
+        ),
+        View(
+            'library-on-a-workspace',
+            '/p/default/library',
+            (State('full', not_a_library, '[data-testid=empty-state]'),),
+        ),
+    ]
+
+
 # Frontend lanes append here: View(id, path, (State('full', serve, ready), ...)).
-EXTRA_VIEWS: list[View] = []
+EXTRA_VIEWS: list[View] = [*_library_views()]
 
 
 def all_views() -> list[View]:
