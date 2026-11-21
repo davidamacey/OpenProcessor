@@ -278,8 +278,8 @@ def test_confident_sources_resolved_from_env_at_import(clean_env: pytest.MonkeyP
     from pathlib import Path
 
     snippet = (
-        'from src.services.curation.clustering import residual_fetch as e\n'
-        'print(",".join(e.CONFIDENT_CLASS_SOURCES))\n'
+        'from src.db.queries.cluster_pool import residual_pool_where as w\n'
+        'print(",".join(w(exclude_holdout=False).params["pool_confident"]))\n'
     )
     env = {
         **{k: v for k, v in os.environ.items() if not k.startswith('OP_INGEST_')},

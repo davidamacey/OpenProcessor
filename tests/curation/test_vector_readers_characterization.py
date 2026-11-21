@@ -12,7 +12,6 @@ import numpy as np
 import pytest
 
 from src.services.curation.clustering.outliers import compute_centroid_distances
-from src.services.curation.clustering.pool_snapshot import snapshot_items
 from src.services.curation.selection.pool_fetch import fetch_pool_embeddings
 from tests.curation.vector_os_fake import VectorOS, random_docs
 
@@ -26,23 +25,6 @@ async def _zero_count(**_kw: Any) -> dict[str, int]:
 
 def _with_vector(docs: list[tuple[str, dict[str, Any]]]) -> dict[str, np.ndarray]:
     return {i: f[FIELD] for i, f in docs if FIELD in f}
-
-
-@pytest.mark.asyncio
-async def test_snapshot_items_is_sorted_by_id_with_the_exact_float32_vectors() -> None:
-    docs = random_docs(53, seed=1)
-    ids, matrix = await snapshot_items(cast('Any', VectorOS(docs)), FIELD)
-    want = _with_vector(docs)
-    assert ids == sorted(want)
-    assert matrix.dtype == np.float32
-    assert np.array_equal(matrix, np.stack([want[i] for i in ids]))
-
-
-@pytest.mark.asyncio
-async def test_snapshot_items_of_nothing_is_empty() -> None:
-    ids, matrix = await snapshot_items(cast('Any', VectorOS([])), FIELD)
-    assert ids == []
-    assert matrix.shape == (0, 0)
 
 
 @pytest.mark.asyncio

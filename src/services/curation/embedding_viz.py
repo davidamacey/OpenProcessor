@@ -218,13 +218,13 @@ async def _fetch_pool(
         return ids, embeddings
 
     # Remaining branch: scope is 'residual' (the only other value start_job accepts).
+    from src.config.project_context import current_project_id
+    from src.db.session import async_session_factory, project_tx
     from src.services.curation.clustering.residual_fetch import fetch_residual_embeddings
 
-    ids, embeddings = await fetch_residual_embeddings(
-        opensearch,
-        field=embedding_field,
-        extra_must=[{'bool': {'must_not': [{'term': {'test_holdout': True}}]}}],
-    )
+    project = current_project_id()
+    async with async_session_factory()() as session, project_tx(session, project):
+        ids, embeddings = await fetch_residual_embeddings(session, project, exclude_holdout=True)
     ids, embeddings = _subsample(ids, embeddings, max_n)
     return ids, embeddings
 

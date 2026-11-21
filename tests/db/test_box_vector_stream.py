@@ -136,14 +136,47 @@ def test_under_another_projects_scope_nothing_arrives(search_world: World) -> No
     assert _read(new_project(), search_world) == []
 
 
-def test_the_statement_holds_no_sort_and_probes_box_state_by_index(
-    pg: PgDatabase, search_world: World
+PLAN_BOXES = 100_000
+
+
+@pytest.fixture
+def big_world(pg: PgDatabase) -> World:
+    """About 100,000 boxes, a vector for four in five, analysed; the planner's settings untouched.
+    Every vector is the same constant: the plan depends on the row counts, not the values."""
+    import _vector_world as vw
+    from _item_read_support import seed_items
+
+    from src.domain.embedding_spaces import Target
+
+    project = vw.new_project()
+    item_space, box_space = vw._space(project, Target.ITEM), vw._space(project, Target.BOX)
+    dim = int(box_space.dim)
+    constant = (
+        f'CAST(CAST(array(SELECT 0.5::real FROM generate_series(1, {dim})) AS vector({dim})) '
+        f'AS halfvec({dim}))'
+    )
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        seed_items(conn, project, PLAN_BOXES)
+        vw._seed_boxes(conn, project)
+        conn.execute(
+            f'INSERT INTO {box_space.vector_table} (subject_key, project_id, input_rev, embedding) '
+            f'SELECT box_key, project_id, 0, {constant} FROM box_state WHERE box_key % 5 <> 0'
+        )
+        for table in (box_space.vector_table, 'item_state', 'items', 'box_state'):
+            conn.execute(f'ANALYZE {table}')
+    return vw.World(project, item_space, box_space, dim)
+
+
+def test_the_statement_at_100k_boxes_holds_no_sort_and_no_scan_of_the_vector_table(
+    pg: PgDatabase, big_world: World
 ) -> None:
-    sql = box_stream_sql(search_world.box_space.vector_table, where='')
+    sql = box_stream_sql(big_world.box_space.vector_table, where='')
     inner = sql[len('COPY (') : sql.rindex(') TO STDOUT')]
     statement, values = client_side(
-        inner, {'stream_project': search_world.project, 'stream_states': ['accepted']}
+        inner, {'stream_project': big_world.project, 'stream_states': ['accepted']}
     )
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         plan = '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {statement}', values).fetchall())
     assert 'Sort' not in plan, plan
+    table = big_world.box_space.vector_table.split('.', 1)[1]
+    assert f'Seq Scan on {table}' not in plan, plan

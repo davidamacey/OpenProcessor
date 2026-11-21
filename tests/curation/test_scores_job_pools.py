@@ -28,8 +28,9 @@ Two things are exercised here:
 from __future__ import annotations
 
 import uuid
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pytest
@@ -37,6 +38,10 @@ import pytest
 from curation.jobs_a.ctx import FakeCtx
 from src.services.curation.item_scores import job as scores_job
 from src.services.curation.item_scores.base import ScoreResult
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
 
 
 # =============================================================================
@@ -124,9 +129,9 @@ async def test_probe_scored_pool_includes_machine_labeled_excludes_gated() -> No
     """A machine-labeled probe-scored item (the exact case the residual
     pool drops) must be IN the probe_scored pool; validated/excluded/
     holdout items must be OUT."""
-    from src.services.curation.clustering.residual_fetch import CONFIDENT_CLASS_SOURCES
+    from src.domain.ingest_class_sources import confident_class_sources
 
-    machine_label_source = next(iter(CONFIDENT_CLASS_SOURCES))
+    machine_label_source = next(iter(sorted(confident_class_sources())))
     docs = {
         'machine_labeled': _probe_item(class_source=machine_label_source),
         'plain_probe_scored': _probe_item(),
@@ -198,7 +203,8 @@ async def _run_with_spies(
         lambda name, **kwargs: spies[name],
     )
 
-    async def _fake_residual(client, **kwargs):
+    async def _fake_residual(session, project, **kwargs):
+        assert kwargs == {'exclude_holdout': True}
         if fail_residual_fetch:
             raise AssertionError('fetch_residual_embeddings must not be called')
         assert residual_pool is not None
@@ -221,6 +227,12 @@ async def _run_with_spies(
     monkeypatch.setattr(scores_job, '_fetch_probe_scored_ids', _fake_probe_ids)
 
     ctx = FakeCtx(uuid.uuid4(), uuid.uuid4(), {'scorers': scorer_names})
+
+    @asynccontextmanager
+    async def _no_session() -> AsyncIterator[object]:
+        yield object()
+
+    ctx.session = _no_session
     return await scores_job.run_scoring_job(ctx, cast('Any', object()), scorer_names)
 
 

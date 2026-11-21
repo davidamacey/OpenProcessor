@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import time
 import uuid
+from typing import TYPE_CHECKING
 
 from src.config.advisory_locks import CLUSTER_REFRESH
 from src.config.cluster_profile import DEFAULT_REFRESH_INTERVAL_S, REFRESH_INTERVAL_ENV
@@ -22,7 +23,10 @@ from src.config.queue import TaskQueues
 from src.config.region_state import RegionStatus
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
+from src.db.queries.cluster_pool import residual_pool_where
 from src.db.repos import worker_liveness
+from src.db.repos.embedding_spaces import get_primary_space
+from src.db.repos.vector_search import count_filtered
 from src.db.session import async_session_factory, deployment_tx, project_tx
 from src.domain.embedding_spaces import Target
 from src.services.clustering.job import load_profile, start_run
@@ -36,7 +40,6 @@ from src.services.clustering.refresh_schedule import (
     step,
 )
 from src.services.curation.assist_loop import service as assist_loop
-from src.services.curation.clustering.pool_snapshot import item_pool_query
 from src.services.curation.ingest_policy_store import get_ingest_policy
 from src.services.curation.policy_doc_store import PolicyConflictError
 from src.services.embedding_spaces.resolve import embedding_space
@@ -55,6 +58,10 @@ from src.services.periodic.runner import (
 )
 
 
+if TYPE_CHECKING:
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+
 logger = get_logger(__name__)
 
 REQUESTER = 'beat'
@@ -62,6 +69,7 @@ TARGET = 'item'
 KIND = 'cluster_run'
 _FINISHED_PARTITION = frozenset({'ready', 'discarded'})
 _UNFINISHED = (RegionStatus.PENDING_DETECTION, RegionStatus.PENDING_VERIFICATION)
+POOL_COUNT_CAP = 100_000_000
 
 
 def refresh_interval_s() -> int:
@@ -74,14 +82,32 @@ async def _consumer_live() -> bool:
         return await worker_liveness.live_consumers(session, TaskQueues.CLUSTER) > 0
 
 
+async def _pool_size(session: AsyncSession, project: uuid.UUID) -> int:
+    """The items the next run would fit: the residual pool of the primary item space."""
+    space = await get_primary_space(session, project, Target.ITEM)
+    if space is None:
+        return 0
+    pool = residual_pool_where(exclude_holdout=False)
+    return await count_filtered(
+        session,
+        project,
+        target=Target.ITEM,
+        table=space.vector_table,
+        where=pool.where,
+        params=pool.params,
+        cap=POOL_COUNT_CAP,
+    )
+
+
 async def _pool_facts(
-    shared: TickOpenSearch, vector_field: str, settle_s: int
+    shared: TickOpenSearch, project: uuid.UUID, settle_s: int
 ) -> tuple[int, int, bool]:
     """``(pool size, items waiting for the region stage, any image ingested within settle_s)``."""
     from src.config import get_region_fields
 
     client = await shared.get()
-    pool = await client.count(index=items_index(), body={'query': item_pool_query(vector_field)})
+    async with async_session_factory()() as session, project_tx(session, project):
+        pool_size = await _pool_size(session, project)
     waiting = await client.count(
         index=items_index(),
         body={'query': {'terms': {get_region_fields().status: list(_UNFINISHED)}}},
@@ -98,7 +124,7 @@ async def _pool_facts(
             'query': {'range': {'indexed_at': {'gte': f'now-{settle_s}s'}}},
         },
     )
-    return int(pool['count']), int(waiting['count']), int(recent['hits']['total']['value']) > 0
+    return pool_size, int(waiting['count']), int(recent['hits']['total']['value']) > 0
 
 
 async def _loop_live() -> bool:
@@ -199,7 +225,7 @@ async def _refresh(project: TickProject, shared: TickOpenSearch, now: float, set
         profile, _pin = await load_profile(session, project.id, TARGET, space.vector_field)
     state = await load_refresh_state()
     sched = _clock(state)
-    count, unfinished, recent = await _pool_facts(shared, space.vector_field, settle_s)
+    count, unfinished, recent = await _pool_facts(shared, project.id, settle_s)
     action = step(
         sched,
         Observation(
