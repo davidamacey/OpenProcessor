@@ -1,8 +1,8 @@
 # Plate text: reader, confident tier and the burst vote (run R7)
 
-Status: registered 19 November 2026, before anything was scored. Public half scored 20 November 2026 (this file); set P pending.
+Status: registered 19 November 2026, before anything was scored. Public half scored 20 November 2026 (this file); set P parked by the owner on 21 November 2026 (no GPU window).
 
-Decision: interim, set P pending: on the public test half both dedicated readers clear the reader bar over today's reader (+13.5 and +14.4 points, intervals above 0); the final reader decision needs the set P half; the confident tier is not shown on the public set (45 of 222 test plates confident at the dev-fitted cut, 44 right, lower bound 0.88); the vote is not measured.
+Decision (owner, 21 November 2026): plate boxes are read by `fast-plate-ocr` `cct-s-v2-global-model` (401 of 444 public plates exact, 90.3%, +14.2 points over today's reader, interval +10.4 to +18.0); PP-OCR stays the reader of text over the whole image. The set P half is parked until a GPU window: its tooling and its bars are merged and nothing on set P was scored. The confident tier is not shown (45 of 222 test plates confident, lower bound 0.88) and the vote is not measured.
 
 ## Question
 
