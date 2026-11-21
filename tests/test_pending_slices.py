@@ -14,7 +14,7 @@ LIST = Path(__file__).with_name('pending_slices.txt')
 # the lanes of chapter 2 that own a pending id (INTERFACE section 10.3); S1a-ii is the first to go
 SLICES = {
     'S1a-ii', 'S2a-i', 'S2a-ii', 'S2b', 'S3', 'S4a', 'S4b', 'S5', 'S6a', 'S6c', 'S7a', 'S7b-i',
-    'S7b-ii', 'S8a-i', 'S8a-iii', 'S8b', 'S8d', 'LH',
+    'S7b-ii', 'S8a-i', 'S8a-ii', 'S8a-iii', 'S8b', 'S8d', 'LH',
 }  # fmt: skip
 
 
