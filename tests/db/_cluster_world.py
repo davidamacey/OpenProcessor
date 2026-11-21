@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import _storage_seed as seed
-from _research_seed import add_cluster, make_identity, make_partition
+from _research_seed import add_cluster, make_identity, make_partition, primary_field
 
 
 ITEM_STATE_COLUMNS = (
@@ -93,8 +93,8 @@ def seed_cluster_world(conn: Any, project: uuid.UUID) -> ClusterWorld:
     conn.execute(
         'INSERT INTO cluster_activations (project_id, target, level, embedding_field, '
         'serving_partition_id, pending_partition_id, updated_by) '
-        "VALUES (%s, 'item', 'class', 'f', %s, %s, 'test')",
-        (project, serving, pending),
+        "VALUES (%s, 'item', 'class', %s, %s, %s, 'test')",
+        (project, primary_field(conn, project), serving, pending),
     )
     return ClusterWorld(project, items, clusters, serving, pending)
 

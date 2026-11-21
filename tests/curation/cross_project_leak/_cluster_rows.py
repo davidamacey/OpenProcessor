@@ -13,7 +13,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 import psycopg
-from db._research_seed import add_cluster, make_partition
+from db._research_seed import add_cluster, make_partition, primary_field
 
 from curation.cross_project_leak._constants import SLUGS, cluster_uid, crop_wire_id
 
@@ -81,6 +81,6 @@ def serve_clusters(conninfo: str, records: Mapping[str, Any]) -> None:
         for project, part in parts.items():
             conn.execute(
                 'INSERT INTO cluster_activations (project_id, target, level, embedding_field, '
-                "serving_partition_id, updated_by) VALUES (%s, 'item', 'class', 'f', %s, 'test')",
-                (project, part),
+                "serving_partition_id, updated_by) VALUES (%s, 'item', 'class', %s, %s, 'test')",
+                (project, primary_field(conn, project), part),
             )

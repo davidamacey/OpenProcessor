@@ -22,7 +22,7 @@ from typing import TYPE_CHECKING, Any
 import psycopg
 import pytest
 from _item_read_support import seed_items
-from _research_seed import make_partition
+from _research_seed import make_partition, primary_field
 from _vector_world import _seed_boxes, new_project
 
 from src.db.repos import region_cluster_reads as reads
@@ -68,8 +68,8 @@ def served(pg: PgDatabase):
             )
         conn.execute(
             'INSERT INTO cluster_activations (project_id, target, level, embedding_field, '
-            "serving_partition_id, updated_by) VALUES (%s, 'region_box', 'class', 'f', %s, 'test')",
-            (project, partition),
+            "serving_partition_id, updated_by) VALUES (%s, 'region_box', 'class', %s, %s, 'test')",
+            (project, primary_field(conn, project, 'box'), partition),
         )
         for table in ('cluster_memberships', 'box_state', 'item_state'):
             conn.execute(f'ANALYZE {table}')

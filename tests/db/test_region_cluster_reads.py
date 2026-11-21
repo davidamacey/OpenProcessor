@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _research_seed import add_cluster, make_identity, make_partition
+from _research_seed import add_cluster, make_identity, make_partition, primary_field
 
 from src.db.repos import region_cluster_reads as reads
 from src.db.session import async_session_factory, project_tx
@@ -96,8 +96,8 @@ def _seed(pg: PgDatabase, world: World) -> tuple[uuid.UUID, uuid.UUID]:
         )
         conn.execute(
             'INSERT INTO cluster_activations (project_id, target, level, embedding_field, '
-            "serving_partition_id, updated_by) VALUES (%s, 'region_box', 'class', 'f', %s, 'test')",
-            (project, part),
+            "serving_partition_id, updated_by) VALUES (%s, 'region_box', 'class', %s, %s, 'test')",
+            (project, primary_field(conn, project, 'box'), part),
         )
     return uid_a, uid_b
 

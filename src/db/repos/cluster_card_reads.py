@@ -50,7 +50,8 @@ _SERVING = text(
     'SELECT a.serving_partition_id, COALESCE(a.pending_partition_id = a.serving_partition_id, false) '
     'FROM cluster_activations a '
     "WHERE a.project_id = :p AND a.target = 'item' AND a.level = 'class' "
-    'AND a.serving_partition_id IS NOT NULL ORDER BY a.updated_at DESC LIMIT 1'
+    'AND a.embedding_field = (SELECT sp.vector_field FROM embedding_spaces sp '
+    "WHERE sp.project_id = :p AND sp.target = 'item' AND sp.role = 'primary')"
 )
 
 _CARD_ROWS = text(

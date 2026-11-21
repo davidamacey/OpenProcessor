@@ -26,7 +26,10 @@ if TYPE_CHECKING:
 
 
 _SERVING = text(
-    "SELECT serving_partition_id FROM cluster_activations WHERE project_id = :p AND target = 'region_box'"
+    'SELECT a.serving_partition_id FROM cluster_activations a '
+    "WHERE a.project_id = :p AND a.target = 'region_box' AND a.level = 'class' "
+    'AND a.embedding_field = (SELECT sp.vector_field FROM embedding_spaces sp '
+    "WHERE sp.project_id = :p AND sp.target = 'box' AND sp.role = 'primary')"
 )
 
 _FROM = (

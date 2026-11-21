@@ -17,7 +17,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import psycopg
 import pytest
-from _research_seed import make_partition, make_project
+from _research_seed import make_partition, make_project, primary_field
 from sqlalchemy.dialects import postgresql
 
 from src.db.queries.item_filter import FilterScope, visibility_clauses
@@ -66,8 +66,8 @@ def seeded(pg):
         )
         conn.execute(
             'INSERT INTO cluster_activations (project_id, target, level, embedding_field, '
-            "serving_partition_id, updated_by) VALUES (%s, 'item', 'class', 'f', %s, 'test')",
-            (project, partition),
+            "serving_partition_id, updated_by) VALUES (%s, 'item', 'class', %s, %s, 'test')",
+            (project, primary_field(conn, project), partition),
         )
         conn.execute(
             'INSERT INTO sum_cluster_card (partition_id, project_id, cluster_uid, n_all, n_live, '
