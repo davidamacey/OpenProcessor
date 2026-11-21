@@ -9,6 +9,7 @@ names is asserted by its columns in the plan text, not by a name the migration p
 from __future__ import annotations
 
 import asyncio
+import functools
 import uuid
 
 import psycopg
@@ -27,6 +28,7 @@ from src.db.queries.item_filter import FilterScope, item_filter_sql, visibility_
 from src.db.queries.item_filter.core import PENDING_REVIEW
 from src.db.queries.keyset import CursorState
 from src.db.queries.totals import count_items, estimate_matches
+from src.db.repos import item_reads as item_reads_module
 from src.db.repos.item_reads import locate_rows, object_sort, read_item_page
 from src.db.session import async_session_factory, project_tx
 from src.domain.item_filter import ItemFilter
@@ -226,13 +228,18 @@ def test_a_guarded_page_and_a_capped_count_use_an_index(plan_db) -> None:
     ids=['head', 'deep'],
 )
 def test_locate_reads_the_item_by_its_unique_key_and_the_rank_on_the_sort_index(
-    plan_db, offset: int, before: Total
+    plan_db, offset: int, before: Total, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The rank count walks ``ix_item_state_updated`` from the item toward the head and stops at the
     cap: for the head item it reads nothing, for one deep in the list it reads ``TOTAL_CAP + 1``
     entries (an unordered count planned a Seq Scan, the row comparison being estimated at half the
     table)."""
     conn, project = plan_db
+    # this proves the plan and the rank, not the 50 ms latency (a busy host cancels the count and
+    # answers "unknown"; test_totals_rule covers that answer): give the rank count a large budget
+    monkeypatch.setattr(
+        item_reads_module, 'count_items', functools.partial(count_items, budget_ms=120_000)
+    )
     crop = conn.execute(
         'SELECT crop_id FROM item_state WHERE project_id = %s ORDER BY updated_at DESC, crop_id DESC '
         'OFFSET %s LIMIT 1',
