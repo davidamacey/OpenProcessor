@@ -199,24 +199,6 @@ def import_region_verdict(
     ]
 
 
-def combine_label(
-    view: ItemView, *, job_id: str, class_name: str, class_id_hint: int | None, op_id: str
-) -> list[ClaimDraft]:
-    """A class a project combine copies onto an item (ranked like an import's)."""
-    return [
-        _import_class_set(
-            view,
-            class_name=class_name,
-            class_id_hint=class_id_hint,
-            via='combine',
-            detector_version=job_id,
-            actor_kind=ActorKind.COMBINE,
-            actor=f'combine:{job_id}',
-            op_id=op_id,
-        )
-    ]
-
-
 def combine_conflict(
     view: ItemView,
     *,

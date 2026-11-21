@@ -62,7 +62,7 @@ def _machine_geometry(inp: ItemInputs) -> Box4 | None:
 def _geometry(live: Sequence[Claim]) -> tuple[Box4 | None, ActorKind | None]:
     """``(box, actor)`` of a deciding drawn or moved claim: layer 1, claims before machines."""
     box, claim = claim_geometry(live)
-    return box, None if claim is None else claim.actor_kind
+    return box, None if claim is None else claim.decider
 
 
 def _flag_exclusion(live: Sequence[Claim]) -> Claim | None:
@@ -85,7 +85,7 @@ def _needs_new_class(inp: ItemInputs, live: Sequence[Claim]) -> bool:
     # Q1: a person who labels the object has decided its class, so a later class_set of a person
     # clears the flag (today only resolving the new-class proposal does).
     return not any(
-        c.kind is ClaimKind.CLASS_SET and c.actor_kind is ActorKind.HUMAN and c.at > since
+        c.kind is ClaimKind.CLASS_SET and c.decider is ActorKind.HUMAN and c.at > since
         for c in live
     )
 
@@ -110,7 +110,7 @@ def _audit(inp: ItemInputs, live: Sequence[Claim]) -> tuple[bool, str | None]:
     later = [
         c
         for c in of_kinds(live, {ClaimKind.CLASS_SET})
-        if c.claim_id > sample.claim_id and c.actor_kind is ActorKind.HUMAN
+        if c.claim_id > sample.claim_id and c.decider is ActorKind.HUMAN
     ]
     last = max(later, key=lambda c: c.claim_id, default=None)
     label = getattr(sample.payload, 'label_name', None)
@@ -129,7 +129,11 @@ def _import_ids(inp: ItemInputs, live: Sequence[Claim]) -> tuple[str, ...]:
 
 
 def _combine_conflict(live: Sequence[Claim]) -> bool:
-    flag = _newest(live, ClaimKind.COMBINE_CONFLICT)
+    """A conflict claim (one that names origins) not answered by a later class claim. A merge record
+    (no origins, only merged origins) is not a conflict."""
+    flag = _newest(
+        [c for c in live if getattr(c.payload, 'origins', ())], ClaimKind.COMBINE_CONFLICT
+    )
     return flag is not None and not any(
         c.kind is ClaimKind.CLASS_SET and c.claim_id > flag.claim_id for c in live
     )
@@ -172,7 +176,7 @@ def _conflicts(inp: ItemInputs, split: Split, top_class: Claim | None) -> tuple[
     """Import or combine class claims that did not decide because a person's claim did (B2), or
     because the item was frozen into the holdout before they were made."""
     freeze = _newest(split.live, ClaimKind.HOLDOUT_FROZEN)
-    person_decides = top_class is not None and top_class.actor_kind is ActorKind.HUMAN
+    person_decides = top_class is not None and top_class.decider is ActorKind.HUMAN
     out: list[Conflict] = []
     for claim in of_kinds(split.live, {ClaimKind.CLASS_SET}):
         if claim.actor_kind is ActorKind.HUMAN or claim is top_class:
@@ -201,7 +205,7 @@ def fold_item(
     exclusion = _flag_exclusion(live)
     excluded = exclusion is not None
     excluded_reason = None if exclusion is None else _excluded_reason(exclusion)
-    excluded_by_human = exclusion is not None and exclusion.actor_kind is ActorKind.HUMAN
+    excluded_by_human = exclusion is not None and exclusion.decider is ActorKind.HUMAN
     deleted_by_human = excluded_by_human and excluded_reason == NOT_AN_OBJECT
 
     decision = decide_class(inp, split, registry, settings)

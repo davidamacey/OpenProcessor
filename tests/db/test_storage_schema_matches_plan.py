@@ -8,11 +8,14 @@ and the downgrade.
 
 from __future__ import annotations
 
+import uuid
 from typing import TYPE_CHECKING
 
 import _storage_plan as plan
+import _storage_seed as seed
 import psycopg
 import pytest
+from _research_seed import make_project
 from alembic import command
 
 from scripts.db import migrate
@@ -142,6 +145,28 @@ def test_the_existing_tables_gained_their_columns(catalog) -> None:
             (table, column),
         ).fetchone()
         assert found == ('YES',)
+
+
+def test_a_carried_decider_is_only_a_person_or_an_import_on_a_combine_claim(catalog) -> None:
+    """Revision 0017c: the column is nullable and its CHECK admits exactly the carried deciders."""
+    found = catalog.execute(
+        'SELECT is_nullable FROM information_schema.columns '
+        "WHERE table_name = 'claims' AND column_name = 'carried_actor_kind'"
+    ).fetchone()
+    assert found == ('YES',)
+    project = make_project(catalog, f'carried-{uuid.uuid4().hex[:8]}')
+    photo_key = seed.photo(catalog, project, 'p')
+    sql = (
+        'INSERT INTO claims (project_id, actor_kind, actor, kind, subject_kind, photo_key, '
+        'subject_crop_id, subject_bbox, subject_frame, carried_actor_kind) '
+        "VALUES (%s, %s, 'combine:job:src', 'excluded', 'item', %s, %s, '{0,0,1,1}', 1, %s)"
+    )
+    crop = seed.wire(project, 'c')
+    for actor, carried in (('combine', 'human'), ('combine', 'import'), ('combine', None)):
+        catalog.execute(sql, (project, actor, photo_key, crop, carried))
+    for actor, carried in (('human', 'human'), ('combine', 'combine'), ('import', 'import')):
+        with pytest.raises(psycopg.errors.CheckViolation):
+            catalog.execute(sql, (project, actor, photo_key, crop, carried))
 
 
 def test_the_vector_schema_exists_empty_and_the_application_role_cannot_create_in_it(

@@ -8,6 +8,7 @@ server answers is in the ``db`` tests of this change (pending the wave run).
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import struct
 import uuid
 from datetime import UTC, datetime
@@ -26,6 +27,7 @@ from src.db.repos import analysers, claims, items, photos, results, state, upser
 from src.db.repos.claim_rows import CLAIM_COLUMNS, claim_from_row, draft_row
 from src.db.repos.fold_load import load_item_inputs
 from src.domain import claim_builders
+from src.domain.claim_kinds import ActorKind
 from src.domain.claims import ClaimDraft, commit
 from src.domain.fold import fold_item
 from src.domain.fold_state import BoxState, FoldSettings
@@ -189,6 +191,21 @@ def test_a_claim_survives_its_row_up_to_the_float4_a_box_is_stored_in() -> None:
         if expected.subject.bbox is not None:
             assert loaded.subject.bbox == pytest.approx(expected.subject.bbox, abs=1e-6)
         assert loaded.withdraws_claim_id == expected.withdraws_claim_id
+
+
+def test_a_carried_decider_survives_its_row_and_a_plain_claim_stores_null() -> None:
+    (plain,) = claim_builders.exclude(_view(), reason='x', op_id=OP)
+    carried = dataclasses.replace(
+        plain, actor_kind=ActorKind.COMBINE, actor='combine:j:s', carried_actor_kind=ActorKind.HUMAN
+    )
+    assert draft_row(PROJECT, plain)['carried_actor_kind'] is None
+    stored = draft_row(PROJECT, carried)
+    assert stored['carried_actor_kind'] == 'human'
+    loaded = claim_from_row({**stored, 'claim_id': 1, 'at': T0})
+    assert (loaded.carried_actor_kind, loaded.decider) == (ActorKind.HUMAN, ActorKind.HUMAN)
+    assert claim_from_row({**draft_row(PROJECT, plain), 'claim_id': 1, 'at': T0}).decider is (
+        ActorKind.HUMAN
+    )
 
 
 def test_a_withdraw_row_has_no_photo_so_it_is_found_through_its_target() -> None:

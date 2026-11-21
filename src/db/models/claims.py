@@ -30,6 +30,7 @@ from src.domain.claim_kinds import ActorKind, SubjectKind
 
 ACTOR_KINDS = tuple(a.value for a in ActorKind)
 SUBJECT_KINDS = tuple(s.value for s in SubjectKind)
+CARRIED_ACTOR_KIND_CHECK = "carried_actor_kind IS NULL OR (actor_kind = 'combine' AND carried_actor_kind IN ('human', 'import'))"
 ERASURE_SUBJECT_KINDS = ('photo', 'person', 'project')
 ERASURE_STATES = ('running', 'done', 'failed')
 
@@ -98,6 +99,7 @@ class Claim(Base):
         ),
         fk_index('claims', 'project_id'),
         check('actor_kind', in_list('actor_kind', ACTOR_KINDS)),
+        check('carried_actor_kind', CARRIED_ACTOR_KIND_CHECK),
         check('subject_bbox', bbox_check('subject_bbox')),
         check('subject_machine_bbox', bbox_check('subject_machine_bbox')),
         check('withdraw_target', "(kind = 'withdraw') = (withdraws_claim_id IS NOT NULL)"),
@@ -141,6 +143,8 @@ class Claim(Base):
         BigInteger, ForeignKey('claims.claim_id', ondelete='CASCADE')
     )
     payload: Mapped[Any] = mapped_column(JSONB, server_default=EMPTY_OBJECT)
+    # revision 0017c: who decided a carried claim in its source project (a combine claim only)
+    carried_actor_kind: Mapped[str | None]
 
 
 class ErasureJob(Base):

@@ -16,10 +16,21 @@ from src.domain.claim_payloads import PAYLOAD_MODELS, Box4, Payload
 
 
 _CHECK_TIME = datetime(1970, 1, 1, tzinfo=UTC)
+CARRIABLE_DECIDERS = frozenset({ActorKind.HUMAN, ActorKind.IMPORT})
+"""The deciders a combine can carry from a source (the ``claims.carried_actor_kind`` CHECK): a
+source claim of the combine's own is carried with no decider, as the combine's."""
 
 
 class ClaimError(ValueError):
     """A claim that cannot be a row (a writer's bug; the row is never written)."""
+
+
+def _check_carried(actor_kind: ActorKind, carried: ActorKind | None) -> None:
+    if carried is None:
+        return
+    if actor_kind is not ActorKind.COMBINE or carried not in CARRIABLE_DECIDERS:
+        msg = f'a {actor_kind.value} claim cannot carry the decider {carried.value}'
+        raise ClaimError(msg)
 
 
 @dataclass(frozen=True)
@@ -66,6 +77,9 @@ class Claim:
     subject: Subject
     payload: Payload
     withdraws_claim_id: int | None = None
+    carried_actor_kind: ActorKind | None = None
+    """Who decided it in the source project, on a combine claim that carries a source decision
+    (D-H); ``None`` on every other claim."""
 
     def __post_init__(self) -> None:
         info = KINDS[self.kind]
@@ -78,15 +92,22 @@ class Claim:
         if (self.kind is ClaimKind.WITHDRAW) != (self.withdraws_claim_id is not None):
             msg = 'a withdraw names the claim it withdraws, and only a withdraw does'
             raise ClaimError(msg)
+        _check_carried(self.actor_kind, self.carried_actor_kind)
+
+    @property
+    def decider(self) -> ActorKind:
+        """Who decided it: the carried decider of a combine claim, else its own actor kind."""
+        return self.carried_actor_kind or self.actor_kind
 
     @property
     def rank(self) -> int:
-        return actor_rank(self.actor_kind)
+        return actor_rank(self.decider)
 
     @property
-    def order(self) -> tuple[int, int]:
-        """Who made it before when: the sort key of every layer's deciding claim (B2)."""
-        return (self.rank, self.claim_id)
+    def order(self) -> tuple[int, bool, int]:
+        """Who made it before when: the sort key of every layer's deciding claim (B2). Within one
+        rank a person acting in this project beats a decision carried in from another."""
+        return (self.rank, self.actor_kind is ActorKind.HUMAN, self.claim_id)
 
     @property
     def import_id(self) -> str | None:
@@ -108,20 +129,11 @@ class ClaimDraft:
     subject: Subject
     payload: Payload
     withdraws_claim_id: int | None = None
+    carried_actor_kind: ActorKind | None = None
 
     def __post_init__(self) -> None:
         # The same checks as a stored claim: a draft that could not be a row never leaves a builder.
-        Claim(
-            0,
-            _CHECK_TIME,
-            self.actor_kind,
-            self.actor,
-            self.op_id,
-            self.kind,
-            self.subject,
-            self.payload,
-            self.withdraws_claim_id,
-        )
+        commit(self, claim_id=0, at=_CHECK_TIME)
 
 
 def commit(draft: ClaimDraft, *, claim_id: int, at: datetime) -> Claim:
@@ -136,6 +148,7 @@ def commit(draft: ClaimDraft, *, claim_id: int, at: datetime) -> Claim:
         draft.subject,
         draft.payload,
         draft.withdraws_claim_id,
+        draft.carried_actor_kind,
     )
 
 

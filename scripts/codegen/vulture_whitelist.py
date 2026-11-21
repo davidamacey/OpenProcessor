@@ -146,7 +146,12 @@ _.move_to_cluster  # human write path builders: wired by storage steps 2 to 4; e
 _.probe_dismiss  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
 _.unlabel  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
 _.vlm_dismiss  # human write path builders: wired by storage steps 2 to 4; entry removed by that lane
-_.combine_label  # import and combine claim builders: wired by storage steps 2 to 4; entry removed by that lane
+_.carry_item_claims  # src/domain/claim_builders_combine.py, a source item's claims for the target: first caller lane S7a-3b (chapter 2); entry removed by that lane
+_.carry_class_onto  # src/domain/claim_builders_combine.py, a source class claim onto a merged item: first caller lane S7a-3b (chapter 2); entry removed by that lane
+_.combine_merge_record  # src/domain/claim_builders_combine.py, the record of a merge: first caller lane S7a-3b (chapter 2); entry removed by that lane
+_.combine_holdout_freeze  # src/domain/claim_builders_combine.py, a freeze the combine writes itself: first caller lane S7a-3b (chapter 2); entry removed by that lane
+_.combine_region_box  # src/domain/claim_builders_combine.py, a box claim of the combine: first caller lane S7a-3b (chapter 2); entry removed by that lane
+_.combine_standalone_item  # src/domain/claim_builders_combine.py, a standalone item of the combine: first caller lane S7a-3b (chapter 2); entry removed by that lane
 _.import_box  # import and combine claim builders: wired by storage steps 2 to 4; entry removed by that lane
 _.import_item  # import and combine claim builders: wired by storage steps 2 to 4; entry removed by that lane
 _.DEFAULT_PRECEDENCE  # the machine class precedence order: wired by storage steps 2 to 4; entry removed by that lane

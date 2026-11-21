@@ -203,7 +203,7 @@ def _from_claim(claim: Claim, registry: RegistrySnapshot) -> ClassDecision:
     ref = registry.resolve(payload.class_name, payload.class_id_hint)
     return ClassDecision(
         ref,
-        HUMAN_CLASS_SOURCE if claim.actor_kind is ActorKind.HUMAN else LABEL_IMPORT_CLASS_SOURCE,
+        HUMAN_CLASS_SOURCE if claim.decider is ActorKind.HUMAN else LABEL_IMPORT_CLASS_SOURCE,
         label_source=payload.label_source,
         validated=ref is not None,
         unresolved=ref is None,
