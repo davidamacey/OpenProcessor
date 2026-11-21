@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from dataclasses import dataclass
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 from unittest.mock import AsyncMock
 
@@ -13,12 +14,7 @@ from fastapi.testclient import TestClient
 from curation.seen_fakes import BOX, T0, seen
 from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
 from src.domain.results import DetectionResult
-from src.services.curation.detector_adoption import (
-    AdoptionStart,
-    DetectorCensus,
-    adoptable_query,
-    plan_adoption,
-)
+from src.services.curation.detector_adoption import DetectorCensus, plan_adoption
 from src.services.curation.label_ops.adopt_merge import adoption_builder
 
 
@@ -105,78 +101,100 @@ def test_adoption_leaves_a_classed_locked_or_unknown_item_alone() -> None:
     assert _adopt(None).empty
 
 
-def test_the_query_leaves_out_classed_validated_excluded_and_holdout_items() -> None:
-    query = adoptable_query()['bool']
-    assert {'exists': {'field': 'detector_class_name'}} in query['filter']
-    assert {'exists': {'field': 'class_id'}} in query['must_not']
-    for flag in ('class_validated', 'class_excluded', 'test_holdout'):
-        assert {'term': {flag: True}} in query['must_not']
-
-
 URL = '/curation/projects/default/label_ops/adopt_detector'
+PROJECT = uuid.uuid4()
+
+# what the detector named and what became of it: three adoptable, then one item for each way an item is
+# kept out (a class, a person's validation, an exclusion, the holdout) and one with no detector label
+ITEMS = [
+    {'detector_class_name': 'car'},
+    {'detector_class_name': 'car'},
+    {'detector_class_name': 'zebra'},
+    {'detector_class_name': 'car', 'class_id': 1},
+    {'detector_class_name': 'car', 'class_validated': True},
+    {'detector_class_name': 'car', 'excluded': True},
+    {'detector_class_name': 'car', 'holdout': True},
+    {'detector_class_name': None},
+]
+DETECTOR_NAMES = ['car', 'okapi', 'zebra']  # okapi: every item that carries it already has a class
 
 
-def _client(monkeypatch: pytest.MonkeyPatch, started: AdoptionStart | None = None) -> TestClient:
+def _client(monkeypatch: pytest.MonkeyPatch) -> tuple[TestClient, Any, list[dict[str, Any]]]:
     from _curation_app import mount_curation_routers
 
-    from src.core.db_session import get_db
-    from src.routers.curation import (
-        _common,
-        _raw_opensearch_dep,
-        label_ops as router_module,
-        router as curation_router,
-    )
+    from curation.sqlite_record import bind, make_db
+    from src.routers.curation import _common, label_ops as router_module, router as curation_router
+    from src.services.curation import detector_adoption as service
 
     registry = _Registry(_Entry(1, 'car'))
-    census = DetectorCensus({'car': 2, 'zebra': 1}, {'car': 2, 'zebra': 1})
-    monkeypatch.setattr(router_module, 'detector_census', AsyncMock(return_value=census))
-    monkeypatch.setattr(router_module, 'start_adoption', AsyncMock(return_value=started))
-    monkeypatch.setattr(router_module, 'current_project_id', lambda: uuid.uuid4())
+    db = make_db(ITEMS, project=PROJECT)
+    monkeypatch.setattr(router_module, 'current_project_id', lambda: PROJECT)
+    monkeypatch.setattr(service, 'detector_names', AsyncMock(return_value=DETECTOR_NAMES))
+    monkeypatch.setattr(
+        service,
+        'ensure_detector_classes',
+        AsyncMock(
+            side_effect=lambda names: {slug: (20 + n, name) for n, (slug, name) in enumerate(names)}
+        ),
+    )
+    queued: list[dict[str, Any]] = []
+
+    async def start(*_args: Any, **kwargs: Any) -> Any:
+        queued.append(kwargs)
+        return uuid.uuid4(), SimpleNamespace(id=uuid.uuid4())
+
+    monkeypatch.setattr(service.label_op_record, 'start', start)
 
     class _Snapshot:
         async def snapshot(self) -> Any:
             return registry
 
-    async def no_database() -> Any:
-        yield None
-
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: object()
     app.dependency_overrides[_common._registry_dep] = lambda: _Snapshot()
-    app.dependency_overrides[get_db] = no_database
-    return TestClient(app)
+    bind(app, monkeypatch, db, router_module, service)
+    return TestClient(app), db, queued
 
 
-def test_a_dry_run_reports_the_plan_and_starts_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
-    from src.routers.curation import label_ops as router_module
-
-    resp = _client(monkeypatch).post(URL, json={})
+def test_a_dry_run_counts_the_adoptable_items_of_the_record(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, _db, queued = _client(monkeypatch)
+    resp = client.post(URL, json={})
     assert resp.status_code == 200, resp.text
     body = resp.json()
     assert body['dry_run'] is True
-    assert (body['items'], body['classes_to_create'], body['op_id']) == (3, ['zebra'], None)
-    router_module.start_adoption.assert_not_awaited()  # type: ignore[attr-defined]
+    # car: two adoptable (the classed, validated, excluded and held-out ones never count); zebra: one
+    assert body['items'] == 3
+    # okapi and zebra have no registry class yet
+    assert body['classes_to_create'] == ['okapi', 'zebra']
+    assert (body['blocked'], body['op_id']) == ([], None)
+    assert queued == []
 
 
-def test_a_real_run_queues_the_operation(monkeypatch: pytest.MonkeyPatch) -> None:
-    op_id, job_id = uuid.uuid4(), uuid.uuid4()
-    plan = plan_adoption(
-        DetectorCensus({'car': 2, 'zebra': 1}, {'car': 2, 'zebra': 1}),
-        cast('Any', _Registry(_Entry(1, 'car')).classes),
-    )
-    started = AdoptionStart(plan, ('zebra',), op_id, job_id, 0)
-    resp = _client(monkeypatch, started).post(URL, json={'dry_run': False})
+def test_a_real_run_queues_the_operation_with_the_adoptable_ids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    client, db, queued = _client(monkeypatch)
+    resp = client.post(URL, json={'dry_run': False})
     assert resp.status_code == 202, resp.text
-    assert resp.json()['op_id'] == str(op_id)
-    assert resp.json()['job_id'] == str(job_id)
-    assert resp.json()['classes_to_create'] == ['zebra']
+    body = resp.json()
+    assert body['op_id'] is not None
+    assert body['job_id'] is not None
+    assert body['classes_to_create'] == ['okapi', 'zebra']
+    [call] = queued
+    adoptable = {
+        r[0] for r in db.execute('SELECT crop_id FROM item_state WHERE item_key IN (1, 2, 3)')
+    }
+    assert set(call['ids']) == adoptable
+    assert call['op'].selected == 3
+    assert body['remaining'] == 0
 
 
 def test_a_real_run_with_nothing_to_label_queues_no_job(monkeypatch: pytest.MonkeyPatch) -> None:
-    plan = plan_adoption(DetectorCensus({}, {}), cast('Any', _Registry().classes))
-    resp = _client(monkeypatch, AdoptionStart(plan, (), None, None, 0)).post(
-        URL, json={'dry_run': False}
-    )
+    client, db, queued = _client(monkeypatch)
+    db.execute('UPDATE item_state SET class_id = 1')
+    resp = client.post(URL, json={'dry_run': False})
     assert resp.status_code == 200, resp.text
     assert (resp.json()['op_id'], resp.json()['job_id']) == (None, None)
+    assert queued == []

@@ -10,8 +10,7 @@ here, once, so the action runs on exactly the ids a dry run counted.
 
 from __future__ import annotations
 
-import random
-from typing import TYPE_CHECKING, Any, Self
+from typing import TYPE_CHECKING, Self
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -32,7 +31,6 @@ from src.domain.item_filter import MAX_SELECTION_IDS, ItemFilter
 if TYPE_CHECKING:
     import uuid
 
-    from opensearchpy import AsyncOpenSearch
     from sqlalchemy.ext.asyncio import AsyncSession
 
 
@@ -42,7 +40,6 @@ Also the most items one label operation can have written."""
 # A filter that matches more than this cannot be capped or sampled here: narrow it.
 MAX_SELECTION_SCAN = 500_000
 SCAN_BUDGET_MS = 2000
-_PAGE = 5000
 
 
 class SelectionError(ValueError):
@@ -78,61 +75,6 @@ class ItemSelection(BaseModel):
             msg = 'an empty filter selects every item; set a filter field or a limit'
             raise ValueError(msg)
         return self
-
-
-async def _scan(
-    opensearch: AsyncOpenSearch, query: dict[str, Any], index: str
-) -> list[tuple[str, float]]:
-    """``(crop_id, area)`` of every match, ``crop_id`` order, bounded."""
-    out: list[tuple[str, float]] = []
-    cursor: list[Any] | None = None
-    while True:
-        body: dict[str, Any] = {
-            'size': _PAGE,
-            '_source': ['crop_area_norm'],
-            'query': query,
-            'sort': [{'crop_id': 'asc'}],
-        }
-        if cursor is not None:
-            body['search_after'] = cursor
-        hits = ((await opensearch.search(index=index, body=body)).get('hits') or {}).get(
-            'hits'
-        ) or []
-        if not hits:
-            break
-        out.extend(
-            (h['_id'], float((h.get('_source') or {}).get('crop_area_norm') or 0.0)) for h in hits
-        )
-        if len(out) > MAX_SELECTION_SCAN:
-            msg = f'the filter matches more than {MAX_SELECTION_SCAN} items; narrow it'
-            raise SelectionError(msg)
-        cursor = hits[-1].get('sort')
-        if cursor is None or len(hits) < _PAGE:
-            break
-    return out
-
-
-async def resolve_ids(
-    opensearch: AsyncOpenSearch,
-    query: dict[str, Any],
-    *,
-    index: str,
-    limit: int | None = None,
-    sample: Sample | None = None,
-    seed: int = 0,
-) -> list[str]:
-    """The ids ``query`` matches, capped by ``limit`` (``largest`` boxes, a
-    seeded ``random`` draw, else the first in ``crop_id`` order). A draw is
-    returned sorted; ``largest`` keeps its largest-first order."""
-    found = await _scan(opensearch, query, index)
-    if limit is not None and len(found) > limit:
-        if sample == 'random':
-            found = sorted(random.Random(seed).sample(found, limit))
-        elif sample == 'largest':
-            found = sorted(found, key=lambda r: (-r[1], r[0]))[:limit]
-        else:
-            found = found[:limit]
-    return [crop_id for crop_id, _ in found]
 
 
 async def selection_where(
@@ -205,7 +147,6 @@ __all__ = [
     'SCAN_BUDGET_MS',
     'ItemSelection',
     'SelectionError',
-    'resolve_ids',
     'resolve_selection',
     'selection_where',
 ]

@@ -13,10 +13,17 @@ import json
 import re
 import sqlite3
 import uuid
+from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.db.models.item_state import ItemStateRow
+
+
+if TYPE_CHECKING:
+    from collections.abc import AsyncIterator
+
+    import pytest
 
 
 COLUMNS = [c.name for c in ItemStateRow.__table__.columns]
@@ -30,18 +37,20 @@ def to_sqlite(sql: str, params: dict[str, Any]) -> tuple[str, dict[str, Any]]:
 
 
 def make_db(
-    rows: list[dict[str, Any]], classes: dict[int, str] | None = None
+    rows: list[dict[str, Any]],
+    classes: dict[int, str] | None = None,
+    project: uuid.UUID | str = 'p',
 ) -> sqlite3.Connection:
     """A database with ``item_state`` (every column of the model, ``None`` unless a row sets it) and
-    ``project_classes`` (``class_id`` to ``name``) for the project ``'p'``."""
-    db = sqlite3.connect(':memory:')
+    ``project_classes`` (``class_id`` to ``name``) for ``project``."""
+    db = sqlite3.connect(':memory:', check_same_thread=False)
     db.execute(f'CREATE TABLE item_state ({", ".join(COLUMNS)})')
     db.execute('CREATE TABLE project_classes (project_id, class_id, name)')
     for n, row in enumerate(rows, start=1):
         full = dict.fromkeys(COLUMNS)
         full.update(
             item_key=n,
-            project_id='p',
+            project_id=str(project),
             crop_id=uuid.uuid4().hex,
             class_validated=False,
             excluded=False,
@@ -53,7 +62,10 @@ def make_db(
             f'INSERT INTO item_state VALUES ({", ".join("?" * len(COLUMNS))})',
             [full[c] for c in COLUMNS],
         )
-    db.executemany("INSERT INTO project_classes VALUES ('p', ?, ?)", list((classes or {}).items()))
+    db.executemany(
+        'INSERT INTO project_classes VALUES (?, ?, ?)',
+        [(str(project), class_id, name) for class_id, name in (classes or {}).items()],
+    )
     return db
 
 
@@ -110,3 +122,31 @@ def _scalar(value: Any) -> Any:
 
 def _out(name: str, value: Any) -> Any:
     return uuid.UUID(value) if name == 'crop_id' and isinstance(value, str) else value
+
+
+@asynccontextmanager
+async def _project_tx(session: Any, _project: Any) -> AsyncIterator[Any]:
+    yield session
+
+
+def passthrough_tx(monkeypatch: pytest.MonkeyPatch, *modules: Any) -> None:
+    """``project_tx`` of each of ``modules`` yields the session it is given (there is no database)."""
+    for module in modules:
+        monkeypatch.setattr(module, 'project_tx', _project_tx)
+
+
+def bind(
+    app: Any, monkeypatch: pytest.MonkeyPatch, db: sqlite3.Connection, *modules: Any
+) -> SqliteSession:
+    """Give a curation test app a request session that answers from ``db``; ``project_tx`` of each of
+    ``modules`` (the router and service modules under test) passes the session through."""
+    from src.core.db_session import get_db
+
+    session = SqliteSession(db)
+
+    async def request_session() -> AsyncIterator[SqliteSession]:
+        yield session
+
+    app.dependency_overrides[get_db] = request_session
+    passthrough_tx(monkeypatch, *modules)
+    return session

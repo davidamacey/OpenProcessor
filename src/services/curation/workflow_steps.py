@@ -350,7 +350,6 @@ def class_facts(
 async def gather_facts(
     session: AsyncSession,
     project: uuid.UUID,
-    opensearch: Any,
     classes: list[Any],
     counts: ClassCounts,
 ) -> WorkflowFacts:
@@ -359,8 +358,9 @@ async def gather_facts(
     ]
     async with project_tx(session, project):
         probe_scored = await has_probe_predictions(session, project)
+        census = await detector_census(session, project)
     audit_pending = await has_pending_audit(session, project)
-    plan = plan_adoption(await detector_census(opensearch), classes)
+    plan = plan_adoption(census, classes)
     async with project_tx(session, project):
         totals = await photo_totals(session, project)
         unchecked = (await tab_totals(session, project, ['check_machine'], include_test=False))[
