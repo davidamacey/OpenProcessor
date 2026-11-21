@@ -248,7 +248,10 @@ def test_filters_reach_the_search(client):
     assert resp.json()['items'] == []  # the hit scores 0.9, below min_score
 
 
-def test_a_filter_that_has_not_moved_is_400(client):
+def test_a_filter_that_has_not_moved_is_400(client, monkeypatch):
+    from src.db.queries.item_filter.registry import PENDING
+
+    monkeypatch.setitem(PENDING, 'projections', ('viz_box',))  # a family held back by its lane
     resp = _post(client, _image(), params={'viz_box': '0,0,1,1'})
     assert resp.status_code == 400
     assert 'viz_box' in resp.text

@@ -53,7 +53,6 @@ ABSOLUTE_PATH_HELPER_BASELINE = {
     'routers/curation/config_test.py',
     'routers/curation/images.py',
     'services/curation/image_serving.py',
-    'services/curation/probe_predictions.py',
     'services/curation/semantic_search_image.py',
 }
 ABSOLUTE_PATH_HELPERS = re.compile(r'\b(?:resolve_safe_path|resolve_crop_root)\b')

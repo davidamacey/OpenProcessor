@@ -30,7 +30,7 @@ from src.utils.timeutil import now_iso
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
+    from src.db.session import OpenSession
 
 
 UNIQUENESS_VERSION = 'v1'
@@ -59,7 +59,7 @@ def compute_uniqueness(
     k: int = DEFAULT_KNN_K,
     nprobe: int = DEFAULT_NPROBE,
 ) -> np.ndarray:
-    """Pure math core — no OpenSearch, no persisted store. Testable directly.
+    """Pure math core — no store. Testable directly.
 
     Args:
         embeddings: ``(n, d)`` float32, unit-norm (dot == cosine).
@@ -156,27 +156,19 @@ class UniquenessScorer:
         ids: list[str],
         embeddings: np.ndarray,
         *,
-        opensearch: AsyncOpenSearch | None = None,  # noqa: ARG002 - protocol uniformity
+        open_session: OpenSession | None = None,  # noqa: ARG002 - protocol uniformity
         progress: Any = None,  # noqa: ARG002 - protocol uniformity
     ) -> ScoreResult:
         centroids = await self._load_centroids()
         scores = compute_uniqueness(embeddings, centroids, k=_knn_k(), nprobe=_nprobe())
         now = now_iso()
-        fields: dict[str, dict[str, Any]] = {
-            crop_id: {
-                'uniqueness_score': float(scores[i]),
-                'uniqueness_method': 'ivf_knn_cosine',
-                'uniqueness_version': self.version,
-                'uniqueness_scored_at': now,
-            }
-            for i, crop_id in enumerate(ids)
-        }
+        by_crop = {crop_id: float(scores[i]) for i, crop_id in enumerate(ids)}
         return ScoreResult(
             scorer=self.name,
             version=self.version,
             scored_at=now,
-            fields=fields,
-            n_scored=len(fields),
+            scores=by_crop,
+            n_scored=len(by_crop),
             extra={'k': _knn_k(), 'nprobe': _nprobe()},
         )
 

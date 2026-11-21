@@ -1,6 +1,6 @@
 """CLI safety-default guard for ``scripts/curation/backfill_scores.py``.
 
-The script can write new fields onto all 347,837 the configured items index's docs
+The script can write a score for every item of the project
 if run unbounded — ``--dry-run`` must be the default so an operator has to
 explicitly opt into `--apply` rather than trip a full-corpus write by
 omission. Loaded via ``importlib`` (the ``scripts/`` tree isn't a package)

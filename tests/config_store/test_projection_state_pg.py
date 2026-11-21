@@ -55,18 +55,26 @@ async def test_the_reducer_bytes_go_through_the_storage_seam(pg_env, storage_roo
     assert umap_state.load_reducer(state_id='current_cuml') is None
 
 
+async def _load_run_metadata() -> dict:
+    from src.db.session import async_session_factory, project_tx
+
+    project_id = await bound_project_id()
+    async with async_session_factory()() as session, project_tx(session, project_id):
+        return await embedding_viz_read._load_run_metadata(session, project_id)
+
+
 @pytest.mark.asyncio
 async def test_a_fit_writes_the_view_state_and_the_viz_read_serves_the_same_shape(
     pg_env, storage_root
 ) -> None:
     with pytest.raises(embedding_viz_read.ProjectionNotBuiltError):
-        await embedding_viz_read._load_run_metadata()
+        await _load_run_metadata()
     umap_state.save_reducer({'fitted': True}, state_id=embedding_viz.VIZ_REDUCER_STATE_ID)
     fitted_at = dt.datetime(2026, 5, 1, 12, tzinfo=dt.UTC).isoformat()
     await embedding_viz._save_run_metadata(
         scope='all', cluster_uid=None, n_points=7, fitted_at=fitted_at
     )
-    meta = await embedding_viz_read._load_run_metadata()
+    meta = await _load_run_metadata()
     assert meta == {
         'projection_version': embedding_viz.VIZ_PROJECTION_VERSION,
         'scope': 'all',

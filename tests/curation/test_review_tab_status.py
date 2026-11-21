@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
+from src.db.queries.item_filter import FilterNotMovedError
 from src.domain.list_totals import Total
 from src.services.curation import review_listing, review_tab_status as rts
 from src.services.curation.review_filters import ReviewFilters
@@ -67,14 +68,13 @@ async def test_a_queue_of_an_unmoved_family_is_unavailable_and_never_zero(
     monkeypatch.setattr(review_listing, 'project_tx', project_tx)
     monkeypatch.setattr(review_listing, 'resolve_scope', resolve_scope)
     monkeypatch.setattr(review_listing, 'list_total', list_total)
-    real = review_listing.item_filter_sql
-    monkeypatch.setattr(
-        review_listing,
-        'item_filter_sql',
-        lambda f, scope, extra=(): (
-            real(f, scope, extra=extra) if f.review_tab == 'disagreements' else 'TRUE'
-        ),
-    )
+
+    def filter_sql(f: Any, _scope: Any, extra: Any = ()) -> Any:
+        if f.review_tab == 'disagreements':
+            raise FilterNotMovedError('open_vocab', ('open_vocab_set',))  # a family still held back
+        return 'TRUE'
+
+    monkeypatch.setattr(review_listing, 'item_filter_sql', filter_sql)
 
     found = await review_listing.review_tab_totals(
         cast('AsyncSession', SimpleNamespace()),

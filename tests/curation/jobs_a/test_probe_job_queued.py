@@ -82,8 +82,10 @@ async def test_the_run_calls_the_inference_with_the_params_and_claims_the_gpu(
     job = await start(project, gpu='0', resume=True)
     calls = []
 
-    async def inference(model_path, opensearch, **kw):
+    async def inference(model_path, open_session, project_id, **kw):
         calls.append((model_path, kw))
+        assert project_id == project
+        assert open_session == ctx.session
         return 7
 
     claim, release = AsyncMock(return_value=['GPU-a']), AsyncMock()
@@ -92,7 +94,7 @@ async def test_the_run_calls_the_inference_with_the_params_and_claims_the_gpu(
     monkeypatch.setattr(probe_job, 'release_cards', release)
     ctx = FakeCtx(project, job.id, job.params)
 
-    result = await probe_job.run_probe(ctx, object())
+    result = await probe_job.run_probe(ctx)
 
     assert result == {'updated_count': 7, 'cancelled': False}
     [(path, kw)] = calls
@@ -119,7 +121,7 @@ async def test_a_probe_without_a_gpu_claims_and_releases_nothing(
     monkeypatch.setattr(probe_job, 'claim_cards', claim)
     monkeypatch.setattr(probe_job, 'release_cards', release)
 
-    await probe_job.run_probe(FakeCtx(project, job.id, job.params), object())
+    await probe_job.run_probe(FakeCtx(project, job.id, job.params))
 
     claim.assert_not_called()
     release.assert_not_called()
@@ -141,7 +143,7 @@ async def test_the_gpu_is_released_when_the_inference_fails(
     monkeypatch.setattr(probe_job, 'release_cards', release)
     ctx = FakeCtx(project, job.id, job.params)
     with pytest.raises(RuntimeError, match='boom'):
-        await probe_job.run_probe(ctx, object())
+        await probe_job.run_probe(ctx)
     release.assert_awaited_once_with(ctx)
 
 
@@ -159,7 +161,7 @@ async def test_a_claim_the_arbiter_does_not_confirm_fails_the_run_before_any_inf
     monkeypatch.setattr(probe_job, 'release_cards', release)
 
     with pytest.raises(GpuBusyError):
-        await probe_job.run_probe(FakeCtx(project, job.id, job.params), object())
+        await probe_job.run_probe(FakeCtx(project, job.id, job.params))
 
     inference.assert_not_called()
     release.assert_awaited_once()
@@ -188,7 +190,7 @@ async def test_the_claim_names_the_cards_at_the_container_positions_of_the_host_
     monkeypatch.setattr(probe_job, 'claim_cards', claim)
     monkeypatch.setattr(probe_job, 'release_cards', AsyncMock())
     ctx = FakeCtx(project, job.id, job.params)
-    await probe_job.run_probe(ctx, object())
+    await probe_job.run_probe(ctx)
     assert claim.await_args is not None
     [find] = claim.await_args.args[1:]
 

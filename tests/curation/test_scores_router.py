@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 @pytest.fixture
 def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from src.core.db_session import get_db
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     monkeypatch.setenv('OP_SCORES_ENABLED', '1')
     monkeypatch.setattr(
@@ -25,23 +25,17 @@ def app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     )
     monkeypatch.setattr('src.routers.curation.scores.current_project_id', lambda: 'project-id')
 
-    fake_os = AsyncMock()
-    fake_os.count = AsyncMock(return_value={'count': 0})
-
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
 
     async def no_database():
         yield None
 
     app.dependency_overrides[get_db] = no_database
 
-    client = TestClient(app)
-    client.fake_os = fake_os  # type: ignore[attr-defined]
-    return client
+    return TestClient(app)
 
 
 def _job_seam(monkeypatch: pytest.MonkeyPatch, latest) -> AsyncMock:
@@ -125,15 +119,24 @@ def test_disabled_when_flag_off_400(
     assert 'disabled' in r.json()['detail']
 
 
-def test_coverage_reports_per_field_counts(app_client: TestClient) -> None:
-    async def _count(index, body):
-        query = body['query']
-        if 'exists' not in query:
-            return {'count': 100}  # total-crops count (match_all)
-        field = query['exists']['field']
-        return {'count': 7} if field == 'uniqueness_score' else {'count': 3}
+def test_coverage_reports_per_kind_counts_from_the_record(
+    app_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import asynccontextmanager
 
-    app_client.fake_os.count = AsyncMock(side_effect=_count)  # type: ignore[attr-defined]
+    @asynccontextmanager
+    async def tx(_session, _project):
+        yield
+
+    async def totals(_session, ids):
+        return {ids[0]: SimpleNamespace(items=100, holdout=5)}
+
+    async def counts(_session, _project):
+        return {'uniqueness': 7, 'mistakenness': 3}
+
+    monkeypatch.setattr('src.db.session.project_tx', tx)
+    monkeypatch.setattr('src.db.repos.project_counts.project_totals', totals)
+    monkeypatch.setattr('src.db.repos.score_reads.scored_counts', counts)
 
     r = app_client.get('/curation/projects/default/scores/coverage')
     assert r.status_code == 200
@@ -142,7 +145,36 @@ def test_coverage_reports_per_field_counts(app_client: TestClient) -> None:
     assert coverage['uniqueness']['n_scored'] == 7
     assert coverage['uniqueness']['field'] == 'uniqueness_score'
     assert coverage['uniqueness']['total'] == 100
+    assert coverage['uniqueness']['pct'] == 7.0
     assert coverage['mistakenness']['n_scored'] == 3
+
+
+def test_coverage_of_an_empty_project_is_zero_not_a_division(
+    app_client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def tx(_session, _project):
+        yield
+
+    async def totals(_session, ids):
+        return {ids[0]: SimpleNamespace(items=0, holdout=0)}
+
+    async def counts(_session, _project):
+        return {}
+
+    monkeypatch.setattr('src.db.session.project_tx', tx)
+    monkeypatch.setattr('src.db.repos.project_counts.project_totals', totals)
+    monkeypatch.setattr('src.db.repos.score_reads.scored_counts', counts)
+
+    coverage = app_client.get('/curation/projects/default/scores/coverage').json()['coverage']
+    assert coverage['uniqueness'] == {
+        'field': 'uniqueness_score',
+        'n_scored': 0,
+        'total': 0,
+        'pct': 0.0,
+    }
 
 
 if __name__ == '__main__':

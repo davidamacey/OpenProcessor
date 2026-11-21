@@ -16,15 +16,12 @@ lives in ``TestShouldClassifyHoldoutGuard`` above; a label-import
 lookup-query check targets a module this codebase doesn't wire up. Two
 one-off-migration-script checks (``cleanup_low_conf_classifier_labels``
 / class-id-realign) target operator tooling not present here;
-their live equivalents on this tree are the two ``must_not`` clauses in
-``src/services/curation/probe_predictions.py``'s
-``run_probe_inference``/``build_uncertainty_queue``, which is what those
-two restored tests assert against instead.
+their live equivalent on this tree is the holdout clause of the probe's candidate query
+(``score_reads``), which the restored test asserts against instead.
 """
 
 from __future__ import annotations
 
-from pathlib import Path
 from unittest.mock import AsyncMock
 
 import pytest
@@ -178,44 +175,11 @@ class TestAutomatedClassWritersExcludeTestHoldout:
     real query-building code (not a re-derived literal) so breaking the
     guard in the source actually fails the test."""
 
-    @pytest.mark.asyncio
-    async def test_probe_inference_query_excludes_holdout(self) -> None:
-        import src.services.curation.probe_predictions as probe_mod
+    def test_probe_candidate_query_excludes_holdout(self) -> None:
+        from src.db.repos import score_reads
 
-        fake_os = AsyncMock()
-        fake_os.search = AsyncMock(return_value={'hits': {'hits': []}, '_scroll_id': None})
-
-        with pytest.MonkeyPatch.context() as mp:
-            mp.setattr(
-                probe_mod,
-                '_build_predictor',
-                lambda *_a, **_kw: (lambda _crop: (None, 0.0, 0.0, 0.0), 'v0'),
-            )
-            processed = await probe_mod.run_probe_inference(
-                model_path=Path('unused.onnx'),
-                opensearch=fake_os,
-            )
-
-        assert processed == 0
-        assert fake_os.search.await_args is not None
-        query = fake_os.search.await_args.kwargs['body']['query']
-        must_not = query['bool']['must_not']
-        assert {'term': {'test_holdout': True}} in must_not
-
-    @pytest.mark.asyncio
-    async def test_uncertainty_queue_count_query_excludes_holdout(self) -> None:
-        import src.services.curation.probe_predictions as probe_mod
-
-        fake_os = AsyncMock()
-        fake_os.count = AsyncMock(return_value={'count': 0})
-
-        result = await probe_mod.build_uncertainty_queue(fake_os, percent=5.0)
-
-        assert result == []
-        assert fake_os.count.await_args is not None
-        body = fake_os.count.await_args.kwargs['body']
-        must_not = body['query']['bool']['must_not']
-        assert {'term': {'test_holdout': True}} in must_not
+        assert 'NOT s.holdout' in score_reads._CANDIDATES
+        assert 'NOT s.holdout' in score_reads._COUNT_CANDIDATES
 
     def test_vlm_label_batch_selection_skips_holdout_locked_and_excluded_items(self) -> None:
         """``vlm_label_batch`` names crops by explicit id (no query to filter), so the holdout guard

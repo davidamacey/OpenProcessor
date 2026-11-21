@@ -139,7 +139,10 @@ def test_search_text_no_hits_returns_empty(app_client: _Client):
     }
 
 
-def test_search_text_a_filter_that_has_not_moved_is_400(app_client: _Client):
+def test_search_text_a_filter_that_has_not_moved_is_400(app_client: _Client, monkeypatch):
+    from src.db.queries.item_filter.registry import PENDING
+
+    monkeypatch.setitem(PENDING, 'projections', ('viz_box',))  # a family held back by its lane
     resp = app_client.get(TEXT, params={'q': 'truck', 'viz_box': '0,0,1,1'})
     assert resp.status_code == 400
     assert 'viz_box' in resp.text

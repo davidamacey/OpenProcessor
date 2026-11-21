@@ -162,7 +162,7 @@ def test_a_family_that_has_not_moved_to_the_record_refuses_the_scope() -> None:
     from src.domain.item_filter import ItemFilter
     from src.services.curation.selection.scope import pool_scope
 
-    unmoved = ItemFilter(viz_box=(0.0, 0.0, 1.0, 1.0))
+    unmoved = ItemFilter(open_vocab_set='run')
     with pytest.raises(FilterNotMovedError):
         pool_scope(item_filter=unmoved, review_tab=None, cluster_uid=None)
 
@@ -468,9 +468,14 @@ def test_select_diverse_disabled_400(
     assert 'disabled' in r.json()['detail']
 
 
-def test_select_diverse_unmoved_filter_family_400(select_app_client: _Client) -> None:
+def test_select_diverse_unmoved_filter_family_400(
+    select_app_client: _Client, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """A tab or a cluster is a filter family that reads the record only once it has moved there:
     until then the scope is refused, never answered without the predicate."""
+    from src.db.queries.item_filter.registry import PENDING
+
+    monkeypatch.setitem(PENDING, 'projections', ('viz_box',))  # a family held back by its lane
     r = select_app_client.post(
         '/curation/projects/default/select/diverse',
         json={'k': 5, 'scope': {'item_filter': {'viz_box': [0.0, 0.0, 1.0, 1.0]}}},

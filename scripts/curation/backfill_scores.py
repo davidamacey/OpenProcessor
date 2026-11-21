@@ -6,10 +6,10 @@ Thin CLI wrapper over ``src.services.curation.item_scores.job`` — same
 argparse + ``--dry-run`` + ``--limit`` conventions as other offline backfill
 scripts, but delegates the actual fetch/score/write to the item_scores job
 runner so the CLI path and the ``POST /curation/scores/compute`` API path
-share identical logic (single embedding fetch, per-scorer bulk writes,
-``test_holdout`` exclusion).
+share identical logic (single embedding fetch, per-scorer ``item_scores`` writes,
+holdout exclusion).
 
-Resumable: every scorer overwrites its own fields on the items it processes
+Resumable: every scorer overwrites its own scores on the items it processes
 (version-stamped — see ``ScoreResult.version``); there is no partial-item
 skip logic because each scorer's math
 depends on the *whole* residual pool's geometry (k-NN neighbours, IVF
@@ -42,11 +42,8 @@ if str(_REPO_ROOT) not in sys.path:
 
 from src.db.engine import run_with_engine
 from src.services.curation.item_scores import available_scorers
-from src.services.projects.guard import make_script_opensearch
 from src.services.projects.script_binding import add_project_argument, bind_script_project
 
-
-DEFAULT_OPENSEARCH = os.environ.get('OPENSEARCH_URL', 'http://opensearch:9200')
 
 logging.basicConfig(
     level=logging.INFO,
@@ -78,50 +75,42 @@ async def _async_main(args: argparse.Namespace) -> int:
         print('  test_holdout=true items are always excluded (see item_scores.job docstring)')
         return 0
 
-    client = make_script_opensearch([args.opensearch_url], use_ssl=False, timeout=600)
-    try:
-        from src.config.curation_accessors import get_curation_config
-        from src.config.curation_roles import IndexRole, index_name
-        from src.config.project_context import current_project_id
-        from src.db.session import async_session_factory, project_tx
-        from src.services.curation.clustering import residual_fetch
-        from src.services.curation.item_scores import get_scorer
-        from src.services.curation.item_scores.job import bulk_write_result
+    from src.config.project_context import current_project_id
+    from src.db.session import project_sessions
+    from src.services.curation.clustering import residual_fetch
+    from src.services.curation.item_scores import get_scorer
+    from src.services.curation.item_scores.job import write_scores
 
-        project = current_project_id()
-        async with async_session_factory()() as session, project_tx(session, project):
-            ids, embeddings = await residual_fetch.fetch_residual_embeddings(
-                session, project, exclude_holdout=True
-            )
-        if args.limit is not None:
-            ids, embeddings = ids[: args.limit], embeddings[: args.limit]
-        logger.info('fetched %d residual item embeddings', len(ids))
+    project = current_project_id()
+    open_session = project_sessions(project)
+    async with open_session() as session:
+        ids, embeddings = await residual_fetch.fetch_residual_embeddings(
+            session, project, exclude_holdout=True
+        )
+    if args.limit is not None:
+        ids, embeddings = ids[: args.limit], embeddings[: args.limit]
+    logger.info('fetched %d residual item embeddings', len(ids))
 
-        for name in requested:
-            scorer = get_scorer(name)
-            result = await scorer.score(ids, embeddings, opensearch=client)
-            refused = await bulk_write_result(client, result)
-            logger.info(
-                'scorer=%s n_scored=%d refused=%d extra=%s',
-                name,
-                result.n_scored,
-                refused,
-                result.extra,
-            )
+    for name in requested:
+        scorer = get_scorer(name)
+        result = await scorer.score(ids, embeddings, open_session=open_session)
+        missing = await write_scores(open_session, project, result)
+        logger.info(
+            'scorer=%s n_scored=%d missing=%d extra=%s',
+            name,
+            result.n_scored,
+            missing,
+            result.extra,
+        )
 
-        index = index_name(get_curation_config(), IndexRole.ITEMS)
-        await client.indices.refresh(index=index)
-        print(f'\nbackfilled scores for {len(ids):,} residual items: {requested}')
-        return 0
-    finally:
-        await client.close()
+    print(f'\nbackfilled scores for {len(ids):,} residual items: {requested}')
+    return 0
 
 
 def main() -> int:
     p = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
-    p.add_argument('--opensearch-url', default=DEFAULT_OPENSEARCH)
     p.add_argument(
         '--scorers',
         default=None,

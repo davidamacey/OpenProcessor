@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from contextlib import asynccontextmanager
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 import pytest
@@ -86,8 +86,8 @@ class FakeScorer:
     def __init__(self, name):
         self.name = name
 
-    async def score(self, ids, _embeddings, *, opensearch):
-        return SimpleNamespace(fields={i: {'s': 1} for i in ids}, n_scored=len(ids), extra={})
+    async def score(self, ids, _embeddings, *, open_session):
+        return SimpleNamespace(scores=dict.fromkeys(ids, 1.0), n_scored=len(ids), extra={})
 
 
 @pytest.mark.asyncio
@@ -98,21 +98,19 @@ async def test_the_scoring_run_scores_each_scorer_and_reports_progress(
     job = await start_scores(project)
     pools = {'residual': (['a', 'b', 'c'], np.zeros((3, 2), dtype=np.float32))}
 
-    async def build_pools(_ctx, _os, needed):
+    async def build_pools(_ctx, needed):
         assert needed == {'residual'}
         return pools
 
-    async def bulk(_os, result, **_k):
+    async def write(_open_session, _project, _result):
         return 0
 
     monkeypatch.setattr(scores, '_build_pools', build_pools)
-    monkeypatch.setattr(scores, 'bulk_write_result', bulk)
+    monkeypatch.setattr(scores, 'write_scores', write)
     monkeypatch.setattr('src.services.curation.item_scores.get_scorer', FakeScorer)
     ctx = FakeCtx(project, job.id, job.params)
 
-    result = await scores.run_scoring_job(
-        ctx, cast('Any', object()), ['uniqueness', 'mistakenness']
-    )
+    result = await scores.run_scoring_job(ctx, ['uniqueness', 'mistakenness'])
 
     assert sorted(result['results']) == ['mistakenness', 'uniqueness']
     assert result['results']['uniqueness']['n_scored'] == 3
@@ -127,19 +125,17 @@ async def test_a_cancel_between_scorers_stops_the_scoring_run(
     job = await start_scores(project)
     ctx = FakeCtx(project, job.id, job.params)
 
-    async def build_pools(_ctx, _os, _needed):
+    async def build_pools(_ctx, _needed):
         return {'residual': (['a'], np.zeros((1, 2), dtype=np.float32))}
 
-    async def bulk(_os, _result, **_k):
+    async def write(_open_session, _project, _result):
         ctx.cancel_now()  # the cancel arrives while the first scorer writes
         return 0
 
     monkeypatch.setattr(scores, '_build_pools', build_pools)
-    monkeypatch.setattr(scores, 'bulk_write_result', bulk)
+    monkeypatch.setattr(scores, 'write_scores', write)
     monkeypatch.setattr('src.services.curation.item_scores.get_scorer', FakeScorer)
-    result = await scores.run_scoring_job(
-        ctx, cast('Any', object()), ['uniqueness', 'mistakenness']
-    )
+    result = await scores.run_scoring_job(ctx, ['uniqueness', 'mistakenness'])
     assert list(result['results']) == ['uniqueness']
     assert result['cancelled'] is True
 
@@ -196,35 +192,29 @@ async def test_the_viz_run_fits_and_writes_through_the_existing_helpers(
     job = await start_viz(project)
     calls: list[str] = []
 
-    async def space(target):
-        return SimpleNamespace(vector_field='pe_embedding')
-
-    async def fetch(_os, *, scope, cluster_uid, max_n, embedding_field):
-        calls.append(f'fetch:{scope}:{max_n}:{embedding_field}')
+    async def fetch(_open_session, _project, *, scope, cluster_uid, max_n):
+        calls.append(f'fetch:{scope}:{max_n}')
         return ['a', 'b'], np.ones((2, 3), dtype=np.float32)
 
     async def fit(embeddings):
         calls.append('fit')
         return np.zeros((2, 2), dtype=np.float32), '2026-01-01T00:00:00+00:00'
 
-    async def write(_os, ids, xy):
+    async def write_points(_open_session, _project, ids, xy):
         calls.append('write')
         return len(ids)
 
     async def meta(**kw):
         calls.append(f'meta:{kw["n_points"]}')
 
-    monkeypatch.setattr(embedding_viz, 'embedding_space', space)
     monkeypatch.setattr(embedding_viz, '_fetch_pool', fetch)
     monkeypatch.setattr(embedding_viz, 'fit_projection', fit)
-    monkeypatch.setattr(embedding_viz, '_bulk_write_coordinates', write)
+    monkeypatch.setattr(embedding_viz, '_write_coordinates', write_points)
     monkeypatch.setattr(embedding_viz, '_save_run_metadata', meta)
 
-    result = await embedding_viz.run_projection_job(
-        FakeCtx(project, job.id, job.params), cast('Any', object())
-    )
+    result = await embedding_viz.run_projection_job(FakeCtx(project, job.id, job.params))
 
-    assert calls == ['fetch:residual:50:pe_embedding', 'fit', 'write', 'meta:2']
+    assert calls == ['fetch:residual:50', 'fit', 'write', 'meta:2']
     assert result == {
         'n_written': 2,
         'projection_version': embedding_viz.VIZ_PROJECTION_VERSION,
@@ -240,20 +230,16 @@ async def test_a_cancel_before_the_fit_skips_the_fit_and_the_write(
     ctx = FakeCtx(project, job.id, job.params)
     ctx.cancel_now()
 
-    async def space(target):
-        return SimpleNamespace(vector_field='pe_embedding')
-
     async def fetch(*_a, **_k):
         return ['a'], np.ones((1, 3), dtype=np.float32)
 
     async def never(*_a, **_k):
         raise AssertionError('a cancelled run must not fit or write')
 
-    monkeypatch.setattr(embedding_viz, 'embedding_space', space)
     monkeypatch.setattr(embedding_viz, '_fetch_pool', fetch)
     monkeypatch.setattr(embedding_viz, 'fit_projection', never)
-    monkeypatch.setattr(embedding_viz, '_bulk_write_coordinates', never)
-    assert await embedding_viz.run_projection_job(ctx, cast('Any', object())) == {'cancelled': True}
+    monkeypatch.setattr(embedding_viz, '_write_coordinates', never)
+    assert await embedding_viz.run_projection_job(ctx) == {'cancelled': True}
 
 
 @pytest.mark.asyncio

@@ -60,7 +60,12 @@ MAX_CLASS_BRANCHES = 16
 _DETECTION_JOIN = (
     'LEFT JOIN detections d ON d.item_key = s.item_key AND d.analyser_id = s.detector_analyser_id'
 )
-_SCORE_JOIN = 'LEFT JOIN item_scores sc ON sc.item_key = s.item_key AND sc.kind = :flt_score_kind'
+# the join names the project beside the key: the result tables' indexes lead with ``project_id``, and
+# the planner reads one only when the project is a condition on the joined table itself
+_SCORE_JOIN = (
+    'LEFT JOIN item_scores sc ON sc.item_key = s.item_key AND sc.kind = :flt_score_kind '
+    'AND sc.project_id = :flt_project'
+)
 # ``vlm_confidence`` is a text column, so ordering it would order its words (high, low, medium):
 # hard cases come first, an unrecorded or unknown value as the hardest.
 _VLM_CONFIDENCE_RANK = (
@@ -69,7 +74,9 @@ _VLM_CONFIDENCE_RANK = (
 # a missing detector confidence ranks below every real one (they lie in [0, 1]); a nullable key would
 # put every row without one after all rows with one, whatever their VLM rank
 _DETECTOR_CONFIDENCE_LAST = 'coalesce(s.detector_confidence, -1.0)'
-_PROBE_JOIN = 'LEFT JOIN probe_predictions pp ON pp.item_key = s.item_key'
+_PROBE_JOIN = (
+    'LEFT JOIN probe_predictions pp ON pp.item_key = s.item_key AND pp.project_id = :flt_project'
+)
 # P8: an item with a score in the serving partition. The planner may start from the membership
 # index X23 (``partition_id, score, subject_key``), or X22 when a cluster filter names clusters.
 _MEMBER_SCORE_JOIN = (

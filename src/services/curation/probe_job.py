@@ -1,4 +1,4 @@
-"""The queued probe job: :func:`run_probe_inference` over the whole items index.
+"""The queued probe job: :func:`run_probe_inference` over the project's items.
 
 ``POST /probe/run`` queues a ``probe`` job (one at a time per project); a Celery worker runs
 :func:`run_probe`. A requested GPU is claimed inside the worker: the job
@@ -88,12 +88,14 @@ def status_dict(view: JobView | None) -> dict[str, Any]:
     }
 
 
-async def run_probe(ctx: JobContext, opensearch: Any) -> dict[str, Any]:
-    """Execute the job: the existing probe inference, checking for a cancel once per page."""
+async def run_probe(ctx: JobContext) -> dict[str, Any]:
+    """Execute the job: the probe inference, checking for a cancel once per page."""
     from pathlib import Path
 
     from src.services.curation.probe_predictions import run_probe_inference
 
+    if ctx.project_id is None:
+        raise RuntimeError('the probe job needs a project')
     params = ctx.params
     gpu = params.get('gpu')
     try:
@@ -103,7 +105,8 @@ async def run_probe(ctx: JobContext, opensearch: Any) -> dict[str, Any]:
             await claim_cards(ctx, lambda session: gpu_devices.at_positions(session, positions))
         updated = await run_probe_inference(
             Path(params['model_path']),
-            opensearch,
+            ctx.session,
+            ctx.project_id,
             model_version=params['train_job_id'],
             architecture=params['architecture'],
             resume=bool(params['resume']),

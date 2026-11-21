@@ -190,7 +190,7 @@ async def test_an_unfiltered_map_counts_from_the_summary(monkeypatch: pytest.Mon
 async def test_a_filter_of_an_unmoved_family_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
     Recorder(monkeypatch)
     with pytest.raises(FilterNotMovedError):
-        await _cells('store', ItemFilter(viz_box=(0.0, 0.0, 1.0, 1.0)))
+        await _cells('store', ItemFilter(open_vocab_set='run'))
 
 
 @pytest.mark.asyncio

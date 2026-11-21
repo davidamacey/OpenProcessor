@@ -44,16 +44,14 @@ async def probe(ctx: JobContext) -> JobResult:
     from src.services.curation.probe_job import run_probe
 
     async with support.bound_project(ctx):
-        opensearch = await ctx.client('opensearch')
-        return JobResult(await run_probe(ctx, opensearch))
+        return JobResult(await run_probe(ctx))
 
 
 async def item_scores(ctx: JobContext) -> JobResult:
     from src.services.curation.item_scores.job import run_scoring_job
 
     async with support.bound_project(ctx):
-        opensearch = await ctx.client('opensearch')
-        return JobResult(await run_scoring_job(ctx, opensearch, list(ctx.params['scorers'])))
+        return JobResult(await run_scoring_job(ctx, list(ctx.params['scorers'])))
 
 
 async def selection(ctx: JobContext) -> JobResult:
@@ -67,7 +65,7 @@ async def embedding_viz(ctx: JobContext) -> JobResult:
     from src.services.curation.embedding_viz import run_projection_job
 
     async with support.bound_project(ctx):
-        return JobResult(await run_projection_job(ctx, await ctx.client('opensearch')))
+        return JobResult(await run_projection_job(ctx))
 
 
 async def label_op(ctx: JobContext) -> JobResult:
@@ -87,9 +85,9 @@ async def label_undo(ctx: JobContext) -> JobResult:
 register_job('reprocess', reprocess, client_factories=FACTORIES)
 OPENSEARCH_ONLY = {'opensearch': opensearch_client}
 register_job('assist_run', assist_run, client_factories=OPENSEARCH_ONLY)
-register_job('probe', probe, client_factories=OPENSEARCH_ONLY)
-register_job('item_scores', item_scores, client_factories=OPENSEARCH_ONLY)
+register_job('probe', probe)
+register_job('item_scores', item_scores)
 register_job('selection', selection, client_factories=OPENSEARCH_ONLY)
-register_job('embedding_viz', embedding_viz, client_factories=OPENSEARCH_ONLY)
+register_job('embedding_viz', embedding_viz)
 register_job('label_op', label_op)
 register_job('label_undo', label_undo)
