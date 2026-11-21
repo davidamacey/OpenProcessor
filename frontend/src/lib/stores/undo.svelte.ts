@@ -4,8 +4,7 @@
  * server as label operations (`'label_op'`, undone by operation id, so the same undo is in
  * the served Label history after a reload), discards and new-class resolves (`'label'`,
  * default, undone per crop through the class history), region writes (`'region'`, M6), VLM-suggestion dismissals
- * (`'vlm_dismiss'`, M6/V1 undo) and ignore / restore writes (`'exclude'`
- * / `'unexclude'`, the selection actions). One entry per confirmed write, however
+ * (`'vlm_dismiss'`, M6/V1 undo). Ignore and restore are label operations too (`'label_op'`). One entry per confirmed write, however
  * many crops it touched — a bulk label, a move, a batch region status
  * change, or a new-class-proposal resolve over N crops is ONE entry, so
  * one Z reverses the whole action. Calling code records what a confirmed
@@ -38,8 +37,6 @@ import {
   undoLabelBatch,
   undoProbeDismiss,
   undoVlmDismiss,
-  excludeCrops,
-  unexcludeCrops,
 } from '$lib/api_cropWrites';
 import { ApiError, apiErrorText } from '$lib/api_errors';
 import { onProjectChange } from '$lib/projectChange';
@@ -56,17 +53,6 @@ async function revertLabelOp(entry: UndoEntry): Promise<Crop[]> {
   return entry.crop_ids.length > 0 ? await getCropsByIds(entry.crop_ids) : [];
 }
 
-async function revertExclusion(entry: UndoEntry, kind: 'exclude' | 'unexclude') {
-  if (kind === 'exclude') await unexcludeCrops(entry.crop_ids);
-  else await excludeCrops(entry.crop_ids, 'ignore');
-  toastStore.success(
-    kind === 'exclude'
-      ? `Restored ${entry.crop_ids.length}.`
-      : `Ignored ${entry.crop_ids.length} again.`,
-  );
-  return [];
-}
-
 async function revertBatch(ids: string[], region: boolean): Promise<Crop[]> {
   const res = region ? await undoCropRegionBatch(ids) : await undoLabelBatch(ids);
   const parts = [`Reverted ${res.undone}.`];
@@ -81,7 +67,6 @@ async function revertBatch(ids: string[], region: boolean): Promise<Crop[]> {
 async function revertEntry(entry: UndoEntry): Promise<Crop[]> {
   const kind = entry.kind ?? 'label';
   if (kind === 'label_op') return revertLabelOp(entry);
-  if (kind === 'exclude' || kind === 'unexclude') return revertExclusion(entry, kind);
   if (kind === 'vlm_dismiss') {
     const crop = await undoVlmDismiss(entry.crop_ids[0]!);
     toastStore.success('VLM suggestion restored.');
@@ -184,14 +169,21 @@ class UndoStore {
   }
 
   /**
-   * A single or bulk relabel, or a move, recorded by the server as a label operation: Z
-   * undoes it by `opId` (queued as a job). `cropIds` are the items the request named, used only
-   * to show the restored items afterwards; a selection write has none and the page
-   * reloads instead. Skipped when the server queued nothing.
+   * A single or bulk relabel, a move, an ignore or a restore, recorded by the server as a label
+   * operation: Z undoes it by `opId` (queued as a job). `cropIds` are the items the request named,
+   * used only to show the restored items afterwards; a selection write has none and the page
+   * reloads instead. Skipped (null) when the server wrote nothing; otherwise the entry pushed.
    */
-  recordLabelOp(opId: string | null, cropIds: string[]): void {
-    if (opId === null) return;
-    this.push({ crop_ids: [...cropIds], at: Date.now(), kind: 'label_op', op_id: opId });
+  recordLabelOp(opId: string | null, cropIds: string[]): UndoEntry | null {
+    if (opId === null) return null;
+    const entry: UndoEntry = {
+      crop_ids: [...cropIds],
+      at: Date.now(),
+      kind: 'label_op',
+      op_id: opId,
+    };
+    this.push(entry);
+    return entry;
   }
 
   /**
@@ -203,21 +195,6 @@ class UndoStore {
   recordRegionWrites(updatedIds: string[]): void {
     if (updatedIds.length === 0) return;
     this.push({ crop_ids: [...updatedIds], at: Date.now(), kind: 'region' });
-  }
-
-  /**
-   * An "ignore" write (selection exclude): Z restores the served ids with
-   * `batch_unexclude`. Same served-ids rule as `recordWrites`.
-   */
-  recordExclusion(updatedIds: string[]): void {
-    if (updatedIds.length === 0) return;
-    this.push({ crop_ids: [...updatedIds], at: Date.now(), kind: 'exclude' });
-  }
-
-  /** A "restore" write (selection unexclude): Z ignores the ids again. */
-  recordUnexclusion(updatedIds: string[]): void {
-    if (updatedIds.length === 0) return;
-    this.push({ crop_ids: [...updatedIds], at: Date.now(), kind: 'unexclude' });
   }
 
   /** M6/V1: record a Reject-VLM (`vlm_dismiss`) as one undo entry. */
@@ -250,6 +227,25 @@ class UndoStore {
       toastStore.info('Nothing to undo.');
       return [];
     }
+    return this.revert(entry);
+  }
+
+  /**
+   * Undo one entry a screen recorded (the one `recordLabelOp` returned), wherever it sits in the
+   * stack: the stack is shared by every screen, so a screen that must undo its own last act
+   * never pops another screen's newer one. Toasts "Nothing to undo." and returns `[]` when the
+   * entry is no longer on the stack (Z undid it already).
+   */
+  async undoEntry(entry: UndoEntry): Promise<Crop[]> {
+    if (!this.stack.includes(entry as ScopedUndoEntry)) {
+      toastStore.info('Nothing to undo.');
+      return [];
+    }
+    this.remove([entry]);
+    return this.revert(entry);
+  }
+
+  private async revert(entry: UndoEntry): Promise<Crop[]> {
     if (entry.kind !== 'label_op' && entry.crop_ids.length === 0) {
       // A strict batch body 422s on an empty list; nothing to revert.
       toastStore.info('Nothing to undo.');

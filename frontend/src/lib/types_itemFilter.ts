@@ -193,6 +193,8 @@ export interface SelectionExcludeResult {
   unexcluded?: number;
   updated_ids: string[];
   errors: number;
+  /** The operation; undo it with `POST /label_ops/{op_id}/undo`. Null when nothing was written. */
+  op_id: string | null;
 }
 
 /** `VectorRefresh` on every region write: boxes embedded now, and boxes

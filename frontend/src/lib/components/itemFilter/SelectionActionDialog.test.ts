@@ -66,7 +66,12 @@ describe('SelectionActionDialog', () => {
   it("states the server's dry-run count and applies only after Apply", async () => {
     vi.mocked(batchExcludeSelection)
       .mockResolvedValueOnce({ dry_run: true, selected: 12 })
-      .mockResolvedValueOnce({ excluded: 12, updated_ids: ['a'], errors: 0 });
+      .mockResolvedValueOnce({
+        excluded: 12,
+        updated_ids: ['a'],
+        errors: 0,
+        op_id: 'op-12',
+      });
     const { controller, onapplied } = mountDialog();
     await controller.open('exclude');
     flushSync();

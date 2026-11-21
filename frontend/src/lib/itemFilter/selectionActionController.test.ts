@@ -60,10 +60,15 @@ describe('selectionActionController', () => {
     expect(c.confirmed).toBe(false);
   });
 
-  it('confirm repeats the same selection with dry_run false, and records exclude ids for Z', async () => {
+  it('confirm repeats the same selection with dry_run false, and records the operation for Z', async () => {
     vi.mocked(batchExcludeSelection)
       .mockResolvedValueOnce({ dry_run: true, selected: 2 })
-      .mockResolvedValueOnce({ excluded: 2, updated_ids: ['a', 'b'], errors: 0 });
+      .mockResolvedValueOnce({
+        excluded: 2,
+        updated_ids: ['a', 'b'],
+        errors: 0,
+        op_id: 'op-x',
+      });
     const c = make();
     await c.open('exclude');
     await c.confirm();
@@ -74,7 +79,8 @@ describe('selectionActionController', () => {
       expect.anything(),
     );
     expect(undoStore.stack).toHaveLength(1);
-    expect(undoStore.stack[0]).toMatchObject({ crop_ids: ['a', 'b'], kind: 'exclude' });
+    expect(undoStore.stack[0]).toMatchObject({ kind: 'label_op', op_id: 'op-x' });
+    expect(c.lastUndo).toBe(undoStore.stack[0]);
     expect(c.result?.summary).toContain('2');
   });
 
@@ -157,11 +163,17 @@ describe('selectionActionController', () => {
 
     vi.mocked(batchUnexcludeSelection)
       .mockResolvedValueOnce({ dry_run: true, selected: 1 })
-      .mockResolvedValueOnce({ unexcluded: 1, updated_ids: ['u'], errors: 0 });
+      .mockResolvedValueOnce({
+        unexcluded: 1,
+        updated_ids: ['u'],
+        errors: 0,
+        op_id: 'op-u',
+      });
     const un = make();
     await un.open('unexclude');
     await un.confirm();
-    expect(undoStore.stack.at(-1)).toMatchObject({ crop_ids: ['u'], kind: 'unexclude' });
+    expect(undoStore.stack.at(-1)).toMatchObject({ kind: 'label_op', op_id: 'op-u' });
+    expect(un.lastUndo).toBe(undoStore.stack.at(-1));
   });
 
   it('a served refusal is shown verbatim and nothing is written', async () => {
@@ -218,7 +230,12 @@ describe('selectionActionController', () => {
   it('the filter is snapshotted when the dialog opens, not re-read at confirm', async () => {
     vi.mocked(batchExcludeSelection)
       .mockResolvedValueOnce({ dry_run: true, selected: 2 })
-      .mockResolvedValueOnce({ excluded: 2, updated_ids: ['a', 'b'], errors: 0 });
+      .mockResolvedValueOnce({
+        excluded: 2,
+        updated_ids: ['a', 'b'],
+        errors: 0,
+        op_id: 'op-2',
+      });
     let live: ItemFilter = FILTER;
     const c = createSelectionActionController(() => ({ filter: live }));
     await c.open('exclude');

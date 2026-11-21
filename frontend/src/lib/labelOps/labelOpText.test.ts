@@ -53,32 +53,29 @@ describe('labelOpTitle', () => {
   });
 });
 
+const act = (kind: LabelOp['kind'], over: Partial<LabelOp> = {}): LabelOp =>
+  op({ ...over, kind });
+
 describe('the acts of leaving items out and putting them back', () => {
   it('uses the words of the Ignore and Restore acts', () => {
-    expect(labelOpTitle(op({ kind: 'exclude', class_name: null, count: 2 }))).toBe(
+    expect(labelOpTitle(act('exclude', { class_name: null, count: 2 }))).toBe(
       'Ignored 2 items',
     );
-    expect(labelOpTitle(op({ kind: 'unexclude', class_name: null, count: 1 }))).toBe(
+    expect(labelOpTitle(act('unexclude', { class_name: null, count: 1 }))).toBe(
       'Restored 1 item',
     );
-    expect(labelOpHeading(op({ kind: 'exclude' }))).toBe('Ignore');
-    expect(labelOpHeading(op({ kind: 'unexclude' }))).toBe('Restore');
-    expect(labelOpHeading(op({ kind: 'move' }))).toBe('Move');
+    expect(labelOpHeading(act('exclude'))).toBe('Ignore');
+    expect(labelOpHeading(act('unexclude'))).toBe('Restore');
+    expect(labelOpHeading(act('move'))).toBe('Move');
   });
   it('counts items still in effect, not still labeled', () => {
-    expect(labelOpStillLabel(op({ kind: 'exclude' }))).toBe('still in effect');
+    expect(labelOpStillLabel(act('exclude'))).toBe('still in effect');
     expect(labelOpStillLabel(op({}))).toBe('still labeled');
   });
   it('names the served reason unless it is the plain Ignore', () => {
-    const left = op({
-      kind: 'exclude',
-      reason: 'left_out_of_training',
-      label_source: null,
-    });
+    const left = act('exclude', { reason: 'left_out_of_training', label_source: null });
     expect(labelOpSubtitle(left)).toContain('reason: Left out of training');
-    expect(labelOpSubtitle(op({ kind: 'exclude', reason: 'ignore' }))).not.toContain(
-      'reason',
-    );
+    expect(labelOpSubtitle(act('exclude', { reason: 'ignore' }))).not.toContain('reason');
   });
 });
 

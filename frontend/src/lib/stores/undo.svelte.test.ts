@@ -8,7 +8,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { undoStore } from './undo.svelte';
 import { toastStore } from './toast.svelte';
 import { API_PREFIX, setScopedPrefix } from '$lib/api';
+import { undoLabelOpToEnd } from '$lib/labelOps/runLabelOp';
 import type { UndoEntry } from '$lib/types';
+
+vi.mock('$lib/labelOps/runLabelOp', () => ({ undoLabelOpToEnd: vi.fn() }));
 
 function entry(...ids: string[]): UndoEntry {
   return { crop_ids: ids, at: 0 };
@@ -481,58 +484,77 @@ describe('undoStore — cross-kind LIFO ordering', () => {
   });
 });
 
-describe('undoStore: ignore / restore writes (selection exclude / unexclude)', () => {
+describe('undoStore: ignore / restore are label operations undone by id', () => {
   beforeEach(() => {
     undoStore.clear();
+    toastStore.toasts.length = 0;
+    vi.mocked(undoLabelOpToEnd).mockReset();
+    vi.mocked(undoLabelOpToEnd).mockResolvedValue({
+      op_id: 'op-1',
+      dry_run: false,
+      status: 'undone',
+      matched: 2,
+      restored: 2,
+      already_undone: 0,
+      kept_changed: 0,
+      kept_holdout: 0,
+      kept_stale_class: 0,
+    });
   });
   afterEach(() => {
     vi.unstubAllGlobals();
   });
 
-  it('an exclude entry is undone by batch_unexclude with its served ids', async () => {
-    const fetchMock = vi.fn(async (_u: string, _i?: RequestInit) =>
-      jsonResponse(200, { unexcluded: 2, updated_ids: ['a', 'b'], errors: 0 }),
-    );
+  it('undoing a restore posts the operation undo and never excludes with ignore', async () => {
+    const fetchMock = vi.fn(async () => jsonResponse(200, {}));
     vi.stubGlobal('fetch', fetchMock);
-    undoStore.recordExclusion(['a', 'b']);
-    expect(undoStore.stack[0]!.kind).toBe('exclude');
+    undoStore.recordLabelOp('op-1', []);
 
     const crops = await undoStore.undoLast();
 
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe(`${API_PREFIX}/crops/batch_unexclude`);
-    expect(JSON.parse(String(init?.body))).toEqual({ crop_ids: ['a', 'b'] });
+    expect(undoLabelOpToEnd).toHaveBeenCalledWith('op-1', false);
+    expect(fetchMock).not.toHaveBeenCalled();
     expect(crops).toEqual([]);
     expect(undoStore.stack).toHaveLength(0);
     expect(toastStore.toasts.at(-1)?.kind).toBe('success');
   });
 
-  it('an unexclude entry is undone by batch_exclude', async () => {
-    const fetchMock = vi.fn(async (_u: string, _i?: RequestInit) =>
-      jsonResponse(200, { excluded: 1, updated_ids: ['a'], errors: 0 }),
-    );
-    vi.stubGlobal('fetch', fetchMock);
-    undoStore.recordUnexclusion(['a']);
-    await undoStore.undoLast();
-    const [url, init] = fetchMock.mock.calls[0]!;
-    expect(url).toBe(`${API_PREFIX}/crops/batch_exclude`);
-    expect(JSON.parse(String(init?.body))).toEqual({ crop_ids: ['a'], reason: 'ignore' });
-  });
-
-  it('records nothing for an empty served list', () => {
-    undoStore.recordExclusion([]);
-    undoStore.recordUnexclusion([]);
-    expect(undoStore.stack).toHaveLength(0);
-  });
-
-  it('a failed undo re-pushes the entry so Z stays retryable', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => jsonResponse(500, { detail: 'boom' })),
-    );
-    undoStore.recordExclusion(['a']);
-    await undoStore.undoLast();
+  it('recordLabelOp returns the entry it pushed, null when nothing was written', () => {
+    const entry = undoStore.recordLabelOp('op-1', []);
+    expect(entry).toBe(undoStore.stack[0]);
+    expect(undoStore.recordLabelOp(null, [])).toBeNull();
     expect(undoStore.stack).toHaveLength(1);
-    expect(undoStore.stack[0]!.kind).toBe('exclude');
+  });
+
+  it('undoEntry undoes that entry only, leaving a newer entry of another screen', async () => {
+    const mine = undoStore.recordLabelOp('op-1', [])!;
+    undoStore.recordLabelOp('op-2', []);
+
+    await undoStore.undoEntry(mine);
+
+    expect(undoLabelOpToEnd).toHaveBeenCalledTimes(1);
+    expect(undoLabelOpToEnd).toHaveBeenCalledWith('op-1', false);
+    expect(undoStore.stack.map((e) => e.op_id)).toEqual(['op-2']);
+  });
+
+  it('undoEntry of an entry another screen already undid toasts and posts nothing', async () => {
+    const mine = undoStore.recordLabelOp('op-1', [])!;
+    undoStore.remove([mine]);
+
+    const crops = await undoStore.undoEntry(mine);
+
+    expect(crops).toEqual([]);
+    expect(undoLabelOpToEnd).not.toHaveBeenCalled();
+    expect(toastStore.toasts.at(-1)?.text).toBe('Nothing to undo.');
+  });
+
+  it('a failed undo of an entry puts it back so it stays retryable', async () => {
+    vi.mocked(undoLabelOpToEnd).mockRejectedValueOnce(new Error('boom'));
+    const mine = undoStore.recordLabelOp('op-1', [])!;
+
+    await undoStore.undoEntry(mine);
+
+    expect(undoStore.stack).toEqual([mine]);
+    expect(toastStore.toasts.at(-1)?.kind).toBe('error');
   });
 });
