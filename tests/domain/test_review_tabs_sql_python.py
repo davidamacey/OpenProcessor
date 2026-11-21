@@ -78,7 +78,7 @@ def test_a_tab_the_state_row_answers_is_the_domains_own_sql(tab: str) -> None:
     assert review_tabs.sql_predicate(tab) in sql
 
 
-@pytest.mark.parametrize(('tab', 'family'), [('outliers', 'cluster fit'), ('uncertainty', 'probe')])
+@pytest.mark.parametrize(('tab', 'family'), [('all', 'probe'), ('uncertainty', 'probe')])
 def test_a_tab_of_a_family_not_moved_names_the_family(tab: str, family: str) -> None:
     with pytest.raises(FilterNotMovedError) as err:
         tab_sql(tab, Binder())

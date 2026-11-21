@@ -269,9 +269,11 @@ export interface Cluster {
   /** Mean detector confidence over the members that have one. */
   detector_conf_mean?: number | null;
   validation_state?: ValidationState;
-  /** Members each review tab would show for this cluster, by tab id. */
+  /** Members each review tab would show for this cluster, by tab id. A tab the store has not
+   *  counted for this cluster is absent, never 0. */
   review_counts?: Record<string, number>;
-  /** `review_counts.all`: the review queue size for this cluster. */
+  /** The review queue sort key of a served cluster card: the live members not validated yet
+   *  (interim, owner question 14.3-1). Absent on a region cluster card, which has no review queue. */
   needs_review_count?: number;
   /** Quality flag ids; labels and descriptions are the response's
    *  `flag_vocabulary`. */

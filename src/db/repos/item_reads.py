@@ -21,6 +21,7 @@ from sqlalchemy import literal_column, select, text, union_all
 
 from src.db.models.classes import ProjectClass
 from src.db.queries.item_filter import FilterScope, FilterSql, item_filter_sql, set_fields
+from src.db.queries.item_filter.cluster import SERVING_PARTITION
 from src.db.queries.keyset import (
     CursorState,
     Direction,
@@ -60,6 +61,12 @@ _DETECTION_JOIN = (
     'LEFT JOIN detections d ON d.item_key = s.item_key AND d.analyser_id = s.detector_analyser_id'
 )
 _SCORE_JOIN = 'LEFT JOIN item_scores sc ON sc.item_key = s.item_key AND sc.kind = :flt_score_kind'
+# P8: an item with a score in the serving partition. The planner may start from the membership
+# index X23 (``partition_id, score, subject_key``), or X22 when a cluster filter names clusters.
+_MEMBER_SCORE_JOIN = (
+    f'JOIN cluster_memberships m ON m.partition_id = {SERVING_PARTITION} '
+    'AND m.subject_key = s.item_key AND m.score IS NOT NULL'
+)
 
 
 @dataclass(frozen=True)
@@ -101,10 +108,6 @@ _JOINED_SORTS: dict[str, tuple[str, str, dict[str, Any]]] = {
 
 
 _NOT_MOVED_SORTS = {
-    'cluster_score': (
-        'Sorting by cluster fit is not available yet: the cluster filter has not moved '
-        'to the new store.'
-    ),
     'probe_entropy': (
         'Sorting by probe entropy is not available yet: the probe filter has not moved '
         'to the new store.'
@@ -121,7 +124,7 @@ def object_sort(sort_id: str) -> ObjectSort:
     :func:`~src.services.curation.crop_browse.parse_crop_sort`).
 
     Raises:
-        SortNotMovedError: the sort reads cluster membership, which has not moved.
+        SortNotMovedError: the sort reads the probe results, which have not moved.
         ValueError: an unknown sort field or direction.
     """
     field, _, direction = sort_id.partition(':')
@@ -135,6 +138,10 @@ def object_sort(sort_id: str) -> ObjectSort:
         )
     if field in _NOT_MOVED_SORTS:
         raise SortNotMovedError(_NOT_MOVED_SORTS[field])
+    if field == 'cluster_score':
+        key = SortKey('m.score', 'real', way)
+        spec = sort_spec(sort_id, [key], tiebreak=_BY_ITEM_KEY[0], tiebreak_kind='bigint')
+        return ObjectSort(spec, _MEMBER_SCORE_JOIN)
     if field in _STATE_SORTS:
         column, kind, nullable, walkable = _STATE_SORTS[field]
         key = SortKey(column, kind, way, nullable)

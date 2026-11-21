@@ -159,6 +159,35 @@ def make_space(
     ).fetchone()[0]
 
 
+def ensure_model_version(conn: Any) -> uuid.UUID:
+    """The ``pe_core`` version 1 row (model versions are global), made when the database has none."""
+    row = conn.execute(
+        "SELECT id FROM embedding_model_versions WHERE model_key = 'pe_core' AND version = 1"
+    ).fetchone()
+    return row[0] if row else make_model_version(conn)
+
+
+def primary_field(conn: Any, project: uuid.UUID, target: str = 'item') -> str:
+    """The ``vector_field`` of the project's primary space for ``target`` (``item`` or ``box``): the
+    ``embedding_field`` a ``cluster_run`` writes and the serving probes match. A project made by
+    :func:`make_project` has no space yet, so one is created with the field ``f``."""
+    row = conn.execute(
+        "SELECT vector_field FROM embedding_spaces WHERE project_id = %s AND target = %s AND role = 'primary'",
+        (project, target),
+    ).fetchone()
+    if row:
+        return str(row[0])
+    make_space(
+        conn,
+        project,
+        ensure_model_version(conn),
+        f'primary_{target}',
+        target=target,
+        vector_field='f',
+    )
+    return 'f'
+
+
 def make_loop_run(conn: Any, project: uuid.UUID, job: uuid.UUID | None = None) -> uuid.UUID:
     return conn.execute(
         'INSERT INTO assist_loop_runs (project_id, job_id, request, strategy, seed, pinned, '

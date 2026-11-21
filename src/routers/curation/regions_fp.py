@@ -26,8 +26,7 @@ from src.config.project_context import current_project, current_project_id, proj
 from src.core.db_session import DbSessionDep
 from src.db.session import project_tx
 from src.domain.list_totals import Total
-from src.routers._errors import server_error
-from src.routers.curation._common import OpenSearchDep, RegionProfileDep, router
+from src.routers.curation._common import RegionProfileDep, router
 from src.routers.curation._error_models import REGION_PROFILE_RESPONSES
 from src.routers.curation._region_row_models import RegionFpPage
 from src.routers.curation._region_status_models import RegionClusterList
@@ -67,7 +66,6 @@ _suspected_fp_cache: dict[
     responses={**REGION_PROFILE_RESPONSES, 200: {'model': RegionClusterList}},
 )
 async def list_region_clusters(
-    opensearch: OpenSearchDep,
     session: DbSessionDep,
     _profile: RegionProfileDep,
     max_clusters: int = Query(500, ge=1, le=2000),
@@ -84,16 +82,9 @@ async def list_region_clusters(
     shown as region close-up thumbnails. False positives are a box state, not a card: list them
     with ``GET /regions?box_state=false_positive``.
     """
-    try:
-        clusters = await region_cluster_cards(
-            opensearch,
-            session,
-            max_clusters=max_clusters,
-            per_cluster=per_cluster,
-            max_rank=max_rank,
-        )
-    except Exception as exc:
-        raise server_error(503, 'opensearch unavailable', exc) from exc
+    clusters = await region_cluster_cards(
+        session, max_clusters=max_clusters, per_cluster=per_cluster, max_rank=max_rank
+    )
     return {'clusters': clusters, 'count': len(clusters)}
 
 

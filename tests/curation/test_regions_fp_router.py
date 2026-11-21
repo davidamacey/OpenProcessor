@@ -1,8 +1,8 @@
 """Tests for ``src/routers/curation/regions_fp.py`` over production-shaped
 items (box lists + per-box vectors) in the query-evaluating fake.
 
-Covers the region-cluster cards of the serving partition (``GET /regions/clusters``:
-``size`` counts items and ``box_count`` boxes), the "no centroids built yet" short-circuit and
+Covers the region-cluster cards of the serving partition (``GET /regions/clusters``: the reads are
+faked here and the SQL is ``tests/db/test_region_cluster_reads.py``'s), the "no centroids built yet" short-circuit and
 the per-box rows of ``GET /regions/suspected_false_positives``.
 """
 
@@ -19,8 +19,12 @@ from fastapi.testclient import TestClient
 from curation.query_fakes import QueryFakeOpenSearch
 from src.config import IndexRole, get_region_fields, index_name
 from src.config.curation_accessors import base_curation_config
+from src.db.repos import region_cluster_reads as reads
 from src.domain.region_boxes import RegionBox, boxes_write_fields
+from src.domain.wire_ids import to_wire
 from src.services.clustering.region_fp import Match, Matches
+from src.services.curation import region_fp_clusters
+from src.services.curation.clustering.pool_snapshot import GOOD_BOX_STATES
 from src.services.curation.region_box_embeddings import entry_for
 from src.services.curation.region_rows import as_row
 from src.services.curation.wire import serialize_item
@@ -35,6 +39,7 @@ pytestmark = pytest.mark.usefixtures('reference_region_profile')
 F = get_region_fields()
 ITEMS = index_name(base_curation_config(), IndexRole.ITEMS)
 PREFIX = '/curation/projects/default'
+PART = uuid.UUID(int=500)
 
 
 def _vec(*xyz: float) -> list[float]:
@@ -137,118 +142,153 @@ def _save_centroid(vector: tuple[float, float, float], trained_at: str = 'T1') -
 # ---------------------------------------------------------------------------
 
 
-def test_cluster_cards_serve_the_display_name_the_item_clusters_do() -> None:
-    docs = {
-        'a1': _item('a1', [(_box('b1', cluster_uid='named'), A)], class_name='dog'),
-        'a2': _item('a2', [(_box('b1', cluster_uid='named'), A)], class_name='dog'),
-        'd1': _item('d1', [(_box('b1', cluster_uid='guess'), B)], detector_class_name='bus'),
-        'n1': _item('n1', [(_box('b1', cluster_uid='bare'), (0.0, 0.0, 1.0))]),
-    }
-    client = _client(QueryFakeOpenSearch({ITEMS: docs}))
+def _serve_cards(
+    monkeypatch: pytest.MonkeyPatch,
+    cards: list[reads.RegionCard],
+    reps: dict[uuid.UUID, list[tuple[uuid.UUID, str]]] | None = None,
+    parts: list[uuid.UUID] | None = None,
+) -> list[dict[str, Any]]:
+    """The record answers ``cards`` and ``reps`` (the SQL is ``tests/db/test_region_cluster_reads.py``'s).
+    Returns the arguments the reads were asked with."""
+    from contextlib import asynccontextmanager
 
-    cards = {
-        c['cluster_uid']: c for c in client.get(f'{PREFIX}/regions/clusters').json()['clusters']
-    }
+    asked: list[dict[str, Any]] = []
 
-    assert (cards['named']['display_name'], cards['named']['display_name_kind']) == ('dog', 'class')
-    assert (cards['guess']['display_name'], cards['guess']['display_name_kind']) == (
-        'bus',
-        'detector',
+    @asynccontextmanager
+    async def project_tx(_session: Any, _project: Any) -> Any:
+        yield None
+
+    async def serving(_session: Any, _project: Any) -> list[uuid.UUID]:
+        return [PART] if parts is None else parts
+
+    async def region_cards(_s: Any, _p: Any, partitions: Any, **kw: Any) -> list[reads.RegionCard]:
+        asked.append({'parts': list(partitions), **kw})
+        return cards if partitions else []
+
+    async def region_representatives(
+        _s: Any, _p: Any, _parts: Any, uids: Any, **kw: Any
+    ) -> dict[uuid.UUID, list[tuple[uuid.UUID, str]]]:
+        asked.append({'uids': list(uids), **kw})
+        return reps or {}
+
+    monkeypatch.setattr(region_fp_clusters, 'project_tx', project_tx)
+    monkeypatch.setattr(reads, 'serving_partitions', serving)
+    monkeypatch.setattr(reads, 'region_cards', region_cards)
+    monkeypatch.setattr(reads, 'region_representatives', region_representatives)
+    return asked
+
+
+def _card(uid: uuid.UUID, **over: Any) -> reads.RegionCard:
+    return reads.RegionCard(**{
+        'cluster_uid': uid, 'size': 1, 'box_count': 1, 'validated': 0,
+        'top_class': None, 'top_detector': None, **over,
+    })  # fmt: skip
+
+
+def _cards(client: TestClient, **params: Any) -> dict[str, dict[str, Any]]:
+    body = client.get(f'{PREFIX}/regions/clusters', params=params).json()
+    return {c['cluster_uid']: c for c in body['clusters']}
+
+
+def test_cluster_cards_serve_the_display_name_the_item_clusters_do(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _serve_cards(
+        monkeypatch,
+        [
+            _card(_crop(1), top_class='dog', top_detector='bus'),
+            _card(_crop(2), top_detector='bus'),
+            _card(_crop(3)),
+        ],
     )
-    assert (cards['bare']['display_name'], cards['bare']['display_name_kind']) == ('', 'none')
+    cards = _cards(_client(QueryFakeOpenSearch({ITEMS: {}})))
+
+    def named(n: int) -> tuple[str, str]:
+        c = cards[str(_crop(n))]
+        return c['display_name'], c['display_name_kind']
+
+    assert named(1) == ('dog', 'class')
+    assert named(2) == ('bus', 'detector')
+    assert named(3) == ('', 'none')
 
 
-def test_cluster_cards_are_the_serving_clusters_largest_first() -> None:
-    docs = {
-        **{f'g{i}': _item(f'g{i}', [(_box('b1', cluster_uid='big'), A)]) for i in range(5)},
-        'small': _item('small', [(_box('b1', cluster_uid='small'), B)]),
-    }
-    client = _client(QueryFakeOpenSearch({ITEMS: docs}))
-
-    resp = client.get(f'{PREFIX}/regions/clusters')
-
-    assert resp.status_code == 200, resp.text
-    body = resp.json()
+def test_cluster_cards_keep_the_order_and_counts_of_the_read(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _serve_cards(
+        monkeypatch,
+        [
+            _card(_crop(9), size=2, box_count=3, validated=1),
+            _card(_crop(3), size=1, box_count=1),
+        ],
+    )
+    body = _client(QueryFakeOpenSearch({ITEMS: {}})).get(f'{PREFIX}/regions/clusters').json()
     assert body['count'] == 2
-    assert [c['cluster_uid'] for c in body['clusters']] == ['big', 'small']
+    assert [c['cluster_uid'] for c in body['clusters']] == [str(_crop(9)), str(_crop(3))]
+    nine = body['clusters'][0]
+    assert (nine['size'], nine['box_count'], nine['validated_count']) == (2, 3, 1)
 
 
-def test_a_false_positive_box_is_not_a_card() -> None:
-    docs = {'fp': _item('fp', [(_box('b1', 'false_positive', cluster_uid='u1'), B)])}
-    client = _client(QueryFakeOpenSearch({ITEMS: docs}))
+def test_cluster_cards_ask_for_the_good_boxes_and_pass_the_request_bounds(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked = _serve_cards(monkeypatch, [_card(_crop(1))])
+    _cards(_client(QueryFakeOpenSearch({ITEMS: {}})), max_clusters=7, per_cluster=2, max_rank=3)
+    cards_call, reps_call = asked
+    assert cards_call['parts'] == [PART]
+    assert (cards_call['states'], cards_call['max_rank'], cards_call['max_clusters']) == (
+        GOOD_BOX_STATES,
+        3,
+        7,
+    )
+    assert reps_call['uids'] == [_crop(1)]
+    assert (reps_call['states'], reps_call['max_rank'], reps_call['per_cluster']) == (
+        GOOD_BOX_STATES,
+        3,
+        2,
+    )
 
+
+def test_a_project_with_no_served_region_partition_has_no_cards(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _serve_cards(monkeypatch, [_card(_crop(1))], parts=[])
+    client = _client(QueryFakeOpenSearch({ITEMS: {}}))
     assert client.get(f'{PREFIX}/regions/clusters').json() == {'clusters': [], 'count': 0}
 
 
-def test_cluster_cards_count_items_and_boxes_separately() -> None:
+def test_cluster_cards_serve_representative_rows_with_their_box_ids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    crop = to_wire(_crop(1))
     docs = {
-        # two boxes of ONE item in cluster u9: size 1, box_count 2
-        'two': _item('two', [(_box('b1', cluster_uid='u9'), A), (_box('b2', cluster_uid='u9'), A)]),
-        'one': _item('one', [(_box('b1', cluster_uid='u9'), A)], **{F.validated: True}),
-        'elsewhere': _item('elsewhere', [(_box('b1', cluster_uid='u3'), A)]),
+        crop: _item(crop, [(_box('b1', cluster_uid='u9'), A), (_box('b2', cluster_uid='u4'), A)])
     }
+    _serve_cards(monkeypatch, [_card(_crop(9))], {_crop(9): [(_crop(1), 'b1'), (_crop(2), 'b1')]})
+    # The rows are built from these docs, keyed by the wire crop id the read's uuid becomes.
     client = _client(QueryFakeOpenSearch({ITEMS: docs}))
+    _DOCS.clear()
+    _DOCS.update(docs)
 
-    cards = {
-        c['cluster_uid']: c for c in client.get(f'{PREFIX}/regions/clusters').json()['clusters']
-    }
+    nine = _cards(client)[str(_crop(9))]
 
-    assert cards['u9']['size'] == 2
-    assert cards['u9']['box_count'] == 3
-    assert cards['u9']['validated_count'] == 1
-    assert cards['u3']['size'] == cards['u3']['box_count'] == 1
-
-
-def test_cluster_cards_serve_representative_rows_with_their_box_ids() -> None:
-    docs = {'x': _item('x', [(_box('b1', cluster_uid='u9'), A), (_box('b2', cluster_uid='u4'), A)])}
-    client = _client(QueryFakeOpenSearch({ITEMS: docs}))
-
-    cards = {
-        c['cluster_uid']: c for c in client.get(f'{PREFIX}/regions/clusters').json()['clusters']
-    }
-
-    nine = cards['u9']
-    assert nine['representative_crop_ids'] == ['x']
-    assert nine['representative_box_ids'] == ['b1']
-    assert nine['representative_thumb_urls'][0].endswith('/crops/x/region_thumbnail?box_id=b1')
+    assert nine['representative_crop_ids'] == [to_wire(_crop(1)), to_wire(_crop(2))]
+    assert nine['representative_box_ids'] == ['b1', 'b1']
+    assert nine['representative_thumb_urls'][0].endswith(
+        f'/crops/{to_wire(_crop(1))}/region_thumbnail?box_id=b1'
+    )
+    # A representative whose item no longer exists yields no row, never an error.
     (row,) = nine['representatives']
-    assert (row['crop_id'], row['region_box_id']) == ('x', 'b1')
+    assert (row['crop_id'], row['region_box_id']) == (to_wire(_crop(1)), 'b1')
     assert [b['box_id'] for b in row['region_boxes']] == ['b1', 'b2']
-    assert cards['u4']['representative_box_ids'] == ['b2']
 
 
-def test_cluster_representatives_are_the_boxes_nearest_the_centre() -> None:
-    docs = {
-        f'c{i}': _item(f'c{i}', [(_box('b1', cluster_uid='u9', cluster_score=sc), A)])
-        for i, sc in enumerate([0.1, 0.9, 0.5, 0.7])
-    }
-    # An unscored box must sort after every scored one.
-    docs['unscored'] = _item('unscored', [(_box('b1', cluster_uid='u9'), A)])
-    client = _client(QueryFakeOpenSearch({ITEMS: docs}))
+def test_the_cluster_cards_route_takes_no_search_service_dependency() -> None:
+    import inspect
 
-    card = client.get(f'{PREFIX}/regions/clusters', params={'per_cluster': 3}).json()['clusters'][0]
+    from src.routers.curation import regions_fp
 
-    assert card['representative_crop_ids'] == ['c1', 'c3', 'c2']
-
-
-def test_cluster_cards_ignore_rejected_and_unclustered_boxes() -> None:
-    docs = {
-        'rej': _item('rej', [(_box('b1', 'rejected', cluster_uid='u5'), A)]),
-        'plain': _item('plain', [(_box('b1'), A)]),
-    }
-    client = _client(QueryFakeOpenSearch({ITEMS: docs}))
-
-    assert client.get(f'{PREFIX}/regions/clusters').json() == {'clusters': [], 'count': 0}
-
-
-def test_cluster_cards_surface_an_opensearch_error_as_503() -> None:
-    class _BoomOS:
-        async def search(self, **_kw: Any) -> dict[str, Any]:
-            raise RuntimeError('cluster down')
-
-    resp = _client(_BoomOS()).get(f'{PREFIX}/regions/clusters')
-
-    assert resp.status_code == 503
+    assert 'opensearch' not in inspect.signature(regions_fp.list_region_clusters).parameters
 
 
 # ---------------------------------------------------------------------------

@@ -8,8 +8,7 @@ and :func:`fetch_pool` run inside the caller's ``project_tx``; the router's sync
 router) because a router module must not be a dependency of a service module.
 
 :func:`fetch_pool_embeddings` is the earlier read of the search engine's items index. It stays only
-for the two readers that have not moved to the record (``diverse_order``, ``embedding_viz``) and goes
-with the last of them.
+for the reader that has not moved to the record (``embedding_viz``) and goes with it.
 """
 
 from __future__ import annotations

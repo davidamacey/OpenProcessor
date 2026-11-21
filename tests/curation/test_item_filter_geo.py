@@ -198,6 +198,9 @@ STATS_ROUTES = {'/stats/classes', '/stats/dataset', '/detections/summary'}
 # The review queues read the record too; ``test_geo_bbox_reaches_the_review_queues`` proves each hands the
 # filter on, and tests/db/test_review_routes.py::test_a_filter_narrows_the_page_and_its_total the rows.
 REVIEW_ROUTES = {'/review/tabs', '/review/{tab}', '/review/{tab}/locate'}
+# The cluster cards count the live members of the serving partition under the filter;
+# ``test_the_cluster_list_hands_its_filter_to_the_card_read`` proves the route hands it on.
+CLUSTER_ROUTES = {'/clusters'}
 
 
 def _sent(fake: QueryFakeOpenSearch) -> str:
@@ -227,7 +230,7 @@ def _recording_world() -> _Recording:
     [
         r
         for r in _filter_routes()
-        if r[1] not in RECORD_ROUTES | SEARCH_ROUTES | STATS_ROUTES | REVIEW_ROUTES
+        if r[1] not in RECORD_ROUTES | SEARCH_ROUTES | STATS_ROUTES | REVIEW_ROUTES | CLUSTER_ROUTES
     ],
 )
 def test_geo_bbox_narrows_every_filter_route(
@@ -453,18 +456,28 @@ def test_near_dup_group_on_the_photo_list_reaches_the_photo_query(
     assert script.page_calls[-1].item_filter.near_dup_group == GROUP
 
 
-@pytest.mark.parametrize(('method', 'path'), [r for r in _filter_routes() if r[1] in {'/clusters'}])
-def test_cluster_uids_narrows_every_filter_route(
-    monkeypatch: pytest.MonkeyPatch, method: str, path: str
+def test_the_cluster_list_hands_its_filter_to_the_card_read(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake = _recording_world()
-    _client(fake, monkeypatch).request(
-        method,
-        BASE + path,
-        params={'cluster_uid': [str(CLUSTER_A), str(CLUSTER_B)]},
+    """The cards are counted over the filtered members of the record (the filter's SQL is
+    ``tests/storage``'s and ``tests/db/test_cluster_card_reads.py``'s): the route has to hand the
+    whole filter, the photo predicates and the cluster list included, to the read."""
+    seen: list[ItemFilter] = []
+
+    async def recording(_session: Any, params: Any) -> Any:
+        seen.append(params.item_filter)
+        raise ValueError('stop here')
+
+    monkeypatch.setattr('src.routers.curation.clusters.list_cluster_cards', recording)
+    client = _client(_world(), monkeypatch)
+    got = client.get(
+        BASE + '/clusters',
+        params={'geo_bbox': BOX, 'cluster_uid': [str(CLUSTER_A), str(CLUSTER_B)]},
     )
-    assert str(CLUSTER_A) in _sent(fake)
-    assert str(CLUSTER_B) in _sent(fake)
+    assert got.status_code == 400, got.text[:300]
+    assert [(f.geo_bbox, f.cluster_uids) for f in seen] == [
+        (GeoBox(west=7, south=46, east=9, north=48), [CLUSTER_A, CLUSTER_B])
+    ]
 
 
 def test_a_reprocess_refuses_image_predicates_and_suggests_nothing_for_them() -> None:

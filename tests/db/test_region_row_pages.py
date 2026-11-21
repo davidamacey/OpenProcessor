@@ -142,7 +142,7 @@ async def test_box_filters_select_the_same_box_not_any_box(world: Any) -> None:
 def _serve_box_cluster(pg: Any, project: uuid.UUID, item: int, box_id: str) -> uuid.UUID:
     """A ready region-box partition, served, with one cluster holding the one box ``box_id`` of
     ``item``; the item's other boxes are in no cluster. Returns the cluster's uid."""
-    from _research_seed import add_cluster, make_identity, make_partition
+    from _research_seed import add_cluster, make_identity, make_partition, primary_field
     from _storage_seed import analyser
 
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
@@ -176,8 +176,8 @@ def _serve_box_cluster(pg: Any, project: uuid.UUID, item: int, box_id: str) -> u
         )
         conn.execute(
             'INSERT INTO cluster_activations (project_id, target, level, embedding_field, '
-            "serving_partition_id, updated_by) VALUES (%s, 'region_box', 'class', 'f', %s, 'test')",
-            (project, partition),
+            "serving_partition_id, updated_by) VALUES (%s, 'region_box', 'class', %s, %s, 'test')",
+            (project, primary_field(conn, project, 'box'), partition),
         )
     return uid
 
