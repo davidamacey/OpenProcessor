@@ -379,6 +379,32 @@ const SEEDS: ActionSeed[] = [
   ['class_picker.recent_7', 'class_picker', null, 'Pick recent class 7', ['7']],
   ['class_picker.recent_8', 'class_picker', null, 'Pick recent class 8', ['8']],
   ['class_picker.recent_9', 'class_picker', null, 'Pick recent class 9', ['9']],
+
+  [
+    'library.move_left',
+    'library',
+    null,
+    'Previous photo',
+    ['arrowleft'],
+    { modifiable: false },
+  ],
+  [
+    'library.move_right',
+    'library',
+    null,
+    'Next photo',
+    ['arrowright'],
+    { modifiable: false },
+  ],
+  ['library.move_up', 'library', null, 'Photo above', ['arrowup'], { modifiable: false }],
+  [
+    'library.move_down',
+    'library',
+    null,
+    'Photo below',
+    ['arrowdown'],
+    { modifiable: false },
+  ],
 ];
 
 function seedToAction([
@@ -506,6 +532,14 @@ export const FALLBACK_KEYMAP: KeymapDocument = {
       label: 'Class picker',
       description:
         'The open class picker: a digit picks one of the recently used classes.',
+      includes: ['global'],
+      class_hotkeys_live: false,
+    },
+    {
+      id: 'library',
+      label: 'Library',
+      description:
+        "The library's photo grids: move between photos, select them and act on the selection.",
       includes: ['global'],
       class_hotkeys_live: false,
     },

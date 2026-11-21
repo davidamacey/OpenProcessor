@@ -6,9 +6,12 @@
    * it comes within a screen and a half; until they arrive it holds its estimated height with
    * placeholder tiles. When a month above the screen changes height, the scroll moves by the
    * same amount, so what is on screen never jumps (`overflow-anchor: none` keeps the browser's
-   * own anchoring from adding a second move).
+   * own anchoring from adding a second move). The arrow keys (`library.move_*`) move the focus
+   * from photo to photo and keep it on screen.
    */
   import type { Snippet } from 'svelte';
+  import { nearestInRow, neighbourId, type TileRect } from '$lib/library/gridKeys';
+  import { keyboardStore } from '$stores/keyboard.svelte';
   import type { PhotoTile as Tile, TimelineBucket } from '$contracts/ts/libraryWire';
   import type { TimelineSection } from '$lib/library/timelineStore.svelte';
   import type { TimelineStore } from '$lib/library/timelineStore.svelte';
@@ -42,24 +45,26 @@
     store: TimelineStore;
     /** Draws one photo's tile in its box. */
     tile: Snippet<[Tile, Box]>;
-    /** The scroller, for the scrubber and the keyboard. */
+    /** The scroller, for the scrubber. */
     scroller?: HTMLDivElement | null;
-    /** The months laid out, for the scrubber. */
+    /** The months laid out, the scroll position and the scroller's height, for the scrubber. */
     offsets?: number[];
+    scrollTop?: number;
+    viewport?: number;
   }
   let {
     store,
     tile,
     scroller = $bindable(null),
     offsets = $bindable([]),
+    scrollTop = $bindable(0),
+    viewport = $bindable(0),
   }: Props = $props();
 
   /** The most tiles the page holds at once. */
   const MAX_TILES = 600;
 
   let width = $state(0);
-  let viewport = $state(0);
-  let scrollTop = $state(0);
 
   // The same side margin as the page title above the grid (`px-3 md:px-4`).
   const sidePad = $derived(width < 768 ? 12 : 16);
@@ -138,6 +143,59 @@
       scroller.scrollTop += shift;
       scrollTop = scroller.scrollTop;
     }
+  });
+
+  function tileEl(id: string): HTMLElement | null {
+    return (
+      scroller?.querySelector<HTMLElement>(`[data-image-id="${CSS.escape(id)}"]`) ?? null
+    );
+  }
+
+  function focusTile(el: HTMLElement | null): void {
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** Moves the focus one photo; false (the key is not used) when the focus is elsewhere. */
+  function move(dir: 'left' | 'right' | 'up' | 'down'): boolean {
+    const active = document.activeElement;
+    const inGrid = !!scroller && !!active && scroller.contains(active);
+    if (!inGrid && active !== document.body) return false;
+    const from = (active as HTMLElement | null)?.closest<HTMLElement>('[data-image-id]');
+    if (!from) {
+      focusTile(scroller?.querySelector<HTMLElement>('[data-image-id]') ?? null);
+      return true;
+    }
+    const id = from.dataset.imageId!;
+    if (dir === 'left' || dir === 'right') {
+      const next = neighbourId(store.loadedIds(), id, dir === 'right' ? 1 : -1);
+      focusTile(next ? tileEl(next) : null);
+      return true;
+    }
+    const rects: TileRect[] = Array.from(
+      scroller!.querySelectorAll<HTMLElement>('[data-image-id]'),
+      (el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          id: el.dataset.imageId!,
+          top: r.top,
+          left: r.left,
+          width: r.width,
+          height: r.height,
+        };
+      },
+    );
+    const here = rects.find((r) => r.id === id)!;
+    const next = nearestInRow(here, rects, dir);
+    focusTile(next ? tileEl(next) : null);
+    return true;
+  }
+
+  $effect(() => {
+    const offs = (['left', 'right', 'up', 'down'] as const).map((dir) =>
+      keyboardStore.registerAction(`library.move_${dir}`, () => move(dir), 'library'),
+    );
+    return () => offs.forEach((off) => off());
   });
 </script>
 

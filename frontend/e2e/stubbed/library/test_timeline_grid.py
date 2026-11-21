@@ -4,10 +4,12 @@ page however far a 20,000-photo library is scrolled."""
 
 from __future__ import annotations
 
+import re
+
 from harness.constants import ACTION_TIMEOUT_MS
 from harness.waits import wait_for_paint
 from playwright.sync_api import expect
-from stub_data import LIBRARY_URL, serve_library
+from stub_data import LIBRARY_URL, photo_id, serve_library
 
 
 DESKTOP = {'width': 1440, 'height': 900}
@@ -99,3 +101,15 @@ def test_an_empty_library_says_why_and_what_to_do(stub, page, app_url):
     page.goto(f'{app_url}{LIBRARY_URL}')
     expect(page.get_by_text('No photos yet')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
     expect(page.get_by_role('link', name='Add photos')).to_be_visible()
+
+
+def test_a_tile_shows_its_placeholder_and_served_badges(stub, page, app_url):
+    lib = serve_library(stub)
+    _open(page, app_url)
+    first = page.locator(f'[data-image-id="{photo_id(lib.months[0].key, 0)}"]')
+    expect(first).to_have_attribute('aria-label', re.compile(r'^Photo of '))
+    assert 'data:image/png' in first.evaluate('el => el.style.backgroundImage')
+    # Photo 0 is a favourite with the `location` badge; photo 1 has neither.
+    expect(first.locator('[data-badge=location]')).to_have_count(1)
+    second = page.locator(f'[data-image-id="{photo_id(lib.months[0].key, 1)}"]')
+    expect(second.get_by_test_id('tile-badges')).to_have_count(0)

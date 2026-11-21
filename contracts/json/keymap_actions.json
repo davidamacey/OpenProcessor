@@ -1119,6 +1119,50 @@
       "id": "class_picker.recent_9",
       "label": "Pick recent class 9",
       "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "arrowleft"
+      ],
+      "description": "Move focus to the photo before this one.",
+      "group": null,
+      "id": "library.move_left",
+      "label": "Previous photo",
+      "modifiable": false
+    },
+    {
+      "context": "library",
+      "default": [
+        "arrowright"
+      ],
+      "description": "Move focus to the photo after this one.",
+      "group": null,
+      "id": "library.move_right",
+      "label": "Next photo",
+      "modifiable": false
+    },
+    {
+      "context": "library",
+      "default": [
+        "arrowup"
+      ],
+      "description": "Move focus to the nearest photo in the row above.",
+      "group": null,
+      "id": "library.move_up",
+      "label": "Photo above",
+      "modifiable": false
+    },
+    {
+      "context": "library",
+      "default": [
+        "arrowdown"
+      ],
+      "description": "Move focus to the nearest photo in the row below.",
+      "group": null,
+      "id": "library.move_down",
+      "label": "Photo below",
+      "modifiable": false
     }
   ],
   "contexts": [
@@ -1246,6 +1290,15 @@
         "global"
       ],
       "label": "Class picker"
+    },
+    {
+      "class_hotkeys_live": false,
+      "description": "The library's photo grids: move between photos, select them and act on the selection.",
+      "id": "library",
+      "includes": [
+        "global"
+      ],
+      "label": "Library"
     }
   ],
   "generated_by": "scripts/codegen/export_api_contracts.py",

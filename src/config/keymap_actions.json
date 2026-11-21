@@ -29,7 +29,8 @@
     {"id": "clusters_search", "label": "Cluster search", "description": "Semantic-search results in the Workspace Clusters view.", "includes": ["global"], "class_hotkeys_live": true},
     {"id": "region_gallery", "label": "Region gallery", "description": "The region gallery in the Workspace Clusters view.", "includes": ["global"], "class_hotkeys_live": false},
     {"id": "editor", "label": "Image editor", "description": "The image editor: draw, move and label the boxes of one image.", "includes": ["global"], "class_hotkeys_live": true},
-    {"id": "class_picker", "label": "Class picker", "description": "The open class picker: a digit picks one of the recently used classes.", "includes": ["global"], "class_hotkeys_live": false}
+    {"id": "class_picker", "label": "Class picker", "description": "The open class picker: a digit picks one of the recently used classes.", "includes": ["global"], "class_hotkeys_live": false},
+    {"id": "library", "label": "Library", "description": "The library's photo grids: move between photos, select them and act on the selection.", "includes": ["global"], "class_hotkeys_live": false}
   ],
   "actions": [
     {"id": "global.shortcuts_overlay", "context": "global", "group": null, "label": "Toggle this panel", "description": "Show or hide the keyboard-shortcuts overlay.", "default": ["`", "shift+~"], "modifiable": true},
@@ -141,6 +142,11 @@
     {"id": "class_picker.recent_6", "context": "class_picker", "group": null, "label": "Pick recent class 6", "description": "Pick the 6th most recently used class in the open picker.", "default": ["6"], "modifiable": true},
     {"id": "class_picker.recent_7", "context": "class_picker", "group": null, "label": "Pick recent class 7", "description": "Pick the 7th most recently used class in the open picker.", "default": ["7"], "modifiable": true},
     {"id": "class_picker.recent_8", "context": "class_picker", "group": null, "label": "Pick recent class 8", "description": "Pick the 8th most recently used class in the open picker.", "default": ["8"], "modifiable": true},
-    {"id": "class_picker.recent_9", "context": "class_picker", "group": null, "label": "Pick recent class 9", "description": "Pick the 9th most recently used class in the open picker.", "default": ["9"], "modifiable": true}
+    {"id": "class_picker.recent_9", "context": "class_picker", "group": null, "label": "Pick recent class 9", "description": "Pick the 9th most recently used class in the open picker.", "default": ["9"], "modifiable": true},
+
+    {"id": "library.move_left", "context": "library", "group": null, "label": "Previous photo", "description": "Move focus to the photo before this one.", "default": ["arrowleft"], "modifiable": false},
+    {"id": "library.move_right", "context": "library", "group": null, "label": "Next photo", "description": "Move focus to the photo after this one.", "default": ["arrowright"], "modifiable": false},
+    {"id": "library.move_up", "context": "library", "group": null, "label": "Photo above", "description": "Move focus to the nearest photo in the row above.", "default": ["arrowup"], "modifiable": false},
+    {"id": "library.move_down", "context": "library", "group": null, "label": "Photo below", "description": "Move focus to the nearest photo in the row below.", "default": ["arrowdown"], "modifiable": false}
   ]
 }

@@ -1,12 +1,14 @@
 <script lang="ts">
   /**
    * Photos: the library's timeline, newest month first. The month counts load first and the
-   * grid lays every month out from them; a month's photos load as it nears the screen.
+   * grid lays every month out from them; a month's photos load as it nears the screen. The
+   * scrubber beside the grid jumps to any date.
    */
   import { goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import PhotoGrid from '$components/library/PhotoGrid.svelte';
   import PhotoTile from '$components/library/PhotoTile.svelte';
+  import TimelineScrubber from '$components/library/TimelineScrubber.svelte';
   import EmptyState from '$components/ui/EmptyState.svelte';
   import ErrorState from '$components/ui/ErrorState.svelte';
   import PageHeader from '$components/ui/PageHeader.svelte';
@@ -16,12 +18,30 @@
   import { libraryHref } from '$lib/library/libraryUrl';
   import { TimelineStore } from '$lib/library/timelineStore.svelte';
   import { projectHref } from '$lib/projectPaths';
+  import { keyboardStore } from '$stores/keyboard.svelte';
 
   const store = new TimelineStore();
   $effect(() => {
     void store.load();
     return () => store.dispose();
   });
+
+  let scroller = $state<HTMLDivElement | null>(null);
+  let offsets = $state<number[]>([]);
+  let scrollTop = $state(0);
+  let viewport = $state(0);
+
+  $effect(() => {
+    keyboardStore.setScope('library');
+  });
+
+  // The position is read back at once, so a second key press steps on from the first one's
+  // target instead of from where the scroll event has not yet reported.
+  function onscrollto(y: number): void {
+    if (!scroller) return;
+    scroller.scrollTo({ top: y });
+    scrollTop = scroller.scrollTop;
+  }
 
   function open(photo: Tile): void {
     void goto(
@@ -70,10 +90,19 @@
       </EmptyState>
     </div>
   {:else}
-    <PhotoGrid {store}>
-      {#snippet tile(photo, box)}
-        <PhotoTile {photo} {box} onopen={open} />
-      {/snippet}
-    </PhotoGrid>
+    <div class="flex min-h-0 flex-1">
+      <PhotoGrid {store} bind:scroller bind:offsets bind:scrollTop bind:viewport>
+        {#snippet tile(photo, box)}
+          <PhotoTile {photo} {box} onopen={open} />
+        {/snippet}
+      </PhotoGrid>
+      <TimelineScrubber
+        buckets={store.buckets}
+        {offsets}
+        {scrollTop}
+        {viewport}
+        {onscrollto}
+      />
+    </div>
   {/if}
 </div>

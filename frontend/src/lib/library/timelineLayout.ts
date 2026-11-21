@@ -105,9 +105,10 @@ export function layoutPhotos(
   };
 }
 
-/** A month's full height: heading, rows and the space under it. */
+/** A month's full height: heading, rows and the space under it, in whole pixels, so every
+ *  month starts on a pixel the browser can scroll to exactly. */
 export function sectionHeight(bodyHeight: number): number {
-  return SECTION_HEADER + bodyHeight + SECTION_GAP;
+  return SECTION_HEADER + Math.ceil(bodyHeight) + SECTION_GAP;
 }
 
 /** Where each month starts, plus the end of the last one (`n + 1` numbers). */
@@ -152,7 +153,9 @@ export function boxRange(
 /**
  * How far to move the scroll so the month at the top of the screen stays where it is, after the
  * months above it changed height (a month loaded and replaced its estimate). A change inside that
- * month, or below it, moves nothing. 0 when the list of months itself changed.
+ * month, or below it, moves nothing. 0 when the list of months itself changed. Month starts are
+ * fractional and the browser keeps whole pixels, so a scroll within a pixel above a month's start
+ * counts as that month.
  */
 export function anchorShift(
   prev: readonly number[],
@@ -160,7 +163,7 @@ export function anchorShift(
   scrollTop: number,
 ): number {
   if (prev.length !== next.length || prev.length < 2) return 0;
-  const anchor = indexAt(prev, scrollTop);
+  const anchor = indexAt(prev, scrollTop + 1);
   return next[anchor]! - prev[anchor]!;
 }
 

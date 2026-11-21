@@ -55,8 +55,9 @@ describe('where months start and what meets the screen', () => {
   const heights = [100, 300, 50].map(sectionHeight);
   const offsets = offsetsOf(heights);
 
-  it('adds the heading and the space under each month', () => {
+  it('adds the heading and the space under each month, in whole pixels', () => {
     expect(heights[0]).toBe(SECTION_HEADER + 100 + SECTION_GAP);
+    expect(sectionHeight(100.2)).toBe(SECTION_HEADER + 101 + SECTION_GAP);
     expect(offsets).toEqual([0, heights[0], heights[0]! + heights[1]!, offsets[3]]);
   });
 
@@ -92,6 +93,12 @@ describe('keeping the screen still when a month above it loads', () => {
   it('moves nothing for a change in the month at the top or below it', () => {
     expect(anchorShift(prev, offsetsOf([500, 620, 500, 500]), 700)).toBe(0);
     expect(anchorShift(prev, offsetsOf([500, 500, 380, 500]), 700)).toBe(0);
+  });
+
+  it('takes a scroll a fraction of a pixel above a month as that month', () => {
+    const before = offsetsOf([500.4, 500, 500, 500]);
+    const after = offsetsOf([620.4, 500, 500, 500]);
+    expect(anchorShift(before, after, 500)).toBe(120);
   });
 
   it('moves nothing when the list of months itself changed', () => {

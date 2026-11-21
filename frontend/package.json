@@ -71,7 +71,8 @@
     "@lucide/svelte": "1.72.0",
     "justified-layout": "4.1.0",
     "maplibre-gl": "6.17.0",
-    "svelte-dnd-action": "^0.9.80"
+    "svelte-dnd-action": "^0.9.80",
+    "thumbhash": "0.1.1"
   },
   "overrides": {
     "esbuild": "^0.25.10"
