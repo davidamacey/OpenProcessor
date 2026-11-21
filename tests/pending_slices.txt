@@ -196,25 +196,6 @@ tests/live/test_live_core_ingest.py::test_core_ingest_writes_faces_embeddings_an
 # S7a: a dataset import with labels is refused by name (409 import_labels_not_moved, src/services/curation/dataset_import/chunk.py) and the import and combine
 # harness and fixtures read the search-index documents ingest no longer writes; combine copies image_contents, which 0012 allows only for the core (ck_image_contents_core_only).
 # Card: 2_lanes/S7a_import_combine.md (coordinator note of 19 November, from S1a-ii and FS-a: the refusal, the combine copy). Red at wave B (16183937f), found by the full db tier of wave C+D.
-tests/curation/dataset_import/test_import_annotation_formats.py::test_cvat_import_maps_by_name_and_keeps_negatives S7a
-tests/curation/dataset_import/test_import_annotation_formats.py::test_cvat_lock_rule S7a
-tests/curation/dataset_import/test_import_annotation_formats.py::test_other_formats_import_by_name_with_negatives S7a
-tests/curation/dataset_import/test_import_concurrent_copy.py::test_import_lands_on_the_copy_stored_after_its_lookup S7a
-tests/curation/dataset_import/test_import_crop_ids.py::test_ledger_ids_are_the_stored_item_ids S7a
-tests/curation/dataset_import/test_import_crop_ids.py::test_region_labels_reach_a_parent_whose_box_sits_on_a_rounding_edge S7a
-tests/curation/dataset_import/test_import_crop_ids.py::test_undo_removes_the_standalone_region_items_an_import_created S7a
-tests/curation/dataset_import/test_import_locks.py::test_region_boxes_are_never_written_over_a_human_box_or_verdict S7a
-tests/curation/dataset_import/test_import_native_formats.py::test_openimages_import_maps_display_name S7a
-tests/curation/dataset_import/test_import_native_formats.py::test_openimages_lock_rule S7a
-tests/curation/dataset_import/test_import_native_formats.py::test_voc_import_maps_by_name_not_order S7a
-tests/curation/dataset_import/test_import_native_formats.py::test_voc_lock_rule S7a
-tests/curation/dataset_import/test_import_native_formats.py::test_voc_negative_and_split S7a
-tests/curation/dataset_import/test_import_one_characterization.py::test_import_matches_golden S7a
-tests/curation/dataset_import/test_import_one_characterization.py::test_import_that_freezes_a_holdout_matches_golden S7a
-tests/curation/dataset_import/test_import_resume_undo.py::test_a_crash_inside_a_chunk_keeps_created_truthful_for_undo S7a
-tests/curation/dataset_import/test_import_resume_undo.py::test_crash_then_resume_equals_an_uninterrupted_run S7a
-tests/curation/dataset_import/test_import_resume_undo.py::test_resume_consumes_the_persisted_mapping_not_the_resumers_registry S7a
-tests/curation/dataset_import/test_import_resume_undo.py::test_undo_removes_only_import_labels_and_keeps_human_edits S7a
 tests/families_b/test_dataset_import_job.py::test_a_cancelled_import_resumes_as_a_new_job_without_a_rescan_in_the_request S7a
 tests/families_b/test_dataset_import_job.py::test_a_dataset_that_changed_fails_the_job_and_a_restored_one_resumes S7a
 tests/families_b/test_dataset_import_job.py::test_an_interrupted_import_resumes_under_its_own_job_and_continues_the_ledger S7a

@@ -53,13 +53,13 @@ async def test_the_same_request_finds_its_completed_import_by_key(
     _dataset(root)
     request = h.request(root, map_all(h.registry, 'car', 'truck'))
     store, _ = await h.run(request)
-    writes = h.os.bulk_calls
+    writes = h.claim_count(store.import_id)
     prepared = await h.prepare(request)
     async with store.sessions() as session:
         found = await rows.latest_with_key(session, [prepared.import_key])
     assert found is not None
     assert str(found.id) == store.import_id
-    assert h.os.bulk_calls == writes
+    assert h.claim_count(store.import_id) == writes > 0
 
 
 @pytest.mark.asyncio
@@ -166,9 +166,8 @@ async def test_undo_removes_only_import_labels_and_keeps_human_edits(
     created_truck = store.read_mapping()['created_classes']['truck']
     cars = [d for d in h.items.values() if d['class_name'] == 'car']
     kept = cars[0]['crop_id']
-    h.items[kept].update(
-        {'class_id': 99, 'class_name': 'bus', 'class_source': 'human', 'label_source': 'human'}
-    )
+    h.registry.add('bus')
+    await h.person_label([kept], 'bus')
     dry = await h.undo(store.import_id, dry_run=True, created_classes={'truck': created_truck})
     assert (dry.items_deleted, dry.items_kept_human_edited) == (2, 1)
     assert dry.classes_deprecated == ['truck']
@@ -183,9 +182,9 @@ async def test_undo_removes_only_import_labels_and_keeps_human_edits(
     assert survivor['import_ids'] == []
     assert report.classes_deprecated == ['truck']
     assert h.registry.get(created_truck).deprecated is True
-    assert report.images_deleted == 2  # b and c hold nothing now; a still holds the kept car
+    assert report.images_kept == 3  # undo keeps every photo; no photo-delete service yet (ruling 7)
     again = await h.undo(store.import_id, created_classes={})
-    assert (again.items_deleted, again.items_restored, again.images_deleted) == (0, 0, 0)
+    assert (again.items_deleted, again.items_restored, again.images_kept) == (0, 0, 0)
 
 
 @pytest.mark.asyncio

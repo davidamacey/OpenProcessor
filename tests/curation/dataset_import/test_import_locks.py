@@ -99,14 +99,7 @@ async def test_region_boxes_are_never_written_over_a_human_box_or_verdict(
     await h.run(h.request(root, map_all(h.registry, 'car')))  # the parent exists, no boxes yet
     (cid,) = h.items
     F = get_region_fields()
-    human_box = {
-        'box_id': 'b1',
-        'bbox_norm': [0.2, 0.2, 0.25, 0.25],
-        'state': 'accepted',
-        'source': 'human',
-        'detector': 'human',
-    }
-    h.items[cid][F.boxes] = [human_box]
+    await h.person_region_box([cid], [0.2, 0.2, 0.25, 0.25])
     root2 = tmp_path / 'ds2'
     write_yolo(
         root2, names=['car', 'wheel'], images={'a': ['0 0.3 0.3 0.4 0.4', '1 0.3 0.3 0.05 0.05']}

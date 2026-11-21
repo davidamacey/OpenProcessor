@@ -559,6 +559,7 @@ class Harness:
 
     async def begin(self, request: DatasetImportRequest, prepared: Any) -> ImportHandle:
         """What a start persists: the import row (request, pinned mapping, scan facts)."""
+        self.sync_classes()
         import_id = uuid.uuid4()
         async with import_rows.project_sessions()() as session:
             session.add(

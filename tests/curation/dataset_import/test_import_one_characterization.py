@@ -46,22 +46,20 @@ ITEM_KEYS = (
     'import_source_stem',
     'import_label_state',
     'dataset_split',
-    'proposed_by_import',
     'on_negative_frame',
     'test_holdout',
     'bbox_norm',
     'region_boxes',
     'proposal_chain',
-    'embedding_state',
 )
 IMAGE_KEYS = (
-    'import_ids',
     'import_source_stem',
     'import_label_state',
     'dataset_split',
     'negative_for',
-    'import_stratum',
 )
+EMPTY_IS_ABSENT = frozenset({'region_boxes', 'proposal_chain', 'on_negative_frame', 'negative_for'})
+"""Keys a golden leaves out when they say nothing (an empty list, false)."""
 SAME = '0 0.3 0.3 0.4 0.4'
 FAR = '0 0.8 0.8 0.1 0.1'
 
@@ -90,14 +88,32 @@ def _stable_ids(h: Harness) -> dict[str, str]:
     return names
 
 
+def _round(value: Any) -> Any:
+    """The record keeps boxes as 4-byte reals: compare coordinates to six places."""
+    if isinstance(value, float):
+        return round(value, 6)
+    if isinstance(value, dict):
+        return {k: _round(v) for k, v in value.items()}
+    if isinstance(value, list):
+        return [_round(v) for v in value]
+    return value
+
+
+def _pick(doc: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
+    return {k: doc[k] for k in keys if k in doc and not (k in EMPTY_IS_ABSENT and not doc[k])}
+
+
 def snapshot(h: Harness, store: Any, tmp: Path) -> dict[str, Any]:
+    embedded = h.embedded_items()
     snap = {
         'report': store.job.read().get('report'),
         'ledger': list(store.ledger_rows()),
-        'items': {cid: {k: d[k] for k in ITEM_KEYS if k in d} for cid, d in h.items.items()},
-        'images': {iid: {k: d[k] for k in IMAGE_KEYS if k in d} for iid, d in h.images.items()},
+        'items': {
+            cid: {**_pick(d, ITEM_KEYS), 'embedded': cid in embedded} for cid, d in h.items.items()
+        },
+        'images': {iid: _pick(d, IMAGE_KEYS) for iid, d in h.images.items()},
     }
-    text = json.dumps(_clean(snap), sort_keys=True, default=str)
+    text = json.dumps(_round(_clean(snap)), sort_keys=True, default=str)
     for raw, name in sorted(_stable_ids(h).items(), key=lambda kv: -len(kv[0])):
         text = text.replace(raw, name)
     text = text.replace(str(tmp), '<tmp>')
@@ -244,7 +260,8 @@ async def _reimport(h: Harness, tmp: Path) -> dict[str, Any]:
     mapping = map_all(h.registry, 'car', 'truck')
     await h.run(h.request(root, mapping))
     first = min(h.items, key=lambda c: h.items[c]['bbox_norm'][0])
-    h.items[first].update({'class_id': 99, 'class_name': 'bus', 'class_source': 'human'})
+    h.registry.add('bus')
+    await h.person_label([first], 'bus')
     root2 = tmp / 'ds2'
     write_yolo(
         root2,
