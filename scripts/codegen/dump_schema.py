@@ -123,6 +123,9 @@ def render(run: Callable[[Sequence[str], int], str], args: argparse.Namespace) -
             '--schema-only',
             '--no-owner',
             '--no-privileges',
+            # the per-space vector tables are made at run time (src/db/vector_ddl.py), one per project:
+            # a migrated database has none, a seeded or used one has many
+            '--exclude-table=vec.*',
             f'--restrict-key={RESTRICT_KEY}',
             '-U',
             args.user,

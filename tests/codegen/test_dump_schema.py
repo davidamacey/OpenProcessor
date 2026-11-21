@@ -64,6 +64,8 @@ def test_each_database_call_is_one_short_statement_in_the_named_project(tmp_path
     assert 'PGOPTIONS=-c statement_timeout=5s' in revision_call[0]
     assert ';' not in revision_call[0][-1]
     assert {'--schema-only', '--no-owner', '--no-privileges'} <= set(dump_call[0])
+    # run-time vector tables of a project must not make a used database differ from head
+    assert '--exclude-table=vec.*' in dump_call[0]
     assert dump_call[1] > revision_call[1]
 
 
