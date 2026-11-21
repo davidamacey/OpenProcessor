@@ -16,6 +16,7 @@ from sqlalchemy import delete, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.training import DatasetExport
+from src.domain.storage_keys import make_key
 
 
 if TYPE_CHECKING:
@@ -67,7 +68,7 @@ async def insert_export(
             kind=kind,
             class_names=list(class_names),
             manifest_sha256=manifest_sha256,
-            artifact_prefix=artifact_prefix,
+            artifact_prefix=make_key(*artifact_prefix.split('/')),
             split_seed=split_seed,
         )
         .on_conflict_do_nothing(index_elements=[DatasetExport.id])
