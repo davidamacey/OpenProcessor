@@ -136,7 +136,9 @@ def _manifest_statement(cohort: Select[Any]) -> Select[Any]:
     set is ever sorted.
     """
     # OFFSET 0 is the documented fence (PostgreSQL docs, "Subquery expressions" / planner): without
-    # it the planner pulls the subquery up and drops its ORDER BY to sort the joined set instead
+    # it the planner pulls the subquery up and drops its ORDER BY to sort the joined set instead.
+    # Accepted here (S6b ruling 9): one statement per export job, no LIMIT, and the sorted rows are
+    # the cohort's narrow keys, never the wide joined rows.
     c = cohort.order_by(cohort.selected_columns.item_key).offset(literal_column('0')).subquery('c')
     o = aliased(ItemStateRow, name='o')
     photo_items = (

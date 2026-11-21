@@ -33,11 +33,28 @@ EXPORTABLE_SUMMARY_SQL = text(
     'SELECT coalesce(sum(n), 0)::bigint FROM sum_items_now '
     'WHERE project_id = :project AND class_validated AND NOT excluded'
 )
-PER_CLASS_SQL = text(
-    'SELECT class_id, holdout, sum(n)::bigint FROM sum_items_now '
-    'WHERE project_id = :project AND class_validated AND NOT excluded '
-    'AND class_id = ANY(CAST(:class_ids AS integer[])) GROUP BY class_id, holdout'
+# The cohort's rows of each class, counted to ``:limit`` rows by a lateral probe of
+# ``ix_item_state_class_updated`` (project, class, validated). The held-out count probes only a class
+# the summary shows holding a held-out item (an upper bound: it cannot see dismissals), so a class
+# with none never reads its rows to find that out.
+_PER_CLASS = (
+    'SELECT k.class_id, t.n, h.n FROM unnest(CAST(:class_ids AS integer[])) AS k(class_id) '
+    'CROSS JOIN LATERAL (SELECT count(*) AS n FROM (SELECT 1 FROM item_state s '
+    'WHERE s.project_id = :project AND s.class_id = k.class_id AND {exportable} '
+    'LIMIT :limit) q) t '
+    'CROSS JOIN LATERAL (SELECT count(*) AS n FROM (SELECT 1 FROM item_state s '
+    'WHERE s.project_id = :project AND s.class_id = k.class_id AND s.holdout AND {exportable} '
+    'AND EXISTS (SELECT 1 FROM sum_items_now m WHERE m.project_id = :project '
+    'AND m.class_id = k.class_id AND m.class_validated AND NOT m.excluded AND m.holdout '
+    'AND m.n > 0) LIMIT :limit) q) h'
 )
+
+
+def per_class_sql() -> str:
+    """The per-class cohort counts: total and held out, each to ``:limit`` rows."""
+    return _PER_CLASS.format(exportable=exportable_clause('s'))
+
+
 COVERAGE_SQL = text(
     'SELECT class_id, '
     'coalesce(sum(n) FILTER (WHERE class_validated), 0)::bigint, '
@@ -98,21 +115,21 @@ async def count_exportable(
 
 
 async def validated_counts_per_class(
-    session: AsyncSession, project_id: uuid.UUID, class_ids: Sequence[int]
+    session: AsyncSession, project_id: uuid.UUID, class_ids: Sequence[int], cap: int = TOTAL_CAP
 ) -> tuple[dict[int, int], dict[int, int]]:
-    """``({class_id: validated items}, {class_id: held-out validated items})`` for ``class_ids``;
-    a class with none counts 0. Items a person excluded are not counted: no export holds them."""
+    """``({class_id: exportable items}, {class_id: held-out exportable items})`` for ``class_ids``;
+    a class with none counts 0. The items are the cohort's (validated, not excluded, not
+    dismissed): what an export writes of the class. A count stops at ``cap`` and is then a lower
+    bound ("at least"); the floors the callers compare it with are far below the cap, and a class
+    shown with its count is always below a floor."""
     validated = dict.fromkeys(class_ids, 0)
     test = dict.fromkeys(class_ids, 0)
     if not class_ids:
         return validated, test
-    rows = await session.execute(
-        PER_CLASS_SQL, {'project': project_id, 'class_ids': list(class_ids)}
-    )
-    for class_id, holdout, n in rows:
-        validated[class_id] += int(n)
-        if holdout:
-            test[class_id] += int(n)
+    params = {'project': project_id, 'class_ids': list(class_ids), 'limit': cap + 1}
+    for class_id, total, held in await session.execute(text(per_class_sql()), params):
+        validated[class_id] = min(int(total), cap)
+        test[class_id] = min(int(held), cap)
     return validated, test
 
 
@@ -160,6 +177,7 @@ __all__ = [
     'count_exportable',
     'coverage_per_class',
     'pending_region_items',
+    'per_class_sql',
     'unlabeled_on_exportable',
     'validated_counts_per_class',
 ]

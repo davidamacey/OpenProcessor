@@ -1,10 +1,10 @@
 """The export manifest on a real database (pending the wave run).
 
-The writer runs as the application role over a project of 20,000 photos with one item each, half
-validated; ``ANALYZE`` runs inside the fixture. The first group reads the file back against the
-table, the second shows one snapshot while labelling goes on and no transaction left open, the
-third reads ``EXPLAIN`` of the statements (pattern of ``test_events_cursor.py``, sequential scans
-off because the table is small): the cursor is a nested loop of index probes in ``item_key`` order
+The writer runs as the application role over a project of 200,000 photos with one item each, half
+validated; ``ANALYZE`` runs inside the fixture and the plan helper. The first group reads the file
+back against the table, the second shows one snapshot while labelling goes on and no transaction
+left open, the third reads ``EXPLAIN`` of the statements (pattern of ``test_events_cursor.py``, no
+planner option set): the cursor is a nested loop of index probes in ``item_key`` order
 and no joined set is sorted, and no statement reads ``item_state`` sequentially.
 """
 
@@ -28,7 +28,7 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
-PHOTOS = 20_000
+PHOTOS = 200_000
 
 
 @pytest.fixture(scope='module')
@@ -234,10 +234,10 @@ def _sorted_lines(plan: str) -> list[str]:
 def _explain(pg: Any, statement: Any) -> str:
     compiled = statement.compile(dialect=postgresql.dialect())
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        # 20,000 rows is under the size where the planner prefers an index to a scan: with
-        # sequential scans off the question is whether an index CAN serve the statement (the
-        # 10-million seed of the gate asks whether the planner chooses it)
-        conn.execute('SET enable_seqscan = off')
+        # no planner option: 200,000 photos (a 100,000-row cohort) is the size where the index is
+        # the planner's own choice
+        conn.execute('ANALYZE item_state')
+        conn.execute('ANALYZE photos')
         return '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {compiled}', compiled.params))
 
 

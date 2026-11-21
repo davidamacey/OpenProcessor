@@ -1,5 +1,5 @@
-"""Preflight's per-class validated and test-holdout counts come from one read of the item summary
-(``validated_counts_per_class``); a database failure is never read as a class with no items."""
+"""Preflight's per-class exportable and test-holdout counts come from one statement over the export
+cohort (``validated_counts_per_class``); a database failure is never read as a class with no items."""
 
 from __future__ import annotations
 
@@ -10,20 +10,21 @@ from unittest.mock import AsyncMock
 import pytest
 
 from src.db.repos.export_counts import validated_counts_per_class
+from src.domain.list_totals import TOTAL_CAP
 
 
 PROJECT = uuid.UUID(int=7)
 
 
-def _session(rows: list[tuple[int, bool, int]]) -> AsyncMock:
+def _session(rows: list[tuple[int, int, int]]) -> AsyncMock:
     session = AsyncMock()
     session.execute = AsyncMock(return_value=rows)
     return session
 
 
 @pytest.mark.asyncio
-async def test_one_statement_gives_both_counts_and_holdout_items_count_in_both() -> None:
-    session = _session([(1, False, 7), (1, True, 3), (2, True, 3)])
+async def test_one_statement_gives_both_counts_per_class() -> None:
+    session = _session([(1, 10, 3), (2, 3, 3)])
 
     validated, test = await validated_counts_per_class(session, PROJECT, [1, 2])
 
@@ -39,15 +40,24 @@ async def test_the_statement_is_bound_to_the_project_and_the_classes() -> None:
     await validated_counts_per_class(session, PROJECT, [7, 8])
 
     params = session.execute.await_args.args[1]
-    assert params == {'project': PROJECT, 'class_ids': [7, 8]}
+    assert params == {'project': PROJECT, 'class_ids': [7, 8], 'limit': TOTAL_CAP + 1}
 
 
 @pytest.mark.asyncio
 async def test_missing_class_defaults_to_zero_in_both_dicts() -> None:
-    validated, test = await validated_counts_per_class(_session([(1, False, 10)]), PROJECT, [1, 2])
+    validated, test = await validated_counts_per_class(_session([(1, 10, 0)]), PROJECT, [1, 2])
 
     assert validated == {1: 10, 2: 0}
     assert test == {1: 0, 2: 0}
+
+
+@pytest.mark.asyncio
+async def test_a_count_beyond_the_cap_is_served_as_the_cap() -> None:
+    session = _session([(1, TOTAL_CAP + 1, TOTAL_CAP + 1)])
+
+    validated, test = await validated_counts_per_class(session, PROJECT, [1])
+
+    assert validated == test == {1: TOTAL_CAP}
 
 
 @pytest.mark.asyncio

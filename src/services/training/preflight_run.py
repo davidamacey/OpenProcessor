@@ -329,7 +329,7 @@ def _include_classes_check(spec: TrainJobSpec, include_classes: list[int]) -> Pr
 async def _multi_class_data_checks(
     session: AsyncSession, target_classes: list[int]
 ) -> list[PreflightCheck]:
-    """Per-class validated counts and test-holdout coverage (one read of the summary covers both)."""
+    """Per-class validated counts and test-holdout coverage of the export cohort (one statement covers both)."""
     if not target_classes:
         # Test-holdout is still emitted so the UI can render the row.
         return [

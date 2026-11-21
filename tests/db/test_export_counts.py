@@ -1,26 +1,28 @@
 """The export's readiness counts on a real database (pending the wave run).
 
-A project of 20,000 photos with one item each, half validated, five classes (``seed_items``);
-``ANALYZE`` runs in the seed. The values are compared with a count
-over ``item_state``; the plan tests (pattern of ``test_events_cursor.py``) read ``EXPLAIN``: the
+A project of 200,000 photos with one item each, half validated, five classes (``seed_items``);
+``ANALYZE`` runs in the seed and the plan helper, and no planner option is set. The values are
+compared with a count over ``item_state``; the plan tests (pattern of ``test_events_cursor.py``) read ``EXPLAIN``: the
 unfiltered count reads the summary and never ``item_state``, the unlabeled-object count reads the
 partial review index and the photo index with no sequential scan of ``item_state``.
 """
 
 from __future__ import annotations
 
+import re
 import uuid
 from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
 from _item_read_support import fill_item_summary, new_project, seed_items
-from sqlalchemy import text
+from sqlalchemy import Integer, bindparam, text
 from sqlalchemy.dialects import postgresql
 
 from src.db.repos import export_counts as repo
-from src.db.repos.export_reads import export_cohort, write_export_manifest
+from src.db.repos.export_reads import export_cohort, read_manifest_rows, write_export_manifest
 from src.db.session import async_session_factory, project_tx
+from src.domain.list_totals import TOTAL_CAP
 
 
 if TYPE_CHECKING:
@@ -29,8 +31,8 @@ if TYPE_CHECKING:
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
-PHOTOS = 20_000
-UNLABELED_PHOTOS = 2_000
+PHOTOS = 200_000
+UNLABELED_PHOTOS = 100_000
 
 
 @pytest.fixture(scope='module')
@@ -62,14 +64,19 @@ def _scalar(pg: Any, sql: str, *params: Any) -> Any:
         return conn.execute(sql, params).fetchone()[0]  # type: ignore[index]
 
 
-def _plan(pg: Any, statement: Any) -> str:
+def _plan(pg: Any, statement: Any, *, analyze: bool = False) -> str:
+    """The plan of ``statement`` (executed when ``analyze``, so a node shows the rows it read)."""
     sql = statement.compile(dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True})
+    explain = 'EXPLAIN (ANALYZE)' if analyze else 'EXPLAIN'
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        # 20,000 rows is under the size where the planner prefers an index over a scan: switching
-        # sequential scans off asks whether an index CAN serve the statement (the 10-million seed
-        # of the gate asks whether the planner chooses it)
-        conn.execute('SET enable_seqscan = off')
-        return '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {sql}'))
+        # no planner option: 200,000 photos is the size where the planner's own choice counts
+        conn.execute('ANALYZE item_state')
+        return '\n'.join(r[0] for r in conn.execute(f'{explain} {sql}'))
+
+
+def _rows_read(plan: str) -> int:
+    """The most rows any node of an ``EXPLAIN (ANALYZE)`` plan produced (per loop)."""
+    return max(int(n) for n in re.findall(r'actual time=\S+ rows=(\d+)', plan))
 
 
 @pytest.mark.asyncio
@@ -82,9 +89,11 @@ async def test_the_unfiltered_count_is_the_validated_items_not_set_aside(world: 
         project,
     )
     async with async_session_factory()() as session, project_tx(session, project):
-        total = await repo.count_exportable(session, project)
+        total = await repo.count_exportable(session, project, cap=PHOTOS)
+        capped = await repo.count_exportable(session, project)
     assert (total.n, total.capped) == (truth, False)
     assert truth > 0
+    assert (capped.n, capped.capped) == (TOTAL_CAP, True)
 
 
 @pytest.mark.asyncio
@@ -119,6 +128,57 @@ async def test_the_count_equals_the_manifest_rows_with_a_dismissed_and_an_exclud
         pg, 'SELECT count(*) FROM item_state WHERE project_id = %s AND class_validated', project
     )
     assert written == validated - 7 - 5 > 0
+
+
+@pytest.mark.asyncio
+async def test_the_per_class_counts_equal_the_manifests_rows_per_class(
+    tmp_path: Path, world: Any
+) -> None:
+    pg, _ = world
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        project = new_project(conn)
+        seed_items(conn, project, 600)
+        conn.execute(
+            'UPDATE item_state SET holdout = true WHERE project_id = %s AND class_validated '
+            'AND item_key %% 3 = 0',
+            (project,),
+        )
+        conn.execute(
+            'UPDATE item_state SET review_dismissed_at = now() WHERE item_key IN ('
+            'SELECT item_key FROM item_state WHERE project_id = %s AND class_validated '
+            'ORDER BY item_key LIMIT 20)',
+            (project,),
+        )
+        conn.execute(
+            'UPDATE item_state SET excluded = true WHERE item_key IN ('
+            'SELECT item_key FROM item_state WHERE project_id = %s AND class_validated '
+            'AND review_dismissed_at IS NULL ORDER BY item_key LIMIT 15)',
+            (project,),
+        )
+        fill_item_summary(conn, project)
+    async with async_session_factory()() as session:
+        async with project_tx(session, project):
+            validated, test = await repo.validated_counts_per_class(
+                session, project, [0, 1, 2, 3, 4, 99]
+            )
+            cohort = await export_cohort(session, project, None)
+        async with project_tx(session, project):
+            await write_export_manifest(session, cohort, tmp_path / 'm.jsonl')
+    rows = list(read_manifest_rows(tmp_path / 'm.jsonl'))
+    for class_id in range(5):
+        in_class = [r for r in rows if r['class_id'] == class_id]
+        assert validated[class_id] == len(in_class) > 0
+        assert test[class_id] == sum(1 for r in in_class if r['holdout']) > 0
+    assert validated[99] == test[99] == 0
+    assert sum(validated.values()) == len(rows)
+
+
+@pytest.mark.asyncio
+async def test_a_per_class_count_stops_at_its_cap(world: Any) -> None:
+    _pg, project = world
+    async with async_session_factory()() as session, project_tx(session, project):
+        validated, _test = await repo.validated_counts_per_class(session, project, [0], cap=50)
+    assert validated == {0: 50}
 
 
 @pytest.mark.asyncio
@@ -165,12 +225,14 @@ async def test_the_coverage_counts_match_the_items_and_leave_out_excluded_ones(w
 async def test_validated_counts_per_class_match_the_items(world: Any) -> None:
     pg, project = world
     async with async_session_factory()() as session, project_tx(session, project):
-        validated, test = await repo.validated_counts_per_class(session, project, [0, 1, 99])
+        validated, test = await repo.validated_counts_per_class(
+            session, project, [0, 1, 99], cap=PHOTOS
+        )
     for class_id in (0, 1):
         truth = _scalar(
             pg,
             'SELECT count(*) FROM item_state WHERE project_id = %s AND class_validated '
-            'AND NOT excluded AND class_id = %s',
+            'AND NOT excluded AND review_dismissed_at IS NULL AND class_id = %s',
             project,
             class_id,
         )
@@ -192,7 +254,7 @@ async def test_unlabeled_objects_are_counted_on_photos_that_hold_an_exportable_i
         project,
     )
     async with async_session_factory()() as session, project_tx(session, project):
-        total = await repo.unlabeled_on_exportable(session, project)
+        total = await repo.unlabeled_on_exportable(session, project, cap=PHOTOS)
     assert (total.n, total.capped) == (truth, False)
     assert 0 < truth < UNLABELED_PHOTOS  # photos without a validated item do not count
 
@@ -217,9 +279,11 @@ async def test_the_cohort_count_is_a_limited_read_of_the_projects_items(world: A
     pg, project = world
     async with async_session_factory()() as session, project_tx(session, project):
         cohort = await export_cohort(session, project, None)
-    plan = _plan(pg, cohort.limit(10_001))
-    assert 'Limit' in plan, plan
-    assert 'Seq Scan on item_state' not in plan, plan
+    plan = _plan(pg, cohort.limit(TOTAL_CAP + 1), analyze=True)
+    assert plan.startswith('Limit'), plan
+    # the planner's own plan walks the project's items only until the cap: a few times the cap,
+    # not the project's 100,000 exportable items
+    assert _rows_read(plan) <= 3 * TOTAL_CAP, plan
 
 
 def test_the_coverage_count_reads_the_summary_and_never_item_state(world: Any) -> None:
@@ -229,9 +293,21 @@ def test_the_coverage_count_reads_the_summary_and_never_item_state(world: Any) -
     assert 'item_state' not in plan, plan
 
 
-def test_the_unlabeled_count_reads_indexes_and_never_scans_item_state(world: Any) -> None:
+def test_the_unlabeled_count_probes_the_photo_index_and_stops_at_the_cap(world: Any) -> None:
     pg, project = world
-    statement = text(repo.unlabeled_on_exportable_sql()).bindparams(project=project, limit=10_001)
-    plan = _plan(pg, statement)
-    assert 'Seq Scan on item_state' not in plan, plan
+    statement = text(repo.unlabeled_on_exportable_sql()).bindparams(
+        project=project, limit=TOTAL_CAP + 1
+    )
+    plan = _plan(pg, statement, analyze=True)
     assert 'ix_item_state_photo_rank' in plan, plan
+    assert 'Hash' not in plan, plan  # no join that reads every validated item first
+    assert _rows_read(plan) <= 10 * TOTAL_CAP, plan
+
+
+def test_the_per_class_count_probes_the_class_index_and_stops_at_the_cap(world: Any) -> None:
+    pg, project = world
+    classes = bindparam('class_ids', [0, 1, 2, 3, 4], type_=postgresql.ARRAY(Integer))
+    statement = text(repo.per_class_sql()).bindparams(classes, project=project, limit=TOTAL_CAP + 1)
+    plan = _plan(pg, statement, analyze=True)
+    assert 'ix_item_state_class_updated' in plan, plan
+    assert _rows_read(plan) <= 3 * TOTAL_CAP, plan
