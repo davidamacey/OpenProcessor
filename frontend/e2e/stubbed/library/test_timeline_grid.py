@@ -83,14 +83,13 @@ def test_two_photos_side_by_side_at_430(stub, page, app_url):
     assert page.evaluate('document.documentElement.scrollWidth - window.innerWidth') <= 0
 
 
-def test_a_screen_not_built_yet_says_so_inside_the_library(stub, page, app_url):
+def test_an_address_that_is_no_screen_says_so_inside_the_library(stub, page, app_url):
     serve_library(stub)
     page.set_viewport_size(DESKTOP)
-    page.goto(f'{app_url}{LIBRARY_URL}/albums')
-    expect(page.get_by_role('heading', level=1)).to_have_text('Albums')
-    expect(page.get_by_text('Coming in a later update')).to_be_visible()
-    nav = page.get_by_test_id('sidebar-nav')
-    expect(nav.locator(f'a[href="{LIBRARY_URL}/albums"]')).to_have_attribute('aria-current', 'page')
+    page.goto(f'{app_url}{LIBRARY_URL}/no-such-page')
+    expect(page.get_by_role('heading', level=1)).to_have_text('Page not found')
+    expect(page.get_by_text('There is no library page here')).to_be_visible()
+    expect(page.get_by_test_id('sidebar-nav')).to_be_visible()
     page.get_by_role('link', name='Go to Photos').click()
     expect(page.get_by_role('heading', level=1)).to_have_text('Photos')
 

@@ -13,7 +13,16 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 from fixtures.contract import fill
-from stub_data import LIBRARY_PREFIX, Library, serve_library, serve_writes, tile
+from stub_data import (
+    LIBRARY_PREFIX,
+    Library,
+    buckets,
+    months,
+    photos_page,
+    serve_library,
+    serve_writes,
+    tile,
+)
 
 
 def page_of(**rows: Any) -> dict[str, Any]:
@@ -179,6 +188,41 @@ def serve_collections(stub: Any, total: int = 1204, n_months: int = 24) -> Colle
     serve_writes(stub, lib)
     c = default_collections(lib)
     ids = iter(range(1, 10_000))
+
+    def narrowed(request: Any) -> tuple[Library, dict[str, list[str]]]:
+        """The photos a filtered list holds: the member count of its album, smart album or
+        keyword, so a screen's title and its photos agree."""
+        query = parse_qs(urlparse(request.url).query)
+        count = lib.total
+        if not lib.total:
+            return lib, query
+        if 'album' in query:
+            count = _find(c.albums, 'album_id', query['album'][0])['member_count']
+        elif 'smart_album' in query:
+            count = _find(c.smart_albums, 'smart_album_id', query['smart_album'][0])['count']
+        elif 'keyword' in query:
+            count = _find(c.keywords, 'path', query['keyword'][0])['count']
+        elif query.get('visibility') in (['hidden'], ['archived']):
+            count = 14 if query['visibility'] == ['hidden'] else 37
+        elif 'favourite' in query:
+            count = lib.total // 9
+        if count == lib.total:
+            return lib, query
+        return Library(
+            months(count, min(len(lib.months), max(1, count // 20))) if count else []
+        ), query
+
+    def timeline_buckets(request: Any, _m: Any) -> Any:
+        sub, _ = narrowed(request)
+        return buckets(sub)
+
+    def timeline_photos(request: Any, _m: Any) -> Any:
+        sub, query = narrowed(request)
+        lib.photo_requests.append(query)
+        return photos_page(sub, query)
+
+    stub.on('GET', r'/library/timeline/buckets$', timeline_buckets)
+    stub.on('GET', r'/library/timeline/photos$', timeline_photos)
 
     def write(method: str, path: str, body: Any = None) -> None:
         c.writes.append((method, path, body))
