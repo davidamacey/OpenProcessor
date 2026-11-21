@@ -1,7 +1,7 @@
-"""The record of an export: the repository and the retention step.
+"""The record of an export: the repository, the retention step and the training run's link.
 
-Offline: a fake session records what ``insert_export`` sends and retention runs on a temporary
-export folder. The real rows are checked by
+Offline: a fake session records what ``insert_export`` sends, retention runs on a temporary export
+folder, and ``start_run`` runs against a fake job service. The real rows are checked by
 ``tests/db/test_export_members.py``.
 """
 
@@ -15,11 +15,16 @@ from typing import TYPE_CHECKING, Any
 import pytest
 from sqlalchemy.exc import OperationalError
 
+from src.clients.storage.roots import RootedStore
+from src.config import project_context
 from src.db.repos import dataset_exports as repo
 from src.services.curation import export_retention as retention
+from src.services.training import job_campaigns, jobs, lineage
+from src.services.training.job_models import CampaignRunSpec, TrainCampaignSpec, TrainJobSpec
 
 
 if TYPE_CHECKING:
+    from collections.abc import Iterator
     from pathlib import Path
 
 
@@ -160,3 +165,110 @@ def test_a_database_error_on_the_row_is_logged_and_the_loop_goes_on(
     first = _folder(tmp_path, '20260101T000000Z', {'dataset_export_id': str(uuid.uuid4())})
     second = _folder(tmp_path, '20260102T000000Z', {'dataset_export_id': str(uuid.uuid4())})
     assert retention.apply_export_prune([first, second])['removed'] == 2
+
+
+# --- the run's link to its export -----------------------------------------------------------------
+
+
+class _Tx:
+    async def run_sync(self, function: Any) -> Any:
+        return function(None)
+
+
+@pytest.fixture
+def run_link(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[SimpleNamespace]:
+    """``start_run`` on its real path with a fake job service; ``manifest`` is what the export says."""
+    state = SimpleNamespace(
+        identity=lineage.ExportIdentity('ds', 'frozen', 'labels', 'v1'), inserted=[]
+    )
+    store = RootedStore(
+        {
+            name: tmp_path / name
+            for name in ('projects', 'store', 'source', 'models', 'cache', 'upgrade')
+        }
+    )
+
+    class _Registry:
+        classes = [SimpleNamespace(class_id=0, class_name='car', deprecated=False)]
+
+        def model_dump_json(self, indent: int = 0) -> str:
+            del indent
+            return '{"classes": []}'
+
+    async def registry() -> _Registry:
+        return _Registry()
+
+    async def start_job(
+        _session: Any, _kind: str, _project: Any, *, with_rows: Any, **_: Any
+    ) -> Any:
+        job = SimpleNamespace(id=uuid.uuid4())
+        await with_rows(_Tx(), job)
+        return SimpleNamespace(job=job)
+
+    monkeypatch.setattr(jobs, 'run_store', lambda: store)
+    monkeypatch.setattr(
+        jobs,
+        'get_curation_config',
+        lambda: SimpleNamespace(
+            project_slug='p', export_root=tmp_path / 'exports', mlflow_experiment='p'
+        ),
+    )
+    monkeypatch.setattr('src.services.curation.registry_access.current_registry', registry)
+    monkeypatch.setattr(lineage, 'read_export_identity', lambda _dir: state.identity)
+    monkeypatch.setattr(jobs.job_service, 'start_job', start_job)
+    monkeypatch.setattr(jobs.runs_repo, 'insert_run', lambda _s, **kw: state.inserted.append(kw))
+    record = SimpleNamespace(id=PROJECT, slug='p', lock_key=11)
+    with project_context.bind_project(record):  # type: ignore[arg-type]
+        yield state
+
+
+def _spec(**lineage_shas: str) -> TrainJobSpec:
+    return TrainJobSpec(dataset_export_dir='/exports/e1', cuda_visible_devices='0', **lineage_shas)
+
+
+@pytest.mark.asyncio
+async def test_a_run_started_from_an_export_with_an_id_records_it(
+    run_link: SimpleNamespace,
+) -> None:
+    export_id = uuid.uuid4()
+    run_link.identity = lineage.ExportIdentity('ds', 'frozen', 'labels', 'v1', export_id)
+    await jobs.start_run(None, _spec())  # type: ignore[arg-type]
+    [inserted] = run_link.inserted
+    assert inserted['dataset_export_id'] == export_id
+
+
+@pytest.mark.asyncio
+async def test_the_id_is_kept_when_the_request_carries_all_three_lineage_shas(
+    run_link: SimpleNamespace,
+) -> None:
+    export_id = uuid.uuid4()
+    run_link.identity = lineage.ExportIdentity(None, None, None, None, export_id)
+    await jobs.start_run(
+        None,  # type: ignore[arg-type]
+        _spec(dataset_sha='a', frozen_test_sha='b', test_label_sha='c'),
+    )
+    [inserted] = run_link.inserted
+    assert inserted['dataset_export_id'] == export_id
+
+
+@pytest.mark.asyncio
+async def test_a_manifest_with_no_id_gives_none(run_link: SimpleNamespace) -> None:
+    await jobs.start_run(None, _spec())  # type: ignore[arg-type]
+    [inserted] = run_link.inserted
+    assert inserted['dataset_export_id'] is None
+
+
+@pytest.mark.asyncio
+async def test_every_run_of_a_campaign_records_the_export(run_link: SimpleNamespace) -> None:
+    export_id = uuid.uuid4()
+    run_link.identity = lineage.ExportIdentity('ds', 'frozen', 'labels', 'v1', export_id)
+    campaign = TrainCampaignSpec(
+        dataset_export_dir='/exports/e1',
+        cuda_visible_devices='0',
+        runs=[
+            CampaignRunSpec(profile='custom', model_size='n'),
+            CampaignRunSpec(profile='custom', model_size='s'),
+        ],
+    )
+    await job_campaigns.write_campaign(None, campaign)  # type: ignore[arg-type]
+    assert [i['dataset_export_id'] for i in run_link.inserted] == [export_id, export_id]

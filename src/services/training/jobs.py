@@ -77,8 +77,9 @@ def _class_names(registry: Any, spec: TrainJobSpec) -> list[str]:
     return [live[i] for i in ids]
 
 
-async def _prepare(spec: TrainJobSpec) -> tuple[TrainJobSpec, Any, str]:
-    """Fill the lineage fields; returns the spec, the pinned registry and its content."""
+async def _prepare(spec: TrainJobSpec) -> tuple[TrainJobSpec, Any, str, uuid.UUID | None]:
+    """Fill the lineage fields; returns the spec, the pinned registry, its content and the id of
+    the export row the run trained on (``None`` when the export's manifest names none)."""
     from src.services.curation.registry_access import current_registry
 
     out = spec.model_copy(deep=True)
@@ -89,8 +90,8 @@ async def _prepare(spec: TrainJobSpec) -> tuple[TrainJobSpec, Any, str]:
     out.project = cfg.project_slug
     out.project_export_root = str(cfg.export_root)
     out.mlflow_experiment = cfg.mlflow_experiment
+    identity = await asyncio.to_thread(lineage.read_export_identity, out.dataset_export_dir)
     if out.dataset_sha is None or out.frozen_test_sha is None or out.test_label_sha is None:
-        identity = await asyncio.to_thread(lineage.read_export_identity, out.dataset_export_dir)
         out.dataset_sha = out.dataset_sha or identity.dataset_sha
         out.frozen_test_sha = out.frozen_test_sha or identity.frozen_test_sha
         out.test_label_sha = out.test_label_sha or identity.test_label_sha
@@ -100,7 +101,7 @@ async def _prepare(spec: TrainJobSpec) -> tuple[TrainJobSpec, Any, str]:
     registry = await current_registry()
     content = registry.model_dump_json(indent=2)
     out.registry_sha = hashlib.sha256(content.encode('utf-8')).hexdigest()
-    return out, registry, content
+    return out, registry, content, identity.export_id
 
 
 async def start_run(
@@ -111,7 +112,7 @@ async def start_run(
     requested_by: str = 'api',
 ) -> str:
     """Queue one training run and answer its id (the job id)."""
-    prepared, registry, registry_json = await _prepare(spec)
+    prepared, registry, registry_json, export_id = await _prepare(spec)
     class_names = _class_names(registry, prepared)
     project = current_project_id()
     project_key = current_project_key()
@@ -143,6 +144,7 @@ async def start_run(
                 ),
                 artifact_prefix=prefix,
                 gpu_uuids=[],
+                dataset_export_id=export_id,
             )
         )
 
