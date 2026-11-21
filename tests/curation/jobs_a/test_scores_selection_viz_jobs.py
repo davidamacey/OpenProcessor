@@ -98,7 +98,7 @@ async def test_the_scoring_run_scores_each_scorer_and_reports_progress(
     job = await start_scores(project)
     pools = {'residual': (['a', 'b', 'c'], np.zeros((3, 2), dtype=np.float32))}
 
-    async def build_pools(_os, needed):
+    async def build_pools(_ctx, _os, needed):
         assert needed == {'residual'}
         return pools
 
@@ -127,7 +127,7 @@ async def test_a_cancel_between_scorers_stops_the_scoring_run(
     job = await start_scores(project)
     ctx = FakeCtx(project, job.id, job.params)
 
-    async def build_pools(_os, _needed):
+    async def build_pools(_ctx, _os, _needed):
         return {'residual': (['a'], np.zeros((1, 2), dtype=np.float32))}
 
     async def bulk(_os, _result, **_k):

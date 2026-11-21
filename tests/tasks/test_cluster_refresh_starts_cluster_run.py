@@ -8,10 +8,14 @@ The schedule's own rules (deferral, backoff, coalescing) are pinned in
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 
+import psycopg
 import pytest
-from fixtures.job_rows import make_project, sql
+from _item_read_support import seed_items
+from _vector_world import _space, new_project
+from fixtures.job_rows import sql
 
 from src.core.exceptions import RequestRejectedError
 from src.domain.embedding_spaces import Target
@@ -26,20 +30,20 @@ pytestmark = [
 ]
 
 DEFER = 1800.0
+GROWTH_THRESHOLD = 200  # the default profile's ``growth_threshold``
+ITEMS = 250
 
 
 class FakeOpenSearch:
     def __init__(self) -> None:
-        self.pool = 1000
         self.unfinished = 0
         self.recent_ingest = False
         self.closed = False
 
     async def count(self, *, index: str, body: dict[str, Any]) -> dict[str, int]:
         assert index == 'items'
-        if 'terms' in body['query']:
-            return {'count': self.unfinished}
-        return {'count': self.pool}
+        assert 'terms' in body['query']  # the pool size is read from the record, not counted here
+        return {'count': self.unfinished}
 
     async def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:
         assert index == 'images'
@@ -71,6 +75,36 @@ def world(monkeypatch: pytest.MonkeyPatch, pg) -> FakeOpenSearch:
     monkeypatch.setattr(cluster_refresh, 'items_index', lambda: 'items')
     monkeypatch.setattr(cluster_refresh, 'images_index', lambda: 'images')
     return client
+
+
+def make_project(pg, pool: int = 100) -> uuid.UUID:
+    """A project whose primary item space holds a vector for ``pool`` unvalidated items (the pool
+    the next run would fit); ``ITEMS`` items exist so ``grow_pool`` can raise it."""
+    project = new_project()
+    sql(pg, "UPDATE projects SET status = 'active' WHERE id = %s", project)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        seed_items(conn, project, ITEMS)
+        conn.execute(
+            'UPDATE item_state SET class_validated = false WHERE project_id = %s', (project,)
+        )
+    grow_pool(pg, project, pool)
+    return project
+
+
+def grow_pool(pg, project: uuid.UUID, pool: int) -> None:
+    """Give the first ``pool`` items (by key) a vector in the primary item space."""
+    space = _space(project, Target.ITEM)
+    sql(
+        pg,
+        f'INSERT INTO {space.vector_table} (subject_key, project_id, input_rev, embedding) '
+        f'SELECT s.item_key, s.project_id, 0, CAST(CAST(array(SELECT random()::real '
+        f'FROM generate_series(1, {int(space.dim)}) WHERE s.item_key IS NOT NULL) '
+        f'AS vector({int(space.dim)})) AS halfvec({int(space.dim)})) '
+        'FROM (SELECT item_key, project_id FROM item_state WHERE project_id = %s '
+        'ORDER BY item_key LIMIT %s) s ON CONFLICT DO NOTHING',
+        project,
+        pool,
+    )
 
 
 def consumer(pg, *, age: str = '0 seconds') -> None:
@@ -135,10 +169,10 @@ def test_no_live_cluster_consumer_starts_nothing(pg, world) -> None:
 def test_growth_below_the_threshold_of_the_newest_partition_starts_nothing(pg, world) -> None:
     project = make_project(pg)
     consumer(pg)
-    built(pg, project, 900)  # default growth threshold is 200; the pool is 1000
+    built(pg, project, 50)  # the pool is 100: a growth of 50, under the threshold
     tick()
     assert runs(pg, project) == []
-    world.pool = 1100
+    grow_pool(pg, project, 50 + GROWTH_THRESHOLD)
     tick()  # the pool moved since the last tick: not quiet yet
     assert runs(pg, project) == []
     tick()
@@ -186,10 +220,9 @@ def test_a_project_that_turned_automatic_clustering_off_is_left_alone(pg, world)
     consumer(pg)
     sql(
         pg,
-        'INSERT INTO project_settings (project_id, ingest_policy, updated_by) '
-        "VALUES (%s, %s, 'test')",
-        project,
+        "UPDATE project_settings SET ingest_policy = %s, updated_by = 'test' WHERE project_id = %s",
         '{"clustering": {"automatic": false}}',
+        project,
     )
     tick()
     assert runs(pg, project) == []

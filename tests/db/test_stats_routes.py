@@ -8,6 +8,7 @@ from __future__ import annotations
 import asyncio
 
 import pytest
+import test_review_routes
 from _curation_app import SCOPED
 from fastapi.testclient import TestClient
 
@@ -15,7 +16,10 @@ from src.db.session import async_session_factory
 from src.services.curation.class_counts import read_class_counts
 
 
-pytest_plugins = ['_records_world', 'test_review_routes']
+pytest_plugins = ['_records_world']
+# Not a plugin: a plugin module's fixtures reach every test of the session, and its ``client`` would
+# replace the one the offline route tests use.
+client = test_review_routes.client
 pytestmark = pytest.mark.db
 
 
