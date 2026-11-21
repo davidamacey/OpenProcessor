@@ -160,8 +160,9 @@ def box_stream_sql(table: str, *, where: str) -> str:
     """The box stream over ``table``: the vectors of the project's boxes in the states of
     ``:stream_states`` whose vector stands at their item's present region revision (a box that moved
     since it was embedded is not a row), in box-key order. ``where`` is extra conjuncts over
-    ``item_state s`` and ``box_state bs`` (empty for none). Each box is reached from its vector by
-    ``ix_box_state_box_key``, its item by the primary key of ``item_state`` and ``items``."""
+    ``item_state s`` and ``box_state bs`` (empty for none). The vector table is walked by its primary
+    key, which is the order; the planner joins the project's boxes to it by ``ix_box_state_box_key`` or,
+    when most boxes have a vector, by sorting their narrow key rows and merging."""
     vec = checked_table(table)
     scope = f'AND ({where}) ' if where else ''
     return (

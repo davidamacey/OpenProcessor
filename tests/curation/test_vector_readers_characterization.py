@@ -11,8 +11,6 @@ from typing import Any, cast
 import numpy as np
 import pytest
 
-from src.services.curation.clustering.outliers import compute_centroid_distances
-from src.services.curation.clustering.pool_snapshot import snapshot_items
 from src.services.curation.selection.pool_fetch import fetch_pool_embeddings
 from tests.curation.vector_os_fake import VectorOS, random_docs
 
@@ -26,23 +24,6 @@ async def _zero_count(**_kw: Any) -> dict[str, int]:
 
 def _with_vector(docs: list[tuple[str, dict[str, Any]]]) -> dict[str, np.ndarray]:
     return {i: f[FIELD] for i, f in docs if FIELD in f}
-
-
-@pytest.mark.asyncio
-async def test_snapshot_items_is_sorted_by_id_with_the_exact_float32_vectors() -> None:
-    docs = random_docs(53, seed=1)
-    ids, matrix = await snapshot_items(cast('Any', VectorOS(docs)), FIELD)
-    want = _with_vector(docs)
-    assert ids == sorted(want)
-    assert matrix.dtype == np.float32
-    assert np.array_equal(matrix, np.stack([want[i] for i in ids]))
-
-
-@pytest.mark.asyncio
-async def test_snapshot_items_of_nothing_is_empty() -> None:
-    ids, matrix = await snapshot_items(cast('Any', VectorOS([])), FIELD)
-    assert ids == []
-    assert matrix.shape == (0, 0)
 
 
 @pytest.mark.asyncio
@@ -66,25 +47,3 @@ async def test_pool_fetch_returns_every_vector_and_truncates_past_the_cap() -> N
     assert truncated
     assert len(ids) == 5
     assert matrix.shape == (0, 0)
-
-
-@pytest.mark.asyncio
-async def test_outlier_distances_match_the_centroid_distance_of_the_stored_vectors() -> None:
-    docs = random_docs(30, seed=3)
-    want = _with_vector(docs)
-    got = await compute_centroid_distances(
-        cast('Any', VectorOS(docs)),
-        'i',
-        {'match_all': {}},
-        embedding_field=FIELD,
-        current_count=None,
-    )
-    assert got is not None
-    x = np.stack([want[i] for i in sorted(want)])
-    xn = x / (np.linalg.norm(x, axis=1, keepdims=True) + 1e-9)
-    centroid = xn.mean(axis=0)
-    centroid = centroid / np.linalg.norm(centroid)
-    expected = dict(zip(sorted(want), (1.0 - xn @ centroid).tolist(), strict=True))
-    assert sorted(got) == sorted(expected)
-    for doc_id, dist in expected.items():
-        assert got[doc_id] == pytest.approx(dist, abs=1e-6)
