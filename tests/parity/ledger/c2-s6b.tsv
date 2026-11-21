@@ -26,3 +26,5 @@ tests/curation/test_outliers.py::test_make_cache_key_differs_across_index_field_
 tests/curation/test_outliers.py::test_too_large_cluster_never_issues_a_search_call	python: tests/curation/test_outliers.py::test_too_large_cluster_never_reads_the_stream
 tests/curation/test_outliers.py::test_members_missing_embedding_field_are_skipped	gone: the stream holds only the rows that have a vector, so there is no member without one to skip; the count and the read cover the same rows
 tests/curation/test_vector_readers_characterization.py::test_outlier_distances_match_the_centroid_distance_of_the_stored_vectors	python: tests/curation/test_outliers.py::test_outlier_distances_match_the_centroid_distance_of_the_stored_vectors
+tests/curation/test_detections_summary.py::test_the_summary_waits_for_the_vectors	python: tests/curation/test_detections_summary.py::test_each_label_carries_its_breakdown_and_the_total_is_the_sum_of_the_states
+tests/curation/cross_project_leak/_route_tables.py::UNREACHED_OK[GET /detections/summary]	gone: the route answers from the record; the sweep proves it stays inside its project

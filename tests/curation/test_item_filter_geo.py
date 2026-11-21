@@ -189,13 +189,12 @@ RECORD_EXTRA_PARAMS: dict[str, dict[str, Any]] = {
 RECORD_ROUTES = {
     '/crops', '/crops/locate', '/images', '/images/locate', '/map/cells', '/regions', '/table',
 }  # fmt: skip
-# Still refused whole: the detections summary waits for the vectors family.
-REFUSED_ROUTES = {'/detections/summary'}
 # The search routes and the diverse selection read the record through ItemFilter and item_filter_sql;
 # ``test_geo_bbox_reaches_the_filter_of_the_search_and_selection_routes`` proves the predicate is handed on.
 SEARCH_ROUTES = {'/search/text', '/search/similar', '/search/image'}
-# The statistics read the summaries or the filtered items; the test below proves each hands the filter on.
-STATS_ROUTES = {'/stats/classes', '/stats/dataset'}
+# The statistics and the detections summary read the summaries or the filtered items; the test below proves
+# each hands the filter on.
+STATS_ROUTES = {'/stats/classes', '/stats/dataset', '/detections/summary'}
 # The review queues read the record too; ``test_geo_bbox_reaches_the_review_queues`` proves each hands the
 # filter on, and tests/db/test_review_routes.py::test_a_filter_narrows_the_page_and_its_total the rows.
 REVIEW_ROUTES = {'/review/tabs', '/review/{tab}', '/review/{tab}/locate'}
@@ -241,10 +240,6 @@ def test_geo_bbox_narrows_every_filter_route(
     got = _client(fake, monkeypatch).request(
         method, url, params={'geo_bbox': BOX, **EXTRA_PARAMS.get(path, {})}
     )
-    if path in REFUSED_ROUTES:
-        assert got.status_code == 400, (path, got.text[:300])
-        assert 'not available yet' in got.text
-        return
     if path == '/pipeline/auto_label/start':  # a job's worker has no join: refused up front
         assert got.status_code == 422
         assert 'area, location or near-duplicate-group' in got.text
@@ -376,11 +371,15 @@ def test_geo_bbox_reaches_the_statistics(monkeypatch: pytest.MonkeyPatch) -> Non
 
     monkeypatch.setattr('src.routers.curation.stats.class_stats', recording)
     monkeypatch.setattr('src.routers.curation.stats.build_dataset_stats', recording)
+    monkeypatch.setattr('src.routers.curation.detections.detections_summary', recording)
+    monkeypatch.setattr(
+        'src.routers.curation.detections.current_project_id', lambda: uuid.UUID(int=77)
+    )
     client = _client(_world(), monkeypatch)
     for path in sorted(STATS_ROUTES):
         got = client.get(BASE + path, params={'geo_bbox': BOX})
         assert got.status_code == 400, (path, got.text[:300])
-    assert [f.geo_bbox for f in seen] == [GeoBox(west=7, south=46, east=9, north=48)] * 2
+    assert [f.geo_bbox for f in seen] == [GeoBox(west=7, south=46, east=9, north=48)] * 3
 
 
 def _recording_map(seen: list[ItemFilter]) -> Any:
