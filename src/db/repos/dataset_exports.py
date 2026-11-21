@@ -17,6 +17,7 @@ from sqlalchemy import delete, select, text
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from src.db.models.training import DatasetExport
+from src.domain.storage_keys import make_key
 
 
 if TYPE_CHECKING:
@@ -33,7 +34,7 @@ MEMBER_BATCH = 10_000
 _INSERT_MEMBERS = text(
     'INSERT INTO dataset_export_photos (export_id, project_id, photo_key) '
     'SELECT :export_id, :project_id, k FROM unnest(CAST(:keys AS bigint[])) AS k '
-    'ON CONFLICT DO NOTHING'
+    'ON CONFLICT (export_id, photo_key) DO NOTHING'
 )
 
 
@@ -89,7 +90,7 @@ async def insert_export(
             kind=kind,
             class_names=list(class_names),
             manifest_sha256=manifest_sha256,
-            artifact_prefix=artifact_prefix,
+            artifact_prefix=make_key(*artifact_prefix.split('/')),
             split_seed=split_seed,
         )
         .on_conflict_do_nothing(index_elements=[DatasetExport.id])
@@ -98,7 +99,8 @@ async def insert_export(
     keys = iter(sorted(set(photo_keys)))
     while batch := list(islice(keys, MEMBER_BATCH)):
         result = await session.execute(
-            _INSERT_MEMBERS, {'export_id': export_id, 'project_id': project_id, 'keys': batch}
+            _INSERT_MEMBERS.execution_options(preserve_rowcount=True),
+            {'export_id': export_id, 'project_id': project_id, 'keys': batch},
         )
         stored += result.rowcount  # type: ignore[attr-defined]
     return stored

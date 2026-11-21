@@ -25,12 +25,13 @@ pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 PHOTOS = 2_000
 EXPORTS = 100
+EMPTY_EXPORTS = 20_000
 
 
 @pytest.fixture(scope='module')
-def world(pg_env: Any) -> tuple[Any, uuid.UUID, list[int], list[uuid.UUID]]:
+def world(pg: Any) -> tuple[Any, uuid.UUID, list[int], list[uuid.UUID]]:
     """``(server, project, photo keys ascending, export ids)``: every export holds every photo."""
-    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         project = new_project(conn)
         conn.execute(
             'INSERT INTO photos (project_id, image_id, imohash, storage_key, size_bytes, width, '
@@ -60,9 +61,16 @@ def world(pg_env: Any) -> tuple[Any, uuid.UUID, list[int], list[uuid.UUID]]:
             'CROSS JOIN photos p WHERE e.project_id = %s AND p.project_id = %s',
             (project, project, project),
         )
+        # a deployment keeps many finished exports: the primary-key read is measured at that size
+        conn.execute(
+            'INSERT INTO dataset_exports (project_id, kind, class_names, manifest_sha256, '
+            "artifact_prefix, split_seed) SELECT %s, 'yolo', '{car}', 'x', 'exports/f' || g, 1 "
+            'FROM generate_series(1, %s) g',
+            (project, EMPTY_EXPORTS),
+        )
         conn.execute('ANALYZE dataset_exports')
         conn.execute('ANALYZE dataset_export_photos')
-    return pg_env, project, keys, exports
+    return pg, project, keys, exports
 
 
 def _count(pg: Any, sql: str, *params: Any) -> int:
@@ -82,7 +90,7 @@ async def _new_export(project: uuid.UUID, keys: list[int]) -> uuid.UUID:
             kind='single_class',
             class_names=['car', 'bus'],
             manifest_sha256='ab' * 32,
-            artifact_prefix=f'exports/{export_id}',
+            artifact_prefix=f'projects/p/derived/exports/{export_id}',
             split_seed=11,
             job_id=None,
             photo_keys=keys,
@@ -118,7 +126,7 @@ async def test_a_replay_inserts_nothing(world: Any) -> None:
             kind='single_class',
             class_names=['car', 'bus'],
             manifest_sha256='ab' * 32,
-            artifact_prefix=f'exports/{export_id}',
+            artifact_prefix=f'projects/p/derived/exports/{export_id}',
             split_seed=11,
             job_id=None,
             photo_keys=keys[:20],
@@ -150,10 +158,13 @@ def _plan(pg: Any, sql: str, *params: Any) -> str:
 
 def test_the_member_insert_arbitrates_on_the_primary_key(world: Any) -> None:
     pg, project, keys, exports = world
+    # the product's own statement, its named parameters in the order the helper binds them
+    statement = str(repo._INSERT_MEMBERS)
+    for name in (':export_id', ':project_id', ':keys'):
+        statement = statement.replace(name, '%s', 1)
     plan = _plan(
         pg,
-        'INSERT INTO dataset_export_photos (export_id, project_id, photo_key) '
-        'SELECT %s, %s, k FROM unnest(CAST(%s AS bigint[])) AS k ON CONFLICT DO NOTHING',
+        statement,
         exports[0],
         project,
         keys[:100],
