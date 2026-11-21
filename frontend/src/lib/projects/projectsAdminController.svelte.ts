@@ -13,6 +13,7 @@
 
 import { apiErrorText } from '$lib/api_errors';
 import {
+  type CreateProjectBody,
   archiveProject,
   cloneProjectSettings,
   createProject,
@@ -24,7 +25,6 @@ import {
   unarchiveProject,
 } from '$lib/api_projects';
 import type {
-  CreateProjectRequest,
   DeleteDryRunResponse,
   KeymapCloneConflict,
   ProjectErrorDetail,
@@ -317,7 +317,7 @@ export function createProjectsAdmin() {
       includeArchived = v;
       await load();
     },
-    async create(body: CreateProjectRequest): Promise<ActionResult> {
+    async create(body: CreateProjectBody): Promise<ActionResult> {
       try {
         const res = await createProject(body);
         const project = await afterWrite(res);
