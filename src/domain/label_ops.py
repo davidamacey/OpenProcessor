@@ -12,7 +12,7 @@ import re
 from enum import StrEnum
 from typing import TYPE_CHECKING, Literal
 
-from src.domain.claim_kinds import ACTOR_RANK, KINDS, ClaimKind, Layer
+from src.domain.claim_kinds import KINDS, ClaimKind, Layer
 
 
 if TYPE_CHECKING:
@@ -97,7 +97,7 @@ def undo_outcome(claims: Sequence[Claim], op_id: str, *, unresolved_without: boo
             o.kind in competing
             and o.kind is not ClaimKind.HOLDOUT_FROZEN
             and o.claim_id > claim.claim_id
-            and ACTOR_RANK[o.actor_kind] >= ACTOR_RANK[claim.actor_kind]
+            and o.rank >= claim.rank
             for o in others
         ):
             return UndoOutcome.KEPT_CHANGED

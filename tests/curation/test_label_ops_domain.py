@@ -55,6 +55,7 @@ def _claim(
     actor: ActorKind = ActorKind.HUMAN,
     withdraws: int | None = None,
     subject: Subject = _SUBJECT,
+    carried: ActorKind | None = None,
 ) -> Claim:
     return Claim(
         next(_IDS),
@@ -66,10 +67,13 @@ def _claim(
         subject if kind is not ClaimKind.WITHDRAW else Subject(SubjectKind.CLAIM),
         payload,
         withdraws,
+        carried,
     )
 
 
-def _label(op: str | None = OP, actor: ActorKind = ActorKind.HUMAN) -> Claim:
+def _label(
+    op: str | None = OP, actor: ActorKind = ActorKind.HUMAN, carried: ActorKind | None = None
+) -> Claim:
     payload = ClassSet(
         class_name='widget',
         class_id_hint=1,
@@ -78,7 +82,7 @@ def _label(op: str | None = OP, actor: ActorKind = ActorKind.HUMAN) -> Claim:
         labeler='human',
         profile=ClassProfile(),
     )
-    return _claim(ClaimKind.CLASS_SET, payload, op=op, actor=actor)
+    return _claim(ClaimKind.CLASS_SET, payload, op=op, actor=actor, carried=carried)
 
 
 def _withdraw(target: Claim) -> Claim:
@@ -137,6 +141,19 @@ def test_an_older_or_withdrawn_decision_does_not_hold_the_undo() -> None:
 
 def test_an_import_after_a_human_label_does_not_decide_so_the_undo_restores() -> None:
     claims = [_label(), _label(OTHER, ActorKind.IMPORT)]
+    assert undo_outcome(claims, OP, unresolved_without=False) is UndoOutcome.RESTORED
+
+
+def test_a_carried_person_label_after_a_human_label_keeps_it_changed() -> None:
+    claims = [_label(), _label(OTHER, ActorKind.COMBINE, ActorKind.HUMAN)]
+    assert undo_outcome(claims, OP, unresolved_without=False) is UndoOutcome.KEPT_CHANGED
+
+
+def test_an_import_after_a_carried_person_label_does_not_decide_so_the_undo_restores() -> None:
+    claims = [
+        _label(OP, ActorKind.COMBINE, ActorKind.HUMAN),
+        _label(OTHER, ActorKind.IMPORT),
+    ]
     assert undo_outcome(claims, OP, unresolved_without=False) is UndoOutcome.RESTORED
 
 
