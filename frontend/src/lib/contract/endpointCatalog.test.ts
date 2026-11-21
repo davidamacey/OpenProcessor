@@ -78,6 +78,7 @@ const SCANNED_FILES = [
   'lib/api_workflow.ts',
   'lib/api_presets.ts',
   'lib/api_library.ts',
+  'lib/api_libraryPlaces.ts',
 ] as const;
 
 /** The HTTP core (`apiFetch`, `scoped()`): composes no backend URL itself. */
@@ -524,6 +525,9 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'POST /library/photos/annotations',
   'POST /library/photos/trash',
   'POST /library/operations/*/undo',
+  'GET /library/search',
+  'GET /library/search/suggest',
+  'GET /library/facets',
 ]);
 
 function describeCalls(
