@@ -29,6 +29,9 @@ def _run(connection: Connection) -> None:
         target_metadata=target_metadata,
         compare_type=True,
         compare_server_default=False,
+        # a revision with an autocommit block (CREATE INDEX CONCURRENTLY) must not commit the
+        # revisions before it half way (Alembic, MigrationContext.autocommit_block)
+        transaction_per_migration=True,
     )
     with context.begin_transaction():
         context.run_migrations()

@@ -664,11 +664,14 @@ async def page_groups(
         stmt = stmt.where(NearDupGroup.has_holdout == has_holdout)
     if after is not None:
         size, lineage = after
+        # ``member_count <= size`` is the index bound that starts a deep page at the cursor; the OR
+        # alone is not an index condition
         stmt = stmt.where(
+            NearDupGroup.member_count <= size,
             or_(
                 NearDupGroup.member_count < size,
                 and_(NearDupGroup.member_count == size, NearDupGroup.lineage_id > lineage),
-            )
+            ),
         )
     rows = await session.scalars(
         stmt.order_by(NearDupGroup.member_count.desc(), NearDupGroup.lineage_id).limit(limit)
