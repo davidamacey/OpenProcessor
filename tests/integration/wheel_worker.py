@@ -1,10 +1,9 @@
-"""Drive the region detection worker in-process over the routed fake cluster.
+"""Drive the region detection worker in-process over the record of a real database.
 
-The worker is production code (``runner.run``); only its network boundaries
-are replaced: OpenSearch (the shared in-memory cluster), Triton, the
-segmenter service client and the VLM client. The same pattern as
-``tests/curation/test_region_text_worker._drive``, but over a project that
-was created through the lifecycle route instead of a single hard-wired one.
+The worker is production code (``runner.run``, its poll and its writes); only its network
+boundaries are replaced: Triton, the segmenter service client, the OCR reader and the VLM client.
+The same pattern as ``tests/curation/test_region_text_worker._drive``, but over the projects of a
+``RecordWorld`` instead of the recording stand-in.
 """
 
 from __future__ import annotations
@@ -140,9 +139,6 @@ async def run_region_worker(
     )
     monkeypatch.setattr(runner_mod, 'build_vlm_labeler', MagicMock(return_value=labeler))
     monkeypatch.setattr('scripts.curation.worker.state._class_group', _no_class_group)
-    monkeypatch.setattr(
-        'scripts.curation.worker.state.vlm_paused', AsyncMock(return_value=False)
-    )  # no database here
 
     args = parse_args(
         [

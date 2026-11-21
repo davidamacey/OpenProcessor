@@ -192,11 +192,6 @@ frontend/e2e/live/test_writes.py::test_draw_move_delete_survive_a_redetect S8d
 tests/live/test_live_preset_documents.py::test_a_preset_document_goes_through_its_revisions LH
 tests/live/test_live_core_ingest.py::test_core_ingest_writes_faces_embeddings_and_ocr LH
 
-# S7a-3 (wheel): the wheel example runs on a routed in-memory OpenSearch (tests/integration/wheel_world.py RoutedOpenSearch, ITEMS_INDEX documents, the region worker of wheel_worker.py) that the record store no longer serves.
-# Left for a port onto the record (the RecordWorld of tests/projects/combine/world.py and tests/integration/record_export.py): the four other integration ids of the old S7a block (combine, class identity, two round trips) are green.
-tests/integration/test_wheel_example_e2e.py::test_coco_variant_is_detected_and_imports S7a
-tests/integration/test_wheel_example_e2e.py::test_wheel_example_end_to_end S7a
-
 # S7b-ii: the export selects through validated_export_query (the search form) and item_write_fields, which a record project has no state field for.
 # Card: 2_lanes/S7b-ii_export_cohort.md (table row "What an export selects today (search form)").
 tests/integration/test_export_preflight_roundtrip.py::test_include_classes_filter_actually_applies_to_a_real_export S7b-ii
