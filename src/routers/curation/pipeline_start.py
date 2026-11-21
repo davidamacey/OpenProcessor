@@ -10,7 +10,7 @@ from fastapi import Query
 
 from src.core.db_session import DbSessionDep
 from src.routers.curation._autolabel_models import AutoLabelJobState
-from src.routers.curation._common import OpenSearchDep, router
+from src.routers.curation._common import router
 from src.routers.curation._item_filter_params import ItemFilterQuery
 from src.routers.curation.pipeline_params import (
     ACKNOWLEDGE_EXTERNAL_DESC,
@@ -55,7 +55,6 @@ _EMBED_MISSING_DESC = (
 )
 async def pipeline_auto_label_start(
     session: DbSessionDep,
-    opensearch: OpenSearchDep,
     item_filter: ItemFilterQuery,
     vlm_batch_size: Annotated[int, Query(ge=4, le=64)] = 32,
     vlm_concurrency: Annotated[int, Query(ge=1, le=128)] = 16,
@@ -98,7 +97,7 @@ async def pipeline_auto_label_start(
     # why the job needs this as its OWN signal, distinct from the echoed
     # `prompt_pack` name.
     prompt_pack_was_omitted = not isinstance(prompt_pack, str)
-    prompt_pack, prompt_pack_revision = await resolve_run_prompt_pack(opensearch, prompt_pack)
+    prompt_pack, prompt_pack_revision = await resolve_run_prompt_pack(prompt_pack)
     if prompt_pack_was_omitted:
         # only the store-active
         # case has TOCTOU draft risk -- a legacy-settings-doc/env/file

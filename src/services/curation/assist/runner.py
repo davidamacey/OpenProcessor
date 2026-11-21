@@ -145,7 +145,6 @@ async def run_assist(ctx: JobContext, opensearch: AsyncOpenSearch) -> tuple[dict
     params = ctx.params
     request = AssistRunRequest.model_validate(params['request'])
     prepared = await prepare_queued(
-        opensearch,
         request,
         ResolvedScope.model_validate(params['resolved']),
         sampled_ids=list(params['sampled_ids']),

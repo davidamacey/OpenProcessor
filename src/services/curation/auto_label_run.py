@@ -97,7 +97,7 @@ async def _resolve_pack_pin(
     # name): resolve and validate now. "Was ``prompt_pack`` omitted" is taken from the
     # RAW param before the resolver overwrites it, the same signal ``/start`` passes.
     omitted = not isinstance(prompt_pack, str)
-    name, revision = await resolve_run_prompt_pack(opensearch, prompt_pack)
+    name, revision = await resolve_run_prompt_pack(prompt_pack)
     if omitted:
         # only the store-active case has TOCTOU draft risk.
         omitted = omitted_pack_is_store_active(name)

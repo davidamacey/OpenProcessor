@@ -189,16 +189,14 @@ class UnknownStrategyError(ValueError):
         super().__init__(f'unknown {axis} {requested!r}; valid ids: {self.valid}')
 
 
-async def resolve_strategy_selection(
-    axis: str, requested: str | None, opensearch: Any | None = None
-) -> str | None:
+async def resolve_strategy_selection(axis: str, requested: str | None) -> str | None:
     """Per-call selection for ``axis``: an explicit ``requested`` id wins
     for this call only (never written to the settings doc) but must be a
     currently-advertised id -- otherwise :class:`UnknownStrategyError`,
     never a silent fallback. ``None`` resolves exactly like an omitted
     param always has: :func:`resolve_effective_default`."""
     if requested is None:
-        return await resolve_effective_default(axis, opensearch)
+        return await resolve_effective_default(axis)
     valid = _advertised_ids_for_axis(axis)
     if requested not in valid:
         raise UnknownStrategyError(axis, requested, valid)

@@ -54,7 +54,7 @@ def test_job_keeps_request_pin_without_reresolving(app_client, monkeypatch):
     )
 
     # What /start does at request time: resolve-and-pin once.
-    name, revision = asyncio.run(resolve_run_prompt_pack(object(), 'my_pack@1'))
+    name, revision = asyncio.run(resolve_run_prompt_pack('my_pack@1'))
     assert (name, revision) == ('my_pack', 1)
 
     def _must_not_be_called(*_a, **_kw):  # pragma: no cover - failure path
@@ -102,8 +102,8 @@ def _run_job(c, monkeypatch, query):
     r = c.post(f'/curation/projects/default/pipeline/auto_label/start{query}')
     assert r.status_code in (200, 202), r.text
 
-    async def _resolve(_os, pp):
-        return await real_resolve(object(), pp)
+    async def _resolve(pp):
+        return await real_resolve(pp)
 
     monkeypatch.setattr(auto_label_run, 'resolve_run_prompt_pack', _resolve)
     args = {k: v for k, v in captured.items() if k != 'opensearch'}
