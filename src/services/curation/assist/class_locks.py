@@ -9,7 +9,6 @@ key (``item_state`` has no ``crop_id`` index, so wire ids become keys first thro
 
 from __future__ import annotations
 
-import uuid
 from typing import TYPE_CHECKING
 
 from src.config.project_context import current_project_id
@@ -18,7 +17,6 @@ from src.db.repos.items import item_keys_by_crop_id
 from src.db.repos.selection_reads import CLASS_LOCKED, selection_crop_ids
 from src.db.session import async_session_factory, project_tx
 from src.domain.ingest_class_sources import LABEL_IMPORT_CLASS_SOURCE
-from src.domain.wire_ids import to_wire
 
 
 if TYPE_CHECKING:
@@ -44,7 +42,7 @@ async def split_by_class_lock(crop_ids: Sequence[str]) -> tuple[list[str], list[
             ),
             limit=len(keys),
         )
-    locked = {to_wire(uuid.UUID(c)) for c in locked_ids}
+    locked = set(locked_ids)
     found = [c for c in dict.fromkeys(crop_ids) if c in keys]
     return [c for c in found if c not in locked], [c for c in found if c in locked]
 
