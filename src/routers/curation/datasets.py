@@ -49,6 +49,7 @@ from src.services.curation.dataset_import.scan import FormatUndetectedError
 from src.services.curation.dataset_import.status import COMPLETED_STATUSES, RESUMABLE_STATUSES
 from src.services.curation.dataset_import.undo import undo_record
 from src.services.curation.dataset_import.upload import UploadTooLargeError
+from src.services.curation.training_protection import refuse_protected_undo
 
 
 if TYPE_CHECKING:
@@ -355,6 +356,7 @@ async def undo_dataset_import(
             created_classes=view.record.mapping.get('created_classes') or {},
         )
         return DatasetUndoReportWire(**report.to_dict())
+    await refuse_protected_undo(import_id)
     try:
         started = await control.start_undo(
             view, deprecate_created_classes=body.deprecate_created_classes
