@@ -35,6 +35,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
+    from src.db.queries.item_filter import FilterSql
     from src.schemas.curation.clusters import (
         ClusterCard,
         ClusterListResponse,
@@ -245,15 +246,28 @@ def _response(
     }
 
 
-async def _card_rows(
-    session: AsyncSession, project: uuid.UUID, part: uuid.UUID, params: ClusterListParams
-) -> list[reads.CardRow]:
+async def _filter_where(
+    session: AsyncSession, project: uuid.UUID, params: ClusterListParams
+) -> FilterSql | None:
+    """The item filter's SQL, ``None`` for the unfiltered read. Built before the partition is looked
+    up so a malformed filter is refused whether or not a partition is served."""
     if params.cluster_uid is not None or params.item_filter.is_empty():
+        return None
+    scope = await resolve_scope(session, project, params.item_filter)
+    return item_filter_sql(params.item_filter, scope)
+
+
+async def _card_rows(
+    session: AsyncSession,
+    project: uuid.UUID,
+    part: uuid.UUID,
+    params: ClusterListParams,
+    where: FilterSql | None,
+) -> list[reads.CardRow]:
+    if where is None:
         return await reads.card_rows(
             session, project, part, cap=params.max_clusters, only=params.cluster_uid
         )
-    scope = await resolve_scope(session, project, params.item_filter)
-    where = item_filter_sql(params.item_filter, scope)
     return await reads.filtered_card_rows(session, project, part, where, cap=params.max_clusters)
 
 
@@ -269,6 +283,7 @@ async def list_cluster_cards(
     refuse_pending(params.item_filter)
     nothing = HiddenCounts(test_holdout=0, excluded=0)
     async with project_tx(session, project):
+        where = await _filter_where(session, project, params)
         serving = await reads.serving(session, project)
         if serving is None or serving.filling:
             return _response(
@@ -278,7 +293,7 @@ async def list_cluster_cards(
                 filling=serving is not None,
                 hidden=nothing,
             )
-        rows = await _card_rows(session, project, serving.partition_id, params)
+        rows = await _card_rows(session, project, serving.partition_id, params, where)
         # A read that came back full may have dropped smaller clusters.
         truncated = len(rows) >= params.max_clusters
         cards = sort_cards(filter_cards([row_to_card(r) for r in rows], params), params.sort)

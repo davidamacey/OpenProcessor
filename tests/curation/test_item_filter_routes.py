@@ -7,7 +7,9 @@ import json
 import uuid
 from typing import TYPE_CHECKING, Any
 
+import psycopg
 import pytest
+from db._research_seed import make_partition, primary_field
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from sqlalchemy import event
@@ -125,6 +127,18 @@ def test_openapi_declares_the_shared_filter_on_the_route(app: FastAPI, path: str
     assert declared >= SHARED_PARAMS, sorted(SHARED_PARAMS - declared)
 
 
+def _serve_a_partition(pg_env: Any, project: uuid.UUID) -> None:
+    """The project serves an (empty) item partition: the card read is then reached, and with it the
+    SQL of the item filter; with none served the list answers empty before any card is read."""
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        part = make_partition(conn, project)
+        conn.execute(
+            'INSERT INTO cluster_activations (project_id, target, level, embedding_field, '
+            "serving_partition_id, updated_by) VALUES (%s, 'item', 'class', %s, %s, 'test')",
+            (project, primary_field(conn, project), part),
+        )
+
+
 PARAMS = {
     'class_name': 'hot dog',
     'min_area': '0.25',
@@ -147,6 +161,8 @@ def test_the_filter_reaches_the_query(
 ) -> None:
     if path == '/regions':
         request.getfixturevalue('reference_region_profile')
+    if path == '/clusters':
+        _serve_a_partition(request.getfixturevalue('pg_env'), request.getfixturevalue('world'))
     with TestClient(db_app, raise_server_exceptions=False) as client:
         r = client.get(f'{_common.config.api_prefix}/projects/default{path}', params=PARAMS)
     assert r.status_code < 500, r.text
