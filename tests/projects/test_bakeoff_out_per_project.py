@@ -56,6 +56,7 @@ def test_prune_plans_the_bound_projects_own_out_dir(
     monkeypatch.setattr(prune_training_runs, 'list_runs', list)
     monkeypatch.setattr(prune_training_runs, 'plan_run_prune', lambda *_a, **_kw: [])
     monkeypatch.setattr(prune_training_runs, 'collect_active_bakeoff_run_ids', set)
+    monkeypatch.setattr(prune_training_runs, 'collect_trained_model_job_ids', set)
 
     async def _no_promotions(_slug: str) -> list[Any]:
         return []
