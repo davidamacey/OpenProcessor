@@ -1,13 +1,16 @@
 """Score the predictions of ``read_plates.py`` into one aggregate file (numbers and identifiers only).
 
     python -I evaluate.py openalpr <run_dir>                    # reads truth_openalpr.jsonl, preds_openalpr_*.jsonl
-    python -I evaluate.py setp <run_dir> --cuts <run_dir>/aggregates_openalpr.json
+    python -I evaluate.py setp <run_dir> --reference <run_dir>/reference.jsonl \\
+        --public-check <run_dir>/public_check.jsonl --cuts <openalpr_run_dir>/aggregates_openalpr.json
 
 ``openalpr`` writes ``aggregates_openalpr.json``: per reader the accuracy (overall, by region, by half), the
 confident tier on the test half with the cut fitted on the dev half, and each dedicated reader against
-today's reader (paired). ``setp`` writes ``aggregates_setp.json``: the same accuracy and tiers with the
-cut carried over from the public dev half, and, when at least 30 groups of at least 3 photos share a
-settled text, the vote against the best single frame; otherwise the vote is recorded as not measured.
+today's reader (paired). ``setp`` writes ``aggregates_setp.json`` from the detector's boxes, the readers'
+predictions and the two-model reference: detector counts, the truth-free block, the reference check
+(rule 1 of the set P amendment) and, when the reference is used, the paired readers, the tier (part reader
+only, the cut carried over from the public dev half) and the vote (part vote only; "not measured" below 30
+groups); then the same for boxes at confidence 0.5 or more.
 """
 
 from __future__ import annotations
@@ -24,7 +27,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
-from scripts.research.identity_text import score, vote
+from scripts.research.identity_text import score, setp_inputs, vote
 
 
 TARGET_PRECISION = 0.99
@@ -38,15 +41,13 @@ def _load(path: Path) -> list[dict[str, Any]]:
     return [json.loads(line) for line in path.read_text().splitlines()]
 
 
+def _count_rate(k: int, n: int) -> dict[str, float | int]:
+    lo, hi = score.wilson(k, n) if n else (float('nan'), float('nan'))
+    return {'n': n, 'k': k, 'rate': k / n if n else float('nan'), 'lo': lo, 'hi': hi}
+
+
 def _rate(flags: list[bool]) -> dict[str, float | int]:
-    lo, hi = score.wilson(sum(flags), len(flags)) if flags else (float('nan'), float('nan'))
-    return {
-        'n': len(flags),
-        'k': sum(flags),
-        'rate': sum(flags) / len(flags) if flags else float('nan'),
-        'lo': lo,
-        'hi': hi,
-    }
+    return _count_rate(sum(flags), len(flags))
 
 
 def _accuracy(rows: list[dict[str, Any]], truth: dict[str, str]) -> dict[str, Any]:
@@ -221,6 +222,8 @@ def _vote_block(
         vote_ok.append(float(vote.confidence_weighted_vote(rd).text == text))
         best_ok.append(float(vote.best_single_frame(rd).text == text))
         mean_ok.append(sum(r.text == text for r in rd) / len(rd))
+    if not names:
+        return {'groups': 0, 'k': k, 'bar_met': False}
     diff, lo, hi = score.paired_bootstrap(vote_ok, best_ok, clusters=names)
     mean_diff, mlo, mhi = score.paired_bootstrap(vote_ok, mean_ok, clusters=names)
     return {
@@ -239,40 +242,230 @@ def _vote_block(
     }
 
 
-def run_setp(run_dir: Path, cuts_file: Path | None) -> None:
-    truth_rows = _load(run_dir / 'truth_setp.jsonl')
-    truth = {r['id']: r['truth'] for r in truth_rows if r['truth']}
-    preds = _preds(run_dir, 'setp')
-    cuts = json.loads(cuts_file.read_text())['readers'] if cuts_file else {}
-    groups = score.same_plate_groups(truth)
-    measured = score.vote_measurable(len(groups))
-    agg: dict[str, Any] = {
-        'n_plates': len(truth),
-        'groups_of_3_or_more': len(groups),
-        'vote_measured': measured,
-        'readers': {},
-        'vs_todays': {},
-        'vote': {},
-    }
-    for name, all_rows in preds.items():
-        rows = [r for r in all_rows if r['id'] in truth]
-        cut = cuts.get(name, {}).get('tier_test', {}).get('cut')
-        agg['readers'][name] = {
-            'all': _accuracy(rows, truth),
-            'tier': _tier_block(rows, truth, cut),
+# ---- set P ------------------------------------------------------------------------------------------
+
+PARTS = ('reader', 'vote')
+SENSITIVITY_CONF = 0.5
+OPERATING_CONF = 0.25
+CONF_BANDS = (('under_0_5', 0.0, 0.5), ('0_5_to_0_9', 0.5, 0.9), ('0_9_to_0_99', 0.9, 0.99))
+HEIGHT_BANDS = (('under_16', 0, 16), ('16_to_31', 16, 32), ('32_up', 32, 10**9))
+BOX_CONF_BANDS = (('0_25_to_0_5', 0.0, 0.5), ('0_5_to_0_75', 0.5, 0.75), ('0_75_up', 0.75, 2.0))
+DEDICATED = ('cct-s-v2-global-model', 'cct-xs-v2-global-model')
+
+
+def _band_counts(
+    values: list[float], bands: tuple[tuple[str, float, float], ...]
+) -> dict[str, int]:
+    return {name: sum(1 for v in values if lo <= v < hi) for name, lo, hi in bands}
+
+
+def _detector_block(
+    inputs: list[dict[str, Any]], boxes: list[dict[str, Any]], min_conf: float
+) -> dict[str, Any]:
+    out: dict[str, Any] = {}
+    for part in PARTS:
+        photos = [i['photo'] for i in inputs if i['part'] == part]
+        kept = [b for b in boxes if b['part'] == part and b['conf'] >= min_conf]
+        per_photo = [sum(1 for b in kept if b['photo'] == p) for p in photos]
+        out[part] = {
+            'photos': len(photos),
+            'photos_with_boxes': sum(1 for n in per_photo if n),
+            'boxes': len(kept),
+            'boxes_per_photo_mean': len(kept) / len(photos) if photos else float('nan'),
+            'boxes_per_photo': {
+                'zero': per_photo.count(0),
+                'one': per_photo.count(1),
+                'two': per_photo.count(2),
+                'three_up': sum(1 for n in per_photo if n >= 3),
+            },
+            'conf_bands': _band_counts([b['conf'] for b in kept], BOX_CONF_BANDS),
+            'height_bands': _band_counts([float(b['crop_h']) for b in kept], HEIGHT_BANDS),
         }
+    return out
+
+
+def _truth_free(
+    refs: list[str],
+    by_reader: dict[str, dict[str, dict[str, Any]]],
+    cuts: dict[str, Any],
+    part: str,
+    boxes_by_ref: dict[str, dict[str, Any]],
+) -> dict[str, Any]:
+    texts = {n: [rows[r]['text'] for r in refs] for n, rows in by_reader.items()}
+    block: dict[str, Any] = {'n_boxes': len(refs), 'readers': {}, 'pairwise_agreement': {}}
+    for name, rows in by_reader.items():
+        confs = [
+            rows[r]['conf_min'] for r in refs if rows[r]['text'] and rows[r]['conf_min'] is not None
+        ]
+        read = {
+            'reading_rate': _rate([bool(t) for t in texts[name]]),
+            'conf_bands': {
+                **_band_counts(confs, CONF_BANDS),
+                '0_99_up': sum(1 for c in confs if c >= 0.99),
+                'no_reading': sum(1 for t in texts[name] if not t),
+            },
+        }
+        cut = cuts.get(name, {}).get('tier_test', {}).get('cut')
+        if part == 'reader' and cut is not None and rows[refs[0]]['conf_kind'] != 'token_min':
+            tiers = [score.assign_tier(rows[r]['text'], rows[r]['conf_min'], cut) for r in refs]
+            read['tier_coverage_at_dev_cut'] = tiers.count(score.TIER_CONFIDENT) / len(refs)
+        if part == 'vote':
+            read['burst_consistency'] = score.burst_consistency(
+                _burst_frames(refs, rows, boxes_by_ref)
+            )
+        block['readers'][name] = read
+    names = sorted(by_reader)
+    for i, a in enumerate(names):
+        for b in names[i + 1 :]:
+            block['pairwise_agreement'][f'{a}__{b}'] = _count_rate(
+                score.agreement_count(texts[a], texts[b]), len(refs)
+            )
+    trio = [n for n in (TODAYS, *DEDICATED) if n in by_reader]
+    if len(trio) == 3:
+        block['all_three_agree'] = _count_rate(
+            score.all_agree_count([texts[n] for n in trio]), len(refs)
+        )
+    return block
+
+
+def _burst_frames(
+    refs: list[str], rows: dict[str, dict[str, Any]], boxes_by_ref: dict[str, dict[str, Any]]
+) -> list[list[str]]:
+    """Per burst, the readings of the photos that hold exactly one box (the frames of one vehicle)."""
+    per_photo: dict[tuple[str, str], list[str]] = {}
+    for r in refs:
+        b = boxes_by_ref[r]
+        per_photo.setdefault((b['burst'], b['photo']), []).append(r)
+    windows: dict[str, list[str]] = {}
+    for (burst, _), members in sorted(per_photo.items()):
+        if len(members) == 1:
+            windows.setdefault(burst, []).append(rows[members[0]]['text'])
+    return list(windows.values())
+
+
+def _part_block(
+    part: str,
+    refs: list[str],
+    by_reader: dict[str, dict[str, dict[str, Any]]],
+    boxes_by_ref: dict[str, dict[str, Any]],
+    reference: dict[str, str],
+    use_reference: bool,
+    cuts: dict[str, Any],
+) -> dict[str, Any]:
+    block: dict[str, Any] = {
+        'truth_free': _truth_free(refs, by_reader, cuts, part, boxes_by_ref)
+        if refs and by_reader
+        else {}
+    }
+    if not use_reference:
+        block['truth'] = 'not_shown_on_set_p'
+        return block
+    agreed = [r for r in refs if r in reference]
+    block['truth'] = 'two_model_reference'
+    block['n_agreed'] = len(agreed)
+    if not agreed:
+        return block
+    block['readers'] = {
+        n: {
+            'all': _accuracy([rows[r] for r in agreed], reference),
+            'evidence_only': n not in DEDICATED and n != TODAYS,
+        }
+        for n, rows in by_reader.items()
+    }
+    if TODAYS in by_reader:
+        base = [by_reader[TODAYS][r] for r in agreed]
+        block['vs_todays'] = {
+            n: _compare([rows[r] for r in agreed], base, reference)
+            for n, rows in by_reader.items()
+            if n != TODAYS
+        }
+    if part == 'reader':
+        block['tier'] = {}
+        for n, rows in by_reader.items():
+            cut = cuts.get(n, {}).get('tier_test', {}).get('cut')
+            if cut is None or rows[agreed[0]]['conf_kind'] == 'token_min':
+                continue
+            tier = _tier_block([rows[r] | {'id': r} for r in agreed], reference, cut)
+            tier['status'] = score.tier_status(len(agreed), tier['bar_met'])
+            block['tier'][n] = tier
+    else:
+        groups = score.same_plate_groups({r: reference[r] for r in agreed})
+        by_text: dict[str, list[str]] = {}
+        for r in agreed:
+            by_text.setdefault(reference[r], []).append(r)
+        groups = {t: rs for t, rs in by_text.items() if t in groups}
+        measured = score.vote_measurable(len(groups))
+        block['groups_of_3_or_more'] = len(groups)
+        block['vote_measured'] = measured
         if measured:
-            by_id = {r['id']: r for r in rows}
-            agg['vote'][name] = [_vote_block(groups, by_id, k) for k in (None, 5, 3)]
-    if TODAYS in preds:
-        base = [r for r in preds[TODAYS] if r['id'] in truth]
-        for name, rows in preds.items():
-            if name != TODAYS:
-                agg['vs_todays'][name] = _compare(
-                    [r for r in rows if r['id'] in truth], base, truth
-                )
+            block['vote'] = {
+                n: [_vote_block(groups, rows, k) for k in (None, 5, 3)]
+                for n, rows in by_reader.items()
+            }
+    return block
+
+
+def _setp_view(
+    inputs: list[dict[str, Any]],
+    boxes: list[dict[str, Any]],
+    preds: dict[str, list[dict[str, Any]]],
+    reference: dict[str, str],
+    use_reference: bool,
+    cuts: dict[str, Any],
+    min_conf: float,
+) -> dict[str, Any]:
+    kept = [b for b in boxes if b['conf'] >= min_conf]
+    boxes_by_ref = {b['ref']: b for b in kept}
+    by_reader = {n: {r['id']: r for r in rows} for n, rows in sorted(preds.items())}
+    parts = {}
+    for part in PARTS:
+        refs = sorted(b['ref'] for b in kept if b['part'] == part)
+        parts[part] = _part_block(
+            part, refs, by_reader, boxes_by_ref, reference, use_reference, cuts
+        )
+    return {'detector': _detector_block(inputs, boxes, min_conf), 'parts': parts}
+
+
+def setp_aggregates(
+    inputs: list[dict[str, Any]],
+    boxes: list[dict[str, Any]],
+    preds: dict[str, list[dict[str, Any]]],
+    reference: dict[str, str],
+    public: dict[str, int],
+    cuts: dict[str, Any],
+) -> dict[str, Any]:
+    """The set P aggregate: detector counts, the truth-free block, the reference check (rule 1) and, only
+    when the reference is used, the paired readers, the tier (part reader only) and the vote (part vote
+    only); the same again for boxes at confidence 0.5 or more (a sensitivity row, never a decision)."""
+    check = score.reference_check(public['n_public'], public['n_kept'], public['n_exact'])
+    use = bool(check['used'])
+    agg = _setp_view(inputs, boxes, preds, reference, use, cuts, OPERATING_CONF)
+    agg['reference_check'] = check
+    agg['sensitivity_conf_0_5'] = _setp_view(
+        inputs, boxes, preds, reference, use, cuts, SENSITIVITY_CONF
+    )
+    return agg
+
+
+def run_setp(
+    run_dir: Path, reference_file: Path, public_file: Path, truth_file: Path, cuts_file: Path | None
+) -> None:
+    reference = {r['ref']: r['text'] for r in _load(reference_file)}
+    human = {r['id']: r['truth'] for r in _load(truth_file)}
+    public = setp_inputs.public_check_counts(
+        {('pub', r['id']): r for r in _load(public_file)}, human
+    )
+    cuts = json.loads(cuts_file.read_text())['readers'] if cuts_file else {}
+    agg = setp_aggregates(
+        _load(run_dir / 'inputs.private.jsonl'),
+        _load(run_dir / 'boxes.jsonl'),
+        _preds(run_dir, 'setp'),
+        reference,
+        public,
+        cuts,
+    )
     score.write_aggregates(run_dir / 'aggregates_setp.json', agg)
-    print(json.dumps({k: v for k, v in agg.items() if k not in ('readers', 'vote')}, indent=1))
+    print(json.dumps({'reference_check': agg['reference_check']}, indent=1))
 
 
 def main(argv: list[str] | None = None) -> None:
@@ -284,13 +477,25 @@ def main(argv: list[str] | None = None) -> None:
     ap.add_argument(
         '--cuts',
         default=None,
-        help='setp: aggregates_openalpr.json holding the cuts fitted on the dev half',
+        help='setp: aggregates_openalpr.json holding the cuts fitted on the dev half '
+        '(its folder also holds truth_openalpr.jsonl, the human texts of the public check)',
     )
+    ap.add_argument('--reference', default=None, help='setp: reference.jsonl (agreed boxes)')
+    ap.add_argument('--public-check', default=None, help='setp: public_check.jsonl')
     args = ap.parse_args(argv)
     if args.mode == 'openalpr':
         run_openalpr(Path(args.run_dir))
     else:
-        run_setp(Path(args.run_dir), Path(args.cuts) if args.cuts else None)
+        if not (args.cuts and args.reference and args.public_check):
+            ap.error('setp needs --cuts, --reference and --public-check')
+        cuts = Path(args.cuts)
+        run_setp(
+            Path(args.run_dir),
+            Path(args.reference),
+            Path(args.public_check),
+            cuts.parent / 'truth_openalpr.jsonl',
+            cuts,
+        )
 
 
 if __name__ == '__main__':
