@@ -9,11 +9,13 @@
  */
 
 import { ProjectNotSelectedError } from '$lib/api';
+import type { ProjectKind } from '$lib/types';
 import { projectsStore } from '$stores/projects.svelte';
 
 /** The nav groups, in header order. A group with one section is a plain link; a group with
  *  several is a menu. */
 const NAV_GROUP_LABELS = {
+  library: 'Library',
   home: 'Dashboard',
   data: 'Data',
   work: 'Workspace',
@@ -27,9 +29,11 @@ export type NavGroupId = keyof typeof NAV_GROUP_LABELS;
  * The one navigation table: every page section under `/p/[project]/`, in the order the header
  * shows them, with its human label and its group. The header nav, the mobile drawer, the
  * breadcrumb and the project switcher all read this; nothing else spells a section label.
- * `hidden` sections have a page but no nav entry (reached from another page).
+ * `hidden` sections have a page but no nav entry (reached from another page); an `only` section
+ * shows only on a project of that served `kind`.
  */
 const SECTION_TABLE = [
+  { section: 'library', label: 'Library', group: 'library', only: 'library' },
   { section: 'dashboard', label: 'Dashboard', group: 'home' },
   { section: 'ingest', label: 'Ingest', group: 'data' },
   { section: 'classes', label: 'Classes', group: 'data' },
@@ -46,9 +50,17 @@ const SECTION_TABLE = [
 const PROJECT_SECTIONS = SECTION_TABLE.map((r) => r.section);
 export type ProjectSection = (typeof SECTION_TABLE)[number]['section'];
 
-/** The header's primary navigation, in order: the sections that have a nav entry. */
+type SectionRow = (typeof SECTION_TABLE)[number];
+
+/** Whether `row` has a nav entry on a project of `kind`. */
+function inNav(row: SectionRow, kind: ProjectKind): boolean {
+  return !('hidden' in row) && (!('only' in row) || row.only === kind);
+}
+
+/** The header's primary navigation of a workspace project, in order: the sections that have a
+ *  nav entry. */
 export const PRIMARY_NAV: ReadonlyArray<{ section: ProjectSection; label: string }> =
-  SECTION_TABLE.filter((r) => !('hidden' in r)).map(({ section, label }) => ({
+  SECTION_TABLE.filter((r) => inNav(r, 'workspace')).map(({ section, label }) => ({
     section,
     label,
   }));
@@ -59,16 +71,19 @@ export interface NavGroup {
   sections: ReadonlyArray<{ section: ProjectSection; label: string }>;
 }
 
-/** PRIMARY_NAV folded into its groups, for the grouped header. */
-export const NAV_GROUPS: ReadonlyArray<NavGroup> = (
-  Object.keys(NAV_GROUP_LABELS) as NavGroupId[]
-).map((id) => ({
-  id,
-  label: NAV_GROUP_LABELS[id],
-  sections: SECTION_TABLE.filter((r) => r.group === id && !('hidden' in r)).map(
-    ({ section, label }) => ({ section, label }),
-  ),
-}));
+/** The nav of a project of `kind`, folded into its groups, for the grouped header. A group with
+ *  no section on that kind is left out (the Library group shows only on a library). */
+export function navGroupsFor(kind: ProjectKind): ReadonlyArray<NavGroup> {
+  return (Object.keys(NAV_GROUP_LABELS) as NavGroupId[])
+    .map((id) => ({
+      id,
+      label: NAV_GROUP_LABELS[id],
+      sections: SECTION_TABLE.filter((r) => r.group === id && inNav(r, kind)).map(
+        ({ section, label }) => ({ section, label }),
+      ),
+    }))
+    .filter((g) => g.sections.length > 0);
+}
 
 /** The human label of `section`. */
 export function sectionLabel(section: ProjectSection): string {
@@ -143,7 +158,9 @@ export function breadcrumbOf(
   if (!section) return [];
   const rest = parts.slice(3);
   if (!isObjectPage(section, rest)) return [];
-  const group = NAV_GROUPS.find((g) => g.id === navGroupOf(section))!;
+  const group = navGroupsFor(projectsStore.kind).find(
+    (g) => g.id === navGroupOf(section),
+  )!;
   const crumbs: Crumb[] = [];
   if (group.sections.length > 1) crumbs.push({ label: group.label });
   // The import job belongs to the Import tab of Ingest, so its trail goes back to that tab.

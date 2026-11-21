@@ -1,0 +1,245 @@
+<script lang="ts">
+  /**
+   * The timeline grid: one scrolling column of months, every month and tile absolutely placed
+   * from `timelineLayout.ts`. Only the months and tiles that meet the screen (plus half a screen
+   * either side) are in the page, at most `MAX_TILES` tiles. A month's photos are asked for when
+   * it comes within a screen and a half; until they arrive it holds its estimated height with
+   * placeholder tiles. When a month above the screen changes height, the scroll moves by the
+   * same amount, so what is on screen never jumps (`overflow-anchor: none` keeps the browser's
+   * own anchoring from adding a second move). The arrow keys (`library.move_*`) move the focus
+   * from photo to photo and keep it on screen; with Shift (`library.extend_*`) they also extend
+   * the selection (`onextend`).
+   */
+  import type { Snippet } from 'svelte';
+  import { nearestInRow, neighbourId, type TileRect } from '$lib/library/gridKeys';
+  import type { PhotoRef } from '$lib/library/librarySelection.svelte';
+  import { keyboardStore } from '$stores/keyboard.svelte';
+  import type { PhotoTile as Tile, TimelineBucket } from '$contracts/ts/libraryWire';
+  import type { TimelineSection } from '$lib/library/timelineStore.svelte';
+  import type { TimelineStore } from '$lib/library/timelineStore.svelte';
+  import {
+    SECTION_HEADER,
+    anchorShift,
+    boxRange,
+    createLayoutCache,
+    estimateBodyHeight,
+    estimateBoxes,
+    indexAt,
+    offsetsOf,
+    rowHeightFor,
+    sectionHeight,
+    type Box,
+  } from '$lib/library/timelineLayout';
+  import JustifiedSection from '$components/library/JustifiedSection.svelte';
+
+  /** One month as the grid draws it. */
+  export interface SectionView {
+    bucket: TimelineBucket;
+    section: TimelineSection | undefined;
+    top: number;
+    height: number;
+    /** Tiles (a loaded month) or placeholders (not loaded) that meet the screen, in body
+     *  coordinates, each with the index of its photo in the month. */
+    boxes: { box: Box; index: number }[];
+  }
+
+  interface Props {
+    store: TimelineStore;
+    /** Draws one photo's tile in its box; the third value is its month's key. */
+    tile: Snippet<[Tile, Box, string]>;
+    /** Acts on a whole month, beside its heading. */
+    monthActions?: Snippet<[TimelineBucket]>;
+    /** Shift and an arrow moved the focus from one photo to the next. */
+    onextend?: (from: PhotoRef, to: PhotoRef) => void;
+    /** Room under the last month (for a bar over the bottom of the screen). */
+    endSpace?: number;
+    /** The scroller, for the scrubber. */
+    scroller?: HTMLDivElement | null;
+    /** The months laid out, the scroll position and the scroller's height, for the scrubber. */
+    offsets?: number[];
+    scrollTop?: number;
+    viewport?: number;
+  }
+  let {
+    store,
+    tile,
+    monthActions,
+    onextend,
+    endSpace = 0,
+    scroller = $bindable(null),
+    offsets = $bindable([]),
+    scrollTop = $bindable(0),
+    viewport = $bindable(0),
+  }: Props = $props();
+
+  /** The most tiles the page holds at once. */
+  const MAX_TILES = 600;
+
+  let width = $state(0);
+
+  // The same side margin as the page title above the grid (`px-3 md:px-4`).
+  const sidePad = $derived(width < 768 ? 12 : 16);
+  const inner = $derived(Math.max(0, width - 2 * sidePad));
+  const rowHeight = $derived(rowHeightFor(inner));
+
+  const layoutCache = createLayoutCache();
+  const geometry = (key: string, photos: Tile[]) => layoutCache(key, photos, inner);
+
+  const bodies = $derived(
+    store.buckets.map((b) => {
+      const s = store.sections[b.key];
+      return s?.status === 'ready'
+        ? geometry(b.key, s.photos).height
+        : estimateBodyHeight(b.count, inner, rowHeight);
+    }),
+  );
+  const laidOut = $derived(offsetsOf(bodies.map(sectionHeight)));
+  $effect.pre(() => {
+    offsets = laidOut;
+  });
+  const total = $derived(laidOut[laidOut.length - 1] ?? 0);
+
+  function range(top: number, bottom: number): number[] {
+    if (store.buckets.length === 0) return [];
+    const first = indexAt(laidOut, Math.max(0, top));
+    const last = indexAt(laidOut, Math.max(0, bottom));
+    return Array.from({ length: last - first + 1 }, (_, i) => first + i);
+  }
+
+  const views = $derived.by((): SectionView[] => {
+    const top = scrollTop - viewport / 2;
+    const bottom = scrollTop + viewport * 1.5;
+    let budget = MAX_TILES;
+    return range(top, bottom).map((i) => {
+      const bucket = store.buckets[i]!;
+      const section = store.sections[bucket.key];
+      const bodyTop = top - laidOut[i]! - SECTION_HEADER;
+      const bodyBottom = bottom - laidOut[i]! - SECTION_HEADER;
+      let boxes: SectionView['boxes'] = [];
+      if (section?.status === 'ready') {
+        const geo = geometry(bucket.key, section.photos);
+        const [start, end] = boxRange(geo.boxes, bodyTop, bodyBottom);
+        boxes = geo.boxes
+          .slice(start, Math.min(end, start + budget))
+          .map((box, k) => ({ box, index: start + k }));
+      } else if (section?.status !== 'failed') {
+        boxes = estimateBoxes(bucket.count, inner, rowHeight, bodyTop, bodyBottom)
+          .slice(0, budget)
+          .map((box, index) => ({ box, index }));
+      }
+      budget -= boxes.length;
+      return {
+        bucket,
+        section,
+        top: laidOut[i]!,
+        height: laidOut[i + 1]! - laidOut[i]!,
+        boxes,
+      };
+    });
+  });
+
+  // Months within a screen and a half are asked for; the store skips the ones it has.
+  $effect(() => {
+    for (const i of range(scrollTop - viewport * 1.5, scrollTop + viewport * 2.5)) {
+      store.ensure(store.buckets[i]!.key);
+    }
+  });
+
+  let previous: number[] = [];
+  $effect(() => {
+    const next = laidOut;
+    const shift = scroller ? anchorShift(previous, next, scroller.scrollTop) : 0;
+    previous = next;
+    if (shift !== 0 && scroller) {
+      scroller.scrollTop += shift;
+      scrollTop = scroller.scrollTop;
+    }
+  });
+
+  function refOf(el: Element | null): PhotoRef | null {
+    const tile = el?.closest<HTMLElement>('[data-image-id]');
+    return tile ? { id: tile.dataset.imageId!, month: tile.dataset.month! } : null;
+  }
+
+  function tileEl(id: string): HTMLElement | null {
+    return (
+      scroller?.querySelector<HTMLElement>(`[data-image-id="${CSS.escape(id)}"]`) ?? null
+    );
+  }
+
+  function focusTile(el: HTMLElement | null): void {
+    el?.focus({ preventScroll: true });
+    el?.scrollIntoView({ block: 'nearest' });
+  }
+
+  /** Moves the focus one photo; false (the key is not used) when the focus is elsewhere. */
+  function move(dir: 'left' | 'right' | 'up' | 'down'): boolean {
+    const active = document.activeElement;
+    const inGrid = !!scroller && !!active && scroller.contains(active);
+    if (!inGrid && active !== document.body) return false;
+    const from = (active as HTMLElement | null)?.closest<HTMLElement>('[data-image-id]');
+    if (!from) {
+      focusTile(scroller?.querySelector<HTMLElement>('[data-image-id]') ?? null);
+      return true;
+    }
+    const id = from.dataset.imageId!;
+    if (dir === 'left' || dir === 'right') {
+      const next = neighbourId(store.loadedIds(), id, dir === 'right' ? 1 : -1);
+      focusTile(next ? tileEl(next) : null);
+      return true;
+    }
+    const rects: TileRect[] = Array.from(
+      scroller!.querySelectorAll<HTMLElement>('[data-image-id]'),
+      (el) => {
+        const r = el.getBoundingClientRect();
+        return {
+          id: el.dataset.imageId!,
+          top: r.top,
+          left: r.left,
+          width: r.width,
+          height: r.height,
+        };
+      },
+    );
+    const here = rects.find((r) => r.id === id)!;
+    const next = nearestInRow(here, rects, dir);
+    focusTile(next ? tileEl(next) : null);
+    return true;
+  }
+
+  function extend(dir: 'left' | 'right' | 'up' | 'down'): boolean {
+    const from = refOf(document.activeElement);
+    if (!move(dir)) return false;
+    const to = refOf(document.activeElement);
+    if (from && to && to.id !== from.id) onextend?.(from, to);
+    return true;
+  }
+
+  $effect(() => {
+    const offs = (['left', 'right', 'up', 'down'] as const).flatMap((dir) => [
+      keyboardStore.registerAction(`library.move_${dir}`, () => move(dir), 'library'),
+      keyboardStore.registerAction(`library.extend_${dir}`, () => extend(dir), 'library'),
+    ]);
+    return () => offs.forEach((off) => off());
+  });
+</script>
+
+<div
+  bind:this={scroller}
+  bind:clientHeight={viewport}
+  class="relative min-h-0 flex-1 overflow-y-auto [overflow-anchor:none]"
+  onscroll={() => (scrollTop = scroller?.scrollTop ?? 0)}
+  data-testid="timeline-grid"
+>
+  <div bind:clientWidth={width} class="relative" style:height="{total + endSpace}px">
+    {#each views as view (view.bucket.key)}
+      <JustifiedSection
+        {view}
+        left={sidePad}
+        onretry={() => store.retry(view.bucket.key)}
+        {tile}
+        {monthActions}
+      />
+    {/each}
+  </div>
+</div>

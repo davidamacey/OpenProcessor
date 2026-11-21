@@ -319,6 +319,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -655,6 +705,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -991,6 +1091,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -1328,6 +1478,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -1669,6 +1869,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -2017,6 +2267,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -2341,6 +2641,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -2677,6 +3027,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -3013,6 +3413,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -3353,6 +3803,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -3689,6 +4189,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -4032,6 +4582,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -4357,6 +4957,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -4714,6 +5364,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -5135,6 +5835,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -5466,6 +6216,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -5802,6 +6602,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -6134,6 +6984,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": [
@@ -6493,6 +7393,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": [
@@ -6856,6 +7806,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -7180,6 +8180,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -7512,6 +8562,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": [
@@ -7856,6 +8956,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -8219,6 +9369,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -8563,6 +9763,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []
@@ -8887,6 +10137,56 @@
    ],
    "class_picker.recent_9": [
     "9"
+   ],
+   "library.move_left": [
+    "arrowleft"
+   ],
+   "library.move_right": [
+    "arrowright"
+   ],
+   "library.move_up": [
+    "arrowup"
+   ],
+   "library.move_down": [
+    "arrowdown"
+   ],
+   "library.extend_left": [
+    "shift+arrowleft"
+   ],
+   "library.extend_right": [
+    "shift+arrowright"
+   ],
+   "library.extend_up": [
+    "shift+arrowup"
+   ],
+   "library.extend_down": [
+    "shift+arrowdown"
+   ],
+   "library.toggle_select": [
+    "space"
+   ],
+   "library.select_all": [
+    "ctrl+a",
+    "meta+a"
+   ],
+   "library.escape": [
+    "escape"
+   ],
+   "library.favourite": [
+    "f"
+   ],
+   "library.trash": [
+    "delete",
+    "backspace"
+   ],
+   "library.pick": [
+    "p"
+   ],
+   "library.reject": [
+    "x"
+   ],
+   "library.unflag": [
+    "u"
    ]
   },
   "issues": []

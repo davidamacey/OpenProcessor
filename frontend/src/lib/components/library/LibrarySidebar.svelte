@@ -1,0 +1,37 @@
+<script lang="ts">
+  /**
+   * The library's sidebar: every gallery screen from `navEntries.ts`, in its group, with the
+   * served count beside the entries that have one. The current screen is the entry whose path
+   * is the longest prefix of the page. Below 768px `SidebarNav` turns it into a select.
+   */
+  import { page } from '$app/state';
+  import SidebarNav, { type SidebarGroup } from '$components/ui/SidebarNav.svelte';
+  import type { LibrarySummary } from '$contracts/ts/libraryWire';
+  import { formatCount } from '$lib/format/count';
+  import { libraryHref, libraryPathOf } from '$lib/library/libraryUrl';
+  import { LIBRARY_NAV_GROUPS, NAV_ENTRIES, entryOf } from '$lib/library/navEntries';
+
+  interface Props {
+    /** The served totals; null until they load (no count is shown then). */
+    summary: LibrarySummary | null;
+  }
+  let { summary }: Props = $props();
+
+  const groups = $derived<SidebarGroup[]>(
+    LIBRARY_NAV_GROUPS.map((g) => ({
+      heading: g.heading,
+      items: NAV_ENTRIES.filter((e) => e.group === g.id).map((e) => ({
+        id: e.id,
+        label: e.label,
+        href: libraryHref(e.path),
+        icon: e.icon,
+        ...(e.count && summary ? { count: formatCount(summary[e.count]) } : {}),
+      })),
+    })),
+  );
+  const current = $derived(
+    entryOf(libraryPathOf(page.url.pathname) ?? '/library')?.id ?? '',
+  );
+</script>
+
+<SidebarNav {groups} {current} label="Library" />
