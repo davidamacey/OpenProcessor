@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from src.domain.embedding_spaces import Role, Target
 from src.domain.item_geometry import crop_revision
-from src.services.curation import ingest_dedup, ingest_index, object_ingest
+from src.services.curation import ingest_dedup, ingest_index, ingest_rerun, object_ingest
 from src.services.record.attach import AttachOutcome
 
 
@@ -85,6 +85,11 @@ class Record:
         ]
     )
     missing_tables: set[str] = field(default_factory=set)
+    replaced: dict[str, dict[int, int]] = field(default_factory=dict)
+    """Space key to subject key to the ``input_rev`` of a vector written by ``replace_vectors``."""
+    deleted_detections: list[str] = field(default_factory=list)
+    human_boxes: set[int] = field(default_factory=set)
+    """Item keys whose box a person set: a re-run leaves their box (and its token) alone."""
     next_key: int = 1
 
     def _key(self) -> int:
@@ -222,7 +227,17 @@ class Record:
                     self.items[obj.crop_id] = (self._key(), photo)
                     self.boxes[self.items[obj.crop_id][0]] = obj.bbox
                     created.append(self.items[obj.crop_id][0])
+                elif self.items[obj.crop_id][0] not in self.human_boxes:
+                    self.boxes[self.items[obj.crop_id][0]] = (
+                        obj.bbox
+                    )  # the fold follows the machine
                 keys[obj.crop_id] = self.items[obj.crop_id][0]
+                self.detections = [
+                    d
+                    for d in self.detections
+                    if (d['crop_id'], d['analyser_id'])
+                    != (obj.crop_id, obj.detection['analyser_id'])
+                ]
                 self.detections.append(
                     {**obj.detection, 'photo_key': photo, 'crop_id': obj.crop_id}
                 )
@@ -253,6 +268,57 @@ class Record:
         for row in rows:
             space[row.subject_key] = list(row.embedding)
         return len(rows)
+
+    async def replace_vectors(
+        self, _s: Any, _p: Any, _lock: int, target_space: Any, rows: Sequence[VectorRow]
+    ) -> int:
+        if rows:
+            self.replaced.setdefault(target_space.space_key, {}).update(
+                {r.subject_key: r.input_rev for r in rows}
+            )
+        return await self.insert_vectors(_s, _p, _lock, target_space, rows)
+
+    async def delete_vectors(
+        self, _s: Any, _lock: int, spaces: Iterable[Any], subject_keys: Iterable[int]
+    ) -> int:
+        keys = set(subject_keys)
+        for space in spaces:
+            for key in keys:
+                self.vectors.get(space.space_key, {}).pop(key, None)
+        return len(keys)
+
+    async def item_keys_of_photos(self, _s: Any, photo_keys: Iterable[int]) -> list[int]:
+        wanted = set(photo_keys)
+        return sorted(key for key, photo in self.items.values() if photo in wanted)
+
+    async def analyser_ids_of_pairs(
+        self, _s: Any, kind: str, pairs: Sequence[tuple[str, str]]
+    ) -> list[int]:
+        return sorted(
+            v for (k, n, ver), v in self.analysers.items() if k == kind and (n, ver) in pairs
+        )
+
+    async def analyser_ids_named(self, _s: Any, kind: str, name: str) -> list[int]:
+        return sorted(v for (k, n, _v), v in self.analysers.items() if k == kind and n == name)
+
+    async def delete_detections(
+        self,
+        _s: Any,
+        photo_keys: Sequence[int],
+        analyser_ids: Sequence[int],
+        *,
+        keep_prompts: Sequence[str] = (),
+    ) -> int:
+        gone = [
+            d
+            for d in self.detections
+            if d['photo_key'] in photo_keys
+            and d['analyser_id'] in analyser_ids
+            and d.get('prompt') not in keep_prompts
+        ]
+        self.detections = [d for d in self.detections if d not in gone]
+        self.deleted_detections += [d['crop_id'] for d in gone]
+        return len(gone)
 
     async def record_gaps(
         self, _s: Any, _p: Any, space_id: uuid.UUID, gaps: Sequence[tuple[int, str]]
@@ -311,9 +377,18 @@ class Record:
             'attach',
             'current_revisions',
             'insert_vectors',
+            'item_keys_of_photos',
             'record_gaps',
             'record_ledger',
             'enqueue_pending',
             'apublish_crops_created',
         ):
             monkeypatch.setattr(ingest_index, name, getattr(self, name))
+        for name in (
+            'replace_vectors',
+            'delete_vectors',
+            'analyser_ids_of_pairs',
+            'analyser_ids_named',
+            'delete_detections',
+        ):
+            monkeypatch.setattr(ingest_rerun, name, getattr(self, name))

@@ -44,6 +44,7 @@ from src.db.repos.analysers import (
     renditions_analyser,
 )
 from src.db.repos.embedding_spaces import list_spaces
+from src.db.repos.items import item_keys_of_photos
 from src.db.repos.photos import (
     NewPhoto,
     PhotoIdentity,
@@ -73,6 +74,7 @@ from src.services.curation.ingest_models import (
     IngestResult,
 )
 from src.services.curation.ingest_policy import select_for_embedding
+from src.services.curation.ingest_rerun import Replaces, delete_replaced, redo_moved
 from src.services.curation.item_doc import DetectedItem, detector_crop_id
 from src.services.curation.ops_metrics import count_batch_fallback
 from src.services.detection.crop_quality import blur_ratio
@@ -261,6 +263,8 @@ class PreparedImage:
     """The run that found the objects when it is an open-vocabulary run, not a detector."""
     import_origin: ImportOrigin | None = None
     """The import that brought some of the objects (its boxes sit beside the detector's)."""
+    replaces: Replaces | None = None
+    """What a re-run replaces on this stored photo (``ctx.created`` is False)."""
 
 
 def _result(ctx: ImageContext, status: str, **fields: Any) -> IngestResult:
@@ -285,6 +289,7 @@ async def prepare_image(
     detector_errors: list[DetectorError] | None = None,
     open_vocab: OpenVocabOrigin | None = None,
     import_origin: ImportOrigin | None = None,
+    replaces: Replaces | None = None,
 ) -> PreparedImage | IndexOutcome:
     """Embed, score and name the items of one decoded image; a failed result when the blur
     cannot be computed."""
@@ -301,7 +306,7 @@ async def prepare_image(
     box_vars: list[float | None] = [frame.box_var(item) for item in items]
     return PreparedImage(
         ctx, items, cids, bnorms, full_var, box_vars, whole_frame_embedding,
-        detector_errors or [], open_vocab, import_origin,
+        detector_errors or [], open_vocab, import_origin, replaces,
     )  # fmt: skip
 
 
@@ -655,6 +660,30 @@ def _photo_rows(
     return results, captures, ledger
 
 
+def _replaced_photos(group: _Group) -> dict[Replaces, list[int]]:
+    """The stored photos of the group by what a re-run replaces on them (a new photo has none)."""
+    by_replaces: dict[Replaces, list[int]] = {}
+    for i, key in group.photo_keys.items():
+        replaces = group.prepared[i].replaces
+        if replaces is not None and i not in group.inserted:
+            by_replaces.setdefault(replaces, []).append(key)
+    return by_replaces
+
+
+async def _revisions_before(
+    session: AsyncSession, project: uuid.UUID, group: _Group
+) -> dict[int, int]:
+    """The box token of each item the group's stored photos already have, read before ``attach``:
+    what a vector computed earlier stands against."""
+    stored = [
+        group.photo_keys[i]
+        for i in group.live()
+        if i in group.photo_keys and i not in group.inserted
+    ]
+    keys = await item_keys_of_photos(session, stored)
+    return await current_revisions(session, project, Target.ITEM, keys)
+
+
 async def _write_vectors(
     session: AsyncSession,
     project: uuid.UUID,
@@ -662,27 +691,39 @@ async def _write_vectors(
     spaces: _Spaces,
     group: _Group,
     attached: AttachOutcome,
+    before: Mapping[int, int],
     *,
     frame_mode_none: bool,
 ) -> None:
-    """The vectors of the items created now and of the new photos; a gap for each that has none."""
+    """The vectors of the items created now and of the new photos; a gap for each that has none.
+    A kept item of a stored photo whose box token moved since ``before`` (the machine gave it a new
+    box) gets the run's vector against the new token, or loses its old one and gets a gap: a vector
+    that stood for another box must never be served. A kept item whose box a person set keeps its
+    token, so its vector stays."""
     created = set(attached.created)
     embedded: list[tuple[int, list[float]]] = []
     gaps: list[tuple[int, str]] = []
+    kept: dict[int, tuple[list[float] | None, str]] = {}
     for i in sorted(group.photo_keys):
         p = group.prepared[i]
         for cid, item in zip(p.cids, p.items, strict=True):
             key = attached.item_keys[cid]
-            if key not in created:
-                continue
-            if item.pe_embedding is not None:
-                embedded.append((key, [float(v) for v in item.pe_embedding]))
-            else:
-                gaps.append((key, 'failed' if item.embedding_state == FAILED else 'not_selected'))
+            reason = 'failed' if item.embedding_state == FAILED else 'not_selected'
+            vector = None if item.pe_embedding is None else [float(v) for v in item.pe_embedding]
+            if key in created:
+                if vector is not None:
+                    embedded.append((key, vector))
+                else:
+                    gaps.append((key, reason))
+            elif key in before:
+                kept[key] = (vector, reason)
     # stored against the token of the box the fold gave each item, so a later move makes it stale
-    now = await current_revisions(session, project, Target.ITEM, [k for k, _ in embedded])
+    now = await current_revisions(
+        session, project, Target.ITEM, [k for k, _ in embedded] + sorted(before)
+    )
     vectors = [VectorRow(key, vector, now[key]) for key, vector in embedded]
     await insert_vectors(session, project, lock_key, spaces.item, vectors)
+    gaps += await redo_moved(session, project, lock_key, spaces.item, kept, before, now)
     await record_gaps(session, project, spaces.item.id, gaps)
     if spaces.frame is None:
         return
@@ -802,6 +843,8 @@ async def _store_group(
     _refuse_unknown_origins(group, detectors, open_vocab, imported)
     await _insert_new(session, project, lock_key, group)
     await _find_stored(session, project, group)
+    before = await _revisions_before(session, project, group)
+    await delete_replaced(session, list(_profile_settings(service)), _replaced_photos(group))
     results, captures, ledger = _photo_rows(group, policy, renditions=renditions, reader=reader)
     found = {
         group.photo_keys[i]: _found_objects(
@@ -820,7 +863,7 @@ async def _store_group(
         capture=captures,
     )
     await _write_vectors(
-        session, project, lock_key, spaces, group, attached,
+        session, project, lock_key, spaces, group, attached, before,
         frame_mode_none=service.policy.embedding.mode == 'none',
     )  # fmt: skip
     await _place_created(session, project, group, attached)
@@ -904,11 +947,13 @@ async def index_items(
     detector_errors: list[DetectorError] | None = None,
     open_vocab: OpenVocabOrigin | None = None,
     import_origin: ImportOrigin | None = None,
+    replaces: Replaces | None = None,
 ) -> IndexOutcome:
     """Embed, score and store ``items`` (and the photo, when ``ctx.created``) for one decoded
     image: a group of one through :func:`commit_group`. ``open_vocab`` names the run when an
     open-vocabulary run found the items; ``import_origin`` the dataset import that brought some
-    of them (their box origin is its pair)."""
+    of them (their box origin is its pair); ``replaces`` the earlier output of a re-run that the
+    stored photo loses first."""
     await require_encoder_for(Target.ITEM)
     prepared = await prepare_image(
         service,
@@ -917,6 +962,7 @@ async def index_items(
         detector_errors=detector_errors,
         open_vocab=open_vocab,
         import_origin=import_origin,
+        replaces=replaces,
     )
     if isinstance(prepared, IndexOutcome):
         return prepared
@@ -931,6 +977,7 @@ __all__ = [
     'IndexOutcome',
     'OpenVocabOrigin',
     'PreparedImage',
+    'Replaces',
     'commit_group',
     'index_items',
     'place_vectors',
