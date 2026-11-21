@@ -7,6 +7,7 @@
    * empty, and shows nothing, until a filler is added.
    */
   import ClassChip from '$components/library/ClassChip.svelte';
+  import TextFields from '$components/library/viewer/TextFields.svelte';
   import Button from '$components/ui/Button.svelte';
   import Icon from '$components/ui/Icon.svelte';
   import Skeleton from '$components/ui/Skeleton.svelte';
@@ -24,10 +25,15 @@
   } from '$lib/library/metadataFormat';
   import { SLOTS } from '$lib/library/slots';
 
+  export type EditKind = 'time' | 'place' | 'keywords';
   interface Props {
     photo: PhotoDetail;
+    /** Opens the dialog of an edit; the panel's edit buttons call it. */
+    onedit: (kind: EditKind) => void;
+    /** An edit was written or undone: read the photo again. */
+    onchanged: () => void;
   }
-  let { photo }: Props = $props();
+  let { photo, onedit, onchanged }: Props = $props();
 
   // The sources of the values come from a second read; the values themselves show at once.
   let meta = $state.raw<MediaMetadata | null>(null);
@@ -36,6 +42,8 @@
 
   $effect(() => {
     const id = photo.image_id;
+    // A re-read photo (after an edit or an undo) means the sources may have changed too.
+    void photo;
     void attempt;
     const ctrl = new AbortController();
     metaStatus = 'loading';
@@ -112,6 +120,14 @@
       {photo.caption ?? 'No caption'}
     </p>
     {@render source(textSource('caption', photo.caption, overrides))}
+    <div class="mt-2">
+      <TextFields
+        mediaId={photo.image_id}
+        title={photo.title}
+        caption={photo.caption}
+        {onchanged}
+      />
+    </div>
   </section>
 
   <section class="px-4 py-3" aria-labelledby="info-when">
@@ -123,6 +139,15 @@
       {formatOffset(capture.offset_minutes)}
     </p>
     {@render source(timeSource(capture, overrides))}
+    <div class="mt-2">
+      <Button
+        size="sm"
+        variant="ghost"
+        icon="capture-time"
+        data-testid="edit-time"
+        onclick={() => onedit('time')}>Change capture time</Button
+      >
+    </div>
   </section>
 
   <section class="px-4 py-3" aria-labelledby="info-where">
@@ -142,6 +167,15 @@
       </p>
     {/if}
     {@render source(locationSource(capture, photo.track_id, overrides))}
+    <div class="mt-2 flex flex-wrap gap-2">
+      <Button
+        size="sm"
+        variant="ghost"
+        icon="location"
+        data-testid="edit-place"
+        onclick={() => onedit('place')}>Set location</Button
+      >
+    </div>
   </section>
 
   {#if camera || capture.lens_model}
@@ -214,6 +248,15 @@
         {/each}
       </ul>
     {/if}
+    <div class="mt-2">
+      <Button
+        size="sm"
+        variant="ghost"
+        icon="pencil"
+        data-testid="edit-keywords"
+        onclick={() => onedit('keywords')}>Edit keywords</Button
+      >
+    </div>
   </section>
 
   <section class="px-4 py-3" aria-labelledby="info-people">

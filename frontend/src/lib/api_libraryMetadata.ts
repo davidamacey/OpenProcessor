@@ -6,10 +6,16 @@
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
+  CaptureTimeRequest,
+  KeywordsRequest,
+  KeywordTree,
+  LocationRequest,
   MediaMetadata,
+  MetadataOpResponse,
   NeighboursQuery,
   PhotoDetail,
   PhotoNeighbours,
+  TextRequest,
 } from '$contracts/ts/libraryWire';
 
 /** `GET {L}/photos/{image_id}`: one photo with its effective values and their sources. */
@@ -49,6 +55,49 @@ export function getMediaMetadata(
     {},
     signal,
   );
+}
+
+/** The headers and body of a JSON write; the call names its own method. */
+function json(body: unknown): Pick<RequestInit, 'headers' | 'body'> {
+  return { headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) };
+}
+
+/** `POST {L}/media/capture_time`: shift the time, set the UTC offset, or set the time. With
+ *  `dry_run` the answer is what it would change; otherwise the recorded operation (undo it). */
+export function postCaptureTime(body: CaptureTimeRequest): Promise<MetadataOpResponse> {
+  return apiFetch<MetadataOpResponse>(`${scoped()}/library/media/capture_time`, {
+    method: 'POST',
+    ...json(body),
+  });
+}
+
+/** `POST {L}/media/location`: set the position of the selected photos. */
+export function postLocation(body: LocationRequest): Promise<MetadataOpResponse> {
+  return apiFetch<MetadataOpResponse>(`${scoped()}/library/media/location`, {
+    method: 'POST',
+    ...json(body),
+  });
+}
+
+/** `POST {L}/media/text`: set or clear the title and the caption (an empty string clears). */
+export function postText(body: TextRequest): Promise<MetadataOpResponse> {
+  return apiFetch<MetadataOpResponse>(`${scoped()}/library/media/text`, {
+    method: 'POST',
+    ...json(body),
+  });
+}
+
+/** `POST {L}/media/keywords`: add and remove keyword paths such as `Travel/Portugal`. */
+export function postKeywords(body: KeywordsRequest): Promise<MetadataOpResponse> {
+  return apiFetch<MetadataOpResponse>(`${scoped()}/library/media/keywords`, {
+    method: 'POST',
+    ...json(body),
+  });
+}
+
+/** `GET {L}/keywords`: the library's keywords, for suggestions while typing one. */
+export function getKeywords(signal?: AbortSignal): Promise<KeywordTree> {
+  return apiFetch<KeywordTree>(`${scoped()}/library/keywords`, {}, signal);
 }
 
 /** The 360 px thumbnail of a photo from its id (the neighbours are served as ids only). */

@@ -527,6 +527,12 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'POST /library/operations/*/undo',
   'GET /library/photos/*',
   'GET /library/photos/*/neighbours',
+  'GET /library/media/*/metadata',
+  'POST /library/media/capture_time',
+  'POST /library/media/location',
+  'POST /library/media/text',
+  'POST /library/media/keywords',
+  'GET /library/keywords',
 ]);
 
 function describeCalls(

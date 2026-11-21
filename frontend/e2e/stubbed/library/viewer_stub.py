@@ -6,9 +6,11 @@ that change it, and pictures to look at. Shaped like the wire models of
 
 from __future__ import annotations
 
+import copy
 import re
 import sys
 from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -16,7 +18,19 @@ from typing import Any
 # The UX audit loads this module as `library.viewer_stub`; its sibling is imported by plain name,
 # as pytest does for the tests of this folder.
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from stub_data import LIBRARY_PREFIX, PLACES, Library, serve_library, serve_writes, tile
+from fixtures.wire import project, projects_response
+from harness.constants import API_PREFIX
+from stub_data import (
+    LIBRARY_PREFIX,
+    LIBRARY_SLUG,
+    PLACES,
+    Library,
+    library_project,
+    selected_photos,
+    serve_library,
+    serve_writes,
+    tile,
+)
 
 
 # A drawing in place of a photo, so a screenshot has something to look at.
@@ -81,9 +95,13 @@ class Viewer:
     pick: dict[str, str] = field(default_factory=dict)
     trashed: set[str] = field(default_factory=set)
     faces: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    tracks: list[dict[str, Any]] = field(default_factory=lambda: [dict(TRACK)])
     overrides: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    # What the metadata edits changed, per photo, and the recorded operations to undo them.
+    edits: dict[str, dict[str, Any]] = field(default_factory=dict)
+    ops: dict[str, tuple[list[str], dict[str, dict[str, Any]]]] = field(default_factory=dict)
 
-    def detail(self, image_id: str) -> dict[str, Any]:
+    def _base(self, image_id: str) -> dict[str, Any]:
         key, i = split_id(image_id)
         label = self.lib.month(key).label
         t = tile(key, i, label)
@@ -150,21 +168,94 @@ class Viewer:
             'faces': faces,
         }
 
+    def detail(self, image_id: str) -> dict[str, Any]:
+        """The served detail with the metadata edits written so far applied."""
+        d = self._base(image_id)
+        edit = self.edits.get(image_id, {})
+        cap = d['capture']
+        if 'taken_local' in edit:
+            cap['taken_local'] = edit['taken_local']
+            cap['time_source'] = 'user'
+        if 'offset_minutes' in edit:
+            cap['offset_minutes'] = edit['offset_minutes']
+        if 'location' in edit:
+            cap['location'] = {**cap['location'], **edit['location']}
+        if 'title' in edit:
+            d['title'] = edit['title'] or None
+        if 'caption' in edit:
+            d['caption'] = edit['caption'] or None
+        if 'geotag' in edit:
+            cap['location'] = {**cap['location'], **edit['geotag']['location']}
+            d['track_id'] = edit['geotag']['track_id']
+        d['keywords'] = [
+            k
+            for k in [*d['keywords'], *edit.get('add_keywords', [])]
+            if k not in edit.get('remove_keywords', [])
+        ]
+        return d
+
+    def read_detail(self, image_id: str) -> dict[str, Any]:
+        return self._base(image_id)
+
     def metadata(self, image_id: str) -> dict[str, Any]:
         d = self.detail(image_id)
+        edit = self.edits.get(image_id, {})
+        overrides = [
+            {'field': name, 'value': 'edited', 'op_id': 'op-edit'}
+            for name in ('taken_local', 'offset_minutes', 'location', 'title', 'caption')
+            if name in edit
+        ]
         return {
             'media_id': image_id,
-            'read': d['capture'],
+            'read': self.read_detail(image_id)['capture'],
             'effective': d['capture'],
-            'overrides': self.overrides.get(image_id, []),
+            'overrides': [*self.overrides.get(image_id, []), *overrides],
             'title': d['title'],
             'caption': d['caption'],
             'keywords': [
-                {'keyword_id': f'kw-{i}', 'path': path, 'source': 'file'}
+                {
+                    'keyword_id': f'kw-{i}',
+                    'path': path,
+                    'source': 'user' if path in edit.get('add_keywords', []) else 'file',
+                }
                 for i, path in enumerate(d['keywords'])
             ],
             'track_id': d['track_id'],
         }
+
+    def edit(self, kind: str, body: dict[str, Any]) -> dict[str, Any]:
+        """Answer one metadata edit: a dry run changes nothing; a real one is recorded to undo."""
+        ids = body['selection']['media_ids']
+        before: dict[str, dict[str, Any]] = {}
+        samples = []
+        for image_id in ids:
+            current = self.detail(image_id)
+            old = copy.deepcopy(self.edits.get(image_id, {}))
+            new = copy.deepcopy(old)
+            sample_before, sample_after = _change(kind, body, current, new)
+            before[image_id] = old
+            if len(samples) < 3:
+                samples.append(
+                    {'media_id': image_id, 'before': sample_before, 'after': sample_after}
+                )
+            if not body['dry_run']:
+                self.edits[image_id] = new
+        op_id = None
+        if not body['dry_run']:
+            op_id = f'op-e{len(self.ops) + 1}'
+            self.ops[op_id] = (ids, before)
+        return {
+            'dry_run': body['dry_run'],
+            'n_media': len(ids),
+            'samples': samples,
+            'op_id': op_id,
+            'job_id': None,
+        }
+
+    def undo(self, op_id: str) -> None:
+        ids, before = self.ops[op_id]
+        for image_id in ids:
+            self.edits[image_id] = before[image_id]
 
     def neighbours(self, image_id: str) -> dict[str, Any]:
         at = position_of(self.lib, image_id)
@@ -176,6 +267,78 @@ class Viewer:
             'total_capped': False,
             'total_unknown': False,
         }
+
+
+def _change(
+    kind: str, body: dict[str, Any], current: dict[str, Any], edit: dict[str, Any]
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Apply `body` to the edit state of one photo; return its before and after for the sample."""
+    cap = current['capture']
+    if kind == 'capture_time':
+        if body.get('shift_minutes') is not None:
+            moved = datetime.fromisoformat(cap['taken_local']) + timedelta(
+                minutes=body['shift_minutes']
+            )
+            edit['taken_local'] = moved.isoformat()
+        elif body.get('set_taken_local') is not None:
+            edit['taken_local'] = body['set_taken_local']
+        else:
+            edit['offset_minutes'] = body['set_offset_minutes']
+            return (
+                {'offset_minutes': cap['offset_minutes']},
+                {'offset_minutes': body['set_offset_minutes']},
+            )
+        return {'taken_local': cap['taken_local']}, {'taken_local': edit['taken_local']}
+    if kind == 'location':
+        loc = cap['location']
+        edit['location'] = {'latitude': body['lat'], 'longitude': body['lon']}
+        return (
+            {'latitude': loc['latitude'], 'longitude': loc['longitude']},
+            {'latitude': body['lat'], 'longitude': body['lon']},
+        )
+    if kind == 'geotag':
+        loc = cap['location']
+        point = {'latitude': 38.7100, 'longitude': -9.1400}
+        edit['geotag'] = {'location': point, 'track_id': body['track_id']}
+        return (
+            {'latitude': loc['latitude'], 'longitude': loc['longitude']},
+            point,
+        )
+    if kind == 'text':
+        before, after = {}, {}
+        for name in ('title', 'caption'):
+            if body.get(name) is not None:
+                before[name], after[name] = current[name], body[name] or None
+                edit[name] = body[name]
+        return before, after
+    added = [*edit.get('add_keywords', []), *body['add']]
+    removed = [*edit.get('remove_keywords', []), *body['remove']]
+    edit['add_keywords'], edit['remove_keywords'] = added, removed
+    return {'keywords': ', '.join(current['keywords'])}, {
+        'keywords': ', '.join(
+            k for k in [*current['keywords'], *body['add']] if k not in body['remove']
+        )
+    }
+
+
+TRACK = {
+    'track_id': 'trk-1',
+    'source_kind': 'gpx',
+    'device': 'Garmin Edge 530',
+    'file_name': 'lisbon_walk.gpx',
+    'start_utc': '2024-12-25T09:00:00Z',
+    'end_utc': '2024-12-25T13:30:00Z',
+    'n_points': 5400,
+    'bbox': [-9.2, 38.7, -9.1, 38.8],
+}
+
+KEYWORDS = (
+    ('Travel/Portugal', 212),
+    ('Travel/Spain', 87),
+    ('Travel', 299),
+    ('Family', 540),
+    ('Family/Birthdays', 61),
+)
 
 
 def serve_viewer(stub: Any, total: int = 1204, n_months: int = 24) -> Viewer:
@@ -231,6 +394,160 @@ def serve_viewer(stub: Any, total: int = 1204, n_months: int = 24) -> Viewer:
     stub.on('GET', r'/library/media/([^/]+)/metadata$', metadata)
     stub.on('GET', r'/library/photos/([^/]+)/preview$', preview)
     stub.on('GET', r'/(?:library/photos|images)/([^/]+)/thumbnail$', thumbnail)
+
+    def edit(kind: str) -> Any:
+        def handle(request: Any, _match: Any) -> Any:
+            return v.edit(kind, request.post_data_json)
+
+        return handle
+
+    def undo(request: Any, match: Any) -> Any:
+        if match.group(1) in v.ops:
+            v.undo(match.group(1))
+        return {'dry_run': False, 'n_media': 0, 'samples': [], 'op_id': None, 'job_id': None}
+
+    def keywords(request: Any, _match: Any) -> Any:
+        return {
+            'next_cursor': None,
+            'total': len(KEYWORDS),
+            'total_capped': False,
+            'total_unknown': False,
+            'keywords': [
+                {
+                    'keyword_id': f'kw-{i}',
+                    'name': path.rsplit('/', 1)[-1],
+                    'parent_id': None,
+                    'path': path,
+                    'count': count,
+                    'source': 'user',
+                }
+                for i, (path, count) in enumerate(KEYWORDS)
+            ],
+        }
+
+    def list_tracks(request: Any, _match: Any) -> Any:
+        return {
+            'next_cursor': None,
+            'total': len(v.tracks),
+            'total_capped': False,
+            'total_unknown': False,
+            'tracks': v.tracks,
+        }
+
+    def upload_gpx(request: Any, _match: Any) -> Any:
+        names = re.findall(rb'filename="([^"]+)"', request.post_data_buffer or b'')
+        added = [
+            {**TRACK, 'track_id': f'trk-{len(v.tracks) + i + 1}', 'file_name': n.decode()}
+            for i, n in enumerate(names)
+        ]
+        v.tracks.extend(added)
+        return {
+            'next_cursor': None,
+            'total': len(added),
+            'total_capped': False,
+            'total_unknown': False,
+            'tracks': added,
+        }
+
+    def geotag(request: Any, match: Any) -> Any:
+        return v.edit('geotag', {**request.post_data_json, 'track_id': match.group(1)})
+
+    stub.on('GET', r'/library/tracks(\?|$)', list_tracks)
+    stub.on('POST', r'/library/tracks/gpx$', upload_gpx)
+    stub.on('POST', r'/library/tracks/([^/]+)/geotag$', geotag)
+    for kind in ('capture_time', 'location', 'text', 'keywords'):
+        stub.on('POST', rf'/library/media/{kind}$', edit(kind))
+    stub.on('POST', r'/library/operations/([^/]+)/undo$', undo)
+    stub.on('GET', r'/library/keywords(\?|$)', keywords)
     stub.on('POST', r'/library/photos/annotations$', annotate)
     stub.on('POST', r'/library/photos/trash$', trash)
     return v
+
+
+@dataclass
+class Sends:
+    """What `serve_sends` serves: the copy jobs started, and how the next one ends."""
+
+    lib: Library
+    jobs: dict[str, dict[str, Any]] = field(default_factory=dict)
+    left_out: int = 0
+    job_error: str | None = None
+
+
+def serve_sends(stub: Any, total: int = 1204, n_months: int = 24) -> Sends:
+    """Serve the library timeline, a labelling project to send to, and the send route with its jobs."""
+    lib = serve_library(stub, total, n_months)
+    serve_writes(stub, lib)
+    sends = Sends(lib)
+    stub.on(
+        'GET',
+        rf'^{API_PREFIX}/projects$',
+        projects_response(
+            API_PREFIX,
+            [library_project(), project(API_PREFIX, 'cars', display_name='Street cars')],
+            default_slug=LIBRARY_SLUG,
+        ),
+    )
+
+    def send(request: Any, _match: Any) -> Any:
+        body = request.post_data_json
+        photos = selected_photos(lib, body['selection']) - sends.left_out
+        items = photos * 2 if body['include_items'] else 0
+        classes = (
+            [
+                {'class_name': 'bicycle', 'count': photos},
+                {'class_name': 'dog', 'count': photos // 2},
+            ]
+            if body['include_items']
+            else []
+        )
+        job_id = None
+        if not body['dry_run']:
+            job_id = f'job-send-{len(sends.jobs) + 1}'
+            sends.jobs[job_id] = {'photos': photos, 'items': items}
+        return {
+            'dry_run': body['dry_run'],
+            'n_photos': photos,
+            'n_items': items,
+            'classes': classes,
+            'n_left_out_by_rules': sends.left_out,
+            'job_id': job_id,
+        }
+
+    def job(_request: Any, match: Any) -> Any:
+        made = sends.jobs[match.group(1)]
+        failed = sends.job_error is not None
+        return {
+            'id': match.group(1),
+            'kind': 'send_to_project',
+            'status': 'failed' if failed else 'completed',
+            'project': LIBRARY_SLUG,
+            'scope': 'project',
+            'queue': 'default',
+            'progress': {},
+            'progress_updated_at': None,
+            'result': None
+            if failed
+            else {
+                'n_photos_copied': made['photos'],
+                'n_items_copied': made['items'],
+                'n_classes_copied': 2 if made['items'] else 0,
+                'n_left_out_by_rules': sends.left_out,
+            },
+            'error_code': 'copy_failed' if failed else None,
+            'error_message': sends.job_error,
+            'pause_reason': None,
+            'pause_requested': False,
+            'cancel_requested': False,
+            'attempt': 1,
+            'max_attempts': 1,
+            'retry_count': 0,
+            'requested_by': 'test',
+            'created_at': '2026-01-01T00:00:00Z',
+            'queued_at': None,
+            'started_at': None,
+        }
+
+    stub.on('POST', r'/library/send_to_project$', send)
+    stub.on('GET', r'/jobs/(job-send-\d+)$', job)
+    return sends

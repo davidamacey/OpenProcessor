@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { CaptureWire, OverrideRow } from '$contracts/ts/libraryWire';
 import {
+  describeChange,
   formatCoordinates,
   formatLocalTime,
   formatOffset,
   locationSource,
+  parseCoordinates,
   textSource,
   timeSource,
 } from '$lib/library/metadataFormat';
@@ -92,5 +94,82 @@ describe('where a value came from', () => {
     expect(textSource('title', 'Lisbon', [override('title')])).toBe('Edited by you');
     expect(textSource('title', 'Lisbon', [])).toBe('From the file');
     expect(textSource('caption', null, [])).toBeNull();
+  });
+});
+
+describe('parseCoordinates', () => {
+  it('reads latitude and longitude as people paste them', () => {
+    expect(parseCoordinates('38.7223, -9.1393')).toEqual({ lat: 38.7223, lon: -9.1393 });
+    expect(parseCoordinates('38.7223 -9.1393')).toEqual({ lat: 38.7223, lon: -9.1393 });
+    expect(parseCoordinates('  -33.8688,151.2093 ')).toEqual({
+      lat: -33.8688,
+      lon: 151.2093,
+    });
+  });
+
+  it('refuses what is not a position on the Earth', () => {
+    expect(parseCoordinates('')).toBeNull();
+    expect(parseCoordinates('Lisbon')).toBeNull();
+    expect(parseCoordinates('38.7')).toBeNull();
+    expect(parseCoordinates('91, 10')).toBeNull();
+    expect(parseCoordinates('10, 181')).toBeNull();
+    expect(parseCoordinates('1, 2, 3')).toBeNull();
+  });
+});
+
+describe('describeChange', () => {
+  it('words a time change with the times as a person reads them', () => {
+    expect(
+      describeChange(
+        {
+          media_id: 'm',
+          before: { taken_local: '2019-06-14T18:22:05' },
+          after: { taken_local: '2019-06-14T19:22:05' },
+        },
+        'en-GB',
+      ),
+    ).toEqual([
+      {
+        label: 'Capture time',
+        before: '14 Jun 2019, 18:22:05',
+        after: '14 Jun 2019, 19:22:05',
+      },
+    ]);
+  });
+
+  it('words a time zone, a position, text and keywords', () => {
+    const rows = describeChange({
+      media_id: 'm',
+      before: {
+        offset_minutes: null,
+        latitude: null,
+        longitude: null,
+        title: null,
+        keywords: 'A',
+      },
+      after: {
+        offset_minutes: 60,
+        latitude: 38.7223,
+        longitude: -9.1393,
+        title: 'Lisbon',
+        keywords: 'A, B',
+      },
+    });
+    expect(rows).toEqual([
+      { label: 'Time zone', before: 'No time zone', after: 'UTC+01:00' },
+      { label: 'Position', before: 'No position', after: '38.7223, -9.1393' },
+      { label: 'Title', before: 'No title', after: 'Lisbon' },
+      { label: 'Keywords', before: 'A', after: 'A, B' },
+    ]);
+  });
+
+  it('keeps a field it does not know, named in plain words', () => {
+    expect(
+      describeChange({
+        media_id: 'm',
+        before: { focal_length: 1 },
+        after: { focal_length: 2 },
+      }),
+    ).toEqual([{ label: 'Focal length', before: '1', after: '2' }]);
   });
 });

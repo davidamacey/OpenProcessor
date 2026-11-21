@@ -47,6 +47,8 @@ interface OpenTrap {
 const openTraps: OpenTrap[] = [];
 
 function onDocumentKeydown(e: KeyboardEvent): void {
+  // A dialog already took this key (and may have removed itself doing so): it is not a stray.
+  if (e.defaultPrevented) return;
   const top = openTraps[openTraps.length - 1];
   if (!top) return;
   const target = e.target instanceof Node ? e.target : null;

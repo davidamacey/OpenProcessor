@@ -262,6 +262,55 @@ def _viewer_views() -> list[View]:
             page.get_by_test_id('viewer-info-toggle').click()
         page.get_by_test_id('info-panel').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 
+    def dialog(button: str, wait: str, then: Reveal | None = None) -> Reveal:
+        """Opens the edit dialog behind `button` of the info panel and waits for `wait`."""
+
+        def run(page: Any) -> None:
+            if page.viewport_size['width'] < 768:
+                page.get_by_test_id('viewer-info-toggle').click()
+            page.get_by_test_id(button).click()
+            page.get_by_test_id('edit-dialog').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+            if then is not None:
+                then(page)
+            page.locator(wait).first.wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+        return run
+
+    def refuse(route_re: str, sentence: str) -> Serve:
+        def run(stub: Any) -> None:
+            full(stub)
+            stub.on('POST', route_re, (422, {'detail': sentence}))
+
+        return run
+
+    def hold(route_re: str) -> Serve:
+        def run(stub: Any) -> None:
+            full(stub)
+            stub.page.route(re.compile(route_re), lambda _route: None)
+
+        return run
+
+    def no_change(page: Any) -> None:
+        page.get_by_label('Hours').fill('0')
+
+    def bad_position(page: Any) -> None:
+        page.get_by_test_id('location-input').fill('95, 10')
+
+    def add_keyword(page: Any) -> None:
+        field = page.get_by_test_id('keyword-input')
+        field.fill('Family/Birthdays')
+        field.press('Enter')
+
+    time_dialog = dialog('edit-time', '[data-testid=edit-sample]')
+    place_dialog = dialog('edit-place', '[data-testid=edit-sample]')
+    keyword_dialog = dialog('edit-keywords', '[data-testid=keywords-current]')
+
+    def text_form(page: Any) -> None:
+        if page.viewport_size['width'] < 768:
+            page.get_by_test_id('viewer-info-toggle').click()
+        page.get_by_test_id('text-edit').click()
+        page.get_by_test_id('text-form').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
     return [
         View(
             'library-photo',
@@ -274,6 +323,66 @@ def _viewer_views() -> list[View]:
         ),
         View('library-photo-faces', photo, (State('full', faces, image, show_faces),)),
         View('library-photo-info', photo, (State('full', full, image, info_open),)),
+        View(
+            'library-photo-capture-time',
+            photo,
+            (
+                State('full', full, image, time_dialog),
+                State(
+                    'empty',
+                    full,
+                    image,
+                    dialog('edit-time', '[data-testid=edit-preview-idle]', no_change),
+                ),
+                State(
+                    'loading',
+                    hold(r'/library/media/capture_time$'),
+                    image,
+                    dialog('edit-time', '[data-testid=edit-preview-loading]'),
+                ),
+                State(
+                    'failed',
+                    refuse(
+                        r'/library/media/capture_time$', 'Some of these photos are in the Trash.'
+                    ),
+                    image,
+                    dialog('edit-time', '[data-testid=edit-error]'),
+                ),
+            ),
+        ),
+        View(
+            'library-photo-location',
+            photo,
+            (
+                State('full', full, image, place_dialog),
+                State(
+                    'empty',
+                    full,
+                    image,
+                    dialog('edit-place', '[data-testid=location-help]', bad_position),
+                ),
+                State(
+                    'failed',
+                    refuse(r'/library/media/location$', 'This library does not keep positions.'),
+                    image,
+                    dialog('edit-place', '[data-testid=edit-error]'),
+                ),
+            ),
+        ),
+        View(
+            'library-photo-keywords',
+            photo,
+            (
+                State(
+                    'full',
+                    full,
+                    image,
+                    dialog('edit-keywords', '[data-testid=edit-sample]', add_keyword),
+                ),
+                State('empty', full, image, keyword_dialog),
+            ),
+        ),
+        View('library-photo-text', photo, (State('full', full, image, text_form),)),
     ]
 
 

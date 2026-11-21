@@ -74,6 +74,9 @@ import Tag from '@lucide/svelte/icons/tag';
 import Users from '@lucide/svelte/icons/users';
 import Flag from '@lucide/svelte/icons/flag';
 import ScanFace from '@lucide/svelte/icons/scan-face';
+import CalendarClock from '@lucide/svelte/icons/calendar-clock';
+import Route from '@lucide/svelte/icons/route';
+import Send from '@lucide/svelte/icons/send';
 
 export const ICONS = {
   'arrow-down': ArrowDown,
@@ -148,6 +151,10 @@ export const ICONS = {
   // The viewer: the pick mark, and the faces drawn over a photo.
   pick: Flag,
   faces: ScanFace,
+  // Editing a photo's metadata, and sending a selection to a training project.
+  'capture-time': CalendarClock,
+  track: Route,
+  send: Send,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

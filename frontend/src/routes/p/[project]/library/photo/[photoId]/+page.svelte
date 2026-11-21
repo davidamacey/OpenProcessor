@@ -10,7 +10,10 @@
   import { afterNavigate, goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
-  import InfoPanel from '$components/library/viewer/InfoPanel.svelte';
+  import CaptureTimeDialog from '$components/library/viewer/CaptureTimeDialog.svelte';
+  import InfoPanel, { type EditKind } from '$components/library/viewer/InfoPanel.svelte';
+  import KeywordEditor from '$components/library/viewer/KeywordEditor.svelte';
+  import LocationDialog from '$components/library/viewer/LocationDialog.svelte';
   import PhotoViewer from '$components/library/viewer/PhotoViewer.svelte';
   import { ACTS } from '$lib/library/bulkActions';
   import { runAct, type Act } from '$lib/library/libraryActs';
@@ -26,6 +29,8 @@
   const ctx = $derived(contextOf(page.url));
   const viewer = new PhotoViewerState();
   let busy = $state<string | null>(null);
+  /** The edit dialog that is open; while one is, the keys leave the photo alone. */
+  let dialog = $state<EditKind | null>(null);
 
   $effect(() => {
     const id = imageId;
@@ -84,29 +89,38 @@
 
   onMount(() => {
     keyboardStore.setScope('library');
+    // A key pressed on a button of an open dialog is the dialog's, not the photo's.
+    const whenFree = (run: () => void) => (): false | void => {
+      if (dialog) return false;
+      run();
+    };
     const offs = [
       keyboardStore.registerAction(
         'library.move_left',
-        () => step(viewer.previousId),
+        whenFree(() => step(viewer.previousId)),
         'library',
       ),
       keyboardStore.registerAction(
         'library.move_right',
-        () => step(viewer.nextId),
+        whenFree(() => step(viewer.nextId)),
         'library',
       ),
       keyboardStore.registerAction(
         'library.viewer_previous',
-        () => step(viewer.previousId),
+        whenFree(() => step(viewer.previousId)),
         'library',
       ),
       keyboardStore.registerAction(
         'library.viewer_next',
-        () => step(viewer.nextId),
+        whenFree(() => step(viewer.nextId)),
         'library',
       ),
       ...(['favourite', 'trash', 'pick', 'reject', 'unflag'] as const).map((id) =>
-        keyboardStore.registerAction(`library.${id}`, () => void act(id), 'library'),
+        keyboardStore.registerAction(
+          `library.${id}`,
+          whenFree(() => void act(id)),
+          'library',
+        ),
       ),
     ];
     return () => offs.forEach((off) => off());
@@ -122,6 +136,38 @@
   onretry={() => void viewer.show(imageId, ctx)}
 >
   {#snippet info()}
-    {#if viewer.detail}<InfoPanel photo={viewer.detail} />{/if}
+    {#if viewer.detail}
+      <InfoPanel
+        photo={viewer.detail}
+        onedit={(kind) => (dialog = kind)}
+        onchanged={() => void viewer.refresh()}
+      />
+    {/if}
   {/snippet}
 </PhotoViewer>
+
+{#if viewer.detail}
+  {@const photo = viewer.detail}
+  {#if dialog === 'time'}
+    <CaptureTimeDialog
+      mediaIds={[photo.image_id]}
+      taken={photo.capture.taken_local}
+      onclose={() => (dialog = null)}
+      onchanged={() => void viewer.refresh()}
+    />
+  {:else if dialog === 'place'}
+    <LocationDialog
+      mediaIds={[photo.image_id]}
+      from={photo.capture.location}
+      onclose={() => (dialog = null)}
+      onchanged={() => void viewer.refresh()}
+    />
+  {:else if dialog === 'keywords'}
+    <KeywordEditor
+      mediaIds={[photo.image_id]}
+      current={photo.keywords}
+      onclose={() => (dialog = null)}
+      onchanged={() => void viewer.refresh()}
+    />
+  {/if}
+{/if}
