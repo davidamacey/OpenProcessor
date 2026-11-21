@@ -1,7 +1,7 @@
 """The near-duplicate reads by integer key hold no sequential scan of a large table (15a 2.3, lane S5).
 
 Pass rules, each on the ``EXPLAIN`` of the statement the repository sends (``_vector_world``'s plan
-runner, the planner set as ``test_vector_search.py`` sets it):
+runner, the planner left as it is):
 
 * the group page and the members of one group read ``near_dup_groups`` by ``ix_near_dup_groups_run``
   and ``near_dup_members`` by ``ix_near_dup_members_group`` (the keys of the current run);
@@ -19,7 +19,7 @@ runner, the planner set as ``test_vector_search.py`` sets it):
   ``ix_claims_dup_verdict`` and never scan ``claims``.
 
 The gate runs these at the chapter's size on the ten-million seed (lane GS); here the seed is
-``_vector_world``'s two thousand items.
+``_vector_world``'s hundred thousand items.
 """
 
 from __future__ import annotations
@@ -55,54 +55,66 @@ if TYPE_CHECKING:
     from fixtures.postgres import PgDatabase
 
 pytest_plugins = ['_vector_world']
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'bound_async_engine')]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
-GROUPS = 400
+GROUPS = 10_000
+OLDER_GROUPS = 90_000
 CORE_IMAGES = 2000
 VERDICTS = 300
-FILLER_CLAIMS = 30000
+FILLER_CLAIMS = 100_000
 
 
 def _seed_run(pg: PgDatabase, project: uuid.UUID) -> tuple[uuid.UUID, uuid.UUID]:
-    """A current image run over the world's photos: groups of two consecutive photo keys."""
+    """A current image run over the world's photos (the project's earlier runs are dropped first): groups
+    of two consecutive photo keys."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute('DELETE FROM near_dup_runs WHERE project_id = %s', (project,))
         profile = make_profile(conn, project, 'near_dup_profile')
-        run_id = conn.execute(
+        row = conn.execute(
             'INSERT INTO near_dup_runs (project_id, level, mode, status, params, space, '
             'algorithm_version, profile_config_id, profile_revision, finished_at) VALUES (%s, '
             "'image', 'full', 'current', '{}'::jsonb, 'frame', 'v1', %s, %s, now()) "
             'RETURNING id',
             (project, *profile),
         ).fetchone()
-        assert run_id is not None
-        run_id = run_id[0]
-        keys = [
-            r[0]
-            for r in conn.execute(
-                'SELECT photo_key FROM photos WHERE project_id = %s ORDER BY photo_key LIMIT %s',
-                (project, 2 * GROUPS),
-            )
-        ]
-        lineage = None
-        for first, second in zip(keys[::2], keys[1::2], strict=True):
-            row = conn.execute(
-                'INSERT INTO near_dup_groups (run_id, purpose, lineage_id, representative_id, '
-                "member_count, min_edge_cosine, min_cosine_to_rep) VALUES (%s, 'dedup', "
-                'gen_random_uuid(), %s, 2, 0.99, 0.99) RETURNING id, lineage_id',
-                (run_id, first),
-            ).fetchone()
-            assert row is not None
-            group_id, lineage = row
-            conn.execute(
-                'INSERT INTO near_dup_members (run_id, purpose, member_id, group_id, '
-                "is_representative, cosine_to_rep) VALUES (%s, 'dedup', %s, %s, true, 1.0), "
-                "(%s, 'dedup', %s, %s, false, 0.99)",
-                (run_id, first, group_id, run_id, second, group_id),
-            )
-        for table in ('near_dup_runs', 'near_dup_groups', 'near_dup_members', 'photos'):
+        assert row is not None
+        run_id = row[0]
+        conn.execute(
+            'WITH ks AS (SELECT photo_key, row_number() OVER (ORDER BY photo_key) AS r FROM photos '
+            'WHERE project_id = %(project)s ORDER BY photo_key LIMIT %(n)s), '
+            'g AS (INSERT INTO near_dup_groups (run_id, purpose, lineage_id, representative_id, '
+            "member_count, min_edge_cosine, min_cosine_to_rep) SELECT %(run)s, 'dedup', "
+            'gen_random_uuid(), a.photo_key, 2, 0.99, 0.99 FROM ks a WHERE a.r %% 2 = 1 '
+            'RETURNING id, representative_id) '
+            'INSERT INTO near_dup_members (run_id, purpose, member_id, group_id, is_representative, '
+            "cosine_to_rep) SELECT %(run)s, 'dedup', g.representative_id, g.id, true, 1.0 FROM g "
+            "UNION ALL SELECT %(run)s, 'dedup', b.photo_key, g.id, false, 0.99 FROM g "
+            'JOIN ks a ON a.photo_key = g.representative_id JOIN ks b ON b.r = a.r + 1',
+            {'project': project, 'n': 2 * GROUPS, 'run': run_id},
+        )
+        lineage = conn.execute(
+            'SELECT lineage_id FROM near_dup_groups WHERE run_id = %s ORDER BY id DESC LIMIT 1',
+            (run_id,),
+        ).fetchone()
+        # earlier runs of the project, so the current run is a tenth of the group table
+        older = conn.execute(
+            'INSERT INTO near_dup_runs (project_id, level, mode, status, params, space, '
+            'algorithm_version, profile_config_id, profile_revision, finished_at) VALUES (%s, '
+            "'image', 'full', 'superseded', '{}'::jsonb, 'frame', 'v1', %s, %s, now()) RETURNING id",
+            (project, *profile),
+        ).fetchone()
+        assert older is not None
+        conn.execute(
+            'INSERT INTO near_dup_groups (run_id, purpose, lineage_id, representative_id, '
+            "member_count, min_edge_cosine, min_cosine_to_rep) SELECT %s, 'dedup', "
+            'gen_random_uuid(), photo_key, 2, 0.99, 0.99 FROM photos WHERE project_id = %s '
+            'ORDER BY photo_key LIMIT %s',
+            (older[0], project, OLDER_GROUPS),
+        )
+        for table in ('near_dup_runs', 'near_dup_groups', 'near_dup_members'):
             conn.execute(f'ANALYZE {table}')
     assert lineage is not None
-    return run_id, lineage
+    return run_id, lineage[0]
 
 
 def _seed_verdicts(pg: PgDatabase, project: uuid.UUID) -> tuple[uuid.UUID, str, str]:
@@ -139,23 +151,41 @@ def _seed_verdicts(pg: PgDatabase, project: uuid.UUID) -> tuple[uuid.UUID, str, 
     return verdict_id, *pair
 
 
-def test_the_group_page_and_a_groups_members_use_their_indexes(
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        'FX-IX: page_groups orders by (member_count DESC, lineage_id) but ix_near_dup_groups_run ends '
+        'at member_count, so a run whose groups share a size is read whole and sorted for every page '
+        '(Limit over Sort over 10k groups); plan 15b names the index, it needs lineage_id as its '
+        'last column (run_id, purpose, member_count DESC, lineage_id), a migration'
+    ),
+)
+def test_the_group_page_reads_the_run_index_with_no_sort(
     pg: PgDatabase, search_world: World
 ) -> None:
+    run_id, _ = _seed_run(pg, search_world.project)
+
+    async def call(session: Any) -> Any:
+        return await repo.page_groups(
+            session, run_id, purpose='dedup', min_size=2, has_holdout=None, after=None, limit=50
+        )
+
+    page, plans = _plan_run(pg, call)
+    assert len(page) == 50
+    assert any('ix_near_dup_groups_run' in p for p in plans), plans
+    assert not any('Sort' in p for p in plans), plans
+    _no_scan_of(plans, 'public.near_dup_groups')
+
+
+def test_a_groups_members_use_their_indexes(pg: PgDatabase, search_world: World) -> None:
     run_id, lineage = _seed_run(pg, search_world.project)
 
     async def call(session: Any) -> Any:
-        page = await repo.page_groups(
-            session, run_id, purpose='dedup', min_size=2, has_holdout=None, after=None, limit=50
-        )
-        group = await repo.group_with_members(session, run_id, lineage, 'dedup')
-        return page, group
+        return await repo.group_with_members(session, run_id, lineage, 'dedup')
 
-    (page, group), plans = _plan_run(pg, call)
-    assert len(page) == 50
+    group, plans = _plan_run(pg, call)
     assert group is not None
     assert len(group[1]) == 2
-    assert any('ix_near_dup_groups_run' in p for p in plans), plans
     assert any('ix_near_dup_members_group' in p for p in plans), plans
     for table in ('near_dup_groups', 'near_dup_members'):
         _no_scan_of(plans, f'public.{table}')
@@ -174,14 +204,7 @@ def test_the_export_seats_turn_wire_ids_into_keys_by_the_photo_index(
             )
         ]
 
-    # At 800 members a merge join over the whole run costs less than forty index probes; at the
-    # sizes an export runs on it does not, so the toy-size alternatives are removed (as
-    # ``test_vector_stream`` removes its hash join) and the probe plan must exist and use the index.
-    seats, plans = _plan_run(
-        pg,
-        lambda s: near_dup_export.dedup_seats(s, run_id, images),
-        settings=('enable_seqscan = off', 'enable_mergejoin = off', 'enable_hashjoin = off'),
-    )
+    seats, plans = _plan_run(pg, lambda s: near_dup_export.dedup_seats(s, run_id, images))
     assert set(seats) == set(images)
     assert any('uq_photos_image_id' in p for p in plans), plans
     for table in ('photos', 'near_dup_members'):
@@ -192,8 +215,6 @@ def _world_keys(pg: PgDatabase, project: uuid.UUID) -> tuple[list[int], list[int
     """The item keys and photo keys of the world's first 199 items (the keys are global
     identities, so they never start at 1)."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        for table in ('photos', 'items', 'item_state'):  # the plan is the one a project's size gets
-            conn.execute(f'ANALYZE {table}')
         rows = conn.execute(
             'SELECT item_key, photo_key FROM item_state WHERE project_id = %s '
             'ORDER BY item_key LIMIT 199',
@@ -206,7 +227,6 @@ def _copy_plan(pg: PgDatabase, sql: str, bound: dict[str, Any]) -> str:
     """The plan of the SELECT a binary COPY wraps (a COPY has no plan of its own)."""
     statement, values = client_side(sql[len('COPY (') : sql.rindex(') TO STDOUT')], bound)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        conn.execute('SET enable_seqscan = off')
         return '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {statement}', values).fetchall())
 
 
@@ -305,6 +325,15 @@ def test_the_member_facts_read_items_and_photos_by_their_keys(
         _no_scan_of(plans, scanned)
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        'FX-IX: count_without_vector is a NOT EXISTS over the vector table, which the planner runs as '
+        'a Parallel Hash Anti Join that reads the whole vector table when the project holds most of '
+        'its vectors; it must probe the primary key per row (a correlated scalar subquery IS NULL, as '
+        'the embedding_state filter does since 78b997d91); no index is missing (pk of the vector table)'
+    ),
+)
 def test_the_count_without_vector_probes_the_vector_table_by_its_primary_key(
     pg: PgDatabase, search_world: World
 ) -> None:
@@ -378,7 +407,6 @@ def test_the_batched_item_knn_by_key_never_scans_the_vector_table(
         lambda s: knn_by_keys(
             s, search_world.project, table=table, keys=keys, k=5, target=Target.ITEM, scope=scope
         ),
-        settings=('enable_seqscan = off', 'enable_sort = off'),
     )
     assert neighbours
     _no_scan_of(plans, table)
