@@ -90,7 +90,7 @@ def test_the_summary_views_apply_the_callers_row_security(catalog) -> None:
         "SELECT c.relname, coalesce('security_invoker=true' = ANY(c.reloptions), false) "
         "FROM pg_class c WHERE c.relnamespace = 'public'::regnamespace AND c.relkind = 'v'"
     ).fetchall()
-    assert {r[0] for r in rows} == plan.VIEWS_0011
+    assert {r[0] for r in rows} == plan.VIEWS_NOW
     assert all(invoker for _, invoker in rows)
 
 
@@ -136,7 +136,7 @@ def test_the_claim_kinds_are_the_domain_catalogue(catalog) -> None:
 
 
 def test_the_existing_tables_gained_their_columns(catalog) -> None:
-    for table, column in plan.ADDED_COLUMNS.items():
+    for table, column in (plan.ADDED_COLUMNS | plan.ADDED_COLUMNS_0017).items():
         found = catalog.execute(
             'SELECT is_nullable FROM information_schema.columns WHERE table_name = %s AND column_name = %s',
             (table, column),

@@ -63,7 +63,6 @@ _.labels_written  # serialised to the wire or the job file by asdict/model_dump
 _.parents_detected  # serialised to the wire or the job file by asdict/model_dump
 _.proposals_created  # serialised to the wire or the job file by asdict/model_dump
 _.proposals_merged  # serialised to the wire or the job file by asdict/model_dump
-_.images_deleted  # serialised to the wire or the job file by asdict/model_dump
 _.images_kept  # serialised to the wire or the job file by asdict/model_dump
 _.items_kept_human_edited  # serialised to the wire or the job file by asdict/model_dump
 _.items_reinstated  # serialised to the wire or the job file by asdict/model_dump
@@ -169,3 +168,16 @@ _.lock_original_hashes  # src/db/repos/photos.py, the lock on a stored original'
 _.stream_frame_vectors  # src/db/repos/vector_stream.py, the whole frame space of a project in key order: first caller lane L-C7b (chapter 5); entry removed by that lane
 _.disagreement_reason  # review_reasons.py, why an item sits in the disagreements queue: first caller lane S8b (chapter 2); entry removed by that lane
 _.mismatch_reason  # review_reasons.py, the reason of a VLM-unmatched item: first caller lane S8b (chapter 2); entry removed by that lane
+_.provenance_of_photos_statement  # src/db/repos/photo_provenance.py, the rows of a set of photos: first caller lane S7a step 4 (chapter 2); entry removed by that step
+_.combined_photo_keys  # src/db/repos/photo_provenance.py, the combine copy's duplicate check: first caller lane S7a step 4 (chapter 2); entry removed by that step
+_.items_restored  # serialised to the wire or the job file by asdict/model_dump
+_.items_deleted  # serialised to the wire or the job file by asdict/model_dump
+_.class_labels_removed  # serialised to the wire or the job file by asdict/model_dump
+_.boxes_removed  # serialised to the wire or the job file by asdict/model_dump
+_.boxes_kept_human_edited  # serialised to the wire or the job file by asdict/model_dump
+_.holdout_flags_cleared  # serialised to the wire or the job file by asdict/model_dump
+
+# Lane S6c (chapter 2)
+_.same_text_key  # region_text_search.py, the text of the box a same_text_as names: its consumer is `same_text_as` in S4a's boxes filter (chapter 5 lane PT1, plan 15b row `same_text_as`, X33); its db tests prove the project scope; entry removed when that consumer calls it
+_.new_export_id  # src/db/repos/dataset_exports.py, an export's id before its row exists: first caller lane S7b-ii (chapter 2); entry removed by that lane
+_.insert_export  # src/db/repos/dataset_exports.py, the export row and its photo list: first caller lane S7b-ii (chapter 2); entry removed by that lane

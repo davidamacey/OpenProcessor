@@ -24,6 +24,8 @@ from sqlalchemy import (
     ARRAY,
     BigInteger,
     Boolean,
+    DateTime,
+    Double,
     Integer,
     SmallInteger,
     Text,
@@ -35,7 +37,9 @@ from sqlalchemy import (
 )
 from sqlalchemy.dialects.postgresql import UUID, insert as pg_insert
 
+from src.db.models.clustering import ClusterActivation, ClusterMembership
 from src.db.models.item_state import BoxStateRow, ItemStateRow
+from src.db.models.near_dup import NearDupMember, NearDupRun
 from src.db.models.photos import Photo, PhotoCapture
 from src.db.models.summaries import PhotoCounts
 from src.db.repos import text_search
@@ -198,7 +202,9 @@ async def _store_items(
         returning={'k': 'new.item_key', **_returning(_ITEM_COLUMNS, 'item_key')},
     )
     await _sync_sort_columns(session, rows)
-    return len(rows), [tallies.ItemChange(*_pair(r, tallies.COUNTED_ITEM_COLUMNS)) for r in rows]
+    return len(rows), [
+        tallies.ItemChange(*_pair(r, tallies.COUNTED_ITEM_COLUMNS), r.k) for r in rows
+    ]
 
 
 _SYNC_SORT = text(
@@ -294,7 +300,7 @@ async def _delete_items(
     they counted in. The ``items`` identity rows are the attach step's to delete, not this."""
     boxes = delete(BoxStateRow).returning(BoxStateRow.detector, BoxStateRow.state)
     items = delete(ItemStateRow).returning(
-        *(ItemStateRow.__table__.c[c] for c in tallies.COUNTED_ITEM_COLUMNS)
+        ItemStateRow.item_key, *(ItemStateRow.__table__.c[c] for c in tallies.COUNTED_ITEM_COLUMNS)
     )
     if photo_keys:
         keys = select(ItemStateRow.item_key).where(any_of(ItemStateRow.photo_key, photo_keys))
@@ -308,7 +314,9 @@ async def _delete_items(
         for r in await session.execute(boxes)
     ]
     item_changes = [
-        tallies.ItemChange({c: getattr(r, c) for c in tallies.COUNTED_ITEM_COLUMNS}, None)
+        tallies.ItemChange(
+            {c: getattr(r, c) for c in tallies.COUNTED_ITEM_COLUMNS}, None, r.item_key
+        )
         for r in await session.execute(items)
     ]
     return item_changes, box_changes
@@ -343,15 +351,118 @@ async def _delete_captures(session: AsyncSession, photo_keys: Sequence[int]) -> 
     return {r.photo_key: bool(r.located) for r in await session.execute(statement)}
 
 
-async def tally_context(session: AsyncSession, photo_keys: Collection[int]) -> tallies.TallyContext:
-    """What the counted columns lack: each touched photo's ``source`` (15b section 6.2, item 7).
-    One read by primary key. The cluster memberships join it in lane S6a."""
-    if not photo_keys:
-        return tallies.TallyContext({})
-    rows = await session.execute(
-        select(Photo.photo_key, Photo.source).where(any_of(Photo.photo_key, sorted(photo_keys)))
+async def tally_context(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    photo_keys: Collection[int],
+    item_keys: Collection[int] = (),
+) -> tallies.TallyContext:
+    """What the counted columns lack (15b section 6.2, item 7): each touched photo's ``source`` (one read
+    by primary key), and for the changed ``item_keys`` their memberships in the serving and pending
+    partitions of the project's item activations and their groups in the current item near-duplicate
+    run (the cluster kinds, lane S6a)."""
+    sources: dict[int, str] = {}
+    if photo_keys:
+        rows = await session.execute(
+            select(Photo.photo_key, Photo.source).where(any_of(Photo.photo_key, sorted(photo_keys)))
+        )
+        sources = {r.photo_key: r.source for r in rows}
+    if not item_keys:
+        return tallies.TallyContext(sources)
+    return tallies.TallyContext(
+        sources,
+        await _memberships(session, project_id, sorted(item_keys)),
+        await _dup_groups(session, project_id, sorted(item_keys)),
     )
-    return tallies.TallyContext({r.photo_key: r.source for r in rows})
+
+
+async def _memberships(
+    session: AsyncSession, project_id: uuid.UUID, item_keys: Sequence[int]
+) -> dict[int, list[tallies.Membership]]:
+    """The items' clustered memberships in the partitions an item activation names: the activation by
+    ``uq_cluster_activations_served_key``, the memberships by the primary key
+    ``(partition_id, subject_key)``."""
+    activations = await session.execute(
+        select(
+            ClusterActivation.serving_partition_id, ClusterActivation.pending_partition_id
+        ).where(ClusterActivation.project_id == project_id, ClusterActivation.target == 'item')
+    )
+    partitions = sorted({p for row in activations for p in row if p is not None})
+    if not partitions:
+        return {}
+    rows = await session.execute(
+        select(
+            ClusterMembership.subject_key,
+            ClusterMembership.partition_id,
+            ClusterMembership.cluster_uid,
+            ClusterMembership.score,
+        )
+        .where(
+            any_of(ClusterMembership.partition_id, partitions),
+            any_of(ClusterMembership.subject_key, item_keys),
+            ClusterMembership.cluster_uid.is_not(None),
+        )
+        .order_by(ClusterMembership.subject_key, ClusterMembership.partition_id)
+    )
+    out: dict[int, list[tallies.Membership]] = {}
+    for r in rows:
+        out.setdefault(r.subject_key, []).append(
+            tallies.Membership(r.partition_id, r.cluster_uid, r.score)
+        )
+    return out
+
+
+async def _dup_groups(
+    session: AsyncSession, project_id: uuid.UUID, item_keys: Sequence[int]
+) -> dict[int, tallies.DupGroup]:
+    """The items' ``dedup`` groups of the project's current item run (none: no run, or no group)."""
+    run = (
+        await session.execute(
+            select(NearDupRun.id).where(
+                NearDupRun.project_id == project_id,
+                NearDupRun.level == 'item',
+                NearDupRun.status == 'current',
+            )
+        )
+    ).scalar_one_or_none()
+    if run is None:
+        return {}
+    rows = await session.execute(
+        select(NearDupMember.member_id, NearDupMember.group_id).where(
+            NearDupMember.run_id == run,
+            NearDupMember.purpose == 'dedup',
+            any_of(NearDupMember.member_id, item_keys),
+        )
+    )
+    return {r.member_id: tallies.DupGroup(run, r.group_id) for r in rows}
+
+
+async def tally_placements(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    placed: Mapping[int, Sequence[tallies.Membership]],
+) -> int:
+    """Count items in the clusters they were just placed in (a placement at ingest, after the state row
+    was written): one read of the items' counted rows, one delta insert. The memberships are already
+    inserted; the deltas of later writes find them through :func:`tally_context`."""
+    if not placed:
+        return 0
+    keys = sorted(placed)
+    rows = await session.execute(
+        select(
+            ItemStateRow.item_key,
+            *(ItemStateRow.__table__.c[c] for c in tallies.COUNTED_ITEM_COLUMNS),
+        ).where(any_of(ItemStateRow.item_key, keys))
+    )
+    items = [
+        tallies.Placed(
+            r.item_key, {c: getattr(r, c) for c in tallies.COUNTED_ITEM_COLUMNS}, placed[r.item_key]
+        )
+        for r in rows
+    ]
+    context = tallies.TallyContext({}, dup_groups=await _dup_groups(session, project_id, keys))
+    deltas = tallies.tally_deltas(tallies.Changes(placed=items), context)
+    return await _insert_deltas(session, project_id, deltas)
 
 
 _DELTA_COLUMNS: Final = (
@@ -359,15 +470,20 @@ _DELTA_COLUMNS: Final = (
     ('class_validated', Boolean), ('excluded', Boolean), ('holdout', Boolean), ('tab', Text),
     ('region_status', Text), ('region_validated', Boolean), ('region_verifier', Text),
     ('detector', Text), ('state', Text), ('located', Boolean), ('photo_key', BigInteger),
+    ('partition_id', UUID(as_uuid=True)), ('cluster_uid', UUID(as_uuid=True)),
+    ('detector_class_name', Text), ('run_id', UUID(as_uuid=True)),
+    ('group_id', UUID(as_uuid=True)),
 )  # fmt: skip
 _MEASURES: Final = ('m1', 'm2', 'm3', 'm4')
 _DELTA_NAMES: Final = ', '.join(name for name, _ in _DELTA_COLUMNS)
 _INSERT_DELTAS = text(
     fill_template(
-        """INSERT INTO sum_deltas (project_id, kind, @NAMES@, n, m)
+        """INSERT INTO sum_deltas (project_id, kind, @NAMES@, n, m, conf_sum, max_updated)
 SELECT :p, u.kind, @UNAMES@, u.n,
-       CASE WHEN u.m1 IS NULL THEN NULL ELSE ARRAY[u.m1, u.m2, u.m3, u.m4] END
-FROM unnest(:kind, @PARAMS@, :n, :m1, :m2, :m3, :m4) AS u(kind, @NAMES@, n, m1, m2, m3, m4)""",
+       CASE WHEN u.m1 IS NULL THEN NULL ELSE ARRAY[u.m1, u.m2, u.m3, u.m4] END,
+       u.conf_sum, u.max_updated
+FROM unnest(:kind, @PARAMS@, :n, :m1, :m2, :m3, :m4, :conf_sum, :max_updated)
+  AS u(kind, @NAMES@, n, m1, m2, m3, m4, conf_sum, max_updated)""",
         NAMES=_DELTA_NAMES,
         UNAMES=', '.join(f'u.{name}' for name, _ in _DELTA_COLUMNS),
         PARAMS=', '.join(f':{name}' for name, _ in _DELTA_COLUMNS),
@@ -375,9 +491,14 @@ FROM unnest(:kind, @PARAMS@, :n, :m1, :m2, :m3, :m4) AS u(kind, @NAMES@, n, m1, 
 ).bindparams(
     bindparam('p', type_=UUID(as_uuid=True)),
     bindparam('kind', type_=ARRAY(SmallInteger())),
-    *(bindparam(name, type_=ARRAY(kind())) for name, kind in _DELTA_COLUMNS),
+    *(
+        bindparam(name, type_=ARRAY(kind() if isinstance(kind, type) else kind))
+        for name, kind in _DELTA_COLUMNS
+    ),
     bindparam('n', type_=ARRAY(BigInteger())),
     *(bindparam(m, type_=ARRAY(Integer())) for m in _MEASURES),
+    bindparam('conf_sum', type_=ARRAY(Double())),
+    bindparam('max_updated', type_=ARRAY(DateTime(timezone=True))),
 )  # the column list is the constant above; every value is a bound parameter
 
 
@@ -394,6 +515,8 @@ async def _insert_deltas(
         'n': [d.n for d in deltas],
         **{name: [k.get(name) for k in keyed] for name, _ in _DELTA_COLUMNS},
         **{m: [None if d.m is None else d.m[i] for d in deltas] for i, m in enumerate(_MEASURES)},
+        'conf_sum': [d.conf_sum for d in deltas],
+        'max_updated': [d.max_updated for d in deltas],
     }
     await session.execute(_INSERT_DELTAS, params)
     return len(deltas)
@@ -467,7 +590,12 @@ async def store_states(
         await _add_zero_counts(session, project_id, photos_added)
     touched = {r['photo_key'] for c in items for r in (c.old, c.new) if r is not None}
     touched |= {c.photo_key for c in captures} | set(photos_added) | set(delete_photos)
-    context = await tally_context(session, touched)
+    context = await tally_context(
+        session,
+        project_id,
+        touched,
+        {c.item_key for c in items if c.item_key is not None},
+    )
     deltas = tallies.tally_deltas(
         tallies.Changes(items, boxes, captures, tuple(photos_added), gone), context
     )

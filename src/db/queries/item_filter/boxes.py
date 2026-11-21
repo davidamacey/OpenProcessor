@@ -13,6 +13,8 @@ from typing import TYPE_CHECKING, Final
 
 
 if TYPE_CHECKING:
+    import uuid
+
     from src.db.queries.item_filter.scope import Binder, FilterScope
     from src.domain.item_filter import ItemFilter
     from src.domain.region_text import BoxTextQuery
@@ -83,10 +85,14 @@ class BoxPageFilter:
     """Strictly below this score (``max_score`` is inclusive)."""
     text: BoxTextQuery | None = None
     text_keys: tuple[int, ...] | None = None
+    cluster_uid: uuid.UUID | None = None
+    """The box sits in this cluster of the serving region-box partition (``cluster_memberships`` by
+    its primary key ``(partition_id, subject_key)``)."""
 
     def has_box_filter(self) -> bool:
         return bool(
             self.states
+            or self.cluster_uid is not None
             or self.detector is not None
             or self.min_score is not None
             or self.max_score is not None
@@ -99,6 +105,13 @@ def box_conjuncts(bf: BoxPageFilter, b: Binder, *, bounded: bool) -> list[str]:
     """The conjuncts over ``box_state b`` other than the state. ``bounded``: the statement already
     holds ``b.item_key = ANY(:keys)`` (the second statement), so a fragment is only its ``LIKE``."""
     out: list[str] = []
+    if bf.cluster_uid is not None:
+        out.append(
+            'EXISTS (SELECT 1 FROM cluster_memberships m WHERE m.subject_key = b.box_key '  # nosec B608  constant fragments; values are bound
+            'AND m.partition_id IN (SELECT a.serving_partition_id FROM cluster_activations a '
+            "WHERE a.project_id = :flt_project AND a.target = 'region_box') "
+            f'AND m.cluster_uid = {b.bind(bf.cluster_uid)})'
+        )
     if bf.detector is not None:
         out.append(f'b.detector = {b.bind(bf.detector)}')
     if bf.min_score is not None:

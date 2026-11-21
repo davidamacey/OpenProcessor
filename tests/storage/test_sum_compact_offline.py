@@ -26,9 +26,12 @@ def test_one_statement_moves_a_batch_by_delete_returning_into_every_base_table()
     assert 'RETURNING d.*' in sql
     assert 'FOR UPDATE SKIP LOCKED' in sql  # a second compactor takes another batch
     assert 'OFFSET' not in sql
-    for table in ('sum_items', 'sum_review', 'sum_region', 'sum_box', 'sum_photos', 'photo_counts'):
+    for table in (
+        'sum_items', 'sum_review', 'sum_region', 'sum_box', 'sum_photos', 'photo_counts',
+        'sum_cluster', 'sum_cluster_class', 'sum_cluster_review', 'sum_cluster_dup',
+    ):  # fmt: skip
         assert f'INSERT INTO {table} AS s' in sql
-    assert sql.count('ON CONFLICT') == 6
+    assert sql.count('ON CONFLICT') == 10
     assert 'SELECT (SELECT count(*) FROM moved) AS n_moved' in sql
 
 
@@ -39,8 +42,9 @@ def test_each_upsert_conflicts_on_its_primary_key_and_orders_its_rows_by_the_gro
         in sql
     )
     assert 'ON CONFLICT (photo_key) DO UPDATE' in sql  # no project_id in its key (round 3 item 1)
-    upserts = re.split(r'\bk\d AS \(', sql)[1:]
-    assert len(upserts) == 6
+    upserts = re.split(r'\bk\d+ AS \(', sql)[1:]
+    assert len(upserts) == 10
+    assert 'ON CONFLICT (partition_id, cluster_uid, detector_class_name) DO UPDATE' in sql
     for chunk in upserts:
         assert 'ORDER BY' in chunk  # one lock order for two compactors
 

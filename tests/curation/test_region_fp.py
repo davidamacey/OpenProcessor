@@ -1,292 +1,45 @@
-"""Region boxes as rows (read, guarded write) and the false-positive matcher: sub-typing and the
-auto FP pull.
+"""The region false-positive matcher on the record: sub-typing, the candidate pool, the machine
+verdicts of the auto pull and their chunked write.
 
-Fixtures are production-shaped items (``boxes_write_fields`` box lists and
-``region_box_embeddings`` entries) in the query-evaluating fake, so what is
-asserted is what lands on the stored boxes -- including a write that races a human edit.
+The reads are the box stream (``tests/db/test_box_vector_stream.py`` and
+``tests/db/test_region_fp_pool.py`` run the statements); here the stream is a list of blocks and the
+record's writes are recorded, so what is asserted is what the matcher decides and what it hands to
+``apply``.
 """
 
 from __future__ import annotations
 
-import copy
-import dataclasses
+import contextlib
+import uuid
 from typing import Any
 
 import numpy as np
 import pytest
 
-from curation.query_fakes import QueryFakeOpenSearch
-from src.config import get_region_fields
-from src.domain.region_boxes import RegionBox, boxes_write_fields, read_boxes
-from src.services.clustering import region_fp as rbc
-from src.services.curation.clustering.region_box_rows import (
-    box_filter,
-    scroll_box_rows,
-    write_box_edits,
-)
-from src.services.curation.region_box_embeddings import entry_for
-
-
-F = get_region_fields()
-INDEX = 'op_items'
-
-
-@pytest.fixture(autouse=True)
-def _items_index(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(rbc, 'items_index', lambda: INDEX)
-
-
-class _OS(QueryFakeOpenSearch):
-    """The shared fake plus two hooks: ``after_scan`` runs when a scroll is
-    cleared (the rows were read, the model is fitting) and ``before_bulk``
-    just before a bulk write (after the OCC read that fetched its version)
-    -- a writer racing the fit / the write."""
-
-    def __init__(self, *a: Any, **kw: Any) -> None:
-        super().__init__(*a, **kw)
-        self.after_scan: Any = None
-        self.before_bulk: Any = None
-
-    async def bulk(self, **kw: Any) -> dict[str, Any]:
-        if self.before_bulk is not None:
-            hook, self.before_bulk = self.before_bulk, None
-            hook(self)
-        return await super().bulk(**kw)
-
-    async def clear_scroll(self, **kw: Any) -> dict[str, Any]:
-        if self.after_scan is not None:
-            hook, self.after_scan = self.after_scan, None
-            hook(self)
-        return await super().clear_scroll(**kw)
-
-
-def _vec(*xyz: float) -> list[float]:
-    v = np.asarray(xyz, dtype=np.float32)
-    return (v / np.linalg.norm(v)).tolist()
+from src.db.repos.region_fp_rows import ItemBoxRow, NoBoxSpaceError
+from src.db.repos.vector_stream import BoxVectorBlock
+from src.services.clustering import region_fp as rfp
+from src.services.clustering.run import RunRefused
 
 
 A = (1.0, 0.0, 0.0)
 B = (0.0, 1.0, 0.0)
+FP_ANALYSER_ID = 77
+DETECTOR_ANALYSER_ID = 5
 
 
-def _box(box_id: str, state: str = 'accepted', x: float = 0.1, **over: Any) -> RegionBox:
-    return RegionBox(box_id=box_id, bbox_norm=(x, 0.1, x + 0.2, 0.4), state=state, **over)
+def _vec(*xyz: float) -> np.ndarray:
+    v = np.asarray(xyz, dtype=np.float32)
+    return v / np.linalg.norm(v)
 
 
-def _item(
-    crop_id: str,
-    boxes: list[tuple[RegionBox, tuple[float, float, float] | None]],
-    **extra: Any,
-) -> dict[str, Any]:
-    stored = [b for b, _v in boxes]
-    doc: dict[str, Any] = {
-        'crop_id': crop_id,
-        'class_name': 'thing',
-        **boxes_write_fields(stored, current_src={}),
-        F.status: 'detected',
-        **extra,
-    }
-    doc[F.box_embeddings] = [entry_for(b, _vec(*v)) for b, v in boxes if v is not None]
-    return doc
-
-
-def _jitter(base: tuple[float, float, float], i: int) -> tuple[float, float, float]:
-    return (base[0] + 0.001 * i, base[1] + 0.001 * i, base[2] + 0.0005 * i)
-
-
-def _bulk_items(n_per_group: int = 20) -> dict[str, dict[str, Any]]:
-    docs: dict[str, dict[str, Any]] = {}
-    for i in range(n_per_group):
-        docs[f'a{i}'] = _item(f'a{i}', [(_box('b1'), _jitter(A, i))])
-        docs[f'b{i}'] = _item(f'b{i}', [(_box('b1'), _jitter(B, i))])
-    return docs
-
-
-def _boxes(os_: QueryFakeOpenSearch, crop_id: str) -> dict[str, RegionBox]:
-    return {b.box_id: b for b in read_boxes(os_.docs(INDEX)[crop_id], F)}
-
-
-# ---------------------------------------------------------------------------
-# guarded writes
-# ---------------------------------------------------------------------------
-
-
-def _to_fp(box: RegionBox) -> RegionBox:
-    return dataclasses.replace(box, state='false_positive')
-
-
-@pytest.mark.asyncio
-async def test_a_write_racing_a_human_edit_is_re_merged_not_dropped_or_clobbering() -> None:
-    docs = _bulk_items()
-    os_ = _OS({INDEX: docs})
-    human_geometry = (0.55, 0.55, 0.75, 0.85)
-
-    def human_moves_a0(fake: QueryFakeOpenSearch) -> None:
-        doc = fake.docs(INDEX)['a0']
-        moved = dataclasses.replace(
-            read_boxes(doc, F)[0], bbox_norm=human_geometry, source='human', detector='human'
-        )
-        doc.update(boxes_write_fields([moved], current_src=doc))
-        fake._bump(INDEX, 'a0')
-
-    os_.after_scan = human_moves_a0
-    rows = await scroll_box_rows(os_, index=INDEX, states=('accepted',))
-    edits = {r.crop_id: {r.box_id: _to_fp} for r in rows}
-
-    await write_box_edits(os_, index=INDEX, edits=edits, respect_human=True)  # type: ignore[arg-type]
-
-    box = _boxes(os_, 'a0')['b1']
-    # The human's box is kept whole -- it became locked while the rows were read.
-    assert box.bbox_norm == human_geometry
-    assert box.source == 'human'
-    assert box.state == 'accepted'
-    # ... and the conflict didn't cost any other item its write.
-    assert _boxes(os_, 'a1')['b1'].state == 'false_positive'
-
-
-@pytest.mark.asyncio
-async def test_a_version_conflict_on_the_write_is_re_merged_against_the_new_version() -> None:
-    docs = _bulk_items()
-    os_ = _OS({INDEX: docs})
-
-    def another_writer(fake: QueryFakeOpenSearch) -> None:
-        # Between the OCC read and the conditional write another writer
-        # bumps the doc: the write 409s and must be re-merged, not dropped.
-        fake.docs(INDEX)['a0']['updated_at'] = 'later'
-        fake._bump(INDEX, 'a0')
-
-    os_.before_bulk = another_writer
-
-    await write_box_edits(os_, index=INDEX, edits={'a0': {'b1': _to_fp}}, respect_human=True)
-
-    assert _boxes(os_, 'a0')['b1'].state == 'false_positive'
-    assert os_.docs(INDEX)['a0']['updated_at'] != 'later'  # the retried write landed
-
-
-@pytest.mark.asyncio
-async def test_write_box_edits_leaves_human_final_items_and_locked_boxes_alone() -> None:
-    docs = {
-        'verified': _item('verified', [(_box('b1'), A)], **{F.verifier: 'human'}),
-        'validated': _item('validated', [(_box('b1'), A)], **{F.validated: True}),
-        'own': _item('own', [(_box('b1', source='human'), A), (_box('b2', x=0.5), B)]),
-    }
-    os_ = _OS({INDEX: docs})
-
-    await write_box_edits(
-        os_,
-        index=INDEX,
-        edits={
-            'verified': {'b1': _to_fp},
-            'validated': {'b1': _to_fp},
-            'own': {'b1': _to_fp, 'b2': _to_fp},
-        },
-        respect_human=True,
+def _block(rows: list[tuple[int, int, str, tuple[float, float, float]]]) -> BoxVectorBlock:
+    return BoxVectorBlock(
+        keys=[r[0] for r in rows],
+        crop_ids=[uuid.UUID(int=r[1]) for r in rows],
+        box_ids=[r[2] for r in rows],
+        matrix=np.stack([_vec(*r[3]) for r in rows]) if rows else np.zeros((0, 3), np.float32),
     )
-
-    assert _boxes(os_, 'verified')['b1'].state == 'accepted'
-    assert _boxes(os_, 'validated')['b1'].state == 'accepted'
-    own = _boxes(os_, 'own')
-    assert own['b1'].state == 'accepted'  # a human's box
-    assert own['b2'].state == 'false_positive'  # its machine sibling is edited
-
-
-# ---------------------------------------------------------------------------
-# rows + counts
-# ---------------------------------------------------------------------------
-
-
-@pytest.mark.asyncio
-async def test_rows_are_the_boxes_in_the_asked_states_with_a_vector() -> None:
-    item = _item(
-        'x',
-        [
-            (_box('b1'), A),
-            (_box('b2', 'false_positive', x=0.5), B),
-            (_box('b3', x=0.7), None),
-        ],
-    )
-    os_ = _OS({INDEX: {'x': item}})
-
-    accepted = await scroll_box_rows(os_, index=INDEX, states=('accepted',))
-    fps = await scroll_box_rows(os_, index=INDEX, states=('false_positive',))
-
-    assert [(r.crop_id, r.box_id) for r in accepted] == [('x', 'b1')]
-    assert [(r.crop_id, r.box_id) for r in fps] == [('x', 'b2')]
-
-
-def test_box_filter_selects_the_state_on_the_same_box() -> None:
-    from curation.query_fakes import matches
-
-    item = _item('x', [(_box('b1'), A), (_box('b2', 'false_positive', x=0.5), B)])
-
-    assert matches(item, box_filter(('accepted',)))
-    assert matches(item, box_filter(('false_positive',)))
-    assert not matches(item, box_filter(('rejected',)))
-
-
-@pytest.mark.asyncio
-async def test_write_box_edits_applies_only_the_named_boxes() -> None:
-    item = _item('x', [(_box('b1'), A), (_box('b2', x=0.5), B)])
-    os_ = _OS({INDEX: {'x': item}})
-
-    result = await write_box_edits(
-        os_,
-        index=INDEX,
-        edits={'x': {'b2': _to_fp}},
-        respect_human=True,
-    )
-
-    assert result['items_written'] == 1
-    assert result['boxes_changed'] == 1
-    boxes = _boxes(os_, 'x')
-    assert boxes['b1'].state == 'accepted'
-    assert boxes['b2'].state == 'false_positive'
-
-
-@pytest.mark.asyncio
-async def test_write_box_edits_counts_boxes_and_items_separately() -> None:
-    docs = {
-        'x': _item('x', [(_box('b1'), A), (_box('b2', x=0.5), B)]),
-        'y': _item('y', [(_box('b1'), A)]),
-        'z': _item('z', [(_box('b1', 'false_positive'), A)]),
-    }
-    os_ = _OS({INDEX: docs})
-
-    to_three = _to_fp
-
-    result = await write_box_edits(
-        os_,
-        index=INDEX,
-        edits={
-            'x': {'b1': to_three, 'b2': to_three},
-            'y': {'b1': to_three},
-            'z': {'b1': to_three},
-        },
-        respect_human=True,
-    )
-
-    assert result == {
-        'items_written': 2,
-        'boxes_changed': 3,
-        'items_unchanged': 1,
-        'items_conflicted': 0,
-        'items_errored': 0,
-    }
-
-
-@pytest.mark.asyncio
-async def test_a_box_edit_advances_the_revision_an_editor_holds() -> None:
-    docs = {'x': _item('x', [(_box('b1'), A), (_box('b2', x=0.5), B)], **{F.revision: 7})}
-    os_ = _OS({INDEX: docs})
-
-    await write_box_edits(os_, index=INDEX, edits={'x': {'b1': _to_fp}}, respect_human=True)
-
-    assert os_.docs(INDEX)['x'][F.revision] == 8
-
-
-# ---------------------------------------------------------------------------
-# FP centroids + auto pull
-# ---------------------------------------------------------------------------
 
 
 @pytest.fixture
@@ -295,172 +48,337 @@ def fp_store_dir(tmp_path: Any, monkeypatch: pytest.MonkeyPatch) -> Any:
     return tmp_path
 
 
-@pytest.mark.asyncio
-async def test_fp_centroids_are_sub_typed_from_fp_boxes_only(fp_store_dir: Any) -> None:
-    from src.services.detection.fp_store import FalsePositiveCentroidStore
-
-    fp1 = _box('b1', 'false_positive')
-    fp2 = _box('b2', 'false_positive', x=0.5)
-    docs = {
-        # a good box (vector along A) beside an FP box (vector along B)
-        'x': _item('x', [(_box('b1'), A), (fp2, B)]),
-        'y': _item('y', [(fp1, B)]),
-        'z': _item('z', [(_box('b1'), A)]),
-    }
-    os_ = _OS({INDEX: docs})
-
-    result = await rbc.build_region_fp_centroids(os_)
-
-    assert result['status'] == 'success'
-    assert result['n_boxes'] == 2  # the two FP boxes; the good boxes don't count
-    assert result['k'] == 1
-    store = FalsePositiveCentroidStore()
-    assert store.load()
-    centroid = np.asarray(store._index.reconstruct(0))
-    assert centroid == pytest.approx(np.asarray(_vec(*B)), abs=1e-5)
-    assert store.metadata['subids'] == ['a']
-    assert store.metadata['n_boxes'] == 2
-    # Nothing is written onto the boxes: the sub-type labels live in the store.
-    assert [b.state for b in _boxes(os_, 'x').values()] == ['accepted', 'false_positive']
-
-
-@pytest.mark.asyncio
-async def test_fp_centroids_without_fp_boxes_is_a_noop(fp_store_dir: Any) -> None:
-    os_ = _OS({INDEX: {'z': _item('z', [(_box('b1'), A)])}})
-
-    result = await rbc.build_region_fp_centroids(os_)
-
-    assert result == {'status': 'skipped', 'reason': 'no_fp_embeddings', 'n_boxes': 0}
-
-
-def _save_centroid(fp_store_dir: Any, vector: tuple[float, float, float]) -> None:
+def _save_centroid(vector: tuple[float, float, float]) -> None:
     from src.services.detection.fp_store import FalsePositiveCentroidStore
 
     FalsePositiveCentroidStore().save(
-        np.asarray([_vec(*vector)], dtype=np.float32),
+        _vec(*vector)[None, :],
         {'trained_at': 't', 'k': 1, 'n_boxes': 1, 'subids': ['a'], 'dim': 3},
     )
 
 
+class _Stream:
+    """``box_vector_blocks`` over fixed blocks per states; every call is recorded."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.blocks: dict[tuple[str, ...], list[BoxVectorBlock]] = {}
+        self.calls: list[tuple[tuple[str, ...], bool]] = []
+        self.missing_space = False
+        monkeypatch.setattr(rfp, 'box_vector_blocks', self._read)
+
+    async def _read(self, _session: Any, _project: Any, *, states: Any, candidates: bool = False):
+        if self.missing_space:
+            raise NoBoxSpaceError('the project has no primary box embedding space')
+        self.calls.append((tuple(states), candidates))
+        for block in self.blocks.get(tuple(states), []):
+            yield block
+
+
+@pytest.fixture
+def stream(monkeypatch: pytest.MonkeyPatch) -> _Stream:
+    return _Stream(monkeypatch)
+
+
+def test_sub_type_labels_run_a_to_z_then_aa() -> None:
+    assert [rfp.subtype_label(i) for i in (0, 1, 25, 26, 27, 52)] == [
+        'a',
+        'b',
+        'z',
+        'aa',
+        'ab',
+        'ba',
+    ]
+    with pytest.raises(ValueError, match='>= 0'):
+        rfp.subtype_label(-1)
+
+
+def test_the_pool_names_a_person_by_the_marker_the_fold_writes() -> None:
+    from src.config.region_rejection import REJECT_REASON_HUMAN
+    from src.db.repos.region_fp_rows import CANDIDATE_PARAMS, CANDIDATE_WHERE
+    from src.domain.fold_state import FoldSettings
+
+    assert (
+        CANDIDATE_PARAMS['fp_human']
+        == FoldSettings(primary_detector_name='x', precedence=()).human_detector_name
+    )
+    assert CANDIDATE_PARAMS['fp_human_reason'] == REJECT_REASON_HUMAN
+    for name in CANDIDATE_PARAMS:
+        assert f':{name}' in CANDIDATE_WHERE
+
+
+# ---------------------------------------------------------------------------
+# the centroids
+# ---------------------------------------------------------------------------
+
+
 @pytest.mark.asyncio
-async def test_auto_pull_flips_the_matching_box_and_rederives_the_item(
-    fp_store_dir: Any,
+async def test_fp_centroids_are_sub_typed_from_the_false_positive_boxes_only(
+    fp_store_dir: Any, stream: _Stream
 ) -> None:
-    _save_centroid(fp_store_dir, B)
-    docs = {
-        'only': _item('only', [(_box('b1'), B)]),
-        'sibling': _item('sibling', [(_box('b1'), A), (_box('b2', x=0.5), B)]),
-        'far': _item('far', [(_box('b1'), A)]),
-        'human': _item('human', [(_box('b1'), B)], **{F.verifier: 'human'}),
-        'own': _item('own', [(_box('b1', source='human'), B)]),
-        'holdout': _item('holdout', [(_box('b1'), B)], test_holdout=True),
+    from src.services.detection.fp_store import FalsePositiveCentroidStore
+
+    stream.blocks[('false_positive',)] = [_block([(1, 1, 'b1', B), (2, 2, 'b1', B)])]
+    stream.blocks[('accepted',)] = [_block([(3, 3, 'b1', A)])]
+
+    result = await rfp.build_region_fp_centroids(object(), uuid.UUID(int=1))  # type: ignore[arg-type]
+
+    assert stream.calls == [(('false_positive',), False)]
+    assert result['status'] == 'success'
+    assert (result['n_boxes'], result['k']) == (2, 1)
+    store = FalsePositiveCentroidStore()
+    assert store.load()
+    assert np.asarray(store._index.reconstruct(0)) == pytest.approx(_vec(*B), abs=1e-5)
+    assert store.metadata['subids'] == ['a']
+    assert store.metadata['n_boxes'] == 2
+
+
+@pytest.mark.asyncio
+async def test_fp_centroids_without_fp_boxes_is_a_noop(fp_store_dir: Any, stream: _Stream) -> None:
+    result = await rfp.build_region_fp_centroids(object(), uuid.UUID(int=1))  # type: ignore[arg-type]
+
+    assert result == {'status': 'skipped', 'reason': 'no_fp_embeddings', 'n_boxes': 0}
+
+
+@pytest.mark.asyncio
+async def test_a_project_without_a_box_space_refuses_the_build(
+    fp_store_dir: Any, stream: _Stream
+) -> None:
+    stream.missing_space = True
+
+    with pytest.raises(RunRefused, match='no primary box embedding space'):
+        await rfp.build_region_fp_centroids(object(), uuid.UUID(int=1))  # type: ignore[arg-type]
+
+
+# ---------------------------------------------------------------------------
+# the candidate pool and the matches
+# ---------------------------------------------------------------------------
+
+
+@pytest.mark.asyncio
+async def test_matches_are_the_candidates_within_the_threshold_nearest_first(
+    fp_store_dir: Any, stream: _Stream
+) -> None:
+    from src.services.detection.fp_store import FalsePositiveCentroidStore
+
+    _save_centroid(B)
+    store = FalsePositiveCentroidStore()
+    assert store.load()
+    stream.blocks[('accepted',)] = [
+        _block([(1, 1, 'b1', A), (2, 2, 'b1', (0.0, 1.0, 0.1))]),
+        _block([(3, 3, 'b2', B)]),
+    ]
+
+    found = await rfp.match_candidates(object(), uuid.UUID(int=1), store, 0.2)  # type: ignore[arg-type]
+
+    assert stream.calls == [(('accepted',), True)]  # the candidate pool, not every accepted box
+    assert found.scanned == 3
+    assert [(m.box_key, m.box_id, m.subid_index) for m in found.hits] == [
+        (3, 'b2', 0),
+        (2, 'b1', 0),
+    ]
+    assert found.hits[0].distance == pytest.approx(0.0, abs=1e-5)
+    assert found.hits[0].distance < found.hits[1].distance <= 0.2
+    assert found.hits[0].crop_id == uuid.UUID(int=3)
+
+
+# ---------------------------------------------------------------------------
+# the machine verdict a match becomes
+# ---------------------------------------------------------------------------
+
+
+def _row(
+    item: int,
+    box_key: int,
+    box_id: str,
+    state: str = 'accepted',
+    *,
+    seq: int | None = 1,
+    imported: bool = False,
+    result: int | None = DETECTOR_ANALYSER_ID,
+) -> ItemBoxRow:
+    return ItemBoxRow(item, box_key, box_id, state, (0.1, 0.1, 0.4, 0.4), seq, imported, result)
+
+
+def _tables(plan: rfp.VerdictPlan) -> dict[str, list[Any]]:
+    return {w.table: list(w.rows) for w in plan.writes}
+
+
+def test_a_matched_box_becomes_a_machine_false_positive_row_and_its_item_is_derived_again() -> None:
+    rows = [_row(1, 10, 'b1'), _row(2, 20, 'b1'), _row(2, 21, 'b2'), _row(3, 30, 'b1')]
+
+    plan = rfp.plan_verdicts(rows, {10, 21}, FP_ANALYSER_ID)
+
+    tables = _tables(plan)
+    assert plan.item_keys == [1, 2]
+    assert plan.n_boxes == 2
+    assert tables['region_boxes'] == [
+        {
+            'item_key': 1, 'box_id': 'b1', 'analyser_id': FP_ANALYSER_ID, 'region_seq': 1,
+            'bbox': [0.1, 0.1, 0.4, 0.4], 'state': 'false_positive',
+        },
+        {
+            'item_key': 2, 'box_id': 'b2', 'analyser_id': FP_ANALYSER_ID, 'region_seq': 1,
+            'bbox': [0.1, 0.1, 0.4, 0.4], 'state': 'false_positive',
+        },
+    ]  # fmt: skip
+    # item 1 has no other box: false_positive; item 2 keeps its accepted sibling: detected
+    assert tables['item_region_results'] == [
+        {
+            'item_key': 1, 'analyser_id': DETECTOR_ANALYSER_ID, 'status': 'false_positive',
+            'verified': False,
+        },
+        {
+            'item_key': 2, 'analyser_id': DETECTOR_ANALYSER_ID, 'status': 'detected',
+            'verified': True,
+        },
+    ]  # fmt: skip
+
+
+def test_the_items_region_result_keeps_its_own_analyser() -> None:
+    plan = rfp.plan_verdicts([_row(1, 10, 'b1', result=DETECTOR_ANALYSER_ID)], {10}, FP_ANALYSER_ID)
+
+    (result,) = _tables(plan)['item_region_results']
+    assert result['analyser_id'] == DETECTOR_ANALYSER_ID != FP_ANALYSER_ID
+
+
+@pytest.mark.parametrize(
+    'row',
+    [
+        _row(1, 10, 'b1', 'rejected'),
+        _row(1, 10, 'b1', 'false_positive'),
+        _row(1, 10, 'b1', imported=True),
+        _row(1, 10, 'b1', seq=None),
+    ],
+    ids=['rejected since', 'already false positive', 'an import box', 'no machine row'],
+)
+def test_a_box_the_fold_no_longer_holds_as_an_accepted_machine_box_is_not_written(
+    row: ItemBoxRow,
+) -> None:
+    plan = rfp.plan_verdicts([row], {10}, FP_ANALYSER_ID)
+
+    assert plan == rfp.VerdictPlan([], [], 0)
+
+
+def test_an_item_without_a_region_result_gets_the_box_verdict_only() -> None:
+    plan = rfp.plan_verdicts([_row(1, 10, 'b1', result=None)], {10}, FP_ANALYSER_ID)
+
+    assert list(_tables(plan)) == ['region_boxes']
+
+
+# ---------------------------------------------------------------------------
+# the pull: what reaches ``apply``
+# ---------------------------------------------------------------------------
+
+
+class _Record:
+    """The record's functions the pull calls, replaced by recorders."""
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, rows: list[ItemBoxRow]) -> None:
+        self.rows = rows
+        self.locked: list[list[int]] = []
+        self.applied: list[dict[str, Any]] = []
+        self.sessions = 0
+
+        async def item_keys_of_boxes(_s: Any, keys: Any) -> list[int]:
+            return sorted({r.item_key for r in self.rows if r.box_key in set(keys)})
+
+        async def lock_items(_s: Any, keys: Any) -> list[int]:
+            self.locked.append(list(keys))
+            return list(keys)
+
+        async def item_box_rows(_s: Any, keys: Any) -> list[ItemBoxRow]:
+            return [r for r in self.rows if r.item_key in set(keys)]
+
+        async def analyser(_s: Any, **_kw: Any) -> int:
+            return FP_ANALYSER_ID
+
+        async def context(_s: Any, _p: Any) -> str:
+            return 'context'
+
+        async def apply(_s: Any, project: Any, **kw: Any) -> None:
+            self.applied.append({'project': project, **kw})
+
+        monkeypatch.setattr(rfp, 'item_keys_of_boxes', item_keys_of_boxes)
+        monkeypatch.setattr(rfp, 'lock_items', lock_items)
+        monkeypatch.setattr(rfp, 'item_box_rows', item_box_rows)
+        monkeypatch.setattr(rfp, 'get_or_create_analyser', analyser)
+        monkeypatch.setattr(rfp, 'fold_context', context)
+        monkeypatch.setattr(rfp, 'apply', apply)
+
+    @contextlib.asynccontextmanager
+    async def open_session(self):
+        self.sessions += 1
+        yield object()
+
+
+PROJECT = uuid.UUID(int=9)
+
+
+@pytest.mark.asyncio
+async def test_the_pull_writes_machine_rows_through_apply_and_counts_what_it_wrote(
+    fp_store_dir: Any, stream: _Stream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _save_centroid(B)
+    stream.blocks[('accepted',)] = [_block([(10, 1, 'b1', B), (11, 2, 'b1', A), (20, 3, 'b1', B)])]
+    record = _Record(
+        monkeypatch, [_row(1, 10, 'b1'), _row(2, 11, 'b1'), _row(3, 20, 'b1', 'rejected')]
+    )
+
+    result = await rfp.auto_assign_fp_from_centroids(record.open_session, PROJECT, threshold=0.2)
+
+    # key 20 matched but the fold holds it as rejected under the item lock: not written
+    assert result == {
+        'status': 'success',
+        'n_boxes_scanned': 3,
+        'n_boxes_moved': 1,
+        'threshold': 0.2,
     }
-    os_ = _OS({INDEX: docs})
-
-    result = await rbc.auto_assign_fp_from_centroids(os_, threshold=0.2)
-
-    assert result['n_boxes_moved'] == 2
-    only = os_.docs(INDEX)['only']
-    box = _boxes(os_, 'only')['b1']
-    assert box.state == 'false_positive'
-    assert only[F.status] == 'false_positive'
-    assert only[F.verified] is False
-    assert only[F.label_source] == 'auto_fp_centroid'
-    # A sibling accepted box keeps the item `detected`; only the matching box moves.
-    sibling = os_.docs(INDEX)['sibling']
-    boxes = _boxes(os_, 'sibling')
-    assert boxes['b1'].state == 'accepted'
-    assert boxes['b2'].state == 'false_positive'
-    assert sibling[F.status] == 'detected'
-    assert sibling[F.verified] is True
-    assert sibling[F.count] == 1
-    for untouched in ('far', 'human', 'own', 'holdout'):
-        assert all(b.state == 'accepted' for b in _boxes(os_, untouched).values()), untouched
-        assert os_.docs(INDEX)[untouched][F.revision] == 1, untouched
+    (applied,) = record.applied
+    assert applied['project'] == PROJECT
+    assert applied['item_keys'] == [1]
+    assert [
+        (w.table, w.rows[0]['state']) for w in applied['results'] if w.table == 'region_boxes'
+    ] == [('region_boxes', 'false_positive')]
 
 
 @pytest.mark.asyncio
-async def test_auto_pull_never_flips_a_box_that_is_no_longer_accepted(
-    fp_store_dir: Any,
+async def test_the_pull_writes_in_chunks_of_items(
+    fp_store_dir: Any, stream: _Stream, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    _save_centroid(fp_store_dir, B)
-    os_ = _OS({INDEX: {'a': _item('a', [(_box('b1'), B), (_box('b2', x=0.5), A)])}})
+    monkeypatch.setattr(rfp, 'WRITE_ITEMS', 2)
+    _save_centroid(B)
+    stream.blocks[('accepted',)] = [_block([(10 + i, i, 'b1', B) for i in range(5)])]
+    record = _Record(monkeypatch, [_row(i, 10 + i, 'b1') for i in range(5)])
 
-    def verifier_rejects_b1(fake: QueryFakeOpenSearch) -> None:
-        doc = fake.docs(INDEX)['a']
-        boxes = [
-            dataclasses.replace(b, state='rejected', rejection_reason='verifier_rejected')
-            if b.box_id == 'b1'
-            else b
-            for b in read_boxes(doc, F)
-        ]
-        doc.update(boxes_write_fields(boxes, current_src=doc))
-        fake._bump(INDEX, 'a')
+    result = await rfp.auto_assign_fp_from_centroids(record.open_session, PROJECT, threshold=0.2)
 
-    os_.after_scan = verifier_rejects_b1
-
-    await rbc.auto_assign_fp_from_centroids(os_, threshold=0.2)
-
-    boxes = _boxes(os_, 'a')
-    assert boxes['b1'].state == 'rejected'
+    assert result['n_boxes_moved'] == 5
+    assert record.locked == [[0, 1], [2, 3], [4]]
+    assert [a['item_keys'] for a in record.applied] == [[0, 1], [2, 3], [4]]
+    assert record.sessions == 1 + 3  # one read, one transaction per chunk
 
 
 @pytest.mark.asyncio
-async def test_auto_pull_without_centroids_is_a_noop(fp_store_dir: Any) -> None:
-    os_ = _OS({INDEX: {'a': _item('a', [(_box('b1'), B)])}})
+async def test_the_pull_without_centroids_reads_and_writes_nothing(
+    fp_store_dir: Any, stream: _Stream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    record = _Record(monkeypatch, [_row(1, 10, 'b1')])
 
-    result = await rbc.auto_assign_fp_from_centroids(os_)
+    result = await rfp.auto_assign_fp_from_centroids(record.open_session, PROJECT)
 
     assert result['status'] == 'skipped'
-    assert _boxes(os_, 'a')['b1'].state == 'accepted'
+    assert (stream.calls, record.applied, record.sessions) == ([], [], 0)
 
 
 @pytest.mark.asyncio
-async def test_fp_candidate_pool_is_accepted_unlocked_boxes_with_vectors() -> None:
-    docs = {
-        'ok': _item('ok', [(_box('b1'), A)]),
-        'fp': _item('fp', [(_box('b1', 'false_positive'), A)]),
-        'rejected': _item('rejected', [(_box('b1', 'rejected'), A)]),
-        'no_vec': _item('no_vec', [(_box('b1'), None)]),
-        'hold': _item('hold', [(_box('b1'), A)], test_holdout=True),
-        'human': _item('human', [(_box('b1'), A)], **{F.label_source: 'human'}),
-        'own': _item('own', [(_box('b1', source='human'), A)]),
-    }
-    os_ = _OS({INDEX: docs})
+async def test_a_pull_with_no_match_writes_nothing(
+    fp_store_dir: Any, stream: _Stream, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _save_centroid(B)
+    stream.blocks[('accepted',)] = [_block([(10, 1, 'b1', A)])]
+    record = _Record(monkeypatch, [_row(1, 10, 'b1')])
 
-    rows = await rbc.fp_candidate_rows(os_)
+    result = await rfp.auto_assign_fp_from_centroids(record.open_session, PROJECT, threshold=0.2)
 
-    assert [(r.crop_id, r.box_id) for r in rows] == [('ok', 'b1')]
-
-
-# ---------------------------------------------------------------------------
-# read order (a fit is a function of the box set, not the read order)
-# ---------------------------------------------------------------------------
-
-
-def _random_box_items(n: int = 120) -> dict[str, dict[str, Any]]:
-    rng = np.random.default_rng(7)
-    centres = rng.standard_normal((6, 8))
-    docs: dict[str, dict[str, Any]] = {}
-    for i in range(n):
-        v = centres[i % 6] + 0.9 * rng.standard_normal(8)
-        two = [(_box('b1'), tuple(v[:3] + 4.0)), (_box('a0', x=0.5), tuple(v[3:6] + 4.0))]
-        docs[f'c{i:03d}'] = _item(f'c{i:03d}', two)  # type: ignore[arg-type]
-    return docs
-
-
-def _permuted_insertion(docs: dict[str, dict[str, Any]], seed: int) -> dict[str, dict[str, Any]]:
-    order = np.random.default_rng(seed).permutation(len(docs))
-    keys = list(docs)
-    return {keys[i]: copy.deepcopy(docs[keys[i]]) for i in order}
-
-
-@pytest.mark.asyncio
-async def test_scroll_box_rows_come_back_sorted_by_crop_then_box_id() -> None:
-    os_ = _OS({INDEX: _permuted_insertion(_random_box_items(), 1)})
-
-    rows = await scroll_box_rows(os_, index=INDEX, states=('accepted',))
-
-    ids = [(r.crop_id, r.box_id) for r in rows]
-    assert ids == sorted(ids)
-    assert len(ids) == 240
+    assert (result['n_boxes_scanned'], result['n_boxes_moved']) == (1, 0)
+    assert record.applied == []

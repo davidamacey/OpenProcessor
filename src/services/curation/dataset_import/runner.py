@@ -168,25 +168,18 @@ async def _backpressure(ctx: ImportContext, job: RunControl, done: int, total: i
     if not ctx.uses_detector or ctx.profile is None:
         return
     from src.config.region_state import RegionStatus
+    from src.db.repos.items import pending_region_counts
+    from src.db.session import async_session_factory, project_tx
+    from src.services.config_store.bound_project import bound_project_id
     from src.services.curation.region_drain import region_drain_poll_interval_s
 
-    fields = ctx.region_fields
+    project = await bound_project_id()
+    pending = [RegionStatus.PENDING_DETECTION.value, RegionStatus.PENDING_VERIFICATION.value]
     waiting = False
     while not job.cancelled():
-        resp = await ctx.opensearch.count(
-            index=ctx.items_index,
-            body={
-                'query': {
-                    'terms': {
-                        fields.status: [
-                            RegionStatus.PENDING_DETECTION.value,
-                            RegionStatus.PENDING_VERIFICATION.value,
-                        ]
-                    }
-                }
-            },
-        )
-        if int(resp.get('count', 0)) <= limits.import_max_pending():
+        async with async_session_factory()() as session, project_tx(session, project):
+            counts = await pending_region_counts(session, project, pending, ())
+        if sum(counts.values()) <= limits.import_max_pending():
             break
         waiting = True
         await job.progress(done, total, BACKPRESSURE_STAGE, force=True)

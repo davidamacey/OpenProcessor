@@ -205,13 +205,25 @@ CLAIM_KIND_COLUMNS = ('kind', 'subject_kind', 'layer', 'pins_geometry', 'asserts
 
 # Additive changes to tables that exist (15a section 2.1 and 2.2); the other changes to existing
 # tables wait for the lane that rewrites their writers.
-ADDED_COLUMNS = {'dataset_imports': 'dataset_name', 'label_operations': 'dataset_import_id'}
-ADDED_FOREIGN_KEYS = {('label_operations', 'dataset_import_id', 'dataset_imports', 'n')}
-ADDED_FOREIGN_KEY_INDEXES = {('label_operations', 'dataset_import_id', True)}
+ADDED_COLUMNS = {
+    'dataset_imports': 'dataset_name',
+    'label_operations': 'dataset_import_id',
+}
+ADDED_FOREIGN_KEYS = {
+    ('label_operations', 'dataset_import_id', 'dataset_imports', 'n'),
+}
+ADDED_FOREIGN_KEY_INDEXES = {
+    ('label_operations', 'dataset_import_id', True),
+}
+
+# revision 0017 (S7a): the import ledger names its photo by key; image_id and item_ids are gone
+ADDED_COLUMNS_0017 = {'dataset_import_images': 'photo_key'}
+FOREIGN_KEYS_0017 = {('dataset_import_images', 'photo_key', 'photos', 'n')}
+FK_INDEXES_0017 = {('dataset_import_images', 'photo_key', True)}
 
 # What ``test_schema_matches_plan.py`` merges: every index the migration creates, by whether it is
 # partial, and the foreign keys the catalog test reads (a composite key by its first column).
-_ALL_FK_INDEXES = FOREIGN_KEY_INDEXES | ADDED_FOREIGN_KEY_INDEXES
+_ALL_FK_INDEXES = FOREIGN_KEY_INDEXES | ADDED_FOREIGN_KEY_INDEXES | FK_INDEXES_0017
 
 
 # --- revision 0011_storage_indexes (15a section 2.6, 15b section 6.1), written by hand ---------------
@@ -245,6 +257,42 @@ ADDED_COLUMNS_0011 = {
         'detector_analyser_id',
     ),
 }  # fmt: skip
+# --- revision 0016b_cluster_runs (15a section 2.3, 15b section 6.1 revisions 2 and 3), written by hand ---
+TABLES_0016B = {
+    'sum_cluster', 'sum_cluster_class', 'sum_cluster_review', 'sum_cluster_dup', 'sum_cluster_card',
+}  # fmt: skip
+COLUMNS_0016B = _columns(
+    """
+sum_cluster: partition_id project_id cluster_uid detector_class_name n_all n_live labelled_live validated_live max_updated_live conf_sum_live conf_n_live
+sum_cluster_class: partition_id project_id cluster_uid detector_class_name class_id n
+sum_cluster_review: partition_id project_id cluster_uid detector_class_name tab n
+sum_cluster_dup: partition_id project_id cluster_uid detector_class_name run_id group_id n
+sum_cluster_card: partition_id project_id cluster_uid n_all n_live labelled_live validated_live max_updated_live conf_sum_live conf_n_live needs_review review_n top_class_ids top_class_n top_det dup_groups
+"""
+)  # fmt: skip
+VIEWS_0016B = {
+    'sum_cluster_now', 'sum_cluster_class_now', 'sum_cluster_review_now', 'sum_cluster_dup_now',
+}  # fmt: skip
+VIEWS_NOW = VIEWS_0011 | VIEWS_0016B
+# X22 keeps the name of the 02d index it replaces (``ix_cluster_memberships_cluster``); X23 and the
+# detector form of P7 are plain; the two sum_deltas indexes are partial (a cluster kind's rows only)
+PLAIN_INDEXES_0016B = {'ix_cluster_memberships_score', 'ix_sum_cluster_det'}
+PARTIAL_INDEXES_0016B = {'ix_sum_deltas_cluster', 'ix_sum_deltas_run_id'}
+# the project foreign key of each new table, and the cascade of sum_deltas.run_id (partial index above)
+FK_INDEXES_0016B = {(t, 'project_id', False) for t in TABLES_0016B} | {
+    ('sum_cluster_dup', 'run_id', False)
+}
+POLICIES_0016B = {(t, f'p_{t}_project') for t in TABLES_0016B}
+FOREIGN_KEYS_0016B = (
+    {(t, 'project_id', 'projects', 'c') for t in TABLES_0016B}
+    | {(t, 'partition_id', 'cluster_partitions', 'c') for t in TABLES_0016B}
+    | {
+        ('sum_cluster_dup', 'run_id', 'near_dup_runs', 'c'),
+        ('sum_deltas', 'partition_id', 'cluster_partitions', 'c'),
+        ('sum_deltas', 'run_id', 'near_dup_runs', 'c'),
+    }
+)
+
 # revision 0017a (S7b-i): the photos of one export, and the two partial indexes of the protection read
 TABLES_0017A = {'dataset_export_photos'}
 COLUMNS_0017A = _columns('dataset_export_photos: export_id project_id photo_key')
@@ -260,9 +308,10 @@ FOREIGN_KEYS_0017A = {
 COLUMNS_NOW = {
     **{t: (*c, *ADDED_COLUMNS_0011.get(t, ())) for t, c in COLUMNS.items()},
     **COLUMNS_0011,
+    **COLUMNS_0016B,
     **COLUMNS_0017A,
 }
-TABLES_NOW = TABLES | TABLES_0011 | TABLES_0017A
+TABLES_NOW = TABLES | TABLES_0011 | TABLES_0016B | TABLES_0017A
 
 # the index each read needs (15a section 2.6, X-numbers in the migration); partial or plain
 PARTIAL_INDEXES_0011 = {
@@ -281,6 +330,8 @@ PLAIN_INDEXES_0014 = {'ix_item_state_detector_confidence'}
 PARTIAL_INDEXES_0015 = {'ix_claims_dup_verdict'}
 # revision 0016: the region stage's gate-skipped count, only the skipped results (S4a ruling 14)
 PARTIAL_INDEXES_0016 = {'ix_item_region_results_gate_skip'}
+# revision 0017: undo's keyset walk over an import's photos (S7a), (import_id, provenance_key)
+PARTIAL_INDEXES_0017 = {'ix_photo_provenance_import_walk'}
 PLAIN_INDEXES_0011 = {
     'ix_item_state_updated', 'ix_item_state_class_updated', 'ix_item_state_photo_rank',
     'ix_box_state_detector_state', 'ix_box_state_state', 'ix_box_state_detector',
@@ -318,6 +369,8 @@ ALL_PARTIAL_INDEXES = (
     | PARTIAL_INDEXES_0014
     | PARTIAL_INDEXES_0015
     | PARTIAL_INDEXES_0016
+    | PARTIAL_INDEXES_0016B
+    | PARTIAL_INDEXES_0017
     | PARTIAL_INDEXES_0017A
 )
 ALL_PLAIN_INDEXES = (
@@ -325,10 +378,18 @@ ALL_PLAIN_INDEXES = (
     | {f'ix_{t}_{c}' for t, c, partial in _ALL_FK_INDEXES if not partial}
     | PLAIN_INDEXES_0011
     | PLAIN_INDEXES_0014
+    | PLAIN_INDEXES_0016B
+    | {f'ix_{t}_{c}' for t, c, _ in FK_INDEXES_0016B}
     | PLAIN_INDEXES_0017A
 ) - DROPPED_INDEXES_0011
 ALL_FOREIGN_KEYS = (
-    FOREIGN_KEYS | ADDED_FOREIGN_KEYS | FOREIGN_KEYS_0011 | FOREIGN_KEYS_0017A | FOREIGN_KEYS_TXT
+    FOREIGN_KEYS
+    | ADDED_FOREIGN_KEYS
+    | FOREIGN_KEYS_0011
+    | FOREIGN_KEYS_TXT
+    | FOREIGN_KEYS_0016B
+    | FOREIGN_KEYS_0017
+    | FOREIGN_KEYS_0017A
 )
 
 # --- revision 0012_ingest_cutover (15c S1a-ii; chapter 2 interface section 10.10), written by hand ---

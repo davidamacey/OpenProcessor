@@ -42,7 +42,7 @@ def test_updating_the_memberships_or_clusters_of_a_ready_partition_raises(conn, 
     partition = ready_partition(conn, project)
     with pytest.raises(IMMUTABLE, match='cluster_partition_immutable'):
         conn.execute(
-            "UPDATE cluster_memberships SET score = 0.5 WHERE partition_id = %s AND item_key = 'b'",
+            'UPDATE cluster_memberships SET score = 0.5 WHERE partition_id = %s AND subject_key = 2',
             (partition,),
         )
     with pytest.raises(IMMUTABLE, match='cluster_partition_immutable'):
@@ -51,7 +51,7 @@ def test_updating_the_memberships_or_clusters_of_a_ready_partition_raises(conn, 
 
 def test_a_building_partition_still_changes(conn, project) -> None:
     partition = make_partition(conn, project)
-    add_membership(conn, partition, 'a')
+    add_membership(conn, partition, 1)
     assert (
         conn.execute(
             'UPDATE cluster_memberships SET score = 0.5 WHERE partition_id = %s', (partition,)

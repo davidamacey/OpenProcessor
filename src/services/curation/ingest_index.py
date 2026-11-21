@@ -28,9 +28,11 @@ the others. A pool timeout and a lost connection raise (the request answers 503)
 from __future__ import annotations
 
 import dataclasses
+import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 from sqlalchemy.exc import OperationalError, SQLAlchemyError, TimeoutError as PoolTimeoutError
 
 from src.config.project_context import current_project, current_project_key
@@ -50,11 +52,14 @@ from src.db.repos.photos import (
     photo_keys_by_image_id,
     photos_by_sha256,
 )
+from src.db.repos.placements import NewMembership, insert_memberships
 from src.db.repos.results import ResultWrite
+from src.db.repos.state import tally_placements
 from src.db.repos.vectors import VectorRow, insert_vectors, missing_vector_tables, record_gaps
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Role, Target
 from src.domain.embedding_state import EMBEDDED, FAILED
+from src.domain.tallies import Membership
 from src.services.clustering.assign import place_new
 from src.services.config_store.bound_project import bound_project_id
 from src.services.curation.ingest_detector_items import detector_identity
@@ -90,10 +95,8 @@ _DATABASE_DOWN = (PoolTimeoutError, OperationalError)
 
 
 if TYPE_CHECKING:
-    import uuid
     from collections.abc import Mapping, Sequence
 
-    import numpy as np
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.embedding_spaces import SpaceRow
@@ -223,6 +226,23 @@ class OpenVocabOrigin:
         return (self.set_name, self.revision)
 
 
+IMPORT_ANALYSER_NAME = 'dataset_import'
+
+
+@dataclass(frozen=True)
+class ImportOrigin:
+    """The dataset import that brought an image's labelled boxes. Its analyser is a row of kind
+    ``import`` named ``dataset_import`` whose version is the import's id (15a section 2.3); its
+    objects name ``(dataset_import, import id)`` as their box origin and their detection rows
+    carry ``import_id``, so an undo deletes them by it."""
+
+    import_id: str
+
+    @property
+    def pair(self) -> tuple[str, str]:
+        return (IMPORT_ANALYSER_NAME, self.import_id)
+
+
 @dataclass
 class PreparedImage:
     """One image with everything computed before its record is written: vectors, blur, ids."""
@@ -237,6 +257,8 @@ class PreparedImage:
     detector_errors: list[DetectorError]
     open_vocab: OpenVocabOrigin | None = None
     """The run that found the objects when it is an open-vocabulary run, not a detector."""
+    import_origin: ImportOrigin | None = None
+    """The import that brought some of the objects (its boxes sit beside the detector's)."""
 
 
 def _result(ctx: ImageContext, status: str, **fields: Any) -> IngestResult:
@@ -260,6 +282,7 @@ async def prepare_image(
     *,
     detector_errors: list[DetectorError] | None = None,
     open_vocab: OpenVocabOrigin | None = None,
+    import_origin: ImportOrigin | None = None,
 ) -> PreparedImage | IndexOutcome:
     """Embed, score and name the items of one decoded image; a failed result when the blur
     cannot be computed."""
@@ -276,7 +299,7 @@ async def prepare_image(
     box_vars: list[float | None] = [frame.box_var(item) for item in items]
     return PreparedImage(
         ctx, items, cids, bnorms, full_var, box_vars, whole_frame_embedding,
-        detector_errors or [], open_vocab,
+        detector_errors or [], open_vocab, import_origin,
     )  # fmt: skip
 
 
@@ -368,24 +391,52 @@ async def _open_vocab_analysers(
     return out
 
 
+async def _import_analysers(
+    session: AsyncSession, prepared: Sequence[PreparedImage]
+) -> dict[int, int]:
+    """The ``import`` analyser of each photo an import brought boxes to, by photo index."""
+    out: dict[int, int] = {}
+    for i, p in enumerate(prepared):
+        if p.import_origin is not None:
+            out[i] = await get_or_create_analyser(
+                session,
+                kind='import',
+                name=IMPORT_ANALYSER_NAME,
+                version=p.import_origin.import_id,
+                params={'import_id': p.import_origin.import_id},
+            )
+    return out
+
+
 def _origin_analyser(
-    p: PreparedImage, item: DetectedItem, detectors: _Detectors, open_vocab: int | None
+    p: PreparedImage,
+    item: DetectedItem,
+    detectors: _Detectors,
+    open_vocab: int | None,
+    imported: int | None = None,
 ) -> int | None:
-    """The analyser of an object's box origin: the photo's open-vocabulary run when the object
-    names it, else a detector of the service's list; ``None`` for any other origin."""
+    """The analyser of an object's box origin: the photo's open-vocabulary run or import when the
+    object names it, else a detector of the service's list; ``None`` for any other origin."""
     pair = (item.box_detector, item.box_detector_version)
     if p.open_vocab is not None and open_vocab is not None and pair == p.open_vocab.pair:
         return open_vocab
+    if p.import_origin is not None and imported is not None and pair == p.import_origin.pair:
+        return imported
     return detectors.get(pair)
 
 
 def _detection_row(
-    p: PreparedImage, idx: int, analyser_id: int, *, open_vocab: bool
+    p: PreparedImage, idx: int, analyser_id: int, *, open_vocab: bool, imported: bool = False
 ) -> dict[str, Any]:
     """The object's ``detections`` row; every row names the open-vocabulary columns (attach
     writes one column set per call), set only for an open-vocabulary run's object."""
     item, box_var = p.items[idx], p.box_vars[idx]
     outline = item.extra_fields.get('mask_polygon') if open_vocab else None
+    # an import's own boxes, and the detector's boxes it proposed (``proposed_by_import``): an
+    # undo deletes both by this id
+    import_id = item.extra_fields.get('proposed_by_import')
+    if imported and p.import_origin:
+        import_id = p.import_origin.import_id
     return {
         'analyser_id': analyser_id,
         'bbox': list(p.bnorms[idx]),
@@ -398,6 +449,7 @@ def _detection_row(
         'blur_full_var': p.full_var,
         'prompt': item.extra_fields.get('source_prompt') if open_vocab else None,
         'mask_polygon': [float(c) for point in outline for c in point] if outline else None,
+        'import_id': uuid.UUID(import_id) if import_id else None,
     }
 
 
@@ -437,11 +489,14 @@ class _Group:
 
 
 def _refuse_unknown_origins(
-    group: _Group, detectors: _Detectors, open_vocab: dict[int, int]
+    group: _Group, detectors: _Detectors, open_vocab: dict[int, int], imported: dict[int, int]
 ) -> None:
     for i in group.live():
         p = group.prepared[i]
-        if any(_origin_analyser(p, it, detectors, open_vocab.get(i)) is None for it in p.items):
+        if any(
+            _origin_analyser(p, it, detectors, open_vocab.get(i), imported.get(i)) is None
+            for it in p.items
+        ):
             group.outcomes[i] = _failed(
                 p.ctx,
                 'an object names no detector of the project as its box origin',
@@ -577,16 +632,62 @@ async def _write_vectors(
     await record_gaps(session, project, spaces.frame.id, frame_gaps)
 
 
+async def _place_created(
+    session: AsyncSession, project: uuid.UUID, group: _Group, attached: AttachOutcome
+) -> None:
+    """Place the items created now in the serving partition of the item target: their membership rows
+    are written in this transaction and counted in their clusters (``tally_placements``). Nothing when
+    the project serves no partition, or none fitted to this embedding space; an item with no vector
+    has nothing to place by."""
+    created = set(attached.created)
+    keys: list[int] = []
+    vectors: list[Any] = []
+    for i in sorted(group.photo_keys):
+        p = group.prepared[i]
+        for cid, item in zip(p.cids, p.items, strict=True):
+            key = attached.item_keys[cid]
+            if key in created and item.pe_embedding is not None:
+                keys.append(key)
+                vectors.append(item.pe_embedding)
+    if not keys:
+        return
+    placements = await place_new(
+        session,
+        project=project,
+        target='item',
+        item_ids=[str(k) for k in keys],
+        vectors=np.asarray(vectors, dtype=np.float32),
+    )
+    if not placements:
+        return
+    new = [
+        NewMembership(p.partition_id, key, p.cluster_uid, p.state, p.score, p.margin)
+        for key, p in zip(keys, placements, strict=True)
+    ]
+    await insert_memberships(session, project, new)
+    await tally_placements(
+        session,
+        project,
+        {
+            m.item_key: [Membership(m.partition_id, m.cluster_uid, m.score)]
+            for m in new
+            if m.cluster_uid is not None
+        },
+    )
+
+
 def _found_objects(
-    p: PreparedImage, detectors: _Detectors, open_vocab: int | None
+    p: PreparedImage, detectors: _Detectors, open_vocab: int | None, imported: int | None = None
 ) -> list[FoundObject]:
     out: list[FoundObject] = []
     for n, (cid, item) in enumerate(zip(p.cids, p.items, strict=True)):
         x1, y1, x2, y2 = p.bnorms[n]
-        analyser = _origin_analyser(p, item, detectors, open_vocab)
+        analyser = _origin_analyser(p, item, detectors, open_vocab, imported)
         if analyser is None:  # _refuse_unknown_origins failed the photo before
             raise RuntimeError('an object of an unknown box origin reached attach')
-        row = _detection_row(p, n, analyser, open_vocab=analyser == open_vocab)
+        row = _detection_row(
+            p, n, analyser, open_vocab=analyser == open_vocab, imported=analyser == imported
+        )
         out.append(FoundObject(cid, (x1, y1, x2, y2), row))
     return out
 
@@ -629,12 +730,15 @@ async def _store_group(
     open_vocab = await _open_vocab_analysers(session, prepared)
     renditions = await renditions_analyser(session)
     reader = await capture_analyser(session)
-    _refuse_unknown_origins(group, detectors, open_vocab)
+    imported = await _import_analysers(session, prepared)
+    _refuse_unknown_origins(group, detectors, open_vocab, imported)
     await _insert_new(session, project, lock_key, group)
     await _find_stored(session, project, group)
     results, captures, ledger = _photo_rows(group, policy, renditions=renditions, reader=reader)
     found = {
-        group.photo_keys[i]: _found_objects(prepared[i], detectors, open_vocab.get(i))
+        group.photo_keys[i]: _found_objects(
+            prepared[i], detectors, open_vocab.get(i), imported.get(i)
+        )
         for i in group.photo_keys
     }
     attached = await attach(
@@ -651,6 +755,7 @@ async def _store_group(
         session, project, lock_key, spaces, group, attached,
         frame_mode_none=service.policy.embedding.mode == 'none',
     )  # fmt: skip
+    await _place_created(session, project, group, attached)
     main = detectors.get(detector_identity(service.profile))
     if main is not None:
         ledger += [
@@ -730,13 +835,20 @@ async def index_items(
     *,
     detector_errors: list[DetectorError] | None = None,
     open_vocab: OpenVocabOrigin | None = None,
+    import_origin: ImportOrigin | None = None,
 ) -> IndexOutcome:
     """Embed, score and store ``items`` (and the photo, when ``ctx.created``) for one decoded
     image: a group of one through :func:`commit_group`. ``open_vocab`` names the run when an
-    open-vocabulary run found the items."""
+    open-vocabulary run found the items; ``import_origin`` the dataset import that brought some
+    of them (their box origin is its pair)."""
     await require_encoder_for(Target.ITEM)
     prepared = await prepare_image(
-        service, ctx, items, detector_errors=detector_errors, open_vocab=open_vocab
+        service,
+        ctx,
+        items,
+        detector_errors=detector_errors,
+        open_vocab=open_vocab,
+        import_origin=import_origin,
     )
     if isinstance(prepared, IndexOutcome):
         return prepared
@@ -745,7 +857,9 @@ async def index_items(
 
 
 __all__ = [
+    'IMPORT_ANALYSER_NAME',
     'ImageContext',
+    'ImportOrigin',
     'IndexOutcome',
     'OpenVocabOrigin',
     'PreparedImage',

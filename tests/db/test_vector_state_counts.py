@@ -20,6 +20,7 @@ from sqlalchemy import text
 from src.db.queries.item_filter import FilterScope, item_filter_sql
 from src.db.repos import vector_state_counts
 from src.db.session import async_session_factory, project_tx
+from src.domain.embedding_spaces import Target
 from src.domain.item_filter import ItemFilter
 
 
@@ -137,3 +138,86 @@ def test_the_counts_under_another_projects_scope_are_zero(search_world: World) -
 
     assert tuple(asyncio.run(run(other))) == (0, 0, 0, 0)
     assert sum(asyncio.run(run(search_world.project))) == ROWS
+
+
+def _labelled(pg: PgDatabase, world: World) -> None:
+    """Three detector groups by item key (person 0-1, car 2, no label 3-4 of every five) and a gap on every
+    failed fifth item, so a label's states differ."""
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            "UPDATE item_state SET detector_class_name = CASE item_key %% 5 WHEN 0 THEN 'person' "
+            "WHEN 1 THEN 'person' WHEN 2 THEN 'car' END WHERE project_id = %s",
+            (world.project,),
+        )
+    _gaps(pg, world)
+
+
+def _by_label(pg: PgDatabase, world: World, limit: int = 10, where: Any = None) -> Any:
+    async def run(session: Any) -> Any:
+        return await vector_state_counts.count_by_label_and_state(
+            session,
+            world.project,
+            table=world.item_space.vector_table,
+            space_id=world.item_space.id,
+            where=where,
+            limit=limit,
+        )
+
+    return _plan_run(pg, run, settings=())
+
+
+def test_the_label_counts_sum_to_the_state_counts(pg: PgDatabase, search_world: World) -> None:
+    _labelled(pg, search_world)
+    rows, _ = _by_label(pg, search_world)
+    overall, _ = _count(pg, search_world)
+    assert {r.label for r in rows} == {'person', 'car', ''}
+    assert sum(r.counts.embedded for r in rows) == overall.embedded
+    assert sum(r.counts.not_selected for r in rows) == overall.not_selected
+    assert sum(r.counts.deferred for r in rows) == overall.deferred
+    assert sum(r.counts.failed for r in rows) == overall.failed
+    assert sum(sum(r.counts) for r in rows) == ROWS
+    assert [r.label for r in rows] == ['', 'person', 'car']  # busiest first, a tie by label
+
+
+def test_the_label_limit_keeps_the_busiest(pg: PgDatabase, search_world: World) -> None:
+    _labelled(pg, search_world)
+    rows, _ = _by_label(pg, search_world, limit=2)
+    assert [r.label for r in rows] == ['', 'person']  # 2/5 each, then car at 1/5
+
+
+def test_a_filter_narrows_the_labelled_counts(pg: PgDatabase, search_world: World) -> None:
+    _labelled(pg, search_world)
+    where = item_filter_sql(ItemFilter(class_id=1), FilterScope(class_id_family=(1,)))
+    rows, _ = _by_label(pg, search_world, where=where)
+    everything, _ = _by_label(pg, search_world)
+    assert 0 < sum(sum(r.counts) for r in rows) < sum(sum(r.counts) for r in everything)
+
+
+def test_the_labelled_statement_at_size_plans_without_a_sort_over_a_seq_scan_of_the_vectors(
+    pg: PgDatabase,
+) -> None:
+    """100k items, analysed, and the planner left at its defaults: the vector table is probed by its
+    primary key, never scanned for the join."""
+    from _item_read_support import seed_items
+    from _vector_world import _fill_vectors, _space
+
+    project = new_project()
+    space = _space(project, Target.ITEM)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        seed_items(conn, project, 100_000)
+        conn.execute(
+            "UPDATE item_state SET detector_class_name = 'l' || (item_key %% 40) WHERE project_id = %s",
+            (project,),
+        )
+        _fill_vectors(
+            conn, space, '(SELECT * FROM item_state WHERE item_key % 5 <> 0)', 'x.item_key'
+        )
+        conn.execute(f'ANALYZE {space.vector_table}')
+        conn.execute('ANALYZE item_state')
+    world = World(project, space, space, space.dim)
+    rows, plans = _by_label(pg, world, limit=501)
+    assert sum(sum(r.counts) for r in rows) == 100_000
+    plan = plans[-1]
+    table = space.vector_table.split('.', 1)[1]
+    assert 'Nested Loop' not in plan or f'{table}_pkey' in plan, plan
+    assert 'Aggregate' in plan, plan

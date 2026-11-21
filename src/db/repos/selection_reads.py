@@ -170,7 +170,7 @@ async def selection_cluster_count(
         text(
             'SELECT count(DISTINCT m.cluster_uid) FROM item_state s '
             'JOIN cluster_memberships m ON m.partition_id = :sel_partition '
-            'AND m.item_key = CAST(s.item_key AS text) '
+            'AND m.subject_key = s.item_key '
             f'WHERE {_conditions(where)}'  # nosec B608  fixed fragments and bound values
         ),
         {**where.params, 'flt_project': project_id, 'sel_partition': partition_id},

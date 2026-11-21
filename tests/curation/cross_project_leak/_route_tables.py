@@ -132,11 +132,6 @@ PG_ROW_IDS: dict[tuple[str, str], dict[str, str]] = {
 # neither answers below 400 nor wrote nor is listed here (or in NO_WRITE / UNSEEDED_WRITES, which
 # carry their own reasons) fails the sweep: the request never reached the handler.
 UNREACHED_OK: dict[tuple[str, str], str] = {
-    ('GET', '/detections/summary'): (
-        'answers 400 "not moved": the embedding breakdown reads the vector tables, which lane S3 '
-        'moves (src/services/curation/detections_summary.py); the entry is refused here once the '
-        'route answers, so it cannot outlive the move'
-    ),
     ('GET', '/clusters/{cluster_uid}'): (
         'the sweep transport cannot run the painless review-tab scripts of the card aggregation, so '
         'the card is absent here (404); test_cluster_list_isolation.py proves the same route with '

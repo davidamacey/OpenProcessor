@@ -225,7 +225,7 @@ def choose_factor(by_factor: dict[float, dict[str, float]], baseline_work: float
 
 
 @dataclass(frozen=True)
-class Job:
+class ReplayJob:
     set: str
     order: str
     way: str
@@ -354,7 +354,7 @@ def replay(
 _SET_CACHE: dict[tuple[str, int | None], tuple[Floats, Ints]] = {}
 
 
-def run_job(job: Job, directory: Path, out: Path, limit: int | None) -> str:
+def run_job(job: ReplayJob, directory: Path, out: Path, limit: int | None) -> str:
     """Replay one job unless its output exists; returns the job key."""
     done = out / f'{job.key}.json'
     if done.exists():
@@ -393,7 +393,7 @@ def _init_worker() -> None:
 
 
 def run_jobs(
-    jobs: Sequence[Job], directory: Path, out: Path, limit: int | None, workers: int
+    jobs: Sequence[ReplayJob], directory: Path, out: Path, limit: int | None, workers: int
 ) -> None:
     pending = [j for j in jobs if not (out / f'{j.key}.json').exists()]
     print(f'{len(pending)} of {len(jobs)} replays to run', flush=True)
@@ -441,20 +441,24 @@ def fitted_factors(rows: dict[str, dict[str, Any]], sets: Sequence[str]) -> dict
     return chosen
 
 
-def stage_one(sets: Sequence[str], grid: Sequence[float], seeds: Sequence[int]) -> list[Job]:
-    jobs = [Job(s, WORK_BAR_SET, 'B', 'kmeans', f, sd) for s in sets for f in grid for sd in seeds]
-    return jobs + [Job(s, WORK_BAR_SET, 'A', 'kmeans', 0.0, sd) for s in sets for sd in seeds]
+def stage_one(sets: Sequence[str], grid: Sequence[float], seeds: Sequence[int]) -> list[ReplayJob]:
+    jobs = [
+        ReplayJob(s, WORK_BAR_SET, 'B', 'kmeans', f, sd) for s in sets for f in grid for sd in seeds
+    ]
+    return jobs + [ReplayJob(s, WORK_BAR_SET, 'A', 'kmeans', 0.0, sd) for s in sets for sd in seeds]
 
 
 def stage_two(
     sets: Sequence[str], orders: Sequence[str], seeds: Sequence[int], factors: dict[str, float]
-) -> list[Job]:
-    jobs: list[Job] = []
+) -> list[ReplayJob]:
+    jobs: list[ReplayJob] = []
     for target in sets:
         used = sorted({factors[s] for s in sets if s != target} or set(factors.values()))
         for order, fit, seed in itertools.product(orders, FITS, seeds):
-            jobs.append(Job(target, order, 'A', fit, 0.0, seed))
-            jobs += [Job(target, order, way, fit, f, seed) for way in ('B', 'C') for f in used]
+            jobs.append(ReplayJob(target, order, 'A', fit, 0.0, seed))
+            jobs += [
+                ReplayJob(target, order, way, fit, f, seed) for way in ('B', 'C') for f in used
+            ]
     return jobs
 
 

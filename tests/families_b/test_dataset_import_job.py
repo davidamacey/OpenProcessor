@@ -14,13 +14,13 @@ from typing import TYPE_CHECKING, Any
 
 import pytest
 from _content_fake import serve_photos_from
-from curation.dataset_import.harness import write_yolo
+from curation.dataset_import.harness import WidePEEncoder, write_yolo
 from curation.query_fakes import QueryFakeOpenSearch
 from families_b.support import bind_worker_to, project
 from fixtures.job_rows import seed_default_spaces, sql
-from integration.ingest_fakes import FakePEEncoder, FakeTritonPool, file_engine
+from integration.ingest_fakes import FakeTritonPool, file_engine
 
-from src.config import DetectionProfile
+from src.config import DetectionProfile, get_curation_config
 from src.services.curation.dataset_import import job as import_job, runner
 
 
@@ -46,9 +46,11 @@ def worker(app, pg, worker_app, monkeypatch, tmp_path):
     app.state.opensearch = fake
     bind_worker_to(monkeypatch, app, fake)
 
+    dim = get_curation_config().encoder_embedding_dim
+
     class Runtime:
         pool = FakeTritonPool()
-        pe_encoder = FakePEEncoder()
+        pe_encoder = WidePEEncoder(dim)
 
         async def close(self) -> None:
             return None
@@ -56,12 +58,11 @@ def worker(app, pg, worker_app, monkeypatch, tmp_path):
     async def open_runtime() -> Any:
         return Runtime()
 
-    async def service(opensearch, runtime, *, need_detector):
+    async def service(runtime, *, need_detector):
         from src.services.classes.registry import get_class_registry
         from src.services.curation.ingest import CurationIngestService
 
         svc = CurationIngestService(
-            opensearch=opensearch,
             triton_pool=runtime.pool,
             registry=await get_class_registry().snapshot(),
             profile=DetectionProfile(
@@ -69,7 +70,9 @@ def worker(app, pg, worker_app, monkeypatch, tmp_path):
             ),
             pe_encoder=runtime.pe_encoder,
         )
-        svc.frame_engine = file_engine()
+        engine = file_engine()
+        engine.embed_dim = dim
+        svc.frame_engine = engine
         return svc
 
     monkeypatch.setattr(import_job, 'open_ingest_runtime', open_runtime)
@@ -99,9 +102,25 @@ async def _run(worker_app, name: str, job_id: str) -> Any:
     )
 
 
+def _create_vector_tables(pg, pid) -> None:
+    """The tables of the project's default spaces: ingest on the record refuses a project without
+    them (``project_predates_record``)."""
+    from src.db import vector_ddl
+
+    [(lock_key,)] = sql(pg, 'SELECT lock_key FROM projects WHERE id = %s', pid)
+    for target, space_key, dim in sql(
+        pg, 'SELECT target, space_key, dim FROM embedding_spaces WHERE project_id = %s', pid
+    ):
+        for statement in vector_ddl.create_statements(
+            lock_key, target, space_key, dim, app_role=pg.settings.user('app')
+        ):
+            sql(pg, statement)
+
+
 def _setup(app, pg, tmp_path):
     slug, pid = project(app, pg)
     seed_default_spaces(pg, pid)
+    _create_vector_tables(pg, pid)
     root = tmp_path / 'ds'
     _dataset(root)
     return slug, pid, root
@@ -179,13 +198,14 @@ async def test_the_task_imports_through_the_wrapper_and_records_the_ledger(
     assert result['images_total'] == 3
     ledger = sql(
         pg,
-        "SELECT status, image_id, cardinality(item_ids), detail->>'split' "
-        'FROM dataset_import_images WHERE import_id = %s ORDER BY image_key',
+        'SELECT d.status, d.photo_key, '
+        "(SELECT count(*) FROM items i WHERE i.photo_key = d.photo_key), d.detail->>'split' "
+        'FROM dataset_import_images d WHERE d.import_id = %s ORDER BY d.image_key',
         uuid.UUID(started['import_id']),
     )
     assert [r[0] for r in ledger] == ['written'] * 3
     assert all(r[1] and r[2] == 1 for r in ledger)
-    assert len(worker.docs(_items_index(app, slug))) == 3
+    assert _item_count(pg, slug) == 3
     pending = sql(pg, "SELECT level, member_id, reason FROM near_dup_pending WHERE level = 'image'")
     assert sorted(member for _level, member, _reason in pending) == sorted(r[1] for r in ledger)
     assert {(level, reason) for level, _member, reason in pending} == {('image', 'added')}
@@ -204,10 +224,14 @@ async def test_the_task_imports_through_the_wrapper_and_records_the_ledger(
     assert {e['status'] for e in entries['items']} == {'ok'}
 
 
-def _items_index(app, slug) -> str:
-    from src.config.curation_roles import IndexRole
-
-    return app.state.records[slug].resources.indexes[IndexRole.ITEMS]
+def _item_count(pg, slug) -> int:
+    """The project's items on the record."""
+    [(count,)] = sql(
+        pg,
+        'SELECT count(*) FROM items i JOIN projects p ON p.id = i.project_id WHERE p.slug = %s',
+        slug,
+    )
+    return int(count)
 
 
 @pytest.mark.asyncio
@@ -311,7 +335,7 @@ async def test_an_interrupted_import_resumes_under_its_own_job_and_continues_the
     outcome = await _run(worker_app, 'dataset_import', started['job_id'])
     assert outcome.successful(), outcome.traceback
     assert ledger() == ['written'] * 3
-    assert len(worker.docs(_items_index(app, slug))) == 3  # no duplicate writes
+    assert _item_count(pg, slug) == 3  # no duplicate writes
 
 
 @pytest.mark.asyncio
@@ -333,7 +357,7 @@ async def test_a_dataset_that_changed_fails_the_job_and_a_restored_one_resumes(
     )
     assert status == 'failed'
     assert 'DatasetChangedError' in message
-    assert not worker.docs(_items_index(app, slug))  # nothing was written
+    assert _item_count(pg, slug) == 0  # nothing was written
     label.write_text(original)
     resumed = (
         await client.post(
@@ -341,7 +365,7 @@ async def test_a_dataset_that_changed_fails_the_job_and_a_restored_one_resumes(
         )
     ).json()
     assert (await _run(worker_app, 'dataset_import', resumed['job_id'])).successful()
-    assert len(worker.docs(_items_index(app, slug))) == 3
+    assert _item_count(pg, slug) == 3
 
 
 @pytest.mark.asyncio
@@ -356,7 +380,7 @@ async def test_undo_is_a_queued_job_that_removes_what_the_import_wrote(
     dry = await client.post(f'{base}/undo', json={'dry_run': True})
     assert dry.status_code == 200, dry.text
     assert dry.json()['items_deleted'] == 3
-    assert len(worker.docs(_items_index(app, slug))) == 3  # a dry run changes nothing
+    assert _item_count(pg, slug) == 3  # a dry run changes nothing
 
     reply = await client.post(f'{base}/undo', json={'dry_run': False})
 
@@ -371,7 +395,7 @@ async def test_undo_is_a_queued_job_that_removes_what_the_import_wrote(
 
     assert (await _run(worker_app, 'dataset_import_undo', body['job_id'])).successful()
 
-    assert not worker.docs(_items_index(app, slug))
+    assert _item_count(pg, slug) == 0
     after = (await client.get(base)).json()
     assert after['status'] == 'undone'
     assert after['undo']['items_deleted'] == 3

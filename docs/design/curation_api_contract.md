@@ -1485,10 +1485,10 @@ no longer exist.
 
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/clusters/{cluster_uid}` | the served card of one cluster (the item shape of `/clusters` with its `representatives`; query `per_cluster`); `404 cluster_not_found` when the serving partition has no such cluster or none of its members is workable |
+| GET | `/clusters/{cluster_uid}` | the served card of one cluster (the item shape of `/clusters` with its `representatives`; query `per_cluster`); `404 cluster_not_found` when the serving partition has no such cluster or none of its members is workable; `409 partition_filling` while the serving partition's summaries are being written |
 | GET | `/clusters` | cluster cards, typed (`ClusterListResponse`). Query: `per_cluster`, `max_clusters`, `max_rank`, `min_blur_ratio`, `class_source`, `offset`, `limit`, and the server-side order and filters `sort`, `dominant_class` (repeatable), `detector_class`, `min_size`, `max_size`, `validation_state`, `flag` (repeatable) and `needs_review`, plus the shared item filter |
-| GET | `/clusters/{cluster_uid}/facets` | counts of one cluster's members for filter chips, typed `ClusterFacets`: `detector_classes` (top 20), `class_sources`, `validation`, `review_tabs`, `detector_confidence` (ten bins of 0.1, the last open-ended) and `detector_confidence_missing` |
-| GET | `/clusters/representatives` | `per_cluster`, `max_clusters` (max 1000), `class_id`, `offset` (max 64535, so `offset + max_clusters` stays within OpenSearch `search.max_buckets`; above it `422`) |
+| GET | `/clusters/{cluster_uid}/facets` | counts of one cluster's members for filter chips, typed `ClusterFacets`: `detector_classes` (top 20), `class_sources`, `validation`, `review_tabs`, `detector_confidence` (ten bins of 0.1, the last open-ended) and `detector_confidence_missing`; a review tab the store cannot count yet has no entry in `review_tabs` |
+| GET | `/clusters/representatives` | `per_cluster`, `max_clusters` (max 1000), `class_id`, `offset` (max 64535; above it `422`); the clusters of the serving partition by live size, largest first, empty while the partition is being filled |
 | POST | `/clusters/runs` | `ClusterRunRequest` (`target`, optional `level`); `202` `{job_id}`. Writes a new partition with the active `cluster_profile`; the serving partition keeps serving |
 | PUT | `/clusters/activation` | `ClusterActivationRequest` (`target`, `partition_id`, optional `level`, `expected_serving_partition_id`, `expected_revision`); `202` `{job_id, pending_partition_id, revision}`. `409 partition_conflict` when the caller did not see the current serving partition |
 | GET | `/clusters/partitions` | `ClusterPartitionList`; query `target`, `limit`. Method, backend, counts, metrics and stage durations of each run; `serving` and, for the serving partition, `serving_revision`: the `expected_revision` the next activation sends (a first activation sends none) |
@@ -1508,7 +1508,8 @@ class among the members), `detector_top_share` (that class as a share of the mem
 detector class), `detector_conf_mean`, `validation_state` (`none`, `partial` or `complete`),
 `review_counts` (members each of `all`, `detector_disagreements`, `outliers`, `vlm_low_conf` and
 `mismatches` would show, built from the same clauses as `GET /review/{tab}`),
-`needs_review_count` (`review_counts.all`) and `flags`. The response serves `flag_vocabulary`
+`needs_review_count` (interim: the live members that are not validated yet; never null. A tab that is not counted is left out of `review_counts`, never served as 0) and `flags`. The
+response serves `flag_vocabulary`
 (`id`, `label`, `description`).
 
 `sort` is one of `needs_review_desc`, `size_desc` (default), `size_asc`, `label_agreement_asc`,
@@ -2023,7 +2024,7 @@ planning and writing wins.
 |---|---|---|---|---|
 | GET | `/datasets/formats` | | `DatasetFormatsResponse`: `formats[]`, `issues[]` (the issue catalog), `mapping_actions[]`, `match_kinds[]`, `parents_modes[]`, `processing_modes[]`, `trust_levels[]`, `status_labels`, `upload_limits` | |
 | POST | `/datasets/uploads` | multipart `file` (zip or tar) | `201 {upload_id, dataset_path, bytes, files}` | `413 upload_too_large`, `422 archive_invalid` |
-| POST | `/datasets/preview` | `DatasetPreviewRequest` | `DatasetPreview` | `422 dataset_path_not_allowed`, `422 format_undetected` |
+| POST | `/datasets/preview` | `DatasetPreviewRequest` | `DatasetPreview` (`totals.images_already_indexed` = images whose bytes a stored photo already holds, by content) | `422 dataset_path_not_allowed`, `422 format_undetected`, `503` when the photo front is down |
 | POST | `/datasets/imports` | `DatasetImportRequest` | `202 DatasetImportJob` (`200` with `reused: true` for a completed repeat) | `422 class_mapping_incomplete`, `422 class_mapping_invalid`, `422 import_blocked`, `409 import_busy`, `409 import_resumable`, `409 dataset_changed` |
 | GET | `/datasets/imports` | `page`, `page_size`, `status` | `DatasetImportList` | |
 | GET | `/datasets/imports/{import_id}` | | `DatasetImportJob` | `404 import_not_found` |
@@ -2125,11 +2126,11 @@ Issues carry `code`, `severity` (`error`, `warning`, `info`), `blocking`,
   holdout freeze touched them, a box the dataset still has matches them, or
   the frame has no label file. The whole document is kept in the new
   import's ledger row, and undoing that import reinstates it.
-- Undo (`dry_run` default `true`) restores each class snapshot or region edit
-  history, deletes items the import created, optionally removes created
-  images (`remove_images`) and deprecates created classes
-  (`deprecate_created_classes`). Items a human edited or that another import
-  shares are kept. A second undo reports zeros.
+- Undo (`dry_run` default `true`) withdraws the import's claims, deletes items
+  the import created that no person claimed, and optionally deprecates created
+  classes (`deprecate_created_classes`). Items a human edited are kept. Photos
+  always stay in the library (`images_kept`); there is no image-removal option
+  until a photo delete exists. A second undo reports zeros.
 - Imported items carry `import_ids`, `dataset_split`, `imported_at`,
   `proposed_by_import`, `on_negative_frame` and `import_standalone_region`.
   Browse them with the `import_id`, `dataset_split`, `on_negative_frame` and

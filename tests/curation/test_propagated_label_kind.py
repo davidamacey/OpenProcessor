@@ -8,7 +8,7 @@ automatic VLM paths, and never put back into the residual clustering pool.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Any, cast
 
 import pytest
 from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
@@ -16,6 +16,7 @@ from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 from curation.query_fakes import matches
 from scripts.curation.vlm_pending import _build_pending_query
 from src.clients.occ import is_locked_class
+from src.db.queries.cluster_pool import residual_pool_where
 from src.db.repos.export_reads import exportable_clause
 from src.domain.history import find_undo_snapshot, restore_class_state
 from src.domain.ingest_class_sources import PROPAGATED_CLASS_SOURCE, confident_class_sources
@@ -23,7 +24,6 @@ from src.services.curation.autolabel.selection import vlm_selection_query
 from src.services.curation.class_label import ItemLabel, class_label_fields, class_label_update
 from src.services.curation.class_sources import CLASS_SOURCE_ROLES, class_source_catalog
 from src.services.curation.class_write_guard import class_write_locked
-from src.services.curation.clustering.residual_fetch import residual_pool_query
 
 
 RUN = 'alp_20261028T000000Z_abc123'
@@ -95,9 +95,11 @@ def test_a_propagated_item_stays_open_to_later_fixes() -> None:
 def test_it_counts_as_confident_so_the_normalizer_and_residual_pool_leave_it() -> None:
     assert PROPAGATED_CLASS_SOURCE in confident_class_sources()
     item = {**_vlm_item(), **class_label_update(_vlm_item(), _label())}
-    pool = residual_pool_query(field='pe_embedding', extra_must=None)
-    assert matches(_vlm_item() | {'class_source': 'unlabeled_proposal'}, pool)
-    assert not matches(item, pool)
+    pool = residual_pool_where(exclude_holdout=False)
+    bound = list(cast('list[str]', pool.params['pool_confident']))
+    assert PROPAGATED_CLASS_SOURCE in bound
+    assert item['class_source'] == PROPAGATED_CLASS_SOURCE
+    assert 'unlabeled_proposal' not in bound
 
 
 def test_it_is_not_exportable_until_a_human_validates_it() -> None:

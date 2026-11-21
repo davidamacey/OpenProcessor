@@ -61,8 +61,10 @@ __all__ = [
     'lock_original_hashes',
     'lock_photos',
     'photo_keys_by_image_id',
+    'photo_names',
     'photo_page',
     'photos_by_sha256',
+    'photos_by_sha256_statement',
     'set_content_sha256',
 ]
 
@@ -155,19 +157,25 @@ async def photo_keys_by_image_id(
     return {to_wire(r.image_id): r.photo_key for r in rows}
 
 
+def photos_by_sha256_statement(
+    project_id: uuid.UUID, sha256s: Sequence[bytes]
+) -> Select[*tuple[Any, ...]]:
+    """The photos of the project among these SHA-256 values (``uq_photos_sha256``; ``= ANY``
+    implies the partial index's ``IS NOT NULL``)."""
+    return select(Photo.content_sha256, Photo.photo_key, Photo.image_id).where(
+        Photo.project_id == project_id, any_of(Photo.content_sha256, sha256s)
+    )
+
+
 async def photos_by_sha256(
     session: AsyncSession, project_id: uuid.UUID, sha256s: Iterable[bytes]
 ) -> dict[bytes, tuple[int, str]]:
     """The photos of the project that hold these exact bytes: SHA-256 to ``(photo_key, image_id)``
-    (one query on ``uq_photos_sha256``; ``= ANY`` implies the index's ``IS NOT NULL``)."""
+    (one query on ``uq_photos_sha256``)."""
     wanted = sorted(set(sha256s))
     if not wanted:
         return {}
-    rows = await session.execute(
-        select(Photo.content_sha256, Photo.photo_key, Photo.image_id).where(
-            Photo.project_id == project_id, any_of(Photo.content_sha256, wanted)
-        )
-    )
+    rows = await session.execute(photos_by_sha256_statement(project_id, wanted))
     return {
         bytes(r.content_sha256): (r.photo_key, to_wire(r.image_id))
         for r in rows
@@ -193,6 +201,22 @@ async def load_photos(
         )
         for p in rows.scalars()
     ]  # fmt: skip
+
+
+async def photo_names(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Iterable[int]
+) -> dict[int, tuple[str | None, str]]:
+    """``{photo_key: (client identifier or None, storage key)}`` of the photos that exist: the two
+    names a photo goes by (one read by primary key)."""
+    wanted = sorted(set(photo_keys))
+    if not wanted:
+        return {}
+    rows = await session.execute(
+        select(Photo.photo_key, Photo.source_identifier, Photo.storage_key).where(
+            Photo.project_id == project_id, any_of(Photo.photo_key, wanted)
+        )
+    )
+    return {key: (identifier, storage) for key, identifier, storage in rows.all()}
 
 
 def _lock_key(project_id: uuid.UUID | None, imohash: str) -> str:

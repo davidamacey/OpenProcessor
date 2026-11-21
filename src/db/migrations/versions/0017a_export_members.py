@@ -25,9 +25,8 @@ from src.db.migrations.schema_0010 import ddl, security
 from src.db.migrations.schema_0010.ddl import PROJECT, Table, pk
 
 
-# coordinator sets at merge
 revision = '0017a_export_members'
-down_revision = '0016_gate_skip'
+down_revision = '0017_import_cutover'
 branch_labels = None
 depends_on = None
 

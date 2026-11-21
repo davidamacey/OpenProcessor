@@ -3,13 +3,17 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any
+import uuid
+from types import SimpleNamespace
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 import pytest
 
 from scripts.research.cluster_diag import fetch_vectors as fv, heldout as ho
 from scripts.research.cluster_diag.dataset import load_bundle
+from src.db.repos.vector_stream import VectorBlock
+from src.domain.wire_ids import to_wire
 
 
 if TYPE_CHECKING:
@@ -85,51 +89,123 @@ def test_two_fold_swaps_the_halves() -> None:
 # ---------------------------------------------------------------- export (read only)
 
 
-class _ReadOnlyClient:
-    """Serves crop-id-sorted pages by ``search_after``; anything but ``search`` is an error."""
+PROJECT = uuid.uuid4()
+
+
+class _Record:
+    """The record as the export reads it: ``n`` items whose item keys run opposite to their crop
+    ids, so a read in key order differs from the crop-id order the export promises. Items 0-2 share
+    a photo; only even photos were named by a client."""
 
     def __init__(self, n: int) -> None:
-        self.docs = [
-            {
-                'crop_id': f'c{i:04d}',
-                'image_id': f'im{i // 3}',
-                'pe_embedding': [float(i), 1.0],
-            }
-            for i in range(n)
-        ]
-        self.bodies: list[dict[str, Any]] = []
+        self.n = n
+        self.statements: list[str] = []
 
-    async def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:
-        self.bodies.append({'index': index, **body})
-        start = 0 if 'search_after' not in body else int(body['search_after'][0][1:]) + 1
-        page = self.docs[start : start + body['size']]
-        return {
-            'hits': {
-                'hits': [{'_source': dict(d), 'sort': [d['crop_id']]} for d in page],
-            }
-        }
+    def crop_id(self, i: int) -> uuid.UUID:
+        return uuid.UUID(int=self.n - i)
+
+    async def space(self, _s: Any, _p: Any, _t: Any) -> Any:
+        return SimpleNamespace(vector_table='vec.v1_i_pe', dim=2)
+
+    async def stream(self, _s: Any, _p: Any, **_kw: Any) -> Any:
+        self.statements.append('stream')
+        keys = list(range(self.n))
+        matrix = np.array([[float(i), 1.0] for i in keys], dtype=np.float32)
+        yield VectorBlock(keys, [self.crop_id(i) for i in keys], matrix)
+
+    async def records(self, _s: Any, keys: Any, **_kw: Any) -> list[Any]:
+        self.statements.append('records')
+        return [
+            SimpleNamespace(
+                item_key=k,
+                photo_key=k // 3,
+                crop_id=self.crop_id(k),
+                image_id=uuid.UUID(int=1000 + k // 3),
+                state=SimpleNamespace(
+                    bbox=[0.1, 0.2, 0.3, 0.4],
+                    detector_class_name='car',
+                    detector_confidence=0.9,
+                    area=0.04,
+                    rank=1,
+                ),
+            )
+            for k in keys
+        ]
+
+    async def names(self, _s: Any, _p: Any, photo_keys: Any) -> dict[int, tuple[str | None, str]]:
+        return {k: (f'/d/{k}.jpg' if k % 2 == 0 else None, f'hash{k}.jpg') for k in photo_keys}
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        monkeypatch.setattr(fv, 'get_primary_space', self.space)
+        monkeypatch.setattr(fv, 'stream_item_vectors', self.stream)
+        monkeypatch.setattr(fv, 'load_item_records', self.records)
+        monkeypatch.setattr(fv, 'photo_names', self.names)
 
 
 @pytest.mark.asyncio
-async def test_fetch_pages_by_crop_id_and_splits_vectors_from_metadata(
+async def test_fetch_orders_by_crop_id_and_splits_vectors_from_metadata(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(fv, 'PAGE', 4)
-    client = _ReadOnlyClient(10)
-    vectors, meta = await fv.fetch(client, 'op_prj_x__items', None)
+    record = _Record(10)
+    record.install(monkeypatch)
+    monkeypatch.setattr(fv, 'CHUNK', 4)
+    vectors, meta = await fv.fetch(cast('Any', None), PROJECT, None)
+    wanted = sorted(to_wire(record.crop_id(i)) for i in range(10))
+    assert [m['crop_id'] for m in meta] == wanted
+    by_crop = {to_wire(record.crop_id(i)): i for i in range(10)}
+    # each vector row is the one of its own item, whatever the arrival order
+    assert vectors[:, 0].tolist() == [float(by_crop[m['crop_id']]) for m in meta]
     assert vectors.shape == (10, 2)
-    assert vectors[:, 0].tolist() == [float(i) for i in range(10)]
-    assert [m['crop_id'] for m in meta] == [f'c{i:04d}' for i in range(10)]
-    assert 'pe_embedding' not in meta[0]
-    assert all(b['sort'] == [{'crop_id': 'asc'}] for b in client.bodies)
-    assert all(b['index'] == 'op_prj_x__items' for b in client.bodies)
+    assert all('vector' not in m and 'embedding' not in m for m in meta)
+    assert record.statements.count('stream') == 1
+
+
+@pytest.mark.asyncio
+async def test_fetch_names_each_photo_by_its_storage_key_and_its_client_path(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    record = _Record(6)
+    record.install(monkeypatch)
+    _, meta = await fv.fetch(cast('Any', None), PROJECT, None)
+    by_image = {m['image_id']: m for m in meta}
+    first = by_image[to_wire(uuid.UUID(int=1000))]
+    assert (first['image_path'], first['source_identifier']) == ('hash0.jpg', '/d/0.jpg')
+    second = by_image[to_wire(uuid.UUID(int=1001))]
+    assert second['image_path'] == 'hash1.jpg'
+    assert 'source_identifier' not in second
+    assert first['bbox_norm'] == [0.1, 0.2, 0.3, 0.4]
+    assert (first['detector_class_name'], first['crop_rank_in_image']) == ('car', 1)
 
 
 @pytest.mark.asyncio
 async def test_fetch_honours_the_limit(monkeypatch: pytest.MonkeyPatch) -> None:
-    monkeypatch.setattr(fv, 'PAGE', 4)
-    vectors, meta = await fv.fetch(_ReadOnlyClient(10), 'op_prj_x__items', 6)
+    _Record(10).install(monkeypatch)
+    vectors, meta = await fv.fetch(cast('Any', None), PROJECT, 6)
     assert len(vectors) == len(meta) == 6
+
+
+@pytest.mark.asyncio
+async def test_a_project_without_an_item_space_is_refused(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def none(*_a: Any) -> None:
+        return None
+
+    monkeypatch.setattr(fv, 'get_primary_space', none)
+    with pytest.raises(LookupError):
+        await fv.read_item_vectors(cast('Any', None), PROJECT)
+
+
+@pytest.mark.asyncio
+async def test_the_project_export_is_unit_rows_with_the_crop_ids(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from scripts.research import fetch_project_vectors as fpv
+
+    record = _Record(4)
+    record.install(monkeypatch)
+    data = await fpv.export(cast('Any', None), PROJECT)
+    assert data['item_id'].tolist() == [to_wire(record.crop_id(i)) for i in range(4)]
+    np.testing.assert_allclose(np.linalg.norm(data['vectors'], axis=1), 1.0, atol=1e-6)
+    assert 'cluster_id' not in data
 
 
 def test_write_export_round_trips(tmp_path: Path) -> None:
@@ -307,27 +383,6 @@ def test_load_bundle_keys_annotations_by_the_uploader_identifier_and_label_group
     b = load_bundle(stem, labels, gt)
     assert b.side.tolist() == [25.0, 100.0]
     assert b.group == ['a.jpg', 'b.jpg']
-
-
-class _IdentifierClient:
-    def __init__(self) -> None:
-        self.docs = [{'image_id': f'im{i}', 'source_identifier': f'/d/{i}.jpg'} for i in range(5)]
-
-    async def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:
-        assert index == 'op_prj_x__images'
-        assert body['query'] == {'exists': {'field': 'source_identifier'}}
-        start = 0 if 'search_after' not in body else int(body['search_after'][0][2:]) + 1
-        page = self.docs[start : start + body['size']]
-        return {'hits': {'hits': [{'_source': d, 'sort': [d['image_id']]} for d in page]}}
-
-
-@pytest.mark.asyncio
-async def test_fetch_identifiers_pages_through_every_named_image(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    monkeypatch.setattr(fv, 'PAGE', 2)
-    got = await fv.fetch_identifiers(_IdentifierClient(), 'op_prj_x__images')
-    assert got == {f'im{i}': f'/d/{i}.jpg' for i in range(5)}
 
 
 def test_calibration_mask_follows_the_split_manifest_and_refuses_unknown_groups(

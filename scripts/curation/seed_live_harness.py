@@ -31,10 +31,10 @@ What it creates
 5. A small solid-colour JPEG per source image, so the thumbnail/region-crop
    routes (and the VLM label path, which crops real pixels) have something
    real to read; its photo row keys it as a file of the source folder.
-6. A serving item partition: one cluster per placed cohort, recorded, activated
-   and projected onto the items by the product's own clustering services (the
-   path ``tests/curation/serving_partition.py`` uses), so ``cluster_uid`` is
-   written by the projection and never by this script.
+6. A serving item partition: one cluster per placed cohort, recorded, activated,
+   filled and served by the product's own clustering services (the path
+   ``tests/curation/serving_partition.py`` uses), so the memberships are written
+   by the partition recorder and never by this script.
 
 Determinism: one fixed RNG seed, one fixed id scheme. Re-running with
 ``--wipe`` reproduces byte-identical cohorts.
@@ -624,20 +624,21 @@ async def _items_in_record() -> int:
         )
 
 
-async def _serve_partition(client: Any, docs: list[dict[str, Any]]) -> int:
-    """Record, activate and project the item partition; returns the placed item count."""
-    from src.config.curation_accessors import items_index
+async def _serve_partition(docs: list[dict[str, Any]]) -> int:
+    """Record the item partition, activate it, fill its summaries and serve it; returns the placed
+    item count."""
     from src.config.project_context import current_project_id
+    from src.db.repos.items import item_keys_by_crop_id
     from src.db.session import async_session_factory, project_tx
     from src.domain.embedding_spaces import Target
     from src.services.clustering.activation import activate, get_activation
+    from src.services.clustering.fill import SERVING, fill_and_serve
     from src.services.clustering.partitions import (
         PartitionMember,
         PartitionSpace,
         mint_uids,
         record_partition,
     )
-    from src.services.clustering.projection import project_partition
     from src.services.embedding_spaces.resolve import embedding_space
 
     by_prefix = {c.prefix: c for c in COHORTS}
@@ -648,6 +649,7 @@ async def _serve_partition(client: Any, docs: list[dict[str, Any]]) -> int:
         uids = dict(
             zip(placed_prefixes, await mint_uids(session, len(placed_prefixes)), strict=True)
         )
+        item_keys = await item_keys_by_crop_id(session, project, [d['crop_id'] for d in docs])
         members = []
         for doc in docs:
             cohort = by_prefix[doc['cohort']]
@@ -655,7 +657,7 @@ async def _serve_partition(client: Any, docs: list[dict[str, Any]]) -> int:
                 continue
             uid = uids.get(cohort.prefix)
             members.append(
-                PartitionMember(doc['crop_id'], uid, 'assigned' if uid else 'unassigned')
+                PartitionMember(item_keys[doc['crop_id']], uid, 'assigned' if uid else 'unassigned')
             )
         partition = await record_partition(
             session,
@@ -683,17 +685,9 @@ async def _serve_partition(client: Any, docs: list[dict[str, Any]]) -> int:
             expected_revision=current.revision if current else None,
             by='seed_live_harness',
         )
-        result = await project_partition(
-            session,
-            client,
-            project=project,
-            partition_id=partition,
-            index=items_index(),
-            target='item',
-            old_partition_id=current.serving_partition_id if current else None,
-        )
-    if result.status != 'flipped' or result.failed:
-        _fail(f'the seed partition did not project: {result}')
+    served = await fill_and_serve(async_session_factory(), project, partition)
+    if served != SERVING:
+        _fail(f'the seed partition did not become the serving partition: {served}')
     return sum(1 for m in members if m.cluster_uid is not None)
 
 
@@ -757,9 +751,8 @@ async def _seed(args: argparse.Namespace) -> int:
         stored = await _write_record(image_docs, item_docs, registry_ids)
         print(f'items: {len(item_docs)} objects, {stored} stored now, in the record')
 
-        # 5. Serving partition, projected onto the items.
-        placed = await _serve_partition(client, item_docs)
-        await client.indices.refresh(index=cfg.items_index)
+        # 5. Serving partition: recorded, summaries filled, then served.
+        placed = await _serve_partition(item_docs)
         print(f'partition: {placed} items placed in {sum(c.placed for c in COHORTS)} clusters')
 
         print(f'done. the record now holds {await _items_in_record()} items')

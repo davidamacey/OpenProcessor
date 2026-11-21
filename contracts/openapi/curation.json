@@ -5927,7 +5927,7 @@
             "type": "integer"
           },
           "needs_review_count": {
-            "description": "review_counts['all']: the review queue sort key.",
+            "description": "The review queue sort key. Interim, until the owner decides what needs review means for a cluster: the live members that are not validated yet.",
             "title": "Needs Review Count",
             "type": "integer"
           },
@@ -5942,7 +5942,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "Members each review tab would show for this cluster, by tab id.",
+            "description": "Members each review tab would show for this cluster, by tab id. A tab the store has not counted for this cluster is left out, never 0.",
             "title": "Review Counts",
             "type": "object"
           },
@@ -6110,6 +6110,7 @@
                 "enum": [
                   "no_partition",
                   "pending_activation",
+                  "filling",
                   "filtered_empty"
                 ],
                 "type": "string"
@@ -6120,6 +6121,11 @@
             ],
             "description": "Why `items` is empty; null when cards are served.",
             "title": "Empty Reason"
+          },
+          "filling": {
+            "description": "The serving partition's summaries are still being written: no card is served yet and every count is unknown, never a partial number.",
+            "title": "Filling",
+            "type": "boolean"
           },
           "flag_vocabulary": {
             "items": {
@@ -6138,11 +6144,6 @@
             },
             "title": "Items",
             "type": "array"
-          },
-          "join_truncated": {
-            "description": "The area, location or group predicates matched more images than the join could use, so the list may be incomplete.",
-            "title": "Join Truncated",
-            "type": "boolean"
           },
           "pending_partition": {
             "anyOf": [
@@ -6181,7 +6182,7 @@
             "type": "integer"
           },
           "truncated": {
-            "description": "The aggregation returned max_clusters buckets, so the list may be incomplete: raise max_clusters or narrow the filters.",
+            "description": "The read returned max_clusters clusters, so the list may be incomplete: raise max_clusters or narrow the filters.",
             "title": "Truncated",
             "type": "boolean"
           }
@@ -6195,7 +6196,7 @@
           "sort_options",
           "flag_vocabulary",
           "truncated",
-          "join_truncated",
+          "filling",
           "hidden",
           "empty_reason",
           "empty_message",
@@ -6241,6 +6242,11 @@
           "embedding_field": {
             "title": "Embedding Field",
             "type": "string"
+          },
+          "filling": {
+            "description": "True from the activation until its summaries are filled and the pointer flipped; the counts above are then null (unknown), never a partial number.",
+            "title": "Filling",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -6363,7 +6369,8 @@
           "created_at",
           "parent_partition_id",
           "serving",
-          "serving_revision"
+          "serving_revision",
+          "filling"
         ],
         "title": "ClusterPartitionView",
         "type": "object"
@@ -11032,11 +11039,6 @@
             "title": "Holdout Flags Cleared",
             "type": "integer"
           },
-          "images_deleted": {
-            "default": 0,
-            "title": "Images Deleted",
-            "type": "integer"
-          },
           "images_kept": {
             "default": 0,
             "title": "Images Kept",
@@ -11103,11 +11105,6 @@
           "dry_run": {
             "default": true,
             "title": "Dry Run",
-            "type": "boolean"
-          },
-          "remove_images": {
-            "default": true,
-            "title": "Remove Images",
             "type": "boolean"
           }
         },
@@ -49066,7 +49063,7 @@
     },
     "/curation/projects/{project}/clusters": {
       "get": {
-        "description": "Authoritative per-cluster card list for the labeler.\n\nOne OpenSearch aggregation over the served partition's ``cluster_uid`` yields every card\ninput (size, validation, dominant class, label agreement, detector agreement and\nconfidence, per-tab review counts); the server then applies the filters and the\n``sort`` and sets the quality ``flags``. ``truncated`` is\ntrue when the aggregation returned ``max_clusters`` buckets: the list may\nthen be incomplete. Frozen test-holdout and excluded items are never counted.",
+        "description": "Authoritative per-cluster card list for the labeler.\n\nThe cards come from the serving partition's summaries (size, validation, dominant class,\nlabel agreement, detector agreement and confidence, per-tab review counts), counted over the\nmatching members when an item filter is set; the server then applies the card filters and the\n``sort`` and sets the quality ``flags``. ``truncated`` is true when the read returned\n``max_clusters`` clusters: the list may then be incomplete. A review tab the store has not\ncounted for a cluster is left out of its ``review_counts``. While a run's summaries are being\nwritten the answer is ``filling: true`` with no cards. Frozen test-holdout and excluded items\nare never counted.",
         "operationId": "list_clusters_curation_projects__project__clusters_get",
         "parameters": [
           {
@@ -49093,13 +49090,13 @@
             }
           },
           {
-            "description": "Clusters the aggregation returns; `truncated` says when it was cut here.",
+            "description": "Clusters the read returns; `truncated` says when it was cut here.",
             "in": "query",
             "name": "max_clusters",
             "required": false,
             "schema": {
               "default": 1000,
-              "description": "Clusters the aggregation returns; `truncated` says when it was cut here.",
+              "description": "Clusters the read returns; `truncated` says when it was cut here.",
               "maximum": 10000,
               "minimum": 1,
               "title": "Max Clusters",
@@ -50052,7 +50049,7 @@
     },
     "/curation/projects/{project}/clusters/representatives": {
       "get": {
-        "description": "Return up to ``per_cluster`` representative crop_ids per cluster, one page.\n\nThe cluster uid list still comes from one cheap ``terms``\naggregation (no sub-agg), but representatives are fetched via one\n``_msearch`` covering only the ``[offset, offset+max_clusters)`` page\nof cluster uids (ordered by member count desc) — not via a\n``top_hits`` sub-agg that would decompress stored ``_source`` for\nevery representative across every bucket. Only clusters in that page\nappear as keys in the response; call again with a larger ``offset``\nfor the next page.\n\nWhen ``class_id`` is set, the outer query filters to crops with that\nclass so the agg only returns clusters that contain at least one\nmember of the class — driving the labeler's class-sidebar filter.",
+        "description": "Return up to ``per_cluster`` representative crop_ids per cluster, one page.\n\nThe clusters of the serving partition are listed by live size, largest first, and the page\nis ``[offset, offset+max_clusters)`` of that list; their representatives are read in one\nstatement. Only clusters in that page appear as keys in the response; call again with a\nlarger ``offset`` for the next page. When ``class_id`` is set only the clusters holding a\nlive member of that class are listed. Excluded items and the frozen holdout never surface\nas representatives.",
         "operationId": "cluster_representatives_curation_projects__project__clusters_representatives_get",
         "parameters": [
           {
@@ -50109,13 +50106,13 @@
             }
           },
           {
-            "description": "Offset into the _count-desc cluster list",
+            "description": "Offset into the size-descending cluster list",
             "in": "query",
             "name": "offset",
             "required": false,
             "schema": {
               "default": 0,
-              "description": "Offset into the _count-desc cluster list",
+              "description": "Offset into the size-descending cluster list",
               "maximum": 64535,
               "minimum": 0,
               "title": "Offset",
@@ -50206,7 +50203,7 @@
     },
     "/curation/projects/{project}/clusters/{cluster_uid}": {
       "get": {
-        "description": "The served card of one cluster: the item shape of ``GET /clusters`` with its\n``representatives``. 404 ``cluster_not_found`` when the serving partition has no such\ncluster, or none of its members is workable (frozen test holdout and excluded items are\nnever counted).",
+        "description": "The served card of one cluster: the item shape of ``GET /clusters`` with its\n``representatives``. 404 ``cluster_not_found`` when the serving partition has no such\ncluster, or none of its members is workable (frozen test holdout and excluded items are\nnever counted). 409 ``partition_filling`` while the serving partition's summaries are\nbeing written.",
         "operationId": "get_cluster_card_curation_projects__project__clusters__cluster_uid__get",
         "parameters": [
           {

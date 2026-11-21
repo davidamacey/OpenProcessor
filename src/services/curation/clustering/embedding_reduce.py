@@ -23,7 +23,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import numpy as np
 
 from src.core.logging import get_logger
-from src.domain.embedding_spaces import Target
+from src.db.session import async_session_factory, project_tx
 from src.services.curation.clustering.backend import (
     BackendInfo,
     detect_cluster_backend,
@@ -38,11 +38,10 @@ from src.services.curation.clustering.pool_size import (
 )
 from src.services.curation.clustering.residual_fetch import fetch_residual_embeddings
 from src.services.curation.clustering.umap_state import load_reducer, save_reducer, state_id_for
-from src.services.embedding_spaces.resolve import embedding_space
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
+    import uuid
 
 
 logger = get_logger(__name__)
@@ -172,7 +171,7 @@ async def get_or_fit_reducer(
     return reducer, reduced, refit_happened, backend
 
 
-async def umap_rebuild(client: AsyncOpenSearch) -> dict[str, Any]:
+async def umap_rebuild(project_id: uuid.UUID) -> dict[str, Any]:
     """Force a UMAP refit over the current residual pool.
 
     Exposed via ``POST /curation/projects/{project}/cluster/umap/rebuild``. This is
@@ -182,8 +181,8 @@ async def umap_rebuild(client: AsyncOpenSearch) -> dict[str, Any]:
     consume this module's UMAP-reduced output; see the module
     docstring.
     """
-    field = (await embedding_space(Target.ITEM)).vector_field
-    ids, embeddings = await fetch_residual_embeddings(client, field=field)
+    async with async_session_factory()() as session, project_tx(session, project_id):
+        ids, embeddings = await fetch_residual_embeddings(session, project_id)
     if len(ids) == 0:
         return {
             'status': 'no_residuals',

@@ -168,6 +168,20 @@ describe('getClusterFacets', () => {
 });
 
 describe('getClusters empty state', () => {
+  it('passes the filling reason and its served text through', async () => {
+    stubFetch({
+      ...LIST,
+      items: [],
+      total: 0,
+      filling: true,
+      empty_reason: 'filling',
+      empty_message: 'The clusters of the serving run are being counted.',
+    });
+    const res = await getClusters();
+    expect(res.empty_reason).toBe('filling');
+    expect(res.empty_message).toBe('The clusters of the serving run are being counted.');
+  });
+
   it('passes the served reason, text and pending partition through', async () => {
     stubFetch({
       ...LIST,

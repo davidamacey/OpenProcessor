@@ -174,38 +174,3 @@ def split_rows(
     if len(rows) > limit and kept:
         return kept, cursor_for_row(sort, kept[-1], carry, path=path)
     return kept, None
-
-
-def with_tiebreak(sort: list[dict[str, Any]], tiebreak: str) -> list[dict[str, Any]]:
-    """``sort`` ending on the unique ``tiebreak`` field (left alone when it already does)."""
-    if sort and tiebreak in sort[-1]:
-        return sort
-    return [*sort, {tiebreak: {'order': 'asc'}}]
-
-
-def page_body(
-    body: dict[str, Any],
-    *,
-    sort: list[dict[str, Any]],
-    tiebreak: str,
-    cursor: str | None,
-    sort_id: str,
-    limit: int,
-) -> dict[str, Any]:
-    """``body`` with ``limit + 1`` rows asked for (the extra one says whether a next page exists).
-
-    A sort that already ends on ``tiebreak`` is left as it is."""
-    out = {**body, 'size': limit + 1, 'sort': with_tiebreak(sort, tiebreak)}
-    if cursor is not None:
-        out['search_after'] = decode_cursor(cursor, sort_id=sort_id)
-    return out
-
-
-def split_page(
-    hits: list[dict[str, Any]], *, sort_id: str, limit: int, carry: dict[str, Any] | None = None
-) -> tuple[list[dict[str, Any]], str | None]:
-    """The hits to serve and the cursor of the next page, or ``None`` on the last page."""
-    kept = hits[:limit]
-    if len(hits) > limit and kept:
-        return kept, encode_cursor(sort_id, kept[-1]['sort'], carry)
-    return kept, None

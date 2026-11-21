@@ -88,6 +88,29 @@ class Record:
         self.next_key += 1
         return self.next_key
 
+    def hold(self, data: bytes) -> str:
+        """A photo of exactly these bytes is stored (no items, no files); its wire id."""
+        from src.db.repos.photos import NewPhoto
+        from src.domain.content_ref import ContentRef
+        from src.services.near_duplicates.content_key import content_image_id
+
+        content = ContentRef.of_bytes(data)
+        image_id = content_image_id(content.imohash)
+        self.photos[image_id] = NewPhoto(
+            image_id=image_id,
+            imohash=bytes.fromhex(content.imohash),
+            content_sha256=bytes.fromhex(content.sha256),
+            storage_key='held',
+            size_bytes=content.size,
+            width=1,
+            height=1,
+            frame=1,
+            decode_route='gpu',
+            source='test',
+        )
+        self.photo_keys[image_id] = self._key()
+        return image_id
+
     def item_ids_of(self, image_id: str) -> list[str]:
         key = self.photo_keys[image_id]
         return sorted(cid for cid, (_, photo) in self.items.items() if photo == key)

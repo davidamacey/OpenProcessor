@@ -96,7 +96,9 @@ curl -s -X POST "$API/curation/projects/cars/datasets/preview" \
 
 The response has `format`, `root`, `source_sha`, `import_key`, `splits`, `totals`,
 `classes` (per class: `boxes`, `images`, `suggestion`, `resolved`), `region`, `issues`,
-`blocking`, `force_allowed` and `estimate`. For COCO with explicit files add
+`blocking`, `force_allowed` and `estimate`. `totals.images_already_indexed` counts the images
+whose exact bytes a photo of the project already holds (by content, whatever the file name or
+folder). For COCO with explicit files add
 `"coco_annotations": [{"path": "annotations/instances_train.json", "images_dir": "images/train", "split": "train"}]`
 to `source`.
 
@@ -162,11 +164,11 @@ A dry run is the default and writes nothing:
 ```bash
 curl -s -X POST "$API/curation/projects/cars/datasets/imports/IMPORT_ID/undo" \
   -H 'Content-Type: application/json' \
-  -d '{"dry_run": true, "remove_images": true, "deprecate_created_classes": true}'
+  -d '{"dry_run": true, "deprecate_created_classes": true}'
 ```
 
 The report counts items deleted, restored and kept (human-edited or shared), boxes removed,
-images deleted or kept and classes deprecated. With `"dry_run": false` the undo runs in the
+images kept and classes deprecated. An undo never deletes photos. With `"dry_run": false` the undo runs in the
 background; poll until `undone`.
 
 ## Issues

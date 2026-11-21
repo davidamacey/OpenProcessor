@@ -64,6 +64,7 @@ LABEL_OPERATION_KINDS = (
     'holdout_freeze',
     'assist_loop_propagate',
     'assist_loop_review',
+    'import',
     'undo',
 )
 """The kinds of ``label_operations.kind`` (a free-text column; this tuple is the one vocabulary)."""
@@ -309,8 +310,10 @@ async def create_label_operation(
     params: Any,
     op_id: uuid.UUID | None = None,
     job_id: uuid.UUID | None = None,
+    dataset_import_id: uuid.UUID | None = None,
 ) -> LabelOperationRow:
-    """The record, status ``writing``, written before any item is."""
+    """The record, status ``writing``, written before any item is. A dataset import's operation
+    names the import (``dataset_import_id``): its undo finds the claims by it."""
     _check_kind(kind)
     row = LabelOperation(
         project_id=project_id,
@@ -319,6 +322,7 @@ async def create_label_operation(
         params=params,
         job_id=job_id,
         created_by=created_by,
+        dataset_import_id=dataset_import_id,
     )
     if op_id is not None:
         row.id = op_id

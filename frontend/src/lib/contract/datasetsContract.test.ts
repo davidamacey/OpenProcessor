@@ -299,7 +299,6 @@ const CASES: [string, string[]][] = [
       boxes_kept_human_edited: true,
       proposals_deleted: true,
       holdout_flags_cleared: true,
-      images_deleted: true,
       images_kept: true,
       classes_deprecated: true,
       samples: true,
@@ -309,7 +308,6 @@ const CASES: [string, string[]][] = [
     'DatasetUndoRequest',
     keys({
       dry_run: true,
-      remove_images: true,
       deprecate_created_classes: true,
     } satisfies Record<keyof T.DatasetUndoRequest, true>),
   ],

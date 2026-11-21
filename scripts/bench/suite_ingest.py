@@ -168,8 +168,8 @@ def _knn_fields(
 
 
 def run_cluster_job(client: httpx.Client, base: str, timeout: float = 3600.0) -> dict[str, Any]:
-    """One item-clustering run: ``POST .../clusters/runs``, poll ``GET .../jobs/{id}``, and, when
-    the run activated its partition, wait for the projection job that writes it onto the items.
+    """One item-clustering run: ``POST .../clusters/runs``, poll ``GET .../jobs/{id}``. The run
+    fills the summaries of the partition it activates and serves it before it finishes.
 
     A 409 means a run for the space is already active (the refresh worker); wait for it, then start ours.
     """
@@ -190,21 +190,6 @@ def run_cluster_job(client: httpx.Client, base: str, timeout: float = 3600.0) ->
         if time.monotonic() - started > timeout:
             raise TimeoutError('the cluster run did not finish')
         time.sleep(2)
-    if (state.get('result') or {}).get('activated'):
-        while True:
-            active = client.get(
-                f'{base}/jobs',
-                params=[
-                    ('kind', 'cluster_projection_sync'),
-                    ('status', 'queued'),
-                    ('status', 'running'),
-                ],
-            )
-            if not active.raise_for_status().json()['items']:
-                break
-            if time.monotonic() - started > timeout:
-                raise TimeoutError('the cluster projection did not finish')
-            time.sleep(2)
     return {'status': state['status'], 'wall_s': time.monotonic() - started, 'stage_durations': {}}
 
 

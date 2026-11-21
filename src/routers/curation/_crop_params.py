@@ -14,22 +14,11 @@ from fastapi import Depends, HTTPException, Query
 from src.db.queries.item_filter import FilterNotMovedError, refuse_pending
 from src.domain.region_text import TextMatch
 from src.routers.curation._review_params import UnsetIfEmpty
-from src.services.curation.crop_listing import (
-    CropListQuery,
-    build_crop_list_query,
-    merge_crop_filter,
-)
+from src.services.curation.crop_listing import merge_crop_filter
 from src.services.curation.diverse_limits import DIVERSE_BROWSE_MAX_K
-from src.services.curation.image_join import resolve_filter_join
-from src.services.curation.region_text_search import same_text_key
-from src.services.embedding_spaces.readers import item_write_fields
 
 
 if TYPE_CHECKING:
-    import uuid
-
-    from sqlalchemy.ext.asyncio import AsyncSession
-
     from src.domain.item_filter import ItemFilter
 
 
@@ -233,36 +222,3 @@ def crop_filter(item_filter: ItemFilter, p: CropBrowse) -> ItemFilter:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     refuse_pending(merged)
     return merged
-
-
-async def resolve_listing(
-    opensearch: Any,
-    session: AsyncSession,
-    project_id: uuid.UUID,
-    item_filter: ItemFilter,
-    p: CropBrowse,
-) -> CropListQuery:
-    """The query a crops request means, or the 400/404 that says why it cannot be built."""
-    join = await resolve_filter_join(opensearch, item_filter)
-    _refuse_both_text_filters(p)
-    region_text, region_text_match = p.region_text, p.region_text_match
-    if p.same_text_as is not None:
-        try:
-            region_text = await same_text_key(session, project_id, p.same_text_as)
-        except ValueError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        except LookupError as exc:
-            raise HTTPException(status_code=404, detail=str(exc)) from exc
-        region_text_match = 'exact'
-    try:
-        return build_crop_list_query(
-            embedding=await item_write_fields(),
-            sort=p.sort,
-            item_filter_params=item_filter.model_dump(exclude_defaults=True),
-            route_params=_route_params(p, region_text, region_text_match),
-            include_test=p.include_test,
-            include_excluded=p.include_excluded,
-            image_join=join,
-        )
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc

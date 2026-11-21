@@ -7,7 +7,7 @@ from fixtures.job_rows import make_project, sql
 
 from src.core.exceptions import RequestRejectedError
 from src.db.session import async_session_factory
-from src.services.clustering.job import start_projection, start_run
+from src.services.clustering.job import start_fill, start_run
 
 
 pytestmark = [pytest.mark.db, pytest.mark.asyncio]
@@ -45,7 +45,7 @@ async def test_a_second_start_for_the_same_key_is_job_busy(pg, job_env, producer
     assert sql(pg, 'SELECT count(*) FROM jobs WHERE project_id = %s', project)[0][0] == 1
 
 
-async def test_a_projection_start_is_idempotent_per_partition(pg, job_env, producer, wakes) -> None:
+async def test_a_fill_start_is_idempotent_per_partition(pg, job_env, producer, wakes) -> None:
     import uuid
 
     project = make_project(pg)
@@ -53,7 +53,7 @@ async def test_a_projection_start_is_idempotent_per_partition(pg, job_env, produ
 
     async def start():
         async with async_session_factory()() as session:
-            return await start_projection(
+            return await start_fill(
                 session,
                 project,
                 partition_id=partition,

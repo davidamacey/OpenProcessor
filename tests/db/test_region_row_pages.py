@@ -139,6 +139,64 @@ async def test_box_filters_select_the_same_box_not_any_box(world: Any) -> None:
     assert rows == [(k[3], 'b1')]
 
 
+def _serve_box_cluster(pg: Any, project: uuid.UUID, item: int, box_id: str) -> uuid.UUID:
+    """A ready region-box partition, served, with one cluster holding the one box ``box_id`` of
+    ``item``; the item's other boxes are in no cluster. Returns the cluster's uid."""
+    from _research_seed import add_cluster, make_identity, make_partition, primary_field
+    from _storage_seed import analyser
+
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        detector = analyser(conn)
+        box_keys: dict[str, int] = {}
+        for box_id_ in ('b1', 'b2'):
+            inserted = conn.execute(
+                'INSERT INTO region_boxes (project_id, item_key, box_id, analyser_id, region_seq, '
+                "bbox, state) VALUES (%s, %s, %s, %s, 1, '{0.1,0.1,0.2,0.3}', 'accepted') "
+                'RETURNING box_key',
+                (project, item, box_id_, detector),
+            ).fetchone()
+            assert inserted is not None
+            box_keys[box_id_] = inserted[0]
+        conn.execute(
+            'UPDATE box_state SET box_key = CASE box_id WHEN %s THEN %s ELSE %s END '
+            'WHERE item_key = %s AND box_id IN (%s, %s)',
+            ('b1', box_keys['b1'], box_keys['b2'], item, 'b1', 'b2'),
+        )
+        uid = make_identity(conn, project, 'region_box')
+        partition = make_partition(conn, project, target='region_box')
+        add_cluster(conn, partition, uid)
+        conn.execute(
+            'INSERT INTO cluster_memberships (partition_id, project_id, subject_key, cluster_uid, '
+            "state, score) VALUES (%s, %s, %s, %s, 'assigned', 0.9)",
+            (partition, project, box_keys[box_id], uid),
+        )
+        conn.execute(
+            "UPDATE cluster_partitions SET status = 'ready', finished_at = now() WHERE id = %s",
+            (partition,),
+        )
+        conn.execute(
+            'INSERT INTO cluster_activations (project_id, target, level, embedding_field, '
+            "serving_partition_id, updated_by) VALUES (%s, 'region_box', 'class', %s, %s, 'test')",
+            (project, primary_field(conn, project, 'box'), partition),
+        )
+    return uid
+
+
+@pytest.mark.asyncio
+async def test_a_cluster_filter_lists_the_boxes_of_that_cluster_of_the_serving_partition(
+    world: Any,
+) -> None:
+    pg, project, k = world
+    uid = _serve_box_cluster(pg, project, k[0], 'b2')
+
+    rows, page = await _page(project, BoxQuery(cluster_uid=str(uid)))
+
+    assert rows == [(k[0], 'b2')]
+    assert (page.total.n, page.total_rows.n) == (1, 1)
+    rows, _ = await _page(project, BoxQuery(cluster_uid=str(uuid.uuid4())))
+    assert rows == []
+
+
 @pytest.mark.asyncio
 async def test_a_box_state_selects_that_state_only(world: Any) -> None:
     _pg, project, k = world

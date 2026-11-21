@@ -145,8 +145,12 @@ class SumDelta(Base):
     state: Mapped[str | None]
     located: Mapped[bool | None]
     photo_key: Mapped[int | None] = mapped_column(BigInteger)
-    partition_id: Mapped[uuid.UUID | None]
-    run_id: Mapped[uuid.UUID | None]
+    partition_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey('cluster_partitions.id', ondelete='CASCADE')
+    )
+    run_id: Mapped[uuid.UUID | None] = mapped_column(
+        ForeignKey('near_dup_runs.id', ondelete='CASCADE')
+    )
     cluster_uid: Mapped[uuid.UUID | None]
     detector_class_name: Mapped[str | None]
     group_id: Mapped[uuid.UUID | None]
@@ -154,3 +158,122 @@ class SumDelta(Base):
     m: Mapped[list[int] | None] = mapped_column(ARRAY(Integer))
     conf_sum: Mapped[float | None] = mapped_column(DOUBLE_PRECISION)
     max_updated: Mapped[dt.datetime | None]
+
+
+Index(
+    'ix_sum_deltas_cluster',
+    SumDelta.partition_id,
+    SumDelta.cluster_uid,
+    SumDelta.kind,
+    postgresql_where=SumDelta.partition_id.is_not(None),
+)
+Index('ix_sum_deltas_run_id', SumDelta.run_id, postgresql_where=SumDelta.run_id.is_not(None))
+
+
+def _partition_key() -> Mapped[uuid.UUID]:
+    return mapped_column(ForeignKey('cluster_partitions.id', ondelete='CASCADE'), primary_key=True)
+
+
+class SumCluster(Base):
+    """Cluster sizes and label counts of a partition, by the detector's class (delta kind 7)."""
+
+    __tablename__ = 'sum_cluster'
+    __table_args__ = (
+        Index('ix_sum_cluster_project_id', 'project_id'),
+        Index('ix_sum_cluster_det', 'partition_id', 'detector_class_name', 'cluster_uid'),
+        {'postgresql_with': {'fillfactor': 50}},
+    )
+
+    partition_id: Mapped[uuid.UUID] = _partition_key()
+    project_id: Mapped[uuid.UUID] = project_column()
+    cluster_uid: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    detector_class_name: Mapped[str] = mapped_column(primary_key=True)
+    n_all: Mapped[int] = mapped_column(Integer)
+    n_live: Mapped[int] = mapped_column(Integer)
+    labelled_live: Mapped[int] = mapped_column(Integer)
+    validated_live: Mapped[int] = mapped_column(Integer)
+    max_updated_live: Mapped[dt.datetime | None]
+    conf_sum_live: Mapped[float] = mapped_column(DOUBLE_PRECISION)
+    conf_n_live: Mapped[int] = mapped_column(Integer)
+
+
+class SumClusterClass(Base):
+    """Live members of a cluster by effective class (delta kind 8)."""
+
+    __tablename__ = 'sum_cluster_class'
+    __table_args__ = (
+        Index('ix_sum_cluster_class_project_id', 'project_id'),
+        {'postgresql_with': {'fillfactor': 50}},
+    )
+
+    partition_id: Mapped[uuid.UUID] = _partition_key()
+    project_id: Mapped[uuid.UUID] = project_column()
+    cluster_uid: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    detector_class_name: Mapped[str] = mapped_column(primary_key=True)
+    class_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    n: Mapped[int] = mapped_column(Integer)
+
+
+class SumClusterReview(Base):
+    """Members of a cluster in each counted review tab (delta kind 9)."""
+
+    __tablename__ = 'sum_cluster_review'
+    __table_args__ = (
+        Index('ix_sum_cluster_review_project_id', 'project_id'),
+        {'postgresql_with': {'fillfactor': 50}},
+    )
+
+    partition_id: Mapped[uuid.UUID] = _partition_key()
+    project_id: Mapped[uuid.UUID] = project_column()
+    cluster_uid: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    detector_class_name: Mapped[str] = mapped_column(primary_key=True)
+    tab: Mapped[str] = mapped_column(primary_key=True)
+    n: Mapped[int] = mapped_column(Integer)
+
+
+class SumClusterDup(Base):
+    """Members of a cluster in each near-duplicate group of one run (delta kind 10)."""
+
+    __tablename__ = 'sum_cluster_dup'
+    __table_args__ = (
+        Index('ix_sum_cluster_dup_project_id', 'project_id'),
+        Index('ix_sum_cluster_dup_run_id', 'run_id'),
+        {'postgresql_with': {'fillfactor': 50}},
+    )
+
+    partition_id: Mapped[uuid.UUID] = _partition_key()
+    project_id: Mapped[uuid.UUID] = project_column()
+    cluster_uid: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    detector_class_name: Mapped[str] = mapped_column(primary_key=True)
+    run_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey('near_dup_runs.id', ondelete='CASCADE'), primary_key=True
+    )
+    group_id: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    n: Mapped[int] = mapped_column(Integer)
+
+
+class SumClusterCard(Base):
+    """One card row per cluster: the roll-up of the four summaries, written by the partition fill."""
+
+    __tablename__ = 'sum_cluster_card'
+    __table_args__ = (
+        Index('ix_sum_cluster_card_project_id', 'project_id'),
+        {'postgresql_with': {'fillfactor': 50}},
+    )
+
+    partition_id: Mapped[uuid.UUID] = _partition_key()
+    project_id: Mapped[uuid.UUID] = project_column()
+    cluster_uid: Mapped[uuid.UUID] = mapped_column(primary_key=True)
+    n_all: Mapped[int] = mapped_column(Integer)
+    n_live: Mapped[int] = mapped_column(Integer)
+    labelled_live: Mapped[int] = mapped_column(Integer)
+    validated_live: Mapped[int] = mapped_column(Integer)
+    max_updated_live: Mapped[dt.datetime | None]
+    conf_sum_live: Mapped[float] = mapped_column(DOUBLE_PRECISION)
+    conf_n_live: Mapped[int] = mapped_column(Integer)
+    needs_review: Mapped[int] = mapped_column(Integer)
+    review_n: Mapped[list[int]] = mapped_column(ARRAY(Integer))
+    top_class_ids: Mapped[list[int]] = mapped_column(ARRAY(Integer))
+    top_class_n: Mapped[list[int]] = mapped_column(ARRAY(Integer))
+    top_det: Mapped[str]
+    dup_groups: Mapped[int] = mapped_column(Integer)
