@@ -355,3 +355,69 @@ def test_an_imported_proposed_box_stays_out_of_the_region_queue(imported: _Impor
 
     [row] = asyncio.run(polled())
     assert row.boxes == []
+
+
+def _newer_import(w: _Imported) -> Any:
+    """A second import of the same project: its row, and the little of its context the writer reads."""
+    with psycopg.connect(w.pg.conninfo('super'), autocommit=True) as conn:
+        newer = scalar(
+            conn,
+            'INSERT INTO dataset_imports (project_id, source_key, format, mapping, options) '
+            "VALUES (%s, 'src2', 'yolo', '[]', '{}') RETURNING id",
+            (w.project,),
+        )
+    ctx = SimpleNamespace(**vars(w.ctx))
+    ctx.import_id, ctx.writer, ctx.operation_id = str(newer), f'import:{newer}', None
+    return ctx
+
+
+@pytest.mark.usefixtures('bound_async_engine')
+def test_a_newer_import_removes_an_item_by_a_claim_and_its_undo_puts_it_back(
+    imported: _Imported,
+) -> None:
+    """Ruling 6: the reconcile of a newer import writes an exclusion under its own operation and
+    deletes nothing of the earlier import; the undo of the newer import withdraws it."""
+    from src.services.curation.dataset_import import reconcile, undo
+
+    _import_labels(imported, 0, 1)
+    newer = _newer_import(imported)
+    asyncio.run(
+        write_image(
+            newer,
+            imported.entry,
+            'labeled',
+            imported.images[1],
+            classes={},
+            regions={},
+            merge_plan=None,
+        )
+    )
+
+    gone = asyncio.run(
+        reconcile.remove_dropped(newer, [{'crop_id': imported.crops[1], 'action': 'reconciled'}])
+    )
+
+    assert gone == 1
+    excluded, validated = imported.scalar(
+        'SELECT excluded, class_validated FROM item_state WHERE item_key = %s', imported.items[1]
+    )
+    assert (excluded, validated) == (True, False)
+    assert imported.state(0)[:3] == (0, 'external_label', True)  # the other item is untouched
+    # the earlier import's claim is still live, the exclusion is the newer import's
+    live = imported.scalar(
+        "SELECT count(*) FILTER (WHERE actor = %s AND kind = 'class_set'), "
+        "count(*) FILTER (WHERE actor = %s AND kind = 'excluded' AND op_id = %s) "
+        'FROM claims WHERE photo_key = (SELECT photo_key FROM items WHERE item_key = %s)',
+        imported.ctx.writer,
+        newer.writer,
+        uuid.UUID(newer.import_id),
+        imported.items[1],
+    )
+    assert live == (1, 1)
+
+    report = asyncio.run(undo.undo_record(newer.import_id))
+
+    assert report.items_reinstated == 1
+    assert imported.scalar(
+        'SELECT excluded, class_validated FROM item_state WHERE item_key = %s', imported.items[1]
+    ) == (False, True)

@@ -90,6 +90,7 @@ def plain(seen: Seen) -> dict[str, Any]:
         'class_source': state.class_source,
         'label_source': state.label_source,
         'test_holdout': state.holdout,
+        'excluded': state.excluded,
         'import_ids': list(state.import_ids),
         'locked': state.label_locked or state.geometry_locked,
         'detector_bbox_norm': seen.view.machine_bbox,

@@ -18,6 +18,7 @@ from src.domain.claim_payloads import (
     ClassProfile,
     ClassSet,
     CombineConflict,
+    Excluded,
     ItemDrawn,
     Origin,
     RegionStatusSet,
@@ -29,6 +30,11 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
     from src.domain.claim_payloads import Box4
+
+IMPORT_DROPPED_REASON = 'import_dropped'
+"""The reason of an ``excluded`` claim by an import: a newer dataset version no longer has the
+item an earlier import wrote. Not ``not_an_object``, a person's soft delete that also locks the
+geometry."""
 
 
 def _import_class_set(
@@ -98,6 +104,22 @@ def import_item(
             class_id_hint=class_id_hint,
             op_id=op_id,
         ),
+    ]
+
+
+def import_dropped(view: ItemView, *, import_id: str, op_id: str) -> list[ClaimDraft]:
+    """A newer dataset version no longer has this item of an earlier import: an exclusion under
+    the NEW import's operation. The earlier import's claims and rows stay untouched; a person's
+    claim outranks it (B2) and the undo of the newer import withdraws it, so the item folds back."""
+    return [
+        human_draft(
+            ClaimKind.EXCLUDED,
+            view,
+            Excluded(reason=IMPORT_DROPPED_REASON),
+            op_id=op_id,
+            actor_kind=ActorKind.IMPORT,
+            actor=f'import:{import_id}',
+        )
     ]
 
 

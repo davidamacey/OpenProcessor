@@ -6,7 +6,8 @@ operation on the page's items are withdrawn (one ``withdraw`` per claim, through
 ``write_chunk`` every act uses), the rows carrying the import's id are deleted, and the photos are
 attached again with no found objects, which folds every item and deletes the ones that kept
 neither a detection nor a live asserting claim. An item a person claimed therefore stays, with
-the person's class; an item only the import made is gone. A dead job resumes with the same call:
+the person's class; an item only the import made is gone. The exclusions the import's reconcile
+wrote are among the withdrawn claims: the items of an earlier import fold back. A dead job resumes with the same call:
 every step finds only what is left. The photos themselves stay in the library.
 
 A dry run runs the same pages in ONE transaction and rolls it back, so the counts are what the
@@ -28,6 +29,7 @@ from src.db.repos.photo_provenance import delete_import_provenance, import_prove
 from src.db.repos.photos import lock_photos
 from src.db.session import async_session_factory, project_tx
 from src.domain.claim_builders import LiveOperation, withdraw_operation
+from src.domain.claim_builders_import import IMPORT_DROPPED_REASON
 from src.domain.claim_kinds import ClaimKind
 from src.domain.label_ops import UndoOutcome, live_claims_of, undo_outcome
 from src.services.classes.registry import get_class_registry
@@ -88,6 +90,12 @@ def _withdrawer(import_id: str, report: UndoReport) -> Any:
         if outcome is UndoOutcome.RESTORED:
             report.items_restored += 1
             report.class_labels_removed += sum(1 for c in live if c.kind is ClaimKind.CLASS_SET)
+            # the removals of this import's reconcile: the items an earlier import wrote come back
+            report.items_reinstated += any(
+                c.kind is ClaimKind.EXCLUDED
+                and getattr(c.payload, 'reason', None) == IMPORT_DROPPED_REASON
+                for c in live
+            )
         elif outcome is not UndoOutcome.ALREADY_UNDONE:
             report.items_kept_human_edited += 1
             report.sample('kept_human_edited', seen.view.crop_id)

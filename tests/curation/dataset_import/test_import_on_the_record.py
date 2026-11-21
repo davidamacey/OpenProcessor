@@ -206,6 +206,7 @@ def test_an_item_with_a_locked_class_or_a_locked_box_is_locked_for_the_merge(
         class_source='human',
         label_source='human',
         holdout=True,
+        excluded=False,
         import_ids=('i1',),
         label_locked=label_locked,
         geometry_locked=geometry_locked,

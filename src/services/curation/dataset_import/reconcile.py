@@ -2,29 +2,24 @@
 
 An image never carries two versions' labels: an item an earlier import wrote and this version no
 longer has is removed, unless a person (or a holdout freeze) has touched it since. On the record
-the removal is the undo of that item's import part: the import actors' live claims on it are
-withdrawn, the rows carrying the earlier imports' ids are deleted, and the photo is attached
-again, which deletes the item when nothing else holds it. Each step re-reads the item under its
-lock, so a claim a person wrote after the decision keeps the item.
+the removal is one ``excluded`` claim (``import_dropped``) by the NEW import under its own
+operation. The earlier import's claims and rows are not touched, so the undo of the newer import,
+which withdraws its own claims, brings the item back (15a section 3.5). Each step re-reads the item
+under its lock, so a claim a person wrote after the decision keeps the item.
 """
 
 from __future__ import annotations
 
-import uuid
 from typing import TYPE_CHECKING, Any
 
-from src.config.project_context import current_project_key
-from src.db.repos.import_rows import delete_import_rows
 from src.db.repos.items import item_keys_by_crop_id, photo_keys_of_items
 from src.db.repos.photos import lock_photos
 from src.db.session import async_session_factory, project_tx
-from src.domain.claim_builders import LiveOperation, withdraw_operation
-from src.domain.claim_kinds import ActorKind, ClaimKind
+from src.domain.claim_builders_import import import_dropped
 from src.domain.ingest_class_sources import LABEL_IMPORT_CLASS_SOURCE
 from src.services.config_store.bound_project import bound_project_id
 from src.services.curation.dataset_import.item_labels import match_existing
-from src.services.curation.dataset_import.record_write import plain
-from src.services.record.attach import attach
+from src.services.curation.dataset_import.record_write import ensure_operation, plain
 from src.services.record.context import fold_context
 from src.services.record.human import Act, write_chunk
 
@@ -40,7 +35,8 @@ ACTION = 'reconciled'
 
 def reconcilable(item: dict[str, Any], import_id: str) -> bool:
     """An item only earlier imports wrote, and nothing since has touched: its class is an
-    import's, no person labelled it, and it is not in the holdout."""
+    import's, no person labelled it, it is not excluded and not in the holdout. An item this
+    import already removed names this import in ``import_ids`` and so is not reconcilable again."""
     ids = item.get('import_ids') or []
     return (
         bool(ids)
@@ -48,6 +44,7 @@ def reconcilable(item: dict[str, Any], import_id: str) -> bool:
         and item.get('class_source') == LABEL_IMPORT_CLASS_SOURCE
         and 'human' not in str(item.get('label_source') or '')
         and not item.get('test_holdout')
+        and not item.get('excluded')
     )
 
 
@@ -60,10 +57,9 @@ async def dropped_entries(
     image_id: str,
     prior: dict[str, Any] | None,
 ) -> list[dict[str, Any]]:
-    """Ledger entries (``{crop_id, action, import_ids}``) for every item this version drops. A
-    box the dataset still has, even one mapped to ``skip``, keeps its item; so does a frame with
-    no label file (it says nothing). Entries a crashed earlier attempt already recorded are
-    carried over."""
+    """Ledger entries (``{crop_id, action}``) for every item this version drops. A box the dataset
+    still has, even one mapped to ``skip``, keeps its item; so does a frame with no label file (it
+    says nothing). Entries a crashed earlier attempt already recorded are carried over."""
     carried = [i for i in (prior or {}).get('items') or [] if i.get('action') == ACTION]
     if entry.label_state == 'unlabeled':
         return carried
@@ -75,11 +71,7 @@ async def dropped_entries(
     )
     have = {i['crop_id'] for i in carried}
     full = [
-        {
-            'crop_id': str(d['crop_id']),
-            'action': ACTION,
-            'import_ids': list(d.get('import_ids') or []),
-        }
+        {'crop_id': str(d['crop_id']), 'action': ACTION}
         for d in existing
         if str(d['crop_id']) not in kept
         and str(d['crop_id']) not in have
@@ -88,63 +80,45 @@ async def dropped_entries(
     return [*carried, *full]
 
 
-def _withdrawer(import_id: str, removed: set[str]) -> Any:
+def _remover(import_id: str, removed: set[str]) -> Any:
+    """The builder of the removal: an item still reconcilable on the fresh record gets the
+    exclusion; one this import already excluded (a redone image) is counted and left as it is."""
+
     def build(seen: Seen) -> Act:
-        if not reconcilable(plain(seen), import_id):
+        item = plain(seen)
+        if import_id in item['import_ids'] and item['excluded']:
+            removed.add(seen.view.crop_id)
             return Act()
-        claims = seen.inputs.claims
-        withdrawn = {c.withdraws_claim_id for c in claims if c.kind is ClaimKind.WITHDRAW}
-        live = [
-            c
-            for c in claims
-            if c.kind is not ClaimKind.WITHDRAW
-            and c.claim_id not in withdrawn
-            and c.actor_kind is not ActorKind.HUMAN
-        ]
+        if not reconcilable(item, import_id):
+            return Act()
         removed.add(seen.view.crop_id)
-        if not live:
-            return Act()
-        operation = LiveOperation(import_id, '', tuple(c.claim_id for c in live))
-        return Act(claims=withdraw_operation(seen.view, operation, op_id=import_id))
+        return Act(claims=import_dropped(seen.view, import_id=import_id, op_id=import_id))
 
     return build
 
 
 async def remove_dropped(ctx: ImportContext, dropped: list[dict[str, Any]]) -> int:
-    """Remove the dropped items that are still reconcilable on the fresh record; returns how many
-    are gone. One transaction for the image's items."""
+    """Exclude the dropped items that are still reconcilable on the fresh record; returns how many
+    are removed. One transaction for the image's items."""
     if not dropped:
         return 0
+    await ensure_operation(ctx)
     project = await bound_project_id()
+    removed: set[str] = set()
     async with async_session_factory()() as session, project_tx(session, project):
         keys = await item_keys_by_crop_id(session, project, [d['crop_id'] for d in dropped])
         if not keys:
             return 0
-        photos = await photo_keys_of_items(session, keys.values())
-        await lock_photos(session, photos)
-        context = await fold_context(session, project)
-        removed: set[str] = set()
+        await lock_photos(session, await photo_keys_of_items(session, keys.values()))
         await write_chunk(
             session,
             project,
             list(keys.values()),
-            _withdrawer(ctx.import_id, removed),
-            context=context,
+            _remover(ctx.import_id, removed),
+            context=await fold_context(session, project),
             ranked=True,
         )
-        earlier = _earlier_imports(dropped, removed)
-        wanted = [keys[c] for c in removed if c in keys]
-        for import_id in earlier:
-            await delete_import_rows(session, import_id, wanted)
-        attached = await attach(
-            session, project, photos, {}, context, lock_key=current_project_key()
-        )
-    return len(attached.deleted)
-
-
-def _earlier_imports(dropped: list[dict[str, Any]], removed: set[str]) -> list[uuid.UUID]:
-    ids = {i for d in dropped if d['crop_id'] in removed for i in d.get('import_ids') or []}
-    return sorted(uuid.UUID(str(i)) for i in ids)
+    return len(removed)
 
 
 __all__ = ['ACTION', 'dropped_entries', 'reconcilable', 'remove_dropped']
