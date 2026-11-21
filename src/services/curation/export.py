@@ -297,7 +297,6 @@ class GenericYoloExportService:
             names=names,
             labels_root=labels_root,
             images_root=images_root,
-            config=self.config,
             copy_images=copy_images,
         )
         negatives_written = 0
@@ -557,7 +556,6 @@ class GenericYoloExportService:
             planned,
             labels_root=labels_root,
             images_root=images_root,
-            config=self.config,
             split_counts=written.counts,
             test_stems=written.test_stems,
             image_jobs=written.image_jobs,

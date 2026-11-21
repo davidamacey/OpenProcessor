@@ -1,35 +1,46 @@
-"""A project with items, vectors in its item and box spaces and a box on each item.
+"""A project of ``ROWS`` items, vectors in its item and box spaces and a box on each item.
 
-Shared by the vector search and vector stream tests: ``search_world`` is a fixture of both (they list this
-module in ``pytest_plugins``, which registers it for the whole session, so the fixture must not be
-named ``world``: it would replace the ``world`` of ``_records_world`` in every other db test). The vector tables are made for real, a vector is stored for every item
-but every fifth, and the tables are analysed so a plan is the one a project of that size gets.
+Shared by the vector search, vector stream and near-duplicate plan tests: ``search_world`` is a fixture of
+all of them (they list this module in ``pytest_plugins``, which registers it for the whole session, so
+the fixture must not be named ``world``: it would replace the ``world`` of ``_records_world`` in every
+other db test). It is built once per module (a test module must not list ``pg_registry``: that fixture
+truncates the projects before every test). The vector tables are made for real, a vector is stored for
+every item but every fifth, another project's items sit beside them, and the tables are analysed, so a
+plan is the one a project of that size gets; no planner setting is changed.
 """
 
 from __future__ import annotations
 
 import asyncio
 import uuid
+from contextlib import contextmanager
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _item_read_support import PlanSession, seed_items
+from _item_read_support import PlanSession, new_project as new_project_row, seed_items
+from _plan_seed import photos_only
+from sqlalchemy.orm import Session
 
+from src.db import engine as db_engine
 from src.db.repos.embedding_spaces import SpaceRow, list_spaces
 from src.domain.embedding_spaces import Target
+from src.services.embedding_spaces.catalog import sync_catalog
 from src.services.projects import lifecycle
 from src.services.projects.records import record_from_row
 from src.services.projects.store import run_repo
 
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Coroutine
+    from collections.abc import Callable, Coroutine, Iterator
 
     from fixtures.postgres import PgDatabase
 
-ROWS = 2000
+ROWS = 100_000
+NEIGHBOUR_ROWS = 50_000
+NEIGHBOUR_PHOTOS = 250_000
+POOL = 1000
 
 
 @dataclass
@@ -38,6 +49,26 @@ class World:
     item_space: SpaceRow
     box_space: SpaceRow
     dim: int
+
+
+@contextmanager
+def service_env(pg: PgDatabase) -> Iterator[None]:
+    """What ``pg_env`` and ``bound_async_engine`` give a test, for a fixture that lives longer than one
+    test: the settings of ``pg`` and a bound ``NullPool`` engine, with the spaces catalog synced."""
+    with pytest.MonkeyPatch.context() as patch:
+        for name, value in pg.environ().items():
+            patch.setenv(name, value)
+        engine = db_engine.new_task_async_engine('op-test')
+        try:
+            with db_engine.bind_async_engine(engine):
+                with Session(pg.engine('app')) as session:
+                    sync_catalog(session)
+                yield
+        finally:
+            engine.sync_engine.dispose()
+            for cached in list(db_engine._engines.values()):  # test-only cache reset
+                (cached.sync_engine if hasattr(cached, 'sync_engine') else cached).dispose()
+            db_engine._engines.clear()
 
 
 def new_project() -> uuid.UUID:
@@ -61,14 +92,24 @@ def _space(project: uuid.UUID, target: Target) -> SpaceRow:
     return asyncio.run(_read())
 
 
-def _fill_vectors(conn: psycopg.Connection[Any], space: SpaceRow, source: str, key: str) -> None:
-    """One random vector per subject; the ``WHERE`` keeps the subquery correlated, so it is drawn per row."""
+def fill_vectors(conn: psycopg.Connection[Any], space: SpaceRow, source: str, key: str) -> None:
+    """One vector per subject of ``source``, each the sum of two of ``POOL`` random vectors (the pair
+    is picked by the key), so a hundred thousand distinct vectors cost two joins, not a random
+    number per dimension per row."""
+    dim = int(space.dim)
+    conn.execute('DROP TABLE IF EXISTS vector_pool')
+    conn.execute(
+        'CREATE TEMP TABLE vector_pool AS SELECT g AS i, CAST(array(SELECT random()::real '
+        f'FROM generate_series(1, {dim}) WHERE g IS NOT NULL) AS vector({dim})) AS v '
+        f'FROM generate_series(0, {POOL - 1}) g'
+    )
     conn.execute(
         f'INSERT INTO {space.vector_table} (subject_key, project_id, input_rev, embedding) '
-        f'SELECT {key}, x.project_id, 0, CAST(CAST(array(SELECT random()::real '
-        f'FROM generate_series(1, {int(space.dim)}) WHERE x.project_id IS NOT NULL) AS vector({int(space.dim)})) '
-        f'AS halfvec({int(space.dim)})) FROM {source} x'
+        f'SELECT {key}, x.project_id, 0, CAST(a.v + b.v AS halfvec({dim})) FROM {source} x '
+        f'JOIN vector_pool a ON a.i = {key} % {POOL} '
+        f'JOIN vector_pool b ON b.i = ({key} / {POOL}) % {POOL}'
     )
+    conn.execute('DROP TABLE vector_pool')
 
 
 def _seed_boxes(conn: psycopg.Connection[Any], project: uuid.UUID) -> None:
@@ -96,23 +137,28 @@ def _seed_boxes(conn: psycopg.Connection[Any], project: uuid.UUID) -> None:
     )
 
 
-@pytest.fixture
+@pytest.fixture(scope='module')
 def search_world(pg: PgDatabase) -> World:
-    """A project with ``ROWS`` items, a vector for every item but every fifth, and a box vector for each."""
-    project = new_project()
-    item_space, box_space = _space(project, Target.ITEM), _space(project, Target.BOX)
+    """A project with ``ROWS`` items, a vector for every item but every fifth, and a box vector for
+    each; ``NEIGHBOUR_ROWS`` items of another project sit in the same tables."""
+    with service_env(pg):
+        project = new_project()
+        item_space, box_space = _space(project, Target.ITEM), _space(project, Target.BOX)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         seed_items(conn, project, ROWS)
-        _fill_vectors(
+        neighbour = new_project_row(conn)
+        seed_items(conn, neighbour, NEIGHBOUR_ROWS)
+        photos_only(conn, neighbour, NEIGHBOUR_PHOTOS)
+        fill_vectors(
             conn, item_space, '(SELECT * FROM item_state WHERE item_key % 5 <> 0)', 'x.item_key'
         )
         _seed_boxes(conn, project)
-        _fill_vectors(
+        fill_vectors(
             conn, box_space, '(SELECT * FROM box_state WHERE box_key % 5 <> 0)', 'x.box_key'
         )
         for space in (item_space, box_space):
             conn.execute(f'ANALYZE {space.vector_table}')
-        for table in ('item_state', 'items', 'box_state'):
+        for table in ('photos', 'item_state', 'items', 'box_state', 'region_boxes'):
             conn.execute(f'ANALYZE {table}')
     return World(project, item_space, box_space, item_space.dim)
 
@@ -167,15 +213,10 @@ def _bare(table: str) -> str:
 
 
 def _plan_run(
-    pg: PgDatabase,
-    call: Callable[[_Session], Coroutine[Any, Any, Any]],
-    *,
-    settings: tuple[str, ...] = ('enable_seqscan = off',),
+    pg: PgDatabase, call: Callable[[_Session], Coroutine[Any, Any, Any]]
 ) -> tuple[Any, list[str]]:
-    """Run ``call`` on a session that EXPLAINs every statement; the planner settings are the test's."""
+    """Run ``call`` on a session that EXPLAINs every statement; the planner is left as it is."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        for setting in settings:
-            conn.execute(f'SET {setting}')
         session = _Session(conn)
         result = asyncio.run(call(session))
         return result, session.plans

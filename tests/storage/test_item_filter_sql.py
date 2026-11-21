@@ -213,7 +213,9 @@ def test_a_gap_state_counts_only_while_the_item_has_no_vector() -> None:
     sql = _build(embedding_state=['failed', 'deferred'])
     assert sql.params == {'flt0': ITEM_SPACE}
     assert "g.reason = 'failed'" in sql.where
-    assert sql.where.count('NOT EXISTS (SELECT 1 FROM vec.v7_i_pe_item_v1') == 2
+    probe = '(SELECT 1 FROM vec.v7_i_pe_item_v1 v WHERE v.subject_key = s.item_key) IS NULL'
+    assert sql.where.count(probe) == 2  # a probe by key, never an EXISTS the planner can hash
+    assert 'EXISTS' not in sql.where
     assert 'g.space_id = CAST(:flt0 AS uuid)' in sql.where
 
 

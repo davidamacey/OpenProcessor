@@ -35,7 +35,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
     from pathlib import Path
 
-    from src.config import CurationConfig
     from src.services.classes.registry import RegistryDoc
     from src.services.curation.export_images import _ExportImage
 
@@ -182,7 +181,6 @@ def write_image_labels(
     names: list[str],
     labels_root: Path,
     images_root: Path,
-    config: CurationConfig,
     copy_images: bool,
 ) -> WrittenLabels:
     """One label file per image under ``labels_root/<split>``; plans the pixel copies."""
@@ -206,7 +204,7 @@ def write_image_labels(
                 written.holdout_item_ids.append(obj.item_id)
 
         if copy_images:
-            src_path = _resolve_source_path(image.image_path, config)
+            src_path = _resolve_source_path(image.image_path)
             if src_path is not None:
                 ext = src_path.suffix or '.jpg'
                 dest = images_root / split / f'{stem}{ext}'

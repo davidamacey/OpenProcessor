@@ -16,6 +16,8 @@ from typing import Any
 
 import psycopg
 import pytest
+from _plan_seed import NEIGHBOUR_PHOTOS, boxes, detections_and_results, library, neighbour
+from _research_seed import make_project
 from _storage_seed import analyser, detection, item, photo
 from fixtures.job_rows import insert_row
 from psycopg.types.json import Jsonb
@@ -200,36 +202,77 @@ async def test_a_worker_write_keeps_the_persons_box_and_grows_the_revision(seede
     assert after['box_seq'] >= before['box_seq']
 
 
+POLL_LARGE_TABLES = (
+    'photos',
+    'items',
+    'item_state',
+    'item_region_results',
+    'detections',
+    'region_boxes',
+    'job_items',
+)
+"""The tables that hold a row per item or a batch of them. ``project_classes`` (a project's classes)
+and ``jobs`` (its job history) hold a handful of rows, so a sequential scan of one is the right plan."""
+POLL_JOB_ITEMS_EVERY = 5
+FINISHED_JOBS = 300
+
+
+@pytest.fixture(scope='module')
+def poll_project(pg: Any) -> uuid.UUID:
+    """A project at the size a library holds with a backlog of pending region results, a box on each
+    item, a running assist job holding a fifth of the items and the project's finished jobs, another
+    project's rows beside them; analysed, no planner option set."""
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        project = make_project(conn, f'poll-{uuid.uuid4().hex[:8]}')
+        library(conn, project)
+        det = detections_and_results(conn, project)
+        neighbour(conn, results=True, photos=NEIGHBOUR_PHOTOS)
+        boxes(conn, project, det)
+        conn.execute(
+            'INSERT INTO jobs (project_id, kind, queue, status, max_queue_wait, requested_by, '
+            "started_at, finished_at) SELECT %s, CASE WHEN n %% 3 = 0 THEN 'assist_run' ELSE 'noop' END, "
+            "'jobs', 'completed', interval '1 hour', 'test', now() - n * interval '1 hour', now() "
+            'FROM generate_series(1, %s) n',
+            (project, FINISHED_JOBS),
+        )
+    job = insert_row(pg, project, 'running', 'assist_run', started_at=dt.datetime.now(dt.UTC))
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            'INSERT INTO job_items (job_id, position, item_id) SELECT %s, row_number() OVER (ORDER BY '
+            "item_key), replace(crop_id::text, '-', '') FROM items WHERE project_id = %s "
+            'AND item_key %% %s = 0',
+            (job, project, POLL_JOB_ITEMS_EVERY),
+        )
+        conn.execute('ANALYZE')
+    return project
+
+
 @pytest.mark.parametrize('parents', [(), ('car',)])
-def test_the_worker_poll_reads_the_pending_index(seeded: Any, parents: tuple[str, ...]) -> None:
+def test_the_worker_poll_reads_the_pending_index(
+    pg: Any, poll_project: uuid.UUID, parents: tuple[str, ...]
+) -> None:
     """The poll (15b row 49) reads ``ix_item_region_results_pending`` in key order and the stored
-    boxes by ``uq_region_boxes_item_box``; no sequential scan (``ANALYZE`` first, as the gate does
-    at the chapter's size)."""
-    pg, project, _photo, _item, _det = seeded
-    statement = pending_region_statement(project, limit=64, busy=['0' * 32], parent_classes=parents)
+    boxes by ``uq_region_boxes_item_box``; no sequential scan of a table that holds a project's rows
+    (the plan of a project at library size, ``ANALYZE`` run, no planner option set)."""
+    statement = pending_region_statement(
+        poll_project, limit=64, busy=['0' * 32], parent_classes=parents
+    )
     compiled = statement.compile(
         dialect=postgresql.psycopg.dialect(), compile_kwargs={'render_postcompile': True}
     )
-    # an assist run holds many items: with one row per job the primary key (job_id, position) and
-    # the unique (job_id, item_id) cost the same and the planner may take either
-    job = insert_row(pg, project, 'running', 'assist_run', started_at=dt.datetime.now(dt.UTC))
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
-        conn.execute(
-            'INSERT INTO job_items (job_id, position, item_id) '
-            'SELECT %s, n, md5(n::text) FROM generate_series(0, 4999) AS n',
-            (job,),
-        )
-        conn.execute('ANALYZE')
-        conn.execute('SET enable_seqscan = off')
         rows = conn.execute('EXPLAIN ' + str(compiled), compiled.params).fetchall()
     plan = '\n'.join(r[0] for r in rows)
     assert 'ix_item_region_results_pending' in plan, plan
     assert 'uq_region_boxes_item_box' in plan, plan
-    assert 'ix_jobs_project_recent' in plan, plan  # the project's assist jobs ...
-    assert 'uq_job_items_job_id_item_id' in plan, plan  # ... and the item in one of them
-    assert 'Seq Scan' not in plan, plan
+    # the item's job by the unique (job_id, item_id) key (an assist job holds a fifth of the items, so
+    # the planner reads the job of an item through it), the job itself by its primary key
+    assert 'uq_job_items_job_id_item_id' in plan, plan
+    assert 'pk_jobs' in plan, plan
+    for table in POLL_LARGE_TABLES:
+        assert f'Seq Scan on {table}' not in plan, plan
 
 
 @pytest.mark.asyncio

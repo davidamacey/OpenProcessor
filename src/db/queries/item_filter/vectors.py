@@ -34,18 +34,23 @@ def clauses(f: ItemFilter, scope: FilterScope, b: Binder) -> list[str]:
         msg = f'unknown embedding_state {unknown[0]!r}'
         raise ValueError(msg)
     table = checked_table(scope.item_vector_table)
-    has = f'EXISTS (SELECT 1 FROM {table} v WHERE v.subject_key = s.item_key)'  # nosec B608 - table checked by checked_table
     wanted = set(f.embedding_state)
     if wanted == {EMBEDDED}:
-        return [has]
-    gap = (
-        'SELECT 1 FROM vector_gaps g '  # nosec B608 - the space id is a bound parameter, no input in the text
-        f'WHERE g.space_id = {b.bind(scope.item_space_id, cast="uuid")} AND g.subject_key = s.item_key'
-    )
+        return [f'EXISTS (SELECT 1 FROM {table} v WHERE v.subject_key = s.item_key)']  # nosec B608 - table checked by checked_table
+    # Several states are an OR. PostgreSQL turns an EXISTS under an OR into a hashed subplan that reads
+    # the whole vector table (or the space's whole gap list) once per query; a correlated scalar
+    # subquery cannot be hashed, so each candidate row probes the table's primary key instead.
+    has = f'(SELECT 1 FROM {table} v WHERE v.subject_key = s.item_key)'  # nosec B608 - table checked by checked_table
+    space = b.bind(scope.item_space_id, cast='uuid')
+
+    def gap(reason: str | None = None) -> str:
+        wanted_reason = '' if reason is None else f" AND g.reason = '{reason}'"  # a module constant
+        return f'(SELECT 1 FROM vector_gaps g WHERE g.space_id = {space} AND g.subject_key = s.item_key{wanted_reason})'  # nosec B608 - the space id is a bound parameter, no input in the text
+
     branches = {
-        EMBEDDED: has,
-        DEFERRED: f'(NOT {has} AND NOT EXISTS ({gap}))',
-        NOT_SELECTED: f"(NOT {has} AND EXISTS ({gap} AND g.reason = 'not_selected'))",
-        FAILED: f"(NOT {has} AND EXISTS ({gap} AND g.reason = 'failed'))",
+        EMBEDDED: f'{has} IS NOT NULL',
+        DEFERRED: f'({has} IS NULL AND {gap()} IS NULL)',
+        NOT_SELECTED: f'({has} IS NULL AND {gap(NOT_SELECTED)} IS NOT NULL)',
+        FAILED: f'({has} IS NULL AND {gap(FAILED)} IS NOT NULL)',
     }
     return ['(' + ' OR '.join(branches[s] for s in _STATES if s in wanted) + ')']

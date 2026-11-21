@@ -13,6 +13,7 @@ from PIL import Image
 
 from curation.export_fakes import make_region_item, single_class_service
 from curation.open_vocab_fixtures import install_cutting_engine
+from src.clients.photo_path import file_key
 from src.config.region_state import RegionStatus
 from src.services.curation.export_models import SingleClassExportProfile
 from src.services.curation.export_single_class_rows import ImageMode, RowCollector
@@ -125,11 +126,10 @@ async def test_item_crop_mode_reprojects_the_region_into_the_parent_crop(tmp_pat
 
 @pytest.mark.asyncio
 async def test_item_crop_mode_crops_the_written_image(tmp_path, monkeypatch, photo_front):
-    source_root = photo_front.root
     install_cutting_engine(tmp_path, monkeypatch)
     buf = io.BytesIO()
     Image.new('RGB', (400, 400), (10, 20, 30)).save(buf, format='JPEG')
-    photo_front.put('0.jpg', buf.getvalue())
+    photo = file_key(photo_front.put('0.jpg', buf.getvalue()))
 
     parent = [0.0, 0.0, 0.5, 0.25]  # 200x100 px of the 400x400 source
     docs = [
@@ -137,10 +137,11 @@ async def test_item_crop_mode_crops_the_written_image(tmp_path, monkeypatch, pho
             **make_region_item(0, RegionStatus.DETECTED, region_bbox=[0.1, 0.05, 0.2, 0.1]),
             'bbox_norm': parent,
             'image_id': 'ab' * 16,
+            'image_path': photo,
         }
     ]
     profile = SingleClassExportProfile(box_source='region')
-    service = single_class_service(tmp_path, docs, profile, source_root=source_root)
+    service = single_class_service(tmp_path, docs, profile)
 
     result = await service.export(
         image_mode='item_crop', empty_bg_ratio=0.0, img_max_side=640, copy_images=True

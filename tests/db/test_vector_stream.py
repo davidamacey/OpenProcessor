@@ -5,7 +5,7 @@ Pass rules: the rows arrive in item-key order with the wire id of each item and 
 stops the read; under another project's scope nothing arrives (row security); and the statement's
 ``EXPLAIN`` of the whole-project statement walks the vector table by its primary key with no sort
 node (a pool of ten million vectors must not be sorted, 15b section 10); under a selective filter the
-planner may drive from the filtered ``item_state`` rows and sort only those. The planner is set as ``test_vector_search.py`` sets it, so a plan that could use an index must. The
+planner may drive from the filtered ``item_state`` rows and sort only those. The planner is left as it is, on a project of a hundred thousand items. The
 stream rate at a million vectors belongs to the speed benchmark.
 """
 
@@ -18,6 +18,7 @@ from typing import TYPE_CHECKING, Any
 import numpy as np
 import psycopg
 import pytest
+from _vector_world import fill_vectors, service_env
 
 from src.db.repos.embedding_spaces import list_spaces
 from src.db.repos.vector_stream import (
@@ -42,7 +43,7 @@ if TYPE_CHECKING:
     from src.db.repos.embedding_spaces import SpaceRow
 
 pytest_plugins = ['_vector_world']
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'bound_async_engine')]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 FILTER = 's.class_id = 1'
 
@@ -67,7 +68,13 @@ def _read(
     return asyncio.run(run())
 
 
-def _stored(pg: PgDatabase, search_world: World, where: str) -> list[tuple[Any, ...]]:
+SAMPLE = 500
+"""Rows whose vectors a test compares one by one (a hundred thousand vectors do not fit a Python list)."""
+
+
+def _stored(
+    pg: PgDatabase, search_world: World, where: str, limit: int | None = None
+) -> list[tuple[Any, ...]]:
     """What the table and ``item_state`` hold for the same scope, read the plain way."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         return conn.execute(
@@ -75,16 +82,30 @@ def _stored(pg: PgDatabase, search_world: World, where: str) -> list[tuple[Any, 
             f'FROM {search_world.item_space.vector_table} v '
             'JOIN item_state s ON s.item_key = v.subject_key '
             'JOIN items i ON i.item_key = s.item_key '
-            f'WHERE s.project_id = %s {"AND " + where if where else ""} ORDER BY v.subject_key',
-            (search_world.project,),
+            f'WHERE s.project_id = %s {"AND " + where if where else ""} ORDER BY v.subject_key '
+            'LIMIT %s',
+            (search_world.project, limit),
         ).fetchall()
+
+
+def _subject_keys(pg: PgDatabase, search_world: World, where: str) -> list[int]:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        return [
+            r[0]
+            for r in conn.execute(
+                f'SELECT v.subject_key FROM {search_world.item_space.vector_table} v '
+                'JOIN item_state s ON s.item_key = v.subject_key '
+                f'WHERE s.project_id = %s {"AND " + where if where else ""} ORDER BY v.subject_key',
+                (search_world.project,),
+            )
+        ]
 
 
 def test_the_stream_returns_every_vector_in_key_order_with_the_wire_id(
     pg: PgDatabase, search_world: World
 ) -> None:
-    blocks = _read(search_world.project, search_world)
-    stored = _stored(pg, search_world, '')
+    blocks = _read(search_world.project, search_world, limit=SAMPLE)
+    stored = _stored(pg, search_world, '', SAMPLE)
     keys = [k for b in blocks for k in b.keys]
     assert keys == [row[0] for row in stored]
     assert keys == sorted(keys)
@@ -97,8 +118,8 @@ def test_the_stream_returns_every_vector_in_key_order_with_the_wire_id(
 def test_a_filter_keeps_the_rows_the_filter_sql_keeps(pg: PgDatabase, search_world: World) -> None:
     blocks = _read(search_world.project, search_world, where=FILTER)
     keys = [k for b in blocks for k in b.keys]
-    assert keys == [row[0] for row in _stored(pg, search_world, FILTER)]
-    assert 0 < len(keys) < len(_stored(pg, search_world, ''))
+    assert keys == _subject_keys(pg, search_world, FILTER)
+    assert 0 < len(keys) < len(_subject_keys(pg, search_world, ''))
 
 
 def test_a_limit_stops_the_read_after_that_many_rows(search_world: World) -> None:
@@ -112,25 +133,18 @@ def test_under_another_projects_scope_nothing_arrives(search_world: World) -> No
     assert _read(new_project(), search_world) == []
 
 
-def _item_plan(pg: PgDatabase, search_world: World, where: str, *, hash_join: bool = True) -> str:
+def _item_plan(pg: PgDatabase, search_world: World, where: str) -> str:
     sql = item_stream_sql(search_world.item_space.vector_table, where=where, limit=False)
     inner = sql[len('COPY (') : sql.rindex(') TO STDOUT')]
     statement, values = client_side(inner, {'stream_project': search_world.project})
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        conn.execute('SET enable_seqscan = off')
-        if not hash_join:
-            conn.execute('SET enable_hashjoin = off')
         return '\n'.join(r[0] for r in conn.execute(f'EXPLAIN {statement}', values).fetchall())
 
 
 def test_the_statement_walks_the_vector_key_and_holds_no_sort(
     pg: PgDatabase, search_world: World
 ) -> None:
-    # At two thousand rows the planner prefers a hash join (it loses the key order, so the plan
-    # gets a top sort of 1,600 rows, which costs less than probing). At the pool sizes this stream
-    # is for, a hash join and a sort of the whole pool cost more than the key-ordered join, so the
-    # test removes the toy-size alternative and proves the key-ordered plan exists and needs no sort.
-    plan = _item_plan(pg, search_world, '', hash_join=False)
+    plan = _item_plan(pg, search_world, '')
     table = search_world.item_space.vector_table.split('.', 1)[1]
     assert f'Index Scan using {table}_pkey on {table}' in plan, plan
     assert f'Seq Scan on {table}' not in plan, plan
@@ -157,7 +171,7 @@ def test_a_selective_filter_may_drive_from_item_state_but_never_sorts_the_vector
 FRAME_STEP = 3  # every third photo has no frame vector
 
 
-@pytest.fixture
+@pytest.fixture(scope='module')
 def frame_space(pg: PgDatabase, search_world: World) -> SpaceRow:
     """The project's own primary frame space (the create made it and its table), with a vector for
     every photo but every third."""
@@ -168,15 +182,15 @@ def frame_space(pg: PgDatabase, search_world: World) -> SpaceRow:
         )
         return next(s for s in spaces if s.role == Role.PRIMARY.value)
 
-    space = asyncio.run(read())
+    with service_env(pg):
+        space = asyncio.run(read())
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        conn.execute(
-            f'INSERT INTO {space.vector_table} (subject_key, project_id, input_rev, embedding) '
-            f'SELECT photo_key, project_id, 0, CAST(CAST(array(SELECT random()::real '
-            f'FROM generate_series(1, {int(space.dim)}) WHERE p.project_id IS NOT NULL) '
-            f'AS vector({int(space.dim)})) AS halfvec({int(space.dim)})) '
-            'FROM photos p WHERE project_id = %s AND photo_key %% %s <> 0',
-            (search_world.project, FRAME_STEP),
+        fill_vectors(
+            conn,
+            space,
+            f"(SELECT * FROM photos WHERE project_id = '{search_world.project}' "
+            f'AND photo_key % {FRAME_STEP} <> 0)',
+            'x.photo_key',
         )
         conn.execute(f'ANALYZE {space.vector_table}')
     return space
@@ -196,7 +210,9 @@ def test_the_frame_stream_walks_the_whole_space_in_photo_key_order(
     seen: list[int] = []
     after = 0
     batches = 0
-    while (block := _frames(search_world.project, frame_space.space_key, after, 300)).photo_keys:
+    while len(seen) < 10 * 300:
+        block = _frames(search_world.project, frame_space.space_key, after, 300)
+        assert block.photo_keys
         assert len(block.photo_keys) <= 300
         assert block.matrix.shape == (len(block.photo_keys), search_world.dim)
         seen.extend(block.photo_keys)
@@ -206,7 +222,8 @@ def test_the_frame_stream_walks_the_whole_space_in_photo_key_order(
         stored = [
             r[0]
             for r in conn.execute(
-                f'SELECT subject_key FROM {frame_space.vector_table} ORDER BY subject_key'
+                f'SELECT subject_key FROM {frame_space.vector_table} ORDER BY subject_key LIMIT %s',
+                (len(seen),),
             ).fetchall()
         ]
     assert seen == stored

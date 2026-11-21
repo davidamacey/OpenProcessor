@@ -20,8 +20,9 @@ from datetime import datetime, timedelta
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
+from src.clients import photo_path
 from src.clients.exiftool_client import ExifToolError, get_exiftool_client
-from src.clients.storage.roots import build_rooted_store
+from src.clients.storage.roots import RootNotConfiguredError, build_rooted_store
 from src.config.env import env_optional_str
 from src.config.project_context import current_project_key
 from src.config.storage import storage_root_paths
@@ -41,7 +42,6 @@ if TYPE_CHECKING:
     import random
     from collections.abc import Callable, Iterable, Sequence
 
-    from src.config import CurationConfig
     from src.services.classes.registry import RegistryClassEntry
 
 
@@ -289,26 +289,18 @@ def _remap_rows_to_export_ids(rows: list[_ExportRow], id_map: dict[int, int]) ->
     return kept
 
 
-def _resolve_source_path(image_path: str, config: CurationConfig) -> Path | None:
-    """Best-effort resolve an item's stored ``image_path`` to a real file.
+def _resolve_source_path(storage_key: str) -> Path | None:
+    """The file of a photo's storage key (``source/...`` or ``store/projects/<key>/originals/...``),
+    resolved as the image server resolves it (:func:`src.clients.photo_path.key_path`).
 
-    Tries the path as-is (if absolute), then under the configured
-    ``source_root``, then under each ``source_path_aliases`` root.
-    Returns ``None`` (never raises) when nothing resolves — a missing
-    source image should skip that one file's pixel copy, not abort the
-    whole export (labels for it were already written).
+    Returns ``None`` (never raises) for a key that names no configured root or no file: a missing
+    source image skips that one file's pixel copy, not the export (its labels are already written).
     """
-    if not image_path:
+    try:
+        path = photo_path.key_path(storage_key)
+    except (photo_path.UnservablePathError, RootNotConfiguredError):
         return None
-    candidate = Path(image_path)
-    search: list[Path] = [candidate] if candidate.is_absolute() else []
-    if not candidate.is_absolute():
-        search.append(config.source_root / candidate)
-        search.extend(Path(alias) / candidate for alias in config.source_path_aliases.values())
-    for path in search:
-        if path.is_file():
-            return path
-    return None
+    return path if path.is_file() else None
 
 
 @dataclass(frozen=True)

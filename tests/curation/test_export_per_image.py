@@ -101,9 +101,7 @@ def _registry(base_dir: Path) -> InMemoryRegistry:
 
 def _service(tmp_path: Path, docs: list[dict[str, Any]]) -> GenericYoloExportService:
     # no keep-last prune: it reads the pins (training runs, bake-offs) from PostgreSQL
-    cfg = CurationConfig(
-        export_root=tmp_path / 'exports', export_keep_last=0, source_root=tmp_path / 'src'
-    )
+    cfg = CurationConfig(export_root=tmp_path / 'exports', export_keep_last=0)
     return GenericYoloExportService(
         FakeExportSource(_manifest_rows(docs)), config=cfg, registry=_registry(tmp_path / 'reg')
     )
@@ -135,7 +133,7 @@ def _doc(
     return {
         'crop_id': item_id,
         'image_id': image_id,
-        'image_path': f'{image_id}.jpg',
+        'image_path': f'source/source_root/{image_id}.jpg',
         'bbox_norm': bbox or [0.1, 0.1, 0.5, 0.5],
         'class_id': class_id,
         'class_name': CLASS_NAMES[class_id] if class_id < len(CLASS_NAMES) else str(class_id),
@@ -145,10 +143,11 @@ def _doc(
     }
 
 
-def _write_jpeg(tmp_path: Path, image_id: str) -> None:
-    src = tmp_path / 'src'
-    src.mkdir(parents=True, exist_ok=True)
-    Image.new('RGB', (40, 20), (10, 20, 30)).save(src / f'{image_id}.jpg', format='JPEG')
+def _write_jpeg(photo_front: Any, image_id: str) -> None:
+    """The photo ``_doc`` names by its key: a file under the source root of ``photo_front``."""
+    Image.new('RGB', (40, 20), (10, 20, 30)).save(
+        photo_front.root / f'{image_id}.jpg', format='JPEG'
+    )
 
 
 def _label_files(export_dir: Path) -> dict[str, Path]:
@@ -185,14 +184,14 @@ def _manifest(result: Any) -> dict[str, Any]:
 
 @pytest.mark.asyncio
 async def test_image_with_three_objects_is_one_image_file_and_one_label_file(
-    tmp_path: Path,
+    tmp_path: Path, photo_front: Any
 ) -> None:
     docs = [
         _doc('obj-1', 'img-a', 1, [0.1, 0.2, 0.3, 0.6]),
         _doc('obj-2', 'img-a', 2, [0.5, 0.5, 0.9, 0.7]),
         _doc('obj-3', 'img-a', 1, [0.0, 0.0, 1.0, 1.0]),
     ]
-    _write_jpeg(tmp_path, 'img-a')
+    _write_jpeg(photo_front, 'img-a')
     result = await _service(tmp_path, docs).export_dataset(seed=1)
 
     export_dir = Path(result.export_dir)
@@ -229,10 +228,12 @@ async def test_image_with_three_objects_is_one_image_file_and_one_label_file(
 
 
 @pytest.mark.asyncio
-async def test_two_images_with_one_object_each_are_two_files(tmp_path: Path) -> None:
+async def test_two_images_with_one_object_each_are_two_files(
+    tmp_path: Path, photo_front: Any
+) -> None:
     docs = [_doc('obj-1', 'img-a', 1), _doc('obj-2', 'img-b', 2)]
     for image_id in ('img-a', 'img-b'):
-        _write_jpeg(tmp_path, image_id)
+        _write_jpeg(photo_front, image_id)
     result = await _service(tmp_path, docs).export_dataset(seed=1)
 
     export_dir = Path(result.export_dir)

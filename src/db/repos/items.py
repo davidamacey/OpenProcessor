@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import String, bindparam, delete, exists, func, select
+from sqlalchemy import String, bindparam, delete, func, literal, select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.orm import aliased
 
@@ -147,19 +147,32 @@ def in_parent_classes(project_id: uuid.UUID, parent_classes: Sequence[str]) -> C
     state = aliased(ItemStateRow)
     klass = aliased(ProjectClass)
     detection = aliased(Detection)
-    by_class = exists().where(
-        state.item_key == ItemRegionResult.item_key,
-        state.project_id == project_id,
-        klass.project_id == project_id,
-        klass.class_id == state.class_id,
-        any_of(func.lower(klass.name, type_=String), parent_classes),
+    # An EXISTS under an OR becomes a hashed subplan that reads every detection of the project once
+    # per query; a correlated scalar subquery cannot be hashed, so each candidate row probes the
+    # item's own rows by key (``LIMIT 1``: an item has one detection per analyser).
+    by_class = (
+        select(literal(1))
+        .where(
+            state.item_key == ItemRegionResult.item_key,
+            state.project_id == project_id,
+            klass.project_id == project_id,
+            klass.class_id == state.class_id,
+            any_of(func.lower(klass.name, type_=String), parent_classes),
+        )
+        .limit(1)
+        .scalar_subquery()
     )
-    by_proposal = exists().where(
-        detection.item_key == ItemRegionResult.item_key,
-        detection.project_id == project_id,
-        any_of(func.lower(detection.proposal_name, type_=String), parent_classes),
+    by_proposal = (
+        select(literal(1))
+        .where(
+            detection.item_key == ItemRegionResult.item_key,
+            detection.project_id == project_id,
+            any_of(func.lower(detection.proposal_name, type_=String), parent_classes),
+        )
+        .limit(1)
+        .scalar_subquery()
     )
-    return by_class | by_proposal
+    return by_class.is_not(None) | by_proposal.is_not(None)
 
 
 def pending_region_counts_statement(
