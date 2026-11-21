@@ -78,7 +78,6 @@ def test_spec_rejects_duplicate_device_id() -> None:
 def test_campaign_spec_rejects_gpu1_when_allowlist_configured() -> None:
     with pytest.raises(ValueError, match='allowed GPU id'):
         TrainCampaignSpec(
-            dataset_export_dir='/data/exports/x',
             cuda_visible_devices='1',
             runs=[CampaignRunSpec(profile='probe')],
         )
@@ -153,7 +152,5 @@ def test_spec_default_uses_default_train_gpu_value(monkeypatch: pytest.MonkeyPat
     )
     spec = TrainJobSpec(dataset_export_dir='/data/exports/x')
     assert spec.cuda_visible_devices == '2'
-    campaign = TrainCampaignSpec(
-        dataset_export_dir='/data/exports/x', runs=[CampaignRunSpec(profile='probe')]
-    )
+    campaign = TrainCampaignSpec(runs=[CampaignRunSpec(profile='probe')])
     assert campaign.cuda_visible_devices == '2'

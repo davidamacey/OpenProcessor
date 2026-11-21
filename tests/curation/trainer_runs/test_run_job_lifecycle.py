@@ -308,6 +308,7 @@ def test_a_normal_run_manifest_has_no_null_lineage(
         'registry_sha': 'registry-sha-x',
     }
     spec = make_spec(
+        dataset_export={'profile_name': 'plates', 'export_name': export_dir.name},
         dataset_export_dir=str(export_dir),
         model_size='n',
         profile='probe',
@@ -320,6 +321,13 @@ def test_a_normal_run_manifest_has_no_null_lineage(
     assert manifest is not None
     for key in ('dataset_sha', 'frozen_test_sha', 'test_label_sha', 'registry_sha'):
         assert manifest['lineage'][key] is not None, key
+    # the lineage names the export; the local folder the server built never reaches it
+    assert manifest['lineage']['export'] == {
+        'profile_name': 'plates',
+        'export_name': export_dir.name,
+    }
+    assert 'export_dir' not in manifest['lineage']
+    assert str(export_dir) not in json.dumps(manifest['lineage'])
     for key in ('api_sha', 'trainer_sha'):
         assert manifest['code_versions'][key] is not None, key
 

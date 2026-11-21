@@ -8,15 +8,16 @@ from fastapi import APIRouter, HTTPException, Query, status
 from pydantic import BaseModel
 
 from src.core.db_session import DbSessionDep
+from src.routers.curation.train._export_ref import export_not_found
+from src.services.curation.export_support import ExportNotFoundError
 from src.services.training import job_campaigns, jobs as train_jobs
-from src.services.training.job_models import TrainCampaignSpec, TrainJobSpec
+from src.services.training.job_models import TrainCampaignSpec, TrainStartRequest
 from src.services.training.preflight_checks import PreflightReport
 from src.services.training.preflight_run import (
     refuse_empty_val_split,
     refuse_unknown_augmentation_preset,
     run_preflight,
 )
-from src.services.training.profiles import PROFILES_YOLO26
 
 
 router = APIRouter()
@@ -33,7 +34,7 @@ class StartTrainResponse(BaseModel):
     status_code=status.HTTP_201_CREATED,
 )
 async def start_train(
-    spec: TrainJobSpec,
+    request: TrainStartRequest,
     session: DbSessionDep,
     force: Annotated[bool, Query(description='Bypass blocking preflight checks')] = False,
 ) -> StartTrainResponse:
@@ -41,10 +42,14 @@ async def start_train(
 
     Returns 422 with the full preflight report if any check is blocking
     and ``force=False``; 422 for an unknown augmentation preset and 422
-    ``empty_val_split`` (empty validation split) even with ``force``. The trainer consumes the
-    ``gpu_train`` queue.
+    ``empty_val_split`` (empty validation split) even with ``force``, and 422 ``export_not_found``
+    for a ``dataset_export`` the project does not have. The trainer consumes the ``gpu_train`` queue.
     """
-    refuse_unknown_augmentation_preset(spec.augmentation)
+    refuse_unknown_augmentation_preset(request.augmentation)
+    try:
+        spec = await train_jobs.run_spec(request)
+    except ExportNotFoundError as exc:
+        raise export_not_found(exc) from exc
     report = await run_preflight(spec, session)
     refuse_empty_val_split(report)
     # Active run gets 409 specifically (precedes the generic 422). Without
@@ -96,17 +101,11 @@ async def start_campaign(
         raise HTTPException(status_code=400, detail='campaign requires at least one run')
     refuse_unknown_augmentation_preset(campaign.augmentation)
 
-    first = campaign.runs[0]
-    probe_spec = TrainJobSpec(
-        dataset_export_dir=campaign.dataset_export_dir,
-        include_classes=campaign.include_classes,
-        single_cls=campaign.single_cls,
-        cuda_visible_devices=campaign.cuda_visible_devices,
-        model_size=first.model_size or 'm',
-        profile=first.profile if first.profile in PROFILES_YOLO26 else 'custom',
-        hyperparameters=first.hyperparameters,
-        augmentation=campaign.augmentation,
-    )
+    try:
+        dataset = await train_jobs.resolve_dataset(campaign.dataset_export)
+    except ExportNotFoundError as exc:
+        raise export_not_found(exc) from exc
+    probe_spec = job_campaigns.run_spec_of(campaign, campaign.runs[0], dataset)
     report = await run_preflight(probe_spec, session)
     refuse_empty_val_split(report)
     if report.blocked and not force:
@@ -116,7 +115,7 @@ async def start_campaign(
         )
 
     try:
-        campaign_id, job_ids = await job_campaigns.write_campaign(session, campaign)
+        campaign_id, job_ids = await job_campaigns.write_campaign(session, campaign, dataset)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
     return StartCampaignResponse(campaign_id=campaign_id, job_ids=job_ids)

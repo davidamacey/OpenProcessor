@@ -144,7 +144,7 @@ def train_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     return TestClient(app)
 
 
-def _single_class_export(tmp_path: Path, **manifest: Any) -> str:
+def _single_class_export(tmp_path: Path, **manifest: Any) -> Path:
     d = tmp_path / 'single'
     d.mkdir()
     base = {
@@ -155,7 +155,7 @@ def _single_class_export(tmp_path: Path, **manifest: Any) -> str:
         'split_counts': {'train': 19, 'val': 2, 'test': 2},
     }
     (d / 'manifest.json').write_text(json.dumps({**base, **manifest}))
-    return str(d)
+    return d
 
 
 def _check(body: dict[str, Any], name: str) -> dict[str, Any]:
@@ -168,7 +168,7 @@ def test_preflight_judges_an_export_by_its_manifest_without_a_generation_row(
     export_dir = _single_class_export(project_export_root, dataset_export_id=str(EXPORT_ID))
     r = train_client.post(
         '/curation/projects/default/train/preflight',
-        json={'dataset_export_dir': export_dir, 'profile': 'medium'},
+        json={'dataset_export': {'export_name': export_dir.name}, 'profile': 'medium'},
     )
     assert r.status_code == 200, r.text
     body = r.json()
@@ -186,7 +186,7 @@ def test_preflight_blocks_an_empty_multi_class_export(
     )
     body = train_client.post(
         '/curation/projects/default/train/preflight',
-        json={'dataset_export_dir': str(d), 'profile': 'medium'},
+        json={'dataset_export': {'export_name': d.name}, 'profile': 'medium'},
     ).json()
     assert _check(body, 'export_not_empty')['severity'] == 'block'
     assert body['blocked'] is True

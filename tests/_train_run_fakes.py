@@ -34,6 +34,7 @@ def install_run_fakes(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     fake = SimpleNamespace(
         started=[],
         campaigns=[],
+        campaign_datasets=[],
         active=None,
         reachable=('ok', 'trainer available'),
         gpu_order=None,
@@ -51,8 +52,9 @@ def install_run_fakes(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         fake.started.append((spec, kwargs))
         return str(uuid.uuid4())
 
-    async def write_campaign(_session: Any, campaign: Any) -> tuple[str, list[str]]:
+    async def write_campaign(_session: Any, campaign: Any, dataset: Any) -> tuple[str, list[str]]:
         fake.campaigns.append(campaign)
+        fake.campaign_datasets.append(dataset)
         return 'camp-1', [str(uuid.uuid4()) for _ in campaign.runs]
 
     async def get_active_job() -> Any:

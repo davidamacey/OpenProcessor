@@ -67,15 +67,16 @@ async def test_prune_removes_only_old_terminal_runs_and_their_rows(run_env) -> N
 
 
 @pytest.mark.asyncio
-async def test_a_runs_export_is_pinned_from_its_spec_and_its_manifest(run_env) -> None:
+async def test_a_runs_export_is_pinned_from_the_folder_it_was_queued_with(run_env) -> None:
     await _start('/exports/queued')
     finished = await _start('/exports/original')
-    manifest = {'lineage': {'export_dir': '/exports/repointed'}}
+    # a manifest's lineage names the export, never a path: it adds no folder to the pin
+    manifest = {'lineage': {'export': {'profile_name': None, 'export_name': 'repointed'}}}
     async with async_session_factory()() as session, project_tx(session, run_env.project):
         await session.run_sync(lambda s: runs_repo.set_manifest(s, finished, manifest, None))
 
     pinned = await asyncio.to_thread(export_retention._run_export_dirs)
-    assert pinned == {'/exports/queued', '/exports/original', '/exports/repointed'}
+    assert pinned == {'/exports/queued', '/exports/original'}
 
 
 def _blob(run_env, job_id: uuid.UUID) -> str:

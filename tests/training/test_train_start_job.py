@@ -10,15 +10,25 @@ from fixtures.job_rows import sql
 from src.config.task_routes import ROUTES
 from src.db.session import async_session_factory
 from src.domain.training_keys import run_prefix
+from src.schemas.curation.exports import ExportRef
 from src.services.training import job_campaigns, jobs
 from src.services.training.job_models import CampaignRunSpec, TrainCampaignSpec, TrainJobSpec
+from src.services.training.jobs import ResolvedDataset
 
 
 pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
 
+_E1 = ResolvedDataset(ExportRef(export_name='e1'), '/exports/e1')
+
+
 def _spec(**overrides) -> TrainJobSpec:
-    return TrainJobSpec(dataset_export_dir='/exports/e1', cuda_visible_devices='0', **overrides)
+    return TrainJobSpec(
+        dataset_export=_E1.ref,
+        dataset_export_dir=_E1.folder,
+        cuda_visible_devices='0',
+        **overrides,
+    )
 
 
 async def _start(spec: TrainJobSpec) -> str:
@@ -46,6 +56,8 @@ async def test_a_start_writes_one_job_one_run_and_one_gpu_train_message(run_env)
     assert names == ['car', 'person']  # the model's output order: ids 0 and 2, densely
     assert prefix == run_prefix(run_env.lock_key, str(job_id))
     assert spec_json['dataset_sha'] == 'ds-sha'
+    assert spec_json['dataset_export'] == {'profile_name': None, 'export_name': 'e1'}
+    assert spec_json['dataset_export_dir'] == '/exports/e1'
     assert spec_json['registry_sha']
     assert spec_json['project'] == run_env.slug
     assert spec_json['mlflow_experiment'] == run_env.slug
@@ -83,12 +95,11 @@ async def test_a_class_outside_the_registry_refuses_and_queues_nothing(run_env) 
 @pytest.mark.asyncio
 async def test_a_campaign_queues_one_run_per_entry_in_order(run_env) -> None:
     campaign = TrainCampaignSpec(
-        dataset_export_dir='/exports/e1',
         cuda_visible_devices='0',
         runs=[CampaignRunSpec(profile='nano', model_size='n'), CampaignRunSpec(profile='small')],
     )
     async with async_session_factory()() as session:
-        campaign_id, job_ids = await job_campaigns.write_campaign(session, campaign)
+        campaign_id, job_ids = await job_campaigns.write_campaign(session, campaign, _E1)
     assert len(job_ids) == 2
     rows = sql(
         run_env.pg,

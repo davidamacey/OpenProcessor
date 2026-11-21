@@ -7831,7 +7831,6 @@
               "cursor_invalid",
               "invalid_status",
               "unknown_column",
-              "export_outside_project",
               "export_not_found",
               "empty_val_split",
               "model_not_found",
@@ -12937,6 +12936,32 @@
           "is_current"
         ],
         "title": "ExportDatasetRow",
+        "type": "object"
+      },
+      "ExportRef": {
+        "additionalProperties": false,
+        "description": "One export version of the bound project.\n\n``profile_name`` is ``null`` for a multi-class export (``<exports>/<export_name>``) and the\nsingle-class profile's name otherwise (``<exports>/<profile_name>/<export_name>``); two\nprofiles can hold the same ``export_name``, so the pair is the identity.",
+        "properties": {
+          "export_name": {
+            "title": "Export Name",
+            "type": "string"
+          },
+          "profile_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Profile Name"
+          }
+        },
+        "required": [
+          "export_name"
+        ],
+        "title": "ExportRef",
         "type": "object"
       },
       "ExportSingleClassRequest": {
@@ -21935,16 +21960,15 @@
             ],
             "title": "Deterministic"
           },
-          "export_dir": {
+          "export": {
             "anyOf": [
               {
-                "type": "string"
+                "$ref": "#/components/schemas/ExportRef"
               },
               {
                 "type": "null"
               }
-            ],
-            "title": "Export Dir"
+            ]
           },
           "frozen_test_sha": {
             "anyOf": [
@@ -40590,9 +40614,15 @@
             "title": "Cuda Visible Devices",
             "type": "string"
           },
-          "dataset_export_dir": {
-            "title": "Dataset Export Dir",
-            "type": "string"
+          "dataset_export": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportRef"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "include_classes": {
             "anyOf": [
@@ -40641,7 +40671,6 @@
           }
         },
         "required": [
-          "dataset_export_dir",
           "runs"
         ],
         "title": "TrainCampaignSpec",
@@ -40718,263 +40747,6 @@
           "unrestricted"
         ],
         "title": "TrainGpuOptionsResponse",
-        "type": "object"
-      },
-      "TrainJobSpec": {
-        "additionalProperties": false,
-        "description": "Payload accepted by ``POST /curation/train/start``.\n\nAll fields except the dataset path are optional -- the trainer\napplies profile defaults from :mod:`src.services.training.profiles`\nfor anything not supplied.",
-        "properties": {
-          "api_sha": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Api Sha"
-          },
-          "augmentation": {
-            "anyOf": [
-              {
-                "$ref": "#/components/schemas/AugmentationSpec"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "auto_promote_best": {
-            "default": false,
-            "title": "Auto Promote Best",
-            "type": "boolean"
-          },
-          "auto_quantize_bakeoff": {
-            "default": false,
-            "title": "Auto Quantize Bakeoff",
-            "type": "boolean"
-          },
-          "campaign_id": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Campaign Id"
-          },
-          "cuda_visible_devices": {
-            "title": "Cuda Visible Devices",
-            "type": "string"
-          },
-          "dataset_export_dir": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Absolute path (inside the trainer container) to a frozen export. Null/omitted defaults to the current export (the host's data/exports/current symlink target).",
-            "title": "Dataset Export Dir"
-          },
-          "dataset_sha": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dataset Sha"
-          },
-          "dataset_version_tag": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Dataset Version Tag"
-          },
-          "frozen_test_sha": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Frozen Test Sha"
-          },
-          "hyperparameters": {
-            "additionalProperties": true,
-            "title": "Hyperparameters",
-            "type": "object"
-          },
-          "include_classes": {
-            "anyOf": [
-              {
-                "items": {
-                  "type": "integer"
-                },
-                "type": "array"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "Subset of class_ids; null/empty means all classes in the export.",
-            "title": "Include Classes"
-          },
-          "is_last_in_campaign": {
-            "default": false,
-            "title": "Is Last In Campaign",
-            "type": "boolean"
-          },
-          "mlflow_experiment": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mlflow Experiment"
-          },
-          "mlflow_run_name": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Mlflow Run Name"
-          },
-          "model_family": {
-            "const": "yolo26",
-            "default": "yolo26",
-            "title": "Model Family",
-            "type": "string"
-          },
-          "model_size": {
-            "default": "m",
-            "enum": [
-              "n",
-              "s",
-              "m",
-              "l",
-              "x"
-            ],
-            "title": "Model Size",
-            "type": "string"
-          },
-          "profile": {
-            "default": "medium",
-            "enum": [
-              "probe",
-              "nano",
-              "small",
-              "medium",
-              "large",
-              "xlarge",
-              "custom"
-            ],
-            "title": "Profile",
-            "type": "string"
-          },
-          "project": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Project"
-          },
-          "project_export_root": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Project Export Root"
-          },
-          "registry_sha": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Registry Sha"
-          },
-          "registry_snapshot_path": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Registry Snapshot Path"
-          },
-          "single_cls": {
-            "default": false,
-            "title": "Single Cls",
-            "type": "boolean"
-          },
-          "stop_when": {
-            "anyOf": [
-              {
-                "additionalProperties": {
-                  "type": "number"
-                },
-                "type": "object"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Stop When"
-          },
-          "submitted_by": {
-            "default": "labeler-ui",
-            "title": "Submitted By",
-            "type": "string"
-          },
-          "test_label_sha": {
-            "anyOf": [
-              {
-                "type": "string"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "title": "Test Label Sha"
-          }
-        },
-        "title": "TrainJobSpec",
         "type": "object"
       },
       "TrainJobStatus": {
@@ -41217,6 +40989,117 @@
           "state"
         ],
         "title": "TrainJobStatus",
+        "type": "object"
+      },
+      "TrainStartRequest": {
+        "additionalProperties": false,
+        "description": "Body of ``POST /curation/train/start`` and ``/train/preflight``: what a client may send.\n\nEvery field is optional -- the trainer applies profile defaults from\n:mod:`src.services.training.profiles` for anything not supplied. The export is named by a\nref; the server resolves it (``jobs.run_spec``) into the :class:`TrainJobSpec` it queues, so\nno path, lineage field or campaign field is on the wire.",
+        "properties": {
+          "augmentation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AugmentationSpec"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "auto_quantize_bakeoff": {
+            "default": false,
+            "title": "Auto Quantize Bakeoff",
+            "type": "boolean"
+          },
+          "cuda_visible_devices": {
+            "title": "Cuda Visible Devices",
+            "type": "string"
+          },
+          "dataset_export": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ExportRef"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The export to train on, by name. Null/omitted is the current export; with none, preflight reports one blocking check (run POST /export/yolo)."
+          },
+          "hyperparameters": {
+            "additionalProperties": true,
+            "title": "Hyperparameters",
+            "type": "object"
+          },
+          "include_classes": {
+            "anyOf": [
+              {
+                "items": {
+                  "type": "integer"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Subset of class_ids; null/empty means all classes in the export.",
+            "title": "Include Classes"
+          },
+          "mlflow_run_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Mlflow Run Name"
+          },
+          "model_family": {
+            "const": "yolo26",
+            "default": "yolo26",
+            "title": "Model Family",
+            "type": "string"
+          },
+          "model_size": {
+            "default": "m",
+            "enum": [
+              "n",
+              "s",
+              "m",
+              "l",
+              "x"
+            ],
+            "title": "Model Size",
+            "type": "string"
+          },
+          "profile": {
+            "default": "medium",
+            "enum": [
+              "probe",
+              "nano",
+              "small",
+              "medium",
+              "large",
+              "xlarge",
+              "custom"
+            ],
+            "title": "Profile",
+            "type": "string"
+          },
+          "single_cls": {
+            "default": false,
+            "title": "Single Cls",
+            "type": "boolean"
+          },
+          "submitted_by": {
+            "default": "labeler-ui",
+            "title": "Submitted By",
+            "type": "string"
+          }
+        },
+        "title": "TrainStartRequest",
         "type": "object"
       },
       "TrainTestOverlap": {
@@ -78498,7 +78381,7 @@
     },
     "/curation/projects/{project}/train/preflight": {
       "post": {
-        "description": "Run every preflight gate and return the bundled report.\n\nThe frontend uses this for inline validation while the user is\nfilling the form (no side effects). ``/start`` calls this internally.",
+        "description": "Run every preflight gate and return the bundled report.\n\nThe frontend uses this for inline validation while the user is\nfilling the form (no side effects). ``/start`` calls this internally.\n``422 export_not_found`` when ``dataset_export`` names no export of this project.",
         "operationId": "preflight_curation_projects__project__train_preflight_post",
         "parameters": [
           {
@@ -78515,7 +78398,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TrainJobSpec"
+                "$ref": "#/components/schemas/TrainStartRequest"
               }
             }
           },
@@ -78891,7 +78774,7 @@
     },
     "/curation/projects/{project}/train/start": {
       "post": {
-        "description": "Validate, run preflight, and queue the run as a ``train`` job.\n\nReturns 422 with the full preflight report if any check is blocking\nand ``force=False``; 422 for an unknown augmentation preset and 422\n``empty_val_split`` (empty validation split) even with ``force``. The trainer consumes the\n``gpu_train`` queue.",
+        "description": "Validate, run preflight, and queue the run as a ``train`` job.\n\nReturns 422 with the full preflight report if any check is blocking\nand ``force=False``; 422 for an unknown augmentation preset and 422\n``empty_val_split`` (empty validation split) even with ``force``, and 422 ``export_not_found``\nfor a ``dataset_export`` the project does not have. The trainer consumes the ``gpu_train`` queue.",
         "operationId": "start_train_curation_projects__project__train_start_post",
         "parameters": [
           {
@@ -78920,7 +78803,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/TrainJobSpec"
+                "$ref": "#/components/schemas/TrainStartRequest"
               }
             }
           },
