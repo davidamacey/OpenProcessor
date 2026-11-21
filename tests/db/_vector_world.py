@@ -144,12 +144,16 @@ def _seed_boxes(conn: psycopg.Connection[Any], project: uuid.UUID) -> None:
     )
 
 
-def _fill_world(pg: PgDatabase, project: uuid.UUID, rows: int) -> World:
+def _fill_world(pg: PgDatabase, project: uuid.UUID, rows: int, *, neighbour: bool = False) -> World:
     """``rows`` items of ``project``, a vector for every item but every fifth, a box and a box vector
     for each; the project's spaces are read after the seed, the tables analysed."""
     item_space, box_space = _space(project, Target.ITEM), _space(project, Target.BOX)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         seed_items(conn, project, rows)
+        if neighbour:  # after the project, so its keys come first, as the plan tests were written
+            other = new_project_row(conn)
+            seed_items(conn, other, NEIGHBOUR_ROWS)
+            photos_only(conn, other, NEIGHBOUR_PHOTOS)
         fill_vectors(
             conn, item_space, '(SELECT * FROM item_state WHERE item_key % 5 <> 0)', 'x.item_key'
         )
@@ -170,12 +174,7 @@ def search_world(pg: PgDatabase) -> World:
     each; ``NEIGHBOUR_ROWS`` items of another project sit in the same tables. No test of a module
     changes its rows: a test that does asks for ``scratch_world``."""
     with service_env(pg):
-        project = new_project()
-        with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-            neighbour = new_project_row(conn)
-            seed_items(conn, neighbour, NEIGHBOUR_ROWS)
-            photos_only(conn, neighbour, NEIGHBOUR_PHOTOS)
-        return _fill_world(pg, project, ROWS)
+        return _fill_world(pg, new_project(), ROWS, neighbour=True)
 
 
 @pytest.fixture
