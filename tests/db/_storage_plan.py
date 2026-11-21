@@ -339,6 +339,8 @@ PARTIAL_INDEXES_0015 = {'ix_claims_dup_verdict'}
 PARTIAL_INDEXES_0016 = {'ix_item_region_results_gate_skip'}
 # revision 0017: undo's keyset walk over an import's photos (S7a), (import_id, provenance_key)
 PARTIAL_INDEXES_0017 = {'ix_photo_provenance_import_walk'}
+# revision 0017e (S7c): "Left out by you" and its capped count read the excluded rows of one reason
+PARTIAL_INDEXES_0017E = {'ix_item_state_excluded_reason'}
 PLAIN_INDEXES_0011 = {
     'ix_item_state_updated', 'ix_item_state_class_updated', 'ix_item_state_photo_rank',
     'ix_box_state_detector_state', 'ix_box_state_state', 'ix_box_state_detector',
@@ -379,6 +381,7 @@ ALL_PARTIAL_INDEXES = (
     | PARTIAL_INDEXES_0016B
     | PARTIAL_INDEXES_0017
     | PARTIAL_INDEXES_0017A
+    | PARTIAL_INDEXES_0017E
 )
 ALL_PLAIN_INDEXES = (
     PLAIN_INDEXES

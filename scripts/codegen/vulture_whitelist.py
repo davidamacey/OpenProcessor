@@ -196,3 +196,7 @@ _.protected_by_models  # src/services/curation/training_protection.py, the photo
 # Lane S9d-a (chapter 2)
 _.bind_index_inventory_read  # src/services/projects/guard_policy.py, the one `_cat/indices` exemption: its only caller was the storage gauges S9d-a removed; it and its guard tests go with the search guard in S9a / S9d-b (chapter 2)
 # Lane S8a-i (chapter 2)
+# Lane S7c (chapter 2)
+_.read_choice  # src/db/repos/training_set.py, the saved training-set detector choice: first caller lane S7c step 3 (the routes) and lane S7e (resolve_scope); entry removed by the first of them
+_.choice_document  # src/domain/training_choice.py, the stored form of the choice: first caller lane S7c step 3 (save_choice); entry removed by that step
+_.detector_ref  # src/domain/training_choice.py, a served detector id as a DetectorRef: first caller lane S7c step 3 (save_choice); entry removed by that step

@@ -216,6 +216,7 @@ class ProjectSettings(Base):
     vlm_scope_reps: Mapped[Any | None] = mapped_column(JSONB)
     search: Mapped[Any | None] = mapped_column(JSONB)
     location_policy: Mapped[str] = mapped_column(server_default='store')
+    training_set: Mapped[Any | None] = mapped_column(JSONB)
     revision: Mapped[int] = mapped_column(BigInteger, server_default='1')
     updated_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
     updated_by: Mapped[str]

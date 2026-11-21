@@ -152,6 +152,14 @@ Index(
     ItemStateRow.detector_analyser_id,
     postgresql_where=text('detector_analyser_id IS NOT NULL'),
 )
+Index(
+    'ix_item_state_excluded_reason',
+    ItemStateRow.project_id,
+    ItemStateRow.excluded_reason,
+    ItemStateRow.updated_at.desc(),
+    ItemStateRow.crop_id.desc(),
+    postgresql_where=text('excluded'),
+)
 
 
 class BoxStateRow(Base):
