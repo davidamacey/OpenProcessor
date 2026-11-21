@@ -261,7 +261,7 @@
       <label class="flex items-start gap-2 text-body text-fg-1">
         <input
           type="checkbox"
-          class="mt-1"
+          class="mt-0.5 size-6 shrink-0"
           data-testid="send-items"
           bind:checked={includeItems}
         />

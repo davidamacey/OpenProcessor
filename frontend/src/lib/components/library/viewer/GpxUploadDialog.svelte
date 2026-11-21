@@ -167,7 +167,7 @@
               <input
                 type="radio"
                 name="gpx-track"
-                class="mt-0.5 size-6"
+                class="mt-0.5 size-6 shrink-0"
                 value={t.track_id}
                 checked={selected === t.track_id}
                 data-testid="gpx-track"
