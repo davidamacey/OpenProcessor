@@ -6,6 +6,7 @@
  */
 import { apiFetch, qs, scoped } from '$lib/api';
 import type {
+  MediaMetadata,
   NeighboursQuery,
   PhotoDetail,
   PhotoNeighbours,
@@ -32,6 +33,19 @@ export function getPhotoNeighbours(
 ): Promise<PhotoNeighbours> {
   return apiFetch<PhotoNeighbours>(
     `${scoped()}/library/photos/${encodeURIComponent(imageId)}/neighbours${qs({ ...query })}`,
+    {},
+    signal,
+  );
+}
+
+/** `GET {L}/media/{media_id}/metadata`: what the file says beside what is served, the edits
+ *  that made the difference and where the keywords came from. */
+export function getMediaMetadata(
+  mediaId: string,
+  signal?: AbortSignal,
+): Promise<MediaMetadata> {
+  return apiFetch<MediaMetadata>(
+    `${scoped()}/library/media/${encodeURIComponent(mediaId)}/metadata`,
     {},
     signal,
   );

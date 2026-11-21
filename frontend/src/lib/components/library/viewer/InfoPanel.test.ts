@@ -1,0 +1,89 @@
+/**
+ * The info panel's mount points (`files`, `actions`, `info.panel`): empty they draw nothing;
+ * with a filler each draws it, with the photo, inside the panel.
+ */
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+vi.mock('$lib/api_libraryMetadata', () => ({
+  getMediaMetadata: vi.fn().mockResolvedValue({
+    media_id: 'p1',
+    read: {},
+    effective: {},
+    overrides: [],
+    title: null,
+    caption: null,
+    keywords: [],
+    track_id: null,
+  }),
+}));
+import InfoPanel from '$components/library/viewer/InfoPanel.svelte';
+import SlotProbe from '$components/library/SlotProbe.test.svelte';
+import { SLOTS } from '$lib/library/slots';
+import { mountUi } from '$lib/test/mountUi';
+
+const photo = {
+  image_id: 'p1',
+  file_name: 'IMG_1.JPG',
+  folder: 'Trips',
+  source_state: 'present',
+  width: 3000,
+  height: 2000,
+  capture: {
+    exif_status: 'ok',
+    taken_local: '2019-06-14T18:22:05',
+    offset_minutes: 60,
+    time_source: 'exif_original',
+    offset_source: 'exif_offset',
+    location: null,
+    has_location: false,
+    camera_make: null,
+    camera_model: null,
+    lens_model: null,
+    focal_length_mm: null,
+    focal_length_35mm: null,
+  },
+  place: null,
+  objects: [],
+  text: { ocr: '', available: true },
+  title: null,
+  caption: null,
+  keywords: [],
+  albums: [],
+  annotations: {},
+  track_id: null,
+  people: [],
+  files: [],
+  faces: [],
+};
+
+afterEach(() => {
+  SLOTS.files.length = 0;
+  SLOTS.actions.length = 0;
+  SLOTS['info.panel'].length = 0;
+});
+
+describe('the info panel mount points', () => {
+  it('are empty by default', () => {
+    const panel = mountUi(InfoPanel, { photo });
+    expect(panel.querySelector('[data-testid=slot-probe]')).toBeNull();
+    expect(panel.querySelector('[aria-label="More about this photo"]')).toBeNull();
+  });
+
+  it('draw a filler with the photo, in the section of its slot', () => {
+    SLOTS.files.push(SlotProbe);
+    SLOTS.actions.push(SlotProbe);
+    SLOTS['info.panel'].push(SlotProbe);
+    const panel = mountUi(InfoPanel, { photo });
+    const probes = [...panel.querySelectorAll('[data-testid=slot-probe]')];
+    expect(probes).toHaveLength(3);
+    expect(probes.every((p) => p.textContent === 'photo')).toBe(true);
+    expect(
+      panel.querySelector('[aria-labelledby=info-files] [data-testid=slot-probe]'),
+    ).not.toBeNull();
+    expect(
+      panel.querySelector(
+        '[aria-label="More about this photo"] [data-testid=slot-probe]',
+      ),
+    ).not.toBeNull();
+  });
+});

@@ -240,3 +240,60 @@ def test_at_430_the_acts_are_reachable_without_sideways_scroll(stub, page, app_u
     page.get_by_test_id('viewer-more').click()
     for name in ('Mark as pick', 'Mark as reject', 'Zoom in', 'Move to Trash'):
         expect(page.get_by_role('menuitem', name=name)).to_be_visible()
+
+
+def test_the_info_panel_shows_each_value_with_where_it_came_from(stub, page, app_url):
+    _open(stub, page, app_url)
+    panel = page.get_by_test_id('info-panel')
+    expect(panel.get_by_test_id('info-time')).to_have_text(re.compile(r'^Dec 25, 2024, 12:00:00$'))
+    expect(panel.get_by_test_id('info-offset')).to_have_text('UTC+00:00')
+    expect(panel.get_by_test_id('info-place')).to_contain_text('Faro, Portugal')
+    expect(panel.get_by_test_id('info-coordinates')).to_have_text('38.7223, -9.1393')
+    sources = panel.get_by_test_id('info-source')
+    expect(sources.filter(has_text='From the capture time in the file')).to_have_count(1)
+    expect(sources.filter(has_text='From the GPS position in the file')).to_have_count(1)
+    expect(panel.get_by_test_id('info-objects')).to_contain_text('bicycle')
+    expect(panel.get_by_test_id('info-objects')).to_contain_text('dog')
+    expect(panel.get_by_test_id('info-ocr')).to_have_text('Rua Augusta 24')
+    expect(panel.get_by_test_id('info-keywords')).to_contain_text('Travel/Portugal')
+    expect(panel.get_by_test_id('info-albums')).to_contain_text('Summer in Portugal')
+    expect(panel.get_by_test_id('info-file')).to_have_text('IMG_0003.JPG')
+
+
+def test_a_value_you_set_says_so(stub, page, app_url):
+    v = serve_viewer(stub)
+    first = v.lib.months[0].key
+    v.overrides[photo_id(first, 3)] = [{'field': 'taken_local', 'value': 'x', 'op_id': 'op-1'}]
+    page.set_viewport_size(DESKTOP)
+    page.goto(_photo_url(app_url, photo_id(first, 3)))
+    expect(page.get_by_test_id('info-source').filter(has_text='Set by you')).to_have_count(
+        1, timeout=ACTION_TIMEOUT_MS
+    )
+
+
+def test_the_panel_still_shows_the_values_when_the_sources_cannot_be_read(stub, page, app_url):
+    v = serve_viewer(stub)
+    stub.on('GET', r'/library/media/[^/]+/metadata$', (500, {'detail': 'no'}))
+    page.set_viewport_size(DESKTOP)
+    page.goto(_photo_url(app_url, photo_id(v.lib.months[0].key, 3)))
+    expect(page.get_by_test_id('info-time')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    expect(page.get_by_text('Where each value came from could not be read.')).to_be_visible()
+    expect(page.get_by_role('button', name='Retry')).to_be_visible()
+
+
+def test_the_info_button_hides_and_shows_the_panel(stub, page, app_url):
+    _open(stub, page, app_url)
+    expect(page.get_by_test_id('viewer-info')).to_be_visible()
+    page.get_by_test_id('viewer-info-toggle').click()
+    expect(page.get_by_test_id('viewer-info')).to_have_count(0)
+    page.get_by_test_id('viewer-info-toggle').click()
+    expect(page.get_by_test_id('viewer-info')).to_be_visible()
+
+
+def test_at_430_the_panel_is_closed_and_opens_over_the_picture(stub, page, app_url):
+    _open(stub, page, app_url, viewport=NARROW)
+    expect(page.get_by_test_id('viewer-info')).to_have_count(0)
+    page.get_by_test_id('viewer-info-toggle').click()
+    expect(page.get_by_test_id('viewer-info')).to_be_visible()
+    expect(page.get_by_test_id('info-time')).to_be_visible()
+    assert page.evaluate('document.documentElement.scrollWidth') <= 430

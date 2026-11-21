@@ -256,6 +256,12 @@ def _viewer_views() -> list[View]:
         page.get_by_test_id('viewer-faces').click()
         page.get_by_test_id('face-box').first.wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 
+    def info_open(page: Any) -> None:
+        # The panel is a column beside the picture at desktop width and closed at 430 px.
+        if page.viewport_size['width'] < 768:
+            page.get_by_test_id('viewer-info-toggle').click()
+        page.get_by_test_id('info-panel').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
     return [
         View(
             'library-photo',
@@ -267,6 +273,7 @@ def _viewer_views() -> list[View]:
             ),
         ),
         View('library-photo-faces', photo, (State('full', faces, image, show_faces),)),
+        View('library-photo-info', photo, (State('full', full, image, info_open),)),
     ]
 
 

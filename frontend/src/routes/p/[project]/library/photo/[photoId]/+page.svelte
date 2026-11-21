@@ -10,6 +10,7 @@
   import { afterNavigate, goto } from '$app/navigation';
   import { resolve } from '$app/paths';
   import { page } from '$app/state';
+  import InfoPanel from '$components/library/viewer/InfoPanel.svelte';
   import PhotoViewer from '$components/library/viewer/PhotoViewer.svelte';
   import { ACTS } from '$lib/library/bulkActions';
   import { runAct, type Act } from '$lib/library/libraryActs';
@@ -119,4 +120,8 @@
   onstep={step}
   onact={(id) => void act(id)}
   onretry={() => void viewer.show(imageId, ctx)}
-/>
+>
+  {#snippet info()}
+    {#if viewer.detail}<InfoPanel photo={viewer.detail} />{/if}
+  {/snippet}
+</PhotoViewer>

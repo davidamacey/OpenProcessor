@@ -81,6 +81,7 @@ class Viewer:
     pick: dict[str, str] = field(default_factory=dict)
     trashed: set[str] = field(default_factory=set)
     faces: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    overrides: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
 
     def detail(self, image_id: str) -> dict[str, Any]:
         key, i = split_id(image_id)
@@ -149,6 +150,22 @@ class Viewer:
             'faces': faces,
         }
 
+    def metadata(self, image_id: str) -> dict[str, Any]:
+        d = self.detail(image_id)
+        return {
+            'media_id': image_id,
+            'read': d['capture'],
+            'effective': d['capture'],
+            'overrides': self.overrides.get(image_id, []),
+            'title': d['title'],
+            'caption': d['caption'],
+            'keywords': [
+                {'keyword_id': f'kw-{i}', 'path': path, 'source': 'file'}
+                for i, path in enumerate(d['keywords'])
+            ],
+            'track_id': d['track_id'],
+        }
+
     def neighbours(self, image_id: str) -> dict[str, Any]:
         at = position_of(self.lib, image_id)
         return {
@@ -169,6 +186,9 @@ def serve_viewer(stub: Any, total: int = 1204, n_months: int = 24) -> Viewer:
 
     def detail(request: Any, match: Any) -> Any:
         return v.detail(match.group(1))
+
+    def metadata(request: Any, match: Any) -> Any:
+        return v.metadata(match.group(1))
 
     def neighbours(request: Any, match: Any) -> Any:
         return v.neighbours(match.group(1))
@@ -208,6 +228,7 @@ def serve_viewer(stub: Any, total: int = 1204, n_months: int = 24) -> Viewer:
 
     stub.on('GET', r'/library/photos/([^/]+)$', detail)
     stub.on('GET', r'/library/photos/([^/]+)/neighbours$', neighbours)
+    stub.on('GET', r'/library/media/([^/]+)/metadata$', metadata)
     stub.on('GET', r'/library/photos/([^/]+)/preview$', preview)
     stub.on('GET', r'/(?:library/photos|images)/([^/]+)/thumbnail$', thumbnail)
     stub.on('POST', r'/library/photos/annotations$', annotate)

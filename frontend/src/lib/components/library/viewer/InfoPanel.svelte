@@ -1,0 +1,283 @@
+<script lang="ts">
+  /**
+   * What the server knows about one photo, section by section: title and caption, when it was
+   * taken, where, with what, the objects found, the text read from it, keywords, people, albums
+   * and files. Every value says where it came from (the file, a GPS track, you). The mount
+   * points `files`, `actions` and `info.panel` draw their fillers inside the panel; each is
+   * empty, and shows nothing, until a filler is added.
+   */
+  import ClassChip from '$components/library/ClassChip.svelte';
+  import Button from '$components/ui/Button.svelte';
+  import Icon from '$components/ui/Icon.svelte';
+  import Skeleton from '$components/ui/Skeleton.svelte';
+  import type { MediaMetadata, PhotoDetail } from '$contracts/ts/libraryWire';
+  import { getMediaMetadata } from '$lib/api_libraryMetadata';
+  import { resolve } from '$app/paths';
+  import { libraryHref } from '$lib/library/libraryUrl';
+  import {
+    formatCoordinates,
+    formatLocalTime,
+    formatOffset,
+    locationSource,
+    textSource,
+    timeSource,
+  } from '$lib/library/metadataFormat';
+  import { SLOTS } from '$lib/library/slots';
+
+  interface Props {
+    photo: PhotoDetail;
+  }
+  let { photo }: Props = $props();
+
+  // The sources of the values come from a second read; the values themselves show at once.
+  let meta = $state.raw<MediaMetadata | null>(null);
+  let metaStatus = $state<'loading' | 'ready' | 'failed'>('loading');
+  let attempt = $state(0);
+
+  $effect(() => {
+    const id = photo.image_id;
+    void attempt;
+    const ctrl = new AbortController();
+    metaStatus = 'loading';
+    getMediaMetadata(id, ctrl.signal).then(
+      (m) => {
+        meta = m;
+        metaStatus = 'ready';
+      },
+      () => {
+        if (!ctrl.signal.aborted) metaStatus = 'failed';
+      },
+    );
+    return () => ctrl.abort();
+  });
+
+  const overrides = $derived(meta?.overrides ?? []);
+  const known = $derived(metaStatus === 'ready');
+  const capture = $derived(photo.capture);
+  const where = $derived(capture.location);
+  const camera = $derived(
+    [capture.camera_make, capture.camera_model].filter(Boolean).join(' ') || null,
+  );
+  const keywords = $derived(
+    meta?.keywords.map((k) => ({ path: k.path, source: k.source })) ??
+      photo.keywords.map((path) => ({ path, source: '' })),
+  );
+</script>
+
+{#snippet source(text: string | null)}
+  {#if text && known}
+    <p class="text-meta text-fg-3" data-testid="info-source">{text}</p>
+  {:else if text === null}
+    <!-- nothing to say -->
+  {:else}
+    <Skeleton class="mt-1 h-3 w-40" />
+  {/if}
+{/snippet}
+
+{#snippet heading(id: string, text: string)}
+  <h2 {id} class="mb-1 text-body font-semibold text-fg-1">{text}</h2>
+{/snippet}
+
+<div class="flex flex-col divide-y divide-line" data-testid="info-panel">
+  {#if metaStatus === 'failed'}
+    <div class="flex items-center gap-2 bg-warn-soft px-4 py-2" role="status">
+      <p class="min-w-0 flex-1 text-meta text-warn-text">
+        Where each value came from could not be read.
+      </p>
+      <Button size="sm" variant="ghost" icon="refresh-cw" onclick={() => attempt++}
+        >Retry</Button
+      >
+    </div>
+  {/if}
+
+  <section
+    class="px-4 py-3"
+    aria-labelledby="info-title"
+    data-testid="info-title-section"
+  >
+    {@render heading('info-title', 'Title and caption')}
+    <p
+      class="text-body {photo.title ? 'text-fg-1' : 'text-fg-3'}"
+      data-testid="info-title"
+    >
+      {photo.title ?? 'No title'}
+    </p>
+    {@render source(textSource('title', photo.title, overrides))}
+    <p
+      class="mt-2 text-body whitespace-pre-line {photo.caption
+        ? 'text-fg-1'
+        : 'text-fg-3'}"
+      data-testid="info-caption"
+    >
+      {photo.caption ?? 'No caption'}
+    </p>
+    {@render source(textSource('caption', photo.caption, overrides))}
+  </section>
+
+  <section class="px-4 py-3" aria-labelledby="info-when">
+    {@render heading('info-when', 'When')}
+    <p class="text-body text-fg-1 tabular-nums" data-testid="info-time">
+      {formatLocalTime(capture.taken_local)}
+    </p>
+    <p class="text-meta text-fg-2" data-testid="info-offset">
+      {formatOffset(capture.offset_minutes)}
+    </p>
+    {@render source(timeSource(capture, overrides))}
+  </section>
+
+  <section class="px-4 py-3" aria-labelledby="info-where">
+    {@render heading('info-where', 'Where')}
+    {#if photo.place}
+      <p class="flex items-center gap-1.5 text-body text-fg-1" data-testid="info-place">
+        <Icon name="location" size={14} class="text-fg-3" />{photo.place.label}
+      </p>
+    {:else}
+      <p class="text-body text-fg-3" data-testid="info-place">No place</p>
+    {/if}
+    {#if where}
+      <p class="text-meta text-fg-2 tabular-nums" data-testid="info-coordinates">
+        {formatCoordinates(where.latitude, where.longitude)}{where.precision === 'coarse'
+          ? ' (approximate)'
+          : ''}
+      </p>
+    {/if}
+    {@render source(locationSource(capture, photo.track_id, overrides))}
+  </section>
+
+  {#if camera || capture.lens_model}
+    <section class="px-4 py-3" aria-labelledby="info-camera">
+      {@render heading('info-camera', 'Camera')}
+      {#if camera}<p class="text-body text-fg-1">{camera}</p>{/if}
+      {#if capture.lens_model}<p class="text-meta text-fg-2">{capture.lens_model}</p>{/if}
+      {#if capture.focal_length_mm}
+        <p class="text-meta text-fg-2 tabular-nums">
+          {capture.focal_length_mm} mm{capture.focal_length_35mm
+            ? ` (${capture.focal_length_35mm} mm in 35 mm terms)`
+            : ''}
+        </p>
+      {/if}
+    </section>
+  {/if}
+
+  <section class="px-4 py-3" aria-labelledby="info-objects">
+    {@render heading('info-objects', 'Objects found')}
+    {#if photo.objects.length === 0}
+      <p class="text-body text-fg-3">No objects were found in this photo</p>
+    {:else}
+      <ul class="flex flex-wrap gap-1.5" data-testid="info-objects">
+        {#each photo.objects as o (o.class_name)}
+          <li class="flex items-center gap-1">
+            <ClassChip className={o.class_name} />
+            <span class="text-meta text-fg-3 tabular-nums"
+              >{o.count.toLocaleString()}</span
+            >
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+
+  <section class="px-4 py-3" aria-labelledby="info-text">
+    {@render heading('info-text', 'Text in the photo')}
+    {#if !photo.text.available}
+      <p class="text-body text-fg-3" data-testid="info-ocr">
+        The text in this photo has not been read yet
+      </p>
+    {:else if photo.text.ocr === ''}
+      <p class="text-body text-fg-3" data-testid="info-ocr">
+        No text was found in this photo
+      </p>
+    {:else}
+      <p class="text-body whitespace-pre-line text-fg-1" data-testid="info-ocr">
+        {photo.text.ocr}
+      </p>
+    {/if}
+  </section>
+
+  <section class="px-4 py-3" aria-labelledby="info-keywords">
+    {@render heading('info-keywords', 'Keywords')}
+    {#if keywords.length === 0}
+      <p class="text-body text-fg-3" data-testid="info-keywords">No keywords</p>
+    {:else}
+      <ul class="flex flex-wrap gap-1.5" data-testid="info-keywords">
+        {#each keywords as k (k.path)}
+          <li
+            class="chip"
+            title={k.source === 'user'
+              ? 'Added by you'
+              : k.source
+                ? 'From the file'
+                : undefined}
+          >
+            <Icon name="keyword" size={12} />{k.path}
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+
+  <section class="px-4 py-3" aria-labelledby="info-people">
+    {@render heading('info-people', 'People')}
+    {#if photo.people.length === 0}
+      <p class="text-body text-fg-3" data-testid="info-people">
+        No people were recognised
+      </p>
+    {:else}
+      <ul class="flex flex-col gap-1" data-testid="info-people">
+        {#each photo.people as p (p.person_id)}
+          <li>
+            <a
+              class="text-body text-accent-text hover:underline"
+              href={resolve(
+                libraryHref(`/library/people/${encodeURIComponent(p.person_id)}`) as '/',
+              )}>{p.name ?? 'Unnamed person'}</a
+            >
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+
+  <section class="px-4 py-3" aria-labelledby="info-albums">
+    {@render heading('info-albums', 'Albums')}
+    {#if photo.albums.length === 0}
+      <p class="text-body text-fg-3" data-testid="info-albums">Not in any album</p>
+    {:else}
+      <ul class="flex flex-col gap-1" data-testid="info-albums">
+        {#each photo.albums as a (a.album_id)}
+          <li>
+            <a
+              class="text-body text-accent-text hover:underline"
+              href={resolve(
+                libraryHref(`/library/albums/${encodeURIComponent(a.album_id)}`) as '/',
+              )}>{a.title}</a
+            >
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </section>
+
+  <section class="px-4 py-3" aria-labelledby="info-files">
+    {@render heading('info-files', 'File')}
+    <p
+      class="text-body break-all text-fg-1"
+      title={photo.file_name}
+      data-testid="info-file"
+    >
+      {photo.file_name}
+    </p>
+    <p class="text-meta break-all text-fg-3" title={photo.folder}>{photo.folder}</p>
+    <p class="text-meta text-fg-2 tabular-nums">
+      {photo.width.toLocaleString()} × {photo.height.toLocaleString()} pixels
+    </p>
+    {#each SLOTS.files as Filler, i (i)}<Filler {photo} />{/each}
+  </section>
+
+  {#if SLOTS.actions.length > 0}
+    <section class="flex flex-wrap gap-2 px-4 py-3" aria-label="More about this photo">
+      {#each SLOTS.actions as Filler, i (i)}<Filler {photo} />{/each}
+    </section>
+  {/if}
+  {#each SLOTS['info.panel'] as Filler, i (i)}<Filler {photo} />{/each}
+</div>

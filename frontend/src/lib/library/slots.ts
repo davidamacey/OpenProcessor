@@ -16,6 +16,12 @@ export interface LibrarySlots {
   'class.chip.menu': ((className: string) => MenuItem[])[];
   /** Drawn in a bar above the picture in the photo viewer (`PhotoViewer`). */
   'viewer.banner': Component<{ photo: PhotoDetail }>[];
+  /** Drawn as the last section of the photo info panel (`InfoPanel`). */
+  'info.panel': Component<{ photo: PhotoDetail }>[];
+  /** Drawn in the info panel's Files section, after the photo's own file (`InfoPanel`). */
+  files: Component<{ photo: PhotoDetail }>[];
+  /** Drawn in the info panel's row of links to what else the photo is in (`InfoPanel`). */
+  actions: Component<{ photo: PhotoDetail }>[];
 }
 
 export const SLOTS: LibrarySlots = {
@@ -23,4 +29,7 @@ export const SLOTS: LibrarySlots = {
   'list.filterbar': [],
   'class.chip.menu': [],
   'viewer.banner': [],
+  'info.panel': [],
+  files: [],
+  actions: [],
 };
