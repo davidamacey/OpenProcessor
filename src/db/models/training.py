@@ -9,6 +9,7 @@ from sqlalchemy.dialects.postgresql import ARRAY, JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.db.base import Base
+from src.db.models.storage_common import fk_index, project_column
 from src.db.types import EMPTY_ARRAY, NOW, UUIDV7, check, in_list
 
 
@@ -34,8 +35,27 @@ class DatasetExport(Base):
     created_at: Mapped[dt.datetime] = mapped_column(server_default=NOW)
 
 
+class DatasetExportPhoto(Base):
+    """The photos one export holds: what a trained model saw, so the photo is never deleted (S8c)."""
+
+    __tablename__ = 'dataset_export_photos'
+    __table_args__ = (
+        fk_index('dataset_export_photos', 'project_id'),
+        fk_index('dataset_export_photos', 'photo_key'),
+    )
+
+    export_id: Mapped[uuid.UUID] = mapped_column(
+        ForeignKey('dataset_exports.id', ondelete='CASCADE'), primary_key=True
+    )
+    project_id: Mapped[uuid.UUID] = project_column()
+    photo_key: Mapped[int] = mapped_column(
+        BigInteger, ForeignKey('photos.photo_key', ondelete='CASCADE'), primary_key=True
+    )
+
+
 class TrainingRun(Base):
     __tablename__ = 'training_runs'
+    __table_args__ = (fk_index('training_runs', 'dataset_export_id', partial=True),)
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, server_default=UUIDV7)
     project_id: Mapped[uuid.UUID] = mapped_column(ForeignKey('projects.id', ondelete='CASCADE'))
@@ -66,6 +86,7 @@ class Model(Base):
             name='uq_models_project_id_name_version',
             postgresql_nulls_not_distinct=True,
         ),
+        fk_index('models', 'training_run_id', partial=True),
         check('version', 'version >= 1'),
         check('origin', in_list('origin', MODEL_ORIGINS)),
         check('sharing_revision', 'sharing_revision >= 1'),

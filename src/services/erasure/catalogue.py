@@ -56,6 +56,7 @@ CATALOGUE: tuple[Entry, ...] = (
         'photo_signals',
         'photo_places',
         'photo_counts',
+        'dataset_export_photos',
     ),
     # item_key, ON DELETE CASCADE from items
     *_entries(
