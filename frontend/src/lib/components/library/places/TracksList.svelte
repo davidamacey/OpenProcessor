@@ -1,0 +1,115 @@
+<script lang="ts">
+  /**
+   * The GPS tracks of the library as cards: the file, the device, when it ran and how many
+   * points it holds. A card opens the track on the map. Names, times and counts are the
+   * server's.
+   */
+  import { untrack } from 'svelte';
+  import { resolve } from '$app/paths';
+  import Button from '$components/ui/Button.svelte';
+  import EmptyState from '$components/ui/EmptyState.svelte';
+  import ErrorState from '$components/ui/ErrorState.svelte';
+  import Icon from '$components/ui/Icon.svelte';
+  import Skeleton from '$components/ui/Skeleton.svelte';
+  import type { TrackCard } from '$contracts/ts/libraryWire';
+  import { getTracks } from '$lib/api_libraryPlaces';
+  import { plural } from '$lib/format/plural';
+  import { libraryHref } from '$lib/library/libraryUrl';
+  import { formatUtc } from '$lib/library/trackTime';
+  import { createPager } from '$lib/pager.svelte';
+
+  interface Props {
+    /** Tells the page how to word its title line. */
+    onloaded?: (summary: string) => void;
+  }
+  let { onloaded }: Props = $props();
+
+  const pager = createPager<TrackCard>({
+    fetchPage: async (cursor) => {
+      const res = await getTracks({ cursor });
+      return {
+        items: res.tracks,
+        total: res.total,
+        total_capped: res.total_capped,
+        total_unknown: res.total_unknown,
+        next_cursor: res.next_cursor,
+      };
+    },
+    keyOf: (t) => t.track_id,
+  });
+
+  $effect(() => {
+    untrack(() => void pager.loadFirst());
+  });
+
+  $effect(() => {
+    if (pager.loaded && pager.total > 0)
+      onloaded?.(
+        `${pager.totalText} ${pager.total === 1 && !pager.totalCapped ? 'track' : 'tracks'}`,
+      );
+  });
+
+  const when = (t: TrackCard): string =>
+    `${formatUtc(Date.parse(t.start_utc))} to ${formatUtc(Date.parse(t.end_utc))}`;
+</script>
+
+{#if pager.loading}
+  <div class="grid gap-3 md:grid-cols-2 xl:grid-cols-3" data-testid="tracks-loading">
+    {#each Array.from({ length: 6 }, (_, i) => i) as i (i)}
+      <Skeleton block class="h-24" />
+    {/each}
+  </div>
+{:else if pager.error}
+  <ErrorState
+    title="Your tracks did not load"
+    message={pager.error}
+    onretry={() => void pager.loadFirst()}
+  />
+{:else if pager.items.length === 0}
+  <EmptyState
+    icon="track"
+    title="No tracks yet"
+    description="GPS tracks from a GPX file or a video appear here, with the photos taken along them."
+  >
+    {#snippet action()}
+      <a class="btn btn-primary" href={resolve(libraryHref('/library') as '/')}
+        >Go to Photos</a
+      >
+    {/snippet}
+  </EmptyState>
+{:else}
+  <ul class="grid gap-3 md:grid-cols-2 xl:grid-cols-3" data-testid="tracks-grid">
+    {#each pager.items as track (track.track_id)}
+      <li>
+        <a
+          class="surface flex h-full items-start gap-3 p-4 hover:bg-surface-2 max-md:min-h-11"
+          href={resolve(
+            libraryHref(`/library/tracks/${encodeURIComponent(track.track_id)}`) as '/',
+          )}
+          data-testid="track-card"
+        >
+          <Icon name="track" size={20} class="mt-0.5 text-fg-3" />
+          <span class="min-w-0">
+            <span
+              class="block truncate text-body font-medium text-fg-1"
+              title={track.file_name}>{track.file_name}</span
+            >
+            <span class="block text-meta text-fg-2">{when(track)}</span>
+            <span class="block text-meta text-fg-2 tabular-nums">
+              {plural(track.n_points, 'point')}{track.device ? `, ${track.device}` : ''}
+            </span>
+          </span>
+        </a>
+      </li>
+    {/each}
+  </ul>
+  {#if pager.hasMore}
+    <div class="flex justify-center py-4">
+      <Button
+        loading={pager.loadingMore}
+        data-testid="tracks-more"
+        onclick={() => void pager.loadMore()}>Show more tracks</Button
+      >
+    </div>
+  {/if}
+{/if}

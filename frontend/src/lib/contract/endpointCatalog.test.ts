@@ -81,6 +81,7 @@ const SCANNED_FILES = [
   'lib/api_libraryPeople.ts',
   'lib/api_libraryCollections.ts',
   'lib/api_libraryReport.ts',
+  'lib/api_libraryPlaces.ts',
 ] as const;
 
 /** The HTTP core (`apiFetch`, `scoped()`): composes no backend URL itself. */
@@ -561,6 +562,12 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'POST /library/smart_albums/preview',
   'POST /library/trash/empty',
   'PUT /library/smart_albums/*',
+  'GET /library/places',
+  'GET /library/tracks',
+  'GET /library/tracks/*',
+  'GET /library/search',
+  'GET /library/search/suggest',
+  'GET /library/facets',
 ]);
 
 function describeCalls(
