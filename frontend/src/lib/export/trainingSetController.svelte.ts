@@ -38,7 +38,8 @@ export function createTrainingSetController(deps: TrainingSetDeps = DEFAULT_DEPS
 
   async function load(): Promise<void> {
     const mine = ++gen;
-    phase = 'loading';
+    // A re-read keeps the rows on screen; only the first read shows the loading state.
+    if (data == null) phase = 'loading';
     error = null;
     conflict = null;
     saveError = null;
