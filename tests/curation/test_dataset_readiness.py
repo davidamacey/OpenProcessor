@@ -77,7 +77,12 @@ def _facts(**over: Any) -> ReadinessFacts:
         'unlabeled_capped': False,
         'export': ('ok', 'export was built from the current items index'),
     }
-    return ReadinessFacts(**{**base, **over})
+    merged = {**base, **over}
+    if 'exportable' not in over:
+        merged['exportable'] = {
+            merged['class_ids'][c.class_name]: c.validated for c in merged['coverage']
+        }
+    return ReadinessFacts(**merged)
 
 
 def _check(readiness: Any, check_id: str) -> Any:
@@ -109,6 +114,21 @@ def test_a_class_under_the_hard_floor_blocks_and_is_named() -> None:
     assert {r.class_name for r in check.classes} == {'car', 'bus'}
     assert readiness.verdict == 'blocked'
     assert check.link is not None
+
+
+def test_the_class_balance_counts_what_the_export_writes_not_the_validated_total() -> None:
+    """A validated item a person dismissed is in the summary's count and not in the export."""
+    coverage = [_row('car', 5_000, 9)]
+    readiness = build_readiness(
+        _facts(
+            coverage=coverage, class_ids={'car': 1}, exportable={1: HARD_MIN_CROPS_PER_CLASS - 1}
+        )
+    )
+    check = _check(readiness, 'class_balance')
+    assert check.severity == 'block'
+    assert [(r.class_name, r.count) for r in check.classes] == [
+        ('car', HARD_MIN_CROPS_PER_CLASS - 1)
+    ]
 
 
 def test_a_class_between_the_floors_only_warns() -> None:

@@ -22,6 +22,7 @@ from src.db.repos.export_counts import (
     ClassCoverageCounts,
     coverage_per_class,
     unlabeled_on_exportable,
+    validated_counts_per_class,
 )
 from src.db.repos.export_reads import last_item_change
 from src.db.repos.near_dup_holdout import holdout_total
@@ -61,6 +62,9 @@ class ReadinessFacts:
     coverage: list[ClassCoverage]
     class_ids: dict[str, int]
     """The registry id of each covered class name, for the preflight's own check functions."""
+    exportable: dict[int, int]
+    """Items per registry class id that an export writes (:func:`validated_counts_per_class`);
+    a count at the guard's cap is a lower bound."""
     holdout_items: int
     """Items in the frozen test holdout."""
     audit: dict[str, Any]
@@ -115,8 +119,7 @@ def _from_preflight(check: PreflightCheck, check_id: str, link: ReadinessLink) -
 
 def _class_balance(f: ReadinessFacts, names: _Names) -> ReadinessCheck:
     ids = [f.class_ids[c.class_name] for c in f.coverage]
-    counts = {f.class_ids[c.class_name]: c.validated for c in f.coverage}
-    check = class_balance_check(ids, counts, names)
+    check = class_balance_check(ids, f.exportable, names)
     return _from_preflight(check, 'class_balance', _link('workspace', 'view=clusters'))
 
 
@@ -343,13 +346,17 @@ async def gather_facts(
         async with project_tx(session, project_id):
             counts = await coverage_per_class(session, project_id)
             held = await holdout_total(session, project_id)
-        coverage, ids = coverage_rows(counts, classes)
+            coverage, ids = coverage_rows(counts, classes)
+            exportable, _held_out = await validated_counts_per_class(
+                session, project_id, list(ids.values())
+            )
         audit = await load_report(session)
         export = await _export_state(session, project_id)
         unlabeled = await _unlabeled_on_exportable(session, project_id)
     return ReadinessFacts(
         coverage=coverage,
         class_ids=ids,
+        exportable=exportable,
         holdout_items=held,
         audit=audit,
         near_dup_stale=near_dup_stale,

@@ -1,32 +1,34 @@
-"""Cohort images, region records and the index reads behind the region evaluator.
+"""Cohort images, region records and the record reads behind the region evaluator.
 
-Turns an item's ``region_boxes`` list into scoreable :class:`RegionRecord`
-rows and reads them (and the images-index ids) for a ground-truth cohort.
+Turns an item's boxes into scoreable :class:`RegionRecord` rows and reads them for a ground-truth
+cohort through a :class:`RegionSource` (the seam a test fake plugs into).
 """
 
 from __future__ import annotations
 
 from collections import defaultdict
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Protocol
 
 from src.config.region_rejection import REJECT_REASON_SANITY_PREFIX
 from src.config.region_state import RegionStatus
-from src.domain.region_boxes import RegionBox, read_boxes
-from src.services.curation.export_support import scroll_hits
+from src.db.repos.region_eval_reads import frames_by_set, item_records_of_photos
+from src.db.session import project_tx
+from src.domain.wire_ids import WireIdError, to_uuid, to_wire
 from src.services.curation.region_eval_geometry import Box, as_box
 
 
 if TYPE_CHECKING:
-    from collections.abc import Iterable
+    import uuid
 
-    from src.config.curation import CurationConfig
-    from src.config.region_fields import RegionFields
+    from sqlalchemy.ext.asyncio import AsyncSession
+
+    from src.db.repos.item_records import BoxRecord, ItemRecord
 
 
 NO_STATUS = '(none)'
 NO_DETECTOR = '(none)'
-TERMS_CHUNK = 1000
+READ_ISOLATION = 'REPEATABLE READ'
 
 
 @dataclass
@@ -70,7 +72,7 @@ _BOX_STATE_TO_STATUS: dict[str, str] = {
 }
 
 
-def _box_status(box: RegionBox) -> str:
+def _box_status(box: BoxRecord) -> str:
     """The status a box is scored under. A box a sanity gate rejected
     (``sanity_reject:<why>``) is an item-level ``detection_failed``, not a
     verifier ``verify_rejected`` -- the two are different failures."""
@@ -81,24 +83,20 @@ def _box_status(box: RegionBox) -> str:
     return _BOX_STATE_TO_STATUS.get(box.state, box.state)
 
 
-def region_records(
-    src: dict[str, Any], fields: RegionFields, doc_id: str = ''
-) -> list[RegionRecord]:
-    """One :class:`RegionRecord` per box in the item's ``region_boxes`` list.
+def region_records(record: ItemRecord) -> list[RegionRecord]:
+    """One :class:`RegionRecord` per live box of the item.
 
     An item with no boxes at all (still pending, or a terminal box-less
     status like ``no_region_visible`` / ``detection_failed``) falls back to
-    a single box-less record built from the item-level
-    ``RegionFields.status`` field -- the only case where a region status
-    exists without any entry in the box list.
+    a single box-less record built from the item's ``region_status`` -- the
+    only case where a region status exists without any box.
     """
-    crop_id = str(src.get('crop_id') or doc_id)
-    boxes = read_boxes(src, fields)
-    if not boxes:
+    crop_id = to_wire(record.crop_id)
+    if not record.boxes:
         return [
             RegionRecord(
                 crop_id=crop_id,
-                status=normalize_status(src.get(fields.status)),
+                status=normalize_status(record.state.region_status),
                 detector=NO_DETECTOR,
                 score=None,
                 box=None,
@@ -110,64 +108,67 @@ def region_records(
             status=_box_status(b),
             detector=str(b.detector or NO_DETECTOR),
             score=b.score,
-            box=as_box(list(b.bbox_norm)),
+            box=as_box(list(b.bbox)),
         )
-        for b in boxes
+        for b in record.boxes
     ]
 
 
-def _chunks(values: list[str], n: int = TERMS_CHUNK) -> Iterable[list[str]]:
-    for i in range(0, len(values), n):
-        yield values[i : i + n]
+class RegionSource(Protocol):
+    async def regions_for(self, cohort: list[CohortImage]) -> dict[str, list[RegionRecord]]:
+        """Fill ``image_id`` of every cohort frame the project holds (by its id, else by its stored
+        path) and return every item on those frames as region records keyed by ``image_id``."""
+        ...
 
 
-async def resolve_image_ids(
-    opensearch: Any, cohort: list[CohortImage], *, config: CurationConfig
-) -> None:
-    """Fill ``image_id`` from the images index for entries that lack one."""
-    todo = sorted({c.server_path for c in cohort if not c.image_id})
-    found: dict[str, str] = {}
-    for chunk in _chunks(todo):
-        hits = await scroll_hits(
-            opensearch,
-            index=config.images_index,
-            query={'terms': {'image_path': chunk}},
-            source=['image_id', 'image_path'],
-        )
-        for hit in hits:
-            src = hit.get('_source') or {}
-            if src.get('image_path') and src.get('image_id'):
-                found[str(src['image_path'])] = str(src['image_id'])
+class DbRegionSource:
+    """The record behind a project: three statements in one read-only snapshot, however large the
+    cohort (the frames, their items, the item records per chunk)."""
+
+    def __init__(self, session: AsyncSession, project_id: uuid.UUID) -> None:
+        self._session = session
+        self._project_id = project_id
+
+    async def regions_for(self, cohort: list[CohortImage]) -> dict[str, list[RegionRecord]]:
+        ids = _wanted_ids(cohort)
+        paths = sorted({c.server_path for c in cohort if not c.image_id})
+        async with project_tx(self._session, self._project_id) as session:
+            await session.connection(
+                execution_options={'isolation_level': READ_ISOLATION, 'postgresql_readonly': True}
+            )
+            frames = await frames_by_set(
+                session, self._project_id, image_ids=sorted(ids), storage_keys=paths
+            )
+            records = await item_records_of_photos(
+                session, self._project_id, [f.photo_key for f in frames]
+            )
+        by_path = {f.storage_key: to_wire(f.image_id) for f in frames}
+        for c in cohort:
+            if c.image_id:
+                c.image_id = _normal(c.image_id)
+            else:
+                c.image_id = by_path.get(c.server_path)
+        out: dict[str, list[RegionRecord]] = defaultdict(list)
+        for record in records:
+            out[to_wire(record.image_id)].extend(region_records(record))
+        return dict(out)
+
+
+def _normal(image_id: str) -> str:
+    """The wire form of a given id; one that is not an id stays as given and matches nothing."""
+    try:
+        return to_wire(to_uuid(image_id.replace('-', '').lower()))
+    except WireIdError:
+        return image_id
+
+
+def _wanted_ids(cohort: list[CohortImage]) -> set[uuid.UUID]:
+    wanted: set[uuid.UUID] = set()
     for c in cohort:
         if not c.image_id:
-            c.image_id = found.get(c.server_path)
-
-
-async def fetch_regions(
-    opensearch: Any,
-    image_ids: Iterable[str],
-    *,
-    config: CurationConfig,
-    fields: RegionFields,
-) -> dict[str, list[RegionRecord]]:
-    """Every item on the given frames, as region records keyed by image_id."""
-    source = [
-        'crop_id',
-        'image_id',
-        'image_path',
-        'bbox_norm',
-        fields.status,
-        fields.boxes,
-    ]
-    out: dict[str, list[RegionRecord]] = defaultdict(list)
-    for chunk in _chunks(sorted(set(image_ids))):
-        hits = await scroll_hits(
-            opensearch,
-            index=config.items_index,
-            query={'terms': {'image_id': chunk}},
-            source=source,
-        )
-        for hit in hits:
-            src = hit.get('_source') or {}
-            out[str(src.get('image_id'))].extend(region_records(src, fields, str(hit.get('_id'))))
-    return dict(out)
+            continue
+        try:
+            wanted.add(to_uuid(_normal(c.image_id)))
+        except WireIdError:
+            continue
+    return wanted
