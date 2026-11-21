@@ -19,6 +19,9 @@ Writes, under ``contracts/`` (or ``--out-dir``):
   ``json/frame_engine_source_cases.json`` — the frame engine's
   protocol version 1 and every plan text with the answer of ``parse_plan``
   (``frame_engine_contract.py``); the native engine is held to both.
+* ``openapi/library_models.json`` — the gallery's wire models (``src/schemas/curation/library_*.py``)
+  as an OpenAPI document with no paths.
+* ``ts/libraryWire.ts`` — the same models as TypeScript interfaces (``ts_interfaces``).
 * ``json/job_kinds.json`` — the job kind table, the job state machine and the lease timing the
   Rust job runner reads (``job_kinds_contract.py``).
 
@@ -42,7 +45,7 @@ import json
 import re
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -66,6 +69,14 @@ ITEM_WIRE_TS = Path('ts/itemWire.ts')
 CLASS_SOURCES_TS = Path('ts/classSources.ts')
 CLASS_NAMES_TS = Path('ts/classNames.ts')
 OPENAPI_JSON = Path('openapi/curation.json')
+LIBRARY_MODELS_JSON = Path('openapi/library_models.json')
+LIBRARY_WIRE_TS = Path('ts/libraryWire.ts')
+# One module per gallery phase; each lists its models in ``WIRE_MODELS``.
+LIBRARY_MODEL_MODULES = (
+    'src.schemas.curation.library_organise',
+    'src.schemas.curation.library_metadata',
+    'src.schemas.curation.library_people',
+)
 CORE_OPENAPI_JSON = Path('openapi/core.json')
 KEYMAP_ACTIONS_JSON = Path('json/keymap_actions.json')
 FRAME_ENGINE_JSON = Path('json/frame_engine_v1.json')
@@ -405,6 +416,66 @@ def render_openapi_json(*, core: bool = False) -> str:
     return _dump_json(split(app.openapi(), get_curation_config().api_prefix))
 
 
+def _library_schemas() -> dict[str, Any]:
+    """The gallery wire models as ``components.schemas``, sorted by name.
+
+    Answers are exported in serialization mode (every field required) and requests in validation
+    mode, the way FastAPI shows a route's response and body.
+    """
+    import importlib
+
+    from pydantic.json_schema import models_json_schema
+
+    from src.schemas.curation.config_common import JobRefWire
+    from src.schemas.curation.library_organise import LibraryResponse
+
+    models: list[type[BaseModel]] = [JobRefWire]
+    for name in LIBRARY_MODEL_MODULES:
+        models.extend(importlib.import_module(name).WIRE_MODELS)
+    schemas: dict[str, Any] = {}
+    modes: tuple[Literal['serialization', 'validation'], ...] = ('serialization', 'validation')
+    for mode in modes:
+        batch = [
+            (m, mode)
+            for m in models
+            if (issubclass(m, LibraryResponse) or m is JobRefWire) == (mode == 'serialization')
+        ]
+        _, defs = models_json_schema(batch, ref_template='#/components/schemas/{model}')
+        for name, schema in defs['$defs'].items():
+            if schemas.setdefault(name, schema) != schema:
+                raise ValueError(
+                    f'library model {name} has a different shape as request and answer'
+                )
+    return dict(sorted(schemas.items()))
+
+
+def render_library_models_json() -> str:
+    """The gallery wire models as an OpenAPI 3.1 document with no paths."""
+    return _dump_json(
+        {
+            'openapi': '3.1.0',
+            'info': {'title': 'OpenProcessor library wire models', 'version': '1'},
+            'paths': {},
+            'components': {'schemas': _library_schemas()},
+        }
+    )
+
+
+def render_library_wire_ts() -> str:
+    """One TypeScript interface per gallery wire model, from the same schemas as the JSON."""
+    schemas = _library_schemas()
+    as_defs = json.loads(
+        json.dumps({'$defs': schemas}).replace('#/components/schemas/', _DEF_REF_PREFIX)
+    )
+    lines = [
+        _ts_header(
+            'src/schemas/curation/library_*.py (WIRE_MODELS), contracts/openapi/library_models.json'
+        ),
+        *ts_interfaces(as_defs, set(schemas)),
+    ]
+    return '\n'.join(lines).rstrip('\n') + '\n'
+
+
 # --- driver ----------------------------------------------------------------
 
 
@@ -433,6 +504,10 @@ GENERATORS: dict[str, Callable[[], dict[Path, str]]] = {
     'class-names': lambda: {CLASS_NAMES_TS: render_class_names_ts()},
     'openapi': lambda: {OPENAPI_JSON: render_openapi_json()},
     'core-openapi': lambda: {CORE_OPENAPI_JSON: render_openapi_json(core=True)},
+    'library-models': lambda: {
+        LIBRARY_MODELS_JSON: render_library_models_json(),
+        LIBRARY_WIRE_TS: render_library_wire_ts(),
+    },
     'keymap-actions': lambda: {KEYMAP_ACTIONS_JSON: render_keymap_actions_json()},
     'frame-engine': lambda: {
         FRAME_ENGINE_JSON: frame_engine_contract.render_protocol_json(),
