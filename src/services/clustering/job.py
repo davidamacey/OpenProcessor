@@ -111,9 +111,12 @@ async def start_projection(
 async def _snapshot(ctx: JobContext, target: str, vector_field: str) -> tuple[list[str], Any]:
     from src.services.curation.clustering import pool_snapshot
 
-    client = await ctx.client('opensearch')
     if target == 'region_box':
-        return await pool_snapshot.snapshot_boxes(client)
+        if ctx.project_id is None:
+            raise RunRefused('cluster_run needs a project')
+        async with ctx.session() as session:
+            return await pool_snapshot.snapshot_boxes(session, ctx.project_id)
+    client = await ctx.client('opensearch')
     return await pool_snapshot.snapshot_items(client, vector_field)
 
 
