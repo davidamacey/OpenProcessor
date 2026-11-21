@@ -75,11 +75,10 @@ def card_flags(
     detector_top_share: float | None,
     label_agreement: float | None,
     labelled_count: int,
-    needs_review_count: int | None,
+    needs_review_count: int,
     validation_state: ValidationState,
 ) -> list[str]:
-    """The flag codes one card raises, in :data:`FLAG_VOCABULARY` order. A review queue the store
-    has not counted (``None``) raises no ``needs_review`` flag."""
+    """The flag codes one card raises, in :data:`FLAG_VOCABULARY` order."""
     raised = {
         'mixed_detector_classes': (
             detector_top_share is not None
@@ -91,7 +90,7 @@ def card_flags(
             and labelled_count >= LABEL_DISAGREEMENT_MIN_LABELLED
             and label_agreement < LABEL_AGREEMENT_MIN
         ),
-        'needs_review': needs_review_count is not None and needs_review_count > 0,
+        'needs_review': needs_review_count > 0,
         'unvalidated': validation_state == 'none',
     }
     return [f['id'] for f in FLAG_VOCABULARY if raised[f['id']]]

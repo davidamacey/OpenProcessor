@@ -82,12 +82,11 @@ class ClusterCard(TypedDict):
         ),
     ]
     needs_review_count: Annotated[
-        int | None,
+        int,
         Field(
             description=(
                 'The review queue sort key. Interim, until the owner decides what needs review '
-                'means for a cluster: the live members that are not validated yet. Null when '
-                'either count is unknown.'
+                'means for a cluster: the live members that are not validated yet.'
             )
         ),
     ]

@@ -3,7 +3,6 @@
  * them: `label_agreement` (mapped onto `Cluster.dominant_pct`) is the dominant
  * class's share of the LABELLED members.
  */
-import { formatCount } from '$lib/format/count';
 import type { Cluster, ClusterNameKind } from '$lib/types';
 import type { ClusterFlag, ValidationState } from '$lib/types_clusterList';
 
@@ -78,12 +77,6 @@ export function cardStatus(
     ? flag('mixed_detector_classes')
     : null;
   if (mixed) return { label: mixed.label, tone: 'warn', title: mixed.description };
-  if (c.needs_review_count == null)
-    return {
-      label: `${formatCount(null)} to review`,
-      tone: 'info',
-      title: 'The review count of this cluster is not available yet.',
-    };
   if (c.validation_state === 'none') {
     const un = flag('unvalidated');
     return {

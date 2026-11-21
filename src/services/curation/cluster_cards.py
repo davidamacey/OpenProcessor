@@ -183,10 +183,7 @@ def filter_cards(cards: list[ClusterCard], params: ClusterListParams) -> list[Cl
             and (not wanted_flags or bool(wanted_flags & set(card['flags'])))
             and (
                 params.needs_review is None
-                or (
-                    card['needs_review_count'] is not None
-                    and (card['needs_review_count'] > 0) is params.needs_review
-                )
+                or (card['needs_review_count'] > 0) is params.needs_review
             )
         )
 

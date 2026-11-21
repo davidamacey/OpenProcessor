@@ -72,8 +72,7 @@ def test_needs_review_and_unvalidated_flags() -> None:
     assert _flags(needs_review_count=0) == []
 
 
-def test_an_uncounted_review_queue_raises_no_needs_review_flag() -> None:
-    assert _flags(needs_review_count=None) == []
+def test_the_unvalidated_flag_follows_the_validation_state() -> None:
     assert _flags(validation_state='none') == ['unvalidated']
     assert _flags(validation_state='partial') == []
 

@@ -171,4 +171,4 @@ _.disagreement_reason  # review_reasons.py, why an item sits in the disagreement
 _.mismatch_reason  # review_reasons.py, the reason of a VLM-unmatched item: first caller lane S8b (chapter 2); entry removed by that lane
 
 # Lane S6c (chapter 2)
-_.same_text_key  # region_text_search.py, the text of the box a same_text_as names: the crops list refuses same_text_as until the boxes family moves (15b X33, tests/curation/test_crops_cursor.py), and then reads it through this; its db tests prove the project scope; entry removed when that family moves
+_.same_text_key  # region_text_search.py, the text of the box a same_text_as names: its consumer is `same_text_as` in S4a's boxes filter (chapter 5 lane PT1, plan 15b row `same_text_as`, X33); its db tests prove the project scope; entry removed when that consumer calls it

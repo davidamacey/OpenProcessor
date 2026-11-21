@@ -32,6 +32,7 @@ function card(over: Record<string, unknown> = {}) {
     is_unlabeled: false,
     updated_at: null,
     representatives: [{ crop_id: 'c1', cluster_score: 0.9, class_name: 'widget_b' }],
+    needs_review_count: 0,
     ...over,
   };
 }
@@ -156,7 +157,7 @@ describe('getClusters card mapping', () => {
     expect(res.items[1]).toMatchObject({
       detector_top_class: null,
       review_counts: {},
-      needs_review_count: null,
+      needs_review_count: 0,
       flags: [],
     });
   });

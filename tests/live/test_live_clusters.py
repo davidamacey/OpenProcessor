@@ -12,6 +12,8 @@ from typing import Any
 
 import pytest
 
+from scripts.curation.seed_live_harness import seed_crop_id
+
 from .conftest import INDEXES, cohort_cluster_uid, refresh, wait_for_state, wait_job
 
 
@@ -47,21 +49,31 @@ def _boxes_in_state(api_client: Any, state: str) -> int:
     return int(resp.json()['total_rows'])
 
 
-def test_cluster_cards_report_agreement_and_unlabeled(api_client: Any, opensearch: Any) -> None:
+def _cohort_cluster_uid(api_client: Any, prefix: str) -> str:
+    """The cluster the serving partition holds the first object of a seeded cohort in, read from
+    the object's served ``cluster``."""
+    resp = api_client.get(f'/crops/{seed_crop_id(prefix, 0)}')
+    assert resp.status_code == 200, resp.text
+    cluster = resp.json().get('cluster')
+    assert cluster, f'cohort {prefix} is in no cluster: the seed partition was not served'
+    return str(cluster['uid'])
+
+
+def test_cluster_cards_report_agreement_and_unlabeled(api_client: Any) -> None:
     resp = api_client.get('/clusters', params={'per_cluster': 2, 'max_clusters': 100})
     assert resp.status_code == 200, resp.text
     by_uid = {item['cluster_uid']: item for item in resp.json()['items']}
 
-    pure = by_uid[cohort_cluster_uid(opensearch, 'cls0')]
+    pure = by_uid[_cohort_cluster_uid(api_client, 'cls0')]
     assert pure['label_agreement'] == 1.0
     assert pure['dominant_class_name'] == 'box'
     assert pure['is_unlabeled'] is False
     assert len(pure['representatives']) == 2
 
-    mixed = by_uid[cohort_cluster_uid(opensearch, 'cls1')]
+    mixed = by_uid[_cohort_cluster_uid(api_client, 'cls1')]
     assert 0.5 < mixed['label_agreement'] < 0.85, mixed
 
-    unlabeled = by_uid[cohort_cluster_uid(opensearch, 'cnd10000')]
+    unlabeled = by_uid[_cohort_cluster_uid(api_client, 'cnd10000')]
     assert unlabeled['is_unlabeled'] is True
     assert unlabeled['size'] == 30
 

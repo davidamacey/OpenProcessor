@@ -5927,16 +5927,9 @@
             "type": "integer"
           },
           "needs_review_count": {
-            "anyOf": [
-              {
-                "type": "integer"
-              },
-              {
-                "type": "null"
-              }
-            ],
-            "description": "The review queue sort key. Interim, until the owner decides what needs review means for a cluster: the live members that are not validated yet. Null when either count is unknown.",
-            "title": "Needs Review Count"
+            "description": "The review queue sort key. Interim, until the owner decides what needs review means for a cluster: the live members that are not validated yet.",
+            "title": "Needs Review Count",
+            "type": "integer"
           },
           "representatives": {
             "items": {

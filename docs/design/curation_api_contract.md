@@ -1508,8 +1508,7 @@ class among the members), `detector_top_share` (that class as a share of the mem
 detector class), `detector_conf_mean`, `validation_state` (`none`, `partial` or `complete`),
 `review_counts` (members each of `all`, `detector_disagreements`, `outliers`, `vlm_low_conf` and
 `mismatches` would show, built from the same clauses as `GET /review/{tab}`),
-`needs_review_count` (interim: the live members that are not validated yet; `null` when either
-count is unknown. A tab that is not counted is left out of `review_counts`, never served as 0) and `flags`. The
+`needs_review_count` (interim: the live members that are not validated yet; never null. A tab that is not counted is left out of `review_counts`, never served as 0) and `flags`. The
 response serves `flag_vocabulary`
 (`id`, `label`, `description`).
 
