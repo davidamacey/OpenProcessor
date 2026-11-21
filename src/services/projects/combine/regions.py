@@ -17,39 +17,24 @@ from src.domain.region_boxes import (
     read_boxes,
 )
 from src.services.curation.reprocess_locks import region_set_locked
-from src.services.detection.geometry import (
-    box_area,
-    crop_id as make_crop_id,
-    iou,
-    source_detector_id,
-)
+from src.services.detection.geometry import crop_id as make_crop_id, iou, source_detector_id
+from src.services.projects.combine.region_copy import COMBINE_DETECTOR, parent_of
 
 
 if TYPE_CHECKING:
     from src.config.region_fields import RegionFields
 
-DETECTOR = 'combine'
+DETECTOR = COMBINE_DETECTOR
 Box = tuple[float, float, float, float]
 
 
-def _contained(inner: Box, outer: Box) -> float:
-    ix = max(0.0, min(inner[2], outer[2]) - max(inner[0], outer[0]))
-    iy = max(0.0, min(inner[3], outer[3]) - max(inner[1], outer[1]))
-    area = box_area(inner)
-    return (ix * iy) / area if area > 0 else 0.0
+def _doc_frame(doc: dict[str, Any]) -> Box:
+    x1, y1, x2, y2 = doc['bbox_norm']
+    return (x1, y1, x2, y2)
 
 
-def parent_of(box: Box, parents: list[dict[str, Any]], containment: float) -> dict[str, Any] | None:
-    """The smallest parent that holds at least ``containment`` of ``box``."""
-
-    def frame(doc: dict[str, Any]) -> Box:
-        x1, y1, x2, y2 = doc['bbox_norm']
-        return (x1, y1, x2, y2)
-
-    fits = [p for p in parents if _contained(box, frame(p)) >= containment]
-    if not fits:
-        return None
-    return min(fits, key=lambda p: (box_area(frame(p)), p['crop_id']))
+def _doc_id(doc: dict[str, Any]) -> str:
+    return str(doc['crop_id'])
 
 
 def _state_fields(
@@ -103,7 +88,7 @@ def attach_regions(
     standalone: list[dict[str, Any]] = []
     for item in region_items:
         bbox = tuple(item['bbox_norm'])
-        parent = parent_of(bbox, parents, containment)
+        parent = parent_of(bbox, parents, containment, frame=_doc_frame, ident=_doc_id)
         stored = read_boxes(parent, fields) if parent is not None else []
         if any(iou(b.bbox_norm, bbox) >= iou_min for b in stored):
             merged += 1
@@ -159,4 +144,4 @@ def _standalone(
     return {k: v for k, v in doc.items() if v is not None}
 
 
-__all__ = ['attach_regions', 'parent_of']
+__all__ = ['attach_regions']
