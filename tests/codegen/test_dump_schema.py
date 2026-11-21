@@ -82,3 +82,11 @@ def test_check_passes_on_an_equal_file_and_fails_on_a_stale_or_missing_one(tmp_p
     _main(tmp_path, Fake())
     assert _main(tmp_path, Fake(), '--check') == 0
     assert _main(tmp_path, Fake(revision='0010_next\n'), '--check') == 1  # stale
+
+
+def test_the_default_user_is_the_one_that_reads_every_schema(tmp_path: Path) -> None:
+    # op_owner has no usage on schema txt (owned by op_text_owner): pg_dump as op_owner fails.
+    fake = Fake()
+    _main(tmp_path, fake)
+    for argv, _timeout in fake.calls:
+        assert argv[argv.index('-U') + 1] == 'op_super'

@@ -7,7 +7,8 @@ Rust database tier (``op_db::testing``) starts a bare PostgreSQL, loads this dum
 test needs no Python install and no migrated database of its own.
 
 The dump is ``pg_dump --schema-only --no-owner --no-privileges`` of a database that ``db-migrate``
-has brought to head (the live harness's, by default), preceded by one line:
+has brought to head (the live harness's, by default), run as the container's superuser ``op_super``
+(the only role that reads every schema: ``public``, ``vec`` and ``txt``), preceded by one line:
 
     -- alembic revision: <version_num of alembic_version>
 
@@ -141,7 +142,12 @@ def parse_args(argv: Sequence[str] | None) -> argparse.Namespace:
     )
     parser.add_argument('--compose-project', required=True, help='the harness stack (`-p <name>`)')
     parser.add_argument('--service', default='postgres')
-    parser.add_argument('--user', default='op_owner')
+    parser.add_argument(
+        '--user',
+        default='op_super',
+        help='a role that can read every schema: op_owner has no usage on the text-search schema '
+        '(txt, owned by op_text_owner), so pg_dump as op_owner fails',
+    )
     parser.add_argument('--database', default='openprocessor')
     parser.add_argument('--out', type=Path, default=DEFAULT_OUT)
     parser.add_argument('--check', action='store_true', help='Do not write; exit 1 on a diff.')
