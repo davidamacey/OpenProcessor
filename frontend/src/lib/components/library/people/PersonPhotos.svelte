@@ -97,7 +97,7 @@
       <EmptyState
         icon="library"
         title="No photos of {name ?? 'this person'} yet"
-        description="Photos this person is in appear here once their faces are grouped."
+        description="Photos of this person appear here once their faces are grouped."
       />
     </div>
   {:else}
