@@ -9,10 +9,8 @@ from __future__ import annotations
 
 import contextlib
 import copy
-import os
-import shutil
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal
+from typing import TYPE_CHECKING, Any
 
 from src.clients.curation_opensearch.capture_fields import block_within_policy
 from src.clients.curation_opensearch.cluster_fields import CLUSTER_PARTITION_MAPPING
@@ -22,6 +20,7 @@ from src.config.storage import store_local_dir
 from src.domain.embedding_state import DEFERRED
 from src.domain.image_completeness import INCOMPLETE_MARK_FIELD, ITEM_IDS_FIELD, REPAIR_LEASE_FIELD
 from src.services.detection.geometry import crop_id as make_crop_id, source_detector_id
+from src.services.projects.combine.storage import link_or_copy
 
 
 if TYPE_CHECKING:
@@ -58,8 +57,6 @@ _SOURCE_NUMBERED_FIELDS = (
     *CLUSTER_PARTITION_MAPPING,
 )
 _BOX_CLUSTER_KEYS = ('cluster_id', 'cluster_subid', 'cluster_distance', *CLUSTER_PARTITION_MAPPING)
-
-LinkResult = Literal['linked', 'copied', 'exists']
 
 
 def project_originals(record: ProjectRecord) -> Path | None:
@@ -104,20 +101,6 @@ def target_image_path(
         rel = path.relative_to(source_upload_root.resolve())
         return str(target_upload_root / rel), path
     return source_path, None
-
-
-def link_or_copy(source: Path, dest: Path) -> LinkResult:
-    """Hard-link ``source`` to ``dest`` (a copy across filesystems). Never
-    touches the source."""
-    if dest.exists():
-        return 'exists'
-    dest.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        os.link(source, dest)
-    except OSError:
-        shutil.copy2(source, dest)
-        return 'copied'
-    return 'linked'
 
 
 def keep_vector(value: Any, dim: int) -> bool:
