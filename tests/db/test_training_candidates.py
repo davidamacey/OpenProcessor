@@ -149,7 +149,7 @@ def plans(pg: Any) -> Any:
     built here beside another's, so the planner reads statistics of a table of a size it has to
     choose indexes for."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        project = seeded_project()
+        project = seeded_project(conn)
         if project is None:
             _big_project(conn)
             project = _big_project(conn)
