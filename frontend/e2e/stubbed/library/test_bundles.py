@@ -3,8 +3,11 @@ Photo motion (plays on hover or press, muted), and "Show original" / "Show edite
 
 from __future__ import annotations
 
+import json
 import re
+from pathlib import Path
 
+import pytest
 from bundles_stub import ALL, BROKEN, EDITED, LIVE, ORPHAN, RAW, first_photo, serve_bundles
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
@@ -156,3 +159,40 @@ def test_the_choice_is_for_this_photo_only(stub, page, app_url):
 def test_a_photo_without_an_edited_version_has_no_toggle(stub, page, app_url):
     _open(stub, page, app_url, RAW)
     expect(page.get_by_test_id('version-toggle')).to_have_count(0)
+
+
+AXE_JS = Path(__file__).resolve().parents[3] / 'node_modules' / 'axe-core' / 'axe.min.js'
+
+
+def _play(page):
+    page.get_by_test_id('motion-player').hover()
+    expect(page.get_by_test_id('motion-video')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+def _unplayable(page):
+    page.get_by_test_id('motion-player').hover()
+    expect(page.get_by_test_id('motion-failed')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+
+
+def _files(page):
+    _info(page)
+    expect(page.get_by_test_id('member-files')).to_be_visible()
+
+
+@pytest.mark.parametrize('width', [1440, 430])
+@pytest.mark.parametrize(
+    ('index', 'reveal'),
+    [(LIVE, _play), (BROKEN, _unplayable), (EDITED, lambda page: None), (ALL, _files)],
+    ids=['playing', 'unplayable', 'edited', 'member-files'],
+)
+def test_bundle_screens_have_no_axe_violations(stub, page, app_url, width, index, reveal):
+    _open(stub, page, app_url, index, {'width': width, 'height': 900})
+    reveal(page)
+    page.wait_for_load_state('networkidle')
+    page.add_script_tag(path=str(AXE_JS))
+    result = page.evaluate("axe.run(document, { resultTypes: ['violations'] })")
+    found = [
+        {'rule': v['id'], 'impact': v['impact'], 'nodes': [n['target'] for n in v['nodes'][:5]]}
+        for v in result['violations']
+    ]
+    assert found == [], json.dumps(found, indent=2)
