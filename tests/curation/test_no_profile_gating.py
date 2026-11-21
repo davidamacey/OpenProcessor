@@ -123,6 +123,7 @@ def test_gated_route_is_not_409_with_an_active_profile(
         regions as regions_route,
         regions_boxes_edit,
         regions_edit,
+        regions_fp,
     )
     from src.services.curation import region_writes
     from src.services.curation.label_undo import StepBack
@@ -150,6 +151,11 @@ def test_gated_route_is_not_409_with_an_active_profile(
 
     monkeypatch.setattr(regions_route, 'region_row_page', empty_page)
     monkeypatch.setattr(regions_route, 'current_project_id', lambda: uuid.UUID(int=77))
+
+    async def no_cards(*_a: Any, **_kw: Any) -> list[Any]:  # the cluster cards read the record
+        return []
+
+    monkeypatch.setattr(regions_fp, 'region_cluster_cards', no_cards)
     resp = (
         getattr(app_client, method)(path, json=body)
         if body is not None
