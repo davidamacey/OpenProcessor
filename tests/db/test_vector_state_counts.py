@@ -122,15 +122,6 @@ def test_a_filter_narrows_the_counted_items(pg: PgDatabase, search_world: World)
     assert 0 < sum(narrowed) < sum(everything)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        'FX-IX: count_by_state left-joins the items to the vector table; with a vector on four items in five '
-        'the planner reads the whole vector table (Parallel Seq Scan, Hash Right Join) instead of probing its '
-        'primary key per item; it must probe by key (a correlated scalar subquery, as the embedding_state '
-        'filter does since 78b997d91); no index is missing'
-    ),
-)
 def test_the_statement_probes_both_tables_by_their_primary_keys(
     pg: PgDatabase, search_world: World
 ) -> None:

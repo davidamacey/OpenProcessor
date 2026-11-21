@@ -60,14 +60,6 @@ def _item_of(pg: PgDatabase, keys: list[int]) -> dict[int, int]:
         )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        'FX-IX: the same box stream statement with the candidate conjuncts: beside another project the planner '
-        'sorts the wide vector rows by subject_key under a Gather Merge instead of walking the vector primary '
-        'key; no index is missing (see the box stream plan test)'
-    ),
-)
 def test_the_candidate_statement_walks_the_vector_key_and_never_sorts_the_vectors(
     pg: PgDatabase, search_world: World
 ) -> None:

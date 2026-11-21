@@ -31,22 +31,27 @@ class StateCounts(NamedTuple):
 
 
 _STATE_COLUMNS = (
-    'count(*) FILTER (WHERE v.subject_key IS NOT NULL)::bigint AS embedded, '
-    "count(*) FILTER (WHERE v.subject_key IS NULL AND g.reason = 'not_selected')::bigint AS not_selected, "
-    'count(*) FILTER (WHERE v.subject_key IS NULL AND g.subject_key IS NULL)::bigint AS deferred, '
-    "count(*) FILTER (WHERE v.subject_key IS NULL AND g.reason = 'failed')::bigint AS failed"
+    'count(*) FILTER (WHERE t.has_vector IS NOT NULL)::bigint AS embedded, '
+    "count(*) FILTER (WHERE t.has_vector IS NULL AND t.gap_reason = 'not_selected')::bigint AS not_selected, "
+    'count(*) FILTER (WHERE t.has_vector IS NULL AND t.gap_reason IS NULL)::bigint AS deferred, '
+    "count(*) FILTER (WHERE t.has_vector IS NULL AND t.gap_reason = 'failed')::bigint AS failed"
 )
+# Each item probes the vector table and the gap list by their primary keys through correlated scalar
+# subqueries. A left join of the items to the vector table is planned as a scan of the whole vector
+# table once most items have a vector; a scalar subquery cannot be turned into a join, so the probe by
+# key stays (the same reason the ``embedding_state`` filter uses them).
 _FROM = (
-    'FROM item_state s '
-    'LEFT JOIN {table} v ON v.subject_key = s.item_key '
-    'LEFT JOIN vector_gaps g ON g.space_id = :flt_space AND g.subject_key = s.item_key '
-    'WHERE s.project_id = :flt_project{where}'
+    'FROM (SELECT s.detector_class_name, '
+    '(SELECT 1 FROM {table} v WHERE v.subject_key = s.item_key) AS has_vector, '
+    '(SELECT g.reason FROM vector_gaps g WHERE g.space_id = :flt_space AND g.subject_key = s.item_key) '
+    'AS gap_reason '
+    'FROM item_state s WHERE s.project_id = :flt_project{where}) t'
 )
 _SQL = f'SELECT {_STATE_COLUMNS} {_FROM}'
 # Items without a detector label group under the empty label; the busiest labels come first and
 # one row past the limit says there are more.
 _BY_LABEL_SQL = (
-    "SELECT coalesce(s.detector_class_name, '') AS label, "
+    "SELECT coalesce(t.detector_class_name, '') AS label, "
     f'{_STATE_COLUMNS} {_FROM} '
     'GROUP BY 1 ORDER BY count(*) DESC, 1 LIMIT :flt_limit'
 )
