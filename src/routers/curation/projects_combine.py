@@ -60,5 +60,4 @@ async def combine_cancel(job_id: str) -> CombineJobResponse:
 
 @global_router.post('/projects/combine/{job_id}/resume', response_model=CombineJobResponse)
 async def combine_resume(job_id: str) -> CombineJobResponse:
-    client = await make_curation_opensearch()
-    return CombineJobResponse(**await service.resume(client, job_id))
+    return CombineJobResponse(**await service.resume(job_id))

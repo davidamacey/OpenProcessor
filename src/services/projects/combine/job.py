@@ -1,9 +1,8 @@
 """The ``combine`` job as a worker runs it: load the run, bind the projects, call the body.
 
 The job's project is the combine target, so the handler is already in the target's scope; the
-sources are looked up by the slugs the run recorded. The near-duplicate pending rows of every
-copied image and item are written through the job's own session before the documents they
-describe (:mod:`src.services.near_duplicates.pending`, signature fixed by the near-duplicate plan).
+sources are looked up by the slugs the run recorded. The near-duplicate pending rows and the
+events of every copied photo and item are written by the page transaction itself.
 """
 
 from __future__ import annotations
@@ -51,18 +50,6 @@ def _settle_for(client: Any, target: ProjectRecord) -> Callable[[bool], Awaitabl
     return settle
 
 
-def _enqueue_for(ctx: JobContext) -> Callable[[str, list[str]], Awaitable[None]]:
-    async def enqueue(level: str, member_ids: list[str]) -> None:
-        from src.services.near_duplicates.pending import enqueue_pending
-
-        if ctx.project_id is None:
-            raise CombineJobError(f'job {ctx.job_id} is not bound to its target project')
-        async with ctx.session() as session:
-            await enqueue_pending(session, ctx.project_id, level, member_ids, 'added')
-
-    return enqueue
-
-
 async def _location_policy_of(target: ProjectRecord) -> str:
     with bind_project(target):
         return await get_location_policy()
@@ -87,6 +74,5 @@ async def run_combine_job(ctx: JobContext, client: Any) -> dict[str, Any] | None
         sources=sources,
         target=target,
         settle=_settle_for(client, target),
-        enqueue_pending=_enqueue_for(ctx),
         location_policy=await _location_policy_of(target),
     )

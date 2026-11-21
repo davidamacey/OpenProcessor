@@ -19,7 +19,7 @@ from .record_job import Job, boxes, fold, held_out_by_split
 
 
 if TYPE_CHECKING:
-    from .record_world import RecordWorld
+    from .world import RecordWorld
 
 
 pytestmark = pytest.mark.db

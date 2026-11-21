@@ -2,77 +2,58 @@
 
 A vector belongs to a space (``space_key`` = model and version). Two projects hold comparable
 vectors only when both have a space with the same key, so a source's vector is copied exactly
-when the target has a live space of that key for the same kind of vector (item, frame, box). The
-rest are dropped and their items marked ``deferred`` for re-embedding (embeddings plan 5.4,
-RD-33). Every field name comes from the registry through ``embedding_space``.
+when the target has a live primary space of that key for the same kind of vector (item, frame,
+box). The rest are left for the person's ``backfill`` re-index (the subject has no vector row).
+Every space is read from the project's own rows (``embedding_spaces``) in its own transaction.
 """
 
 from __future__ import annotations
 
-from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
-from src.config.project_context import bind_project
-from src.domain.embedding_spaces import EmbeddingSpaceError, ResolvedSpace, Target
-from src.services.embedding_spaces.resolve import embedding_space
+from src.db.repos.embedding_spaces import list_spaces
+from src.db.session import async_session_factory, project_tx
+from src.domain.embedding_spaces import EmbeddingSpaceError, Role, Target
+from src.services.projects.combine.vector_copy import vector_plan
 
 
 if TYPE_CHECKING:
     from src.config.projects import ProjectRecord
+    from src.db.repos.embedding_spaces import SpaceRow
 
 
-@dataclass(frozen=True)
-class SpacePair:
-    """A source's primary space of one kind of vector, and the target's space of the same key.
-
-    ``target`` is ``None`` when the target has no live space with that key: the vector is not
-    copied."""
-
-    source: ResolvedSpace
-    target: ResolvedSpace | None
-
-    @property
-    def copies(self) -> bool:
-        return self.target is not None
+async def live_spaces(record: ProjectRecord) -> list[SpaceRow]:
+    """The project's live spaces, read in its own transaction."""
+    if record.id is None:
+        msg = f"project '{record.slug}' has no database identity"
+        raise EmbeddingSpaceError('embedding_space_not_found', msg, status=409)
+    async with async_session_factory()() as session, project_tx(session, record.id):
+        return await list_spaces(session, record.id, live_only=True)
 
 
-@dataclass(frozen=True)
-class SpaceCopy:
-    """The pairs of one source: its item, frame (image) and box vectors."""
-
-    item: SpacePair
-    frame: SpacePair
-    box: SpacePair
+def primary_spaces(spaces: list[SpaceRow]) -> dict[Target, SpaceRow]:
+    """The primary space of each kind of vector."""
+    return {s.target: s for s in spaces if s.role is Role.PRIMARY}
 
 
-async def primary_space(record: ProjectRecord, target: Target) -> ResolvedSpace | None:
+async def primary_space(record: ProjectRecord, target: Target) -> SpaceRow | None:
     """The project's primary space for ``target``; ``None`` when it has none."""
-    with bind_project(record, read_only=True):
-        try:
-            return await embedding_space(target)
-        except EmbeddingSpaceError:
-            return None
+    return primary_spaces(await live_spaces(record)).get(target)
 
 
-async def _live_in(record: ProjectRecord, target: Target, key: str) -> ResolvedSpace | None:
-    with bind_project(record, read_only=True):
-        try:
-            return await embedding_space(target, key)
-        except EmbeddingSpaceError:
-            return None
-
-
-async def plan_space_copy(source: ProjectRecord, target: ProjectRecord) -> SpaceCopy:
-    """What of ``source``'s vectors ``target`` can hold. A source without a primary space of a
-    kind has no vectors of that kind to carry and fails the run closed."""
-    pairs: dict[Target, SpacePair] = {}
+async def plan_space_copy(
+    source: ProjectRecord, target: ProjectRecord
+) -> dict[Target, SpaceRow | None]:
+    """For each kind of vector, the target's live space the source's vectors go to, or ``None``
+    (not copied). A source without a primary space of a kind fails the run closed."""
+    held = primary_spaces(await live_spaces(source))
     for kind in (Target.ITEM, Target.FRAME, Target.BOX):
-        held = await primary_space(source, kind)
-        if held is None:
+        if kind not in held:
             msg = f"project '{source.slug}' has no primary {kind.value} embedding space"
             raise EmbeddingSpaceError('embedding_space_not_found', msg, status=409)
-        pairs[kind] = SpacePair(held, await _live_in(target, kind, held.space_key))
-    return SpaceCopy(pairs[Target.ITEM], pairs[Target.FRAME], pairs[Target.BOX])
+    return vector_plan(
+        {kind: space.space_key for kind, space in held.items()}, await live_spaces(target)
+    )
 
 
-__all__ = ['SpaceCopy', 'SpacePair', 'plan_space_copy', 'primary_space']
+__all__ = ['live_spaces', 'plan_space_copy', 'primary_space', 'primary_spaces']

@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 from fixtures.job_rows import seed_default_spaces
-from projects.combine.world import World, run_job
+from projects.combine.world import RecordWorld as World, run_job
 
 from integration.test_class_identity_e2e import (
     _row_to_bbox,

@@ -51,11 +51,6 @@ class ContentRows:
             return Verdict(holder, content.imohash, sha)
         return Verdict(self.rows.get(sha), sha, sha)
 
-    async def record_copy_bound(
-        self, imohash: str, image_id: str, _image_path: str, _size: int, _sha256: str | None = None
-    ) -> None:
-        self.rows.setdefault(imohash, image_id)
-
     async def release_bound(self, image_ids: object) -> int:
         gone = set(image_ids)  # type: ignore[call-overload]
         before = len(self.rows)

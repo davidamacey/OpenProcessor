@@ -79,7 +79,7 @@ async def preview(client: Any, request: CombineRequest) -> tuple[CombinePreview,
     if len(records) != len(request.sources):
         return _unreadable(request, errors, warnings, slug_available), None
     analysis = await analyze(client, request, records, target_keys=target_space_keys())
-    states = [await source_state(client, r) for r in records]
+    states = [await source_state(r) for r in records]
     result = build_preview(
         analysis,
         errors=[*errors, *analysis.errors],
@@ -215,7 +215,7 @@ async def cancel(job_id: str) -> dict[str, Any]:
     return await job_state(job_id)
 
 
-async def resume(client: Any, job_id: str) -> dict[str, Any]:
+async def resume(job_id: str) -> dict[str, Any]:
     """Resume an interrupted combine. The sources go through the same :func:`resolve_sources`
     gate as a start and must still match the preview; the target must still be ``building``."""
     state = await job_state(job_id)
@@ -237,7 +237,7 @@ async def resume(client: Any, job_id: str) -> dict[str, Any]:
             'a source can no longer be combined',
             report=report_of(errors),
         )
-    states = [await source_state(client, r) for r in sources]
+    states = [await source_state(r) for r in sources]
     if compute_preview_sha(plan.request, states) != (view.params or {}).get('preview_sha'):
         raise rejection(
             409,

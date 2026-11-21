@@ -195,13 +195,17 @@ def carry_item_claims(
             )
         )
     if freeze:
-        drafts.extend(_carried_freeze(live, photo_key, job_id, source_slug, op_id, rename))
+        drafts.extend(
+            _carried_freeze(
+                live, lambda s: replace(s, photo_key=photo_key), job_id, source_slug, op_id, rename
+            )
+        )
     return drafts
 
 
 def _carried_freeze(
     live: Sequence[Claim],
-    photo_key: int,
+    subject: Callable[[Subject], Subject],
     job_id: str,
     source_slug: str,
     op_id: str,
@@ -217,12 +221,27 @@ def _carried_freeze(
         _redraft(
             claim,
             payload,
-            subject=replace(claim.subject, photo_key=photo_key),
+            subject=subject(claim.subject),
             job_id=job_id,
             source_slug=source_slug,
             op_id=op_id,
         )
     ]
+
+
+def carry_freeze_onto(
+    item_claims: Sequence[Claim],
+    view: ItemView,
+    *,
+    job_id: str,
+    source_slug: str,
+    op_id: str,
+    rename: Rename,
+) -> list[ClaimDraft]:
+    """The freeze of an incoming item re-pointed to the item the target already has (a duplicate
+    merged or in conflict): an item held out in any source stays held out (``preserve_union``)."""
+    live = split_claims(item_claims).live
+    return _carried_freeze(live, lambda _: view.subject(), job_id, source_slug, op_id, rename)
 
 
 def carry_class_onto(
@@ -299,8 +318,11 @@ def combine_region_box(
     state: str,
     region_seq: int,
     op_id: str,
+    decider: ActorKind | None = None,
 ) -> list[ClaimDraft]:
-    """A box the combine brings to the target as a claim (``actor`` as :func:`combine_actor`)."""
+    """A box the combine brings to the target as a claim (``actor`` as :func:`combine_actor`).
+    ``decider`` is who validated the box in the source (a person or an import): it ranks the
+    box's claim as theirs in the target (D-H), so the lock rule protects it."""
     subject = Subject(
         SubjectKind.BOX,
         photo_key=view.photo_key,
@@ -310,7 +332,16 @@ def combine_region_box(
         frame=view.frame,
     )
     payload = BoxCreated(item_bbox=view.bbox, bbox=bbox, state=state, region_seq=region_seq)
-    return [ClaimDraft(ActorKind.COMBINE, actor, op_id, ClaimKind.BOX_CREATED, subject, payload)]
+    draft = ClaimDraft(
+        ActorKind.COMBINE,
+        actor,
+        op_id,
+        ClaimKind.BOX_CREATED,
+        subject,
+        payload,
+        carried_actor_kind=decider if decider in CARRIABLE_DECIDERS else None,
+    )
+    return [draft]
 
 
 def combine_standalone_item(

@@ -12,7 +12,7 @@ import pytest
 from _item_read_support import new_project, seed_item_rows, seed_photos
 from _storage_seed import analyser
 from fixtures.job_rows import sql
-from projects.combine.record_world import RecordWorld
+from projects.combine.world import RecordWorld
 from sqlalchemy import text
 from sqlalchemy.dialects import postgresql
 from sqlalchemy.exc import DBAPIError

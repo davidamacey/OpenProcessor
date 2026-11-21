@@ -14,7 +14,11 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 from src.db.repos.results import ResultWrite
-from src.domain.claim_builders_combine import carry_class_onto, combine_merge_record
+from src.domain.claim_builders_combine import (
+    carry_class_onto,
+    carry_freeze_onto,
+    combine_merge_record,
+)
 from src.domain.claim_builders_import import combine_conflict
 from src.domain.claim_kinds import ClaimKind
 from src.services.projects.combine.dedup import MergeDecision
@@ -97,14 +101,26 @@ def merge_writes(
     held_origin: str,
     op_id: uuid.UUID,
     rename: Rename,
+    freeze: bool,
 ) -> MergeWrites:
     """The claims and rows of one ``merge`` or ``conflict`` of ``item`` into ``held`` (the existing
     item). A ``merge`` that takes the incoming label carries a person's or an import's class claim
-    as a claim and a machine label as its opinion rows; every merge leaves its record."""
+    as a claim and a machine label as its opinion rows; every merge leaves its record. With
+    ``freeze`` an item held out in the source is held out in the target too, whatever the
+    decision."""
     out = MergeWrites()
     incoming = origin_of(source_slug, item.keys.crop_id)
+    if freeze and not held.state.holdout:
+        out.claims += carry_freeze_onto(
+            item.claims,
+            held.view,
+            job_id=str(job_id),
+            source_slug=source_slug,
+            op_id=str(op_id),
+            rename=rename,
+        )
     if decision.kind == 'conflict':
-        out.claims = combine_conflict(
+        out.claims += combine_conflict(
             held.view,
             job_id=str(job_id),
             origins=(held_origin, incoming),

@@ -1,21 +1,28 @@
-"""A combine job must not read terminal while its target is still ``building``
-(GH #47): the next step the job serves would 409 ``project_building``."""
+"""A combine job must not read terminal while its target is still ``building`` (GH #47): the next
+step the job serves would 409 ``project_building`` (needs PostgreSQL 18)."""
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING
 
 import pytest
 
-from src.services.projects.combine import execute
+from .scenario import MAPPING, SOURCES, build
+from .world import run_job
 
-from .test_combine_execute import MAPPING, build
-from .world import World, run_job
+
+if TYPE_CHECKING:
+    from .world import RecordWorld
+
+pytestmark = pytest.mark.db
 
 
 @pytest.mark.asyncio
-async def test_the_target_is_settled_before_the_result_is_returned(world: World) -> None:
-    build(world)
+async def test_the_target_is_settled_before_the_result_is_returned(
+    record_world: RecordWorld,
+) -> None:
+    world = record_world
+    await build(world)
     order: list[str] = []
     real_settle_log = world.settled
 
@@ -25,32 +32,21 @@ async def test_the_target_is_settled_before_the_result_is_returned(world: World)
             real_settle_log.append(ok)
 
     world.settled = Spy()
-    run, _target = await run_job(world, world.request(['cars-a', 'cars-b'], MAPPING))
+    run = await run_job(world, world.request(SOURCES, MAPPING))
     order.append('returned')
     assert order == ['settle:True', 'returned']
-    assert run.status == 'completed'
+    assert run.status == 'completed', run.error
 
 
 @pytest.mark.asyncio
 async def test_a_failed_settle_fails_the_job_instead_of_completing_it(
-    world: World, monkeypatch: pytest.MonkeyPatch
+    record_world: RecordWorld,
 ) -> None:
-    build(world)
-    calls: list[bool] = []
-
-    async def failing_settle(ok: bool) -> None:
-        calls.append(ok)
-        raise RuntimeError('registry down')
-
-    real = execute.run_combine
-
-    async def with_failing_settle(ctx: Any, client: Any, **kwargs: Any) -> Any:
-        return await real(ctx, client, **{**kwargs, 'settle': failing_settle})
-
-    from src.services.projects.combine import execute as module
-
-    monkeypatch.setattr(module, 'run_combine', with_failing_settle)
-    run, _ = await run_job(world, world.request(['cars-a', 'cars-b'], MAPPING))
+    world = record_world
+    await build(world)
+    run = await run_job(
+        world, world.request(SOURCES, MAPPING), settle_error=RuntimeError('registry down')
+    )
     assert run.status == 'failed'
     assert 'could not finish the target' in str(run.error)
-    assert calls == [True]  # the target was not settled a second time as failed
+    assert world.settled == [True]  # the target was not settled a second time as failed

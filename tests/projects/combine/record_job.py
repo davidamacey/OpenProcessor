@@ -23,7 +23,7 @@ from .record_seed import region_profile
 
 
 if TYPE_CHECKING:
-    from .record_world import RecordWorld
+    from .world import RecordWorld
 
 PARITY = (
     'c.name, s.class_source, s.label_source, s.class_validated, s.excluded, s.excluded_reason, '

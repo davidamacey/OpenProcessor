@@ -5,9 +5,6 @@ the stable crop id.
 from __future__ import annotations
 
 from hashlib import sha256
-from typing import Any
-
-from src.domain.detector_ids import detector_id
 
 
 def bbox_norm(
@@ -64,16 +61,6 @@ def crop_id(
     if detector is not None:
         payload = f'{payload}|{detector}'
     return sha256(payload.encode('utf-8')).hexdigest()[:32]
-
-
-def source_detector_id(item: dict[str, Any]) -> str | None:
-    """The detector text a copy of the stored ``item`` is identified by: its box origin when the
-    item's own id was made with it (a later detector's box), else ``None`` (a main detector's box,
-    a drawn, imported or moved one keeps the plain id rule)."""
-    name = item.get('box_detector')
-    if not name or item.get('crop_id') == crop_id(item['image_id'], item['bbox_norm']):
-        return None
-    return detector_id(name, item.get('box_detector_version'))
 
 
 def box_area(box: tuple[float, float, float, float]) -> float:

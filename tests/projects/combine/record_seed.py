@@ -31,7 +31,7 @@ if TYPE_CHECKING:
     from src.domain.claim_builders import ItemView
     from src.domain.claims import ClaimDraft
 
-    from .record_world import RecordWorld
+    from .world import RecordWorld
 
 _ANALYSER_KIND = {
     'class_opinions': 'vlm',

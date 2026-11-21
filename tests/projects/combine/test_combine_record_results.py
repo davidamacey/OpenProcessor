@@ -18,7 +18,7 @@ from .record_job import Job, boxes, fold
 
 
 if TYPE_CHECKING:
-    from .record_world import RecordWorld
+    from .world import RecordWorld
 
 
 pytestmark = pytest.mark.db
@@ -159,3 +159,11 @@ async def test_region_class_items_become_boxes_on_their_parent(record_world: Rec
         world.records['reg-t'].id,
     )
     assert detectors == [('combine', 'proposed')]
+    # D-H: the box a person validated ranks as a person in the target (the lock rule protects it)
+    carried = sql(
+        world.pg,
+        'SELECT actor_kind, carried_actor_kind FROM claims WHERE project_id = %s '
+        "AND kind = 'box_created'",
+        world.records['reg-t'].id,
+    )
+    assert carried == [('combine', 'human')]

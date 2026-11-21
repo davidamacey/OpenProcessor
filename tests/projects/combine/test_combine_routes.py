@@ -20,11 +20,11 @@ from src.routers.curation.projects import global_router
 from src.services.projects import lifecycle
 from src.services.projects.combine import execute
 
-from .test_combine_execute import MAPPING, build
+from .scenario import MAPPING, build
 
 
 if TYPE_CHECKING:
-    from .world import World
+    from .world import RecordWorld
 
 pytestmark = pytest.mark.db
 
@@ -39,39 +39,32 @@ def _body(**extra: Any) -> dict[str, Any]:
 
 
 @pytest_asyncio.fixture
-async def api(world: World, pg_registry, job_env, producer, wakes, monkeypatch):
-    world.pg = pg_registry
-    build(world)
-    calls: dict[str, list[Any]] = {'create': [], 'finish': [], 'pending': [], 'bound': []}
+async def api(record_world: RecordWorld, pg_registry, job_env, producer, wakes, monkeypatch):
+    world = record_world
+    await build(world)
+    calls: dict[str, list[Any]] = {'create': [], 'finish': [], 'bound': []}
 
-    async def make_client() -> Any:
-        return world.fake
+    async def make_client() -> None:
+        return None
 
     async def create_project(client: Any, **kwargs: Any):
         calls['create'].append(kwargs)
-        return world.project(kwargs['slug'], [], status='building'), []
+        return await world.project(kwargs['slug'], [], status='building'), []
 
     async def finish_building(client: Any, record: Any, *, ok: bool = True):
         calls['finish'].append((record.slug, ok))
         return record
 
-    async def enqueue_pending(session: Any, project: Any, level: str, ids: list[str], reason: str):
-        calls['pending'].append((project, level, len(ids), reason))
-
-    real_copy = execute.copy_page
+    real_copy = execute.record_copy.copy_page
 
     async def spying_copy(ctx: Any, source_index: int, page: Any) -> Any:
         calls['bound'].append(current_project().record.slug)
         return await real_copy(ctx, source_index, page)
 
-    monkeypatch.setattr('src.services.near_duplicates.pending.enqueue_pending', enqueue_pending)
-    monkeypatch.setattr(execute, 'copy_page', spying_copy)
+    monkeypatch.setattr(execute.record_copy, 'copy_page', spying_copy)
     monkeypatch.setattr(projects_combine, 'make_curation_opensearch', make_client)
     monkeypatch.setattr(lifecycle, 'create_project', create_project)
     monkeypatch.setattr(lifecycle, 'finish_building', finish_building)
-    monkeypatch.setattr(
-        'src.services.projects.guard.make_script_opensearch', lambda *_a, **_k: world.fake
-    )
     app = FastAPI()
     app.include_router(global_router, prefix='/curation')
     install_project_exception_handlers(app)
@@ -105,11 +98,11 @@ async def _run_task(worker_app: Any, job_id: str) -> None:
 
 @pytest.mark.asyncio
 async def test_start_inserts_one_queued_job_with_its_rows_and_sends_one_message(
-    api: httpx.AsyncClient, world: World, pg, producer
+    api: httpx.AsyncClient, record_world: RecordWorld, pg, producer
 ) -> None:
     job_id = await _start(api)
     assert producer.sent() == [job_id]
-    target = world.records['combined']
+    target = record_world.records['combined']
     rows = sql(pg, 'SELECT kind, status, project_id FROM jobs WHERE id = %s', uuid.UUID(job_id))
     assert rows == [('combine', 'queued', target.id)]
     assert sql(pg, 'SELECT target_project_id, holdout_mode FROM combine_runs') == [
@@ -144,7 +137,7 @@ async def test_a_broker_failure_fails_the_row_and_the_target(
 
 @pytest.mark.asyncio
 async def test_the_task_runs_in_the_target_scope_and_activates_it(
-    api: httpx.AsyncClient, world: World, producer, worker_app
+    api: httpx.AsyncClient, record_world: RecordWorld, pg, producer, worker_app
 ) -> None:
     job_id = await _start(api)
     await _run_task(worker_app, job_id)
@@ -156,10 +149,17 @@ async def test_the_task_runs_in_the_target_scope_and_activates_it(
     assert job['next_steps'][0]['action'] == 'recluster'
     assert set(api.calls['bound']) == {'combined'}  # type: ignore[attr-defined]
     assert api.calls['finish'] == [('combined', True)]  # type: ignore[attr-defined]
-    assert len(world.images('combined')) == 5
-    levels = {level for _p, level, _n, reason in api.calls['pending'] if reason == 'added'}  # type: ignore[attr-defined]
-    assert levels == {'image', 'item'}
-    assert sum(n for _p, level, n, _r in api.calls['pending'] if level == 'image') == 5  # type: ignore[attr-defined]
+    target = record_world.records['combined']
+    assert sql(pg, 'SELECT count(*) FROM photos WHERE project_id = %s', target.id) == [(5,)]
+    # the page enqueues the near-duplicate work itself: one row per photo and per item
+    pending = sql(
+        pg,
+        'SELECT level, count(*) FROM near_dup_pending WHERE project_id = %s AND reason = %s '
+        'GROUP BY level ORDER BY level',
+        target.id,
+        'added',
+    )
+    assert pending == [('image', 5), ('item', 5)]
 
 
 @pytest.mark.asyncio
@@ -227,11 +227,10 @@ async def _interrupt(pg, job_id: str) -> None:
 
 @pytest.mark.asyncio
 async def test_an_interrupted_combine_resumes_under_the_same_id(
-    api: httpx.AsyncClient, world: World, pg, producer
+    api: httpx.AsyncClient, pg, producer
 ) -> None:
     job_id = await _start(api)
     await _interrupt(pg, job_id)
-    world.records['combined'] = world.records['combined']  # still building
     resumed = await api.post(f'/curation/projects/combine/{job_id}/resume')
     assert resumed.status_code == 200, resumed.text
     assert resumed.json()['status'] == 'queued'
@@ -240,11 +239,11 @@ async def test_an_interrupted_combine_resumes_under_the_same_id(
 
 @pytest.mark.asyncio
 async def test_resume_refuses_when_a_source_changed_since_the_preview(
-    api: httpx.AsyncClient, world: World, pg, producer
+    api: httpx.AsyncClient, record_world: RecordWorld, pg, producer
 ) -> None:
     job_id = await _start(api)
     await _interrupt(pg, job_id)
-    world.add_image('cars-a', items=[{'cls': 'car', 'bbox': [0.1, 0.1, 0.5, 0.5]}])
+    await record_world.add_image('cars-a', items=[{'cls': 'car', 'bbox': [0.1, 0.1, 0.5, 0.5]}])
     resumed = await api.post(f'/curation/projects/combine/{job_id}/resume')
     assert resumed.status_code == 409
     assert resumed.json()['detail']['error'] == 'preview_stale'
@@ -253,10 +252,11 @@ async def test_resume_refuses_when_a_source_changed_since_the_preview(
 
 @pytest.mark.asyncio
 async def test_resume_refuses_when_the_target_is_no_longer_building(
-    api: httpx.AsyncClient, world: World, pg, producer
+    api: httpx.AsyncClient, record_world: RecordWorld, pg, producer
 ) -> None:
     import dataclasses
 
+    world = record_world
     job_id = await _start(api)
     await _interrupt(pg, job_id)
     world.records['combined'] = dataclasses.replace(world.records['combined'], status='active')

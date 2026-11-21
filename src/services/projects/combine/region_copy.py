@@ -31,6 +31,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from typing import Any
 
+    from src.domain.claim_kinds import ActorKind
     from src.domain.claims import ClaimDraft
     from src.services.projects.combine.source import SourceItem
     from src.services.record.human import Seen
@@ -184,7 +185,7 @@ def place_regions(
         ids = [_Held(i) for i, _ in parent.held] + [_Held(i) for i in parent.reserved]
         box_id = next_box_id(ids, seq=0)
         parent.held.append((box_id, bbox))
-        _write_box(plan, parent.view, box_id, bbox, parent.region_seq, item.validated, actor, ctx)
+        _write_box(plan, parent.view, box_id, bbox, parent.region_seq, item, actor, ctx)
         plan.counts['regions_attached'] += 1
     return plan
 
@@ -194,17 +195,25 @@ def _box_of(item: SourceItem) -> Box:
     return (x1, y1, x2, y2)
 
 
+def _validator(item: SourceItem) -> ActorKind | None:
+    """Who validated a region item in its source: the decider of its live class claim."""
+    if not item.validated:
+        return None
+    decided = next((c for c in item.claims if c.claim_id == item.state.class_claim_id), None)
+    return None if decided is None else decided.decider
+
+
 def _write_box(
     plan: RegionPlan,
     view: ItemView,
     box_id: str,
     bbox: Box,
     region_seq: int,
-    validated: bool,
+    item: SourceItem,
     actor: str,
     ctx: RegionContext,
 ) -> None:
-    if validated:
+    if item.validated:
         plan.claims.setdefault(view.crop_id, []).extend(
             combine_region_box(
                 view,
@@ -214,6 +223,7 @@ def _write_box(
                 state='accepted',
                 region_seq=region_seq,
                 op_id=ctx.op_id,
+                decider=_validator(item),
             )
         )
     else:
@@ -235,7 +245,7 @@ def _standalone(
     plan.claims.setdefault(view.crop_id, []).extend(
         combine_standalone_item(view, actor=actor, origin=origin, op_id=ctx.op_id)
     )
-    _write_box(plan, view, STANDALONE_BOX_ID, bbox, 0, item.validated, actor, ctx)
+    _write_box(plan, view, STANDALONE_BOX_ID, bbox, 0, item, actor, ctx)
     plan.standalone.append(Standalone(view))
     plan.counts['regions_standalone'] += 1
 

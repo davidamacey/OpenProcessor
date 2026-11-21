@@ -177,3 +177,38 @@ def test_link_or_copy_copies_when_it_cannot_link(
     dest = tmp_path / 'out' / 'x.jpg'
     assert link_or_copy(source, dest) == 'copied'
     assert dest.read_bytes() == b'x'
+
+
+def _imported(state: Path) -> KeyPlan:
+    """The plan of a dataset-import file of ``src`` whose bytes exist."""
+    source, target = _record('src', 7), _record('tgt', 9)
+    _upload(source, 'datasets', 'd1', 'x.jpg')
+    key = 'source/project_state/src/uploads/datasets/d1/x.jpg'
+    plan = target_key(key, source=source, target=target)
+    assert plan.kind == 'copied'
+    assert plan.path is not None
+    assert plan.path.exists()
+    return plan
+
+
+def test_a_kept_original_and_a_shared_key_cost_as_the_copy_step_does(state: Path) -> None:
+    assert storage.byte_cost(KeyPlan('kept', KEPT, None)) == 'link'
+    assert storage.byte_cost(KeyPlan('shared', 'archive/x.jpg', 'archive/x.jpg')) == 'none'
+
+
+def test_an_import_file_costs_a_link_on_one_device_and_a_copy_on_another(
+    state: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    plan = _imported(state)
+    assert storage.byte_cost(plan) == 'link'  # one tmp tree: one device
+    devices = iter([1, 2])
+    monkeypatch.setattr(storage, '_nearest_dev', lambda _path: next(devices))
+    assert storage.byte_cost(plan) == 'copy'
+
+
+def test_an_import_file_already_in_the_target_costs_nothing(state: Path) -> None:
+    plan = _imported(state)
+    assert plan.dest is not None
+    plan.dest.parent.mkdir(parents=True)
+    plan.dest.write_bytes(b'jpeg')
+    assert storage.byte_cost(plan) == 'none'

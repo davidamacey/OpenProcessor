@@ -413,6 +413,7 @@ class _Writer:
                     held_origin=origin,
                     op_id=self.op,
                     rename=self.rename,
+                    freeze=self.ctx.holdout == 'preserve_union',
                 )
                 work = self._work(match.target_key)
                 work.claims += written.claims

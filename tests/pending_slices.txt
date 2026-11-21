@@ -201,9 +201,6 @@ tests/integration/test_dataset_import_roundtrip.py::test_export_reimports_into_a
 tests/integration/test_dataset_import_roundtrip.py::test_export_reimports_into_its_own_project_writing_no_labels S7a
 tests/integration/test_wheel_example_e2e.py::test_coco_variant_is_detected_and_imports S7a
 tests/integration/test_wheel_example_e2e.py::test_wheel_example_end_to_end S7a
-tests/projects/combine/test_combine_holdout.py::test_preserve_union_keeps_anything_test_in_any_source S7a
-tests/projects/combine/test_combine_holdout.py::test_the_non_priority_copy_decides_when_the_priority_copy_was_train S7a
-tests/projects/combine/test_combine_routes.py::test_the_task_runs_in_the_target_scope_and_activates_it S7a
 
 # S7b-ii: the export selects through validated_export_query (the search form) and item_write_fields, which a record project has no state field for.
 # Card: 2_lanes/S7b-ii_export_cohort.md (table row "What an export selects today (search form)").

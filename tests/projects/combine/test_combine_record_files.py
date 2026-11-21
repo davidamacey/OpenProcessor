@@ -17,7 +17,7 @@ from .record_seed import located
 
 
 if TYPE_CHECKING:
-    from .record_world import RecordWorld
+    from .world import RecordWorld
 
 
 pytestmark = pytest.mark.db

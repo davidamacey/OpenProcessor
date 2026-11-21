@@ -71,6 +71,30 @@ def link_or_copy(source: Path, dest: Path) -> LinkResult:
     return 'linked'
 
 
+def _nearest_dev(path: Path) -> int | None:
+    for candidate in (path, *path.parents):
+        try:
+            return candidate.stat().st_dev
+        except OSError:
+            continue
+    return None
+
+
+def byte_cost(plan: KeyPlan) -> Literal['link', 'copy', 'none']:
+    """How :func:`place_files` will put the bytes of ``plan``, for the preview. A kept original is
+    ``link`` (the front links it or copies it server-side, never through this process); a
+    dataset-import file is ``none`` when it is already in place, ``link`` when the target's upload
+    root is on the source file's device (the check ``link_or_copy`` makes by trying), else
+    ``copy``; a shared key is ``none``. Blocking file system calls: run it in a thread."""
+    if plan.kind == 'kept':
+        return 'link'
+    if plan.kind == 'shared' or plan.path is None or plan.dest is None:
+        return 'none'
+    if plan.dest.exists():
+        return 'none'
+    return 'link' if _nearest_dev(plan.path) == _nearest_dev(plan.dest) else 'copy'
+
+
 def target_key(source_key: str, *, source: ProjectRecord, target: ProjectRecord) -> KeyPlan:
     """The plan for one source key. Raises ``ValueError`` for a key ``parse_key`` refuses (an unsafe
     part such as ``..``)."""
@@ -135,6 +159,7 @@ __all__ = [
     'KeyKind',
     'KeyPlan',
     'LinkResult',
+    'byte_cost',
     'link_or_copy',
     'place_files',
     'target_key',
