@@ -34,8 +34,6 @@ class UndoResult:
     restored: int = 0
     """Restored, or that a dry run would restore."""
     kept_changed: int = 0
-    conflicts: int = 0
-    """Always 0: a claim write cannot conflict; the wire field goes with lane S8a-iii."""
     ops: list[str] = field(default_factory=list)
 
 

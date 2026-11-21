@@ -292,7 +292,6 @@ async def rollback(
         matched=result.matched,
         restored=result.restored,
         kept_changed=result.kept_changed,
-        conflicts=result.conflicts,
     )
 
 

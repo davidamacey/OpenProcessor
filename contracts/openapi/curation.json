@@ -21514,10 +21514,6 @@
       },
       "LoopRollbackResponse": {
         "properties": {
-          "conflicts": {
-            "title": "Conflicts",
-            "type": "integer"
-          },
           "dry_run": {
             "title": "Dry Run",
             "type": "boolean"
@@ -21542,8 +21538,7 @@
           "dry_run",
           "matched",
           "restored",
-          "kept_changed",
-          "conflicts"
+          "kept_changed"
         ],
         "title": "LoopRollbackResponse",
         "type": "object"

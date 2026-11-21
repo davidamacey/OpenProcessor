@@ -1771,7 +1771,7 @@ writes a cluster field.
 | PATCH | `/assist/loops/{loop_id}/budget` | `AssistLoopBudgetEdit` (`limits[]`) | `AssistLoopState`; raises or lowers live budget limits |
 | POST | `/assist/loops/{loop_id}/cancel` | | `AssistLoopState`; the loop stops after the requests in flight, what it wrote stays |
 | POST | `/assist/loops/{loop_id}/resume` | | `AssistLoopState` (`queued`); for an `interrupted`, `paused` or `cancelled` loop, or a `failed` one with `stop_reason` `vlm_failed` |
-| POST | `/assist/loops/{loop_id}/rollback` | `{node_paths: string[] \| null, dry_run: true}` | `{dry_run, matched, restored, kept_changed, conflicts}` |
+| POST | `/assist/loops/{loop_id}/rollback` | `{node_paths: string[] \| null, dry_run: true}` | `{dry_run, matched, restored, kept_changed}` |
 
 `AssistLoopRequest` (unknown keys are `422`; the defaults are the ones shown):
 
