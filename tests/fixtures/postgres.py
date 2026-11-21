@@ -420,10 +420,58 @@ def remove_scope_guard() -> None:
 _counter = itertools.count()
 
 
+SEED_DATABASE_ENV = 'OP_CH2_SEED_DATABASE'
+
+
+def _database_exists(server: PgServer, name: str) -> bool:
+    with psycopg.connect(server.conninfo()) as conn:
+        return (
+            conn.execute('SELECT 1 FROM pg_database WHERE datname = %s', (name,)).fetchone()
+            is not None
+        )
+
+
+def _seeded_database(
+    server: PgServer, name: str, tmp_path_factory: pytest.TempPathFactory
+) -> PgDatabase:
+    """The chapter 2 gate's existing database, on the ``OP_TEST_DATABASE_URL`` server.
+
+    The seed (``scripts/validation/ch2_seed_rows.py``) wrote its project into that database; a copy
+    of the migrated template would not hold it. Only the superuser's password is known here, so a
+    test of the gate reads it as ``super``; the application and owner passwords are the stack's own.
+    """
+    if not os.environ.get(URL_ENV):
+        msg = f'{SEED_DATABASE_ENV} needs {URL_ENV}: the server that holds the seeded database'
+        raise DatabaseUnavailable(msg)
+    if not _database_exists(server, name):
+        msg = f'{SEED_DATABASE_ENV} names no database on {server.host}:{server.port}: {name}'
+        raise DatabaseUnavailable(msg)
+    secrets = tmp_path_factory.mktemp('pg-seed-secrets')
+    return PgDatabase(server, _settings_for(server, name, secrets))
+
+
 @pytest.fixture(scope='module')
-def pg(_pg_template: tuple[PgServer, str, Path]) -> Iterator[PgDatabase]:
-    """A fresh copy of the migrated template for one test module."""
-    server, template, secrets = _pg_template
+def pg(
+    request: pytest.FixtureRequest,
+    pg_server: PgServer,
+    tmp_path_factory: pytest.TempPathFactory,
+) -> Iterator[PgDatabase]:
+    """A fresh copy of the migrated template for one test module.
+
+    With ``OP_CH2_SEED_DATABASE`` set, the existing database of that name instead: no copy, and
+    no drop at the end (the gate's plan tests read the seeded project as it is).
+    """
+    seeded = os.environ.get(SEED_DATABASE_ENV)
+    if seeded:
+        database = _seeded_database(pg_server, seeded, tmp_path_factory)
+        _PROTECTED[seeded] = _read_protected(database.conninfo('super'))
+        install_scope_guard()
+        try:
+            yield database
+        finally:
+            _PROTECTED.pop(seeded, None)
+        return
+    server, template, secrets = request.getfixturevalue('_pg_template')
     worker = os.environ.get('PYTEST_XDIST_WORKER', 'main')
     name = f'op_t_{_RUN_ID}_{worker}_{next(_counter)}'
     _run_as_super(

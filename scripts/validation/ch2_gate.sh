@@ -10,7 +10,9 @@
 #   --compose-project   compose project of the stack, for the schema part
 #   --only PART         run one part; without it all five run in the order above. A part that fails
 #                       stops the run (exit 1); a usage error exits 2.
-# Environment: PYTHON (default .venv/bin/python of the checkout).
+# Environment: PYTHON (default .venv/bin/python of the checkout). The plans part needs
+#   OP_TEST_DATABASE_URL (superuser URL of the server that holds the seeded database); it sets
+#   OP_CH2_SEED_DATABASE to OP_DB_NAME (default openprocessor), so the db fixture reads that database.
 set -e
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -58,11 +60,12 @@ fi
 
 if wanted plans; then
     echo "== plan tests at the seeded size"
+    [[ -n "${OP_TEST_DATABASE_URL:-}" ]] || die "the plans part needs OP_TEST_DATABASE_URL (the seeded server)"
     mapfile -t FILES < <("$PYTHON" "$HERE/ch2_seed_rows.py" --list-plan-tests)
     for f in "${FILES[@]}"; do
         [[ -f "$ROOT/$f" ]] || { echo "error: $f is listed in ch2_plan_tests.txt but missing" >&2; exit 1; }
     done
-    (cd "$ROOT" && OP_CH2_SEED_PROJECT="$PROJECT" "$PYTHON" -m pytest -q --no-cov -m db "${FILES[@]}")
+    (cd "$ROOT" && OP_CH2_SEED_PROJECT="$PROJECT" OP_CH2_SEED_DATABASE="${OP_DB_NAME:-openprocessor}" "$PYTHON" -m pytest -q --no-cov -m db "${FILES[@]}")
 fi
 
 if wanted schema; then

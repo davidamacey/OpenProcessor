@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import importlib.util
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -111,13 +112,15 @@ def test_every_script_prints_usage_and_refuses_a_missing_project(script: str) ->
     assert bad.returncode == 2
 
 
-def _gate(*args: str) -> subprocess.CompletedProcess[str]:
+def _gate(*args: str, drop_env: tuple[str, ...] = ()) -> subprocess.CompletedProcess[str]:
+    env = {k: v for k, v in os.environ.items() if k not in drop_env}
     return subprocess.run(
         ['bash', str(SCRIPTS / 'ch2_gate.sh'), *args],
         capture_output=True,
         text=True,
         timeout=60,
         check=False,
+        env=env,
     )
 
 
@@ -128,6 +131,12 @@ def test_the_gate_script_needs_a_project_and_knows_its_parts() -> None:
     assert 'one of seed rebuild load plans schema' in bad.stderr
     assert _gate('--project', 'p', '--only', 'seed').returncode == 2  # no --rows
     assert _gate('--help').returncode == 0
+
+
+def test_the_plans_part_needs_the_seeded_server() -> None:
+    result = _gate('--project', 'p', '--only', 'plans', drop_env=('OP_TEST_DATABASE_URL',))
+    assert result.returncode == 2
+    assert 'OP_TEST_DATABASE_URL' in result.stderr
 
 
 class _FakeConn:
