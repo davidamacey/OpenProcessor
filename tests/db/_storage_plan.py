@@ -293,12 +293,25 @@ FOREIGN_KEYS_0016B = (
     }
 )
 
+# revision 0017a (S7b-i): the photos of one export, and the two partial indexes of the protection read
+TABLES_0017A = {'dataset_export_photos'}
+COLUMNS_0017A = _columns('dataset_export_photos: export_id project_id photo_key')
+PLAIN_INDEXES_0017A = {'ix_dataset_export_photos_project_id', 'ix_dataset_export_photos_photo_key'}
+PARTIAL_INDEXES_0017A = {'ix_training_runs_dataset_export_id', 'ix_models_training_run_id'}
+POLICIES_0017A = {(t, f'p_{t}_project') for t in TABLES_0017A}
+FOREIGN_KEYS_0017A = {
+    ('dataset_export_photos', 'export_id', 'dataset_exports', 'c'),
+    ('dataset_export_photos', 'project_id', 'projects', 'c'),
+    ('dataset_export_photos', 'photo_key', 'photos', 'c'),
+}
+
 COLUMNS_NOW = {
     **{t: (*c, *ADDED_COLUMNS_0011.get(t, ())) for t, c in COLUMNS.items()},
     **COLUMNS_0011,
     **COLUMNS_0016B,
+    **COLUMNS_0017A,
 }
-TABLES_NOW = TABLES | TABLES_0011 | TABLES_0016B
+TABLES_NOW = TABLES | TABLES_0011 | TABLES_0016B | TABLES_0017A
 
 # the index each read needs (15a section 2.6, X-numbers in the migration); partial or plain
 PARTIAL_INDEXES_0011 = {
@@ -358,6 +371,7 @@ ALL_PARTIAL_INDEXES = (
     | PARTIAL_INDEXES_0016
     | PARTIAL_INDEXES_0016B
     | PARTIAL_INDEXES_0017
+    | PARTIAL_INDEXES_0017A
 )
 ALL_PLAIN_INDEXES = (
     PLAIN_INDEXES
@@ -366,6 +380,7 @@ ALL_PLAIN_INDEXES = (
     | PLAIN_INDEXES_0014
     | PLAIN_INDEXES_0016B
     | {f'ix_{t}_{c}' for t, c, _ in FK_INDEXES_0016B}
+    | PLAIN_INDEXES_0017A
 ) - DROPPED_INDEXES_0011
 ALL_FOREIGN_KEYS = (
     FOREIGN_KEYS
@@ -374,6 +389,7 @@ ALL_FOREIGN_KEYS = (
     | FOREIGN_KEYS_TXT
     | FOREIGN_KEYS_0016B
     | FOREIGN_KEYS_0017
+    | FOREIGN_KEYS_0017A
 )
 
 # --- revision 0012_ingest_cutover (15c S1a-ii; chapter 2 interface section 10.10), written by hand ---

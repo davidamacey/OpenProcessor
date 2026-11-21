@@ -20,3 +20,4 @@ tests/db/test_export_manifest.py
 tests/db/test_score_pages.py
 tests/db/test_rerun_restores_state.py
 tests/db/test_cluster_cards_plans.py
+tests/db/test_export_members.py

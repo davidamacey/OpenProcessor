@@ -133,6 +133,7 @@ from src.db.models.summaries import (
 from src.db.models.training import (
     BakeoffRun,
     DatasetExport,
+    DatasetExportPhoto,
     Model,
     ModelEngine,
     ModelShare,
@@ -175,6 +176,7 @@ __all__ = [
     'ConfigRevision',
     'ConfigRuntimeReport',
     'DatasetExport',
+    'DatasetExportPhoto',
     'DatasetImport',
     'DatasetImportImage',
     'DatasetUpload',

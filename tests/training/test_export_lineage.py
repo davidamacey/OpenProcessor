@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import uuid
 from typing import TYPE_CHECKING
 
 import pytest
@@ -38,6 +39,22 @@ def test_the_identity_is_copied_from_a_full_manifest(tmp_path: Path) -> None:
     assert lineage.read_export_identity(root) == lineage.ExportIdentity(
         'dataset-sha-1', 'export-sha-1', 'label-sha-1', 'v1'
     )
+
+
+def test_the_export_row_id_is_read_from_the_manifest(tmp_path: Path) -> None:
+    export_id = uuid.uuid4()
+    root = _export(tmp_path, {'dataset_export_id': str(export_id)})
+    assert lineage.read_export_id(root) == export_id
+    assert lineage.read_export_identity(root).export_id == export_id
+
+
+@pytest.mark.parametrize('manifest', [{}, {'dataset_export_id': 'not-a-uuid'}, None])
+def test_a_manifest_without_a_usable_id_names_no_export_row(
+    tmp_path: Path, manifest: dict | None
+) -> None:
+    root = _export(tmp_path, manifest)
+    assert lineage.read_export_id(root) is None
+    assert lineage.read_export_identity(root).export_id is None
 
 
 def test_an_older_manifest_gets_the_test_hashes_computed_from_disk(tmp_path: Path) -> None:

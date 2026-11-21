@@ -117,11 +117,13 @@ def insert_run(
     base_model: str,
     artifact_prefix: str,
     gpu_uuids: Sequence[str],
+    dataset_export_id: uuid.UUID | None,
 ) -> None:
     session.add(
         TrainingRun(
             project_id=project_id,
             job_id=job_id,
+            dataset_export_id=dataset_export_id,
             spec=spec,
             class_names=list(class_names),
             family=family,

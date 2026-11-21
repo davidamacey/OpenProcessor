@@ -179,3 +179,5 @@ _.holdout_flags_cleared  # serialised to the wire or the job file by asdict/mode
 
 # Lane S6c (chapter 2)
 _.same_text_key  # region_text_search.py, the text of the box a same_text_as names: its consumer is `same_text_as` in S4a's boxes filter (chapter 5 lane PT1, plan 15b row `same_text_as`, X33); its db tests prove the project scope; entry removed when that consumer calls it
+_.new_export_id  # src/db/repos/dataset_exports.py, an export's id before its row exists: first caller lane S7b-ii (chapter 2); entry removed by that lane
+_.insert_export  # src/db/repos/dataset_exports.py, the export row and its photo list: first caller lane S7b-ii (chapter 2); entry removed by that lane
