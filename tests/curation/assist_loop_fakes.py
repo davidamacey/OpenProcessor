@@ -19,6 +19,7 @@ from contextlib import ExitStack, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
+from unittest.mock import patch
 
 import numpy as np
 import psycopg
@@ -30,13 +31,14 @@ from sqlalchemy.pool import NullPool
 from curation.query_fakes import QueryFakeOpenSearch
 from src.clients.storage.roots import RootedStore
 from src.config.curation_accessors import base_curation_config
-from src.config.project_context import bind_project
+from src.config.project_context import bind_project, current_project_id
 from src.config.projects import new_project_record, resources_for_new
 from src.db import session as db
 from src.db.engine import bind_async_engine
 from src.db.repos import assist_loop as budget_repo, assist_loop_record as rows
 from src.domain.loop_tree import root_path
 from src.services.curation.assist.slot_write import RunMeta
+from src.services.curation.assist_loop import propagate as propagate_module
 from src.services.curation.assist_loop.audit import AuditJudge, Auditor, AuditParams
 from src.services.curation.assist_loop.budget import BudgetLimits, LoopBudget
 from src.services.curation.assist_loop.driver import (
@@ -57,6 +59,7 @@ from src.services.curation.vlm_class_batch import class_context
 from src.services.labeling.vlm_client import VlmIdentity
 from src.services.labeling.vlm_models import VlmClassPrediction
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
+from src.services.record.human import open_operation
 
 
 if TYPE_CHECKING:
@@ -190,6 +193,10 @@ class World:
     """Cluster uid of each display number, set when the world is served."""
     served: dict[uuid.UUID, uuid.UUID] = field(default_factory=dict)
     """Partition id the world serves, per project."""
+    write_double: Any = None
+    """The propagation write as this world's documents take it (set by :func:`make_world`)."""
+    written_by_double: Any = None
+    """The read of what a loop already propagated, over the same documents."""
 
     def add_item(self, crop_id: str, cluster: int, truth: str, **fields: Any) -> None:
         axis = CLASSES.index(truth)
@@ -355,9 +362,31 @@ def make_world(monkeypatch: pytest.MonkeyPatch) -> World:
                 class_detector_version=label.run_id,
             )
             landed.append(crop_id)
-        return propagate._Written(landed, locked, str(uuid.uuid4()))
+        # the node row's label_op_id is a foreign key: the double records the operation's row too
+        project = current_project_id()
+        async with db.async_session_factory()() as session, db.project_tx(session, project):
+            op_id = await open_operation(
+                session,
+                project,
+                kind='assist_loop_propagate',
+                created_by=label.writer,
+                params={'selected': len(ids)},
+            )
+        return propagate._Written(landed, locked, str(op_id))
 
+    async def written_by(ids: Any, writer: str) -> set[str]:
+        run_id = writer.partition(':')[2]
+        return {
+            i
+            for i in ids
+            if world.doc(i).get('class_source') == 'assist_propagated'
+            and world.doc(i).get('class_detector_version') == run_id
+        }
+
+    world.write_double = written
+    world.written_by_double = written_by
     monkeypatch.setattr(propagate, '_write_recorded', written)
+    monkeypatch.setattr(propagate, '_written_by', written_by)
     return world
 
 
@@ -577,6 +606,9 @@ async def drive(
     engine = create_async_engine(env.pg.url('app'), poolclass=NullPool)
     binding = ExitStack()
     binding.enter_context(env.bound(engine))
+    # two worlds in one test: each slice writes into its own world's documents
+    binding.enter_context(patch.object(propagate_module, '_write_recorded', world.write_double))
+    binding.enter_context(patch.object(propagate_module, '_written_by', world.written_by_double))
     try:
         sessions = await env.sessions_for(engine)
         async with sessions() as session:

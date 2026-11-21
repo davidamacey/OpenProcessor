@@ -31,21 +31,19 @@ def _client(fake: AsyncMock) -> TestClient:
     return TestClient(app)
 
 
+def _pending_items(monkeypatch: pytest.MonkeyPatch, *, detection: int, verification: int) -> None:
+    """The record's count of items per pending region status (its own query is tested with the
+    repository); the route's verdict and stall reason are what these tests read."""
+
+    async def counts(*_a: Any, **_k: Any) -> dict[str, int]:
+        return {'pending_detection': detection, 'pending_verification': verification}
+
+    monkeypatch.setattr(region_drain, 'pending_counts', counts)
+
+
 def test_region_drain_response_is_typed_with_verdict(monkeypatch: pytest.MonkeyPatch) -> None:
-    fake = AsyncMock()
-    fake.search = AsyncMock(
-        return_value={
-            'aggregations': {
-                'by_status': {
-                    'buckets': [
-                        {'key': 'pending_detection', 'doc_count': 3},
-                        {'key': 'pending_verification', 'doc_count': 2},
-                    ]
-                }
-            }
-        }
-    )
-    r = _client(fake).get('/curation/projects/default/ingest/region_drain')
+    _pending_items(monkeypatch, detection=3, verification=2)
+    r = _client(AsyncMock()).get('/curation/projects/default/ingest/region_drain')
     assert r.status_code == 200, r.text
     body = r.json()
     assert body['pending_detection'] == 3
@@ -112,15 +110,8 @@ def test_region_drain_surfaces_stall_reason_when_a_dependency_is_down(
 
     monkeypatch.setattr(TritonControlService, 'get_repository_index', _empty_index)
 
-    fake = AsyncMock()
-    fake.search = AsyncMock(
-        return_value={
-            'aggregations': {
-                'by_status': {'buckets': [{'key': 'pending_detection', 'doc_count': 42}]}
-            }
-        }
-    )
-    r = _client(fake).get('/curation/projects/default/ingest/region_drain')
+    _pending_items(monkeypatch, detection=42, verification=0)
+    r = _client(AsyncMock()).get('/curation/projects/default/ingest/region_drain')
     assert r.status_code == 200, r.text
     body = r.json()
     [dep] = body['region_dependencies']
