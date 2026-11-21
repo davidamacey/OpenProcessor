@@ -17,15 +17,15 @@ from typing import TYPE_CHECKING
 
 from src.config.advisory_locks import CLUSTER_REFRESH
 from src.config.cluster_profile import DEFAULT_REFRESH_INTERVAL_S, REFRESH_INTERVAL_ENV
-from src.config.curation_accessors import images_index, items_index
 from src.config.env import env_int
 from src.config.queue import TaskQueues
-from src.config.region_state import RegionStatus
 from src.core.exceptions import RequestRejectedError
 from src.core.logging import get_logger
 from src.db.queries.cluster_pool import residual_pool_where
 from src.db.repos import worker_liveness
 from src.db.repos.embedding_spaces import get_primary_space
+from src.db.repos.export_counts import pending_region_items
+from src.db.repos.photos import photo_added_since
 from src.db.repos.vector_search import count_filtered
 from src.db.session import async_session_factory, deployment_tx, project_tx
 from src.domain.embedding_spaces import Target
@@ -49,13 +49,7 @@ from src.services.periodic.cluster_refresh_clock import (
     load_refresh_state,
     save_refresh_state,
 )
-from src.services.periodic.runner import (
-    TickOpenSearch,
-    TickProject,
-    TickReport,
-    for_each_project,
-    tick_opensearch,
-)
+from src.services.periodic.runner import TickProject, TickReport, for_each_project
 
 
 if TYPE_CHECKING:
@@ -68,7 +62,6 @@ REQUESTER = 'beat'
 TARGET = 'item'
 KIND = 'cluster_run'
 _FINISHED_PARTITION = frozenset({'ready', 'discarded'})
-_UNFINISHED = (RegionStatus.PENDING_DETECTION, RegionStatus.PENDING_VERIFICATION)
 POOL_COUNT_CAP = 100_000_000
 
 
@@ -99,32 +92,17 @@ async def _pool_size(session: AsyncSession, project: uuid.UUID) -> int:
     )
 
 
-async def _pool_facts(
-    shared: TickOpenSearch, project: uuid.UUID, settle_s: int
-) -> tuple[int, int, bool]:
-    """``(pool size, items waiting for the region stage, any image ingested within settle_s)``."""
-    from src.config import get_region_fields
+async def _pool_facts(project: uuid.UUID, settle_s: int) -> tuple[int, int, bool]:
+    """``(pool size, items waiting for the region stage, any photo stored within settle_s)``.
 
-    client = await shared.get()
+    Both sides of the recent-photo comparison are the database clock, so no clock skew between the
+    ingest host and a search node shifts the window."""
     async with async_session_factory()() as session, project_tx(session, project):
-        pool_size = await _pool_size(session, project)
-    waiting = await client.count(
-        index=items_index(),
-        body={'query': {'terms': {get_region_fields().status: list(_UNFINISHED)}}},
-    )
-    # Only "any" matters: no documents, stop at the first match. ``indexed_at`` is written
-    # by the ingest host and ``now-`` read on the OpenSearch node; a clock skew shifts the
-    # window by the skew, and the deferral bound keeps a fast clock from starving the run.
-    recent = await client.search(
-        index=images_index(),
-        body={
-            'size': 0,
-            'terminate_after': 1,
-            'track_total_hits': 1,
-            'query': {'range': {'indexed_at': {'gte': f'now-{settle_s}s'}}},
-        },
-    )
-    return pool_size, int(waiting['count']), int(recent['hits']['total']['value']) > 0
+        return (
+            await _pool_size(session, project),
+            await pending_region_items(session, project),
+            await photo_added_since(session, project, settle_s),
+        )
 
 
 async def _loop_live() -> bool:
@@ -214,7 +192,7 @@ async def _start(project: uuid.UUID, level: str, vector_field: str) -> str | Non
     return str(started.job.id)
 
 
-async def _refresh(project: TickProject, shared: TickOpenSearch, now: float, settle_s: int) -> None:
+async def _refresh(project: TickProject, now: float, settle_s: int) -> None:
     if not (await get_ingest_policy()).clustering.automatic:
         return
     if not await _consumer_live():
@@ -225,7 +203,7 @@ async def _refresh(project: TickProject, shared: TickOpenSearch, now: float, set
         profile, _pin = await load_profile(session, project.id, TARGET, space.vector_field)
     state = await load_refresh_state()
     sched = _clock(state)
-    count, unfinished, recent = await _pool_facts(shared, project.id, settle_s)
+    count, unfinished, recent = await _pool_facts(project.id, settle_s)
     action = step(
         sched,
         Observation(
@@ -271,9 +249,7 @@ async def tick(*, now: float | None = None) -> TickReport:
     clock = time.time() if now is None else now
     settle_s = 2 * refresh_interval_s()
 
-    async with tick_opensearch() as shared:
+    async def one(project: TickProject) -> None:
+        await _refresh(project, clock, settle_s)
 
-        async def one(project: TickProject) -> None:
-            await _refresh(project, shared, clock, settle_s)
-
-        return await for_each_project(CLUSTER_REFRESH, one, task='op.periodic.cluster_refresh')
+    return await for_each_project(CLUSTER_REFRESH, one, task='op.periodic.cluster_refresh')

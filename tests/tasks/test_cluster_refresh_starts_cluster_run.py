@@ -20,7 +20,7 @@ from fixtures.job_rows import sql
 from src.core.exceptions import RequestRejectedError
 from src.domain.embedding_spaces import Target
 from src.services.curation.assist_loop import service as assist_service
-from src.services.periodic import cluster_refresh, runner
+from src.services.periodic import cluster_refresh
 from src.services.periodic.runner import run_periodic
 
 
@@ -34,58 +34,36 @@ GROWTH_THRESHOLD = 200  # the default profile's ``growth_threshold``
 ITEMS = 250
 
 
-class FakeOpenSearch:
-    def __init__(self) -> None:
-        self.unfinished = 0
-        self.recent_ingest = False
-        self.closed = False
-
-    async def count(self, *, index: str, body: dict[str, Any]) -> dict[str, int]:
-        assert index == 'items'
-        assert 'terms' in body['query']  # the pool size is read from the record, not counted here
-        return {'count': self.unfinished}
-
-    async def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:
-        assert index == 'images'
-        assert body['size'] == 0
-        return {'hits': {'total': {'value': 1 if self.recent_ingest else 0}}}
-
-    async def close(self) -> None:
-        self.closed = True
-
-
 class FakeSpace:
     vector_field = 'pe_embedding'
 
 
 @pytest.fixture
-def world(monkeypatch: pytest.MonkeyPatch, pg) -> FakeOpenSearch:
+def world(monkeypatch: pytest.MonkeyPatch, pg) -> None:
+    """No search client is registered: the tick decides from the record alone."""
     sql(pg, 'DELETE FROM worker_capabilities')
-    client = FakeOpenSearch()
-
-    async def opensearch(_timeout: float | None = None) -> FakeOpenSearch:
-        return client
 
     async def space(target: Target) -> FakeSpace:
         assert target is Target.ITEM
         return FakeSpace()
 
-    monkeypatch.setattr(runner, 'opensearch_client', opensearch)
     monkeypatch.setattr(cluster_refresh, 'embedding_space', space)
-    monkeypatch.setattr(cluster_refresh, 'items_index', lambda: 'items')
-    monkeypatch.setattr(cluster_refresh, 'images_index', lambda: 'images')
-    return client
 
 
 def make_project(pg, pool: int = 100) -> uuid.UUID:
     """A project whose primary item space holds a vector for ``pool`` unvalidated items (the pool
-    the next run would fit); ``ITEMS`` items exist so ``grow_pool`` can raise it."""
+    the next run would fit); ``ITEMS`` items exist so ``grow_pool`` can raise it. Its photos were
+    stored a day ago, so no ingest is recent."""
     project = new_project()
     sql(pg, "UPDATE projects SET status = 'active' WHERE id = %s", project)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
         seed_items(conn, project, ITEMS)
         conn.execute(
             'UPDATE item_state SET class_validated = false WHERE project_id = %s', (project,)
+        )
+        conn.execute(
+            "UPDATE photos SET created_at = now() - interval '1 day' WHERE project_id = %s",
+            (project,),
         )
     grow_pool(pg, project, pool)
     return project
@@ -104,6 +82,16 @@ def grow_pool(pg, project: uuid.UUID, pool: int) -> None:
         'ORDER BY item_key LIMIT %s) s ON CONFLICT DO NOTHING',
         project,
         pool,
+    )
+
+
+def ingest_now(pg, project: uuid.UUID) -> None:
+    """One photo of the project stored just now."""
+    sql(
+        pg,
+        'UPDATE photos SET created_at = now() WHERE photo_key = '
+        '(SELECT min(photo_key) FROM photos WHERE project_id = %s)',
+        project,
     )
 
 
@@ -153,7 +141,6 @@ def test_growth_past_the_threshold_with_a_live_consumer_starts_one_cluster_run(p
     assert (status, queue, by) == ('queued', 'cluster', 'beat')
     assert params['target'] == 'item'
     assert params['scope_key'] == 'item:class:pe_embedding'
-    assert world.closed
     assert sql(pg, "SELECT count(*) FROM jobs WHERE kind = 'autolabel'")[0][0] == 0
 
 
@@ -182,12 +169,29 @@ def test_growth_below_the_threshold_of_the_newest_partition_starts_nothing(pg, w
 def test_recent_ingest_defers_until_the_deferral_ends(pg, world) -> None:
     project = make_project(pg)
     consumer(pg)
-    world.recent_ingest = True
+    ingest_now(pg, project)
     tick(10_000.0)
     assert runs(pg, project) == []
     tick(10_000.0 + DEFER - 1)
     assert runs(pg, project) == []
     tick(10_000.0 + DEFER)  # the clock the first tick stored carries over to later ticks
+    assert len(runs(pg, project)) == 1
+
+
+def test_items_waiting_for_the_region_stage_defer_until_the_deferral_ends(pg, world) -> None:
+    project = make_project(pg)
+    consumer(pg)
+    sql(
+        pg,
+        'INSERT INTO sum_region (project_id, class_id, region_status, region_validated, '
+        "region_verifier, n) VALUES (%s, 0, 'pending_detection', false, '', 5)",
+        project,
+    )
+    tick(10_000.0)
+    assert runs(pg, project) == []
+    tick(10_000.0 + DEFER - 1)
+    assert runs(pg, project) == []
+    tick(10_000.0 + DEFER)
     assert len(runs(pg, project)) == 1
 
 
