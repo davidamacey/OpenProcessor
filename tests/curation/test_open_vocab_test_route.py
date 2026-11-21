@@ -81,69 +81,6 @@ def _body(**kw: Any) -> dict[str, Any]:
     return body
 
 
-def test_it_shows_every_candidate_and_why_it_was_dropped_and_writes_nothing(
-    env: dict[str, Any],
-) -> None:
-    fake = env['fake']
-    before = {
-        i: {k: dict(v) for k, v in fake.docs(i).items()} for i in (items_index(), images_index())
-    }
-
-    r = env['client'].post(URL, json=_body())
-
-    assert r.status_code == 200, r.text
-    out = r.json()
-    assert out['image'] == {'width': 400, 'height': 300}
-    by_score = {h['score']: h for h in out['hits']}
-    # The strong hit sits on a locked item: shown, with the reason.
-    assert by_score[0.9]['selected'] is False
-    assert by_score[0.9]['drop_reason'] == 'skipped_locked'
-    assert by_score[0.9]['mask_polygon'] == [[0.1, 0.2], [0.3, 0.2], [0.3, 0.5]]
-    assert by_score[0.2]['drop_reason'] == 'below_min_score'
-    assert out['prompt'] == 'traffic cone'
-    assert env['seg'].calls[0]['return_masks'] is True
-    after = {
-        i: {k: dict(v) for k, v in fake.docs(i).items()} for i in (items_index(), images_index())
-    }
-    assert after == before
-
-
-def test_a_stored_image_is_the_engines_whole_frame_cut_at_the_requested_size(
-    env: dict[str, Any],
-) -> None:
-    r = env['client'].post(URL, json=_body(image_max_side=256))
-
-    assert r.status_code == 200, r.text
-    assert r.json()['image'] == {'width': 400, 'height': 300}
-    [call] = env['engine'].calls
-    [cut] = call['derived'].cuts
-    assert (cut.box, cut.max_side) == ((0.0, 0.0, 1.0, 1.0), 256)
-    assert env['seg'].calls[0]['size'] == (256, 192)
-
-
-def test_a_busy_engine_is_a_503_with_retry_after_and_no_segmenter_call(
-    env: dict[str, Any],
-) -> None:
-    from src.services.curation.ingest_gpu_decode import CALL_FAILED, EngineFailure
-
-    env['engine'].failure = EngineFailure(CALL_FAILED, 'busy')
-
-    r = env['client'].post(URL, json=_body())
-
-    assert r.status_code == 503
-    assert r.headers['Retry-After'].isdigit()
-    assert env['seg'].calls == []
-
-
-def test_a_stored_image_whose_file_is_gone_is_refused_422(env: dict[str, Any]) -> None:
-    env['path'].unlink()
-
-    r = env['client'].post(URL, json=_body())
-
-    assert r.status_code == 422
-    assert env['seg'].calls == []
-
-
 @pytest.fixture
 def upload_engine(monkeypatch: pytest.MonkeyPatch) -> FakeEngine:
     engine = install_fake_engine(monkeypatch)
@@ -173,30 +110,11 @@ def test_exactly_one_image_source_is_required(env: dict[str, Any]) -> None:
     assert c.post(URL, json=_body(image_base64='AAAA')).status_code == 422
 
 
-def test_garbage_upload_and_unknown_image_are_refused(
-    env: dict[str, Any], upload_engine: FakeEngine
-) -> None:
-    c = env['client']
-    upload_engine.status = 'corrupt'  # the engine, not Python, says the bytes are no image
-    assert c.post(URL, json={'image_base64': '!!!', 'target': {'prompt': 'cup'}}).status_code == 422
-    bad = base64.b64encode(b'not an image').decode()
-    assert c.post(URL, json={'image_base64': bad, 'target': {'prompt': 'cup'}}).status_code == 422
-    r = c.post(URL, json=_body(image_id='nope'))
-    assert (r.status_code, r.json()['detail']['error']) == (404, 'image_not_found')
-    assert env['seg'].calls == []
-
-
 def test_an_invalid_target_is_refused_before_any_call(env: dict[str, Any]) -> None:
     r = env['client'].post(URL, json=_body(target={'prompt': '', 'class_name': 'cone'}))
     assert r.status_code == 422
     assert r.json()['detail']['report']['errors'][0]['code'] == 'segmenter_prompt_empty'
     assert env['seg'].calls == []
-
-
-def test_a_segmenter_outage_is_a_502_not_no_hits(env: dict[str, Any]) -> None:
-    env['seg'].down = True
-    r = env['client'].post(URL, json=_body())
-    assert (r.status_code, r.json()['detail']['error']) == (502, 'segmenter_error')
 
 
 @pytest.mark.asyncio

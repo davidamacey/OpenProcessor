@@ -19,13 +19,6 @@ from src.services.jobs.service import cancel_job
 
 pytestmark = pytest.mark.db
 
-INDEXES = SimpleNamespace(items_index='p__items', images_index='p__images')
-
-
-@pytest.fixture(autouse=True)
-def _bound_indexes(monkeypatch):
-    monkeypatch.setattr(reprocess_job, 'get_curation_config', lambda: INDEXES)
-
 
 async def start(project, ids, **kw):
     async with async_session_factory()() as session:
@@ -104,14 +97,14 @@ class Recorder:
         self.cancel_on_call = cancel_on_call
         self.fail = set(fail)
 
-    async def __call__(self, _opensearch, _service, *, scopes, image_ids, **_kw):
+    async def __call__(self, _service, *, scopes, image_ids, **_kw):
         self.slices.append(list(image_ids))
         results = []
         for scope in scopes:
             res = ReprocessScopeResult(scope=scope, selected=len(image_ids))
             res.queued = len([i for i in image_ids if i not in self.fail])
             res.failed = len([i for i in image_ids if i in self.fail])
-            res.add_count('merged', 1)
+            res.add_count('refreshed', 1)
             results.append(res)
         if self.cancel_on_call == len(self.slices):
             self.ctx.cancel_now()
@@ -133,14 +126,12 @@ async def test_the_run_goes_slice_by_slice_and_aggregates(
     rec = Recorder(fail={'img0003'})
     monkeypatch.setattr(reprocess_job, 'process_images', rec)
     ctx = ctx_for(job, project)
-    result, with_errors = await reprocess_job.run_reprocess(
-        ctx, cast('Any', object()), cast('Any', object())
-    )
+    result, with_errors = await reprocess_job.run_reprocess(ctx, cast('Any', object()))
     assert [len(s) for s in rec.slices] == [256, 256, 88]
     assert [i for s in rec.slices for i in s] == ids  # in order, once each
     [detect] = result['results']
     assert (detect['selected'], detect['queued'], detect['failed']) == (600, 599, 1)
-    assert detect['detail'] == {'merged': 3}
+    assert detect['detail'] == {'refreshed': 3}
     assert with_errors is True
     assert ctx.progresses[-1][:3] == (600, 600, 'processing')
     assert result['perf_summary']['images'] == 600
@@ -158,16 +149,14 @@ async def test_an_interrupted_job_resumes_from_its_checkpoint_without_repeats(
     first = Recorder()
     monkeypatch.setattr(reprocess_job, 'process_images', first)
     ctx = ctx_for(job, project, cancel_after_checkpoints=1)  # stops after the first checkpoint
-    await reprocess_job.run_reprocess(ctx, cast('Any', object()), cast('Any', object()))
+    await reprocess_job.run_reprocess(ctx, cast('Any', object()))
     seen += [i for s in first.slices for i in s]
     assert ctx.checkpoints[-1]['done'] == 256
 
     second = Recorder()
     monkeypatch.setattr(reprocess_job, 'process_images', second)
     resumed = ctx_for(job, project, resume_from=ctx.checkpoints[-1])
-    result, with_errors = await reprocess_job.run_reprocess(
-        resumed, cast('Any', object()), cast('Any', object())
-    )
+    result, with_errors = await reprocess_job.run_reprocess(resumed, cast('Any', object()))
     seen += [i for s in second.slices for i in s]
     assert seen == ids  # the item count at the end equals the total, no repeats
     assert result['results'][0]['selected'] == 600
@@ -183,26 +172,9 @@ async def test_a_cancel_inside_a_slice_stops_without_counting_the_slice(
     job = await start(project, [f'img{i}' for i in range(300)])
     ctx = ctx_for(job, project)
     monkeypatch.setattr(reprocess_job, 'process_images', Recorder(ctx, cancel_on_call=1))
-    result, _ = await reprocess_job.run_reprocess(ctx, cast('Any', object()), cast('Any', object()))
+    result, _ = await reprocess_job.run_reprocess(ctx, cast('Any', object()))
     assert result['cancelled'] is True
     assert ctx.checkpoints == []  # a partial slice is never a resume point
-
-
-@pytest.mark.asyncio
-async def test_a_job_planned_for_other_indexes_refuses_to_run(
-    pg, job_env, producer, wakes, monkeypatch
-):
-    project = make_project(pg)
-    job = await start(project, ['a'])
-    monkeypatch.setattr(
-        reprocess_job,
-        'get_curation_config',
-        lambda: SimpleNamespace(items_index='x', images_index='y'),
-    )
-    with pytest.raises(RuntimeError, match='other indexes'):
-        await reprocess_job.run_reprocess(
-            ctx_for(job, project), cast('Any', object()), cast('Any', object())
-        )
 
 
 @pytest.mark.asyncio

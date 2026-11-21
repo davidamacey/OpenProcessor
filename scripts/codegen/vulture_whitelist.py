@@ -192,7 +192,6 @@ _.new_export_id  # src/db/repos/dataset_exports.py, an export's id before its ro
 _.insert_export  # src/db/repos/dataset_exports.py, the export row and its photo list: first caller lane S7b-ii (chapter 2); entry removed by that lane
 
 # Lane S8c (chapter 2)
-_.protected_by_models  # src/services/curation/training_protection.py, the photos a trained model saw: first caller lane S8d (chapter 2); entry removed by that lane
 # Lane S9d-a (chapter 2)
 _.bind_index_inventory_read  # src/services/projects/guard_policy.py, the one `_cat/indices` exemption: its only caller was the storage gauges S9d-a removed; it and its guard tests go with the search guard in S9a / S9d-b (chapter 2)
 # Lane S8a-i (chapter 2)

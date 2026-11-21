@@ -5,133 +5,96 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 
 import pytest
 
-from curation.reprocess_fixtures import (
-    FakeEngineRoute,
-    FakePE,
-    docs,
-    item,
-    jpeg_bytes,
-    make_fake,
-    servable_root,
-)
 from src.domain.item_filter import ItemFilter
+from src.services.curation.autolabel import embed_stage
 from src.services.curation.autolabel.embed_stage import run_embed_missing_stage, stage_request
-from src.services.curation.autolabel.progress import STAGES
+from src.services.curation.reprocess_embed_spec import EmbedSpec
 
 
 if TYPE_CHECKING:
-    from pathlib import Path
-
     from fastapi.testclient import TestClient
 
-BOX = (0.1, 0.1, 0.5, 0.5)
+
+PHOTOS = [SimpleNamespace(image_id=f'{n:032x}', photo_key=n) for n in range(1, 4)]
 
 
-def _world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Any:
-    root = servable_root(tmp_path, monkeypatch)
-    path = root / 'a.jpg'
-    path.write_bytes(jpeg_bytes())
-    p = str(path)
-    items = [
-        item(
-            'car1',
-            image_path=p,
-            bbox_norm=BOX,
-            proposal_name='car',
-            class_id=3,
-            embedding_state='deferred',
-        ),
-        item(
-            'car2',
-            image_path=p,
-            bbox_norm=BOX,
-            proposal_name='car',
-            class_id=3,
-            embedding_state='deferred',
-        ),
-        item(
-            'dog1',
-            image_path=p,
-            bbox_norm=BOX,
-            proposal_name='dog',
-            class_id=7,
-            embedding_state='deferred',
-        ),
-        item(
-            'done',
-            image_path=p,
-            bbox_norm=BOX,
-            proposal_name='car',
-            class_id=3,
-            embedding_state='embedded',
-            pe_embedding=[9.0, 9.0, 9.0],
-        ),
-    ]
-    return make_fake(items, [{'image_id': 'img-1', 'image_path': p}])
+class Stage:
+    """The stage's seams: what the plan resolves to and what each embedded chunk does."""
 
+    def __init__(self, monkeypatch: pytest.MonkeyPatch, photos: list[Any] | None = None) -> None:
+        self.photos = PHOTOS if photos is None else photos
+        self.chunks: list[list[str]] = []
+        self.fail = False
+        self.requests: list[Any] = []
+        monkeypatch.setattr(embed_stage, 'plan_reprocess', self.plan)
+        monkeypatch.setattr(embed_stage, 'embed_image_chunk', self.embed)
+        monkeypatch.setattr(embed_stage, 'CHUNK', 2)
 
-def test_the_stage_runs_first() -> None:
-    assert STAGES[0] == 'embed_missing'
+    async def plan(self, request: Any) -> Any:
+        self.requests.append(request)
+        spec = EmbedSpec(parts=['crop'], only_missing=True) if self.photos else None
+        return SimpleNamespace(photos=self.photos, embed=spec)
+
+    async def embed(self, _route: Any, photos: list[Any], _spec: Any, res: Any) -> None:
+        self.chunks.append([p.image_id for p in photos])
+        if self.fail:
+            res.failed += len(photos)
+            return
+        res.queued += len(photos)
+        res.add_count('crop_written', len(photos))
 
 
 @pytest.mark.asyncio
-async def test_the_stage_embeds_only_the_run_scope(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written_vectors: Any
+async def test_the_stage_embeds_the_photos_of_its_scope_in_chunks(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake = _world(tmp_path, monkeypatch)
-    pe = FakePE()
+    stage = Stage(monkeypatch)
     out = await run_embed_missing_stage(
-        fake, class_id=3, cluster_uid=None, item_filter=None, route=FakeEngineRoute(pe)
+        class_id=3,
+        cluster_uid=None,
+        item_filter=None,
+        route=object(),  # type: ignore[arg-type]
     )
-    assert out == {'images': 1, 'images_failed': 0, 'embedded': 2}
-    after = docs(fake)
-    assert set(written_vectors.crops) == {'car1', 'car2'}  # the vectors go to the record
-    assert 'pe_embedding' not in after['dog1']  # other class: out of scope
-    assert after['done']['pe_embedding'] == [9.0, 9.0, 9.0]  # already embedded: left alone
-    assert pe.crop_calls == 1  # both items carry one box: one engine row
+    assert out == {'images': 3, 'images_failed': 0, 'embedded': 3}
+    assert stage.chunks == [[PHOTOS[0].image_id, PHOTOS[1].image_id], [PHOTOS[2].image_id]]
+    [request] = stage.requests
+    assert request.targets.filter.class_id == 3
 
 
 @pytest.mark.asyncio
-async def test_the_item_filter_narrows_the_scope_further(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, written_vectors: Any
-) -> None:
-    fake = _world(tmp_path, monkeypatch)
-    out = await run_embed_missing_stage(
-        fake,
+async def test_the_item_filter_narrows_the_scope_further(monkeypatch: pytest.MonkeyPatch) -> None:
+    stage = Stage(monkeypatch)
+    await run_embed_missing_stage(
         class_id=None,
         cluster_uid=None,
         item_filter={'class_names': ['dog']},
-        route=FakeEngineRoute(FakePE()),
+        route=object(),  # type: ignore[arg-type]
     )
-    assert out['embedded'] == 1
-    assert set(written_vectors.crops) == {'dog1'}
-    assert 'pe_embedding' not in docs(fake)['car1']
+    [request] = stage.requests
+    assert request.targets.filter.class_names == ['dog']
 
 
 @pytest.mark.asyncio
 async def test_nothing_missing_is_skipped_without_building_an_encoder(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    fake = _world(tmp_path, monkeypatch)
+    Stage(monkeypatch, photos=[])
 
     def _no_pool(*_: Any, **__: Any) -> None:
         raise AssertionError('an encoder must not be built when nothing is missing')
 
     monkeypatch.setattr('src.services.serving_router.open_routed_pool', _no_pool)
-    out = await run_embed_missing_stage(
-        fake, class_id=None, cluster_uid=None, item_filter={'class_names': ['bird']}
-    )
+    out = await run_embed_missing_stage(class_id=None, cluster_uid=None, item_filter=None)
     assert out == {'skipped': True, 'reason': 'nothing to embed'}
 
 
 @pytest.mark.asyncio
-async def test_cancel_at_the_stage_boundary_stops_the_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+async def test_cancel_at_the_stage_boundary_stops_the_run(monkeypatch: pytest.MonkeyPatch) -> None:
     class Cancelled:
         def update(self, **_: Any) -> None:
             return None
@@ -139,34 +102,33 @@ async def test_cancel_at_the_stage_boundary_stops_the_run(
         def raise_if_cancelled(self) -> None:
             raise asyncio.CancelledError
 
-    fake = _world(tmp_path, monkeypatch)
-    pe = FakePE()
+    stage = Stage(monkeypatch)
     with pytest.raises(asyncio.CancelledError):
         await run_embed_missing_stage(
-            fake,
             class_id=None,
             cluster_uid=None,
             item_filter=None,
             progress=Cancelled(),
-            route=FakeEngineRoute(pe),
+            route=object(),  # type: ignore[arg-type]
         )
-    assert pe.crop_calls == 0
+    assert stage.chunks == []
 
 
 @pytest.mark.asyncio
 async def test_an_embed_failure_is_reported_and_does_not_fail_the_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    class Down(FakePE):
-        async def embed_crops(self, crops: list[Any], max_batch: int = 32) -> Any:
-            raise RuntimeError('triton down')
-
-    fake = _world(tmp_path, monkeypatch)
+    stage = Stage(monkeypatch)
+    stage.fail = True
     out = await run_embed_missing_stage(
-        fake, class_id=None, cluster_uid=None, item_filter=None, route=FakeEngineRoute(Down())
+        class_id=None,
+        cluster_uid=None,
+        item_filter=None,
+        route=object(),  # type: ignore[arg-type]
     )
     assert out['embedded'] == 0
-    assert out['images_failed'] == 1
+    assert out['images_failed'] == 3
+    assert out['status'] == 'error'
 
 
 @pytest.mark.asyncio

@@ -10,9 +10,8 @@ from __future__ import annotations
 
 from fastapi import HTTPException
 
-from src.config.curation_accessors import images_index
 from src.routers.curation._api_error import api_error
-from src.routers.curation._common import OpenSearchDep, router
+from src.routers.curation._common import router
 from src.routers.curation._open_vocab_models import (
     OpenVocabTestGate,
     OpenVocabTestHit,
@@ -31,14 +30,12 @@ from src.services.curation.open_vocab_test_run import (
     load_stored_image,
     run_open_vocab_test,
 )
-from src.services.curation.reprocess_targets import existing_images
+from src.services.curation.reprocess_targets import photos_for_image_ids
 from src.services.detection.segmenter_http import SegmenterCallError, segment_image_http
 
 
 @router.post('/open_vocab/test', response_model=OpenVocabTestResponse)
-async def test_open_vocab_target(
-    body: OpenVocabTestRequest, opensearch: OpenSearchDep
-) -> OpenVocabTestResponse:
+async def test_open_vocab_target(body: OpenVocabTestRequest) -> OpenVocabTestResponse:
     """404 ``image_not_found``; 422 ``validation_failed`` (the target, or not
     exactly one image source); 503 ``test_busy`` with ``Retry-After`` when the engine cannot cut
     the stored image now; 502 ``segmenter_error`` when the segmenter
@@ -55,15 +52,14 @@ async def test_open_vocab_target(
     if not report.ok:
         raise api_error(422, 'validation_failed', 'the target has errors', report=report)
 
-    image_id = body.image_id or ''
+    photo_key: int | None = None
     try:
         if body.image_id is not None:
-            found = await existing_images(opensearch, [body.image_id], index=images_index())
-            if body.image_id not in found:
+            found = await photos_for_image_ids([body.image_id])
+            if not found:
                 raise api_error(404, 'image_not_found', f'no image {body.image_id}')
-            frame = await load_stored_image(
-                body.image_id, found[body.image_id], body.image_max_side
-            )
+            photo_key = found[0].photo_key
+            frame = await load_stored_image(found[0], body.image_max_side)
         else:
             assert body.image_base64 is not None
             frame = await decode_upload(body.image_base64, body.image_max_side)
@@ -78,8 +74,7 @@ async def test_open_vocab_target(
     vlm_visible = await active_vlm_visible() if body.gating.tier2_vlm_precheck else None
     try:
         outcome = await run_open_vocab_test(
-            opensearch,
-            image_id=image_id,
+            photo_key=photo_key,
             frame=frame,
             target_body=body.target.model_dump(),
             image_max_side=body.image_max_side,

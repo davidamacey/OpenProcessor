@@ -48,15 +48,6 @@ router = APIRouter(
 # src.config.curation_accessors.items_index() and friends (re-exported here).
 
 
-def is_not_found(exc: BaseException) -> bool:
-    """A single-doc read failed because the doc doesn't exist (vs. an outage)."""
-    return (
-        isinstance(exc, KeyError)
-        or getattr(exc, 'status_code', None) == 404
-        or 'NotFound' in type(exc).__name__
-    )
-
-
 async def _registry_dep() -> ClassRegistry:
     """The bound project's class registry."""
     return get_class_registry()

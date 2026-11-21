@@ -171,7 +171,19 @@ def test_the_route_serves_the_summary_and_a_missing_space_is_a_409(
     assert client.get(f'{P}/detections/summary').status_code == 409
 
 
-def test_the_suggested_reprocess_is_postable_and_selects_the_missing(client: TestClient) -> None:
+def test_the_suggested_reprocess_is_postable_and_selects_the_missing(
+    client: TestClient, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.routers.curation import reprocess as route
+    from src.services.curation.reprocess_models import ReprocessResponse
+
+    seen: list[Any] = []
+
+    async def apply(request: Any, **_kw: Any) -> ReprocessResponse:
+        seen.append(request)
+        return ReprocessResponse(dry_run=request.dry_run, scopes=[])
+
+    monkeypatch.setattr(route, 'apply_reprocess', apply)
     suggestion = suggested_embed_request(ItemFilter(class_names=['person']))
     assert suggestion is not None
     wire = suggestion.model_dump(mode='json')
@@ -184,3 +196,4 @@ def test_the_suggested_reprocess_is_postable_and_selects_the_missing(client: Tes
     posted = client.post(f'{P}/reprocess', json=wire)
     assert posted.status_code == 200, posted.text
     assert posted.json()['dry_run'] is True
+    assert seen[0].model_dump(mode='json') == wire

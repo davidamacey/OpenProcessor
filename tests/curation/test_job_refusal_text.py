@@ -89,26 +89,22 @@ def test_the_wrapper_keeps_the_whole_refusal_text_in_the_job_record(
 async def test_a_reprocess_refused_by_the_space_fails_with_the_text_not_a_count_of_failed_images(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    async def existing_images(_os: Any, ids: list[str], *, index: str) -> dict[str, Any]:
-        return {i: {'image_id': i} for i in ids}
+    async def photos_for_image_ids(ids: list[str]) -> list[Any]:
+        return [SimpleNamespace(image_id=i, photo_key=n) for n, i in enumerate(ids)]
 
-    async def embed_targets(_os: Any, docs: dict[str, Any], _spec: Any) -> list[str]:
-        return list(docs)
+    async def embed_targets(photos: list[Any], _spec: Any) -> list[str]:
+        return [p.image_id for p in photos]
 
     async def refuse(*_a: Any, **_kw: Any) -> dict[str, int]:
         raise _refusal()
 
-    monkeypatch.setattr(reprocess_images, 'existing_images', existing_images)
+    monkeypatch.setattr(reprocess_images, 'photos_for_image_ids', photos_for_image_ids)
     monkeypatch.setattr(reprocess_images, 'embed_targets', embed_targets)
     monkeypatch.setattr(reprocess_images, 'reembed_items', refuse)
-    monkeypatch.setattr(
-        reprocess_images, 'get_curation_config', lambda: SimpleNamespace(images_index='img')
-    )
     service = SimpleNamespace(pe_encoder=object())
 
     with pytest.raises(EmbeddingSpaceError) as ended:
         await reprocess_images.process_images(
-            object(),  # type: ignore[arg-type]
             service,  # type: ignore[arg-type]
             scopes=['embed'],
             image_ids=['a', 'b', 'c'],

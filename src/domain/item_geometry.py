@@ -11,19 +11,12 @@ from __future__ import annotations
 import math
 import struct
 from hashlib import blake2b, sha256
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 
 if TYPE_CHECKING:
     import uuid
     from collections.abc import Sequence
-
-
-def stored_box(value: Any) -> tuple[float, float, float, float] | None:
-    """A stored 4-number box as a tuple, or ``None`` when the field is absent or malformed."""
-    if not value or len(value) != 4:
-        return None
-    return (value[0], value[1], value[2], value[3])
 
 
 GEOMETRY_SOURCE_HUMAN = 'human'

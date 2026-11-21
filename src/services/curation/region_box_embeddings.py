@@ -6,12 +6,11 @@ the vector was computed from) -- not inside ``region_boxes``: every item
 read that feeds the wire excludes vectors, and a human edit that read the
 list without them and wrote it back would otherwise delete every embedding.
 Box writers therefore never touch this field. The vectors of a record-backed project live in
-the box vector table (``src/db/repos/vectors.py``); what is left here is the search-index side the
-requeue still prunes.
+the box vector table (``src/db/repos/vectors.py``); what is left here is the search-index side.
 
 Readers join the two lists by ``box_id`` (:func:`join_box_vectors`); an
 entry whose box is gone, or whose box moved since the vector was computed,
-is ignored there and dropped by :func:`prune_box_embeddings` (:func:`merge_box_embeddings`).
+is ignored there (:func:`merge_box_embeddings` drops it when the vectors are rewritten).
 
 Which boxes are embedded: ``accepted`` (the clustering pool) and
 ``false_positive`` (the FP matcher's input); never ``rejected`` or
@@ -22,9 +21,6 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from opensearchpy.exceptions import OpenSearchException
-
-from src.clients.occ_bulk import BulkFailure, occ_bulk_rounds
 from src.config.region_fields import RegionFields, get_region_fields
 from src.config.region_state import RegionStatus
 from src.core.logging import get_logger
@@ -37,7 +33,6 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
 
     import numpy as np
-    from opensearchpy import AsyncOpenSearch
 
 logger = get_logger(__name__)
 
@@ -137,54 +132,6 @@ def join_box_vectors(
     return [(b, vectors[b.box_id]) for b in read_boxes(src, F) if vectors.get(b.box_id) is not None]
 
 
-_PRUNE_ATTEMPTS = 3
-
-
-async def prune_box_embeddings(
-    client: AsyncOpenSearch, *, index: str, crop_ids: Iterable[str]
-) -> None:
-    """Drop the entries of ``crop_ids`` whose box is gone or has moved since its vector was computed.
-
-    Each item is read with its box list and entries, merged with :func:`merge_box_embeddings`
-    against the boxes that exist now, and written back conditionally when the merge changed the
-    stored list (a version conflict re-reads and retries; the box list is never written). Hygiene,
-    not correctness (readers already ignore such an entry), so a failure is logged and never fails
-    the caller."""
-    ids = list(crop_ids)
-    if not ids:
-        return
-    F = get_region_fields()
-
-    def prepare(_crop_id: str, doc: dict[str, Any] | None) -> dict[str, Any] | None:
-        if doc is None:
-            return None
-        src = doc.get('_source') or {}
-        stored = src.get(F.box_embeddings) or []
-        merged = merge_box_embeddings(stored, [], read_boxes(src, F))
-        return None if merged == stored else {F.box_embeddings: merged}
-
-    def ignore_written(_crop_id: str) -> None:
-        return None
-
-    def ignore_failed(_crop_id: str, _doc: dict[str, Any] | None, _why: BulkFailure) -> None:
-        return None
-
-    try:
-        await occ_bulk_rounds(
-            client,
-            index=index,
-            ids=ids,
-            prepare=prepare,
-            on_written=ignore_written,
-            on_failed=ignore_failed,
-            max_retries=_PRUNE_ATTEMPTS - 1,
-            retry_transport=False,
-            source_includes=[F.boxes, *box_vector_source_includes(F)],
-        )
-    except OpenSearchException as exc:
-        logger.warning('box_embeddings_prune_failed', error=str(exc), n=len(ids))
-
-
 __all__ = [
     'EMBEDDED_BOX_STATES',
     'box_vector_source_includes',
@@ -195,5 +142,4 @@ __all__ = [
     'join_box_vectors',
     'merge_box_embeddings',
     'missing_boxes',
-    'prune_box_embeddings',
 ]

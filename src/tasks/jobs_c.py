@@ -84,7 +84,7 @@ async def open_vocab_drain(ctx: JobContext) -> dict[str, Any]:
             await ctx.progress(tried, None, 'drain')
 
         return await drain_pending(
-            opensearch, service, segment_image_http, should_stop=ctx.cancelled, on_batch=batch_done
+            service, segment_image_http, should_stop=ctx.cancelled, on_batch=batch_done
         )
 
 

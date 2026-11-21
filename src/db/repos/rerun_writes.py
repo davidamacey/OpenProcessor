@@ -15,6 +15,7 @@ from typing import TYPE_CHECKING
 from sqlalchemy import BigInteger, Integer, Text, bindparam, text
 from sqlalchemy.dialects.postgresql import ARRAY
 
+from src.config.region_rejection import REJECT_REASON_HUMAN
 from src.config.region_state import RegionStatus
 
 
@@ -79,6 +80,68 @@ async def analyser_ids_named(session: AsyncSession, kind: str, name: str) -> lis
     return sorted(int(r.analyser_id) for r in rows)
 
 
+_DELETE_VLM = text(
+    "DELETE FROM class_opinions WHERE item_key = ANY(:keys) AND source = 'vlm'"
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+
+
+async def delete_vlm_opinions(session: AsyncSession, item_keys: Sequence[int]) -> int:
+    """Delete the VLM's class opinion of the items (the primary key of ``class_opinions``): the fold
+    then gives them the class they had without it, and the VLM stage selects them again. The caller
+    holds the item locks and refolds the items."""
+    if not item_keys:
+        return 0
+    result = await session.execute(_DELETE_VLM, {'keys': sorted(set(item_keys))})
+    return int(result.rowcount)  # type: ignore[attr-defined]  # a DML result
+
+
+_REPROPOSE = text(
+    """
+    UPDATE region_boxes SET state = 'proposed', rejection_reason = NULL
+    WHERE item_key = ANY(:keys) AND state = 'rejected' AND import_id IS NULL
+      AND source IS DISTINCT FROM 'human' AND rejection_reason IS DISTINCT FROM :human
+    RETURNING item_key
+    """
+).bindparams(bindparam('keys', type_=ARRAY(BigInteger())))
+_RUN_ITEMS = text(
+    """
+    INSERT INTO job_items (job_id, position, item_id)
+    SELECT :job, base.n + t.ord - 1, t.item_id
+    FROM (SELECT coalesce(max(position), -1) + 1 AS n FROM job_items WHERE job_id = :job) AS base,
+         unnest(CAST(:ids AS text[])) WITH ORDINALITY AS t(item_id, ord)
+    ON CONFLICT ON CONSTRAINT uq_job_items_job_id_item_id DO NOTHING
+    """
+)
+_RUN_VERIFY = text(
+    "UPDATE jobs SET params = params || jsonb_build_object('verify', CAST(:verify AS text)) "
+    'WHERE id = :job'
+)
+
+
+async def repropose_rejected_boxes(session: AsyncSession, item_keys: Sequence[int]) -> list[int]:
+    """Turn the machine boxes a person did not reject back to ``proposed`` (the re-verify's start;
+    ``uq_region_boxes_item_box`` leads with ``item_key``). A person's rejection or box and an
+    import's boxes stay. Returns the items that had such a box, in key order: an item with nothing
+    to re-verify is left as it is. The caller holds the item locks and refolds."""
+    if not item_keys:
+        return []
+    rows = await session.execute(
+        _REPROPOSE, {'keys': sorted(set(item_keys)), 'human': REJECT_REASON_HUMAN}
+    )
+    return sorted({int(r.item_key) for r in rows})
+
+
+async def add_run_items(
+    session: AsyncSession, job_id: uuid.UUID, item_ids: Sequence[str], verify: str
+) -> None:
+    """Name ``item_ids`` (wire hex ids) in the assist run's ``job_items`` (the ones it already holds
+    stay) and set the job's ``verify`` param: what the region worker's poll reads to verify the
+    run's boxes the way the run chose, until the item's next region write spends it."""
+    if item_ids:
+        await session.execute(_RUN_ITEMS, {'job': job_id, 'ids': list(item_ids)})
+    await session.execute(_RUN_VERIFY, {'job': job_id, 'verify': verify})
+
+
 async def delete_detections(
     session: AsyncSession,
     photo_keys: Sequence[int],
@@ -130,8 +193,11 @@ async def reset_region_results(
 
 
 __all__ = [
+    'add_run_items',
     'analyser_ids_named',
     'analyser_ids_of_pairs',
     'delete_detections',
+    'delete_vlm_opinions',
+    'repropose_rejected_boxes',
     'reset_region_results',
 ]

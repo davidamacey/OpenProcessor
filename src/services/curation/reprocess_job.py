@@ -4,8 +4,8 @@ The start route inserts a ``reprocess`` row through ``start_job`` and stores the
 ids in ``job_items`` in the same transaction; a Celery worker runs :func:`run_reprocess`. The
 run is resumable: after each slice of images it writes ``{'done', 'results'}`` as the job's
 checkpoint, so a delivery that dies (worker stop, the reaper's rule a) continues at the next
-slice instead of starting over. It refuses to run when the bound project's indexes are not the
-ones the request was planned against.
+slice instead of starting over. The photos are read by their ids at each slice, so the run works
+from the record as it is then.
 """
 
 from __future__ import annotations
@@ -13,7 +13,6 @@ from __future__ import annotations
 import time
 from typing import TYPE_CHECKING, Any
 
-from src.config import get_curation_config
 from src.db.repos import job_items
 from src.services.curation.reprocess_embed_spec import EmbedSpec
 from src.services.curation.reprocess_images import process_images
@@ -29,7 +28,6 @@ if TYPE_CHECKING:
     import uuid
     from datetime import datetime
 
-    from opensearchpy import AsyncOpenSearch
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.jobs import JobRow
@@ -54,14 +52,11 @@ async def start(
     embed: EmbedSpec | None = None,
 ) -> JobRow:
     """Queue the job (409 ``job_busy`` while another reprocess of the project is active)."""
-    cfg = get_curation_config()
     params = {
         'request': request,
         'scopes': scopes,
         'embed': embed.model_dump() if embed is not None else None,
         'images_total': len(image_ids),
-        'items_index': cfg.items_index,
-        'images_index': cfg.images_index,
     }
 
     async def rows(inner: AsyncSession, job: JobRow) -> None:
@@ -114,22 +109,13 @@ def _failed_images(results: dict[ReprocessScope, ReprocessScopeResult]) -> int:
     return max((r.failed + r.not_found for r in results.values()), default=0)
 
 
-def _check_planned_for_this_project(params: Any) -> None:
-    cfg = get_curation_config()
-    if (params['items_index'], params['images_index']) != (cfg.items_index, cfg.images_index):
-        raise RuntimeError(
-            "the job was planned for other indexes than the bound project's; refusing to run"
-        )
-
-
 async def run_reprocess(
-    ctx: JobContext, opensearch: AsyncOpenSearch, service: CurationIngestService
+    ctx: JobContext, service: CurationIngestService
 ) -> tuple[dict[str, Any], bool]:
     """Execute the job: the existing :func:`process_images`, slice by slice, resumable.
 
     Returns the result mapping and whether any image failed (the handler wraps it)."""
     params = ctx.params
-    _check_planned_for_this_project(params)
     scopes: list[ReprocessScope] = list(params['scopes'])
     embed = EmbedSpec(**params['embed']) if params.get('embed') else None
     total = int(params['images_total'])
@@ -151,7 +137,6 @@ async def run_reprocess(
         if not ids:
             raise RuntimeError(f'job_items holds {done} of the {total} images of this job')
         parts, cancelled = await process_images(
-            opensearch,
             service,
             scopes=scopes,
             image_ids=ids,

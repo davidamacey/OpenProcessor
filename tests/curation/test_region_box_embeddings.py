@@ -8,12 +8,8 @@ a box write never has to touch the vectors.
 
 from __future__ import annotations
 
-from typing import Any, cast
+from typing import Any
 
-import pytest
-from opensearchpy.exceptions import ConnectionError as OsConnectionError
-
-from curation.test_regions_router import _FakeRegionOS
 from src.config import get_region_fields
 from src.domain.region_boxes import RegionBox, boxes_write_fields
 from src.services.curation.region_box_embeddings import (
@@ -22,7 +18,6 @@ from src.services.curation.region_box_embeddings import (
     join_box_vectors,
     merge_box_embeddings,
     missing_boxes,
-    prune_box_embeddings,
 )
 
 
@@ -100,65 +95,3 @@ def test_missing_boxes_are_the_embeddable_ones_without_a_valid_vector() -> None:
     # An _source that carries only box_id / bbox_norm (no vectors) says the same.
     light = {**doc, F.box_embeddings: [{k: v for k, v in stale.items() if k != 'embedding'}]}
     assert [b.box_id for b in missing_boxes(light)] == ['b1', 'b2', 'b5']
-
-
-@pytest.mark.asyncio
-async def test_prune_drops_the_entry_of_a_moved_and_of_a_deleted_box() -> None:
-    old1, b2, b3 = _box('b1'), _box('b2', x=0.5), _box('b3', x=0.7)
-    moved1 = _box('b1', x=0.2)
-    doc = _doc([moved1, b2], [entry_for(old1, [1.0]), entry_for(b2, [2.0]), entry_for(b3, [3.0])])
-    client = _FakeRegionOS({'c1': doc})
-
-    await prune_box_embeddings(client, index=INDEX, crop_ids=['c1'])
-
-    assert [e['box_id'] for e in client._docs['c1'][F.box_embeddings]] == ['b2']
-
-
-@pytest.mark.asyncio
-async def test_prune_with_nothing_to_drop_writes_nothing() -> None:
-    b1 = _box('b1')
-    client = _FakeRegionOS({'c1': _doc([b1], [entry_for(b1, [1.0])])})
-    seq = dict(client._seq)
-
-    await prune_box_embeddings(client, index=INDEX, crop_ids=['c1'])
-
-    assert client._seq == seq
-
-
-@pytest.mark.asyncio
-async def test_prune_retries_after_a_version_conflict() -> None:
-    gone = _box('b2', x=0.5)
-    client = _FakeRegionOS({'c1': _doc([_box('b1')], [entry_for(gone, [2.0])])})
-    real_bulk = client.bulk
-    calls = {'n': 0}
-
-    async def _racing_bulk(*, body: list[dict[str, Any]], refresh: Any = False) -> dict[str, Any]:
-        calls['n'] += 1
-        if calls['n'] == 1:
-            client._seq['c1'] += 1  # a concurrent writer got in first
-        return await real_bulk(body=body, refresh=refresh)
-
-    client.bulk = _racing_bulk
-
-    await prune_box_embeddings(client, index=INDEX, crop_ids=['c1'])
-
-    assert calls['n'] == 2
-    assert client._docs['c1'][F.box_embeddings] == []
-
-
-@pytest.mark.asyncio
-async def test_prune_of_a_missing_item_writes_nothing() -> None:
-    client = _FakeRegionOS({})
-
-    await prune_box_embeddings(client, index=INDEX, crop_ids=['nope'])
-
-    assert client._docs == {}
-
-
-@pytest.mark.asyncio
-async def test_prune_failure_is_logged_not_raised() -> None:
-    class _Boom:
-        async def mget(self, **_kw: Any) -> dict[str, Any]:
-            raise OsConnectionError('N/A', 'down', Exception('x'))
-
-    await prune_box_embeddings(cast('Any', _Boom()), index=INDEX, crop_ids=['c1'])

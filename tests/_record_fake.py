@@ -18,7 +18,13 @@ from typing import TYPE_CHECKING, Any, cast
 
 from src.domain.embedding_spaces import Role, Target
 from src.domain.item_geometry import crop_revision
-from src.services.curation import ingest_dedup, ingest_index, ingest_rerun, object_ingest
+from src.services.curation import (
+    ingest_dedup,
+    ingest_index,
+    ingest_objects,
+    ingest_rerun,
+    object_ingest,
+)
 from src.services.record.attach import AttachOutcome
 
 
@@ -368,7 +374,6 @@ class Record:
             'list_spaces',
             'missing_vector_tables',
             'fold_context',
-            'get_or_create_analyser',
             'renditions_analyser',
             'capture_analyser',
             'lock_imohashes',
@@ -392,3 +397,4 @@ class Record:
             'delete_detections',
         ):
             monkeypatch.setattr(ingest_rerun, name, getattr(self, name))
+        monkeypatch.setattr(ingest_objects, 'get_or_create_analyser', self.get_or_create_analyser)

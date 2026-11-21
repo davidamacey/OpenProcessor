@@ -31,3 +31,4 @@ tests/db/test_training_set_plans.py
 tests/db/test_score_pages.py
 tests/db/test_training_set_export_plans.py
 tests/db/test_loop_partition_plans.py
+tests/db/test_rerun_plans.py
