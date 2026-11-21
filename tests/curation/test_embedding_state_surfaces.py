@@ -12,7 +12,6 @@ from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 from src.config.region_fields import get_region_fields
 from src.domain.item_filter import ItemFilter
 from src.services.curation import semantic_search
-from src.services.curation.crop_orders import ordered_crops_page
 from src.services.projects.combine.copy_docs import transform_item
 from tests.curation import search_fakes
 
@@ -57,42 +56,6 @@ async def test_semantic_search_reports_items_it_could_not_search(
     )
 
     assert out['unembedded_in_scope'] == 4
-
-
-@pytest.mark.asyncio
-async def test_ordered_page_reports_how_many_it_could_not_rank(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async def _diverse(*_: Any, **__: Any) -> list[str]:
-        return ['a', 'b']
-
-    monkeypatch.setattr('src.services.curation.diverse_order.compute_diverse_order', _diverse)
-    os_fake = AsyncMock()
-    os_fake.count = AsyncMock(return_value={'count': 7})
-
-    async def _fetch(_: Any, ids: list[str]) -> list[dict[str, Any]]:
-        return [{'crop_id': i} for i in ids]
-
-    page = await ordered_crops_page(
-        os_fake,
-        index='items',
-        order='diverse',
-        query_clause={'match_all': {}},
-        cluster_uid=None,
-        item_filter=ItemFilter(),
-        cursor=None,
-        limit=10,
-        k=None,
-        n_pool=10,
-        fetch_items=_fetch,
-    )
-    assert page is not None
-    assert (page['n_pool'], page['n_unembedded']) == (10, 3)
-    # The ordering cannot rank them and never embeds: it hands back the request that would.
-    request = page['suggested_reprocess']
-    assert request['scopes'] == ['embed']
-    assert request['dry_run'] is True
-    assert request['targets']['filter']['embedding_state'] == ['not_selected', 'deferred', 'failed']
 
 
 def _space_copy(target_dim: int):

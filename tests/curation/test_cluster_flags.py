@@ -70,6 +70,9 @@ def test_label_disagreement_boundaries(
 def test_needs_review_and_unvalidated_flags() -> None:
     assert _flags(needs_review_count=1) == ['needs_review']
     assert _flags(needs_review_count=0) == []
+
+
+def test_the_unvalidated_flag_follows_the_validation_state() -> None:
     assert _flags(validation_state='none') == ['unvalidated']
     assert _flags(validation_state='partial') == []
 

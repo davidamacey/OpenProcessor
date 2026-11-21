@@ -249,9 +249,9 @@ def test_filters_reach_the_search(client):
 
 
 def test_a_filter_that_has_not_moved_is_400(client):
-    resp = _post(client, _image(), params={'cluster_uid': '6f1c1d3e-0a7e-4c55-9d5e-2f0f8f2a9b11'})
+    resp = _post(client, _image(), params={'viz_box': '0,0,1,1'})
     assert resp.status_code == 400
-    assert 'cluster_uids' in resp.text
+    assert 'viz_box' in resp.text
     assert not client.engine.calls
 
 

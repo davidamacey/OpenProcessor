@@ -178,6 +178,7 @@ def _world() -> QueryFakeOpenSearch:
 NEEDS_DATABASE = frozenset(
     {
         ('GET', '/clusters'),
+        ('GET', '/detections/summary'),
         ('GET', '/images'),
         ('GET', '/review/tabs'),
         ('GET', '/search/similar'),

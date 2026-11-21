@@ -217,6 +217,8 @@ def item_tallied(tab: str) -> bool:
 
 TALLIED_TABS: tuple[str, ...] = tuple(sorted(t for t in TABS if item_tallied(t)))
 """The tabs ``sum_review`` counts from an item's state row."""
+COUNTED_TABS: tuple[str, ...] = tuple(sorted(t for t in TABS if counted(t)))
+"""The tabs ``sum_cluster_review`` counts: item columns and the membership score."""
 
 
 _PYTHON: dict[str, Callable[[Any, Any], bool]] = {
@@ -261,6 +263,14 @@ def matches(tab: str, row: Mapping[str, Any]) -> bool:
     return _eval(TABS[tab], row)
 
 
+def cluster_matches(tab: str, row: Mapping[str, Any], score: float | None) -> bool:
+    """Whether a member with the state row ``row`` and the membership score ``score`` is in the counted
+    tab: the Python reading of ``sql_predicate(tab, member=...)``."""
+    if not counted(tab):
+        raise TabNotCountedError(f'review tab {tab!r} is not counted in a cluster')
+    return _eval(TABS[tab], {**row, MEMBER_SCORE_COLUMN: score})
+
+
 def _literal(value: Any) -> str:
     if isinstance(value, bool):
         return 'true' if value else 'false'
@@ -283,9 +293,19 @@ _SQL: dict[str, str] = {
 }
 
 
-def leaf_sql(test: Cond, alias: str) -> str:
-    """One condition on an ``alias`` state column as SQL, never NULL; the form every tab's SQL shares."""
-    column = f'{alias}.{test.column}'
+MEMBER_SCORE_COLUMN = 'cluster_score'
+"""The column name the tabs use for a membership's score (``cluster_memberships.score``)."""
+
+
+def leaf_sql(test: Cond, alias: str, member: str | None = None) -> str:
+    """One condition on an ``alias`` state column as SQL, never NULL; the form every tab's SQL shares.
+    A condition that reads the membership score reads ``member.score`` (``member`` is then required)."""
+    if test.reads == 'membership':
+        if member is None or test.column != MEMBER_SCORE_COLUMN:
+            raise TabNotCountedError(f'{test.column} needs the membership alias')
+        column = f'{member}.score'
+    else:
+        column = f'{alias}.{test.column}'
     if test.op == 'ne_column':
         return f'coalesce({column} <> {alias}.{test.value}, false)'
     if test.op in ('is_null', 'not_null'):
@@ -297,17 +317,20 @@ def leaf_sql(test: Cond, alias: str) -> str:
     return _SQL[test.op].format(c=column, v=value)
 
 
-def _sql(expr: Expr, alias: str) -> str:
+def _sql(expr: Expr, alias: str, member: str | None) -> str:
     if isinstance(expr, Cond):
-        return leaf_sql(expr, alias)
+        return leaf_sql(expr, alias, member)
     if isinstance(expr, Not):
-        return f'NOT ({_sql(expr.part, alias)})'
+        return f'NOT ({_sql(expr.part, alias, member)})'
     joiner = ' AND ' if isinstance(expr, All) else ' OR '
-    return '(' + joiner.join(_sql(p, alias) for p in expr.parts) + ')'
+    return '(' + joiner.join(_sql(p, alias, member) for p in expr.parts) + ')'
 
 
-def sql_predicate(tab: str, alias: str = 's') -> str:
-    """The same expression as a SQL boolean over ``alias``, never NULL. Constants only; no input."""
-    if not item_tallied(tab):
+def sql_predicate(tab: str, alias: str = 's', *, member: str | None = None) -> str:
+    """The same expression as a SQL boolean over ``alias``, never NULL. Constants only; no input.
+    With ``member`` (the alias of a ``cluster_memberships`` row) a tab that reads the membership
+    score is allowed too: the form ``sum_cluster_review`` counts."""
+    allowed = counted(tab) if member else item_tallied(tab)
+    if not allowed:
         raise TabNotCountedError(f'review tab {tab!r} is not counted from one state row')
-    return _sql(TABS[tab], alias)
+    return _sql(TABS[tab], alias, member)

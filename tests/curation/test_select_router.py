@@ -31,7 +31,6 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from src.services.curation.selection.pool_fetch import PoolRead
-from tests.curation.vector_os_fake import docvalue_hit, no_point_in_time
 
 
 class _Client(TestClient):
@@ -45,19 +44,40 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
 
-def _fake_scroll_client(ids_and_embeddings: list[tuple[str, list[float]]]) -> AsyncMock:
-    """A minimal OpenSearch stand-in for ``fetch_pool_embeddings``'s
-    scroll loop: one ``search`` call returns every hit (small test pools
-    never exceed the real 2000-doc scroll page), one ``scroll`` call ends
-    the scroll with an empty page, ``clear_scroll`` is a no-op."""
-    fake_os = AsyncMock()
-    hits = [docvalue_hit(cid, emb) for cid, emb in ids_and_embeddings]
-    fake_os.create_pit = no_point_in_time()
-    fake_os.search = AsyncMock(return_value={'_scroll_id': 'sid-1', 'hits': {'hits': hits}})
-    fake_os.scroll = AsyncMock(return_value={'_scroll_id': 'sid-1', 'hits': {'hits': []}})
-    fake_os.clear_scroll = AsyncMock(return_value=None)
-    fake_os.count = AsyncMock(return_value={'count': len(ids_and_embeddings)})
-    return fake_os
+class _FakeRecord:
+    """The record's side of ``compute_diverse_order``: the vectors the pool read returns."""
+
+    def __init__(self, pool: list[tuple[str, list[float]]]) -> None:
+        self.pool = pool
+        self.reads = 0
+        self.caps: list[int] = []
+
+
+def _fake_record(
+    monkeypatch: pytest.MonkeyPatch, ids_and_embeddings: list[tuple[str, list[float]]]
+) -> _FakeRecord:
+    """Stand in for ``item_space`` and ``fetch_pool``: one read answers the whole pool, or reports
+    it ``truncated`` when it is larger than the cap asked for."""
+    from src.services.curation import diverse_order
+
+    record = _FakeRecord(ids_and_embeddings)
+
+    async def item_space(_session: Any, _project: Any) -> Any:
+        return SimpleNamespace(vector_table='vec_items')
+
+    async def fetch_pool(_session: Any, _project: Any, _query: Any, *, cap: int) -> PoolRead:
+        record.reads += 1
+        record.caps.append(cap)
+        if len(record.pool) > cap:
+            return PoolRead([], np.zeros((0, 0), dtype=np.float32), True)
+        matrix = np.array([e for _id, e in record.pool], dtype=np.float32).reshape(
+            len(record.pool), 8
+        )
+        return PoolRead([i for i, _e in record.pool], matrix, False)
+
+    monkeypatch.setattr(diverse_order, 'item_space', item_space)
+    monkeypatch.setattr(diverse_order, 'fetch_pool', fetch_pool)
+    return record
 
 
 @pytest.fixture(autouse=True)
@@ -139,10 +159,12 @@ def test_a_tab_that_contradicts_the_filters_own_is_refused() -> None:
 
 def test_a_family_that_has_not_moved_to_the_record_refuses_the_scope() -> None:
     from src.db.queries.item_filter import FilterNotMovedError
+    from src.domain.item_filter import ItemFilter
     from src.services.curation.selection.scope import pool_scope
 
+    unmoved = ItemFilter(viz_box=(0.0, 0.0, 1.0, 1.0))
     with pytest.raises(FilterNotMovedError):
-        pool_scope(item_filter=None, review_tab=None, cluster_uid=uuid.uuid4())
+        pool_scope(item_filter=unmoved, review_tab=None, cluster_uid=None)
 
 
 def test_a_stored_scope_rebuilds_the_same_filter(monkeypatch: pytest.MonkeyPatch) -> None:
@@ -172,20 +194,25 @@ def _request_scope(uid: uuid.UUID) -> Any:
 # compute_diverse_order — GET /curation/crops?order=diverse's helper
 # =============================================================================
 
+PROJECT = uuid.uuid4()
+
+
+def _where(value: int = 1) -> Any:
+    from src.db.queries.item_filter import FilterSql
+
+    return FilterSql('s.x = :x', {'x': value})
+
 
 @pytest.mark.asyncio
-async def test_compute_diverse_order_disabled_returns_none_without_any_os_call(
+async def test_compute_diverse_order_disabled_returns_none_without_any_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from src.services.curation.diverse_order import compute_diverse_order
 
     monkeypatch.delenv('OP_SELECT_DIVERSE_ENABLED', raising=False)
-    fake_os = _fake_scroll_client(_orthonormal_pool(5))
-    result = await compute_diverse_order(
-        fake_os, 'op_prj_default__items', {'match_all': {}}, embedding_field='pe_embedding'
-    )
-    assert result is None
-    fake_os.search.assert_not_called()
+    record = _fake_record(monkeypatch, _orthonormal_pool(5))
+    assert await compute_diverse_order(None, PROJECT, _where()) is None  # type: ignore[arg-type]
+    assert record.reads == 0
 
 
 @pytest.mark.asyncio
@@ -196,10 +223,8 @@ async def test_compute_diverse_order_returns_full_ranking_when_enabled_and_small
 
     monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
     pool = _orthonormal_pool(6)
-    fake_os = _fake_scroll_client(pool)
-    result = await compute_diverse_order(
-        fake_os, 'op_prj_default__items', {'match_all': {}}, embedding_field='pe_embedding'
-    )
+    _fake_record(monkeypatch, pool)
+    result = await compute_diverse_order(None, PROJECT, _where())  # type: ignore[arg-type]
     assert result is not None
     assert set(result) == {cid for cid, _ in pool}
     assert len(result) == 6
@@ -216,14 +241,11 @@ async def test_compute_diverse_order_falls_back_above_inline_cap(
     from src.services.curation.diverse_order import compute_diverse_order
 
     monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
-    # sync_max_ops=4 -> isqrt(4) == 2 -> inline cap is 2 rows; our pool of
-    # 5 trips truncation immediately on the first (only) scroll page.
+    # sync_max_ops=4 -> isqrt(4) == 2 -> the inline cap is 2 rows; a pool of 5 is truncated.
     monkeypatch.setenv('OP_SELECT_SYNC_MAX_OPS', '4')
-    fake_os = _fake_scroll_client(_orthonormal_pool(5))
-    result = await compute_diverse_order(
-        fake_os, 'op_prj_default__items', {'match_all': {}}, embedding_field='pe_embedding'
-    )
-    assert result is None
+    record = _fake_record(monkeypatch, _orthonormal_pool(5))
+    assert await compute_diverse_order(None, PROJECT, _where()) is None  # type: ignore[arg-type]
+    assert record.caps == [2]
 
 
 @pytest.mark.asyncio
@@ -233,11 +255,8 @@ async def test_compute_diverse_order_empty_pool_returns_empty_list(
     from src.services.curation.diverse_order import compute_diverse_order
 
     monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
-    fake_os = _fake_scroll_client([])
-    result = await compute_diverse_order(
-        fake_os, 'op_prj_default__items', {'match_all': {}}, embedding_field='pe_embedding'
-    )
-    assert result == []
+    _fake_record(monkeypatch, [])
+    assert await compute_diverse_order(None, PROJECT, _where()) == []  # type: ignore[arg-type]
 
 
 @pytest.mark.asyncio
@@ -251,32 +270,21 @@ async def test_compute_diverse_order_cache_hits_when_k_caps_the_order(
     from src.services.curation.diverse_order import compute_diverse_order
 
     monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
-    pool = _orthonormal_pool(6)
-    fake_os = _fake_scroll_client(pool)
+    record = _fake_record(monkeypatch, _orthonormal_pool(6))
 
-    first = await compute_diverse_order(
-        fake_os,
-        'op_prj_default__items',
-        {'match_all': {}},
-        embedding_field='pe_embedding',
-        current_count=6,
-        k=2,
-    )
+    first = await compute_diverse_order(None, PROJECT, _where(), current_count=6, k=2)  # type: ignore[arg-type]
     assert first is not None
     assert len(first) == 2
-    assert fake_os.search.await_count == 1
+    assert record.reads == 1
 
-    second = await compute_diverse_order(
-        fake_os,
-        'op_prj_default__items',
-        {'match_all': {}},
-        embedding_field='pe_embedding',
-        current_count=6,
-        k=2,
-    )
+    second = await compute_diverse_order(None, PROJECT, _where(), current_count=6, k=2)  # type: ignore[arg-type]
     assert second == first
-    # Still 1 -- the second call hit the cache instead of re-scrolling.
-    assert fake_os.search.await_count == 1
+    assert record.reads == 1  # the second call hit the cache instead of reading the pool again
+
+    # Another filter, another count: a read, not a stale answer.
+    await compute_diverse_order(None, PROJECT, _where(2), current_count=6, k=2)  # type: ignore[arg-type]
+    await compute_diverse_order(None, PROJECT, _where(), current_count=7, k=2)  # type: ignore[arg-type]
+    assert record.reads == 3
 
 
 # =============================================================================
@@ -292,36 +300,6 @@ def crops_app_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
         'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
     )
     fake_os = AsyncMock()
-    fake_os.search = AsyncMock(
-        return_value={
-            'hits': {
-                'total': {'value': 2},
-                'hits': [
-                    {'_id': 'crop-a', '_source': {'crop_id': 'crop-a', 'image_path': '/a.jpg'}},
-                    {'_id': 'crop-b', '_source': {'crop_id': 'crop-b', 'image_path': '/b.jpg'}},
-                ],
-            }
-        }
-    )
-    fake_os.mget = AsyncMock(
-        return_value={
-            'docs': [
-                {
-                    '_id': 'crop-b',
-                    'found': True,
-                    '_source': {'crop_id': 'crop-b', 'image_path': '/b.jpg'},
-                },
-                {
-                    '_id': 'crop-a',
-                    'found': True,
-                    '_source': {'crop_id': 'crop-a', 'image_path': '/a.jpg'},
-                },
-            ]
-        }
-    )
-    # order=diverse/outliers do a dedicated exact count of the
-    # embedding-bearing pool before ranking.
-    fake_os.count = AsyncMock(return_value={'count': 2})
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
@@ -363,28 +341,38 @@ def test_get_crops_order_diverse_flag_off_behaves_like_default(
     assert r_default.json() == r_diverse.json()
 
 
-def test_get_crops_order_diverse_uses_the_computed_order_when_enabled(
+def test_get_crops_order_diverse_serves_the_computed_page_with_what_the_list_hides(
     crops_app_client: _Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """The ranking and the reading of its items are ``test_crop_orders_outliers.py``'s; the route
+    hands the merged filter on and adds what the list hides (read from the record)."""
+    asked: dict[str, Any] = {}
+
+    async def ordered(_session: Any, **kw: Any) -> dict[str, Any]:
+        asked.update(kw)
+        return {'total': 2, 'crops': [{'crop_id': 'crop-b'}, {'crop_id': 'crop-a'}]}
+
+    monkeypatch.setattr('src.routers.curation.crops_list.ordered_crops_page', ordered)
+    hidden = {'test_holdout': 3, 'excluded': 1, 'capped': False}
     monkeypatch.setattr(
-        'src.services.curation.diverse_order.compute_diverse_order',
-        AsyncMock(return_value=['crop-b', 'crop-a']),
+        'src.routers.curation.crops_list.hidden_wire', AsyncMock(return_value=hidden)
     )
     r = crops_app_client.get(
-        '/curation/projects/default/crops', params={'order': 'diverse', 'page_size': 50}
+        '/curation/projects/default/crops', params={'order': 'diverse', 'k': 2, 'source': 'disk_a'}
     )
     assert r.status_code == 200
     body = r.json()
+    assert body['hidden'] == hidden
     assert body['total'] == 2
     assert [c['crop_id'] for c in body['crops']] == ['crop-b', 'crop-a']
+    assert (asked['order'], asked['k'], asked['item_filter'].source) == ('diverse', 2, 'disk_a')
 
 
-def test_get_crops_order_diverse_falls_back_when_helper_returns_none(
+def test_get_crops_order_diverse_falls_back_when_the_ranker_returns_none(
     crops_app_client: _Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(
-        'src.services.curation.diverse_order.compute_diverse_order',
-        AsyncMock(return_value=None),
+        'src.routers.curation.crops_list.ordered_crops_page', AsyncMock(return_value=None)
     )
     r_default = crops_app_client.get(
         '/curation/projects/default/crops', params={'order': 'default'}
@@ -485,10 +473,10 @@ def test_select_diverse_unmoved_filter_family_400(select_app_client: _Client) ->
     until then the scope is refused, never answered without the predicate."""
     r = select_app_client.post(
         '/curation/projects/default/select/diverse',
-        json={'k': 5, 'scope': {'cluster_uid': str(uuid.uuid4())}},
+        json={'k': 5, 'scope': {'item_filter': {'viz_box': [0.0, 0.0, 1.0, 1.0]}}},
     )
     assert r.status_code == 400
-    assert 'clusters' in r.json()['detail']
+    assert 'viz_box' in r.json()['detail']
 
 
 def test_select_diverse_sync_path_respects_k_and_stays_in_scope(

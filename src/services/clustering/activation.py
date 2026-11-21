@@ -1,15 +1,16 @@
-"""Activation of a partition: one OCC transaction, then a fenced projection (plan 5.1, 7.1).
+"""Activation of a partition: one OCC transaction, then the fill, then a pointer flip (15a 7, 15b 6.7).
 
 ``activate`` moves ``cluster_activations.pending_partition_id`` to the new partition only if the
-caller saw the current serving partition and revision (zero rows: 409 ``partition_conflict``),
-records the event and the ``search_projection_tasks`` row so the projection cannot be forgotten.
-``complete_projection`` flips ``serving_partition_id`` to the pending one and is itself fenced on
-the pending id. ``auto_activation_allowed`` is the auto-activation guard (L1b, J3).
+caller saw the current serving partition and revision (zero rows: 409 ``partition_conflict``) and
+records the event. From that commit every counted write also counts the pending partition; the
+partition fill (``fill.fill_and_serve``) then fills its summaries. ``flip_serving`` moves
+``serving_partition_id`` to the pending one, is itself fenced on the pending id and changes no
+summary. A first activation has no serving partition to keep, so its pointer is both at once.
+``auto_activation_allowed`` is the auto-activation guard (L1b, J3).
 """
 
 from __future__ import annotations
 
-import json
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -25,7 +26,6 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
 MIN_AUTO_STABILITY = 0.95
-PROJECTION_KIND = 'cluster_partition'
 EVENT_ACTIVATION = 'cluster.activation'
 
 
@@ -170,24 +170,6 @@ async def activate(
         },
     )
     if project is not None:
-        await session.execute(
-            text(
-                'INSERT INTO search_projection_tasks (project_id, kind, payload) '
-                'VALUES (:p, :kind, CAST(:payload AS jsonb))'
-            ),
-            {
-                'p': project,
-                'kind': PROJECTION_KIND,
-                'payload': json.dumps(
-                    {
-                        'partition_id': str(partition_id),
-                        'target': target,
-                        'level': level,
-                        'embedding_field': field,
-                    }
-                ),
-            },
-        )
         await apublish(
             EVENT_ACTIVATION,
             {
@@ -211,14 +193,14 @@ async def activate(
     )
 
 
-async def complete_projection(
+async def flip_serving(
     session: AsyncSession,
     *,
     project: uuid.UUID | None,
     partition_id: uuid.UUID,
 ) -> bool:
     """Flip serving to ``partition_id`` if it is still the pending one; ``False`` means a newer
-    activation replaced it (the projection wrote nothing that outlives it)."""
+    activation replaced it (its summaries stay filled and unused)."""
     target, level, field = await _ready_partition(session, project, partition_id)
     flipped = await session.execute(
         text(
@@ -239,6 +221,6 @@ __all__ = [
     'PartitionNotReadyError',
     'activate',
     'auto_activation_allowed',
-    'complete_projection',
+    'flip_serving',
     'get_activation',
 ]

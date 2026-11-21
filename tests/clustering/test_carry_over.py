@@ -24,7 +24,7 @@ def _blobs(n_per: int = 60, n_blobs: int = 8, dim: int = 32, seed: int = 3):
     rng = np.random.default_rng(seed)
     centers = rng.normal(size=(n_blobs, dim)) * 4.0
     vectors = np.vstack([c + rng.normal(size=(n_per, dim)) * 0.3 for c in centers])
-    keys = [f'crop{i:05d}' for i in range(len(vectors))]
+    keys = [i + 1 for i in range(len(vectors))]
     truth = np.repeat(np.arange(n_blobs), n_per)
     return keys, vectors.astype(np.float32), truth
 
@@ -34,9 +34,9 @@ def project(pg) -> uuid.UUID:
     return make_project(pg, f'co-{uuid.uuid4().hex[:10]}')
 
 
-async def _assignment(session, partition) -> dict[str, uuid.UUID]:
+async def _assignment(session, partition) -> dict[int, uuid.UUID]:
     rows = await session.execute(
-        text('SELECT item_key, cluster_uid FROM cluster_memberships WHERE partition_id = :p'),
+        text('SELECT subject_key, cluster_uid FROM cluster_memberships WHERE partition_id = :p'),
         {'p': partition},
     )
     return dict(rows.all())

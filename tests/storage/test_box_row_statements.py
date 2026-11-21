@@ -6,6 +6,7 @@ Offline: the builders make text and bound values; the plans run in ``tests/db/te
 from __future__ import annotations
 
 import re
+import uuid
 
 import pytest
 
@@ -26,6 +27,11 @@ from src.domain.region_text import BoxTextQuery
 def _items(bf: BoxPageFilter, item_where: str = '', **kw: object) -> tuple[str, Binder]:
     b = Binder(prefix='bx')
     return box_items_statement(bf, item_where, b, after=kw.get('after'), limit=51), b  # type: ignore[arg-type]
+
+
+def _rows(bf: BoxPageFilter) -> tuple[str, Binder]:
+    b = Binder(prefix='bx')
+    return box_rows_statement(bf, b, keys=[1, 2]), b
 
 
 def test_each_state_is_its_own_ordered_branch_cut_to_the_limit() -> None:
@@ -63,6 +69,19 @@ def test_every_box_filter_holds_on_the_same_box_and_the_item_filter_is_an_exists
         assert part in where
     assert 'EXISTS (SELECT 1 FROM item_state s WHERE s.item_key = b.item_key' in where
     assert 's.project_id = :flt_project AND s.class_id = ANY(:flt0)' in where
+
+
+def test_a_cluster_filter_is_the_membership_of_the_serving_region_box_partition() -> None:
+    uid = uuid.UUID(int=7)
+    bf = BoxPageFilter(states=('accepted',), cluster_uid=uid)
+    assert bf.has_box_filter()
+    assert BoxPageFilter(cluster_uid=uid).has_box_filter()
+    for sql, b in (_items(bf), _rows(bf)):
+        assert 'FROM cluster_memberships m WHERE m.subject_key = b.box_key' in sql
+        assert 'm.partition_id IN (SELECT a.serving_partition_id FROM cluster_activations a' in sql
+        assert "a.project_id = :flt_project AND a.target = 'region_box'" in sql
+        assert str(uid) not in sql
+        assert uid in b.params.values()
 
 
 def test_the_second_statement_returns_only_matching_boxes_of_the_page_items() -> None:

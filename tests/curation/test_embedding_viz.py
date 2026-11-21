@@ -80,6 +80,24 @@ def _item_space(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr('src.services.curation.embedding_viz_read.embedding_space', space)
 
 
+@pytest.fixture(autouse=True)
+def _no_database(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The residual pool is read in a short ``project_tx``; these tests fake the read itself."""
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def _session():
+        yield object()
+
+    @asynccontextmanager
+    async def _tx(_session, _project):
+        yield
+
+    monkeypatch.setattr('src.db.session.async_session_factory', lambda: _session)
+    monkeypatch.setattr('src.db.session.project_tx', _tx)
+    monkeypatch.setattr('src.config.project_context.current_project_id', uuid.uuid4)
+
+
 def _ctx(**params: Any) -> FakeCtx:
     return FakeCtx(
         uuid.uuid4(),
@@ -92,7 +110,10 @@ def _fake_residual_fetch(ids_and_embeddings: list[tuple[str, list[float]]]):
     ids = [cid for cid, _ in ids_and_embeddings]
     emb = np.asarray([e for _, e in ids_and_embeddings], dtype=np.float32)
 
-    async def _fake(*args: Any, **kwargs: Any) -> tuple[list[str], np.ndarray]:
+    async def _fake(
+        _session: Any, _project: Any, *, exclude_holdout: bool
+    ) -> tuple[list[str], np.ndarray]:
+        assert exclude_holdout
         return ids, emb
 
     return _fake

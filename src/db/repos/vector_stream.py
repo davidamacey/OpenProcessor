@@ -145,6 +145,75 @@ async def stream_item_vectors(
         yield VectorBlock(keys, ids, rows[: len(keys)].copy())
 
 
+@dataclass(frozen=True)
+class BoxVectorBlock:
+    """Up to :data:`BLOCK_ROWS` consecutive box vectors: the box keys (ascending), the wire id of each
+    box's item, the box ids and the vectors, one row each."""
+
+    keys: list[int]
+    crop_ids: list[uuid.UUID]
+    box_ids: list[str]
+    matrix: np.ndarray
+
+
+def box_stream_sql(table: str, *, where: str) -> str:
+    """The box stream over ``table``: the vectors of the project's boxes in the states of
+    ``:stream_states`` whose vector stands at their item's present region revision (a box that moved
+    since it was embedded is not a row), in box-key order. ``where`` is extra conjuncts over
+    ``item_state s`` and ``box_state bs`` (empty for none). The vector table is walked by its primary
+    key, which is the order; the planner joins the project's boxes to it by ``ix_box_state_box_key`` or,
+    when most boxes have a vector, by sorting their narrow key rows and merging."""
+    vec = checked_table(table)
+    scope = f'AND ({where}) ' if where else ''
+    return (
+        'COPY (SELECT v.subject_key, i.crop_id, bs.box_id, v.embedding '  # nosec B608  validated name
+        f'FROM {vec} v '
+        'JOIN box_state bs ON bs.box_key = v.subject_key '
+        'JOIN item_state s ON s.item_key = bs.item_key '
+        'JOIN items i ON i.item_key = s.item_key '
+        'WHERE bs.project_id = :stream_project AND s.project_id = :stream_project '
+        'AND bs.state = ANY(:stream_states) AND v.input_rev = s.region_revision '
+        f'{scope}ORDER BY v.subject_key) '
+        'TO STDOUT (FORMAT BINARY)'
+    )
+
+
+async def stream_box_vectors(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    *,
+    table: str,
+    dim: int,
+    states: Sequence[str],
+    where: str = '',
+    params: Mapping[str, Any] | None = None,
+) -> AsyncIterator[BoxVectorBlock]:
+    """The current vectors of the project's boxes in ``states`` that pass ``where``, in box-key order,
+    as blocks (one statement, so one snapshot)."""
+    bound: dict[str, Any] = {
+        **(params or {}),
+        'stream_project': project_id,
+        'stream_states': list(states),
+    }
+    keys: list[int] = []
+    ids: list[uuid.UUID] = []
+    box_ids: list[str] = []
+    rows = np.empty((BLOCK_ROWS, dim), dtype=np.float32)
+    sql = box_stream_sql(table, where=where)
+    async for key, crop_id, box_id, blob in _copy_rows(
+        session, sql, bound, ['int8', 'uuid', 'text', 'bytea']
+    ):
+        rows[len(keys)] = decode_halfvec(blob, dim)
+        keys.append(key)
+        ids.append(crop_id)
+        box_ids.append(box_id)
+        if len(keys) == BLOCK_ROWS:
+            yield BoxVectorBlock(keys, ids, box_ids, rows.copy())
+            keys, ids, box_ids = [], [], []
+    if keys:
+        yield BoxVectorBlock(keys, ids, box_ids, rows[: len(keys)].copy())
+
+
 def frame_stream_sql(table: str) -> str:
     """The frame stream over ``table``: one batch of the project's rows after a photo key, in key
     order. A frame vector belongs to a photo, not to an item, so there is no ``item_state`` join: the

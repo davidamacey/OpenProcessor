@@ -194,6 +194,8 @@ class PartitionCluster(Base):
 
 
 class ClusterMembership(Base):
+    """The placement: ``subject_key`` is an ``item_key`` or a ``box_key`` by the partition's target."""
+
     __tablename__ = 'cluster_memberships'
     __table_args__ = (
         ForeignKeyConstraint(
@@ -204,14 +206,21 @@ class ClusterMembership(Base):
         ),
         check('state', in_list('state', vocab.MEMBERSHIP_STATES)),
         check('unassigned_iff_no_cluster', "(state = 'unassigned') = (cluster_uid IS NULL)"),
-        Index('ix_cluster_memberships_cluster', 'partition_id', 'cluster_uid'),
+        Index(
+            'ix_cluster_memberships_cluster',
+            'partition_id',
+            'cluster_uid',
+            text('score DESC NULLS LAST'),
+            text('subject_key DESC'),
+        ),
+        Index('ix_cluster_memberships_score', 'partition_id', 'score', 'subject_key'),
     )
 
     partition_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey('cluster_partitions.id', ondelete='CASCADE'), primary_key=True
     )
     project_id: Mapped[uuid.UUID | None]
-    item_key: Mapped[str] = mapped_column(primary_key=True)
+    subject_key: Mapped[int] = mapped_column(BigInteger, primary_key=True, autoincrement=False)
     cluster_uid: Mapped[uuid.UUID | None]
     state: Mapped[str]
     score: Mapped[float | None] = mapped_column(REAL)

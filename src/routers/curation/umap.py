@@ -15,10 +15,10 @@ from __future__ import annotations
 
 from typing import Any
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter
 
 from src.config import get_curation_config
-from src.core.dependencies import get_curation_opensearch as _raw_opensearch_dep
+from src.config.project_context import current_project_id
 from src.core.logging import get_logger
 from src.routers.curation._api_error import api_error
 from src.routers.curation._umap_models import UmapRebuildResponse
@@ -34,14 +34,14 @@ router = APIRouter(prefix='/cluster', tags=[f'{config.api_tag} — Clustering'])
 
 
 @router.post('/umap/rebuild', response_model=UmapRebuildResponse, response_model_exclude_unset=True)
-async def post_umap_rebuild(client: Any = Depends(_raw_opensearch_dep)) -> dict[str, Any]:
+async def post_umap_rebuild() -> dict[str, Any]:
     """Refit the UMAP reducer over the residual pool (visualization only; it never changes a
     cluster).
 
     Returns ``{status, n_residuals, refit, backend, backend_detail}``.
     """
     try:
-        result = await umap_rebuild(client)
+        result = await umap_rebuild(current_project_id())
     except TooFewItemsError as exc:
         raise api_error(422, 'too_few_items', str(exc), min_items=exc.min_items) from exc
     logger.info(

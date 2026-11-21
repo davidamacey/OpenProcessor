@@ -37,6 +37,10 @@ class ClusterPartitionView(BaseModel):
         description='The activation revision, for the serving partition: send it as '
         '`expected_revision` with the next activation. Null for any other partition.'
     )
+    filling: bool = Field(
+        description='True from the activation until its summaries are filled and the pointer '
+        'flipped; the counts above are then null (unknown), never a partial number.'
+    )
 
 
 class ClusterPartitionList(BaseModel):

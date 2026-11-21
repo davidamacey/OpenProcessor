@@ -82,17 +82,17 @@ async def _async_main(args: argparse.Namespace) -> int:
     try:
         from src.config.curation_accessors import get_curation_config
         from src.config.curation_roles import IndexRole, index_name
-        from src.domain.embedding_spaces import Target
+        from src.config.project_context import current_project_id
+        from src.db.session import async_session_factory, project_tx
         from src.services.curation.clustering import residual_fetch
         from src.services.curation.item_scores import get_scorer
         from src.services.curation.item_scores.job import bulk_write_result
-        from src.services.embedding_spaces.resolve import embedding_space
 
-        extra_must = [{'bool': {'must_not': [{'term': {'test_holdout': True}}]}}]
-        field = (await embedding_space(Target.ITEM)).vector_field
-        ids, embeddings = await residual_fetch.fetch_residual_embeddings(
-            client, field=field, extra_must=extra_must
-        )
+        project = current_project_id()
+        async with async_session_factory()() as session, project_tx(session, project):
+            ids, embeddings = await residual_fetch.fetch_residual_embeddings(
+                session, project, exclude_holdout=True
+            )
         if args.limit is not None:
             ids, embeddings = ids[: args.limit], embeddings[: args.limit]
         logger.info('fetched %d residual item embeddings', len(ids))

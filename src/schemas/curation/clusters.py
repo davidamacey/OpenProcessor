@@ -74,10 +74,21 @@ class ClusterCard(TypedDict):
     validation_state: Literal['none', 'partial', 'complete']
     review_counts: Annotated[
         dict[str, int],
-        Field(description='Members each review tab would show for this cluster, by tab id.'),
+        Field(
+            description=(
+                'Members each review tab would show for this cluster, by tab id. A tab the store '
+                'has not counted for this cluster is left out, never 0.'
+            )
+        ),
     ]
     needs_review_count: Annotated[
-        int, Field(description="review_counts['all']: the review queue sort key.")
+        int,
+        Field(
+            description=(
+                'The review queue sort key. Interim, until the owner decides what needs review '
+                'means for a cluster: the live members that are not validated yet.'
+            )
+        ),
     ]
     flags: Annotated[list[str], Field(description='Quality flag codes, see flag_vocabulary.')]
 
@@ -108,16 +119,16 @@ class ClusterListResponse(TypedDict):
         bool,
         Field(
             description=(
-                'The aggregation returned max_clusters buckets, so the list may be '
+                'The read returned max_clusters clusters, so the list may be '
                 'incomplete: raise max_clusters or narrow the filters.'
             )
         ),
     ]
-    join_truncated: Annotated[
+    filling: Annotated[
         bool,
         Field(
-            description='The area, location or group predicates matched more images than the '
-            'join could use, so the list may be incomplete.'
+            description="The serving partition's summaries are still being written: no card is "
+            'served yet and every count is unknown, never a partial number.'
         ),
     ]
     hidden: Annotated[
@@ -125,7 +136,7 @@ class ClusterListResponse(TypedDict):
         Field(description='Items matching the filter that the cards leave out (holdout, ignored).'),
     ]
     empty_reason: Annotated[
-        Literal['no_partition', 'pending_activation', 'filtered_empty'] | None,
+        Literal['no_partition', 'pending_activation', 'filling', 'filtered_empty'] | None,
         Field(description='Why `items` is empty; null when cards are served.'),
     ]
     empty_message: Annotated[str | None, Field(description='The text to show for `empty_reason`.')]

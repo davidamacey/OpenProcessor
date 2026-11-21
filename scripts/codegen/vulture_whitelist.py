@@ -177,3 +177,6 @@ _.class_labels_removed  # serialised to the wire or the job file by asdict/model
 _.boxes_removed  # serialised to the wire or the job file by asdict/model_dump
 _.boxes_kept_human_edited  # serialised to the wire or the job file by asdict/model_dump
 _.holdout_flags_cleared  # serialised to the wire or the job file by asdict/model_dump
+
+# Lane S6c (chapter 2)
+_.same_text_key  # region_text_search.py, the text of the box a same_text_as names: its consumer is `same_text_as` in S4a's boxes filter (chapter 5 lane PT1, plan 15b row `same_text_as`, X33); its db tests prove the project scope; entry removed when that consumer calls it

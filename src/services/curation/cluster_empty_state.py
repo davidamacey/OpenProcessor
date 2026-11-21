@@ -24,9 +24,10 @@ if TYPE_CHECKING:
     from src.services.clustering.partitions import PartitionRow
 
 
-EmptyReason = Literal['no_partition', 'pending_activation', 'filtered_empty']
+EmptyReason = Literal['no_partition', 'pending_activation', 'filling', 'filtered_empty']
 
 _MESSAGES: dict[str, str] = {
+    'filling': 'The clusters of the serving run are being counted. The cards appear in a moment.',
     'no_partition': 'No clustering run has been served yet. Run clustering from the Dashboard.',
     'pending_activation': (
         'A clustering run finished but is not serving yet. Activate it to see its clusters.'
@@ -66,13 +67,15 @@ async def read_partition_state(session: AsyncSession) -> PartitionState:
 
 
 def empty_reason(
-    state: PartitionState, *, total: int, filtered: bool
+    state: PartitionState, *, total: int, filtered: bool, filling: bool = False
 ) -> tuple[EmptyReason | None, str | None]:
     """The served reason and text for an empty list; ``(None, None)`` when cards are served."""
     if total > 0:
         return None, None
     reason: EmptyReason
-    if filtered:
+    if filling:
+        reason = 'filling'
+    elif filtered:
         reason = 'filtered_empty'
     elif state.pending is not None and not state.serving:
         reason = 'pending_activation'

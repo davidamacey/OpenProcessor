@@ -246,20 +246,20 @@
     },
     {
       "auto_resume": true,
-      "exclusive_group": "cluster_projection",
+      "exclusive_group": "cluster_fill",
       "exclusive_scope": "scope_key",
       "gpu_affinity": "none",
       "hard_limit_s": 11700,
       "max_attempts": 3,
       "max_queue_wait_s": 86400,
-      "name": "cluster_projection_sync",
+      "name": "cluster_fill",
       "pausable": false,
       "project_scope": "project",
       "queue": "jobs",
       "runtime": "python",
       "slice_s": null,
       "soft_limit_s": 10800,
-      "task_name": "op.clustering.projection_sync"
+      "task_name": "op.clustering.fill"
     },
     {
       "auto_resume": false,

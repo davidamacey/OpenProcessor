@@ -32,6 +32,7 @@ import uuid
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+import numpy as np
 from sqlalchemy.exc import OperationalError, SQLAlchemyError, TimeoutError as PoolTimeoutError
 
 from src.config.project_context import current_project, current_project_key
@@ -51,11 +52,14 @@ from src.db.repos.photos import (
     photo_keys_by_image_id,
     photos_by_sha256,
 )
+from src.db.repos.placements import NewMembership, insert_memberships
 from src.db.repos.results import ResultWrite
+from src.db.repos.state import tally_placements
 from src.db.repos.vectors import VectorRow, insert_vectors, missing_vector_tables, record_gaps
 from src.db.session import async_session_factory, project_tx
 from src.domain.embedding_spaces import Role, Target
 from src.domain.embedding_state import EMBEDDED, FAILED
+from src.domain.tallies import Membership
 from src.services.clustering.assign import place_new
 from src.services.config_store.bound_project import bound_project_id
 from src.services.curation.ingest_detector_items import detector_identity
@@ -93,7 +97,6 @@ _DATABASE_DOWN = (PoolTimeoutError, OperationalError)
 if TYPE_CHECKING:
     from collections.abc import Mapping, Sequence
 
-    import numpy as np
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.repos.embedding_spaces import SpaceRow
@@ -624,6 +627,50 @@ async def _write_vectors(
     await record_gaps(session, project, spaces.frame.id, frame_gaps)
 
 
+async def _place_created(
+    session: AsyncSession, project: uuid.UUID, group: _Group, attached: AttachOutcome
+) -> None:
+    """Place the items created now in the serving partition of the item target: their membership rows
+    are written in this transaction and counted in their clusters (``tally_placements``). Nothing when
+    the project serves no partition, or none fitted to this embedding space; an item with no vector
+    has nothing to place by."""
+    created = set(attached.created)
+    keys: list[int] = []
+    vectors: list[Any] = []
+    for i in sorted(group.photo_keys):
+        p = group.prepared[i]
+        for cid, item in zip(p.cids, p.items, strict=True):
+            key = attached.item_keys[cid]
+            if key in created and item.pe_embedding is not None:
+                keys.append(key)
+                vectors.append(item.pe_embedding)
+    if not keys:
+        return
+    placements = await place_new(
+        session,
+        project=project,
+        target='item',
+        item_ids=[str(k) for k in keys],
+        vectors=np.asarray(vectors, dtype=np.float32),
+    )
+    if not placements:
+        return
+    new = [
+        NewMembership(p.partition_id, key, p.cluster_uid, p.state, p.score, p.margin)
+        for key, p in zip(keys, placements, strict=True)
+    ]
+    await insert_memberships(session, project, new)
+    await tally_placements(
+        session,
+        project,
+        {
+            m.item_key: [Membership(m.partition_id, m.cluster_uid, m.score)]
+            for m in new
+            if m.cluster_uid is not None
+        },
+    )
+
+
 def _found_objects(
     p: PreparedImage, detectors: _Detectors, open_vocab: int | None, imported: int | None = None
 ) -> list[FoundObject]:
@@ -703,6 +750,7 @@ async def _store_group(
         session, project, lock_key, spaces, group, attached,
         frame_mode_none=service.policy.embedding.mode == 'none',
     )  # fmt: skip
+    await _place_created(session, project, group, attached)
     main = detectors.get(detector_identity(service.profile))
     if main is not None:
         ledger += [

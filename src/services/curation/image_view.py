@@ -28,7 +28,7 @@ from src.db.queries.keyset import (
     sort_spec,
 )
 from src.db.repos import near_dup as near_dup_repo, photo_reads
-from src.db.repos.item_reads import resolve_scope
+from src.db.repos.item_reads import hidden_counts_rows, resolve_scope
 from src.db.repos.item_records import load_item_records
 from src.db.repos.photo_reads import PageFilter, PageSegment, PhotoRow
 from src.db.session import project_tx
@@ -37,7 +37,6 @@ from src.domain.list_totals import TOTAL_CAP, Total
 from src.domain.wire_ids import WireIdError, to_uuid
 from src.schemas.curation.images import ImageCard, ImageCounts, ImageLocate, ImagePage
 from src.schemas.curation.views import HiddenCounts
-from src.services.curation.hidden_counts import hidden_in_record
 from src.services.curation.image_boxes import record_box_views
 from src.services.curation.image_facts import near_dup_of, stored_file_name, thumbnail_url
 from src.services.curation.list_counts import CarriedCounts, carried_counts
@@ -167,7 +166,7 @@ async def _first_page_counts(
         total = Total.exact(totals.located + totals.unlocated)
     else:
         total = await photo_reads.count_photos(session, project_id, flt, cap=TOTAL_CAP)
-    hidden = await hidden_in_record(
+    hidden = await hidden_counts_rows(
         session,
         project_id,
         q.item_filter,

@@ -87,7 +87,7 @@ def _populate_research_pairs(conn, project: uuid.UUID) -> None:
         (project, class_name, parent, partition),
     ).fetchone()[0]
     add_cluster(conn, partition, uid)
-    add_membership(conn, partition, 'a', uid)
+    add_membership(conn, partition, 1, uid)
     conn.execute(
         'INSERT INTO cluster_activations (project_id, target, level, embedding_field, '
         "serving_partition_id, pending_partition_id, updated_by) VALUES (%s, 'item', 'class', 'f', "

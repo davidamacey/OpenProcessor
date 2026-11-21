@@ -8,8 +8,7 @@ and :func:`fetch_pool` run inside the caller's ``project_tx``; the router's sync
 router) because a router module must not be a dependency of a service module.
 
 :func:`fetch_pool_embeddings` is the earlier read of the search engine's items index. It stays only
-for the two readers that have not moved to the record (``diverse_order``, ``embedding_viz``) and goes
-with the last of them.
+for the reader that has not moved to the record (``embedding_viz``) and goes with it.
 """
 
 from __future__ import annotations
@@ -62,9 +61,9 @@ class PoolRead:
     truncated: bool
 
 
-async def open_pool(session: AsyncSession, project_id: uuid.UUID, scope: PoolScope) -> PoolQuery:
-    """The pool's space and filter. Raises :class:`PoolSpaceError` when the project has no primary
-    item space or its table is missing, and ``ValueError`` for a malformed filter."""
+async def item_space(session: AsyncSession, project_id: uuid.UUID) -> SpaceRow:
+    """The project's primary item space. Raises :class:`PoolSpaceError` when there is none or its
+    vector table is missing."""
     space = await get_primary_space(session, project_id, Target.ITEM)
     if space is None:
         msg = 'the project has no primary item embedding space to select from'
@@ -72,6 +71,13 @@ async def open_pool(session: AsyncSession, project_id: uuid.UUID, scope: PoolSco
     if await missing_vector_tables(session, lock_key_of(space.vector_table), [space]):
         msg = f'the vector table of space {space.space_key!r} does not exist yet'
         raise PoolSpaceError(msg)
+    return space
+
+
+async def open_pool(session: AsyncSession, project_id: uuid.UUID, scope: PoolScope) -> PoolQuery:
+    """The pool's space and filter. Raises :class:`PoolSpaceError` when the project has no primary
+    item space or its table is missing, and ``ValueError`` for a malformed filter."""
+    space = await item_space(session, project_id)
     return PoolQuery(space, await pool_where(session, project_id, scope))
 
 

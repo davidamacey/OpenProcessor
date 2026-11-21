@@ -119,13 +119,25 @@ def _row(i: int, **keys: Any) -> dict[str, Any]:
 @pytest.mark.parametrize('field', sorted(CROP_SORT_FIELDS))
 @pytest.mark.parametrize('direction', ['asc', 'desc'])
 def test_every_crop_sort_has_a_keyset_form(field: str, direction: str) -> None:
-    if field == 'cluster_score':
-        with pytest.raises(SortNotMovedError, match='cluster'):
-            object_sort(f'{field}:{direction}')
-        return
     sort = object_sort(f'{field}:{direction}')
     assert sort.spec.sort_id == f'{field}:{direction}'
     assert sort.spec.keys[-1].direction == direction
+
+
+def test_the_cluster_fit_sort_reads_the_membership_score_of_the_serving_partition() -> None:
+    session = _Session([{**_row(1), 'k0': 0.9, 'k1': 1}])
+    _page(session, ItemFilter(), 'cluster_score:desc')
+    sql = session.sql[0]
+    assert 'JOIN cluster_memberships m ON m.partition_id = (SELECT a.serving_partition_id' in sql
+    assert 'm.subject_key = s.item_key AND m.score IS NOT NULL' in sql
+    assert 'ORDER BY m.score DESC, s.item_key DESC' in sql
+    assert 'a.project_id = %(flt_project)s' in sql or 'a.project_id = :flt_project' in sql
+    assert session.params[0]['flt_project'] == PROJECT
+
+
+def test_a_sort_that_reads_the_probe_results_is_refused_as_not_moved() -> None:
+    with pytest.raises(SortNotMovedError, match='probe'):
+        object_sort('probe_entropy:asc')
 
 
 def test_an_unknown_sort_is_refused() -> None:

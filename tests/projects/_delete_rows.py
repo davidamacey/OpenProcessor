@@ -40,8 +40,8 @@ def big_partition(conn: Any, project: uuid.UUID, rows: int) -> uuid.UUID:
     uid = make_identity(conn, project)
     add_cluster(conn, partition, uid)
     conn.execute(
-        'INSERT INTO cluster_memberships (partition_id, item_key, state) '
-        "SELECT %s, 'k' || g, 'unassigned' FROM generate_series(1, %s) g",
+        'INSERT INTO cluster_memberships (partition_id, subject_key, state) '
+        "SELECT %s, g, 'unassigned' FROM generate_series(1, %s) g",
         (partition, rows),
     )
     conn.execute("UPDATE cluster_partitions SET status = 'ready' WHERE id = %s", (partition,))

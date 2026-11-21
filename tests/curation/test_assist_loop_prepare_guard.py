@@ -1,4 +1,4 @@
-"""A loop does not start while a clustering run or projection of its project is live: its
+"""A loop does not start while a clustering run or fill of its project is live: its
 activation would re-project the items under the loop. Another project's run is none of its
 business."""
 
@@ -58,7 +58,7 @@ async def test_nothing_runs_so_a_loop_may_start(mine) -> None:
     assert await _live() is False
 
 
-@pytest.mark.parametrize('kind', ['cluster_run', 'cluster_projection_sync'])
+@pytest.mark.parametrize('kind', ['cluster_run', 'cluster_fill'])
 @pytest.mark.parametrize('status', ['queued', 'running', 'paused', 'cancelling'])
 async def test_a_live_clustering_job_blocks_a_start(pg, mine, kind: str, status: str) -> None:
     _job(pg, mine, kind, status)

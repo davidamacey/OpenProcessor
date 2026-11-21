@@ -254,14 +254,16 @@ def test_region_status_catalog_body_is_kept_whole() -> None:
 
 
 def test_umap_no_residuals_branch_keeps_exactly_its_keys(monkeypatch) -> None:
-    from src.core.dependencies import get_curation_opensearch
+    import uuid
+
     from src.routers.curation import umap
 
-    async def fake(_client: Any) -> dict[str, Any]:
+    async def fake(_project: Any) -> dict[str, Any]:
         return {'status': 'no_residuals', 'n_residuals': 0, 'refit': False}
 
     monkeypatch.setattr(umap, 'umap_rebuild', fake)
-    client = _client(umap, (get_curation_opensearch, lambda: object()))
+    monkeypatch.setattr(umap, 'current_project_id', uuid.uuid4)
+    client = _client(umap)
     assert client.post('/cluster/umap/rebuild').json() == {
         'status': 'no_residuals',
         'n_residuals': 0,

@@ -26,6 +26,7 @@ _REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(_REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(_REPO_ROOT))
 
+from scripts.curation._project_worker_utils import curation_api_prefix
 from scripts.research.identity_text import score
 
 
@@ -67,7 +68,9 @@ def region_boxes(
             params['cursor'] = cursor
         if box_state:
             params['box_state'] = box_state
-        resp = client.get(f'{base}/curation/projects/{project}/regions', params=params)
+        resp = client.get(
+            f'{base}{curation_api_prefix()}/projects/{project}/regions', params=params
+        )
         resp.raise_for_status()
         page = resp.json()
         for row in page['items']:
@@ -92,7 +95,7 @@ def cut(
     manifest = []
     for i, (crop_id, box_id, taken) in enumerate(boxes):
         resp = client.get(
-            f'{base}/curation/projects/{project}/crops/{crop_id}/region_thumbnail',
+            f'{base}{curation_api_prefix()}/projects/{project}/crops/{crop_id}/region_thumbnail',
             params={'box_id': box_id},
         )
         resp.raise_for_status()

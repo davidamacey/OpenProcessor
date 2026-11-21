@@ -60,6 +60,7 @@ CORE_SAMPLES: dict[str, object] = {
     'detector_conf_max': 0.8,
     'embedding_state': ['embedded'],
     'region_gate_skipped': True,
+    'cluster_uids': [uuid.uuid4()],
 }
 
 PENDING_SAMPLES: dict[str, object] = {
@@ -74,7 +75,6 @@ PENDING_SAMPLES: dict[str, object] = {
     'has_location': True,
     'review_tab': 'all',
     'near_dup_group': uuid.uuid4(),
-    'cluster_uids': [uuid.uuid4()],
     'viz_box': (0.0, 0.0, 1.0, 1.0),
     'open_vocab_set': 'set-a',
     'source_prompt': 'a car',
@@ -116,6 +116,22 @@ def test_a_pending_field_is_refused_with_its_family_named(family: str, name: str
     assert refused.value.family == family
     assert name in refused.value.fields
     assert family in str(refused.value)
+
+
+def test_a_cluster_filter_reads_the_memberships_of_the_serving_partition_only() -> None:
+    uids = [uuid.uuid4(), uuid.uuid4()]
+    sql = _build(cluster_uids=uids)
+    assert 'cluster_memberships' in sql.where
+    assert 'serving_partition_id' in sql.where
+    assert 'a.project_id = :flt_project' in sql.where
+    assert [str(u) for u in uids] in sql.params.values()
+
+
+def test_the_outliers_tab_reads_the_membership_score_of_the_serving_partition() -> None:
+    sql = _build(review_tab='outliers')
+    assert 'm.score' in sql.where
+    assert 'serving_partition_id' in sql.where
+    assert 0.65 in sql.params.values()
 
 
 def test_an_empty_filter_constrains_nothing() -> None:

@@ -15,9 +15,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from src.db.queries.totals import count_items, exact_total
-from src.db.repos.item_reads import HiddenResult
+from src.db.repos.item_reads import HiddenResult, hidden_counts_rows
 from src.domain.list_totals import TOTAL_CAP, Total
-from src.services.curation.hidden_counts import hidden_in_record
 from src.services.curation.list_cursor import cursor_carry
 
 
@@ -126,7 +125,7 @@ async def first_page_totals(
         include_test=include_test,
         include_excluded=include_excluded,
     )
-    hidden = await hidden_in_record(
+    hidden = await hidden_counts_rows(
         session,
         project_id,
         f,

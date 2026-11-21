@@ -61,6 +61,7 @@ __all__ = [
     'lock_original_hashes',
     'lock_photos',
     'photo_keys_by_image_id',
+    'photo_names',
     'photo_page',
     'photos_by_sha256',
     'set_content_sha256',
@@ -193,6 +194,22 @@ async def load_photos(
         )
         for p in rows.scalars()
     ]  # fmt: skip
+
+
+async def photo_names(
+    session: AsyncSession, project_id: uuid.UUID, photo_keys: Iterable[int]
+) -> dict[int, tuple[str | None, str]]:
+    """``{photo_key: (client identifier or None, storage key)}`` of the photos that exist: the two
+    names a photo goes by (one read by primary key)."""
+    wanted = sorted(set(photo_keys))
+    if not wanted:
+        return {}
+    rows = await session.execute(
+        select(Photo.photo_key, Photo.source_identifier, Photo.storage_key).where(
+            Photo.project_id == project_id, any_of(Photo.photo_key, wanted)
+        )
+    )
+    return {key: (identifier, storage) for key, identifier, storage in rows.all()}
 
 
 def _lock_key(project_id: uuid.UUID | None, imohash: str) -> str:

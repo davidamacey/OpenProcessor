@@ -14,7 +14,6 @@ from _embedding_registry_fake import new_space
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.crops_route_fakes import assert_not_moved, refusing_client
 from src.domain.embedding_spaces import Target
 from src.routers.curation import _common
 from src.services.curation import index_bootstrap
@@ -57,13 +56,6 @@ def client(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS, embedding_reg
 
 
 P = f'{_common.config.api_prefix}/projects/default'
-
-
-def test_the_all_review_tab_waits_for_the_cluster_fit_family(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    # the tab reads the cluster membership, which lane S6a moves
-    assert_not_moved(refusing_client(monkeypatch), 'cluster fit', 'review_tab', review_tab='all')
 
 
 def test_semantic_search_requires_the_primary_vector(client: TestClient) -> None:
