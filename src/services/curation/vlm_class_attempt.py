@@ -21,7 +21,7 @@ selectors skip items whose last attempt was empty within
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from enum import StrEnum
 from typing import TYPE_CHECKING, Any
 
@@ -76,21 +76,6 @@ def empty_answer_reason_for_index(class_id: int | None, n_classes: int) -> Empty
     raise ValueError(msg)
 
 
-def recent_empty_answer_clause(now: datetime | None = None) -> dict[str, Any]:
-    """Query clause matching items whose last VLM class attempt was empty
-    and happened within :data:`EMPTY_ANSWER_RETRY_WINDOW` -- for a
-    selector's ``must_not``."""
-    cutoff = ((now or datetime.now(UTC)) - EMPTY_ANSWER_RETRY_WINDOW).isoformat()
-    return {
-        'bool': {
-            'filter': [
-                {'exists': {'field': VLM_CLASS_EMPTY_REASON_FIELD}},
-                {'range': {VLM_CLASS_ATTEMPTED_AT_FIELD: {'gte': cutoff}}},
-            ]
-        }
-    }
-
-
 NEW_CLASS_SENTINEL = '__new__'
 
 
@@ -129,6 +114,5 @@ __all__ = [
     'class_attempt_fields',
     'empty_answer_reason_for_index',
     'prediction_empty_reason',
-    'recent_empty_answer_clause',
     'with_class_snapshot',
 ]

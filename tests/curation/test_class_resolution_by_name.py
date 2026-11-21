@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from _content_fake import offline_file
-from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 
 from curation.ingest_fakes import FakePEEncoder, FakeTritonPool, _attach_engine, _jpeg_bytes
 from curation.occ_fakes import FakeIngestOpenSearch
@@ -19,7 +18,6 @@ from src.domain.ingest_class_sources import (
     confident_class_sources,
     is_classifier_class_source,
 )
-from src.services.curation.autolabel.selection import vlm_selection_query
 from src.services.curation.ingest import CurationIngestService
 from src.services.curation.ingest_policy import (
     DetectFilter,
@@ -114,18 +112,29 @@ def test_an_already_classed_or_labeled_item_is_left_alone() -> None:
     assert classed.class_id == 9
 
 
-def test_the_resolved_source_is_a_guess_the_vlm_and_clustering_still_see() -> None:
+@pytest.mark.asyncio
+async def test_the_resolved_source_is_a_guess_the_vlm_and_clustering_still_see(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     """The detector's class is not a classifier label: the VLM may still label the item and it
     stays in the clustering pool."""
+    from curation.autolabel_record_fakes import AutolabelRecord
+    from src.services.curation.autolabel.selection import resolve_vlm_selection
+
     assert not is_classifier_class_source(DETECTOR_CLASS_SOURCE)
     assert DETECTOR_CLASS_SOURCE not in confident_class_sources()
-    query = vlm_selection_query(
-        embedding=DEFAULT_WRITE_FIELDS,
+    AutolabelRecord().install(monkeypatch)
+    selection = await resolve_vlm_selection(
         class_id=None,
         cluster_uid=None,
         classifier_confidence_skip_vlm=0.8,
+        item_filter=None,
+        max_vlm_crops=0,
+        scope_override=None,
     )
-    assert DETECTOR_CLASS_SOURCE not in str(query['bool']['must_not'])
+    assert selection.where is not None
+    sources = cast('list[str]', selection.where.params['al_classifier_sources'])
+    assert DETECTOR_CLASS_SOURCE not in sources
 
 
 class _Ensurer:

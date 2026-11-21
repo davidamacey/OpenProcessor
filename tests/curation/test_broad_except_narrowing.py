@@ -6,10 +6,8 @@ from __future__ import annotations
 from typing import Any, cast
 
 import pytest
-from opensearchpy.exceptions import ConnectionError as OsConnectionError
 
 from src.services.curation import field_coverage
-from src.services.curation.autolabel.selection import count_unvalidated_remaining
 
 
 class _FailingOpenSearch:
@@ -21,19 +19,6 @@ class _FailingOpenSearch:
 
     async def search(self, **_: Any) -> dict[str, Any]:
         raise self._exc
-
-
-@pytest.mark.asyncio
-async def test_unvalidated_count_is_minus_one_on_opensearch_failure() -> None:
-    client = _FailingOpenSearch(OsConnectionError('N/A', 'down', Exception('x')))
-    assert await count_unvalidated_remaining(client, 'idx', None, None, None) == -1
-
-
-@pytest.mark.asyncio
-async def test_unvalidated_count_propagates_a_programming_error() -> None:
-    client = _FailingOpenSearch(TypeError('bug'))
-    with pytest.raises(TypeError):
-        await count_unvalidated_remaining(client, 'idx', None, None, None)
 
 
 @pytest.mark.asyncio

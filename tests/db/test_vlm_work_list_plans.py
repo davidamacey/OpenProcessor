@@ -262,3 +262,236 @@ def test_the_oracle_read_pages_by_item_key_and_probes_both_opinions_by_key(
     _rows, plans = _plan_run(pg, run)
     for table in ('item_state', 'class_opinions'):
         _no_scan_of(plans, table)
+
+
+# --- the auto-label run's page and count (lane S8a-ii) -----------------------------------------
+
+
+def _sweep(**over: Any) -> FilterSql:
+    args: dict[str, Any] = {
+        'classifier_sources': ['det_model'],
+        'skip_conf': 0.8,
+        'combined_cutoff': CUTOFF,
+        'retry_cutoff': CUTOFF,
+        **over,
+    }
+    return vlm_work.sweep_sql(**args)
+
+
+def test_the_autolabel_page_walks_the_state_key_and_holds_no_scan_of_the_big_tables(
+    pg: PgDatabase, opinions: World
+) -> None:
+    embedded = item_filter_sql(ItemFilter(embedding_state=['embedded']), _scope(opinions))
+    where = vlm_work.all_of(embedded, _sweep())
+
+    async def run(session: Any) -> Any:
+        return await vlm_work.autolabel_page(
+            session, opinions.project, where=where, after_key=0, limit=64
+        )
+
+    rows, plans = _plan_run(pg, run)
+    assert len(rows) == 64
+    assert [k for k, _ in rows] == sorted(k for k, _ in rows)
+    plan = plans[-1]
+    for table in BIG_TABLES:
+        _no_scan_of(plans, table)
+    _no_scan_of(plans, opinions.item_space.vector_table)
+    assert 'pk_class_opinions' in plan, plan  # the combined-call and empty-answer probes
+    assert f'on {_bare(opinions.item_space.vector_table)}' in plan, plan
+
+
+def test_the_autolabel_page_after_a_key_keeps_walking_the_primary_key(
+    pg: PgDatabase, opinions: World
+) -> None:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        found = conn.execute(
+            'SELECT item_key FROM item_state WHERE project_id = %s ORDER BY item_key '
+            'OFFSET 50000 LIMIT 1',
+            (opinions.project,),
+        ).fetchone()
+        assert found is not None
+        after = found[0]
+    embedded = item_filter_sql(ItemFilter(embedding_state=['embedded']), _scope(opinions))
+    where = vlm_work.all_of(embedded, _sweep())
+
+    async def run(session: Any) -> Any:
+        return await vlm_work.autolabel_page(
+            session, opinions.project, where=where, after_key=after, limit=64
+        )
+
+    rows, plans = _plan_run(pg, run)
+    assert len(rows) == 64
+    assert all(k > after for k, _ in rows)
+    for table in BIG_TABLES:
+        _no_scan_of(plans, table)
+
+
+def _autolabel_world(conn: Any) -> tuple[uuid.UUID, dict[str, int], dict[int, str]]:
+    """A small project: one item per case of the lock rule and of the sweep's skip rules."""
+    project = new_project_row(conn)
+    seed_items(conn, project, 15)
+    keys = [
+        r[0]
+        for r in conn.execute(
+            'SELECT item_key FROM item_state WHERE project_id = %s ORDER BY item_key', (project,)
+        )
+    ]
+    conn.execute(
+        "UPDATE item_state SET class_source = 'item_proposal', class_validated = false, "
+        'excluded = false, holdout = false, class_confidence = NULL WHERE project_id = %s',
+        (project,),
+    )
+    names = [
+        'plain',
+        'person',
+        'imported',
+        'carried',
+        'held',
+        'shelved',
+        'validated',
+        'unmatched',
+        'propagated',
+        'confident',
+        'combined_new',
+        'combined_old',
+        'empty_new',
+        'empty_old',
+        'import_guess',
+    ]
+    key = dict(zip(names, keys, strict=True))
+    analyser = seed.analyser(conn, 'vlm', f'sweep-vlm-{uuid.uuid4().hex[:6]}')
+
+    def state(name: str, **columns: Any) -> None:
+        sets = ', '.join(f'{c} = %s' for c in columns)
+        conn.execute(
+            f'UPDATE item_state SET {sets} WHERE item_key = %s', (*columns.values(), key[name])
+        )
+
+    def opinion(name: str, outcome: str, age_h: float, via: str | None = None) -> None:
+        conn.execute(
+            'INSERT INTO class_opinions (item_key, project_id, source, analyser_id, outcome, '
+            "class_name, empty_reason, via, created_at) VALUES (%s, %s, 'vlm', %s, %s, %s, %s, %s, "
+            "now() - %s * interval '1 hour')",
+            (
+                key[name], project, analyser, outcome,
+                'car' if outcome == 'matched' else None,
+                'no_answer' if outcome == 'empty' else None,
+                via, age_h,
+            ),
+        )  # fmt: skip
+
+    state('person', class_source='human', class_validated=True)
+    state('imported', class_source='external_label', class_validated=True)
+    # a class a combine carried from a person of the source project is a human class
+    state('carried', class_source='human')
+    state('held', holdout=True)
+    state('shelved', excluded=True)
+    state('validated', class_validated=True)
+    state('unmatched', class_source='vlm_unmatched')
+    state('propagated', class_source='assist_propagated')
+    state('confident', class_source='det_model', class_confidence=0.95)
+    # an import's suggestion locks nothing
+    state('import_guess', class_source='external_label')
+    opinion('combined_new', 'matched', 1, via='combined')
+    opinion('combined_old', 'matched', 48, via='combined')
+    opinion('empty_new', 'empty', 1)
+    opinion('empty_old', 'empty', 48)
+    wire = {
+        r[0]: to_wire(r[1])
+        for r in conn.execute(
+            'SELECT item_key, crop_id FROM item_state WHERE project_id = %s', (project,)
+        )
+    }
+    return project, key, wire
+
+
+def test_the_autolabel_page_picks_what_may_be_asked_and_never_what_a_person_decided(
+    pg: PgDatabase,
+) -> None:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        project, key, wire = _autolabel_world(conn)
+
+    async def run(session: Any) -> Any:
+        return await vlm_work.autolabel_page(
+            session, project, where=_sweep(), after_key=0, limit=100
+        )
+
+    picked, _plans = _plan_run(pg, run)
+    # a person's class, an import's validated class, a class a combine carried, a holdout item and
+    # a shelved one are never sent; the sweep also leaves out what it already settled
+    assert [crop for _, crop in picked] == [
+        wire[key[n]] for n in ('plain', 'combined_old', 'empty_old', 'import_guess')
+    ]
+
+
+def test_a_cluster_run_asks_everything_eligible_but_still_never_a_locked_item(
+    pg: PgDatabase,
+) -> None:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        project, key, wire = _autolabel_world(conn)
+
+    async def run(session: Any) -> Any:
+        return await vlm_work.autolabel_page(
+            session, project, where=FilterSql('', {}), after_key=0, limit=100
+        )
+
+    picked, _plans = _plan_run(pg, run)
+    asked = {crop for _, crop in picked}
+    locked = {'person', 'imported', 'carried', 'held', 'shelved', 'validated'}
+    assert asked == {wire[key[n]] for n in key if n not in locked}
+
+
+def test_each_selected_item_is_met_once_while_the_runs_own_writes_move_updated_at(
+    pg: PgDatabase,
+) -> None:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        project, key, _wire = _autolabel_world(conn)
+
+    def write(item_key: int) -> None:
+        """What a run's answer does to an item: a class, a source and a newer update time."""
+        with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+            conn.execute(
+                "UPDATE item_state SET class_source = 'vlm', updated_at = now() + interval '1 day' "
+                'WHERE item_key = %s',
+                (item_key,),
+            )
+
+    async def walk(session: Any) -> list[int]:
+        seen: list[int] = []
+        after = 0
+        while page := await vlm_work.autolabel_page(
+            session, project, where=FilterSql('', {}), after_key=after, limit=2
+        ):
+            for item_key, _crop in page:
+                seen.append(item_key)
+                write(item_key)
+            after = page[-1][0]
+        return seen
+
+    seen, _plans = _plan_run(pg, walk)
+    eligible = [
+        key[n]
+        for n in key
+        if n not in {'person', 'imported', 'carried', 'held', 'shelved', 'validated'}
+    ]
+    assert seen == sorted(eligible)
+
+
+def test_the_autolabel_count_and_the_unvalidated_count_read_the_same_fragments(
+    pg: PgDatabase,
+) -> None:
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        project, key, _wire = _autolabel_world(conn)
+
+    async def run(session: Any) -> Any:
+        return (
+            await vlm_work.autolabel_count(session, project, where=_sweep()),
+            await vlm_work.autolabel_count(
+                session, project, where=FilterSql('', {}), eligible=False
+            ),
+        )
+
+    (selected, unvalidated), _plans = _plan_run(pg, run)
+    assert selected == 4
+    # not validated: everything but the person's, the import's and the validated item
+    assert unvalidated == len(key) - 3

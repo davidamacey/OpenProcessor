@@ -201,6 +201,9 @@ REVIEW_ROUTES = {'/review/tabs', '/review/{tab}', '/review/{tab}/locate'}
 # The cluster cards count the live members of the serving partition under the filter;
 # ``test_the_cluster_list_hands_its_filter_to_the_card_read`` proves the route hands it on.
 CLUSTER_ROUTES = {'/clusters'}
+# The auto-label start queues a job and runs no search; ``test_geo_bbox_reaches_the_auto_label_job``
+# proves the filter is handed to the job, whose selection is the record's SQL.
+JOB_ROUTES = {'/pipeline/auto_label/start'}
 
 
 def _sent(fake: QueryFakeOpenSearch) -> str:
@@ -230,7 +233,13 @@ def _recording_world() -> _Recording:
     [
         r
         for r in _filter_routes()
-        if r[1] not in RECORD_ROUTES | SEARCH_ROUTES | STATS_ROUTES | REVIEW_ROUTES | CLUSTER_ROUTES
+        if r[1]
+        not in RECORD_ROUTES
+        | SEARCH_ROUTES
+        | STATS_ROUTES
+        | REVIEW_ROUTES
+        | CLUSTER_ROUTES
+        | JOB_ROUTES
     ],
 )
 def test_geo_bbox_narrows_every_filter_route(
@@ -243,10 +252,6 @@ def test_geo_bbox_narrows_every_filter_route(
     got = _client(fake, monkeypatch).request(
         method, url, params={'geo_bbox': BOX, **EXTRA_PARAMS.get(path, {})}
     )
-    if path == '/pipeline/auto_label/start':  # a job's worker has no join: refused up front
-        assert got.status_code == 422
-        assert 'area, location or near-duplicate-group' in got.text
-        return
     # Routes that need the database or an encoder fail after they ran their search.
     # A refusal names the parameter; a served body may echo it as null.
     assert got.status_code < 400 or 'geo_bbox' not in got.text, (path, got.text[:300])
@@ -324,6 +329,23 @@ def test_geo_bbox_reaches_the_filter_of_the_search_and_selection_routes() -> Non
     assert (
         pool_scope(item_filter=asked, review_tab=None, cluster_uid=None).item_filter.geo_bbox == box
     )
+
+
+def test_geo_bbox_reaches_the_auto_label_job(monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.services.curation.autolabel import service
+
+    captured: dict[str, Any] = {}
+
+    async def start(_session: Any, params: Any, **_kw: Any) -> dict[str, Any]:
+        captured.update(params)
+        return {'job_id': 'x'}
+
+    monkeypatch.setattr(service, 'start', start)
+    got = _client(_world(), monkeypatch).post(
+        BASE + '/pipeline/auto_label/start', params={'geo_bbox': BOX}
+    )
+    assert got.status_code == 202, got.text
+    assert captured['item_filter']['geo_bbox'] is not None
 
 
 def test_geo_bbox_reaches_the_review_queues(monkeypatch: pytest.MonkeyPatch) -> None:

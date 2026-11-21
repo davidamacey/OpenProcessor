@@ -12,7 +12,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 
 from curation.query_fakes import matches
 
@@ -43,28 +42,6 @@ def _bool(must: list[dict[str, Any]], must_not: list[dict[str, Any]]) -> dict[st
     return {'bool': {'must': must, 'must_not': must_not}}
 
 
-def _vlm_sweep() -> dict[str, Any]:
-    from src.services.curation.autolabel.selection import vlm_selection_query
-
-    return vlm_selection_query(
-        embedding=DEFAULT_WRITE_FIELDS,
-        class_id=None,
-        cluster_uid=None,
-        classifier_confidence_skip_vlm=0.8,
-    )
-
-
-def _vlm_cluster_scope() -> dict[str, Any]:
-    from src.services.curation.autolabel.selection import vlm_selection_query
-
-    return vlm_selection_query(
-        embedding=DEFAULT_WRITE_FIELDS,
-        class_id=None,
-        cluster_uid=CLUSTER,
-        classifier_confidence_skip_vlm=0.8,
-    )
-
-
 def _review_all() -> dict[str, Any]:
     from src.services.curation.review_queries import build_tab_query
 
@@ -76,7 +53,7 @@ def _review_all() -> dict[str, Any]:
 
 @pytest.mark.parametrize(
     'build',
-    [_vlm_sweep, _vlm_cluster_scope, _review_all],
+    [_review_all],
     ids=lambda f: f.__name__,
 )
 def test_consumer_takes_the_embedded_twin_and_not_the_vectorless_item(build: Any) -> None:

@@ -16,17 +16,15 @@ class write that does happen snapshots the pre-write class state
 
 from __future__ import annotations
 
-from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 from typing import Any, cast
 from unittest.mock import AsyncMock
 
 import pytest
-from _embedding_registry_fake import DEFAULT_STATE_FIELDS, DEFAULT_WRITE_FIELDS
+from _embedding_registry_fake import DEFAULT_STATE_FIELDS
 
-from curation.query_fakes import QueryFakeOpenSearch
+from curation.autolabel_record_fakes import AutolabelRecord
 from scripts.curation.worker.verify import _combined_class_update
-from src.config.curation_accessors import base_curation_config
 from src.config.project_context import current_project
 from src.config.vlm_class_attempt import (
     VLM_CLASS_ATTEMPTED_AT_FIELD as ATTEMPTED,
@@ -37,7 +35,6 @@ from src.services.labeling.vlm_models import VlmClassPrediction, VlmCombinedRepl
 from src.services.labeling.vlm_prompts import GENERIC_ITEM_PACK
 
 
-ITEMS = base_curation_config().items_index
 CLASS_KEYS = {
     'class_id',
     'class_name',
@@ -154,36 +151,6 @@ async def test_worker_combined_class_write_appends_an_opinion_and_keeps_the_prop
 # ---------------------------------------------------------------- label_batch route
 
 
-def _item(crop_id: str, **extra: Any) -> dict[str, Any]:
-    return {
-        'crop_id': crop_id,
-        'image_id': f'img-{crop_id}',
-        'image_path': f'/data/{crop_id}.jpg',
-        'bbox_norm': [0.1, 0.1, 0.5, 0.5],
-        'class_id': 3,
-        'class_name': 'widget',
-        'class_source': 'item_model',
-        'label_source': 'item_model',
-        'class_detector': 'item',
-        'class_labeler': 'ingest',
-        'class_validated': False,
-        'confidence': 0.4,
-        'pe_embedding': [0.1],
-        **extra,
-    }
-
-
-def _proposal(crop_id: str) -> dict[str, Any]:
-    return _item(
-        crop_id,
-        class_id=None,
-        class_name=None,
-        class_source='det_proposal',
-        label_source='det_proposal',
-        class_detector='det',
-    )
-
-
 async def _run_label_batch(
     monkeypatch: pytest.MonkeyPatch, preds: dict[str, VlmClassPrediction]
 ) -> dict[str, dict[str, Any]]:
@@ -271,7 +238,7 @@ async def test_pipeline_vlm_stage_empty_answer_is_an_empty_opinion(
     from src.services.curation import auto_label_run
     from src.services.curation.autolabel import selection, vlm_stage
 
-    fake = QueryFakeOpenSearch({ITEMS: {'e': _item('e'), 'g': _item('g'), 'x': _item('x')}})
+    record = AutolabelRecord({None: ['e', 'g', 'x']}).install(monkeypatch)
     world = VlmWorld({cid: item() for cid in 'egx'})
     answers = {
         'e': VlmClassPrediction(
@@ -294,14 +261,13 @@ async def test_pipeline_vlm_stage_empty_answer_is_an_empty_opinion(
     monkeypatch.setattr(
         auto_label_run, 'resolve_run_prompt_pack', AsyncMock(return_value=(None, None))
     )
-    monkeypatch.setattr(auto_label_run, 'pipeline_health_snapshot', AsyncMock(return_value={}))
     world.registry.seed_rows([{'class_id': 7, 'class_name': 'sportscar'}])
     world.install(monkeypatch)
     monkeypatch.setattr(
         'src.services.labeling.vlm_class_names.format_class_catalog', lambda *_a, **_k: ''
     )
 
-    await pipeline_auto_label(opensearch=fake, run_vlm=True)
+    await pipeline_auto_label(opensearch=record, run_vlm=True)
 
     for cid, reason in (('e', 'unparseable'), ('x', 'no_answer')):
         assert (world.written[cid]['outcome'], world.written[cid]['empty_reason']) == (
@@ -314,45 +280,6 @@ async def test_pipeline_vlm_stage_empty_answer_is_an_empty_opinion(
 
 
 # ---------------------------------------------------------------- selectors
-
-
-def _recent_empty(now: datetime, hours_ago: float) -> dict[str, Any]:
-    return {
-        ATTEMPTED: (now - timedelta(hours=hours_ago)).isoformat(),
-        REASON: 'no_answer',
-    }
-
-
-@pytest.mark.asyncio
-async def test_the_sweep_skips_items_with_a_recent_empty_answer() -> None:
-    """(The worker's statement is ``tests/curation/test_vlm_work_selection_text.py`` and its plan test.)"""
-    from src.services.curation.autolabel.selection import vlm_selection_query
-
-    now = datetime.now(UTC)
-    docs = {
-        'fresh_empty': {**_proposal('fresh_empty'), **_recent_empty(now, 1)},
-        'stale_empty': {**_proposal('stale_empty'), **_recent_empty(now, 48)},
-        'answered': {**_proposal('answered'), ATTEMPTED: now.isoformat(), REASON: None},
-        'never': _proposal('never'),
-    }
-    for d in docs.values():
-        d['pe_embedding'] = [0.0]
-    fake = QueryFakeOpenSearch({ITEMS: docs})
-
-    sweep = await fake.search(
-        index=ITEMS,
-        body={
-            'size': 50,
-            'query': vlm_selection_query(
-                embedding=DEFAULT_WRITE_FIELDS,
-                class_id=None,
-                cluster_uid=None,
-                classifier_confidence_skip_vlm=0.8,
-                now=now,
-            ),
-        },
-    )
-    assert {h['_id'] for h in sweep['hits']['hits']} == {'stale_empty', 'answered', 'never'}
 
 
 def test_all_review_tab_surfaces_empty_answers() -> None:

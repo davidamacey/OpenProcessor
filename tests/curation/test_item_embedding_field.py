@@ -37,9 +37,3 @@ def test_fresh_unlabeled_item_is_in_review_all_tab() -> None:
         'all', vector_field='pe_embedding', include_test=True, text=None, max_rank=None
     )
     assert matches(_fresh_unlabeled_doc(), _bool(must, must_not))
-
-
-def test_pipeline_vlm_sweep_fetches_the_item_embedding() -> None:
-    from src.services.curation import auto_label_run
-
-    assert 'pe_embedding' in auto_label_run.vlm_sweep_source_fields('pe_embedding')

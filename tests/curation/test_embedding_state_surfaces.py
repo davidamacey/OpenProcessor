@@ -54,22 +54,3 @@ async def test_semantic_search_reports_items_it_could_not_search(
     )
 
     assert out['unembedded_in_scope'] == 4
-
-
-@pytest.mark.asyncio
-async def test_pipeline_snapshot_counts_items_waiting_for_a_vector() -> None:
-    from src.services.curation.autolabel.health_snapshot import pipeline_health_snapshot
-
-    os_fake = AsyncMock()
-    os_fake.search = AsyncMock(
-        return_value={
-            'hits': {'total': {'value': 9}},
-            'aggregations': {'unembedded': {'doc_count': 4}},
-        }
-    )
-    snap = await pipeline_health_snapshot(os_fake)
-    assert snap['unembedded'] == 4
-    aggs = os_fake.search.call_args.kwargs['body']['aggs']
-    assert aggs['unembedded']['filter'] == {
-        'bool': {'must_not': [{'exists': {'field': 'pe_embedding'}}]}
-    }

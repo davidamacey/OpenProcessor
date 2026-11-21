@@ -6,10 +6,13 @@ import asyncio
 from typing import Any, cast
 
 import pytest
+from curation.autolabel_record_fakes import AutolabelRecord
 
+from src.db.queries.item_filter import FilterSql
 from src.services.curation.autolabel import vlm_stage
 from src.services.curation.autolabel.progress import PauseRequestedError
 from src.services.curation.autolabel.run_state import Run
+from src.services.curation.autolabel.selection import SelectionCursor
 from src.tasks import trigger
 from src.tasks.runtime.context import Paused
 
@@ -130,12 +133,18 @@ def _run(progress: _Progress) -> Run:
     )  # fmt: skip
 
 
+def _cursor(monkeypatch: pytest.MonkeyPatch, ids: list[str]) -> SelectionCursor:
+    """A cursor over a record of plain items (a page is read per chunk)."""
+    AutolabelRecord({None: ids}).install(monkeypatch)
+    return SelectionCursor(FilterSql('', {}), None)
+
+
 @pytest.mark.asyncio
 async def test_the_vlm_chunks_run_under_a_bound_and_all_of_them_run(monkeypatch) -> None:
     live = peak = 0
     seen: list[list[str]] = []
 
-    async def chunk(_run: Run, _ctx: Any, ids: list[str], _meta: Any) -> Any:
+    async def chunk(_ctx: Any, ids: list[str], _meta: Any) -> Any:
         nonlocal live, peak
         live += 1
         peak = max(peak, live)
@@ -146,11 +155,13 @@ async def test_the_vlm_chunks_run_under_a_bound_and_all_of_them_run(monkeypatch)
 
     monkeypatch.setattr(vlm_stage, '_label_chunk', chunk)
     progress = _Progress()
-    ids = [str(i) for i in range(200)]
+    ids = [f'{i:032x}' for i in range(200)]
+    cursor = _cursor(monkeypatch, ids)
     out = await vlm_stage._label_all(
         _run(progress),
         cast('Any', None),
-        ids,
+        cursor,
+        total=200,
         batch_size=4,
         concurrency=3,
         meta=None,
@@ -166,7 +177,7 @@ async def test_a_pause_stops_taking_chunks_and_raises_after_the_ones_in_flight(m
     progress = _Progress()
     done: list[int] = []
 
-    async def chunk(_run: Run, _ctx: Any, ids: list[str], _meta: Any) -> Any:
+    async def chunk(_ctx: Any, ids: list[str], _meta: Any) -> Any:
         done.append(len(ids))
         progress.paused = len(done) >= 2
         return vlm_stage.ChunkResult(len(ids), 0, [])
@@ -174,7 +185,7 @@ async def test_a_pause_stops_taking_chunks_and_raises_after_the_ones_in_flight(m
     monkeypatch.setattr(vlm_stage, '_label_chunk', chunk)
     with pytest.raises(PauseRequestedError):
         await vlm_stage._label_all(
-            _run(progress), None, [str(i) for i in range(40)], batch_size=2, concurrency=1,  # type: ignore[arg-type]
-            meta=None,
+            _run(progress), None, _cursor(monkeypatch, [f'{i:032x}' for i in range(40)]),  # type: ignore[arg-type]
+            total=40, batch_size=2, concurrency=1, meta=None,
         )  # fmt: skip
     assert len(done) == 2

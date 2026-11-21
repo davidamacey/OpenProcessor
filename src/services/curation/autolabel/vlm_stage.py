@@ -6,19 +6,16 @@ from __future__ import annotations
 import asyncio
 import uuid
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
-from opensearchpy.exceptions import OpenSearchException
-
-from src.config.curation_accessors import items_index
 from src.core.logging import get_logger
 from src.services.curation.assist.chunk import suggested_name
-from src.services.curation.assist.slot_write import RunMeta, build_slot, write_slots
+from src.services.curation.assist.slot_write import RunMeta
 from src.services.curation.autolabel.progress import PauseRequestedError
 from src.services.curation.autolabel.run_params import labeler_resolution_args
 from src.services.curation.autolabel.run_state import Run, start_stage
 from src.services.curation.autolabel.run_vlm import job_endpoint, require_item_attributes
-from src.services.curation.autolabel.selection import unvalidated_count_query
+from src.services.curation.autolabel.selection import SelectionCursor, count_unvalidated_remaining
 from src.services.curation.vlm_class_batch import (
     ChunkResult,
     VlmContext,
@@ -26,12 +23,19 @@ from src.services.curation.vlm_class_batch import (
     class_context,
     opinions_from_predictions,
 )
-from src.services.curation.vlm_record_write import read_crops, write_vlm_opinions
-from src.services.embedding_spaces.readers import item_write_fields
+from src.services.curation.vlm_record_write import (
+    read_crops,
+    write_assist_answers,
+    write_vlm_opinions,
+)
+from src.services.curation.vlm_rows import assist_answer_row
 from src.services.labeling.run_labeler import get_vlm_labeler, resolve_pack
 from src.services.labeling.vlm_factory import assert_may_connect
 from src.utils.timeutil import now_iso
 
+
+if TYPE_CHECKING:
+    from src.db.queries.item_filter import FilterSql
 
 logger = get_logger(__name__)
 
@@ -75,7 +79,7 @@ async def _build_vlm_context(
         return ctx, None
     identity = labeler.identity
     meta = RunMeta(
-        run_id=f'al_{uuid.uuid4().hex[:12]}',
+        run_id=str(uuid.uuid4()),
         created_at=now_iso(),
         vlm_endpoint=identity.endpoint_ref,
         vlm_model=identity.model,
@@ -85,9 +89,7 @@ async def _build_vlm_context(
     return ctx, meta
 
 
-async def _label_chunk(
-    run: Run, ctx: VlmContext, ids: list[str], meta: RunMeta | None
-) -> ChunkResult:
+async def _label_chunk(ctx: VlmContext, ids: list[str], meta: RunMeta | None) -> ChunkResult:
     crops_by_id = await read_crops(ids)
     crops = await chunk_crops(crops_by_id, ctx)
     unreadable = len(ids) - len(crops)
@@ -106,10 +108,10 @@ async def _label_chunk(
     if updates_by_id:
         await write_vlm_opinions(ctx, updates_by_id, crops_by_id)
     if meta is not None:
-        await write_slots(
-            run.opensearch,
+        await write_assist_answers(
+            meta,
             {
-                p.img_id: build_slot(
+                p.img_id: assist_answer_row(
                     meta,
                     class_name=suggested_name(updates_by_id.get(p.img_id), p),
                     class_confidence=p.confidence,
@@ -118,6 +120,7 @@ async def _label_chunk(
                 for p in preds
                 if p.failure is None
             },
+            crops_by_id,
         )
     failed = sum(1 for p in preds if getattr(p, 'failure', None) == 'request_failed')
     return ChunkResult(len(preds), len(updates_by_id), proposals, failed, unreadable)
@@ -126,16 +129,17 @@ async def _label_chunk(
 async def _label_all(
     run: Run,
     ctx: VlmContext,
-    ids: list[str],
+    cursor: SelectionCursor,
     *,
+    total: int,
     batch_size: int,
     concurrency: int,
     meta: RunMeta | None,
 ) -> ChunkResult:
-    """Label ``ids`` in chunks. The VLM is the dominant cost at scale (often hours), so
-    progress is reported per chunk and an operator cancel is checked between chunks."""
-    chunks = iter([ids[i : i + batch_size] for i in range(0, len(ids), batch_size)])
-    start_stage(run, 'vlm', total=len(ids))
+    """Label the selection in chunks, a page read per chunk. The VLM is the dominant cost at scale
+    (often hours), so progress is reported per chunk and an operator cancel is checked between
+    chunks."""
+    start_stage(run, 'vlm', total=total)
     results: list[ChunkResult] = []
     stop: type[BaseException] | None = None
 
@@ -143,7 +147,7 @@ async def _label_all(
         # A bounded set of workers pulls chunks, so a million-crop sweep is never a million
         # tasks. A cancel or pause stops the taking of new chunks; chunks in flight finish.
         nonlocal stop
-        for chunk in chunks:
+        while True:
             if run.progress is not None:
                 if run.progress.cancelled:
                     stop = asyncio.CancelledError
@@ -151,12 +155,15 @@ async def _label_all(
                 if run.progress.paused:
                     stop = PauseRequestedError
                     return
-            results.append(await _label_chunk(run, ctx, chunk, meta))
+            chunk = await cursor.take(batch_size)
+            if not chunk:
+                return
+            results.append(await _label_chunk(ctx, chunk, meta))
             if run.progress is not None:
                 run.progress.advance(len(chunk))
 
     async with asyncio.TaskGroup() as group:
-        for _ in range(min(concurrency, max(1, len(ids)))):
+        for _ in range(min(concurrency, max(1, total))):
             group.create_task(worker())
     if stop is not None:
         raise stop
@@ -167,25 +174,6 @@ async def _label_all(
         sum(r.failed for r in results),
         sum(r.unreadable for r in results),
     )
-
-
-async def _remaining_unvalidated(run: Run) -> int:
-    embedding = await item_write_fields()
-    try:
-        cnt_resp = await run.opensearch.count(
-            index=items_index(),
-            body={
-                'query': unvalidated_count_query(
-                    embedding=embedding,
-                    class_id=run.class_id,
-                    cluster_uid=run.cluster_uid,
-                    item_filter=run.scope_filter,
-                )
-            },
-        )
-        return int(cnt_resp.get('count', 0))
-    except OpenSearchException:
-        return -1
 
 
 @dataclass(frozen=True)
@@ -199,7 +187,9 @@ class VlmStageResult:
 async def run_vlm_stage(
     run: Run,
     *,
-    unvalidated_ids: list[str],
+    cursor: SelectionCursor,
+    scope: FilterSql,
+    selected: int,
     batch_size: int,
     concurrency: int,
     context_args: dict[str, Any],
@@ -207,28 +197,26 @@ async def run_vlm_stage(
 ) -> VlmStageResult:
     ctx, meta = await _build_vlm_context(attributes=attributes, **context_args)
     labeled = await _label_all(
-        run, ctx, unvalidated_ids, batch_size=batch_size, concurrency=concurrency, meta=meta
+        run,
+        ctx,
+        cursor,
+        total=selected,
+        batch_size=batch_size,
+        concurrency=concurrency,
+        meta=meta,
     )
-    if (
-        unvalidated_ids
-        and ctx.class_names
-        and labeled.failed + labeled.unreadable >= len(unvalidated_ids)
-    ):
+    if cursor.taken and ctx.class_names and labeled.failed + labeled.unreadable >= cursor.taken:
         # Every selected crop failed: a "completed" run with predicted 0 would read as
         # "nothing to do". Fail closed with the counts.
         msg = (
             f'the VLM stage labeled nothing: {labeled.failed} request(s) failed and '
-            f'{labeled.unreadable} crop image(s) could not be read, of {len(unvalidated_ids)} '
+            f'{labeled.unreadable} crop image(s) could not be read, of {cursor.taken} '
             'selected. Check that the VLM endpoint is reachable and the source images are '
             'mounted in the worker.'
         )
         raise RuntimeError(msg)
-    try:
-        await run.opensearch.indices.refresh(index=items_index())
-    except OpenSearchException as exc:
-        logger.warning('pipeline_refresh_failed', error=str(exc))
     start_stage(run, 'finalize')
-    remaining = await _remaining_unvalidated(run)
+    remaining = await count_unvalidated_remaining(scope)
     # How often the synonym/fuzzy force-fit was skipped: low-confidence replies fall through
     # to ``vlm_unmatched`` with the raw label kept for downstream clustering.
     logger.info(

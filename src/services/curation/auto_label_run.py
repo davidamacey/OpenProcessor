@@ -22,9 +22,6 @@ from __future__ import annotations
 import uuid
 from typing import Any
 
-from opensearchpy.exceptions import OpenSearchException
-
-from src.config.curation_accessors import items_index
 from src.core.logging import get_logger
 from src.domain.item_filter import ItemFilter
 from src.services.curation.autolabel.embed_stage import run_embed_missing_stage
@@ -37,37 +34,21 @@ from src.services.curation.autolabel.run_params import (
 from src.services.curation.autolabel.run_state import Run, start_cancellable_stage
 from src.services.curation.autolabel.run_vlm import resolve_run_vlm
 from src.services.curation.autolabel.selection import (
+    SelectionCursor,
+    count_selected,
     count_unvalidated_remaining,
     explain_empty_vlm_selection,
     resolve_vlm_selection,
-    scroll_unvalidated,
+    scope_of,
     skipped_vlm_stage,
 )
 from src.services.curation.autolabel.vlm_stage import run_vlm_stage
-from src.services.curation.class_write_guard import CLASS_GUARD_SOURCE_FIELDS, ClassWriteGuard
-from src.services.embedding_spaces.readers import item_vector_field
 
 
 logger = get_logger(__name__)
 
-# Fields the VLM sweep reads per unvalidated item, besides the vector of the item space.
-# The class-state fields are the state the sweep decides on; the VLM
-# write lands only if it is unchanged at write time.
-VLM_SWEEP_SOURCE_FIELDS: tuple[str, ...] = (
-    'crop_id',
-    'image_path',
-    'bbox_norm',
-    *CLASS_GUARD_SOURCE_FIELDS,
-)
-
-
-def vlm_sweep_source_fields(vector_field: str) -> list[str]:
-    """What the VLM sweep reads per item: its fixed fields and the vector of the item space."""
-    return [*VLM_SWEEP_SOURCE_FIELDS, vector_field]
-
 
 async def _resolve_pack_pin(
-    opensearch: Any,
     prompt_pack: str | None,
     prompt_pack_revision: int | None,
     *,
@@ -81,7 +62,7 @@ async def _resolve_pack_pin(
     whatever is currently the latest saved revision, discarding the request's
     resolution (an explicit pin, or the active-pack-follow ``None`` revision).
     """
-    if opensearch is not None and prompt_pack_resolved:
+    if prompt_pack_resolved:
         # The auto-label worker runs in its own container, with a config-store snapshot
         # that starts empty and was refreshed nowhere on the job path: without this a
         # ``(name, revision)`` pin resolved at ``/start`` 404s here ("unknown prompt
@@ -91,7 +72,6 @@ async def _resolve_pack_pin(
         from src.services.config_store import get_config_store
 
         await get_config_store().ensure_fresh()
-    if prompt_pack_resolved:
         return prompt_pack, prompt_pack_revision, prompt_pack_omitted
     # A direct synchronous call (never ``prompt_pack_resolved``, even with an explicit
     # name): resolve and validate now. "Was ``prompt_pack`` omitted" is taken from the
@@ -124,10 +104,11 @@ async def _finish_without_vlm(run: Run, summary: dict[str, Any]) -> dict[str, An
     if run.progress is not None:
         run.progress.start_stage('vlm', total=0)
         run.progress.start_stage('finalize')
-    summary['unvalidated_remaining'] = await count_unvalidated_remaining(
-        run.opensearch, items_index(), run.class_id, run.cluster_uid, run.scope_filter
+    scope = await scope_of(
+        class_id=run.class_id, cluster_uid=run.cluster_uid, item_filter=run.scope_filter
     )
-    summary['after'] = await pipeline_health_snapshot(run.opensearch)
+    summary['unvalidated_remaining'] = await count_unvalidated_remaining(scope)
+    summary['after'] = await pipeline_health_snapshot()
     return summary
 
 
@@ -172,7 +153,6 @@ async def run_auto_label(
         # Refused even when this run has no VLM stage, as /start does.
         await resolve_run_vlm(vlm, pack=None, acknowledge_external=acknowledge_external)
     prompt_pack, prompt_pack_revision, prompt_pack_omitted = await _resolve_pack_pin(
-        opensearch,
         prompt_pack,
         prompt_pack_revision,
         prompt_pack_resolved=prompt_pack_resolved,
@@ -193,7 +173,7 @@ async def run_auto_label(
         'prompt_pack': prompt_pack,
         'prompt_pack_revision': prompt_pack_revision,
         # Snapshot counts at entry for a real before/after.
-        'baseline': await pipeline_health_snapshot(opensearch),
+        'baseline': await pipeline_health_snapshot(),
     }
     stages = summary['stages']
     if embed_missing:
@@ -203,42 +183,30 @@ async def run_auto_label(
         return await _finish_without_vlm(run, summary)
 
     # Selection (sweep vs cluster scope, VLM policy, caps): autolabel/selection.py.
-    guard = ClassWriteGuard('vlm_pipeline')
-    try:
-        selection = await resolve_vlm_selection(
-            opensearch,
-            class_id=class_id,
-            cluster_uid=scope_uid,
-            classifier_confidence_skip_vlm=classifier_confidence_skip_vlm,
-            item_filter=run.scope_filter,
-            max_vlm_crops=max_vlm_crops,
-            scope_override=vlm_scope,
-        )
-        unvalidated_ids = await scroll_unvalidated(
-            opensearch,
-            index=items_index(),
-            query=selection.query,
-            source_fields=vlm_sweep_source_fields(await item_vector_field()),
-            cap=selection.cap,
-            guard=guard,
-        )
-    except OpenSearchException as exc:
-        return {**summary, 'stages_error': f'fetch unvalidated failed: {exc}'}
-
-    stages['unvalidated_after_promote'] = len(unvalidated_ids)
-    if not unvalidated_ids:
+    selection = await resolve_vlm_selection(
+        class_id=class_id,
+        cluster_uid=scope_uid,
+        classifier_confidence_skip_vlm=classifier_confidence_skip_vlm,
+        item_filter=run.scope_filter,
+        max_vlm_crops=max_vlm_crops,
+        scope_override=vlm_scope,
+    )
+    selected = await count_selected(selection)
+    if selection.cap is not None:
+        selected = min(selected, selection.cap)
+    stages['unvalidated_after_promote'] = selected
+    if not selected or selection.where is None:
         stages['vlm'] = skipped_vlm_stage(
-            selection.empty_reason
-            or await explain_empty_vlm_selection(
-                opensearch, items_index(), class_id, scope_uid, run.scope_filter
-            )
+            selection.empty_reason or await explain_empty_vlm_selection(selection)
         )
         summary['final'] = {'unvalidated': 0, 'human_required': 0}
         return summary
 
     result = await run_vlm_stage(
         run,
-        unvalidated_ids=unvalidated_ids,
+        cursor=SelectionCursor(selection.where, selection.cap),
+        scope=selection.scope,
+        selected=selected,
         batch_size=vlm_batch_size,
         concurrency=vlm_concurrency,
         attributes=vlm_attributes,
@@ -256,7 +224,7 @@ async def run_auto_label(
     stages['vlm'] = result.stage
     summary['final'] = {'unvalidated': result.remaining, 'human_required': result.remaining}
     # The after-state and deltas, so the labeler can render "before/after" without re-querying.
-    summary['after'] = await pipeline_health_snapshot(opensearch)
+    summary['after'] = await pipeline_health_snapshot()
     baseline = summary.get('baseline') or {}
     after = summary['after']
     summary['delta'] = {

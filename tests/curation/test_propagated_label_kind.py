@@ -8,18 +8,17 @@ automatic VLM paths, and never put back into the residual clustering pool.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import Any, cast
 
 import pytest
-from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
 
-from curation.query_fakes import matches
 from src.clients.occ import is_locked_class
 from src.db.queries.cluster_pool import residual_pool_where
+from src.db.repos import vlm_work
 from src.db.repos.export_reads import exportable_clause
 from src.domain.history import find_undo_snapshot, restore_class_state
 from src.domain.ingest_class_sources import PROPAGATED_CLASS_SOURCE, confident_class_sources
-from src.services.curation.autolabel.selection import vlm_selection_query
 from src.services.curation.class_label import ItemLabel, class_label_fields, class_label_update
 from src.services.curation.class_sources import CLASS_SOURCE_ROLES, class_source_catalog
 from src.services.curation.class_write_guard import class_write_locked
@@ -110,22 +109,14 @@ def test_it_is_not_exportable_until_a_human_validates_it() -> None:
 
 
 def test_the_automatic_vlm_paths_do_not_relabel_it() -> None:
-    item = {
-        **_vlm_item(),
-        **class_label_update(_vlm_item(), _label()),
-        'confidence': 0.1,
-        'embedding_state': 'ready',
-    }
-    plain = {**item, 'class_source': 'unlabeled_proposal'}
-    sweep = vlm_selection_query(
-        embedding=DEFAULT_WRITE_FIELDS,
-        class_id=None,
-        cluster_uid=None,
-        classifier_confidence_skip_vlm=0.9,
-        now=None,
+    """The sweep's rule leaves out the propagated source (the page statement is tested on the
+    database); the worker's work list has the same rule (``test_vlm_work_selection_text``)."""
+    now = datetime(2026, 11, 21, tzinfo=UTC)
+    sweep = vlm_work.sweep_sql(
+        classifier_sources=['det_model'], skip_conf=0.9, combined_cutoff=now, retry_cutoff=now
     )
-    assert matches(plain, sweep), 'control: an unlabeled item is selected'
-    assert not matches(item, sweep)
+    assert 's.class_source IS DISTINCT FROM :al_propagated' in sweep.where
+    assert sweep.params['al_propagated'] == PROPAGATED_CLASS_SOURCE == 'assist_propagated'
 
 
 def test_the_catalog_lists_it_with_its_own_role() -> None:
