@@ -122,6 +122,46 @@ async def test_the_count_equals_the_manifest_rows_with_a_dismissed_and_an_exclud
 
 
 @pytest.mark.asyncio
+async def test_the_coverage_counts_match_the_items_and_leave_out_excluded_ones(world: Any) -> None:
+    pg, _ = world
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        project = new_project(conn)
+        seed_items(conn, project, 400)
+        conn.execute(
+            "UPDATE item_state SET class_source = 'detector' WHERE project_id = %s "
+            'AND NOT class_validated AND item_key %% 3 = 0',
+            (project,),
+        )
+        conn.execute(
+            'UPDATE item_state SET excluded = true WHERE project_id = %s AND item_key %% 11 = 0',
+            (project,),
+        )
+        conn.execute(
+            'UPDATE item_state SET holdout = true WHERE project_id = %s AND item_key %% 13 = 0',
+            (project,),
+        )
+        fill_item_summary(conn, project)
+    async with async_session_factory()() as session, project_tx(session, project):
+        got = await repo.coverage_per_class(session, project)
+    base = 'FROM item_state WHERE project_id = %s AND NOT excluded AND class_id = %s'
+    assert set(got) == set(range(5))
+    for class_id, counts in got.items():
+        args = (project, class_id)
+        assert counts.validated == _scalar(pg, f'SELECT count(*) {base} AND class_validated', *args)
+        assert counts.unchecked == _scalar(
+            pg, f'SELECT count(*) {base} AND NOT class_validated', *args
+        )
+        assert counts.detector_only == _scalar(
+            pg,
+            f"SELECT count(*) {base} AND NOT class_validated AND class_source = 'detector'",
+            *args,
+        )
+        assert counts.test == _scalar(pg, f'SELECT count(*) {base} AND holdout', *args)
+    assert sum(c.detector_only for c in got.values()) > 0
+    assert sum(c.test for c in got.values()) > 0
+
+
+@pytest.mark.asyncio
 async def test_validated_counts_per_class_match_the_items(world: Any) -> None:
     pg, project = world
     async with async_session_factory()() as session, project_tx(session, project):
@@ -180,6 +220,13 @@ async def test_the_cohort_count_is_a_limited_read_of_the_projects_items(world: A
     plan = _plan(pg, cohort.limit(10_001))
     assert 'Limit' in plan, plan
     assert 'Seq Scan on item_state' not in plan, plan
+
+
+def test_the_coverage_count_reads_the_summary_and_never_item_state(world: Any) -> None:
+    pg, project = world
+    plan = _plan(pg, repo.COVERAGE_SQL.bindparams(project=project, detector='detector'))
+    assert 'sum_items' in plan, plan
+    assert 'item_state' not in plan, plan
 
 
 def test_the_unlabeled_count_reads_indexes_and_never_scans_item_state(world: Any) -> None:

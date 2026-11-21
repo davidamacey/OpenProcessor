@@ -16,13 +16,16 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
-from src.config.curation_accessors import items_index
 from src.config.project_context import current_project_id
 from src.db.repos.dataset_exports import get_export
-from src.db.repos.export_counts import unlabeled_on_exportable
+from src.db.repos.export_counts import (
+    ClassCoverageCounts,
+    coverage_per_class,
+    unlabeled_on_exportable,
+)
 from src.db.repos.export_reads import last_item_change
+from src.db.repos.near_dup_holdout import holdout_total
 from src.db.session import async_session_factory, project_tx
-from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
 from src.schemas.curation.quality import (
     ClassCoverage,
     DatasetReadiness,
@@ -44,19 +47,13 @@ from src.services.training.preflight_checks import (
 
 
 if TYPE_CHECKING:
-    from opensearchpy import AsyncOpenSearch
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.clients.curation_opensearch import RegistryClassEntry
     from src.domain.list_totals import Total
 
-MAX_CLASSES = 5000
-"""Distinct classes one coverage count reads."""
 TOP_CLASSES = 10
 """Classes a check names."""
-
-_NOT_EXCLUDED = {'bool': {'must_not': [{'term': {'class_excluded': True}}]}}
-_VALIDATED = {'term': {'class_validated': True}}
 
 
 @dataclass(frozen=True)
@@ -282,61 +279,22 @@ def build_readiness(f: ReadinessFacts, *, now: datetime | None = None) -> Datase
     )
 
 
-def coverage_body() -> dict[str, Any]:
-    """One search: per class name, how many items are validated, detector-only, machine-set and
-    held out (items a person excluded are not counted)."""
-    unchecked = {'bool': {'must_not': [_VALIDATED]}}
-    return {
-        'size': 0,
-        'query': {
-            'bool': {
-                'filter': [{'exists': {'field': 'class_id'}}],
-                'must_not': [{'term': {'class_excluded': True}}],
-            }
-        },
-        'aggs': {
-            'by_class': {
-                'terms': {'field': 'class_name', 'size': MAX_CLASSES},
-                'aggs': {
-                    'validated': {'filter': _VALIDATED},
-                    'unchecked': {'filter': unchecked},
-                    'detector': {
-                        'filter': {
-                            'bool': {
-                                'filter': [{'term': {'class_source': DETECTOR_CLASS_SOURCE}}],
-                                'must_not': [_VALIDATED],
-                            }
-                        }
-                    },
-                    'test': {'filter': {'term': {'test_holdout': True}}},
-                },
-            }
-        },
-    }
-
-
 def coverage_rows(
-    response: dict[str, Any], classes: list[RegistryClassEntry]
+    counts: dict[int, ClassCoverageCounts], classes: list[RegistryClassEntry]
 ) -> tuple[list[ClassCoverage], dict[str, int]]:
     """A row per active whole-item class, zeros for a class with no items, and the registry id of
-    each."""
-    buckets = {
-        str(b['key']): b
-        for b in ((response.get('aggregations') or {}).get('by_class') or {}).get('buckets') or []
-    }
+    each. ``counts`` is by registry class id, as the record holds it."""
     rows: list[ClassCoverage] = []
     ids: dict[str, int] = {}
     for entry in item_classes(classes):
-        found = buckets.get(entry.class_name, {})
-        detector = int((found.get('detector') or {}).get('doc_count', 0))
-        unchecked = int((found.get('unchecked') or {}).get('doc_count', 0))
+        found = counts.get(entry.class_id, ClassCoverageCounts(0, 0, 0, 0))
         rows.append(
             ClassCoverage(
                 class_name=entry.class_name,
-                validated=int((found.get('validated') or {}).get('doc_count', 0)),
-                machine_only=max(0, unchecked - detector),
-                detector_only=detector,
-                test=int((found.get('test') or {}).get('doc_count', 0)),
+                validated=found.validated,
+                machine_only=max(0, found.unchecked - found.detector_only),
+                detector_only=found.detector_only,
+                test=found.test,
             )
         )
         ids[entry.class_name] = entry.class_id
@@ -377,24 +335,22 @@ async def _export_state(session: AsyncSession, project_id: uuid.UUID) -> tuple[s
 
 
 async def gather_facts(
-    opensearch: AsyncOpenSearch, classes: list[RegistryClassEntry], near_dup_stale: list[str]
+    classes: list[RegistryClassEntry], near_dup_stale: list[str]
 ) -> ReadinessFacts:
     """Read every fact. ``near_dup_stale`` comes from PostgreSQL, so the route reads it."""
-    response = await opensearch.search(index=items_index(), body=coverage_body())
-    coverage, ids = coverage_rows(response, classes)
-    held = await opensearch.count(
-        index=items_index(),
-        body={'query': {'bool': {'filter': [{'term': {'test_holdout': True}}]}}},
-    )
+    project_id = current_project_id()
     async with async_session_factory()() as session:
+        async with project_tx(session, project_id):
+            counts = await coverage_per_class(session, project_id)
+            held = await holdout_total(session, project_id)
+        coverage, ids = coverage_rows(counts, classes)
         audit = await load_report(session)
-        project_id = current_project_id()
         export = await _export_state(session, project_id)
         unlabeled = await _unlabeled_on_exportable(session, project_id)
     return ReadinessFacts(
         coverage=coverage,
         class_ids=ids,
-        holdout_items=int(held['count']),
+        holdout_items=held,
         audit=audit,
         near_dup_stale=near_dup_stale,
         unlabeled_on_exportable=unlabeled.n,
@@ -404,10 +360,8 @@ async def gather_facts(
 
 
 __all__ = [
-    'MAX_CLASSES',
     'ReadinessFacts',
     'build_readiness',
-    'coverage_body',
     'coverage_rows',
     'gather_facts',
 ]

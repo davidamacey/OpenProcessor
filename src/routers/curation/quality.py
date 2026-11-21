@@ -8,16 +8,14 @@ from __future__ import annotations
 
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
-from src.routers.curation._common import OpenSearchDep, RegistryDep, router
+from src.routers.curation._common import RegistryDep, router
 from src.schemas.curation.quality import DatasetReadiness
 from src.services.curation.dataset_readiness import build_readiness, gather_facts
 from src.services.near_duplicates.status import status as near_dup_status
 
 
 @router.get('/quality/readiness', response_model=DatasetReadiness)
-async def quality_readiness(
-    opensearch: OpenSearchDep, registry: RegistryDep, session: DbSessionDep
-) -> DatasetReadiness:
+async def quality_readiness(registry: RegistryDep, session: DbSessionDep) -> DatasetReadiness:
     """Is the dataset ready to train on? A `verdict` (`ready`, `warn`, `blocked`), one entry in
     `checks` per question (class minimums, the frozen test set, machine labels nobody has
     checked, the accuracy audit, near-duplicate groups, unlabelled objects on exportable photos,
@@ -28,4 +26,4 @@ async def quality_readiness(
     near = await near_dup_status(session, current_project_id())
     stale = [f'{lvl.level}: {reason}' for lvl in near.levels for reason in lvl.stale_reasons]
     doc = await registry.snapshot()
-    return build_readiness(await gather_facts(opensearch, list(doc.classes), stale))
+    return build_readiness(await gather_facts(list(doc.classes), stale))

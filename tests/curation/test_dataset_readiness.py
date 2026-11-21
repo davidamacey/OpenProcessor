@@ -16,9 +16,8 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from curation.query_fakes import QueryFakeOpenSearch
-from src.config.curation_accessors import items_index
 from src.db.repos.dataset_exports import ExportRecord
+from src.db.repos.export_counts import ClassCoverageCounts
 from src.schemas.curation.quality import ClassCoverage
 from src.services.curation import dataset_readiness as dr
 from src.services.curation.dataset_readiness import ReadinessFacts, build_readiness
@@ -321,36 +320,14 @@ class _Entry:
     group: str | None = None
 
 
-def _population() -> dict[str, dict[str, Any]]:
-    def doc(crop_id: str, name: str, **kw: Any) -> dict[str, Any]:
-        return {
-            'crop_id': crop_id,
-            'class_id': 1,
-            'class_name': name,
-            'class_validated': False,
-            'class_source': 'vlm',
-            **kw,
-        }
-
-    docs = [
-        doc('a', 'car', class_validated=True, class_source='human'),
-        doc('b', 'car', class_validated=True, class_source='human', test_holdout=True),
-        doc('c', 'car', class_source='detector'),
-        doc('d', 'car', class_source='vlm'),
-        doc('e', 'person', class_source='detector'),
-        doc('x', 'car', class_excluded=True),
-        doc('y', 'bus'),  # a class the registry no longer serves
-    ]
-    return {d['crop_id']: d for d in docs}
-
-
-def test_coverage_counts_each_active_class_and_leaves_out_excluded_items() -> None:
-    fake = QueryFakeOpenSearch({items_index(): _population()})
-    import asyncio
-
+def test_coverage_rows_name_each_active_class_with_zeros_for_one_without_items() -> None:
+    counts = {
+        1: ClassCoverageCounts(validated=2, unchecked=2, detector_only=1, test=1),
+        2: ClassCoverageCounts(validated=0, unchecked=1, detector_only=1, test=0),
+        9: ClassCoverageCounts(validated=5, unchecked=0, detector_only=0, test=0),
+    }
     classes = cast('Any', [_Entry(1, 'car'), _Entry(2, 'person'), _Entry(3, 'truck')])
-    response = asyncio.run(fake.search(index=items_index(), body=dr.coverage_body()))
-    rows, ids = dr.coverage_rows(response, classes)
+    rows, ids = dr.coverage_rows(counts, classes)
     assert ids == {'car': 1, 'person': 2, 'truck': 3}
     by_name = {r.class_name: r for r in rows}
     assert (
@@ -368,12 +345,7 @@ def test_the_route_serves_the_checklist(monkeypatch: pytest.MonkeyPatch) -> None
     from _curation_app import mount_curation_routers
 
     from src.core.db_session import get_db
-    from src.routers.curation import (
-        _common,
-        _raw_opensearch_dep,
-        quality,
-        router as curation_router,
-    )
+    from src.routers.curation import _common, quality, router as curation_router
 
     async def facts(*_a: Any, **_kw: Any) -> ReadinessFacts:
         return _facts(near_dup_stale=['image: no_run'])
@@ -394,7 +366,6 @@ def test_the_route_serves_the_checklist(monkeypatch: pytest.MonkeyPatch) -> None
     monkeypatch.setattr(quality, 'current_project_id', lambda: 'p')
     app = FastAPI()
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: object()
     app.dependency_overrides[_common._registry_dep] = lambda: _Snapshot()
     app.dependency_overrides[get_db] = no_database
     resp = TestClient(app).get('/curation/projects/default/quality/readiness')

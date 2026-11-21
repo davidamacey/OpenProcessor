@@ -20,3 +20,4 @@ tests/curation/test_train_preflight_class_counts.py::test_preflight_blocks_with_
 tests/curation/test_preflight_fail_closed.py::test_pending_ingest_is_unknown_when_it_cannot_be_counted	gone: the backlog is a database read of sum_region_now; a failure is a 503, never an unknown count
 tests/curation/test_export_readiness_served.py::test_export_service_refuses_with_the_same_reason_and_query	python: tests/curation/test_export_readiness_served.py::test_export_service_refuses_with_the_same_reason
 tests/curation/test_preflight_fail_closed.py::test_an_uncountable_backlog_warns_instead_of_claiming_idle	gone: the backlog count is exact (sum_region_now) and a failure is a 503; ingest_idle_check no longer takes None (ruling 7c)
+tests/curation/test_dataset_readiness.py::test_coverage_counts_each_active_class_and_leaves_out_excluded_items	python: tests/curation/test_dataset_readiness.py::test_coverage_rows_name_each_active_class_with_zeros_for_one_without_items

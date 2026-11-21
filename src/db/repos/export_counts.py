@@ -8,13 +8,14 @@ about what is exportable: the count is the cohort's rows up to the guard's cap, 
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, NamedTuple
 
 from sqlalchemy import text
 
 from src.config.region_state import RegionStatus
 from src.db.queries.item_filter import set_fields
 from src.db.repos.export_reads import count_export_cohort, export_cohort, exportable_clause
+from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
 from src.domain.list_totals import TOTAL_CAP, Total
 
 
@@ -36,6 +37,15 @@ PER_CLASS_SQL = text(
     'SELECT class_id, holdout, sum(n)::bigint FROM sum_items_now '
     'WHERE project_id = :project AND class_validated AND NOT excluded '
     'AND class_id = ANY(CAST(:class_ids AS integer[])) GROUP BY class_id, holdout'
+)
+COVERAGE_SQL = text(
+    'SELECT class_id, '
+    'coalesce(sum(n) FILTER (WHERE class_validated), 0)::bigint, '
+    'coalesce(sum(n) FILTER (WHERE NOT class_validated), 0)::bigint, '
+    'coalesce(sum(n) FILTER (WHERE NOT class_validated AND class_source = :detector), 0)::bigint, '
+    'coalesce(sum(n) FILTER (WHERE holdout), 0)::bigint '
+    'FROM sum_items_now WHERE project_id = :project AND NOT excluded AND class_id >= 0 '
+    'GROUP BY class_id'
 )
 PENDING_REGION_SQL = text(
     'SELECT coalesce(sum(n), 0)::bigint FROM sum_region_now '
@@ -106,6 +116,30 @@ async def validated_counts_per_class(
     return validated, test
 
 
+class ClassCoverageCounts(NamedTuple):
+    """Items of one class (not excluded) by how far a person has checked them."""
+
+    validated: int
+    unchecked: int
+    detector_only: int
+    """Unchecked items only the detector named."""
+    test: int
+
+
+async def coverage_per_class(
+    session: AsyncSession, project_id: uuid.UUID
+) -> dict[int, ClassCoverageCounts]:
+    """``{class_id: counts}`` for every class that holds an item a person has not excluded, from the
+    summary (``sum_items_now``, its primary-key range): one read however many items there are."""
+    rows = await session.execute(
+        COVERAGE_SQL, {'project': project_id, 'detector': DETECTOR_CLASS_SOURCE}
+    )
+    return {
+        int(class_id): ClassCoverageCounts(int(v), int(u), int(d), int(t))
+        for class_id, v, u, d, t in rows
+    }
+
+
 async def pending_region_items(session: AsyncSession, project_id: uuid.UUID) -> int:
     """Items that still await region detection or verification (exact: the summary)."""
     params = {'project': project_id, 'statuses': PENDING_STATUSES}
@@ -122,7 +156,9 @@ async def unlabeled_on_exportable(
 
 
 __all__ = [
+    'ClassCoverageCounts',
     'count_exportable',
+    'coverage_per_class',
     'pending_region_items',
     'unlabeled_on_exportable',
     'validated_counts_per_class',
