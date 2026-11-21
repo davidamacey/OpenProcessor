@@ -92,6 +92,16 @@ describe('ClusterGridCard quality fields', () => {
     expect(un.className).toContain('chip-info');
   });
 
+  it('shows an uncounted review queue as unknown, never as 0', () => {
+    const un = q(
+      render({ needs_review_count: null, flags: [], validation_state: 'complete' }),
+      'cluster-status',
+    )!;
+    expect(un.textContent?.trim()).toBe('— to review');
+    expect(un.textContent).not.toContain('0');
+    expect(un.className).toContain('chip-info');
+  });
+
   it('keeps agreement and detector confidence in the hover text, not on the card', () => {
     const root = render({ detector_conf_mean: 0.814, validated_count: 4 });
     const btn = root.querySelector('button')!;

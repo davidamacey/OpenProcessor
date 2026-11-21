@@ -118,6 +118,14 @@ def test_each_sort_orders_the_fixture(sort: str, expected: list[int]) -> None:
     assert _ids(cc.sort_cards(list(reversed(cards)), sort)) == expected
 
 
+def test_a_card_with_no_review_count_is_unknown_to_the_filter_and_sorts_last() -> None:
+    """An uncounted queue is neither "to review" nor "nothing to review", and never ranks as 0."""
+    cards = [*_fixture(), _card(5, needs_review_count=None)]
+    assert 5 not in _ids(cc.filter_cards(cards, cc.ClusterListParams(needs_review=True)))
+    assert 5 not in _ids(cc.filter_cards(cards, cc.ClusterListParams(needs_review=False)))
+    assert _ids(cc.sort_cards(cards, 'needs_review_desc'))[-1] == 5
+
+
 def test_every_served_sort_option_is_implemented() -> None:
     ids = [o[0] for o in cc.SORT_OPTIONS]
     assert len(set(ids)) == len(ids)

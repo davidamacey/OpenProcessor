@@ -269,10 +269,11 @@ export interface Cluster {
   /** Mean detector confidence over the members that have one. */
   detector_conf_mean?: number | null;
   validation_state?: ValidationState;
-  /** Members each review tab would show for this cluster, by tab id. */
+  /** Members each review tab would show for this cluster, by tab id. A tab the store has not
+   *  counted for this cluster is absent, never 0. */
   review_counts?: Record<string, number>;
-  /** `review_counts.all`: the review queue size for this cluster. */
-  needs_review_count?: number;
+  /** `review_counts.all`: the review queue size for this cluster; null when it is not counted. */
+  needs_review_count?: number | null;
   /** Quality flag ids; labels and descriptions are the response's
    *  `flag_vocabulary`. */
   flags?: string[];

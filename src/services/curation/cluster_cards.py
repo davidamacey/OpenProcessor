@@ -191,13 +191,13 @@ def bucket_to_card(bucket: dict[str, Any]) -> ClusterCard:
         'detector_conf_mean': bucket.get('detector_conf', {}).get('value'),
         'validation_state': state,
         'review_counts': review_counts,
-        'needs_review_count': review_counts['all'],
+        'needs_review_count': review_counts.get('all'),
         'flags': card_flags(
             size=size,
             detector_top_share=det_share,
             label_agreement=label_agreement,
             labelled_count=labelled_total,
-            needs_review_count=review_counts['all'],
+            needs_review_count=review_counts.get('all'),
             validation_state=state,
         ),
     }
@@ -255,7 +255,10 @@ def filter_cards(cards: list[ClusterCard], params: ClusterListParams) -> list[Cl
             and (not wanted_flags or bool(wanted_flags & set(card['flags'])))
             and (
                 params.needs_review is None
-                or (card['needs_review_count'] > 0) is params.needs_review
+                or (
+                    card['needs_review_count'] is not None
+                    and (card['needs_review_count'] > 0) is params.needs_review
+                )
             )
         )
 

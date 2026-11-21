@@ -55,7 +55,7 @@ type RawCluster = {
   detector_conf_mean?: number | null;
   validation_state?: ValidationState;
   review_counts?: Record<string, number>;
-  needs_review_count?: number;
+  needs_review_count?: number | null;
   flags?: string[];
 };
 
@@ -112,7 +112,7 @@ function _rawClusterToCluster(c: RawCluster): Cluster {
     detector_conf_mean: c.detector_conf_mean ?? null,
     validation_state: c.validation_state,
     review_counts: c.review_counts ?? {},
-    needs_review_count: c.needs_review_count ?? 0,
+    needs_review_count: c.needs_review_count ?? null,
     flags: c.flags ?? [],
   };
 }

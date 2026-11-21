@@ -74,10 +74,21 @@ class ClusterCard(TypedDict):
     validation_state: Literal['none', 'partial', 'complete']
     review_counts: Annotated[
         dict[str, int],
-        Field(description='Members each review tab would show for this cluster, by tab id.'),
+        Field(
+            description=(
+                'Members each review tab would show for this cluster, by tab id. A tab the store '
+                'has not counted for this cluster is left out, never 0.'
+            )
+        ),
     ]
     needs_review_count: Annotated[
-        int, Field(description="review_counts['all']: the review queue sort key.")
+        int | None,
+        Field(
+            description=(
+                "review_counts['all']: the review queue sort key; null when that tab is not "
+                'counted for this cluster (unknown, never 0).'
+            )
+        ),
     ]
     flags: Annotated[list[str], Field(description='Quality flag codes, see flag_vocabulary.')]
 

@@ -5927,9 +5927,16 @@
             "type": "integer"
           },
           "needs_review_count": {
-            "description": "review_counts['all']: the review queue sort key.",
-            "title": "Needs Review Count",
-            "type": "integer"
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "review_counts['all']: the review queue sort key; null when that tab is not counted for this cluster (unknown, never 0).",
+            "title": "Needs Review Count"
           },
           "representatives": {
             "items": {
@@ -5942,7 +5949,7 @@
             "additionalProperties": {
               "type": "integer"
             },
-            "description": "Members each review tab would show for this cluster, by tab id.",
+            "description": "Members each review tab would show for this cluster, by tab id. A tab the store has not counted for this cluster is left out, never 0.",
             "title": "Review Counts",
             "type": "object"
           },

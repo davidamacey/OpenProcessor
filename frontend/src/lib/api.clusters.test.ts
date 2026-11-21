@@ -156,7 +156,7 @@ describe('getClusters card mapping', () => {
     expect(res.items[1]).toMatchObject({
       detector_top_class: null,
       review_counts: {},
-      needs_review_count: 0,
+      needs_review_count: null,
       flags: [],
     });
   });
