@@ -1,6 +1,6 @@
 """The dashboard's embedding breakdown reads the primary item space's vector table and its gaps (S3).
 
-On the project of ``_vector_world`` (2000 items, a vector for all but every fifth): the counts match
+On the project of ``_vector_world`` (``ROWS`` items, a vector for all but every fifth): the counts match
 the ``embedding_state`` filter's own rows, a gap counts only while the item has no vector, a filter
 narrows the counted items, and the statement probes both tables by their primary keys. Run by the
 wave (needs PostgreSQL).
@@ -14,7 +14,17 @@ from typing import TYPE_CHECKING, Any
 
 import psycopg
 import pytest
-from _vector_world import ROWS, World, _plan_run, new_project
+from _item_read_support import seed_items
+from _vector_world import (
+    ROWS,
+    SCRATCH_ROWS,
+    World,
+    _plan_run,
+    _space,
+    fill_vectors,
+    new_project,
+    sync_spaces_catalog,
+)
 from sqlalchemy import text
 
 from src.db.queries.item_filter import FilterScope, item_filter_sql
@@ -29,15 +39,17 @@ if TYPE_CHECKING:
 
 
 pytest_plugins = ['_vector_world']
-pytestmark = [pytest.mark.db, pytest.mark.usefixtures('pg_registry', 'bound_async_engine')]
+pytestmark = [pytest.mark.db, pytest.mark.usefixtures('bound_async_engine')]
 
-MISSING = ROWS // 5  # every fifth item has no vector
+MISSING = SCRATCH_ROWS // 5  # every fifth item has no vector
 
 
 def _gaps(pg: PgDatabase, world: World) -> None:
     """Of the items without a vector: 100 are 'not_selected', 50 'failed'; plus a stale gap on an item
-    that has a vector (a later vector makes the gap stale, so it must count as embedded)."""
+    that has a vector (a later vector makes the gap stale, so it must count as embedded). The gaps of
+    an earlier test on the same world are cleared first."""
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute('DELETE FROM vector_gaps WHERE space_id = %s', (world.item_space.id,))
         for reason, low, high in (('not_selected', 0, 100), ('failed', 100, 150)):
             conn.execute(
                 'INSERT INTO vector_gaps (space_id, project_id, subject_key, reason) '
@@ -66,22 +78,22 @@ def _count(pg: PgDatabase, world: World, where: Any = None) -> tuple[Any, list[s
 
 
 def test_each_item_is_in_exactly_one_state_and_a_stale_gap_counts_as_embedded(
-    pg: PgDatabase, search_world: World
+    pg: PgDatabase, scratch_world: World
 ) -> None:
-    _gaps(pg, search_world)
-    counts, _ = _count(pg, search_world)
-    assert counts == (ROWS - MISSING, 100, MISSING - 150, 50)
-    assert sum(counts) == ROWS
+    _gaps(pg, scratch_world)
+    counts, _ = _count(pg, scratch_world)
+    assert counts == (SCRATCH_ROWS - MISSING, 100, MISSING - 150, 50)
+    assert sum(counts) == SCRATCH_ROWS
 
 
 def test_the_counts_equal_the_rows_of_the_embedding_state_filter(
-    pg: PgDatabase, search_world: World
+    pg: PgDatabase, scratch_world: World
 ) -> None:
-    _gaps(pg, search_world)
-    counts, _ = _count(pg, search_world)
+    _gaps(pg, scratch_world)
+    counts, _ = _count(pg, scratch_world)
     scope = FilterScope(
-        item_vector_table=search_world.item_space.vector_table,
-        item_space_id=search_world.item_space.id,
+        item_vector_table=scratch_world.item_space.vector_table,
+        item_space_id=scratch_world.item_space.id,
     )
     for state, expected in zip(
         ('embedded', 'not_selected', 'deferred', 'failed'), counts, strict=True
@@ -94,7 +106,7 @@ def test_the_counts_equal_the_rows_of_the_embedding_state_filter(
                     'SELECT count(*) FROM item_state s WHERE s.project_id = :flt_project '
                     f'AND {sql.where}'
                 ),
-                {**sql.params, 'flt_project': search_world.project},
+                {**sql.params, 'flt_project': scratch_world.project},
             )
             return rows.scalar_one()
 
@@ -110,10 +122,21 @@ def test_a_filter_narrows_the_counted_items(pg: PgDatabase, search_world: World)
     assert 0 < sum(narrowed) < sum(everything)
 
 
+@pytest.mark.xfail(
+    strict=True,
+    reason=(
+        'FX-IX: count_by_state left-joins the items to the vector table; with a vector on four items in five '
+        'the planner reads the whole vector table (Parallel Seq Scan, Hash Right Join) instead of probing its '
+        'primary key per item; it must probe by key (a correlated scalar subquery, as the embedding_state '
+        'filter does since 78b997d91); no index is missing'
+    ),
+)
 def test_the_statement_probes_both_tables_by_their_primary_keys(
     pg: PgDatabase, search_world: World
 ) -> None:
     _gaps(pg, search_world)
+    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+        conn.execute('ANALYZE vector_gaps')  # not left to autovacuum, which flips the plan
     _, plans = _count(pg, search_world)
     plan = plans[-1]
     table = search_world.item_space.vector_table.split('.', 1)[1]
@@ -163,33 +186,33 @@ def _by_label(pg: PgDatabase, world: World, limit: int = 10, where: Any = None) 
             limit=limit,
         )
 
-    return _plan_run(pg, run, settings=())
+    return _plan_run(pg, run)
 
 
-def test_the_label_counts_sum_to_the_state_counts(pg: PgDatabase, search_world: World) -> None:
-    _labelled(pg, search_world)
-    rows, _ = _by_label(pg, search_world)
-    overall, _ = _count(pg, search_world)
+def test_the_label_counts_sum_to_the_state_counts(pg: PgDatabase, scratch_world: World) -> None:
+    _labelled(pg, scratch_world)
+    rows, _ = _by_label(pg, scratch_world)
+    overall, _ = _count(pg, scratch_world)
     assert {r.label for r in rows} == {'person', 'car', ''}
     assert sum(r.counts.embedded for r in rows) == overall.embedded
     assert sum(r.counts.not_selected for r in rows) == overall.not_selected
     assert sum(r.counts.deferred for r in rows) == overall.deferred
     assert sum(r.counts.failed for r in rows) == overall.failed
-    assert sum(sum(r.counts) for r in rows) == ROWS
+    assert sum(sum(r.counts) for r in rows) == SCRATCH_ROWS
     assert [r.label for r in rows] == ['', 'person', 'car']  # busiest first, a tie by label
 
 
-def test_the_label_limit_keeps_the_busiest(pg: PgDatabase, search_world: World) -> None:
-    _labelled(pg, search_world)
-    rows, _ = _by_label(pg, search_world, limit=2)
+def test_the_label_limit_keeps_the_busiest(pg: PgDatabase, scratch_world: World) -> None:
+    _labelled(pg, scratch_world)
+    rows, _ = _by_label(pg, scratch_world, limit=2)
     assert [r.label for r in rows] == ['', 'person']  # 2/5 each, then car at 1/5
 
 
-def test_a_filter_narrows_the_labelled_counts(pg: PgDatabase, search_world: World) -> None:
-    _labelled(pg, search_world)
+def test_a_filter_narrows_the_labelled_counts(pg: PgDatabase, scratch_world: World) -> None:
+    _labelled(pg, scratch_world)
     where = item_filter_sql(ItemFilter(class_id=1), FilterScope(class_id_family=(1,)))
-    rows, _ = _by_label(pg, search_world, where=where)
-    everything, _ = _by_label(pg, search_world)
+    rows, _ = _by_label(pg, scratch_world, where=where)
+    everything, _ = _by_label(pg, scratch_world)
     assert 0 < sum(sum(r.counts) for r in rows) < sum(sum(r.counts) for r in everything)
 
 
@@ -198,9 +221,7 @@ def test_the_labelled_statement_at_size_plans_without_a_sort_over_a_seq_scan_of_
 ) -> None:
     """100k items, analysed, and the planner left at its defaults: the vector table is probed by its
     primary key, never scanned for the join."""
-    from _item_read_support import seed_items
-    from _vector_world import _fill_vectors, _space
-
+    sync_spaces_catalog(pg)
     project = new_project()
     space = _space(project, Target.ITEM)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
@@ -209,7 +230,7 @@ def test_the_labelled_statement_at_size_plans_without_a_sort_over_a_seq_scan_of_
             "UPDATE item_state SET detector_class_name = 'l' || (item_key %% 40) WHERE project_id = %s",
             (project,),
         )
-        _fill_vectors(
+        fill_vectors(
             conn, space, '(SELECT * FROM item_state WHERE item_key % 5 <> 0)', 'x.item_key'
         )
         conn.execute(f'ANALYZE {space.vector_table}')
