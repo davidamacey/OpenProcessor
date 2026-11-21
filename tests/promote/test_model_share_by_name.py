@@ -63,7 +63,7 @@ async def test_the_consumer_maps_the_model_classes_by_name_not_by_position(pg, j
         ]
     )
 
-    mapping = await model_class_mapping('maporig__det', registry, project='mapuser')
+    mapping = await model_class_mapping('maporig__det', registry.classes, project='mapuser')
 
     by_name = {e.model_name: (e.class_id, e.match) for e in mapping.entries}
     assert by_name == {

@@ -99,7 +99,7 @@ from src.services.near_duplicates.collapse import collapse_near_duplicates as co
 if TYPE_CHECKING:
     from pathlib import Path
 
-    from src.clients.curation_opensearch import ClassRegistryFile
+    from src.services.classes.registry import RegistryDoc
     from src.services.curation.export_source import ExportSource
 
 
@@ -352,7 +352,7 @@ class SingleClassExportService:
     def _exports_key(self, *parts: str) -> str:
         return exports_key(self.profile.name, *parts)
 
-    def _resolve_class_names(self, registry: ClassRegistryFile) -> list[str]:
+    def _resolve_class_names(self, registry: RegistryDoc) -> list[str]:
         """Dataset class names, ordered to match the dense label ids."""
         if self.profile.box_source == 'region':
             return [self.profile.region_class_name]

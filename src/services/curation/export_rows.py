@@ -21,7 +21,7 @@ from src.services.curation.export_support import (
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
-    from src.clients.curation_opensearch import ClassRegistryFile
+    from src.services.classes.registry import RegistryDoc
 
 
 def manifest_to_rows(
@@ -62,7 +62,7 @@ def manifest_to_rows(
 
 
 def to_dense_ids(
-    rows: list[_ExportRow], registry_file: ClassRegistryFile
+    rows: list[_ExportRow], registry_file: RegistryDoc
 ) -> tuple[list[_ExportRow], dict[int, int], dict[str, int]]:
     """Renumber rows to dense export ids; refuses when no row has a registered class.
 
@@ -84,7 +84,7 @@ def to_dense_ids(
     return rows, id_map, dropped_unregistered
 
 
-def dense_class_names(registry_file: ClassRegistryFile, id_map: dict[int, int]) -> list[str]:
+def dense_class_names(registry_file: RegistryDoc, id_map: dict[int, int]) -> list[str]:
     name_by_registry_id = {c.class_id: c.class_name for c in registry_file.classes}
     names: list[str] = [''] * len(id_map)
     for registry_id, dense_id in id_map.items():

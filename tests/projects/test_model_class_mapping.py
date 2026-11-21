@@ -86,7 +86,7 @@ async def test_model_class_mapping_exact_case_insensitive_and_none(
     )
     registry = _registry((2, 'car'), (7, 'truck'), (9, 'bus'))
 
-    mapping = await model_class_mapping('cars__det_v3', registry, project='wheels')
+    mapping = await model_class_mapping('cars__det_v3', registry.classes, project='wheels')
 
     by_id = {e.model_id: e for e in mapping.entries}
     assert by_id[0].class_id == 2
@@ -110,6 +110,6 @@ async def test_a_renamed_class_is_unmapped_even_in_its_own_project(
     model_registry_fake.promote('cars__det_v3', owner='cars', labels=['sedan'])
     registry = _registry((0, 'sedan_renamed'))
 
-    mapping = await model_class_mapping('cars__det_v3', registry, project='cars')
+    mapping = await model_class_mapping('cars__det_v3', registry.classes, project='cars')
     assert mapping.unmapped == ('sedan',)
     assert mapping.not_covered == ('sedan_renamed',)

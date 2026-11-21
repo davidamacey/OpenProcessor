@@ -50,8 +50,8 @@ from src.services.training.preflight_checks import (
 if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    from src.clients.curation_opensearch import RegistryClassEntry
     from src.domain.list_totals import Total
+    from src.services.classes.registry import RegistryClassEntry
 
 TOP_CLASSES = 10
 """Classes a check names."""

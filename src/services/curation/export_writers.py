@@ -35,8 +35,8 @@ if TYPE_CHECKING:
     from collections.abc import Iterable, Sequence
     from pathlib import Path
 
-    from src.clients.curation_opensearch import ClassRegistryFile
     from src.config import CurationConfig
+    from src.services.classes.registry import RegistryDoc
     from src.services.curation.export_images import _ExportImage
 
 
@@ -107,7 +107,7 @@ def write_class_registry(
     names: list[str],
     *,
     profile: SingleClassExportProfile,
-    registry: ClassRegistryFile,
+    registry: RegistryDoc,
 ) -> None:
     """Freeze the vocabulary + dense-id map next to the dataset.
 
@@ -131,7 +131,7 @@ def write_class_registry(
 
 
 def class_entries(
-    profile: SingleClassExportProfile, registry: ClassRegistryFile, names: list[str]
+    profile: SingleClassExportProfile, registry: RegistryDoc, names: list[str]
 ) -> list[dict[str, Any]]:
     """``class_registry.json``'s ``classes``: the dataset's classes, or --
     in region mode, where the one dataset class is the region itself -- the
@@ -252,7 +252,7 @@ def write_label_stats(export_dir: Path, names: list[str], per_class: dict[int, S
 
 def write_registry_snapshot(
     export_dir: Path,
-    registry_file: ClassRegistryFile,
+    registry_file: RegistryDoc,
     id_map: dict[int, int],
     *,
     exported_at: str,
