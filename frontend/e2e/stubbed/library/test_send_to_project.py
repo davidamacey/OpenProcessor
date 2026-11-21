@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import re
 
+from collections_stub import PORTUGAL_ID, serve_collections
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
@@ -205,3 +206,17 @@ def test_at_430_the_dialog_fits_and_send_is_reachable(stub, page, app_url):
     box = apply.bounding_box()
     assert box['x'] >= 0 and box['x'] + box['width'] <= 430 and box['height'] >= 40
     assert page.evaluate('document.documentElement.scrollWidth') <= 430
+
+
+def test_an_album_list_sends_its_own_selection_with_its_filter(stub, page, app_url):
+    """Every list screen shares the Photos list, so the bar's Send reaches an album's photos too."""
+    serve_collections(stub)
+    serve_sends(stub)
+    page.set_viewport_size(DESKTOP)
+    page.goto(f'{app_url}{LIBRARY_URL}/albums/{PORTUGAL_ID}')
+    page.get_by_test_id('photo-tile').first.wait_for(timeout=ACTION_TIMEOUT_MS)
+    _select_month(page)
+    dialog = _open_dialog(page)
+    expect(dialog.get_by_test_id('send-counts')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    dry = _sends(stub)[-1][2]
+    assert dry['selection']['buckets'] and dry['selection']['filter']['album'] == PORTUGAL_ID
