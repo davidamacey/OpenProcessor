@@ -181,7 +181,6 @@ export function loopDeps(over: Partial<AssistLoopDeps> = {}): AssistLoopDeps {
       matched: 267,
       restored: 260,
       kept_changed: 7,
-      conflicts: 0,
     }),
     debounceMs: 0,
     pollMs: 5,

@@ -218,7 +218,6 @@ export interface LoopRollbackResponse {
   matched: number;
   restored: number;
   kept_changed: number;
-  conflicts: number;
 }
 
 /** The worker owns the loop (or is stopping it) in these: poll until it leaves them. */

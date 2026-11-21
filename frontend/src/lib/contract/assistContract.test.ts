@@ -222,17 +222,8 @@ const CASES: [string, string[]][] = [
       skipped_locked: true,
       updated: true,
       updated_ids: true,
-      conflicts: true,
-      failed: true,
       scope_now: true,
     } satisfies Record<keyof T.AssistApplyResponse, true>),
-  ],
-  [
-    'ApplyConflict',
-    keys({ crop_id: true, current_source: true } satisfies Record<
-      keyof T.AssistApplyConflict,
-      true
-    >),
   ],
   ['AssistRunList', keys({ runs: true } satisfies Record<keyof T.AssistRunList, true>)],
   [
