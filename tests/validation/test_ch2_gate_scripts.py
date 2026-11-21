@@ -128,3 +128,38 @@ def test_the_gate_script_needs_a_project_and_knows_its_parts() -> None:
     assert 'one of seed rebuild load plans schema' in bad.stderr
     assert _gate('--project', 'p', '--only', 'seed').returncode == 2  # no --rows
     assert _gate('--help').returncode == 0
+
+
+class _FakeConn:
+    """Answers the digest's queries from canned rows and records the statements."""
+
+    def __init__(self, tables: list[str]) -> None:
+        self.tables = tables
+        self.statements: list[str] = []
+        self._rows: list = []
+
+    def execute(self, statement: str, _params: object = None) -> _FakeConn:
+        self.statements.append(statement)
+        if 'embedding_spaces' in statement:
+            self._rows = [(name,) for name in self.tables]
+        else:
+            self._rows = [(3, 7)]
+        return self
+
+    def fetchall(self) -> list:
+        return self._rows
+
+    def fetchone(self) -> tuple:
+        return self._rows[0]
+
+
+def test_the_vector_digest_reads_the_table_name_the_catalog_stores() -> None:
+    import uuid
+
+    conn = _FakeConn(['vec.v1_i_pe_core_v1'])
+    digest = rebuild._vector_digest(conn, uuid.uuid4())
+    assert digest == {'vec.v1_i_pe_core_v1': (3, 7)}
+    names_query = conn.statements[0]
+    assert 's.vector_table' in names_query
+    assert "'vec.v'" not in names_query
+    assert 'FROM vec.v1_i_pe_core_v1 t' in conn.statements[1]

@@ -106,10 +106,12 @@ def _compare(conn: Any, table: str) -> Diff:
 
 
 def _vector_digest(conn: Any, project: uuid.UUID) -> dict[str, tuple[int, int]]:
-    """Per vector table of the project: row count and an order-free sum of row hashes."""
+    """Per vector table of the project: row count and an order-free sum of row hashes.
+
+    The name is the catalog's ``vector_table`` (``src/db/vector_ddl.py`` builds it); never rebuilt by hand.
+    """
     names = conn.execute(
-        "SELECT 'vec.v' || p.lock_key || '_' || s.space_key FROM embedding_spaces s "
-        'JOIN projects p ON p.id = s.project_id WHERE s.project_id = %s',
+        'SELECT s.vector_table FROM embedding_spaces s WHERE s.project_id = %s ORDER BY 1',
         (project,),
     ).fetchall()
     out = {}
