@@ -5,6 +5,7 @@ statement can use."""
 
 from __future__ import annotations
 
+import re
 import secrets
 import types
 import uuid
@@ -207,7 +208,13 @@ async def test_the_selection_cluster_count_reads_the_memberships_by_partition_an
     )
     [(statement, params)] = recorder.statements
     plan = _explain(conn, statement, params)
-    assert 'pk_cluster_memberships' in plan, plan
+    # the memberships by partition, from the covering index that also carries cluster_uid (the
+    # primary key does not, and the count reads it); each member's item by the item_state key
+    assert re.search(
+        r'Index (Only )?Scan using \w*cluster_memberships\w* on cluster_memberships', plan
+    ), plan
+    assert 'Index Cond: (partition_id' in plan, plan
+    assert 'pk_item_state' in plan, plan
     assert 'Seq Scan on cluster_memberships' not in plan, plan
 
 
