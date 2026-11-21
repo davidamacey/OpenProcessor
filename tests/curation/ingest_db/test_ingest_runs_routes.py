@@ -42,7 +42,7 @@ async def test_config_serves_the_roots_and_run_bounds(
     project(app, pg, 'rc-one')
     body = (await client.get(url('rc-one', 'bulk/config'))).json()
     assert body['source_roots'] == [str(r) for r in roots]
-    assert body['default_extensions'] == ['.jpg', '.jpeg', '.png']
+    assert body['default_extensions'] == ['.jpg', '.jpeg', '.png', '.heic', '.heif']
     assert 1 <= body['default_batch_size'] <= body['max_batch_size']
 
 

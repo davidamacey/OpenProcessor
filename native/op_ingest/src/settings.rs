@@ -17,7 +17,7 @@ use crate::disk_space::DiskThresholds;
 pub const MAX_IMAGES_KEY: &str = "OP_UPLOAD_MAX_IMAGES_PER_REQUEST";
 /// Largest accepted bytes per request (default 512 MiB).
 pub const MAX_BYTES_KEY: &str = "OP_UPLOAD_MAX_BYTES_PER_REQUEST";
-/// The accepted extensions, comma separated (default `.jpg,.jpeg,.png`).
+/// The accepted extensions, comma separated (default `.jpg,.jpeg,.png,.heic,.heif`).
 pub const EXTENSIONS_KEY: &str = "OP_UPLOAD_ACCEPTED_EXTENSIONS";
 /// Largest single file in MB (default 50). Python's name has no `OP_` prefix.
 pub const MAX_FILE_MB_KEY: &str = "MAX_FILE_SIZE_MB";
@@ -175,7 +175,7 @@ where
 /// `OP_UPLOAD_ACCEPTED_EXTENSIONS` as Python reads it: split on commas, each trimmed and lower
 /// cased, empty entries dropped. An empty list refuses every photo, so it is refused here.
 fn extensions(env: &Env) -> Result<Vec<String>, SettingsError> {
-    let raw: String = env.get(EXTENSIONS_KEY, ".jpg,.jpeg,.png".to_string())?;
+    let raw: String = env.get(EXTENSIONS_KEY, ".jpg,.jpeg,.png,.heic,.heif".to_string())?;
     let list: Vec<String> = raw
         .split(',')
         .map(|e| e.trim().to_lowercase())
@@ -206,7 +206,10 @@ mod tests {
         assert_eq!(s.max_images, 128);
         assert_eq!(s.max_total_bytes, 512 * 1024 * 1024);
         assert_eq!(s.max_file_bytes, 50 * 1024 * 1024);
-        assert_eq!(s.accepted_extensions, [".jpg", ".jpeg", ".png"]);
+        assert_eq!(
+            s.accepted_extensions,
+            [".jpg", ".jpeg", ".png", ".heic", ".heif"]
+        );
         assert_eq!(s.body_ceiling(), 512 * 1024 * 1024 + 1024 * 1024);
         assert_eq!(s.max_file_mb(), 50);
     }
