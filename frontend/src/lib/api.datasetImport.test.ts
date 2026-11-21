@@ -135,13 +135,12 @@ describe('W10 wrappers hit the scoped routes', () => {
     sent = capture();
     await undoDatasetImport(ID, {
       dry_run: true,
-      remove_images: true,
       deprecate_created_classes: false,
     });
     expect(sent()).toEqual({
       url: `${P}/datasets/imports/${ID}/undo`,
       method: 'POST',
-      body: { dry_run: true, remove_images: true, deprecate_created_classes: false },
+      body: { dry_run: true, deprecate_created_classes: false },
     });
   });
 

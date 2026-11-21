@@ -26,7 +26,7 @@ from src.db.queries.keyset import before_clause, column_label, order_terms
 from src.db.queries.totals import scalar_in_budget
 from src.domain.list_totals import COUNT_BUDGET_MS, Total
 from src.domain.storage_keys import make_key
-from src.domain.wire_ids import to_wire
+from src.domain.wire_ids import to_uuid, to_wire
 
 
 if TYPE_CHECKING:
@@ -654,6 +654,56 @@ async def crop_source(
     return CropSource(
         _photo_source(row), row['item_key'], (x1, y1, x2, y2), row['geometry_revision']
     )
+
+
+async def photo_storage_keys(
+    session: AsyncSession, project_id: uuid.UUID, image_ids: Sequence[str]
+) -> dict[str, str]:
+    """``{image id: storage key}`` of the photos among the wire ids (one statement, ``uq_photos_image_id``)."""
+    wanted = sorted({to_uuid(i) for i in image_ids})
+    if not wanted:
+        return {}
+    result = await session.execute(
+        text(
+            'SELECT image_id, storage_key FROM photos '
+            'WHERE project_id = :project AND image_id = ANY(:ids)'
+        ),
+        {'project': project_id, 'ids': wanted},
+    )
+    return {to_wire(r.image_id): make_key(*r.storage_key.split('/')) for r in result}
+
+
+@dataclass(frozen=True)
+class CropOfPhoto:
+    """An item's photo (wire id and storage key) and its own box."""
+
+    image_id: str
+    storage_key: str
+    bbox: tuple[float, float, float, float]
+
+
+async def crops_of_photos(
+    session: AsyncSession, project_id: uuid.UUID, crop_ids: Sequence[str]
+) -> dict[str, CropOfPhoto]:
+    """``{crop id: photo and box}`` of the items among the wire ids (one statement, ``items``' unique crop id)."""
+    wanted = sorted({to_uuid(c) for c in crop_ids})
+    if not wanted:
+        return {}
+    result = await session.execute(
+        text(
+            'SELECT i.crop_id, p.image_id, p.storage_key, s.bbox '
+            'FROM items i JOIN item_state s ON s.item_key = i.item_key '
+            'JOIN photos p ON p.photo_key = s.photo_key '
+            'WHERE i.project_id = :project AND i.crop_id = ANY(:ids)'
+        ),
+        {'project': project_id, 'ids': wanted},
+    )
+    return {
+        to_wire(r.crop_id): CropOfPhoto(
+            to_wire(r.image_id), make_key(*r.storage_key.split('/')), tuple(r.bbox)
+        )
+        for r in result
+    }
 
 
 async def region_bbox(

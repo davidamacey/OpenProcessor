@@ -57,7 +57,7 @@ from src.core.logging import get_logger
 from src.services.curation.ingest_dedup import IngestDedupMixin, Resolved
 from src.services.curation.ingest_detect import WholeImageDetector
 from src.services.curation.ingest_finish import PhotoJob, finish_photos
-from src.services.curation.ingest_index import ImageContext, IndexOutcome, index_items
+from src.services.curation.ingest_index import ImageContext, ImportOrigin, IndexOutcome, index_items
 from src.services.curation.ingest_items import IngestItemsMixin
 from src.services.curation.ingest_models import (
     ERROR_KIND_EMPTY,
@@ -237,10 +237,16 @@ class CurationIngestService(IngestDedupMixin, IngestItemsMixin):
         """The location policy a new image is stored under (``drop`` when none is wired)."""
         return 'drop' if self._location_policy is None else await self._location_policy()
 
-    async def index_items(self, ctx: ImageContext, items: list[DetectedItem]) -> IndexOutcome:
+    async def index_items(
+        self,
+        ctx: ImageContext,
+        items: list[DetectedItem],
+        *,
+        import_origin: ImportOrigin | None = None,
+    ) -> IndexOutcome:
         """Embed, score and store ``items`` for ``ctx`` (see
         :func:`~src.services.curation.ingest_index.index_items`)."""
-        return await index_items(self, ctx, items)
+        return await index_items(self, ctx, items, import_origin=import_origin)
 
     async def ingest_one(
         self,

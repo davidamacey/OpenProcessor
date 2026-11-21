@@ -41,7 +41,8 @@ def test_proposed_by_import_is_a_detection_that_names_an_import_in_both_directio
     wanted: bool, negated: bool
 ) -> None:
     where = _sql(proposed_by_import=wanted).where
-    assert 'FROM detections d WHERE d.item_key = s.item_key AND d.import_id IS NOT NULL' in where
+    assert 'd.item_key = s.item_key AND d.import_id IS NOT NULL' in where
+    assert "a.kind <> 'import'" in where  # an imported label's own box is not a proposal
     assert where.startswith('NOT EXISTS') is negated
 
 

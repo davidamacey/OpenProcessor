@@ -229,6 +229,22 @@ def test_import_and_combine_claims_carry_their_actor() -> None:
     assert conflict.kind is ClaimKind.COMBINE_CONFLICT
 
 
+def test_an_import_freezes_an_item_into_the_holdout_by_a_claim_of_its_own_operation() -> None:
+    log = Log()
+    log.add(cbi.import_label(VIEW, import_id='i1', class_name='car', class_id_hint=1, op_id='o'))
+    (freeze,) = cbi.import_holdout_freeze(VIEW, import_id='i1', machine_class=None, op_id='o')
+    assert (freeze.kind, freeze.actor_kind, freeze.actor) == (
+        ClaimKind.HOLDOUT_FROZEN,
+        ActorKind.IMPORT,
+        'import:i1',
+    )
+    assert (freeze.op_id, pl(freeze).freeze_id) == ('o', 'i1')
+    log.add([freeze])
+    fold = folded(inputs(log.claims, detections=[]))
+    assert (fold.state.class_name, fold.state.holdout) == ('car', True)
+    assert fold.conflicts == ()  # the freeze follows the import's own label: no conflict
+
+
 def test_undo_of_an_operation_on_one_item_withdraws_every_claim_of_it() -> None:
     drafts = cb.withdraw_operation(VIEW, cb.LiveOperation('o', 'label', (9, 3, 5)), op_id='u')
     assert [d.withdraws_claim_id for d in drafts] == [3, 5, 9]

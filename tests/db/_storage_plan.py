@@ -205,13 +205,25 @@ CLAIM_KIND_COLUMNS = ('kind', 'subject_kind', 'layer', 'pins_geometry', 'asserts
 
 # Additive changes to tables that exist (15a section 2.1 and 2.2); the other changes to existing
 # tables wait for the lane that rewrites their writers.
-ADDED_COLUMNS = {'dataset_imports': 'dataset_name', 'label_operations': 'dataset_import_id'}
-ADDED_FOREIGN_KEYS = {('label_operations', 'dataset_import_id', 'dataset_imports', 'n')}
-ADDED_FOREIGN_KEY_INDEXES = {('label_operations', 'dataset_import_id', True)}
+ADDED_COLUMNS = {
+    'dataset_imports': 'dataset_name',
+    'label_operations': 'dataset_import_id',
+}
+ADDED_FOREIGN_KEYS = {
+    ('label_operations', 'dataset_import_id', 'dataset_imports', 'n'),
+}
+ADDED_FOREIGN_KEY_INDEXES = {
+    ('label_operations', 'dataset_import_id', True),
+}
+
+# revision 0017 (S7a): the import ledger names its photo by key; image_id and item_ids are gone
+ADDED_COLUMNS_0017 = {'dataset_import_images': 'photo_key'}
+FOREIGN_KEYS_0017 = {('dataset_import_images', 'photo_key', 'photos', 'n')}
+FK_INDEXES_0017 = {('dataset_import_images', 'photo_key', True)}
 
 # What ``test_schema_matches_plan.py`` merges: every index the migration creates, by whether it is
 # partial, and the foreign keys the catalog test reads (a composite key by its first column).
-_ALL_FK_INDEXES = FOREIGN_KEY_INDEXES | ADDED_FOREIGN_KEY_INDEXES
+_ALL_FK_INDEXES = FOREIGN_KEY_INDEXES | ADDED_FOREIGN_KEY_INDEXES | FK_INDEXES_0017
 
 
 # --- revision 0011_storage_indexes (15a section 2.6, 15b section 6.1), written by hand ---------------
@@ -305,6 +317,8 @@ PLAIN_INDEXES_0014 = {'ix_item_state_detector_confidence'}
 PARTIAL_INDEXES_0015 = {'ix_claims_dup_verdict'}
 # revision 0016: the region stage's gate-skipped count, only the skipped results (S4a ruling 14)
 PARTIAL_INDEXES_0016 = {'ix_item_region_results_gate_skip'}
+# revision 0017: undo's keyset walk over an import's photos (S7a), (import_id, provenance_key)
+PARTIAL_INDEXES_0017 = {'ix_photo_provenance_import_walk'}
 PLAIN_INDEXES_0011 = {
     'ix_item_state_updated', 'ix_item_state_class_updated', 'ix_item_state_photo_rank',
     'ix_box_state_detector_state', 'ix_box_state_state', 'ix_box_state_detector',
@@ -343,6 +357,7 @@ ALL_PARTIAL_INDEXES = (
     | PARTIAL_INDEXES_0015
     | PARTIAL_INDEXES_0016
     | PARTIAL_INDEXES_0016B
+    | PARTIAL_INDEXES_0017
 )
 ALL_PLAIN_INDEXES = (
     PLAIN_INDEXES
@@ -353,7 +368,12 @@ ALL_PLAIN_INDEXES = (
     | {f'ix_{t}_{c}' for t, c, _ in FK_INDEXES_0016B}
 ) - DROPPED_INDEXES_0011
 ALL_FOREIGN_KEYS = (
-    FOREIGN_KEYS | ADDED_FOREIGN_KEYS | FOREIGN_KEYS_0011 | FOREIGN_KEYS_TXT | FOREIGN_KEYS_0016B
+    FOREIGN_KEYS
+    | ADDED_FOREIGN_KEYS
+    | FOREIGN_KEYS_0011
+    | FOREIGN_KEYS_TXT
+    | FOREIGN_KEYS_0016B
+    | FOREIGN_KEYS_0017
 )
 
 # --- revision 0012_ingest_cutover (15c S1a-ii; chapter 2 interface section 10.10), written by hand ---

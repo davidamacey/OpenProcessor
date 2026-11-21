@@ -164,13 +164,21 @@ async def open_operation(
     params: Any,
     op_id: uuid.UUID | None = None,
     job_id: uuid.UUID | None = None,
+    dataset_import_id: uuid.UUID | None = None,
 ) -> uuid.UUID:
     """Write the operation's row (status ``writing``) before any claim, and prune the oldest rows
     beyond the caps. The claims carry its id as ``op_id``; the id is taken first when the caller
     needs it to build them (``new_label_operation_id``)."""
     key = op_id if op_id is not None else await new_label_operation_id(session)
     await create_label_operation(
-        session, project, kind=kind, created_by=created_by, params=params, op_id=key, job_id=job_id
+        session,
+        project,
+        kind=kind,
+        created_by=created_by,
+        params=params,
+        op_id=key,
+        job_id=job_id,
+        dataset_import_id=dataset_import_id,
     )
     await prune_label_operations(
         session,

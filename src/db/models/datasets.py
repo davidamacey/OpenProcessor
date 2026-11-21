@@ -4,22 +4,13 @@ import datetime as dt
 import uuid
 from typing import Any
 
-from sqlalchemy import (
-    BigInteger,
-    ForeignKey,
-    Index,
-    Integer,
-    SmallInteger,
-    Text,
-    UniqueConstraint,
-    text,
-)
-from sqlalchemy.dialects.postgresql import ARRAY, JSONB
+from sqlalchemy import BigInteger, ForeignKey, Index, Integer, SmallInteger, UniqueConstraint, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from src.db.base import Base
 from src.db.models.storage_common import fk_index
-from src.db.types import EMPTY_ARRAY, EMPTY_OBJECT, NOW, UUIDV7, check, in_list
+from src.db.types import EMPTY_OBJECT, NOW, UUIDV7, check, in_list
 
 
 UPLOAD_STATUSES = ('receiving', 'received', 'extracting', 'extracted', 'failed', 'expired')
@@ -85,14 +76,16 @@ class DatasetImportImage(Base):
             'import_id',
             postgresql_where=text("status = 'pending'"),
         ),
+        fk_index('dataset_import_images', 'photo_key', partial=True),
     )
 
     import_id: Mapped[uuid.UUID] = mapped_column(
         ForeignKey('dataset_imports.id', ondelete='CASCADE'), primary_key=True
     )
     image_key: Mapped[str] = mapped_column(primary_key=True)
-    image_id: Mapped[str | None]
-    item_ids: Mapped[list[str]] = mapped_column(ARRAY(Text()), server_default=EMPTY_ARRAY)
+    photo_key: Mapped[int | None] = mapped_column(
+        BigInteger, ForeignKey('photos.photo_key', ondelete='SET NULL')
+    )
     status: Mapped[str]
     error: Mapped[str | None]
     detail: Mapped[Any] = mapped_column(JSONB, server_default=EMPTY_OBJECT)

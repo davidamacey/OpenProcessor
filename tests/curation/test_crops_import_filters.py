@@ -82,8 +82,16 @@ def test_the_wire_item_carries_the_import_fields(client: TestClient, script: Scr
         proposal_name=None, blur_lap_var=None, blur_lap_ratio=None, blur_full_var=None,
         prompt=None, mask_polygon=None, import_id=IMPORT,
     )  # fmt: skip
-    item = replace(record(1, import_ids=[IMPORT]), detections=(detection,))
-    script.page = CropPage([item], None, counts(Total.exact(1)))
-    (served,) = client.get(URL, params={'import_id': str(IMPORT)}).json()['crops']
+    item = replace(
+        record(1, import_ids=[IMPORT]),
+        detections=(detection,),
+        dataset_split='val',
+        on_negative_frame=True,
+    )
+    other = record(2)
+    script.page = CropPage([item, other], None, counts(Total.exact(2)))
+    served, plain = client.get(URL, params={'import_id': str(IMPORT)}).json()['crops']
     assert served['proposed_by_import'] == str(IMPORT)
     assert served['import_ids'] == [str(IMPORT)]
+    assert (served['dataset_split'], served['on_negative_frame']) == ('val', True)
+    assert (plain['dataset_split'], plain['on_negative_frame']) == (None, False)

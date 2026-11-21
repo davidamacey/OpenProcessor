@@ -10,22 +10,27 @@ production importer and ledger, not a stand-in.
 from __future__ import annotations
 
 import dataclasses
+import re
 import uuid
 from pathlib import Path
 from typing import Any
 
+import numpy as np
 from _class_registry_fake import InMemoryRegistry
 from _content_fake import PhotoFront
 from fixtures.job_rows import sql
 from integration.ingest_fakes import FakePEEncoder, FakeTritonPool, planted_box_engine
 from PIL import Image
 
-from curation.query_fakes import QueryFakeOpenSearch
 from src.clients import photo_path
 from src.config import CurationConfig, DetectionProfile, get_curation_config
 from src.config.project_context import current_project_id
+from src.config.region_fields import get_region_fields
 from src.db.models.datasets import DatasetImport
+from src.domain import claim_builders, claim_builders_region
 from src.domain.content_ref import ContentRef, PhotoFile
+from src.domain.region_edit_rules import BoxEdit
+from src.services.curation import region_box_edits
 from src.services.curation.dataset_import import rows as import_rows, runner
 from src.services.curation.dataset_import.context import ImportContext
 from src.services.curation.dataset_import.job import ImportRunError, finish
@@ -42,6 +47,7 @@ from src.services.curation.dataset_import.prepare import (
     prepare_import,
 )
 from src.services.curation.ingest import CurationIngestService
+from src.services.record.human import Act, run_act
 
 
 PG: Any = None
@@ -107,7 +113,7 @@ class ImportHandle(import_rows.Ledger):
     def ledger_rows(self) -> list[dict[str, Any]]:
         found = sql(
             PG,
-            'SELECT image_key, status, image_id, error, detail FROM dataset_import_images '
+            'SELECT image_key, status, photo_key, error, detail FROM dataset_import_images '
             "WHERE import_id = %s ORDER BY (detail->>'ord')::int",
             uuid.UUID(self.import_id),
         )
@@ -170,6 +176,27 @@ def write_yolo_splits(
                 (root / f'labels/{split}/{stem}.txt').write_text(''.join(r + '\n' for r in rows))
 
 
+class WidePEEncoder(FakePEEncoder):
+    """The ingest fake at the vector tables' width (they hold ``encoder_embedding_dim`` values,
+    the shared fake answers 2)."""
+
+    def __init__(self, dim: int) -> None:
+        super().__init__()
+        self.dim = dim
+
+    async def embed_crops(self, crops: list[Any], max_batch: int = 32) -> Any:
+        return np.tile(self._unit(0), (len(crops), 1))
+
+    async def embed_whole_frame_image(self, img: Any) -> Any:
+        self.whole_frame_sizes.append(img.size)
+        return self._unit(1)
+
+    def _unit(self, axis: int) -> Any:
+        vec = np.zeros(self.dim, dtype=np.float32)
+        vec[axis] = 1.0
+        return vec
+
+
 class Harness:
     def __init__(
         self, tmp_path: Path, monkeypatch: Any, *, detections: Any = None, root: Path | None = None
@@ -187,13 +214,12 @@ class Harness:
             '_configured_roots',
             lambda config=None: ((root or tmp_path).resolve(),),
         )
-        self.os = QueryFakeOpenSearch()
         self.registry = InMemoryRegistry(tmp_path)
         self.triton = FakeTritonPool()
         if detections is not None:
             self.triton = detections
-        self.pe = FakePEEncoder()
         cfg = get_curation_config()
+        self.pe = WidePEEncoder(cfg.encoder_embedding_dim)
         self.cfg = dataclasses.replace(
             cfg if isinstance(cfg, CurationConfig) else CurationConfig(),
         )
@@ -201,7 +227,7 @@ class Harness:
             name='primary', detector_model='fake_item_detector', assigns_class=False
         )
         self.service = CurationIngestService(
-            opensearch=self.os,
+            opensearch=None,
             triton_pool=self.triton,
             registry=self.registry,
             profile=self.profile,
@@ -213,6 +239,7 @@ class Harness:
         monkeypatch.setattr(photo_path, 'get_photo_path_client', lambda: front)
         self.front = front
         self.engine = planted_box_engine()
+        self.engine.embed_dim = self.pe.dim
         self.service.frame_engine = self.engine
         self.guard = dataset_path_guard()
         self.last_store: ImportHandle | None = None
@@ -225,13 +252,306 @@ class Harness:
             photo_path.file_key(str(resolved)), ContentRef.of_bytes(resolved.read_bytes())
         )
 
+    def sync_classes(self) -> None:
+        """Write the harness registry's classes into the project's class rows (the fold and the
+        claims read ``project_classes``, not the in-memory registry); idempotent."""
+        project = current_project_id()
+        doc = self.registry.load()
+        sql(
+            PG,
+            'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, %s) '
+            'ON CONFLICT (project_id) DO UPDATE SET next_class_id = EXCLUDED.next_class_id',
+            project,
+            doc.next_class_id,
+        )
+        for entry in doc.classes:
+            key = re.sub(r'[^a-z0-9_]+', '_', entry.class_name.lower())
+            sql(
+                PG,
+                'INSERT INTO project_classes (project_id, class_id, name, name_key) '
+                'VALUES (%s, %s, %s, %s) ON CONFLICT DO NOTHING',
+                project,
+                entry.class_id,
+                entry.class_name,
+                key,
+            )
+
+    def item_keys(self) -> list[int]:
+        """The integer keys of every visible item, in key order."""
+        return [
+            r[0]
+            for r in sql(
+                PG,
+                'SELECT item_key FROM item_state WHERE excluded = false AND project_id = %s '
+                'ORDER BY item_key',
+                current_project_id(),
+            )
+        ]
+
     @property
     def items(self) -> dict[str, dict[str, Any]]:
-        return self.os.docs(self.cfg.items_index)
+        """Every item the record shows (excluded ones are gone for a person), by wire crop id, in
+        the field names the tests assert on."""
+        return self._item_docs(excluded=False)
+
+    @property
+    def excluded_items(self) -> dict[str, dict[str, Any]]:
+        """The items an exclusion (a newer import's reconcile, a person's delete) hides."""
+        return self._item_docs(excluded=True)
+
+    def _item_docs(self, *, excluded: bool) -> dict[str, dict[str, Any]]:
+        fields = get_region_fields()
+        rows = sql(
+            PG,
+            'SELECT i.crop_id::text, p.image_id::text, s.class_id, c.name, s.class_source, '
+            's.label_source, s.class_validated, s.holdout, s.bbox, s.import_ids, '
+            's.region_status, s.region_validated, s.region_verifier, s.item_key, '
+            'v.dataset_split, '
+            '(s.class_id IS NULL AND EXISTS (SELECT 1 FROM detections d '
+            'WHERE d.item_key = s.item_key AND d.import_id IS NOT NULL)), '
+            "v.source_stem, COALESCE(v.label_state = 'negative', false), "
+            'EXISTS (SELECT 1 FROM detections d '
+            'WHERE d.item_key = s.item_key AND d.import_id IS NOT NULL), '
+            '(SELECT d.import_id::text FROM detections d JOIN analysers a '
+            'ON a.analyser_id = d.analyser_id WHERE d.item_key = s.item_key '
+            "AND d.import_id IS NOT NULL AND a.kind <> 'import' LIMIT 1) "
+            'FROM item_state s JOIN items i ON i.item_key = s.item_key '
+            'JOIN photos p ON p.photo_key = s.photo_key '
+            'LEFT JOIN project_classes c ON c.project_id = s.project_id AND c.class_id = s.class_id '
+            "LEFT JOIN photo_provenance v ON v.photo_key = s.photo_key AND v.kind = 'import' "
+            'WHERE s.excluded = %s AND s.project_id = %s ORDER BY s.item_key',
+            excluded,
+            current_project_id(),
+        )
+        boxes = self._boxes_of([r[13] for r in rows])
+        chains = self._proposal_chains([r[13] for r in rows])
+        docs: dict[str, dict[str, Any]] = {}
+        for r in rows:
+            crop = r[0].replace('-', '')
+            docs[crop] = {
+                'crop_id': crop,
+                'image_id': r[1].replace('-', ''),
+                'class_id': r[2],
+                'class_name': r[3],
+                'class_source': r[4],
+                'label_source': r[5],
+                'class_validated': r[6],
+                'test_holdout': r[7],
+                'bbox_norm': list(r[8]),
+                'import_ids': [str(u) for u in r[9] or ()],
+                fields.status: r[10],
+                fields.validated: r[11],
+                fields.verifier: r[12],
+                fields.boxes: boxes.get(r[13], []),
+                'dataset_split': r[14],
+                'import_standalone_region': r[15],
+                'import_source_stem': r[16],
+                'on_negative_frame': r[17],
+                'has_import_detection': r[18],
+                'proposed_by_import': r[19],
+                'proposal_chain': chains.get(r[13], []),
+            }
+        return docs
+
+    @staticmethod
+    def _proposal_chains(item_keys: list[int]) -> dict[int, list[str]]:
+        """The ``proposal`` notes of each item, oldest first (the wire ``proposal_chain``)."""
+        if not item_keys:
+            return {}
+        out: dict[int, list[str]] = {}
+        for key, note in sql(
+            PG,
+            "SELECT item_key, body->>'note' FROM item_notes "
+            "WHERE item_key = ANY(%s) AND kind = 'proposal' ORDER BY note_key",
+            item_keys,
+        ):
+            out.setdefault(key, []).append(note)
+        return out
+
+    @staticmethod
+    def _boxes_of(item_keys: list[int]) -> dict[int, list[dict[str, Any]]]:
+        if not item_keys:
+            return {}
+        out: dict[int, list[dict[str, Any]]] = {}
+        for key, box_id, bbox, state, score, detector, source, reason in sql(
+            PG,
+            'SELECT item_key, box_id, bbox, state, score, detector, source, rejection_reason '
+            'FROM box_state '
+            'WHERE item_key = ANY(%s) ORDER BY item_key, ordinal',
+            item_keys,
+        ):
+            out.setdefault(key, []).append(
+                {
+                    'box_id': box_id,
+                    'bbox_norm': list(bbox),
+                    'state': state,
+                    'score': score,
+                    'detector': detector,
+                    'source': source,
+                    'rejection_reason': reason,
+                }
+            )
+        return out
+
+    def embedded_items(self) -> set[str]:
+        """The wire crop ids that have a vector in an item vector table of the project."""
+        tables = [
+            r[0]
+            for r in sql(
+                PG,
+                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'vec' "
+                "AND table_name LIKE 'v%%\\_i\\_%%'",
+            )
+        ]
+        found: set[str] = set()
+        for table in tables:
+            for (crop,) in sql(
+                PG,
+                f'SELECT i.crop_id::text FROM vec."{table}" v '  # catalogue names
+                'JOIN items i ON i.item_key = v.subject_key WHERE i.project_id = %s',
+                current_project_id(),
+            ):
+                found.add(crop.replace('-', ''))
+        return found
+
+    def claim_kinds(self, import_id: str) -> list[str]:
+        """The kinds of the claims (withdrawals excluded) the import's operation wrote, sorted."""
+        return sorted(
+            r[0]
+            for r in sql(
+                PG,
+                "SELECT kind FROM claims WHERE op_id = %s AND kind <> 'withdraw'",
+                uuid.UUID(import_id),
+            )
+        )
+
+    def claim_count(self, import_id: str) -> int:
+        """How many claims the import's operation wrote; a resume that wrote an act twice would
+        raise it."""
+        return len(self.claim_kinds(import_id))
 
     @property
     def images(self) -> dict[str, dict[str, Any]]:
-        return self.os.docs(self.cfg.images_index)
+        """Every photo of the project by wire image id, with the import's provenance row."""
+        docs: dict[str, dict[str, Any]] = {}
+        for image, split, stem, state, negative_for in sql(
+            PG,
+            'SELECT p.image_id::text, v.dataset_split, v.source_stem, v.label_state, '
+            'v.negative_for FROM photos p '
+            "LEFT JOIN photo_provenance v ON v.photo_key = p.photo_key AND v.kind = 'import' "
+            'WHERE p.project_id = %s ORDER BY p.photo_key',
+            current_project_id(),
+        ):
+            wire = image.replace('-', '')
+            docs[wire] = {
+                'image_id': wire,
+                'dataset_split': split,
+                'import_source_stem': stem,
+                'import_label_state': state,
+                'negative_for': list(negative_for or ()),
+            }
+        return docs
+
+    async def person(
+        self,
+        kind: str,
+        crop_ids: list[str],
+        build_for: Any,
+        *,
+        params: dict[str, Any] | None = None,
+    ) -> None:
+        """A person's edit on the record: one act of a human operation (``run_act``), the way a
+        test seeds "a person labelled / froze / drew this item" before an import or an undo."""
+        self.sync_classes()
+        await run_act(
+            current_project_id(),
+            crop_ids,
+            kind=kind,
+            created_by='human:test',
+            params=params or {},
+            build_for=build_for,
+        )
+
+    async def person_label(self, crop_ids: list[str], class_name: str) -> None:
+        """A person says ``class_name`` on the items."""
+        entry = next(c for c in self.registry.load().classes if c.class_name == class_name)
+
+        async def build_for(_session: Any, op_id: str) -> Any:
+            def build(seen: Any) -> Act:
+                return Act(
+                    claim_builders.label(
+                        seen.view,
+                        class_name=class_name,
+                        class_id_hint=entry.class_id,
+                        op_id=op_id,
+                    )
+                )
+
+            return build
+
+        await self.person('label', crop_ids, build_for)
+
+    async def person_holdout(self, crop_ids: list[str]) -> None:
+        """A curator's freeze (a ``holdout_frozen`` claim of a person) on the items."""
+
+        async def build_for(_session: Any, op_id: str) -> Any:
+            def build(seen: Any) -> Act:
+                return Act(
+                    claim_builders.holdout_freeze(
+                        seen.view, freeze_id=str(uuid.uuid4()), machine_class=None, op_id=op_id
+                    )
+                )
+
+            return build
+
+        await self.person('holdout_freeze', crop_ids, build_for)
+
+    async def person_region_box(
+        self, crop_ids: list[str], bbox_norm: list[float], state: str = 'accepted'
+    ) -> None:
+        """A person adds a region box to the items' sets (a ``PUT /crops/{id}/regions`` of the
+        boxes shown plus one more)."""
+
+        async def build_for(_session: Any, op_id: str) -> Any:
+            def build(seen: Any) -> Act:
+                shown = region_box_edits.shown_boxes(seen)
+                edits = [
+                    *(BoxEdit(b.box_id) for b in shown),
+                    BoxEdit(None, tuple(bbox_norm), state),  # type: ignore[arg-type]
+                ]
+                write = claim_builders_region.put_regions(
+                    seen.view,
+                    shown,
+                    edits,
+                    box_seq=region_box_edits.box_seq_of(seen),
+                    region_seq=seen.state.region_seen_seq,
+                    op_id=op_id,
+                )
+                return Act(claims=write.drafts)
+
+            return build
+
+        await self.person('region_edit', crop_ids, build_for)
+
+    async def person_box_state(self, crop_ids: list[str], box_id: str, state: str) -> None:
+        """A person's verdict on one box (a ``PATCH /crops/{id}/regions/{box_id}``)."""
+
+        async def build_for(_session: Any, op_id: str) -> Any:
+            return region_box_edits.patch_builder(
+                box_id, state=state, text=None, expected_revision=None, op_id=op_id
+            )
+
+        await self.person('region_edit', crop_ids, build_for)
+
+    async def person_region_status(self, crop_ids: list[str], status: str) -> None:
+        """A person's whole-set verdict on the items' regions (a ``PATCH .../region_meta``)."""
+
+        async def build_for(_session: Any, op_id: str) -> Any:
+            return region_box_edits.status_builder(
+                status, rejection_reason=None, expected_revision=None, op_id=op_id
+            )
+
+        await self.person('region_verdict', crop_ids, build_for)
 
     def request(
         self,
@@ -255,6 +575,7 @@ class Harness:
 
     async def begin(self, request: DatasetImportRequest, prepared: Any) -> ImportHandle:
         """What a start persists: the import row (request, pinned mapping, scan facts)."""
+        self.sync_classes()
         import_id = uuid.uuid4()
         async with import_rows.project_sessions()() as session:
             session.add(
@@ -286,10 +607,7 @@ class Harness:
             source_sha=prepared.source_sha,
             source_format=prepared.scan.format,
             source_root=prepared.scan.root,
-            opensearch=self.os,
             service=self.service,
-            images_index=self.cfg.images_index,
-            items_index=self.cfg.items_index,
             upload_root=self.tmp / 'uploads',
             export_root=None,
             freeze_test=runner.freeze_default(prepared, request),
@@ -346,6 +664,7 @@ class Harness:
         prepared = await self.prepare(request)
         assert not prepared.resolved.errors, prepared.resolved.errors
         await materialize_created_classes(prepared.resolved, self.registry)
+        self.sync_classes()
         store = await self.begin(request, prepared)
         ctx = self.context(store, request, prepared)
         ctx.after_chunk = after_chunk
@@ -361,6 +680,7 @@ class Harness:
         entries = await runner.rescan(request, record.scan.get('source_sha'), path_guard=self.guard)
         resolved, profile, parents = runner.load_pinned(record.mapping)
         await materialize_created_classes(resolved, self.registry)
+        self.sync_classes()
         ctx = ImportContext(
             import_id=store.import_id,
             options=request.options,
@@ -370,10 +690,7 @@ class Harness:
             source_sha=record.scan['source_sha'],
             source_format=record.scan['source_format'],
             source_root=Path(record.scan['source_root']),
-            opensearch=self.os,
             service=self.service,
-            images_index=self.cfg.images_index,
-            items_index=self.cfg.items_index,
             upload_root=self.tmp / 'uploads',
             export_root=None,
             freeze_test=bool(record.scan.get('freeze_test')),
@@ -383,18 +700,12 @@ class Harness:
         await self._execute(store, ctx, entries)
         return ctx
 
-    def undo_context(self, import_id: str):
-        from src.config.region_fields import get_region_fields
-        from src.services.curation.dataset_import.undo import UndoContext
+    async def undo(self, import_id: str, **kwargs: Any):
+        """Undo the import as the job does, with the harness's class registry."""
+        from src.services.curation.dataset_import.undo import undo_record
 
-        return UndoContext(
-            import_id=import_id,
-            opensearch=self.os,
-            images_index=self.cfg.images_index,
-            items_index=self.cfg.items_index,
-            region_fields=get_region_fields(),
-            registry=self.registry,
-        )
+        self.sync_classes()
+        return await undo_record(import_id, registry=self.registry, **kwargs)
 
 
 def map_all(registry: InMemoryRegistry, *names: str) -> list[ClassMappingEntry]:

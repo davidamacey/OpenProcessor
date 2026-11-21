@@ -64,6 +64,7 @@ __all__ = [
     'photo_names',
     'photo_page',
     'photos_by_sha256',
+    'photos_by_sha256_statement',
     'set_content_sha256',
 ]
 
@@ -156,19 +157,25 @@ async def photo_keys_by_image_id(
     return {to_wire(r.image_id): r.photo_key for r in rows}
 
 
+def photos_by_sha256_statement(
+    project_id: uuid.UUID, sha256s: Sequence[bytes]
+) -> Select[*tuple[Any, ...]]:
+    """The photos of the project among these SHA-256 values (``uq_photos_sha256``; ``= ANY``
+    implies the partial index's ``IS NOT NULL``)."""
+    return select(Photo.content_sha256, Photo.photo_key, Photo.image_id).where(
+        Photo.project_id == project_id, any_of(Photo.content_sha256, sha256s)
+    )
+
+
 async def photos_by_sha256(
     session: AsyncSession, project_id: uuid.UUID, sha256s: Iterable[bytes]
 ) -> dict[bytes, tuple[int, str]]:
     """The photos of the project that hold these exact bytes: SHA-256 to ``(photo_key, image_id)``
-    (one query on ``uq_photos_sha256``; ``= ANY`` implies the index's ``IS NOT NULL``)."""
+    (one query on ``uq_photos_sha256``)."""
     wanted = sorted(set(sha256s))
     if not wanted:
         return {}
-    rows = await session.execute(
-        select(Photo.content_sha256, Photo.photo_key, Photo.image_id).where(
-            Photo.project_id == project_id, any_of(Photo.content_sha256, wanted)
-        )
-    )
+    rows = await session.execute(photos_by_sha256_statement(project_id, wanted))
     return {
         bytes(r.content_sha256): (r.photo_key, to_wire(r.image_id))
         for r in rows

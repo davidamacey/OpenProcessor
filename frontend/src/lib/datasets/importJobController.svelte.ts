@@ -54,7 +54,6 @@ const DEFAULT_DEPS: JobDeps = {
 };
 
 export interface UndoChoices {
-  remove_images: boolean;
   deprecate_created_classes: boolean;
 }
 

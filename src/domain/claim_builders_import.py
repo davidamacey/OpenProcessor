@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from src.config.region_state import RegionStatus
 from src.domain.claim_builders import ItemView, human_draft
 from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
 from src.domain.claim_payloads import (
@@ -17,8 +18,11 @@ from src.domain.claim_payloads import (
     ClassProfile,
     ClassSet,
     CombineConflict,
+    Excluded,
+    HoldoutFrozen,
     ItemDrawn,
     Origin,
+    RegionStatusSet,
 )
 from src.domain.claims import ClaimDraft, Subject
 
@@ -26,7 +30,12 @@ from src.domain.claims import ClaimDraft, Subject
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
-    from src.domain.claim_payloads import Box4
+    from src.domain.claim_payloads import Box4, MachineClass
+
+IMPORT_DROPPED_REASON = 'import_dropped'
+"""The reason of an ``excluded`` claim by an import: a newer dataset version no longer has the
+item an earlier import wrote. Not ``not_an_object``, a person's soft delete that also locks the
+geometry."""
 
 
 def _import_class_set(
@@ -99,6 +108,43 @@ def import_item(
     ]
 
 
+def import_dropped(view: ItemView, *, import_id: str, op_id: str) -> list[ClaimDraft]:
+    """A newer dataset version no longer has this item of an earlier import: an exclusion under
+    the NEW import's operation. The earlier import's claims and rows stay untouched; a person's
+    claim outranks it (B2) and the undo of the newer import withdraws it, so the item folds back."""
+    return [
+        human_draft(
+            ClaimKind.EXCLUDED,
+            view,
+            Excluded(reason=IMPORT_DROPPED_REASON),
+            op_id=op_id,
+            actor_kind=ActorKind.IMPORT,
+            actor=f'import:{import_id}',
+        )
+    ]
+
+
+def import_holdout_freeze(
+    view: ItemView, *, import_id: str, machine_class: MachineClass | None, op_id: str
+) -> list[ClaimDraft]:
+    """An item the import puts on a ``test`` frame holds out: one ``holdout_frozen`` claim of the
+    import actor under the import's operation (``freeze_id`` is the import's id), made after the
+    import's own claims on the item. It follows the lock rule of any freeze; the undo of the import
+    withdraws it with the rest. ``machine_class`` is the machine class the item shows when frozen,
+    or ``None`` for an item frozen with no class."""
+    payload = HoldoutFrozen(freeze_id=import_id, machine_class=machine_class)
+    return [
+        human_draft(
+            ClaimKind.HOLDOUT_FROZEN,
+            view,
+            payload,
+            op_id=op_id,
+            actor_kind=ActorKind.IMPORT,
+            actor=f'import:{import_id}',
+        )
+    ]
+
+
 def import_box(
     view: ItemView,
     *,
@@ -127,6 +173,28 @@ def import_box(
             ClaimKind.BOX_CREATED,
             subject,
             payload,
+        )
+    ]
+
+
+def import_region_verdict(
+    view: ItemView, *, import_id: str, region_seq: int, op_id: str
+) -> list[ClaimDraft]:
+    """A reviewed negative of an import: the dataset says no region is visible on the item."""
+    payload = RegionStatusSet(
+        item_bbox=view.bbox,
+        status=RegionStatus.NO_REGION_VISIBLE.value,
+        label_source='import',
+        region_seq=region_seq,
+    )
+    return [
+        human_draft(
+            ClaimKind.REGION_STATUS_SET,
+            view,
+            payload,
+            op_id=op_id,
+            actor_kind=ActorKind.IMPORT,
+            actor=f'import:{import_id}',
         )
     ]
 

@@ -270,7 +270,6 @@ export function undoReportFixture(
     boxes_kept_human_edited: 0,
     proposals_deleted: 0,
     holdout_flags_cleared: 41,
-    images_deleted: 78,
     images_kept: 4,
     classes_deprecated: ['sprocket'],
     ...over,

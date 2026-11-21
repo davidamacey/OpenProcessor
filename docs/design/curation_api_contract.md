@@ -2024,7 +2024,7 @@ planning and writing wins.
 |---|---|---|---|---|
 | GET | `/datasets/formats` | | `DatasetFormatsResponse`: `formats[]`, `issues[]` (the issue catalog), `mapping_actions[]`, `match_kinds[]`, `parents_modes[]`, `processing_modes[]`, `trust_levels[]`, `status_labels`, `upload_limits` | |
 | POST | `/datasets/uploads` | multipart `file` (zip or tar) | `201 {upload_id, dataset_path, bytes, files}` | `413 upload_too_large`, `422 archive_invalid` |
-| POST | `/datasets/preview` | `DatasetPreviewRequest` | `DatasetPreview` | `422 dataset_path_not_allowed`, `422 format_undetected` |
+| POST | `/datasets/preview` | `DatasetPreviewRequest` | `DatasetPreview` (`totals.images_already_indexed` = images whose bytes a stored photo already holds, by content) | `422 dataset_path_not_allowed`, `422 format_undetected`, `503` when the photo front is down |
 | POST | `/datasets/imports` | `DatasetImportRequest` | `202 DatasetImportJob` (`200` with `reused: true` for a completed repeat) | `422 class_mapping_incomplete`, `422 class_mapping_invalid`, `422 import_blocked`, `409 import_busy`, `409 import_resumable`, `409 dataset_changed` |
 | GET | `/datasets/imports` | `page`, `page_size`, `status` | `DatasetImportList` | |
 | GET | `/datasets/imports/{import_id}` | | `DatasetImportJob` | `404 import_not_found` |
@@ -2126,11 +2126,11 @@ Issues carry `code`, `severity` (`error`, `warning`, `info`), `blocking`,
   holdout freeze touched them, a box the dataset still has matches them, or
   the frame has no label file. The whole document is kept in the new
   import's ledger row, and undoing that import reinstates it.
-- Undo (`dry_run` default `true`) restores each class snapshot or region edit
-  history, deletes items the import created, optionally removes created
-  images (`remove_images`) and deprecates created classes
-  (`deprecate_created_classes`). Items a human edited or that another import
-  shares are kept. A second undo reports zeros.
+- Undo (`dry_run` default `true`) withdraws the import's claims, deletes items
+  the import created that no person claimed, and optionally deprecates created
+  classes (`deprecate_created_classes`). Items a human edited are kept. Photos
+  always stay in the library (`images_kept`); there is no image-removal option
+  until a photo delete exists. A second undo reports zeros.
 - Imported items carry `import_ids`, `dataset_split`, `imported_at`,
   `proposed_by_import`, `on_negative_frame` and `import_standalone_region`.
   Browse them with the `import_id`, `dataset_split`, `on_negative_frame` and

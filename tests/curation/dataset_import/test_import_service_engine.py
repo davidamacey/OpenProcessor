@@ -38,7 +38,7 @@ async def test_the_import_service_holds_the_engine_and_pool_with_or_without_a_de
     monkeypatch.setattr(import_job, 'get_class_registry', _Registry)
     runtime: Any = SimpleNamespace(pool=object(), engine=object(), pe_encoder=object())
 
-    service = await import_job._import_service(object(), runtime, need_detector=need_detector)
+    service = await import_job._import_service(runtime, need_detector=need_detector)
 
     assert service.frame_engine is runtime.engine
     assert service.triton_pool is runtime.pool

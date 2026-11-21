@@ -7,6 +7,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, get_args
 
 import pytest
+from _content_fake import serve_photos_from
 from curation.dataset_import.harness import write_yolo
 from curation.settings_fakes import SettingsFakeOpenSearch
 
@@ -17,6 +18,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
     from pathlib import Path
 
+    from _record_fake import Record
     from fastapi.testclient import TestClient
 
 pytestmark = pytest.mark.integration
@@ -95,6 +97,21 @@ def test_preview_reports_counts_suggestions_and_writes_nothing(
     )
     assert fake_os.bulk_calls == 0
     assert not any(fake_os.store.values())
+
+
+def test_preview_counts_the_images_the_project_already_holds(
+    client: TestClient,
+    record_rows: Record,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    root = _dataset(tmp_path)
+    serve_photos_from(monkeypatch, tmp_path)
+    record_rows.hold((root / 'images/train/a.jpg').read_bytes())
+    resp = client.post(f'{BASE}/preview', json={'source': {'path': str(root)}})
+    assert resp.status_code == 200, resp.text
+    totals = resp.json()['totals']
+    assert (totals['images_already_indexed'], totals['images_to_ingest']) == (1, 2)
 
 
 def test_formats_serves_the_catalog(client: TestClient) -> None:
