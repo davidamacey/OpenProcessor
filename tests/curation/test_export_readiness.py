@@ -133,18 +133,14 @@ def train_client(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> TestClient:
     monkeypatch.setattr('src.services.training.preflight_run.get_class_registry', _Reg)
 
     monkeypatch.setattr('src.services.training.preflight_checks.get_class_registry', _Reg)
-    fake = AsyncMock()
-    fake.search = AsyncMock(return_value={'hits': {'hits': [], 'total': {'value': 0}}})
-    fake.count = AsyncMock(return_value={'count': 0})
-
-    from src.routers.curation._common import _raw_opensearch_dep
+    from src.core.db_session import get_db
     from src.routers.curation.train import router as train_router
 
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, train_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake
+    app.dependency_overrides[get_db] = lambda: None  # the item counts are fakes
     return TestClient(app)
 
 

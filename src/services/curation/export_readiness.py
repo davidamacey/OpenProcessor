@@ -12,25 +12,20 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any, Literal
 
-from opensearchpy.exceptions import OpenSearchException
-
-from src.core.logging import get_logger
-from src.domain.item_filter import ItemFilter
+from src.db.repos.export_counts import count_exportable
+from src.db.session import project_tx
 from src.services.curation.dataset_thresholds import (
     MIN_TRAIN_INSTANCES_PER_CLASS,
     MIN_VAL_INSTANCES_PER_CLASS,
 )
-from src.services.curation.image_join import resolve_filter_join
-from src.services.curation.item_filter import item_filter_clauses
-from src.services.embedding_spaces.readers import item_write_fields
 
 
 if TYPE_CHECKING:
-    from src.services.curation.image_join import ImageJoin
-    from src.services.embedding_spaces.readers import WriteFields
+    import uuid
 
+    from sqlalchemy.ext.asyncio import AsyncSession
 
-logger = get_logger(__name__)
+    from src.domain.item_filter import ItemFilter
 
 Severity = Literal['ok', 'warn', 'block', 'unknown']
 CheckResult = tuple[Severity, str, dict[str, Any]]
@@ -42,61 +37,16 @@ NO_VALIDATED_ITEMS_REASON = (
 )
 
 
-def validated_export_query(
-    embedding: WriteFields,
-    item_filter: ItemFilter | None = None,
-    image_join: ImageJoin | None = None,
-) -> dict[str, Any]:
-    """The cohort ``POST /export/yolo`` scrolls: validated items, minus
-    excluded / review-dismissed ones, narrowed by ``item_filter``. Shared
-    with ``GET /export/status``'s readiness count so the two cannot disagree
-    about what is exportable."""
-    return {
-        'bool': {
-            'filter': [
-                {'term': {'class_validated': True}},
-                *item_filter_clauses(
-                    item_filter or ItemFilter(), embedding=embedding, image_join=image_join
-                ),
-            ],
-            'must_not': [
-                {'exists': {'field': 'review_dismissed_at'}},
-                {'term': {'class_excluded': True}},
-            ],
-        }
-    }
-
-
-async def export_image_join(opensearch: Any, item_filter: ItemFilter | None) -> ImageJoin | None:
-    """The images an export filter's image predicates (area, location, near-duplicate group)
-    name. A join cut at the cap would export a silent subset, so it is refused."""
-    if item_filter is None:
-        return None
-    join = await resolve_filter_join(opensearch, item_filter)
-    if join is not None and join.truncated:
-        msg = 'the filter names more images than one export can join; narrow the area or group'
-        raise NothingToExportError(msg)
-    return join
-
-
 async def export_blocking_reasons(
-    opensearch: Any, index: str, item_filter: ItemFilter | None = None
-) -> list[str] | None:
-    """Why an export would be refused right now (``[]`` = exportable), or
-    ``None`` when the cohort could not be counted. Covers the pre-scan
-    refusal only; reasons that need the scrolled rows (no box, unregistered
-    class, fully-labeled filter) are still raised by the export itself."""
-    try:
-        join = await export_image_join(opensearch, item_filter)
-        resp = await opensearch.count(
-            index=index,
-            body={'query': validated_export_query(await item_write_fields(), item_filter, join)},
-        )
-        count = int(resp.get('count') or 0)
-    except OpenSearchException as exc:
-        logger.warning('export_readiness_count_failed', index=index, error=str(exc))
-        return None
-    return [] if count else [NO_VALIDATED_ITEMS_REASON]
+    session: AsyncSession, project_id: uuid.UUID, item_filter: ItemFilter | None = None
+) -> list[str]:
+    """Why an export would be refused right now (``[]`` = exportable), from the count of the
+    selection the export itself reads (:func:`~src.db.repos.export_counts.count_exportable`).
+    Covers the pre-scan refusal only; reasons that need the rows (no box, unregistered class,
+    fully-labeled filter) are still raised by the export itself."""
+    async with project_tx(session, project_id):
+        total = await count_exportable(session, project_id, item_filter)
+    return [] if total.n else [NO_VALIDATED_ITEMS_REASON]
 
 
 class NothingToExportError(Exception):
@@ -272,7 +222,6 @@ __all__ = [
     'Severity',
     'export_blocking_reasons',
     'export_class_split_check',
-    'export_image_join',
     'export_size_check',
     'export_splits_check',
     'export_unlabeled_objects_check',

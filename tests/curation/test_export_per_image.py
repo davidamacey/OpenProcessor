@@ -17,14 +17,13 @@ on disk.
 from __future__ import annotations
 
 import json
-import uuid
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
-from _export_source_fake import FakeExportSource, rows_from_docs
+from _export_source_fake import FakeExportSource, install_exportable_count, rows_from_docs
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from PIL import Image
@@ -461,24 +460,18 @@ async def test_max_images_caps_images_and_keeps_every_object_on_them(tmp_path: P
 
 @pytest.fixture
 def status_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.core.db_session import get_db
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
     from src.routers.curation.near_dup_gate import require_near_dup_fresh
 
     monkeypatch.setattr(
         'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
     )
-    opensearch = AsyncMock()
-    opensearch.count = AsyncMock(return_value={'count': 1})
     app = FastAPI()
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: opensearch
-
+    install_exportable_count(monkeypatch, app)
     app.dependency_overrides[require_near_dup_fresh] = lambda: None  # the gate reads PostgreSQL
-    app.dependency_overrides[get_db] = lambda: None  # the refused export never reads it
-    monkeypatch.setattr('src.routers.curation.export.current_project_id', lambda: uuid.UUID(int=5))
     return TestClient(app)
 
 

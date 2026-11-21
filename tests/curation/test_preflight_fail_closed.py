@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import pytest
-from opensearchpy.exceptions import ConnectionError as OpenSearchConnectionError
 
 from src.services.training.preflight_checks import (
     ExportManifestUnreadableError,
-    count_pending_ingest,
     ingest_idle_check,
     read_export_manifest,
 )
@@ -17,16 +15,6 @@ from src.services.training.preflight_checks import (
 
 if TYPE_CHECKING:
     from pathlib import Path
-
-
-class _Down:
-    async def count(self, **_: Any) -> dict[str, int]:
-        raise OpenSearchConnectionError('N/A', 'opensearch is down', OSError('refused'))
-
-
-@pytest.mark.asyncio
-async def test_pending_ingest_is_unknown_when_it_cannot_be_counted() -> None:
-    assert await count_pending_ingest(_Down()) is None
 
 
 def test_an_uncountable_backlog_warns_instead_of_claiming_idle() -> None:

@@ -16,12 +16,11 @@ from fastapi import Depends, HTTPException, Query
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
 
-from src.config.curation_accessors import items_index
 from src.config.project_context import current_project_id
 from src.core.db_session import DbSessionDep
 from src.db.queries.item_filter import FilterNotMovedError
 from src.routers._errors import server_error
-from src.routers.curation._common import OpenSearchDep, RegistryDep, logger, router
+from src.routers.curation._common import RegistryDep, logger, router
 from src.routers.curation._export_models import ExportYoloRequest
 from src.routers.curation.near_dup_gate import require_near_dup_fresh
 from src.services.curation.export import GenericYoloExportService, resolve_current_export_dir
@@ -390,15 +389,12 @@ def _status_from_manifest(target: Path, meta: dict[str, Any]) -> ExportStatusRes
 
 
 @router.get('/export/status', response_model=ExportStatusResponse)
-async def export_status(opensearch: OpenSearchDep) -> ExportStatusResponse:
+async def export_status(session: DbSessionDep) -> ExportStatusResponse:
     """Last completed export — the ``current`` symlink's manifest, if any —
     plus whether a new export is possible (``can_export`` /
-    ``blocking_reasons``, from the same cohort query the export runs)."""
-    reasons = await export_blocking_reasons(opensearch, items_index())
-    readiness = {
-        'can_export': None if reasons is None else not reasons,
-        'blocking_reasons': reasons or [],
-    }
+    ``blocking_reasons``, from the same selection the export reads)."""
+    reasons = await export_blocking_reasons(session, current_project_id())
+    readiness = {'can_export': not reasons, 'blocking_reasons': reasons}
     status = _last_export_status()
     return status.model_copy(update=readiness)
 

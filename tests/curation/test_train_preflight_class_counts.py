@@ -1,74 +1,50 @@
-"""preflight's per-class validated + test-holdout counts merge
-into one ``_search`` (two sibling filter aggs) instead of two separate
-round trips."""
+"""Preflight's per-class validated and test-holdout counts come from one read of the item summary
+(``validated_counts_per_class``); a database failure is never read as a class with no items."""
 
 from __future__ import annotations
 
+import uuid
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
-from opensearchpy.exceptions import OpenSearchException
 
-from src.services.training.preflight_checks import count_validated_and_test_per_class
+from src.db.repos.export_counts import validated_counts_per_class
 
 
-def _agg_response(validated: dict[int, int], test: dict[int, int]) -> dict[str, Any]:
-    return {
-        'aggregations': {
-            'validated_by_class': {
-                'by_class': {'buckets': [{'key': k, 'doc_count': v} for k, v in validated.items()]}
-            },
-            'test_by_class': {
-                'by_class': {'buckets': [{'key': k, 'doc_count': v} for k, v in test.items()]}
-            },
-        }
-    }
+PROJECT = uuid.UUID(int=7)
+
+
+def _session(rows: list[tuple[int, bool, int]]) -> AsyncMock:
+    session = AsyncMock()
+    session.execute = AsyncMock(return_value=rows)
+    return session
 
 
 @pytest.mark.asyncio
-async def test_issues_exactly_one_search() -> None:
-    os_client = AsyncMock()
-    os_client.search = AsyncMock(return_value=_agg_response({1: 10, 2: 3}, {1: 5, 2: 1}))
+async def test_one_statement_gives_both_counts_and_holdout_items_count_in_both() -> None:
+    session = _session([(1, False, 7), (1, True, 3), (2, True, 3)])
 
-    counted = await count_validated_and_test_per_class(os_client, [1, 2])
-    assert counted is not None
-    validated, test = counted
+    validated, test = await validated_counts_per_class(session, PROJECT, [1, 2])
 
-    os_client.search.assert_awaited_once()
+    session.execute.assert_awaited_once()
     assert validated == {1: 10, 2: 3}
-    assert test == {1: 5, 2: 1}
+    assert test == {1: 3, 2: 3}
 
 
 @pytest.mark.asyncio
-async def test_query_body_has_two_sibling_filter_aggs_sharing_class_scope() -> None:
-    os_client = AsyncMock()
-    os_client.search = AsyncMock(return_value=_agg_response({}, {}))
+async def test_the_statement_is_bound_to_the_project_and_the_classes() -> None:
+    session = _session([])
 
-    await count_validated_and_test_per_class(os_client, [7, 8])
+    await validated_counts_per_class(session, PROJECT, [7, 8])
 
-    assert os_client.search.await_args is not None
-    body = os_client.search.await_args.kwargs['body']
-    assert body['size'] == 0
-    assert body['query'] == {'bool': {'filter': [{'terms': {'class_id': [7, 8]}}]}}
-    aggs = body['aggs']
-    assert set(aggs) == {'validated_by_class', 'test_by_class'}
-    assert aggs['validated_by_class']['filter'] == {'term': {'class_validated': True}}
-    assert aggs['test_by_class']['filter'] == {
-        'bool': {'filter': [{'term': {'class_validated': True}}, {'term': {'test_holdout': True}}]}
-    }
-    for agg_name in ('validated_by_class', 'test_by_class'):
-        assert aggs[agg_name]['aggs']['by_class']['terms']['field'] == 'class_id'
+    params = session.execute.await_args.args[1]
+    assert params == {'project': PROJECT, 'class_ids': [7, 8]}
 
 
 @pytest.mark.asyncio
 async def test_missing_class_defaults_to_zero_in_both_dicts() -> None:
-    os_client = AsyncMock()
-    os_client.search = AsyncMock(return_value=_agg_response({1: 10}, {}))
-
-    counted = await count_validated_and_test_per_class(os_client, [1, 2])
-    assert counted is not None
-    validated, test = counted
+    validated, test = await validated_counts_per_class(_session([(1, False, 10)]), PROJECT, [1, 2])
 
     assert validated == {1: 10, 2: 0}
     assert test == {1: 0, 2: 0}
@@ -76,43 +52,17 @@ async def test_missing_class_defaults_to_zero_in_both_dicts() -> None:
 
 @pytest.mark.asyncio
 async def test_empty_class_ids_short_circuits_without_a_query() -> None:
-    os_client = AsyncMock()
-    counted = await count_validated_and_test_per_class(os_client, [])
-    os_client.search.assert_not_awaited()
-    assert counted == ({}, {})
+    session = _session([])
+    assert await validated_counts_per_class(session, PROJECT, []) == ({}, {})
+    session.execute.assert_not_awaited()
 
 
 @pytest.mark.asyncio
-async def test_an_opensearch_outage_is_not_a_zero_count() -> None:
-    os_client = AsyncMock()
-    os_client.search = AsyncMock(side_effect=OpenSearchException('boom'))
-    assert await count_validated_and_test_per_class(os_client, [1, 2]) is None
-
-
-@pytest.mark.asyncio
-async def test_a_programming_error_propagates() -> None:
-    os_client = AsyncMock()
-    os_client.search = AsyncMock(side_effect=RuntimeError('bug'))
-    with pytest.raises(RuntimeError, match='bug'):
-        await count_validated_and_test_per_class(os_client, [1, 2])
-
-
-@pytest.mark.asyncio
-async def test_preflight_blocks_with_the_cause_when_the_crops_cannot_be_counted() -> None:
-    from src.services.training.preflight_run import _multi_class_data_checks
-
-    os_client = AsyncMock()
-    os_client.search = AsyncMock(side_effect=OpenSearchException('boom'))
-    checks = await _multi_class_data_checks(os_client, [1, 2])
-    assert [(c.name, c.severity) for c in checks] == [
-        ('class_balance', 'block'),
-        ('test_holdout', 'block'),
-    ]
-    assert all('unreachable' in c.message for c in checks)
-
-
-if __name__ == '__main__':
-    pytest.main([__file__, '-v'])
+async def test_a_database_failure_propagates_and_is_not_a_zero_count() -> None:
+    session = AsyncMock()
+    session.execute = AsyncMock(side_effect=RuntimeError('down'))
+    with pytest.raises(RuntimeError, match='down'):
+        await validated_counts_per_class(session, PROJECT, [1, 2])
 
 
 @pytest.mark.asyncio

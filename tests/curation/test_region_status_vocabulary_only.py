@@ -10,7 +10,7 @@ from __future__ import annotations
 import re
 import uuid
 from typing import Any
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from _embedding_registry_fake import DEFAULT_WRITE_FIELDS
@@ -18,9 +18,9 @@ from sqlalchemy.dialects import postgresql
 
 from src.config import get_region_fields
 from src.config.region_state import RegionStatus
+from src.db.repos.export_counts import pending_region_items
 from src.db.repos.region_results import pending_region_statement
 from src.services.curation import ops_metrics_refresh, region_eval_data
-from src.services.training.preflight_checks import count_pending_ingest
 
 
 RETIRED = {'pending', 'pending_verify'}
@@ -61,11 +61,15 @@ def test_the_queue_depth_aggregations_name_only_current_statuses() -> None:
 
 @pytest.mark.asyncio
 async def test_the_preflight_backlog_count_names_only_current_statuses() -> None:
-    opensearch = AsyncMock()
-    opensearch.count.return_value = {'count': 3}
-    assert await count_pending_ingest(opensearch) == 3
-    (terms,) = _status_terms(opensearch.count.call_args.kwargs['body'])
-    assert not terms & RETIRED
+    session = AsyncMock()
+    session.execute.return_value = MagicMock(scalar_one=lambda: 3)
+    assert await pending_region_items(session, uuid.uuid4()) == 3
+    statuses = set(session.execute.await_args.args[1]['statuses'])
+    assert statuses == {
+        RegionStatus.PENDING_DETECTION.value,
+        RegionStatus.PENDING_VERIFICATION.value,
+    }
+    assert not statuses & RETIRED
 
 
 @pytest.mark.parametrize('value', sorted(RETIRED))

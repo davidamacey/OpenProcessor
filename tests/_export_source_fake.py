@@ -9,14 +9,18 @@ from __future__ import annotations
 
 import json
 import uuid
+from contextlib import asynccontextmanager
 from typing import TYPE_CHECKING, Any
 
 from src.db.repos.export_reads import negatives_path
 
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import AsyncIterator, Sequence
     from pathlib import Path
+
+    import pytest
+    from fastapi import FastAPI
 
     from src.domain.item_filter import ItemFilter
 
@@ -94,6 +98,28 @@ def negative_rows_from_docs(docs: Sequence[dict[str, Any]]) -> list[dict[str, An
         )
         for d in docs
     ]
+
+
+def install_exportable_count(
+    monkeypatch: pytest.MonkeyPatch, app: FastAPI, exportable: int = 1
+) -> None:
+    """Fake the database behind ``GET /export/status``: the project, its session and the count of
+    the export's selection (``exportable`` items)."""
+    from src.core.db_session import get_db
+    from src.domain.list_totals import Total
+    from src.services.curation import export_readiness
+
+    @asynccontextmanager
+    async def no_tx(_session: Any, _project: Any) -> AsyncIterator[None]:
+        yield
+
+    async def count(*_a: Any, **_k: Any) -> Total:
+        return Total.exact(exportable)
+
+    monkeypatch.setattr(export_readiness, 'count_exportable', count)
+    monkeypatch.setattr(export_readiness, 'project_tx', no_tx)
+    monkeypatch.setattr('src.routers.curation.export.current_project_id', lambda: EXPORT_ID)
+    app.dependency_overrides[get_db] = lambda: None
 
 
 class FakeExportSource:

@@ -56684,7 +56684,7 @@
     },
     "/curation/projects/{project}/export/status": {
       "get": {
-        "description": "Last completed export — the ``current`` symlink's manifest, if any —\nplus whether a new export is possible (``can_export`` /\n``blocking_reasons``, from the same cohort query the export runs).",
+        "description": "Last completed export — the ``current`` symlink's manifest, if any —\nplus whether a new export is possible (``can_export`` /\n``blocking_reasons``, from the same selection the export reads).",
         "operationId": "export_status_curation_projects__project__export_status_get",
         "parameters": [
           {

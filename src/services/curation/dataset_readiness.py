@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any
 from src.config.curation_accessors import items_index
 from src.config.project_context import current_project_id
 from src.db.repos.dataset_exports import get_export
+from src.db.repos.export_counts import unlabeled_on_exportable
 from src.db.repos.export_reads import last_item_change
 from src.db.session import async_session_factory, project_tx
 from src.domain.ingest_class_sources import DETECTOR_CLASS_SOURCE
@@ -33,10 +34,7 @@ from src.schemas.curation.quality import (
 )
 from src.services.curation import review_tabs
 from src.services.curation.audit import load_report
-from src.services.curation.export_readiness import validated_export_query
-from src.services.curation.image_join import item_image_ids
 from src.services.curation.region_class import item_classes
-from src.services.embedding_spaces.readers import item_write_fields
 from src.services.training.preflight_checks import (
     PreflightCheck,
     class_balance_check,
@@ -342,28 +340,12 @@ def coverage_rows(
     return rows, ids
 
 
-async def _unlabeled_on_exportable(opensearch: AsyncOpenSearch) -> int | None:
-    """Unclassed items on photos that carry a validated item: the objects an export leaves as
-    background. ``None`` when there are more photos than one join can hold."""
-    image_ids, truncated = await item_image_ids(
-        opensearch, validated_export_query(await item_write_fields())
-    )
-    if truncated:
-        return None
-    if not image_ids:
-        return 0
-    query = {
-        'bool': {
-            'filter': [{'terms': {'image_id': image_ids}}],
-            'must_not': [
-                {'exists': {'field': 'class_id'}},
-                {'term': {'class_excluded': True}},
-                {'term': {'test_holdout': True}},
-                {'exists': {'field': 'review_dismissed_at'}},
-            ],
-        }
-    }
-    return int((await opensearch.count(index=items_index(), body={'query': query}))['count'])
+async def _unlabeled_on_exportable(session: AsyncSession, project_id: uuid.UUID) -> int | None:
+    """Unclassed items on photos that carry an exportable item: the objects an export leaves as
+    background. ``None`` when there are more than the guard's cap, which a number would understate."""
+    async with project_tx(session, project_id):
+        total = await unlabeled_on_exportable(session, project_id)
+    return None if total.capped else total.n
 
 
 async def _export_state(session: AsyncSession, project_id: uuid.UUID) -> tuple[str, str] | None:
@@ -404,14 +386,16 @@ async def gather_facts(
     )
     async with async_session_factory()() as session:
         audit = await load_report(session)
-        export = await _export_state(session, current_project_id())
+        project_id = current_project_id()
+        export = await _export_state(session, project_id)
+        unlabeled = await _unlabeled_on_exportable(session, project_id)
     return ReadinessFacts(
         coverage=coverage,
         class_ids=ids,
         holdout_items=int(held['count']),
         audit=audit,
         near_dup_stale=near_dup_stale,
-        unlabeled_on_exportable=await _unlabeled_on_exportable(opensearch),
+        unlabeled_on_exportable=unlabeled,
         export=export,
     )
 

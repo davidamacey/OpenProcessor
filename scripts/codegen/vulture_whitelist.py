@@ -170,5 +170,3 @@ _.stream_frame_vectors  # src/db/repos/vector_stream.py, the whole frame space o
 _.disagreement_reason  # review_reasons.py, why an item sits in the disagreements queue: first caller lane S8b (chapter 2); entry removed by that lane
 _.mismatch_reason  # review_reasons.py, the reason of a VLM-unmatched item: first caller lane S8b (chapter 2); entry removed by that lane
 _.insert_export  # src/db/repos/dataset_exports.py, the export row and its photo list: first caller lane S7b-ii (chapter 2); entry removed by that lane
-_.count_export_cohort  # src/db/repos/export_reads.py, the capped count of the selection: first caller lane S7b-ii continuation (chapter 2); entry removed by that lane
-_.exportable_clause  # src/db/repos/export_reads.py, the three conditions of an exportable item: first caller lane S7e (chapter 2); entry removed by that lane

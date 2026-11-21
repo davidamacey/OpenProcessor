@@ -22,7 +22,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from _class_registry_fake import InMemoryRegistry
-from _export_source_fake import FakeExportSource, rows_from_docs
+from _export_source_fake import FakeExportSource, install_exportable_count, rows_from_docs
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -275,7 +275,7 @@ def test_zero_ratio_split_is_never_forced() -> None:
 
 @pytest.fixture
 def status_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
-    from src.routers.curation import _raw_opensearch_dep, router as curation_router
+    from src.routers.curation import router as curation_router
 
     monkeypatch.setattr(
         'src.services.curation.index_bootstrap.ensure_indexes', AsyncMock(return_value=None)
@@ -284,12 +284,7 @@ def status_client(monkeypatch: pytest.MonkeyPatch) -> TestClient:
     from _curation_app import mount_curation_routers
 
     mount_curation_routers(app, curation_router)
-    # The status route counts the validated cohort: a bare AsyncMock would answer with a coroutine.
-    opensearch = AsyncMock()
-    opensearch.count.return_value = {'count': 1}
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: (
-        opensearch
-    )  # FastAPI parses a class here as a dependency with parameters
+    install_exportable_count(monkeypatch, app)
     return TestClient(app)
 
 
