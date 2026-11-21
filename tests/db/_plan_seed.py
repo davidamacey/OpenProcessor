@@ -129,6 +129,17 @@ def captures(conn: Any, project: uuid.UUID, det: int) -> None:
     )
 
 
+def ledger(conn: Any, project: uuid.UUID, det: int, kind: str, open_every: int = 20) -> None:
+    """A ledger row of ``kind`` for every photo of ``project``: ``done`` but one photo in ``open_every``,
+    which is ``failed`` (a backfill mostly finished)."""
+    conn.execute(
+        'INSERT INTO analysis_ledger (photo_key, project_id, kind, analyser_id, state) '
+        "SELECT photo_key, project_id, %s, %s, CASE WHEN photo_key %% %s = 0 THEN 'failed' "
+        "ELSE 'done' END FROM photos WHERE project_id = %s ORDER BY photo_key",
+        (kind, det, open_every, project),
+    )
+
+
 def neighbour(
     conn: Any, rows: int = NEIGHBOUR_ROWS, *, results: bool = False, photos: int = 0
 ) -> uuid.UUID:
