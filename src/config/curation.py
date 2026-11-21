@@ -124,7 +124,7 @@ class CurationConfig:
     # GET /ingest/config so a client never has to hardcode them.
     upload_max_images_per_request: int = 128
     upload_max_bytes_per_request: int = 512 * 1024 * 1024  # 512 MiB
-    upload_accepted_extensions: tuple[str, ...] = ('.jpg', '.jpeg', '.png')
+    upload_accepted_extensions: tuple[str, ...] = ('.jpg', '.jpeg', '.png', '.heic', '.heif')
     batch_max_items_per_request: int = 512
 
     # POST /search/image: the query picture is encoded per request, so it has its own byte cap

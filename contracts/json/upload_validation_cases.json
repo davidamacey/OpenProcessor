@@ -1850,7 +1850,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a.gif",
@@ -16531,7 +16531,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a.gif",
@@ -16581,7 +16581,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a.gif",
@@ -16631,7 +16631,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a.gif",
@@ -16681,7 +16681,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a.gif",
@@ -16823,7 +16823,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a.gif",
@@ -16869,7 +16869,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.webp' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.webp' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "x/a.webp",
@@ -16919,7 +16919,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "x/a",
@@ -16969,7 +16969,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "A.GIF",
@@ -17015,7 +17015,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "\".j'pg\" is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "\".j'pg\" is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a.j'pg",
@@ -17061,7 +17061,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.j\\'p\"g' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.j\\'p\"g' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a.j'p\"g",
@@ -17111,7 +17111,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.é中' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.é中' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a.é中",
@@ -17161,7 +17161,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.\\x01' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.\\x01' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a.\u0001",
@@ -17211,7 +17211,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.\\xa0x' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.\\xa0x' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a. x",
@@ -17261,7 +17261,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.😀' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.😀' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a.😀",
@@ -17311,7 +17311,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.x' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.x' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": ".jpg",
@@ -17361,7 +17361,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.x' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.x' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a.",
@@ -17411,7 +17411,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "dir.gif/",
@@ -17461,7 +17461,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a.tar.gif",
@@ -17511,7 +17511,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "c:\\pics\\a.gif",
@@ -17561,7 +17561,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a.gif",
@@ -17628,7 +17628,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "first",
@@ -17644,7 +17644,7 @@
       },
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "second",
@@ -17699,7 +17699,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "only.gif",
@@ -17803,7 +17803,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a.gif",
@@ -17819,7 +17819,7 @@
       },
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "b.gif",
@@ -17870,7 +17870,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a.gif",
@@ -17886,7 +17886,7 @@
       },
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "b.gif",
@@ -18057,7 +18057,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "y.gif",
@@ -18111,7 +18111,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a.gif",
@@ -18161,7 +18161,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a.gif",
@@ -18236,7 +18236,7 @@
      "results": [
       {
        "detector_errors": [],
-       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png)",
+       "error": "'.gif' is not an accepted extension (.jpg, .jpeg, .png, .heic, .heif)",
        "error_kind": "unsupported_type",
        "image_id": "",
        "image_path": "a.gif",

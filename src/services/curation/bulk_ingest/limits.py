@@ -19,7 +19,7 @@ MAX_BATCH_SIZE = 64
 MAX_CONCURRENCY = 32
 # Files one claim takes from the queue (``FOR UPDATE SKIP LOCKED``).
 CLAIM_BATCH = 500
-DEFAULT_EXTENSIONS: tuple[str, ...] = ('.jpg', '.jpeg', '.png')
+DEFAULT_EXTENSIONS: tuple[str, ...] = ('.jpg', '.jpeg', '.png', '.heic', '.heif')
 # A run whose detector or datastore is down fails every batch; stop after this many
 # in a row instead of recording the whole source as failed.
 MAX_CONSECUTIVE_FAILED_BATCHES = 5

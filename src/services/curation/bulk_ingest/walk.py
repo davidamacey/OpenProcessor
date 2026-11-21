@@ -22,6 +22,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from src.services.curation.bulk_ingest.limits import DEFAULT_EXTENSIONS
+
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Generator
@@ -143,7 +145,7 @@ class _Walk:
 
 def iter_image_paths(
     root: Path,
-    extensions: frozenset[str] = frozenset({'.jpg', '.jpeg', '.png'}),
+    extensions: frozenset[str] = frozenset(DEFAULT_EXTENSIONS),
     workers: int = 8,
     stats: WalkStats | None = None,
     should_stop: Callable[[], bool] = lambda: False,

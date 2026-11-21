@@ -26,6 +26,9 @@ allow = [
     "MPL-2.0",
 ]
 confidence-threshold = 0.93
+# libheif itself (LGPL-3.0) is a system library linked dynamically (docker/frame-engine/Dockerfile,
+# ATTRIBUTION.md), so it is not a crate and not checked here; its Rust binding crates (libheif-rs,
+# libheif-sys) are MIT and need no entry above.
 
 # The workspace's own crates are AGPL and `publish = false`.
 [licenses.private]

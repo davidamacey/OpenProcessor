@@ -232,6 +232,20 @@ used only for code, ids, hashes and paths.
 - **License:** IJG License, Modified (3-clause) BSD License and zlib License, as the library's
   `LICENSE.md` sets out; the binary carries the library unmodified
 
+### libheif (HEIC and HEIF photos of `native/frame_engine`)
+- **Source:** https://github.com/strukturag/libheif, version 1.23.6 (the version run R6 measured,
+  `docs/research/colour_heic_eval.md`), the Debian trixie packages `libheif1` and
+  `libheif-plugin-libde265` (the HEVC decoder is libde265, LGPL-3.0), through the `libheif-rs` 3.0.0
+  and `libheif-sys` 5.3.2 crates (MIT)
+- **License:** GNU Lesser General Public License v3.0 (libheif, libde265)
+- **How it is linked:** as a shared library, never statically: the engine binary is dynamically linked
+  to `libheif.so.1`, and the engine image (`docker/frame-engine/Dockerfile`) installs it from the Debian
+  package, unmodified. Anyone may replace that library file with a modified build of libheif and the
+  engine runs with it, which is what the LGPL asks of a program that links the library. The
+  engine's own code stays under this repository's licence.
+- **Usage:** decodes the primary image of a HEIC or HEIF photo to 8-bit RGB and reads its embedded
+  ICC profile (`native/frame_engine/src/host/heic.rs`)
+
 ### Little CMS (colour step of `native/frame_engine`)
 - **Source:** https://www.littlecms.com, version 2.19 (the version Pillow 13.0.0 bundles), through
   the `lcms2` 6.2.0 and `lcms2-sys` 4.0.7 crates (MIT), built from the source `lcms2-sys` vendors
