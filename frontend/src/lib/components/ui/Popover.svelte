@@ -40,6 +40,9 @@
   let panel = $state<HTMLDivElement | null>(null);
   // The side the panel really opens to: the requested one unless it would leave the viewport.
   let side = $state<'start' | 'end'>('start');
+  // Opens above the trigger when the panel would run off the bottom of the viewport and there is
+  // room above (a bar fixed to the bottom of a narrow screen).
+  let above = $state(false);
 
   $effect(() => {
     if (!open || !panel || !root) return;
@@ -47,6 +50,8 @@
     const width = panel.offsetWidth;
     if (align === 'end') side = anchor.right - width < 0 ? 'start' : 'end';
     else side = anchor.left + width > window.innerWidth ? 'end' : 'start';
+    const height = panel.offsetHeight;
+    above = anchor.bottom + height > window.innerHeight && anchor.top - height > 0;
   });
 
   function close(): void {
@@ -78,7 +83,9 @@
     <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
     <div
       bind:this={panel}
-      class="absolute top-full z-60 mt-1 max-w-[calc(100vw-1rem)] rounded-card border border-line bg-surface-3 shadow-e3 {side ===
+      class="absolute {above
+        ? 'bottom-full mb-1'
+        : 'top-full mt-1'} z-60 max-w-[calc(100vw-1rem)] rounded-card border border-line bg-surface-3 shadow-e3 {side ===
       'end'
         ? 'right-0'
         : 'left-0'} {panelClass}"

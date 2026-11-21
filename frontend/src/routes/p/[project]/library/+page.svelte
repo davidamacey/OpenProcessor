@@ -147,7 +147,12 @@
         : undefined}
     />
     <div class="md:pointer-events-none md:absolute md:inset-0">
-      <LibraryBulkBar {selection} {busy} onact={(id, chosen) => void act(id, chosen)} />
+      <LibraryBulkBar
+        {selection}
+        {busy}
+        onact={(id, chosen) => void act(id, chosen)}
+        parts={() => selection.parts(filter)}
+      />
     </div>
   </div>
 

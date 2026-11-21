@@ -10,6 +10,7 @@
   import Menu, { type MenuItem } from '$components/ui/Menu.svelte';
   import { ACTS, BULK_ACTIONS } from '$lib/library/bulkActions';
   import type { Act } from '$lib/library/libraryActs';
+  import type { LibrarySelection as WireSelection } from '$contracts/ts/libraryWire';
   import type { LibrarySelection } from '$lib/library/librarySelection.svelte';
   import { plural } from '$lib/format/plural';
   import { keymapStore } from '$stores/keymap.svelte';
@@ -20,8 +21,10 @@
     busy: string | null;
     /** Runs an act on the selection. */
     onact: (id: string, act: Act) => void;
+    /** The selection as the parts the server takes, for an entry that opens a dialog on it. */
+    parts: () => WireSelection[];
   }
-  let { selection, busy, onact }: Props = $props();
+  let { selection, busy, onact, parts }: Props = $props();
 
   const more = $derived<MenuItem[]>(
     BULK_ACTIONS.map((a) => ({
@@ -30,7 +33,7 @@
       icon: a.icon,
       disabled: busy !== null,
       testid: `bulk-${a.id}`,
-      onselect: () => (a.act ? onact(a.id, a.act) : a.open?.()),
+      onselect: () => (a.act ? onact(a.id, a.act) : a.open?.(parts())),
     })),
   );
 </script>

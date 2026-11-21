@@ -99,6 +99,7 @@ def test_the_more_menu_lists_its_acts(stub, page, app_url):
             'Clear pick or reject',
             'Archive',
             'Hide',
+            'Send to project',
         ]
     )
     page.get_by_role('menuitem', name='Mark as reject').click()

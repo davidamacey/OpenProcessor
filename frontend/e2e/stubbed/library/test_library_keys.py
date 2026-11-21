@@ -5,12 +5,12 @@ from __future__ import annotations
 
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
-from stub_data import LIBRARY_URL, photo_id, serve_library, serve_writes
+from stub_data import LIBRARY_URL, photo_id
+from viewer_stub import serve_viewer
 
 
 def _open(stub, page, app_url):
-    lib = serve_library(stub)
-    serve_writes(stub, lib)
+    lib = serve_viewer(stub).lib
     page.set_viewport_size({'width': 1440, 'height': 900})
     page.goto(f'{app_url}{LIBRARY_URL}')
     page.get_by_test_id('photo-tile').first.wait_for(timeout=ACTION_TIMEOUT_MS)

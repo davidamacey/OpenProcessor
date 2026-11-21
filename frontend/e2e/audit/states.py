@@ -335,6 +335,55 @@ def _viewer_views() -> list[View]:
         page.get_by_test_id('text-edit').click()
         page.get_by_test_id('text-form').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
 
+    def send_open(page: Any) -> None:
+        page.get_by_test_id('select-month').first.click()
+        page.get_by_test_id('library-bulk-bar').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+        page.get_by_test_id('bulk-more').click()
+        page.get_by_test_id('bulk-send').click()
+        page.get_by_test_id('send-dialog').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def send_ready(page: Any) -> None:
+        send_open(page)
+        page.get_by_test_id('send-counts').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def send_sent(page: Any) -> None:
+        send_ready(page)
+        page.get_by_test_id('send-apply').click()
+        page.get_by_test_id('send-done').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def send_new(page: Any) -> None:
+        send_open(page)
+        page.get_by_role('radio', name='A new project').click()
+        page.get_by_test_id('send-new-name').fill('Street signs')
+        page.get_by_test_id('send-counts').wait_for(state='visible', timeout=STEP_TIMEOUT_MS)
+
+    def sends(stub: Any) -> None:
+        viewer.serve_sends(stub)
+
+    def sends_none(stub: Any) -> None:
+        viewer.serve_sends(stub)
+        # A deployment with only the library: nothing to send to yet.
+        stub.on(
+            'GET',
+            rf'^{data.API_PREFIX}/projects$',
+            _load('fixtures.wire').projects_response(
+                data.API_PREFIX, [data.library_project()], default_slug=data.LIBRARY_SLUG
+            ),
+        )
+
+    def sends_refused(stub: Any) -> None:
+        viewer.serve_sends(stub)
+        stub.on(
+            'POST', r'/library/send_to_project$', (409, {'detail': 'That project is archived.'})
+        )
+
+    def sends_held(stub: Any) -> None:
+        viewer.serve_sends(stub)
+        stub.page.route(re.compile(r'/library/send_to_project$'), lambda _route: None)
+
+    def sends_left_out(stub: Any) -> None:
+        viewer.serve_sends(stub).left_out = 5
+
     return [
         View(
             'library-photo',
@@ -429,6 +478,36 @@ def _viewer_views() -> list[View]:
             ),
         ),
         View('library-photo-text', photo, (State('full', full, image, text_form),)),
+        View(
+            'library-send-to-project',
+            data.LIBRARY_URL,
+            (
+                State('full', sends, '[data-testid=photo-tile]', send_ready),
+                State('empty', sends_none, '[data-testid=photo-tile]', send_open),
+                State(
+                    'loading',
+                    sends_held,
+                    '[data-testid=photo-tile]',
+                    send_open,
+                ),
+                State('failed', sends_refused, '[data-testid=photo-tile]', send_open),
+            ),
+        ),
+        View(
+            'library-send-to-project-new',
+            data.LIBRARY_URL,
+            (State('full', sends, '[data-testid=photo-tile]', send_new),),
+        ),
+        View(
+            'library-send-to-project-sent',
+            data.LIBRARY_URL,
+            (State('full', sends, '[data-testid=photo-tile]', send_sent),),
+        ),
+        View(
+            'library-send-to-project-left-out',
+            data.LIBRARY_URL,
+            (State('full', sends_left_out, '[data-testid=photo-tile]', send_ready),),
+        ),
     ]
 
 

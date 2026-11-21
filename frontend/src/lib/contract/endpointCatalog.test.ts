@@ -79,6 +79,7 @@ const SCANNED_FILES = [
   'lib/api_presets.ts',
   'lib/api_library.ts',
   'lib/api_libraryMetadata.ts',
+  'lib/api_librarySend.ts',
 ] as const;
 
 /** The HTTP core (`apiFetch`, `scoped()`): composes no backend URL itself. */
@@ -536,6 +537,7 @@ const PENDING_LIBRARY_ROUTES = new Set<string>([
   'GET /library/tracks',
   'POST /library/tracks/gpx',
   'POST /library/tracks/*/geotag',
+  'POST /library/send_to_project',
 ]);
 
 function describeCalls(

@@ -207,6 +207,20 @@ describe('trapFocus when focus has fallen out of the dialog', () => {
     lowerAction.destroy();
   });
 
+  it('an Escape a dialog handles does not reach the page behind it', () => {
+    const { outer, cancel } = buildDialog();
+    const action = trapFocus(outer, { onEscape: vi.fn() });
+    const page = vi.fn();
+    window.addEventListener('keydown', page);
+    cancel.focus();
+    cancel.dispatchEvent(
+      new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }),
+    );
+    window.removeEventListener('keydown', page);
+    expect(page).not.toHaveBeenCalled();
+    action.destroy();
+  });
+
   it('stops listening on the document once destroyed', () => {
     const { outer } = buildDialog();
     const onEscape = vi.fn();

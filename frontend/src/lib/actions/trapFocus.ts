@@ -65,6 +65,8 @@ export function trapFocus(node: HTMLElement, opts: TrapFocusOptions = {}) {
     if (e.key === 'Escape') {
       if (options.onEscape) {
         e.preventDefault();
+        // A dialog consumes its Escape: a page behind it (a selection to clear) never sees it.
+        e.stopPropagation();
         options.onEscape();
       }
       return;
