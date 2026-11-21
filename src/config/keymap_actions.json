@@ -159,6 +159,8 @@
     {"id": "library.trash", "context": "library", "group": null, "label": "Move to Trash", "description": "Move the selected or focused photos to the Trash.", "default": ["delete", "backspace"], "modifiable": true},
     {"id": "library.pick", "context": "library", "group": null, "label": "Mark as pick", "description": "Mark the selected or focused photos as picks.", "default": ["p"], "modifiable": true},
     {"id": "library.reject", "context": "library", "group": null, "label": "Mark as reject", "description": "Mark the selected or focused photos as rejects.", "default": ["x"], "modifiable": true},
-    {"id": "library.unflag", "context": "library", "group": null, "label": "Clear pick or reject", "description": "Clear the pick or reject mark of the selected or focused photos.", "default": ["u"], "modifiable": true}
+    {"id": "library.unflag", "context": "library", "group": null, "label": "Clear pick or reject", "description": "Clear the pick or reject mark of the selected or focused photos.", "default": ["u"], "modifiable": true},
+    {"id": "library.viewer_previous", "context": "library", "group": null, "label": "Previous photo in the viewer", "description": "Open the photo before this one in the viewer.", "default": ["["], "modifiable": true},
+    {"id": "library.viewer_next", "context": "library", "group": null, "label": "Next photo in the viewer", "description": "Open the photo after this one in the viewer.", "default": ["]"], "modifiable": true}
   ]
 }

@@ -442,6 +442,8 @@ const SEEDS: ActionSeed[] = [
   ['library.pick', 'library', null, 'Mark as pick', ['p']],
   ['library.reject', 'library', null, 'Mark as reject', ['x']],
   ['library.unflag', 'library', null, 'Clear pick or reject', ['u']],
+  ['library.viewer_previous', 'library', null, 'Previous photo in the viewer', ['[']],
+  ['library.viewer_next', 'library', null, 'Next photo in the viewer', [']']],
 ];
 
 function seedToAction([

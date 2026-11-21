@@ -1297,6 +1297,28 @@
       "id": "library.unflag",
       "label": "Clear pick or reject",
       "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "["
+      ],
+      "description": "Open the photo before this one in the viewer.",
+      "group": null,
+      "id": "library.viewer_previous",
+      "label": "Previous photo in the viewer",
+      "modifiable": true
+    },
+    {
+      "context": "library",
+      "default": [
+        "]"
+      ],
+      "description": "Open the photo after this one in the viewer.",
+      "group": null,
+      "id": "library.viewer_next",
+      "label": "Next photo in the viewer",
+      "modifiable": true
     }
   ],
   "contexts": [
