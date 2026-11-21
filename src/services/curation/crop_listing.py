@@ -6,7 +6,6 @@ from __future__ import annotations
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
-from src.config.curation_accessors import items_index
 from src.db.queries.item_filter import (
     item_filter_sql,
     refuse_pending,
@@ -25,8 +24,6 @@ from src.db.repos.item_records import ItemRecord, load_item_records
 from src.db.repos.selection_reads import parse_crop_ids
 from src.db.session import project_tx
 from src.domain.item_filter import ItemFilter
-from src.services.curation.crop_browse import parse_crop_sort
-from src.services.curation.item_filter import item_filter_clauses, visibility_clauses
 from src.services.curation.list_counts import (
     CarriedCounts,
     carried_counts,
@@ -35,8 +32,6 @@ from src.services.curation.list_counts import (
 )
 from src.services.curation.list_cursor import decode_cursor_state, split_rows
 from src.services.curation.list_locate import Absent, ListLocation, locate_in_record
-from src.services.curation.wire import item_list_source_excludes, serialize_items
-from src.services.embedding_spaces.readers import item_state_fields, vector_source_excludes
 
 
 if TYPE_CHECKING:
@@ -46,25 +41,8 @@ if TYPE_CHECKING:
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.domain.list_totals import Total
-    from src.services.curation.image_join import ImageJoin
-    from src.services.embedding_spaces.readers import WriteFields
 
 MAX_IDS = 500
-
-
-@dataclass(frozen=True)
-class CropListQuery:
-    """The parsed ``GET /crops`` query: sort clause, the merged filter and
-    the OpenSearch ``query`` clause built from it."""
-
-    sort_id: str
-    sort_clause: list[dict[str, Any]]
-    item_filter: ItemFilter
-    query_clause: dict[str, Any]
-    filter_clauses: list[dict[str, Any]]
-    """The clauses of the item filter alone, without the visibility clauses."""
-    image_join: ImageJoin | None = None
-    """The image-level join the area, location and group predicates resolved to."""
 
 
 def merge_crop_filter(
@@ -76,66 +54,6 @@ def merge_crop_filter(
     return ItemFilter(
         **item_filter_params,
         **{k: v for k, v in route_params.items() if v is not None},
-    )
-
-
-def build_crop_list_query(
-    *,
-    embedding: WriteFields,
-    sort: str | None,
-    item_filter_params: dict[str, Any],
-    route_params: dict[str, Any],
-    include_test: bool,
-    include_excluded: bool,
-    image_join: ImageJoin | None = None,
-) -> CropListQuery:
-    """Merge the shared filter with the route's own params into one query.
-
-    Raises ``ValueError`` for a bad ``sort`` or filter value.
-    """
-    sort_id, sort_clause = parse_crop_sort(sort)
-    flt = merge_crop_filter(item_filter_params, route_params)
-    # Every clause is a pure predicate (term/exists/range/must_not), none
-    # scores, so all of it lives in filter context, not must.
-    filter_clauses = item_filter_clauses(flt, embedding=embedding, image_join=image_join)
-    filt = [
-        *filter_clauses,
-        *visibility_clauses(
-            include_test=include_test,
-            include_excluded=include_excluded or 'excluded' in flt.review_status,
-        ),
-    ]
-    bool_q: dict[str, Any] = {}
-    if filt:
-        bool_q['filter'] = filt
-    query_clause: dict[str, Any] = {'bool': bool_q} if bool_q else {'match_all': {}}
-    return CropListQuery(
-        sort_id=sort_id,
-        sort_clause=sort_clause,
-        item_filter=flt,
-        query_clause=query_clause,
-        filter_clauses=filter_clauses,
-        image_join=image_join,
-    )
-
-
-async def crops_by_ids(opensearch: Any, ids: list[str]) -> list[dict[str, Any]]:
-    """mget item docs preserving the supplied id order (drops missing)."""
-    if not ids:
-        return []
-    resp = await opensearch.mget(
-        index=items_index(),
-        body={'ids': ids},
-        _source_excludes=item_list_source_excludes(await vector_source_excludes()),
-    )
-    state_fields = await item_state_fields()
-    return serialize_items(
-        [
-            (d.get('_id', ''), d.get('_source') or {})
-            for d in (resp.get('docs') or [])
-            if d.get('found')
-        ],
-        state_fields=state_fields,
     )
 
 

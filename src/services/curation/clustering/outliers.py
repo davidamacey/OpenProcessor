@@ -49,6 +49,11 @@ _TTL_S = env_float('OP_OUTLIER_CACHE_TTL_S', 600)
 _CACHE: TTLCache[str, dict[str, Any]] = TTLCache(maxsize=256, ttl=_TTL_S)
 
 
+def max_members() -> int:
+    """The largest pool an interactive request ranks."""
+    return _MAX_MEMBERS
+
+
 def make_cache_key(project_id: uuid.UUID, vector_table: str, where: FilterSql) -> str:
     """Stable key for a (project, vector table, filter) triple."""
     values = json.dumps(where.params, sort_keys=True, default=str)
@@ -130,4 +135,5 @@ __all__ = [
     'compute_centroid_distances',
     'compute_outlier_order',
     'make_cache_key',
+    'max_members',
 ]

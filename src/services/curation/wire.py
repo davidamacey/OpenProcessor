@@ -484,18 +484,6 @@ def serialize_item(
     return item
 
 
-def serialize_items(
-    rows: Sequence[tuple[str, dict[str, Any]]], *, state_fields: Mapping[str, str]
-) -> list[dict[str, Any]]:
-    """:func:`serialize_item` over ``(fallback id, document)`` rows with the project base and the
-    region slot label looked up once for the page, not once per row."""
-    prefix, label = _api_prefix(), slot_label()
-    return [
-        serialize_item(src, fid, state_fields=state_fields, api_prefix=prefix, label=label)
-        for fid, src in rows
-    ]
-
-
 def box_thumbnail_url(prefix: str, crop_id: str, box_id: str) -> str:
     """The region close-up of one box (``GET /crops/{id}/region_thumbnail``
     needs its ``box_id``): the one place that URL is built."""

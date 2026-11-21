@@ -1,16 +1,9 @@
 """``GET /crops`` honors ``limit``, ``sort``, ``conf_min``/``conf_max`` and,
-for ``order=diverse``, ``k``."""
+for ``order=diverse``, ``k`` (the ``k`` is in ``test_crop_orders_outliers.py``)."""
 
 from __future__ import annotations
 
-import json
-import uuid
-from typing import Any
-from unittest.mock import AsyncMock
-
-import numpy as np
 import pytest
-from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from curation.crops_route_fakes import Scripted, counts, record, scripted_client
@@ -19,59 +12,7 @@ from src.db.repos.item_reads import object_sort
 from src.domain.item_filter import ItemFilter
 from src.domain.list_totals import Total
 from src.routers.curation import _common
-from src.services.curation import diverse_order, index_bootstrap
 from src.services.curation.crop_listing import CropPage
-
-
-class _RecordingOS:
-    def __init__(self, n_docs: int = 3) -> None:
-        self.docs = {f'c{i}': {'crop_id': f'c{i}', 'confidence': 0.5} for i in range(n_docs)}
-        self.bodies: list[dict[str, Any]] = []
-
-    async def search(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:
-        json.dumps(body)  # a FieldInfo leaking into the query would blow up here
-        self.bodies.append(body)
-        hits = [{'_id': k, '_source': v, 'sort': [k]} for k, v in self.docs.items()]
-        return {'hits': {'total': {'value': len(hits)}, 'hits': hits[: body.get('size', 10)]}}
-
-    async def mget(self, *, index: str, body: dict[str, Any], **_: Any) -> dict[str, Any]:
-        return {
-            'docs': [
-                {'_id': i, '_source': self.docs[i], 'found': True}
-                for i in body['ids']
-                if i in self.docs
-            ]
-        }
-
-    async def count(self, *, index: str, body: dict[str, Any]) -> dict[str, Any]:
-        return {'count': len(self.docs)}
-
-
-@pytest.fixture
-def fake_os() -> _RecordingOS:
-    return _RecordingOS()
-
-
-@pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS) -> Any:
-    monkeypatch.setattr(index_bootstrap, '_INDEXES_BOOTSTRAPPED', {'default'})
-    from src.core.db_session import get_db
-    from src.routers.curation import _raw_opensearch_dep, crops_list, router as curation_router
-
-    monkeypatch.setattr(crops_list, 'current_project_id', lambda: uuid.UUID(int=77))
-
-    app = FastAPI()
-    from _curation_app import mount_curation_routers
-
-    mount_curation_routers(app, curation_router)
-    app.dependency_overrides[_raw_opensearch_dep] = lambda: fake_os
-
-    async def no_database() -> Any:
-        yield None
-
-    app.dependency_overrides[get_db] = no_database
-    with TestClient(app) as c:
-        yield c
 
 
 P = f'{_common.config.api_prefix}/projects/default'
@@ -160,35 +101,3 @@ def test_class_crops_passes_real_defaults(listed: TestClient, script: Scripted) 
     assert call['cursor'] is None
     assert (call['include_test'], call['include_excluded']) == (False, False)
     assert call['sort_id'] == 'updated_at:desc'
-
-
-def test_diverse_order_honors_k(
-    monkeypatch: pytest.MonkeyPatch, fake_os: _RecordingOS, client: TestClient
-) -> None:
-    fake_os.docs = {f'c{i}': {'crop_id': f'c{i}'} for i in range(6)}
-    ids = list(fake_os.docs)
-    rng = np.random.default_rng(0)
-    emb = rng.normal(size=(len(ids), 8)).astype(np.float32)
-
-    async def _fake_fetch(*_: Any, **__: Any) -> tuple[list[str], np.ndarray, bool]:
-        return ids, emb, False
-
-    monkeypatch.setenv('OP_SELECT_DIVERSE_ENABLED', '1')
-    monkeypatch.setattr(diverse_order, 'fetch_pool_embeddings', _fake_fetch)
-    # what the list hides is read from the record (the database tier's tests)
-    monkeypatch.setattr(
-        'src.routers.curation.crops_list.hidden_wire',
-        AsyncMock(return_value={'test_holdout': 0, 'excluded': 0, 'capped': False}),
-    )
-    diverse_order._ORDER_CACHE.clear()
-
-    r = client.get(f'{P}/crops', params={'order': 'diverse', 'k': 2})
-    assert r.status_code == 200, r.text
-    body = r.json()
-    assert body['method'] == 'diverse'
-    assert body['total'] == 2
-    assert len(body['crops']) == 2
-    assert body['n_pool'] == 6
-
-    r = client.get(f'{P}/crops', params={'order': 'diverse'})
-    assert r.json()['total'] == 6

@@ -1,8 +1,8 @@
 """Computed member orders for ``GET /crops`` (``order=outliers|core_first|diverse``).
 
 Split out of the crops router (LOC ceiling). Each order ranks the pool
-the request's filters matched, pages the ranked ids, and hydrates them
-through the caller's ``fetch_items``. ``None`` means "fall back to the
+the request's filters matched (the vectors and the members are the record's), pages the ranked
+ids, and reads those items from the record. ``None`` means "fall back to the
 request's plain ``sort``" (pool too large, no embeddings, feature off).
 
 ``core_first`` is the cluster view's cut-line order: members the partition scored best against
@@ -16,18 +16,26 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.db.queries.item_filter import visibility_clauses
+from src.db.queries.item_filter import item_filter_sql, visibility_clauses
+from src.db.repos.item_reads import resolve_scope
 from src.db.session import project_tx
-from src.services.curation.crop_browse import crops_page, embedding_pool_query_and_count
+from src.services.curation.clustering.outliers import compute_centroid_distances, max_members
+from src.services.curation.crop_browse import crops_page
+from src.services.curation.crop_listing import crop_records_by_wire_ids
 from src.services.curation.detections_summary import suggested_embed_request
-from src.services.curation.selection.pool_fetch import PoolSpaceError
-from src.services.curation.selection.scope import PoolScope, pool_where
-from src.services.embedding_spaces.readers import item_vector_field
+from src.services.curation.diverse_order import compute_diverse_order, diverse_enabled, inline_max
+from src.services.curation.list_counts import list_total
+from src.services.curation.selection.pool_fetch import (
+    PoolQuery,
+    PoolSpaceError,
+    item_space,
+    pool_count,
+)
+from src.services.curation.wire import serialize_records
 
 
 if TYPE_CHECKING:
     import uuid
-    from collections.abc import Awaitable, Callable
 
     from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -46,92 +54,100 @@ def _embed_suggestion(item_filter: ItemFilter, n_unembedded: int) -> dict[str, A
     return None if request is None else request.model_dump(mode='json')
 
 
+async def _rank(
+    session: AsyncSession,
+    project_id: uuid.UUID,
+    item_filter: ItemFilter,
+    *,
+    order: str,
+    cluster_uid: str | None,
+    include_test: bool,
+    include_excluded: bool,
+    k: int | None,
+) -> tuple[list[str], int, int] | None:
+    """``(ranked wire ids, items in the pool, items of the pool with a vector)``, or ``None`` when
+    the order cannot rank this pool (feature off, too large, no item space, no cluster)."""
+    if order == 'outliers' and cluster_uid is not None:
+        cap = max_members()
+    elif order == 'diverse' and diverse_enabled():
+        cap = inline_max()
+    else:
+        return None
+    extra = visibility_clauses(include_test=include_test, include_excluded=include_excluded)
+    try:
+        async with project_tx(session, project_id):
+            scope = await resolve_scope(session, project_id, item_filter)
+            where = item_filter_sql(item_filter, scope, extra=extra)
+            total = await list_total(
+                session,
+                project_id,
+                item_filter,
+                scope,
+                where,
+                include_test=include_test,
+                include_excluded=include_excluded,
+            )
+            query = PoolQuery(await item_space(session, project_id), where)
+            n_embedded = await pool_count(session, project_id, query, cap=cap + 1)
+            if n_embedded > cap:
+                return None
+            if order == 'outliers':
+                distances = await compute_centroid_distances(
+                    session, project_id, where, current_count=n_embedded
+                )
+                if distances is None:
+                    return None
+                ranked = sorted(distances, key=lambda i: (-distances[i], i))
+            else:
+                diverse = await compute_diverse_order(
+                    session, project_id, where, current_count=n_embedded, k=k
+                )
+                if diverse is None:
+                    return None
+                ranked = diverse
+    except PoolSpaceError:
+        return None
+    return ranked, total.n, n_embedded
+
+
 async def ordered_crops_page(
-    opensearch: Any,
     session: AsyncSession,
     *,
     project_id: uuid.UUID,
     include_test: bool,
     include_excluded: bool,
-    index: str,
     order: str,
-    query_clause: dict[str, Any],
     cluster_uid: str | None,
     item_filter: ItemFilter,
     limit: int,
     k: int | None,
-    n_pool: int,
-    fetch_items: Callable[[Any, list[str]], Awaitable[list[dict[str, Any]]]],
 ) -> dict[str, Any] | None:
     """The ``crops_page`` envelope for a computed order, or ``None``."""
-    if order == 'outliers' and cluster_uid is not None:
-        from src.services.curation.clustering.outliers import compute_centroid_distances
-
-        # Pool query + exact count scoped to the embedding-bearing subset.
-        vector_field = await item_vector_field()
-        pool_query, pool_count = await embedding_pool_query_and_count(
-            opensearch, index, query_clause, vector_field
-        )
-        scope = PoolScope(
-            item_filter,
-            tuple(visibility_clauses(include_test=include_test, include_excluded=include_excluded)),
-        )
-        try:
-            async with project_tx(session, project_id):
-                distances = await compute_centroid_distances(
-                    session,
-                    project_id,
-                    await pool_where(session, project_id, scope),
-                    current_count=pool_count,
-                )
-        except PoolSpaceError:
-            return None
-        if distances is None:
-            return None
-        ranked = sorted(distances, key=lambda i: (-distances[i], i))
-        items = await fetch_items(opensearch, ranked[:limit])
-        return crops_page(
-            total=len(ranked),
-            next_cursor=None,
-            limit=limit,
-            crops=items,
-            sort_applied=order,
-            method=order,
-            n_pool=n_pool,
-            n_unembedded=max(0, n_pool - pool_count),
-            suggested_reprocess=_embed_suggestion(item_filter, n_pool - pool_count),
-        )
-
-    if order == 'diverse':
-        from src.services.curation.diverse_order import compute_diverse_order
-
-        vector_field = await item_vector_field()
-        pool_query, pool_count = await embedding_pool_query_and_count(
-            opensearch, index, query_clause, vector_field
-        )
-        diverse_ids = await compute_diverse_order(
-            opensearch,
-            index,
-            pool_query,
-            embedding_field=vector_field,
-            current_count=pool_count,
-            k=k,
-        )
-        if diverse_ids is None:
-            return None
-        items = await fetch_items(opensearch, diverse_ids[:limit])
-        return crops_page(
-            total=len(diverse_ids),
-            next_cursor=None,
-            limit=limit,
-            crops=items,
-            sort_applied=order,
-            method='diverse',
-            n_pool=n_pool,
-            n_unembedded=max(0, n_pool - pool_count),
-            suggested_reprocess=_embed_suggestion(item_filter, n_pool - pool_count),
-        )
-    return None
+    ranked = await _rank(
+        session,
+        project_id,
+        item_filter,
+        order=order,
+        cluster_uid=cluster_uid,
+        include_test=include_test,
+        include_excluded=include_excluded,
+        k=k,
+    )
+    if ranked is None:
+        return None
+    ids, n_pool, n_embedded = ranked
+    records = await crop_records_by_wire_ids(session, project_id, ids[:limit])
+    return crops_page(
+        total=len(ids),
+        next_cursor=None,
+        limit=limit,
+        crops=serialize_records(records),
+        sort_applied=order,
+        method=order,
+        n_pool=n_pool,
+        n_unembedded=max(0, n_pool - n_embedded),
+        suggested_reprocess=_embed_suggestion(item_filter, n_pool - n_embedded),
+    )
 
 
 __all__ = ['CORE_FIRST_SORT', 'ordered_crops_page']
