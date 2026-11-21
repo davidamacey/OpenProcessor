@@ -10,6 +10,7 @@ from src.config.region_fields import RegionFields, get_region_fields
 
 
 if TYPE_CHECKING:
+    import uuid
     from collections.abc import Awaitable, Callable
     from pathlib import Path
 
@@ -46,8 +47,13 @@ class ImportContext:
     seen_images: dict[str, dict[str, Any]] = field(default_factory=dict)
     """imohash -> the image this run already indexed (search may not see it yet)."""
     enqueue_pending: Callable[[list[str]], Awaitable[None]] | None = None
-    """Records imported image ids as near-duplicate pending rows (reason ``added``), awaited
-    before the image's documents are written."""
+    """Records image wire ids as near-duplicate pending rows (reason ``added``); awaited once per
+    chunk for the photos that already existed and gained items (``index_items`` marks new photos
+    and their items itself)."""
+    operation_id: uuid.UUID | None = None
+    """The import's label operation, once opened (:func:`~.record_write.ensure_operation`)."""
+    added_to_existing: set[str] = field(default_factory=set)
+    """Wire ids of photos the project already held that this chunk added items to."""
     after_chunk: Callable[[int], Awaitable[None]] | None = None
     """Test hook: awaited after each finished chunk (crash injection)."""
 

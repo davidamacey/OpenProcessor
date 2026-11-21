@@ -10,6 +10,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from src.config.region_state import RegionStatus
 from src.domain.claim_builders import ItemView, human_draft
 from src.domain.claim_kinds import ActorKind, ClaimKind, SubjectKind
 from src.domain.claim_payloads import (
@@ -19,6 +20,7 @@ from src.domain.claim_payloads import (
     CombineConflict,
     ItemDrawn,
     Origin,
+    RegionStatusSet,
 )
 from src.domain.claims import ClaimDraft, Subject
 
@@ -127,6 +129,28 @@ def import_box(
             ClaimKind.BOX_CREATED,
             subject,
             payload,
+        )
+    ]
+
+
+def import_region_verdict(
+    view: ItemView, *, import_id: str, region_seq: int, op_id: str
+) -> list[ClaimDraft]:
+    """A reviewed negative of an import: the dataset says no region is visible on the item."""
+    payload = RegionStatusSet(
+        item_bbox=view.bbox,
+        status=RegionStatus.NO_REGION_VISIBLE.value,
+        label_source='import',
+        region_seq=region_seq,
+    )
+    return [
+        human_draft(
+            ClaimKind.REGION_STATUS_SET,
+            view,
+            payload,
+            op_id=op_id,
+            actor_kind=ActorKind.IMPORT,
+            actor=f'import:{import_id}',
         )
     ]
 

@@ -16,7 +16,7 @@ from typing import TYPE_CHECKING, Any
 from src.config.curation_accessors import get_curation_config
 from src.domain.job_failure import JobFailedError
 from src.services.classes.registry import get_class_registry
-from src.services.curation.dataset_import import rows
+from src.services.curation.dataset_import import record_write, rows
 from src.services.curation.dataset_import.context import ImportContext
 from src.services.curation.dataset_import.holdout_record import (
     mark_freeze_undone,
@@ -188,6 +188,7 @@ async def finish(
             async with sessions() as session:
                 await rows.merge_scan(session, record.id, {'freeze_record': str(freeze)})
     report = outcome.report
+    await record_write.finish_operation(import_ctx, count=report.labels_written)
     next_steps = []
     if report.boxes_written or report.standalone_regions:
         next_steps.append(cluster_regions())

@@ -223,7 +223,7 @@ def test_open_vocab_and_import_reconcile_respect_the_lock() -> None:
                 'crop_id': 'a',
                 'bbox_norm': [0.6, 0.6, 0.9, 0.9],
                 **MACHINE,
-                'geometry_source': 'human',
+                'locked': True,  # a person's box: ``record_write.plain`` sets it from the fold
                 'detector_bbox_norm': [0.1, 0.1, 0.5, 0.5],
             }
         ]

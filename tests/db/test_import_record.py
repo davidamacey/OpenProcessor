@@ -14,12 +14,15 @@ by the steps of the lane that write the import as claims: see the lane's checkpo
 
 from __future__ import annotations
 
+import asyncio
 import uuid
+from types import SimpleNamespace
 from typing import Any
 
 import psycopg
 import pytest
 from _research_seed import make_project
+from _storage_seed import analyser, detection, item, photo, scalar, wire
 from sqlalchemy import select
 from sqlalchemy.dialects import postgresql
 
@@ -30,8 +33,16 @@ from src.db.repos.photo_provenance import (
     provenance_of_photos_statement,
 )
 from src.db.repos.upserts import any_of
+from src.db.session import async_session_factory, project_tx
+from src.domain.history import HUMAN_LABEL_WRITER
+from src.services.curation.dataset_import.mapping import MapTarget
+from src.services.curation.dataset_import.record_write import RegionTarget, write_image
+from src.services.curation.dataset_import.scan import LabelBox
+from src.services.curation.label_ops.record import builder_for, write_recorded
+from src.services.curation.label_ops.store import NewLabelOp
 
 
+pytest_plugins = ['_records_world']
 pytestmark = pytest.mark.db
 
 PHOTOS = 30_000
@@ -41,7 +52,7 @@ COMBINED = 10_000
 
 
 @pytest.fixture(scope='module')
-def world(pg):
+def plan_world(pg):
     """A project of 30,000 photos; the first 10,000 imported (one import), the next 10,000 combined,
     one claim per photo spread over 30 operations."""
     with psycopg.connect(
@@ -107,8 +118,8 @@ def _assert_indexed(plan: str, index: str) -> None:
     assert 'Seq Scan' not in plan, plan
 
 
-def test_an_imports_lookup_of_a_photo_by_content_key_reads_the_unique_index(world) -> None:
-    conn, project, _import_id, _ops = world
+def test_an_imports_lookup_of_a_photo_by_content_key_reads_the_unique_index(plan_world) -> None:
+    conn, project, _import_id, _ops = plan_world
     wanted = [uuid.uuid4() for _ in range(500)]
     statement = select(Photo.image_id, Photo.photo_key).where(
         Photo.project_id == project, any_of(Photo.image_id, wanted)
@@ -116,14 +127,14 @@ def test_an_imports_lookup_of_a_photo_by_content_key_reads_the_unique_index(worl
     _assert_indexed(_explain(conn, statement), 'uq_photos_image_id')
 
 
-def test_the_ledger_resume_reads_an_imports_provenance_by_its_partial_index(world) -> None:
-    conn, project, import_id, _ops = world
+def test_the_ledger_resume_reads_an_imports_provenance_by_its_partial_index(plan_world) -> None:
+    conn, project, import_id, _ops = plan_world
     plan = _explain(conn, import_provenance_statement(project, import_id, 0))
     _assert_indexed(plan, 'ix_photo_provenance_import_id')
 
 
-def test_the_combine_duplicate_check_reads_the_provenance_of_a_set_by_photo_key(world) -> None:
-    conn, project, _import_id, _ops = world
+def test_the_combine_duplicate_check_reads_the_provenance_of_a_set_by_photo_key(plan_world) -> None:
+    conn, project, _import_id, _ops = plan_world
     keys = [
         r[0]
         for r in conn.execute(
@@ -134,8 +145,8 @@ def test_the_combine_duplicate_check_reads_the_provenance_of_a_set_by_photo_key(
     _assert_indexed(plan, 'uq_photo_provenance_source')
 
 
-def test_the_reconcile_read_of_an_imports_claims_uses_the_operation_index(world) -> None:
-    conn, _project, _import_id, ops = world
+def test_the_reconcile_read_of_an_imports_claims_uses_the_operation_index(plan_world) -> None:
+    conn, _project, _import_id, ops = plan_world
     plan = conn.execute(
         'EXPLAIN '
         + str(_LIVE_OF_OPERATION.text)
@@ -146,3 +157,201 @@ def test_the_reconcile_read_of_an_imports_claims_uses_the_operation_index(world)
     ).fetchall()
     text = '\n'.join(r[0] for r in plan)
     _assert_indexed(text, 'uq_claims_op_subject')
+
+
+# ---- behaviour: an import on the record (needs the records world; pending the wave run) ----
+
+CAR = MapTarget(kind='item', class_id=0, class_name='car')
+TRUCK = {'class_id': 1, 'class_name': 'truck'}
+
+
+class _Imported:
+    """A bound project with a registry (car, truck), two photos of one detected item each (folded)
+    and a dataset import row; ``ctx`` is the little of an ImportContext the writer reads."""
+
+    def __init__(self, pg: Any, project: uuid.UUID, items: list[int], import_id: uuid.UUID) -> None:
+        self.pg = pg
+        self.project = project
+        self.items = items
+        self.crops = [wire(project, f'i{n}').hex for n in range(len(items))]
+        self.images = [wire(project, f'p{n}').hex for n in range(len(items))]
+        self.entry: Any = SimpleNamespace(
+            split='train', source_stem='a', stratum=None, hard_negative=False
+        )
+        self.ctx: Any = SimpleNamespace(
+            import_id=str(import_id),
+            writer=f'import:{import_id}',
+            options=SimpleNamespace(label_trust='validated'),
+            negative_for=['car'],
+            operation_id=None,
+        )
+
+    def state(self, n: int) -> tuple[Any, ...]:
+        with psycopg.connect(self.pg.conninfo('super'), autocommit=True) as conn:
+            row = conn.execute(
+                'SELECT class_id, class_source, class_validated FROM item_state '
+                'WHERE item_key = %s',
+                (self.items[n],),
+            ).fetchone()
+        assert row is not None
+        return tuple(row)
+
+    def scalar(self, sql: str, *params: Any) -> Any:
+        with psycopg.connect(self.pg.conninfo('super'), autocommit=True) as conn:
+            return conn.execute(sql, params).fetchone()
+
+
+@pytest.fixture
+def imported(pg_env: Any, world: uuid.UUID) -> _Imported:
+    from src.services.record.apply import apply
+    from src.services.record.context import fold_context
+
+    with psycopg.connect(pg_env.conninfo('super'), autocommit=True) as conn:
+        conn.execute(
+            'INSERT INTO class_registries (project_id, next_class_id) VALUES (%s, 2)', (world,)
+        )
+        for entry in ({'class_id': 0, 'class_name': 'car'}, TRUCK):
+            conn.execute(
+                'INSERT INTO project_classes (project_id, class_id, name, name_key) '
+                'VALUES (%s, %s, %s, %s)',
+                (world, entry['class_id'], entry['class_name'], entry['class_name']),
+            )
+        det = analyser(conn, name='primary')
+        keys = []
+        for n in range(2):
+            ph = photo(conn, world, f'p{n}')
+            it = item(conn, world, ph, f'i{n}')
+            detection(conn, world, ph, it, det)
+            keys.append(it)
+        import_id = scalar(
+            conn,
+            'INSERT INTO dataset_imports (project_id, source_key, format, mapping, options) '
+            "VALUES (%s, 'src', 'yolo', '[]', '{}') RETURNING id",
+            (world,),
+        )
+
+    async def fold() -> None:
+        async with async_session_factory()() as session, project_tx(session, world):
+            await apply(session, world, item_keys=keys, context=await fold_context(session, world))
+
+    asyncio.run(fold())
+    return _Imported(pg_env, world, keys, import_id)
+
+
+def _person_labels(crops: list[str]) -> None:
+    spec = {
+        'kind': 'label',
+        'class_id': TRUCK['class_id'],
+        'class_name': TRUCK['class_name'],
+        'label_source': 'human',
+        'writer': HUMAN_LABEL_WRITER,
+    }
+    op = NewLabelOp(
+        kind='label',
+        writer=HUMAN_LABEL_WRITER,
+        class_name='truck',
+        class_id=1,
+        label_source='human',
+        target='crop_ids',
+        selected=len(crops),
+    )
+    asyncio.run(write_recorded(crops, op=op, build_for=builder_for(spec), job_id=None))
+
+
+def _import_labels(w: _Imported, *numbers: int) -> Any:
+    return asyncio.run(
+        write_image(
+            w.ctx,
+            w.entry,
+            'labeled',
+            w.images[numbers[0]],
+            classes={w.crops[n]: CAR for n in numbers},
+            regions={},
+            merge_plan=None,
+        )
+    )
+
+
+@pytest.mark.usefixtures('bound_async_engine')
+def test_an_import_never_overrides_a_person(imported: _Imported) -> None:
+    """A person says truck on the first item; the import says car on both. The second takes the
+    import's class; the first keeps the person's and is reported as a conflict."""
+    _person_labels([imported.crops[0]])
+
+    written = _import_labels(imported, 0)
+    assert written.conflicts == {imported.crops[0]}
+    assert imported.state(0)[:3] == (1, 'human', True)
+    both = _import_labels(imported, 1)
+    assert both.conflicts == set()
+    assert imported.state(1)[:3] == (0, 'external_label', True)
+
+
+@pytest.mark.usefixtures('bound_async_engine')
+def test_undo_keeps_the_items_a_person_claimed(imported: _Imported) -> None:
+    """Undo withdraws the import's claims: the item only the import labelled is unlabelled again,
+    the item a person labelled keeps the person's class (lane step 3, ``undo_record``)."""
+    from src.services.curation.dataset_import import undo
+
+    _person_labels([imported.crops[0]])
+    _import_labels(imported, 0, 1)
+
+    asyncio.run(undo.undo_record(imported.ctx.import_id))  # type: ignore[attr-defined]  # step 3 (S7a-1b) adds it
+
+    assert imported.state(0)[:3] == (1, 'human', True)
+    assert imported.state(1)[0] is None
+
+
+@pytest.mark.usefixtures('bound_async_engine')
+def test_an_imported_proposed_box_stays_out_of_the_region_queue(imported: _Imported) -> None:
+    """Under ``label_trust: suggestion`` the dataset's region box is a ``proposed`` row with the
+    import's id; the region worker's poll of the item shows none of it and the item's own region
+    result is as it was."""
+    from src.db.repos.region_results import pending_region_statement
+
+    imported.ctx.options.label_trust = 'suggestion'
+    item_key = imported.items[0]
+    with psycopg.connect(imported.pg.conninfo('super'), autocommit=True) as conn:
+        det = analyser(conn, name='primary')
+        conn.execute(
+            'INSERT INTO item_region_results (item_key, project_id, analyser_id, status) '
+            "VALUES (%s, %s, %s, 'pending_detection')",
+            (item_key, imported.project, det),
+        )
+    before = imported.scalar(
+        'SELECT status, detected_at, analyser_id FROM item_region_results WHERE item_key = %s',
+        item_key,
+    )
+
+    asyncio.run(
+        write_image(
+            imported.ctx,
+            imported.entry,
+            'labeled',
+            imported.images[0],
+            classes={},
+            regions={imported.crops[0]: RegionTarget([LabelBox('wheel', (0.1, 0.1, 0.2, 0.2))])},
+            merge_plan=None,
+        )
+    )
+
+    state, source = imported.scalar(
+        'SELECT state, source FROM region_boxes WHERE item_key = %s AND import_id = %s',
+        item_key,
+        imported.ctx.import_id,
+    )
+    assert (state, source) == ('proposed', 'import')
+    assert (
+        imported.scalar(
+            'SELECT status, detected_at, analyser_id FROM item_region_results WHERE item_key = %s',
+            item_key,
+        )
+        == before
+    )
+
+    async def polled() -> list[Any]:
+        async with async_session_factory()() as session, project_tx(session, imported.project):
+            rows = await session.execute(pending_region_statement(imported.project, limit=64))
+            return [r for r in rows if r.item_key == item_key]
+
+    [row] = asyncio.run(polled())
+    assert row.boxes == []

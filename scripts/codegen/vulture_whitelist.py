@@ -169,8 +169,6 @@ _.lock_original_hashes  # src/db/repos/photos.py, the lock on a stored original'
 _.stream_frame_vectors  # src/db/repos/vector_stream.py, the whole frame space of a project in key order: first caller lane L-C7b (chapter 5); entry removed by that lane
 _.disagreement_reason  # review_reasons.py, why an item sits in the disagreements queue: first caller lane S8b (chapter 2); entry removed by that lane
 _.mismatch_reason  # review_reasons.py, the reason of a VLM-unmatched item: first caller lane S8b (chapter 2); entry removed by that lane
-_.NewProvenance  # src/db/repos/photo_provenance.py, one photo's import or combine source: first caller lane S7a step 2 (chapter 2); entry removed by that step
-_.insert_provenance  # src/db/repos/photo_provenance.py, stores the source rows: first caller lane S7a step 2 (chapter 2); entry removed by that step
 _.import_provenance_statement  # src/db/repos/photo_provenance.py, an import's rows by page: first caller lane S7a step 3 (chapter 2); entry removed by that step
 _.provenance_of_photos_statement  # src/db/repos/photo_provenance.py, the rows of a set of photos: first caller lane S7a step 4 (chapter 2); entry removed by that step
 _.combined_photo_keys  # src/db/repos/photo_provenance.py, the combine copy's duplicate check: first caller lane S7a step 4 (chapter 2); entry removed by that step

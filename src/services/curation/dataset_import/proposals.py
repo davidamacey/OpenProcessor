@@ -4,17 +4,15 @@ detect``): merge the primary detector's boxes (the engine's answer for the store
 :func:`~src.services.curation.proposal_merge.merge_item_proposals`.
 
 A proposal never overwrites an imported or human label: one that overlaps a
-locked item is noted on it (``proposal_chain``), the rest become new
-unvalidated machine items tagged ``proposed_by_import``.
+locked item is noted on it (an ``item_notes`` row of kind ``proposal``, written by
+:mod:`~src.services.curation.dataset_import.record_write`), the rest become new
+unvalidated machine items.
 """
 
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from src.clients.occ import occ_update_one
-from src.clients.occ_locks import is_locked_item
-from src.domain.item_geometry import stored_box
 from src.services.curation.proposal_merge import (
     ExistingItem,
     MergePlan,
@@ -23,7 +21,6 @@ from src.services.curation.proposal_merge import (
 )
 from src.services.curation.region_scope import in_parent_classes
 from src.services.detection.geometry import bbox_norm as bbox_norm_of
-from src.services.embedding_spaces.readers import vector_source_excludes
 
 
 if TYPE_CHECKING:
@@ -65,8 +62,10 @@ def existing_items(docs: list[dict[str, Any]]) -> list[ExistingItem]:
             crop_id=str(d['crop_id']),
             bbox_norm=tuple(d.get('bbox_norm') or (0.0, 0.0, 0.0, 0.0)),
             class_name=d.get('class_name'),
-            locked=is_locked_item(d),
-            detector_bbox_norm=stored_box(d.get('detector_bbox_norm')),
+            locked=bool(d.get('locked')),
+            detector_bbox_norm=(
+                tuple(d['detector_bbox_norm']) if d.get('detector_bbox_norm') else None
+            ),
             box_detector=d.get('box_detector'),
             box_detector_version=d.get('box_detector_version'),
         )
@@ -93,32 +92,9 @@ def plan_proposals(
     return plan, [by_proposal[id(p)] for p in plan.created]
 
 
-async def note_matches(ctx: ImportContext, plan: MergePlan) -> None:
-    """Append ``<profile>:match`` to ``proposal_chain`` of every locked item a
-    proposal matched."""
-    note = f'{ctx.service.profile.name}:match'
-    for crop_id, _proposal in plan.merged_into_locked:
-
-        def merger(current: dict[str, Any]) -> dict[str, Any]:
-            chain = list(current.get('proposal_chain') or [])
-            if note in chain:
-                return {}
-            return {'proposal_chain': [*chain, note]}
-
-        await occ_update_one(
-            ctx.opensearch,
-            vector_excludes=await vector_source_excludes(),
-            doc_id=crop_id,
-            merger=merger,
-            index=ctx.items_index,
-            writer_id=ctx.writer,
-        )
-
-
 __all__ = [
     'detection_bbox_norm',
     'existing_items',
-    'note_matches',
     'parent_detections',
     'plan_proposals',
     'to_proposals',

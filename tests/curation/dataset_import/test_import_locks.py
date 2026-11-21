@@ -12,7 +12,7 @@ from curation.dataset_import.harness import Harness, activate_region_profile, ma
 from src.config.region_fields import get_region_fields
 from src.domain.region_boxes import read_boxes
 from src.services.curation.dataset_import import control
-from src.services.curation.dataset_import.item_labels import apply_item_updates, plan_item_labels
+from src.services.curation.dataset_import.item_labels import plan_item_labels
 from src.services.curation.dataset_import.mapping import ClassMappingEntry, MapTarget
 from src.services.curation.dataset_import.scan import LabelBox
 
@@ -43,15 +43,29 @@ def _doc(**fields: Any) -> dict[str, Any]:
 @pytest.mark.parametrize(
     'fields',
     [
+        {'class_source': 'human', 'label_source': 'human', 'test_holdout': True},
+        {'class_source': 'vlm', 'label_source': 'vlm', 'test_holdout': True},
+        {'class_source': 'external_label', 'label_source': 'import', 'test_holdout': True},
+    ],
+)
+def test_a_frozen_holdout_match_is_never_written(fields: dict[str, Any]) -> None:
+    (plan,) = plan_item_labels([_doc(**fields)], [(LabelBox('car', BOX), CAR)], image_id='img')
+    assert plan.action == 'locked_conflict'
+
+
+@pytest.mark.parametrize(
+    'fields',
+    [
         {'class_source': 'human', 'label_source': 'human'},
         {'class_source': 'human_move', 'label_source': 'human'},
         {'class_source': 'vlm', 'label_source': 'human'},
-        {'class_source': 'vlm', 'label_source': 'vlm', 'test_holdout': True},
     ],
 )
-def test_a_human_owned_match_is_a_conflict_not_an_update(fields: dict[str, Any]) -> None:
+def test_a_person_owned_match_is_written_and_the_fold_decides(fields: dict[str, Any]) -> None:
+    """The import's claim ranks below a person's, so the plan writes it and the fold reports the
+    loss (``ApplyOutcome.conflicts``); the plan no longer decides who wins."""
     (plan,) = plan_item_labels([_doc(**fields)], [(LabelBox('car', BOX), CAR)], image_id='img')
-    assert plan.action == 'locked_conflict'
+    assert plan.action == 'updated'
 
 
 def test_the_same_class_on_a_human_item_is_a_noop() -> None:
@@ -60,40 +74,13 @@ def test_the_same_class_on_a_human_item_is_a_noop() -> None:
     assert plan.action == 'noop'
 
 
-def test_machine_and_older_import_items_are_updated_with_a_snapshot_slot() -> None:
-    machine = _doc(class_source='vlm', label_source='vlm', class_id_history=[{'writer': 'x'}])
+def test_machine_and_older_import_items_are_updated() -> None:
+    machine = _doc(class_source='vlm', label_source='vlm')
     (plan,) = plan_item_labels([machine], [(LabelBox('car', BOX), CAR)], image_id='img')
-    assert (plan.action, plan.snapshot_index) == ('updated', 1)
+    assert plan.action == 'updated'
     older_import = _doc(class_source='external_label', label_source='import', class_validated=True)
     (plan,) = plan_item_labels([older_import], [(LabelBox('car', BOX), CAR)], image_id='img')
     assert plan.action == 'updated'  # a newer dataset version may correct an older one
-
-
-@pytest.mark.asyncio
-async def test_a_human_edit_between_plan_and_write_still_wins(tmp_path: Path, monkeypatch) -> None:
-    """The plan said 'updated'; by the time the OCC write reads the doc a
-    human has relabeled it. The write must re-check, not trust the plan."""
-    from src.services.curation.dataset_import.item_labels import ItemPlan
-
-    h = Harness(tmp_path, monkeypatch)
-    h.registry.add('car')
-    root = tmp_path / 'ds'
-    write_yolo(root, names=['car'], images={'a': ['0 0.3 0.3 0.4 0.4']})
-    prepared = await h.prepare(h.request(root, map_all(h.registry, 'car')))
-    request = h.request(root, map_all(h.registry, 'car'))
-    store = await h.begin(request, prepared)
-    ctx = h.context(store, request, prepared)
-    machine = _doc(class_source='vlm', label_source='vlm', class_validated=False)
-    h.items[machine['crop_id']] = dict(machine)
-    plan = ItemPlan(LabelBox('car', BOX), CAR, machine['crop_id'], 'updated', machine, 0, False)
-    # The human edit lands after the plan was made.
-    h.items[machine['crop_id']].update({'class_source': 'human', 'label_source': 'human'})
-    entry = prepared.scan.entries[0]
-    outcomes = await apply_item_updates(ctx, entry, [plan], '2026-01-01T00:00:00+00:00')
-    assert outcomes == {machine['crop_id']: 'locked_conflict'}
-    after = h.items[machine['crop_id']]
-    assert (after['class_name'], after['class_source']) == ('bus', 'human')
-    assert 'class_id_history' not in after
 
 
 @pytest.mark.asyncio
