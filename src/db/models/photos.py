@@ -117,6 +117,12 @@ class PhotoProvenance(Base):
         ),
         fk_index('photo_provenance', 'project_id'),
         fk_index('photo_provenance', 'import_id', partial=True),
+        Index(
+            'ix_photo_provenance_import_walk',
+            'import_id',
+            'provenance_key',
+            postgresql_where=text('import_id IS NOT NULL'),
+        ),
         fk_index('photo_provenance', 'combine_job_id', partial=True),
         check('kind', in_list('kind', PROVENANCE_KINDS)),
         check('label_state', 'label_state IS NULL OR ' + in_list('label_state', LABEL_STATES)),

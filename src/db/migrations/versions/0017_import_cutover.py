@@ -40,9 +40,17 @@ def upgrade() -> None:
         'FOREIGN KEY (photo_key) REFERENCES photos(photo_key) ON DELETE SET NULL'
     )
     op.execute(ddl.foreign_key_index_sql('dataset_import_images', 'photo_key', partial=True))
+    # undo walks an import's photos by keyset (import_provenance_statement: WHERE import_id = :id
+    # AND provenance_key > :after ORDER BY provenance_key LIMIT :n); the foreign key's index on
+    # import_id alone cannot give that order, so the planner scanned the primary key and filtered
+    op.execute(
+        'CREATE INDEX ix_photo_provenance_import_walk ON photo_provenance '
+        '(import_id, provenance_key) WHERE import_id IS NOT NULL'
+    )
 
 
 def downgrade() -> None:
+    op.execute('DROP INDEX ix_photo_provenance_import_walk')
     op.execute('ALTER TABLE dataset_import_images DROP COLUMN photo_key')
     op.execute(
         'ALTER TABLE dataset_import_images ADD COLUMN image_id text NULL, '

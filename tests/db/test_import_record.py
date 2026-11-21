@@ -47,14 +47,12 @@ pytestmark = pytest.mark.db
 
 PHOTOS = 30_000
 OPERATIONS = 30
-IMPORTED = 10_000
-COMBINED = 10_000
 
 
 @pytest.fixture(scope='module')
 def plan_world(pg):
-    """A project of 30,000 photos; the first 10,000 imported (one import), the next 10,000 combined,
-    one claim per photo spread over 30 operations."""
+    """A project of 30,000 photos; 3,000 of them imported (one import) and 9,000 combined, spread
+    through the key order; one claim per photo spread over 30 operations."""
     with psycopg.connect(
         pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
     ) as conn:
@@ -73,17 +71,19 @@ def plan_world(pg):
             "10, 640, 480, 1, 'gpu', 'test' FROM generate_series(1, %s) AS n",
             (project, PHOTOS),
         )
+        # one photo in ten belongs to this import, three in ten to a combine, the rest to neither:
+        # the rows of a long-lived project's many imports interleave (a contiguous block would let
+        # a primary-key scan win)
         conn.execute(
-            'INSERT INTO photo_provenance (photo_key, project_id, kind, import_id, label_state) '
-            "SELECT photo_key, project_id, 'import', %s, 'labeled' FROM photos "
-            'WHERE project_id = %s ORDER BY photo_key LIMIT %s',
-            (import_id, project, IMPORTED),
-        )
-        conn.execute(
-            'INSERT INTO photo_provenance (photo_key, project_id, kind, origin_project_slug, '
-            "origin_image_id) SELECT photo_key, project_id, 'combine', 'other', gen_random_uuid() "
-            'FROM photos WHERE project_id = %s ORDER BY photo_key OFFSET %s LIMIT %s',
-            (project, IMPORTED, COMBINED),
+            'INSERT INTO photo_provenance (photo_key, project_id, kind, import_id, label_state, '
+            'origin_project_slug, origin_image_id) '
+            "SELECT photo_key, project_id, CASE WHEN photo_key %% 10 = 0 THEN 'import' "
+            "ELSE 'combine' END, CASE WHEN photo_key %% 10 = 0 THEN %s::uuid END, "
+            "CASE WHEN photo_key %% 10 = 0 THEN 'labeled' END, "
+            "CASE WHEN photo_key %% 10 <> 0 THEN 'other' END, "
+            'CASE WHEN photo_key %% 10 <> 0 THEN gen_random_uuid() END '
+            'FROM photos WHERE project_id = %s AND photo_key %% 10 < 4 ORDER BY photo_key',
+            (import_id, project),
         )
         ops = [uuid.uuid4() for _ in range(OPERATIONS)]
         for op in ops:
@@ -95,11 +95,16 @@ def plan_world(pg):
         conn.execute(
             'INSERT INTO claims (project_id, actor_kind, actor, op_id, kind, subject_kind, '
             'photo_key, subject_crop_id, subject_bbox, subject_frame, payload) '
-            "SELECT project_id, 'import', 'import:' || %s::text, (%s::uuid[])[1 + photo_key % %s], "
+            "SELECT project_id, 'import', 'import:' || %s::text, (%s::uuid[])[1 + photo_key %% %s], "
             "'class_set', 'item', photo_key, gen_random_uuid(), '{0.1,0.1,0.5,0.5}'::real[], 1, "
             '\'{"class_name": "car", "label_source": "import", "via": "import", '
             '"labeler": "import"}\'::jsonb FROM photos WHERE project_id = %s',
             (import_id, ops, OPERATIONS, project),
+        )
+        conn.execute(
+            'INSERT INTO items (project_id, photo_key, crop_id) '
+            'SELECT project_id, photo_key, subject_crop_id FROM claims WHERE project_id = %s',
+            (project,),
         )
         conn.execute('ANALYZE')
         yield conn, project, import_id, ops
@@ -113,9 +118,11 @@ def _explain(conn: Any, statement: Any) -> str:
     return '\n'.join(r[0] for r in plan.fetchall())
 
 
-def _assert_indexed(plan: str, index: str) -> None:
+def _assert_indexed(plan: str, index: str, *, scanned: str | None = None) -> None:
+    """The plan uses ``index`` and reads no table in full (``scanned`` limits the check to one table,
+    for a join whose other side is small at this seed and is read in full by any plan)."""
     assert index in plan, plan
-    assert 'Seq Scan' not in plan, plan
+    assert ('Seq Scan' if scanned is None else f'Seq Scan on {scanned}') not in plan, plan
 
 
 def test_an_imports_lookup_of_a_photo_by_content_key_reads_the_unique_index(plan_world) -> None:
@@ -130,7 +137,7 @@ def test_an_imports_lookup_of_a_photo_by_content_key_reads_the_unique_index(plan
 def test_the_ledger_resume_reads_an_imports_provenance_by_its_partial_index(plan_world) -> None:
     conn, project, import_id, _ops = plan_world
     plan = _explain(conn, import_provenance_statement(project, import_id, 0))
-    _assert_indexed(plan, 'ix_photo_provenance_import_id')
+    _assert_indexed(plan, 'ix_photo_provenance_import_walk')
 
 
 def test_the_combine_duplicate_check_reads_the_provenance_of_a_set_by_photo_key(plan_world) -> None:
@@ -156,7 +163,9 @@ def test_the_reconcile_read_of_an_imports_claims_uses_the_operation_index(plan_w
         {'op': ops[0], 'after': 0, 'n': 1000},
     ).fetchall()
     text = '\n'.join(r[0] for r in plan)
-    _assert_indexed(text, 'uq_claims_op_subject')
+    # the 30,000 items joined to the 1,000 claims of a page are cheaper to hash than to probe; at
+    # the product's size the planner probes ``items`` by its unique key, so only claims is checked
+    _assert_indexed(text, 'uq_claims_op_subject', scanned='claims')
 
 
 # ---- behaviour: an import on the record (needs the records world; pending the wave run) ----
@@ -293,7 +302,8 @@ def test_undo_keeps_the_items_a_person_claimed(imported: _Imported) -> None:
     from src.services.curation.dataset_import import undo
 
     _person_labels([imported.crops[0]])
-    _import_labels(imported, 0, 1)
+    _import_labels(imported, 0)  # one image per call: each item sits on its own photo
+    _import_labels(imported, 1)
 
     asyncio.run(undo.undo_record(imported.ctx.import_id))
 
