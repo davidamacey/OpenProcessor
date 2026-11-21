@@ -46,7 +46,8 @@
   let openedFromLibrary: boolean | null = null;
   afterNavigate(({ from }) => {
     if (openedFromLibrary !== null) return;
-    const path = from ? libraryPathOf(from.url.pathname) : null;
+    // On a first load or a reload there is no page before this one (`from.url` is null).
+    const path = from?.url ? libraryPathOf(from.url.pathname) : null;
     openedFromLibrary = path !== null && !path.startsWith('/library/photo/');
   });
 

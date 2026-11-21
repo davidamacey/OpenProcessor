@@ -73,6 +73,15 @@ def test_stepping_crosses_into_the_next_month(stub, page, app_url):
     expect(page).to_have_url(_photo_url(app_url, photo_id(v.lib.months[1].key, 0)))
 
 
+def test_a_photo_opened_by_address_raises_no_page_error(stub, page, app_url):
+    errors = []
+    page.on('pageerror', lambda e: errors.append(str(e)))
+    _open(stub, page, app_url)
+    page.keyboard.press('ArrowRight')
+    expect(page.get_by_test_id('viewer-position')).to_have_text(re.compile(r'^5 of'))
+    assert errors == []
+
+
 def test_the_first_photo_has_no_previous(stub, page, app_url):
     _open(stub, page, app_url, index=0)
     expect(page.get_by_test_id('viewer-previous')).to_be_disabled()

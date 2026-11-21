@@ -128,7 +128,7 @@
       >
       <input
         bind:this={picker}
-        class="sr-only"
+        class="hidden"
         type="file"
         accept=".gpx,application/gpx+xml"
         multiple
@@ -167,7 +167,7 @@
               <input
                 type="radio"
                 name="gpx-track"
-                class="mt-1"
+                class="mt-0.5 size-6"
                 value={t.track_id}
                 checked={selected === t.track_id}
                 data-testid="gpx-track"

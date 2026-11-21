@@ -25,8 +25,8 @@
       data-face-id={face.face_id}
     >
       <span
-        class="absolute top-full left-0 mt-0.5 max-w-full truncate rounded-chip bg-surface-3 px-1.5 py-0.5 text-caption text-fg-1"
-        >{face.name ?? 'Unnamed person'}</span
+        class="absolute top-full left-0 mt-0.5 max-w-40 truncate rounded-chip bg-surface-3 px-1.5 py-0.5 text-caption text-fg-1"
+        title={face.name ?? 'Unnamed person'}>{face.name ?? 'Unnamed person'}</span
       >
     </div>
   {/each}

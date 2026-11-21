@@ -192,8 +192,9 @@
             <Icon name="keyword" size={12} />{path}
             <button
               type="button"
-              class="-mr-1 rounded-chip hover:text-fg-1"
+              class="-my-1 -mr-1.5 grid size-6 place-items-center rounded-chip hover:text-fg-1"
               aria-label="Do not add {path}"
+              title="Do not add {path}"
               onclick={() => (added = added.filter((p) => p !== path))}
             >
               <Icon name="x" size={12} />
