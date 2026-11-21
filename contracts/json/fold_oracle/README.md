@@ -5,6 +5,10 @@ so the Rust fold can be tested against it. Do not edit by hand. The files are fr
 document world it ran are gone, and the full 2,000 seeds are not kept. `manifest.json` holds the sha256
 of every file and the counts, and `tests/domain/test_fold_recorded.py` checks them.
 
+21 November 2026: 35 steps of `sequences_000.json` and `sequences_001.json` were re-recorded by hand (script, not exporter): `vlm_suggestion_name`
+and the derived `vlm_suggestion_dismissed`, where a VLM answer on an `open_vocab_target` item differs from the target class (a suggestion) or agrees with it (none).
+The fold had lost that rule; it was restored in `fold_class.machine_class`. No other value changed.
+
 ## Encoding (the same in every file)
 
 * Every dataclass or payload is a JSON object with **all** its fields present. `None` is `null`.
