@@ -41,6 +41,7 @@ ROWS = 100_000
 NEIGHBOUR_ROWS = 50_000
 NEIGHBOUR_PHOTOS = 250_000
 POOL = 1000
+SCRATCH_ROWS = 2000
 
 
 @dataclass
@@ -49,6 +50,13 @@ class World:
     item_space: SpaceRow
     box_space: SpaceRow
     dim: int
+
+
+def sync_spaces_catalog(pg: PgDatabase) -> None:
+    """A project create writes its default spaces against the shipped encoder catalog: a test that makes
+    a project without ``search_world`` or ``pg_registry`` before it calls this first."""
+    with Session(pg.engine('app')) as session:
+        sync_catalog(session)
 
 
 @contextmanager
@@ -61,8 +69,7 @@ def service_env(pg: PgDatabase) -> Iterator[None]:
         engine = db_engine.new_task_async_engine('op-test')
         try:
             with db_engine.bind_async_engine(engine):
-                with Session(pg.engine('app')) as session:
-                    sync_catalog(session)
+                sync_spaces_catalog(pg)
                 yield
         finally:
             engine.sync_engine.dispose()
@@ -137,18 +144,12 @@ def _seed_boxes(conn: psycopg.Connection[Any], project: uuid.UUID) -> None:
     )
 
 
-@pytest.fixture(scope='module')
-def search_world(pg: PgDatabase) -> World:
-    """A project with ``ROWS`` items, a vector for every item but every fifth, and a box vector for
-    each; ``NEIGHBOUR_ROWS`` items of another project sit in the same tables."""
-    with service_env(pg):
-        project = new_project()
-        item_space, box_space = _space(project, Target.ITEM), _space(project, Target.BOX)
+def _fill_world(pg: PgDatabase, project: uuid.UUID, rows: int) -> World:
+    """``rows`` items of ``project``, a vector for every item but every fifth, a box and a box vector
+    for each; the project's spaces are read after the seed, the tables analysed."""
+    item_space, box_space = _space(project, Target.ITEM), _space(project, Target.BOX)
     with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
-        seed_items(conn, project, ROWS)
-        neighbour = new_project_row(conn)
-        seed_items(conn, neighbour, NEIGHBOUR_ROWS)
-        photos_only(conn, neighbour, NEIGHBOUR_PHOTOS)
+        seed_items(conn, project, rows)
         fill_vectors(
             conn, item_space, '(SELECT * FROM item_state WHERE item_key % 5 <> 0)', 'x.item_key'
         )
@@ -161,6 +162,27 @@ def search_world(pg: PgDatabase) -> World:
         for table in ('photos', 'item_state', 'items', 'box_state', 'region_boxes'):
             conn.execute(f'ANALYZE {table}')
     return World(project, item_space, box_space, item_space.dim)
+
+
+@pytest.fixture(scope='module')
+def search_world(pg: PgDatabase) -> World:
+    """A project with ``ROWS`` items, a vector for every item but every fifth, and a box vector for
+    each; ``NEIGHBOUR_ROWS`` items of another project sit in the same tables. No test of a module
+    changes its rows: a test that does asks for ``scratch_world``."""
+    with service_env(pg):
+        project = new_project()
+        with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+            neighbour = new_project_row(conn)
+            seed_items(conn, neighbour, NEIGHBOUR_ROWS)
+            photos_only(conn, neighbour, NEIGHBOUR_PHOTOS)
+        return _fill_world(pg, project, ROWS)
+
+
+@pytest.fixture
+def scratch_world(pg: PgDatabase, bound_async_engine: object) -> World:
+    """``SCRATCH_ROWS`` items shaped like ``search_world``'s, made for one test that changes them."""
+    sync_spaces_catalog(pg)
+    return _fill_world(pg, new_project(), SCRATCH_ROWS)
 
 
 # --- the plan runner of the vector plan tests ------------------------------------------------------
