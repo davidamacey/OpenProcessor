@@ -65,13 +65,16 @@ def _scalar(pg: Any, sql: str, *params: Any) -> Any:
 
 
 def _plan(pg: Any, statement: Any, *, analyze: bool = False) -> str:
-    """The plan of ``statement`` (executed when ``analyze``, so a node shows the rows it read)."""
-    sql = statement.compile(dialect=postgresql.dialect(), compile_kwargs={'literal_binds': True})
+    """The plan of ``statement`` (executed when ``analyze``, so a node shows the rows it read). The
+    values are bound by the client, so an array of switched-off detectors needs no literal form."""
+    compiled = statement.compile(dialect=postgresql.psycopg.dialect())
     explain = 'EXPLAIN (ANALYZE)' if analyze else 'EXPLAIN'
-    with psycopg.connect(pg.conninfo('super'), autocommit=True) as conn:
+    with psycopg.connect(
+        pg.conninfo('super'), autocommit=True, cursor_factory=psycopg.ClientCursor
+    ) as conn:
         # no planner option: 200,000 photos is the size where the planner's own choice counts
         conn.execute('ANALYZE item_state')
-        return '\n'.join(r[0] for r in conn.execute(f'{explain} {sql}'))
+        return '\n'.join(r[0] for r in conn.execute(f'{explain} {compiled}', compiled.params))
 
 
 def _rows_read(plan: str) -> int:

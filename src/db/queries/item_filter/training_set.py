@@ -3,7 +3,7 @@
 An object is in the training set when an export would write it: validated, not set aside, not
 dismissed (:func:`exportable_clause`) and its box not from a detector the person switched off
 (:func:`detector_in_clause`). The detector is stored once on the folded state
-(``item_state.detector_analyser_id``), so none of this joins ``detections``.
+(``item_state.detector_analyser_id``), so none of this reads another table.
 
 The analyser ids a served detector id means are resolved once per request by
 :func:`src.db.repos.item_reads.resolve_scope` (``FilterScope.detector_family`` and
