@@ -3,9 +3,9 @@
 Each tab's predicate is built from :data:`src.domain.review_tabs.TABS`, the one table that also gives
 the Python reading. A tab that reads only state columns is the domain's own SQL reading, so the two
 cannot differ (``tests/domain/test_review_tabs_sql_python.py``). The tabs that also read the class
-registry or the deployment's class-source names are written here; the tabs that read cluster
-membership (cluster fit, lane S6) or the probe's result table (lane S8b) raise
-:class:`FilterNotMovedError` with the family named.
+registry or the deployment's class-source names are written here, and the cluster-fit tabs read the
+membership score of the serving partition (:mod:`~src.db.queries.item_filter.cluster`); the tabs that
+read the probe's result table (lane S8b) raise :class:`FilterNotMovedError` with the family named.
 
 A tab that opens with the review default (not validated, not excluded, not dismissed) leads with
 :data:`~src.db.queries.item_filter.core.PENDING_REVIEW` as a literal: a partial index is used only
@@ -19,6 +19,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from src.config.region_state import RegionStatus
+from src.db.queries.item_filter import cluster
 from src.db.queries.item_filter.core import PENDING_REVIEW
 from src.domain import review_tabs
 from src.domain.ingest_class_sources import (
@@ -58,8 +59,6 @@ _REGISTRY_KEY = (
 def tab_family_not_moved(tab: str) -> str | None:
     """The family a tab reads that has not moved (``None`` when the tab can be answered)."""
     reads = review_tabs.reads_of(tab)
-    if 'membership' in reads:
-        return 'cluster fit'
     if 'result' in reads:
         return 'probe'
     return None
@@ -76,6 +75,8 @@ def _sources(values: frozenset[str], b: Binder) -> str:
 
 
 def _leaf(cond: Cond, b: Binder) -> str:
+    if cond.reads == 'membership':
+        return cluster.member_score_at_most(float(cond.value), b)
     if cond.reads == 'registry':
         return f'coalesce({_DETECTOR_SLUG} <> {_REGISTRY_KEY}, false)'
     if cond.reads in _SOURCE_NAMES:
@@ -101,7 +102,7 @@ def check_tab(tab: str) -> None:
 
     Raises:
         ValueError: ``tab`` is not a review tab.
-        FilterNotMovedError: the tab reads cluster membership or the probe's result table.
+        FilterNotMovedError: the tab reads the probe's result table.
     """
     if tab not in review_tabs.TABS:
         msg = f'unknown review tab: {tab}. Must be one of: {", ".join(sorted(review_tabs.TABS))}'
