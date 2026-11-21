@@ -4,6 +4,16 @@ tests/db/test_review_routes.py::test_a_queue_of_a_family_that_has_not_moved_is_r
 tests/db/test_review_routes.py::test_a_queue_of_an_unmoved_family_is_listed_unavailable_with_its_reason_never_zero	python: tests/db/test_review_routes.py::test_every_queue_is_available_now_that_the_probe_tabs_read_the_record
 tests/domain/test_review_tabs_sql_python.py::test_a_tab_of_a_family_not_moved_names_the_family	python: tests/domain/test_review_tabs_sql_python.py::test_the_sql_and_the_python_reading_of_a_probe_tab_select_the_same_rows
 tests/storage/test_item_reads_offline.py::test_a_sort_that_reads_the_probe_results_is_refused_as_not_moved	python: tests/storage/test_item_reads_offline.py::test_the_probe_entropy_sort_joins_the_probe_row_and_puts_unscored_items_last
+tests/curation/test_pool_fetch.py::test_pool_over_cap_is_truncated_without_scrolling	gone: the search-index pool read (fetch_pool_embeddings) is deleted; the record pool read is held by tests/db/test_selection_routes.py
+tests/curation/test_pool_fetch.py::test_pool_under_cap_scrolls_normally	gone: the search-index pool read (fetch_pool_embeddings) is deleted
+tests/curation/test_vector_readers_characterization.py::test_pool_fetch_returns_every_vector_and_truncates_past_the_cap	gone: the search-index vector pager is deleted; the cap rule of the record pool is held by the select tests
+tests/curation/test_iter_pages_early_exit.py::test_stopping_after_the_first_page_closes_the_pager_and_deletes_the_point_in_time	gone: the point-in-time pager (pit_pages) is deleted with the last search vector reader
+tests/curation/test_slice_failure_cancels_siblings.py::test_iter_pages_cancels_the_other_slices_when_one_fails	gone: the point-in-time pager (pit_pages) is deleted
+tests/curation/test_slice_failure_cancels_siblings.py::test_a_clean_scan_yields_every_page_once	gone: the point-in-time pager (pit_pages) is deleted
+tests/near_duplicates/test_fake_opensearch_pit.py::test_pages_are_a_snapshot_disjoint_across_slices_and_complete	gone: the fake point-in-time index served only the deleted pager
+tests/near_duplicates/test_fake_opensearch_pit.py::test_a_view_ignores_later_writes_and_a_freed_one_is_refused	gone: the fake point-in-time index served only the deleted pager
+tests/curation/test_vector_read.py::test_a_page_decodes_in_one_step_to_the_stored_float32	gone: page_rows (search hit decoding) is deleted with the pager
+tests/curation/test_vector_read.py::test_a_vector_that_is_not_base64_float32_is_refused	gone: page_rows (search hit decoding) is deleted with the pager
 tests/curation/test_bulk_item_errors_reported.py::test_score_write_reports_the_refused_items	python: tests/curation/test_bulk_item_errors_reported.py::test_a_score_write_reports_the_items_that_are_gone
 tests/curation/test_bulk_item_errors_reported.py::test_score_write_control_all_ok_reports_none	python: tests/curation/test_bulk_item_errors_reported.py::test_a_score_write_keeps_the_analyser_and_the_kind_on_every_row
 tests/curation/test_bulk_item_errors_reported.py::test_viz_write_counts_only_the_accepted_items	python: tests/curation/test_bulk_item_errors_reported.py::test_viz_write_counts_only_the_items_that_exist

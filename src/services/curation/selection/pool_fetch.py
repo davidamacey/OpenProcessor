@@ -6,15 +6,12 @@ The diverse selection reads its pool from the record: the vectors of the primary
 and :func:`fetch_pool` run inside the caller's ``project_tx``; the router's synchronous path and
 :mod:`selection.job`'s queued path use the same functions. Lives in ``selection/`` (not the select
 router) because a router module must not be a dependency of a service module.
-
-:func:`fetch_pool_embeddings` is the earlier read of the search engine's items index. It stays only
-for the reader that has not moved to the record (``embedding_viz``) and goes with it.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING
 
 import numpy as np
 
@@ -24,14 +21,12 @@ from src.db.repos.vector_stream import stream_item_vectors
 from src.db.repos.vectors import missing_vector_tables
 from src.db.vector_names import lock_key_of
 from src.domain.embedding_spaces import Target
-from src.services.curation.clustering.vector_read import read_vectors
 from src.services.curation.selection.scope import pool_where
 
 
 if TYPE_CHECKING:
     import uuid
 
-    from opensearchpy import AsyncOpenSearch
     from sqlalchemy.ext.asyncio import AsyncSession
 
     from src.db.queries.item_filter import FilterSql
@@ -131,40 +126,11 @@ def l2_normalize(x: np.ndarray) -> np.ndarray:
     return xf / norms
 
 
-async def fetch_pool_embeddings(
-    client: AsyncOpenSearch,
-    index: str,
-    query: dict[str, Any],
-    *,
-    cap: int,
-    embedding_field: str,
-) -> tuple[list[str], np.ndarray, bool]:
-    """Read ``query``'s matches, collecting ``crop_id`` + ``embedding_field``.
-
-    Stops reading as soon as more than ``cap``
-    docs have been seen, mirroring ``compute_outlier_order``'s
-    too-large-for-interactive-request behavior. Returns
-    ``(ids, embeddings, truncated)`` — when ``truncated`` is ``True``,
-    ``embeddings`` is an empty ``(0, 0)`` array (the caller should not use
-    it; a truncated pool means "give up on this cap", not "here's a
-    partial answer").
-    """
-    # Count first — a pool far past `cap` should never pay for a
-    # scroll (even a break-early one) just to discover it's too large.
-    count_resp = await client.count(index=index, body={'query': query})
-    if int((count_resp or {}).get('count', 0)) > cap:
-        return [], np.zeros((0, 0), dtype=np.float32), True
-
-    read = await read_vectors(client, index=index, field=embedding_field, query=query, max_rows=cap)
-    return read.ids, read.matrix, read.truncated
-
-
 __all__ = [
     'PoolQuery',
     'PoolRead',
     'PoolSpaceError',
     'fetch_pool',
-    'fetch_pool_embeddings',
     'l2_normalize',
     'open_pool',
     'pool_count',
