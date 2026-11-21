@@ -6,6 +6,7 @@
    */
   import ConfirmDialog from '$components/ConfirmDialog.svelte';
   import { classesStore } from '$stores/classes.svelte';
+  import { excludeReasonsStore } from '$stores/excludeReasons.svelte';
   import { SELECTION_SAMPLES } from '$lib/types_itemFilter';
   import { humanizeId } from '$lib/humanizeId';
   import { opStatusLine } from '$lib/labelOps/opStatusLine';
@@ -47,6 +48,13 @@
   };
   const statusLine = $derived(
     c.action && c.loading ? opStatusLine(c.job, VERBS[c.action] ?? 'Working') : null,
+  );
+
+  /** What the person is told the chosen reason does, as the server worded it (an exclude only). */
+  const confirmSentence = $derived(
+    c.action === 'exclude'
+      ? (excludeReasonsStore.reasons.find((r) => r.id === c.reason)?.confirm ?? null)
+      : null,
   );
 
   const classOptions = $derived(classesStore.classes.filter((cls) => !cls.deprecated));
@@ -174,6 +182,10 @@
         Pick the missing choice to see how many items this changes.
       {/if}
     </p>
+
+    {#if confirmSentence}
+      <p class="text-fg-2" data-testid="selection-confirm">{confirmSentence}</p>
+    {/if}
 
     <div class="flex flex-wrap items-center gap-3 text-meta">
       <label class="flex items-center gap-1.5">

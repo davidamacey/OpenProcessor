@@ -21,6 +21,7 @@ import { batchExcludeSelection, bulkLabelSelection } from '$lib/api_select';
 import SelectionActionDialog from './SelectionActionDialog.svelte';
 import { createSelectionActionController } from '$lib/itemFilter/selectionActionController.svelte';
 import { classesStore } from '$stores/classes.svelte';
+import { excludeReasonsStore } from '$stores/excludeReasons.svelte';
 import { toastStore } from '$stores/toast.svelte';
 import { undoStore } from '$stores/undo.svelte';
 import type { RegistryClass } from '$lib/types_classes';
@@ -54,6 +55,49 @@ afterEach(() => {
   target.remove();
   classesStore.classes = prevClasses;
   vi.clearAllMocks();
+});
+
+describe('SelectionActionDialog: the served sentence of the reason', () => {
+  const SENTENCE = 'It leaves the training set. You can put it back.';
+  beforeEach(() => {
+    excludeReasonsStore.reasons = [
+      { id: 'ignore', label: 'Ignore', confirm: null },
+      { id: 'left_out_of_training', label: 'Left out of training', confirm: SENTENCE },
+    ];
+    vi.mocked(batchExcludeSelection).mockResolvedValue({ dry_run: true, selected: 4 });
+  });
+  afterEach(() => {
+    excludeReasonsStore.reasons = [];
+  });
+
+  it('shows below the count for the reason that has one, and for no other', async () => {
+    const { controller } = mountDialog();
+    controller.reason = 'left_out_of_training';
+    await controller.open('exclude');
+    flushSync();
+    expect(q('[data-testid="selection-confirm"]')!.textContent).toBe(SENTENCE);
+
+    controller.reason = 'ignore';
+    flushSync();
+    expect(q('[data-testid="selection-confirm"]')).toBeNull();
+  });
+
+  it('shows wherever this reason is chosen, never on a restore', async () => {
+    const { controller } = mountDialog();
+    controller.reason = 'left_out_of_training';
+    await controller.open('unexclude');
+    flushSync();
+    expect(q('[data-testid="selection-confirm"]')).toBeNull();
+  });
+
+  it('leaves the title and the verbs as every other screen words them', async () => {
+    const { controller } = mountDialog();
+    controller.reason = 'left_out_of_training';
+    await controller.open('exclude');
+    flushSync();
+    expect(q('[role="dialog"]')!.textContent).toContain('Ignore matching items');
+    expect(apply().textContent).toContain('Apply');
+  });
 });
 
 describe('SelectionActionDialog', () => {
