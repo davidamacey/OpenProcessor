@@ -3,7 +3,7 @@ Photo motion (plays on hover or press, muted), and "Show original" / "Show edite
 
 from __future__ import annotations
 
-from bundles_stub import ALL, EDITED, LIVE, ORPHAN, RAW, first_photo, serve_bundles
+from bundles_stub import ALL, BROKEN, EDITED, LIVE, ORPHAN, RAW, first_photo, serve_bundles
 from harness.constants import ACTION_TIMEOUT_MS
 from playwright.sync_api import expect
 from stub_data import LIBRARY_URL
@@ -75,3 +75,50 @@ def test_a_plain_photo_lists_no_member_files(stub, page, app_url):
     _open(stub, page, app_url, 9)
     _info(page)
     expect(page.get_by_test_id('member-files')).to_have_count(0)
+
+
+def _playing(page):
+    return page.evaluate(
+        "() => { const v = document.querySelector('[data-testid=motion-video]');"
+        ' return !!v && !v.paused && v.muted; }'
+    )
+
+
+def test_a_live_photo_plays_muted_on_hover_and_stops_when_the_pointer_leaves(stub, page, app_url):
+    _open(stub, page, app_url, LIVE)
+    expect(page.get_by_test_id('motion-toggle')).to_be_visible()
+    page.get_by_test_id('motion-player').hover()
+    expect(page.get_by_test_id('motion-video')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    page.wait_for_function(
+        "() => { const v = document.querySelector('[data-testid=motion-video]');"
+        ' return !!v && !v.paused && v.muted; }'
+    )
+    assert _playing(page)
+    page.mouse.move(2, 2)
+    expect(page.get_by_test_id('motion-video')).to_have_count(0)
+
+
+def test_the_live_button_plays_and_pauses_for_a_keyboard_or_a_press(stub, page, app_url):
+    _open(stub, page, app_url, LIVE, NARROW)
+    toggle = page.get_by_test_id('motion-toggle')
+    expect(toggle).to_have_attribute('aria-pressed', 'false')
+    toggle.click()
+    expect(toggle).to_have_attribute('aria-pressed', 'true')
+    expect(page.get_by_test_id('motion-video')).to_be_visible(timeout=ACTION_TIMEOUT_MS)
+    toggle.click()
+    expect(toggle).to_have_attribute('aria-pressed', 'false')
+    page.mouse.move(2, 2)
+    expect(page.get_by_test_id('motion-video')).to_have_count(0)
+
+
+def test_a_clip_that_cannot_play_leaves_the_still_and_says_so(stub, page, app_url):
+    _open(stub, page, app_url, BROKEN)
+    page.get_by_test_id('motion-player').hover()
+    expect(page.get_by_test_id('motion-failed')).to_contain_text('could not be played')
+    expect(page.get_by_test_id('viewer-image')).to_be_visible()
+    expect(page.get_by_test_id('motion-video')).to_have_count(0)
+
+
+def test_a_photo_without_motion_has_no_live_control(stub, page, app_url):
+    _open(stub, page, app_url, EDITED)
+    expect(page.get_by_test_id('motion-toggle')).to_have_count(0)

@@ -9,6 +9,7 @@
    */
   import type { Snippet } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import MotionPlayer from '$components/library/bundles/MotionPlayer.svelte';
   import FaceBoxes from '$components/library/viewer/FaceBoxes.svelte';
   import Filmstrip from '$components/Filmstrip.svelte';
   import Modal from '$components/Modal.svelte';
@@ -300,6 +301,7 @@
                 data-testid="viewer-image"
                 onload={() => (loaded = true)}
               />
+              <MotionPlayer photo={detail} />
               {#if showFaces}
                 <FaceBoxes faces={detail.faces} />
               {/if}
