@@ -139,6 +139,13 @@ UNREACHED_OK: dict[tuple[str, str], str] = {
     ),
 }
 
+# Mutating routes the sweep runs before the other writes, and why. The UMAP refit reads the residual
+# pool of the record (items nobody has settled, with a vector) and refuses a pool under the clustering
+# floor; the label and review writes settle most of the seeded pool, so it runs while the pool is whole.
+WRITES_FIRST: dict[tuple[str, str], str] = {
+    ('POST', '/cluster/umap/rebuild'): 'needs the whole seeded residual pool (32 items at least)',
+}
+
 # Mutating routes that write nothing by design (read-only work under POST,
 # or an event with no data write), and why. Every other mutating route must
 # really write in the sweep.

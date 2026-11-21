@@ -68,6 +68,7 @@ def test_the_shipped_plan_list_is_valid() -> None:
     names = seed.read_plan_tests()
     assert 'tests/db/test_state_plans.py' in names
     assert len(names) == 21
+    assert not [n for n in names if not (ROOT / n).is_file()]
 
 
 @pytest.mark.parametrize(
